@@ -326,8 +326,10 @@ function New-LiveRunFakeSeams {
             $ended = ConvertTo-LiveRunInstant -Value $Context.PreviousEndedAt
             $idle['InputReadAt'] = $(if ($null -ne $afterEnd -and $null -ne $ended) { [DateTimeOffset]::new($ended).AddSeconds([double]$afterEnd) } else { $null })
         }
+        # Ticket 6.16 (review): `inputReadNow` reads the input at the time of the decision, not at a time after the end of the invocation before, so that a case with a real clock can put the input inside a wait.
+        if ((Test-FakeHasKey $given 'inputReadNow') -and (Get-LiveRunPropertyValue -Object $given -Name 'inputReadNow')) { $idle['InputReadAt'] = [DateTimeOffset]::UtcNow }
         foreach ($name in @(Get-FakeKeys $given)) {
-            if (@('throw', 'inputReadAfterEndS') -contains $name) { continue }
+            if (@('throw', 'inputReadAfterEndS', 'inputReadNow') -contains $name) { continue }
             $value = Get-LiveRunPropertyValue -Object $given -Name $name
             if ($name -ceq 'XInput' -and $null -ne $value) {
                 $list = New-Object System.Collections.Generic.List[object]
@@ -2512,6 +2514,58 @@ function Invoke-GateMutexCases {
                 if ($run.Code -ne 0) { $p.Add("exit $($run.Code), lines [$($run.Lines -join ' | ')]") }
                 $sequence = & $sequenceOf $run
                 if ($sequence -cne 'lock,gate-acquire,l5-dotnet,l5-cases,gate-release,lock') { $p.Add("the order of the events is [$sequence], expected the mutex given back after the last L5 call and before the lock") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex zajety", with real input during the wait (review of 6.16): the decision before the first check counts the input from the start of the failed wait, because the watch of the input did not
+        # run during it. A real clock and facts read at the time of the decision: input 2 s before the decision, after a wait of 6 s, is input in the wait, so the run stops before the check. With the
+        # interval counted from the end of the wait the check would run.
+        if (Test-GateMutexCaseWanted 'gate-mutex-input-during-failed-wait-stops-checks') {
+            Add-IdleCase 'gate-mutex-input-during-failed-wait-stops-checks' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 60 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $spec = @{ gateMutex = @{ name = $name; waitMinutes = 0.1 }; l5 = $l5Spec; decisions = @(@{}, @{}, @{ inputReadNow = $true; InputIdleS = 2 }) }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-held-input' -Items $items -Spec $spec -Clock { [datetime]::UtcNow }
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cnotmatch '^LIVE-RUN could-not-run .+' -or $run.Lines[-1] -ceq 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+                foreach ($id in @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass', 'check-fake-b#1')) { if (-not (($run.ById[$id] -ceq 'could-not-run busy'))) { $p.Add("the item $id is [$($run.ById[$id])], expected could-not-run busy") } }
+                if ($run.Calls.Count -ne 0 -or $script:LiveRunFakeSeam.L5Calls.Count -ne 0) { $p.Add("checks started $($run.Calls.Count), L5 calls $($script:LiveRunFakeSeam.L5Calls.Count), expected none: the input in the wait must stop the run before the check") }
+                $stop = @(Get-FakeEvents $run 'stop')
+                if ($stop.Count -ne 1 -or $stop[0].phase -cne 'between-items' -or $stop[0].reason -cne 'busy' -or @($stop[0].keys) -cnotcontains $b) { $p.Add("the stop event: [$($stop | ConvertTo-Json -Compress)], expected one, between-items, busy, with the check") }
+                $verdicts = @(Get-FakeEvents $run 'idleVerdict' | Where-Object { $_.phase -ceq 'between-items' })
+                if ($verdicts.Count -ne 1 -or $verdicts[0].idle -ne $false -or $verdicts[0].next -cne $b -or $verdicts[0].thresholdS -lt 4) { $p.Add("the decision before the check: [$($verdicts | ConvertTo-Json -Compress)], expected busy with a threshold of at least 4 s (the wait)") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 1 -or $events[0].ok -ne $false -or $events[0].waited -ne $true) { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected one acquire with ok false") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex zwolniony w trakcie czekania", with real input during the wait (review of 6.16): the decision after a wait that took the mutex counts the input from the start of the wait. A real clock
+        # and facts read at the time of the decision: input 2 s before the decision, after a wait of about 8 s, is input in the wait, so the run stops before the L5 calls.
+        if (Test-GateMutexCaseWanted 'gate-mutex-input-during-wait-stops-l5') {
+            Add-IdleCase 'gate-mutex-input-during-wait-stops-l5' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 8 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $spec = @{ gateMutex = @{ name = $name; waitMinutes = 0.5 }; l5 = $l5Spec; afterWait = @{ inputReadNow = $true; InputIdleS = 2 } }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-wait-input' -Items $items -Spec $spec -Clock { [datetime]::UtcNow }
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                $after = Get-LiveRunMutexProbe -Name $name
+                if ($run.Code -ne 2) { $p.Add("exit $($run.Code), lines [$($run.Lines -join ' | ')]") }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 0 -or $run.Calls.Count -ne 0) { $p.Add("L5 calls $($script:LiveRunFakeSeam.L5Calls.Count), checks $($run.Calls.Count), expected none: the input in the wait must stop the run") }
+                $decisions = @(Get-FakeEvents $run 'idleVerdict' | Where-Object { $null -ne $_.PSObject.Properties['after'] })
+                if ($decisions.Count -ne 1 -or $decisions[0].idle -ne $false -or $decisions[0].thresholdS -lt 5) { $p.Add("the decision after the wait: [$($decisions | ConvertTo-Json -Compress)], expected busy with a threshold of at least 5 s (the wait)") }
                 if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
                 $p.ToArray()
             }

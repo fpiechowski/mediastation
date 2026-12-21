@@ -318,8 +318,9 @@ function Invoke-LiveRunPipeline {
         $gate = @{ Handle = $null; Tried = $false; Failed = $false; Text = ''; Released = $false }
         $releaseGate = {
             if ($null -eq $gate.Handle -or -not $gate.Handle.Held -or $gate.Released) { return }
-            $gate.Released = $true
+            # The flag is set after the release, so that a stop of the script between the two leaves the release to the `finally` (Exit sets Held to $false, so a second call does nothing).
             $failure = Exit-LiveRunGateMutex -Handle $gate.Handle
+            $gate.Released = $true
             & $emit 'gateMutex' ([ordered]@{ action = 'release'; name = $GateMutexName; ok = ($failure.Length -eq 0); error = $(if ($failure.Length -eq 0) { $null } else { $failure }) })
         }
         try {

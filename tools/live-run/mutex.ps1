@@ -5,7 +5,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'mutex.ps1 is dot-sourced by t
 # that take and give back the mutex; the place and the order of the calls are in Invoke-LiveRunPipeline (tools/live-run/report.ps1).
 #
 # The rules:
-#   - The wait rule is that of Get-GateMutex (tools/run-gates.ps1, the one home of the rule; this file only reads it): `WaitOne(0)`; when the mutex is held, one line `waiting for <name>: ...`
+#   - The wait rule is a copy of that of Get-GateMutex (tools/run-gates.ps1, which this ticket does not change; only the name is read from it, by Get-LiveRunGateMutexNameOfGate): `WaitOne(0)`; when the mutex is held, one line `waiting for <name>: ...`
 #     and `WaitOne(<limit in ms>)`; an AbandonedMutexException means taken (a holder that ended without releasing it), with one `info:` line.
 #   - The mutex belongs to the thread that took it: the pipeline takes it and gives it back in one call, on one thread.
 #   - A mutex that cannot be made (for example another kind of object has the name) is not held and has an `Error`: the pipeline treats it as a mutex that is busy (the safe direction).
