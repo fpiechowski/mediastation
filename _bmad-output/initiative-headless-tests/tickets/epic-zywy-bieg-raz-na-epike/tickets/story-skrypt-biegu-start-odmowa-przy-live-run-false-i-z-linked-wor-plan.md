@@ -3,7 +3,7 @@ title: 'Skrypt biegu: start (odmowa przy live_run=false i z linked worktree), w�
 type: feature
 ticket: '17'
 created: '2026-12-21'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'adf8a6e34d08c6a389ab39cbc283f611c51fca91'
 route: full
 route_source: pinned
@@ -115,6 +115,23 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+**Przegląd 2026-12-21, ALDER.** Jeden niezależny recenzent (agent bez kontekstu dev, tylko odczyt, diff względem `adf8a6e3` plus nowy `start.ps1`). Trasa `full`, ryzyko `high`. Ocena: brak znalezisk `high`; 10 znalezisk (4 medium, 3 low-medium, 3 low). Wynik po triage: 8 poprawionych, 2 pominięte (low). Żadne znalezisko medium/high nie zostaje otwarte, więc `deferred` jest puste i nie ma wpisu `DW-NEW-6.17-<k>`.
+
+| # | Waga | Znalezisko | Decyzja |
+|---|------|------------|---------|
+| 1 | medium | `checkout --force` i `clean -ffdx` na folderze drzewa bez sprawdzenia, że to jego własny worktree | poprawione: `Invoke-LiveRunPrepare` wymaga pliku `.git` w drzewie, inaczej `no-build` i folder nietknięty |
+| 2 | medium | dzieci runnera (checki, npm, publish, L5) dziedziczą `GIT_*` | poprawione: `Invoke-LiveRunProcess` zdejmuje `GIT_*` na czas startu dziecka i przywraca; fałszywy check drukuje `GITENV <n>` i w `start-full-run-on-fakes` musi być 0 |
+| 3 | medium | `-x` w `clean -ffdx` bez dowodu | poprawione: repo testowe ma `.gitignore` z `node_modules/`, więc śmieć `web\node_modules\x` jest ignorowany i znika tylko przy `-x` (`start-existing-tree-is-put-on-the-new-sha`) |
+| 4 | medium | dwie reguły strażnika `-TestStart` nie mogą zczerwienieć | poprawione: repo skryptu w teście leży w temp; przypadki `repoRoot is this repository`, `repoRoot holds tools\live-run.ps1`, `idle.lock.path`, `idle.lock.log`, `buildLog`, `idle.gateMutex.name` |
+| 5 | low-medium | `git worktree prune` działa na całe repo | poprawione: bez `prune`; zarejestrowane drzewo bez folderu wraca przez `worktree add --force --detach` (sprawdzone ręcznie i przypadkiem z usuniętym folderem) |
+| 6 | low-medium | test AST nie czyta ciała `catch` ani kolejności `WaitOne` | pominięte (low): test pilnuje obecności reguły, ze złym `catch` nadal zielony; zostaje w DW-519 (część „tekst bramki” i tak idzie do wpisu 21 z DW-448) |
+| 7 | low-medium | prawdziwa ścieżka konfiguracji (`git show`, plik tymczasowy, `Read-IdleMachineConfig`) bez przypadku | poprawione: `start-reads-the-idle-config-of-the-commit` (z sekcją maszyny: bieg; bez sekcji: `busy`, kod 2, nic nie startuje) |
+| 8 | low | limit 0,1 min i pułap 18 s kruche pod obciążeniem | poprawione: limit 0,15 min, pułapy 25 s i 19 s |
+| 9 | low | wyjście dziecka czytane jako UTF-8 (strona kodowa OEM) i stdout przed stderr | pominięte (low): sądzą tylko linie `STEP`, ASCII; wynik nie zależy od kolejności |
+| 10 | low | self-test pod żywym biegiem (zmienna `MS_FOREGROUND_LOCK_OWNER`) | poprawione: `Invoke-StartCases` czyści zmienną na czas grupy i przywraca w `finally` |
+
+Po poprawkach pełny `-SelfTest` biegnie od nowa (pwsh 7 i 5.1); wyniki w `## Verification`.
 
 ## Design Notes
 
