@@ -28,7 +28,7 @@ Maszyna: ALDER.
 
 1. Grep (`git grep -n -o` na `AGENTS.md`): `MS_FOREGROUND_LOCK_OWNER` → `AGENTS.md:59`; `field `excluded`` → `AGENTS.md:58`; ręczne wykluczenie w planie („in the plan (e.g. step 5”) → 0 trafień (zostaje tylko „Do not exclude a step by hand in a plan”); `__COMPAT_LAYER` → 0 trafień (DW-476 zamknięty). — pass
 2. `git diff --stat` → `AGENTS.md | 5 ++---` (3 linie: 26, 58, 78); `git diff -U0` pokazuje tylko te linie; końce linii w worktree `crlf=77 lf=0` (przed: 78 linii CRLF, jedna linia usunięta), indeks bez zmiany EOL. — pass
-3. Bramka raz, na końcu, razem z 6.19: wynik w planie 6.19 i w handoffie (`GATE PASS`, `MAP ... gap=0`).
+3. Bramka raz, na końcu, razem z 6.19, na `88cb7a63` (`master` `29e68217`): `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.19-20` → exit 0, `MAP covered=33 live-only=252 gap=0`, `GATE PASS` (pełne liczby w planie 6.19, punkt 3). — pass
 4. Wpis samodzielny jako linia `process:`: tekst, `verify` i ścieżki wystarczyły; wpisy 7, 9, 12 i 18 są na `master` `29e68217`. — pass
 
 Żywe pozycje: brak; bieg żywy nie był uruchamiany (`not-applicable`, powód `live checks off`).
