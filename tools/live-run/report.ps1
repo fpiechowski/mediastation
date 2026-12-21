@@ -254,6 +254,7 @@ function Invoke-LiveRunPipeline {
     # -GateMutexWaitMinutes, default 60), after the idle decision and the lock and before the watch of its input; it is given back after the last L5 call, before the first check, and in the `finally`. Events `gateMutex`
     # (`action` acquire: `ok`, `waited`, `waitedS`, `abandoned`, `waitMinutes`, `error`; release: `ok`, `error`). A mutex that is not taken within the limit (or cannot be made) gives each L5 item `could-not-run busy`
     # (the evidence names the mutex and the limit), starts no L5 call, and the run goes on with the checks: it is no stop of the run and no `stop` event, and the script never tries again (a retry is the Lead's decision, AD-21).
+    # The decision before the first check then counts the input from the start of the wait (the watch of the input did not run during it); real input in that time stops the run (`busy`), as after a wait that took the mutex.
     # After a wait that did not take it at the first try the machine is decided again (`idleVerdict` with `after` = `gate-mutex-wait`, since the start of the wait); real input then stops the run like a decision between invocations.
     # The seams: -IdleFacts (a script block, { Phase; PreviousEndedAt; Index; Config } -> the facts of Get-IdleFacts) and -InputWatch (@{ Start; Stop }, each takes the key of the invocation; Stop
     # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
@@ -330,7 +331,7 @@ function Invoke-LiveRunPipeline {
                 # The mutex covers the L5 block only: the first check, or any invocation after a stop, finds it given back (the event comes before the `invocation` event of the check).
                 if (-not $isL5 -or $stopReason.Length -gt 0) { & $releaseGate }
                 if ($stopReason.Length -gt 0) { $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause }; continue }
-                # The mutex was not taken past its limit: the other L5 call does not wait again (decision 3 of the plan), and it needs no idle decision.
+                # The mutex was not taken past its limit: one mutex covers the whole L5 block, so the other L5 call does not wait again, and it needs no idle decision.
                 if ($isL5 -and $gate.Failed) { $gateSkipped[$slot] = [pscustomobject]@{ Reason = 'busy'; Ran = $false; Cause = ''; Gate = $gate.Text }; continue }
 
                 if ($index -eq 0) {
@@ -381,7 +382,8 @@ function Invoke-LiveRunPipeline {
                         $gate.Failed = $true
                         $gate.Text = $(if ($taken.Error.Length -gt 0) { "the gate mutex $GateMutexName could not be taken ($($taken.Error))" } else { "the gate mutex $GateMutexName was held past $($GateMutexWaitMinutes.ToString('0.####', [System.Globalization.CultureInfo]::InvariantCulture)) min" })
                         $gateSkipped[$slot] = [pscustomobject]@{ Reason = 'busy'; Ran = $false; Cause = ''; Gate = $gate.Text }
-                        $previousEnded = & $Clock
+                        # The watch of the input did not run during the wait, so the next decision (before the first check) counts the input from the start of the wait, as the decision after a wait that took the mutex does.
+                        $previousEnded = $waitStarted
                         continue
                     }
                     if ($taken.Waited) {

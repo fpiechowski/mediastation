@@ -16,6 +16,16 @@ $script:LiveRunGateMutexName = 'Local\MediaStation.Gate'
 # -BreakRule gate-mutex-release keeps the mutex objects here, so that the garbage collector does not close a handle that the case expects to stay taken.
 $script:LiveRunLeakedMutexes = New-Object System.Collections.Generic.List[object]
 
+function Test-LiveRunRealGateMutexName {
+    # $true when -Name is the real gate mutex: `Local\MediaStation.Gate` in any case, or the same name with no prefix (a name with no prefix is a name of the session, like `Local\`), with spaces cut off.
+    # A test never takes or waits for it (the gate that runs the self-test holds it).
+    param([string]$Name)
+    $real = $script:LiveRunGateMutexName
+    $short = $real -replace '^Local\\', ''
+    $trimmed = ([string]$Name).Trim()
+    return ($trimmed -ieq $real -or $trimmed -ieq $short)
+}
+
 function Get-LiveRunGateMutexNameOfGate {
     # The default value of the parameter -MutexName of tools/run-gates.ps1, read from its syntax tree (the file is not run and not changed). '' when the file or the parameter is not found.
     param([string]$Path)
