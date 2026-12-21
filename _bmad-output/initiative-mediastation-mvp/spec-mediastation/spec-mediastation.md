@@ -25,124 +25,53 @@ sources:
 
 ## Capabilities
 
-Epik może grupować kilka CAP-N (np. CAP-4 i CAP-5), a ID się przy tym nie zmieniają. Kolejność zależności: CAP-1 → CAP-2, CAP-3 → CAP-4, CAP-5, CAP-6 → CAP-7 → CAP-8 → CAP-9, CAP-11 → CAP-10, CAP-12. Pierwsza story CAP-7 idzie przed CAP-4 i CAP-9.
-
 - **CAP-1**: Fundament i kontrakty
   - **intent:** MediaStation działa jako jedna instancja jednego procesu, ma rdzeń niezależny od Windows i jedno źródło kontraktów oraz konfiguracji, które dzielą wszystkie pozostałe capabilities.
-  - **success:** Testy Core przechodzą bez referencji do Win32, WebView2, WPF i systemu plików. Typy TS powstają w buildzie z JSON Schema Core i nikt ich nie edytuje ręcznie. Druga instancja (także `--smoke`) nie startuje. Błędny `apps.json`, `input.json` albo `settings.json` (nieznane pole, zduplikowany `cdpPort`, port spoza 9220–9239) daje ekran błędu konfiguracji zamiast crasha.
-  - **AD:** AD-2, AD-3, AD-11, AD-16
+  - **success:** Testy Core przechodzą bez referencji do Win32, WebView2, WPF i systemu plików. Typy TS powstają w buildzie z JSON Schema Core i nikt ich nie edytuje ręcznie. Druga instancja (także `--smoke`) nie startuje. Błędny `apps.json`, `input.json` albo `settings.json` (nieznane pole, zduplikowany `cdpPort`, port spoza 9220–9239) daje ekran błędu konfiguracji zamiast crasha. AD: AD-2, AD-3, AD-11, AD-16.
 
 - **CAP-2**: Orchestrator i cykl życia aplikacji
   - **intent:** Kilka aplikacji działa naraz i przełącza się bez zamykania. Każda ma jawny stan cyklu życia, a Eliza naprawia zawieszoną aplikację z pilota.
-  - **success:** Testy Orchestratora na fake'ach portów z `FakeTimeProvider` pokrywają:
-    - przejścia `NotRunning → Starting → Foreground ⇄ Background → Stopping` i `Failed`;
-    - Home w trakcie `Starting`, po którym aplikacja kończy start zminimalizowana;
-    - adopcję żywej przeglądarki i Moonlighta po restarcie MediaStation;
-    - wybudzenie: ekran główny z `focusRequest{default}`;
-    - awarię aplikacji na pierwszym planie: ekran główny z fokusem na jej kafelku.
-
-    Na UM760 jedno OK na kafelku `Failed` i jedno OK na „Uruchom ponownie” przywracają działającą aplikację (J4).
-  - **AD:** AD-3, AD-4, AD-10, AD-14
+  - **success:** Testy Orchestratora na fake'ach portów z `FakeTimeProvider` pokrywają: przejścia `NotRunning → Starting → Foreground ⇄ Background → Stopping` i `Failed`; Home w trakcie `Starting`, po którym aplikacja kończy start zminimalizowana; adopcję żywej przeglądarki i Moonlighta po restarcie MediaStation; wybudzenie: ekran główny z `focusRequest{default}`; awarię aplikacji na pierwszym planie: ekran główny z fokusem na jej kafelku. Na UM760 jedno OK na kafelku `Failed` i jedno OK na „Uruchom ponownie” przywracają działającą aplikację (J4). AD: AD-3, AD-4, AD-10, AD-14.
 
 - **CAP-3**: Wejście z pilota, klawiatury i gamepada
   - **intent:** Pilot G20S Pro przez dongle USB 2.4G, klawiatura i gamepad sterują MediaStation jednym zestawem Actions, kierowanych według bieżącego trybu (`shell`, `app`, `osk`). Home działa zawsze, a przycisk Klawiatura otwiera OSK.
-  - **success:**
-    - Jedno naciśnięcie daje jedną Action.
-    - Klawisz z przypisanym `long` (OK w `shell` i `osk`) daje `press` dopiero na key-up przed progiem albo samo `long`. Ta reguła wchodzi w pierwszej story epiki.
-    - Home jest połykany i obsłużony nad Edge, Moonlightem, pulpitem i przy zawieszonym UI shella. Powtórzenie S10 z pilotem na dongle USB 2.4G daje 16/16.
-    - Przycisk pilota wybrany w `--calibrate-input` daje Action `Keyboard`.
-    - Logi zawierają tylko Actions. Surowe kody pojawiają się wyłącznie w `--calibrate-input`.
-  - **AD:** AD-2, AD-8
+  - **success:** Jedno naciśnięcie daje jedną Action. Klawisz z przypisanym `long` (OK w `shell` i `osk`) daje `press` dopiero na key-up przed progiem albo samo `long`. Ta reguła wchodzi w pierwszej story epiki. Home jest połykany i obsłużony nad Edge, Moonlightem, pulpitem i przy zawieszonym UI shella. Powtórzenie S10 z pilotem na dongle USB 2.4G daje 16/16. Przycisk pilota wybrany w `--calibrate-input` daje Action `Keyboard`. Logi zawierają tylko Actions. Surowe kody pojawiają się wyłącznie w `--calibrate-input`. AD: AD-2, AD-8.
 
 - **CAP-4**: Okna i foreground
   - **intent:** Jeden komponent decyduje o widoczności, Z-order i foreground każdego okna, więc ekran główny wraca nad dowolne okno, także gdy fokus ukradł inny proces.
-  - **success:**
-    - Opuszczona przeglądarka jest zminimalizowana, nigdy `SW_HIDE`.
-    - Home przywraca shell nad Edge, Chrome i Moonlightem (borderless), z odblokowaniem foreground.
-    - Zmiana foreground bez udziału MediaStation trafia do Orchestratora jako `ForegroundChanged`.
-    - Host nigdy sam nie wynosi okna na wierzch.
-  - **AD:** AD-5, AD-14, AD-15
+  - **success:** Opuszczona przeglądarka jest zminimalizowana, nigdy `SW_HIDE`. Home przywraca shell nad Edge, Chrome i Moonlightem (borderless), z odblokowaniem foreground. Zmiana foreground bez udziału MediaStation trafia do Orchestratora jako `ForegroundChanged`. Host nigdy sam nie wynosi okna na wierzch. AD: AD-5, AD-14, AD-15.
 
 - **CAP-5**: Audio focus
   - **intent:** Słychać tylko aktywną aplikację. Pozostałe są wyciszone w mikserze systemowym.
-  - **success:** Po przełączeniu z Netflixa na Moonlight i z powrotem słychać wyłącznie aplikację na pierwszym planie, także gdy w drzewie procesów przeglądarki powstanie nowa sesja audio, np. po zmianie odcinka.
-  - **AD:** AD-5, AD-15
+  - **success:** Po przełączeniu z Netflixa na Moonlight i z powrotem słychać wyłącznie aplikację na pierwszym planie, także gdy w drzewie procesów przeglądarki powstanie nowa sesja audio, np. po zmianie odcinka. AD: AD-5, AD-15.
 
 - **CAP-6**: Ekran główny
   - **intent:** Eliza widzi pełnoekranowy ekran główny w stylu smart TV, z zakładkami Video, Audio i Game. Przechodzi po nim D-padem, z jednym widocznym fokusem i bez kursora.
-  - **success:**
-    - Zakładki i kolejność kafelków wynikają z `category` i kolejności w `apps.json`. Audio pokazuje empty state.
-    - Kafelek pokazuje stan aplikacji. Kropka na zakładce sygnalizuje aplikację działającą w tle.
-    - Zimny start, restart i wybudzenie stawiają fokus na pierwszym kafelku Video, a bez kafelków Video na pierwszym kafelku pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48). Powrót z aplikacji stawia go na ostatnim kafelku. Nowa karta „Do oceny” nie kradnie fokusu.
-    - AppMenu otwiera long-press OK na kafelku `Background` albo `Failed` oraz OK na `Failed`.
-    - Wygląd jest zgodny z `DESIGN.md` w 1920×1080, w title-safe 5%.
-  - **AD:** AD-8, AD-11, AD-16
+  - **success:** Zakładki i kolejność kafelków wynikają z `category` i kolejności w `apps.json`. Audio pokazuje empty state. Kafelek pokazuje stan aplikacji. Kropka na zakładce sygnalizuje aplikację działającą w tle. Zimny start, restart i wybudzenie stawiają fokus na pierwszym kafelku Video, a bez kafelków Video na pierwszym kafelku pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48). Powrót z aplikacji stawia go na ostatnim kafelku. Nowa karta „Do oceny” nie kradnie fokusu. AppMenu otwiera long-press OK na kafelku `Background` albo `Failed` oraz OK na `Failed`. Wygląd jest zgodny z `DESIGN.md` w 1920×1080, w title-safe 5%. AD: AD-8, AD-11, AD-16.
 
 - **CAP-7**: BrowserHost
   - **intent:** MediaStation uruchamia przeglądarkę dobraną pod serwis, z osobnym profilem, i steruje nią bez śladu automatyzacji, który zmieniałby DRM, jakość albo reakcję serwisu.
-  - **success:**
-    - Edge startuje z profilem `profiles\<appId>` i portem CDP na loopbacku, z flagami z AD-1 i jedną flagą trybu okna.
-    - `navigator.webdriver` ma wartość `false`.
-    - Binding wraca po każdej nawigacji głównej ramki.
-    - Zerwane CDP przy żywym procesie wraca przez reconnect, a po `cdpReconnectTimeout` (30 s) aplikacja przechodzi w `Failed`.
-    - Wersja przeglądarki jest odczytywana spoza CDP przed każdym startem (nie przy adopcji). Zmiana wobec poprzedniego startu daje w logu `BrowserVersionChanged{appId, from, to}`, także gdy port CDP nie odpowiada (AD-13).
-    - Żywy proces, którego port CDP nie odpowie w `cdpConnectTimeout`, daje `CdpUnavailable`, odróżnialne od timeoutu startu i od `ProcessExited`. Jego okno jest mimo to podpięte, wyciszone i zminimalizowane, a kafelek pokazuje zwykły `Failed`. Zajęty port albo profil daje `PortInUse` albo `ProfileInUse`, a przeglądarka nie startuje (AD-13).
-  - **AD:** AD-1, AD-4, AD-10, AD-13
+  - **success:** Edge startuje z profilem `profiles\<appId>` i portem CDP na loopbacku, z flagami z AD-1 i jedną flagą trybu okna. `navigator.webdriver` ma wartość `false`. Binding wraca po każdej nawigacji głównej ramki. Zerwane CDP przy żywym procesie wraca przez reconnect, a po `cdpReconnectTimeout` (30 s) aplikacja przechodzi w `Failed`. Wersja przeglądarki jest odczytywana spoza CDP przed każdym startem (nie przy adopcji). Zmiana wobec poprzedniego startu daje w logu `BrowserVersionChanged{appId, from, to}`, także gdy port CDP nie odpowiada (AD-13). Żywy proces, którego port CDP nie odpowie w `cdpConnectTimeout`, daje `CdpUnavailable`, odróżnialne od timeoutu startu i od `ProcessExited`. Jego okno jest mimo to podpięte, wyciszone i zminimalizowane, a kafelek pokazuje zwykły `Failed`. Zajęty port albo profil daje `PortInUse` albo `ProfileInUse`, a przeglądarka nie startuje (AD-13). AD: AD-1, AD-4, AD-10, AD-13.
 
 - **CAP-8**: Netflix D-padem
   - **intent:** Cały wieczór z Netflixem obsługuje się D-padem, z wstrzykniętym fokusem i z Back zachowującym się jak na TV. Pauza, wznowienie i fakty o odtwarzaniu idą przez protokół strony.
-  - **success:**
-    - Vitest na fixture'ach DOM Netflixa pokrywa rozpoznanie ekranów, regułę Back (`watch`, `modal`, `title`, `search`, `root`) oraz fokus na profilu bez wyboru i na głównej akcji ekranów `limit` i `error`. Fakt `playback` odcinka niesie w `title` tytuł serialu (AD-12).
-    - Smoke `--smoke netflix` przechodzi: start, `hello`, profil, odtwarzanie ≥ 1080p bez błędu DRM, pauza i reguła Back.
-    - Powrót do Netflixa zastaje odcinek na pauzie, a OK go wznawia.
-  - **AD:** AD-5, AD-6, AD-7, AD-12
+  - **success:** Vitest na fixture'ach DOM Netflixa pokrywa rozpoznanie ekranów, regułę Back (`watch`, `modal`, `title`, `search`, `root`) oraz fokus na profilu bez wyboru i na głównej akcji ekranów `limit` i `error`. Fakt `playback` odcinka niesie w `title` tytuł serialu (AD-12). Smoke `--smoke netflix` przechodzi: start, `hello`, profil, odtwarzanie ≥ 1080p bez błędu DRM, pauza i reguła Back. Powrót do Netflixa zastaje odcinek na pauzie, a OK go wznawia. AD: AD-5, AD-6, AD-7, AD-12.
 
 - **CAP-9**: Klawiatura ekranowa (OSK)
-  - **intent:** Gdy trzeba coś wpisać w Netflixie, w Plexie, w UI klienta Moonlight albo w polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem, a opcjonalnie także kursorem pilota. Polskie znaki są dostępne. W Netflixie OSK otwiera się sama na polu tekstowym, a przyciskiem Klawiatura otwiera się i zamyka zawsze, także bez pola (R8).
-  - **success:**
-    - OSK pojawia się automatycznie na `textFocus` w Netflixie i nie zabiera fokusu z pola.
-    - Każdy znak od razu trafia do strony i wyniki `/search?q=` się aktualizują. Long OK wstawia polski wariant bez litery bazowej.
-    - Na ekranie jest jeden fokus. Kursor, który wszedł do okna OSK, nie wychodzi z niego do zamknięcia OSK; kursor stojący poza oknem przy otwarciu zostaje tam, a klik poza oknem jest połykany.
-    - Back zamyka rząd wariantów, a potem OSK. Home zamyka OSK i pokazuje ekran główny.
-    - Wpisany tekst nie pojawia się w logach, Intents ani w view-modelu.
-    - Przycisk Klawiatura otwiera OSK nad Plexem i nad UI klienta Moonlight, także w Netflixie i na ekranie głównym bez pola (znaki bez pola: EXPERIENCE). Znaki trafiają do pola aplikacji, w tym polskie warianty, a fokus systemowy zostaje w aplikacji.
-    - Kontrakt przewiduje pola tekstowe w UI MediaStation (`textFocus` z Shell). W MVP takich pól nie ma.
-  - **AD:** AD-7, AD-8, AD-9
+  - **intent:** Gdy trzeba coś wpisać w Netflixie, w Plexie, w UI klienta Moonlight albo w polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem, a opcjonalnie także kursorem pilota. Polskie znaki są dostępne. W Netflixie OSK otwiera się sama na polu tekstowym, a przyciskiem Klawiatura otwiera się i zamyka zawsze, także bez pola (R8 w epic-osk).
+  - **success:** OSK pojawia się automatycznie na `textFocus` w Netflixie i nie zabiera fokusu z pola. Każdy znak od razu trafia do strony i wyniki `/search?q=` się aktualizują. Long OK wstawia polski wariant bez litery bazowej. Na ekranie jest jeden fokus. Kursor, który wszedł do okna OSK, nie wychodzi z niego do zamknięcia OSK; kursor stojący poza oknem przy otwarciu zostaje tam, a klik poza oknem jest połykany. Back zamyka rząd wariantów, a potem OSK. Home zamyka OSK i pokazuje ekran główny. Wpisany tekst nie pojawia się w logach, Intents ani w view-modelu. Przycisk Klawiatura otwiera OSK nad Plexem i nad UI klienta Moonlight, także w Netflixie i na ekranie głównym bez pola (znaki bez pola: EXPERIENCE). Znaki trafiają do pola aplikacji, w tym polskie warianty, a fokus systemowy zostaje w aplikacji. Kontrakt przewiduje pola tekstowe w UI MediaStation (`textFocus` z Shell). W MVP takich pól nie ma. AD: AD-7, AD-8, AD-9.
 
 - **CAP-10**: Moonlight i aplikacje natywne
   - **intent:** Moonlight i Plex (oraz inne aplikacje natywne) startują z kafelka i wracają do ekranu głównego. Sesja gry przeżywa Home.
-  - **success:**
-    - Moonlight startuje borderless, bez przełączania trybu monitora. Back trafia do gry. Home chowa i wycisza Moonlighta, a sesja po powrocie żyje.
-    - „Zamknij” kończy `quit`, a po 30 s MediaStation zamyka klienta.
-    - Plex startuje z kafelka, a Back i Home wracają do ekranu głównego.
-  - **AD:** AD-5, AD-8, AD-10, AD-11
+  - **success:** Moonlight startuje borderless, bez przełączania trybu monitora. Back trafia do gry. Home chowa i wycisza Moonlighta, a sesja po powrocie żyje. „Zamknij” kończy `quit`, a po 30 s MediaStation zamyka klienta. Plex startuje z kafelka, a Back i Home wracają do ekranu głównego. AD: AD-5, AD-8, AD-10, AD-11.
 
 - **CAP-11**: „Do oceny”
   - **intent:** Po obejrzanym filmie albo sezonie serialu, na dowolnym profilu Netflixa, na ekranie głównym czeka karta z kodem QR do wyszukiwarki Filmwebu. Kto skanuje, ten ocenia na swoim telefonie, bez szukania tytułu i bez pamiętania o nim.
-  - **success:**
-    - Testy `RatingPolicy` pokrywają reguły kolejki:
-      - film trafia do niej przy ≥ 0.9;
-      - serial trafia przy `lastInSeason == true` i ≥ 0.9;
-      - przy `lastInSeason == null` powstaje rekord `pending`, który po `ratingPendingDays` (7) dniach bez kolejnego odcinka daje kartę;
-      - klucz trafia do kolejki raz na zawsze, także po „Pomiń”;
-      - serial widziany raz z `seriesId`, a raz bez niego (w obu kolejnościach) to jeden serial: nie powstaje druga karta ani fałszywy `pending`, a rekord dostaje `seriesId`. Tytuł nie łączy seriali o różnych znanych `seriesId` (AD-12).
-    - Fakt `playback` sprzed `StoreLoaded` trafia do `RatingPolicy` po wczytaniu kolejki (AD-12).
-    - „Ocenione” i „Pomiń” usuwają kartę bez undo.
-    - Story niesie test skanu QR z 3 m na prawdziwym TV dwoma telefonami.
-  - **AD:** AD-7, AD-12, AD-14
+  - **success:** Testy `RatingPolicy` pokrywają reguły kolejki: film trafia do niej przy ≥ 0.9; serial trafia przy `lastInSeason == true` i ≥ 0.9; przy `lastInSeason == null` powstaje rekord `pending`, który po `ratingPendingDays` (7) dniach bez kolejnego odcinka daje kartę; klucz trafia do kolejki raz na zawsze, także po „Pomiń”; serial widziany raz z `seriesId`, a raz bez niego (w obu kolejnościach) to jeden serial: nie powstaje druga karta ani fałszywy `pending`, a rekord dostaje `seriesId`. Tytuł nie łączy seriali o różnych znanych `seriesId` (AD-12). Fakt `playback` sprzed `StoreLoaded` trafia do `RatingPolicy` po wczytaniu kolejki (AD-12). „Ocenione” i „Pomiń” usuwają kartę bez undo. Story niesie test skanu QR z 3 m na prawdziwym TV dwoma telefonami. AD: AD-7, AD-12, AD-14.
 
 - **CAP-12**: Deploy i odporność
   - **intent:** MediaStation instaluje się skryptem, startuje po zalogowaniu i sama wraca po awarii, więc nocny restart przez Windows Update nie zostawia Elizy przed pulpitem.
-  - **success:**
-    - `tools/install.ps1` instaluje pierwszą wersję z paczki release'u i rejestruje zadanie „at logon” z `--supervise`.
-    - Tag `v<semver>` w repo uruchamia GitHub Actions, które buduje, testuje i publikuje paczkę `win-x64` z sumą sha256 jako GitHub Release.
-    - Gdy na GitHub Releases jest nowsza wersja, na ekranie głównym pojawia się przycisk aktualizacji. Jedno OK pobiera ją, weryfikuje i uruchamia nową wersję, z adopcją żywych aplikacji. Bez nowszej wersji przycisku nie ma.
-    - Nowa wersja, która 3 razy z rzędu nie dojdzie do ekranu głównego, wraca automatycznie do poprzedniej (AD-17).
-    - Zabicie procesu dziecka kończy się restartem z backoffem i powrotem na ekran główny, z adopcją żywych aplikacji.
-    - Logi to JSON Lines (UTC, rotacja dzienna).
-    - Podmiana pliku drivera w `page/` bieżącej wersji i „Uruchom ponownie” z pilota wdrażają hotfix bez ponownej instalacji.
-    - `--smoke` zgłasza osobnymi kodami wyjścia `CdpUnavailable` (trigger planu C, AD-1), `PortInUse` i `ProfileInUse`. Nie przechodzi, gdy `Browser.getVersion` różni się od wersji odczytanej przed startem (AD-13).
-  - **AD:** AD-2, AD-13, AD-17
+  - **success:** `tools/install.ps1` instaluje pierwszą wersję z paczki release'u i rejestruje zadanie „at logon” z `--supervise`. Tag `v<semver>` w repo uruchamia GitHub Actions, które buduje, testuje i publikuje paczkę `win-x64` z sumą sha256 jako GitHub Release. Gdy na GitHub Releases jest nowsza wersja, na ekranie głównym pojawia się przycisk aktualizacji. Jedno OK pobiera ją, weryfikuje i uruchamia nową wersję, z adopcją żywych aplikacji. Bez nowszej wersji przycisku nie ma. Nowa wersja, która 3 razy z rzędu nie dojdzie do ekranu głównego, wraca automatycznie do poprzedniej (AD-17). Zabicie procesu dziecka kończy się restartem z backoffem i powrotem na ekran główny, z adopcją żywych aplikacji. Logi to JSON Lines (UTC, rotacja dzienna). Podmiana pliku drivera w `page/` bieżącej wersji i „Uruchom ponownie” z pilota wdrażają hotfix bez ponownej instalacji. `--smoke` zgłasza osobnymi kodami wyjścia `CdpUnavailable` (trigger planu C, AD-1), `PortInUse` i `ProfileInUse`. Nie przechodzi, gdy `Browser.getVersion` różni się od wersji odczytanej przed startem (AD-13). AD: AD-2, AD-13, AD-17.
 
 ## Constraints
 
@@ -153,11 +82,7 @@ Epik może grupować kilka CAP-N (np. CAP-4 i CAP-5), a ID się przy tym nie zmi
 - Netflix gra co najmniej w 1080p, bez błędu DRM. Przeglądarkę serwisu wybiera wpis w `apps.json`, nie kod (Netflix: Edge).
 - Przeglądarka w tle jest zminimalizowana, nigdy ukryta (`SW_HIDE`). Odtwarzanie nigdy nie wznawia się samo, tylko po OK.
 - Orchestrator jest jedynym writerem stanu sesji. Wykonawcy wykonują komendy i raportują fakty, a niczego nie decydują.
-- Prywatność:
-  - tekst z OSK nie trafia do logów, Intents ani view-modelu;
-  - MediaStation nie przechowuje konta Filmwebu;
-  - QR powstaje lokalnie, bez zewnętrznego skracacza;
-  - sprawdzanie aktualizacji łączy się wyłącznie z publicznym API GitHub Releases repo z `settings.json`, bez tokenu i bez telemetrii.
+- Prywatność: tekst z OSK nie trafia do logów, Intents ani view-modelu; MediaStation nie przechowuje konta Filmwebu; QR powstaje lokalnie, bez zewnętrznego skracacza; sprawdzanie aktualizacji łączy się wyłącznie z publicznym API GitHub Releases repo z `settings.json`, bez tokenu i bez telemetrii.
 - Stan sesji nie jest trwały. Jedyny trwały stan w `data/` to kolejka „Do oceny”: jeden dokument, w którym rekordy `pending` są zwykłym statusem, a żadnego rekordu się nie usuwa. Poza `data/` MediaStation trwale trzyma tylko poprzednią wersję przeglądarki w `profiles\<appId>\` (AD-13) i poprzednią wersję instalacji do rollbacku (AD-17).
 - Konfiguracja to ręcznie edytowany JSON, bez UI ustawień. Nowa aplikacja albo nowy serwis to wpis w `apps.json` i katalog drivera, bez zmian w kodzie hosta.
 - Awarie w MVP obsługuje się ręcznie, poza „Zamknij” i „Uruchom ponownie” z pilota. Kruchość UI Netflixa jest akceptowana, a autor dostarcza hotfix drivera.
