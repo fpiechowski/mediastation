@@ -2,8 +2,8 @@
 type: epic
 title: "Home screen"
 parent: initiative-mediastation-mvp
-covers: [CAP-6]
-sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-foundation-contracts/epic-foundation-contracts-retrospective.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+covers: [R6]
+sources: [_bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-foundation-contracts/epic-foundation-contracts-retrospective.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
 companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md]
 after: []
 assignee: ""
@@ -15,11 +15,11 @@ status: done
 
 ## Description
 
-CAP-6: Eliza widzi pełnoekranowy ekran główny w stylu smart TV, z zakładkami Video, Audio i Game, i przechodzi po nim D-padem, z jednym widocznym fokusem i bez kursora. Epika dostarcza React shell w `web/shell` na hoście z epic-foundation-contracts: zakładki z `apps.json`, kafelki ze stanem cyklu życia, kropkę „w tle”, model fokusu kluczowany stabilnymi id i AppMenu.
+R6: Eliza widzi pełnoekranowy ekran główny w stylu smart TV, z zakładkami Video, Audio i Game, i przechodzi po nim D-padem, z jednym widocznym fokusem i bez kursora. Epika dostarcza React shell w `web/shell` na hoście z epic-foundation-contracts: zakładki z `apps.json`, kafelki ze stanem cyklu życia, kropkę „w tle”, model fokusu kluczowany stabilnymi id i AppMenu.
 
 ## Outcome
 
-Pierwsze demo na TV: ekran główny obsługiwany pilotem, zgodny z `DESIGN.md`; sygnałem jest success CAP-6.
+Pierwsze demo na TV: ekran główny obsługiwany pilotem, zgodny z `DESIGN.md`; sygnałem jest success R6.
 
 ## Requirements
 
@@ -54,7 +54,7 @@ Pierwsze demo na TV: ekran główny obsługiwany pilotem, zgodny z `DESIGN.md`; 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-6
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R6
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-3, AD-8 (Actions w trybie shell, AppMenu), AD-10, AD-11 (ikony), AD-13 (Testy), AD-16 (eksport schematów, tabela mostu, dostarczanie, bezpieczeństwo mostu, view-model aplikacji), Consistency Conventions (Testy kodu App), Stack (Vitest)
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md (Information Architecture, Component Patterns, State Patterns, Interaction Primitives (Model fokusu), Accessibility Floor, Voice and Tone), _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md
 - design — _bmad-output/initiative-mediastation-mvp/ux-mediastation/mockups/
@@ -65,7 +65,7 @@ Pierwsze demo na TV: ekran główny obsługiwany pilotem, zgodny z `DESIGN.md`; 
 
 - Decision: przed startem tej epiki ma być zrobiony bug `backlog/bug-launch-przy-aplikacji-na-pierwszym-planie-daje-dwa-foreground.md` (F6 z retro epiki 2); dopiero tu da się wybrać kafelek przy aplikacji na wierzchu (2026-10-22).
 - Update: warunek powyżej spełniony — bug zamknięty jako done, poprawka w `21633a2` (launch przy innej aplikacji na pierwszym planie jest odrzucany), 2026-10-22.
-- Decision: linię success CAP-6 „Nowa karta »Do oceny« nie kradnie fokusu” weryfikuje epic-do-oceny; ta epika dostarcza model fokusu kluczowany stabilnymi id (2026-10-18).
+- Decision: linię success R6 „Nowa karta »Do oceny« nie kradnie fokusu” weryfikuje epic-do-oceny; ta epika dostarcza model fokusu kluczowany stabilnymi id (2026-10-18).
 - Decision: przekazanie Actions z Orchestratora do Shell w trybie `shell` (gałąź w Orchestratorze i komunikat przez most) dostarcza ta epika; epic-orchestrator-lifecycle obsługuje z Actions tylko Home (inception epiki 2, 2026-10-21).
 - Waits on epic-foundation-contracts, epic-orchestrator-lifecycle, epic-input because: host Shell, snapshot z `focusRequest`, Actions z `phase: long`.
 - Deferred: guard `e.Source` w `ShellBridge` (tylko wiadomości z origin shella) i blokada nawigacji WebView2 poza shell. Źródło: F11 w retro epic-foundation-contracts (`_bmad-output/initiative-mediastation-mvp/tickets/epic-foundation-contracts/epic-foundation-contracts-retrospective.md`); wcześniej triage 1.1 #6 („guard należy do story wprowadzającej Intents”). Warunek: pierwsza story tej epiki, która wysyła Intents z UI przez most (2026-10-20).

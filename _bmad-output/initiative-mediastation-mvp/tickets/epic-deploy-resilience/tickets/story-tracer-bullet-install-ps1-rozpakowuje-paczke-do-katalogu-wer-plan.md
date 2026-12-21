@@ -23,7 +23,7 @@ deferred: []
 
 ## Intent
 
-**Problem:** MediaStation nie ma instalacji ani startu po zalogowaniu: nie ma paczki, katalogu wersji, zadania Task Scheduler ani trybu `--supervise`, więc po restarcie Windows na UM760 nic nie wraca na ekran główny (CAP-12, Done when 1 epiki).
+**Problem:** MediaStation nie ma instalacji ani startu po zalogowaniu: nie ma paczki, katalogu wersji, zadania Task Scheduler ani trybu `--supervise`, więc po restarcie Windows na UM760 nic nie wraca na ekran główny (R12, Done when 1 epiki).
 
 **Approach:** Najcieńsza ścieżka przez wszystkie warstwy: jeden skrypt pakowania (`dotnet publish` self-contained win-x64 + zip), `tools/install.ps1 -Package -InstallRoot -TaskName` rozpakowuje do `<InstallRoot>\<wersja>\`, zapewnia katalogi data rootu i rejestruje zadanie „at logon” z `<wersja>\MediaStation.exe --supervise`; minimalny supervisor (ramię przed mutexem) startuje dziecko z własnego katalogu wersji, czeka i przekazuje kod wyjścia. Nowa kontrola `tools/check-install.ps1` (z `-SelfTest`) dowodzi tego na żywo w izolacji AD-17.
 

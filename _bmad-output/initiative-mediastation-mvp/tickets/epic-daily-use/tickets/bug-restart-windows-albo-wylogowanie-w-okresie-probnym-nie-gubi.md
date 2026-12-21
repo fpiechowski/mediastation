@@ -3,7 +3,7 @@ id: 3
 type: bug
 title: "Restart Windows albo wylogowanie w okresie próbnym nie gubi drogi powrotu (DW-328)"
 parent: epic-daily-use
-covers: [CAP-12]
+covers: [R12]
 after: [1, 2]
 refined: true
 hitl: false

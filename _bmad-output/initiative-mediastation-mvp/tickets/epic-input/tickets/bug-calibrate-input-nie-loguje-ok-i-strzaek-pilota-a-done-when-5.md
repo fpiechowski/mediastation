@@ -3,7 +3,7 @@ id: 14
 type: bug
 title: "--calibrate-input nie loguje OK i strzałek pilota, a Done when 5 wymaga co najmniej 7 przycisków z VK"
 parent: epic-input
-covers: [CAP-3]
+covers: [R3]
 after: [12]
 refined: true
 hitl: false

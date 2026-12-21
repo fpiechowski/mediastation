@@ -5,20 +5,20 @@
 id = 1
 slug = "epic-foundation-contracts"
 title = "Foundation & contracts"
-covers = ["CAP-1", "CAP-12"]
+covers = ["R1", "R12"]
 
 [[epic]]
 id = 2
 slug = "epic-orchestrator-lifecycle"
 title = "Orchestrator & app lifecycle"
-covers = ["CAP-2"]
+covers = ["R2"]
 after = [{ epic = 1, needs = "rekordy Commands/Events/ErrorCode w Core, projekt testów z FakeTimeProvider, composition root" }]
 
 [[epic]]
 id = 3
 slug = "epic-input"
 title = "Remote, keyboard & gamepad input"
-covers = ["CAP-3"]
+covers = ["R3"]
 after = [
   { epic = 1, needs = "rekordy Action i SetInputRouting, schemat input.json, logger, wejście CLI dla --calibrate-input" },
   { epic = 2, needs = "pętla i kolejka Orchestratora (2.1), Platform/ i composition root (2.2), porty i adapter tylko-log SetInputRouting (2.3)" },
@@ -28,7 +28,7 @@ after = [
 id = 4
 slug = "epic-home-screen"
 title = "Home screen"
-covers = ["CAP-6"]
+covers = ["R6"]
 after = [
   { epic = 1, needs = "host Shell (WPF + WebView2 + most postMessage), generowane typy view-modelu" },
   { epic = 2, needs = "snapshot z rev i focusRequest, stany cyklu życia, obsługa Intents" },
@@ -39,7 +39,7 @@ after = [
 id = 5
 slug = "epic-windows-audio"
 title = "Windows & audio focus"
-covers = ["CAP-4", "CAP-5"]
+covers = ["R4", "R5"]
 after = [
   { epic = 2, needs = "AppWindowAttached i ForegroundChanged obsługiwane w Orchestratorze" },
   { epic = 3, needs = "Action Home z InputHub; znacznik dwExtraInfo i helper SendInput (3.7) dla odblokowania foreground symulowanym Alt" },
@@ -50,7 +50,7 @@ after = [
 id = 6
 slug = "epic-browserhost"
 title = "BrowserHost"
-covers = ["CAP-7", "CAP-2"]
+covers = ["R7", "R2"]
 after = [
   { epic = 2, needs = "stany cyklu życia, ProbeExisting/adopcja, RenewSession po wybudzeniu" },
   { epic = 4, needs = "AppMenu (Zamknij / Uruchom ponownie) dla J4" },
@@ -60,7 +60,7 @@ after = [
 id = 7
 slug = "epic-netflix-dpad"
 title = "Netflix by D-pad"
-covers = ["CAP-8"]
+covers = ["R8"]
 after = [
   { epic = 3, needs = "routing app + web: action/back do strony" },
   { epic = 5, needs = "sekwencja mute → minimize, do której ta epika dokłada pause" },
@@ -72,7 +72,7 @@ id = 12
 slug = "epic-netflix-stabilization"
 title = "Stabilizacja Netflixa po odbiorze epiki 7"
 description = "Otwarte punkty odbioru epic-netflix-dpad na UM760 (2026-11-09) są naprawione: smoke i kontrola pauzy zielone na master, adopcja po awarii wraca na odcinek, fakty playback i pozycja zgodne z obrazem, wieczór bez ostrzeżeń poza dozwolonymi, wyszukiwanie zgłaszane, kontrolki odtwarzacza osiągalne pilotem."
-covers = ["CAP-8", "CAP-5"]
+covers = ["R8", "R5"]
 after = [
   { epic = 7, needs = "driver Netflixa, PageRuntime, adopcja z AD-10, `--smoke netflix`, kontrole `tools/check-*` i plan odbioru epiki 7 jako źródło punktów" },
 ]
@@ -81,7 +81,7 @@ after = [
 id = 8
 slug = "epic-osk"
 title = "On-screen keyboard (OSK)"
-covers = ["CAP-9"]
+covers = ["R9"]
 after = [
   { epic = 3, needs = "tryb osk w routingu (3.5), pointer i ClipCursor z clipHwnd w SetInputRouting (3.8), Action Keyboard z mapowaniem z input.json (3.3), znacznik dwExtraInfo i helper SendInput dla TextSink foreground (3.7)" },
   { epic = 5, needs = "WindowManager dla nakładki topmost WS_EX_NOACTIVATE" },
@@ -93,7 +93,7 @@ after = [
 id = 9
 slug = "epic-do-oceny"
 title = "„Do oceny”"
-covers = ["CAP-11", "CAP-6"]
+covers = ["R11", "R6"]
 after = [
   { epic = 2, needs = "TimerElapsed dla dobowego sprawdzenia pending" },
   { epic = 4, needs = "ekran główny i model fokusu kluczowany stabilnymi id" },
@@ -104,7 +104,7 @@ after = [
 id = 10
 slug = "epic-moonlight-native"
 title = "Moonlight & native apps"
-covers = ["CAP-10", "CAP-5", "CAP-9"]
+covers = ["R10", "R5", "R9"]
 after = [
   { epic = 2, needs = "cykl życia i adopcja przez ProbeExisting" },
   { epic = 3, needs = "routing app + moonlight/native (3.5), SendKey ze znacznikiem dla polityki back: key:<VK> (3.7; gałąź Orchestratora tutaj), kombinacja Home z pada (3.6)" },
@@ -118,7 +118,7 @@ after = [
 id = 11
 slug = "epic-deploy-resilience"
 title = "Deploy & resilience"
-covers = ["CAP-12"]
+covers = ["R12"]
 after = [
   { epic = 4, needs = "AppMenu „Uruchom ponownie” dla hotfixu drivera; nagłówek Home i model fokusu dla przycisku aktualizacji" },
   { epic = 6, needs = "ErrorCode CdpUnavailable/PortInUse/ProfileInUse i odczyt wersji przed startem" },
@@ -131,7 +131,7 @@ id = 13
 slug = "epic-netflix-player"
 title = "Odtwarzacz Netflixa pilotem: pasek kontrolek"
 description = "Na `watch` ↓ pokazuje pasek kontrolek odtwarzacza z ringiem, a OK otwiera panel kontrolki (kierunek docelowy EXPERIENCE, DW-198), a przy nakładce przerywającej i przycisku pominięcia naraz pierwszeństwo ma nakładka według EXPERIENCE W6 (DW-219). Inception: pomiar na żywym odtwarzaczu, AD-6 i AD-7 przez architekturę (nowy zaufany klawisz tylko przez AD-1) i refinement UX."
-covers = ["CAP-8", "CAP-9"]
+covers = ["R8", "R9"]
 after = [
   { epic = 12, needs = "gałąź `watch` drivera z panelem dźwięku i napisów (12.9, 12.14), `PageActionTarget` `panel`, hak `onPause` i wariant ringu `inset` (AD-6)" },
 ]
@@ -141,4 +141,4 @@ id = 14
 slug = "epic-daily-use"
 title = "Codzienne użycie pod telewizorem"
 description = "Na UM760 pod TV nic z listy blokad codziennego użycia już nie blokuje: aktualizacja z kanału wydań zawsze zostawia żywego supervisora i drogę powrotu, jedno OK na przycisku aktualizacji kończy się nową wersją, Home wraca na ekran główny przy zawieszonym shellu, po wybudzeniu i po zdjęciu hooka przez system, każde wejście do przeglądarki ma ten sam tryb kiosk bez paska zadań, kiosk i OSK pokrywają ekran po wyłączeniu i włączeniu TV, a po awarii nic nie zostaje wyciszone. Dowód: testy jednostkowe, integracyjne i symulatory; prawdziwe użycie sprawdza użytkownik w odbiorze na UM760."
-covers = ["CAP-2", "CAP-3", "CAP-4", "CAP-5", "CAP-6", "CAP-7", "CAP-9", "CAP-12"]
+covers = ["R2", "R3", "R4", "R5", "R6", "R7", "R9", "R12"]

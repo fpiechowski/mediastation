@@ -3,7 +3,7 @@ id: 8
 type: bug
 title: "Po awarii następny start odcisza proces, którego sesja zniknęła z miksera przy żywym procesie (DW-321)"
 parent: epic-daily-use
-covers: [CAP-5]
+covers: [R5]
 after: []
 refined: true
 hitl: false

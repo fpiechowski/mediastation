@@ -3,7 +3,7 @@ id: 14
 type: bug
 title: "Seria Usuń z przytrzymanego przycisku myszy kończy się, gdy kursor wychodzi z okna OSK albo przycisk jest puszczony poza oknem (DW-339)"
 parent: epic-netflix-player
-covers: [CAP-9]
+covers: [R9]
 after: []
 refined: true
 hitl: false
@@ -36,11 +36,11 @@ Okno OSK nie dostaje ani `MouseLeave`, ani zwolnienia przycisku, gdy kursor wych
 
 ## Acceptance Criteria
 
-1. **Wyjście kursora kończy serię** (CAP-9; AD-8, „Przytrzymanie w `osk`”)
+1. **Wyjście kursora kończy serię** (R9; AD-8, „Przytrzymanie w `osk`”)
    **Given** seria „Usuń” z przytrzymanego przycisku myszy i zaczep zdjęty
    **When** kursor wychodzi z okna OSK z przyciskiem wciąż wciśniętym
    **Then** seria kończy się najpóźniej jeden interwał serii po wyjściu, a pole traci najwyżej jeden znak po wyjściu
-2. **Puszczenie poza oknem kończy serię** (CAP-9)
+2. **Puszczenie poza oknem kończy serię** (R9)
    **Given** seria „Usuń” i kursor poza oknem OSK
    **When** przycisk jest puszczony poza oknem, a kursor nie wraca do okna
    **Then** seria nie trwa dalej (żadnego `oskPointerApplied` `hold` `deleted` po puszczeniu), także bez powrotu kursora i bez czekania na 60 s

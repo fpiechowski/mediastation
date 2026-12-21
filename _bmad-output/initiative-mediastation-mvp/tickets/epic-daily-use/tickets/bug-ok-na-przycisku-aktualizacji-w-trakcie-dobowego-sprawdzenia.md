@@ -3,7 +3,7 @@ id: 5
 type: bug
 title: "OK na przycisku aktualizacji w trakcie dobowego sprawdzenia pobiera nową wersję (DW-380)"
 parent: epic-daily-use
-covers: [CAP-12, CAP-6]
+covers: [R12, R6]
 after: []
 refined: true
 hitl: false

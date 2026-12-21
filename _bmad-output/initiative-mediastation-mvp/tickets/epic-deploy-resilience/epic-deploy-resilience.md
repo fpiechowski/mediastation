@@ -2,7 +2,7 @@
 type: epic
 title: "Deploy & resilience"
 parent: initiative-mediastation-mvp
-covers: [CAP-12]
+covers: [R12]
 after: []
 assignee: ""
 risk: medium
@@ -13,11 +13,11 @@ status: done
 
 ## Description
 
-CAP-12: MediaStation instaluje się skryptem, startuje po zalogowaniu, sama wraca po awarii i aktualizuje się z GitHub Releases jednym OK z ekranu głównego, więc nocny restart przez Windows Update nie zostawia Elizy przed pulpitem, a nowa wersja nie wymaga autora przy UM760. Epika dostarcza `tools/install.ps1` z paczki release'u do katalogu wersji, zadanie Task Scheduler „at logon”, tryb `--supervise` z backoffem, handoffem i rollbackiem, release workflow w GitHub Actions (`.github/workflows/release.yml`), Updater z przyciskiem aktualizacji na Home, ścieżkę hotfixu drivera i exit codes `--smoke`. Logger JSON Lines dostarcza już epic-foundation-contracts.
+R12: MediaStation instaluje się skryptem, startuje po zalogowaniu, sama wraca po awarii i aktualizuje się z GitHub Releases jednym OK z ekranu głównego, więc nocny restart przez Windows Update nie zostawia Elizy przed pulpitem, a nowa wersja nie wymaga autora przy UM760. Epika dostarcza `tools/install.ps1` z paczki release'u do katalogu wersji, zadanie Task Scheduler „at logon”, tryb `--supervise` z backoffem, handoffem i rollbackiem, release workflow w GitHub Actions (`.github/workflows/release.yml`), Updater z przyciskiem aktualizacji na Home, ścieżkę hotfixu drivera i exit codes `--smoke`. Logger JSON Lines dostarcza już epic-foundation-contracts.
 
 ## Outcome
 
-Eliza po każdym restarcie PC zastaje ekran główny, autor poprawia driver bez reinstalacji, a nowa wersja trafia na UM760 przez tag w repo i jedno OK na Home; sygnałem jest success CAP-12.
+Eliza po każdym restarcie PC zastaje ekran główny, autor poprawia driver bez reinstalacji, a nowa wersja trafia na UM760 przez tag w repo i jedno OK na Home; sygnałem jest success R12.
 
 ## Done when
 
@@ -35,7 +35,7 @@ Eliza po każdym restarcie PC zastaje ekran główny, autor poprawia driver bez 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-12
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R12
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1 (trigger planu C), AD-2, AD-10, AD-13 (Build, Deploy, Hotfix drivera, Smoke, Aktualizacja przeglądarki), AD-17
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Component Patterns → Przycisk aktualizacji, State Patterns → Powierzchnie, Interaction Primitives (model fokusu), Voice and Tone; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md (`update-button`)
 
@@ -46,7 +46,7 @@ Eliza po każdym restarcie PC zastaje ekran główny, autor poprawia driver bez 
 - Decision: przy inception epika dostaje story „Wersjonowana instalacja, handoff i rollback” — `install.ps1` z paczki release'u do `<wersja>\`, handoff supervisora z przepięciem zadania, sygnał gotowości, rollback po 3 nieudanych startach, sprzątanie starszych wersji; verify: na UM760 instalacja wersji N, ręczne zastosowanie N+1 kończy się Home z adopcją Netflixa; celowo zepsuta N+2 wraca do N+1 sama (2026-10-18).
 - Decision: przy inception epika dostaje story „Updater i przycisk aktualizacji na Home” — Updater (`CheckForUpdate` przy starcie i raz na dobę, `DownloadUpdate` z weryfikacją sha256), pole `update` w snapshocie, przycisk w Shell wg DESIGN.md i EXPERIENCE.md (Component Patterns → Przycisk aktualizacji), `settings.json` → `update.repo`; verify: przy nowszym release przycisk się pojawia, jedno OK kończy się nową wersją na Home; bez nowszego release przycisku nie ma; zła suma daje stan błędu i brak podmiany (2026-10-18).
 - Decision: kolejność nowych stories 1 → 2 → 3 („Release workflow” → „Wersjonowana instalacja” → „Updater”), po stories `install.ps1` i `--supervise`, które story „Wersjonowana instalacja, handoff i rollback” rozszerza (2026-10-18).
-- Decision: logi JSON Lines z success CAP-12 dostarcza epic-foundation-contracts; ta epika ich nie powtarza (2026-10-18).
+- Decision: logi JSON Lines z success R12 dostarcza epic-foundation-contracts; ta epika ich nie powtarza (2026-10-18).
 - Waits on epic-home-screen because: AppMenu „Uruchom ponownie” dla hotfixu drivera; nagłówek Home i model fokusu dla przycisku aktualizacji.
 - Waits on epic-moonlight-native because: adopcja żywego Moonlighta po restarcie przez `--supervise`.
 - Deferred: `update.repo` w `settings.json` przyjmuje `owner/..`. Źródło: F18 w retro epic-foundation-contracts (`_bmad-output/initiative-mediastation-mvp/tickets/epic-foundation-contracts/epic-foundation-contracts-retrospective.md`). Warunek: story „Updater i przycisk aktualizacji na Home”, zanim Updater zbuduje z `update.repo` URL (2026-10-20).

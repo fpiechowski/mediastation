@@ -2,8 +2,8 @@
 type: epic
 title: "Stabilizacja Netflixa po odbiorze epiki 7"
 parent: initiative-mediastation-mvp
-covers: [CAP-8, CAP-5]
-sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+covers: [R8, R5]
+sources: [_bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
 companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md]
 after: []
 assignee: ""
@@ -16,7 +16,7 @@ status: done
 
 ## Description
 
-Epika napraw po odbiorze epic-netflix-dpad na UM760 (przebieg 2, HEAD `8a33bf6`, werdykt użytkownika „accepted”, zamknięcie „z otwartymi punktami”, 2026-11-09). Odbiór przeszedł z 7 oblanymi wierszami obowiązkowymi; te, które są usterkami produktu albo kontroli, wracają tu jako wpisy: smoke i kontrola pauzy czerwone na końcowym kodzie (S1, S2), adopcja po awarii zostawia kiosk na stronie nowej karty (S30, S31), ostrzeżenia w logu wieczoru (S42), brak `screen search` (S9), rozbieżność pozycji po wybudzeniu (S27), brak faktów na `/watch` z adresu (DW-135) i brak dojścia pilotem do kontrolek odtwarzacza (uwaga użytkownika przy S10 i S17). Wymagania CAP-8 i R1–R18 epiki 7 się nie zmieniają; ta epika przywraca je tam, gdzie odbiór pokazał lukę.
+Epika napraw po odbiorze epic-netflix-dpad na UM760 (przebieg 2, HEAD `8a33bf6`, werdykt użytkownika „accepted”, zamknięcie „z otwartymi punktami”, 2026-11-09). Odbiór przeszedł z 7 oblanymi wierszami obowiązkowymi; te, które są usterkami produktu albo kontroli, wracają tu jako wpisy: smoke i kontrola pauzy czerwone na końcowym kodzie (S1, S2), adopcja po awarii zostawia kiosk na stronie nowej karty (S30, S31), ostrzeżenia w logu wieczoru (S42), brak `screen search` (S9), rozbieżność pozycji po wybudzeniu (S27), brak faktów na `/watch` z adresu (DW-135) i brak dojścia pilotem do kontrolek odtwarzacza (uwaga użytkownika przy S10 i S17). Wymagania R8 i R1–R18 epiki 7 się nie zmieniają; ta epika przywraca je tam, gdzie odbiór pokazał lukę.
 
 ## Outcome
 
@@ -56,7 +56,7 @@ Eliza ma ten sam wieczór z Netflixem co w odbiorze epiki 7, ale bez znanych luk
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-5, CAP-8, Success signal
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R5, R8, Success signal
 - epic — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, Requirements R1, R5, R6, R11, R15; Notes 2026-11-09
 - acceptance — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, „Wyniki: przebieg 2”, wiersze S1, S2, S9, S10, S17, S27, S29–S31, S42 i słowa użytkownika pod tabelą
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-5, AD-6, AD-7, AD-10 („Adopcja” → „Dokument spoza aplikacji”, „Przerwa MediaStation”), AD-12, AD-13, AD-14, AD-16
@@ -65,7 +65,7 @@ Eliza ma ten sam wieczór z Netflixem co w odbiorze epiki 7, ale bez znanych luk
 
 ## Notes
 
-- Decision (2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad): nowa epika zamiast dołączenia do istniejącej. `epic-osk` ma własny zakres (CAP-9) i jest już pocięta na 11 wpisów; `epic-do-oceny` i `epic-deploy-resilience` nie są refinowane i mają inne zdolności. Otwarte punkty odbioru dotyczą CAP-8 (i CAP-5 w S42), więc jedna epika z jednym odbiorem.
+- Decision (2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad): nowa epika zamiast dołączenia do istniejącej. `epic-osk` ma własny zakres (R9) i jest już pocięta na 11 wpisów; `epic-do-oceny` i `epic-deploy-resilience` nie są refinowane i mają inne zdolności. Otwarte punkty odbioru dotyczą R8 (i R5 w S42), więc jedna epika z jednym odbiorem.
 - Decision (2026-11-09 (auto), Sofia): w kolejności budowy ta epika stoi przed `epic-osk`. Powód: `check-smoke` i `check-netflix-pause` to bramki regresji kodu strony i drivera, który `epic-osk` zmienia (`textFocus`, `osk`), a czerwone bramki zrobiłyby jej werdykty nieczytelne; adopcja to luka R15 w już dostarczonym kodzie. `epic-osk` nie dostaje `after` na tę epikę: epiki budują się po kolei, a żaden wpis `epic-osk` nie potrzebuje wyniku tych napraw do startu. Odwrotna kolejność (najpierw OSK) jest do odwrócenia przez użytkownika bez zmiany wpisów.
 - Decision (2026-11-09 (auto), Sofia): tracer bullet to wpis 1: `--smoke netflix` przechodzi przez każdą warstwę, której ta epika dotyka (BrowserHost, PageRuntime, driver, Orchestrator, `Smoke/`), a jego zielony wynik jest warunkiem czytelności reszty. Tory: 1 → 2 (kontrole) i 1 → 4 → 5 → 8 → 9 (driver), 3 → 7 (BrowserHost, adopcja i restart z `Failed`), 6 osobno (AudioRouter); 10 sweep na końcu.
 - Decision (2026-11-09 (auto), Sofia): 10 wpisów, wszystkie `hitl = false`; bez osobnej story e2e, bo przebieg całości daje powtórzony odbiór. Bez `plan_checkpoint` i `done_checkpoint` (budowa bez nadzoru).

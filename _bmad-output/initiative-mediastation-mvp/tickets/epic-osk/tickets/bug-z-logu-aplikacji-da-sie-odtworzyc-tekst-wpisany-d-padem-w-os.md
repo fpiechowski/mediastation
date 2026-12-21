@@ -74,7 +74,7 @@ Log trybu `osk` niesie ciąg kierunków i OK, który razem z deterministycznym r
 - parent — _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/epic-osk.md, R7, Constraints, Outcome
 - retro — _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/epic-osk-retrospective.md, F25, F28 (luka testów prywatności), Action items → R1
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-8 (ślad w logu), AD-9, AD-13, Consistency Conventions („Zmiana AD w budowie”)
-- spec — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Constraints (prywatność)
+- spec — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Constraints (prywatność)
 - logs — `%LOCALAPPDATA%\MediaStation\logs\mediastation-2026-11-14.jsonl` 11:16:11–11:16:14 i `osk-netflix-evidence-20261114-111546` na UM760 (poza repo; nie kopiować do repo)
 
 ## Notes

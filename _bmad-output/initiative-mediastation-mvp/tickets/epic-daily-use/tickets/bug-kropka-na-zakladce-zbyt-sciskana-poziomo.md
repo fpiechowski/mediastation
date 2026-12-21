@@ -3,7 +3,7 @@ id: 12
 type: bug
 title: "Kropka na zakładce jest zbyt ściśnięta poziomo"
 parent: epic-daily-use
-covers: [CAP-6]
+covers: [R6]
 after: []
 assignee: ""
 refined: true

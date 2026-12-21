@@ -23,7 +23,7 @@ deferred: []
 
 ## Intent
 
-**Problem:** Supervisor z 11.1 kończy się razem z dzieckiem, więc zabicie albo crash MediaStation zostawia pulpit (Done when 2 epiki, CAP-12). Brakuje też nadpisania data rootu z `install.json` (AD-17), przez co kontrola instalacji pisze do logu użytkownika, a dwa odroczone wpisy epiki (`mutexUnavailable` bez testu, modalny `MessageBox` przy awarii WebView2) blokują pracę bezobsługową.
+**Problem:** Supervisor z 11.1 kończy się razem z dzieckiem, więc zabicie albo crash MediaStation zostawia pulpit (Done when 2 epiki, R12). Brakuje też nadpisania data rootu z `install.json` (AD-17), przez co kontrola instalacji pisze do logu użytkownika, a dwa odroczone wpisy epiki (`mutexUnavailable` bez testu, modalny `MessageBox` przy awarii WebView2) blokują pracę bezobsługową.
 
 **Approach:** Czysta polityka `SupervisorBackoff` i klasyfikacja kodów w Core, pętla restartu w `SupervisorRun`; data root rozstrzygany w Core z `..\install.json` przed pierwszym wpisem logu, z nowym kodem `InstallInvalid`; dziecko pod supervisorem (zmienna środowiskowa z pid supervisora) kończy awarię shella kodem bez okna; `install.ps1 -DataRoot` pisze `install.json`; `check-install.ps1` przechodzi na izolowany data root, a nowa `check-supervise.ps1` dowodzi restartu, backoffu i adopcji na żywo.
 

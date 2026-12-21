@@ -6,7 +6,7 @@ approved: 2026-10-18
 created: 2026-10-18
 trigger: decyzje użytkownika po przeglądzie specu i UX (2026-10-18)
 affects:
-  - ../spec-mediastation/spec-mediastation.md
+  - ../initiative-mediastation-mvp.md
   - ../architecture-mediastation/architecture-mediastation.md
   - ../ux-mediastation/EXPERIENCE.md
   - ../ux-mediastation/DESIGN.md
@@ -39,7 +39,7 @@ Użytkownik przejrzał spec i spine'y UX, które wcześniej zaakceptował bez cz
 
 | Obszar | Wpływ |
 |---|---|
-| Spec | CAP-3 (dongle), CAP-9 (zakres OSK), CAP-12 (aktualizacja), Constraints (trwały stan, sieć), Non-goals (OSK w Moonlight, open source), Open Questions (BT zamknięte, dwa nowe) |
+| Spec | R3 (dongle), R9 (zakres OSK), R12 (aktualizacja), Constraints (trwały stan, sieć), Non-goals (OSK w Moonlight, open source), Open Questions (BT zamknięte, dwa nowe) |
 | Architektura | AD-2 (`--supervise` robi podmianę wersji), AD-8 (Action `Keyboard`, kolumna routingu), AD-9 (przepisany: `ShowOsk{target}` i `TextSink`), AD-13 (Build, Deploy, Hotfix), **nowe AD-17** (aktualizacja), Design Paradigm, Conventions, Structural Seed, Zakres MVP, Deferred, Open questions |
 | UX | EXPERIENCE.md: Foundation, IA, Component Patterns, State Patterns, Interaction Primitives (OSK, model fokusu), Accessibility Floor, J3, Voice and Tone, Deferred, Handoff, R10. DESIGN.md: nowy komponent przycisku aktualizacji (właściciel: `bmad-ux`) |
 | Inicjatywa | Notes: decyzja „bez CI” zastąpiona; nowy touch point GitHub Releases |
@@ -72,7 +72,7 @@ Konwencja: **OLD** to tekst dosłowny z bieżącej wersji dokumentu, **NEW** to 
 
 ### 4.1 Spec (`spec-mediastation.md`)
 
-#### P-S1: CAP-3 intent i success (dongle)
+#### P-S1: R3 intent i success (dongle)
 
 OLD:
 ```
@@ -93,7 +93,7 @@ NEW:
 ```
 Uzasadnienie: decyzja 3 i nowa Action z decyzji 1.
 
-#### P-S2: CAP-9 (OSK wszędzie)
+#### P-S2: R9 (OSK wszędzie)
 
 OLD:
 ```
@@ -103,14 +103,14 @@ NEW:
 ```
   - **intent:** Gdy trzeba coś wpisać w Netflixie, w Plexie, w UI klienta Moonlight albo w polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem, a opcjonalnie także kursorem pilota. Polskie znaki są dostępne. W Netflixie OSK otwiera się sama na polu tekstowym, a wszędzie indziej przyciskiem Klawiatura.
 ```
-Do listy **success** CAP-9 dopisać na końcu:
+Do listy **success** R9 dopisać na końcu:
 ```
     - Przycisk Klawiatura otwiera OSK nad Plexem i nad UI klienta Moonlight. Znaki trafiają do pola aplikacji, w tym polskie warianty, a fokus systemowy zostaje w aplikacji.
     - Kontrakt przewiduje pola tekstowe w UI MediaStation (`textFocus` z Shell). W MVP takich pól nie ma.
 ```
 Uzasadnienie: decyzja 1. Sesja streamu Moonlight jest wyłączona przez Non-goals (P-S5).
 
-#### P-S3: CAP-12 (aktualizacja)
+#### P-S3: R12 (aktualizacja)
 
 OLD:
 ```
@@ -131,7 +131,7 @@ NEW:
 ```
     - Podmiana pliku drivera w `page/` bieżącej wersji i „Uruchom ponownie” z pilota wdrażają hotfix bez ponownej instalacji.
 ```
-OLD (linia **AD:** CAP-12):
+OLD (linia **AD:** R12):
 ```
   - **AD:** AD-2, AD-13
 ```
@@ -179,12 +179,12 @@ NEW:
 
 OLD:
 ```
-- **G20S Pro BT:** kody przycisków i wybudzanie PC przez Bluetooth (dotąd sprawdzone tylko przez dongle). Rozstrzyga pierwsza story epiki wejścia (CAP-3): powtórzenie S10 z `--calibrate-input`.
+- **G20S Pro BT:** kody przycisków i wybudzanie PC przez Bluetooth (dotąd sprawdzone tylko przez dongle). Rozstrzyga pierwsza story epiki wejścia (R3): powtórzenie S10 z `--calibrate-input`.
 ```
 NEW:
 ```
-- **Przycisk Klawiatura na G20S Pro:** który przycisk pilota (na dongle USB 2.4G) mapuje się na Action `Keyboard`. Rozstrzyga pierwsza story epiki wejścia (CAP-3) z `--calibrate-input`. Bluetooth nie jest wymagany (decyzja 2026-10-18).
-- **OSK w aplikacjach natywnych:** czy nakładka działa nad pełnoekranowym Plexem i czy polskie znaki przez `SendInput` Unicode dochodzą do Plexa i UI Moonlighta. Rozstrzyga story „OSK w Plexie i UI Moonlighta” w epice CAP-10.
+- **Przycisk Klawiatura na G20S Pro:** który przycisk pilota (na dongle USB 2.4G) mapuje się na Action `Keyboard`. Rozstrzyga pierwsza story epiki wejścia (R3) z `--calibrate-input`. Bluetooth nie jest wymagany (decyzja 2026-10-18).
+- **OSK w aplikacjach natywnych:** czy nakładka działa nad pełnoekranowym Plexem i czy polskie znaki przez `SendInput` Unicode dochodzą do Plexa i UI Moonlighta. Rozstrzyga story „OSK w Plexie i UI Moonlighta” w epice R10.
 ```
 
 ### 4.2 Architecture spine (`architecture-mediastation.md`)
@@ -600,8 +600,8 @@ Boundaries, dopisać touch point:
 
 - **Story: „OSK w Plexie i UI Moonlighta”.** Przycisk Klawiatura otwiera OSK nad Plexem uruchomionym z kafelka i nad UI klienta Moonlight (lista hostów, dodanie hosta, PIN parowania). Znaki, w tym polskie warianty, trafiają do pola przez `TextSink` `foreground`. Rozstrzyga open question o nakładce nad pełnoekranowym Plexem i o polskich znakach.
   - verify: na UM760 wpisanie „Pamiętniki wampirów” w wyszukiwarkę Plexa i adresu hosta w UI Moonlighta samym pilotem; fokus systemowy zostaje w aplikacji; log nie zawiera tekstu.
-  - covers: CAP-9, CAP-10; after: istniejące stories startu Plexa i Moonlighta.
-- Epika: covers dopisać CAP-9; Done when dopisać „5. OSK działa nad Plexem i UI Moonlighta (CAP-9, AD-9).”
+  - covers: R9, R10; after: istniejące stories startu Plexa i Moonlighta.
+- Epika: covers dopisać R9; Done when dopisać „5. OSK działa nad Plexem i UI Moonlighta (R9, AD-9).”
 
 #### P-E4: epic-deploy-resilience, nowe stories
 
@@ -609,7 +609,7 @@ Boundaries, dopisać touch point:
 2. **„Wersjonowana instalacja, handoff i rollback”.** `install.ps1` z paczki release'u do `<wersja>\`, handoff supervisora z przepięciem zadania, sygnał gotowości, rollback po 3 nieudanych startach, sprzątanie starszych wersji. Verify: na UM760 instalacja wersji N, ręczne zastosowanie N+1 kończy się Home z adopcją Netflixa; celowo zepsuta N+2 wraca do N+1 sama.
 3. **„Updater i przycisk aktualizacji na Home”.** Updater (`CheckForUpdate` przy starcie i raz na dobę, `DownloadUpdate` z weryfikacją sha256), pole `update` w snapshocie, przycisk w Shell wg DESIGN.md i EXPERIENCE.md, `settings.json` → `update.repo`. Verify: przy nowszym release przycisk się pojawia, jedno OK kończy się nową wersją na Home; bez nowszego release przycisku nie ma; zła suma daje stan błędu i brak podmiany.
 
-Epika: Description i Done when dopisać aktualizację (CAP-12 success z P-S3); References dopisać AD-17; Notes: „Decision: release przez GitHub Actions, repo publiczne, Updater bez tokenu (2026-10-18).” Kolejność: stories 1 → 2 → 3, po istniejących stories `install.ps1` i `--supervise` (story 2 je rozszerza).
+Epika: Description i Done when dopisać aktualizację (R12 success z P-S3); References dopisać AD-17; Notes: „Decision: release przez GitHub Actions, repo publiczne, Updater bez tokenu (2026-10-18).” Kolejność: stories 1 → 2 → 3, po istniejących stories `install.ps1` i `--supervise` (story 2 je rozszerza).
 
 #### P-E5: epic-home-screen
 
@@ -644,5 +644,5 @@ Zmiany w backlogu (dla `bmad-ticket`):
 **Kryteria sukcesu wdrożenia zmiany:**
 
 - spec, spine i EXPERIENCE.md nie zawierają już „Action `Keyboard` jest deferred” ani „przez Bluetooth” jako wymagania;
-- AD-17 istnieje i jest referowane z CAP-12;
+- AD-17 istnieje i jest referowane z R12;
 - `tickets.py` waliduje epiki bez nowych konfliktów kolejności (poza zamierzonym `order_conflict` epic-windows-audio → epic-browserhost).

@@ -84,7 +84,7 @@ Dyspozycje: **fix** (do zbudowania), **defer** (z właścicielem), **accept** (p
 | 9 Rejestr | 13.15 | skrypt AC `P13.15:158`, `:177`; mój odczyt rejestru: każdy otwarty wpis z `owner: epic-netflix-player` ma `Update 2026-11-29 (auto)` z powodem i nowym właścicielem | — | spełniony; linie `owner:` zmienia zamknięcie przez Sofię |
 
 - **A5a. Punkt 8 nie ma żywego dowodu dla stanu końcowego.** 13.13 zmienił `web/page/runtime/{focus,text-focus,screen,runtime}.ts`, czyli kod każdego ekranu, nie tylko `watch` (`P13.13:207`). 13.15 zmienił logikę werdyktu kontroli D-pada (`Find-StepExclusion -Message`). Żadna żywa bramka nie biegła na `7d8fa72` ani później. **defer** (pierwszy punkt zbiorczego odbioru: żywe bramki na HEAD mastera, zanim użytkownik weźmie pilota).
-- **A5b. `covers`.** Epika ma `covers: [CAP-8, CAP-9]` (wpisy 13.13, 13.14), a `[[epic]]` w `tickets.toml` inicjatywy ma tylko CAP-8 (Notes epiki 2026-11-27, ostatnia decyzja). **fix** (Sofia przy zamknięciu: dopisać CAP-9).
+- **A5b. `covers`.** Epika ma `covers: [R8, R9]` (wpisy 13.13, 13.14), a `[[epic]]` w `tickets.toml` inicjatywy ma tylko R8 (Notes epiki 2026-11-27, ostatnia decyzja). **fix** (Sofia przy zamknięciu: dopisać R9).
 - **A5c. AD-7, zdanie o `ringRecovered`.** AD-7 (`architecture-mediastation.md:265`) mówi: „raz na każde udane odzyskanie”. Kod wysyła fakt tylko z `action` albo `tick` (`web/page/runtime/runtime.ts:81-84`); `focus.ts:103` woła `onRecovered` po każdym `recover`, a runtime odrzuca inne momenty. Dopisek „[zbudowane, ticket 13.13] Moment poza `action` i `tick` … nie daje faktu (D4)” stoi na końcu tego samego punktu, więc pierwsze zdanie jest szersze niż kod. **fix** (Winston: jedno zdanie AD-7 w brzmieniu kodu).
 
 ### B. Przegląd diffu (soczewki: adversarial, edge-case, verification-gap)
@@ -156,7 +156,7 @@ Wszystkie pozycje są propozycjami. Retro nie zmienia wpisów, rejestru, archite
 ### Remediacja przed zbiorczym odbiorem
 
 Kod nie ma pozycji, która blokuje odbiór. Dwie pozycje dokumentów:
-- **R1 (Sofia, przy zamknięciu epiki):** `[[epic]]` w `tickets.toml` inicjatywy: `covers` z CAP-9 (A5b). Linie `owner:` 20 otwartych wpisów rejestru według ich `Update 2026-11-29` (zbiorczy odbiór na UM760 albo backlog). DW-374 i DW-375 już mają właściciela.
+- **R1 (Sofia, przy zamknięciu epiki):** `[[epic]]` w `tickets.toml` inicjatywy: `covers` z R9 (A5b). Linie `owner:` 20 otwartych wpisów rejestru według ich `Update 2026-11-29` (zbiorczy odbiór na UM760 albo backlog). DW-374 i DW-375 już mają właściciela.
 - **R2 (Winston):** AD-7: pierwsze zdanie o `ringRecovered` w brzmieniu kodu, „raz na każde udane odzyskanie w `action` albo w tiku” (A5c). AD-13/AD-17: zdanie, że `repeat` i `ringRecovered` przychodzą tylko z wydaniem Core, nie z hotfixem drivera (A2a). Do tej samej sesji: P6 z poprzedniego retro i dwie propozycje z „Rekordy decyzji” (może jako punkty AD-6, nie osobne ADR).
 
 ### Backlog (Sofia, nowe wpisy, `hitl = false`)

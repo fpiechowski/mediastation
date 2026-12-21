@@ -3,7 +3,7 @@ id: 6
 type: bug
 title: "Watchdog wykrywa hook klawiatury zdjęty przez system, gdy żaden klawisz nie jest trzymany (DW-333)"
 parent: epic-daily-use
-covers: [CAP-3]
+covers: [R3]
 after: [1, 10]
 refined: true
 hitl: false

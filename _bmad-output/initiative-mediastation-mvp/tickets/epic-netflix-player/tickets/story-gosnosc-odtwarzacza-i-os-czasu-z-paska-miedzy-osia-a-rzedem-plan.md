@@ -22,7 +22,7 @@ deferred: []
 
 ## Intent
 
-**Problem:** Po 13.7 ↑ w rzędzie paska nic nie robi, więc oś czasu nie ma ringu, a OK na głośności daje `none`. CAP-8 na `watch` wymaga, żeby pilot doszedł do osi czasu i do suwaka głośności (W1, W3, W10, W11).
+**Problem:** Po 13.7 ↑ w rzędzie paska nic nie robi, więc oś czasu nie ma ringu, a OK na głośności daje `none`. R8 na `watch` wymaga, żeby pilot doszedł do osi czasu i do suwaka głośności (W1, W3, W10, W11).
 
 **Approach:** Pasek dostaje drugi poziom: ↑ z rzędu stawia ring na osi czasu (`timeline`), ↓ wraca na kontrolkę rzędu, na której ring był ostatnio. Na osi ←/→ to zaufane `ArrowLeft`/`ArrowRight`, jak przy oglądaniu, także przy `repeat`. Kontroler paneli dostaje czwarty rodzaj, `volume`: OK otwiera go najechaniem, ring `inset` stoi na `scrubber`, a ↑/↓ naciskają suwak w punkcie dla wartości obecnej ±10 %. Krok 14c kontroli D-pada dostaje część głośności i część osi czasu.
 

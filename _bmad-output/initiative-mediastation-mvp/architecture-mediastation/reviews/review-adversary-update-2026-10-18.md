@@ -2,7 +2,7 @@
 title: 'Adversary review: aktualizacja AD-12 i AD-13 (2026-10-18)'
 target: ../architecture-mediastation.md
 scope: 'AD-12 (tożsamość serialu, dopasowanie, back-fill seriesId), AD-13 (wersja przeglądarki poza CDP, CdpUnavailable, smoke)'
-context: [../.memlog.md (4 wpisy z 2026-10-18), review-adversary.md (H6), ../../spec-mediastation/spec-mediastation.md (CAP-7, CAP-11)]
+context: [../.memlog.md (4 wpisy z 2026-10-18), review-adversary.md (H6), ../../initiative-mediastation-mvp.md (R7, R11)]
 date: '2026-10-18'
 ---
 
@@ -35,13 +35,13 @@ date: '2026-10-18'
 
 ### C1: Fakt bez `seriesId` nie trafia do rekordu, który `seriesId` zna
 
-**Para:** story `RatingPolicy` (CAP-11) × story drivera `netflix` (CAP-8).
+**Para:** story `RatingPolicy` (R11) × story drivera `netflix` (R8).
 
 AD-12: „po tytule tylko wśród rekordów z `seriesId` równym `null` albo takim samym”. „Takim samym” odnosi się do `seriesId` faktu. Dla faktu z `seriesId: null` warunek zwęża się więc do rekordów z `seriesId == null`. Człon „albo takim samym” jest przy tym martwy, bo rekord z tym samym `seriesId` dopasował już krok pierwszy. To sugeruje, że autor reguły myślał tylko o fakcie, który `seriesId` zna.
 
 **Journey:** Eliza otwiera serial ze strony tytułu, a driver zna `seriesId = S`. Powstaje rekord `pending` `R1 (S, "dark")` z kluczem `netflix:series:S`. Następnego dnia wchodzi przez „Kontynuuj oglądanie” (`/watch/<episodeId>`), a driver `seriesId` nie ustali, bo AD-12 wymaga go tylko „gdy da się”. Fakt `(null, "dark")` nie pasuje do `R1`, bo `S ≠ null`. Powstaje `R2` z kluczem `netflix:series:dark`. Po 7 dniach `R1` daje fałszywą kartę w trakcie sezonu, a potem `R2` daje drugą kartę. To dokładnie odrzucony wariant „a” z memloga, tylko w odwrotnej kolejności.
 
-Dwie implementacje zgodne z literą: (1) dosłowna, z duplikatem; (2) „strażnik konfliktu”, w której fakt `null` pasuje po tytule do dowolnego rekordu. Testy CAP-11 nie rozstrzygną, która jest poprawna.
+Dwie implementacje zgodne z literą: (1) dosłowna, z duplikatem; (2) „strażnik konfliktu”, w której fakt `null` pasuje po tytule do dowolnego rekordu. Testy R11 nie rozstrzygną, która jest poprawna.
 
 **Poprawka AD-12** (zastępuje zdanie o tytule):
 
@@ -63,7 +63,7 @@ Zaakceptowane ryzyko zawęża się wtedy do przypadku, w którym żaden fakt dan
 
 ### H2: Timeout `Starting` ma dwóch właścicieli, a sygnał planu C ginie w wyścigu
 
-**Para:** story BrowserHost (CAP-7) × story Orchestratora i cyklu życia × story smoke (CAP-12/CAP-8).
+**Para:** story BrowserHost (R7) × story Orchestratora i cyklu życia × story smoke (R12/R8).
 
 AD-14: „Każdy timeout (… `Starting` …) to `TimerElapsed`, zaplanowany przez Orchestrator”. AD-13: BrowserHost odpowiada `CdpUnavailable`, gdy port nie przyjmie połączenia „do końca timeoutu `Starting`”. Zgodne z literą implementacje:
 
@@ -132,7 +132,7 @@ Commands są fire-and-forget (AD-14), a back-fill i resety `pending` mnożą zap
 
 ### M5: Wersja z pliku ≠ wersja uruchomiona; dwóch writerów „poprzedniej wersji”
 
-Edge aktualizuje się w tle przy działającej przeglądarce (staged `new_msedge.exe`, katalog wersji). Rejestr `EdgeUpdate\…\pv`, plik `msedge.exe` i proces, który faktycznie przyjmie start (H3: handoff), mogą wskazywać trzy różne wersje. Jeśli `Browser.getVersion` przy podpięciu też aktualizuje zapisaną wersję, `BrowserVersionChanged` miga 155→156→155 przy kolejnych startach i adopcjach. Nie wiadomo też, czy `BrowserVersionChanged` to tylko wpis w logu (CAP-7), czy Event w Core (kształt `{…}` to sugeruje).
+Edge aktualizuje się w tle przy działającej przeglądarce (staged `new_msedge.exe`, katalog wersji). Rejestr `EdgeUpdate\…\pv`, plik `msedge.exe` i proces, który faktycznie przyjmie start (H3: handoff), mogą wskazywać trzy różne wersje. Jeśli `Browser.getVersion` przy podpięciu też aktualizuje zapisaną wersję, `BrowserVersionChanged` miga 155→156→155 przy kolejnych startach i adopcjach. Nie wiadomo też, czy `BrowserVersionChanged` to tylko wpis w logu (R7), czy Event w Core (kształt `{…}` to sugeruje).
 
 **AD-13:** „Wersję czyta się z pliku exe pod ścieżką, którą BrowserHost uruchomi, i loguje razem ze ścieżką. Zapisaną wersję aktualizuje tylko odczyt przed startem. `Browser.getVersion` jej nie zmienia, a różnica daje osobny wpis `BrowserVersionMismatch`. `BrowserVersionChanged` i `BrowserVersionMismatch` to wyłącznie wpisy logu, nie Events Core.”
 

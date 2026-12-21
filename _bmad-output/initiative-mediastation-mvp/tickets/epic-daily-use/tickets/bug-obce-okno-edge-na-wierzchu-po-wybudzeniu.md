@@ -3,7 +3,7 @@ id: 13
 type: bug
 title: "Po wybudzeniu na wierzchu jest obce okno Edge zamiast ekranu głównego"
 parent: epic-daily-use
-covers: [CAP-2, CAP-4, CAP-6]
+covers: [R2, R4, R6]
 after: []
 assignee: ""
 refined: true

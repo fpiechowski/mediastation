@@ -3,7 +3,7 @@ id: 13
 type: bug
 title: "check-home-s10: Home przy zawieszonym shellu i cel Edge nie dają 16/16 na UM760"
 parent: epic-input
-covers: [CAP-3]
+covers: [R3]
 after: [12]
 refined: true
 hitl: false

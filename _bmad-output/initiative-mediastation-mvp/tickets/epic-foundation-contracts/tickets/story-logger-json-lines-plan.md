@@ -20,7 +20,7 @@ context:
 
 ## Intent
 
-**Problem:** MediaStation nie zostawia żadnego śladu na dysku; start i nieobsłużone wyjątki na UM760 giną, a kolejne epiki (checki CAP-3, CAP-9, story 4 i 5) potrzebują wspólnego logu.
+**Problem:** MediaStation nie zostawia żadnego śladu na dysku; start i nieobsłużone wyjątki na UM760 giną, a kolejne epiki (checki R3, R9, story 4 i 5) potrzebują wspólnego logu.
 
 **Approach:** Port logu w Core (`ILog`) z implementacją JSON Lines, która bierze czas z `TimeProvider`, sama wybiera dzienny plik po dacie UTC i oddaje gotową linię do portu zapisu; App/Logging dopisuje linie do `%LOCALAPPDATA%\MediaStation\logs`, a composition root loguje start, koniec i nieobsłużone wyjątki.
 

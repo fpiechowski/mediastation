@@ -3,7 +3,7 @@ id: 2
 type: bug
 title: "Handoff zawsze zostawia żywego supervisora (DW-356, DW-357)"
 parent: epic-daily-use
-covers: [CAP-12]
+covers: [R12]
 after: [1]
 refined: true
 hitl: false

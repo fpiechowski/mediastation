@@ -31,7 +31,7 @@ Ta runda wznawia retro z 2026-10-20 po ukończeniu 1.7 (Ścisła koperta i diagn
 | Dowód | Stan |
 |-------|------|
 | Epic file z Done when (5 punktów) | jest, więc kryteria są **declared** |
-| Requirements | `initiative-mediastation-mvp.md` nie ma sekcji Requirements; CAP-1/CAP-12 czytane z `spec-mediastation/spec-mediastation.md:30-33, 134-138` |
+| Requirements | `initiative-mediastation-mvp.md` nie ma sekcji Requirements; R1/R12 czytane z `initiative-mediastation-mvp.md:30-33, 134-138` |
 | Architektura | `architecture-mediastation/architecture-mediastation.md` (AD-2, AD-3, AD-11, AD-13, AD-14, AD-16) |
 | Story files | brak (entries nie były pullowane); intent w `description`/`verify` z `tickets.toml` i w blokach frozen planów |
 | Plany | 7/7, każdy z Review Triage Log; 1.6 `quick` bez findings, 1.7 `quick` z 2 findings (oba `patch`) |

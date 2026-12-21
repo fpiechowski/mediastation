@@ -2,8 +2,8 @@
 type: epic
 title: "On-screen keyboard (OSK)"
 parent: initiative-mediastation-mvp
-covers: [CAP-9]
-sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+covers: [R9]
+sources: [_bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
 companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md]
 after: []
 assignee: ""
@@ -16,11 +16,11 @@ status: done
 
 ## Description
 
-CAP-9: gdy trzeba coś wpisać w Netflixie, Plexie, UI Moonlighta albo polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem i opcjonalnie kursorem pilota, z polskimi znakami. Epika dostarcza okno nakładki OSK (albo fallback rysowany przez PageRuntime dla webu), tryb `osk` w routingu, `ShowOsk{ target }` i `HideOsk` z obsługą Action `Keyboard` w Orchestratorze, `TextSink` z dwiema drogami — `web` (CDP `Input.insertText`) i `foreground` (`SendInput` Unicode) — oraz komunikat `osk{active}` do strony.
+R9: gdy trzeba coś wpisać w Netflixie, Plexie, UI Moonlighta albo polu MediaStation, pojawia się jedna klawiatura ekranowa MediaStation, obsługiwana D-padem i opcjonalnie kursorem pilota, z polskimi znakami. Epika dostarcza okno nakładki OSK (albo fallback rysowany przez PageRuntime dla webu), tryb `osk` w routingu, `ShowOsk{ target }` i `HideOsk` z obsługą Action `Keyboard` w Orchestratorze, `TextSink` z dwiema drogami — `web` (CDP `Input.insertText`) i `foreground` (`SendInput` Unicode) — oraz komunikat `osk{active}` do strony.
 
 ## Outcome
 
-Wyszukiwanie w Netflixie (J3) przechodzi pilotem, bez wycieku wpisanego tekstu; sygnałem jest success CAP-9.
+Wyszukiwanie w Netflixie (J3) przechodzi pilotem, bez wycieku wpisanego tekstu; sygnałem jest success R9.
 
 ## Requirements
 
@@ -77,7 +77,7 @@ Okno OSK w `Shell/`, tryb `osk` w InputHub, `TextSink` (`web` w BrowserHost, `fo
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-9, Open Questions (nakładka OSK), Constraints (prywatność)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R9, Open Questions (nakładka OSK), Constraints (prywatność)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-6 (reguły drivera, „Wyjątki haków”, rozpoznanie ekranu), AD-7 (`textFocus`, `osk`), AD-8, AD-9, AD-13 („Hotfix drivera”), AD-14 („Okno adopcji”, „Komendy”, „Ślad”), AD-15, AD-16, Consistency Conventions („Zmiana AD w budowie”)
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Key Flows J3, Interaction Primitives → OSK, Pointer, Component Patterns → OSK; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md (OSK, `focus-pill`, `input-active`); mockup `ux-mediastation/mockups/key-netflix-search-osk.html`
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-6, DW-10, DW-11, DW-17, DW-22, DW-25, DW-40, DW-109, DW-110, DW-111, DW-112; od replanu 2026-11-11: DW-84, DW-86, DW-87, DW-88, DW-126, DW-146, DW-147, DW-150, DW-151, DW-152, DW-154, DW-156, DW-165, DW-187 i lista sweepu 8.11; od replanu 2026-11-13: DW-220, DW-222–DW-228
@@ -140,7 +140,7 @@ Okno OSK w `Shell/`, tryb `osk` w InputHub, `TextSink` (`web` w BrowserHost, `fo
 - Decision (2026-11-15 (auto), Sofia, remediacja po retro rundy 3, delegacja Orchestratora, ran on UM760 MEDIASTATION / F7BSI / EliteMini Series, HEAD `04f967f`): retro rundy 3 wydało werdykt maszynowy `rejected` z jednego powodu, R3-F17 (odroczone przywrócenie kursora zostawia pierwszy klik po ponownym otwarciu OSK bez bramki, 8.15 × 8.18). R3-F17 NIE jest odroczone, bo to objaw DW-265 odrzucony przez użytkownika w S27; remediacja R3-R1 to nowy wpis 20 (`bug`, `risk high`, `after` 15 i 18, `covers` R5 i R6), z niezależnym przeglądem w Notes wpisu. Wpis niesie też regułę A14 retro: łatka, która dodaje gałąź na wspólnym stanie, ma test, że reguły innych wpisów dalej działają. Done when i R-ki bez zmian (Done when 3 i R5 już obejmują zachowanie). Następny odbiór na UM760 obejmuje wpisy 14–20.
 - Decision (2026-11-15 (auto), Sofia, remediacja po odbiorze UM760 rundy 2, delegacja Orchestratora, ran on UM760 MEDIASTATION / F7BSI / EliteMini Series, HEAD `7c4f632`): druga runda odbioru (`epic-osk-um760-acceptance-2.md`) ma werdykt użytkownika „not accepted” (B11, B14, B23, B32 i zastrzeżenie DW-287). Nowe wpisy 21–25, wszystkie `hitl = false`, `refine = true`, `refined: true`, jeden tor 21 → 22 → 23 → 24 → 25 (wspólne pliki `InputPolicy`, `InputHub`, `ClipCursorGate`, Orchestrator): 8.21 DW-285 (Back pilota cofa do Home; bug, `high`; bez decyzji), 8.22 DW-288 (podgląd miniaturki w rogach okna; bug, `medium`; bez decyzji, mechanizm wybiera budowa wg „Zmiany AD w budowie”), 8.23 DW-287 (kursor nie zmienia położenia; story, `medium`; `unknown`: Winston), 8.24 DW-289 (Home nie odsuwa kursora; bug, `low`; po 23, może się skończyć „bez zmiany”), 8.25 DW-286 (przycisk Klawiatura zawsze; story, `low`; `unknown`: Sally, potem Winston). Brak nowego Refactor sweep i nowego odbioru w tym kroku.
 - Decision (2026-11-15 (auto), Sofia): DW-287 jest zmianą wymagania, nie obejściem planu 8.15: R14 przepisane (kursor nie zmienia położenia przy otwarciu ani po zamknięciu, a podgląd pod nim nie startuje). Konsekwencje: (1) R5 („kursor ograniczony do okna OSK”) i Done when 3 są z tym w napięciu i NIE są zmienione tutaj, bo to architektura (czy kursor może stać poza oknem w `osk`, jak tłumić podgląd, np. przez stronę zamiast przez położenie kursora): `Open` dla Winstona, wpis 23 ma `unknown`; (2) reguła odsuwania z 8.15/8.20 i DW-263, DW-277 mogą się zdezaktualizować; (3) 8.18/8.20 (klik poza oknem połykany, pierwszy klik po ponownym otwarciu) obowiązują dalej i są Boundaries wpisu 23; (4) następny odbiór UM760 pokazuje kursor przy otwarciu nad miniaturką.
-- Decision (2026-11-15 (auto), Sofia): DW-286 jest zmianą wymagania R8 (przycisk Klawiatura otwiera i zamyka zawsze, także bez pola i w `shell`); R8 i Done when 6 przepisane; EXPERIENCE (stan klawiatury bez pola, dokąd trafia tekst, zachowanie przy `textFocus`) zapisuje Sally, wiersz `Keyboard` bez `textFocus` w tabeli AD-8 i regułę DW-227 Winston (wpis 25, `unknown`). Spec CAP-9 (Success, `Keyboard` w `app` + `web`) może wymagać korekty przez `spec.md`, gdy EXPERIENCE i AD-8 zostaną zapisane; zgłoszone Orchestratorowi.
+- Decision (2026-11-15 (auto), Sofia): DW-286 jest zmianą wymagania R8 (przycisk Klawiatura otwiera i zamyka zawsze, także bez pola i w `shell`); R8 i Done when 6 przepisane; EXPERIENCE (stan klawiatury bez pola, dokąd trafia tekst, zachowanie przy `textFocus`) zapisuje Sally, wiersz `Keyboard` bez `textFocus` w tabeli AD-8 i regułę DW-227 Winston (wpis 25, `unknown`). Spec R9 (Success, `Keyboard` w `app` + `web`) może wymagać korekty przez `spec.md`, gdy EXPERIENCE i AD-8 zostaną zapisane; zgłoszone Orchestratorowi.
 - Decision (2026-11-15 (auto), Sofia): DW-289 zostaje osobnym wpisem 24 po 23, nie jest z nim scalony, bo 23 jest zablokowany decyzją Winstona i może zlikwidować samo odsuwanie (wtedy 24 kończy się „bez zmiany” z dowodem).
 - Open (2026-11-15 (auto), Sofia): Winston przed budową 8.23 (AD-8, AD-9, AD-6: R5 i Done when 3 wobec nowego R14; mechanizm tłumienia podglądu) i przed 8.25 (AD-8 wiersz `Keyboard` bez `textFocus`, DW-227); Sally przed 8.25 (EXPERIENCE: klawiatura bez pola). Winston przed 8.22 tylko, jeśli budowa wybierze sposób odwracający regułę „Narożniki” AD-8; Sally przed 8.22 tylko, jeśli zmienia kształt okna.
 - Resolved (2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): `Open` z Notes (2026-11-15) zamknięte: Winston zapisał AD-8 „Kursor stoi tam, gdzie go zostawiono” i „Klawiatura bez pola”, Sally EXPERIENCE; R5, R8, R14 i Done when 3 przepisane na brzmienie z AD-8 (retro R5-A1, R5-F6). Resztę stanu przejściowego 8.25 opisuje DW-299.

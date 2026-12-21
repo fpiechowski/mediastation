@@ -3,7 +3,7 @@ id: 2
 type: story
 title: "SystemEvents: wybudzenie z Modern Standby na UM760"
 parent: epic-orchestrator-lifecycle
-covers: [CAP-2]
+covers: [R2]
 after: [1]
 hitl: false
 risk: high

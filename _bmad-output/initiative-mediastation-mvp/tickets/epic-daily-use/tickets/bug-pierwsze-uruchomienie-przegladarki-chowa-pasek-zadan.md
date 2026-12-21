@@ -3,7 +3,7 @@ id: 11
 type: bug
 title: "Ponowne wejście do przeglądarki pokazuje pasek zadań Windows"
 parent: epic-daily-use
-covers: [CAP-4, CAP-7]
+covers: [R4, R7]
 after: []
 assignee: ""
 refined: true

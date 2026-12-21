@@ -3,7 +3,7 @@ type: epic
 status: done
 title: "Remote, keyboard & gamepad input"
 parent: initiative-mediastation-mvp
-covers: [CAP-3]
+covers: [R3]
 after: []
 assignee: ""
 risk: high
@@ -13,7 +13,7 @@ risk: high
 
 ## Description
 
-CAP-3: pilot G20S Pro przez dongle USB 2.4G, klawiatura i gamepad sterują MediaStation jednym zestawem Actions, kierowanych według bieżącego trybu (`shell`, `app`, `osk`), a Home działa zawsze. Epika dostarcza InputHub (własny wątek z hookiem `WH_KEYBOARD_LL`, Raw Input, XInput), mapowanie z `input.json`, w tym przycisku pilota i klawisza dla Action `Keyboard`, lokalną kopię routingu z `SetInputRouting` oraz tryb `--calibrate-input`.
+R3: pilot G20S Pro przez dongle USB 2.4G, klawiatura i gamepad sterują MediaStation jednym zestawem Actions, kierowanych według bieżącego trybu (`shell`, `app`, `osk`), a Home działa zawsze. Epika dostarcza InputHub (własny wątek z hookiem `WH_KEYBOARD_LL`, Raw Input, XInput), mapowanie z `input.json`, w tym przycisku pilota i klawisza dla Action `Keyboard`, lokalną kopię routingu z `SetInputRouting` oraz tryb `--calibrate-input`.
 
 ## Outcome
 
@@ -33,7 +33,7 @@ Każde wejście dociera do Core jako jedna Action, a Home nie zależy od wątku 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-3, Open Questions (Przycisk Klawiatura na G20S Pro, hook LL)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R3, Open Questions (Przycisk Klawiatura na G20S Pro, hook LL)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-8, AD-9 (TextSink, OSK), AD-13 (Logi), AD-14 (czas w Core)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S10
 - research — spike/spike-results.md, S10 (kody dongla, przebieg rozstrzygający); spike/win/HomeLogger.cs (referencja zachowania)

@@ -10,7 +10,7 @@ headless: true
 
 ## Epic summary
 
-Epic `epic-input` (CAP-3) delivers the input path: a pure `Core/Input` policy that turns hook, Raw Input, XInput and pointer events into one `Action` per press under the current routing row (AD-8), an `InputHub` adapter on its own thread (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, `RIDEV_INPUTSINK`, XInput polling, `WM_TIMER`, `ClipCursor`), `--calibrate-input`, the `SendKey` command with its marker, and the S10 acceptance script. All 10 tickets are finished; nothing is at `built`.
+Epic `epic-input` (R3) delivers the input path: a pure `Core/Input` policy that turns hook, Raw Input, XInput and pointer events into one `Action` per press under the current routing row (AD-8), an `InputHub` adapter on its own thread (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, `RIDEV_INPUTSINK`, XInput polling, `WM_TIMER`, `ClipCursor`), `--calibrate-input`, the `SendKey` command with its marker, and the S10 acceptance script. All 10 tickets are finished; nothing is at `built`.
 
 | Ref | Ticket | status / state | Plan baseline | Range | Notes |
 |-----|--------|----------------|---------------|-------|-------|
@@ -35,7 +35,7 @@ Epic `epic-input` (CAP-3) delivers the input path: a pure `Core/Input` policy th
 | Evidence | State |
 |----------|-------|
 | Epic file with `Done when` (5 items) | present → criteria **declared** |
-| Initiative requirements | `initiative-mediastation-mvp.md` has no Requirements section; CAP-3 read from `spec-mediastation.md:47-55`; AD context from `architecture-mediastation.md` AD-2, AD-8, AD-9, AD-13, AD-14 |
+| Initiative requirements | `initiative-mediastation-mvp.md` has no Requirements section; R3 read from `spec-mediastation.md:47-55`; AD context from `architecture-mediastation.md` AD-2, AD-8, AD-9, AD-13, AD-14 |
 | Entries | `status epic-input` rows + `tickets.toml`; every `description`/`verify` was pulled into its plan |
 | Story files | **none** (all rows `file: null`); intent lives in each plan's frozen `<intent-contract>` |
 | Plans | 10/10 with `status: done`, `baseline_revision`, `## Review Triage Log`, dated current-machine evidence, `## Plan Change Log` (written in 3.4, 3.6, 3.7, 3.9) and `## Auto Run Result` |
@@ -70,7 +70,7 @@ Epic `epic-input` (CAP-3) delivers the input path: a pure `Core/Input` policy th
 **F7 — Accepted deviations that later epics must honour.** (a) `Keyboard` is swallowed and emitted as an Action in **every** AD-8 row, including `app`+`web` without `textFocus`, where AD-8 says "inaczej nic"; the gating is delegated to the Orchestrator, which today ignores every non-Home Action (`Orchestrator.cs:220-225`). Behaviour today equals "nic", but `epic-osk` must gate on `textFocus` or a Keyboard press in a browser page will open the OSK. (b) AD-8's note "Gamepad w Moonlight jest przepuszczany w całości" (`:208`) reads as "no Actions", while the table row and the epic decision give the pad's Home combination a `home` Action in Moonlight (`InputPolicy.EmitGamepadHome` is routing-independent). XInput is never blocked, so "przepuszczany" is literally true, but the wording invites the wrong reading.
 *Disposition:* **accept as-is** (both are deliberate), record (a) as an `epic-osk` constraint and (b) as a wording fix inside A2.
 
-**F8 — Robustness: a lost key-up freezes a swallowed key for the rest of the process.** `InputPolicy.OnKey` expires a stale `_held` entry only when `!autorepeat.Swallow` (`:195-207`), because the liveness guard was written for repeatable pass-through keys (3.4). A swallowed key — Home above all — whose key-up is lost (secure desktop, UAC, Win+L, hook removal after `LowLevelHooksTimeout`, DW-6) keeps its entry forever, and every later key-down returns `Swallow: true` with no Action. A temporary probe (two tests, deleted; suite re-run 862/862 clean) confirmed it: Home down gives one `home`, no key-up, then Home down 61 s later is swallowed with **zero** Actions, while the pass-through control recovers. AD-8's own "Prevents" list names "zawieszone klawisze", and CAP-3's success says Home always works.
+**F8 — Robustness: a lost key-up freezes a swallowed key for the rest of the process.** `InputPolicy.OnKey` expires a stale `_held` entry only when `!autorepeat.Swallow` (`:195-207`), because the liveness guard was written for repeatable pass-through keys (3.4). A swallowed key — Home above all — whose key-up is lost (secure desktop, UAC, Win+L, hook removal after `LowLevelHooksTimeout`, DW-6) keeps its entry forever, and every later key-down returns `Swallow: true` with no Action. A temporary probe (two tests, deleted; suite re-run 862/862 clean) confirmed it: Home down gives one `home`, no key-up, then Home down 61 s later is swallowed with **zero** Actions, while the pass-through control recovers. AD-8's own "Prevents" list names "zawieszone klawisze", and R3's success says Home always works.
 - *Instance:* **fix now** — extend the stale-entry rule to swallowed non-repeat entries (an entry older than `MaxRepeatHoldMs` with a new key-down is treated as a fresh press), or reset policy state when the hook is re-registered; add the probe as a regression test.
 - *Upstream:* DW-6 was written as "low, no caller" and never got an owner; a liveness state machine for held keys would have made the swallowed case obvious.
 

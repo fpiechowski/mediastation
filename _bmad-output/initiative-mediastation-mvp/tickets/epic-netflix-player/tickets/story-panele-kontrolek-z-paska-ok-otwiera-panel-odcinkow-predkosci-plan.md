@@ -29,7 +29,7 @@ deferred:
 
 ## Intent
 
-**Problem:** Po 13.6 OK na przyciskach odcinków i prędkości paska nic nie robi (`none`), a z panelami pasek się nie trzyma, a panel zamknięty przez Netflixa nie oddaje ringu przyciskowi (W7). CAP-8 na `watch` wymaga, żeby pilot doszedł do każdego panelu paska.
+**Problem:** Po 13.6 OK na przyciskach odcinków i prędkości paska nic nie robi (`none`), a z panelami pasek się nie trzyma, a panel zamknięty przez Netflixa nie oddaje ringu przyciskowi (W7). R8 na `watch` wymaga, żeby pilot doszedł do każdego panelu paska.
 
 **Approach:** Kontroler panelu z 12.9 obsługuje trzy rodzaje panelu: dźwięk i napisy (`click()`), odcinki i prędkość (najechanie wskaźnikiem), każdy z własnymi pozycjami, ruchem (W3), wyborem (W4) i ringiem `inset` (W9). Pasek otwiera panel przez OK, trzyma się przy otwartym panelu (W11), przyjmuje ring po Back (W5) i po zamknięciu panelu przez Netflixa (W7). Krok 14c kontroli D-pada dostaje panel prędkości i panel odcinków (otwarcie, ruch, Back, bez wyboru pozycji).
 

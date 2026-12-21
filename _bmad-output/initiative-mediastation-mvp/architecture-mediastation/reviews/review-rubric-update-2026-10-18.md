@@ -2,7 +2,7 @@
 title: 'Review: update spine MediaStation MVP 2026-10-18 (rubric, delta)'
 target: ../architecture-mediastation.md
 decision-log: ../.memlog.md
-driver: ../../spec-mediastation/spec-mediastation.md
+driver: ../../initiative-mediastation-mvp.md
 date: 2026-10-18
 lenses: [rubric-walker]
 scope: 'AD-12 (tożsamość klucza serialu), AD-13 (wykrycie aktualizacji przeglądarki bez CDP), otwarte pytanie o pauzę wielogodzinną'
@@ -25,7 +25,7 @@ scope: 'AD-12 (tożsamość klucza serialu), AD-13 (wykrycie aktualizacji przegl
 | L1 | low | AD-13 | `BrowserVersionChanged{…}` wygląda jak Event Core, a tekst mówi „wpis w logu” | Napisać wprost, że to tylko wpis w logu, a nie Event |
 | L2 | low | AD-12 × AD-7 | Semantyka `playback.title` dla odcinka żyje tylko w AD-12, a tabela AD-7 milczy | Opis pola w rekordzie Core (trafi do JSON Schema/TS, AD-16), fixture w vitest drivera |
 | L3 | low | AD-13 | Nieokreślone: rozbieżność `Browser.getVersion` z wersją sprzed startu; „po `Failed`” bez zawężenia do web; `CdpUnavailable` a `Failed` po `cdpReconnectTimeout` | Trzy krótkie doprecyzowania w AD-13 |
-| L4 | low | poza AD | Deferred „Wikidata”, spec Open Questions i success CAP-7/CAP-11 nie odzwierciedlają rozstrzygnięć | Aktualizacja wiersza Deferred i spec (bmad-spec) |
+| L4 | low | poza AD | Deferred „Wikidata”, spec Open Questions i success R7/R11 nie odzwierciedlają rozstrzygnięć | Aktualizacja wiersza Deferred i spec (bmad-spec) |
 | L5 | low | Open questions | „Dwa warianty chowania okna” w story pomiarowej mogą obejść AD-5 (`SW_HIDE`) | Dopisać, że wariant poza AD-5 jest tylko pomiarem porównawczym |
 
 ---
@@ -45,7 +45,7 @@ scope: 'AD-12 (tożsamość klucza serialu), AD-13 (wykrycie aktualizacji przegl
 
 ## C1 (critical): `CdpUnavailable` zależy od cudzego timera
 
-**Problem.** AD-14: „Każdy timeout (Back, `Starting`, …) to `TimerElapsed`, zaplanowany przez Orchestrator”. Konwencja „Błędy”: o `Failed` decyduje Orchestrator. AD-13 każe natomiast BrowserHostowi odpowiedzieć `CdpUnavailable`, gdy port nie przyjmie połączenia „do końca timeoutu `Starting`”. BrowserHost nie zna tego timera. Story CAP-7 zrobi własny timer o tej samej długości, a story Orchestratora obsłuży `TimerElapsed(Starting)` → `Failed`. Oba odpalą się mniej więcej w tej samej chwili:
+**Problem.** AD-14: „Każdy timeout (Back, `Starting`, …) to `TimerElapsed`, zaplanowany przez Orchestrator”. Konwencja „Błędy”: o `Failed` decyduje Orchestrator. AD-13 każe natomiast BrowserHostowi odpowiedzieć `CdpUnavailable`, gdy port nie przyjmie połączenia „do końca timeoutu `Starting`”. BrowserHost nie zna tego timera. Story R7 zrobi własny timer o tej samej długości, a story Orchestratora obsłuży `TimerElapsed(Starting)` → `Failed`. Oba odpalą się mniej więcej w tej samej chwili:
 - gdy pierwszy przyjdzie `TimerElapsed`, aplikacja jest już w `Failed` z powodu „timeout startu”. Późny `CommandFailed{CdpUnavailable}` może zostać zignorowany (AD-14: stare wyniki są ignorowane), więc w logu nie ma odróżnialnego sygnału;
 - smoke dostaje losowo jeden z dwóch kodów wyjścia, więc trigger planu C (AD-1) jest niedeterministyczny.
 
@@ -74,7 +74,7 @@ AD-11 już przewiduje „pozostałe timeouty” w `settings.json`, więc AD-11 s
 >   - gdy pasuje więcej niż jeden rekord: wygrywa rekord z najwcześniejszym pierwszym zapisem (deterministycznie, bez scalania rekordów).
 > - Zaakceptowane ryzyka: duplikat przy różnych językach profilu, gdy któryś rekord nie zna `seriesId`; przypisanie faktu do innego serialu o tym samym `titleNorm`, gdy fakt albo rekord nie zna `seriesId`.
 
-Tie-break może być inny (np. ostatnio widziany), ale musi być w spine'ie, bo wynik trwale zapisuje się w `data/`. Dodatkowo do success CAP-11 w spec warto dopisać testy obu kierunków (L4).
+Tie-break może być inny (np. ostatnio widziany), ale musi być w spine'ie, bo wynik trwale zapisuje się w `data/`. Dodatkowo do success R11 w spec warto dopisać testy obu kierunków (L4).
 
 ## M1 (medium): `titleNorm` jest trwały, a normalizacja może się zmienić
 
@@ -105,7 +105,7 @@ Po `CdpUnavailable` proces przeglądarki zostaje przy życiu. Brakują trzy rzec
 
 ## M4 (medium): Binds AD-13 nie obejmuje nowych uczestników
 
-Binds: „build, deploy, środowiska, testy, logi, smoke, bezpieczeństwo”. Nowa reguła wiąże BrowserHost (odczyt wersji, `CdpUnavailable`), Orchestrator (obsługa `CommandFailed` startu) i Core (`ErrorCode`). Story filtrująca AD po Binds (np. Orchestrator) może przeoczyć AD-13. Spec CAP-7 wymienia AD-13, ale story Orchestratora go nie zobaczy.
+Binds: „build, deploy, środowiska, testy, logi, smoke, bezpieczeństwo”. Nowa reguła wiąże BrowserHost (odczyt wersji, `CdpUnavailable`), Orchestrator (obsługa `CommandFailed` startu) i Core (`ErrorCode`). Story filtrująca AD po Binds (np. Orchestrator) może przeoczyć AD-13. Spec R7 wymienia AD-13, ale story Orchestratora go nie zobaczy.
 
 **Fix:** Binds AD-13 += BrowserHost, Orchestrator, `ErrorCode` (Core). Można też dopisać do Prevents „plan C uruchomiony za późno, bo `Failed` jest nieodróżnialny”.
 
@@ -126,7 +126,7 @@ Driver implementowany według tabeli AD-7 może nie zauważyć zdania w AD-12. A
 ## L4 (low): otoczenie spoza AD
 
 - Deferred, „Mapowanie przez Wikidata”: zamiast „protokół ma, ale może być `null`” lepiej napisać „rekord AD-12 trzyma `seriesId`, uzupełniany przy późniejszym fakcie”.
-- Spec: Open Questions nadal pokazują „Wykrycie zablokowanego portu CDP” i „Stabilność klucza serialu” jako otwarte. Trzeba je zamknąć odsyłaczem do AD-13 i AD-12 (update w `bmad-spec`). Success CAP-11 powinien zawierać testy obu kierunków dopasowania z H1, a success CAP-7 rozróżnienie `CdpUnavailable` i kod wyjścia smoke.
+- Spec: Open Questions nadal pokazują „Wykrycie zablokowanego portu CDP” i „Stabilność klucza serialu” jako otwarte. Trzeba je zamknąć odsyłaczem do AD-13 i AD-12 (update w `bmad-spec`). Success R11 powinien zawierać testy obu kierunków dopasowania z H1, a success R7 rozróżnienie `CdpUnavailable` i kod wyjścia smoke.
 
 ## L5 (low): pytanie o pauzę a AD-5
 

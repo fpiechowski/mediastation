@@ -3,7 +3,7 @@ id: 1
 type: story
 title: "Tracer bullet: Orchestrator na własnym wątku publikuje snapshot do shella"
 parent: epic-orchestrator-lifecycle
-covers: [CAP-2]
+covers: [R2]
 after: [1.2, 1.3, 1.6]
 hitl: false
 risk: medium

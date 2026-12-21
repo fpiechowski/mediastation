@@ -3,7 +3,7 @@ id: 4
 type: bug
 title: "Błąd configu w okresie próbnym nie odrzuca wersji na stałe (DW-376)"
 parent: epic-daily-use
-covers: [CAP-12]
+covers: [R12]
 after: [1, 3]
 refined: true
 hitl: false

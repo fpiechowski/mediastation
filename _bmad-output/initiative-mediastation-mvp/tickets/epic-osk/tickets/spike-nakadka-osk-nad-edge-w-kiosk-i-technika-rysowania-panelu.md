@@ -22,7 +22,7 @@ Verify: Plan ma pomiary każdego punktu dla obu technik, nazwę wybranej drogi i
 ## References
 
 - parent — _bmad-output/initiative-mediastation-mvp/tickets/epic-osk/epic-osk.md
-- spec-mediastation/spec-mediastation.md, Open Questions (Nakładka OSK nad pełnoekranowym Edge)
+- initiative-mediastation-mvp.md, Open Questions (Nakładka OSK nad pełnoekranowym Edge)
 - architecture-mediastation/architecture-mediastation.md, AD-1, AD-9 (fallback), AD-15
 - deferred-work.md, DW-40, DW-11
 

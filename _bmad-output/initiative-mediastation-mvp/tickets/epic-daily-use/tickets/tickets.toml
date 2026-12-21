@@ -15,7 +15,7 @@ type = "story"
 title = "Winston: AD-17 (handoff, okres próbny po restarcie Windows, błąd configu) i AD-8 (hook zdjęty bez trzymanego klawisza, okno-duch zawieszonego shella)"
 description = "Wpis bez kodu produktu: Ticket Lead uruchamia jako etap dev sesję Winstona (`bmad-agent-architect`, `bmad-architecture` w trybie aktualizacji) w worktree wpisu, a zmiana architektury idzie do repo przez merge Epic Leada (wzór: 13.3). Winston zapisuje w `architecture-mediastation/architecture-mediastation.md` decyzje, na które czekają wpisy kodu: (1) DW-356 (AD-17): jak handoff startuje nowego supervisora, żeby przeżył koniec starego i instancji zadania Task Scheduler (`CreateProcess` z `CREATE_BREAKAWAY_FROM_JOB`, którego `Process.Start` nie ustawia, albo `Run` zadania); (2) DW-357 (AD-17): reguła `TryHandoff`, gdy nowy supervisor zginie zaraz po starcie (jak długo stary obserwuje nowego, co jest dowodem życia, cofnięcie zadania na bieżącą wersję i restart tej wersji zamiast kodu 0), także dla nowej wersji, która kończy się kodem 10 przed `RunAsync` bez logu; (3) DW-328 (AD-17): gdzie trwa okres próbny po restarcie Windows albo wylogowaniu, gdy akcja zadania ma samo `--supervise` (plik próby w data root z wersją powrotu i licznikiem porażek, kasowany przy pierwszej gotowości, albo flaga w akcji zadania, którą rollback zmienia razem z celem), i co przy nieczytelnym stanie próby; (4) DW-376 (AD-17): czy koniec dziecka z `ConfigInvalid` (6), `AlreadyRunning` (3) albo 0 w okresie próbnym jest nieudanym startem i czy wpis listy odrzuconych może zniknąć (np. przy ręcznym `--apply-version` tej wersji); (5) DW-333 (AD-8): jak watchdog wykrywa hook zdjęty przez system, gdy żaden klawisz nie jest trzymany (okresowa ponowna rejestracja bez warunku albo test żywotności ze znacznikiem `InjectionMarker`; plan wpisu 11.15 odrzucił `GetLastInputInfo`); (6) DW-31 (AD-8, AD-15): Home przy oknie-duchu `dwm` (klasa `Ghost`) nad zawieszonym shellem. Winston waży dwie przyczyny z planu S10 (`tickets/epic-input/tickets/bug-check-home-s10-home-przy-zawieszonym-shellu-i-cel-edge-nie-d-plan.md`, diagnoza): (a) hook nie dostaje klawiszy, gdy duch procesu `dwm` ma foreground (brak `keyEnter` przy `MS_INPUT_TRACE=1`, także w przebiegach z fizycznym pilotem; możliwe UIPI), (b) bramka foreground uznaje ducha za obce okno (`ManagedForegroundProbe.IsManaged` zna tylko hwnd i pid). Opcje do decyzji: `DisableProcessWindowsGhosting` przy starcie procesu (duch nie powstaje, foreground zostaje na oknie shella), duch nad zawieszonym oknem zarządzanym jako okno zarządzane w bramce, albo inna droga z AD-8. Wpis 10 buduje decyzję. Każda decyzja ma datę, `(auto)`, odnośnik do wpisu rejestru i nazwę wpisu tej epiki, który ją buduje: (1) i (2) wpis 2, (3) wpis 3, (4) wpis 4, (5) wpis 6, (6) wpis 10. Gdy decyzja zmienia zakres wpisu kodu, Winston pisze to pod `Open` w handoffie, a Epic Lead uruchamia Sofię do przeglądu tego wpisu."
 verify = "Diff wpisu zmienia tylko `architecture-mediastation/` i `deferred-work.md` (linie `Update`). AD-17 ma decyzje punktów (1)–(4), AD-8 (i AD-15, gdy trzeba) punktów (5) i (6), każda z datą, `(auto)` i numerem DW; zdanie „Restart Windows w okresie próbnym gubi `--rollback-to` (DW-328)” jest zastąpione regułą. Sprawdzenie `bmad-architecture` w trybie walidacji bez sprzeczności z EXPERIENCE i z innymi AD. Etap verification: nie dotyczy (wpis bez kodu), z tym powodem w planie. Każdy z DW-328, DW-333, DW-356, DW-357, DW-376 i DW-31 dostaje `Update` z decyzją; `status: done` daje dopiero wpis kodu."
-covers = ["CAP-12", "CAP-3"]
+covers = ["R12", "R3"]
 after = []
 hitl = false
 risk = "medium"
@@ -27,7 +27,7 @@ type = "bug"
 title = "Handoff zawsze zostawia żywego supervisora (DW-356, DW-357)"
 description = "DW-356, DW-357 (severity medium). Dziś `SupervisorHandoffPlatform.StartSupervisor` (`src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs:76-101`) startuje nowego supervisora przez `Process.Start` bez breakaway z joba zadania, więc nowy może zginąć razem z instancją zadania (DW-356). `SupervisorRun.TryHandoff` (`src/MediaStation.Core/Supervise/SupervisorRun.cs:512-555`) zwraca sukces, gdy `StartSupervisor` da pid, a cofa zadanie tylko przy wyjątku, więc śmierć nowego supervisora zaraz po starcie zostawia zadanie na nowej wersji bez nadzorcy, a stary kończy się kodem 0 (DW-357; także nowa wersja, która kończy się kodem 10 przed `RunAsync`, `CompositionRoot.cs:93-99`). Wpis buduje decyzje (1) i (2) wpisu 1 z AD-17: start nowego supervisora, który przeżywa koniec starego, i obserwację nowego w `TryHandoff` z cofnięciem zadania na bieżącą wersję i restartem tej wersji przy wczesnej śmierci. Udany handoff, rollback po 3 nieudanych startach i adopcja żywych aplikacji się nie zmieniają."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowymi testami, które padają na kodzie przed poprawką: w `SupervisorRunTests` (fałszywy `FakeHandoff` i `FakeTimeProvider`) nowy supervisor, który kończy się w oknie obserwacji z AD-17, daje cofnięcie zadania na bieżącą wersję, wpis `superviseHandoffFailed` z nowym powodem i restart bieżącej wersji, bez kodu 0 starego supervisora; nowy supervisor żywy po oknie daje dzisiejszy udany handoff. W `SupervisorHandoffPlatformTests` dane startu nowego supervisora mają sposób startu z decyzji (1) wpisu 1 (np. flaga breakaway). Gdy wpis zmienia `tools/check-supervise.ps1`: jego `-SelfTest` w 5.1 i 7 oraz `tools/run-all-check-selftests.ps1` i kontrole modułu z merge_checks, każdy kod 0. Bieg H `tools/check-supervise.ps1` i prawdziwa aktualizacja z wydania: `not-applicable`, powód `live checks off`; idą do odbioru na UM760. DW-356 i DW-357 dostają `status: done`."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = [1]
 hitl = false
 risk = "high"
@@ -39,7 +39,7 @@ type = "bug"
 title = "Restart Windows albo wylogowanie w okresie próbnym nie gubi drogi powrotu (DW-328)"
 description = "DW-328 (severity low, skutek dla Elizy duży: zła wersja restartuje się bez końca). Okres próbny ma dziś tylko supervisor z flagą `--rollback-to` (`RollbackPolicy.cs:26-83`, `CompositionRoot.cs:131-135`), a akcja zadania ma samo `--supervise`, więc restart Windows albo wylogowanie między handoffem a pierwszą gotowością daje supervisora bez okresu próbnego. Wpis buduje decyzję (3) wpisu 1 z AD-17: stan próby, który przeżywa restart (wersja powrotu i licznik nieudanych startów), czytany przez supervisora z zadania, kasowany przy pierwszej gotowości, z regułą dla stanu nieczytelnego. Po restarcie w okresie próbnym trzeci nieudany start daje rollback jak dziś."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowymi testami w `RollbackPolicyTests` i `SupervisorRunTests` (fałszywe `FakeLauncher`, `FakeFolders`, `FakeRejected`, `FakeTimeProvider`), które padają na kodzie przed poprawką: supervisor startowany z samym `--supervise` przy zapisanym stanie próby kontynuuje okres próbny z tym samym licznikiem i po trzecim nieudanym starcie robi rollback do wersji powrotu; pierwsza gotowość kończy okres próbny i usuwa stan próby; stan nieczytelny daje zachowanie z AD-17 i wpis w logu; supervisor bez stanu próby działa jak dziś. Restart Windows na UM760 w okresie próbnym: `not-applicable`, powód `live checks off`; idzie do odbioru na UM760. DW-328 dostaje `status: done`."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = [1, 2]
 hitl = false
 risk = "medium"
@@ -51,7 +51,7 @@ type = "bug"
 title = "Błąd configu w okresie próbnym nie odrzuca wersji na stałe (DW-376)"
 description = "DW-376 (severity medium). W okresie próbnym każdy koniec dziecka bez gotowości jest nieudanym startem, także kod 0, `AlreadyRunning` (3) i `ConfigInvalid` (6) (`SupervisorRun.cs:194-200`), a `Reject` (`:491-505`) jest jedynym zapisem `rejected-versions.json` i nic nie usuwa wpisu. Ręczne N+1 przy złym configu (np. zły `update.repo`) daje więc rollback i trwały wpis, a Updater już nigdy nie zaoferuje N+1. Wpis buduje decyzję (4) wpisu 1 z AD-17 (które kody wyjścia liczą się jako nieudany start i kiedy wpis listy odrzuconych znika)."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowymi testami w `SupervisorRunTests` i `RejectedVersionsTests`, które padają na kodzie przed poprawką: koniec dziecka z kodem wskazanym w AD-17 (co najmniej `ConfigInvalid`) w okresie próbnym nie zapisuje wersji do listy odrzuconych i daje zachowanie z AD-17; wersja, która nie startuje z innego powodu, dalej trafia na listę po 3 nieudanych startach; usunięcie wpisu z listy działa według reguły AD-17. Test Updatera albo Orchestratora pokazuje, że wersja usunięta z listy jest znów oferowana. Żywe N+1 przy złym configu: `not-applicable`, powód `live checks off`. DW-376 dostaje `status: done`."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = [1, 3]
 hitl = false
 risk = "medium"
@@ -63,7 +63,7 @@ type = "bug"
 title = "OK na przycisku aktualizacji w trakcie dobowego sprawdzenia pobiera nową wersję (DW-380)"
 description = "DW-380 (severity low). Sprawdzenie i pobranie mają w Updaterze jedną bramkę `_busy` (`src/MediaStation.App/Update/Updater.cs:161-163`), więc `DownloadUpdate` w trakcie dobowego sprawdzenia (do 30 s) kończy się `CommandFailed{UpdateDownloadFailed}` z powodem `busy` (`:112-115`), a Home pokazuje „Nie udało się pobrać…” (`Orchestrator.Update.cs:123-139`). EXPERIENCE (Przycisk aktualizacji) i Done when 7 epic-deploy-resilience mówią: jedno OK kończy się nową wersją. Decision (2026-11-29 (auto), Sofia): pobranie ma pierwszeństwo przed sprawdzeniem; sposób (pobranie przerywa trwające sprawdzenie albo osobne bramki) wybiera plan. Dwa pobrania naraz dalej są odrzucane jak dziś. Bez zmiany EXPERIENCE i AD-17."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowym testem w `UpdaterTests` (fałszywy `FakeTransport`), który pada na kodzie przed poprawką: `DownloadUpdate` w trakcie sprawdzenia kończy się `UpdateStaged`, bez `CommandFailed` z powodem `busy`; istniejące testy `A_check_while_a_download_runs_is_skipped_as_busy` i `A_second_download_while_one_runs_is_refused_as_busy` przechodzą. Test w `OrchestratorUpdateTests` pokazuje fazę `downloading` → `applying` po takim OK. Żywe OK na UM760: `not-applicable`, powód `live checks off`. DW-380 dostaje `status: done`."
-covers = ["CAP-12", "CAP-6"]
+covers = ["R12", "R6"]
 after = []
 hitl = false
 risk = "low"
@@ -75,7 +75,7 @@ type = "bug"
 title = "Po awarii następny start odcisza proces, którego sesja zniknęła z miksera przy żywym procesie (DW-321)"
 description = "DW-321 (severity medium). `AudioRouterEngine.MutedPids` (`src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs:175`) liczy pidy dziennika `audio-muted.json` z `_assigned`, a `Apply` (`:412-415`) usuwa z `_assigned` sesję, której nie ma w wyliczeniu. Gdy sesja wyciszonego procesu zniknie z miksera, a proces żyje, pid wypada z dziennika i awaria w tym stanie nie zostawia wpisu do sprzątania. AD-5 („dziennik wyciszeń”) mówi, że wpis dziennika znika przy odciszeniu, a kod usuwa go już przy końcu sesji, więc to bug kodu, nie zmiana AD. Wpis dziennika trwa do odciszenia albo końca reguły (AD-5). Wpis procesu, który już nie żyje, zostaje do sprzątania przy następnym starcie, bo `ClearStaleMutes` daje wtedy `audioStaleMuteUnrecoverable {exe}`, sygnał, że Windows pamięta wyciszenie per exe. Czy Windows zapamiętuje wyciszenie per exe w chwili znikania sesji, nie jest zmierzone na żywo; poprawka jest bezpieczna w obu przypadkach, bo sprzątanie odcisza tylko żywe procesy spoza reguł."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi. Test `AudioRouterEngineTests.A_session_that_ends_while_muted_leaves_the_journal_at_the_next_scan` (`AudioRouterEngineTests.Journal.cs:129`) jest zastąpiony testem, że sesja znikająca przy żywym procesie zostawia pid w dzienniku; nowe testy (fałszywe `FakeBackend`, `FakeJournalStore`, `FakeIdentities`): pid wypada z dziennika przy odciszeniu i przy końcu reguły, a pid procesu, który zakończył się wyciszony, zostaje do sprzątania; `ClearStaleMutes` po symulowanej awarii odcisza taki żywy proces. Każdy nowy test pada na kodzie przed poprawką. Prawdziwa awaria przy wyciszonym Edge albo Moonlighcie: `not-applicable`, powód `live checks off`. DW-321 dostaje `status: done`."
-covers = ["CAP-5"]
+covers = ["R5"]
 after = []
 hitl = false
 risk = "medium"
@@ -87,7 +87,7 @@ type = "bug"
 title = "Home działa przy zawieszonym shellu i oknie-duchu dwm"
 description = "DW-31 (severity medium), bilet 10 z backlogu (przeniesiony 2026-11-29). Pełne kryteria: plik biletu. Wpis buduje decyzję (6) wpisu 1 z AD-8."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi z testami z kryterium 3 biletu; przy zmianie `tools/check-home-s10.ps1` jej `-SelfTest` w 5.1 i 7 kod 0 (merge_checks). Żywy przebieg S10 i prawdziwy pilot: `not-applicable`, powód `live checks off`. DW-31 dostaje `status: done`. Pełne kryteria: plik biletu."
-covers = ["CAP-3", "CAP-4"]
+covers = ["R3", "R4"]
 after = [1]
 hitl = false
 risk = "medium"
@@ -99,7 +99,7 @@ type = "bug"
 title = "Watchdog wykrywa hook klawiatury zdjęty przez system, gdy żaden klawisz nie jest trzymany (DW-333)"
 description = "DW-333 (severity low, skutek: pilot bez Actions do końca procesu). `HookWatchdog.Tick` (`src/MediaStation.App/Platform/Input/HookWatchdog.cs:57-73`) widzi tylko ciche trzymanie (wpis klawiatury bez zdarzenia hooka dłużej niż `HookSilenceMs` = 3 s). System zdejmuje hook LL po przekroczeniu `LowLevelHooksTimeout`; gdy wtedy żaden klawisz nie jest trzymany, hook zostaje martwy. Wpis buduje decyzję (5) wpisu 1 z AD-8 (okresowa ponowna rejestracja albo test żywotności ze znacznikiem `InjectionMarker`). `ReinstallHooks` (`InputHub.cs:262-301`: nowy hook przed usunięciem starego) zostaje jedyną drogą ponownej rejestracji; ciche trzymanie działa jak dziś. Decision (2026-11-29 (auto), Epic lead, za planem 14.6): AD-8 po wpisie 14.1 mówi, że udane odświeżenie nie pisze wpisu (wpis co 10 s to szum), więc `verify` „wpis `inputHookReregistered` z nowym powodem” nie obowiązuje przy sukcesie; dowód odświeżenia to licznik rejestracji w `HookWatchdogTests`. Test żywotności ze znacznikiem nie dotyczy (AD-8 wybrał odświeżenie)."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowymi testami w `HookWatchdogTests` (`Rig` z `FakeTimeProvider`), które padają na kodzie przed poprawką: hook zdjęty bez trzymanego klawisza jest ponownie rejestrowany najpóźniej po czasie z AD-8, z wpisem `inputHookReregistered` z nowym powodem; ciche trzymanie daje dzisiejszy powód `silentHold`; ponowna rejestracja nie gubi stanu wejścia inaczej niż dziś. Gdy decyzja to test żywotności: test, że wstrzyknięcie ze znacznikiem nie daje Action ani wpisu `keyEnter`. Żywy hook zdjęty przez system: `not-applicable`, powód `live checks off`. DW-333 dostaje `status: done`."
-covers = ["CAP-3"]
+covers = ["R3"]
 after = [1, 10]
 hitl = false
 risk = "medium"
@@ -111,7 +111,7 @@ type = "bug"
 title = "Po wybudzeniu na wierzchu jest obce okno Edge zamiast ekranu głównego"
 description = "Bilet 24 z backlogu (przeniesiony 2026-11-29). Pełne kryteria: plik biletu. Bez wpisu rejestru."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi z nowym testem, który pada na kodzie przed poprawką: wybudzenie w trybie `shell` bez aplikacji na pierwszym planie daje `ShowShell` (`OrchestratorStartupTests`, zmiana testów, które dziś przypinają brak `ShowShell`); test sekwencji wybudzenie → `ForegroundChanged` obcego okna → Home z pilota → `ShowShell` zostaje jako test regresji (Home w trybie `shell` już dziś wysyła `ShowShell`). Cykle uśpienia na UM760 i prawdziwy pilot: `not-applicable`, powód `live checks off`. Pełne kryteria: plik biletu."
-covers = ["CAP-2", "CAP-4", "CAP-6"]
+covers = ["R2", "R4", "R6"]
 after = []
 hitl = false
 risk = "medium"
@@ -122,7 +122,7 @@ type = "bug"
 title = "Ponowne wejście do przeglądarki pokazuje pasek zadań Windows"
 description = "Bilet 18 z backlogu (przeniesiony 2026-11-29). Pełne kryteria: plik biletu. Bez wpisu rejestru."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi z testem sekwencji pierwsze uruchomienie → Home → ponowne wejście na fałszywym API okien (kryterium 3 biletu). Wygląd paska zadań na UM760: `not-applicable`, powód `live checks off`. Pełne kryteria: plik biletu."
-covers = ["CAP-4", "CAP-7"]
+covers = ["R4", "R7"]
 after = []
 hitl = false
 risk = "medium"
@@ -133,7 +133,7 @@ type = "story"
 title = "Po wyłączeniu i włączeniu TV albo zmianie rozdzielczości otwarta OSK i shell pokrywają ekran shella, a log zapisuje nowy ekran (DW-40)"
 description = "DW-40: kiosk i OSK nie są sprawdzone po wyłączeniu TV ani po zmianie rozdzielczości. Dziś w `src` nic nie obsługuje zmiany ekranu (`WM_DISPLAYCHANGE`, `SystemEvents.DisplaySettingsChanged`). Shell jest `WindowState=Maximized`, więc WPF go maksymalizuje; okno przeglądarki trzyma `--kiosk`, a odbiór epic-browserhost na monitorze (2026-10-30, S22–S30) pokazał okno na cały ekran po zmianie rozdzielczości i po wyłączeniu monitora. OSK liczy położenie przy każdym pokazaniu (`OskWindow.Reposition`, `OskWindow.xaml.cs:107-141`, monitor shella z `Win32MonitorLookup`), ale otwarta klawiatura się nie przesuwa. Wpis daje: (1) źródło zdarzenia zmiany ekranu za interfejsem (adapter `SystemEvents.DisplaySettingsChanged` w App, fałszywe źródło w testach); (2) przy zmianie ekranu otwarta OSK przelicza położenie na monitorze shella; (3) wpis logu `displayChanged` z granicami monitora shella, okna shella i okna aplikacji na pierwszym planie, żeby odbiór na UM760 sprawdził pokrycie ekranu z logu. Zachowanie okna przeglądarki zostaje przy `--kiosk`; gdy log w odbiorze pokaże okno, które nie pokrywa ekranu, to nowy wpis. Bez nowej kontroli na żywo: kontrole na żywo są wyłączone."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, z nowymi testami bez prawdziwych okien: w `OskPlacementTests` położenie OSK dla monitora shella przed i po zmianie (3840×2160 przy 200 % → 1920×1080 przy 100 % i z powrotem) jest w granicach nowego monitora; test z fałszywym źródłem zmiany ekranu pokazuje, że otwarta OSK dostaje nowe położenie, a zamknięta nie dostaje nic; test wpisu `displayChanged` sprawdza pola granic. Testy z trait `Desktop` (`OskWindowPlacementTests`): nie uruchamiane, powód `live checks off`. Prawdziwe TV na HDMI wyłączone i włączone przy Netfliksie i przy otwartej OSK: `not-applicable`, powód `live checks off`; idzie do odbioru na UM760. DW-40 dostaje `status: done` albo `Update` z tym, co zostaje dla odbioru."
-covers = ["CAP-4", "CAP-9"]
+covers = ["R4", "R9"]
 after = []
 hitl = false
 risk = "medium"
@@ -145,7 +145,7 @@ type = "bug"
 title = "Kropka na zakładce jest zbyt ściśnięta poziomo"
 description = "Bilet 19 z backlogu (przeniesiony 2026-11-29). Pełne kryteria: plik biletu. Bez wpisu rejestru. Decision (2026-11-29 (auto), Epic lead, po `blocked` planu 14.12): 24 px nie mieści się w tokenach DESIGN.md (`tab-running-dot.right: 14px`, `tab.padding: 0 32px`; halo 20 px). Jak przy 14.1 (Winston w architekturze) i 13.2 (Sally w EXPERIENCE), Sally (`bmad-agent-ux-designer`) zmienia geometrię w DESIGN.md w worktree tego wpisu, a zmiana idzie na `master` przez merge Epic leada; żadna inna epika nie czyta teraz UX. Zalecana opcja (a) planu: padding zakładki `0 68px 0 32px` dla każdej zakładki i `right: 28px`. Gdy rząd zakładek nie mieści się na ekranie 1920×1080, Sally wybiera inną geometrię albo kończy `blocked`; kryterium 24 px zostaje. Kryterium 4 liścia („bez zmiany tokenu”) jest nieaktualne."
 verify = "W `web/`: `npm run contracts`, `npm run typecheck` i `npm test` przechodzą z testem geometrii kropki z kryterium 3 biletu (merge_checks). Wygląd na TV: `not-applicable`, powód `live checks off`. Pełne kryteria: plik biletu."
-covers = ["CAP-6"]
+covers = ["R6"]
 after = []
 hitl = false
 risk = "low"
@@ -156,7 +156,7 @@ type = "story"
 title = "Refactor sweep"
 description = "Tylko sprzątanie, bez zmiany zachowania. Zakres ustala start wpisu z planów i znalezisk przeglądów, które ta epika odłożyła. Zakres wypchnięty z innego wpisu to nowy wpis, nie sweep."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, a przy zmianie `web/` albo `tools/` kontrole scalenia z `_bmad/custom/fp-lead-core.toml`, każda kod 0. Diff nie zmienia zachowania (testy bez zmian asercji poza przeniesieniem). Każdy wpis rejestru z `owner: epic-daily-use`, który sweep zamyka, dostaje `status: done`."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13]
 hitl = false
 risk = "low"
@@ -167,7 +167,7 @@ type = "bug"
 title = "Restart Windows albo wylogowanie w okresie próbnym nie liczy się jako nieudany start (SessionEnding)"
 description = "Remediacja po retro epic-daily-use (2026-11-29 (auto), Sofia; B1). `src/` nie obsługuje końca sesji Windows (`SessionEnding`, `WM_QUERYENDSESSION`), a 14.3 zapisuje koniec dziecka bez gotowości w okresie próbnym jako nieudany start w `probation.json` (`SupervisorRun.cs:276-287`, `:583-592`). Scenariusz: wersja B ma 2 nieudane starty, Eliza restartuje Windows w czasie startu 3, licznik dochodzi do 3, rollback i odrzucenie B następują w czasie zamykania sesji. To osłabia cel DW-328 (Done when 1). Wpis daje: supervisor wykrywa koniec sesji i wtedy nie woła `OnFailedStart` ani `TryRollbackAsync`, nie restartuje dziecka i nie zmienia licznika w pliku próby; plik próby zostaje, więc po restarcie okres próbny wznawia się (`superviseProbationResumed`). Decision (2026-11-29 (auto), Sofia): sposób wykrycia (zdarzenie `SystemEvents.SessionEnding` w procesie supervisora albo ukryte okno z `WM_QUERYENDSESSION`, kolejność zakończenia dziecka i supervisora przez Windows) to nowa reguła AD-17, więc Ticket Lead uruchamia najpierw sesję Winstona (`bmad-agent-architect`, `bmad-architecture` w trybie aktualizacji) w worktree wpisu, jak 14.1 i 14.12. Zmiana architektury idzie na `master` przez merge Epic Leada; żadna inna epika nie czyta teraz architektury. Gdy Winston stwierdzi, że AD-17 już wystarcza, zapisuje to w planie i kod idzie bez zmiany architektury. Udany handoff, rollback po 3 nieudanych startach z innym powodem i adopcja żywych aplikacji się nie zmieniają."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, raz, z nowymi testami w `SupervisorRun*Tests` z fałszywymi portami (fałszywe źródło końca sesji, `FakeTimeProvider`, fałszywy plik próby, fałszywe dziecko). Test ma dawać czerwoną asercję na kodzie przed poprawką, nie sam błąd kompilacji (retro D6): gdy test wymaga nowego portu, na bazie wstawia się minimalną atrapę portu, żeby test się kompilował i padał na asercji licznika (`failedStarts` w pliku próby rośnie na starej logice). Przypadki: (1) dziecko kończy się bez gotowości po sygnale końca sesji, a licznik w pliku próby i rollback zostają bez zmian i dziecko nie jest restartowane; (2) to samo bez sygnału końca sesji daje nieudany start jak dziś (3 starty → rollback i odrzucenie); (3) sygnał końca sesji po gotowości nie zmienia niczego. W przebiegu zapisz nazwy testów czerwonych na bazie. Restart Windows i wylogowanie na UM760: `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760 (punkt 2 listy). Gdy wpis zmienia AD-17, Winston dopisuje regułę z datą i `(auto)`, a `bmad-architecture` w trybie walidacji nie widzi sprzeczności."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = []
 hitl = false
 risk = "medium"
@@ -179,7 +179,7 @@ type = "bug"
 title = "Zmiana configu w okresie próbnym jest wykrywana także dla pliku skopiowanego ze starszą datą zapisu"
 description = "Remediacja po retro epic-daily-use (2026-11-29 (auto), Sofia; B3). `ConfigFolderStamp` (`src/MediaStation.App/Supervise/VersionFolderStore.cs:146-163`) czyta tylko `LastWriteTimeUtc`. Plik configu skopiowany z Explorera albo z pendrive'a zachowuje starszy `LastWriteTime`, więc wpis `configErrors` nie znika po prawdziwej naprawie, a skutek DW-376 wraca (wersja zostaje zablokowana mimo poprawionego configu). Decision (2026-11-29 (auto), Sofia): rekomendacja retro (RM2) to `max(LastWriteTimeUtc, CreationTimeUtc)` pliku, bo kopia z innego nośnika ma nowy `CreationTime`; skrót treści `config\\*.json` jest drugą opcją, droższą (odczyt wszystkich plików przy każdym starcie). Wybór ostateczny zostaje w planie, jeśli test pokaże przypadek, którego `max` nie łapie (np. zamiana pliku na starszy z zachowaniem obu dat). Wpis nie zmienia AD-17: reguła „zmiana configu czyści wpis” jest ta sama, zmienia się tylko jej czujnik. Dotyka tego samego modułu co 14.4, ale innego pliku niż wpis 14.14, więc bez `after`; Epic Lead buduje je po kolei, 14.14 pierwszy."
 verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, raz, z nowym testem, który pada na kodzie przed poprawką na asercji (nie na kompilacji): plik configu o starym `LastWriteTime` i nowym `CreationTime` (kopia z innego komputera) zmienia stempel, więc wpis `configErrors` jest czyszczony; plik bez zmiany daje ten sam stempel. Istniejące testy `RejectedVersions` i `SupervisorRunConfigErrorsTests` przechodzą bez zmiany asercji. Kopia configu z innego komputera na UM760: `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760 (punkt 3 listy)."
-covers = ["CAP-12"]
+covers = ["R12"]
 after = []
 hitl = false
 risk = "low"

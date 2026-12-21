@@ -14,7 +14,7 @@ covers = ["R11"]
 after = ["6.1"]
 hitl = false
 risk = "high"
-references = ["spec-mediastation/spec-mediastation.md, Open Questions (Nakładka OSK nad pełnoekranowym Edge)", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-9 (fallback), AD-15", "deferred-work.md, DW-40, DW-11"]
+references = ["initiative-mediastation-mvp.md, Open Questions (Nakładka OSK nad pełnoekranowym Edge)", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-9 (fallback), AD-15", "deferred-work.md, DW-40, DW-11"]
 
 [[entry]]
 id = 2
@@ -158,7 +158,7 @@ covers = ["R7"]
 after = [11]
 hitl = false
 risk = "high"
-references = ["tickets/epic-osk/epic-osk-retrospective.md, F25, Action items → R1", "architecture-mediastation/architecture-mediastation.md, AD-9, AD-13, Consistency Conventions („Zmiana AD w budowie”)", "spec-mediastation/spec-mediastation.md, Constraints (prywatność)"]
+references = ["tickets/epic-osk/epic-osk-retrospective.md, F25, Action items → R1", "architecture-mediastation/architecture-mediastation.md, AD-9, AD-13, Consistency Conventions („Zmiana AD w budowie”)", "initiative-mediastation-mvp.md, Constraints (prywatność)"]
 
 # Remediacja odbioru UM760 (werdykt not accepted, 2026-11-14): 2026-11-15 (auto), Sofia, wpisy 14–19.
 

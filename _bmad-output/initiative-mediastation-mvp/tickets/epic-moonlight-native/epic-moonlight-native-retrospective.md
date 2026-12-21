@@ -12,7 +12,7 @@ Retro bez nadzoru (`-H`), ran on UM760 (`MEDIASTATION`, płyta `F7BSI`, model `E
 
 ## Podsumowanie epiki
 
-- **Epika:** `_bmad-output/initiative-mediastation-mvp/tickets/epic-moonlight-native`, CAP-10 (z CAP-5 i CAP-9). Kryteria to Done when 1–5 z pliku epiki (`E:21-27`). Sekcji Requirements nie ma, co zapisuje decyzja inception (`E:50`).
+- **Epika:** `_bmad-output/initiative-mediastation-mvp/tickets/epic-moonlight-native`, R10 (z R5 i R9). Kryteria to Done when 1–5 z pliku epiki (`E:21-27`). Sekcji Requirements nie ma, co zapisuje decyzja inception (`E:50`).
 - **Wpisy:** 13 z 13 w stanie `done` (`tickets.py status`). `pending_tickets` jest puste, żaden wpis nie stoi na `built`, wszystkie mają `hitl = false`. Wpis 10.13 dodała Sofia w trakcie budowy (DW-309, `E:60`, `b32fbc0`).
 - **Kolejność budowy i scalenia** (handoff Build leada, sesja `7e197266`): 10.1 `8ba451a`, 10.2 `1663f1e`, 10.3 `388f589`, 10.4 `14efc6d`, 10.5 `927f972`, 10.6 `2f5d924`, 10.7 `7923629`, 10.8 `a1d44ca`, 10.9 `c8992a5`, 10.10 `e19989f`, 10.11 `6417eb5`, 10.13 `59a29d8`, 10.12 `b440d3d`.
 - **E2E:** wszystkie werdykty `pass`. Liczba podejść E2E: 10.5 miało 4, 10.9, 10.10 i 10.11 po 3, 10.3, 10.4, 10.6 i 10.7 po 2, reszta po 1.
@@ -298,7 +298,7 @@ Decyzja użytkownika z 2026-11-24: ta epika nie ma osobnego odbioru, a te pozycj
    - Home nad Netflixem z `minimizeNoActivate`.
    - Home w trybie shell przy dwóch aplikacjach w tle (F6).
    - Procedura: `T:60` (lista Winstona #2) i AD-5 „Nie zmierzone” (`4ba52ad`).
-6. **Słyszalność (Done when 4, CAP-5).**
+6. **Słyszalność (Done when 4, R5).**
    - Na ucho, po przełączeniach Netflix ↔ Moonlight kafelkami i Home: słychać tylko aplikację na pierwszym planie.
    - Nowa sesja audio przy zmianie odcinka Netflixa (`P10.11:142`).
 7. **Adopcja po restarcie (Done when 4).**

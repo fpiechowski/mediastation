@@ -125,7 +125,7 @@ Status: built. Maszyna: ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series
 **Zmiana:** wynik pełnego pomiaru pauzy z wpisu 1 jest odczytany i zapisany (tabela wariantów wyżej), zadanie `MediaStation-PauseMeasure` usunięte, a pytanie otwarte zamknięte w spec i w architekturze. Wynik jest zgodny z AD-5: pauza trzymała 240 i 252 min bez zmiany pozycji i bez ekranu błędu, a wznowienie `video.play()` przeszło bez błędu DRM. Nie ma więc change'u do `bmad-architecture` (Done when 4). Pomiar nie pokazał nowych ekranów błędu, więc nie ma nowych fixture'ów i driver się nie zmienia; ta część ticketu nie dotyczy.
 
 **Pliki:**
-- `spec-mediastation/spec-mediastation.md` -- Open Questions: pauza wielogodzinna rozstrzygnięta, z granicami pomiaru.
+- `initiative-mediastation-mvp.md` -- Open Questions: pauza wielogodzinna rozstrzygnięta, z granicami pomiaru.
 - `spec-mediastation/.memlog.md` -- wpis `event` o rozstrzygnięciu, `updated`.
 - `architecture-mediastation/architecture-mediastation.md` -- AD-5: punkt „Pauza wielogodzinna” z dowodem i granicami; „Otwarte pytania”: pozycja rozstrzygnięta; `updated: '2026-11-05'`.
 - `architecture-mediastation/.memlog.md` -- wpis `event` z wynikiem, wpis o aktualizacji spine'u, `updated`.

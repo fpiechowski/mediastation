@@ -3,7 +3,7 @@ id: 10
 type: bug
 title: "Home działa przy zawieszonym shellu i oknie-duchu dwm"
 parent: epic-daily-use
-covers: [CAP-3, CAP-4]
+covers: [R3, R4]
 after: [1]
 assignee: ""
 refined: true

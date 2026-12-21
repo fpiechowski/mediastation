@@ -3,7 +3,7 @@ id: 9
 type: story
 title: "Refactor sweep"
 parent: epic-orchestrator-lifecycle
-covers: [CAP-2]
+covers: [R2]
 after: [1, 2, 3, 10, 4, 5, 11, 6, 7, 8]
 hitl: false
 risk: low

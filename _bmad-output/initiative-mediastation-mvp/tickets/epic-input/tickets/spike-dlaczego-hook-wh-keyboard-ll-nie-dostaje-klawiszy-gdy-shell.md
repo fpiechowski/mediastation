@@ -3,7 +3,7 @@ id: 11
 type: spike
 title: "Dlaczego hook WH_KEYBOARD_LL nie dostaje klawiszy, gdy shell MediaStation jest na wierzchu na UM760?"
 parent: epic-input
-covers: [CAP-3]
+covers: [R3]
 after: []
 refined: true
 hitl: true

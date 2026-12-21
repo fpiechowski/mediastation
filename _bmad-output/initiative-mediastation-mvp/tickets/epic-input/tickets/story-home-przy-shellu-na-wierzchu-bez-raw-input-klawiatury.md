@@ -3,7 +3,7 @@ id: 12
 type: story
 title: "Home przy shellu na wierzchu bez Raw Input klawiatury"
 parent: epic-input
-covers: [CAP-3]
+covers: [R3]
 after: [11]
 refined: true
 hitl: false

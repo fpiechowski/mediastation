@@ -126,7 +126,7 @@ Nie uruchomiłem aplikacji ani żadnej kontroli na żywo: kontrole na żywo są 
 
 | Pozycja (właściciel) | Wylądowała? | Dowód |
 |---|---|---|
-| R1 `covers` CAP-9 epiki 13 i właściciele 20 wpisów rejestru (Sofia) | tak | `tickets.toml` inicjatywy: `epic-netflix-player` `covers = ["CAP-8", "CAP-9"]`; epiki 10/11/13 zamknięte (`a904e2ae`) |
+| R1 `covers` R9 epiki 13 i właściciele 20 wpisów rejestru (Sofia) | tak | `tickets.toml` inicjatywy: `epic-netflix-player` `covers = ["R8", "R9"]`; epiki 10/11/13 zamknięte (`a904e2ae`) |
 | R2 AD-7 brzmienie `ringRecovered`, AD-13/AD-17 zdanie o wydaniu Core (Winston) | brak dowodu | jedyna zmiana architektury w zakresie to `6ccfd248` (AD-17, AD-8 dla 14.1) |
 | B-1 podział `check-netflix-pause.ps1` (Sofia) | nie dotyczy jeszcze | warunek: żywe kontrole wrócą; epika nie zmieniła `tools/` |
 | B-2 DW-370, DW-372, DW-213 (backlog) | brak dowodu | poza zakresem tej epiki |

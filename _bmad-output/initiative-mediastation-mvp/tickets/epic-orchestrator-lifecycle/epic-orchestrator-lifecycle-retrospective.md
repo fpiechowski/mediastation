@@ -10,7 +10,7 @@ headless: true
 
 ## Epic summary
 
-Epic `epic-orchestrator-lifecycle` (CAP-2) delivers `Core/Orchestrator` as the single writer of session state, the App-side loop, ports and composition-root wiring, host adoption, the `Stopping`/`Starting` timers, `transitionId`, `focusRequest`, and the production power adapter (`SystemEvents` + `WM_POWERBROADCAST`). All 11 tickets are finished; nothing is at `built`.
+Epic `epic-orchestrator-lifecycle` (R2) delivers `Core/Orchestrator` as the single writer of session state, the App-side loop, ports and composition-root wiring, host adoption, the `Stopping`/`Starting` timers, `transitionId`, `focusRequest`, and the production power adapter (`SystemEvents` + `WM_POWERBROADCAST`). All 11 tickets are finished; nothing is at `built`.
 
 | Ref | Ticket | status / state | Plan baseline | Range | Notes |
 |-----|--------|----------------|---------------|-------|-------|
@@ -35,7 +35,7 @@ Epic `epic-orchestrator-lifecycle` (CAP-2) delivers `Core/Orchestrator` as the s
 | Evidence | State |
 |----------|-------|
 | Epic file with `Done when` (2 items) | present → criteria **declared** |
-| Initiative requirements | `initiative-mediastation-mvp.md` has no Requirements section; CAP-2 read from `spec-mediastation/spec-mediastation.md` (Capabilities, CAP-2) and `architecture-mediastation.md` (AD-3, AD-4, AD-5, AD-10, AD-14, AD-15, AD-16) |
+| Initiative requirements | `initiative-mediastation-mvp.md` has no Requirements section; R2 read from `initiative-mediastation-mvp.md` (Capabilities, R2) and `architecture-mediastation.md` (AD-3, AD-4, AD-5, AD-10, AD-14, AD-15, AD-16) |
 | Entries | 11 rows, every `verify`/`description` pulled into a plan; none empty |
 | Story files | 3 (`2.1`, `2.2`, `2.9`); the rest keep intent in the frozen `<intent-contract>` block |
 | Plans | 11/11 with `## Verification`, dated `Current-machine evidence` (HEAD + machine), `## Review Triage Log`, `## Auto Run Result`; `## Plan Change Log` records the two re-derivations |
@@ -61,8 +61,8 @@ Epic `epic-orchestrator-lifecycle` (CAP-2) delivers `Core/Orchestrator` as the s
 *Disposition:* **accept as-is**; record the convention in the architecture/notes rather than re-litigating it per ticket.
 
 **F5 — Spec-to-implementation reconciliation.**
-- CAP-2's UA row "Na UM760 jedno OK na kafelku `Failed` i jedno OK na „Uruchom ponownie” (J4)" is **not** delivered by this epic: the epic file and the initiative move it to `epic-browserhost`, because it needs AppMenu and a real host (`epic-orchestrator-lifecycle.md:38`, `initiative-mediastation-mvp.md:53`). **Accepted deviation**, owner `epic-browserhost`.
-- CAP-2's "adopcję żywej przeglądarki i Moonlighta po restarcie" is delivered against fake hosts only (`MissingHostPort.Probe` is silent); real probes belong to the host epics. **Accepted deviation** by the epic's Boundaries.
+- R2's UA row "Na UM760 jedno OK na kafelku `Failed` i jedno OK na „Uruchom ponownie” (J4)" is **not** delivered by this epic: the epic file and the initiative move it to `epic-browserhost`, because it needs AppMenu and a real host (`epic-orchestrator-lifecycle.md:38`, `initiative-mediastation-mvp.md:53`). **Accepted deviation**, owner `epic-browserhost`.
+- R2's "adopcję żywej przeglądarki i Moonlighta po restarcie" is delivered against fake hosts only (`MissingHostPort.Probe` is silent); real probes belong to the host epics. **Accepted deviation** by the epic's Boundaries.
 - AD-15 says the host reports `AppWindowAttached{appId, hwnd, rootPid}` and that WindowManager/AudioRouter act on `hwnd` **and** `rootPid`. The record carries `RootPid` (`Messages.cs:71`) but `Orchestrator` stores only `Hwnd` (`Orchestrator.cs:698-699`) and every window command carries only `hwnd`. Correct for this epic (no audio routing yet), but `epic-windows-audio` will need the Orchestrator to retain `rootPid`, and no deferred entry tracks that. *Disposition:* **fix now** as a spec reconciliation — add a deferred entry owned by `epic-windows-audio`.
 
 ### Diff-scope review (inline lenses)
@@ -143,7 +143,7 @@ All items are **proposed, not applied**. Remediation and spec reconciliations wa
 | A6 | Process (defer) | Persist each ticket's close HEAD/range in its plan at close, and stop labelling squashed ticket commits "Merge"; reconcile epic `Notes` against `deferred-work.md` at epic close (fix DW-4's truncated title) | F11, F9 | loop tooling / `bmad-ticket` |
 | A7 | Process (defer) | Let the loop reconcile a `built` plan with a timed-out dev session instead of deferring the ticket; keep the recovery note in the ticket | F12 | loop tooling |
 
-**Accepted as-is, recorded so later runs stop re-flagging them:** F2 (duplicated `AppEntry → AppType` mapping), F4 (App sources linked into Core tests), F8 (`snapshotPublished` logs a flush attempt, delivery is the `ready` re-send), and the CAP-2 J4 / real-host deviations in F5.
+**Accepted as-is, recorded so later runs stop re-flagging them:** F2 (duplicated `AppEntry → AppType` mapping), F4 (App sources linked into Core tests), F8 (`snapshotPublished` logs a flush attempt, delivery is the `ready` re-send), and the R2 J4 / real-host deviations in F5.
 
 ## Acceptance verdict
 
@@ -151,7 +151,7 @@ All items are **proposed, not applied**. Remediation and spec reconciliations wa
 
 | # | Done when | State | Evidence |
 |---|-----------|-------|----------|
-| 1 | Orchestrator fake-port tests with `FakeTimeProvider` cover the five CAP-2 success scenarios | **met** | 524/524 on `bf9bb86`; `OrchestratorTests.cs` with `FakeTimeProvider(T0)` — `Failed` transitions (`Close_in_failed_*`, `Restart_in_failed_*`, `Close_or_restart_in_failed_is_ignored_*`), Home during `Starting` (`Home_while_app_is_starting_*`, `Late_attached_window_after_home_is_minimized_*`), browser/Moonlight adoption (`Adoption_while_another_app_is_active_*`, `Moonlight_attached_without_start_*`), wake with `focusRequest{default}` (2.8 tests + `OrchestratorLoopTests`), foreground crash with focus on the tile (`Failure_in_foreground_shows_shell_routes_shell_and_focuses_the_tile`) |
+| 1 | Orchestrator fake-port tests with `FakeTimeProvider` cover the five R2 success scenarios | **met** | 524/524 on `bf9bb86`; `OrchestratorTests.cs` with `FakeTimeProvider(T0)` — `Failed` transitions (`Close_in_failed_*`, `Restart_in_failed_*`, `Close_or_restart_in_failed_is_ignored_*`), Home during `Starting` (`Home_while_app_is_starting_*`, `Late_attached_window_after_home_is_minimized_*`), browser/Moonlight adoption (`Adoption_while_another_app_is_active_*`, `Moonlight_attached_without_start_*`), wake with `focusRequest{default}` (2.8 tests + `OrchestratorLoopTests`), foreground crash with focus on the tile (`Failure_in_foreground_shows_shell_routes_shell_and_focuses_the_tile`) |
 | 2 | On the current machine the Orchestrator runs in the composition root, the shell receives snapshots, and the Modern Standby check is best-effort | **met** | `CompositionRoot.cs:130-185` builds loop, router, timers, power adapter; run of the published build logs `inputRouting`, `powerSignalsRegistered`, `snapshotPublished {rev 1..3, focusRequest default/seq 1..3}` and `stop {exitCode 0}`, 0 `warn`/`error`; `tools/inject-power.ps1` OK (3 `powerSignal`, 2 `systemResumed`); `powercfg /a` shows no S0ix, so the synthetic signal plus tests are the allowed evidence |
 
 Why not `accepted`: F6 is a real defect on a transition boundary (fix-now), and five deferred/accept items have owners but no landing. Why not `rejected`: every Done-when has direct evidence, `pending_tickets` is empty, and no finding breaks a declared criterion — F6 needs a UI path that this epic does not ship.
@@ -171,5 +171,5 @@ Choices made without the user, per headless mode:
 - **Completeness.** `status <folder>` reported all 11 tickets `done`, `pending_tickets` empty, none at `built`; no unfinished-ticket acceptance was needed.
 - **Verdict.** Rendered on evidence alone as `accepted-with-open-items`; no human override was invented. Criteria are declared, not profiled.
 - **Review narrowing.** `bmad-review` is unavailable (missing render entry), so the adversarial / edge-case / verification-gap lenses were run inline over the code diff and weighted to ticket boundaries; the per-story review logs were used as the per-story record instead of re-running them.
-- **Proposed items.** A1–A7 and the accepted-as-is list (F2, F4, F8, CAP-2 deviations) are this run's proposals; none was applied, and no status, plan, story or epic file was changed.
+- **Proposed items.** A1–A7 and the accepted-as-is list (F2, F4, F8, R2 deviations) are this run's proposals; none was applied, and no status, plan, story or epic file was changed.
 - **UM760.** No hardware check was attempted: the epic and AGENTS.md assign it to the user's whole-epic acceptance, and this run only recorded what the current machine can prove.

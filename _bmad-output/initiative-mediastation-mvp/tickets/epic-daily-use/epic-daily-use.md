@@ -2,7 +2,7 @@
 type: epic
 title: "Codzienne użycie pod telewizorem"
 parent: initiative-mediastation-mvp
-covers: [CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-9, CAP-12]
+covers: [R2, R3, R4, R5, R6, R7, R9, R12]
 after: []
 assignee: ""
 refined: true
@@ -45,7 +45,7 @@ Supervisor, handoff, okres próbny i Updater (`src/MediaStation.Core/Supervise/`
 ## References
 
 - parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Done when 3 i 4
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-9, CAP-12
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R2, R3, R4, R5, R6, R7, R9, R12
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1 (tryb `--kiosk`), AD-5, AD-8, AD-9, AD-10, AD-15, AD-17
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Component Patterns → Przycisk aktualizacji, State Patterns → Przełączenie okna poza pilotem; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `tab-running-dot`
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-31, DW-40, DW-321, DW-328, DW-333, DW-356, DW-357, DW-376, DW-380
@@ -65,7 +65,7 @@ Supervisor, handoff, okres próbny i Updater (`src/MediaStation.Core/Supervise/`
 - Decision (2026-11-29 (auto), Sofia): 13 wpisów, trochę więcej niż typowe 8–12, ale epika zostaje jedna: wspólny wynik to codzienne użycie pod TV i jeden odbiór na UM760.
 - Decision (2026-11-29 (auto), Sofia): bez `after` na epice: każda epika, której kod ta epika zmienia (3, 5, 6, 8, 11), ma `status: done`.
 - Decision (2026-11-29 (auto), Sofia): bilety z backlogu zachowują pliki z pełnymi kryteriami. Bilet 10 dostaje pełne kryteria w tej sesji, bo był szkieletem (`refined: false`), a bug wymaga kryteriów przed startem. Kryteria biletów 18 i 24, które wymagają żywego przebiegu, mają w `verify` wpisu zamiennik z testów; żywa część idzie do odbioru na UM760.
-- Decision (2026-11-29 (auto), Sofia, kontrola zbioru przez subagenta, sekcje Ticket, Set i Dependencies): przyjęte poprawki: kolejność tabel według lane, `covers` w plikach wpisów 11–13, `verify` wpisu 1 obejmuje `deferred-work.md`, mapa decyzji wpisu 1 na wpisy, właściciel `epic-daily-use` w rejestrze; przyjęte sugestie: dwie przyczyny DW-31 w punkcie (6) wpisu 1 i w bilecie 10 (plan S10: brak `keyEnter` przy duchu) z wynikiem „przyczyna poza produktem”, test wpisu 13, który pada przed poprawką (wybudzenie w trybie `shell`), CAP-2 w `covers` (wybudzenie), dziennik wpisu 8 zgodny z AD-5 (bez usuwania przy końcu procesu), węższy Done when 4, linia o tracer bullecie.
+- Decision (2026-11-29 (auto), Sofia, kontrola zbioru przez subagenta, sekcje Ticket, Set i Dependencies): przyjęte poprawki: kolejność tabel według lane, `covers` w plikach wpisów 11–13, `verify` wpisu 1 obejmuje `deferred-work.md`, mapa decyzji wpisu 1 na wpisy, właściciel `epic-daily-use` w rejestrze; przyjęte sugestie: dwie przyczyny DW-31 w punkcie (6) wpisu 1 i w bilecie 10 (plan S10: brak `keyEnter` przy duchu) z wynikiem „przyczyna poza produktem”, test wpisu 13, który pada przed poprawką (wybudzenie w trybie `shell`), R2 w `covers` (wybudzenie), dziennik wpisu 8 zgodny z AD-5 (bez usuwania przy końcu procesu), węższy Done when 4, linia o tracer bullecie.
 - Decision (2026-11-29 (auto), Sofia, sekcja Dependencies przy cięciu): wspólny kod bez `after`. Wpisy 2, 3 i 4 (`SupervisorRun`) stoją w łańcuchu `after`; 6 czeka na 10 (`InputHub`, `InputPolicy`). Wpisy 3 i 7 zmieniają różne miejsca `CompositionRoot.cs`, 4 i 5 różne miejsca Updatera (lista odrzuconych i bramka), 5 i 13 różne pliki klasy `Orchestrator` (`Orchestrator.Update.cs`, `Orchestrator.Startup.cs`). Epic Lead buduje wpisy po kolei, każdy z `master` po scaleniu poprzedniego, więc te pary nie dostają `after`, które nie jest warunkiem wstępnym.
 - Decision (2026-11-29 (auto), Sofia): pliki liści dla każdego bugu: wpisy 2, 3, 4, 5, 6 i 8 mają pliki z pełnymi kryteriami (`tickets.py pull`), bo bug wymaga ich przed startem; wpisy 10–13 mają pliki z backlogu. Story 1, 7 i 9 budują się z `tickets.toml`. Kryteria wpisów 2, 3, 4, 6 i 10 odwołują się do decyzji wpisu 1, więc gdy Winston zmieni zakres, Epic Lead uruchamia Sofię do przeglądu tych plików przed ich startem.
 - Open question: odbiór tej epiki na UM760 (`fp-acceptance`) potrzebuje TV na HDMI i prawdziwego pilota; DW-40 od 2026-10-30 czeka na TV. Kto prowadzi odbiór, decyduje Initiative Lead.

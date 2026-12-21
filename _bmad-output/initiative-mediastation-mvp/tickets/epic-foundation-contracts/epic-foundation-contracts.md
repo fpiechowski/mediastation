@@ -2,7 +2,7 @@
 type: epic
 title: "Foundation & contracts"
 parent: initiative-mediastation-mvp
-covers: [CAP-1, CAP-12]
+covers: [R1, R12]
 after: []
 assignee: ""
 status: done
@@ -13,11 +13,11 @@ risk: medium
 
 ## Description
 
-Platform baseline i CAP-1: MediaStation działa jako jedna instancja jednego procesu, ma rdzeń niezależny od Windows i jedno źródło kontraktów oraz konfiguracji dla wszystkich kolejnych epik. Epika zakłada solution z granicą Core/App wg Structural Seed, `global.json`, build web jako target MSBuild (Debug z Vite dev servera, Release z plików lokalnych), eksport JSON Schema z Core z generowanymi typami TS, named mutex, walidację trzech plików `config/` z ekranem błędu w pustym hoście Shell (WPF + WebView2 + most `postMessage`) oraz logger JSON Lines. Z CAP-12 bierze wyłącznie logi.
+Platform baseline i R1: MediaStation działa jako jedna instancja jednego procesu, ma rdzeń niezależny od Windows i jedno źródło kontraktów oraz konfiguracji dla wszystkich kolejnych epik. Epika zakłada solution z granicą Core/App wg Structural Seed, `global.json`, build web jako target MSBuild (Debug z Vite dev servera, Release z plików lokalnych), eksport JSON Schema z Core z generowanymi typami TS, named mutex, walidację trzech plików `config/` z ekranem błędu w pustym hoście Shell (WPF + WebView2 + most `postMessage`) oraz logger JSON Lines. Z R12 bierze wyłącznie logi.
 
 ## Outcome
 
-Każda kolejna epika buduje na jednym procesie, jednym źródle kontraktów i działającym ręcznym deployu na UM760; sygnałem jest success CAP-1.
+Każda kolejna epika buduje na jednym procesie, jednym źródle kontraktów i działającym ręcznym deployu na UM760; sygnałem jest success R1.
 
 ## Done when
 
@@ -33,14 +33,14 @@ Scaffold, kontrakty i konfiguracja. Nie: Orchestrator i jego logika (epic-orches
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-1, CAP-12 (logi)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R1, R12 (logi)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-3, AD-11, AD-13 (Build, Środowiska, Logi), AD-16, Stack, Structural Seed
 - reference — spike/ (zamrożona referencja zachowania, nie kod do skopiowania)
 
 ## Notes
 
 - Decision: bez CI; build trafia na UM760 przez ręczne `dotnet publish` i kopię aż do epiki Deploy & resilience (2026-10-18).
-- Decision: logger JSON Lines (UTC, rotacja dzienna) z CAP-12 powstaje tutaj, bo checki CAP-3 i CAP-9 czytają logi (2026-10-18).
+- Decision: logger JSON Lines (UTC, rotacja dzienna) z R12 powstaje tutaj, bo checki R3 i R9 czytają logi (2026-10-18).
 - Decision: rekord `SetInputRouting` i `Action` są w kontraktach Core tej epiki, żeby epiki Orchestrator i Input szły równolegle (2026-10-18).
 - Decision: tracer bullet tej epiki: `MediaStation.exe` na UM760 → Core → WebView2 shell z buildu React pokazuje placeholder albo ekran błędu konfiguracji (2026-10-18).
 - Decision: lane'y Core (kontrakty → config) i App (logger → jedna instancja i CLI); kontrakty i logger idą równolegle po tracerze (2026-10-18).
@@ -53,4 +53,4 @@ Scaffold, kontrakty i konfiguracja. Nie: Orchestrator i jego logika (epic-orches
 - Decision: verdict retro zostaje `rejected` do czasu ukończenia 1.7 i 1.6; potem retro jest wznawiane na tym samym pliku (retro Q4, 2026-10-20).
 - Decision: guard nazw `snapshot`/`ready` w `MessageTypes` (F25 z retro) robi 1.6, zamiast odkładać go do epik 2 i 3 (2026-10-20).
 - Decision: korekta linii o parserze CLI z 2026-10-18: `--smoke` implementuje epic-netflix-dpad (`--smoke netflix`, jej Done when 2), a jego exit codes dokłada epic-deploy-resilience; `--calibrate-input` zostaje w epic-input (2026-10-20).
-- Decision: retro epiki zakończone 2026-10-21 z verdict `accepted`; autor podniósł verdict z `accepted-with-open-items` po przyjęciu dowodu z dev machine dla 1.6 (N1). Zapis z 2026-10-20 o verdict `rejected` jest nieaktualny. Epika zamknięta przez `bmad-ticket` po closure check (retro R8); otwarte pozycje R1–R7 pozostają śledzone poza Done when epiki. Z CAP-12 epika domyka wyłącznie logi; resztę capability niosą epic-deploy-resilience i epic-netflix-dpad (2026-10-21).
+- Decision: retro epiki zakończone 2026-10-21 z verdict `accepted`; autor podniósł verdict z `accepted-with-open-items` po przyjęciu dowodu z dev machine dla 1.6 (N1). Zapis z 2026-10-20 o verdict `rejected` jest nieaktualny. Epika zamknięta przez `bmad-ticket` po closure check (retro R8); otwarte pozycje R1–R7 pozostają śledzone poza Done when epiki. Z R12 epika domyka wyłącznie logi; resztę capability niosą epic-deploy-resilience i epic-netflix-dpad (2026-10-21).

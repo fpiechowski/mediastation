@@ -12,7 +12,7 @@ Stan: zakończone (Phase 1, 2, 4, 5; Phase 3 pominięta w trybie bez nadzoru). R
 
 ## Podsumowanie epiki
 
-- **Epika:** `epic-deploy-resilience` (CAP-12), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-deploy-resilience/`. Retro bez nadzoru (`-H`), uruchomione przez Orchestratora (sesja `d4114587`), krok 3 workflow. Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+- **Epika:** `epic-deploy-resilience` (R12), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-deploy-resilience/`. Retro bez nadzoru (`-H`), uruchomione przez Orchestratora (sesja `d4114587`), krok 3 workflow. Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 - **Wpisy:** 21 (11.1–11.21), wszystkie `status = done`, `state = done` (`tickets.py status`). `pending_tickets` jest puste. Żaden wpis nie stoi na `built`. Wszystkie `hitl = false`.
 - **Kolejność budowy** (z `status`): 11.1, 11.2, 11.3, 11.4, 11.7, 11.5, 11.6, 11.8, 11.9, 11.10, 11.11, 11.12, 11.13, 11.14, 11.15, 11.16, 11.17, 11.18, 11.20, 11.21, 11.19.
 - **Zakres diffu epiki:** `5e33d7c..b014768` (baseline planu 11.1 do HEAD z briefu): 182 commity, 23 merge'e (zmierzone 21 na głównej linii), 375 plików, +47 006 / −6 276. Podział: `src/` +8 686 / −1 431 (131 plików), `tests/` +15 073 / −385 (136), `tools/` +11 612 / −997 (46). Kod kontroli w `tools/` jest większy niż kod produktu.
@@ -279,7 +279,7 @@ Warunki wstępne: RM1 i RM2 scalone; sesja interaktywna na koncie użytkownika (
 13. **Cel `foreground` OSK (11.7, DW-248).** Okno logowania Plexa i okno strumienia Moonlighta: `oskTextDropped {reason: targetNotForeground}` i `oskClosed {reason: targetLost}` bez `action`.
 14. **Prawdziwy Plex HTPC (11.20; RM1 z epic-moonlight-native).** Start z kafelka bez `nativeStartFailed exitedBeforeWindow`; restart MediaStation przy żywym Plexie i szybkie OK: `adopted`, jedna instancja.
 15. **Pozycje z listy odbioru epic-moonlight-native** (`epic-moonlight-native-retrospective.md`, sekcja „Lista odbioru”, pozycje 1–12), w tym:
-    - słyszalność (CAP-5): na ucho, po przełączeniach Netflix ↔ Moonlight kafelkami i Home słychać tylko aplikację na pierwszym planie; nowa sesja audio przy zmianie odcinka Netflixa;
+    - słyszalność (R5): na ucho, po przełączeniach Netflix ↔ Moonlight kafelkami i Home słychać tylko aplikację na pierwszym planie; nowa sesja audio przy zmianie odcinka Netflixa;
     - Plex: OSK nad pełnoekranowym Plexem (RM2 tamtej epiki), „pamiętniki wampirów” pilotem w wyszukiwarce Plexa, znaki i „Usuń” bez pola (RM3 tamtej epiki);
     - Home z pada nad prawdziwym klientem (10 cykli, `unlock=handoff`), Zamknij w trakcie gry, TV i kilka monitorów (DW-40), kafelek Moonlighta bez klienta, Home S10 z fizycznym Home (DW-75).
 

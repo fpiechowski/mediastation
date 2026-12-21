@@ -2,7 +2,7 @@
 type: epic
 title: "Orchestrator & app lifecycle"
 parent: initiative-mediastation-mvp
-covers: [CAP-2]
+covers: [R2]
 after: []
 assignee: ""
 status: done
@@ -13,15 +13,15 @@ risk: medium
 
 ## Description
 
-CAP-2: kilka aplikacji działa naraz i przełącza się bez zamykania, każda ma jawny stan cyklu życia. Epika dostarcza Orchestrator jako jedynego writera stanu sesji (jedna kolejka, Commands fire-and-forget, `transitionId`, `TimerElapsed`), adopcję sierot, ścieżkę wybudzenia i `focusRequest` w snapshotach oraz produkcyjny adapter SystemEvents (power, procesy), żeby wybudzenie z Modern Standby docierało do Core na aktualnej maszynie.
+R2: kilka aplikacji działa naraz i przełącza się bez zamykania, każda ma jawny stan cyklu życia. Epika dostarcza Orchestrator jako jedynego writera stanu sesji (jedna kolejka, Commands fire-and-forget, `transitionId`, `TimerElapsed`), adopcję sierot, ścieżkę wybudzenia i `focusRequest` w snapshotach oraz produkcyjny adapter SystemEvents (power, procesy), żeby wybudzenie z Modern Standby docierało do Core na aktualnej maszynie.
 
 ## Outcome
 
-Kolejne epiki podpinają hosty i wykonawców do jednego właściciela decyzji, sprawdzonego testami na fake'ach; sygnałem są testy Orchestratora z success CAP-2.
+Kolejne epiki podpinają hosty i wykonawców do jednego właściciela decyzji, sprawdzonego testami na fake'ach; sygnałem są testy Orchestratora z success R2.
 
 ## Done when
 
-1. Testy Orchestratora na fake'ach portów z `FakeTimeProvider` pokrywają pięć scenariuszy z success CAP-2: przejścia z `Failed`, Home w trakcie `Starting`, adopcję przeglądarki i Moonlighta po restarcie, wybudzenie z `focusRequest{default}`, awarię aplikacji na pierwszym planie z fokusem na jej kafelku (AD-10, AD-14).
+1. Testy Orchestratora na fake'ach portów z `FakeTimeProvider` pokrywają pięć scenariuszy z success R2: przejścia z `Failed`, Home w trakcie `Starting`, adopcję przeglądarki i Moonlighta po restarcie, wybudzenie z `focusRequest{default}`, awarię aplikacji na pierwszym planie z fokusem na jej kafelku (AD-10, AD-14).
 2. Na aktualnej maszynie Orchestrator działa w composition root, shell dostaje snapshoty (AD-16), a check wybudzenia z Modern Standby przez SystemEvents jest best-effort: jeśli sprzęt nie jest dostępny, wystarczają testy Core i logi (AD-10). Całościowy test UM760 całego epiku wykonuje użytkownik przy `epic-boundary`.
 
 ## Boundaries
@@ -30,7 +30,7 @@ Core: Orchestrator, stan sesji, polityka wyboru przy Home; App: SystemEvents. Ni
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-2
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R2
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-3, AD-4, AD-10, AD-14, AD-16
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, State Patterns (Kafelek — cykl życia)
 
@@ -52,7 +52,7 @@ Core: Orchestrator, stan sesji, polityka wyboru przy Home; App: SystemEvents. Ni
 - Decision: ta epika wprowadza port WindowManager tylko z `MinimizeWindow` i `ShowShell` (fake w testach); sekwencję pause → mute → minimize, unmute i adapter dokłada epic-windows-audio (2026-10-21).
 - Decision: `ForegroundChanged` w MVP Orchestrator zapisuje i loguje bez reakcji (Home zawsze ratuje); reakcję ustala epic-windows-audio (2026-10-21).
 - Decision: Orchestrator wysyła `SetInputRouting` przy każdej zmianie trybu `shell`/`app` już w tej epice; epic-input go konsumuje (2026-10-21).
-- Decision: buforowanie faktów `playback` do `StoreLoaded` (AD-12, CAP-11) przechodzi do epic-do-oceny; tutaj zostaje `TimerElapsed` (2026-10-21).
+- Decision: buforowanie faktów `playback` do `StoreLoaded` (AD-12, R11) przechodzi do epic-do-oceny; tutaj zostaje `TimerElapsed` (2026-10-21).
 - Decision: SystemEvents w tej epice obsługuje tylko power (wybudzenie); zakończenie procesu raportują hosty jako `ProcessExited` (AD-4) (2026-10-21).
 - Decision: pomiar sygnału wybudzenia z Modern Standby jest częścią story 2 (z `plan_checkpoint`), nie osobnym spike'iem (2026-10-21).
 - Decision: port WindowManager z tej epiki ma też `ActivateWindow{hwnd}` (adapter tylko-log); sekwencję restore → odblokowanie foreground → unmute implementuje epic-windows-audio (2026-10-21).
@@ -69,7 +69,7 @@ Core: Orchestrator, stan sesji, polityka wyboru przy Home; App: SystemEvents. Ni
 - Decision (przegląd pod pętlę, 2026-10-21): story 5 podzielona na 5 (scheduler, timeout Starting, ambient time) i 11 (timeout Stopping, `stoppingTimeout`, granice); górna granica 600 s dla `startingTimeout` i `stoppingTimeout`, bez reguły „`stoppingTimeout` > 30 s”.
 - Decision (przegląd pod pętlę, 2026-10-21): wynik każdego checku HITL trafia do notatki odbioru epiku z datą, HEAD i nazwą maszyny; UM760 per ticket nie jest wymagany, a całościowy test UM760 wykonuje użytkownik przy `epic-boundary` (retro epiki 1, P2/P7).
 - Decision (przegląd pod pętlę, 2026-10-21): adopcja w story 7 wysyła po `MinimizeWindow` także `ShowShell`, bo Z-order shella zmienia tylko WindowManager (AD-15).
-- Decision: bez closing end-to-end suite — spec nie ma test planu dla CAP-2, a scenariusze pokrywają testy stories (2026-10-21).
+- Decision: bez closing end-to-end suite — spec nie ma test planu dla R2, a scenariusze pokrywają testy stories (2026-10-21).
 - Decision (bmad-loop, 2026-10-21): epika 2 jest puszczona w pełni automatycznie do `epic-boundary`; 2.1, 2.2 i 2.9 nie są `hitl` i nie mają `plan_checkpoint`/`done_checkpoint`. Checki sprzętowe są best-effort na aktualnej maszynie; UM760 per ticket nie jest wymagany, a całościowy test UM760 wykonuje użytkownik przy `epic-boundary`; wyniki idą do notatki odbioru lub bugów.
 - Decision (2026-10-21): UM760 nie jest wymagany per ticket. Agent testuje każdy ticket automatycznie na aktualnej maszynie (ALDER, B760 Pro RS/D4, Windows 11 Home), akceptuje najmocniejszy dostępny dowód i nie parkuje ticketu dla checków sprzętowych. Po dostarczeniu epiku użytkownik wykonuje całościowy test UM760 całego epiku przy `epic-boundary` i tam akceptuje pracę; agent nie zamyka epiku.
 - Decision (2026-10-22): epika zamknięta po odbiorze użytkownika na UM760 (build `3517448`, Modern Standby S0 Low Power Idle): P0, S1, S2, S3, S4, S5, S7 pass, S6 obserwacja; sygnałem wybudzenia na UM760 jest `GUID_CONSOLE_DISPLAY_STATE`, reguła z Notes bez zmian. Dowód: `epic-orchestrator-lifecycle-um760-acceptance.md`. Werdykt retro: accepted-with-open-items.

@@ -12,7 +12,7 @@ covers = []
 after = []
 hitl = false
 risk = "high"
-references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-13", "spec-mediastation/spec-mediastation.md, Open Questions"]
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-13", "initiative-mediastation-mvp.md, Open Questions"]
 
 [[entry]]
 id = 2
@@ -48,7 +48,7 @@ covers = ["R4"]
 after = [2]
 hitl = false
 risk = "high"
-references = ["epic-browserhost/epic-browserhost.md, Requirement 4", "architecture-mediastation/architecture-mediastation.md, AD-4, AD-13", "spec-mediastation/spec-mediastation.md, CAP-7"]
+references = ["epic-browserhost/epic-browserhost.md, Requirement 4", "architecture-mediastation/architecture-mediastation.md, AD-4, AD-13", "initiative-mediastation-mvp.md, R7"]
 
 [[entry]]
 id = 5
@@ -60,7 +60,7 @@ covers = ["R2", "R3"]
 after = ["epic-orchestrator-lifecycle", 3, 4]
 hitl = false
 risk = "high"
-references = ["epic-browserhost/epic-browserhost.md, Requirements 2 and 3", "architecture-mediastation/architecture-mediastation.md, AD-5, AD-10, AD-13, AD-14", "spec-mediastation/spec-mediastation.md, CAP-2"]
+references = ["epic-browserhost/epic-browserhost.md, Requirements 2 and 3", "architecture-mediastation/architecture-mediastation.md, AD-5, AD-10, AD-13, AD-14", "initiative-mediastation-mvp.md, R2"]
 
 [[entry]]
 id = 6
@@ -108,4 +108,4 @@ covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R8"]
 after = [8]
 hitl = false
 risk = "high"
-references = ["epic-browserhost/epic-browserhost.md, Done when", "spec-mediastation/spec-mediastation.md, CAP-7 and CAP-2", "ux-mediastation/EXPERIENCE.md, Key Flow J4"]
+references = ["epic-browserhost/epic-browserhost.md, Done when", "initiative-mediastation-mvp.md, R7 and R2", "ux-mediastation/EXPERIENCE.md, Key Flow J4"]

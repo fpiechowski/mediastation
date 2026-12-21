@@ -2,8 +2,8 @@
 type: epic
 title: "Windows & audio focus"
 parent: initiative-mediastation-mvp
-covers: [CAP-4, CAP-5]
-sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+covers: [R4, R5]
+sources: [_bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
 companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md]
 after: []
 assignee: ""
@@ -15,11 +15,11 @@ status: done
 
 ## Description
 
-CAP-4 i CAP-5: jeden komponent decyduje o widoczności, Z-order i foreground każdego okna, więc ekran główny wraca nad dowolne okno, a słychać tylko aktywną aplikację. Epika dostarcza WindowManager (jedyny właściciel foreground, raportuje `ForegroundChanged`), AudioRouter (wyciszanie drzewa procesów od `rootPid`, ponawiane przy nowej sesji audio) i sekwencję przełączania w Orchestratorze. Okna Edge, Chrome i Moonlighta do weryfikacji uruchamia dev harness, bo hosty powstają w późniejszych epikach.
+R4 i R5: jeden komponent decyduje o widoczności, Z-order i foreground każdego okna, więc ekran główny wraca nad dowolne okno, a słychać tylko aktywną aplikację. Epika dostarcza WindowManager (jedyny właściciel foreground, raportuje `ForegroundChanged`), AudioRouter (wyciszanie drzewa procesów od `rootPid`, ponawiane przy nowej sesji audio) i sekwencję przełączania w Orchestratorze. Okna Edge, Chrome i Moonlighta do weryfikacji uruchamia dev harness, bo hosty powstają w późniejszych epikach.
 
 ## Outcome
 
-Home zawsze przywraca ekran główny i nic nie gra z tła; sygnałem są success CAP-4 i CAP-5.
+Home zawsze przywraca ekran główny i nic nie gra z tła; sygnałem są success R4 i R5.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ Home zawsze przywraca ekran główny i nic nie gra z tła; sygnałem są success
 ## References
 
 - design — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, State Patterns → Przełączenie okna poza pilotem (Alt+Tab)
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-4, CAP-5, Open Questions (nowe sesje audio, tryb okna przeglądarki)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R4, R5, Open Questions (nowe sesje audio, tryb okna przeglądarki)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-4, AD-5, AD-8 (bramka foreground, znacznik `SendInput`), AD-10, AD-13 (`AppWindowAttached` bez CDP), AD-14, AD-15, Consistency Conventions (Interop Win32, Testy kodu App)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S8 (`SW_HIDE`), S9 (sesje audio w procesie potomnym, `IChannelAudioVolume`), S10 (odblokowanie foreground 16/16), S11 (Moonlight borderless)
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-13, DW-14, DW-15, DW-32 (wybór celu w `check-home-s10.ps1`), DW-33 (scenariusze odbioru z epiki 4), DW-34 (`inject-power.ps1`), DW-31 (poza epiką)
@@ -93,6 +93,6 @@ Home zawsze przywraca ekran główny i nic nie gra z tła; sygnałem są success
 - Decision: 9 podzielone na rekomendację set checku: 11 (kontrakt `ForegroundChanged{ hwnd, pid }`, pierwszy raport po starcie haka, `ReportForeground`) i 9 (polityka Alt+Tab) z `after = [11]`; kolejność w pętli 8 → 11 → 9 → 10; decyzja użytkownika (2026-10-27).
 
 - Decision: odbiór poprawek 2026-10-28 na UM760 (HEAD `cf8a39c`) ponownie **not accepted**: S6 ma `windowTimeout` dla `SDL_app`, S9 kończy się `devHarnessStartFailed` bez otwarcia Edge/Netflix, a S10 rejestruje podwójne Home/ShowShell. Wymagane są osobne poprawki 13–15; żadna kolejna próba odbioru nie jest gotowa przed ich przejściem na bieżącej maszynie i świeżym publish (2026-10-28).
-- Decision: skarga użytkownika z 2026-10-28 jest zmianą sposobu dostarczania i jakości weryfikacji, nie zmianą wymagań CAP-4/CAP-5; istniejące, zbudowane stories pozostają prawdziwe, a regresje są dopisane jako 13–15. Następny odbiór ma być uruchomiony dopiero po automatycznym smoke/preflight dla startu Moonlight, startu Netflix i deduplikacji Home, z dowodem logu na UM760.
+- Decision: skarga użytkownika z 2026-10-28 jest zmianą sposobu dostarczania i jakości weryfikacji, nie zmianą wymagań R4/R5; istniejące, zbudowane stories pozostają prawdziwe, a regresje są dopisane jako 13–15. Następny odbiór ma być uruchomiony dopiero po automatycznym smoke/preflight dla startu Moonlight, startu Netflix i deduplikacji Home, z dowodem logu na UM760.
 - Decision: pełny odbiór 2026-10-28 na HEAD 60d6215 ponownie zatrzymał się na S15: `MEDIASTATION_HARNESS_URL` nie doprowadził do widocznego okna ani materiału `netflix.com`, a log miał tylko `audioRuleApplied muted=false sessions=0` bez `appWindowAttached` dla `netflix`. Ticket 16 rozdziela ten przypadek od zamkniętego ticketu 14 (handoff istniejącego procesu Edge); ticket 17 dodaje bramkę preflightu, która wymaga zalogowanego profilu `profiles\\netflix`, otwartego `netflix.com` i potwierdzonego odtwarzania przed S15–S27. Kolejność: 14 → 16 → 17 → ponowny odbiór audio; epika pozostaje `not accepted` (2026-10-28).
 - Decision: użytkownik potwierdził pełny odbiór Epiki 5 i polecił ją zamknąć (2026-10-29). Closure opiera się na planie odbioru UM760 z werdyktem `accepted` dla HEAD `6a6504e`, wraz z rozstrzygnięciem S16 i wymaganym dowodem rerunów; wszystkie child tickets oznaczono jako `done`.

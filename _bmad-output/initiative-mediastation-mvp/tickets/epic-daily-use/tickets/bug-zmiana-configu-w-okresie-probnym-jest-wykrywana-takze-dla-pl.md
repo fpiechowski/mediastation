@@ -3,7 +3,7 @@ id: 15
 type: bug
 title: "Zmiana configu w okresie próbnym jest wykrywana także dla pliku skopiowanego ze starszą datą zapisu"
 parent: epic-daily-use
-covers: [CAP-12]
+covers: [R12]
 after: []
 refined: true
 hitl: false

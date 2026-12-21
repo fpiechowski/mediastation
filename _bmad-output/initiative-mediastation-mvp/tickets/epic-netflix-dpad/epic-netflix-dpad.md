@@ -2,8 +2,8 @@
 type: epic
 title: "Netflix by D-pad"
 parent: initiative-mediastation-mvp
-covers: [CAP-8]
-sources: [_bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
+covers: [R8]
+sources: [_bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, _bmad-output/initiative-mediastation-mvp/deferred-work.md]
 companions: [_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md]
 after: []
 assignee: ""
@@ -16,11 +16,11 @@ status: done
 
 ## Description
 
-CAP-8: cały wieczór z Netflixem obsługuje się D-padem, z wstrzykniętym fokusem i Back zachowującym się jak na TV, a pauza, wznowienie i fakty o odtwarzaniu idą przez protokół strony. Epika rozszerza PageRuntime z epic-browserhost (silnik fokusu, podświetlenie `focus-ring-injected`, nasłuch `<video>`), dostarcza ServiceDriver `netflix` z `manifest.json` i fixture'ami DOM, BackPolicy oraz `--smoke netflix`.
+R8: cały wieczór z Netflixem obsługuje się D-padem, z wstrzykniętym fokusem i Back zachowującym się jak na TV, a pauza, wznowienie i fakty o odtwarzaniu idą przez protokół strony. Epika rozszerza PageRuntime z epic-browserhost (silnik fokusu, podświetlenie `focus-ring-injected`, nasłuch `<video>`), dostarcza ServiceDriver `netflix` z `manifest.json` i fixture'ami DOM, BackPolicy oraz `--smoke netflix`.
 
 ## Outcome
 
-Eliza ogląda Netflixa od profilu do wyjścia samym pilotem; sygnałem są techniczne warunki success signal specu i success CAP-8.
+Eliza ogląda Netflixa od profilu do wyjścia samym pilotem; sygnałem są techniczne warunki success signal specu i success R8.
 
 ## Requirements
 
@@ -68,7 +68,7 @@ Eliza ogląda Netflixa od profilu do wyjścia samym pilotem; sygnałem są techn
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/spec-mediastation/spec-mediastation.md, Capabilities CAP-8, Open Questions (pauza wielogodzinna), Success signal
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R8, Open Questions (pauza wielogodzinna), Success signal
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-5, AD-6, AD-7, AD-10 (wybudzenie), AD-12, AD-13 (Smoke, Hotfix drivera)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S6, S7, S8
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Key Flows J1, J2; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `focus-ring-injected`, Stany kafelka
@@ -91,7 +91,7 @@ Eliza ogląda Netflixa od profilu do wyjścia samym pilotem; sygnałem są techn
 - Decision: transport host → strona to hipoteza `Runtime.evaluate` bez `Runtime.enable`, a rozstrzyga ją pomiar we wpisie 4, który zapisuje poprawkę AD-1 oraz kształt i termin potwierdzenia `pause` w AD-7 i AD-14; ten sam wzorzec co spike 6.1. Strażnik testów zakazujący dziś tego literału zawęża wpis 6 (2026-10-30).
 - Decision: pomiar pauzy jest podzielony, bo sesja pętli ma limit 90 min, a pomiar trwa wiele godzin: wpis 1 buduje runner i uruchamia go w tle, wpis 24 tuż przed sweepem odczytuje wynik (2026-10-30).
 - Decision: 25 wpisów, ponad typowe 8–12, ale bez podziału epiki: wszystkie służą jednej zdolności, pięć pierwszych to warunki i rozstrzygnięcia, a przekroczenie bierze się z zasady „dziel, nie obcinaj” przy limicie sesji 90 min. Bez osobnej story e2e, bo przebieg całości daje `--smoke netflix` i odbiór na UM760, a źródła nie mają planu testów (2026-10-30).
-- Decision: triage ledgera przy inception (użytkownik, 2026-10-30). Wchodzą do budowy: DW-56 (wpis 3), DW-58 (wpis 5), DW-60 i DW-61 (wpis 16); warunkowo DW-35 (wpis 21). Wchodzą do odbioru: DW-40, DW-51, DW-59. Częściowo: DW-17, wpis 6 nie przekazuje `Keyboard` do strony, a wpis 20 daje `textFocus`, ale bramka i wpis zostają w epic-osk. Zostają poza epiką: DW-6, DW-10, DW-11, DW-22, DW-25 (epic-osk), DW-36, DW-47 (epic-moonlight-native), DW-20, DW-21 (narzędzia pętli), DW-31 (hung shell, wymaga fizycznego pilota), DW-62, DW-63 (dla następnego sweepu, bez związku z CAP-8).
+- Decision: triage ledgera przy inception (użytkownik, 2026-10-30). Wchodzą do budowy: DW-56 (wpis 3), DW-58 (wpis 5), DW-60 i DW-61 (wpis 16); warunkowo DW-35 (wpis 21). Wchodzą do odbioru: DW-40, DW-51, DW-59. Częściowo: DW-17, wpis 6 nie przekazuje `Keyboard` do strony, a wpis 20 daje `textFocus`, ale bramka i wpis zostają w epic-osk. Zostają poza epiką: DW-6, DW-10, DW-11, DW-22, DW-25 (epic-osk), DW-36, DW-47 (epic-moonlight-native), DW-20, DW-21 (narzędzia pętli), DW-31 (hung shell, wymaga fizycznego pilota), DW-62, DW-63 (dla następnego sweepu, bez związku z R8).
 - Deferred: odbiór tej epiki na TV sprawdza też DW-59: brak czarnego ekranu i szumu po starcie Netflixa z kafelka, z częstotliwością i głębią koloru, jeśli host je zgłasza. To ten sam objaw co bug 23 (P1, backlog), którego ta epika nie naprawia: jego wystąpienie w odbiorze wskazuje na ten bug (2026-10-30).
 - Deferred: odbiór tej epiki sprawdza też DW-51: jedno Home na `/watch` daje jedną Action `home`, jedną pauzę i jedno `ShowShell`, a podwójny przebieg zapisuje źródło (2026-10-30).
 - Assumption: `resume` jest obsłużone na stronie, ale Orchestrator go w MVP nie wysyła, bo AD-5 wznawia przez `action{ok}` (2026-10-30).

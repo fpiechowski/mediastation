@@ -3,7 +3,7 @@ id: 14
 type: bug
 title: "Restart Windows albo wylogowanie w okresie próbnym nie liczy się jako nieudany start (SessionEnding)"
 parent: epic-daily-use
-covers: [CAP-12]
+covers: [R12]
 after: []
 refined: true
 hitl: false
