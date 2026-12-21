@@ -10,7 +10,7 @@ cm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cm)
 
 OVERRIDE = """[workflow]
-live_checks = false
+live_run = false
 verification_stage = false
 doc_only_review = "quick"
 [workflow.routes]
@@ -77,14 +77,28 @@ class ClassifyMergeTest(unittest.TestCase):
         self.assertEqual(out["skills_added"], ["fp-acceptance"])
 
     def test_switch_change_needs_user(self):
-        self.write("_bmad/custom/fp-lead-core.toml", OVERRIDE.replace("live_checks = false", "live_checks = true"))
+        self.write("_bmad/custom/fp-lead-core.toml", OVERRIDE.replace("live_run = false", "live_run = true"))
         self.commit("switch")
         out = self.run_it()
         t = out["toml"]["_bmad/custom/fp-lead-core.toml"]
-        self.assertEqual(t["switches"], {"live_checks": [False, True]})
+        self.assertEqual(t["switches"], {"live_run": [False, True]})
         self.assertEqual(t["routes"], {})
         self.assertTrue(out["needs_user"])
         self.assertTrue(out["lead_customization"])
+
+    def test_switch_replaced_needs_user(self):
+        # A key removed and another added (ticket 6.18: live_checks went, live_run came): both are switches.
+        self.write("_bmad/custom/fp-lead-core.toml", OVERRIDE.replace("live_run = false", "old_switch = false"))
+        self.commit("old")
+        self.git("checkout", "-q", "master")
+        self.git("merge", "-q", "--ff-only", "doc/x")
+        self.git("checkout", "-q", "doc/x")
+        self.write("_bmad/custom/fp-lead-core.toml", OVERRIDE)
+        self.commit("replace")
+        out = self.run_it()
+        t = out["toml"]["_bmad/custom/fp-lead-core.toml"]
+        self.assertEqual(t["switches"], {"live_run": [None, False], "old_switch": [False, None]})
+        self.assertTrue(out["needs_user"])
 
     def test_route_added_or_changed_needs_user_but_comment_does_not(self):
         self.write("_bmad/custom/fp-lead-core.toml",

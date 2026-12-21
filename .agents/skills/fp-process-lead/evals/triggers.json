@@ -15,6 +15,6 @@
   {"query": "Review this skill: fp-ticket-lead.", "should_trigger": false},
   {"query": "Run the program; the retro raised a process request.", "should_trigger": false},
   {"query": "Use the fp-epic-lead skill as Epic Lead of epic-osk.", "should_trigger": false},
-  {"query": "Turn live checks back on in fp-lead-core.toml.", "should_trigger": false},
+  {"query": "Switch live_run on in fp-lead-core.toml.", "should_trigger": false},
   {"query": "What does the Orchestrator process in the app do on a ForegroundChanged event?", "should_trigger": false}
 ]

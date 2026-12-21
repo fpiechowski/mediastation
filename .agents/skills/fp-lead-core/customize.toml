@@ -25,32 +25,25 @@ persistent_facts = []
 briefs_folder = '%TEMP%\bmad-briefs'
 
 # Checks the Epic Lead re-runs in a ticket's worktree before merging it: commands, or a condition
-# and its commands in one sentence. Each runs once; a check that depends on `live_checks` says the
-# command for each value. Overrides append.
+# and its commands in one sentence. Each runs once. No merge check runs a live check or a test that
+# needs the desktop. Overrides append.
 merge_checks = []
 
 # The verification stage of a ticket build (fp-ticket-lead): `true` runs fp-verification in a session
 # of its own after the dev stage; `false` leaves that session out, and no session takes its place.
 # The dev stage does the same work with either value: its tests, builds, self-tests and simulators.
-# With the stage off, no stage runs the app or the live checks, the plan's live items are
-# `not-applicable` with the reason `verification stage off`, and no `Verification verdict:` is written.
+# With the stage off, no `Verification verdict:` is written.
 # A Ticket Lead reads the key from its worktree; its brief's `Verification stage: on|off` line, or a
 # later instruction from its Epic Lead, overrides it for that ticket.
 verification_stage = true
 
-# Live checks in the sessions of a run: `true` lets a session run the app, Edge, the live machine and
-# the project's live checks where its skill asks for them (one session at a time); `false` lets no
-# session do it. Exception: Edge with `--headless=new` in the L3 and L4 tests on fixtures is not a live
-# check (AD-18 and AD-19 of the architecture). It uses no Netflix account and does not take the
-# foreground, so a session may launch it also with `false`. Edge with a window, the `account-read`
-# mode and the `account-manual` mode stay a live run. With `false`, a session runs only tests,
-# builds, self-tests and simulators, and each live item is `not-applicable` with the reason
-# `live checks off`. A test that needs the desktop (it opens a real window or an app, or takes the
-# foreground) is a live item too: with `false`, every test command leaves those tests out, with the
-# filter the project's `merge_checks` name. The key does not cover the user's own
-# acceptance (fp-acceptance), which the user leads. A brief's `Live checks: on|off` line overrides it
-# for that session (references/sessions.md, "Launching").
-live_checks = true
+# The project's live run script (AD-21 of the architecture; `tools/live-run.ps1` here) reads this key
+# and refuses to run while it is false; no Lead or stage reads it. Only the user sets it. With either
+# value no ticket build runs the app, Edge with a window, the live machine, a live check or a test that
+# needs the desktop (it opens a real window or an app, or takes the foreground): each live item of a
+# plan is `not-applicable` with the reason `live checks off`. (Until 2026-12-21 the key `live_checks`
+# switched those items per session; ticket 6.18 replaced it with this one.)
+live_run = false
 
 # The dev stage's review for a documentation-only ticket (fp-ticket-lead, "Doc-only review"). Empty:
 # the Ticket Lead names no review, so bmad-build-auto takes its own `workflow.review`. "quick": a ticket
@@ -62,8 +55,7 @@ doc_only_review = ""
 # The program queue (fp-program-lead, references/program-queue.md).
 # `mode`: "parallel" lets a ticket start beside a running one under the conditions of
 # references/ticket-builds.md ("How many at once"); "serial" runs one ticket build at a time across the
-# program also with live checks off, for example to save the usage limit (with `live_checks` true builds
-# run one at a time anyway). `backlog_every`: every N-th start goes to the backlog when both have a ready
+# program, for example to save the usage limit. `backlog_every`: every N-th start goes to the backlog when both have a ready
 # ticket, counted from the queue's opening; 0 puts the initiative's tickets first, 1 the backlog's,
 # 2 alternates. The Program Lead copies `mode` and `backlog_every` into the queue file when it opens the
 # queue, so a change applies to the next queue. `wait_minutes`: the wakeup of a Lead that waits for its
@@ -97,10 +89,8 @@ process-lead = { model = "claude-code:opus", effort = "medium" }
 bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage
 # investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
-# and reviews (bmad-build-auto from the plan); the verification stage runs the app and the live
-# checks and reads the dev stage's command record for the rest of `verify` (fp-verification); it runs
-# only while `verification_stage` is true, and runs the app and the live checks only while
-# `live_checks` is true.
+# and reviews (bmad-build-auto from the plan); the verification stage reads the dev stage's command
+# record for `verify` and checks it (fp-verification); it runs only while `verification_stage` is true.
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }
