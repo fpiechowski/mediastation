@@ -1,0 +1,146 @@
+---
+title: 'Skrypt biegu: mutex Local\MediaStation.Gate na czas pozycji L5'
+type: feature
+ticket: '16'
+created: '2026-12-21'
+status: ready-for-dev
+baseline_revision: '1b431986d10bbacc42026e8136ded7850cd321a1'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Skrypt żywego biegu (`tools/live-run.ps1`) uruchamia dwa wywołania L5 (`l5-dotnet`: `dotnet test ... Category=Desktop`; `l5-cases`: `check-checks-module.ps1 -DesktopOnly`) bez mutexu bramki. Testy `Desktop` i przypadki pulpitu używają tych samych plików co bramka (`tools/run-gates.ps1`), więc bramka Leada w worktree może biec obok nich (AD-21, krok 5; Done when 6 epiki).
+
+**Approach:** Na czas wywołań L5 potok (`Invoke-LiveRunPipeline`) bierze nazwany mutex bramki (`Local\MediaStation.Gate`), z tą samą regułą czekania co bramka, i zwalnia go zaraz po ostatnim wywołaniu L5 oraz w `finally`. Gdy mutex jest zajęty dłużej niż limit (parametr), pozycje L5 dostają `could-not-run busy`, a reszta biegu (checki) biegnie. Testy biorą mutex o nazwie testowej w drugim procesie.
+
+## Boundaries & Constraints
+
+**Always:**
+- Wynik pozycji L5 po limicie to `could-not-run` z powodem `busy` (decyzja 1 w Design Notes), nigdy `fail` i nigdy `pass`.
+- Reguła czekania jak w `Get-GateMutex` (`tools/run-gates.ps1:1025`): `WaitOne(0)`; gdy zajęty, jedna linia `waiting for <name>: ...` i `WaitOne(<limit ms>)`; `AbandonedMutexException` znaczy „wzięty”.
+- Mutex trzyma ten sam wątek, który go wziął; potok bierze go i zwalnia w jednym wywołaniu `Invoke-LiveRunPipeline`.
+- Mutex obejmuje oba wywołania L5 (blok L5 na początku planu): bierze go wywołanie L5, które biegnie pierwsze, po decyzji bezczynności i po locku; zwalnia go koniec ostatniego wywołania L5, przed pierwszym checkiem. Zwalnia go też `finally` potoku, także po wyjątku.
+- Nazwa mutexu to obowiązkowy parametr potoku (`-GateMutexName`), jak szwy `-IdleFacts` i `-L5Invoker`: bez niego bieg kończy się na starcie (exit 2, `LIVE-RUN could-not-run none`). Stała `$script:LiveRunGateMutexName = 'Local\MediaStation.Gate'` jest dla prawdziwej ścieżki (wpis 17); test sprawdza, że jest równa domyślnej wartości `-MutexName` w `run-gates.ps1`.
+- Testy (self-test i `-TestPipeline`) używają tylko nazw testowych `Local\MediaStation.Gate.LiveRunTest.<guid>`: bramka, która uruchamia self-test, trzyma prawdziwy mutex. `-TestPipeline` odmawia prawdziwej nazwy.
+- Self-test biegnie w PowerShell 5.1 i 7 (bramka, krok `selftests`, przez `tools/run-all-check-selftests.ps1`).
+
+**Never:**
+- Żadnej zmiany `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, `tools/MediaStation.Checks.psm1` (powody: `busy` jest już na liście) ani tekstu architektury (zmiana AD idzie jako Open do Winstona przez Initiative Leada). Brak nowego kroku bramki.
+- Żaden test nie bierze prawdziwego `Local\MediaStation.Gate`, nie uruchamia prawdziwego `dotnet test --filter "Category=Desktop"`, `-DesktopOnly`, aplikacji, Edge z oknem ani niczego na koncie Netflix.
+- Nie w tym tickecie: prawdziwy invoker L5, worktree biegu, limit czasu wywołania, odmowa przy `live_run = false` (wpis 17); przełącznik `live_run` (wpis 18).
+- Limit mutexu nie zatrzymuje biegu: nie ma zdarzenia `stop` z tego powodu i żadnego ponowienia w skrypcie (AD-21: ponowienie to decyzja Leada).
+
+## I/O & Edge-Case Matrix
+
+„Holder” = drugi proces, który bierze mutex o nazwie testowej. „Sonda” = drugi proces, który próbuje `WaitOne(0)` i mówi `free` albo `held`.
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Mutex wolny | brak holdera; mapa z klasą, przypadkiem i checkiem | zdarzenie `gateMutex` `acquire` `ok: true`, `waited: false`; oba wywołania L5 biegną; sonda w trakcie wywołania L5 mówi `held`; zdarzenie `release` przed zdarzeniem `invocation` checku; po biegu sonda mówi `free` | — |
+| Mutex zajęty, krótki limit | holder trzyma (60 s), limit 0,05 min | pozycje L5 `could-not-run busy`, evidence `<key>: not run, the gate mutex <name> was held past <m> min (busy)`; szew L5 niewołany; check biegnie (`pass`); `acquire` `ok: false`; brak zdarzenia `stop`; werdykt `could-not-run`, exit 2 | — |
+| Mutex zwolniony w trakcie czekania | holder trzyma 4 s i zwalnia; limit 0,5 min | linia `waiting for <name>`; `acquire` `ok: true`, `waited: true`; nowa decyzja bezczynności po czekaniu (zdarzenie `idleVerdict` z `after: gate-mutex-wait`); L5 biegnie; po biegu sonda `free` | — |
+| Użytkownik wrócił w czasie czekania | jak wyżej, fakty decyzji po czekaniu: wejście po początku czekania | bieg staje (`busy`, faza `between-items`); pozycje L5 i checki `could-not-run busy`; szew L5 niewołany; po biegu sonda `free` | — |
+| Mutex porzucony | holder bierze i kończy się bez zwolnienia | `acquire` `ok: true`, `abandoned: true`, linia `info: <name> was left ...`; L5 biegnie | — |
+| Wyjątek w trakcie L5 | zegar rzuca po wywołaniu L5 (wyjątek wychodzi z pętli) | exit 2, ostatnia linia `LIVE-RUN could-not-run none`; po powrocie sonda mówi `free` | `finally` zwalnia mutex |
+| Mutex nie powstaje | `New-Object System.Threading.Mutex` rzuca | jak „zajęty”: pozycje L5 `could-not-run busy`, evidence i zdarzenie `acquire` z `error` | bez wyjątku z potoku |
+| Mapa bez pozycji `desktop:` | tylko checki; holder trzyma nazwę | brak zdarzenia `gateMutex`; checki biegną bez czekania | — |
+| Brak nazwy | potok bez `-GateMutexName` | stop na starcie, exit 2, `live-run: the pipeline needs -GateMutexName ...` | — |
+| `-TestPipeline` z prawdziwą nazwą | `-MutexName Local\MediaStation.Gate` (dowolna wielkość liter) | odmowa, exit 2, nic nie startuje | — |
+| Skrypt bez mutexu (`-BreakRule gate-mutex`) | jak „Mutex wolny” | sonda w trakcie wywołania L5 mówi `free`: przypadek czerwony | — |
+| Brak zwolnienia (`-BreakRule gate-mutex-release`) | jak „Wyjątek w trakcie L5” | sonda po biegu mówi `held`: przypadek czerwony | — |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline` (l. 237): parametry l. 255-257 (dochodzą `-GateMutexName`, `-GateMutexWaitMinutes`), wymagane szwy l. 262-268 (wzór `throw` dla nazwy), pętla l. 305-418 (decyzja i lock dla `$index -eq 0` l. 311-333, decyzja między l. 334-345, gałąź L5 l. 370-382, `$previousEnded` l. 388), `finally` l. 424-432 (tu zwolnienie mutexu, po locku), wyniki l. 435-439 (`Get-LiveRunDesktopResults -Stopped`). Opis potoku l. 238-254 dostaje akapit o mutexie.
+- `tools/live-run/plan.ps1:204` -- `New-LiveRunStoppedVerdict`: obiekt stopu `{ Reason; Ran; Cause }`; dochodzi pole `Gate` (tekst przyczyny) i evidence `<key>: not run, <Gate> (<reason>)`, gdy `Gate` jest niepuste. Plan wywołań (`Get-LiveRunPlan` l. 75, L5 na początku, `Kind` `l5-dotnet`/`l5-cases`, `Slot` `l5:<run>`) bez zmian.
+- `tools/live-run/idle.ps1:122` -- `Invoke-LiveRunIdleDecision`: dochodzi przełącznik `-AfterWait`, który dodaje `AfterWait = $true` do kontekstu szwu faktów. Reszta bez zmian.
+- `tools/live-run/l5.ps1` -- TYLKO odczyt: `Get-LiveRunDesktopResults` (l. 238) czyta `$Stopped[$call.Slot]` i woła `New-LiveRunStoppedVerdict`; przy zatrzymanym `dotnet` nie daje wierszy `no-map-item` (l. 304). Nic tu nie trzeba zmieniać, gdy potok poda słownik z wpisami mutexu.
+- `tools/live-run/mutex.ps1` -- NOWY plik funkcji (dot-source w `live-run.ps1` po `lock.ps1`, ta sama osłona `InvocationName -ne '.'`).
+- `tools/live-run.ps1` -- dot-source l. 134-140; `-BreakRule` ValidateSet l. 121 i opis l. 91-96 i l. 65; opis skryptu (`NOT in this ticket` l. 60-61, akapit L5 l. 52-58); `New-LiveRunFakeSeams` l. 224-365 (fakty l. 278-305: wybór `afterWait`; zwracany hashtable l. 364); `Invoke-FakePipeline` l. 1414 (dochodzi `-L5Invoker` do nadpisania szwu); `Invoke-PipelineChild` l. 741 (dochodzą dodatkowe argumenty); `$refuseCases` l. 1146; `idle-run-seams-are-required` l. 1811 (lista szwów + `GateMutexName`); `Invoke-BreakRuleCases` l. 2301; `Invoke-LiveRunSelfTest` l. 2315; blok `-TestPipeline` l. 2338-2372.
+- `tools/run-gates.ps1` -- TYLKO odczyt: `-MutexName` l. 164 (domyślnie `Local\MediaStation.Gate`), `-MutexWaitMinutes` l. 165 (120), `Get-GateMutex` l. 1025-1039 (reguła czekania), `Start-MutexHolder` l. 1082-1092 (wzór holdera), przypadki `mutex-abandoned` i `logdir-mutex` (wzór testu). Recheck na bazie `1b431986`: od `0384cdfd` dwa commity (backlog-37 `b60f31dc`, backlog-38 `80175f33`) zmieniły plik, ale nie nazwę, nie `-MutexWaitMinutes` i nie `Get-GateMutex` (zmienione tylko argumenty dziecka self-testu).
+- `tools/run-all-check-selftests.ps1` -- bez zmian: wykrywa `live-run.ps1` po nazwie (6.6), więc nowe przypadki wchodzą do bramki same, w 5.1 i 7.
+- `tools/MediaStation.Checks.psm1:2010` -- TYLKO odczyt: `$script:StepReasons` zawiera `busy`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/live-run/mutex.ps1` (nowy) -- `$script:LiveRunGateMutexName = 'Local\MediaStation.Gate'`; `Enter-LiveRunGateMutex -Name -WaitMinutes` (reguła `Get-GateMutex`; zwraca `Mutex`, `Held`, `Waited` (pierwsza próba nie wzięła), `Abandoned`, `WaitedS` (Stopwatch), `Error`; wyjątek tworzenia daje `Held $false` i `Error`; `-BreakRule gate-mutex`: `Held $true` bez mutexu); `Exit-LiveRunGateMutex -Handle` (`ReleaseMutex` i `Dispose`, gdy `Held` i jest mutex; zwraca `''` albo tekst błędu; `-BreakRule gate-mutex-release`: nic); `Get-LiveRunGateMutexNameOfGate -Path` (AST `run-gates.ps1`: domyślna wartość parametru `MutexName`, tylko odczyt) -- jedno źródło reguły mutexu dla potoku i self-testu.
+- [ ] `tools/live-run/plan.ps1` -- `New-LiveRunStoppedVerdict`: pole `Gate` obiektu stopu daje evidence `<key>: not run, <Gate> (<reason>)`; komentarz funkcji.
+- [ ] `tools/live-run/idle.ps1` -- `Invoke-LiveRunIdleDecision -AfterWait`: `AfterWait` w kontekście szwu; komentarz.
+- [ ] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: `-GateMutexName` (obowiązkowy, `throw 'live-run: the pipeline needs -GateMutexName, the name of the gate mutex'`), `-GateMutexWaitMinutes` (`[ValidateRange(0, 1440)][double]`, domyślnie 60); w pętli dla wywołania L5: gdy mutex już przekroczył limit, wpis do osobnego słownika `$gateSkipped[$slot] = { Reason = 'busy'; Ran = $false; Cause = ''; Gate = '...' }` i `continue` (przed decyzją bezczynności); inaczej po decyzji (i locku przy `$index -eq 0`) i przed startem watcha: `Enter-LiveRunGateMutex` (tylko raz), zdarzenie `gateMutex` (`action: acquire`, `name`, `ok`, `waited`, `waitedS`, `abandoned`, `waitMinutes`, `error`); `Held $false`: wpis `$gateSkipped`, `$previousEnded` = czas końca czekania, `continue`; `Waited $true`: decyzja `Invoke-LiveRunIdleDecision -Phase 'between-items' -PreviousEndedAt <początek czekania> -AfterWait`, `Data['after'] = 'gate-mutex-wait'`; niebezczynna: stop jak decyzja między pozycjami. Po ostatnim uruchamialnym wywołaniu L5 (wywołanie biegło albo stop): `Exit-LiveRunGateMutex` i zdarzenie `gateMutex` `action: release`. `finally`: zwolnienie, gdy jeszcze trzymany (zdarzenie w `try { } catch { }`). `Get-LiveRunDesktopResults -Stopped` dostaje słownik `$stopped` plus `$gateSkipped`; zdarzenie `stop` liczy tylko `$stopped`. Opis potoku.
+- [ ] `tools/live-run.ps1` -- dot-source `mutex.ps1`; parametry skryptu `-MutexName` (domyślnie `''`) i `-MutexWaitMinutes` (`[ValidateRange(0, 1440)][double]`, 60) z opisem `.PARAMETER`; `-BreakRule` + `gate-mutex`, `gate-mutex-release` (ValidateSet, opis); `New-LiveRunFakeSeams`: sekcja specyfikacji `gateMutex` { `name`, `waitMinutes` } (domyślnie nazwa `Local\MediaStation.Gate.LiveRunTest.<guid N>` i 0,05 min) i `afterWait` (fakty decyzji po czekaniu; brak = bezczynny), zwracane `GateMutexName` i `GateMutexWaitMinutes`, opis formatu; `-TestPipeline`: `-MutexName` niepuste nadpisuje nazwę, `-MutexWaitMinutes` podane nadpisuje limit; nazwa równa `$script:LiveRunGateMutexName` (`-ieq`) to odmowa przed potokiem (exit 2, nic nie startuje); opis skryptu: akapit mutexu (AD-21 krok 5 i 6), z „NOT in this ticket” znika „the gate mutex (16)”.
+- [ ] `tools/live-run.ps1` (self-test) -- pomocnicze: `Start-LiveRunMutexHolder -Name -HoldSeconds -Release -Folder` (dziecko tej samej edycji przez `Start-Process` z `-EncodedCommand`, plik sygnału, czeka do 30 s, wzór `Start-MutexHolder`) i `Get-LiveRunMutexProbe -Name` (dziecko z `WaitOne(0)`; `free` po wzięciu i zwolnieniu, także po `AbandonedMutexException`; inaczej `held`); holder zatrzymany w `finally` przypadku. Nowa funkcja `Invoke-GateMutexCases` (w procesie, przez `Invoke-FakePipeline`; biegnie też z `-BreakRule`) z przypadkami: `gate-mutex-name-is-the-gate-one`, `gate-mutex-held-during-l5-call` (wiersz „Mutex wolny”), `gate-mutex-held-l5-could-not-run-busy`, `gate-mutex-wait-then-taken`, `gate-mutex-user-returned-during-wait`, `gate-mutex-abandoned-is-taken`, `gate-mutex-released-after-exception`, `gate-mutex-cannot-be-made` (przypadek najpierw tworzy `System.Threading.EventWaitHandle` o nazwie testowej, więc konstruktor mutexu o tej nazwie rzuca `WaitHandleCannotBeOpenedException` w 5.1 i 7; uchwyt zdarzenia zamknięty w `finally`), `gate-mutex-not-taken-without-l5`; `idle-run-seams-are-required` dostaje `GateMutexName`; w `Invoke-ProcessCases`: `pipeline-gate-mutex-held` (dziecko `-TestPipeline` z `-MutexName <test> -MutexWaitMinutes 0.05` i holderem: raport jak wiersz „Mutex zajęty”) i wiersz odmowy `gate-mutex-name` w `$refuseCases`; `Invoke-BreakRuleCases`: `gate-mutex` -> `gate-mutex-held-during-l5-call`, `gate-mutex-release` -> `gate-mutex-released-after-exception`.
+
+**Acceptance Criteria:**
+- Given drugi proces trzyma mutex o nazwie testowej, when dziecko `tools/live-run.ps1 -TestPipeline -MutexName <test> -MutexWaitMinutes 0.05` biegnie na fałszywej mapie z pozycjami `desktop:` i checkiem, then `report.json` ma pozycje L5 `could-not-run` z powodem `busy`, check `pass`, ostatnia linia to `LIVE-RUN could-not-run <ścieżka>`, exit 2.
+- Given `tools/live-run.ps1 -SelfTest` w pwsh 7 i w Windows PowerShell 5.1, when biegnie, then każdy przypadek `gate-mutex-*` i `pipeline-gate-mutex-held` ma `CASE PASS`, a wynik to `SELFTEST PASS`, exit 0.
+- Given `-BreakRule gate-mutex` albo `gate-mutex-release`, when self-test biegnie jako dziecko, then dziecko kończy się exit 1 z `CASE FAIL` przypadku tej reguły (`break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red` zielone).
+- Given dziecko `-TestPipeline -MutexName Local\MediaStation.Gate`, when startuje, then odmawia (exit 2, `LIVE-RUN could-not-run none`) i nie startuje żadnego checku.
+- Given cała gałąź, when `tools/run-gates.ps1 -Ref 6.16`, then ostatnia linia to `GATE PASS`, `MAP covered=33 live-only=252 gap=0` (`gap` 0, `covered` nie maleje), krok `selftests` ma `live-run` w 5.1 i 7.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Maszyna planu: ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 2026-12-21; baza `1b431986` (`git merge-base --is-ancestor` exit 0). Gałąź jeszcze `worktree/ageless-lynx` (nazwę zmienia Lead).
+
+Decyzje (2026-12-21 (auto), Plan 6.16):
+
+1. **Powód: `busy`, nie `gate-mutex`.** AD-22 („Powody od 6.22”): `busy` znaczy zasób w użyciu, wynik `COULD-NOT-RUN`, a Lead ponawia go w następnym oknie bezczynności (AD-21). Mutex trzymany przez bramkę to zasób w użyciu (te same pliki), a bramka kończy się sama, więc ponowienie ma sens. `gate-mutex` nie jest na liście AD-22 i byłby nowym powodem (zmiana AD); `busy` jest też w `$script:StepReasons`. Evidence nazywa mutex, więc człowiek odróżnia go od innego `busy`. Open dla Winstona: lista znaczeń `busy` w AD-22 dostaje „mutex bramki”.
+2. **Limit domyślny: 60 min** (`-GateMutexWaitMinutes`, w skrypcie `-MutexWaitMinutes`). Bramka trwa ok. 19-23 min na ALDER (AGENTS.md), więc limit obejmuje jeden bieg bramki z zapasem; dłuższa kolejka bramek daje `busy` i ponowienie Leada. Wpis 17 może podać inną wartość.
+3. **Jeden mutex na cały blok L5.** Wywołania L5 biegną jako pierwsze (6.15, Design Notes 4), więc mutex obejmuje oba i nie przepuszcza bramki między nimi. Po limicie nie ma drugiego czekania dla drugiego wywołania L5.
+4. **Decyzja bezczynności po czekaniu.** Czekanie może trwać do limitu, a watch wejścia nie biegnie w tym czasie. Bez nowej decyzji testy pulpitu mogłyby wystartować przy użytkowniku (R4). Decyzja ma fazę `between-items` (bez sygnału `lock`: skrypt trzyma lock) i próg „brak wejścia od początku czekania”. Biegnie tylko wtedy, gdy pierwsza próba nie wzięła mutexu.
+5. **Limit to nie stop biegu.** Verify (1): reszta biegu biegnie. Czas `$previousEnded` = koniec czekania, więc decyzja przed pierwszym checkiem liczy wejście od tego czasu.
+6. **Nazwa obowiązkowa w potoku.** Domyślna nazwa w potoku byłaby prawdziwą nazwą, a bramka, która uruchamia self-test, trzyma prawdziwy mutex: przypadek potoku czekałby wtedy na bramkę. Szwy fałszywe dają nazwę testową; stała z prawdziwą nazwą jest dla wpisu 17, a przypadek `gate-mutex-name-is-the-gate-one` pilnuje, że jest równa nazwie z `run-gates.ps1` (AST, bez zmiany tego pliku).
+7. **Porzucony mutex** jest wzięty, jak w bramce. **Błąd tworzenia** mutexu daje to samo co zajęty (`busy`, kierunek bezpieczny).
+8. **Test w procesie z drugim procesem.** Przypadki `-BreakRule` biegną tylko w przypadkach w procesie (`Invoke-BreakRuleCases` nie uruchamia `Invoke-ProcessCases`), więc przypadki mutexu biegną w procesie self-testu (`Invoke-FakePipeline`), a holder i sonda to drugie procesy. Przypadek wyjątku: zegar przypadku rzuca po wywołaniu L5 (szew L5 przypadku ustawia flagę), bo `$callEnded = & $Clock` jest poza `try` wywołania, więc wyjątek dochodzi do `finally`. Jeden przypadek dziecka `-TestPipeline` sprawdza parametry skryptu.
+
+Koszt czasu: ok. 10 procesów holdera i sondy na edycję i ok. 3 s czekania na przypadek z limitem; w bramce self-test biegnie w 2 edycjach i w 2 nowych dzieciach `-BreakRule`. Builder zapisuje czas self-testu przed zmianą i po niej.
+
+Wzór holdera (tekst polecenia dziecka, przez `-EncodedCommand`):
+
+```powershell
+$m = New-Object System.Threading.Mutex($false, '<name>'); [void]$m.WaitOne()
+Set-Content -LiteralPath '<signal>' -Value held; Start-Sleep -Seconds <n>
+# with -Release: $m.ReleaseMutex()
+```
+
+## Verification
+
+**Commands:**
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` -- expected: exit 0, `SELFTEST PASS: <n> cases`, z przypadkami `gate-mutex-*`, `pipeline-gate-mutex-held`, `break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` -- expected: to samo w 5.1.
+- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` -- expected: exit 0, bez zmian względem bazy (dwie linie `PLAN L5`, `l5=2`).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (raz, wyjście do logu w `%TEMP%\mediastation-briefs\`) -- expected: exit 0, 0 failed.
+- `tools/run-gates.ps1 -Ref 6.16` (w tle, limit 45 min lub więcej) -- expected: `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `selftests` z `live-run` w 5.1 i 7.
+- `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1` -- expected: puste.
+- `git diff --stat` po każdej edycji -- expected: tylko linie ticketu.
+
+**Live (not-applicable: live checks off):**
+- Prawdziwy bieg `tools/live-run.ps1` z L5 obok prawdziwej bramki Leada (`Local\MediaStation.Gate`) na pulpicie -- not-applicable, live checks off (ścieżkę biegu podłącza wpis 17).
+
+## Auto Run Result
+
+**Plan stage:** 2026-12-21, Plan 6.16, ALDER (`B760 Pro RS/D4`). Baza `1b431986d10bbacc42026e8136ded7850cd321a1`. Plan stage only: no code changed, no test run (no full test run, so no `6.16-plan-test-<k>.log`).
+
+**Summary.** The plan gives the gate mutex `Local\MediaStation.Gate` to the L5 block of `Invoke-LiveRunPipeline` (new `tools/live-run/mutex.ps1`, the wait rule of `Get-GateMutex`), with `could-not-run busy` past the limit (decision 1, (auto)), a new idle decision after a wait, release after the last L5 call and in `finally`, and tests with a second process (holder and probe) in the self-test, which the gate runs through `tools/run-all-check-selftests.ps1` with no new gate step. Recheck: `tools/run-gates.ps1` on `1b431986` has the same name and wait rule as on `0384cdfd`.
