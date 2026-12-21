@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-130"
 remote: "nimbalyst://MED-130"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Przełącznik live_run (wyłączony): lista miejsc z regułą o żywych checkach i zniknięcie starego znaczenia live_checks

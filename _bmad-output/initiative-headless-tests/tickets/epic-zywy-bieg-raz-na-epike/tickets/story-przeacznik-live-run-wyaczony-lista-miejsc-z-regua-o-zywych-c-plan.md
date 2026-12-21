@@ -3,7 +3,7 @@ title: 'Przełącznik live_run (wyłączony): lista miejsc z regułą o żywych 
 type: process
 ticket: '18'
 created: '2026-12-21'
-status: built
+status: done
 baseline_revision: 'edd870a78372131fba8ea611147851fa46c03fd7'
 route: process
 branch: 'doc/process-live-run-switch'
