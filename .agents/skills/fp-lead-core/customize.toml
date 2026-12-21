@@ -109,8 +109,7 @@ bmad-build = { model = "claude-code:opus", effort = "high" }
 # The independent review of a ticket also triages, fixes and verifies; it runs only when the build
 # recommends it, and medium is enough to check a finished, already reviewed change.
 bmad-review = { model = "claude-code:opus", effort = "medium" }
-bmad-architecture = { model = "claude-code:opus", effort = "xhigh" }
-bmad-ux = { model = "claude-code:opus", effort = "xhigh" }
+bmad-agent-ux-designer = { model = "claude-code:opus", effort = "xhigh" }
 bmad-agent-pm = { model = "claude-code:opus", effort = "xhigh" }
 bmad-agent-analyst = { model = "claude-code:opus", effort = "xhigh" }
 bmad-retrospective = { model = "claude-code:opus", effort = "high" }
