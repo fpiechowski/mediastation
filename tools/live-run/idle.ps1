@@ -16,6 +16,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #     `could-not-run user-returned`, never as `fail`. An event with no flag that is a bool, a flag that cannot be read and a kind that is not known are real (the safe direction).
 #   - An error while the facts are read, a config that is $null and a hook that cannot start are `busy`, never an exception of the run: a signal that cannot be read is busy (AD-21).
 #   - Every decision is one `idleVerdict` event of run.jsonl (the fields are in Invoke-LiveRunIdleDecision and New-LiveRunDuringItemData).
+#   - Ticket 6.16: a wait for the gate mutex (tools/live-run/mutex.ps1) is a long gap with no watch of the input, so the pipeline decides again after it (-AfterWait of Invoke-LiveRunIdleDecision).
 #
 # The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
 # that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; no desktop case or desktop test runs it, DW-515): the self-test only compiles
@@ -124,13 +125,14 @@ function Invoke-LiveRunIdleDecision {
     # Get-IdleVerdict. Phase `before-first-item` uses the six signals and the threshold of the config; `between-items` leaves out the `lock` signal and uses the threshold since the end of the
     # invocation before (-PreviousEndedAt). An error of the seam or of the verdict is a busy result with the reason `idle-check:error`, never an exception. Returns Idle, Result (`idle`, `busy` or
     # `could-not-run`), Reason (`''`, `busy` or `locked`), Verdict (the object of Get-IdleVerdict) and Data (the data of the `idleVerdict` event).
-    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0)
+    # -AfterWait (ticket 6.16): the decision after a wait for the gate mutex; the seam of the facts gets `AfterWait = $true` in its context (the phase is `between-items`, -PreviousEndedAt is the start of the wait).
+    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait)
     $between = ($Phase -ceq 'between-items')
     $verdict = $null
     $threshold = $null
     $message = $null
     try {
-        $context = [pscustomobject]@{ Phase = $Phase; PreviousEndedAt = $PreviousEndedAt; Index = $Index; Config = $Config }
+        $context = [pscustomobject]@{ Phase = $Phase; PreviousEndedAt = $PreviousEndedAt; Index = $Index; Config = $Config; AfterWait = [bool]$AfterWait }
         $read = & $Facts $context
         if ($between) {
             # -BreakRule between-threshold: the threshold of the config, not the one since the end of the invocation before.

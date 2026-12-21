@@ -57,8 +57,16 @@
       with `mapStatus` null and `fail no-map-item` (DW-442); an item with a `run` that is not the source of L5 is `fail bad-run`. The two commands go through one seam, `-L5Invoker` (required, like -IdleFacts: with none the
       script stops at the start with exit 2); the self-test gives a fake one with a fake TRX and fake CASE lines, so no real `dotnet test`, no window and no desktop test runs. The real seam, Get-LiveRunDefaultL5Invoker, is given by entry 17.
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the gate mutex (16), the refusal on
-    `live_run = false`, the real lock path in the call of the run, the worktree of the run, the build and the time limit of a call, and the real L5 seam (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
+    The gate mutex (ticket 6.16, AD-21 step 5, "Done when" 6 of epic-zywy-bieg-raz-na-epike; the functions are in tools/live-run/mutex.ps1 and in Invoke-LiveRunPipeline): the two L5 calls use the same files as the gate of
+      a Lead (tools/run-gates.ps1), so the run holds the named mutex of the gate (`Local\MediaStation.Gate`) while they run. The first L5 call that runs takes it, after the idle decision and the lock, with the wait rule of the
+      gate (`WaitOne(0)`, then one line `waiting for <name>` and a wait of -MutexWaitMinutes, 60 by default); a mutex left by a run that ended is taken. It is given back after the last L5 call, before the first check, and
+      in the `finally` of the pipeline. A mutex that is not taken within the limit gives each item `desktop:` `could-not-run busy` (the evidence names the mutex and the limit), no L5 call starts, and the checks run: it is not a
+      stop of the run, and the script never waits or tries again (a retry is the decision of the Lead, AD-21). After a wait the machine is decided again, because the watch of the input did not run (`idleVerdict` with `after`
+      = `gate-mutex-wait`). Each step is a `gateMutex` event of run.jsonl. The name is a required parameter of the pipeline; -SelfTest and -TestPipeline use only a name of a test (`Local\MediaStation.Gate.LiveRunTest.<guid>`),
+      because the gate that runs the self-test holds the real mutex, and -TestPipeline refuses the real name. The self-test gives the mutex to a second process (a holder) and asks a third (a probe) whether it is free.
+
+    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the refusal on
+    `live_run = false`, the real lock path in the call of the run, the real mutex name in the call of the run, the worktree of the run, the build and the time limit of a call, and the real L5 seam (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
@@ -93,7 +101,15 @@
     verdict-excluded (an `excluded` result blocks), retention (nothing expires), report (no `machine` field), injected (the flag of an input event is read the other way round),
     between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored), idle-between (the decision between invocations
     is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone), lock-release (Release leaves the file), no-test (an L5 item with no TRX row or no CASE line gets `pass`),
-    no-map-item (a class that ran with no item in the map is not reported) or theory-row (only the first row of each test counts in the TRX). -TestPipeline refuses it.
+    no-map-item (a class that ran with no item in the map is not reported), theory-row (only the first row of each test counts in the TRX), gate-mutex (the pipeline says the gate mutex is held and takes none) or
+    gate-mutex-release (the pipeline does not give the gate mutex back). -TestPipeline refuses it.
+
+.PARAMETER MutexName
+    Test only (-TestPipeline, ticket 6.16): the name of the gate mutex of the pipeline. Empty (the default) is a name of a test, `Local\MediaStation.Gate.LiveRunTest.<guid>`, that no other process holds. The real name,
+    `Local\MediaStation.Gate` (any case), is refused: the gate that runs the self-test holds it.
+
+.PARAMETER MutexWaitMinutes
+    Test only (-TestPipeline, ticket 6.16): the limit of the wait for the gate mutex, in minutes (0 to 1440). Given, it replaces the limit of the fake seams (0.05 minute); not given, the fake seams decide. The limit of a real run is 60.
 
 .PARAMETER IdleFakePath
     Test only (-TestPipeline): a JSON file with the fake facts, the fake input events and the fake lock of the idle check (the format is in New-LiveRunFakeSeams). Without it the pipeline
@@ -118,8 +134,10 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release')][string]$BreakRule = '',
     [string]$IdleFakePath = '',
+    [string]$MutexName = '',
+    [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 60,
     [string]$MapPath = '',
     [string]$ConfigPath = '',
     [string]$Root = '',
@@ -136,6 +154,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 . (Join-Path $PSScriptRoot 'live-run\report.ps1')
 . (Join-Path $PSScriptRoot 'live-run\idle.ps1')
 . (Join-Path $PSScriptRoot 'live-run\lock.ps1')
+. (Join-Path $PSScriptRoot 'live-run\mutex.ps1')
 # The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
 . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
@@ -223,7 +242,7 @@ function Add-FakeLockLog {
 
 function New-LiveRunFakeSeams {
     # Test only (ticket 6.11): the four seams of Invoke-LiveRunPipeline on a fake spec, so that no real fact is read and no real hook starts. -Spec is a hashtable or an object from JSON
-    # (the file of -IdleFakePath); $null is "everything idle, no input event, no lock, no L5 result". Returns a hashtable to splat: IdleFacts, IdleConfig, InputWatch, Lock, L5Invoker.
+    # (the file of -IdleFakePath); $null is "everything idle, no input event, no lock, no L5 result". Returns a hashtable to splat: IdleFacts, IdleConfig, InputWatch, Lock, L5Invoker, GateMutexName, GateMutexWaitMinutes.
     #   config      the section of the machine (default: 30 minutes, process `list`, MediaStation); an explicit $null is a missing config.
     #   decisions   the facts of the i-th decision (0 is the one before the first invocation); a missing entry is idle. The names are those of Get-IdleFacts (InputIdleS, NotificationState,
     #               XInput, DisplayRequired, Processes, StreamSession, LockState); `inputReadAfterEndS` (default 60, $null for no InputReadAt) sets InputReadAt in the phase between-items to
@@ -236,6 +255,9 @@ function New-LiveRunFakeSeams {
     #   lock        { path; log; refuse; throws; real }: Acquire makes the file `path` (CreateNew; $false when it exists or `refuse`; throws with `throws`) and adds `acquire` (or `acquire-refused`) to
     #               `log`; Release deletes the file and adds `release`. With `real` the seam is the real one of tools/live-run/lock.ps1 on `path` (New-LiveRunLockSeam; no `log`).
     #               With no `lock` the pipeline keeps its default (no lock).
+    #   gateMutex   { name; waitMinutes } (ticket 6.16): the gate mutex of the pipeline, returned as GateMutexName and GateMutexWaitMinutes. The default name is `Local\MediaStation.Gate.LiveRunTest.<guid N>`, a name that
+    #               no other process holds, and the default limit is 0.05 minute (3 s).
+    #   afterWait   the facts of the decision after a wait for the gate mutex (the same names as `decisions`); with none the decision is idle.
     param($Spec = $null)
     $config = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
     if (Test-FakeHasKey $Spec 'config') {
@@ -273,13 +295,25 @@ function New-LiveRunFakeSeams {
         if ($null -ne $rawCases) { $l5.CaseLines = @(@($rawCases) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ }) }
         $l5.Throws = [string](Get-LiveRunPropertyValue -Object $l5Spec -Name 'throws')
     }
-    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock; L5 = $l5; L5Calls = (New-Object System.Collections.Generic.List[string]) }
+    $gateName = 'Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')
+    $gateWait = 0.05
+    $gateSpec = Get-LiveRunPropertyValue -Object $Spec -Name 'gateMutex'
+    if ($null -ne $gateSpec) {
+        $givenName = Get-LiveRunPropertyValue -Object $gateSpec -Name 'name'
+        if ($null -ne $givenName) { $gateName = [string]$givenName }
+        $givenWait = Get-LiveRunPropertyValue -Object $gateSpec -Name 'waitMinutes'
+        if ($null -ne $givenWait) { $gateWait = [double]$givenWait }
+    }
+    $afterWaitFacts = Get-LiveRunPropertyValue -Object $Spec -Name 'afterWait'
+    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock; L5 = $l5; L5Calls = (New-Object System.Collections.Generic.List[string]); AfterWait = $afterWaitFacts }
 
     $facts = {
         param($Context)
         $state = $script:LiveRunFakeSeam
         $given = $null
         if ($Context.Index -lt $state.Decisions.Count) { $given = $state.Decisions[$Context.Index] }
+        # Ticket 6.16: the decision after a wait for the gate mutex has its own facts (none is idle), whatever the index of the invocation.
+        if ($Context.AfterWait) { $given = $state.AfterWait }
         if (Test-FakeHasKey $given 'throw') { throw [string](Get-LiveRunPropertyValue -Object $given -Name 'throw') }
         $slots = New-Object System.Collections.Generic.List[object]
         foreach ($slot in 1..4) { $slots.Add([object[]]@(-1)) }
@@ -361,7 +395,7 @@ function New-LiveRunFakeSeams {
         }
         return @($state.L5.CaseLines)
     }
-    return @{ IdleFacts = $facts; IdleConfig = $config; InputWatch = $watch; Lock = $lockSeam; L5Invoker = $l5Invoker }
+    return @{ IdleFacts = $facts; IdleConfig = $config; InputWatch = $watch; Lock = $lockSeam; L5Invoker = $l5Invoker; GateMutexName = $gateName; GateMutexWaitMinutes = $gateWait }
 }
 
 function Read-LiveRunFakeSeams {
@@ -740,7 +774,8 @@ function New-PipelineMap {
 
 function Invoke-PipelineChild {
     # -TestPipeline as a child on a fake map, with its own report folder in the temp folder (-ReportRoot overrides it). Returns Child, ReportRoot, Reports (the run folders it made).
-    param([string]$Temp, [string]$Name, [object[]]$Items, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$ReportRoot = '', $IdleSpec = $null)
+    # -ExtraArguments (ticket 6.16): more arguments of the child, such as -MutexName and -MutexWaitMinutes.
+    param([string]$Temp, [string]$Name, [object[]]$Items, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$ReportRoot = '', $IdleSpec = $null, [string[]]$ExtraArguments = @())
     if ($ReportRoot -eq '') { $ReportRoot = Join-Path $Temp "reports-$Name" }
     $config = Join-Path $Temp 'pipeline-config.json'
     [System.IO.File]::WriteAllText($config, '{ "schemaVersion": 1, "extraArguments": [] }')
@@ -756,6 +791,7 @@ function Invoke-PipelineChild {
     # An empty argument is dropped by a native call in Windows PowerShell 5.1, so an empty trigger or scope is not passed at all.
     if ($Trigger -ne '') { $arguments.Add('-Trigger'); $arguments.Add($Trigger) }
     if ($Scope -ne '') { $arguments.Add('-Scope'); $arguments.Add($Scope) }
+    foreach ($argument in $ExtraArguments) { $arguments.Add($argument) }
     $child = Invoke-LiveRunChild -Arguments $arguments.ToArray()
     return [pscustomobject]@{ Child = $child; ReportRoot = $ReportRoot }
 }
@@ -1043,6 +1079,40 @@ function Invoke-ProcessCases {
         if ($null -eq $throwOut) { $throwProblems.Add('no report.json to read') }
         elseif (@($throwOut.Invocations | Where-Object { [string]$_.error -ceq 'the fake L5 call failed' }).Count -ne 2) { $throwProblems.Add("the invocation events with the error: $(@($throwOut.Invocations | Where-Object { [string]$_.error -ceq 'the fake L5 call failed' }).Count), expected 2") }
         Add-LiveRunCase 'pipeline-l5-invoker-throws' ($throwProblems.Count -eq 0) (($throwProblems -join "`n") + "`nlines [$($throwRun.Child.Lines -join ' | ')]")
+
+        # The gate mutex as the child -TestPipeline sees it (ticket 6.16): a holder in another process holds a name of a test, the child gets that name with -MutexName and a short -MutexWaitMinutes, and its report has the
+        # items `desktop:` as `could-not-run busy` with the evidence that names the mutex, and the check as `pass`: the run goes on with the checks.
+        $gateName = 'Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')
+        $gateHolder = $null
+        $gateProblems = New-Object System.Collections.Generic.List[string]
+        $gateLines = ''
+        try {
+            $gateHolder = Start-LiveRunMutexHolder -Name $gateName -HoldSeconds 60 -Release $true -Folder $Temp
+            if (-not $gateHolder.Signaled) { $gateProblems.Add('the holder did not take the mutex') }
+            else {
+                $gateRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-gate-mutex-held' -Items $l5Items -IdleSpec @{ l5 = $l5Seam } -ExtraArguments @('-MutexName', $gateName, '-MutexWaitMinutes', '0.05')
+                $gateLines = $gateRun.Child.Lines -join ' | '
+                $gateDesktop = @('desktop:Ns.ClassA', 'desktop:Ns.ClassB', 'desktop:check-checks-module#c-pass', 'desktop:check-checks-module#c-missing')
+                $gateResults = @{ 'check-fake-b#1' = 'pass' }
+                $gateReasons = @{}
+                foreach ($id in $gateDesktop) { $gateResults[$id] = 'could-not-run'; $gateReasons[$id] = 'busy' }
+                foreach ($problem in @(Get-PipelineProblems -Run $gateRun -Verdict 'could-not-run' -Results $gateResults -Reasons $gateReasons -InvocationEvents 1 -L5Ids $gateDesktop)) { $gateProblems.Add($problem) }
+                $gateOut = & $l5Read $gateRun
+                if ($null -eq $gateOut) { $gateProblems.Add('no report.json to read') }
+                else {
+                    foreach ($id in $gateDesktop) {
+                        $row = @($gateOut.Report.items | Where-Object { $_.id -ceq $id })
+                        if ($row.Count -ne 1 -or [string]$row[0].evidence -cnotlike "*: not run, the gate mutex $gateName was held past 0.05 min (busy)") { $gateProblems.Add("evidence of $id is [$(if ($row.Count -gt 0) { $row[0].evidence })]") }
+                    }
+                    $gateEvents = @([System.IO.File]::ReadAllLines((Join-Path $gateOut.RunDir 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -ceq 'gateMutex' -or $_.event -ceq 'stop' })
+                    if ($gateEvents.Count -ne 1 -or $gateEvents[0].event -cne 'gateMutex' -or $gateEvents[0].ok -ne $false -or $gateEvents[0].name -cne $gateName) { $gateProblems.Add("the gateMutex and stop events: [$(($gateEvents | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')]") }
+                    if (Test-Path -LiteralPath (Join-Path $gateOut.RunDir 'l5')) { $gateProblems.Add('an L5 call made its folder although the mutex was not taken') }
+                }
+                if (@($gateRun.Child.Lines | Where-Object { $_ -clike "waiting for $gateName*" }).Count -ne 1) { $gateProblems.Add('the child did not write the line `waiting for <name>`') }
+            }
+        }
+        finally { Stop-LiveRunMutexHolder $gateHolder }
+        Add-LiveRunCase 'pipeline-gate-mutex-held' ($gateProblems.Count -eq 0) (($gateProblems -join "`n") + "`nlines [$gateLines]")
         # The retention at the start of a run: the folder of a run older than 90 days goes, the younger one, `tree`, a file with the name of a run and a bad date stay.
         # An old folder with a file held open cannot be deleted: it is an entry of `errors` and the verdict stays green. A step of the host that throws (a junction that
         # cannot be made) is a CASE FAIL of this case, not the end of the self-test.
@@ -1148,6 +1218,9 @@ function Invoke-ProcessCases {
             'another-checkout' = @('-Root', $checkout, '-ReportRoot', $refuseReports)
             'report-root-in-localappdata' = @('-Root', $Temp, '-ReportRoot', (Join-Path $fakeLocal 'MediaStation\live-runs'))
             'break-rule' = @('-Root', $Temp, '-ReportRoot', $refuseReports, '-BreakRule', 'verdict')
+            # Ticket 6.16: the real gate mutex, in any case, is refused before anything starts.
+            'gate-mutex-name' = @('-Root', $Temp, '-ReportRoot', $refuseReports, '-MutexName', 'Local\MediaStation.Gate')
+            'gate-mutex-name-other-case' = @('-Root', $Temp, '-ReportRoot', $refuseReports, '-MutexName', 'LOCAL\mediastation.GATE')
         }
         # `~`: only in Windows PowerShell 5.1, where `~` of the child follows HOMEDRIVE and HOMEPATH into the fake home. PowerShell 7 takes `~` from the real profile, so a
         # broken guard would write into the real %LOCALAPPDATA%\MediaStation (seen in the review of 6.8): the row does not run there.
@@ -1415,7 +1488,8 @@ function Invoke-FakePipeline {
     # Invoke-LiveRunPipeline in this process on the fake seams of -Spec (a hashtable, see New-LiveRunFakeSeams), a fake clock that steps 1 s, a fake invoker that counts its calls and prints
     # -Lines (by file name of the script; default `STEP 1 PASS`), and a fake lock (a file and a log in -Temp). -Drop names the seams that are left out. Returns Code, Lines, Err, Events, Report,
     # ById (item id -> `result reason`), Calls (the file names of the scripts that were started), LockLog, LockExists and RunDir.
-    param([string]$Temp, [string]$Name, [object[]]$Items, $Spec = @{}, [hashtable]$Lines = @{}, [scriptblock]$Invoker = $null, [string[]]$Drop = @(), [scriptblock]$Clock = $null)
+    # -OnL5Call (ticket 6.16): a script block, param($Invocation), that runs at the start of each L5 call of the fake seam, before the seam itself (the cases of the gate mutex look at the mutex from a second process there).
+    param([string]$Temp, [string]$Name, [object[]]$Items, $Spec = @{}, [hashtable]$Lines = @{}, [scriptblock]$Invoker = $null, [string[]]$Drop = @(), [scriptblock]$Clock = $null, [scriptblock]$OnL5Call = $null)
     $reportRoot = Join-Path $Temp "reports-$Name"
     $lockPath = Join-Path $Temp "$Name-fake.lock"
     $lockLog = Join-Path $Temp "$Name-lock-log.txt"
@@ -1426,6 +1500,15 @@ function Invoke-FakePipeline {
     $full['lock'] = $lockSpec
     $seams = New-LiveRunFakeSeams -Spec $full
     foreach ($dropped in $Drop) { [void]$seams.Remove($dropped) }
+    if ($null -ne $OnL5Call) {
+        $script:FakeOnL5Call = $OnL5Call
+        $script:FakeL5Inner = $seams['L5Invoker']
+        $seams['L5Invoker'] = {
+            param($Invocation, [string]$OutDir)
+            & $script:FakeOnL5Call $Invocation
+            return (& $script:FakeL5Inner $Invocation $OutDir)
+        }
+    }
     $script:FakeCalls = New-Object System.Collections.Generic.List[string]
     $script:FakeLines = $Lines
     $block = $Invoker
@@ -1810,7 +1893,7 @@ function Invoke-IdleRuleCases {
 
         Add-IdleCase 'idle-run-seams-are-required' {
             $p = New-Object System.Collections.Generic.List[string]
-            foreach ($drop in @(@('IdleFacts', 'IdleConfig', 'InputWatch', 'Lock', 'L5Invoker'), @('InputWatch'), @('IdleFacts'), @('L5Invoker'))) {
+            foreach ($drop in @(@('IdleFacts', 'IdleConfig', 'InputWatch', 'Lock', 'L5Invoker', 'GateMutexName'), @('InputWatch'), @('IdleFacts'), @('L5Invoker'), @('GateMutexName'))) {
                 $run = Invoke-FakePipeline -Temp $temp -Name "no-seam-$($drop -join '-')" -Items $two -Drop $drop
                 if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none' -or $run.Err -cnotmatch '^live-run: the pipeline needs -') { $p.Add("without [$($drop -join ',')]: exit $($run.Code), calls $($run.Calls.Count), err [$($run.Err.Trim())]") }
             }
@@ -2077,6 +2160,311 @@ function Invoke-LockSeamCases {
     }
 }
 
+# --- The gate mutex (ticket 6.16): a holder and a probe in other processes, and the cases of the pipeline ---
+
+function ConvertTo-LiveRunChildArguments {
+    # The arguments of a child of the same edition that runs a script text (encoded, so no quote of the text can break the command line).
+    param([string]$ScriptText)
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($ScriptText)))
+}
+
+function Start-LiveRunMutexHolder {
+    # A child process that takes the mutex -Name, writes a signal file, holds it for -HoldSeconds and then gives it back (-Release) or ends without giving it back. Waits up to 30 s for the signal.
+    # Returns Process and Signaled. The caller stops it with Stop-LiveRunMutexHolder, in a `finally`.
+    param([string]$Name, [int]$HoldSeconds, [bool]$Release, [string]$Folder)
+    $id = [Guid]::NewGuid().ToString('N')
+    $signal = Join-Path $Folder "holder-$id.signal"
+    $text = '$m = New-Object System.Threading.Mutex($false, ''' + $Name + '''); [void]$m.WaitOne(); Set-Content -LiteralPath ''' + $signal + ''' -Value held; Start-Sleep -Seconds ' + $HoldSeconds
+    if ($Release) { $text += '; $m.ReleaseMutex()' }
+    $process = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList (ConvertTo-LiveRunChildArguments -ScriptText $text) -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Folder "holder-$id.out.txt") -RedirectStandardError (Join-Path $Folder "holder-$id.err.txt")
+    # The handle is read at once, so that the exit code and the end of the process can be read later.
+    $handle = $process.Handle
+    $until = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path -LiteralPath $signal) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    return [pscustomobject]@{ Process = $process; Signaled = (Test-Path -LiteralPath $signal) }
+}
+
+function Stop-LiveRunMutexHolder {
+    # Stops the process of a holder that is still running. Never throws.
+    param($Holder)
+    if ($null -eq $Holder) { return }
+    try { if (-not $Holder.Process.HasExited) { $Holder.Process.Kill() } } catch { }
+    try { [void]$Holder.Process.WaitForExit(5000) } catch { }
+}
+
+function Get-LiveRunMutexProbe {
+    # A child process that asks whether the mutex -Name is free: `free` when it takes it at once (also from a holder that ended without giving it back) and gives it back, `held` when it does not. Any other answer is
+    # `unknown [<its output>]`, so a probe that failed is a problem of the case, never a `free`.
+    param([string]$Name)
+    $text = '$m = New-Object System.Threading.Mutex($false, ''' + $Name + '''); $r = ''held''; try { if ($m.WaitOne(0)) { $r = ''free''; $m.ReleaseMutex() } } catch [System.Threading.AbandonedMutexException] { $r = ''free'' }; $r'
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($text))
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $lines = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 | ForEach-Object { ([string]$_).Trim() }) }
+    finally { $ErrorActionPreference = $saved }
+    $answers = @($lines | Where-Object { $_ -ceq 'free' -or $_ -ceq 'held' })
+    if ($answers.Count -eq 1) { return $answers[0] }
+    return "unknown [$($lines -join ' | ')]"
+}
+
+function Test-GateMutexCaseWanted {
+    # The cases of the gate mutex run in full with no -BreakRule; with -BreakRule gate-mutex or gate-mutex-release only the case of that rule runs (it is the one that must be red), and with another rule none.
+    param([string]$Case)
+    if ($BreakRule -eq '') { return $true }
+    if ($BreakRule -ceq 'gate-mutex') { return ($Case -ceq 'gate-mutex-held-during-l5-call') }
+    if ($BreakRule -ceq 'gate-mutex-release') { return ($Case -ceq 'gate-mutex-released-after-exception') }
+    return $false
+}
+
+function Invoke-GateMutexCases {
+    # The gate mutex of the pipeline (ticket 6.16, AD-21 step 5) on fake seams, in this process: the pipeline takes and gives back a mutex with a name of a test, and a holder (it takes the mutex) and a probe (it asks if the mutex is
+    # free) are other processes. No case takes the real `Local\MediaStation.Gate`: the gate that runs this self-test holds it. Each case has its own name. No real `dotnet test`, no window: the L5 seam is the fake one.
+    # -BreakRule gate-mutex and gate-mutex-release run only the case that must turn red (Test-GateMutexCaseWanted).
+    if ($BreakRule -ne '' -and $BreakRule -cne 'gate-mutex' -and $BreakRule -cne 'gate-mutex-release') { return }
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-gate-mutex-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    try {
+        $b = 'tools/check-fake-b.ps1'
+        $dn = $script:LiveRunL5DotnetRun
+        $cs = $script:LiveRunL5CasesRun
+        $items = @((New-FakeItem 'desktop:Ns.ClassA' -Run $dn), (New-FakeItem 'desktop:check-checks-module#c-pass' -Run $cs), (New-FakeItem 'check-fake-b#1' -Run $b))
+        $l5Spec = @{ trx = @(New-FakeTrxText -Rows (New-FakeTrxRows 'Ns.ClassA' 'One' @('Passed'))); caseLines = @('CASE PASS c-pass') }
+        $newName = { return ('Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')) }
+        $gateEvents = { param($Run) return @($Run.Events | Where-Object { $_.event -ceq 'gateMutex' }) }
+        $itemOf = { param($Run, [string]$Id) return @($Run.Report.items | Where-Object { $_.id -ceq $Id }) }
+        # The order of the events that matter: the lock, the mutex, the L5 calls, the check.
+        $sequenceOf = {
+            param($Run)
+            $all = @($Run.Events | ForEach-Object {
+                    if ($_.event -ceq 'gateMutex') { 'gate-' + $_.action }
+                    elseif ($_.event -ceq 'invocation') { if ($null -ne $_.PSObject.Properties['kind']) { [string]$_.kind } else { 'check' } }
+                    else { [string]$_.event }
+                })
+            return (@($all | Where-Object { @('lock', 'gate-acquire', 'gate-release', 'l5-dotnet', 'l5-cases', 'check') -ccontains $_ }) -join ',')
+        }
+        $probeOnCall = { param($Invocation) $script:GateProbes.Add((Get-LiveRunMutexProbe -Name $script:GateProbeName)) }
+
+        # The name of the gate mutex in this script is the one of the gate (the default of -MutexName in tools/run-gates.ps1, read from its syntax tree), and no name of a test is the real one.
+        if (Test-GateMutexCaseWanted 'gate-mutex-name-is-the-gate-one') {
+            Add-IdleCase 'gate-mutex-name-is-the-gate-one' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $ofGate = Get-LiveRunGateMutexNameOfGate -Path (Join-Path $PSScriptRoot 'run-gates.ps1')
+                if ($ofGate.Length -eq 0 -or $ofGate -cne $script:LiveRunGateMutexName) { $p.Add("run-gates.ps1 has the default [$ofGate], this script has [$($script:LiveRunGateMutexName)]") }
+                if ((Get-LiveRunGateMutexNameOfGate -Path (Join-Path $temp 'no-such-file.ps1')) -cne '' -or (Get-LiveRunGateMutexNameOfGate -Path $PSCommandPath) -cne '') { $p.Add('a file with no parameter -MutexName gave a name') }
+                $seamName = [string](New-LiveRunFakeSeams).GateMutexName
+                if ($seamName -ieq $script:LiveRunGateMutexName -or $seamName -cnotlike 'Local\MediaStation.Gate.LiveRunTest.*') { $p.Add("the fake seams give the name [$seamName]") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex wolny": the mutex is taken before the first L5 call, held during both (a second process sees it taken) and given back before the first check.
+        if (Test-GateMutexCaseWanted 'gate-mutex-held-during-l5-call') {
+            Add-IdleCase 'gate-mutex-held-during-l5-call' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $script:GateProbeName = $name
+                $script:GateProbes = New-Object System.Collections.Generic.List[string]
+                $run = Invoke-FakePipeline -Temp $temp -Name 'gm-free' -Items $items -Spec @{ gateMutex = @{ name = $name }; l5 = $l5Spec } -OnL5Call $probeOnCall
+                $after = Get-LiveRunMutexProbe -Name $name
+                if ($run.Code -ne 0) { $p.Add("exit $($run.Code), lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                if ($script:GateProbes.Count -ne 2 -or @($script:GateProbes | Where-Object { $_ -cne 'held' }).Count -ne 0) { $p.Add("the probe during the L5 calls: [$($script:GateProbes -join ',')], expected held,held") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 2) { $p.Add("gateMutex events: $($events.Count), expected 2") }
+                else {
+                    if ((Get-FakeEventNames $events[0]) -cne 'ts,runId,event,action,name,ok,waited,waitedS,abandoned,waitMinutes,error' -or (Get-FakeEventNames $events[1]) -cne 'ts,runId,event,action,name,ok,error') { $p.Add("gateMutex event fields [$(Get-FakeEventNames $events[0])] and [$(Get-FakeEventNames $events[1])]") }
+                    if ($events[0].action -cne 'acquire' -or $events[0].ok -ne $true -or $events[0].waited -ne $false -or $events[0].abandoned -ne $false -or $events[0].name -cne $name -or $events[0].waitMinutes -ne 0.05 -or $null -ne $events[0].error) { $p.Add("the acquire event is wrong: $($events[0] | ConvertTo-Json -Compress)") }
+                    if ($events[1].action -cne 'release' -or $events[1].ok -ne $true -or $events[1].name -cne $name -or $null -ne $events[1].error) { $p.Add("the release event is wrong: $($events[1] | ConvertTo-Json -Compress)") }
+                }
+                $sequence = & $sequenceOf $run
+                if ($sequence -cne 'lock,gate-acquire,l5-dotnet,l5-cases,gate-release,check,lock') { $p.Add("the order of the events is [$sequence], expected the mutex taken after the lock, held for both L5 calls and given back before the check") }
+                if (@($run.Lines | Where-Object { $_ -clike 'waiting for *' }).Count -ne 0) { $p.Add('the run waited for a mutex that no one held') }
+                foreach ($id in @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass', 'check-fake-b#1')) { if (-not (($run.ById[$id] -ceq 'pass'))) { $p.Add("the item $id is [$($run.ById[$id])], expected pass") } }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex zajety, krotki limit": past the limit each L5 item is `could-not-run busy` with the evidence that names the mutex; no L5 call starts; the check runs; no `stop` event; no second wait.
+        if (Test-GateMutexCaseWanted 'gate-mutex-held-l5-could-not-run-busy') {
+            Add-IdleCase 'gate-mutex-held-l5-could-not-run-busy' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 60 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-held' -Items $items -Spec @{ gateMutex = @{ name = $name; waitMinutes = 0.05 }; l5 = $l5Spec }
+                    $stillHeld = Get-LiveRunMutexProbe -Name $name
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cnotmatch '^LIVE-RUN could-not-run .+' -or $run.Lines[-1] -ceq 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+                foreach ($id in @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass')) { if (-not (($run.ById[$id] -ceq 'could-not-run busy'))) { $p.Add("the item $id is [$($run.ById[$id])], expected could-not-run busy") } }
+                if (-not (($run.ById['check-fake-b#1'] -ceq 'pass'))) { $p.Add("the check is [$($run.ById['check-fake-b#1'])], expected pass: the run goes on with the checks") }
+                foreach ($pair in @(@('desktop:Ns.ClassA', $dn), @('desktop:check-checks-module#c-pass', $cs))) {
+                    $row = @(& $itemOf $run $pair[0])
+                    $expected = "$($pair[1]): not run, the gate mutex $name was held past 0.05 min (busy)"
+                    if ($row.Count -ne 1 -or [string]$row[0].evidence -cne $expected) { $p.Add("evidence of $($pair[0]) is [$(if ($row.Count -gt 0) { $row[0].evidence })], expected [$expected]") }
+                }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 0) { $p.Add("the L5 seam was called $($script:LiveRunFakeSeam.L5Calls.Count) time(s)") }
+                if ($run.Calls.Count -ne 1) { $p.Add("checks started: $($run.Calls.Count), expected 1") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 1 -or $events[0].action -cne 'acquire' -or $events[0].ok -ne $false -or $events[0].waited -ne $true -or $events[0].abandoned -ne $false) { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected one acquire with ok false and waited true") }
+                if (@(Get-FakeEvents $run 'stop').Count -ne 0) { $p.Add('a mutex that was not taken made a stop event') }
+                if (@($run.Lines | Where-Object { $_ -clike "waiting for $name*" }).Count -ne 1) { $p.Add("the lines have no one `waiting for $name` line: [$($run.Lines -join ' | ')]") }
+                if ($stillHeld -cne 'held') { $p.Add("the probe after the run: [$stillHeld], expected held (the holder's mutex)") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex zwolniony w trakcie czekania": taken after a wait, with a new decision of idleness, then the L5 calls run.
+        if (Test-GateMutexCaseWanted 'gate-mutex-wait-then-taken') {
+            Add-IdleCase 'gate-mutex-wait-then-taken' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $script:GateProbeName = $name
+                $script:GateProbes = New-Object System.Collections.Generic.List[string]
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 4 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-wait' -Items $items -Spec @{ gateMutex = @{ name = $name; waitMinutes = 0.5 }; l5 = $l5Spec } -OnL5Call $probeOnCall
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                $after = Get-LiveRunMutexProbe -Name $name
+                if ($run.Code -ne 0) { $p.Add("exit $($run.Code), lines [$($run.Lines -join ' | ')]") }
+                if (@($run.Lines | Where-Object { $_ -clike "waiting for $name*" }).Count -ne 1) { $p.Add("the lines have no one `waiting for $name` line: [$($run.Lines -join ' | ')]") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 2 -or $events[0].ok -ne $true -or $events[0].waited -ne $true -or $events[0].waitedS -lt 1) { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected an acquire with ok true, waited true and waitedS of at least 1") }
+                $after4 = @(Get-FakeEvents $run 'idleVerdict' | Where-Object { $null -ne $_.PSObject.Properties['after'] })
+                if ($after4.Count -ne 1 -or $after4[0].after -cne 'gate-mutex-wait' -or $after4[0].phase -cne 'between-items' -or $after4[0].idle -ne $true -or $after4[0].next -cne $dn -or $after4[0].thresholdS -le 0) { $p.Add("the decision after the wait: [$($after4 | ConvertTo-Json -Compress)]") }
+                if ($script:GateProbes.Count -ne 2 -or @($script:GateProbes | Where-Object { $_ -cne 'held' }).Count -ne 0) { $p.Add("the probe during the L5 calls: [$($script:GateProbes -join ',')], expected held,held") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 2) { $p.Add("the L5 seam was called $($script:LiveRunFakeSeam.L5Calls.Count) time(s), expected 2") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Uzytkownik wrocil w czasie czekania": the decision after the wait is busy, so the run stops (phase between-items, reason busy) and the mutex goes back.
+        if (Test-GateMutexCaseWanted 'gate-mutex-user-returned-during-wait') {
+            Add-IdleCase 'gate-mutex-user-returned-during-wait' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 4 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-returned' -Items $items -Spec @{ gateMutex = @{ name = $name; waitMinutes = 0.5 }; l5 = $l5Spec; afterWait = @{ InputIdleS = 5 } }
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                $after = Get-LiveRunMutexProbe -Name $name
+                if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cnotmatch '^LIVE-RUN could-not-run .+') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+                foreach ($id in @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass', 'check-fake-b#1')) { if (-not (($run.ById[$id] -ceq 'could-not-run busy'))) { $p.Add("the item $id is [$($run.ById[$id])], expected could-not-run busy") } }
+                $stop = @(Get-FakeEvents $run 'stop')
+                if ($stop.Count -ne 1 -or $stop[0].phase -cne 'between-items' -or $stop[0].reason -cne 'busy') { $p.Add("the stop event: [$($stop | ConvertTo-Json -Compress)]") }
+                $decisions = @(Get-FakeEvents $run 'idleVerdict' | Where-Object { $null -ne $_.PSObject.Properties['after'] })
+                if ($decisions.Count -ne 1 -or $decisions[0].idle -ne $false -or $decisions[0].reason -cne 'busy') { $p.Add("the decision after the wait: [$($decisions | ConvertTo-Json -Compress)]") }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 0 -or $run.Calls.Count -ne 0) { $p.Add("L5 calls $($script:LiveRunFakeSeam.L5Calls.Count), checks $($run.Calls.Count), expected none") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 2 -or $events[0].ok -ne $true -or $events[1].action -cne 'release') { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected an acquire and a release") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex porzucony": a holder that ended without giving the mutex back leaves it abandoned; the run takes it (an `info:` line) and the L5 calls run. This process keeps a handle of the mutex open
+        # (it does not take it), because a mutex that no process has open is gone with its last holder and would not be abandoned.
+        if (Test-GateMutexCaseWanted 'gate-mutex-abandoned-is-taken') {
+            Add-IdleCase 'gate-mutex-abandoned-is-taken' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $keeper = New-Object System.Threading.Mutex($false, $name)
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 1 -Release $false -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    if (-not $holder.Process.WaitForExit(30000)) { $p.Add('the holder did not end'); return $p.ToArray() }
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-abandoned' -Items $items -Spec @{ gateMutex = @{ name = $name }; l5 = $l5Spec }
+                    $after = Get-LiveRunMutexProbe -Name $name
+                }
+                finally { Stop-LiveRunMutexHolder $holder; $keeper.Dispose() }
+                if ($run.Code -ne 0) { $p.Add("exit $($run.Code), lines [$($run.Lines -join ' | ')]") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 2 -or $events[0].ok -ne $true -or $events[0].abandoned -ne $true -or $events[0].waited -ne $false) { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected an acquire with ok true, abandoned true and waited false") }
+                if (@($run.Lines | Where-Object { $_ -clike "info: $name was left*" }).Count -ne 1) { $p.Add("the lines have no one `info: $name was left` line: [$($run.Lines -join ' | ')]") }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 2) { $p.Add("the L5 seam was called $($script:LiveRunFakeSeam.L5Calls.Count) time(s), expected 2") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Wyjatek w trakcie L5": the clock throws right after the first L5 call, so the exception leaves the loop; the `finally` of the pipeline gives the mutex back.
+        if (Test-GateMutexCaseWanted 'gate-mutex-released-after-exception') {
+            Add-IdleCase 'gate-mutex-released-after-exception' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $script:GateProbeName = $name
+                $script:GateProbes = New-Object System.Collections.Generic.List[string]
+                $script:GateL5Done = $false
+                $failingClock = {
+                    if ($script:GateL5Done) { throw 'the clock failed after the L5 call' }
+                    $script:FakeNow = $script:FakeNow.AddSeconds(1)
+                    return $script:FakeNow
+                }
+                $run = Invoke-FakePipeline -Temp $temp -Name 'gm-exception' -Items $items -Spec @{ gateMutex = @{ name = $name }; l5 = $l5Spec } -Clock $failingClock -OnL5Call { param($Invocation) $script:GateProbes.Add((Get-LiveRunMutexProbe -Name $script:GateProbeName)); $script:GateL5Done = $true }
+                $after = Get-LiveRunMutexProbe -Name $name
+                if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+                if ($script:GateProbes.Count -ne 1 -or $script:GateProbes[0] -cne 'held') { $p.Add("the probe during the L5 call: [$($script:GateProbes -join ',')], expected held") }
+                if ($after -cne 'free') { $p.Add("the probe after the run: [$after], expected free") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mutex nie powstaje": a mutex name that another kind of object has (an event) cannot be made; the pipeline treats it like a held mutex (`busy`), with the error in the event and no exception.
+        if (Test-GateMutexCaseWanted 'gate-mutex-cannot-be-made') {
+            Add-IdleCase 'gate-mutex-cannot-be-made' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $blocker = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $name)
+                try { $run = Invoke-FakePipeline -Temp $temp -Name 'gm-cannot' -Items $items -Spec @{ gateMutex = @{ name = $name }; l5 = $l5Spec } }
+                finally { $blocker.Dispose() }
+                if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cnotmatch '^LIVE-RUN could-not-run .+' -or $run.Lines[-1] -ceq 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })], err [$($run.Err.Trim())]") }
+                foreach ($id in @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass')) {
+                    if (-not (($run.ById[$id] -ceq 'could-not-run busy'))) { $p.Add("the item $id is [$($run.ById[$id])], expected could-not-run busy") }
+                    $row = @(& $itemOf $run $id)
+                    if ($row.Count -ne 1 -or [string]$row[0].evidence -cnotlike "*: not run, the gate mutex $name could not be taken (*) (busy)") { $p.Add("evidence of $id is [$(if ($row.Count -gt 0) { $row[0].evidence })]") }
+                }
+                if (-not (($run.ById['check-fake-b#1'] -ceq 'pass'))) { $p.Add("the check is [$($run.ById['check-fake-b#1'])], expected pass") }
+                $events = @(& $gateEvents $run)
+                if ($events.Count -ne 1 -or $events[0].ok -ne $false -or [string]$events[0].error -ceq '') { $p.Add("gateMutex events: [$(($events | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ' | ')], expected one acquire with ok false and an error") }
+                if ($script:LiveRunFakeSeam.L5Calls.Count -ne 0) { $p.Add("the L5 seam was called $($script:LiveRunFakeSeam.L5Calls.Count) time(s)") }
+                $p.ToArray()
+            }
+        }
+
+        # Row "Mapa bez pozycji desktop:": a run with no L5 call never touches the mutex, so a held mutex does not make it wait.
+        if (Test-GateMutexCaseWanted 'gate-mutex-not-taken-without-l5') {
+            Add-IdleCase 'gate-mutex-not-taken-without-l5' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $name = & $newName
+                $holder = $null
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 60 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                    $run = Invoke-FakePipeline -Temp $temp -Name 'gm-no-l5' -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -Spec @{ gateMutex = @{ name = $name; waitMinutes = 30 } }
+                    $seconds = $clock.Elapsed.TotalSeconds
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                if ($run.Code -ne 0 -or -not (($run.ById['check-fake-b#1'] -ceq 'pass'))) { $p.Add("exit $($run.Code), results [$(($run.ById.Keys | Sort-Object | ForEach-Object { "$_=$($run.ById[$_])" }) -join '; ')]") }
+                if (@(& $gateEvents $run).Count -ne 0) { $p.Add('a run with no L5 call wrote a gateMutex event') }
+                if (@($run.Lines | Where-Object { $_ -clike 'waiting for *' }).Count -ne 0 -or $seconds -gt 20) { $p.Add("the run waited for the mutex ($([int]$seconds) s)") }
+                $p.ToArray()
+            }
+        }
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # --- L5 (ticket 6.15): the result of the items `desktop:` from a TRX and from CASE lines, on fake input ---
 
 function New-FakeTrxText {
@@ -2304,7 +2692,8 @@ function Invoke-BreakRuleCases {
         'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields'
         'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items'
         'lock-owner-env' = 'lock-seam-run-sets-the-owner-variable'; 'lock-release' = 'lock-seam-run-removes-the-file'
-        'no-test' = 'l5-class-missing-is-could-not-run'; 'no-map-item' = 'l5-class-without-map-item-is-fail'; 'theory-row' = 'l5-theory-one-failed-row-is-fail' }
+        'no-test' = 'l5-class-missing-is-could-not-run'; 'no-map-item' = 'l5-class-without-map-item-is-fail'; 'theory-row' = 'l5-theory-one-failed-row-is-fail'
+        'gate-mutex' = 'gate-mutex-held-during-l5-call'; 'gate-mutex-release' = 'gate-mutex-released-after-exception' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -2320,6 +2709,7 @@ function Invoke-LiveRunSelfTest {
     Invoke-L5Cases
     Invoke-IdleRuleCases
     Invoke-LockSeamCases
+    Invoke-GateMutexCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
@@ -2344,6 +2734,8 @@ if ($TestPipeline) {
         $refusal = ''
         # -BreakRule turns a rule wrong (test only, with -SelfTest): a run with it could give a false green.
         if ($BreakRule -ne '') { $refusal = "-BreakRule $BreakRule is only for -SelfTest" }
+        # Ticket 6.16: the real gate mutex is the mutex of the gate that may run this very script; a test waits for a name of a test only (any case).
+        if ($refusal.Length -eq 0 -and $MutexName -ieq $script:LiveRunGateMutexName) { $refusal = "-MutexName $MutexName is the real gate mutex; a test uses a name of its own, such as Local\MediaStation.Gate.LiveRunTest.<guid>" }
         # The guard and the pipeline see the same paths, resolved once by the PowerShell provider (`~`, a relative path): never two ways to read one path.
         $resolvedRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
         $resolvedReportRoot = if ([string]::IsNullOrWhiteSpace($ReportRoot)) { '' } else { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportRoot) }
@@ -2359,6 +2751,9 @@ if ($TestPipeline) {
         $pipelineExtra = @(Read-LiveRunConfig -Path $ConfigPath)
         # The idle check and the input watch never read the machine here: the seams come from -IdleFakePath (a fake spec) or are the default fake ones (everything idle, no input, no lock).
         $pipelineSeams = Read-LiveRunFakeSeams -Path $IdleFakePath
+        # Ticket 6.16: the name and the limit of the gate mutex of the pipeline (the fake seams give a name of a test and 0.05 minute).
+        if ($MutexName -ne '') { $pipelineSeams['GateMutexName'] = $MutexName }
+        if ($PSBoundParameters.ContainsKey('MutexWaitMinutes')) { $pipelineSeams['GateMutexWaitMinutes'] = $MutexWaitMinutes }
         $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $resolvedRoot -ReportRoot $resolvedReportRoot -Trigger $Trigger -Scope $Scope @pipelineSeams) | Select-Object -Last 1
     }
     catch {

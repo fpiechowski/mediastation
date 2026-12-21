@@ -249,12 +249,19 @@ function Invoke-LiveRunPipeline {
     # L5 (ticket 6.15, AD-22): the two L5 calls (plan.ps1: `l5-dotnet` and `l5-cases`) are the first invocations of the loop and go through the same decisions, lock and input watch. Each runs through -L5Invoker
     # (required, no default: param($Invocation, $OutDir), $Invocation has Key, Kind, L5Kind and Command; it returns the lines) with its own folder `<runDir>\l5\dotnet` or `<runDir>\l5\cases`; no STEP line is read and
     # the exit code is not returned. The items `desktop:` are judged by l5.ps1 (the TRX files of the `dotnet` call, the CASE lines of the `cases` call) and joined with the results of the checks in the order of the map.
+    # The gate mutex (ticket 6.16, AD-21 step 5; the functions are in tools/live-run/mutex.ps1): the L5 block holds the named mutex of the gate (-GateMutexName, required, no default: the real name is $script:LiveRunGateMutexName,
+    # for entry 17) so that the gate of a Lead (tools/run-gates.ps1) does not run beside the Desktop tests and the desktop cases. The first L5 call that runs takes it (the wait rule of Get-GateMutex, the limit
+    # -GateMutexWaitMinutes, default 60), after the idle decision and the lock and before the watch of its input; it is given back after the last L5 call, before the first check, and in the `finally`. Events `gateMutex`
+    # (`action` acquire: `ok`, `waited`, `waitedS`, `abandoned`, `waitMinutes`, `error`; release: `ok`, `error`). A mutex that is not taken within the limit (or cannot be made) gives each L5 item `could-not-run busy`
+    # (the evidence names the mutex and the limit), starts no L5 call, and the run goes on with the checks: it is no stop of the run and no `stop` event, and the script never tries again (a retry is the Lead's decision, AD-21).
+    # After a wait that did not take it at the first try the machine is decided again (`idleVerdict` with `after` = `gate-mutex-wait`, since the start of the wait); real input then stops the run like a decision between invocations.
     # The seams: -IdleFacts (a script block, { Phase; PreviousEndedAt; Index; Config } -> the facts of Get-IdleFacts) and -InputWatch (@{ Start; Stop }, each takes the key of the invocation; Stop
     # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
     # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is the seam of foreground.lock (New-LiveRunLockSeam of tools/live-run/lock.ps1, ticket 6.12; the real path comes with entry 17): the default takes nothing (`Acquire` gives $true, `Release` does nothing).
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
-        [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null)
+        [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null,
+        [string]$GateMutexName = '', [ValidateRange(0, 1440)][double]$GateMutexWaitMinutes = 60)
     $eventsPath = ''
     $runId = ''
     try {
@@ -266,6 +273,9 @@ function Invoke-LiveRunPipeline {
         # Ticket 6.15: the seam of the two L5 calls (param($Invocation, $OutDir), returns the lines of the call). No default here: the real one (Get-LiveRunDefaultL5Invoker) is given by entry 17, so that nothing starts a
         # real `dotnet test` or a window by silence.
         if ($null -eq $L5Invoker) { throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run' }
+        # Ticket 6.16: the name of the gate mutex has no default here either: the real name is $script:LiveRunGateMutexName (mutex.ps1), given by entry 17, and the fake seams give a name of a test, so that a
+        # test never waits for the gate that runs it.
+        if ([string]::IsNullOrEmpty($GateMutexName)) { throw 'live-run: the pipeline needs -GateMutexName, the name of the gate mutex' }
         # The default takes no lock and gives none back. The seam of the real foreground.lock is New-LiveRunLockSeam (tools/live-run/lock.ps1, ticket 6.12); the real run of entry 17 passes it.
         $lockAcquire = if ($null -ne $Lock -and $null -ne $Lock['Acquire']) { $Lock['Acquire'] } else { { $true } }
         $lockRelease = if ($null -ne $Lock -and $null -ne $Lock['Release']) { $Lock['Release'] } else { { } }
@@ -301,12 +311,27 @@ function Invoke-LiveRunPipeline {
         $stopReason = ''
         $stopCause = ''
         $previousEnded = $null
+        # Ticket 6.16: the gate mutex of the L5 block. The L5 calls that the mutex did not let run (`busy`, not a stop of the run): slot -> { Reason; Ran; Cause; Gate }. $gate holds the state: the handle
+        # of Enter-LiveRunGateMutex, whether the first L5 call tried it, whether it failed (and the text of the cause), and whether the release was done (it is done once).
+        $gateSkipped = New-Object 'System.Collections.Specialized.OrderedDictionary'
+        $gate = @{ Handle = $null; Tried = $false; Failed = $false; Text = ''; Released = $false }
+        $releaseGate = {
+            if ($null -eq $gate.Handle -or -not $gate.Handle.Held -or $gate.Released) { return }
+            $gate.Released = $true
+            $failure = Exit-LiveRunGateMutex -Handle $gate.Handle
+            & $emit 'gateMutex' ([ordered]@{ action = 'release'; name = $GateMutexName; ok = ($failure.Length -eq 0); error = $(if ($failure.Length -eq 0) { $null } else { $failure }) })
+        }
         try {
             for ($index = 0; $index -lt $runnable.Count; $index++) {
                 $invocation = $runnable[$index]
                 # The Slot is the key of the dictionaries of the stops and of the lines: the text of a check, `l5:<text>` for an L5 call.
                 $slot = $invocation.Slot
+                $isL5 = ($invocation.Kind -cne 'check')
+                # The mutex covers the L5 block only: the first check, or any invocation after a stop, finds it given back (the event comes before the `invocation` event of the check).
+                if (-not $isL5 -or $stopReason.Length -gt 0) { & $releaseGate }
                 if ($stopReason.Length -gt 0) { $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause }; continue }
+                # The mutex was not taken past its limit: the other L5 call does not wait again (decision 3 of the plan), and it needs no idle decision.
+                if ($isL5 -and $gate.Failed) { $gateSkipped[$slot] = [pscustomobject]@{ Reason = 'busy'; Ran = $false; Cause = ''; Gate = $gate.Text }; continue }
 
                 if ($index -eq 0) {
                     # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
@@ -341,6 +366,34 @@ function Invoke-LiveRunPipeline {
                         $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
                         $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
                         continue
+                    }
+                }
+
+                # Ticket 6.16: the first L5 call that runs takes the gate mutex, after the decision and the lock. A mutex that is not taken within the limit (or cannot be made) is `could-not-run busy` for each L5 call, and the
+                # run goes on with the checks; it is not a stop. After a wait the machine is decided again: the watch of the input did not run while the script waited.
+                if ($isL5 -and -not $gate.Tried) {
+                    $gate.Tried = $true
+                    $waitStarted = & $Clock
+                    $gate.Handle = Enter-LiveRunGateMutex -Name $GateMutexName -WaitMinutes $GateMutexWaitMinutes
+                    $taken = $gate.Handle
+                    & $emit 'gateMutex' ([ordered]@{ action = 'acquire'; name = $GateMutexName; ok = $taken.Held; waited = $taken.Waited; waitedS = $taken.WaitedS; abandoned = $taken.Abandoned; waitMinutes = $GateMutexWaitMinutes; error = $(if ($taken.Error.Length -gt 0) { $taken.Error } else { $null }) })
+                    if (-not $taken.Held) {
+                        $gate.Failed = $true
+                        $gate.Text = $(if ($taken.Error.Length -gt 0) { "the gate mutex $GateMutexName could not be taken ($($taken.Error))" } else { "the gate mutex $GateMutexName was held past $($GateMutexWaitMinutes.ToString('0.####', [System.Globalization.CultureInfo]::InvariantCulture)) min" })
+                        $gateSkipped[$slot] = [pscustomobject]@{ Reason = 'busy'; Ran = $false; Cause = ''; Gate = $gate.Text }
+                        $previousEnded = & $Clock
+                        continue
+                    }
+                    if ($taken.Waited) {
+                        $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $waitStarted -Next $invocation.Key -Index $index -AfterWait
+                        $decision.Data['after'] = 'gate-mutex-wait'
+                        & $emit 'idleVerdict' $decision.Data
+                        if (-not $decision.Idle) {
+                            $stopPhase = 'between-items'
+                            $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
+                            $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                            continue
+                        }
                     }
                 }
 
@@ -416,6 +469,8 @@ function Invoke-LiveRunPipeline {
                     $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
                 }
             }
+            # A run with no check after the L5 calls, or one that ended in the L5 block, gives the mutex back here.
+            & $releaseGate
             if ($stopReason.Length -gt 0) {
                 $notRun = @($stopped.Keys | Where-Object { -not $output.Contains($_) })
                 & $emit 'stop' ([ordered]@{ phase = $stopPhase; reason = $stopReason; keys = $notRun })
@@ -429,13 +484,19 @@ function Invoke-LiveRunPipeline {
                 try { & $lockRelease | Out-Null } catch { $releaseError = $_.Exception.Message }
                 try { & $emit 'lock' ([ordered]@{ action = 'release'; ok = ($null -eq $releaseError); error = $releaseError }) } catch { }
             }
+            # Ticket 6.16: the gate mutex goes back also when the script fails, after the lock; the event is written when it can be.
+            try { & $releaseGate } catch { }
         }
 
         # The results of the checks (L7, the STEP lines) and of the items `desktop:` (L5, the TRX and the CASE lines), joined in the order of the map; a class that ran with no item goes last.
-        $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $stopped)
+        # The L5 calls that the gate mutex did not let run (-Gate) are judged like the stopped ones, but they are not in the `stop` event.
+        $judged = New-Object 'System.Collections.Specialized.OrderedDictionary'
+        foreach ($key in @($stopped.Keys)) { $judged[$key] = $stopped[$key] }
+        foreach ($key in @($gateSkipped.Keys)) { $judged[$key] = $gateSkipped[$key] }
+        $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $judged)
         $caseKey = 'l5:' + $script:LiveRunL5CasesRun
         $caseLines = if ($output.Contains($caseKey)) { @($output[$caseKey]) } else { $null }
-        $desktopResults = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $l5Trx -CaseLines $caseLines -Stopped $stopped)
+        $desktopResults = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $l5Trx -CaseLines $caseLines -Stopped $judged)
         $results = @(Join-LiveRunResults -Items $Items -Checks $checkResults -Desktop $desktopResults)
         foreach ($result in $results) {
             & $emit 'item' ([ordered]@{ id = $result.Id; mapStatus = $result.MapStatus; result = $result.Result; reason = $(if ([string]::IsNullOrEmpty($result.Reason)) { $null } else { $result.Reason }); evidence = $result.Evidence })
