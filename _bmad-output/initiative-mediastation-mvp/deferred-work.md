@@ -5845,7 +5845,7 @@ reason: Plan backlog-43 (D6) przyjmuje stop wywołania L5 jako pomiar; zmiana, k
 owner: ticket naprawczy po pierwszym żywym biegu (Boundaries backlog-43) albo Process Lead przed `live_run = true`
 status: open
 
-### DW-NEW-backlog-48-1: Self-test `live-run` pada w świeżym worktree na przypadku `l5-dotnet-real-command-runs-under-mtp`, bo projekty testowe nie są zbudowane
+### DW-550: Self-test `live-run` pada w świeżym worktree na przypadku `l5-dotnet-real-command-runs-under-mtp`, bo projekty testowe nie są zbudowane
 origin: Dev backlog-48, 2026-12-22 (auto), bieg `tools/run-all-check-selftests.ps1` na commicie 99bd7ad0; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1:3048` (przypadek `l5-dotnet-real-command-runs-under-mtp`), `tools/live-run/l5.ps1:18`, `tools/run-all-check-selftests.ps1` (nic nie buduje)
 source_spec: `tools/live-run/l5.ps1:18` (komunikat `no build: ... build the test projects first`); `AGENTS.md` ("Web tests" opisuje tylko kroki `npm`, nie budowę projektów .NET); brief Dev backlog-48
@@ -5855,12 +5855,12 @@ reason: przyczyna leży poza zmianą: świeży worktree nie ma zbudowanych proje
 owner: backlog
 status: open
 
-### DW-NEW-backlog-48-2: `node --test` w `run-all-check-selftests.ps1` pada w świeżym worktree, bo `web/node_modules` nie ma
+### DW-551: `node --test` w `run-all-check-selftests.ps1` pada w świeżym worktree, bo `web/node_modules` nie ma
 origin: Dev backlog-48, 2026-12-22 (auto), bieg `tools/run-all-check-selftests.ps1` na commicie 99bd7ad0; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/l3-mutation.test.mjs:50`, `tools/run-all-check-selftests.ps1` (krok `node --test`)
 source_spec: `AGENTS.md` ("Web tests": przed `node --test tools/l3-mutation.test.mjs` uruchom `npm ci` i `npm run contracts` w `web/`); brief Dev backlog-48
 severity: low
 evidence: log `%TEMP%\mediastation-briefs\backlog-48-dev-test-2.log`, linie 95-117: `FAIL node --test 16.3 s`, `AssertionError: vitest not found: ...\web\node_modules\vitest\vitest.mjs; run npm ci in web/`.
-reason: przyczyna leży poza zmianą: `web/node_modules` nie istnieje w świeżym worktree, a `AGENTS.md` każe uruchomić `npm ci` i `npm run contracts` przed tym krokiem. Bramka robi to sama (kroki `npm-ci`, `npm-contracts`), `run-all-check-selftests.ps1` nie. Poprawka: ten sam krok przygotowania co w DW-NEW-backlog-48-1.
+reason: przyczyna leży poza zmianą: `web/node_modules` nie istnieje w świeżym worktree, a `AGENTS.md` każe uruchomić `npm ci` i `npm run contracts` przed tym krokiem. Bramka robi to sama (kroki `npm-ci`, `npm-contracts`), `run-all-check-selftests.ps1` nie. Poprawka: ten sam krok przygotowania co w DW-550.
 owner: backlog
 status: open

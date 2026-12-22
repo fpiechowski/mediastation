@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-48-1: self-test live-run pada w swiezym worktree na przypadku l5-dotnet-real-command-runs-under-mtp, bo projekty testowe nie sa zbudowane.
+      DW-550: self-test live-run pada w swiezym worktree na przypadku l5-dotnet-real-command-runs-under-mtp, bo projekty testowe nie sa zbudowane.
     evidence: |-
       backlog-48-dev-test-2.log, FAIL live-run [5.1] i [7]: no build, MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll. Po dotnet build MediaStation.slnx zielone (k=6).
     location: >-
       tools/live-run.ps1:3048, tools/live-run/l5.ps1:18, tools/run-all-check-selftests.ps1
     severity: low
   - summary: >-
-      DW-NEW-backlog-48-2: node --test w run-all-check-selftests.ps1 pada w swiezym worktree, bo web/node_modules nie ma.
+      DW-551: node --test w run-all-check-selftests.ps1 pada w swiezym worktree, bo web/node_modules nie ma.
     evidence: |-
       backlog-48-dev-test-2.log, FAIL node --test: vitest not found, run npm ci in web/. Po npm ci i npm run contracts zielone (k=6).
     location: >-
@@ -113,7 +113,7 @@ Linia 88 kończy się teraz na `(DW-291).`.
 
 **Pole `excluded` w `tools/coverage-map.json` (komenda z `## Verification`):** dokładnie `check-netflix-dpad#17 DW-540`.
 
-**Pliki dotknięte:** `tools/check-netflix-dpad.ps1` (tylko blok pomocy, `99bd7ad0`), ten plan, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-NEW-backlog-48-1 i -2, `bd946fe7`, poprawki po przeglądzie).
+**Pliki dotknięte:** `tools/check-netflix-dpad.ps1` (tylko blok pomocy, `99bd7ad0`), ten plan, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-550 i -2, `bd946fe7`, poprawki po przeglądzie).
 
 **Odstępstwo od planu (reguła briefu, 2026-12-22 (auto)):** plan mówi "bez nowego wpisu DW". Brief Dev każe zapisać wpis DW dla czerwonego kroku, którego ticket nie spowodował. Dwa takie kroki wystąpiły (patrz `## Verification`), więc są dwa wpisy.
 
@@ -130,9 +130,9 @@ Linia 88 kończy się teraz na `(DW-291).`.
   - `[false]` `[reject]` (blind-hunter) Linia 64 nadal cytuje "story 7.26, DW-96" — to pochodzenie reguły, prawdziwe historycznie; nie twierdzi, że DW-96 jest bieżącym źródłem listy.
   - `[low]` `[reject]` (blind-hunter) Nowe zdanie powtarza regułę z linii 75-76 — REQ-01 wymaga tego zdania dla kroku 17; usunięcie nie daje korzyści, a zmiana kosztuje pomoc czytelność.
   - `[low]` `[patch]` (blind-hunter) `deferred-work.md` kończy się bez znaku nowej linii — potwierdzone: ostatni bajt `n` (110). Poprawka: dodany `\n`; ten sam błąd co wiersz edge-case-hunter niżej.
-  - `[low]` `[patch]` (blind-hunter) `source_spec` DW-NEW-backlog-48-1 cytuje regułę `npm`, a przypadek wymaga budowy .NET, a "Poprawka" daje dwie opcje — poprawka: `source_spec` wskazuje `tools/live-run/l5.ps1:18`, "Poprawka" wybiera jedną drogę (krok w `AGENTS.md` i `fp-lead-core`, właściciel Process Lead).
+  - `[low]` `[patch]` (blind-hunter) `source_spec` DW-550 cytuje regułę `npm`, a przypadek wymaga budowy .NET, a "Poprawka" daje dwie opcje — poprawka: `source_spec` wskazuje `tools/live-run/l5.ps1:18`, "Poprawka" wybiera jedną drogę (krok w `AGENTS.md` i `fp-lead-core`, właściciel Process Lead).
   - `[low]` `[reject]` (blind-hunter) Dowody wpisów DW wskazują pliki w `%TEMP%` i commit, które mogą zniknąć — oba wpisy cytują w treści komunikat błędu, więc czytelnik nie traci faktu; logi są tylko uzupełnieniem.
-  - `[low]` `[reject]` (blind-hunter) DW-NEW-backlog-48-1 i -2 nie mają pola łączącego — wpis -2 w "Poprawka" nazywa -1 po identyfikatorze; pole łączące nie istnieje w formacie wpisu.
+  - `[low]` `[reject]` (blind-hunter) DW-550 i -2 nie mają pola łączącego — wpis -2 w "Poprawka" nazywa -1 po identyfikatorze; pole łączące nie istnieje w formacie wpisu.
   - `[false]` `[reject]` (blind-hunter) Brak testu czytającego blok pomocy i brak biegu na czystej bazie — żaden test nie czyta tych zdań (grep po `tools/`), a przyczyny obu czerwonych kroków wynikają wprost z komunikatów (`no build`, `vitest not found`); bieg po przygotowaniu środowiska jest zielony.
   - `[false]` `[reject]` (edge-case-hunter) Dwa nowe wpisy DW łamią "Never: nowy wpis DW" planu — brief Dev (reguła "czerwony, którego ticket nie spowodował") nakazuje wpis przed ponownym biegiem; reguła briefu jest nowsza i dotyczy tych dwóch czerwonych kroków, nie pracy ticketu.
   - `[low]` `[patch]` (edge-case-hunter) Brak końcowego znaku nowej linii w `deferred-work.md` — jak wyżej; naprawione jednym `\n`.
@@ -189,14 +189,14 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pr
 | `git diff -U0 4fa49f31 -- tools/check-netflix-dpad.ps1 \| Select-String '^@@'` | 0 | `99bd7ad0` | `@@ -68,2 +68,4 @@` i `@@ -88,2 +90 @@`; oba w liniach 1-141; `git diff --stat`: 1 plik, 5 wstawień, 4 usunięcia |
 | bajty pliku (`ReadAllBytes`) | 0 | `99bd7ad0` | brak BOM, 0 bajtów > 127, CR = 558 = LF; `git ls-files --eol`: `i/lf w/crlf`; 558 linii |
 | k=1 `pwsh -NoProfile -File tools/check-dpad-verdict.ps1` | 0 | `99bd7ad0` | `backlog-48-dev-test-1.log`: `All verdict cases passed.` |
-| k=2 `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 1 | `99bd7ad0` | `backlog-48-dev-test-2.log`: CZERWONE `live-run [5.1]` i `[7]` (1 z 239 przypadków: `l5-dotnet-real-command-runs-under-mtp`, `no build`) i `node --test` (`vitest not found`, brak `web/node_modules`). Przyczyna poza zmianą: DW-NEW-backlog-48-1 i DW-NEW-backlog-48-2 |
+| k=2 `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 1 | `99bd7ad0` | `backlog-48-dev-test-2.log`: CZERWONE `live-run [5.1]` i `[7]` (1 z 239 przypadków: `l5-dotnet-real-command-runs-under-mtp`, `no build`) i `node --test` (`vitest not found`, brak `web/node_modules`). Przyczyna poza zmianą: DW-550 i DW-551 |
 | k=3 `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `99bd7ad0` | `backlog-48-dev-test-3.log`: `All module cases passed.` |
 | k=4 `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `99bd7ad0` | `backlog-48-dev-test-4.log`: `SELFTEST PASS (55 cases)` |
 | k=5 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | `99bd7ad0` | `backlog-48-dev-test-5.log`: `SELFTEST PASS (55 cases)` (w logu błąd `Get-Acl` o nieznanym module w 5.1, bez wpływu na wynik) |
 | przygotowanie: `npm ci`, `npm run contracts` (w `web/`), `dotnet build MediaStation.slnx` | 0, 0, 0 | `bd946fe7` | `backlog-48-dev-prep-*.log` |
 | k=6 `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` (drugi bieg po DW) | 0 | `bd946fe7` | `backlog-48-dev-test-6.log`: `SELFTESTS PASS: 26 checks x 2 editions + node --test (8 files), 1516.9 s (0 failed runs)` |
 
-Czerwone testy: k=2 `live-run [5.1]`, `live-run [7]`, `node --test` (wszystkie zielone w k=6 po przygotowaniu środowiska; wpisy DW-NEW-backlog-48-1 i -2 zostają otwarte, bo dotyczą kroku przygotowania w procesie).
+Czerwone testy: k=2 `live-run [5.1]`, `live-run [7]`, `node --test` (wszystkie zielone w k=6 po przygotowaniu środowiska; wpisy DW-550 i -2 zostają otwarte, bo dotyczą kroku przygotowania w procesie).
 
 Uwagi o oknie: bieg k=2 (17:15-17:36) zaczął się w oknie bez prawdziwej bramki, ale bramka `-Ref 7.5-merge` ruszyła o 17:26. Osobny bieg diagnostyczny `tools/live-run.ps1 -SelfTest` (`backlog-48-dev-liverun-selftest-diag.log`, kod 1, ten sam przypadek `l5-dotnet-real-command-runs-under-mtp`) uruchomiłem, gdy ta bramka już biegła: to było sprzeczne z regułą briefu i ten bieg nie służy za dowód. Bieg k=6 zaczął się bez bramki, a na jego końcu biegły 2 (ruszyły w trakcie); jest zielony. Pełna bramka `tools/run-gates.ps1`: gate not run: lead queues it. `dotnet test`: nie uruchomiony (nic w `src/` ani `tests/` się nie zmienia).
 
@@ -212,13 +212,13 @@ Dev, 2026-12-22, ALDER. Route `full`, przegląd `thorough` (4 soczewki).
 
 **Pliki:**
 - `tools/check-netflix-dpad.ps1`: blok pomocy (`99bd7ad0`).
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-NEW-backlog-48-1 i -2 (`bd946fe7`, poprawki `70e602cd`).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-550 i -2 (`bd946fe7`, poprawki `70e602cd`).
 - ten plan.
 
-**Przegląd:** 12 uwag (high 0, medium 0, low 6, false 6). Poprawione (patch): 2 niskie (brak końcowej nowej linii w `deferred-work.md`; `source_spec` i "Poprawka" w DW-NEW-backlog-48-1). Odrzucone z powodem w `## Review Triage Log`: 4 niskie i 6 fałszywych. Odroczone: 0 (lista `deferred` pusta; wpisy DW-NEW dotyczą czerwonych kroków środowiska, nie uwag przeglądu).
+**Przegląd:** 12 uwag (high 0, medium 0, low 6, false 6). Poprawione (patch): 2 niskie (brak końcowej nowej linii w `deferred-work.md`; `source_spec` i "Poprawka" w DW-550). Odrzucone z powodem w `## Review Triage Log`: 4 niskie i 6 fałszywych. Odroczone: 0 (lista `deferred` pusta; wpisy DW-NEW dotyczą czerwonych kroków środowiska, nie uwag przeglądu).
 
 **Zalecenie przeglądu dodatkowego:** `followup_review_recommended: false` (żadnej poprawki o wadze medium lub high).
 
-**Weryfikacja:** komendy, kody wyjścia i commity w `## Verification`; k=2 był czerwony z przyczyn poza zmianą (DW-NEW-backlog-48-1, -2), po przygotowaniu środowiska k=6 zielony. Bramka pełna: gate not run: lead queues it. Żywe punkty: not-applicable, `live checks off`.
+**Weryfikacja:** komendy, kody wyjścia i commity w `## Verification`; k=2 był czerwony z przyczyn poza zmianą (DW-550, -2), po przygotowaniu środowiska k=6 zielony. Bramka pełna: gate not run: lead queues it. Żywe punkty: not-applicable, `live checks off`.
 
-**Ryzyka:** wpisy DW-NEW-backlog-48-1 i -2 wskazują, że `run-all-check-selftests.ps1` w świeżym worktree wymaga wcześniejszego `npm ci`, `npm run contracts` i `dotnet build MediaStation.slnx`. Zmiana tego kroku należy do Process Leada (`AGENTS.md`, `fp-lead-core`). Bieg diagnostyczny `live-run -SelfTest` poszedł obok prawdziwej bramki wbrew briefowi; nie służy za dowód.
+**Ryzyka:** wpisy DW-550 i -2 wskazują, że `run-all-check-selftests.ps1` w świeżym worktree wymaga wcześniejszego `npm ci`, `npm run contracts` i `dotnet build MediaStation.slnx`. Zmiana tego kroku należy do Process Leada (`AGENTS.md`, `fp-lead-core`). Bieg diagnostyczny `live-run -SelfTest` poszedł obok prawdziwej bramki wbrew briefowi; nie służy za dowód.
