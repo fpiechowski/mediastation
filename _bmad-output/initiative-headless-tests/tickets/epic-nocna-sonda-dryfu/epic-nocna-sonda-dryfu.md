@@ -6,7 +6,7 @@ tracker_status: backlog
 title: "Nocna sonda dryfu UI Netflixa"
 parent: initiative-headless-tests
 covers: [R6, R4, R11]
-after: [epic-kontrakt-strony-headless]
+after: []
 assignee: ""
 refined: true
 risk: high
@@ -55,3 +55,4 @@ Zadanie planisty, skrypt sondy, ocena offline, raport i powiadomienie; pomiar ek
 - Open question (użytkownik, przed 7.9): włączenie `live_run`, ustawienia nocy na ALDER (sen, wygaszacz, blokada), zalogowany profil Netflixa na ALDER. Bez nich pomiar i sonda nie ruszają (skrypt biegu odmawia: `live-run-off`, `no-profile`). Wynik pomiaru i okno godzin zapisuje użytkownik po pierwszym biegu (7.9); Winston wpisuje je do AD-23 przez Initiative Leada.
 - Open question (użytkownik, po 7.8): rejestracja zadania `MediaStation-DriftProbe` na ALDER (`tools/register-drift-probe-task.ps1 -Register`) po oknie z pomiaru i decyzji o nocy. Agent nie rejestruje zadania.
 - Open question (użytkownik, po pomiarze): `allowLocked = true` w `tools/drift-probe.config.json`, jeśli pomiar pokaże, że zrzut działa przy zablokowanej sesji i wyłączonym monitorze (AD-23, AD-21).
+- Decision (2026-12-22 (auto), Epic Lead, GO od Program Leada): bramka epiki fter: [epic-kontrakt-strony-headless] zdjęta. Epika 4 jest zbudowana i scalona (phase 4), czeka tylko na odbiór użytkownika; ten odbiór nie zmienia kodu, z którego korzysta ta epika (cdp.mjs, harness L3, screens.json). Precedens: epika 6 (2026-12-12). Epika 6 jest zbudowana (24/24, master c538a80e). live_run zostaje alse: tickety 7.7 i 7.8 budują się na fałszywych dzieciach i fałszywych faktach; 7.9 buduje tylko logikę, sam pomiar i rejestracja zadania to kroki użytkownika.
