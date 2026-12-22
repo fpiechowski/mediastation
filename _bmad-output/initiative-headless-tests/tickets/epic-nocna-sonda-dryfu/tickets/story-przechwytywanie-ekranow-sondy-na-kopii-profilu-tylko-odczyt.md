@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-140"
 remote: "nimbalyst://MED-140"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Przechwytywanie ekranów sondy na kopii profilu: tylko odczyt, could-not-run z powodem, retencja siedmiu zrzutów

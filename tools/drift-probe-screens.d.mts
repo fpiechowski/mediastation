@@ -64,5 +64,16 @@ export type ProbePage = 'ok' | 'limit' | 'account-in-use' | 'no-session' | 'othe
 /** The reason of the report (AD-22): `limit` or `no-session`, null for `ok` and `other`. */
 export type ProbeReason = 'limit' | 'no-session' | null;
 
+/** The markers of a page: a member link, the profile gate, the login field and an error class. Markers in inert content do not count. */
+export interface ScreenMarkers {
+  member: boolean;
+  gate: boolean;
+  login: boolean;
+  error: boolean;
+}
+
+/** The markers of the HTML of a page, the same rule that `classifyPage` uses. */
+export function screenMarkers(html: string): ScreenMarkers;
+
 /** What the captured page is, with the reason for the report. */
 export function classifyPage(page: { url: string; html: string }): { page: ProbePage; reason: ProbeReason };
