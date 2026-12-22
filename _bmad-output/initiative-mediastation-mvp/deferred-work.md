@@ -5598,7 +5598,7 @@ reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-
 owner: backlog
 status: open
 
-### DW-NEW-7.1-1: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
+### DW-531: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
 origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (ten sam wzorzec w `:84`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
@@ -5608,7 +5608,7 @@ reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny 
 owner: backlog
 status: open
 
-### DW-NEW-7.1-2: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
+### DW-532: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-assess.mjs` (`assess`, warunek `l3.status !== 0 && !anyRed`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
@@ -5618,7 +5618,7 @@ reason: Wykrycie wymaga drugiego źródła (np. wyjścia `stderr` Vitest albo w�
 owner: epic-nocna-sonda-dryfu (7.7)
 status: open
 
-### DW-NEW-7.1-3: `drift-probe-assess.mjs` pisze `web/page/dist/runtime.js` bez blokady.
+### DW-533: `drift-probe-assess.mjs` pisze `web/page/dist/runtime.js` bez blokady.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-assess.mjs` (`assess`, krok 2: `build-page.mjs`, potem Vitest)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
@@ -5628,17 +5628,17 @@ reason: Bieg nocny działa w swoim worktree (AD-21), jeden na raz, więc w 7.1 n
 owner: epic-nocna-sonda-dryfu (7.7)
 status: open
 
-### DW-NEW-7.1-4: zabicie drzewa procesów przy limicie L3 nie jest sprawdzone na prawdziwym Vitest z Edge.
+### DW-534: zabicie drzewa procesów przy limicie L3 nie jest sprawdzone na prawdziwym Vitest z Edge.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-assess.test.mjs` (przypadek `the time limit of L3 ...`, `runCli` z `CHILD_LIMIT_MS = 600_000`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
 severity: low
 evidence: przypadek limitu daje `l3: 1` ms, więc Vitest ginie przed startem Edge (`limit: exit 2 ... l3-timeout`, `7.1-review-test-1.log`). `taskkill /T` sprawdza tylko przypadek z wnukiem `node`. Poza tym `runCli` testu używa `spawnSync` z limitem 600 s, który zabija tylko proces narzędzia, nie jego drzewo.
-reason: Prawdziwy test wymaga limitu dłuższego niż start Edge i sprawdzenia procesów `msedge.exe` z profilem harnessu; to wydłuża krok `selftests` (patrz DW-NEW-7.1-5). Biegi integracyjne trwają ok. 40 s, więc limit 600 s dotyczy tylko zawieszenia.
+reason: Prawdziwy test wymaga limitu dłuższego niż start Edge i sprawdzenia procesów `msedge.exe` z profilem harnessu; to wydłuża krok `selftests` (patrz DW-535). Biegi integracyjne trwają ok. 40 s, więc limit 600 s dotyczy tylko zawieszenia.
 owner: backlog
 status: open
 
-### DW-NEW-7.1-5: krok `selftests` bramki ma mały zapas czasu (1250-1255 s z 1500 s na ALDER).
+### DW-535: krok `selftests` bramki ma mały zapas czasu (1250-1255 s z 1500 s na ALDER).
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (limit kroku `selftests`, 25 min); `tools/drift-probe-assess.test.mjs` (ok. 230 s)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`

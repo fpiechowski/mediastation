@@ -253,7 +253,7 @@ describe('helpers of the tool', () => {
     const beat = join(dir('beat'), 'beat.txt');
     const grandchild = `setInterval(() => require('node:fs').appendFileSync(${JSON.stringify(beat)}, 'x'), 50)`;
     const parent = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' }); setTimeout(() => {}, 60000)`;
-    // 5 s: two starts of Node and the first beat on a loaded gate machine (the same class of failure as DW-NEW-7.1-1).
+    // 5 s: two starts of Node and the first beat on a loaded gate machine (the same class of failure as DW-531).
     const run = await runNode(['-e', parent], { cwd: REPO, timeout: 5000 });
     assert.equal(run.timedOut, true);
     assert.ok(existsSync(beat) && statSync(beat).size > 0, 'the grandchild did not start');
