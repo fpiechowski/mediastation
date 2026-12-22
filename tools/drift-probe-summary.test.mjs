@@ -116,17 +116,20 @@ test('R4-T6: no window: the functions throw WindowError no-window, the CLI refus
     assert.deepEqual([result.code, result.output], [2, { result: 'refused', reason: 'no-window' }]);
     assert.equal(existsSync(out), false);
   }, { config: { windowStart: '', windowEnd: '' } });
-  // The CLI of the repo config (the window is empty until the measurement, 7.9).
+  // The CLI as a process, with its own config of an empty window.
   const dir = temp();
   try {
-    const run = spawnSync(process.execPath, [TOOL, 'summary', '--runs', join(dir, 'runs'), '--out', join(dir, 'out')], { encoding: 'utf8' });
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ windowStart: '', windowEnd: '', nights: 7 }));
+    const run = spawnSync(process.execPath, [TOOL, 'summary', '--config', join(dir, 'config.json'), '--runs', join(dir, 'runs'), '--out', join(dir, 'out')], { encoding: 'utf8' });
     assert.equal(run.status, 2, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), { result: 'refused', reason: 'no-window' });
-    assert.deepEqual(readdirSync(dir), []);
+    assert.deepEqual(readdirSync(dir), ['config.json']);
     const bad = spawnSync(process.execPath, [TOOL, 'summary', '--bogus', 'x'], { encoding: 'utf8' });
     assert.equal(bad.status, 1);
     assert.equal(JSON.parse(bad.stdout).reason, 'bad-argument');
-    assert.equal(JSON.parse(readFileSync(CONFIG_PATH, 'utf8')).windowStart, '');
+    // The file of the repo: the keys of the config. The window is empty until the measurement (7.9), so this test does not read its value.
+    const shipped = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
+    assert.deepEqual([typeof shipped.windowStart, typeof shipped.windowEnd, shipped.nights], ['string', 'string', 7]);
   } finally {
     cleanup(dir);
   }
@@ -279,6 +282,19 @@ test('R6-A3: the same alert a second time leaves last-alert.txt as it is and doe
   });
 });
 
+test('R6-A3: a different alert over an existing last-alert.txt is new: the file is replaced and the sink is called (negative of same)', () => {
+  const first = report(at(21, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' });
+  const second = report(at(22, 1, 5), { result: 'fail', reason: 'timeout', verdict: 'red' });
+  alertSandbox([first, second], ({ argv, out, calls, sink }) => {
+    assert.equal(main({ argv: argv('summary'), now: at(21, 5), sink }).output.alert, 'new');
+    assert.match(readFileSync(join(out, 'last-alert.txt'), 'utf8'), /drift in run .* \(night 2026-12-21\)/);
+    const run = main({ argv: argv('summary'), now: at(22, 5), sink });
+    assert.deepEqual([run.output.alert, run.output.toast], ['new', 'shown']);
+    assert.equal(readFileSync(join(out, 'last-alert.txt'), 'utf8'), `${alertText({ outcome: 'error', runId: second.runId, date: '2026-12-22' })}\n`);
+    assert.deepEqual(calls.map((c) => [c.outcome, c.runId, c.date]), [['drift', first.runId, '2026-12-21'], ['error', second.runId, '2026-12-22']]);
+  });
+});
+
 test('R6-A4: a sink that throws gives toast failed, code 0, and both files are written', () => {
   alertSandbox([report(at(22, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' })], ({ argv, out, now }) => {
     const run = main({ argv: argv('summary'), now, sink: () => { throw new Error('toast broke'); } });
@@ -286,9 +302,9 @@ test('R6-A4: a sink that throws gives toast failed, code 0, and both files are w
     assert.deepEqual([run.output.alert, run.output.toast], ['new', 'failed']);
     assert.equal(existsSync(join(out, 'summary.json')), true);
     assert.match(readFileSync(join(out, 'last-alert.txt'), 'utf8'), /drift in run/);
-    // A sink that says it has no desktop is passed on.
-    const other = main({ argv: argv('summary'), now: at(22, 6), sink: () => 'no-desktop' });
-    assert.equal(other.output.alert, 'same');
+    // The plan decision: the text is in last-alert.txt, so the next run does not try the toast again.
+    const other = main({ argv: argv('summary'), now: at(22, 6), sink: () => assert.fail('no second toast') });
+    assert.deepEqual([other.output.alert, other.output.toast], ['same', 'none']);
   });
   alertSandbox([report(at(22, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' })], ({ argv, now }) => {
     assert.equal(main({ argv: argv('summary'), now, sink: () => 'no-desktop' }).output.toast, 'no-desktop');
@@ -406,6 +422,36 @@ test('R4-T1: the tonight command prints ranTonight true with the runId of the fi
     assert.deepEqual(main({ argv: argv('tonight'), now: at(23, 2) }).output, { result: 'done', ranTonight: false, runId: null });
     assert.equal(existsSync(out), false);
   }, { reports: [first, report(at(22, 2), { result: 'could-not-run', reason: 'busy', verdict: 'could-not-run' })] });
+});
+
+test('R4-T1: the tonight command does not read nights; a report with no runId gives null, not the text null; the CLI runs as a process', () => {
+  const bare = report(at(22, 1, 5));
+  delete bare.runId;
+  assert.equal(summarize([bare], at(22, 5), WINDOW, 1)[0].runId, null);
+  assert.equal(summarize([bare], at(22, 5), WINDOW, 1)[0].outcome, 'pass');
+  const first = report(at(22, 1, 5));
+  sandbox(({ argv }) => {
+    const run = main({ argv: argv('tonight'), now: at(22, 2) });
+    assert.deepEqual([run.code, run.output.ranTonight, run.output.runId], [0, true, first.runId]);
+  }, { config: { ...WINDOW, nights: 0 }, reports: [first] });
+  // As a process (the entry of the script): the output is one line of JSON and the code is 0.
+  sandbox(({ argv }) => {
+    const run = spawnSync(process.execPath, [TOOL, ...argv('tonight')], { encoding: 'utf8' });
+    const lines = run.stdout.trim().split('\n');
+    assert.equal(lines.length, 1);
+    assert.equal(run.status, 0, run.stderr);
+    const output = JSON.parse(lines[0]);
+    assert.equal(output.result, 'done');
+    assert.equal(typeof output.ranTonight, 'boolean');
+  });
+});
+
+test('R4-F1: a folder whose name starts with two dots is not inside the runs folder', () => {
+  sandbox(({ config, runs, dir }) => {
+    const run = main({ argv: ['summary', '--config', config, '--runs', runs, '--out', join(dir, '..out')], now: at(22, 5) });
+    assert.equal(run.code, 0);
+    rmSync(join(dir, '..out'), { recursive: true, force: true });
+  });
 });
 
 // ---- No network ----------------------------------------------------------------------------------------------------------------------

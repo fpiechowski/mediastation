@@ -3,14 +3,14 @@ title: 'Podsumowanie sondy: jeden bieg na noc, noc bez raportu to missed, powiad
 type: feature
 ticket: '6'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-review
 baseline_revision: '245e44e82d961986580a9d411f9797e6f7dab960'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -104,9 +104,60 @@ Okno w przykładach: `01:00`–`04:00` (jedna data) albo `23:00`–`02:00` (prze
 
 ## Implementation Notes
 
+- Dev attempt 1, ran on ALDER (board `B760 Pro RS/D4`, host `ALDER`), base `245e44e82d961986580a9d411f9797e6f7dab960`. Code commit `560f6d96297bc9d7eccaebe1a85479200c0781a3` (files below); the review patches are in the commit that follows it.
+- Files: `tools/drift-probe-summary.mjs` (module and CLI), `tools/drift-probe-summary.d.mts` (types), `tools/drift-probe-summary.test.mjs` (one test per matrix row, named by the row ID), `tools/drift-probe.config.json` (`{ "windowStart": "", "windowEnd": "", "nights": 7 }`).
+- Decisions (auto): `tonightReport` is exported as well (the first probe report of the current night): `tonight` needs its `runId`. `normalizeNights`, `ToolError`, `TOAST_SCRIPT`, `CONFIG_PATH` are exported for tests and types. `--out` may not lie in the runs folder (error `bad-argument`): the tool never writes into the folder of the runs. A report with no `runId` takes the name of its folder.
+- Tests call `toastSink` only with a fake `spawn` and a `platform`: no process starts and no toast shows. The script text of the toast was parsed once with the Windows PowerShell 5.1 parser (`[System.Management.Automation.Language.Parser]::ParseInput`, 0 errors); it was not run.
+- 7.7 consumer: `node tools/drift-probe-summary.mjs tonight [--config <file>] [--runs <dir>]` prints one JSON line `{ "result": "done", "ranTonight": <bool>, "runId": <string|null> }`, exit 0; exit 2 `{ "result": "refused", "reason": "no-window" }`; exit 1 `{ "result": "error", "reason", "detail" }`. Outside the window `ranTonight` is false. A second run in a night is `could-not-run busy` (7.7); the summary takes the first report of the night. 7.7 adds `allowLocked` to `tools/drift-probe.config.json`: the reader ignores unknown keys. `tickets.py note epic-nocna-sonda-dryfu 7 "..."` was refused (`store is nimbalyst: add the note through the store, not this script`); the line goes under `Open` in the handoff.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 41 findings — high 0, medium 5, low 32, false 3, maybe-false 1
+- findings:
+  - `[low]` `[reject]` Blind 1: a toast that fails is never tried again, because `last-alert.txt` is written before the sink — the plan decided this (Design Notes: the same text gives no second toast; matrix R6-A3 and R6-A4); the failure shows in `toast` of the CLI output, and a retry needs a new state of delivery; named as a follow-up under `Open`.
+  - `[low]` `[reject]` Blind 2: only the last night alerts — the intent says so (ticket: "ostatnia noc listy"; R6-A1); `summary.json` holds every night for the Program Lead.
+  - `[low]` `[reject]` Blind 3: a corrupt report makes the night `missed` and `tonight` false — the plan decides `unreadable` is "not a night result" (Design Notes, `readProbeReports`); `report.ps1` writes `report.json` through a temp file and a rename, so a half-written report does not occur.
+  - `[low]` `[reject]` Blind 4: a probe report outside every window belongs to no night — decided in the plan (Design Notes) and in R4-T5; Task Scheduler fires at or after its trigger time.
+  - `[low]` `[reject]` Blind 5: `tonight` cannot tell "outside the window" from "not run yet" — the plan leaves what to do outside the window to 7.7 (Design Notes, first decision).
+  - `[medium]` `[patch]` Blind 6: `tonight` fails on a bad `nights` it does not use — real: `run()` called `normalizeNights` for both commands. Patched: the call moved into the `summary` branch; test added in "R4-T1: the tonight command does not read nights".
+  - `[false]` `[reject]` Blind 7: the contract with 7.7 is assumed — `trigger: probe` is in `tools/live-run/report.ps1` (`probe` trigger rule) and the item id and results are in the 7.7 entry of `tickets.toml`, which the Code Map cites; both ends are fixed in text.
+  - `[low]` `[patch]` Blind 8: `runId` can become the text `"null"` — real only for a direct call with a report that has no `runId`. Patched with `runIdOf` (null); test in "R4-T1: the tonight command does not read nights".
+  - `[low]` `[reject]` Blind 9: the network check is a text lint — the plan defines the check on the text of the source with a fixed list of patterns (C1, C1-N1); a wider list is not in the intent.
+  - `[low]` `[reject]` Blind 10: the toast path is not verified — the live toast is `not-applicable` by the plan (live checks off); the script text was parsed with the 5.1 parser (0 errors, see Implementation Notes).
+  - `[medium]` `[patch]` Blind 11: a test depends on the empty shipped config — real: 7.9 writes the window and the test would fail the gate. Patched: the CLI test of R4-T6 uses its own config; the shipped file is checked for its keys only.
+  - `[low]` `[patch]` Blind 12: a part of R6-A4 asserts nothing about `toast` — patched: the second run asserts `alert: same`, `toast: none` and a sink that fails if called.
+  - `[low]` `[reject]` Blind 13: no test for a change of the clock, for the boundaries, for the BOM — no defect named; the plan limits the dates to a month with no change (matrix intro); `nightAt` already has the start and end boundaries in R4-T5.
+  - `[low]` `[patch]` Blind 14: the `--out` guard — the `..` prefix of a name counted as inside: patched (`rel === '..'` or `..` + separator), test "a folder whose name starts with two dots"; the junction case of an `--out` that does not exist yet is not patched (see Edge 7).
+  - `[low]` `[reject]` Blind 15: `renameSync` can fail when a reader holds `summary.json` — no reader is named; the plan chose the atomic rename.
+  - `[low]` `[reject]` Blind 16: `unreadable` and a missing runs folder do not change the exit code — R4-F1 says code 0 and `unreadable` in the output.
+  - `[false]` `[reject]` Blind 17: nothing runs the tool or its test — `tools/run-all-check-selftests.ps1` runs each `tools/*.test.mjs` (Code Map); the registration of the task is 7.8 and the call is 7.7 (Boundaries, Never).
+  - `[low]` `[reject]` Blind 18: repeated parse, loose input handling — no wrong result shown; a `runId` of a report is local data of the same machine.
+  - `[low]` `[reject]` Blind 19: type file differs from the code for `main` and `parseWindow` — the types are stricter than the code; no consumer breaks.
+  - `[low]` `[reject]` Edge 1: a runs folder that cannot be read for another cause than a missing folder looks like "all missed" — a permission error on the own `%LOCALAPPDATA%` folder is not reachable in practice; the fix adds an error reason.
+  - `[low]` `[reject]` Edge 2: `tonight` drops `unreadable` — same as Blind 3.
+  - `[low]` `[reject]` Edge 3: a night with a corrupt probe report shows `missed` — same as Blind 3.
+  - `[low]` `[reject]` Edge 4: a `drift` hidden by a later night — same as Blind 2.
+  - `[low]` `[reject]` Edge 5: a failed toast is not tried again — same as Blind 1.
+  - `[medium]` `[patch]` Edge 6: `tonight` reads `nights` — same root cause as Blind 6; patched together.
+  - `[maybe-false]` `[reject]` Edge 7: the `--out` guard resolves a path that does not exist yet without its real ancestor — if true, `low` (a junction as `--out` inside the runs folder); not reachable with the default paths; rejected as `low`.
+  - `[low]` `[patch]` Edge 8: the `..` prefix in the `--out` guard — same as Blind 14; patched.
+  - `[low]` `[patch]` Edge 9: `runId` as the text `"null"` — same as Blind 8; patched.
+  - `[low]` `[reject]` Edge 10: two `drift-probe` items or a green item in a red report — the report writer gives one item per id; no case shown.
+  - `[low]` `[reject]` Edge 11: a probe that is still running shows `missed` — the summary runs after the run (7.7); the night in progress is not listed.
+  - `[low]` `[reject]` Edge 12: a long `runId` text in the alert — the runs are local files of the same user; `readProbeReports` keeps the report's own id.
+  - `[low]` `[reject]` Edge 13: a write error shows as `internal` — still code 1 with a detail; no wrong result.
+  - `[low]` `[reject]` Edge 14: a `pass` item wins over the verdict of the report — same as Edge 10.
+  - `[low]` `[reject]` Edge 15: a night with only an unreadable report is `missed` — same as Blind 3.
+  - `[medium]` `[patch]` Verification gap 1: a different alert over an existing `last-alert.txt` is untested — real: a dedupe that only checks the file would pass every test. Patched: test "R6-A3: a different alert over an existing last-alert.txt is new".
+  - `[low]` `[patch]` Intent 1: the process surface of the CLI is tested only for the refusal and the bad argument — patched: a `spawnSync` run of `tonight` with output of one JSON line and code 0.
+  - `[low]` `[reject]` Intent 2: the default sink is never run — the plan forbids a real toast in a test (Boundaries); `toastSink` is tested with a fake `spawn`.
+  - `[medium]` `[patch]` Intent 3: the no-window CLI test depends on the shipped config — same as Blind 11; patched.
+  - `[low]` `[reject]` Intent 4: a probe report with a bad `startedAt` is skipped, not listed in `unreadable` — the plan says so (Design Notes, `readProbeReports`).
+  - `[low]` `[reject]` Intent 5: `last-alert.txt` stays when the last night is fine — the plan keeps the file as the dedupe record; it is not a state of the night.
+  - `[false]` `[reject]` Intent 6: the whole-gate criterion is not exercised by the diff — the gate run in `## Verification` is that check; no defect in the code.
 
 ## Design Notes
 
@@ -169,6 +220,6 @@ Okno w przykładach: `01:00`–`04:00` (jedna data) albo `23:00`–`02:00` (prze
 
 ## Auto Run Result
 
-Status: ready-for-dev
+status: in-review
 
 Etap planu (`bmad-build-auto 7.6 full. Halt after planning.`), ran on ALDER, baza `245e44e82d961986580a9d411f9797e6f7dab960`. Route `full` (pinned), risk `medium` (z ticketu; badanie nie podniosło). Bez kodu i bez testów w tym etapie. Decyzje (auto) planu: Design Notes, „Decyzje (2026-12-22 (auto))”.

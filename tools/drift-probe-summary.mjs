@@ -22,7 +22,7 @@
 // Times in `summary.json` are UTC (`toISOString()`). The window is local time of the machine, `HH:mm`, like the trigger of Task Scheduler.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), 'drift-probe.config.json');
@@ -207,11 +207,14 @@ export function summarize(reports, now, window, nights = DEFAULT_NIGHTS) {
       end: night.end.toISOString(),
       outcome: result.outcome,
       reason: result.reason,
-      runId: first ? String(first.runId ?? null) : null,
+      runId: first ? runIdOf(first) : null,
     });
   }
   return list.reverse();
 }
+
+/** The run id of a report, or null when it has none. */
+const runIdOf = (report) => (typeof report.runId === 'string' && report.runId !== '' ? report.runId : null);
 
 /** The one sentence of the alert for a night with `drift` or `error` (English: output of a script). No titles, profiles or addresses. */
 export function alertText(night) {
@@ -374,20 +377,20 @@ const realOrSelf = (path) => {
 
 function inside(parent, child) {
   const rel = relative(realOrSelf(parent), realOrSelf(child));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function run({ command, config, runs, out }, env, now, sink) {
   const settings = loadConfig(config ?? CONFIG_PATH);
   const window = { windowStart: settings.windowStart, windowEnd: settings.windowEnd };
   const w = parseWindow(window);
-  const nights = normalizeNights(settings.nights);
   const runsDir = runs ?? join(localAppData(env), 'MediaStation', 'live-runs');
   if (command === 'tonight') {
     const { reports } = readProbeReports(runsDir);
     const first = tonightReport(reports, now, window);
-    return { code: CODES.done, output: { result: 'done', ranTonight: first !== null, runId: first ? String(first.runId) : null } };
+    return { code: CODES.done, output: { result: 'done', ranTonight: first !== null, runId: first ? runIdOf(first) : null } };
   }
+  const nights = normalizeNights(settings.nights);
   const outDir = out ?? join(localAppData(env), 'MediaStation', 'drift-probe');
   if (inside(runsDir, outDir)) throw new ToolError('bad-argument', '--out must not lie in the folder of the runs');
   const { reports, unreadable } = readProbeReports(runsDir);
