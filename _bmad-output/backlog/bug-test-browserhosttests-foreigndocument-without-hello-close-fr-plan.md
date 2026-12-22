@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-44-1: four BrowserHostTests.DocumentReload tests move the clock to the 30 s deadline after Page.reload is only sent, not answered, so one of them can fail with reloadFailed instead of helloTimeout.
+      DW-541: four BrowserHostTests.DocumentReload tests move the clock to the 30 s deadline after Page.reload is only sent, not answered, so one of them can fail with reloadFailed instead of helloTimeout.
     evidence: |-
       ReconnectAndReload waits only for Page.reload in Methods() (DocumentReload.cs:74); the test at :870 asserts helloTimeout at :889 after Time.Advance at :883. Same race as DW-520 for Page.navigate. Outside the file scope of the brief (only ForeignDocument.cs and Support.cs change).
     location: >-
@@ -83,7 +83,7 @@ deferred:
 - [x] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test docelowy, :254) -- włącz opóźnienie dla `Page.navigate` przed `h.Host.Probe(probe)`; po `Eventually(... Navigations ... == 1)` dodaj `await h.WaitLog("pageNavigated");` przed `navigateAt` i przesunięciem zegara; zostaw `navigateAt` z chwili wysłania (zegar nie biegnie w czasie oczekiwania). Uzupełnij komentarz `<summary>` jednym zdaniem o czekaniu na stan hosta (backlog-44, DW-520) -- BUG-01.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (dowód na starej logice, `## Implementation Notes`) -- tymczasowo usuń samą linię `await h.WaitLog("pageNavigated");` z testu docelowego (opóźnienie zostaje), `dotnet build`, jeden bieg testu: oczekiwany czerwony na asercji `helloTimeout` z `Actual: navigateFailed`. Zapisz komendę, exit code i komunikat w `## Implementation Notes`, potem przywróć linię (`git diff` pokazuje ją z powrotem) -- BUG-02.
 - [x] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test rodzeństwo, :213) -- ta sama zmiana: opóźnienie `Page.navigate` i `await h.WaitLog("pageNavigated");` przed `navigateAt`; dodaj asercję `Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);` po `Assert.Equal(new CdpLost(AppId), h.Posted[1]);` -- BUG-04, decyzja w Design Notes.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu pliku wpis `### DW-NEW-backlog-44-1: ...` dla czterech testów `BrowserHostTests.DocumentReload` z tym samym wzorcem (pola jak w innych wpisach: `origin`, `location`, `source_spec` = ten plan, `severity: medium`, `evidence`, `reason`, `owner: backlog`, `status: open`); dodaj ten placeholder do frontmatter `deferred` planu -- BUG-04.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu pliku wpis `### DW-541: ...` dla czterech testów `BrowserHostTests.DocumentReload` z tym samym wzorcem (pola jak w innych wpisach: `origin`, `location`, `source_spec` = ten plan, `severity: medium`, `evidence`, `reason`, `owner: backlog`, `status: open`); dodaj ten placeholder do frontmatter `deferred` planu -- BUG-04.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar po zmianie, `## Implementation Notes`) -- `dotnet build` raz, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU dla testu docelowego oraz 20 biegów lokalnie dla testu rodzeństwa; wszystkie zielone -- BUG-01.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pełny test, `## Implementation Notes`) -- pełny `dotnet test --filter "Category!=Desktop"` raz; zapisz `passed/failed` i każdy czerwony test -- BUG-05 (pre-check).
 - [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (bramka, `## Auto Run Result`) -- bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` raz, w tle, limit co najmniej 45 min; `GATE PASS` -- BUG-05.
@@ -95,7 +95,7 @@ deferred:
 - BUG-01: WHEN test docelowy przesuwa sztuczny zegar do terminu, the test shall już mieć wpis hosta `pageNavigated` w logu (czeka na stan hosta, nie na czas ścienny).
 - BUG-02: WHEN test docelowy biegnie bez czekania na `pageNavigated` z opóźnioną odpowiedzią `Page.navigate`, the test shall paść na asercji powodu `cdpLost` z `Actual: navigateFailed`, a plan zapisuje komendę i komunikat.
 - BUG-03: WHEN diff ticketu względem `baseline_revision` jest przeglądany, the diff shall nie zmieniać plików w `src/`.
-- BUG-04: WHEN plan jest gotowy, the plan shall wymieniać każdy test `BrowserHostTests` z tym samym wzorcem z decyzją: poprawiony w tym tickecie albo `DW-NEW-backlog-44-1`.
+- BUG-04: WHEN plan jest gotowy, the plan shall wymieniać każdy test `BrowserHostTests` z tym samym wzorcem z decyzją: poprawiony w tym tickecie albo `DW-541`.
 - BUG-05: WHEN `tools/run-gates.ps1 -Ref backlog-44` biegnie raz na gałęzi ticketu, the gate shall dać `GATE PASS`.
 - BUG-06: WHEN ticket się kończy, the DW-520 entry shall mieć `status: done` z datą, odnośnik do backlog-44 i potwierdzoną przyczynę.
 - BUG-07: WHEN pomiar przed zmianą daje 40 zielonych biegów, the plan shall nadal stosować BUG-01 do BUG-04, bo przyczyna jest potwierdzona w kodzie i dowodem BUG-02 (BUG-07 nie zastępuje poprawki).
@@ -107,7 +107,7 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
 **Changes (all in the file scope of the brief).**
 - `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: `FakeTransport` gets `DelayMethod` and `ReplyDelay` (200 ms, real time). `SendAsync` writes the request to `Sent` as before and pushes the reply of `DelayMethod` after `ReplyDelay`, with no block of `SendAsync`.
 - `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`: the target test and its sibling set `h.Transport.DelayMethod = "Page.navigate"` before `h.Host.Probe(probe)` and wait for `await h.WaitLog("pageNavigated");` before `navigateAt` and the clock move (BUG-01, BUG-04). The sibling also asserts `Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);`. The target test's `<summary>` gets a sentence about the wait on host state.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: new entry `DW-NEW-backlog-44-1` (four `BrowserHostTests.DocumentReload` tests, BUG-04). DW-520 is closed in a later commit of this run.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: new entry `DW-541` (four `BrowserHostTests.DocumentReload` tests, BUG-04). DW-520 is closed in a later commit of this run.
 - Line endings: the two test files keep CRLF in the working copy, `deferred-work.md` and this plan keep LF; `git diff --stat` shows only the lines of this ticket.
 
 **Decisions (auto, 2026-12-22).**
@@ -127,7 +127,7 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
 
 **Full test run (BUG-05 pre-check).** `dotnet test --filter "Category!=Desktop"` once, exit 0, `total: 6441, failed: 0, succeeded: 6441, skipped: 0` (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-44-dev-test-1.log`). No red test.
 
-**Similar tests (BUG-04).** The table in Design Notes is the list: two tests of `ForeignDocument.cs` are corrected here (target and sibling); four tests of `DocumentReload.cs` go to `DW-NEW-backlog-44-1` (outside the file scope of the brief). No other `BrowserHostTests` test has the pattern: the other callers of `AssertLostExactlyAtTheDeadline` wait for the reply entry first, and the `HoldMethod` tests wait for the deadline on purpose.
+**Similar tests (BUG-04).** The table in Design Notes is the list: two tests of `ForeignDocument.cs` are corrected here (target and sibling); four tests of `DocumentReload.cs` go to `DW-541` (outside the file scope of the brief). No other `BrowserHostTests` test has the pattern: the other callers of `AssertLostExactlyAtTheDeadline` wait for the reply entry first, and the `HoldMethod` tests wait for the deadline on purpose.
 
 **BUG-03 check.** `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src` at `add78087`: empty output (no change in `src/`).
 
@@ -135,7 +135,7 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
 
 **Gate on hold by order (not could-not-run by fault).** The gate `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` was started three times (11:39, 12:09, 12:29) and each time only waited on the gate mutex behind the gates of other builds; no step ran. The Ticket Lead and the Backlog Lead stopped them and ordered: no gate until the Ticket Lead sends "gates frei" (about 13:00 or later). So the gate is on hold by order. It did not run, so BUG-05 is open and this plan has no gate result; the last full test run (6441 passed, 0 failed, `backlog-44-dev-test-1.log`) is the pre-check. No gate process of this session is left (checked 2026-12-22 after the order).
 
-**Review (step 4).** See `## Review Triage Log`: 20 findings, 2 patches applied (comment at the two `DelayMethod` sites; wording of the `:962` line of `DW-NEW-backlog-44-1`), `DW-NEW-backlog-44-1` kept as the one deferred group, 16 rejected with their reasons.
+**Review (step 4).** See `## Review Triage Log`: 20 findings, 2 patches applied (comment at the two `DelayMethod` sites; wording of the `:962` line of `DW-541`), `DW-541` kept as the one deferred group, 16 rejected with their reasons.
 
 **DW-520.** An `Update` line with the cause, the fix and the evidence is added. `status` stays `open` until `GATE PASS`: the Ticket Lead then sets `status: done 2026-12-22` (BUG-06).
 
@@ -150,15 +150,15 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
   - Blind Hunter 2. `[false]` `[reject]` `ReplyDelay` is not `volatile`; a loaded machine can exceed 200 ms — no test writes `ReplyDelay`, and the tests wait on the host entry, not on the 200 ms, so a longer delay only makes the wait longer.
   - Blind Hunter 3. `[false]` `[reject]` `Data!["reason"]` gives a poor failure message; the sibling has no reason check — the same `Data!` form is the existing line of the target test; the diff adds the reason check to the sibling, so both tests have it.
   - Blind Hunter 4. `[low]` `[patch]` the pair `DelayMethod` + `WaitLog("pageNavigated")` can be taken for redundant at the sibling site — a reader who removes `DelayMethod` gets the racy form back, which passes in a normal run. Patched: a one-line comment at both `DelayMethod` sites (`BrowserHostTests.ForeignDocument.cs`, target and sibling).
-  - Blind Hunter 5. `[false]` `[reject]` placeholder id, brittle line numbers and severity of `DW-NEW-backlog-44-1` — the placeholder is required by the brief (the Ticket Lead assigns the number); the entry names each test by method name beside the line; the `reason` line says why the entry is not fixed here (outside the two files of the scope).
+  - Blind Hunter 5. `[false]` `[reject]` placeholder id, brittle line numbers and severity of `DW-541` — the placeholder is required by the brief (the Ticket Lead assigns the number); the entry names each test by method name beside the line; the `reason` line says why the entry is not fixed here (outside the two files of the scope).
   - Blind Hunter 6. `[false]` `[reject]` no proof that the race was reproduced; no test of the hook; other `Page.navigate` tests not searched — BUG-02 is recorded in `## Implementation Notes` (exit 2, `Expected: helloTimeout`, `Actual: navigateFailed`); the hook is used by the two tests and is proved by that run; every other `AssertLostExactlyAtTheDeadline` call and `Advance` site was read (Implementation Notes, "Similar tests").
   - Edge Case Hunter 1. `[false]` `[reject]` reply pushed after `Dispose` is dropped without a signal — same as Blind Hunter 1: `TryWrite` after `Close` returns false, and a dropped reply of a disposed transport is the wanted result.
   - Edge Case Hunter 2. `[low]` `[reject]` `DelayMethod` and `HoldMethod` can name one method and `HoldMethod` wins — no test sets both; the guard (`Debug.Assert`) is more code than the harm (a test that sets both sees the hold, which is what it asked for first).
-  - Edge Case Hunter 3. `[medium]` `[defer]` the plan frontmatter `deferred` list lacks the placeholder of `DW-NEW-backlog-44-1` — real deviation from the plan task and from the build rule (each `medium` DW entry has a `deferred` item). Fixed in the plan frontmatter in this pass; the class is "plan record", not code, so the finding is carried by the `deferred` item (`DW-NEW-backlog-44-1`) and is closed by it.
+  - Edge Case Hunter 3. `[medium]` `[defer]` the plan frontmatter `deferred` list lacks the placeholder of `DW-541` — real deviation from the plan task and from the build rule (each `medium` DW entry has a `deferred` item). Fixed in the plan frontmatter in this pass; the class is "plan record", not code, so the finding is carried by the `deferred` item (`DW-541`) and is closed by it.
   - Edge Case Hunter 4. `[low]` `[patch]` the DW entry says three `DocumentReload` tests check `CdpLost` and `Failed`; `:962` does not check `Failed` — verified (`DocumentReload.cs:962-980` asserts only `CdpLost`). Patched: the entry says `:828` and `:924` check `Failed` and `:962` does not.
   - Edge Case Hunter 5. `[false]` `[reject]` the plan notes still say `(pending)` for the load loops, BUG-03 and DW-520 is open — these are tasks that run after the review (load runs wait for the gate mutex; DW-520 closes with the gate result); not a defect of the diff.
-  - Verification Gap, other 1. `[medium]` `[defer]` `DocumentReload.cs:870-889` has the same race and stays unfixed — pre-existing, not caused by this change, outside the file scope; already recorded as `DW-NEW-backlog-44-1` and in the plan `deferred` list (same row as Edge Case Hunter 3).
-  - Verification Gap, other 2. `[false]` `[reject]` `DW-NEW-backlog-44-1` is a placeholder id — required by the brief.
+  - Verification Gap, other 1. `[medium]` `[defer]` `DocumentReload.cs:870-889` has the same race and stays unfixed — pre-existing, not caused by this change, outside the file scope; already recorded as `DW-541` and in the plan `deferred` list (same row as Edge Case Hunter 3).
+  - Verification Gap, other 2. `[false]` `[reject]` `DW-541` is a placeholder id — required by the brief.
   - Verification Gap, other 3. `[false]` `[reject]` DW-520 is not closed in the reviewed diff — the closing is task 9 of the plan, written after the gate result.
   - Verification Gap, other 4. `[false]` `[reject]` BUG-01, BUG-02 and BUG-05 cannot be read from the diff — they are evidence, held in `## Implementation Notes` and `## Auto Run Result`, not in source.
   - Verification Gap, other 5. `[false]` `[reject]` stray task after a short test — same as Blind Hunter 1; both users wait for `pageNavigated`.
@@ -166,7 +166,7 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
   - Intent Alignment 2. `[low]` `[reject]` the fix is per test, not at the helper level of DW-485 (`TestWait.AdvanceUntil`) — no `BrowserHostTests` test uses `AdvanceUntil` (Design Notes); a helper-level change is a larger scope than the brief allows and is not needed for this test.
   - Intent Alignment 3. `[false]` `[reject]` similar tests are listed in a DW entry, not fixed — BUG-04 allows the DW entry; the brief limits the files.
   - Intent Alignment 4. `[false]` `[reject]` `WaitLog` and `Eventually` have a wall-time limit — the limit only fails a test whose host never answers; the order of events is what the test waits on.
-- Routes: patch 2 (rows Blind Hunter 4, Edge Case Hunter 4; both applied, see above), defer 2 rows of 1 group (Edge Case Hunter 3, Verification Gap other 1; `DW-NEW-backlog-44-1`), reject 16.
+- Routes: patch 2 (rows Blind Hunter 4, Edge Case Hunter 4; both applied, see above), defer 2 rows of 1 group (Edge Case Hunter 3, Verification Gap other 1; `DW-541`), reject 16.
 
 ## Design Notes
 
@@ -184,16 +184,16 @@ else if (method == DelayMethod)
 
 **Test rodzeństwo poprawiony w tym tickecie (2026-12-22 (auto)).** `ForeignDocument_without_hello_fails_the_tile_and_restart_from_the_menu_opens_the_app_again` (:213) jest w tym samym pliku i ma ten sam wzorzec. Dziś nie pada, bo nie sprawdza powodu `cdpLost`, ale sprawdza zły scenariusz (nazwa mówi „without hello”, a pod obciążeniem biegnie ścieżka `navigateFailed`). Jedna linia czekania i jedna asercja powodu czynią go uczciwym.
 
-**Podobne testy poza zakresem plików idą do DW-NEW-backlog-44-1 (2026-12-22 (auto)).** Brief ogranicza diff do dwóch plików testów, więc `BrowserHostTests.DocumentReload.cs` zostaje bez zmian. Lista (BUG-04):
+**Podobne testy poza zakresem plików idą do DW-541 (2026-12-22 (auto)).** Brief ogranicza diff do dwóch plików testów, więc `BrowserHostTests.DocumentReload.cs` zostaje bez zmian. Lista (BUG-04):
 
 | Test | Miejsce | Może paść? | Decyzja |
 |---|---|---|---|
 | `ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` | ForeignDocument.cs:254 | tak (:271) | poprawiony tu |
 | `ForeignDocument_without_hello_fails_the_tile_and_restart_from_the_menu_opens_the_app_again` | ForeignDocument.cs:213 | nie (brak asercji powodu) | poprawiony tu |
-| `Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info` | DocumentReload.cs:870 | tak (:889, `reloadFailed`) | DW-NEW-backlog-44-1 |
-| `Document_reload_without_hello_fails_the_tile_and_j4_restores_the_app` | DocumentReload.cs:828 | nie | DW-NEW-backlog-44-1 |
-| `Document_cdp_lost_of_an_adopted_session_restarts_through_j4_without_reuse` | DocumentReload.cs:924 | nie | DW-NEW-backlog-44-1 |
-| `Document_cdp_lost_of_an_adopted_session_leaves_no_channel_for_a_reusing_start` | DocumentReload.cs:962 | nie | DW-NEW-backlog-44-1 |
+| `Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info` | DocumentReload.cs:870 | tak (:889, `reloadFailed`) | DW-541 |
+| `Document_reload_without_hello_fails_the_tile_and_j4_restores_the_app` | DocumentReload.cs:828 | nie | DW-541 |
+| `Document_cdp_lost_of_an_adopted_session_restarts_through_j4_without_reuse` | DocumentReload.cs:924 | nie | DW-541 |
+| `Document_cdp_lost_of_an_adopted_session_leaves_no_channel_for_a_reusing_start` | DocumentReload.cs:962 | nie | DW-541 |
 
 Poprawka dla `DocumentReload`: `await h.WaitLog("pageReloaded")` (albo licznik wpisów `pageReloaded`) przed przesunięciem zegara. Testy z celowo wstrzymaną odpowiedzią (`HoldMethod`) oczekują terminu i nie mają tego wzorca. Wszystkie inne wywołania `AssertLostExactlyAtTheDeadline` czekają najpierw na wpis odpowiedzi.
 
@@ -227,10 +227,10 @@ Dev stage (bmad-build-auto, route `full`), 2026-12-22, ran on ALDER (`B760 Pro R
 **Files changed.**
 - `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: `DelayMethod`, `ReplyDelay`, a delayed `Push` branch in `SendAsync`.
 - `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`: the two tests as above.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: new `DW-NEW-backlog-44-1` (four `DocumentReload` tests); an `Update` line on DW-520 (status stays `open`).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: new `DW-541` (four `DocumentReload` tests); an `Update` line on DW-520 (status stays `open`).
 - This plan.
 
-**Review.** Thorough, 4 lenses, 20 findings: 2 patches applied (low), 1 deferred group (`DW-NEW-backlog-44-1`, medium, in the plan `deferred` list and in `deferred-work.md`), 16 rejected with their reasons in `## Review Triage Log`. Follow-up review recommended: `false` (no `high` patched, no `medium` patched).
+**Review.** Thorough, 4 lenses, 20 findings: 2 patches applied (low), 1 deferred group (`DW-541`, medium, in the plan `deferred` list and in `deferred-work.md`), 16 rejected with their reasons in `## Review Triage Log`. Follow-up review recommended: `false` (no `high` patched, no `medium` patched).
 
 **Verification (ALDER).**
 - `dotnet build tests/MediaStation.Core.Tests`: exit 0 (before and after the change).
@@ -242,4 +242,4 @@ Dev stage (bmad-build-auto, route `full`), 2026-12-22, ran on ALDER (`B760 Pro R
 - `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src`: empty (BUG-03).
 - Live checks: not-applicable, `live checks off`.
 
-**Residual risks.** The gate `tools/run-gates.ps1 -Ref backlog-44` did not run (task 9 stays `[ ]`); DW-520 closes (task 10 stays `[ ]`) after `GATE PASS`. The race did not show in 40 baseline runs, so the proof of the fix is the BUG-02 run and the code reading, not a before/after change of a failure rate. Four `DocumentReload` tests keep the same race until `DW-NEW-backlog-44-1` is built.
+**Residual risks.** The gate `tools/run-gates.ps1 -Ref backlog-44` did not run (task 9 stays `[ ]`); DW-520 closes (task 10 stays `[ ]`) after `GATE PASS`. The race did not show in 40 baseline runs, so the proof of the fix is the BUG-02 run and the code reading, not a before/after change of a failure rate. Four `DocumentReload` tests keep the same race until `DW-541` is built.
