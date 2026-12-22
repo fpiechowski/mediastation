@@ -60,14 +60,15 @@
     NOT-APPLICABLE with the reason `not-selected`. Each phase after the one where the run ended, and `requirements` after such a run, is FAIL (no reason is known). A failed preflight
     makes every step FAIL, or COULD-NOT-RUN with the reason `busy` when MediaStation is running or the port is listening, COULD-NOT-RUN `no-build` when MediaStation.exe is missing, or NOT-APPLICABLE `no-hardware:edge` when msedge.exe is missing, each only when it is the only failure (the exit code stays 1). `requirements` is FAIL when a row says `fail`; `isolation` is PASS when the isolation
     checks hold. The console shows the output of a child check with two spaces in front of each of its `STEP` lines, so the output has only the
-    `STEP` lines of the steps above (`output.txt` of a phase is not changed). tools/coverage-map.json has an item for each step.
+    `STEP` lines of the steps above (`output.txt` of a phase is not changed). tools/coverage-map.json has an item for each step. An exception that leaves the top level before a step
+    (an unknown phase, no phase selected, a missing sample driver) prints a `STEP FAIL` line for each step with none, from a `trap` (Write-UnfinishedSteps; DW-451, backlog-42); the error text and exit code 1 stay.
 
     -SelfTest scores the recorded fixture (`tools\fixtures\check-browserhost-e2e.fixture.jsonl`, -Fixture overrides)
     without any hardware, with the same matrix functions as the live run: every row must pass, then each mutation of
     the fixture (each row's markers removed in turn, plus a few targeted variants) must fail exactly its own row. It
     also checks the subset rule (`partial`), the verdict rules and the log window cut. Each case prints one
     `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-SuiteSteps on artificial facts and check its `STEP`
-    lines (AD-22); the case `echo: ...` checks the indent of the `STEP` lines of a child in the console.
+    lines (AD-22); the case `echo: ...` checks the indent of the `STEP` lines of a child in the console. The cases `early exit: ...` run this script as a child with an unknown phase and with no phase selected: exit 1, the error text and the seven `STEP FAIL` lines.
 
 .PARAMETER MediaStation
     The published MediaStation.exe whose folder is copied (default: the Release win-x64 publish folder).
@@ -115,6 +116,8 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 $Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart', 'requirements', 'isolation')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+# AD-22 (DW-451, backlog-42): an exception that leaves the top level still prints a STEP FAIL line for each step with none; break keeps the error and the exit code 1.
+trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger }; break }
 
 $AllPhases = @('tracer', 'reconnect', 'errors', 'adopt', 'restart')
 $AppId = 'browserhost-check'
@@ -603,6 +606,34 @@ function Invoke-SelfTest {
     }
     finally { Remove-Item -LiteralPath $echoFile -Force -ErrorAction SilentlyContinue }
 
+    # AD-22 (DW-451, backlog-42): an exception that leaves the top level before the first step still prints one STEP FAIL line for each step of $Steps, with the same error text and exit code 1.
+    # The child is this script in this edition, with -Manual, and LOCALAPPDATA in a temp folder; it stops at the check of -Phases, before the preflight, the app, Edge and the account.
+    $earlyEdition = (Get-Process -Id $PID).Path
+    $earlyTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-e2e-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $savedLocalAppData = $env:LOCALAPPDATA
+    $savedErrorAction = $ErrorActionPreference
+    try {
+        [void](New-Item -ItemType Directory -Path $earlyTemp -Force)
+        $env:LOCALAPPDATA = $earlyTemp
+        foreach ($earlyCase in @(
+                @{ Name = 'early exit: unknown phase'; Phases = 'bogus'; Text = 'Unknown phase(s): bogus' },
+                @{ Name = 'early exit: no phase selected'; Phases = ','; Text = 'No phase selected.' })) {
+            $ErrorActionPreference = 'Continue'
+            $earlyOut = @(& $earlyEdition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -Phases $earlyCase.Phases 2>&1 | ForEach-Object { [string]$_ })
+            $earlyCode = $LASTEXITCODE
+            $ErrorActionPreference = $savedErrorAction
+            $earlyLines = @($earlyOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+            $earlyExpected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+            $earlyProblems = @(Get-StepLineProblems -Lines $earlyOut -Steps $Steps)
+            $earlyText = @($earlyOut | Where-Object { $_.Contains($earlyCase.Text) }).Count
+            Add-Case $earlyCase.Name ($earlyCode -eq 1 -and (($earlyLines -join "`n") -ceq ($earlyExpected -join "`n")) -and $earlyProblems.Count -eq 0 -and $earlyText -gt 0) "exit $earlyCode (expected 1), $($earlyLines.Count) STEP lines (expected $($earlyExpected.Count), all FAIL, in order of `$Steps), line problems [$($earlyProblems -join '; ')], error text '$($earlyCase.Text)' in $earlyText line(s), output [$($earlyOut -join ' | ')]"
+        }
+    }
+    finally {
+        $ErrorActionPreference = $savedErrorAction
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $earlyTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ''
     if ($script:failedCases.Count -gt 0) {
         Write-Host ('SELF-TEST FAIL ({0})' -f $script:failedCases.Count) -ForegroundColor Red
