@@ -79,7 +79,8 @@
 .PARAMETER SelfTest
     Runs the scoring of R1-R3 on artificial log entries and stand-in lists, and the N2 rule for the attached window (class and title) on artificial titles, with no application and no process; every case prints
     one `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-RunSteps on artificial facts and check its `STEP` lines (AD-22). A last pair of cases runs this script as a child
-    with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP FAIL` lines before that line. The child starts no application.
+    with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP COULD-NOT-RUN no-build` lines before that line. The case `early exit: a top-level exception` runs it as a child
+    with an evidence folder on a drive that does not exist: exit 1, the error text and the seven `STEP FAIL` lines (a top-level `trap`, Write-UnfinishedSteps; DW-451, backlog-42). The children start no application.
     Exit code 0 only when every case passes.
 
 .PARAMETER Manual
@@ -108,6 +109,8 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 $stepMarks = [ordered]@{}
 $stepsDone = New-Object System.Collections.Generic.List[string]
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+# AD-22 (DW-451, backlog-42): an exception that leaves the top level still prints a STEP FAIL line for each step with none; break keeps the error and the exit code 1.
+trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger }; break }
 
 $NotepadAppId = 'native-tracer-notepad'
 $StandinAppId = 'native-tracer-standin'
@@ -437,6 +440,16 @@ function Invoke-SelfTest {
             elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
         }
         Assert-Case "steps: $caseName" ((($stepLines -join "`n") -ceq ($expected -join "`n")) -and $stepProblems.Count -eq 0 -and $seenVerdict -and -not $late) "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], line problems [$($stepProblems -join '; ')], VERDICT seen $seenVerdict, a STEP line after it $late"
+        # AD-22 (DW-451, backlog-42): an exception at the top level (here Join-Path on a drive that does not exist, in the Set-CheckContext line before the preflight) still prints one
+        # STEP FAIL line for each step of $Steps, with the error text and exit code 1. The child stops before the preflight, so it starts no application.
+        $caseName = 'early exit: a top-level exception'
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -MediaStation (Join-Path $selfTemp 'missing.exe') -EvidenceDir 'msnodrive:\evidence' 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+        $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
+        $errorLines = @($out | Where-Object { $_.Contains('msnodrive') })
+        Assert-Case $caseName ($code -eq 1 -and (($stepLines -join "`n") -ceq ($expected -join "`n")) -and $stepProblems.Count -eq 0 -and $errorLines.Count -gt 0) "exit $code (expected 1), STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], line problems [$($stepProblems -join '; ')], lines with msnodrive $($errorLines.Count), output [$($out -join ' | ')]"
     }
     finally {
         $env:LOCALAPPDATA = $savedLocalAppData

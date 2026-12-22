@@ -3,7 +3,7 @@ title: 'Wczesne wyjścia check-netflix-dpad, check-browserhost-e2e i check-nativ
 type: bugfix
 ticket: '42'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
@@ -148,6 +148,6 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 
 ## Auto Run Result
 
-Status: ready-for-dev
+status: in-progress
 
 Etap planu `bmad-build-auto` (route `full`, pinned) zatrzymany po planowaniu, jak każe brief. Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), baza `3a52969e3f40ae99ac98534a05006a9ba992ea06`. Ten etap nie zmienił kodu i nie uruchomił testów; jedyna komenda poza odczytem to próba `trap`/`break` i `throw` w skrypcie tymczasowym (5.1 i 7: exit 1). Punkty żywe: not-applicable, live checks off.
