@@ -3,7 +3,7 @@ title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygn
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
 route: full
 route_source: pinned
