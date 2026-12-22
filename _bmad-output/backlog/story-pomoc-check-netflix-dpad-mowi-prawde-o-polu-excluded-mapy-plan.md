@@ -3,14 +3,14 @@ title: 'Pomoc `check-netflix-dpad` mówi prawdę o polu `excluded` mapy'
 type: chore
 ticket: '48'
 created: '2026-12-22'
-status: ready-for-dev
+status: built
 baseline_revision: '4fa49f3115a561cbc80ce710d59e64f4d7e38855'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -61,8 +61,8 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-netflix-dpad.ps1` -- w linii 68 zastąp „No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all” i „steps.” na początku linii 69 tekstem z Design Notes; usuń koniec linii 88 od „ The map has no `excluded` field” i linię 89; nic poza blokiem pomocy; zachowaj CRLF, ASCII, brak BOM -- REQ-01, REQ-02, REQ-03, REQ-04.
-- [ ] `_bmad-output/backlog/story-pomoc-check-netflix-dpad-mowi-prawde-o-polu-excluded-mapy-plan.md` -- zapisz stary i nowy akapit (wyjście pierwszej komendy `Get-Help` z `## Verification`), pole `excluded` pozycji `check-netflix-dpad#*` z mapy i każdą komendę z kodem wyjścia, commitem i logiem -- Verify ticketu.
+- [x] `tools/check-netflix-dpad.ps1` -- w linii 68 zastąp „No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all” i „steps.” na początku linii 69 tekstem z Design Notes; usuń koniec linii 88 od „ The map has no `excluded` field” i linię 89; nic poza blokiem pomocy; zachowaj CRLF, ASCII, brak BOM -- REQ-01, REQ-02, REQ-03, REQ-04.
+- [x] `_bmad-output/backlog/story-pomoc-check-netflix-dpad-mowi-prawde-o-polu-excluded-mapy-plan.md` -- zapisz stary i nowy akapit (wyjście pierwszej komendy `Get-Help` z `## Verification`), pole `excluded` pozycji `check-netflix-dpad#*` z mapy i każdą komendę z kodem wyjścia, commitem i logiem -- Verify ticketu.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN `Get-Help ./tools/check-netflix-dpad.ps1 -Full` runs in PowerShell 7, the output shall name step 17 with `DW-540`, and no other step of this check as excluded.
@@ -75,9 +75,55 @@ deferred: []
 
 ## Implementation Notes
 
+Dev, 2026-12-22, ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `4fa49f31` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Commit zmiany: `99bd7ad0`.
+
+**Stary tekst (HEAD `4fa49f31`, linie 68-69 i 88-89):**
+
+```
+`map: ...` and ends the run with 1 before it starts. No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all
+steps. To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item ...
+...(DW-291). The map has no `excluded` field
+for this check: DW-94 and DW-96 are done since 7.27, so a run counts all steps 1-17.
+```
+
+**Nowy tekst (linie 68-71; linia 89 znika, plik ma 558 linii):**
+
+```
+`map: ...` and ends the run with 1 before it starts. The map, not this help, holds the list. On 2026-12-22 (backlog-40) one item
+has the field: `check-netflix-dpad#17` with DW-540 (after the cookies of the copy are cleared, the service shows the profile gate,
+DW-113). So a run counts every step but 17, and a problem of step 17 goes to the evidence but not into the exit code.
+To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item ...
+```
+
+Linia 88 kończy się teraz na `(DW-291).`.
+
+**Pole `excluded` w `tools/coverage-map.json` (komenda z `## Verification`):** dokładnie `check-netflix-dpad#17 DW-540`.
+
+**Pliki dotknięte:** `tools/check-netflix-dpad.ps1` (tylko blok pomocy, `99bd7ad0`), ten plan, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-NEW-backlog-48-1 i -2, `bd946fe7`, poprawki po przeglądzie).
+
+**Odstępstwo od planu (reguła briefu, 2026-12-22 (auto)):** plan mówi "bez nowego wpisu DW". Brief Dev każe zapisać wpis DW dla czerwonego kroku, którego ticket nie spowodował. Dwa takie kroki wystąpiły (patrz `## Verification`), więc są dwa wpisy.
+
+**Zaskoczenia:** nowy worktree nie ma `web/node_modules` ani zbudowanych projektów testowych. `run-all-check-selftests.ps1` ich nie przygotowuje. Przed ponownym biegiem wykonałem `npm ci`, `npm run contracts` i `dotnet build MediaStation.slnx` (bez uruchamiania testów .NET).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 12 findings — high 0, medium 0, low 6, false 6, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (blind-hunter) Zdanie "The map, not this help, holds the list" przeczy dalszej liście stanu — REQ-03 wymaga stanu z datą i ticketem obok zdania, że mapa jest źródłem; tekst robi jedno i drugie, więc nic się nie przeczy.
+  - `[false]` `[reject]` (blind-hunter) Linia 64 nadal cytuje "story 7.26, DW-96" — to pochodzenie reguły, prawdziwe historycznie; nie twierdzi, że DW-96 jest bieżącym źródłem listy.
+  - `[low]` `[reject]` (blind-hunter) Nowe zdanie powtarza regułę z linii 75-76 — REQ-01 wymaga tego zdania dla kroku 17; usunięcie nie daje korzyści, a zmiana kosztuje pomoc czytelność.
+  - `[low]` `[patch]` (blind-hunter) `deferred-work.md` kończy się bez znaku nowej linii — potwierdzone: ostatni bajt `n` (110). Poprawka: dodany `\n`; ten sam błąd co wiersz edge-case-hunter niżej.
+  - `[low]` `[patch]` (blind-hunter) `source_spec` DW-NEW-backlog-48-1 cytuje regułę `npm`, a przypadek wymaga budowy .NET, a "Poprawka" daje dwie opcje — poprawka: `source_spec` wskazuje `tools/live-run/l5.ps1:18`, "Poprawka" wybiera jedną drogę (krok w `AGENTS.md` i `fp-lead-core`, właściciel Process Lead).
+  - `[low]` `[reject]` (blind-hunter) Dowody wpisów DW wskazują pliki w `%TEMP%` i commit, które mogą zniknąć — oba wpisy cytują w treści komunikat błędu, więc czytelnik nie traci faktu; logi są tylko uzupełnieniem.
+  - `[low]` `[reject]` (blind-hunter) DW-NEW-backlog-48-1 i -2 nie mają pola łączącego — wpis -2 w "Poprawka" nazywa -1 po identyfikatorze; pole łączące nie istnieje w formacie wpisu.
+  - `[false]` `[reject]` (blind-hunter) Brak testu czytającego blok pomocy i brak biegu na czystej bazie — żaden test nie czyta tych zdań (grep po `tools/`), a przyczyny obu czerwonych kroków wynikają wprost z komunikatów (`no build`, `vitest not found`); bieg po przygotowaniu środowiska jest zielony.
+  - `[false]` `[reject]` (edge-case-hunter) Dwa nowe wpisy DW łamią "Never: nowy wpis DW" planu — brief Dev (reguła "czerwony, którego ticket nie spowodował") nakazuje wpis przed ponownym biegiem; reguła briefu jest nowsza i dotyczy tych dwóch czerwonych kroków, nie pracy ticketu.
+  - `[low]` `[patch]` (edge-case-hunter) Brak końcowego znaku nowej linii w `deferred-work.md` — jak wyżej; naprawione jednym `\n`.
+  - `[false]` `[reject]` (intent-alignment) Diff dotyka drugiej powierzchni (`deferred-work.md`) — jak wiersz edge-case-hunter o DW; wpisy wynikają z reguły briefu, a powierzchnia pomocy (REQ-01..04) jest zmieniona dokładnie.
+  - `[false]` `[reject]` (intent-alignment) Brak testu na zmienionej powierzchni — ticket nie wymaga testu bloku pomocy (Verify = `Get-Help`, `git diff`, bajty); sprawdzone komendami z `## Verification`.
 
 ## Design Notes
 

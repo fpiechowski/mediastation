@@ -5758,10 +5758,10 @@ status: open
 ### DW-NEW-backlog-48-1: Self-test `live-run` pada w świeżym worktree na przypadku `l5-dotnet-real-command-runs-under-mtp`, bo projekty testowe nie są zbudowane
 origin: Dev backlog-48, 2026-12-22 (auto), bieg `tools/run-all-check-selftests.ps1` na commicie 99bd7ad0; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1:3048` (przypadek `l5-dotnet-real-command-runs-under-mtp`), `tools/live-run/l5.ps1:18`, `tools/run-all-check-selftests.ps1` (nic nie buduje)
-source_spec: `AGENTS.md` ("Web tests": kroki, które trzeba wykonać przed testem, bo plików nie ma w repo); brief Dev backlog-48
+source_spec: `tools/live-run/l5.ps1:18` (komunikat `no build: ... build the test projects first`); `AGENTS.md` ("Web tests" opisuje tylko kroki `npm`, nie budowę projektów .NET); brief Dev backlog-48
 severity: low
 evidence: log `%TEMP%\mediastation-briefs\backlog-48-dev-test-2.log`, linie 51-72 i 73-94: `FAIL live-run [5.1]` i `[7]`, `SELFTEST FAIL: 1 of 239 cases`. Osobny bieg `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` (`backlog-48-dev-liverun-selftest-diag.log`, linia 175): `CASE FAIL l5-dotnet-real-command-runs-under-mtp`, powód `no build: MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll; build the test projects first`. Worktree ticketu nie ma katalogów `bin` projektów testowych. Zmiana ticketu dotyczy tylko bloku pomocy `tools/check-netflix-dpad.ps1`.
-reason: przyczyna leży poza zmianą: świeży worktree nie ma zbudowanych projektów testowych, a `run-all-check-selftests.ps1` ich nie buduje (bramka buduje je krokiem `dotnet-test`). Każdy ticket w świeżym worktree trafi na ten sam czerwony przypadek, jeśli nie zbuduje najpierw `MediaStation.slnx`. Poprawka: przypadek buduje sam albo `AGENTS.md` ("Web tests") i `fp-lead-core` podają ten krok przed `run-all-check-selftests.ps1`.
+reason: przyczyna leży poza zmianą: świeży worktree nie ma zbudowanych projektów testowych, a `run-all-check-selftests.ps1` ich nie buduje (bramka buduje je krokiem `dotnet-test`). Każdy ticket w świeżym worktree trafi na ten sam czerwony przypadek, jeśli nie zbuduje najpierw `MediaStation.slnx`. Poprawka: `AGENTS.md` ("Web tests") i `fp-lead-core` (`references/ticket-builds.md`) podają krok `dotnet build MediaStation.slnx` przed `run-all-check-selftests.ps1` (właściciel: Process Lead).
 owner: backlog
 status: open
 
