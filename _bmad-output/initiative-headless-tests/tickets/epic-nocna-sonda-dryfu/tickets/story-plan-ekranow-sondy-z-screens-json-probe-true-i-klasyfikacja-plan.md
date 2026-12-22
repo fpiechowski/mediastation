@@ -1,0 +1,166 @@
+---
+title: 'Plan ekranów sondy z screens.json (probe: true) i klasyfikacja strony: ok, limit, konto w użyciu, brak sesji'
+type: feature
+ticket: '4'
+created: '2026-12-22'
+status: ready-for-dev
+baseline_revision: '3e23ab4e892aae90aab079176e7b26968bf700f8'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** R6, R4
+
+**Problem:** Sonda dryfu (AD-23) nie ma jeszcze listy ekranów do przechwycenia ani reguły, która mówi, czy przechwycona strona to zdrowy ekran, `limit`, „konto w użyciu”, brak sesji czy strona nieznana. Bez tego przechwytywanie (7.5) nie wie, dokąd iść, a klient `account-read` nie ma listy `allowedPaths`.
+
+**Approach:** Nowy moduł Node z czystymi funkcjami, bez Edge i bez konta: plan kroków z wpisów `probe: true` pliku `screens.json` (trasa adresem dla każdego ekranu, `allowedPaths` z planu, odmowa `/watch`) oraz `classifyPage({ url, html })` na tekście i znacznikach HTML. Testy `node --test` na fixture'ach repo i na jednym fixture'ze syntetycznym.
+
+## Boundaries & Constraints
+
+**Always:**
+- C1, AD-23 „Zakres”: plan ma tylko ekrany przeglądania z `probe: true`; żaden krok i żadna pozycja `allowedPaths` nie zaczyna się od `/watch`; wpis `screen: watch` z `probe: true` daje błąd (wyjątek), a nie cichy pominięty krok.
+- Trasa to adres (`account-read` nie wysyła `Input.*`, wpis 7.2): żadna trasa nie wymaga kliknięcia ani wpisania tekstu. Parametr `q` wyszukiwania to stała w kodzie.
+- Kolejność kroków = kolejność wpisów w pliku.
+- Każdy adres z `resolveStepUrl` przechodzi `accountReadAllows(url, { origin, allowedPaths })` z `tools/cdp.mjs` z `allowedPaths` tego samego planu.
+- Powód klasyfikacji to słowo z listy powodów AD-22: `limit` albo `no-session` (albo `null` dla `ok` i `other`). „Konto w użyciu” ma powód `limit`.
+- `LIMIT_PATTERN` jest importowany z `tools/netflix-probe-common.mjs`, nie kopiowany.
+- Moduł nie pisze plików, nie startuje procesów i nie czyta sieci. Testy nie zmieniają plików w repo (kopie `screens.json` w katalogu tymczasowym).
+
+**Never:**
+- Przechwytywanie stron, start Edge, klient CDP, oczekiwanie na stronę: to wpis 7.5.
+- Ocena offline (sanitizer, L3, `KEPT_UIA`): to wpis 7.1. Wynik `could-not-run`, `error` i raport: wpisy 7.5, 7.6, 7.7.
+- Powód `no-profile`: to wpis 7.5.
+- Zmiana `screens.json`, fixture'ów w `web/page/drivers/netflix/fixtures/`, `tools/cdp.mjs`, `tools/netflix-probe-common.mjs` albo `driver.ts`.
+- Biblioteka DOM (jsdom, linkedom) w `tools/`: klasyfikacja działa na tekście HTML, jak `web/scripts/sanitize-fixture.mjs`.
+- Żywy check, aplikacja, Edge z oknem, konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R4-P1 | Plan z `screens.json` repo | `web/page/drivers/netflix/fixtures/screens.json` | kroki `browse`, `modal`, `profiles`, `search`, `title` w tej kolejności; `dropped` pusty; `allowedPaths` = `['/browse', '/ProfilesGate', '/search', '/title/*']` | brak błędu |
+| R4-P2 | Tylko `probe: true` | kopia z `probe: false` dla `search` i z `probe: true` dla `browse-progress-row.html` | `search` nie ma w krokach; `browse-progress-row.html` jest krokiem `browse` na swoim miejscu w pliku | brak błędu |
+| R4-P3 | `watch` z `probe: true` (ujemny) | kopia, w której `watch.html` ma `probe: true` | — | wyjątek z `watch` w treści |
+| R4-P4 | Trasa `/watch` (ujemny) | `routes` z trasą `browse` = `/watch/1` | — | wyjątek z `/watch` w treści |
+| R4-P5 | Ekran bez trasy adresem | kopia z `error.html` z `probe: true` | `error` w `dropped` z powodem `no-address-route`; nie ma go w krokach ani w `allowedPaths` | brak błędu |
+| R4-P6 | Adres kroku z karty | krok `title` i `modal`, HTML `browse.html` | `https://www.netflix.com/title/1`, `https://www.netflix.com/browse?jbv=1`; każdy adres przechodzi `accountReadAllows`; `https://www.netflix.com/watch/1` nie przechodzi | brak karty z `jbv` daje wyjątek |
+| R6-C1 | Zdrowe ekrany | `browse.html`, `modal.html`, `profiles.html`, `search.html`, `title.html` z ich trasą | `{ page: 'ok', reason: null }` | — |
+| R6-C2 | Limit | `limit.html`, url `/watch/1` | `{ page: 'limit', reason: 'limit' }` | — |
+| R6-C3 | Brak sesji | `login.html`, url `/login` | `{ page: 'no-session', reason: 'no-session' }` | — |
+| R6-C4 | Konto w użyciu | `tools/fixtures/drift-probe-account-in-use.synthetic.html` | `{ page: 'account-in-use', reason: 'limit' }` | — |
+| R6-C5 | Strona nieznana | HTML bez `nav-home`, bramy, pola logowania i tekstu limitu | `{ page: 'other', reason: null }` | ocena (7.1/7.7) daje `error` |
+| R6-C6 | Limit bez tekstu (ujemny) | `limit.html` z pustym `<h1>` | `page` ≠ `limit` (`other`) | — |
+| R6-C7 | Tekst limitu na stronie członka (ujemny) | `browse.html` z tekstem „Zbyt wiele osób” w treści karty | `{ page: 'ok' }` | — |
+
+</intent-contract>
+
+## Code Map
+
+- `web/page/drivers/netflix/fixtures/screens.json` -- wejście planu: tablica `{ file, screen, probe }`; dziś `probe: true` mają `browse.html`, `modal.html`, `profiles.html`, `search.html`, `title.html` (w tej kolejności). Tylko do odczytu.
+- `web/page/drivers/netflix/driver.ts:50` -- `PROFILES_GATE_PATH = '/ProfilesGate'`: trasa bramy profili, której driver używa (`:652`, AD-6 „Zmiana profilu”). Tylko do odczytu.
+- `web/page/drivers/netflix/driver.ts:64-76` -- znaczniki, które klasyfikacja powtarza: `ERROR` (`.error-page, .nfp-fatal-error-view, .watch-video--error-view`), `GATE` (`profile-gate-screen`, `profile-selector`), `MEMBER_PAGE` (`a[data-uia="nav-home"]`), `LANGUAGE_PREFIX`. `recognizeScreen` (`:555-573`) czyta tekst limitu tylko w elemencie błędu albo na `/watch` bez `video`.
+- `web/page/drivers/netflix/fixtures/*.html` -- karty mają `href="/browse?jbv=<n>"` (`progress-card`, `standard-card`); `limit.html` ma `<h1>Zbyt wiele osób korzysta teraz z Twojego konta.</h1>` w `.error-page`; `login.html` ma `data-uia="field-userLoginId"`; `profiles.html` ma bramę i `nav` bez `nav-home`.
+- `web/page/drivers/netflix/fixture-guard.test.ts:287` -- `/search?q=1` jest adresem „w normie” fixture'ów; stąd stała `q`.
+- `tools/netflix-probe-common.mjs:21` -- `export const LIMIT_PATTERN` (import). Moduł przy imporcie liczy tylko ścieżki; import jest bezpieczny w teście (robi to `netflix-probe-common.test.mjs`).
+- `tools/cdp.mjs:74-87` -- `accountReadAllows(url, { origin, allowedPaths })`: wpis z `/*` bierze ścieżki pod nim; zapytanie się nie liczy. Test planu go używa.
+- `tools/cdp.d.mts` -- wzór pliku `.d.mts` (komentarz nagłówka, `export function` z typami).
+- `tools/netflix-probe-common.test.mjs:1-11` -- wzór testu: nagłówek z poleceniem `node --test`, `node:test`, `node:assert/strict`.
+- `web/scripts/sanitize-fixture.mjs` -- wzór pracy na tekście HTML bez biblioteki DOM.
+- `tools/run-gates.ps1` -- krok `selftests` biegnie `node --test` na `tools/*.test.mjs`, więc nowy test wchodzi do bramki sam.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/drift-probe-screens.mjs` -- nowy moduł: `SCREENS_JSON` (ścieżka repo), `ROUTES` (tabela niżej), `SEARCH_QUERY = '1'`, `ACCOUNT_IN_USE_PATTERN`, `buildProbePlan(entries, { routes } = {})`, `loadProbePlan(path = SCREENS_JSON)`, `cardIdFromBrowse(html)`, `resolveStepUrl(step, { origin, browseHtml })`, `pageText(html)`, `classifyPage({ url, html })` -- czyste funkcje dla 7.5 i 7.7; zasady w Design Notes.
+- [ ] `tools/drift-probe-screens.d.mts` -- typy eksportów, jak `tools/cdp.d.mts` -- moduł `.mjs` jest importowany z TypeScript (jak `cdp.mjs` w `web/page/edge/harness.ts`).
+- [ ] `tools/fixtures/drift-probe-account-in-use.synthetic.html` -- minimalna strona syntetyczna (komentarz nagłówka: syntetyczna, bez zrzutu, data) z tekstem „Twoje konto jest używane na innym urządzeniu.” w `.error-page`, bez `nav-home` -- brak fixture'u „konto w użyciu” w repo.
+- [ ] `tools/drift-probe-screens.test.mjs` -- testy wierszy macierzy R4-P1…R4-P6 i R6-C1…R6-C7; kopie `screens.json` i zmienione HTML tylko w `mkdtempSync` i w pamięci -- verify (1) i (2) ticketu, przypadki ujemne epiki.
+- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` -- w `## Implementation Notes` zapisać wynik `loadProbePlan()` na repo (kroki, `dropped`, `allowedPaths`) i potwierdzić tabelę tras z Design Notes -- verify (3).
+
+**Acceptance Criteria:**
+- R4: WHEN `loadProbePlan()` czyta `screens.json` repo, the module shall zwrócić 5 kroków w kolejności pliku, pusty `dropped` i `allowedPaths` bez pozycji zaczynającej się od `/watch`.
+- R4: IF kopia `screens.json` ma wpis `screen: watch` z `probe: true`, THEN `loadProbePlan` shall rzucić błąd z nazwą `watch`.
+- R4: WHEN `resolveStepUrl` daje adres kroku, the address shall przejść `accountReadAllows` z `allowedPaths` tego planu, a `https://www.netflix.com/watch/1` shall nie przejść.
+- R6: WHEN `classifyPage` dostaje `limit.html` albo fixture syntetyczny „konto w użyciu”, the result shall mieć `reason: 'limit'`; WHEN dostaje `login.html`, the result shall mieć `reason: 'no-session'`.
+- R6: IF `limit.html` nie ma tekstu limitu, THEN `classifyPage` shall nie dać `page: 'limit'`.
+- Wspólny `verify` epiki: WHEN bramka biegnie na gałęzi, it shall skończyć się `GATE PASS` z `MAP ... gap=<n>` bez wzrostu `gap`, a krok `selftests` shall wykazać testy z `tools/drift-probe-screens.test.mjs`; `git status` po testach shall być czysty poza plikami tego ticketu.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Tabela „ekran → trasa albo wypada, powód”** (verify (3); źródło: `screens.json`, fixture'y, `driver.ts`). Żaden ekran `probe: true` nie wypada: do każdego da się dojść samym adresem. Decyzja (2026-12-22 (auto)): wpisu w Notes epiki nie ma, bo lista ekranów się nie zmienia.
+
+| Ekran (`probe: true`) | Trasa | Źródło trasy |
+|---|---|---|
+| `browse` | `/browse` | `BROWSE_PATH`, `driver.ts:74`; `openBrowse`, `netflix-probe-common.mjs:324` |
+| `modal` | `/browse?jbv=<id>` | `href` kart w `browse.html` i `modal.html` |
+| `profiles` | `/ProfilesGate` | `PROFILES_GATE_PATH`, `driver.ts:50` |
+| `search` | `/search?q=1` | `SEARCH_PATH`, `driver.ts:73`; norma `fixture-guard.test.ts:287` |
+| `title` | `/title/<id>` | `TITLE_PATH`, `driver.ts:72` |
+
+`<id>` to `jbv` pierwszej karty `a[data-uia$="-card"]` z `href` `…jbv=<cyfry>` w HTML przechwyconej strony `/browse`, w kolejności dokumentu (w `browse.html`: `1`). Krok `modal` i `title` przed krokiem `browse` w pliku daje wyjątek: nie ma strony, z której wziąć `<id>`.
+
+**Kształt (wzór):**
+
+```js
+const plan = loadProbePlan();
+// { steps: [{ screen: 'browse', file: 'browse.html', path: '/browse' },
+//           { screen: 'modal', file: 'modal.html', path: '/browse?jbv={id}', needsCard: true }, ...],
+//   dropped: [], allowedPaths: ['/browse', '/ProfilesGate', '/search', '/title/*'] }
+resolveStepUrl(plan.steps[1], { origin: 'https://www.netflix.com', browseHtml }); // 'https://www.netflix.com/browse?jbv=1'
+classifyPage({ url: 'https://www.netflix.com/login', html: loginHtml });         // { page: 'no-session', reason: 'no-session' }
+```
+
+`allowedPaths` to ścieżki kroków bez zapytania, bez powtórzeń, w kolejności kroków; `/title/{id}` daje `/title/*`. Ekran z `probe: true` bez wpisu w `ROUTES` (np. `error`) idzie do `dropped` z `reason: 'no-address-route'`. Szew `routes` w `buildProbePlan` jest tylko dla przypadku ujemnego R4-P4; każda trasa (z `ROUTES` i z szwu) zaczynająca się od `/watch` (po zdjęciu prefiksu języka) daje wyjątek.
+
+**Klasyfikacja** (kolejność reguł; pierwsza trafiona wygrywa):
+1. `text` = `pageText(html)`: bez komentarzy, `script`, `style`, `noscript` i znaczników, z podstawowymi encjami, białe znaki zwinięte.
+2. Strona członka = `data-uia="nav-home"` albo brama (`profile-gate-screen`, `profile-selector`). Znacznik błędu = klasa `error-page`, `nfp-fatal-error-view` albo `watch-video--error-view`.
+3. Tekst wzorców limitu liczy się tylko, gdy jest znacznik błędu albo strona nie jest stroną członka (jak `recognizeScreen`: tytuł z takim zdaniem na `/browse` nie daje `limit`). Wtedy `ACCOUNT_IN_USE_PATTERN` → `account-in-use`, potem `LIMIT_PATTERN` → `limit`.
+4. Ścieżka `/login` (po prefiksie języka) albo `data-uia="field-userLoginId"` → `no-session`.
+5. Znacznik błędu → `other`. Strona członka → `ok`. Reszta → `other`.
+
+`ACCOUNT_IN_USE_PATTERN` (decyzja 2026-12-22 (auto)): angielska gałąź `in use on another` z `LIMIT_PATTERN` (komunikat Netflixa „Your account is in use on another device”, badanie [30]) plus polskie formy: `/in use on another|używan\p{L}* na innym|konto[^.]{0,40}w użyciu/iu`. Sprawdzany przed `LIMIT_PATTERN`, bo angielski tekst pasuje do obu. Brak prawdziwego zrzutu tego komunikatu: fixture jest syntetyczny (`.synthetic` w nazwie); prawdziwy tekst sprawdza pierwszy żywy bieg (lista Live niżej).
+
+Decyzja (2026-12-22 (auto)): `classifyPage` zwraca klasę `account-in-use` z powodem `limit`; verify (2) „fixture konto w użyciu daje `limit`” znaczy powód. Test sprawdza obie wartości.
+
+Ryzyko dla 7.5 (nie zmienia tego planu): kolejność z pliku stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate`, następne strony mogą pokazać bramę. Dev zapisuje to jedną linią dla wpisu 5 (`tickets.py note … 5 "…"`) i w Implementation Notes.
+
+## Verification
+
+**Commands:**
+- `node --test tools/drift-probe-screens.test.mjs` -- expected: exit 0, każdy wiersz macierzy ma test, 0 `skip`/`todo`.
+- `npm ci` w `web/` (gdy brak `web/node_modules`), potem `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-screens.d.mts` -- expected: exit 0.
+- `git status --short` po testach -- expected: tylko pliki tego ticketu.
+- `tools/run-gates.ps1` w tle, limit czasu ≥ 45 min, cały log do pliku z briefu dev -- expected: `GATE PASS`, `MAP ... gap=<n>` bez wzrostu `gap`, w `inventory\node.jsonl` wiersze `tools/drift-probe-screens.test.mjs#…` z `PASS`. Bramka biegnie `dotnet test --filter "Category!=Desktop"` i `check-checks-module.ps1 -NoDesktop`.
+
+**Live (not-applicable: live checks off):**
+- Na kopii zalogowanego profilu `https://www.netflix.com/ProfilesGate` pokazuje bramę profili, a `classifyPage` daje `ok`.
+- Na koncie `https://www.netflix.com/search?q=1`, `/title/<id>` i `/browse?jbv=<id>` z `<id>` z żywego `/browse` dają strony, które `classifyPage` ocenia `ok`.
+- Prawdziwy komunikat „konto w użyciu” (polski i angielski) pasuje do `ACCOUNT_IN_USE_PATTERN` albo `LIMIT_PATTERN` i daje powód `limit`.
+- Żywa strona logowania daje `no-session`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap plan (`bmad-build-auto`, `7.4 full. Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `3e23ab4e892aae90aab079176e7b26968bf700f8`. Route `full` (pinned), risk `medium` (z ticketu; badanie nie podniosło). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem. Bez zmian kodu i bez testów w tym etapie. Decyzje (auto) z 2026-12-22: żaden ekran `probe: true` nie wypada (tabela tras w Design Notes), `account-in-use` z powodem `limit`, `SEARCH_QUERY = '1'`, `ACCOUNT_IN_USE_PATTERN` i fixture syntetyczny, tekst limitu liczony tylko poza stroną członka albo przy znaczniku błędu.
