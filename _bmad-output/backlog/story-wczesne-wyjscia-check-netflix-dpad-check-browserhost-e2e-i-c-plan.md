@@ -3,14 +3,14 @@ title: 'Wczesne wyjścia check-netflix-dpad, check-browserhost-e2e i check-nativ
 type: bugfix
 ticket: '42'
 created: '2026-12-22'
-status: in-progress
+status: in-review
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -111,6 +111,38 @@ Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro R
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 23 findings — high 0, medium 0, low 13, false 10, maybe-false 0
+- findings:
+  - Blind Hunter
+  - `[false]` `[reject]` `$stepLedger` of `check-netflix-dpad.ps1` is not visible in the diff, so the new calls may get `$null` — `$stepLedger` is created at `tools/check-netflix-dpad.ps1:258`, before the exits at `:379`, `:382` and `:389`; the four dpad cases print 20 lines.
+  - `[low]` `[reject]` The trap sits after `Test-UnderRunner`, so an exception before it prints no `STEP` line, and the help says "leaves the top level" — `$Steps` is defined only just before the gate, so no line can be printed earlier; the help names "before a step"; the fix would be a wording change with no reader harm.
+  - `[false]` `[reject]` A late exception could print `STEP` lines after the `VERDICT` line — `Write-RunSteps` and `Write-SuiteSteps` print every step in one call, and `Stop-CouldNotRun` prints the steps before `VERDICT`; after that call the ledger is full, so the trap prints nothing.
+  - `[low]` `[reject]` The e2e help names "a missing sample driver" and no case runs it — the path uses the same trap as the two cases that run; the help names a trigger, not a tested case.
+  - `[low]` `[reject]` The tracer case depends on `Join-Path` on a missing drive and checks the error text only with `Contains('msnodrive')` — the dependence is recorded in the plan (`:149`); an order check on error text would be flaky, because the error record goes to stderr and the STEP lines to stdout.
+  - `[false]` `[reject]` The dpad block uses `0..($out.Count - 1)`, script-scope variables, `$env:TEMP` and copies a folder for each case — an empty `$out` makes `$out[0]` and `$out[-1]` give `$null`, so the case fails on its own assertion; no later code of the file reads `$k`, `$i`, `$out`, `$code`, `$tools` or `$ok`; four small copies cost seconds.
+  - `[low]` `[reject]` The AST rules check only `exit 1`, only `Write-Host "STEP ..."`, and not the `-not $SelfTest` guard — a different shape of exit or of local copy is not in this tree; a new shape would need a new rule, more than a direct correction.
+  - `[low]` `[reject]` The mutations of `early-exit-step-lines-rule` do not remove the call before the parse-error exit, do not use a wrong `-Ledger`, do not remove the guard and do not add a local copy — the rule runs on every site, the mutations pin each kind of change in the rule; more mutations would add text for no named harm.
+  - `[false]` `[reject]` The rules cover only three named files — the intent names these three checks and puts DW-431, DW-433, DW-435, DW-440 and DW-444 outside the ticket.
+  - `[low]` `[reject]` The DW-451 `Update` line is long, and it does not say that the `check-native-tracer.ps1` help sentence was fixed in passing — the line follows the style of the `Update` lines above it; the help fix is recorded in `## Implementation Notes`.
+  - Edge Case Hunter
+  - `[low]` `[reject]` An exception in the middle of a run prints `STEP FAIL` for steps that ended well — both checks print all their lines in one call at the end (`Write-RunSteps`, `Write-SuiteSteps`), so no step has a line before it; REQ-04 asks for `FAIL` on an exception of the check; a fix would pass the facts of the run to the trap.
+  - `[false]` `[reject]` `Write-UnfinishedSteps` can throw inside the trap and hide the first error — with no `-Reason` and the constant `$Steps` the function checks no field that can be wrong, and the guard keeps a `$null` ledger out; no input that reaches this was shown.
+  - `[low]` `[reject]` The E2 rule does not check the guard `-not $SelfTest -and $null -ne $stepLedger` — same as the Blind Hunter finding on the rules; the guard only keeps the trap quiet in `-SelfTest`.
+  - `[low]` `[reject]` No case runs the trap with a ledger that already has lines (matrix row "wyjątek po części linii") — the skip of a step with a line is the function's own behaviour and the module cases at `tools/check-checks-module.ps1:2797-2835` run it; a child case would need a hook in the check to stop half way.
+  - `[false]` `[reject]` `Write-UnfinishedSteps` can throw before the `missing` or `parse errors` message of dpad — with no `-Reason` and the constant `$Steps` it does not throw; the four dpad cases print the message after the 20 lines.
+  - Verification Gap Reviewer (no gap; "Other findings")
+  - `[low]` `[reject]` The trap also catches later exceptions, and only exceptions before the first step are tested — same as the Edge Case Hunter finding on a mid-run exception.
+  - `[low]` `[reject]` No case or mutation covers the `-not $SelfTest` guard — same as the finding on the E2 rule.
+  - Intent Alignment Auditor (descriptive; each divergence is one row)
+  - `[false]` `[reject]` The tests read the text of the check, not the scorer of `tools/live-run.ps1` — the scorer is outside the ticket (boundary); `Get-StepLineProblems` is the module's own check of the line shape, and no `-Reason` gives `FAIL` by the function.
+  - `[false]` `[reject]` The dpad cases are in `tools/check-dpad-verdict.ps1`, not in `check-netflix-dpad.ps1 -SelfTest` — `-SelfTest` of dpad runs that file; decision (auto) 2026-12-22 of the Ticket Lead, in the brief and in `## Implementation Notes`.
+  - `[low]` `[reject]` The trap is off in `-SelfTest` and one provoked exception covers each check — the cases run the check as a child in normal mode; the trap does not depend on the place of the exception.
+  - `[low]` `[reject]` An exception before the trap, and a refusal of the runner gate (exit 2), are not covered — same as the finding on the place of the trap; exit 2 is not in the ticket.
+  - `[false]` `[reject]` In REQ-06 the "odnośnik" is the ticket id in parentheses — that is the form of `status: done 2026-12-12 (backlog-37)`; the plan holds the exit table.
+  - `[false]` `[reject]` "Kod wyjścia bez zmian" is asserted only as `exit 1` — the exit code before the ticket is 1 for each of these exits (table in `## Design Notes`); `break` keeps it.
+- patches applied: none; deferred: none.
 
 ## Design Notes
 
