@@ -3,7 +3,7 @@ title: 'Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dow
 type: feature
 ticket: '39'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '371cdfa3a143f5f3fd705ca58960481f7a914775'
 route: full
 route_source: pinned
@@ -116,9 +116,10 @@ Dev, ran on ALDER (B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home), 2026-
   - `tools/live-run.ps1:75` (help, "The real run"): changed to `prepare-failed`; the text says that `no-build` stays the reason of a STEP line.
   - `tools/live-run.ps1:116` (help, `-BreakRule` list): `prepare-failed (... gives `no-build` again)`; this describes the mutation, stays.
   - `tools/live-run.ps1:614`, `:616` (cases `line-pass-and-fail-have-no-reason`, `line-reasons-of-the-module`): the STEP line `no-build` of a check; stays.
-  - `tools/live-run.ps1:2942`, `:2970`, `:2992`, `:3023` (L5 `dotnet test --no-build`): the option of `dotnet`; stays.
-  - `tools/live-run.ps1:3498` (comment of `start-build-step-fails-stops`): describes the mutation `prepare-failed`; stays.
-  - `tools/live-run.ps1:3560`-`:3575` (case `start-good-build-step-line-no-build-stays`): REQ-02, the STEP line of a check; stays.
+  - `tools/live-run.ps1:2945`, `:2973`, `:2995`, `:3026` (L5 `dotnet test --no-build`): the option of `dotnet`; stays.
+  - `tools/live-run.ps1:3501` (comment of `start-build-step-fails-stops`): describes the mutation `prepare-failed`; stays.
+  - `tools/live-run.ps1:3563`-`:3578` (case `start-good-build-step-line-no-build-stays`): REQ-02, the STEP line of a check; stays.
+  - (Line numbers of this list are those of commit `5ae0c5db`, after the review patches.)
   - `tools/live-run/l5.ps1:166` (`--no-build` of `dotnet test`): stays.
   - `tools/live-run/report.ps1:380`, `:381`: the mutation `prepare-failed` gives `no-build` again; stays. The comments at old `:263` and `:365` now say `prepare-failed`.
   - `tools/live-run/start.ps1:21`: now says `prepare-failed`, and that `no-build` stays the reason of a STEP line.
@@ -183,8 +184,57 @@ Bieżąca maszyna: zapisać wynik `powershell -NoProfile -Command "$env:COMPUTER
 **Live (not-applicable: live checks off):**
 - Pierwszy żywy bieg `tools/live-run.ps1 -Trigger backlog -Scope backlog` z `live_run = true` na drzewie, którego przygotowanie pada (np. plik w `%LOCALAPPDATA%\MediaStation\live-runs\tree` trzymany przez proces): pozycje `could-not-run prepare-failed`, zdarzenie `stop` `reason: prepare-failed` -- `not-applicable`, powód `live checks off`.
 
+### Dev record (commands run by the dev stage)
+
+Machine: `powershell -NoProfile -Command "$env:COMPUTERNAME; (Get-CimInstance Win32_BaseBoard).Product; (Get-CimInstance Win32_ComputerSystem).Model"` gave `ALDER`, `B760 Pro RS/D4`, `B760 Pro RS/D4` (the development PC, Windows 11 Home). Logs are in `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| # | Command | Commit | Exit | Result | Log |
+|---|---------|--------|------|--------|-----|
+| 1 | `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` on the base | `82989712` (no code change; base `371cdfa3`) | 1 | 232 cases, 231 PASS, 1 FAIL: `l5-dotnet-real-command-runs-under-mtp` (the test projects were not built yet; not caused by this ticket) | `backlog-39-dev-test-1.log` |
+| 2 | `dotnet build MediaStation.slnx` | `82989712` | 0 | 0 errors, 16 warnings (none in files of this ticket) | `backlog-39-dev-test-2.log` |
+| 3 | `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest`, the new cases on the old logic | `82989712` + uncommitted cases | 1 | `SELFTEST FAIL: 6 of 239 cases`; red: `no-step-line-names-the-call-limit` (exception of the missing `Format-LiveRunCallLimitNote`, reported as CASE FAIL), `start-foreign-tree-folder-is-prepare-failed`, `start-build-step-fails-stops`, `start-publish-without-exe-is-prepare-failed`, `start-build-step-time-limit-is-prepare-failed`, `start-call-limit-names-the-limit-in-evidence` (assertions with the case name, no syntax error) | `backlog-39-dev-test-3.log` |
+| 4 | `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | `82989712` + uncommitted code (committed as `b5ffa617`) | 0 | `SELFTEST PASS: 239 cases`; `CASE PASS break-rule-prepare-failed-is-red`, `CASE PASS break-rule-call-limit-evidence-is-red` | `backlog-39-dev-test-4.log` |
+| 5 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` (Windows PowerShell 5.1) | `82989712` + uncommitted code (committed as `b5ffa617`) | 0 | `SELFTEST PASS: 239 cases` | `backlog-39-dev-test-5.log` |
+| 6 | `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest`, after the review patches | `b5293f23` | 0 | `SELFTEST PASS: 239 cases` | `backlog-39-dev-test-6.log` |
+| 7 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest`, after the review patches | `b5293f23` | 0 | `SELFTEST PASS: 239 cases` | `backlog-39-dev-test-7.log` |
+| 8 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-39` (background, it waited for the gate mutex about 78 min, held by the gates of other tickets) | `5ae0c5db` | 0 | last line `GATE PASS`; 6878 s in all, the run itself about 1840 s; `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`; no red step | `backlog-39-dev-test-8.log` |
+| 9 | `git diff 371cdfa3 -- tools/MediaStation.Checks.psm1 tools/coverage-map.json tools/coverage-map.schema.md tools/run-gates.ps1 .agents AGENTS.md _bmad/custom` | `5ae0c5db` | 0 | empty | — |
+| 10 | `git grep -n "no-build" -- tools/live-run.ps1 tools/live-run/` | `5ae0c5db` | 0 | only the hits listed in `## Implementation Notes` | — |
+
+- Case count: base 232, now 239 (not lower). No red test at the end.
+- Matrix Test Audit: every row of the I/O matrix has a case that ran and passed in the runs 4 to 7: REQ-01 (`start-build-step-fails-stops`, `start-build-step-time-limit-is-prepare-failed`, `start-publish-without-exe-is-prepare-failed`, `start-foreign-tree-folder-is-prepare-failed`), REQ-02 (`start-good-build-step-line-no-build-stays`), REQ-03 (`start-call-limit-names-the-limit-in-evidence`, `no-step-line-names-the-call-limit`), REQ-04 (`start-build-step-fails-stops`, `prepare-failed-is-not-a-step-line-reason`), REQ-06 (`break-rule-prepare-failed-is-red`, `break-rule-call-limit-evidence-is-red`).
+
+**Live (not-applicable: live checks off):**
+- The first live run `tools/live-run.ps1 -Trigger backlog -Scope backlog` with `live_run = true` on a tree whose preparation fails: `not-applicable`, reason `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan (bmad-build-auto, route `full` pinned), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22, baza `371cdfa3a143f5f3fd705ca58960481f7a914775`. Bramka „Ready for Development” przeszła za pierwszym razem. Żadna komenda testów nie biegła w tym etapie. Render skilla przeszedł przez `tools/render-skill-retry.py` po `[WinError 5]` (AGENTS.md).
+Dev stage (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22, base `371cdfa3a143f5f3fd705ca58960481f7a914775`. Last commit at the gate: `5ae0c5db4f8f67cfeaba6263022c2150cabf46ed`.
+
+**Summary.** A failed preparation of the run tree (a build step with exit code not 0 or past its time limit, a publish with no `MediaStation.exe`, a folder that is not a worktree, another HEAD, a throw of `-Prepare`) gives every item `could-not-run prepare-failed`; the `stop` event has `phase: build` and `reason: prepare-failed`; the report is `could-not-run`, the last line `LIVE-RUN could-not-run <report.json>`, exit 2. `no-build` stays the reason of a STEP line of a check. The evidence of a step with no STEP line names the call limit and its value (` (the call passed its time limit of <m> min)`) when the lines hold the note of the runner; the text of the note has one home, `Format-LiveRunCallLimitNote`. Two new mutations: `-BreakRule prepare-failed` and `-BreakRule call-limit-evidence`. DW-521 is `done 2026-12-22`.
+
+**Files changed.**
+- `tools/live-run/report.ps1`: the stop reason `prepare-failed`, the mutation, two comments.
+- `tools/live-run/plan.ps1`: `Format-LiveRunCallLimitNote`, `Get-LiveRunCallLimitText`, the evidence of the two `no-step-line` branches, the header.
+- `tools/live-run/start.ps1`: the runner takes the note from `Format-LiveRunCallLimitNote`; the header says `prepare-failed`.
+- `tools/live-run.ps1`: help, `ValidateSet`, `timedOut` of the fake step runner, 7 new cases, 3 changed cases, the tables of the mutations.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-521 `status: done 2026-12-22` and one `Update` line.
+- this plan.
+
+**Review (4 lenses, 21 findings).** Patches applied: 2 entries (3 findings: the round-trip case of the note, and the margin of the real-process case, `b5293f23`). Deferred: 0. Rejected: 18, with the reasons in `## Review Triage Log` (6 `false`, 12 `low`).
+
+**Follow-up review recommendation:** `false` (no `high` patched, fewer than two `medium` patched; patched: 2 entries, both `low`).
+
+**Verification performed.** See `### Dev record` under `## Verification`: self-tests green in pwsh 7 and Windows PowerShell 5.1 (239 cases, base 232), the new cases red on the old logic, both mutations red, `GATE PASS` on `5ae0c5db`. Every live item `not-applicable`, reason `live checks off`.
+
+**Residual risks.**
+- The evidence of a `covered` item whose check has several invocations joins their lines, so one stopped call can name the limit for the others (rejected as low, BH4).
+- The real-process case waits 15 s for the limit; a very slow start of the check (over 15 s to print `STEP 1`) would make it red with no code fault.
+- No live run was done (`live checks off`); the first live run with `live_run = true` shows the behaviour on a real machine.
+
+**Open (for the Ticket Lead to pass up; REQ-07).** Texts outside the ticket that are now stale or say "do zmiany DW-521":
+- Winston, `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` `:1226` ("dziś powód `no-build`; decyzja DW-521…"), `:1269` ("Porażkę kroku 4 … Lead ponawia jak `busy` (decyzja DW-521)": name `prepare-failed` in the list of reasons that the Lead retries), `:1340` ("Dziś ten powód daje też każdej pozycji porażka kroku 4 … To zmienia DW-521"), `:1344` ("Zmianę kodu … robi DW-521 przed pierwszym biegiem …" and "Do tej zmiany Lead czyta `could-not-run no-build` …"), `:1345` ("a DW-521 dopisuje go do `evidence` pozycji"), `:1594` ("przed `live_run = true` zostaje zmiana kodu DW-521").
+- Process Lead, `.agents/skills/fp-lead-core/references/live-run.md:29` ("until DW-521 is built the script still shows this failure as `no-build`"); the same file can drop the reading of `no-build` with the evidence `the tree of the run was not built` as `prepare-failed`.
+- `AGENTS.md`, `_bmad/custom/*`, the other files of `.agents/skills` and `tools/` do not name DW-521 (grep, 2026-12-22): they need no change for this ticket.
