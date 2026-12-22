@@ -90,19 +90,11 @@ $Steps = @('0', '1', '2', '3', '4', '5', '6', '7')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), and the steps that began.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
 $utf8 = New-Object System.Text.UTF8Encoding $false
-
-function Save-StepResult {
-    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
-    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
-    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
-}
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
@@ -435,6 +427,9 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # --- Live run ---
 
 $failures = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $failures
+$stepResults = $stepRecord.Results
+$stepsBegun = $stepRecord.Begun
 $remarks = New-Object System.Collections.Generic.List[string]
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
 $unique = "$stamp-$PID"
@@ -491,7 +486,7 @@ $userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPat
 $configHashBefore = Get-FolderHash -Folder $configDir
 $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; checkDataRoot = $dataRoot })
-$stepResults['0'] = 'PASS'
+Save-StepResult -Id '0'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -501,7 +496,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
     # --- 1. Package ---
-    [void]$stepsBegun.Add('1')
+    Add-StepBegin -Id '1'
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -518,7 +513,7 @@ try {
     if ($found.Count -gt 0) { throw 'no package, the install steps cannot run' }
 
     # --- 2. Install ---
-    [void]$stepsBegun.Add('2')
+    Add-StepBegin -Id '2'
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -542,7 +537,7 @@ try {
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. The same version again ---
-    [void]$stepsBegun.Add('3')
+    Add-StepBegin -Id '3'
     $found = New-Found
     $old = [DateTime]::new(2001, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
     (Get-Item -LiteralPath $exePath).LastWriteTimeUtc = $old
@@ -572,7 +567,7 @@ try {
     Save-StepResult -Id '3' -Found $found
 
     # --- 4. Run A: the task starts the supervisor, the child shows the home screen ---
-    [void]$stepsBegun.Add('4')
+    Add-StepBegin -Id '4'
     $found = New-Found
     Start-TestTask -TaskName $taskName
     $pair = $null
@@ -606,7 +601,7 @@ try {
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 5. Run B: the mutex is held, the supervisor starts its child anyway ---
-    [void]$stepsBegun.Add('5')
+    Add-StepBegin -Id '5'
     $found = New-Found
     $mutex = New-Object System.Threading.Mutex($false, $MutexName)
     if (-not $mutex.WaitOne(0)) { $found.Add('the check could not take the instance mutex') }
@@ -640,7 +635,7 @@ try {
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 6. Run C: the supervisor dies, the child stays and nothing else starts ---
-    [void]$stepsBegun.Add('6')
+    Add-StepBegin -Id '6'
     $found = New-Found
     Start-TestTask -TaskName $taskName
     $pair = $null
@@ -676,31 +671,58 @@ catch {
 }
 finally {
     # --- 7. Clean up: only what this run created ---
-    [void]$stepsBegun.Add('7')
+    Add-StepBegin -Id '7'
     $stepFound = New-Found
-    if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
-    }
-    if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task of the default install: $($_.Exception.Message)") }
-    }
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
-    # The pids this run saw, from the log of its own data root, before that folder is removed.
-    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
-        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
-    }
-    if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed" }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
-    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
-    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
-    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
-    try {
-        if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
-    }
-    catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
-    if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+    $cleanupState = @{ CheckPids = @() }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
+            }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task of the default install: $($_.Exception.Message)") }
+            }
+        },
+        {
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+        },
+        {
+            # The pids this run saw, from the log of its own data root, before that folder is removed.
+            $cleanupState.CheckPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+                try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+            }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed" }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+        },
+        {
+            try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $cleanupState.CheckPids)) { $stepFound.Add($problem) } }
+            catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+        },
+        {
+            foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
+        },
+        {
+            try {
+                if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
+            }
+            catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+        },
+        {
+            if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+        }
+    ) -OnProblem { param($Message) $stepFound.Add($Message) }
     Complete-Step -Failures $failures -Name '7 cleanup' -Found $stepFound
     Save-StepResult -Id '7' -Found $stepFound
 }
