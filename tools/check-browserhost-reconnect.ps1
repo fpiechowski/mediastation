@@ -103,6 +103,7 @@ $native = [BrowserReconnect.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $allowedWarnings = @('appIconMissing', 'cdpLost', 'pagePauseDropped', 'pauseResolved')
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-reconnect-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -154,7 +155,6 @@ function Invoke-BrowserCdp {
 }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -251,8 +251,7 @@ if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -De
 $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix'; icon = "$AppId.png"; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
 $app = $null
 try {
-    $currentStep = '1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '1'
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -283,11 +282,10 @@ try {
     if (-not (Wait-For -Seconds 20 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpConnected').Count -ge 1 })) { throw 'No cdpConnected within 20s.' }
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageHello').Count -ge 1 })) { throw "No pageHello within ${HelloSeconds}s." }
     Note ('pageHello ' + (@(Get-RunEntries -ProcessId $app.Id -Msg 'pageHello')[0].data | ConvertTo-Json -Compress))
-    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
 
     # 2. The host's target is the only page target; open a second one first so Edge stays alive, then close it.
-    $currentStep = '2'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '2'
     $pages = @(Get-PageTargets)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'targets-before'; targets = @($pages | ForEach-Object { [ordered]@{ id = $_.id; url = $_.url } }) })
     if ($pages.Count -ne 1) { throw "Expected exactly one page target before the drop, found $($pages.Count)." }
@@ -314,11 +312,10 @@ try {
     Note ("closed host target: $closeReply")
     $after = @(Get-PageTargets)
     Add-Jsonl -Record ([ordered]@{ utc = $closedUtc.ToString('o'); stage = 'target-closed'; opened = $opened; closedId = $original.id; targets = @($after | ForEach-Object { [ordered]@{ id = $_.id; url = $_.url } }) })
-    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $stepLedger
 
     # 3. cdpClosed, then Home before the limit.
-    $currentStep = '3'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '3'
     if (-not (Wait-For -Seconds 10 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpClosed').Count -ge 1 })) { throw 'No cdpClosed within 10s of closing the target.' }
     $cdpClosed = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpClosed')[0]
     $closedTs = [DateTimeOffset]::Parse($cdpClosed.ts)
@@ -337,11 +334,10 @@ try {
     $before = Save-Evidence -PassThru -Stage 'before-limit' -Window $window -Extra @{ shellForegroundWithin2s = $shellBefore; shellForegroundMs = $shellBeforeMs }
     Note ("before limit: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellBefore, $shellBeforeMs, $before.foreground.pid)
     if (-not $shellBefore) { $problems.Add('shell is not foreground within 2 s of Home before the limit') }
-    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $stepLedger
 
     # 4. cdpLost at the limit, Failed in the Orchestrator, Edge still alive; Home again.
-    $currentStep = '4'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '4'
     if (-not (Wait-For -Seconds ($ReconnectTimeoutSeconds + 10) -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLostHandled').Count -ge 1 })) { throw 'No cdpLostHandled within the limit + 10 s.' }
     $lost = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLost')
     $handled = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLostHandled')
@@ -369,11 +365,10 @@ try {
     $afterHome = Save-Evidence -PassThru -Stage 'after-limit-home' -Window $window -Extra @{ shellForegroundWithin2s = $shellAfter; shellForegroundMs = $shellAfterMs }
     Note ("after limit Home: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellAfter, $shellAfterMs, $afterHome.foreground.pid)
     if (-not $shellAfter) { $problems.Add('shell is not foreground within 2 s of Home after the limit') }
-    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $stepLedger
 
     # Step log: the log of the whole run.
-    $currentStep = 'log'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'log'
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg -and -not (Test-FailedStateEntry -Entry $_) })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
@@ -385,22 +380,30 @@ try {
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'log'; cdpClosed = $cdpClosed; cdpLost = $lost; cdpLostHandled = $handled; cdpLostAfterSeconds = $lostAfter })
-    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'log' -Result (Get-StepPartResult -Id 'log') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    if ($null -ne $app) {
-        [void]$app.CloseMainWindow()
-        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-    }
-    Stop-Profile
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $app) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            Stop-Profile
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

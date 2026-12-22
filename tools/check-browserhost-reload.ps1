@@ -99,6 +99,7 @@ $native = [BrowserReload.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $allowed = @('appIconMissing')
 # From step 3 the tile fails once on purpose, and entering Failed is a warn on its own (ticket 11.4, DW-175): allowed by `data.to`, not by name.
 $allowFailedState = $false
@@ -121,7 +122,6 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -332,8 +332,7 @@ $app = $null
 $hit = $false
 $silentHit = $false
 try {
-    $currentStep = '1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '1'
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -390,11 +389,10 @@ try {
     if ($hellosAfter -ne $hellos) { Problem "pageHello count changed: $hellos -> $hellosAfter" }
     if ($lost -ne 0) { Problem "cdpLost x$lost on the same document" }
     Save-Evidence -Stage 'same-document' -Window $window -Extra @{ before = $before; after = $after; pageReloaded = $reloaded; cdpDocumentReplaced = $replaced; pageHello = $hellosAfter; cdpLost = $lost }
-    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
 
     # 2. Replaced document: the commit has to fall between the wake and the script registration on the new session.
-    $currentStep = '2'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '2'
     for ($swap = 1; $swap -le $SwapAttempts -and -not $hit; $swap++) {
         Note ("=== 2. replaced document, pass {0} of {1} ===" -f $swap, $SwapAttempts)
         Wait-WakeGate
@@ -428,13 +426,10 @@ try {
         Save-Evidence -Stage 'replaced-document' -Window $window -Extra @{ before = $before; after = $after; pass = $swap; pageReloaded = $reloaded; cdpLost = $lost; stateBeforeReload = $stateBefore; pageHello = $hello.data }
     }
     # No pass hit the window: FAIL, since no reason of the list fits it (AD-22; it was COULD-NOT-RUN busy in ticket 6.22, which was no resource in use; ticket 6.23).
-    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '2' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $hit) { Write-StepResult -Id '2' -Result 'FAIL' -Ledger $stepLedger }
-    else { Write-StepResult -Id '2' -Result 'PASS' -Ledger $stepLedger }
+    Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2' -Result $(if ($hit) { 'PASS' } else { 'FAIL' })) -Ledger $stepLedger
 
     # 3. Missing hello: the reload lands on a silent document, the tile fails at the deadline and J4 restores the app.
-    $currentStep = '3'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '3'
     if ($hit) {
         # From here on one cdpLost is expected; steps 1 and 2 asserted a zero count themselves.
         $allowed += 'cdpLost'
@@ -507,39 +502,48 @@ try {
             Save-Evidence -Stage 'j4-restored' -Window ([IntPtr]([int64]$newWindow.data.hwnd)) -Extra @{ steps = $j4Changes; pageHello = $restartHello.data }
         }
     }
-    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $silentHit) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
+    Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3' -Result $(if ($silentHit) { 'PASS' } else { 'FAIL' })) -Ledger $stepLedger
 
-    $currentStep = 'log'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'log'
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     Assert-Levels -Entries $entries
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; replacedDocumentReached = $hit; missingHelloReached = $silentHit; problems = @($problems) })
-    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'log' -Result (Get-StepPartResult -Id 'log') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    if ($null -ne $app -and -not $app.HasExited) {
-        [void]$app.CloseMainWindow()
-        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-    }
-    foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-        $path = try { $process.Path } catch { $null }
-        if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    }
-    try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $app -and -not $app.HasExited) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                $path = try { $process.Path } catch { $null }
+                if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
+            }
+        }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

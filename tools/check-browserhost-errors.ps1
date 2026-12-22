@@ -116,6 +116,7 @@ if (-not ('BrowserErrors.Native' -as [type])) {
 
 $native = [BrowserErrors.Native]
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $baseAllowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
@@ -198,7 +199,7 @@ function Start-Run {
     # Only MediaStation gets the compat layer: the launcher must strip it before starting Edge.
     $env:__COMPAT_LAYER = $CompatLayer
     try { $app = Start-Process -FilePath $MediaStation -PassThru }
-    finally { Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue }
+    finally { Invoke-RunCleanup -Actions @({ Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue }) }
     Note ("MediaStation pid {0} (__COMPAT_LAYER={1})" -f $app.Id, $CompatLayer)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $app.Id; compatLayerGivenToMediaStation = $CompatLayer })
     if (-not (Wait-For -Seconds 30 -Condition { $app.Refresh(); $app.MainWindowHandle -ne 0 })) { throw 'MediaStation window did not appear within 30s.' }
@@ -356,7 +357,6 @@ function Invoke-HeldScenario {
 function Get-ProfilePids { return @(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -468,8 +468,7 @@ $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Brow
 $listener = $null
 $foreignEdge = $null
 try {
-    $currentStep = 'A'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'A'
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -478,30 +477,26 @@ try {
     Remove-TestProfile
 
     Invoke-VersionScenario -Scenario 'A' -LastVersion '155.0.4283.45' -ExpectPrevious '155.0.4283.45' -ExpectChanged $true -Screenshot $true
-    Write-StepResult -Id 'A' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = 'A2'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id 'A' -Result (Get-StepPartResult -Id 'A') -Ledger $stepLedger
+    Start-StepPart -Id 'A2'
     $written = if (Test-Path -LiteralPath (Join-Path $profileDir 'Last Version')) { (Get-Content -LiteralPath (Join-Path $profileDir 'Last Version') -Raw).Trim() } else { $null }
     Note "Last Version after A: $written"
     if ([string]::IsNullOrEmpty($written)) { Problem 'A2' 'Edge did not write Last Version in A' }
     Invoke-VersionScenario -Scenario 'A2' -LastVersion '' -ExpectPrevious $written -ExpectChanged $false -Screenshot $false
-    Write-StepResult -Id 'A2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = 'B'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id 'A2' -Result (Get-StepPartResult -Id 'A2') -Ledger $stepLedger
+    Start-StepPart -Id 'B'
     Invoke-VersionScenario -Scenario 'B' -LastVersion 'garbage' -ExpectPrevious 'unknown' -ExpectChanged $false -Screenshot $false
-    Write-StepResult -Id 'B' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'B' -Result (Get-StepPartResult -Id 'B') -Ledger $stepLedger
 
-    $currentStep = 'C'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'C'
     Note '=== C ==='
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $CdpPort)
     $listener.Start()
     Invoke-HeldScenario -Scenario 'C' -Reason 'portInUse' -ErrorCode 'portInUse' -ProcessSnapshot { Get-ProfilePids }
     $listener.Stop(); $listener = $null
-    Write-StepResult -Id 'C' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'C' -Result (Get-StepPartResult -Id 'C') -Ledger $stepLedger
 
-    $currentStep = 'D'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'D'
     Note '=== D ==='
     $startForeignEdge = {
         $script:foreignEdge = Start-Process -FilePath $edgeExe -ArgumentList @("--user-data-dir=`"$profileDir`"", '--no-first-run', '--no-default-browser-check', 'about:blank') -PassThru
@@ -518,10 +513,9 @@ try {
     }
     Invoke-HeldScenario -Scenario 'D' -Reason 'profileInUse' -ErrorCode 'profileInUse' -ProcessSnapshot { Get-ProfilePids } -AfterProbe $startForeignEdge
     $foreignEdge = $null
-    Write-StepResult -Id 'D' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'D' -Result (Get-StepPartResult -Id 'D') -Ledger $stepLedger
 
-    $currentStep = 'E'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'E'
     Note '=== E ==='
     Remove-TestProfile
     Write-TextFile -Path (Join-Path $profileDir 'Local State') -Text '{"devtools":{"remote_debugging":{"allowed":false}}}'
@@ -570,20 +564,30 @@ try {
         Assert-Levels -Scenario 'E' -Entries $entries -Allowed @('cdpUnavailable', 'commandFailed') -AllowFailedState
     }
     finally { Stop-Run -App $app }
-    Write-StepResult -Id 'E' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'E' -Result (Get-StepPartResult -Id 'E') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    if ($null -ne $listener) { $listener.Stop() }
-    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Get-Process -Name 'MediaStation' | Stop-Process -Force -ErrorAction SilentlyContinue }
-    try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $listener) { $listener.Stop() }
+        },
+        {
+            if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Get-Process -Name 'MediaStation' | Stop-Process -Force -ErrorAction SilentlyContinue }
+        },
+        {
+            try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

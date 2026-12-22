@@ -198,6 +198,7 @@ $native = [BrowserAdopt.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $allowed = @('appIconMissing')
 # The check's own data root (AD-17): the copy of the app, its install.json, the config, the profiles and the log all live under $tmp.
 $userDataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation'
@@ -222,7 +223,6 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -1049,8 +1049,7 @@ $notBefore = [DateTimeOffset]::UtcNow
 $userConfigHashBefore = Get-FolderHash -Folder $userConfigDir
 $appExe = Join-Path $appDir (Split-Path -Leaf $MediaStation)
 try {
-    $currentStep = '1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '1'
     # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
     Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
@@ -1076,9 +1075,8 @@ try {
     Send-Key -Vk 0x24 -Extended $true
     if (-not (Wait-For -Seconds 5 -Condition { $native::IsIconic($window) })) { Problem 'Edge window not minimized after Home in the first run' }
 
-    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '2'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
+    Start-StepPart -Id '2'
     # 2. Crash: MediaStation dies, Edge stays.
     Note '=== 2. kill MediaStation ==='
     $rootsBefore = Get-ProfileRoots
@@ -1091,9 +1089,8 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'killed'; rootPid = $rootPid; rootsBefore = $rootsBefore; rootsAfterKill = $rootsAfterKill })
     if ($rootsAfterKill.Count -ne 1 -or $rootsAfterKill[0] -ne $rootPid) { throw "after the kill the profile roots are [$($rootsAfterKill -join ',')], expected [$rootPid]" }
 
-    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '3'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $stepLedger
+    Start-StepPart -Id '3'
     # 3. Restart: adoption without a second launch.
     Note '=== 3. restart and adoption ==='
     $second = Start-Run
@@ -1132,9 +1129,8 @@ try {
     if (-not $shellAfterAdopt.ok) { Problem 'the shell is not foreground within 5 s of the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'adopted Edge window is not IsIconic and IsWindowVisible' }
 
-    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '4'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $stepLedger
+    Start-StepPart -Id '4'
     # 4. Synthetic wake: RenewSession on the adopted session.
     Note '=== 4. synthetic resume ==='
     $second.Refresh()
@@ -1158,9 +1154,8 @@ try {
     if (-not $shellAfterRenew.ok) { Problem 'the shell is not foreground after the synthetic resume' }
     if ($lost.Count -ne 0) { Problem ('unexpected ' + (($lost | ForEach-Object { $_.msg }) -join ', ')) }
 
-    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '5'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $stepLedger
+    Start-StepPart -Id '5'
     # 5. The bridge after renew: OK brings Edge back, a reload gives a hello on the renewed session.
     Note '=== 5. OK and reload ==='
     $hellosBefore = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageHello').Count
@@ -1195,9 +1190,8 @@ try {
     if ($reloadsInAdoptingRun -ne 0) { Problem "pageReloaded x$reloadsInAdoptingRun in the adopting run (F5 is the page's own reload, not the host's)" }
     if ($navigationsInAdoptingRun -ne 0) { Problem "pageNavigated {trigger: adoption} x$navigationsInAdoptingRun in the adopting run" }
 
-    Write-StepResult -Id '5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '6'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '5' -Result (Get-StepPartResult -Id '5') -Ledger $stepLedger
+    Start-StepPart -Id '6'
     # 6. Story 7.32 (DW-72): a document loaded while MediaStation is down has no PageRuntime, and the adoption reloads it.
     Note '=== 6. adoption of a document without PageRuntime ==='
     Start-Sleep -Seconds 1
@@ -1284,9 +1278,8 @@ try {
     $entries = @(Get-RunEntries -ProcessId $third.Id)
     Assert-Levels -Stage 'reloading adoption run' -Entries $entries
 
-    Write-StepResult -Id '6' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '7'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '6' -Result (Get-StepPartResult -Id '6') -Ledger $stepLedger
+    Start-StepPart -Id '7'
     # 7. Ticket 12.3 (AD-10, DW-160): Home on the remote while MediaStation is down takes the kiosk to the browser's own
     # page, and the adoption navigates it back to startUrl instead of asking it or reloading it.
     Note '=== 7. adoption of a document outside the app ==='
@@ -1404,9 +1397,8 @@ try {
 
     $entries = @(Get-RunEntries -ProcessId $fourth.Id)
     Assert-Levels -Stage 'foreign adoption run' -Entries $entries
-    Write-StepResult -Id '7' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '8'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '7' -Result (Get-StepPartResult -Id '7') -Ledger $stepLedger
+    Start-StepPart -Id '8'
     # 8. Ticket 11.5 (AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli", DW-191, DW-192, DW-216): the wait for `hello` after an adoption lasts as long as the page
     # is slow, so OK, an arrow and Back after the shell is up land in it deterministically. The check starts a browser of its own (the argument list of
     # BrowserLaunch.BuildArguments, the tile's profile and port, `about:blank`) and an interceptor of its own that holds the document request of the start page
@@ -1470,9 +1462,8 @@ try {
     $interceptor = $null
     Assert-Levels -Stage 'slow adoption run' -Entries @(Get-RunEntries -ProcessId $fifth.Id)
 
-    Write-StepResult -Id '8' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
-    $currentStep = '9'
-    $problemsBefore = $problems.Count
+    Write-StepResult -Id '8' -Result (Get-StepPartResult -Id '8') -Ledger $stepLedger
+    Start-StepPart -Id '9'
     # 9. Ticket 11.6 (AD-10 "Dokument spoza aplikacji", DW-203, DW-204, DW-205): the same check's browser, taken to a page outside the app by the check's own CDP
     # while MediaStation is dead (`Stop-Process -Force`, the browser stays), then adopted by the next run. Each case has its own holds file in the evidence.
     Note '=== 9. documents outside the app: new tab, error pages, Renew after hello, a navigation that gets no reply ==='
@@ -1544,54 +1535,74 @@ try {
     Stop-HoldingInterceptor
 
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; slowOkBranch = $scored.Branch; slowBackTimeouts = $scored.BackTimeouts; slowDroppedWithAdoptionPending = $scored.Dropped; problems = @($problems) })
-    Write-StepResult -Id '9' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '9' -Result (Get-StepPartResult -Id '9') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
     # Step 10 (AD-22) counts the problems of this block only.
-    $problemsBeforeCleanup = $problems.Count
-    foreach ($app in @($first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth, $ninth)) {
-        if ($null -ne $app -and -not $app.HasExited) {
-            [void]$app.CloseMainWindow()
-            if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Add-StepBegin -Id '10'
+    Invoke-RunCleanup -Actions @(
+        {
+            foreach ($app in @($first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth, $ninth)) {
+                if ($null -ne $app -and -not $app.HasExited) {
+                    [void]$app.CloseMainWindow()
+                    if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        },
+        {
+            # The interceptor is stopped by its own pid, nothing else.
+            if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
+        },
+        {
+            try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            # Only what runs from under the check's folder (the app copy, the browser of the check on its profile), never anything else.
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { $problems.Add("cleanup: processes under $tmp are still alive") }
+        },
+        {
+            # The log of the check's own data root is the run's log, kept in the evidence.
+            try {
+                $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
+                [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+                [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
+                # Step 9c: the path of the address of an error page never reaches the log (AD-10), in any run of the check.
+                if (($runLog -join "`n") -clike '*dw-204*') { $problems.Add('cleanup: the log of the check carries dw-204, the path of the address of step 9c') }
+            }
+            catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
+        },
+        {
+            # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
+            try {
+                if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $problems.Add("the user's config folder changed during the run") }
+                foreach ($problem in (Get-UserLogStartProblems -LogsDir $userLogsDir -Since $notBefore -Pids @(Get-StartPids -LogsDir $checkLogsDir))) { $problems.Add($problem) }
+            }
+            catch { $problems.Add('cleanup: the isolation check failed: ' + $_.Exception.Message) }
+        },
+        {
+            # No certificate and no Edge policy was added or changed (AD-13): the stores and policy keys are read as they were before step 1.
+            try {
+                $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
+                foreach ($problem in @($trust.Problems)) { $problems.Add($problem) }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
+            }
+            catch { $problems.Add('cleanup: the trust check failed: ' + $_.Exception.Message) }
+        },
+        {
+            if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $problems.Add("a process under $tmp is still alive after the run") }
+        },
+        {
+            try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
         }
-    }
-    # The interceptor is stopped by its own pid, nothing else.
-    if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
-    try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    # Only what runs from under the check's folder (the app copy, the browser of the check on its profile), never anything else.
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $problems.Add("cleanup: processes under $tmp are still alive") }
-    # The log of the check's own data root is the run's log, kept in the evidence.
-    try {
-        $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
-        [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
-        [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
-        # Step 9c: the path of the address of an error page never reaches the log (AD-10), in any run of the check.
-        if (($runLog -join "`n") -clike '*dw-204*') { $problems.Add('cleanup: the log of the check carries dw-204, the path of the address of step 9c') }
-    }
-    catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
-    # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
-    try {
-        if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $problems.Add("the user's config folder changed during the run") }
-        foreach ($problem in (Get-UserLogStartProblems -LogsDir $userLogsDir -Since $notBefore -Pids @(Get-StartPids -LogsDir $checkLogsDir))) { $problems.Add($problem) }
-    }
-    catch { $problems.Add('cleanup: the isolation check failed: ' + $_.Exception.Message) }
-    # No certificate and no Edge policy was added or changed (AD-13): the stores and policy keys are read as they were before step 1.
-    try {
-        $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
-        foreach ($problem in @($trust.Problems)) { $problems.Add($problem) }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
-    }
-    catch { $problems.Add('cleanup: the trust check failed: ' + $_.Exception.Message) }
-    if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $problems.Add("a process under $tmp is still alive after the run") }
-    try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known). Step 10 (the finally block) has its own line, last.
-Write-MissingSteps -InProgress $currentStep -Except '10'
-Write-StepResult -Id '10' -Result $(if ($problems.Count -gt $problemsBeforeCleanup) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-MissingSteps -InProgress $stepRecord.Open -Except '10'
+Write-StepResult -Id '10' -Result (Get-StepPartResult -Id '10') -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

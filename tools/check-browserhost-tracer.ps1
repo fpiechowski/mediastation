@@ -110,6 +110,7 @@ if (-not ('BrowserTracer.Native' -as [type])) {
 
 $native = [BrowserTracer.Native]
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $allowedWarnings = @('appIconMissing')
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-tracer-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -141,7 +142,6 @@ function Get-Geometry {
 }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -240,19 +240,17 @@ if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -De
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 # Step runtime. Story 6.6: the published page\runtime.js is the esbuild IIFE bundle (banner on line 1); its hash identifies the run.
-$currentStep = 'runtime'
-$problemsBefore = $problems.Count
+Start-StepPart -Id 'runtime'
 $bannerOk = $runtimeFirstLine -eq $runtimeBanner
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'runtime'; category = $Category; path = $runtimePath; firstLine = $runtimeFirstLine; bannerOk = $bannerOk; sha256 = $runtimeHash; bytes = (Get-Item -LiteralPath $runtimePath).Length })
 Note ("page\runtime.js sha256={0} banner={1}" -f $runtimeHash, $bannerOk)
 if (-not $bannerOk) { $problems.Add("published page\runtime.js does not start with the banner '$runtimeBanner' (first line: '$runtimeFirstLine')") }
-Write-StepResult -Id 'runtime' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-StepResult -Id 'runtime' -Result (Get-StepPartResult -Id 'runtime') -Ledger $stepLedger
 $tile = [ordered]@{ type = 'web'; id = $AppId; category = $Category; title = 'Netflix'; icon = "$AppId.png"; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
 $app = $null
 try {
     # Step 1: start, OK, appLaunch, cdpConnected, pageHello, foreground after the start.
-    $currentStep = '1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '1'
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -312,11 +310,10 @@ try {
     if (-not $onTop) { $problems.Add('Edge window is not foreground after start') }
     if (-not $start.geometry.coversMonitor) { $problems.Add('Edge window does not cover its monitor') }
     if ($start.iconic) { $problems.Add('Edge window is minimized after start') }
-    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
 
     # Step 2: loopback-only listener and command line of the running browser.
-    $currentStep = '2'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '2'
     $listeners = @(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue)
     $addresses = @($listeners | ForEach-Object { $_.LocalAddress } | Sort-Object -Unique)
     $owners = @($listeners | ForEach-Object { [int]$_.OwningProcess } | Sort-Object -Unique)
@@ -329,11 +326,10 @@ try {
     if ($rootLine -notmatch '--kiosk') { $problems.Add('browser root command line lacks --kiosk') }
     if (@($profileLines | Where-Object { $_ -match '--remote-allow-origins' }).Count -gt 0) { $problems.Add('a browser command line contains --remote-allow-origins') }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browser'; listenAddresses = $addresses; listenOwners = $owners; rootPid = $rootPid; rootCommandLine = $rootLine })
-    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $stepLedger
 
     # Step 3. Story 6.6: F5 in the foreground Edge reloads the page; the new document runs a fresh PageRuntime and says hello again.
-    $currentStep = '3'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '3'
     Start-Sleep -Seconds 3
     $hellosBefore = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageHello').Count
     $edgeOnTop = $native::GetForegroundWindow() -eq $window
@@ -352,11 +348,10 @@ try {
     }
     if ($edgeOnTop -and -not $reloaded) { $problems.Add('no new pageHello within 15s after F5') }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reload'; key = 'F5'; edgeOnTop = $edgeOnTop; pageHelloBefore = $hellosBefore; pageHelloAfter = $hellosAfter.Count; newPageHello = @($newHellos | ForEach-Object { $_.data }) })
-    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $stepLedger
 
     # Step 4. Home: shell on top, Edge minimized but visible (never SW_HIDE).
-    $currentStep = '4'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '4'
     Note 'injected Home'
     Send-Key -Vk 0x24 -Extended $true
     $shellOnTop = Wait-For -Seconds 10 -Condition { (Get-ForegroundPid).pid -eq $app.Id }
@@ -366,11 +361,10 @@ try {
     Note ("after Home: foreground pid={0} (MediaStation {1}) iconic={2} visible={3}" -f $afterHome.foreground.pid, $app.Id, $afterHome.iconic, $afterHome.visible)
     if (-not $shellOnTop -or $afterHome.foreground.pid -ne $app.Id) { $problems.Add('shell is not foreground after Home') }
     if (-not ($afterHome.iconic -and $afterHome.visible)) { $problems.Add('Edge window is not minimized and visible after Home') }
-    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $stepLedger
 
     # Step 5. Re-entry through the tile: the same window comes back on top with the geometry it had after the start, every time.
-    $currentStep = '5'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '5'
     for ($cycle = 1; $cycle -le 3; $cycle++) {
         $label = "re-entry $cycle"
         $activateBefore = @(Get-RunEntries -ProcessId $app.Id -Msg 'windowCommand' | Where-Object { $_.data.type -eq 'ActivateWindow' }).Count
@@ -396,32 +390,39 @@ try {
         if (-not $hidden) { $problems.Add("${label}: shell not foreground with the Edge window minimized after Home") }
         if (-not ($native::IsIconic($window) -and $native::IsWindowVisible($window))) { $problems.Add("${label}: Edge window is not minimized and visible after Home") }
     }
-    Write-StepResult -Id '5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '5' -Result (Get-StepPartResult -Id '5') -Ledger $stepLedger
 
     # Step log: no warn/error in the whole run except the allowed one, and no processExited.
-    $currentStep = 'log'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'log'
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
-    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'log' -Result (Get-StepPartResult -Id 'log') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    if ($null -ne $app) {
-        [void]$app.CloseMainWindow()
-        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-    }
-    Stop-Profile
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $app) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            Stop-Profile
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {
