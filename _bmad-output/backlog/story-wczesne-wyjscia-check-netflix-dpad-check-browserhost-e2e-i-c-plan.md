@@ -3,7 +3,7 @@ title: 'Wczesne wyjścia check-netflix-dpad, check-browserhost-e2e i check-nativ
 type: bugfix
 ticket: '42'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
@@ -206,10 +206,34 @@ Zasada liczby przypadków: każdy self-test ma po zmianie więcej przypadków ni
 
 Etap planu (`ready-for-dev`, commit `23acef19`) zakończył się bez zmiany kodu; jego opis jest w `git log`.
 
-## Auto Run Result
+## Earlier dev attempt 1
 
-Status: partial
+Dev attempt 1 ended with the status partial (gate on hold); this section is kept as it was written.
 
 Powód statusu `partial`: gate on hold. Dev (ALDER, `B760 Pro RS/D4`; baza `3a52969e`, commit kodu `c85447b2`). Wszystkie zadania wykonane: trzy checki drukują `STEP <id> FAIL` na każdy krok przez `Write-UnfinishedSteps` (dpad: trzy jawne wywołania przed `exit 1`; e2e i native-tracer: jedna pułapka `trap` z `break`), kod wyjścia 1 i tekst komunikatu bez zmian; 7 nowych przypadków dziecka (czerwone na bazie na asercji, zielone po zmianie w 5.1 i 7), reguła AST `early-exit-step-lines` z `early-exit-step-lines-rule` (moduł `-NoDesktop` 396 przypadków, exit 0); `run-gates.ps1 -SelfTest` zielony w 5.1 i 7 (55). DW-451 zamknięty (`status: done 2026-12-22 (backlog-42)`). Punkty żywe: not-applicable, live checks off.
 
 Niedokończone: pełna bramka `tools/run-gates.ps1 -Ref backlog-42` nie została uruchomiona do końca (rozkaz GATE HOLD, bieg czekał tylko na mutex); `run-all-check-selftests.ps1` jest czerwone poza kodem ticketu (świeży worktree: brak build testów .NET i `npm run contracts`), do powtórzenia po bramce. Przegląd kodu (krok 4 `bmad-build-auto`) nie został uruchomiony: Ticket Lead zlecił handoff `partial` z powodem "gate on hold". `followup_review_recommended: false`; `deferred: []` (brak nowych wpisów DW; DW-431 poza ticketem).
+
+## Auto Run Result
+
+Status: built
+
+Dev #2 (przegląd, krok 4; ALDER, `B760 Pro RS/D4`; baza `3a52969e`, commit kodu `c85447b2`, triage `8a0133a0`).
+
+**Zmiana.** Trzy live checki drukują `STEP <id> FAIL` na każdy krok przez `Write-UnfinishedSteps` z modułu (bez `-Reason`) na wczesnych wyjściach, a kod wyjścia 1 i tekst komunikatu zostają: `check-netflix-dpad` (trzy jawne wywołania przed `exit 1`: brak pliku podziału, plik się nie parsuje, mapa zła albo nieczytelna), `check-browserhost-e2e` i `check-native-tracer` (jedna pułapka `trap` z `break` zaraz po `$stepLedger`). DW-451 jest zamknięty (`status: done 2026-12-22 (backlog-42)`). Lista wyjść przed i po jest w `## Design Notes`.
+
+**Pliki.**
+- `tools/check-netflix-dpad.ps1`: 3 wywołania modułu przed `exit 1`, pomoc (557 linii, limit 600).
+- `tools/check-browserhost-e2e.ps1`, `tools/check-native-tracer.ps1`: pułapka, przypadki dziecka w `Invoke-SelfTest` (e2e +2, tracer +1), pomoc.
+- `tools/check-dpad-verdict.ps1`: 4 przypadki `early-exit-*` (decyzja (auto) Ticket Leada).
+- `tools/check-checks-module.ps1`: reguła AST `early-exit-step-lines` i `early-exit-step-lines-rule` (+2).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-451 zamknięty, linia `Update`.
+- Moduł, `run-all-check-selftests.ps1`, `tools/live-run*`, `tools/coverage-map.json`, `$script:StepReasons` i AD-22: bez zmian.
+
+**Przegląd (thorough; soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment).** 23 ustalenia: high 0, medium 0, low 13, false 10, maybe-false 0. Poprawki: 0. Odroczone: 0 (brak nowych wpisów DW; `deferred: []`). Odrzucone: 23, każde z powodem w `## Review Triage Log`; główne: pułapka drukuje `FAIL` także po wyjątku w środku biegu, bo oba checki drukują wszystkie linie jednym wywołaniem na końcu (REQ-04); reguła AST nie sprawdza strażnika `-not $SelfTest`; ścieżka z częściowym ledgerem jest w przypadkach modułu (`tools/check-checks-module.ps1:2797-2835`).
+
+**Rekomendacja przeglądu następczego:** `false` (żadna poprawka, więc żaden `high` ani dwa `medium`).
+
+**Weryfikacja.** Dev #1 (ALDER, commit kodu `c85447b2`; tabela w `## Verification`): nowe przypadki czerwone na bazie na asercji i zielone po zmianie w 5.1 i 7 (dpad 130, e2e 71, tracer 46), moduł `-NoDesktop` 396 przypadków exit 0, `run-gates.ps1 -SelfTest` 55 exit 0. Dev #2: bez zmiany kodu, więc bez ponownego biegu komend. Bramka: gate not run: lead queues it (rozkaz GATE HOLD Backlog Leada 2026-12-22; Backlog Lead uruchamia `tools/run-gates.ps1 -Ref backlog-42` po scaleniu ticketów 40, 39 i 41); `run-all-check-selftests.ps1` czerwone z przyczyn poza kodem ticketu (świeży worktree bez build testów .NET i bez `npm run contracts`), do powtórzenia po bramce. Punkty żywe: not-applicable, live checks off.
+
+**Ryzyka resztkowe.** Bramka tego ticketu nie biegła w tym worktree. DW-431 (wyjątek poza `try` w dpad nadal bez linii `STEP`) zostaje poza ticketem.
