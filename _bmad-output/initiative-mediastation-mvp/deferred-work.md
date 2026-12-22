@@ -4768,6 +4768,7 @@ status: open
 Update 2026-12-13 (auto), Amelia (ticket 6.7), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wykluczenie obejmuje cały krok; pole podkroku albo prefiksu problemu (DW-373) nie powstaje, bo mapa nie ma dziś żadnego `excluded` (`tools/coverage-map.json`: 0 pozycji na 2026-12-13), a pole to zmiana schematu (architektura, AD-22). Źródło wyniku `excluded` w skrypcie biegu jest (`tools/live-run/plan.ps1`, `ConvertTo-LiveRunExcluded`): czysta linia `STEP <krok> FAIL` pozycji z `excluded` daje wynik `excluded` z powodem `DW-<n>`, w każdym wywołaniu `run` pozycji, więc nowy błąd tego samego kroku jest ukryty do zamknięcia wpisu (zdanie w `tools/coverage-map.schema.md`). Status `open`: wpis zamknie się albo przy pierwszym `excluded` w mapie z potrzebą prefiksu (decyzja Winstona o schemacie), albo gdy żywy bieg pokaże, że cały krok wystarcza. Reguła w `AGENTS.md` („A live check with a known red step...”) zmienia się we wpisie 20 epiki. Commit 577df7af48a8d7d016263e3c4310b25cd65cdcfa.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część zrobiona: wykluczenie całego kroku jest (6.7, `ConvertTo-LiveRunExcluded` w `tools/live-run/plan.ps1`, zdanie w `tools/coverage-map.schema.md`). Pola podkroku albo prefiksu nie ma: to zmiana schematu (AD-22, Winston). Mapa na `fba6994f` ma 0 pozycji z `excluded`. Zostaje open.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bez ticketu (decyzja (auto)). Powód: pole podkroku albo prefiksu problemu to zmiana schematu mapy (AD-22, decyzja Winstona), a dziś nie ma przypadku, który jej potrzebuje: AD-22 („który wynik staje się `excluded`”, DW-522) zostawia wykluczenie na cały krok, a backlog-40 dodaje tylko wykluczenia całych kroków. Wpis zostaje open z właścicielem `backlog`; ticket powstaje, gdy pierwsze `excluded` potrzebuje prefiksu albo Winston zmieni schemat.
 
 ### DW-438: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
 origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4913,10 +4914,11 @@ location: `tools/check-netflix-dpad.ps1:365`, `:368`, `:375`; `tools/check-brows
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D4; AD-22 (`:1233`))
 severity: low
 reason: Brak lub błąd pliku podziału i zła mapa w `check-netflix-dpad` (`exit 1`), wyjątek przed krokiem w `check-browserhost-e2e` i wyjątek na najwyższym poziomie w `check-native-tracer` kończą bieg bez linii `STEP`. AD-22 ocenia to jako `could-not-run no-step-line`, więc Done when 4 nie jest złamane. Wpis zbiera te wyjścia razem z DW-433, DW-435 i DW-440.
-owner: epic-zywy-bieg-raz-na-epike
+owner: backlog-42 (`_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c.md`, MED-155), P1, przed `live_run = true`
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (decyzja Epic Leada 2026-12-05, E2): AD-22 ocenia wyjście bez `STEP` jako `could-not-run no-step-line`. Pierwszy żywy bieg z `live_run = true` pokaże, czy trzeba ticketu naprawczego (`fp-lead-core`, `references/live-run.md`).
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-42 (MED-155), priorytet wysoki (P1), przed `live_run = true`. DW-431, DW-433, DW-435, DW-440 i DW-444 zostają poza ticketem (pierwszy żywy bieg pokaże). Status bez zmiany: zamknie go backlog-42. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-452: Szew wyniku kroku, mapowanie tekstu zatrzymania na powód i porządek po biegu żyją w checkach, nie w module.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-4`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4924,13 +4926,14 @@ location: `tools/check-*.ps1`, `tools/MediaStation.Checks.psm1`; kopie reguły: 
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D3, G3 (a)-(d))
 severity: medium
 reason: Szew „wynik kroku” ma 6 wzorów (3.10-3.19), `Write-MissingSteps` i `Stop-CouldNotRun` są skopiowane do 8 checków, regułę „tekst zatrzymania na powód `STEP`” ma 7 kopii (tylko 3 znają „limit was seen”), przerwany krok ma dwie oceny (3.10 `COULD-NOT-RUN`, 3.11-3.14 FAIL), a porządek po biegu ma trzy wzory. AD-22 chce powodów z zamkniętej listy w module. Poprawka to wspólny wzór w module (lekcja: pierwszy ticket powtarzanego wzoru daje go w module).
-owner: epic-zywy-bieg-raz-na-epike
+owner: backlog-47 (`_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`, MED-160), P2
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Powód obowiązkowy”): `Write-StepResult` odrzuca pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN`, a tekst zatrzymania mapuje na powód jedna funkcja modułu (seed: `Get-StopReason`) w miejsce 7 kopii. Zostaje praca budowy; status i właściciel bez zmian.
 Update 2026-12-12 (auto), Amelia (ticket 6.3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): usunięte siedem kopii reguły „tekst zatrzymania na powód” (6.2: audio-tiles, dpad, smoke; 6.3: osk, pause, playback, screens); wszystkie biorą wynik i powód z `Get-StopReason`, a reguła AST `stop-reason-copies` w `check-checks-module.ps1` (z przypadkiem ujemnym `stop-reason-copies-rule`) pilnuje, że kopia nie wróci. Status `open`, właściciel bez zmian. Zostaje: szew wyniku kroku (6 wzorów), porządek po biegu (3 wzory), kopie `Write-MissingSteps` w checkach browserhost i w `check-release-package` (6.22) oraz `Get-SuperviseStepReason` w `tools/check-supervise.ps1` (własne teksty spoza tabeli `Get-StopReason`, nie było go na liście DW-452; reguła `stop-reason-copies` go nie obejmuje).
 Update 2026-12-13 (auto), Amelia (ticket 6.22), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): kopie logiki `Write-MissingSteps` w checkach browserhost (action, adopt, cdp-reset, e2e, errors, reconnect, reload, restart, tracer) i w `check-release-package` zastąpione wywołaniem `Write-UnfinishedSteps` z modułu (lokalna funkcja zostaje jako cienkie opakowanie bez własnej reguły). Lokalne `Write-RunSteps` w foreground-report, native-tracer, hotfix-driver, install, moonlight-host, moonlight-return, supervise i update oraz w osk, home-s10, audio-tiles, pause, playback, screens, preflight i dpad dają ten sam wynik i powód co `Write-UnfinishedSteps` (brak wyniku bez powodu to `FAIL`). `Get-SuperviseStepReason` zostaje poza regułą `stop-reason-copies`, a jego pusty wynik daje `FAIL` w `Write-RunSteps` supervise. Status `open`, właściciel bez zmian. Zostaje: szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory).
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część zrobiona w epice: `Get-StopReason` w miejsce siedmiu kopii (6.2, 6.3), `Write-UnfinishedSteps` w miejsce kopii `Write-MissingSteps` (6.22), wynik według powodu (6.23). Zostaje open z resztą: szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory). Reszta jest poza zakresem epiki (Notes 2026-12-11: „część”).
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel reszty (szew wyniku kroku, porządek po biegu): ticket backlog-47 (MED-160), priorytet średni (P2), po backlog-42 i backlog-46. Status bez zmiany: zamknie go backlog-47. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5339,9 +5342,10 @@ location: `tools/check-osk-netflix/foreground.ps1:647-661` z `Get-OskStepResults
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
 severity: medium
 reason: 6.23 zamieniło `NOT-APPLICABLE busy` tych części na `FAIL` (AD-22: fakt biegu bez przyczyny z listy). Gałąź F5 „the foreground gate holds that window as managed=false ... AD-8, by design” opisuje zachowanie z projektu (UM760, ticket 10.10), a krok 17 zachowanie serwisu (bramka zamiast logowania, DW-113). Po włączeniu `live_run` każdy taki bieg daje `FAIL` i ticket naprawczy, którego produkt nie może zrobić. AGENTS.md wymaga jawnego wykluczenia znanego czerwonego kroku. Naprawa: decyzja Epic Leada przed pierwszym biegiem z `live_run = true`: pole `excluded` w mapie (po 6.7) albo zmiana scenariusza F5. Plan 6.23 (Open) nazwał już krok 17.
-owner: epic-zywy-bieg-raz-na-epike
+owner: backlog-40 (`_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md`, MED-153), P1, przed `live_run = true`
 status: open
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-40 (MED-153), priorytet wysoki (P1), przed `live_run = true`. Ticket dodaje pole `excluded` dla `check-osk-netflix#F5` i `check-netflix-dpad#17` z dwoma nowymi otwartymi wpisami DW (warunki AD-22, DW-522) i zamyka ten wpis. Status bez zmiany: zamknie go backlog-40. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-504: `check-browserhost-cdp-reset`: każdy wyjątek `Start-Elevated` to `needs-person`, a kroki 4-6 po odmowie zamykają pozycje `live-only` jako `needs-person`
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5349,9 +5353,10 @@ location: `tools/check-browserhost-cdp-reset.ps1:344-345` (`catch` wokół `Star
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
 severity: low
 reason: `catch` bierze każdy wyjątek `Start-Process -Verb RunAs`, nie tylko odmowę UAC (Win32Exception 1223); `Start-Process` opakowuje ją w inny wyjątek, więc filtr typu trzeba sprawdzić z prawdziwym monitem UAC, a żywe checki są wyłączone. Po odmowie `Write-UnfinishedSteps` daje `NOT-APPLICABLE needs-person` krokom 4-6, a w mapie tylko `#3` ma `needsPerson: true`; skrypt żywego biegu uruchomi więc to wywołanie bez człowieka (AD-22, „Jeden bieg na wywołanie”), monit UAC poczeka na nikogo, a pozycje `#5` i `#6` dostaną `not-applicable`. Naprawa: filtr `NativeErrorCode -eq 1223` (na wyjątku wewnętrznym) sprawdzony z UAC, gdy żywe checki wrócą; `needsPerson: true` dla `#4` do `#6` albo inny powód kroków po odmowie, zgodny z mapą.
-owner: epic-zywy-bieg-raz-na-epike
+owner: backlog-46 (`_bmad-output/backlog/story-check-browserhost-cdp-reset-tylko-odmowa-uac-daje-needs-pers.md`, MED-158), P3
 status: open
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-46 (MED-158), priorytet niski (P3). Status bez zmiany: zamknie go backlog-46. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-493: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
 origin: Dev backlog-37, 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5382,9 +5387,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 evidence: przypadek `dpad-step-15-without-episode-prompts` w `tools/live-run.ps1 -SelfTest`: `STEP 15 NOT-APPLICABLE not-selected` w wywołaniu `tools/check-netflix-dpad.ps1` daje `fail not-selected`; przypadek `dpad-step-15-with-episode-prompts`: wywołanie z `-EpisodePrompts -IntroEpisodeId 1` w `run` daje `pass`. Commit 20e79ef87fe1c0ddcfd516ee48a76a597395bb14.
 reason: krok 15 `check-netflix-dpad.ps1` biegnie tylko z `-EpisodePrompts` (każdy bieg przesuwa pozycję o ok. 22 s) i bez niego drukuje `STEP 15 NOT-APPLICABLE not-selected`. Pozycja `check-netflix-dpad#15` ma `run` bez tego parametru, więc zgodnie z AD-22 („Krok trybu, który nie biegnie”) skrypt ocenia ją jako `fail not-selected` (błąd mapy, bez ponowienia): pierwszy żywy bieg z `live_run = true` da czerwoną pozycję. Naprawa jest w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` dla pozycji `#15` albo `needsPerson`. Ten sam typ ryzyka mają przełączniki z AD-22, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy: `-SkipShellTop` i `-Targets` w `check-home-s10`, `-Phases` w `check-browserhost-e2e`, `-NetflixStandIn` i `-MoonlightStandIn` w `check-audio-tiles`.
-owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
+owner: backlog-41 (`_bmad-output/backlog/story-mapa-pozycja-check-netflix-dpad-15-i-inne-kroki-przeacznikow.md`, MED-154), P1, przed `live_run = true`
 status: open
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-41 (MED-154), priorytet wysoki (P1), przed `live_run = true`. Ticket poprawia `run` pozycji `#15` i pozycji innych przełączników AD-22 i dodaje strażnika mapy. Status bez zmiany: zamknie go backlog-41. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-506: `Get-LiveRunSha` czyta zmienne `GIT_*` procesu, więc `sha` w `report.json` może być SHA innego repozytorium.
 origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5486,10 +5492,11 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium (unverified)
 evidence: self-test sprawdza mapowanie flag na `injected` na liczbach z ręki i tylko kompiluje typ haka; nigdy go nie startuje (bilet: hak nie ma testu bez pulpitu). Błędny offset struktury albo flaga, której check nie ustawia, zamieniłyby wejście człowieka na wstrzyknięte (żywy bieg przy użytkowniku) albo własne wejście checku na realne (każdy check z `SendInput` albo `SetCursorPos` kończy się `user-returned`). Czy ruch kursora przez `SetCursorPos` ma `LLMHF_INJECTED`, nie jest zmierzone.
 reason: pomiar wymaga pulpitu, klawiatury i myszy człowieka, a żywe checki są wyłączone. Rozstrzyga go przypadek pulpitu z `-DesktopOnly` (wpis 14): check wstrzykuje klawisz i mysz przez `SendInput` i ruch przez `SetCursorPos`, a test sprawdza, że `Stop` zwraca `Injected = $true`, i że zdarzenie sprzętowe (człowiek) ma `Injected = $false`. Jeśli `SetCursorPos` nie ustawia flagi, checki z kursorem trzeba zdjąć z biegu albo dodać regułę dla pozycji kursora.
-owner: epic-zywy-bieg-raz-na-epike (wpis 14)
+owner: backlog-43 (`_bmad-output/backlog/story-hak-ll-skryptu-biegu-offsety-i-bity-flag-sprawdzone-bez-pulp.md`, MED-156), P1, przed `live_run = true`; pomiar na pulpicie: pierwszy żywy bieg (L5)
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wpis 21 przejmuje ten wpis od wpisu 14 (decyzja Epic Leada 2026-12-22 (auto), wpis 14 jest scalony). Pole `owner` zostaje bez zmiany (decyzja D4 planu 6.21). Wpis 14 dodał `-DesktopOnly`, ale żaden przypadek pulpitu nie uruchamia haka (`tools/live-run.ps1:1424`, `tools/live-run/idle.ps1:22`). Wpis 21 nie dodaje kodu. Pomiar wymaga pulpitu i człowieka: przypadek pulpitu w L5 żywego biegu albo odbiór na UM760. Zostaje open.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel części kodu: ticket backlog-43 (MED-156), priorytet wysoki (P1), przed `live_run = true`, po backlog-39. Ticket dodaje test offsetów i bitów bez pulpitu i przypadek pulpitu (`SendInput`, `SetCursorPos`) na liście `$desktopCases`; pomiar na pulpicie zostaje dla pierwszego żywego biegu (L5) albo odbioru na UM760. Status bez zmiany. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-516: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
 origin: Review 6.13, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.13 (edge-case-hunter 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5543,10 +5550,11 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 evidence: krok `dotnet-test` bramki: `failed: MediaStation.Core.Tests.BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info`, `Actual: navigateFailed`; `DOTNET passed=6440 failed=1 skipped=0 desktopExcluded=110` (log `%TEMP%\mediastation-briefs\6.16-review-gate.log`). Gałąź 6.16 nie zmienia `src/` ani `tests/` (`git diff --stat 1b431986..HEAD -- src tests` puste). Ten sam test uruchomiony sam (`dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ForeignDocument_without_hello_close_from_the_menu"`) przechodzi: exit 0, 1 passed (log `6.16-review-test-4-single-dotnet.log`). Bramka builda na `a59bf74a` (ten sam kod .NET) dała `DOTNET passed=6441 failed=0`. Druga bramka tego samego kodu (ticket lead, `-Ref 6.16-lead`, log `6.16-lead-gate.log`) padła na innym niestabilnym teście: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 3.2 s` przy granicy 2 s; to jest DW-485); sam przechodzi (exit 0, log `6.16-lead-test-1.log`).
 reason: wygląda na wyścig czasu pod obciążeniem pełnego przebiegu (jak DW-149 w `BrowserHostTests.Smoke`), nie na regresję. Naprawa: znaleźć, który krok testu (fałszywy zegar, `AdvanceTo`, termin nawigacji) daje `navigateFailed` pod obciążeniem, i czekać na stan, nie na czas (wzór `StepToAttempt` z `HasTimerDueAt`).
-owner: epic-zywy-bieg-raz-na-epike
+owner: backlog-44 (`_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr.md`, MED-157), P2
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w bramce `-Ref 6.21` (commit `43222fc5`, `GATE PASS`, `DOTNET passed=6441 failed=0 skipped=0`) test przeszedł, więc nie padł w tym biegu. Jeden zielony bieg nie dowodzi, że wyścig zniknął. Zostaje open, bez ticketu w tej epice: poprawka to zmiana testu (`tests/`), poza limitem wpisu 21. Idzie do ticketu, który zmienia `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-44 (MED-157, bug), priorytet średni (P2). Status bez zmiany: zamknie go backlog-44. Poprzedni właściciel jest w liniach `Update` wyżej.
 
 ### DW-521: Błąd przygotowania żywego biegu daje zawsze `no-build`, a check zatrzymany limitem 30 min daje `no-step-line`
 origin: retro epic-zywy-bieg-raz-na-epike (D2), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5597,8 +5605,59 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę ok. 1200 s z AD-20. `live-run [5.1]` i `[7]` dają razem 554,6 s. Bieg pwsh 7 na ALDER (282,6 s, 227 przypadków): `Invoke-BreakRuleCases` 151 s (25 procesów potomnych; `break-rule-call-limit` i `break-rule-input-stop` po 32 s), `Invoke-GateMutexCases` 45,5 s, `Invoke-ProcessCases` 42 s, `Invoke-StartCases` 28 s.
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
+owner: backlog-45 (`_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md`, MED-159), P2
+status: open
+Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-45 (MED-159), priorytet średni (P2), po backlog-39 i backlog-43. Decyzja: retro R2 i remediacja retro mówiły „wpis DW, nie ticket” dla epiki epic-zywy-bieg-raz-na-epike; wpis ma właściciela `backlog` i pełny verify, a decyzja użytkownika z 2026-12-22 (limit tygodniowy, Backlog Lead buduje gotowe tickety backlogu) daje mu ticket. Status bez zmiany: zamknie go backlog-45. Poprzedni właściciel jest w liniach `Update` wyżej.
+
+### DW-531: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
+origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (ten sam wzorzec w `:84`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: bramka `tools/run-gates.ps1 -Ref 7.1`, krok `dotnet-test` (log `%TEMP%\mediastation-briefs\7.1-dev-gate.log`): `FAIL dotnet-test`, jedyny czerwony test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, asercja `Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")` z komunikatem `took 00:00:03.1282565`. Reszta: `DOTNET passed=6440 failed=1`. Gałąź 7.1 zmienia tylko `tools/drift-probe-assess.*` i pliki planu, więc kod .NET jest nietknięty. Test bramki czekał 30 min na mutex `Local\MediaStation.Gate` i biegł przy obciążonej maszynie (inne sesje, 14 procesów `pwsh`); krok `dotnet-test` trwał 145 s.
+reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny zegar nie czeka naprawdę; pod obciążeniem CPU 2 s to za mało, więc pada bez błędu w kodzie. Powiązany z DW-485 (bariera terminu hosta w `TestWait`). Naprawa: limit liczony z bazy zmierzonej w tym samym biegu albo zmierzenie liczby wywołań `Task.Delay` zamiast czasu.
 owner: backlog
 status: open
+
+### DW-532: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.mjs` (`assess`, warunek `l3.status !== 0 && !anyRed`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: reporter JSON Vitest (`web/node_modules/vitest/dist/chunks/cli-api.De07GUeT.js:9301-9376`) zapisuje `success`, liczniki i `testResults[].message` (błąd pliku), ale nie zapisuje nieobsłużonych błędów (`Unhandled Errors`). Vitest kończy się wtedy kodem 1. Gdy w tym samym biegu jest czerwony przypadek na pliku `probe: true`, narzędzie daje `drift`, nie `error`. Błąd pliku (`message`) jest od tego przeglądu `error` (`l3-red-outside-dump`).
+reason: Wykrycie wymaga drugiego źródła (np. wyjścia `stderr` Vitest albo własnego reportera), a tego nie ma w zakresie 7.1. Fałszywy `drift` nie daje fałszywego `pass` (AD-23), więc ryzyko jest niskie.
+owner: epic-nocna-sonda-dryfu (7.7)
+status: open
+
+### DW-533: `drift-probe-assess.mjs` pisze `web/page/dist/runtime.js` bez blokady.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.mjs` (`assess`, krok 2: `build-page.mjs`, potem Vitest)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: dwa biegi narzędzia na tym samym `--repo`, albo bieg obok `npm run test:edge` bramki w tym samym checkoucie, nadpisują sobie nawzajem `web/page/dist/runtime.js`. L3 może wtedy czytać obcy pakiet i dać fałszywe czerwone przypadki (`drift`).
+reason: Bieg nocny działa w swoim worktree (AD-21), jeden na raz, więc w 7.1 nie ma drugiego pisarza. Pozycja skryptu biegu (7.7) decyduje, czy wziąć mutex `Local\MediaStation.Gate` albo własny.
+owner: epic-nocna-sonda-dryfu (7.7)
+status: open
+
+### DW-534: zabicie drzewa procesów przy limicie L3 nie jest sprawdzone na prawdziwym Vitest z Edge.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.test.mjs` (przypadek `the time limit of L3 ...`, `runCli` z `CHILD_LIMIT_MS = 600_000`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: przypadek limitu daje `l3: 1` ms, więc Vitest ginie przed startem Edge (`limit: exit 2 ... l3-timeout`, `7.1-review-test-1.log`). `taskkill /T` sprawdza tylko przypadek z wnukiem `node`. Poza tym `runCli` testu używa `spawnSync` z limitem 600 s, który zabija tylko proces narzędzia, nie jego drzewo.
+reason: Prawdziwy test wymaga limitu dłuższego niż start Edge i sprawdzenia procesów `msedge.exe` z profilem harnessu; to wydłuża krok `selftests` (patrz DW-535). Biegi integracyjne trwają ok. 40 s, więc limit 600 s dotyczy tylko zawieszenia.
+owner: backlog
+status: open
+
+### DW-535: krok `selftests` bramki ma mały zapas czasu (1250-1255 s z 1500 s na ALDER).
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (limit kroku `selftests`, 25 min); `tools/drift-probe-assess.test.mjs` (ok. 230 s)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
+reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
+owner: backlog
+
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
