@@ -2,13 +2,14 @@
 // (a) `decide` for each row of the matrix of the ticket, each with a negative pair (the same state without the change gives `pass`);
 // (b) `missingKeptUia`; (c) the CLI as a child process that needs no Edge (bad arguments, no `web/node_modules`, a work folder that is not empty or lies
 // in the repo, an empty dump); (d) integration on headless Edge (no window, no account: AD-18, AD-19) with copies of the repo fixtures as the dump;
-// (e) after each CLI case of (c) and (d), `git status` of the repo and the bytes of the probe fixtures are as before.
+// (e) after each CLI case of (c) and (d) on the real repo, `git status` of the repo and the bytes of the probe fixtures are as before; after each case on a
+// stub repo, the files of the stub repo and their bytes are as before.
 // The integration cases need `npm ci` and `npm run contracts` in `web/` and Edge. The dumps, the work folders and the reports are in its own temp
 // folder; the only write in the repo is `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored).
 //   node --test tools/drift-probe-assess.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -213,6 +214,23 @@ describe('helpers of the tool', () => {
     assert.equal(safeText('a'.repeat(900)).length, 500);
   });
 
+  test('safeText also hides addresses with no scheme, and keeps file names and paths of the repo', () => {
+    assert.equal(safeText('at www.netflix.com/title/81234567 then'), 'at <url> then');
+    assert.equal(safeText('at netflix.com/watch/1?x=2 then'), 'at <url> then');
+    assert.equal(safeText('src "//assets.nflxext.com/a.css" end'), 'src "<url> end');
+    // The negative pair: names of files and paths of the repo stay.
+    const plain = 'failed: web/page/edge/netflix.edge.test.ts and tools/drift-probe-assess.mjs:12 in C:\\repo\\web';
+    assert.equal(safeText(plain), plain);
+  });
+
+  test('safeText with tail keeps the end of a long text, where a process writes its cause', () => {
+    const text = `${'banner '.repeat(200)}Error: the cause`;
+    const cut = safeText(text, { tail: true });
+    assert.equal(cut.length, 500);
+    assert.ok(cut.startsWith('...') && cut.endsWith('Error: the cause'));
+    assert.ok(safeText(text).endsWith('...'));
+  });
+
   test('parseArgs takes the four options and refuses the rest', () => {
     const good = ['--dump', 'd', '--work', 'w', '--repo', 'r', '--browse-captured', 'no'];
     assert.equal(parseArgs(good).browseCaptured, false);
@@ -235,7 +253,8 @@ describe('helpers of the tool', () => {
     const beat = join(dir('beat'), 'beat.txt');
     const grandchild = `setInterval(() => require('node:fs').appendFileSync(${JSON.stringify(beat)}, 'x'), 50)`;
     const parent = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' }); setTimeout(() => {}, 60000)`;
-    const run = await runNode(['-e', parent], { cwd: REPO, timeout: 1500 });
+    // 5 s: two starts of Node and the first beat on a loaded gate machine (the same class of failure as DW-NEW-7.1-1).
+    const run = await runNode(['-e', parent], { cwd: REPO, timeout: 5000 });
     assert.equal(run.timedOut, true);
     assert.ok(existsSync(beat) && statSync(beat).size > 0, 'the grandchild did not start');
     const size = statSync(beat).size;
@@ -292,6 +311,11 @@ describe('(c) the CLI with no Edge: the failures of the tool are an error with c
     expectError(runCli(cliArgs({ dump: dir('d'), work: join(REPO, 'drift-probe-work-folder') })), 'work-in-repo');
     expectError(runCli(cliArgs({ dump: dir('d'), work: REPO })), 'work-in-repo');
     expectError(runCli(cliArgs({ dump: dir('d'), work: join(FIXTURES, 'out') })), 'work-in-repo');
+    // The fixtures of the repo as the dump would compare them with themselves and give pass: a dump in the repo is an error, and no work folder is made.
+    const notMade = join(root, 'w-dump-in-repo');
+    expectError(runCli(cliArgs({ dump: FIXTURES, work: notMade })), 'dump-in-repo');
+    expectError(runCli(cliArgs({ dump: REPO, work: notMade })), 'dump-in-repo');
+    assert.equal(existsSync(notMade), false);
     // The negative pair: an empty folder outside the repo is accepted, and the run goes on to the dump.
     const fine = runCli(cliArgs({ dump: dir('d'), work: dir('work-empty') }));
     assert.equal(fine.result.reason === 'work-not-empty' || fine.result.reason === 'work-in-repo', false, fine.raw);
@@ -330,8 +354,15 @@ describe('(c) work folder in the repo: a folder named like ..x, and a junction i
     assert.equal(run.result.reason, 'work-in-repo', run.raw);
     assert.equal(existsSync(join(REPO, '..drift-probe-work')), false);
     // The negative pair: a folder next to the repo (not in it) is accepted, and the run goes on to the dump.
-    const next = runCli(cliArgs({ dump: dir('d'), work: join(REPO, '..', `drift-probe-sibling-${process.pid}`) }));
-    assert.notEqual(next.result.reason, 'work-in-repo', next.raw);
+    const sibling = join(REPO, '..', `drift-probe-sibling-${process.pid}`);
+    try {
+      const next = runCli(cliArgs({ dump: dir('d'), work: sibling }));
+      assert.notEqual(next.result.reason, 'work-in-repo', next.raw);
+      // The empty dump ends the run before the first write, so the folder next to the repo is not made.
+      assert.equal(existsSync(sibling), false, 'the tool made the work folder next to the repo for an empty dump');
+    } finally {
+      rmSync(sibling, { recursive: true, force: true });
+    }
     assertUntouched(state);
   });
 
@@ -339,11 +370,20 @@ describe('(c) work folder in the repo: a folder named like ..x, and a junction i
     const state = snapshot();
     const link = join(dir('junction'), 'link');
     symlinkSync(REPO, link, 'junction');
-    const run = runCli(cliArgs({ dump: dir('d'), work: join(link, 'not-made-yet') }));
-    assert.equal(run.result.reason, 'work-in-repo', run.raw);
-    assert.equal(existsSync(join(REPO, 'not-made-yet')), false, 'the tool made a folder in the repo through the junction');
-    // The negative pair: the same junction folder name under a plain temp folder is accepted.
-    assert.notEqual(runCli(cliArgs({ dump: dir('d'), work: join(dir('plain'), 'not-made-yet') })).result.reason, 'work-in-repo');
+    try {
+      const run = runCli(cliArgs({ dump: dir('d'), work: join(link, 'not-made-yet') }));
+      assert.equal(run.result.reason, 'work-in-repo', run.raw);
+      assert.equal(existsSync(join(REPO, 'not-made-yet')), false, 'the tool made a folder in the repo through the junction');
+      // A dump through the junction into the repo is in the repo too.
+      const dumpRun = runCli(cliArgs({ dump: join(link, 'web', 'page', 'drivers', 'netflix', 'fixtures'), work: join(dir('w'), 'not-made-yet') }));
+      assert.equal(dumpRun.result.reason, 'dump-in-repo', dumpRun.raw);
+      // The negative pair: the same junction folder name under a plain temp folder is accepted.
+      assert.notEqual(runCli(cliArgs({ dump: dir('d'), work: join(dir('plain'), 'not-made-yet') })).result.reason, 'work-in-repo');
+    } finally {
+      // The junction goes before the cleanup of the temp root, so no recursive removal can go through it into the repo.
+      rmdirSync(link);
+    }
+    assert.equal(existsSync(join(REPO, 'tools', 'drift-probe-assess.mjs')), true, 'the removal of the junction removed files of the repo');
     assertUntouched(state);
   });
 });
@@ -376,6 +416,15 @@ describe('classifyL3: the red cases of the report of Vitest', () => {
     assert.deepEqual(none, { red: {}, redOutside: ['suite netflix-x.edge.test.ts'], anyRed: true });
     const both = classifyL3({ testResults: [{ name: 'a.test.ts', status: 'failed', assertionResults: [failed('x', ['modal.html'])] }] }, probeFiles);
     assert.deepEqual(both, { red: { 'modal.html': ['x'] }, redOutside: [], anyRed: true });
+  });
+
+  test('a file of tests with an error of its own (a hook, the start of Edge) is a suite outside, also next to red cases', () => {
+    const withError = { name: 'C:\\w\\netflix.edge.test.ts', status: 'failed', message: 'Edge did not start', assertionResults: [failed('x', ['modal.html'])] };
+    assert.deepEqual(classifyL3({ testResults: [withError] }, probeFiles), { red: { 'modal.html': ['x'] }, redOutside: ['suite netflix.edge.test.ts'], anyRed: true });
+    // The negative pair: an empty or blank message is no error of the file.
+    for (const message of ['', '  ']) {
+      assert.deepEqual(classifyL3({ testResults: [{ ...withError, message }] }, probeFiles).redOutside, []);
+    }
   });
 
   test('a skipped or pending case is not red; a report with no list is not red either', () => {
@@ -413,8 +462,11 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
       join(web, 'scripts', 'sanitize-fixture.mjs'),
       [
         "import { copyFileSync } from 'node:fs';",
+        "import { resolve } from 'node:path';",
+        "import { fileURLToPath } from 'node:url';",
         "export const KEPT_UIA = new Set(['nav-home']);",
-        "if (process.argv[1].endsWith('sanitize-fixture.mjs')) {",
+        '// The same guard as `web/scripts/sanitize-fixture.mjs`: the CLI runs only when argv[1] is the real path of the module.',
+        'if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {',
         "  if (process.env.STUB_SANITIZE === 'fail') { console.error('sanitize-fixture: stub failure'); process.exit(1); }",
         "  const at = (flag) => process.argv[process.argv.indexOf(flag) + 1];",
         "  copyFileSync(at('--in'), at('--out'));",
@@ -437,6 +489,8 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
         "if (mode === 'red-outside') { write([{ status: 'failed', assertionResults: [passed, { status: 'failed', fullName: 'a shell case', meta: { fixtures: [] } }] }]); process.exit(1); }",
         "if (mode === 'red-probe') { write([{ status: 'failed', assertionResults: [{ status: 'failed', fullName: 'a red case', meta: { fixtures: ['a.html'] } }] }]); process.exit(1); }",
         "if (mode === 'zero-cases') { write([{ status: 'passed', assertionResults: [] }]); process.exit(0); }",
+        "if (mode === 'no-list') { writeFileSync(file, JSON.stringify({ success: false })); process.exit(1); }",
+        "if (mode === 'file-error') { write([{ name: 'n.edge.test.ts', status: 'failed', message: 'Edge did not start', assertionResults: [{ status: 'failed', fullName: 'a red case', meta: { fixtures: ['a.html'] } }] }]); process.exit(1); }",
         "write([{ status: 'passed', assertionResults: [passed] }]);",
       ].join('\n'),
     );
@@ -449,9 +503,22 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
     return path;
   };
   const edgeEnv = (extra = {}) => ({ ...process.env, 'ProgramFiles(x86)': fakeEdge, ProgramFiles: '', LOCALAPPDATA: '', ...extra });
+  /** The files of a stub repo (not node_modules) and their text. */
+  const stubState = (repo) =>
+    readdirSync(repo, { recursive: true })
+      .map((name) => String(name))
+      .filter((name) => !name.split(/[\\/]/).includes('node_modules') && isFileAt(join(repo, name)))
+      .sort()
+      .map((name) => [name, readFileSync(join(repo, name), 'utf8')]);
+  const isFileAt = (path) => statSync(path).isFile();
+
+  /** Runs the CLI on a stub repo; (e): the stub repo is as before the run, with any result. */
   const runStub = (repo, extra = {}, captured = 'yes', dump = stubDump('dump')) => {
     const work = join(root, `stub-work-${++counter}`);
-    return { ...runCli(cliArgs({ dump, work, repo, captured }), edgeEnv(extra)), work };
+    const state = stubState(repo);
+    const run = runCli(cliArgs({ dump, work, repo, captured }), edgeEnv(extra));
+    assert.deepEqual(stubState(repo), state, `the run changed the stub repo: ${run.raw}`);
+    return { ...run, work };
   };
 
   test('the stub repo with a green L3 gives pass: the negative pair of every failure below', () => {
@@ -459,6 +526,19 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
     assert.equal(run.code, 0, run.raw);
     assert.deepEqual(run.result, { result: 'pass', reason: null, detail: null, findings: [], executed: { 'a.html': 1 } });
     assert.ok(existsSync(join(run.work, 'fixtures', 'a.html')) && existsSync(join(run.work, 'l3-report.json')));
+  });
+
+  test('a --repo through a junction runs the sanitizer by its real path: pass, as on the real path', () => {
+    const repo = makeStubRepo('stub-real');
+    const link = join(dir('stub-junction'), 'link');
+    symlinkSync(repo, link, 'junction');
+    try {
+      const run = runStub(link);
+      assert.equal(run.code, 0, run.raw);
+      assert.equal(run.result.result, 'pass', run.raw);
+    } finally {
+      rmdirSync(link);
+    }
   });
 
   test('a sanitizer that exits with a code other than 0 is sanitize-failed', () => {
@@ -485,8 +565,8 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
     assert.equal(existsSync(noEdge.work), false);
   });
 
-  test('a report that is missing, not JSON, or silent about a failed run is l3-no-report', () => {
-    for (const mode of ['no-report', 'bad-json', 'silent']) {
+  test('a report that is missing, not JSON, with no list of test files, or silent about a failed run is l3-no-report', () => {
+    for (const mode of ['no-report', 'bad-json', 'no-list', 'silent']) {
       const run = runStub(makeStubRepo(`stub-${mode}`), { STUB_MODE: mode });
       assert.equal(run.code, 2, `${mode}: ${run.raw}`);
       assert.equal(run.result.reason, 'l3-no-report', `${mode}: ${run.raw}`);
@@ -494,7 +574,7 @@ describe('(c) the CLI on a stub repo: each failure of a step is an error with co
   });
 
   test('a suite that did not run and a red case outside the probe files are errors, never drift', () => {
-    for (const mode of ['suite-failed', 'red-outside']) {
+    for (const mode of ['suite-failed', 'red-outside', 'file-error']) {
       const run = runStub(makeStubRepo(`stub-${mode}`), { STUB_MODE: mode });
       assert.equal(run.code, 2, `${mode}: ${run.raw}`);
       assert.equal(run.result.reason, 'l3-red-outside-dump', `${mode}: ${run.raw}`);

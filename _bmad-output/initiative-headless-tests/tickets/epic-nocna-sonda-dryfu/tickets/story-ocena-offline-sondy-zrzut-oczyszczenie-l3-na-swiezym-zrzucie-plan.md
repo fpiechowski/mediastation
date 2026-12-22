@@ -102,7 +102,7 @@ Etap dev (bmad-build-auto, `7.1 full`), ALDER, 2026-12-22, baza `6c1f6e03a5215fa
 - Pliki zestawów, które Vitest nie mógł uruchomić (`status: failed`, brak czerwonych przypadków), liczą się jako `l3-red-outside` (nazwa `suite <plik>`). Kod wyjścia Vitest ≠ 0 bez żadnego czerwonego przypadku w raporcie daje `error` `l3-no-report`.
 - Przypadek, który stoi na dwóch plikach, trafia do `l3-red` pod plikami swojego `meta.fixtures`. W teście „zmieniony selektor” czerwony jest też przypadek `L3 browsing: the gate and browse in one document ...`, który ma w `meta.fixtures` `profiles.html`, więc `l3-red` pojawia się też dla `profiles.html`. Test (d) nie żąda więc listy tylko z `browse.html`; wiersz macierzy żąda `l3-red` dla `browse.html`, i ten jest.
 - Wartość „driver jej nie czyta” w teście (d): `nav-latest` (jest w `KEPT_UIA`, jest raz w `browse.html`, `driver.ts` jej nie nazywa; test sprawdza to przed biegiem).
-- Limit czasu: `spawnSync` z `killSignal: 'SIGKILL'` zabija proces Vitest, ale nie jego potomków. Harness L3 sprząta Edge po katalogu profilu; przy limicie 15 min proces potomny mógłby zostać. Nie mierzono (test limitu zabija Vitest po 1 ms, przed startem Edge).
+- Limit czasu (stan pierwszego biegu, przed łatami przeglądu): `spawnSync` z `killSignal: 'SIGKILL'` zabijał proces Vitest, ale nie jego potomków. Łata przeglądu dev zastąpiła go przez `runNode` (asynchroniczny `spawn` i `taskkill /T /F`). Zabicie drzewa na prawdziwym Vitest z Edge dalej nie jest zmierzone (test limitu zabija Vitest po 1 ms, przed startem Edge; DW-NEW-7.1-4).
 
 Czasy (ALDER, dwa biegi pliku testu; bieg 1 → bieg 2):
 - (d) `control` (5 kopii → `pass`): 32 s → 30 s.
@@ -110,7 +110,7 @@ Czasy (ALDER, dwa biegi pliku testu; bieg 1 → bieg 2):
 - (d) `lost` (`nav-latest` usunięty → `drift`, bez `l3-red`): 30 s → 32 s.
 - (d) `partial-yes` (bez `search.html`, `yes` → `drift` `missing`): 26 s → 29 s; `partial-no` (`no` → `error`, L3 nie biegnie): 0 s.
 - (d) limit czasu L3 (1 ms → `l3-timeout`): 3,6 s.
-- Cały plik testu: 207 s (bieg 1, 1 test czerwony: asercja za ostra, poprawiona), 210 s (bieg 2, 27 z 27 zielonych), 221 s (bieg 4, po łatach przeglądu: 44 z 44 zielonych; czasy (d): `control` 32 s, `renamed` 113 s, `lost` 31 s, `partial-yes` 25 s). Limit kroku `selftests` to 25 min (`run-gates.ps1:200`), więc zapas jest ponad 6-krotny.
+- Cały plik testu: 207 s (bieg 1, 1 test czerwony: asercja za ostra, poprawiona), 210 s (bieg 2, 27 z 27 zielonych), 221 s (bieg 4, po łatach przeglądu: 44 z 44 zielonych; czasy (d): `control` 32 s, `renamed` 113 s, `lost` 31 s, `partial-yes` 25 s). Limit kroku `selftests` to 25 min (`run-gates.ps1:200`). Ten plik zajmuje ok. 15 % limitu, ale cały krok zajął 1250-1255 s z 1500 s, więc zapas kroku to ok. 17 % (DW-NEW-7.1-5).
 - Po przeglądzie (patrz `## Review Triage Log`): `runNode` jest asynchroniczny i zabija drzewo procesów przy limicie (`taskkill /T /F`); `checkWork` rozwiązuje najbliższego istniejącego przodka (junction) i nie myli `..x` z `..`; sprawdzenia `host-literals.json` i Edge idą przed pierwszym zapisem; klasyfikacja czerwieni raportu Vitest to eksportowana `classifyL3`; test ma stub repo (atrapy sanitizera, `build-page` i Vitest, pusty `msedge.exe`), który pokrywa każdy powód `error` bez Edge. Plik testu ma 44 testy.
 - Ograniczenie, którego nie zmierzono: zabicie drzewa przy limicie testowano na wnuku `node`, nie na prawdziwym Vitest z Edge (limit 15 min).
 
@@ -186,7 +186,7 @@ node tools/drift-probe-assess.mjs --dump <dir> --work <dir> --repo <dir> --brows
   "executed": { "browse.html": 1, "modal.html": 4 } }
 ```
 
-`kind` ∈ `missing`, `zero-cases`, `l3-red`, `kept-uia-missing`, `l3-red-outside` (ten ostatni bez `file`). `reason` przy `error` ∈ `bad-arguments`, `work-not-empty`, `work-in-repo`, `no-node-modules`, `no-host-literals`, `no-edge`, `probe-files-missing`, `sanitize-failed`, `build-page-failed`, `l3-no-report`, `l3-timeout`, `l3-red-outside-dump`, `internal`. Limity: sanitizer 60 s na plik, `build-page` 180 s, Vitest 15 min.
+`kind` ∈ `missing`, `zero-cases`, `l3-red`, `kept-uia-missing`, `l3-red-outside` (ten ostatni bez `file`). `reason` przy `error` ∈ `bad-arguments`, `work-not-empty`, `work-in-repo`, `dump-in-repo` (od przeglądu niezależnego), `no-node-modules`, `no-host-literals`, `no-edge`, `probe-files-missing`, `sanitize-failed`, `build-page-failed`, `l3-no-report`, `l3-timeout`, `l3-red-outside-dump`, `internal`. Limity: sanitizer 60 s na plik, `build-page` 180 s, Vitest 15 min.
 
 ## Verification
 
@@ -236,3 +236,46 @@ Etap dev (bmad-build-auto, `7.1 full`), ALDER (płyta `B760 Pro RS/D4`), 2026-12
 ### Ticket Lead decision 2026-12-22 (auto)
 
 Gate red on TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit (wall-clock limit 2 s, took 3.1 s and 3.5 s) is not this ticket's red: the branch changes no .NET code (only tools/*.mjs, the plan and deferred-work.md), and the whole TestWaitTests class passes alone on this branch (8/8, ALDER, 2026-12-22). Cause: wall-clock limit under load, DW-NEW-7.1-1. Status set from blocked to built. The Epic Lead's merge gate decides the final gate result.
+
+## Independent review
+
+Przegląd niezależny (`bmad-review`, pełny: soczewki `adversarial`, `edge-case-hunter` z planem jako `claims`, `verification-gap`), 2026-12-22, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Diff `master...HEAD` gałęzi `ticket/7.1-ocena-offline-sondy-zrzut-oczyszczenie-l3-na`, baza `6c1f6e03` (przodek HEAD: sprawdzone). Bez zaufania do `## Review Triage Log` i do `also_consider` etapu dev. Soczewki `structure` i `prose` nie dotyczą diffu kodu.
+
+Ustalenia: adversarial 16 (A1-A16), edge-case-hunter 16 (E1-E10, 6 `claim`: C1-C6), verification-gap 1 (VG1). Nakładanie się soczewek: A3=E7=C1, A5=E8, A10=E2, A14=E5, A16≈C5, E3≈E10.
+
+**Patch** (wszystkie nałożone, decyzje (auto)):
+- A4: zrzut w `--repo` (np. sam folder fixture'ów) porównywał fixture'y z nimi samymi i dawał `pass` bez świeżego zrzutu (AD-23). Teraz `error`, powód `dump-in-repo`; sprawdzenie przez prawdziwe ścieżki, także przez junction. Testy: `FIXTURES` i `REPO` jako zrzut, zrzut przez junction.
+- A9 (i część E1, C4): plik testów z własnym błędem (`message` raportu JSON Vitest: hook pliku, start Edge, zbieranie) obok czerwonego przypadku dawał `drift`. Teraz to `l3-red-outside` (`error`). Pole sprawdzone w `vitest/dist/chunks/cli-api.De07GUeT.js:9357` (`file.result?.errors?.[0]?.message`). Testy: `classifyL3` z parą ujemną (puste `message`) i tryb stubu `file-error`.
+- E4: raport JSON bez tablicy `testResults` dawał `internal`; teraz `l3-no-report` (tryb stubu `no-list`).
+- E3, E10: `--repo` przez junction: sanitizer repo uruchamia CLI tylko, gdy `argv[1]` to jego prawdziwa ścieżka, więc każdy bieg kończył się `sanitize-failed`. Teraz `assess` bierze prawdziwą ścieżkę repo. Stub sanitizera ma ten sam warunek co prawdziwy; nowy test: repo stubu przez junction daje `pass`.
+- A6: `realpathSync.native` (rozwija nazwy 8.3, np. `FPIEC~1`) w sprawdzeniu „w repo”.
+- A1: po limicie i 5 s łaski `runNode` niszczy potoki dziecka i robi `unref`, więc wnuk, który trzyma potoki, nie trzyma procesu narzędzia.
+- A3, E7, C1: komentarz `killTree` i nagłówek mówiły o grupie procesów „gdzie indziej”; kod zabija tam tylko dziecko. Komentarz poprawiony („Windows only”).
+- A5, E8: `safeText` ukrywa też adresy bez schematu (`www.`, `host.tld/ścieżka`, `//host/`), a `detail` z wyjścia procesu bierze koniec tekstu (`tail`), gdzie jest przyczyna. Testy z parą ujemną (nazwy plików i ścieżki repo zostają).
+- E9: `sameFile` przy `argv[1]`, który nie jest plikiem, nie rzuca przy imporcie.
+- A7: test junction usuwa junction (`rmdirSync`) przed sprzątaniem folderu tymczasowego i sprawdza, że pliki repo zostały.
+- A8: limit testu wnuka 1500 ms → 5000 ms (ta sama klasa awarii co DW-NEW-7.1-1, obciążona maszyna bramki).
+- A15: test folderu obok repo sprawdza, że folder nie powstał, i sprząta go w `finally`.
+- VG1: nagłówek testu obiecywał (e) po każdym przypadku CLI, a przypadki na repo stubu go nie sprawdzały. Teraz `runStub` porównuje pliki i treść repo stubu przed i po każdym biegu (każda ścieżka `error` po pierwszym zapisie); nagłówek poprawiony.
+- C2: nieaktualna notatka planu o `spawnSync` w Implementation Notes poprawiona.
+- C3: notatka planu o zapasie „ponad 6-krotnym” poprawiona: zapas całego kroku `selftests` to ok. 17 %.
+
+**Defer** (wpisy w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`):
+- A10, E2 → DW-NEW-7.1-2: nieobsłużone błędy Vitest nie trafiają do raportu JSON; z czerwonym przypadkiem obok wynik to `drift`, nie `error` (nigdy `pass`). Owner 7.7.
+- A14, E5 → DW-NEW-7.1-3: `web/page/dist/runtime.js` bez blokady przy dwóch biegach na jednym checkoucie. Owner 7.7.
+- A2, A16 → DW-NEW-7.1-4: zabicie drzewa nie jest sprawdzone na prawdziwym Vitest z Edge; `runCli` testu (`spawnSync`, 600 s) zabija tylko narzędzie. Owner backlog.
+- C3 (ryzyko) → DW-NEW-7.1-5: zapas kroku `selftests` ok. 17 %. Owner backlog.
+
+**Reject** (z powodem):
+- A11: liczenie wystąpień `KEPT_UIA` zamiast obecności. Ticket definiuje sygnał jako wartość, „której nie ma” w zrzucie; żywa strona zmienia liczbę wierszy i kafli, więc liczniki dawałyby fałszywy `drift`.
+- A12: `counts.unknown` nie jest zgłaszane. Zgodność przypadków L3 z `screens.json` pilnuje test repo `fixture-coverage.edge.test.ts` w każdej bramce.
+- A13: nazwy powodów dla złego `screens.json` (`bad-arguments`) i braku fixture'u repo (`internal`). Oba to stan `--repo`, nie zrzutu; wynik to `error`, nigdy `pass`; spójność listy i plików pilnuje ten sam test repo.
+- E1 (reszta): reguła „wszystkie przypadki czerwone i żaden zielony = `error`”. Całkowita przebudowa strony też czerwieni wszystko, a to jest `drift`. Awaria startu Edge w hooku pliku jest od łaty A9 `error`.
+- E6: folder roboczy zostaje niepusty po awarii sanitizera. Kontrakt: wołający daje nowy folder na każdy bieg; pozostałe pliki to dowód do diagnozy.
+- C5: `l3-timeout` jest sprawdzony tylko w (d). (d) biegnie w bramce na maszynie z Edge; `internal` to ścieżka awaryjna bez osobnego przypadku z założenia.
+- C6, A3 (część 2): `taskkill` nie jest procesem `node` i blokuje pętlę do 30 s. To narzędzie systemu z własnym limitem, wołane tylko na ścieżce limitu.
+
+**Weryfikacja po łatach** (ALDER, dzienniki w `%TEMP%\mediastation-briefs\`):
+- `node --test tools/drift-probe-assess.test.mjs`: exit 0; 48/48 zielonych, 0 `skip`/`todo`, 230 s. Dziennik `7.1-review-test-1.log`.
+- `git status --porcelain -uall` po testach: tylko `tools/drift-probe-assess.mjs` i `tools/drift-probe-assess.test.mjs` (zmiany przeglądu); nic w `web/page/drivers/netflix/fixtures/`.
+- `verify` wpisu 1: (1) kopie fixture'ów → `pass`, kod 0 (przypadek `control`); (2) zmieniony selektor → `drift`, kod 1, z ekranem (`renamed`), usunięta wartość `KEPT_UIA` → `drift` (`lost`), para ujemna `control`; (3) pusty zrzut → `drift` z `/browse`, `error` bez; zero przypadków → `drift` (stub `zero-cases`); (4) zły argument, brak `web/node_modules` → `error`; (5) `git status` czysty (przypadki (e) i wyżej); (6) wspólny `verify` epiki: bramka niżej, nowe testy w kroku `selftests`. Pozycje żywe: `not-applicable`, powód `live checks off`.

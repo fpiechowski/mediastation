@@ -7,7 +7,7 @@
 //   3. signal of structure: a `data-uia` value of `KEPT_UIA` (the module of the repo sanitizer) that the repo fixture of a screen has and the raw dump of
 //      that screen has not gives `drift`.
 //   node tools/drift-probe-assess.mjs --dump <dir> --work <dir> --repo <dir> --browse-captured yes|no
-// `--work` must not exist or be an empty folder, and must lie outside `--repo`. `--browse-captured` says whether the live part reached `/browse`.
+// `--work` must not exist or be an empty folder, and must lie outside `--repo`; `--dump` must lie outside `--repo` too. `--browse-captured` says whether the live part reached `/browse`.
 // Prints one JSON object on stdout and nothing else:
 //   { result: 'pass'|'drift'|'error', reason: <string|null>, detail: <string|null>, findings: [...], executed: { <file>: <n> } }
 // `findings`: `missing` and `zero-cases` (file, screen), `l3-red` (file, screen, cases), `kept-uia-missing` (file, screen, uia), `l3-red-outside` (cases).
@@ -16,7 +16,7 @@
 // Exit code: 0 `pass`, 1 `drift`, 2 `error`. A state without full proof never gives `pass` (AD-23); `error` goes before `drift`, `drift` before `pass`.
 // The tool does not commit and writes no tracked file of the repo. The writes outside `--work` are `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored),
 // the cache of Vitest, and the temp profile folder that the L3 harness makes in the system temp folder for each headless Edge.
-// A child that passes its time limit is killed with its whole process tree (`taskkill /T` on Windows), so no Edge of a hung run stays.
+// A child that passes its time limit is killed with its whole process tree (`taskkill /T`, Windows only), so no Edge of a hung run stays.
 // It runs no live check: no CDP, no Edge with a window, no account (AD-18, AD-19, AD-21). `could-not-run` is not its result: the capture ends the run early (7.5).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -31,11 +31,24 @@ const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/;
 const L3_FILTER = 'page/edge/netflix';
 const CODES = { pass: 0, drift: 1, error: 2 };
 
-/** A text for the output: addresses as `<url>`, at most 500 characters. */
-export function safeText(value) {
-  const text = String(value ?? '').replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>').replace(/\s+/g, ' ').trim();
-  return text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX - 3)}...` : text;
+/**
+ * A text for the output: addresses as `<url>`, at most 500 characters. An address is a scheme address (`https://...`), a `//host/...` address,
+ * a `www.` host, or a host with a dot and a path (`netflix.com/title/1`). With `tail`, the cut keeps the end: the cause of a failed process is at the end of its output.
+ */
+export function safeText(value, { tail = false } = {}) {
+  const text = String(value ?? '')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
+    .replace(/(^|[\s"'(=])\/\/[^\s/]+\S*/g, '$1<url>')
+    .replace(/\bwww\.\S+/gi, '<url>')
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*/gi, '<url>')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length <= DETAIL_MAX) return text;
+  return tail ? `...${text.slice(text.length - (DETAIL_MAX - 3))}` : `${text.slice(0, DETAIL_MAX - 3)}...`;
 }
+
+/** The output of a failed child for `detail`: the error of the spawn, or the end of stderr (else stdout). */
+const childText = (run) => safeText(run.error ?? (run.stderr || run.stdout), { tail: true });
 
 /** An error that carries the `reason` of the result. */
 class ToolError extends Error {
@@ -108,7 +121,10 @@ export function edgeCandidates(env = process.env) {
 const OUTPUT_MAX = 1_000_000;
 const KILL_GRACE_MS = 5_000;
 
-/** Kills a process and its children: `taskkill /T` on Windows (a plain kill leaves the workers of Vitest and the Edge of L3), the process group elsewhere. */
+/**
+ * Kills a process and its children with `taskkill /T` on Windows (a plain kill leaves the workers of Vitest and the Edge of L3); `taskkill` has its own limit of 30 s.
+ * On other systems it kills the child only: the tool runs on Windows (ALDER, UM760), and its children there are killed with their tree.
+ */
 function killTree(child) {
   if (child.pid === undefined) return;
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 });
@@ -143,8 +159,13 @@ export function runNode(args, { cwd, env = process.env, timeout }) {
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child);
-      // The pipes close with the tree; when a grandchild keeps them, the result does not wait for it.
-      setTimeout(() => finish(null), KILL_GRACE_MS).unref();
+      // The pipes close with the tree; when a grandchild keeps them, the result does not wait for it, and the pipes do not keep the tool alive.
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+        finish(null);
+      }, KILL_GRACE_MS).unref();
     }, timeout);
   });
 }
@@ -179,13 +200,18 @@ function realOrSame(path) {
     tail.unshift(basename(head));
     head = parent;
   }
-  return join(realpathSync(head), ...tail);
+  // `.native` also gives the long names of 8.3 short names (`FPIEC~1`), so a short path into the repo is seen as in the repo.
+  return join(realpathSync.native(head), ...tail);
+}
+
+/** Whether `path` is `repo` or lies in it, by real paths. `..x` is a folder of the repo; only `..` and `..\` lead out of it. */
+function isInRepo(path, repo) {
+  const rel = relative(realOrSame(repo), realOrSame(path));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function checkWork(work, repo) {
-  const rel = relative(realOrSame(repo), realOrSame(work));
-  // `..x` is a folder of the repo; only `..` and `..\` lead out of it.
-  if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) throw new ToolError('work-in-repo', 'the work folder is inside the repo');
+  if (isInRepo(work, repo)) throw new ToolError('work-in-repo', 'the work folder is inside the repo');
   if (existsSync(work) && (!statSync(work).isDirectory() || readdirSync(work).length > 0)) throw new ToolError('work-not-empty', 'the work folder is not empty');
 }
 
@@ -206,8 +232,8 @@ function readList(repo) {
 }
 
 /**
- * Sorts the red cases of the JSON report of Vitest. A red case stands on the probe files of its `meta.fixtures`; a red case with none, or a file of tests that
- * Vitest could not run (it has no case), stands on no probe file (`redOutside`, an `error`: it says nothing of the site).
+ * Sorts the red cases of the JSON report of Vitest. A red case stands on the probe files of its `meta.fixtures`; a red case with none, a file of tests that
+ * Vitest could not run (it has no case), or a file of tests with an error of its own (`message`), stands on no probe file (`redOutside`, an `error`: it says nothing of the site).
  * @param {{ testResults?: Array<object> }} l3Report
  * @param {Set<string>} probeFiles
  * @returns {{ red: Record<string, string[]>, redOutside: string[], anyRed: boolean }} Names sorted and unique.
@@ -225,7 +251,9 @@ export function classifyL3(l3Report, probeFiles) {
       if (files.length === 0) redOutside.push(name);
       for (const file of new Set(files)) (red[file] ??= []).push(name);
     }
-    if (cases.length === 0 && result?.status === 'failed') {
+    // A file of tests that failed with no red case, or with an error of its own (`message`: a hook of the file, the start of Edge, the collection),
+    // is a failure of the run, not of a screen; red cases next to it do not make it drift.
+    if (result?.status === 'failed' && (cases.length === 0 || (typeof result.message === 'string' && result.message.trim() !== ''))) {
       anyRed = true;
       redOutside.push(`suite ${String(result.name ?? '').split(/[\\/]/).pop()}`);
     }
@@ -242,12 +270,16 @@ function report(result) {
  * Assesses a dump. Returns the object of the result; throws a `ToolError` for a failure of the tool.
  * @param {{ dump: string, work: string, repo: string, browseCaptured: boolean }} args
  */
-async function assess({ dump, work, repo, browseCaptured }, limits) {
+async function assess({ dump, work, repo: given, browseCaptured }, limits) {
+  // The real path of the repo: the sanitizer runs its CLI only when `argv[1]` is its real path, so a `--repo` through a junction must not reach it.
+  const repo = realOrSame(given);
   const web = join(repo, 'web');
   const vitest = join(web, 'node_modules', 'vitest', 'vitest.mjs');
   if (!isFile(vitest) || !isFolder(join(web, 'node_modules', 'jsdom'))) throw new ToolError('no-node-modules', 'web/node_modules of the repo has no vitest or jsdom; run `npm ci` in web/');
   checkWork(work, repo);
   if (!isFolder(dump)) throw new ToolError('bad-arguments', 'the dump is not a folder');
+  // A dump in the repo (the fixtures themselves, or an old copy) is no fresh capture: it would compare the fixtures with themselves and give pass (AD-23).
+  if (isInRepo(dump, repo)) throw new ToolError('dump-in-repo', 'the dump folder is inside the repo');
   const { fixtures, entries, probe } = readList(repo);
 
   const present = probe.filter(({ file }) => isFile(join(dump, file))).map(({ file }) => file);
@@ -268,7 +300,7 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
   for (const { file, screen } of probe.filter((entry) => present.includes(entry.file))) {
     const run = await runNode([sanitizer, '--in', join(dump, file), '--out', join(out, file), '--screen', screen, '--date', date], { cwd: repo, timeout: limits.sanitize });
     if (run.status !== 0 || !isFile(join(out, file))) {
-      throw new ToolError('sanitize-failed', `${file}: ${run.timedOut ? 'time limit' : `exit ${run.status}`} ${safeText(run.error ?? (run.stderr || run.stdout))}`);
+      throw new ToolError('sanitize-failed', `${file}: ${run.timedOut ? 'time limit' : `exit ${run.status}`} ${childText(run)}`);
     }
   }
 
@@ -287,7 +319,7 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
 
   // Step 2: L3 on the sanitized dump, headless Edge (AD-19).
   const build = await runNode([join(web, 'scripts', 'build-page.mjs')], { cwd: repo, timeout: limits.build });
-  if (build.status !== 0) throw new ToolError('build-page-failed', `${build.timedOut ? 'time limit' : `exit ${build.status}`} ${safeText(build.error ?? (build.stderr || build.stdout))}`);
+  if (build.status !== 0) throw new ToolError('build-page-failed', `${build.timedOut ? 'time limit' : `exit ${build.status}`} ${childText(build)}`);
   const reportFile = join(work, 'l3-report.json');
   const l3 = await runNode([vitest, 'run', '--config', 'vitest.edge.config.ts', L3_FILTER, '--reporter=json', `--outputFile.json=${reportFile}`], {
     cwd: web,
@@ -299,8 +331,9 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
   try {
     l3Report = JSON.parse(readFileSync(reportFile, 'utf8'));
   } catch {
-    throw new ToolError('l3-no-report', `L3 wrote no report (exit ${l3.status}) ${safeText(l3.error ?? (l3.stderr || l3.stdout))}`);
+    throw new ToolError('l3-no-report', `L3 wrote no report (exit ${l3.status}) ${childText(l3)}`);
   }
+  if (!Array.isArray(l3Report?.testResults)) throw new ToolError('l3-no-report', `the report of L3 has no list of test files (exit ${l3.status}) ${childText(l3)}`);
 
   const counts = fixtureCaseCounts(l3Report, entries);
   const executed = {};
@@ -308,7 +341,7 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
 
   const { red, redOutside, anyRed } = classifyL3(l3Report, new Set(probe.map((entry) => entry.file)));
   // Vitest says red, the report does not say where: not a proof of anything.
-  if (l3.status !== 0 && !anyRed) throw new ToolError('l3-no-report', `L3 exit ${l3.status} with no red case in the report ${safeText(l3.stderr || l3.stdout)}`);
+  if (l3.status !== 0 && !anyRed) throw new ToolError('l3-no-report', `L3 exit ${l3.status} with no red case in the report ${childText(l3)}`);
 
   return { ...decide({ probe, browseCaptured, present, executed, red, redOutside, keptMissing }), detail: null, executed };
 }
@@ -330,5 +363,12 @@ export async function main(argv, out = console.log, limits = LIMITS_MS) {
 }
 
 // Started as a script; a test imports the functions without starting it. Compared by real path, so a junction or a drive letter in another case still starts it.
-const sameFile = (a, b) => realpathSync(a).toLowerCase() === realpathSync(b).toLowerCase();
+const sameFile = (a, b) => {
+  try {
+    return realpathSync(a).toLowerCase() === realpathSync(b).toLowerCase();
+  } catch {
+    // `argv[1]` that is no file (a REPL, `node -e`): the module was imported, not started.
+    return false;
+  }
+};
 if (process.argv[1] && sameFile(fileURLToPath(import.meta.url), resolve(process.argv[1]))) process.exitCode = (await main(process.argv.slice(2))).code;
