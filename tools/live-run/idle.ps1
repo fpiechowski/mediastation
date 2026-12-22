@@ -128,7 +128,10 @@ function Invoke-LiveRunIdleDecision {
     # -AfterWait (ticket 6.16): the decision after a wait for the gate mutex; the seam of the facts gets `AfterWait = $true` in its context (the phase is `between-items`, -PreviousEndedAt is the start of the wait).
     # -After (ticket 6.17): what the decision follows, `''` (nothing), `gate-mutex-wait` or `build` (the build of the tree of the run, which has no watch of the input either; the phase is `between-items`, -PreviousEndedAt
     # is the start of the build). The context of the facts has `After`; `AfterWait` stays and is $true for `gate-mutex-wait` (and for the switch -AfterWait).
-    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait, [ValidateSet('', 'gate-mutex-wait', 'build')][string]$After = '')
+    # -AllowLocked (ticket 7.7, AD-21, the drift probe only): a locked screen (the signal `notification:locked`) does not stop the run. When it is the only reason of the verdict the decision is `idle`; when another
+    # reason is there too, the decision is `busy` with the reason `busy` (not `locked`). The verdict of Get-IdleVerdict is not changed and the `reasons` of the event stay complete; the event has `allowLocked` = true, and
+    # its `idle`, `result` and `reason` are those of the decision. Without the switch, or when the verdict has no such reason, nothing changes.
+    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait, [ValidateSet('', 'gate-mutex-wait', 'build')][string]$After = '', [switch]$AllowLocked)
     if ($AfterWait -and $After.Length -eq 0) { $After = 'gate-mutex-wait' }
     $between = ($Phase -ceq 'between-items')
     $verdict = $null
@@ -157,9 +160,22 @@ function Invoke-LiveRunIdleDecision {
         $message = $_.Exception.Message
         $verdict = [pscustomobject]@{ idle = $false; result = 'busy'; reason = 'busy'; reasons = [string[]]@('idle-check:error'); inputIdleS = $null; notificationState = $null; xinput = $null; displayRequired = $null; processes = $null }
     }
+    # The rule of -AllowLocked: only the reason `notification:locked` is let through; any other reason keeps the run stopped.
+    $shown = $verdict
+    $allowed = $false
+    if ($AllowLocked -and $null -eq $message -and @($verdict.reasons) -ccontains 'notification:locked') {
+        $allowed = $true
+        $rest = @(@($verdict.reasons) | Where-Object { [string]$_ -cne 'notification:locked' })
+        $shown = [pscustomobject]@{
+            idle = ($rest.Count -eq 0); result = $(if ($rest.Count -eq 0) { 'idle' } else { 'busy' }); reason = $(if ($rest.Count -eq 0) { '' } else { 'busy' }); reasons = $verdict.reasons
+            inputIdleS = $verdict.inputIdleS; notificationState = $verdict.notificationState; xinput = $verdict.xinput; displayRequired = $verdict.displayRequired; processes = $verdict.processes
+        }
+    }
+    $data = New-LiveRunIdleEventData -Phase $Phase -Key $Next -Verdict $shown -ThresholdS $threshold -ErrorMessage $message
+    if ($allowed) { $data['allowLocked'] = $true }
     return [pscustomobject]@{
-        Idle = [bool]$verdict.idle; Result = [string]$verdict.result; Reason = [string]$verdict.reason; Verdict = $verdict
-        Data = (New-LiveRunIdleEventData -Phase $Phase -Key $Next -Verdict $verdict -ThresholdS $threshold -ErrorMessage $message)
+        Idle = [bool]$shown.idle; Result = [string]$shown.result; Reason = [string]$shown.reason; Verdict = $verdict
+        Data = $data
     }
 }
 
