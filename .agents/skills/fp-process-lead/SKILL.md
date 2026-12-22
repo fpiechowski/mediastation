@@ -35,7 +35,7 @@ Every other decision is yours, `(auto)`.
 
 ## The merge
 
-Merge as `doc-merges.md` ("On a handoff: the merge") says: steps 1 to 3 and the diff read of step 5 always; the numbers of step 4, `tickets.py status` and the tracker push of step 6 only when the branch changed `deferred-work.md`, an architecture or the ticket store.
+Merge as `doc-merges.md` ("On a handoff: the merge") says: steps 1 to 3 (the merge with `--no-ff` and its first-parent check) and the diff read of step 5 always; the numbers of step 4, `tickets.py status` and the tracker push of step 6 only when the branch changed `deferred-work.md`, an architecture or the ticket store.
 
 - Read what the branch changes from the JSON of `uv run {core}/scripts/classify_merge.py --repo <main checkout> <branch>`, not from the handoff.
 - `needs_user` true, with no user decision for each switch or route its `toml` names: do not merge; it goes to the user as "Requests" says.
