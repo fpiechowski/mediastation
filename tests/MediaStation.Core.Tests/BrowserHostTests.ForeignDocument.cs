@@ -220,7 +220,7 @@ public partial class BrowserHostTests
         using var h = harness = new Harness(connect: (_, _) =>
             Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
         h.Transport.FrameUrl = NewTab;
-        h.Transport.DelayMethod = "Page.navigate";
+        h.Transport.DelayMethod = "Page.navigate"; // The reply is late in every run, so the wait for pageNavigated below is what the test proves (DW-520).
         var orphan = h.AddOrphan();
         var pump = new J4Pump(h, orchestrator);
         h.Host.Probe(probe);
@@ -262,7 +262,7 @@ public partial class BrowserHostTests
         var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
         using var h = new Harness();
         h.Transport.FrameUrl = NewTab;
-        h.Transport.DelayMethod = "Page.navigate";
+        h.Transport.DelayMethod = "Page.navigate"; // The reply is late in every run, so the wait for pageNavigated below is what the test proves (DW-520).
         var orphan = h.AddOrphan();
         var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true };
         h.Host.Probe(probe);
