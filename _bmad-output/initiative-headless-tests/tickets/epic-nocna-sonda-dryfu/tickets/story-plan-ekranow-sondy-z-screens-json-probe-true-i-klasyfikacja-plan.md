@@ -8,15 +8,22 @@ baseline_revision: '3e23ab4e892aae90aab079176e7b26968bf700f8'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-7.4-1: classifyPage daje ok dla bramy profili na każdym kroku sondy, więc zła strona kroku search albo title może wyglądać na zdrową.
+    evidence: |-
+      Brama profili to strona członka (reguły 2 i 5, wiersz R6-C1). Kolejność kroków z screens.json stawia /ProfilesGate przed /search i /title/<id>. Trzy soczewki zgłosiły to samo; sygnatura classifyPage({ url, html }) jest ustalona planem 7.4. Naprawa w 7.5, które zna oczekiwany ekran kroku.
+    location: >-
+      tools/drift-probe-screens.mjs (classifyPage)
+    severity: medium
 ---
 
 <intent-contract>
@@ -123,6 +130,44 @@ Etap dev (`bmad-build-auto`, route `full`, w tej sesji bez podagenta), ran on AL
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 30 findings — high 0, medium 9, low 15, false 3, maybe-false 3
+- findings:
+  - Blind Hunter (11):
+    - `[false]` `[reject]` Plan ma `status: in-progress` i blok `ready-for-dev` — to stan w trakcie dev; Finalize ustawia `built` i zastępuje blok.
+    - `[false]` `[reject]` Brak dowodu bramki w Implementation Notes — bramka biegnie po review, a wynik trafia do `## Verification` przy Finalize.
+    - `[medium]` `[defer]` Brama profili daje `ok` na każdym kroku i maskuje dryf — DW-NEW-7.4-1; wiersz R6-C1 i sygnatura są z planu, naprawa w 7.5 (grupa z Edge 6 i Intent 4).
+    - `[medium]` `[patch]` Znaczniki (`nav-home`, klasa błędu, pole logowania) szukane w surowym HTML, razem z komentarzami i skryptami — `classifyPage` czyści teraz komentarze, `script`, `style`, `noscript` przed szukaniem znaczników; test „a marker inside a comment, a script or a style” (grupa z Edge 1 i Intent 2).
+    - `[low]` `[patch]` `pageText` kończy tag na pierwszym `>` także w wartości atrybutu — ten sam wzorzec tagu co w `ANCHOR`; test `aria-label="a > b"` (grupa z Edge 3).
+    - `[low]` `[reject]` Test polskiego komunikatu jest kołowy (wzorzec i fixture tego samego autora) — znane i opisane (fixture `.synthetic`, lista Live w Verification); `in use on another` w osobnym wzorcu jest celowe (sprawdzany przed `LIMIT_PATTERN`).
+    - `[low]` `[patch]` Przypadek „adres, którego `URL` nie parsuje” używał `not a url`, a to jest ścieżka względna — test używa `https://` i sprawdza, że `new URL` rzuca.
+    - `[low]` `[reject]` Wiele kroków `browse` a jedno `browseHtml` — z założenia: 7.5 podaje stronę ostatnio przechwyconego `/browse`; R4-P2 wymaga kroków w kolejności pliku.
+    - `[low]` `[reject]` Testy zależą od nazw plików i tekstów fixture'ów — każda zmiana jest chwytana przez `notEqual`; poprawka byłaby większa niż zysk.
+    - `[low]` `[reject]` `isWatchPath` nie zna `//watch` ani kodowania procentowego — `ROUTES` to stała kodu, szew `routes` jest tylko dla testów.
+    - `[low]` `[reject]` Brak nazwy pliku w błędzie JSON, `classifyPage` bez sprawdzenia origin, opcjonalny drugi parametr w `.d.mts` — nie wpływa na wynik; plik wejściowy to `screens.json` repo.
+  - Edge Case Hunter (9):
+    - `[medium]` `[patch]` `hasErrorMarker` i `hasUia` na surowym HTML — jak Blind 4.
+    - `[low]` `[reject]` Przy znaczniku błędu na stronie członka tekst limitu liczy się z całej strony — tak ustala reguła 3 planu; czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
+    - `[low]` `[patch]` Wzorzec tagu w `pageText` — jak Blind 5.
+    - `[medium]` `[patch]` `cardIdFromBrowse` pomija `&amp;jbv=` (zrzut DOM zamienia `&` w atrybucie) i bierze `jbv=12abc` — wzorzec `(?:[?&]|&amp;)jbv=(\d+)(?!\w)`; dwa przypadki w teście.
+    - `[low]` `[reject]` `resolveStepUrl` z origin ze `/` na końcu albo z ręcznie zbudowanym krokiem — kroki pochodzą z `buildProbePlan`, origin z `BASE`.
+    - `[medium]` `[defer]` `classifyPage` bez oczekiwanego ekranu — DW-NEW-7.4-1.
+    - `[low]` `[patch]` Wariant `inLabel` bez `notEqual` — `notEqual` dodany.
+    - `[false]` `[reject]` Twierdzenie „każdy adres z `resolveStepUrl` przechodzi `accountReadAllows`” nie jest wywołaniem — to własność planu, nie wywołanie; test R4-P6 sprawdza ją dla każdego kroku planu repo.
+    - `[low]` `[reject]` Reguła limitu różni się od `recognizeScreen` — plan (Design Notes, reguła 3) ustala to wprost: tekst całej strony poza stroną członka.
+  - Verification Gap Reviewer (3):
+    - `[medium]` `[patch]` Strona członka z znacznikiem błędu i bez tekstu limitu (wynik `other`) bez testu — test „a member page with an error marker and no limit text is other”, dla trzech klas znacznika.
+    - `[low]` `[patch]` Trzy klasy znacznika błędu: test tylko dla `error-page` — ten sam test obejmuje wszystkie trzy.
+    - `[low]` `[patch]` Znacznik członka to tag `<a>`, bez testu — test „the member marker is the link nav-home”.
+  - Intent Alignment Auditor (6):
+    - `[medium]` `[patch]` R6-C7 sprawdzony tylko w atrybutach, bo `browse.html` nie ma węzłów tekstowych — test dodaje widoczny tekst z limitem do `browse.html` i do bramy.
+    - `[medium]` `[patch]` Znaczniki na surowym HTML, tekst na oczyszczonym — jak Blind 4.
+    - `[low]` `[reject]` Reguła limitu luźniejsza niż w `driver.ts` — jak Edge 9.
+    - `[medium]` `[defer]` `ok` to test znacznika, nie ekranu kroku — DW-NEW-7.4-1.
+    - `[maybe-false]` `[reject]` Kryteria bramki (`GATE PASS`, `MAP gap`, wiersze selftests) poza diffem — rozstrzyga bieg bramki po tym review; zapis w `## Verification` (ta pozycja jest `low` po ewentualnym czerwonym kroku, więc nie jest odroczona).
+    - `[maybe-false]` `[reject]` `ACCOUNT_IN_USE_PATTERN` szerszy niż potrzeba i sprawdzany tylko na fixture'ach — decyzja planu (auto) z 2026-12-22; prawdziwy tekst sprawdza pierwszy żywy bieg (lista Live); gdyby tylko `low`, odrzucone.
+    - `[maybe-false]` `[reject]` Ekran `watch` rozpoznany po polu `screen` — ekran o innej nazwie z `probe: true` bez trasy idzie do `dropped`, a trasa `/watch` rzuca wyjątek; oba przypadki mają testy.
 
 ## Design Notes
 

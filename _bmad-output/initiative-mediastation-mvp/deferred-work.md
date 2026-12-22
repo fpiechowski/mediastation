@@ -5619,3 +5619,13 @@ evidence: `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w worktree bez bu
 reason: osoba albo sesja, która uruchamia sam `-SelfTest` (bez bramki), dostaje czerwień bez regresji. Opis `-SelfTest` w pomocy skryptu jest nieaktualny od 6.24 i nie nazywa tego warunku. Przypadek jest poprawny: bez buildu daje czerwień z powodem, nigdy `PASS`, więc pominięcie przypadku osłabiłoby self-test. Naprawa: opis w pomocy skryptu mówi, że jeden przypadek uruchamia prawdziwe `dotnet test --no-build` bez okien i wymaga `dotnet build MediaStation.slnx` przed `-SelfTest` (albo kroku `dotnet-test` bramki). Bez zmiany zachowania. Inny tekst o odmowie (komentarz `_bmad/custom/fp-lead-core.toml:24`) jest już zgodny z wyjściem skryptu (commit `bd5ffc89`, Process Lead), więc nie należy do tego wpisu.
 owner: backlog
 status: open
+
+### DW-NEW-7.4-1: `classifyPage` daje `ok` dla bramy profili na każdym kroku sondy
+origin: Dev 7.4 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, reguły 2 i 5 z Design Notes planu 7.4)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, „Ryzyko dla 7.5”; wiersz R6-C1: `profiles.html` daje `ok`)
+severity: medium
+evidence: brama profili (`profile-gate-screen`, `profile-selector`) jest stroną członka, więc `classifyPage({ url, html })` daje jej `ok` niezależnie od adresu. Kolejność kroków z `screens.json` stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate` albo Netflix odsyła `/search` lub `/title/<id>` na bramę, strona kroku `search` albo `title` dostaje `ok`, choć nie jest tym ekranem. Review pass 7.4 (Blind Hunter, Edge Case Hunter, Intent Alignment) zgłosił to trzykrotnie. Sygnatura `classifyPage({ url, html })` i wiersz R6-C1 są w planie 7.4, więc ten ticket tego nie zmienia.
+reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczyła. Naprawa w 7.5 (przechwytywanie), które zna oczekiwany ekran kroku: po każdym kroku porównuje ścieżkę i znaczniki strony z krokiem (brama poza krokiem `profiles` to `other` albo drift), albo ustawia krok `profiles` jako ostatni. Opcja w 7.4: rozszerzyć `classifyPage` o `expect` (nazwa ekranu kroku).
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open

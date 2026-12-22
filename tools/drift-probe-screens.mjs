@@ -42,7 +42,9 @@ const GATE_UIA = ['profile-gate-screen', 'profile-selector'];
 const MEMBER_UIA = 'nav-home';
 const LOGIN_FIELD_UIA = 'field-userLoginId';
 const ANCHOR = /<a\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// A tag whose attribute values may hold a `>` (`aria-label="a > b"`).
+const TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+const NAMED_ENTITIES ={ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 function withoutLanguage(path) {
   return path.replace(LANGUAGE_PREFIX, '');
@@ -50,6 +52,14 @@ function withoutLanguage(path) {
 
 function isWatchPath(path) {
   return WATCH_PATH.test(withoutLanguage(path.split('?')[0]));
+}
+
+// The HTML without comments, `script`, `style` and `noscript`: what the page shows is not in them, and a marker string inside them
+// (a template, a JSON blob) must not count as a marker.
+function withoutInertContent(html) {
+  return String(html)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ');
 }
 
 function describeEntry(entry) {
@@ -99,7 +109,8 @@ export function loadProbePlan(path = SCREENS_JSON) {
 export function cardIdFromBrowse(html) {
   for (const tag of String(html).match(ANCHOR) ?? []) {
     if (!/\sdata-uia\s*=\s*(["'])[^"']*-card\1/i.test(tag)) continue;
-    const href = /\shref\s*=\s*(["'])[^"']*?[?&]jbv=(\d+)/i.exec(tag);
+    // `&amp;` too: the outer HTML of the DOM escapes the `&` of an attribute. The id ends at a non-word character (no `jbv=12abc`).
+    const href = /\shref\s*=\s*(["'])[^"']*?(?:[?&]|&amp;)jbv=(\d+)(?!\w)/i.exec(tag);
     if (href) return href[2];
   }
   return null;
@@ -117,10 +128,8 @@ export function resolveStepUrl(step, { origin, browseHtml } = {}) {
 
 // The text of the page: no comments, `script`, `style`, `noscript` and tags; the basic entities decoded; white space collapsed.
 export function pageText(html) {
-  return String(html)
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
+  return withoutInertContent(html)
+    .replace(TAG, ' ')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
       if (name[0] === '#') {
         const code = name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10);
@@ -151,7 +160,7 @@ function hasErrorMarker(html) {
 //   `other`           anything else, reason null (the offline evaluation of 7.1 and 7.7 turns it into `error`).
 // The text of a limit counts only with an error marker or outside a member page: a title with such a sentence on `/browse` is no limit.
 export function classifyPage({ url, html }) {
-  const source = String(html);
+  const source = withoutInertContent(html);
   let path = '';
   try {
     path = withoutLanguage(new URL(url, 'https://www.netflix.com').pathname);

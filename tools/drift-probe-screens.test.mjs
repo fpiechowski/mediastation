@@ -114,6 +114,9 @@ test('R4-P6: cardIdFromBrowse takes the first card in document order and only a 
   assert.equal(cardIdFromBrowse('<a data-uia="x-card" href="/title/9">a</a><a data-uia="standard-card" href="/browse?foo=1&jbv=77" aria-label="a > b">b</a>'), '77');
   assert.equal(cardIdFromBrowse('<a data-uia="progress-card" href="/browse?jbv=abc">a</a><div data-uia="standard-card" href="/browse?jbv=5"></div>'), null);
   assert.equal(cardIdFromBrowse(''), null);
+  // The outer HTML of the DOM escapes the `&` of an attribute; an id with trailing characters is no id.
+  assert.equal(cardIdFromBrowse('<a data-uia="standard-card" href="/browse?foo=1&amp;jbv=88">a</a>'), '88');
+  assert.equal(cardIdFromBrowse('<a data-uia="standard-card" href="/browse?jbv=12abc">a</a><a data-uia="standard-card" href="/browse?jbv=13&amp;x=1">b</a>'), '13');
 });
 
 test('R6-C1: the healthy screens of the repo are ok, with no reason', () => {
@@ -145,7 +148,8 @@ test('R6-C4: the page "account in use" is account-in-use with the reason limit, 
 test('R6-C5: a page with no known marker and no limit text is other, with no reason', () => {
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/something`, html: '<html><body><p>Hello</p></body></html>' }), { page: 'other', reason: null });
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/something`, html: '' }), { page: 'other', reason: null });
-  assert.deepEqual(classifyPage({ url: 'not a url', html: '<div class="error-page"><h1>Oops</h1></div>' }), { page: 'other', reason: null });
+  assert.throws(() => new URL('https://'), 'the address of this case is one that URL cannot parse');
+  assert.deepEqual(classifyPage({ url: 'https://', html: '<div class="error-page"><h1>Oops</h1></div>' }), { page: 'other', reason: null });
 });
 
 test('R6-C6: the limit page with an empty heading is no limit', () => {
@@ -160,8 +164,37 @@ test('R6-C7: the text of a limit in the content of a member page is no limit', (
   const html = fixture('browse.html').replace('Tytuł 1', 'Zbyt wiele osób, Your account is in use on another device');
   assert.notEqual(html, fixture('browse.html'));
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html }), { page: 'ok', reason: null });
+  // The fixture has no text node: the wording in the visible text of a card is what the row means.
+  const inText = fixture('browse.html').replace('</body>', '<p>Zbyt wiele osób</p><p>Your account is in use on another device</p><p>Too many people</p></body>');
+  assert.notEqual(inText, fixture('browse.html'));
+  assert.ok(LIMIT_PATTERN.test(pageText(inText)), 'the visible text holds the wording');
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: inText }), { page: 'ok', reason: null });
+  const gateText = fixture('profiles.html').replace('</body>', '<p>Too many people</p></body>');
+  assert.notEqual(gateText, fixture('profiles.html'));
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/ProfilesGate`, html: gateText }), { page: 'ok', reason: null });
   const inLabel = fixture('browse.html').replace('<a data-uia="progress-card"', '<a data-uia="progress-card" title="too many people"');
+  assert.notEqual(inLabel, fixture('browse.html'));
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: inLabel }), { page: 'ok', reason: null });
+});
+
+test('a member page with an error marker and no limit text is other, for each marker class', () => {
+  for (const name of ['error-page', 'nfp-fatal-error-view', 'watch-video--error-view']) {
+    const html = fixture('browse.html').replace('</body>', `<div class="x ${name}"><h1>Coś poszło nie tak</h1></div></body>`);
+    assert.notEqual(html, fixture('browse.html'));
+    assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html }), { page: 'other', reason: null }, name);
+  }
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: fixture('browse.html').replace('</body>', '<div class="my-error-page-x"></div></body>') }), { page: 'ok', reason: null }, 'a class name that only contains the marker is no marker');
+});
+
+test('the member marker is the link nav-home, not any element with that value', () => {
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: '<html><body><div data-uia="nav-home"></div></body></html>' }), { page: 'other', reason: null });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: '<html><body><a data-uia="nav-home" href="/browse"></a></body></html>' }), { page: 'ok', reason: null });
+});
+
+test('a marker inside a comment, a script or a style is no marker', () => {
+  const inert = '<!-- <a data-uia="nav-home"> --><script>var t = \'<div class="error-page"></div>\'; var m = "data-uia=\\"field-userLoginId\\"";</script><style>.error-page { color: red }</style>';
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: fixture('browse.html').replace('</body>', `${inert}</body>`) }), { page: 'ok', reason: null });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/x`, html: `<html><body>${inert}</body></html>` }), { page: 'other', reason: null });
 });
 
 test('the limit on a member page counts when the page has an error marker', () => {
@@ -173,4 +206,5 @@ test('pageText drops comments, scripts, styles and tags, decodes the basic entit
   const html = '<!-- hidden --><style>a { b: c }</style><script>var limit = "too many people";</script><noscript>no</noscript><div>A &amp; B&nbsp;&#67;&#x44;\n <b>  e</b>&unknown;</div>';
   assert.equal(pageText(html), 'A & B CD e &unknown;');
   assert.equal(LIMIT_PATTERN.test(pageText(html)), false);
+  assert.equal(pageText('<a aria-label="a > b" href="/x">c</a>'), 'c', 'a > in an attribute value does not end the tag');
 });
