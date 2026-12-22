@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-156"
 remote: "nimbalyst://MED-156"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Hak LL skryptu biegu: offsety i bity flag sprawdzone bez pulpitu, wstrzyknięcie `SendInput` i `SetCursorPos` w przypadku pulpitu
