@@ -5544,7 +5544,7 @@ status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w bramce `-Ref 6.21` (commit `43222fc5`, `GATE PASS`, `DOTNET passed=6441 failed=0 skipped=0`) test przeszedł, więc nie padł w tym biegu. Jeden zielony bieg nie dowodzi, że wyścig zniknął. Zostaje open, bez ticketu w tej epice: poprawka to zmiana testu (`tests/`), poza limitem wpisu 21. Idzie do ticketu, który zmienia `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
-### DW-NEW-retro-6-1: Błąd przygotowania żywego biegu daje zawsze `no-build`, a check zatrzymany limitem 30 min daje `no-step-line`
+### DW-521: Błąd przygotowania żywego biegu daje zawsze `no-build`, a check zatrzymany limitem 30 min daje `no-step-line`
 origin: retro epic-zywy-bieg-raz-na-epike (D2), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/start.ps1` (`Invoke-LiveRunPrepare`, ok. :359-366, :388-394; limit checku ok. :219-223), `tools/live-run/report.ps1` (ok. :378-383)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D2; `### Nowe wpisy deferred-work.md`)
@@ -5554,7 +5554,7 @@ reason: rozdzielenie stanu maszyny od błędu skryptu to zmiana AD-22 (retro W2(
 owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open
 
-### DW-NEW-retro-6-2: `excluded` zmienia każdy goły `FAIL` kroku, więc nowa regresja w wykluczonym kroku daje `excluded`
+### DW-522: `excluded` zmienia każdy goły `FAIL` kroku, więc nowa regresja w wykluczonym kroku daje `excluded`
 origin: retro epic-zywy-bieg-raz-na-epike (D3), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/plan.ps1` (`ConvertTo-LiveRunExcluded`, ok. :194-202), `tools/MediaStation.Checks.psm1` (`Get-StopReason` ok. :2144, `Write-UnfinishedSteps` ok. :2173)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D3; `### Nowe wpisy deferred-work.md`)
@@ -5564,7 +5564,7 @@ reason: reguła, który `FAIL` może być `excluded`, to zmiana AD-22 (retro W2(
 owner: epic-zywy-bieg-raz-na-epike (przed DW-503)
 status: open
 
-### DW-NEW-retro-6-3: Skrypt biegu, drobne: wyścig locka, `busy` bez przyczyny, lock trzymany przez czekanie na mutex, kotwica `$` w wyrażeniu `STEP`
+### DW-523: Skrypt biegu, drobne: wyścig locka, `busy` bez przyczyny, lock trzymany przez czekanie na mutex, kotwica `$` w wyrażeniu `STEP`
 origin: retro epic-zywy-bieg-raz-na-epike (D4, D5, D6), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/lock.ps1` (ok. :37, :43-47), `tools/live-run/report.ps1` (ok. :353-435), `tools/live-run/plan.ps1` (ok. :163), `tools/MediaStation.Checks.psm1` (ok. :2035, :2082)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D4-D6; `### Nowe wpisy deferred-work.md`)
@@ -5574,7 +5574,7 @@ reason: każdy punkt jest mały i dziś bez skutku; tekst o locku w czasie czeka
 owner: backlog
 status: open
 
-### DW-NEW-retro-6-4: Duplikaty i rozrost wokół skryptu biegu
+### DW-524: Duplikaty i rozrost wokół skryptu biegu
 origin: retro epic-zywy-bieg-raz-na-epike (A1-A4), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/l5.ps1` (ok. :90-129, :203, :206), `tools/run-gates.ps1` (ok. :206-207, :240-284, :300-344), `tools/live-run/start.ps1` (ok. :73-99, :179, :196-209), `tools/check-netflix-dpad/verdict.ps1` (ok. :112), `tools/test-coverage-map.ps1` (ok. :194-199), `tools/live-run.ps1`, `tools/MediaStation.Checks.psm1`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, A1-A4; `### Nowe wpisy deferred-work.md`)
@@ -5584,7 +5584,7 @@ reason: porządek bez zmiany zachowania; podział modułu i wspólne pliki regu�
 owner: backlog
 status: open
 
-### DW-NEW-retro-6-5: Krótszy self-test skryptu biegu: ok. 300 s mniej czasu bramki
+### DW-525: Krótszy self-test skryptu biegu: ok. 300 s mniej czasu bramki
 origin: retro epic-zywy-bieg-raz-na-epike (P9, R2), 2026-12-22 (auto), decyzja Sofii z remediacji retro: R2 to wpis DW, nie ticket; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1` (`-SelfTest`: `Invoke-BreakRuleCases`, `Invoke-GateMutexCases`, `Invoke-ProcessCases`, `Invoke-StartCases`; sen fałszywego checku ok. :3061, `Test-ProcessGone` ok. :3085, trzymania mutexu ok. :2408, :2434, :2552, :2619, `process-runner-call-limit` ok. :3467)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, P9; `### (a) Remediacja`, R2)
