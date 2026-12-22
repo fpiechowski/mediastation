@@ -76,16 +76,16 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-dpad-verdict.ps1` -- dodać 4 przypadki `early-exit-split-file-missing`, `early-exit-split-file-parse-error`, `early-exit-map-wrong-excluded`, `early-exit-map-missing`: kopia `check-netflix-dpad.ps1`, `MediaStation.Checks.psm1`, folderu `check-netflix-dpad/` i `coverage-map.json` do `<temp>\tools\`, jedna zmiana, dziecko tej edycji z `-Manual -LogsDir <temp>\logs -MediaStation <temp>\missing.exe`, `LOCALAPPDATA` = temp; asercje: exit 1, linie `STEP` = `STEP <id> FAIL` dla każdego `$Steps` w kolejności, `Get-StepLineProblems` = 0, jedna linia komunikatu (`missing `, `parse errors in `, `map: `) po ostatniej linii `STEP`; zaktualizować pomoc (.DESCRIPTION) -- REQ-01, REQ-04.
-- [ ] `tools/check-browserhost-e2e.ps1` -- w `Invoke-SelfTest` dodać przypadki dziecka `early exit: unknown phase` (`-Phases bogus`) i `early exit: no phase selected` (`-Phases ','`), z tymi samymi asercjami (7 kroków) i tekstem błędu w wyjściu -- REQ-02, REQ-04.
-- [ ] `tools/check-native-tracer.ps1` -- w `Invoke-SelfTest` dodać przypadek dziecka `early exit: a top-level exception` (`-EvidenceDir 'msnodrive:\evidence'`), te same asercje i `msnodrive` w wyjściu -- REQ-03, REQ-04.
-- [ ] `_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c-plan.md` -- uruchomić nowe przypadki na starej logice (przed zmianą trzech checków) w 5.1 i 7, zapisać w planie nazwy czerwonych `CASE FAIL` i ich szczegół (brak linii `STEP`, nie błąd składni) -- Verify ticketu.
-- [ ] `tools/check-netflix-dpad.ps1` -- przy `:378`, `:381`, `:388` przed `Write-Host` komunikatu dodać `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` (w tej samej linii bloku, bez nowych linii poza krótkim komentarzem); zaktualizować pomoc o te wyjścia -- REQ-01, REQ-05.
-- [ ] `tools/check-browserhost-e2e.ps1` -- zaraz po linii `$stepLedger = ...` dodać `trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger }; break }` z komentarzem (AD-22, DW-451); pomoc: zdanie o wyjątku przed krokiem -- REQ-02, REQ-05.
-- [ ] `tools/check-native-tracer.ps1` -- ta sama pułapka zaraz po `$stepLedger = ...`; pomoc -- REQ-03, REQ-05.
-- [ ] `tools/check-checks-module.ps1` -- reguła `early-exit-step-lines` i jej `early-exit-step-lines-rule` (Design Notes); pomoc pliku -- REQ-05.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-451: `status: done` z datą dnia zmiany i `(backlog-42)` (wzór `status: done 2026-12-12 (backlog-37)`), oraz linia `Update` z tą datą, `(auto), Dev (ticket backlog-42)`, nazwą maszyny i dowodem (commit, nazwy przypadków) -- REQ-06.
-- [ ] `_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c-plan.md` -- tabela wyjść przed i po (Design Notes, uzupełnić numery linii po zmianie) i zapis komend -- REQ-06.
+- [x] `tools/check-dpad-verdict.ps1` -- dodać 4 przypadki `early-exit-split-file-missing`, `early-exit-split-file-parse-error`, `early-exit-map-wrong-excluded`, `early-exit-map-missing`: kopia `check-netflix-dpad.ps1`, `MediaStation.Checks.psm1`, folderu `check-netflix-dpad/` i `coverage-map.json` do `<temp>\tools\`, jedna zmiana, dziecko tej edycji z `-Manual -LogsDir <temp>\logs -MediaStation <temp>\missing.exe`, `LOCALAPPDATA` = temp; asercje: exit 1, linie `STEP` = `STEP <id> FAIL` dla każdego `$Steps` w kolejności, `Get-StepLineProblems` = 0, jedna linia komunikatu (`missing `, `parse errors in `, `map: `) po ostatniej linii `STEP`; zaktualizować pomoc (.DESCRIPTION) -- REQ-01, REQ-04.
+- [x] `tools/check-browserhost-e2e.ps1` -- w `Invoke-SelfTest` dodać przypadki dziecka `early exit: unknown phase` (`-Phases bogus`) i `early exit: no phase selected` (`-Phases ','`), z tymi samymi asercjami (7 kroków) i tekstem błędu w wyjściu -- REQ-02, REQ-04.
+- [x] `tools/check-native-tracer.ps1` -- w `Invoke-SelfTest` dodać przypadek dziecka `early exit: a top-level exception` (`-EvidenceDir 'msnodrive:\evidence'`), te same asercje i `msnodrive` w wyjściu -- REQ-03, REQ-04.
+- [x] `_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c-plan.md` -- uruchomić nowe przypadki na starej logice (przed zmianą trzech checków) w 5.1 i 7, zapisać w planie nazwy czerwonych `CASE FAIL` i ich szczegół (brak linii `STEP`, nie błąd składni) -- Verify ticketu.
+- [x] `tools/check-netflix-dpad.ps1` -- przy `:378`, `:381`, `:388` przed `Write-Host` komunikatu dodać `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` (w tej samej linii bloku, bez nowych linii poza krótkim komentarzem); zaktualizować pomoc o te wyjścia -- REQ-01, REQ-05.
+- [x] `tools/check-browserhost-e2e.ps1` -- zaraz po linii `$stepLedger = ...` dodać `trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger }; break }` z komentarzem (AD-22, DW-451); pomoc: zdanie o wyjątku przed krokiem -- REQ-02, REQ-05.
+- [x] `tools/check-native-tracer.ps1` -- ta sama pułapka zaraz po `$stepLedger = ...`; pomoc -- REQ-03, REQ-05.
+- [x] `tools/check-checks-module.ps1` -- reguła `early-exit-step-lines` i jej `early-exit-step-lines-rule` (Design Notes); pomoc pliku -- REQ-05.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-451: `status: done` z datą dnia zmiany i `(backlog-42)` (wzór `status: done 2026-12-12 (backlog-37)`), oraz linia `Update` z tą datą, `(auto), Dev (ticket backlog-42)`, nazwą maszyny i dowodem (commit, nazwy przypadków) -- REQ-06.
+- [x] `_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c-plan.md` -- tabela wyjść przed i po (Design Notes, uzupełnić numery linii po zmianie) i zapis komend -- REQ-06.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN `check-netflix-dpad` stops on a missing split file, a split file that does not parse, a wrong `excluded` field or a map that cannot be read, the check shall print one `STEP <id> FAIL` line for each id of `$Steps`, in its order, before its message, and exit with 1.
@@ -98,6 +98,15 @@ deferred: []
 - WHEN the self-tests and `check-checks-module.ps1 -NoDesktop` run after the change, the count of cases of each shall not be lower than on the base.
 
 ## Implementation Notes
+
+Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Baza `3a52969e3f40ae99ac98534a05006a9ba992ea06`; commit kodu `c85447b2`.
+
+- Decyzja (auto) 2026-12-22 (Ticket Lead, brief): `tools/check-dpad-verdict.ps1` jest w zakresie tego ticketu (część `-SelfTest` dpad, żaden inny build go nie zmienia); tu idą 4 przypadki dziecka dpad.
+- Zmienione pliki: `tools/check-netflix-dpad.ps1` (3 wywołania `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` przed `exit 1`, 1 komentarz, pomoc; 557 linii, limit 600), `tools/check-browserhost-e2e.ps1` i `tools/check-native-tracer.ps1` (jedna pułapka `trap` zaraz po `$stepLedger = ...`, przypadki dziecka w `Invoke-SelfTest`, pomoc), `tools/check-dpad-verdict.ps1` (4 przypadki `early-exit-*`, pomoc), `tools/check-checks-module.ps1` (`Get-UnfinishedCallArgs`, `Get-EarlyExitStepLineProblems`, przypadki `early-exit-step-lines` i `early-exit-step-lines-rule`, pomoc), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-451 `status: done 2026-12-22 (backlog-42)` i linia `Update`). Moduł, `run-all-check-selftests.ps1`, `tools/live-run*`, `tools/coverage-map.json`, `$script:StepReasons` i AD-22 bez zmian.
+- Poprawka w trakcie: `@($Ast.EndBlock.Traps)` daje `@($null)` (Count 1), gdy pułapki nie ma, i reguła rzucała na mutacji T1; teraz `| Where-Object { $null -ne $_ }`.
+- Poprawka w tekście pomocy `check-native-tracer.ps1`: stare zdanie mówiło o siedmiu `STEP FAIL` przy braku `MediaStation.exe`; linie to `STEP COULD-NOT-RUN no-build` (przypadek `steps: no MediaStation.exe`). Zmienione przy okazji, bo ten sam akapit opisuje nowy przypadek.
+- Poza ticketem, widziane w tym samym miejscu (pod `Open`): DW-431 (wyjątek poza `try` w dpad nadal bez linii `STEP`: pułapki tam nie dodano, zakres to trzy wyjścia `exit 1`).
+- Bramka (`tools/run-gates.ps1 -Ref backlog-42`) NIE jest uruchomiona do końca: bieg czekał na mutex `Local\MediaStation.Gate` (trzymany przez gate innego builda) od 09:34 do 11:15, po czym Ticket Lead go zatrzymał rozkazem GATE HOLD (Program Lead przez Backlog Leada, 2026-12-22 11:33). Wynik: brak, nic nie zostało uruchomione (`GATE exit -1`, log `%TEMP%\mediastation-briefs\b42\gate.log`: tylko `waiting for Local\MediaStation.Gate`). Zostaje do wykonania: jeden bieg bramki po "gates frei" od Ticket Leada.
 
 ## Plan Change Log
 
@@ -122,11 +131,11 @@ trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -S
 
 | Plik | Miejsce | Przed | Po |
 |---|---|---|---|
-| `tools/check-netflix-dpad.ps1` | `:378` brak pliku podziału | exit 1, bez `STEP` | exit 1, 20 × `STEP <id> FAIL` |
-| `tools/check-netflix-dpad.ps1` | `:381` plik podziału nie parsuje się | exit 1, bez `STEP` | exit 1, 20 × `FAIL` |
-| `tools/check-netflix-dpad.ps1` | `:388` zła albo nieczytelna mapa | exit 1, bez `STEP` | exit 1, 20 × `FAIL` |
-| `tools/check-browserhost-e2e.ps1` | `:144`, `:146`, `:148`, `:149`, `:153` wyjątek przed krokiem | exit 1 (wyjątek), bez `STEP` | exit 1, 7 × `FAIL` |
-| `tools/check-native-tracer.ps1` | wyjątki najwyższego poziomu (np. `:149`, `:466-482`, `:801`) | exit 1 (wyjątek), bez `STEP` | exit 1, `FAIL` dla kroków bez linii |
+| `tools/check-netflix-dpad.ps1` | `:378` brak pliku podziału (po zmianie `:379`) | exit 1, bez `STEP` | exit 1, 20 × `STEP <id> FAIL`, potem `missing <path>` |
+| `tools/check-netflix-dpad.ps1` | `:381` plik podziału nie parsuje się (po zmianie `:382`) | exit 1, bez `STEP` | exit 1, 20 × `FAIL`, potem `parse errors in ...` |
+| `tools/check-netflix-dpad.ps1` | `:388` zła albo nieczytelna mapa (po zmianie `:389`) | exit 1, bez `STEP` | exit 1, 20 × `FAIL`, potem `map: ...` |
+| `tools/check-browserhost-e2e.ps1` | `:144`, `:146`, `:148`, `:149`, `:153` wyjątek przed krokiem (po zmianie pułapka `:120`) | exit 1 (wyjątek), bez `STEP` | exit 1, 7 × `FAIL`, ten sam tekst błędu |
+| `tools/check-native-tracer.ps1` | wyjątki najwyższego poziomu (np. `:149`, `:466-482`, `:801`; po zmianie pułapka `:113`) | exit 1 (wyjątek), bez `STEP` | exit 1, `FAIL` dla kroków bez linii, ten sam tekst błędu |
 
 ## Verification
 
@@ -141,13 +150,34 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 - Liczba przypadków: policzyć linie `CASE ` (albo przypadki `Report`) w wyjściu każdej z komend wyżej na bazie i po zmianie -- expected: po ≥ przed.
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-42` -- raz, w tle, limit ≥ 45 min, czekać do końca w tej samej turze -- expected: `GATE PASS`; ścieżkę logu, linię `DOTNET` i nazwy czerwonych testów zapisać w planie (zasada logów briefu: pełne wyjście każdego pełnego biegu testów do `%TEMP%\mediastation-briefs\backlog-42-plan-test-<k>.log` albo ścieżka logu bramki).
 
+**Zapis komend (dev, ALDER; kod na commicie `c85447b2`, baza `3a52969e`; logi w `%TEMP%\mediastation-briefs\b42\`):**
+
+| Komenda | Wynik | Przypadki |
+|---|---|---|
+| nowe przypadki na bazie (stara logika trzech checków), `powershell` 5.1 i `pwsh` 7: `tools/check-dpad-verdict.ps1`, `tools/check-browserhost-e2e.ps1 -SelfTest`, `tools/check-native-tracer.ps1 -SelfTest` | czerwone na asercji, nie na składni: `CASE FAIL early-exit-split-file-missing`, `early-exit-split-file-parse-error`, `early-exit-map-wrong-excluded`, `early-exit-map-missing` (`0 STEP lines (expected 20)`, exit 1, komunikat `missing` / `parse errors in` / `map: ...` obecny); `CASE FAIL early exit: unknown phase`, `early exit: no phase selected` (`0 STEP lines (expected 7)`); `CASE FAIL early exit: a top-level exception` (`STEP lines []`, `Join-Path : Cannot find drive ... msnodrive`). Reguła `early-exit-step-lines` na tekstach bazy: E1 ×3 dla dpad, E2 `0 traps` dla e2e i native-tracer | dpad 126 + 4 czerwone; e2e 69 + 2; native-tracer 45 + 1 |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` i `pwsh -NoProfile -File tools/check-dpad-verdict.ps1` (po zmianie) | exit 0 w obu; 4 × `CASE PASS early-exit-*` | 130 (baza 126) |
+| `... tools/check-browserhost-e2e.ps1 -SelfTest` (5.1 i 7) | exit 0; 2 × `CASE PASS early exit: ...` | 71 (baza 69) |
+| `... tools/check-native-tracer.ps1 -SelfTest` (5.1 i 7) | exit 0; `CASE PASS early exit: a top-level exception` | 46 (baza 45) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (commit `c85447b2`) | exit 0, `All module cases passed.`, `early-exit-step-lines` i `early-exit-step-lines-rule` PASS (log `module.log`) | 396 (baza 394, z różnicy; baza nie była biegana osobno) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` oraz `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (`c85447b2`) | exit 0 w obu, `SELFTEST PASS (55 cases)` | 55 |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` (`c85447b2`; log `runall.log`) | exit 1, `SELFTESTS FAIL ... (3 failed runs)`: `check-netflix-dpad`, `check-browserhost-e2e`, `check-native-tracer` i pozostałe 23 checki PASS w 5.1 i 7. Czerwone: `live-run [5.1]`, `live-run [7]` (1 z 232 przypadków: `l5-dotnet-real-command-runs-under-mtp`, `no build: MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll; build the test projects first`) i `node --test` (`tools/l3-mutation.test.mjs:228`, `web/contracts/host/host-literals.json not found; run npm run contracts in web/`). Przyczyna poza kodem ticketu: świeży worktree bez zbudowanych projektów testowych i bez `npm run contracts`; krok bramki `dotnet-test` i kroki `web` je budują. Ani `tools/live-run*`, ani testy node nie są zmienione w tym tickecie. Nie uruchomiono dotnet ani npm (rozkaz GATE HOLD) | czerwone nie zmienia liczby przypadków dpad / e2e / tracer |
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` (dowód przyczyny) | exit 1, jedyny `CASE FAIL l5-dotnet-real-command-runs-under-mtp` z tym samym `no build` | 232 (1 czerwony) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-42` | **nie uruchomiona do końca**: bieg czekał na mutex `Local\MediaStation.Gate` od ok. 09:34 do 11:15 i nie uruchomił żadnego kroku (`GATE exit -1`, log `gate.log`: `waiting for Local\MediaStation.Gate: another gate run holds it`); zatrzymany przez Ticket Leada (GATE HOLD, 2026-12-22 11:33). Bez wpisu DW (could-not-run, nie czerwień). Zostaje: jeden bieg po "gates frei" | — |
+
+Zasada liczby przypadków: każdy self-test ma po zmianie więcej przypadków niż baza (dpad +4, e2e +2, native-tracer +1, moduł +2).
 **Live (not-applicable: live checks off):**
 - `tools/check-netflix-dpad.ps1 -Manual` z brakującym plikiem podziału na prawdziwym drzewie pod `tools/live-run.ps1` -- not-applicable, live checks off.
 - `tools/check-browserhost-e2e.ps1 -Manual -Phases bogus` pod `tools/live-run.ps1` -- skrypt biegu ocenia 7 kroków jako `fail`, nie `could-not-run no-step-line` -- not-applicable, live checks off.
 - `tools/check-native-tracer.ps1 -Manual` z wyjątkiem w przebiegu pod `tools/live-run.ps1` -- not-applicable, live checks off.
 
+## Earlier plan stage
+
+Etap planu (`ready-for-dev`, commit `23acef19`) zakończył się bez zmiany kodu; jego opis jest w `git log`.
+
 ## Auto Run Result
 
-status: in-progress
+Status: partial
 
-Etap planu `bmad-build-auto` (route `full`, pinned) zatrzymany po planowaniu, jak każe brief. Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), baza `3a52969e3f40ae99ac98534a05006a9ba992ea06`. Ten etap nie zmienił kodu i nie uruchomił testów; jedyna komenda poza odczytem to próba `trap`/`break` i `throw` w skrypcie tymczasowym (5.1 i 7: exit 1). Punkty żywe: not-applicable, live checks off.
+Powód statusu `partial`: gate on hold. Dev (ALDER, `B760 Pro RS/D4`; baza `3a52969e`, commit kodu `c85447b2`). Wszystkie zadania wykonane: trzy checki drukują `STEP <id> FAIL` na każdy krok przez `Write-UnfinishedSteps` (dpad: trzy jawne wywołania przed `exit 1`; e2e i native-tracer: jedna pułapka `trap` z `break`), kod wyjścia 1 i tekst komunikatu bez zmian; 7 nowych przypadków dziecka (czerwone na bazie na asercji, zielone po zmianie w 5.1 i 7), reguła AST `early-exit-step-lines` z `early-exit-step-lines-rule` (moduł `-NoDesktop` 396 przypadków, exit 0); `run-gates.ps1 -SelfTest` zielony w 5.1 i 7 (55). DW-451 zamknięty (`status: done 2026-12-22 (backlog-42)`). Punkty żywe: not-applicable, live checks off.
+
+Niedokończone: pełna bramka `tools/run-gates.ps1 -Ref backlog-42` nie została uruchomiona do końca (rozkaz GATE HOLD, bieg czekał tylko na mutex); `run-all-check-selftests.ps1` jest czerwone poza kodem ticketu (świeży worktree: brak build testów .NET i `npm run contracts`), do powtórzenia po bramce. Przegląd kodu (krok 4 `bmad-build-auto`) nie został uruchomiony: Ticket Lead zlecił handoff `partial` z powodem "gate on hold". `followup_review_recommended: false`; `deferred: []` (brak nowych wpisów DW; DW-431 poza ticketem).
