@@ -3,7 +3,7 @@ title: 'Klient account-read: lista dozwolonych poleceń CDP (DW-469, AD-19)'
 type: feature
 ticket: '2'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: 7728ebbda275bc14c65302e1ef68c9ea0c8d71e8
 route: full
 route_source: pinned
