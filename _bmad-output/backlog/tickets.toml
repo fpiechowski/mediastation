@@ -1,5 +1,5 @@
 # Backlog counter; standalone tickets here have no entries, except 25-38 (2026-12-01 to 2026-12-13, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 39
+next_id = 40
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -167,3 +167,16 @@ hitl = false
 refine = true
 risk = "low"
 references = [".github/workflows/ci.yml", ".github/workflows/release.yml", "tools/run-gates.ps1", "tests/MediaStation.Core.Tests/CiWorkflowTests.cs", "tests/MediaStation.Core.Tests/RunGatesScriptTests.cs", "tools/adr-release-tests-in-default-configuration.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-410, DW-416, DW-493", "_bmad-output/backlog/bug-bramka-ci-pada-na-strazniku-edge-version-i-nie-zostawia-logu-po-limicie-60-min.md"]
+
+# Bilet z DW-521 i decyzji Winstona w AD-22 (2026-12-22 (auto)): nowy powód `prepare-failed` przed `live_run = true`. Priorytet wysoki (Sofia, brief Initiative Leada initiative-headless-tests).
+
+[[entry]]
+id = 39
+type = "story"
+title = "Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dowód pozycji nazywa limit wywołania"
+description = "Priorytet wysoki (P1, 2026-12-22 (auto)): zmiana kodu przed `live_run = true` (AD-21, „Przełączenie `live_run`”). Źródło: DW-521 i AD-22 „Wyniki i powody skryptu biegu” (Winston, 2026-12-22 (auto)). Dziś każda porażka kroku 4 AD-21 (worktree, `git clean`, `npm ci`, `npm run contracts`, `npm run build:page`, `dotnet publish`, publish bez exe) daje każdej pozycji `could-not-run no-build`, którego Lead nie ponawia. Po zmianie porażka przygotowania drzewa biegu, także po limicie 30 min kroku, daje nowy powód skryptu `prepare-failed` (Lead ponawia jak `busy`); `no-build` zostaje tylko powodem linii `STEP` checku. Wywołanie zatrzymane limitem 30 min zostaje `could-not-run no-step-line`, a `evidence` pozycji nazywa limit. Bez żywego biegu; tekst AD-22 i `references/live-run.md` poza ticketem."
+verify = "Na bieżącej maszynie `dotnet build MediaStation.slnx`, potem `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w PowerShell 7 i 5.1, oba `SELFTEST PASS`; nowe przypadki (krok budowy z kodem różnym od 0, krok po limicie, publish bez exe, obcy folder drzewa: `prepare-failed`; linia `STEP ... COULD-NOT-RUN no-build` dalej `no-build`; limit wywołania w `evidence`) są czerwone na starej logice na asercji, nie na błędzie składni; mutacje `-BreakRule` reguły `prepare-failed` i dowodu limitu dają `CASE FAIL`; liczba przypadków nie spada; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`; DW-521 `done`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/live-run.ps1", "tools/live-run/report.ps1", "tools/live-run/start.ps1", ".agents/skills/fp-lead-core/references/live-run.md", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-21, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-521, DW-522"]

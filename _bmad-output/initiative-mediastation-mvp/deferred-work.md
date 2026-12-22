@@ -5033,7 +5033,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: medium
 reason: Tryb blokuje tylko `Input.*`, `Page.disable`, `Target.createTarget` i `Page.navigate` spoza listy. `Runtime.evaluate`, `Runtime.callFunctionOn`, `Page.reload` i `Page.navigateToHistoryEntry` przechodzą. Naruszenie widać dopiero po nawigacji; `fetch()` z `Runtime.evaluate` nie nawiguje, więc go nie widać. Dziś tryb nie ma odbiorcy; pierwszym będzie sonda nocna. Przed pierwszym użyciem w sondzie: lista dozwolonych poleceń albo zapis w AD-19 (decyzja Winstona, pytanie W4).
 owner: epic-nocna-sonda-dryfu
-status: open
+status: done 2026-12-22
+Update 2026-12-22 (auto), ticket 7.2 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte. `tools/cdp.mjs` ma stałą `ACCOUNT_READ_COMMANDS` (zamrożona, seed AD-19, 8 poleceń) i w `#check` odrzuca każdą metodę spoza niej błędem `AD-19: account-read sends only the commands of its list (<method>)` przed wysłaniem ramki, z `sessionId` i bez, przed bramą `Page.enable`. `Runtime.evaluate`, `Runtime.callFunctionOn`, `Page.reload`, `Page.navigateToHistoryEntry` i `fetch()` przez `Runtime.evaluate` nie dochodzą do gniazda; strażnik nawigacji zostaje drugą linią. Test L4: `tools/cdp.test.mjs` (tabela R6-a, R6-b, R6-d, R6-f; przypadek ujemny: bez linii listy 4 testy czerwone: R6-b, R6-d, R6-f i test bramy na stubie), commit kodu 5c4d7973f3cb499fc8d31b3adb87e1e6d08bc495. Kod `account-read` na prawdziwym Edge: `not-applicable` (live checks off).
 Update 2026-12-11 (auto), Winston (architektura po epic-kontrakt-strony-headless, W4), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-19 rozstrzyga pytanie W4: `account-read` dostaje listę dozwolonych poleceń w `tools/cdp.mjs` (seed: `Page.enable`, `Page.navigate` na adresy z listy, `Page.captureScreenshot`, `DOM.getDocument`, `DOM.getOuterHTML`, `DOMSnapshot.captureSnapshot`, `Browser.getVersion`, `Browser.close`); `Runtime.evaluate`, `Runtime.callFunctionOn`, `Page.reload` i `Page.navigateToHistoryEntry` są poza listą. Wykrycie nawigacji po fakcie zostaje jako druga linia. Część architektury jest zamknięta; zostaje kod i test L4 przed pierwszym użyciem w sondzie albo w pomiarze ekranów. Status i właściciel bez zmian.
 
 ### DW-470: `fetch-interceptor-live-lets-another-origin-through`: górna granica `otherMs -lt 1000` na zegarze ściany w każdym biegu bramki.
@@ -5554,6 +5555,7 @@ evidence: `Invoke-LiveRunPrepare` zmienia każdy błąd kroku przygotowania (`gi
 reason: rozdzielenie stanu maszyny od błędu skryptu to zmiana AD-22 (retro W2(c)); kod zmienia się po decyzji Winstona.
 owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open
+Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-39 (`_bmad-output/backlog/story-skrypt-biegu-porazka-przygotowania-drzewa-daje-prepare-failed.md`, MED-152), priorytet wysoki (P1), przed `live_run = true`. Powód: Winston rozstrzygnął w AD-22 („Porażka przygotowania drzewa biegu”, „Limit wywołania”): nowy powód skryptu `prepare-failed` z ponowieniem i limit wywołania w `evidence` pozycji; AD-21 („Przełączenie `live_run`”) stawia tę zmianę kodu przed `live_run = true`. Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany: zamknie go ticket backlog-39.
 
 ### DW-522: `excluded` zmienia każdy goły `FAIL` kroku, więc nowa regresja w wykluczonym kroku daje `excluded`
 origin: retro epic-zywy-bieg-raz-na-epike (D3), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5563,7 +5565,8 @@ severity: medium
 evidence: `ConvertTo-LiveRunExcluded` zmienia każdy goły `FAIL` kroku w `excluded`. Goły `FAIL` daje też `Write-UnfinishedSteps` dla kroku w toku i tekst zatrzymania bez wiersza w `Get-StopReason`. Check, który pada w wykluczonym kroku z nowego powodu, dalej daje `excluded DW-<n>`. Dziś mapa nie ma żadnego `excluded`, ale DW-503 dodaje je dla osk F5 i dpad 17.
 reason: reguła, który `FAIL` może być `excluded`, to zmiana AD-22 (retro W2(d)). Rozstrzygnąć przed pierwszym wpisem `excluded` (DW-503).
 owner: epic-zywy-bieg-raz-na-epike (przed DW-503)
-status: open
+status: done 2026-12-22
+Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty decyzją Winstona w AD-22 („który wynik staje się `excluded`”, 2026-12-22 (auto)): wykluczenie zostaje na cały krok, więc nowa przyczyna `FAIL` w wykluczonym kroku też daje `excluded`; fail z powodem, `could-not-run` i `not-applicable` zostają bez zmiany. Bez zmiany kodu. Warunki AD-22: wpis DW pola `excluded` jest otwarty i nazywa przyczynę; ticket, który zamyka wpis, usuwa pole w tym samym commicie. Węższe wykluczenie (podkrok, prefiks problemu) zostaje w DW-439 i DW-453. Blokada DW-503 („przed DW-503”) jest zdjęta: DW-503 może dodać pole `excluded` dla osk F5 i dpad 17 na tych warunkach.
 
 ### DW-523: Skrypt biegu, drobne: wyścig locka, `busy` bez przyczyny, lock trzymany przez czekanie na mutex, kotwica `$` w wyrażeniu `STEP`
 origin: retro epic-zywy-bieg-raz-na-epike (D4, D5, D6), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5594,6 +5597,7 @@ evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog
 status: open
+<<<<<<< HEAD
 
 ### DW-NEW-7.1-1: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
 origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5643,4 +5647,58 @@ severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
 owner: backlog
+||||||| 6c1f6e03
+=======
+Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
+
+### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
+origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (`$stepTable`, wiersz `selftests`, `LimitMinutes = 25`, :200; reguła limitu :188-190; `-StepTimeoutMinutes` :125-127, :163)
+source_spec: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-20, „Czas bramki”, punkt „limit `selftests`”)
+severity: medium
+evidence: reguła ticketu backlog-37: limit kroku to ok. 2 razy jego czas na runnerze, co najmniej 5 i najwyżej 30 min (`tools/run-gates.ps1:188-189`). Bieg `ci.yml` 49750872416 na `1b431986` (2026-12-16, `GATE PASS`): krok `selftests` trwał 1055,5 s, czyli 70 % limitu 1500 s (1,42 razy). Po tym commicie self-test skryptu żywego biegu urósł (tickety 6.17 i 6.24; 227 przypadków w planie 6.17, 232 w planie 6.24). Na ALDER krok `selftests` trwał 1214,7 s w 6.17 i 1053,1 s w 6.24. Bieg CI z całą epiką jeszcze nie był (`origin/master` jest 61 commitów za `master`, 2026-12-22).
+reason: wolny runner może zatrzymać zielony krok na limicie i dać `FAIL selftests` z `GATE FAIL` bez regresji. Reguła „ok. 2 razy” (ok. 35 min) nie mieści się w górnej granicy 30 min. Naprawa: najpierw DW-525 (ok. 300 s mniej). Gdy krok dalej trwa na runnerze ponad ok. połowę limitu: `LimitMinutes` kroku `selftests` do 30 min albo podział kroku na dwa (np. self-test skryptu biegu osobno). Limit ponad 30 min wymaga też wyższego `-StepTimeoutMinutes` (najwyżej 60 przy `timeout-minutes: 90`, AD-20). Verify: pierwszy bieg `ci.yml` po pushu `master` daje czas kroku `selftests` i jego stosunek do limitu.
+owner: backlog
+status: open
+Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
+
+### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
+origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (opis L5 w pomocy skryptu, ok. :52-58: „so no real `dotnet test`, no window and no desktop test runs”; przypadek `l5-dotnet-real-command-runs-under-mtp`, ok. :2960)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-alder-acceptance.md` (tabela przebiegu, wiersze self-testu bez buildu i po buildzie; P3; Q3)
+severity: low
+evidence: `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w worktree bez buildu: `SELFTEST FAIL: 1 of 232 cases`, kod 1; jedyny czerwony przypadek `l5-dotnet-real-command-runs-under-mtp` z tekstem `no build: MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll; build the test projects first (dotnet build MediaStation.slnx, or the gate step dotnet-test)`. Po `dotnet build MediaStation.slnx`: `SELFTEST PASS: 232 cases`, kod 0. Ticket 6.24 dodał ten przypadek: uruchamia prawdziwe `dotnet test --no-build` na filtrze bez testów. W bramce krok `dotnet-test` biegnie przed krokiem `selftests`, więc tam build już jest.
+reason: osoba albo sesja, która uruchamia sam `-SelfTest` (bez bramki), dostaje czerwień bez regresji. Opis `-SelfTest` w pomocy skryptu jest nieaktualny od 6.24 i nie nazywa tego warunku. Przypadek jest poprawny: bez buildu daje czerwień z powodem, nigdy `PASS`, więc pominięcie przypadku osłabiłoby self-test. Naprawa: opis w pomocy skryptu mówi, że jeden przypadek uruchamia prawdziwe `dotnet test --no-build` bez okien i wymaga `dotnet build MediaStation.slnx` przed `-SelfTest` (albo kroku `dotnet-test` bramki). Bez zmiany zachowania. Inny tekst o odmowie (komentarz `_bmad/custom/fp-lead-core.toml:24`) jest już zgodny z wyjściem skryptu (commit `bd5ffc89`, Process Lead), więc nie należy do tego wpisu.
+owner: backlog
+status: open
+
+### DW-528: `classifyPage` daje `ok` dla bramy profili na każdym kroku sondy
+origin: Dev 7.4 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, reguły 2 i 5 z Design Notes planu 7.4)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, „Ryzyko dla 7.5”; wiersz R6-C1: `profiles.html` daje `ok`)
+severity: medium
+evidence: brama profili (`profile-gate-screen`, `profile-selector`) jest stroną członka, więc `classifyPage({ url, html })` daje jej `ok` niezależnie od adresu. Kolejność kroków z `screens.json` stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate` albo Netflix odsyła `/search` lub `/title/<id>` na bramę, strona kroku `search` albo `title` dostaje `ok`, choć nie jest tym ekranem. Review pass 7.4 (Blind Hunter, Edge Case Hunter, Intent Alignment) zgłosił to trzykrotnie. Sygnatura `classifyPage({ url, html })` i wiersz R6-C1 są w planie 7.4, więc ten ticket tego nie zmienia.
+reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczyła. Naprawa w 7.5 (przechwytywanie), które zna oczekiwany ekran kroku: po każdym kroku porównuje ścieżkę i znaczniki strony z krokiem (brama poza krokiem `profiles` to `other` albo drift), albo ustawia krok `profiles` jako ostatni. Opcja w 7.4: rozszerzyć `classifyPage` o `expect` (nazwa ekranu kroku).
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-529: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
+origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, `LOGIN_PATH`, `LOGIN_FIELD_UIA`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 4; `## Independent review`)
+severity: medium
+evidence: `no-session` wymaga ścieżki `/login` albo `data-uia="field-userLoginId"`. Wylogowane wejście na `/browse` może trafić na stronę startową (`/`, `/pl/`, `/signup`) z polem e-mail innym niż `field-userLoginId`. Wtedy `classifyPage` daje `other`, a ocena 7.1 i 7.7 robi z tego `error`. Soczewki adversarial i edge-case zgłosiły to osobno. Repo nie ma zrzutu strony startowej, a żywe checki są wyłączone, więc znaczników tej strony nie da się dziś sprawdzić.
+reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żywy bieg sondy (7.5) zapisuje stronę po wylogowanym wejściu na `/browse`; potem `classifyPage` dostaje jej znacznik (ścieżka startowa bez znacznika członka albo pole rejestracji) jako `no-session`, z testem na tym zrzucie.
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-530: tekst limitu czytany z całej strony, z ukrytymi elementami
+origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, `pageText`, `ACCOUNT_IN_USE_PATTERN`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 3; `## Independent review`)
+severity: low
+evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
+reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+>>>>>>> master
 status: open

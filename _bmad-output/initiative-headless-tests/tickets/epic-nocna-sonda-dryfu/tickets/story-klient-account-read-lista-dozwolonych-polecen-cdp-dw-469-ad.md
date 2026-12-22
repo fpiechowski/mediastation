@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-137"
 remote: "nimbalyst://MED-137"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Klient account-read: lista dozwolonych poleceń CDP (DW-469, AD-19)

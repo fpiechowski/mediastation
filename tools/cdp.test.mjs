@@ -11,7 +11,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CDP_MODES, Cdp, SERVICE_EDGE_FLAGS, accountReadAllows, openServiceProfile, selectPageTarget, serviceEdgeArguments } from './cdp.mjs';
+import { ACCOUNT_READ_COMMANDS, CDP_MODES, Cdp, SERVICE_EDGE_FLAGS, accountReadAllows, openServiceProfile, selectPageTarget, serviceEdgeArguments } from './cdp.mjs';
 import { EXCLUDED_DIRS, EXCLUDED_FILES, copyServiceProfile, robocopyArguments } from './service-profile.mjs';
 
 const GATE = { patterns: [{ urlPattern: '*' }] };
@@ -685,10 +685,16 @@ test('account-read on a stub: nothing but Page.enable goes out before its answer
   const cdp = new Cdp(ws, 'account-read', READ);
   for (const [method, params] of [
     ['Page.navigate', { url: 'https://www.netflix.com/browse' }],
+    ['DOM.getDocument', {}],
+    ['Page.captureScreenshot', {}],
+    ['Browser.getVersion', {}],
+  ]) assert.throws(() => cdp.send(method, params), /AD-19: account-read sends nothing before its Page.enable/, method);
+  // The list comes before the gate (R6-d): a command outside it gets the reason of the list, also before the gate.
+  for (const [method, params] of [
     ['Runtime.evaluate', { expression: '1' }],
     ['Network.enable', {}],
     ['Page.getFrameTree', {}],
-  ]) assert.throws(() => cdp.send(method, params), /AD-19: account-read sends nothing before its Page.enable/, method);
+  ]) assert.throws(() => cdp.send(method, params), /AD-19: account-read sends only the commands of its list \(/, method);
   assert.equal(ws.sent.length, 0);
   const child = cdp.send('Page.enable', {}, { sessionId: 'S1' });
   assert.equal(cdp.gate, 'closed');
@@ -771,6 +777,81 @@ test('account-read on a stub: Page.navigate goes out only without a sessionId an
   assert.equal(cdp.violation, null);
 });
 
+// ── The list of commands of account-read (AD-19, W4; DW-469; ticket 7.2) ──
+
+test('ACCOUNT_READ_COMMANDS (R6-f): the seed of AD-19 in its order, frozen; no option of the client widens it', async () => {
+  assert.deepEqual([...ACCOUNT_READ_COMMANDS], ['Page.enable', 'Page.navigate', 'Page.captureScreenshot', 'DOM.getDocument', 'DOM.getOuterHTML', 'DOMSnapshot.captureSnapshot', 'Browser.getVersion', 'Browser.close']);
+  assert.ok(Object.isFrozen(ACCOUNT_READ_COMMANDS));
+  assert.throws(() => ACCOUNT_READ_COMMANDS.push('Runtime.evaluate'), TypeError);
+  assert.ok(!ACCOUNT_READ_COMMANDS.includes('Runtime.evaluate'));
+  // The list is no option: another key does not change it, and `commands` is not an option of the mode.
+  for (const extra of [{ commands: ['Runtime.evaluate'] }, { allowedCommands: ['Runtime.evaluate'] }]) {
+    const ws = fakeSocket();
+    const cdp = new Cdp(ws, 'account-read', { ...READ, ...extra });
+    const gate = cdp.send('Page.enable');
+    ws.emit({ id: ws.sent[0].id, result: {} });
+    await gate;
+    assert.throws(() => cdp.send('Runtime.evaluate', { expression: '1' }), /AD-19: account-read sends only the commands of its list \(Runtime.evaluate\)/);
+    assert.equal(ws.sent.length, 1);
+  }
+});
+
+test('account-read on a stub: a command outside the list is refused before the gate with the reason of the list, and no frame goes out (R6-d)', () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  for (const options of [undefined, { sessionId: 'S1' }]) {
+    assert.throws(() => cdp.send('Runtime.evaluate', { expression: '1' }, options), /^Error: AD-19: account-read sends only the commands of its list \(Runtime.evaluate\)$/);
+  }
+  assert.equal(ws.sent.length, 0);
+  assert.equal(cdp.gate, 'closed');
+});
+
+test('Cdp.open, account-read: each command of the list goes through after the gate; the server sees them in order (R6-a)', async () => {
+  await withServer(async (server) => {
+    const cdp = await Cdp.open(server.url, 'account-read', READ);
+    await cdp.send('Page.enable');
+    for (const [method, params] of [
+      ['Page.navigate', { url: 'https://www.netflix.com/browse' }],
+      ['Page.captureScreenshot', { format: 'png' }],
+      ['DOM.getDocument', {}],
+      ['DOM.getOuterHTML', { nodeId: 1 }],
+      ['DOMSnapshot.captureSnapshot', { computedStyles: [] }],
+      ['Browser.getVersion', {}],
+      ['Browser.close', {}],
+    ]) assert.deepEqual(await cdp.send(method, params), {}, method);
+    assert.deepEqual(server.methods(), ACCOUNT_READ_COMMANDS);
+    assert.equal(cdp.violation, null);
+    cdp.close();
+    await cdp.closed;
+  });
+});
+
+test('Cdp.open, account-read: a command outside the list never reaches the server, with and without a sessionId (R6-b); the frames and the violation stay as they were', async () => {
+  await withServer(async (server) => {
+    const cdp = await openRead(server);
+    await server.flush(cdp);
+    const before = server.methods().length;
+    assert.equal(before, 1);
+    const outside = [
+      'Runtime.evaluate', 'Runtime.callFunctionOn', 'Page.reload', 'Page.navigateToHistoryEntry', 'Fetch.enable', 'Input.dispatchMouseEvent', 'Target.setAutoAttach',
+      'Network.enable', 'DOM.querySelector', 'Page.getFrameTree', 'Fetch.disable', 'Target.attachToTarget', 'Foo.bar',
+    ];
+    for (const method of outside) {
+      for (const options of [undefined, { sessionId: 'S1' }]) {
+        // The reason is pinned: only `Input.*` keeps its older message; every other method is refused by the list.
+        const reason = method.startsWith('Input.') ? /AD-19: account-read sends no Input/ : /AD-19: account-read sends only the commands of its list \(/;
+        assert.throws(() => cdp.send(method, { expression: '1', url: 'https://www.netflix.com/browse' }, options), reason, `${method} ${JSON.stringify(options)}`);
+      }
+    }
+    await server.flush(cdp);
+    assert.equal(server.methods().length, before);
+    assert.equal(cdp.violation, null);
+    await assert.rejects(cdp.evaluate('1'), /AD-19: account-read sends only the commands of its list \(Runtime.evaluate\)/);
+    cdp.close();
+    await cdp.closed;
+  });
+});
+
 // A stub client of `account-read` past its gate.
 async function stubRead() {
   const ws = fakeSocket();
@@ -836,7 +917,7 @@ test('account-read guard on a stub: the record of an address without an origin h
 
 test('account-read guard on a stub: a navigatedWithinDocument before the main frame is known counts; the first violation stays; the calls in flight fail with its message', async () => {
   const { ws, cdp } = await stubRead();
-  const running = cdp.send('Runtime.evaluate', { expression: "location.href='https://evil.test/'" });
+  const running = cdp.send('DOM.getDocument');
   ws.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'ANY', url: 'https://evil.test/a' } });
   const first = cdp.violation;
   assert.equal(first.event, 'Page.navigatedWithinDocument');
@@ -844,7 +925,7 @@ test('account-read guard on a stub: a navigatedWithinDocument before the main fr
   ws.emit(frameNavigated({ id: 'MAIN', url: 'https://other.test/' }));
   ws.emit({ method: 'Page.windowOpen', params: { url: 'https://third.test/' } });
   assert.equal(cdp.violation, first);
-  assert.deepEqual(ws.sent.map((frame) => frame.method), ['Runtime.evaluate', 'Browser.close']);
+  assert.deepEqual(ws.sent.map((frame) => frame.method), ['DOM.getDocument', 'Browser.close']);
   assert.equal(cdp.pending.size, 1);
 });
 
@@ -910,31 +991,32 @@ test('Cdp.open, account-read: an address of the list goes through; nothing is se
   });
 });
 
-test('Cdp.open, account-read: location.href outside the list closes the browser; Browser.close reaches the server, the socket closes, send is refused', async () => {
+test('Cdp.open, account-read: a navigation of the page outside the list (a redirect or a script after DOM.getDocument) closes the browser; Browser.close reaches the server, the socket closes, send is refused', async () => {
   await withServer(async (server) => {
-    server.onCommand('Runtime.evaluate', () => server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' })));
+    // The page navigates by itself: a command of the list is only the moment at which the event comes.
+    server.onCommand('DOM.getDocument', () => server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' })));
     const cdp = await openRead(server);
     server.emit(frameNavigated(MAIN));
-    await cdp.send('Runtime.evaluate', { expression: "location.href='https://evil.test/'" });
+    await cdp.send('DOM.getDocument');
     await cdp.closed;
     assert.equal(cdp.violation.result, 'error');
     assert.equal(cdp.violation.event, 'Page.frameNavigated');
     assert.equal(cdp.violation.url, 'https://evil.test/');
-    assert.deepEqual(server.methods(), ['Page.enable', 'Runtime.evaluate', 'Browser.close']);
+    assert.deepEqual(server.methods(), ['Page.enable', 'DOM.getDocument', 'Browser.close']);
     assert.throws(() => cdp.send('Page.navigate', { url: 'about:blank' }), /AD-19: account-read left its allowed paths/);
     await until(() => server.open === 0, 'the server sees the socket close');
   });
 });
 
-test('Cdp.open, account-read: history.pushState outside the list (navigatedWithinDocument of the main frame) closes the browser', async () => {
+test('Cdp.open, account-read: a pushState of the page outside the list (navigatedWithinDocument of the main frame) closes the browser', async () => {
   await withServer(async (server) => {
-    server.onCommand('Runtime.evaluate', () => server.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/watch/1' } }));
+    server.onCommand('DOM.getOuterHTML', () => server.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/watch/1' } }));
     const cdp = await openRead(server);
     server.emit(frameNavigated(MAIN));
-    await cdp.send('Runtime.evaluate', { expression: "history.pushState({}, '', '/watch/1')" });
+    await cdp.send('DOM.getOuterHTML', { nodeId: 1 });
     await cdp.closed;
     assert.equal(cdp.violation.event, 'Page.navigatedWithinDocument');
-    assert.deepEqual(server.methods(), ['Page.enable', 'Runtime.evaluate', 'Browser.close']);
+    assert.deepEqual(server.methods(), ['Page.enable', 'DOM.getOuterHTML', 'Browser.close']);
   });
 });
 
@@ -958,8 +1040,8 @@ test('Cdp.open, account-read: a call in flight when the page leaves the list is 
   await withServer(async (server) => {
     const cdp = await openRead(server);
     server.emit(frameNavigated(MAIN));
-    const release = server.hold('Runtime.evaluate');
-    const running = cdp.send('Runtime.evaluate', { expression: 'wait()' });
+    const release = server.hold('DOM.getOuterHTML');
+    const running = cdp.send('DOM.getOuterHTML', { nodeId: 1 });
     await server.flush(cdp);
     server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
     await assert.rejects(running, /AD-19: account-read left its allowed paths: Page.frameNavigated https:\/\/evil.test\//);
