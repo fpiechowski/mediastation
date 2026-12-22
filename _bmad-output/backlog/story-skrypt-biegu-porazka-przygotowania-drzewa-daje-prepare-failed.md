@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-152"
 remote: "nimbalyst://MED-152"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dowód pozycji nazywa limit wywołania
