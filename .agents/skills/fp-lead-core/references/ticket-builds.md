@@ -33,6 +33,8 @@ No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many a
 - Do not launch another Ticket Lead while 2 or more gates wait for the mutex.
 - Do not run a test run beside a gate: it caused a DW-494 flake in 7.3.
 
+**Self-tests in a fresh worktree** (backlog-48, 2026-12-23): before `tools/run-all-check-selftests.ps1` in a fresh worktree, run `npm ci` and `npm run contracts` in `web/`, and `dotnet build MediaStation.slnx`; without them the self-tests fail on missing files, not on your code. Run the self-tests when no gate holds the mutex `Local\MediaStation.Gate`, as with any test run (see "The gate queue").
+
 ## The program queue
 
 The Program Lead decides which ticket of the program starts next (`fp-program-lead`, `references/program-queue.md`; the user's decision, 2026-12-06). This section holds only while you have a `Program queue: <path>` line (`{core}/SKILL.md`, "The program queue") and that file exists without `status: closed`. Otherwise take your rows in `next` order, as your Lead's skill says.
