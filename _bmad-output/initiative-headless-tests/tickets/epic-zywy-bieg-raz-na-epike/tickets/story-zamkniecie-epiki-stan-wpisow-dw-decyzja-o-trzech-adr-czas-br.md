@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-133"
 remote: "nimbalyst://MED-133"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Zamknięcie epiki: stan wpisów DW, decyzja o trzech ADR, czas bramki i zebranie odroczeń

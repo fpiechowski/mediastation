@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: stan wpisów DW, decyzja o trzech ADR, czas bramki i 
 type: chore
 ticket: '21'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: 'fba6994f84a2efbf76b75cea75d962ab77a2ffc2'
 route: full
 route_source: pinned
