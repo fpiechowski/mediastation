@@ -5373,6 +5373,7 @@ evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core
 reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
 owner: backlog
 status: open
+Update 2026-12-22 (auto), Review 7.3 (independent review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` bramki `-Ref 7.3-review-2` (log `%TEMP%\mediastation-briefs\7.3-review-gate.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.4961743`, `DOTNET passed=6440 failed=1 skipped=0`. Przyczyna: obciążenie ALDER, w tym samym czasie biegły bramki `backlog-39` i `backlog-40`; gałąź 7.3 nie zmienia kodu C# (`git diff --stat afd32233 -- src tests` puste). Bramka biegnie jeszcze raz na tym samym kodzie.
 
 ### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
