@@ -3,7 +3,7 @@ title: 'Plan ekranów sondy z screens.json (probe: true) i klasyfikacja strony: 
 type: feature
 ticket: '4'
 created: '2026-12-22'
-status: in-progress
+status: built
 baseline_revision: '3e23ab4e892aae90aab079176e7b26968bf700f8'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
@@ -92,11 +92,11 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/drift-probe-screens.mjs` -- nowy moduł: `SCREENS_JSON` (ścieżka repo), `ROUTES` (tabela niżej), `SEARCH_QUERY = '1'`, `ACCOUNT_IN_USE_PATTERN`, `buildProbePlan(entries, { routes } = {})`, `loadProbePlan(path = SCREENS_JSON)`, `cardIdFromBrowse(html)`, `resolveStepUrl(step, { origin, browseHtml })`, `pageText(html)`, `classifyPage({ url, html })` -- czyste funkcje dla 7.5 i 7.7; zasady w Design Notes.
-- [ ] `tools/drift-probe-screens.d.mts` -- typy eksportów, jak `tools/cdp.d.mts` -- moduł `.mjs` jest importowany z TypeScript (jak `cdp.mjs` w `web/page/edge/harness.ts`).
-- [ ] `tools/fixtures/drift-probe-account-in-use.synthetic.html` -- minimalna strona syntetyczna (komentarz nagłówka: syntetyczna, bez zrzutu, data) z tekstem „Twoje konto jest używane na innym urządzeniu.” w `.error-page`, bez `nav-home` -- brak fixture'u „konto w użyciu” w repo.
-- [ ] `tools/drift-probe-screens.test.mjs` -- testy wierszy macierzy R4-P1…R4-P6 i R6-C1…R6-C7; kopie `screens.json` i zmienione HTML tylko w `mkdtempSync` i w pamięci -- verify (1) i (2) ticketu, przypadki ujemne epiki.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` -- w `## Implementation Notes` zapisać wynik `loadProbePlan()` na repo (kroki, `dropped`, `allowedPaths`) i potwierdzić tabelę tras z Design Notes -- verify (3).
+- [x] `tools/drift-probe-screens.mjs` -- nowy moduł: `SCREENS_JSON` (ścieżka repo), `ROUTES` (tabela niżej), `SEARCH_QUERY = '1'`, `ACCOUNT_IN_USE_PATTERN`, `buildProbePlan(entries, { routes } = {})`, `loadProbePlan(path = SCREENS_JSON)`, `cardIdFromBrowse(html)`, `resolveStepUrl(step, { origin, browseHtml })`, `pageText(html)`, `classifyPage({ url, html })` -- czyste funkcje dla 7.5 i 7.7; zasady w Design Notes.
+- [x] `tools/drift-probe-screens.d.mts` -- typy eksportów, jak `tools/cdp.d.mts` -- moduł `.mjs` jest importowany z TypeScript (jak `cdp.mjs` w `web/page/edge/harness.ts`).
+- [x] `tools/fixtures/drift-probe-account-in-use.synthetic.html` -- minimalna strona syntetyczna (komentarz nagłówka: syntetyczna, bez zrzutu, data) z tekstem „Twoje konto jest używane na innym urządzeniu.” w `.error-page`, bez `nav-home` -- brak fixture'u „konto w użyciu” w repo.
+- [x] `tools/drift-probe-screens.test.mjs` -- testy wierszy macierzy R4-P1…R4-P6 i R6-C1…R6-C7; kopie `screens.json` i zmienione HTML tylko w `mkdtempSync` i w pamięci -- verify (1) i (2) ticketu, przypadki ujemne epiki.
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` -- w `## Implementation Notes` zapisać wynik `loadProbePlan()` na repo (kroki, `dropped`, `allowedPaths`) i potwierdzić tabelę tras z Design Notes -- verify (3).
 
 **Acceptance Criteria:**
 - R4: WHEN `loadProbePlan()` czyta `screens.json` repo, the module shall zwrócić 5 kroków w kolejności pliku, pusty `dropped` i `allowedPaths` bez pozycji zaczynającej się od `/watch`.
@@ -218,14 +218,46 @@ Ryzyko dla 7.5 (nie zmienia tego planu): kolejność z pliku stawia `/ProfilesGa
 - `git status --short` po testach -- expected: tylko pliki tego ticketu.
 - `tools/run-gates.ps1` w tle, limit czasu ≥ 45 min, cały log do pliku z briefu dev -- expected: `GATE PASS`, `MAP ... gap=<n>` bez wzrostu `gap`, w `inventory\node.jsonl` wiersze `tools/drift-probe-screens.test.mjs#…` z `PASS`. Bramka biegnie `dotnet test --filter "Category!=Desktop"` i `check-checks-module.ps1 -NoDesktop`.
 
-**Live (not-applicable: live checks off):**
-- Na kopii zalogowanego profilu `https://www.netflix.com/ProfilesGate` pokazuje bramę profili, a `classifyPage` daje `ok`.
-- Na koncie `https://www.netflix.com/search?q=1`, `/title/<id>` i `/browse?jbv=<id>` z `<id>` z żywego `/browse` dają strony, które `classifyPage` ocenia `ok`.
-- Prawdziwy komunikat „konto w użyciu” (polski i angielski) pasuje do `ACCOUNT_IN_USE_PATTERN` albo `LIMIT_PATTERN` i daje powód `limit`.
-- Żywa strona logowania daje `no-session`.
+**Live (not-applicable: live checks off):** każda pozycja niżej to `not-applicable`, powód `live checks off`.
+- Na kopii zalogowanego profilu `https://www.netflix.com/ProfilesGate` pokazuje bramę profili, a `classifyPage` daje `ok`. — not-applicable, live checks off
+- Na koncie `https://www.netflix.com/search?q=1`, `/title/<id>` i `/browse?jbv=<id>` z `<id>` z żywego `/browse` dają strony, które `classifyPage` ocenia `ok`. — not-applicable, live checks off
+- Prawdziwy komunikat „konto w użyciu” (polski i angielski) pasuje do `ACCOUNT_IN_USE_PATTERN` albo `LIMIT_PATTERN` i daje powód `limit`. — not-applicable, live checks off
+- Żywa strona logowania daje `no-session`. — not-applicable, live checks off
+
+**Record (etap dev, ran on ALDER, board `B760 Pro RS/D4`):**
+
+| Polecenie | Kod wyjścia | Commit | Czas |
+|---|---|---|---|
+| `node --test tools/drift-probe-screens.test.mjs` (log `%TEMP%\mediastation-briefs\7.4-dev-test-1.log`): 23 testy, 23 pass, 0 fail, 0 skip, 0 todo; czerwonych testów brak | 0 | `91054fc6bb5792e152ff43fd542a720196cc1821` (kod i testy po review) | < 1 s |
+| `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-screens.d.mts` | 0 | `cd94f7a034e4319e9463960bca2f01299156cd46` | < 10 s |
+| `tools/run-gates.ps1` (w tle; log `%TEMP%\gate-7.4-dev.log`): `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`, `RUNNER node passed=202 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; krok `selftests` PASS (1096,3 s) | 0 | `cd94f7a034e4319e9463960bca2f01299156cd46` | 3049 s od startu do końca, razem z czekaniem na mutex bramki (inny bieg bramki trzymał go; kroki własne zakończyły się PASS, `dotnet-test` 147,0 s) |
+| `git status --short` po bramce | 0 | `cd94f7a034e4319e9463960bca2f01299156cd46` | czysto: bez zmian poza plikami ticketu |
+
+Uwagi do rekordu:
+- Pierwszy start bramki (przed poprawkami z review) zatrzymałem, zanim wziął mutex; zielony jest drugi bieg, na kodzie po review.
+- `gap` bez wzrostu: `MAP ... gap=0`. Nowy plik `tools/drift-probe-screens.test.mjs` trafia do kroku `selftests` przez glob `tools/*.test.mjs`; wiersze `inventory\node.jsonl` tego biegu nie dały się odczytać (katalog dziennika bramki jest tymczasowy i znika po biegu), więc dowodem jest `RUNNER node passed=202 failed=0 skipped=0` i `PASS selftests`. To nie jest odczyt wierszy `tools/drift-probe-screens.test.mjs#…`.
+- Żadnego testu z `Category=Desktop`, żadnego żywego checku, aplikacji ani Edge z oknem w tym etapie.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan (`bmad-build-auto`, `7.4 full. Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `3e23ab4e892aae90aab079176e7b26968bf700f8`. Route `full` (pinned), risk `medium` (z ticketu; badanie nie podniosło). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem. Bez zmian kodu i bez testów w tym etapie. Decyzje (auto) z 2026-12-22: żaden ekran `probe: true` nie wypada (tabela tras w Design Notes), `account-in-use` z powodem `limit`, `SEARCH_QUERY = '1'`, `ACCOUNT_IN_USE_PATTERN` i fixture syntetyczny, tekst limitu liczony tylko poza stroną członka albo przy znaczniku błędu.
+Etap dev (`bmad-build-auto`, route `full`, bez podagenta), ran on ALDER (board `B760 Pro RS/D4`), baza `3e23ab4e892aae90aab079176e7b26968bf700f8`.
+
+**Zmiana:** nowy moduł `tools/drift-probe-screens.mjs` z czystymi funkcjami dla 7.5 i 7.7: `buildProbePlan`, `loadProbePlan` (plan kroków z wpisów `probe: true`, trasa adresem, `allowedPaths`, odmowa `/watch`), `cardIdFromBrowse`, `resolveStepUrl`, `pageText` i `classifyPage` (`ok`, `limit`, `account-in-use`, `no-session`, `other`, z powodem AD-22). Plan repo: 5 kroków (`browse`, `modal`, `profiles`, `search`, `title`), `dropped` pusty, `allowedPaths` `['/browse', '/ProfilesGate', '/search', '/title/*']`.
+
+**Pliki:**
+- `tools/drift-probe-screens.mjs`: moduł.
+- `tools/drift-probe-screens.d.mts`: typy eksportów.
+- `tools/drift-probe-screens.test.mjs`: 23 testy (R4-P1…R4-P6, R6-C1…R6-C7 i przypadki brzegowe).
+- `tools/fixtures/drift-probe-account-in-use.synthetic.html`: fixture syntetyczny „konto w użyciu”.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-7.4-1`.
+- ten plan (Implementation Notes, Review Triage Log, Verification).
+
+**Review (4 soczewki, 30 uwag):** high 0, medium 9, low 15, false 3, maybe-false 3. Patche (7 grup): znaczniki szukane po usunięciu komentarzy, `script`, `style`, `noscript`; wzorzec tagu w `pageText` z cudzysłowami; `cardIdFromBrowse` czyta `&amp;jbv=` i odrzuca `jbv=12abc`; testy dla strony członka ze znacznikiem błędu (trzy klasy), dla znacznika `<a>` `nav-home`, dla widocznego tekstu limitu na stronie członka (R6-C7) i dla adresu, którego `URL` nie parsuje. Odroczone: 1 (`medium`), `DW-NEW-7.4-1`: brama profili daje `ok` na każdym kroku; naprawa w 7.5. Odrzucone: 15 uwag z zapisanym powodem w `## Review Triage Log`.
+
+**Follow-up review recommendation:** `true`. Patch objął 4 wpisy o poziomie `medium` (znaczniki w oczyszczonym HTML, `&amp;jbv`, test strony członka z błędem, test R6-C7). Nienaprawdzone ryzyko: oczyszczanie komentarzy i skryptów regułami tekstowymi i odczyt `&amp;` są sprawdzone tylko na fixture'ach i małych przykładach, nie na serializacji prawdziwego DOM Netflixa (żywe checki wyłączone). `high` patchy: 0.
+
+**Weryfikacja:** zob. `## Verification`, Record: testy węzła 23/23, `tsc --strict` 0, `GATE PASS`, `MAP ... gap=0`.
+
+**Ryzyka resztkowe:** `ACCOUNT_IN_USE_PATTERN` ma tylko fixture syntetyczny, więc pierwszy żywy bieg sprawdza prawdziwy komunikat. `classifyPage` daje bramie profili `ok` (`DW-NEW-7.4-1`). Linia dla wpisu 5 (`tickets.py note`) nie zapisała się (`store is nimbalyst`): idzie pod `Open` w handoffie.
