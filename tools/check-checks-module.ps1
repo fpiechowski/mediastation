@@ -850,18 +850,16 @@ function Invoke-DesktopCases {    # The cases of $desktopCases (ticket 6.14, AD-
 
     # Ticket backlog-43 (DW-515): the real low-level hook of the live run (New-LiveRunInputHookWatch of tools/live-run/idle.ps1, started and stopped as the live run does) sees what SendInput and SetCursorPos
     # inject. Each case has its own hook session and its own CASE line; an exception of a session (the hook does not start, the type does not compile) is the FAIL of that case with the text of the exception.
-    # The cursor goes back to its place after each session (after Stop, so the hook does not record that move). SetCursorPos is the last case: when its move has no injected flag, the hook of the live run
+    # The first case moves the cursor 4 px and back and does not set it with SetCursorPos, so a SetCursorPos without the injected flag cannot end the call before its CASE line. The second case sets the cursor back to its place after Stop (so the hook does not record that move). SetCursorPos is the last case: when its move has no injected flag, the hook of the live run
     # stops the call of L5 at the first real `mouse` event, and every other line CASE is printed by then. The wait for the events is at most 2000 ms, polled by Peek every 50 ms.
     $hookWatch = New-LiveRunInputHookWatch
     $sendInputOk = $false
     $sendInputDetail = ''
-    $sendInputOrigin = $null
     try {
         $sendInjector = Get-InputInjectorType
-        $sendInputOrigin = $sendInjector::GetCursor()
         & $hookWatch.Start 'input-hook-sendinput-injected'
         try {
-            # F24 (0x87) has no key on a keyboard, so no application reacts to it; the mouse moves 4 px and back (a relative move of 1 px can round to no move at all with pointer acceleration).
+            # F24 (0x87) is a key that a keyboard rarely has, so an application rarely reacts to it (a tool that remaps keys may); the mouse moves 4 px and back (a relative move of 1 px can round to no move at all with pointer acceleration).
             $sendResults = @($sendInjector::KeyDown(0x87), $sendInjector::KeyUp(0x87), $sendInjector::MouseMove(4, 0), $sendInjector::MouseMove(-4, 0))
             for ($sendWaited = 0; $sendWaited -lt 2000; $sendWaited += 50) {
                 $sendSeen = @(& $hookWatch.Peek 'input-hook-sendinput-injected')
@@ -878,7 +876,6 @@ function Invoke-DesktopCases {    # The cases of $desktopCases (ticket 6.14, AD-
         $sendInputDetail = "keyboard events=$($sendKeyboard.Count) mouse events=$($sendMouse.Count) not injected=$($sendNotInjected.Count) events [$sendFlags] SendInput accepted [$($sendResults -join ',')] size of INPUT $($sendInjector::InputSize)"
     }
     catch { $sendInputDetail = 'exception: ' + $_.Exception.Message }
-    finally { if ($null -ne $sendInputOrigin) { try { [void]$sendInjector::SetCursor($sendInputOrigin[0], $sendInputOrigin[1]) } catch { $sendInputDetail += ' (the cursor could not go back)' } } }
     Report -Name 'input-hook-sendinput-injected' -Ok $sendInputOk -Detail $sendInputDetail
 
     $cursorOk = $false
@@ -2414,13 +2411,16 @@ try {
     # Not Invoke-DesktopCases: the type compiles in this edition (C# 5 in Windows PowerShell 5.1), the size of INPUT is the one of this process, and the hook of the live run is there to call. It calls no SendInput, no SetCursorPos
     # and no Start of the hook: those three run only in the two desktop cases.
     $injectorProblems = New-Object System.Collections.Generic.List[string]
-    $injectorType = Get-InputInjectorType
-    $injectorMethods = @($injectorType.GetMethods() | ForEach-Object { $_.Name })
-    foreach ($injectorMethod in @('KeyDown', 'KeyUp', 'MouseMove', 'SetCursor', 'GetCursor')) { if ($injectorMethods -cnotcontains $injectorMethod) { $injectorProblems.Add("the injector type has no $injectorMethod") } }
-    $wantedInputSize = $(if ([IntPtr]::Size -eq 8) { 40 } else { 28 })
-    if ($injectorType::InputSize -ne $wantedInputSize) { $injectorProblems.Add("the size of INPUT is $($injectorType::InputSize), expected $wantedInputSize") }
-    foreach ($hookCommand in @('New-LiveRunInputHookWatch', 'Get-LiveRunInputHookType')) { if ($null -eq (Get-Command -Name $hookCommand -CommandType Function -ErrorAction SilentlyContinue)) { $injectorProblems.Add("$hookCommand is not defined") } }
-    if ($null -eq (Get-LiveRunInputHookType)) { $injectorProblems.Add('the type of the hook did not compile') }
+    try {
+        $injectorType = Get-InputInjectorType
+        $injectorMethods = @($injectorType.GetMethods() | ForEach-Object { $_.Name })
+        foreach ($injectorMethod in @('KeyDown', 'KeyUp', 'MouseMove', 'SetCursor', 'GetCursor')) { if ($injectorMethods -cnotcontains $injectorMethod) { $injectorProblems.Add("the injector type has no $injectorMethod") } }
+        $wantedInputSize = $(if ([IntPtr]::Size -eq 8) { 40 } else { 28 })
+        if ($injectorType::InputSize -ne $wantedInputSize) { $injectorProblems.Add("the size of INPUT is $($injectorType::InputSize), expected $wantedInputSize") }
+        foreach ($hookCommand in @('New-LiveRunInputHookWatch', 'Get-LiveRunInputHookType')) { if ($null -eq (Get-Command -Name $hookCommand -CommandType Function -ErrorAction SilentlyContinue)) { $injectorProblems.Add("$hookCommand is not defined") } }
+        if ($null -eq (Get-LiveRunInputHookType)) { $injectorProblems.Add('the type of the hook did not compile') }
+    }
+    catch { $injectorProblems.Add('exception: ' + $_.Exception.Message) }
     Report -Name 'input-injector-type-compiles' -Ok ($injectorProblems.Count -eq 0) -Detail ($injectorProblems -join '; ')
 
     # --- Get-MoonlightClientPath (ticket 10.3). ---

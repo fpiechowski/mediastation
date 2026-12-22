@@ -1482,7 +1482,8 @@ function Invoke-ProcessCases {
             $source = [string]$script:LiveRunHookSource
             $reads = [regex]::Matches($source, 'ReadInt32\(').Count
             if ($reads -ne 2) { $p.Add("the hook source calls ReadInt32 $reads times, expected 2 (one per flags field)") }
-            foreach ($call in @('Marshal.ReadInt32(lParam, KeyboardFlagsOffset)', 'Marshal.ReadInt32(lParam, MouseFlagsOffset)')) {
+            # Each handler reads its own field: a swap of the two constants (the keyboard reading the mouse offset) would keep both texts in the source, so the whole call of each handler is looked for.
+            foreach ($call in @('Record("keyboard", (uint)Marshal.ReadInt32(lParam, KeyboardFlagsOffset))', 'Record("mouse", (uint)Marshal.ReadInt32(lParam, MouseFlagsOffset))')) {
                 if (-not $source.Contains($call)) { $p.Add("the hook source has no [$call]") }
             }
             $p.ToArray()
