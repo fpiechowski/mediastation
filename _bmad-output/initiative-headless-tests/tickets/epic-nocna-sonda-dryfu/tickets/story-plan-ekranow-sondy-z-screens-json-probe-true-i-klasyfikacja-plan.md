@@ -24,6 +24,13 @@ deferred:
     location: >-
       tools/drift-probe-screens.mjs (classifyPage)
     severity: medium
+  - summary: >-
+      DW-NEW-7.4-2: wylogowana sesja przekierowana na stronę startową daje other, nie no-session.
+    evidence: |-
+      no-session wymaga ścieżki /login albo pola field-userLoginId. Wylogowane wejście na /browse może trafić na stronę startową z innym polem e-mail, wtedy classifyPage daje other, a ocena robi z tego error. Repo nie ma zrzutu tej strony. Naprawa w 7.5 po pierwszym żywym biegu.
+    location: >-
+      tools/drift-probe-screens.mjs (classifyPage, LOGIN_PATH, LOGIN_FIELD_UIA)
+    severity: medium
 ---
 
 <intent-contract>
