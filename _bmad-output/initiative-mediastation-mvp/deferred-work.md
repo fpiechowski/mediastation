@@ -5689,7 +5689,8 @@ severity: medium
 evidence: brama profili (`profile-gate-screen`, `profile-selector`) jest stroną członka, więc `classifyPage({ url, html })` daje jej `ok` niezależnie od adresu. Kolejność kroków z `screens.json` stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate` albo Netflix odsyła `/search` lub `/title/<id>` na bramę, strona kroku `search` albo `title` dostaje `ok`, choć nie jest tym ekranem. Review pass 7.4 (Blind Hunter, Edge Case Hunter, Intent Alignment) zgłosił to trzykrotnie. Sygnatura `classifyPage({ url, html })` i wiersz R6-C1 są w planie 7.4, więc ten ticket tego nie zmienia.
 reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczyła. Naprawa w 7.5 (przechwytywanie), które zna oczekiwany ekran kroku: po każdym kroku porównuje ścieżkę i znaczniki strony z krokiem (brama poza krokiem `profiles` to `other` albo drift), albo ustawia krok `profiles` jako ostatni. Opcja w 7.4: rozszerzyć `classifyPage` o `expect` (nazwa ekranu kroku).
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
-status: open
+status: done 2026-12-22
+resolution: ticket 7.5 (auto) naprawił to bez zmiany `classifyPage`: `tools/drift-probe-capture.mjs` ustawia krok `profiles` jako ostatni (`captureOrder`) i po każdym kroku sprawdza stronę względem kroku (`stepVerdict` z nowym eksportem `screenMarkers` z `tools/drift-probe-screens.mjs`). Krok `profiles` wymaga bramy, każdy inny krok wymaga strony członka bez bramy; inaczej `error unexpected-screen`, a strona jest zapisana jako `unexpected-<plik>`. Test: `tools/drift-probe-capture.test.mjs`, wiersz R6-K8.
 
 ### DW-529: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5698,8 +5699,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: `no-session` wymaga ścieżki `/login` albo `data-uia="field-userLoginId"`. Wylogowane wejście na `/browse` może trafić na stronę startową (`/`, `/pl/`, `/signup`) z polem e-mail innym niż `field-userLoginId`. Wtedy `classifyPage` daje `other`, a ocena 7.1 i 7.7 robi z tego `error`. Soczewki adversarial i edge-case zgłosiły to osobno. Repo nie ma zrzutu strony startowej, a żywe checki są wyłączone, więc znaczników tej strony nie da się dziś sprawdzić.
 reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żywy bieg sondy (7.5) zapisuje stronę po wylogowanym wejściu na `/browse`; potem `classifyPage` dostaje jej znacznik (ścieżka startowa bez znacznika członka albo pole rejestracji) jako `no-session`, z testem na tym zrzucie.
-owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
+Update 2026-12-22 (auto), 7.5: narzędzie `tools/drift-probe-capture.mjs` zapisuje stronę, która zatrzymała bieg (`could-not-run`), jako `stop-<plik>` w `%LOCALAPPDATA%\MediaStation\drift-probe\<stamp>\raw\`, a stronę, która nie jest oczekiwanym ekranem, jako `unexpected-<plik>`. Strona startowa po wylogowaniu leży poza listą dozwolonych ścieżek, więc przejście na nią kończy bieg jako `error left-allowed-paths` bez zapisu strony; przejście na `/login` (także z prefiksem języka) daje `could-not-run no-session`. Znacznik strony startowej ustala pierwszy żywy bieg.
 
 ### DW-530: tekst limitu czytany z całej strony, z ukrytymi elementami
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5708,8 +5710,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
-owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
+Update 2026-12-22 (auto), 7.5: narzędzie czyta `outerHTML` węzła `HTML` (nie `innerText`) i zapisuje surową stronę, także tę, która zatrzymała bieg (`stop-<plik>`, `unexpected-<plik>`), poza repo. Na tych plikach pierwszy żywy bieg sprawdzi, czy ukryte elementy z tekstem limitu istnieją.
 
 ### DW-536: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
 origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

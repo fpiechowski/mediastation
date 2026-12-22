@@ -3,13 +3,13 @@ title: 'Przechwytywanie ekranów sondy na kopii profilu: tylko odczyt, could-not
 type: feature
 ticket: '5'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-review
 baseline_revision: '4b13ea954e25b0dc2dd12511a4eccb0830882034'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false

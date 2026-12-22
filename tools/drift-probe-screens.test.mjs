@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accountReadAllows } from './cdp.mjs';
-import { ACCOUNT_IN_USE_PATTERN, ROUTES, SCREENS_JSON, buildProbePlan, cardIdFromBrowse, classifyPage, loadProbePlan, pageText, resolveStepUrl } from './drift-probe-screens.mjs';
+import { ACCOUNT_IN_USE_PATTERN, ROUTES, SCREENS_JSON, buildProbePlan, cardIdFromBrowse, classifyPage, loadProbePlan, pageText, resolveStepUrl, screenMarkers } from './drift-probe-screens.mjs';
 import { LIMIT_PATTERN } from './netflix-probe-common.mjs';
 
 const FIXTURES = dirname(SCREENS_JSON);
@@ -254,4 +254,21 @@ test('pageText drops comments, scripts, styles and tags, decodes the basic entit
   assert.equal(pageText(html), 'A & B CD e &unknown;');
   assert.equal(LIMIT_PATTERN.test(pageText(html)), false);
   assert.equal(pageText('<a aria-label="a > b" href="/x">c</a>'), 'c', 'a > in an attribute value does not end the tag');
+});
+
+test('screenMarkers (DW-528): the markers of each fixture, the rule that classifyPage uses', () => {
+  assert.deepEqual(screenMarkers(fixture('browse.html')), { member: true, gate: false, login: false, error: false });
+  assert.deepEqual(screenMarkers(fixture('profiles.html')), { member: false, gate: true, login: false, error: false });
+  assert.deepEqual(screenMarkers(fixture('login.html')), { member: false, gate: false, login: true, error: false });
+  assert.equal(screenMarkers(fixture('limit.html')).error, true);
+  assert.equal(screenMarkers(fixture('limit.html')).member, false);
+  assert.deepEqual(screenMarkers('<html><body><p>Hello</p></body></html>'), { member: false, gate: false, login: false, error: false });
+  assert.deepEqual(screenMarkers(''), { member: false, gate: false, login: false, error: false });
+});
+
+test('screenMarkers: a marker in a comment, a script or the visible text does not count (negative)', () => {
+  const inert = '<!-- <a data-uia="nav-home"> --><script>var t = \'<div data-uia="profile-gate-screen"></div>\';</script><p> data-uia="field-userLoginId" class="error-page"</p>';
+  assert.deepEqual(screenMarkers(`<html><body>${inert}</body></html>`), { member: false, gate: false, login: false, error: false });
+  assert.deepEqual(screenMarkers('<html><body><div data-uia="nav-home"></div></body></html>').member, false, 'only the link counts');
+  assert.deepEqual(screenMarkers(fixture('browse.html').replace('</body>', `${inert}</body>`)), { member: true, gate: false, login: false, error: false });
 });

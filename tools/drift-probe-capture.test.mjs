@@ -1,0 +1,671 @@
+// Tests of `drift-probe-capture.mjs` (AD-23, ticket 7.5) without Edge and without an account (L4): a fake CDP server on 127.0.0.1 (a small copy of the one in
+// `cdp.test.mjs`, with answers that depend on the address) behind the real `openServiceProfile` and `Cdp` in the mode `account-read`, and a fake launcher
+// that copies nothing and starts nothing. Rows R6-K1..R4-K15 of the matrix of the plan. The folders live in a temp folder: no test writes into the repo.
+//   node --test tools/drift-probe-capture.test.mjs
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ACCOUNT_READ_COMMANDS, openServiceProfile } from './cdp.mjs';
+import { LIMITS_MS, RETENTION, STAMP, capture, captureOrder, checkPlan, entryRefusal, main, pruneDumps, stepVerdict } from './drift-probe-capture.mjs';
+import { SCREENS_JSON, buildProbePlan, classifyPage, loadProbePlan, screenMarkers } from './drift-probe-screens.mjs';
+
+const TOOLS = dirname(fileURLToPath(import.meta.url));
+const WEB = join(TOOLS, '..', 'web');
+const FIXTURES = dirname(SCREENS_JSON);
+const SYNTHETIC = join(TOOLS, 'fixtures', 'drift-probe-account-in-use.synthetic.html');
+const fixture = (name) => readFileSync(join(FIXTURES, name), 'utf8');
+const NOW = () => new Date(Date.UTC(2026, 11, 22, 2, 0, 0));
+const STAMP_OF_NOW = '20261222T020000Z';
+const LIMITS = { screen: 2000, poll: 10, call: 5000 };
+const GREEN = { runnerRefusal: null, lockHolder: null, mediaStationRunning: false, profileExists: true, profileHeld: false };
+const readdirNames = (dir) => readdirSync(dir).sort();
+
+// ── The fake server ─────────────────────────────────────────────────────────
+
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+// Decodes the frames of the client in `state.buffer` (masked text, 7-bit and 16-bit lengths) and hands each to `on`.
+function readFrames(state, chunk, on) {
+  state.buffer = Buffer.concat([state.buffer, chunk]);
+  for (;;) {
+    const b = state.buffer;
+    if (b.length < 2) return;
+    const opcode = b[0] & 0x0f;
+    const masked = (b[1] & 0x80) !== 0;
+    let length = b[1] & 0x7f;
+    let offset = 2;
+    if (length === 126) {
+      if (b.length < 4) return;
+      length = b.readUInt16BE(2);
+      offset = 4;
+    } else if (length === 127) {
+      throw new Error('fake server: 64-bit lengths are not supported');
+    }
+    const maskAt = offset;
+    if (masked) offset += 4;
+    if (b.length < offset + length) return;
+    const payload = Buffer.from(b.subarray(offset, offset + length));
+    if (masked) for (let i = 0; i < payload.length; i++) payload[i] ^= b[maskAt + (i % 4)];
+    state.buffer = b.subarray(offset + length);
+    on(opcode, payload);
+  }
+}
+
+// An unmasked text frame (7-bit, 16-bit or 64-bit length: a page is bigger than 64 KB).
+function textFrame(text) {
+  const payload = Buffer.from(text, 'utf8');
+  let head;
+  if (payload.length < 126) head = Buffer.from([0x81, payload.length]);
+  else if (payload.length < 65536) head = Buffer.from([0x81, 126, payload.length >> 8, payload.length & 0xff]);
+  else {
+    head = Buffer.alloc(10);
+    head[0] = 0x81;
+    head[1] = 127;
+    head.writeBigUInt64BE(BigInt(payload.length), 2);
+  }
+  return Buffer.concat([head, payload]);
+}
+
+// The page that a healthy Netflix gives for an address (the fixtures of the repo).
+function healthyHtml(url) {
+  const address = new URL(url);
+  if (address.pathname === '/ProfilesGate') return fixture('profiles.html');
+  if (address.pathname === '/search') return fixture('search.html');
+  if (address.pathname.startsWith('/title/')) return fixture('title.html');
+  if (address.pathname === '/browse') return address.searchParams.has('jbv') ? fixture('modal.html') : fixture('browse.html');
+  return '<html><body></body></html>';
+}
+
+// `state` is what a test changes: `htmlFor(url, read)` is the outer HTML (`read` counts the reads since the start), `frameUrl(url)` the address of the main frame
+// after a navigation, `sendLoad` whether `Page.loadEventFired` follows, `fail` the methods that get an error.
+async function startServer() {
+  const state = { htmlFor: (url) => healthyHtml(url), frameUrl: (url) => url, sendLoad: true, fail: new Set(), current: null, reads: 0, served: [] };
+  const received = [];
+  const sockets = new Set();
+  let url = '';
+  const server = createServer((req, res) => {
+    const body = req.url === '/json/list' ? [{ id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: url }] : null;
+    res.writeHead(body === null ? 404 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
+  server.on('upgrade', (req, socket) => {
+    sockets.add(socket);
+    const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const buffer = { buffer: Buffer.alloc(0) };
+    const send = (message) => socket.write(textFrame(JSON.stringify(message)));
+    socket.on('data', (chunk) =>
+      readFrames(buffer, chunk, (opcode, payload) => {
+        if (opcode === 8) {
+          socket.end(Buffer.from([0x88, 0x00]));
+          return;
+        }
+        if (opcode !== 1) return;
+        const command = JSON.parse(payload.toString('utf8'));
+        received.push(command);
+        if (state.fail.has(command.method)) {
+          send({ id: command.id, error: { message: `refused ${command.method}` } });
+          return;
+        }
+        if (command.method === 'Page.navigate') {
+          state.current = command.params.url;
+          send({ id: command.id, result: { frameId: 'F1' } });
+          send({ method: 'Page.frameNavigated', params: { frame: { id: 'F1', url: state.frameUrl(state.current) } } });
+          if (state.sendLoad) send({ method: 'Page.loadEventFired', params: { timestamp: 1 } });
+        } else if (command.method === 'DOM.getDocument') {
+          send({ id: command.id, result: { root: { nodeId: 1, nodeName: '#document', children: [{ nodeId: 2, nodeName: 'HTML' }] } } });
+        } else if (command.method === 'DOM.getOuterHTML') {
+          const html = state.htmlFor(state.current, state.reads++);
+          state.served.push(html);
+          send({ id: command.id, result: { outerHTML: html } });
+        } else {
+          send({ id: command.id, result: {} });
+        }
+      }),
+    );
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  url = `ws://127.0.0.1:${server.address().port}/`;
+  return {
+    state,
+    port: server.address().port,
+    received,
+    methods: () => received.map((command) => command.method),
+    navigations: () => received.filter((command) => command.method === 'Page.navigate').map((command) => new URL(command.params.url)),
+    async close() {
+      for (const socket of sockets) socket.destroy();
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+    },
+  };
+}
+
+// A launcher for the tests: it copies nothing, starts nothing and records every call.
+function fakeLauncher(behavior) {
+  const calls = { copy: [], spawn: [], killTree: [] };
+  return {
+    calls,
+    copy: (source, destination) => {
+      calls.copy.push([source, destination]);
+    },
+    spawn: (command, args, options) => {
+      const child = new EventEmitter();
+      child.pid = 4242;
+      calls.spawn.push({ command, args, options, child });
+      behavior?.(args.find((argument) => argument.startsWith('--user-data-dir=')).slice('--user-data-dir='.length));
+      return child;
+    },
+    killTree: (pid) => {
+      calls.killTree.push(pid);
+    },
+  };
+}
+
+// A source folder, the folder of the copies and the dump root (not created: the tool makes it); all removed at the end. `go` runs the CLI with the fake server.
+async function withRun(run) {
+  const base = mkdtempSync(join(tmpdir(), 'drift-probe-capture-test-'));
+  const source = join(base, 'source');
+  const tempRoot = join(base, 'copies');
+  const root = join(base, 'dump');
+  mkdirSync(source);
+  mkdirSync(tempRoot);
+  const server = await startServer();
+  try {
+    const launcher = fakeLauncher((profile) => writeFileSync(join(profile, 'DevToolsActivePort'), `${server.port}\n/devtools/browser/fake`));
+    const outputs = [];
+    const go = async (overrides = {}, argv = ['--manual']) => {
+      const done = await main(argv, { facts: GREEN, source, root, tempRoot, edgePath: process.execPath, launcher, limits: LIMITS, now: NOW, out: (text) => outputs.push(text), ...overrides });
+      return { ...done, outputs };
+    };
+    await run({ server, launcher, source, tempRoot, root, go, outputs });
+  } finally {
+    await server.close();
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+const jbv = (url) => new URL(url).searchParams.has('jbv');
+const rawOf = (result) => readdirNames(result.dumpDir);
+const stampDirs = (root) => readdirNames(root).filter((name) => STAMP.test(name));
+const probeSteps = (...files) => buildProbePlan(JSON.parse(readFileSync(SCREENS_JSON, 'utf8')).filter((entry) => files.includes(entry.file)));
+
+// ── R6-K1: five healthy screens ─────────────────────────────────────────────
+
+test('R6-K1: five healthy screens: five files under the names of screens.json, captured, code 0, only commands of the list, the profile gate last', async () => {
+  await withRun(async ({ server, launcher, tempRoot, root, go, outputs }) => {
+    const { code, result } = await go();
+    assert.equal(code, 0);
+    assert.equal(outputs.length, 1, 'one JSON object on stdout');
+    assert.deepEqual(JSON.parse(outputs[0]), result);
+    assert.equal(result.result, 'captured');
+    assert.equal(result.reason, null);
+    assert.equal(result.detail, null);
+    assert.equal(result.browseCaptured, true);
+    assert.deepEqual(result.counts, { planned: 5, captured: 5 });
+    assert.deepEqual(result.dropped, []);
+    assert.equal(result.dumpDir, join(root, STAMP_OF_NOW, 'raw'));
+    assert.deepEqual(rawOf(result), ['browse.html', 'modal.html', 'profiles.html', 'search.html', 'title.html']);
+    for (const name of rawOf(result)) assert.equal(readFileSync(join(result.dumpDir, name), 'utf8'), fixture(name), `${name} holds the outer HTML of the server`);
+    assert.deepEqual(result.screens.map((screen) => screen.screen), ['browse', 'modal', 'search', 'title', 'profiles']);
+    assert.ok(result.screens.every((screen) => screen.page === 'ok' && screen.settled === true && screen.bytes > 0));
+    // C1: nothing outside the list, the first command is Page.enable, no /watch address.
+    assert.ok(server.methods().every((method) => ACCOUNT_READ_COMMANDS.includes(method)), server.methods().join());
+    assert.equal(server.methods()[0], 'Page.enable');
+    const paths = server.navigations().map((address) => address.pathname);
+    assert.equal(paths.length, 5);
+    assert.equal(paths.at(-1), '/ProfilesGate', 'DW-528: the profile gate is the last step');
+    assert.ok(paths.every((path) => !path.startsWith('/watch')));
+    assert.ok(server.navigations().every((address) => address.origin === 'https://www.netflix.com'));
+    // R4: Edge ended and the copy is gone.
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.deepEqual(launcher.calls.copy.length, 1);
+    // The tool does not print an address, a title or a profile name.
+    assert.ok(!/netflix\.com|https?:/i.test(outputs[0]), outputs[0]);
+  });
+});
+
+test('R6-K1 (negative): the plan has the step order of the file, the capture order moves only the profile gate', () => {
+  const plan = loadProbePlan();
+  assert.deepEqual(plan.steps.map((step) => step.screen), ['browse', 'modal', 'profiles', 'search', 'title']);
+  assert.deepEqual(captureOrder(plan.steps).map((step) => step.screen), ['browse', 'modal', 'search', 'title', 'profiles']);
+  assert.deepEqual(captureOrder([]), []);
+  assert.deepEqual(captureOrder(plan.steps.slice(0, 2)).map((step) => step.screen), ['browse', 'modal']);
+});
+
+// ── R6-K2: /watch in the plan ───────────────────────────────────────────────
+
+test('R6-K2: a /watch step or a /watch allowed path is error bad-plan, before the copy, before Edge and before the folder', async () => {
+  await withRun(async ({ launcher, root, go }) => {
+    const base = loadProbePlan();
+    const plans = [
+      { ...base, steps: [{ screen: 'browse', file: 'browse.html', path: '/watch/1' }, ...base.steps.slice(1)] },
+      { ...base, steps: [{ screen: 'browse', file: 'browse.html', path: '/pl/watch/1?x=1' }] },
+      { ...base, allowedPaths: [...base.allowedPaths, '/watch/*'] },
+      { ...base, steps: [{ screen: 'browse', file: '../browse.html', path: '/browse' }] },
+      { ...base, steps: [] },
+    ];
+    for (const plan of plans) {
+      const { code, result } = await go({ plan });
+      assert.equal(code, 1);
+      assert.equal(result.result, 'error');
+      assert.equal(result.reason, 'bad-plan');
+    }
+    assert.deepEqual(launcher.calls.copy, []);
+    assert.deepEqual(launcher.calls.spawn, []);
+    assert.equal(existsSync(root), false, 'no folder of a stamp');
+    assert.equal(checkPlan(base), null, 'negative: the plan of the repo has no problem');
+    assert.match(checkPlan({ ...base, allowedPaths: ['/watch'] }), /watch/);
+    assert.equal(checkPlan(null) !== null, true);
+  });
+});
+
+// ── R6-K3, K4, K5: the page that stops the run ──────────────────────────────
+
+test('R6-K3: the limit page on step 2 is could-not-run limit, code 2: step 1 is saved, no step after step 2 is visited, the page is saved as stop-<file>', async () => {
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.htmlFor = (url) => (jbv(url) ? fixture('limit.html') : healthyHtml(url));
+    const { code, result } = await go();
+    assert.equal(code, 2);
+    assert.equal(result.result, 'could-not-run');
+    assert.equal(result.reason, 'limit');
+    assert.equal(result.browseCaptured, true);
+    assert.deepEqual(result.counts, { planned: 5, captured: 1 });
+    assert.deepEqual(rawOf(result), ['browse.html', 'stop-modal.html']);
+    assert.equal(readFileSync(join(result.dumpDir, 'stop-modal.html'), 'utf8'), fixture('limit.html'));
+    assert.equal(server.navigations().length, 2, 'no navigation after the stop');
+    assert.match(result.detail, /stop-modal\.html/);
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('R6-K4: the page "account in use" on step 1 is could-not-run limit with one navigation', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = () => readFileSync(SYNTHETIC, 'utf8');
+    const { code, result } = await go();
+    assert.equal(code, 2);
+    assert.equal(result.reason, 'limit');
+    assert.equal(result.browseCaptured, false);
+    assert.deepEqual(rawOf(result), ['stop-browse.html']);
+    assert.equal(server.navigations().length, 1);
+    assert.deepEqual(result.counts, { planned: 5, captured: 0 });
+  });
+});
+
+test('R6-K5: a page that goes to /login (also with a language prefix) is could-not-run no-session, code 2, browseCaptured false', async () => {
+  for (const login of ['https://www.netflix.com/login', 'https://www.netflix.com/pl/login']) {
+    await withRun(async ({ server, launcher, tempRoot, go }) => {
+      server.state.frameUrl = () => login;
+      server.state.htmlFor = () => fixture('login.html');
+      const { code, result } = await go();
+      assert.equal(code, 2, login);
+      assert.equal(result.result, 'could-not-run');
+      assert.equal(result.reason, 'no-session');
+      assert.equal(result.browseCaptured, false);
+      assert.equal(server.navigations().length, 1);
+      assert.deepEqual(launcher.calls.killTree, [4242]);
+      assert.deepEqual(readdirNames(tempRoot), []);
+    });
+  }
+});
+
+test('R6-K5: a login page on an allowed path is no-session too, and its HTML is saved as stop-<file> (negative: not under the name of the screen)', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = () => fixture('login.html');
+    const { code, result } = await go();
+    assert.equal(code, 2);
+    assert.equal(result.reason, 'no-session');
+    assert.deepEqual(rawOf(result), ['stop-browse.html']);
+    assert.ok(!rawOf(result).includes('browse.html'));
+  });
+});
+
+// ── R6-K6, R4-K7: refusals ──────────────────────────────────────────────────
+
+test('R6-K6: no profile folder is could-not-run no-profile, without the copy and without Edge, and with no folder of a stamp', async () => {
+  await withRun(async ({ launcher, source, root, go }) => {
+    const missing = join(source, 'none');
+    const { code, result } = await go({ source: missing });
+    assert.equal(code, 2);
+    assert.equal(result.reason, 'no-profile');
+    assert.deepEqual(launcher.calls.copy, []);
+    assert.deepEqual(launcher.calls.spawn, []);
+    assert.equal(existsSync(root), false);
+    // The same through the fact of the entry refusals.
+    const refused = await go({ facts: { ...GREEN, profileExists: false } });
+    assert.equal(refused.result.reason, 'no-profile');
+    assert.deepEqual(launcher.calls.copy, []);
+    // Negative: with the folder the run goes on.
+    assert.equal((await go()).result.result, 'captured');
+  });
+});
+
+test('R4-K7: the refusals come in the order not-under-runner, lock, busy, no-profile, busy, and none of them opens Edge', async () => {
+  let opened = 0;
+  const open = async () => {
+    opened++;
+    throw new Error('must not be called');
+  };
+  await withRun(async ({ launcher, root, go }) => {
+    const allBad = { runnerRefusal: 'not-under-runner', lockHolder: '123', mediaStationRunning: true, profileExists: false, profileHeld: true };
+    const cases = [
+      [allBad, 'not-under-runner'],
+      [{ ...allBad, runnerRefusal: null }, 'lock'],
+      [{ ...allBad, runnerRefusal: null, lockHolder: null }, 'busy'],
+      [{ ...allBad, runnerRefusal: null, lockHolder: null, mediaStationRunning: false }, 'no-profile'],
+      [{ ...allBad, runnerRefusal: null, lockHolder: null, mediaStationRunning: false, profileExists: true }, 'busy'],
+    ];
+    const details = [];
+    for (const [facts, reason] of cases) {
+      const { code, result } = await go({ facts, open });
+      assert.equal(code, 2, reason);
+      assert.equal(result.result, 'could-not-run');
+      assert.equal(result.reason, reason);
+      assert.equal(result.dumpDir, null);
+      details.push(result.detail);
+    }
+    assert.equal(opened, 0);
+    assert.deepEqual(launcher.calls.copy, []);
+    assert.equal(existsSync(root), false);
+    assert.equal(new Set(details).size, 5, 'each refusal says what it is');
+    // Negative: with no fact against it the run goes on.
+    assert.equal(entryRefusal(GREEN), null);
+    assert.equal((await go()).result.result, 'captured');
+  });
+});
+
+test('R4-K7: the facts are read one by one: a refusal stops the checks after it, and with no switch of the runner the real facts are not touched', async () => {
+  const asked = [];
+  const lazy = {
+    runnerRefusal: () => (asked.push('runner'), null),
+    lockHolder: () => (asked.push('lock'), '77'),
+    mediaStationRunning: () => (asked.push('app'), false),
+    profileExists: () => (asked.push('exists'), true),
+    profileHeld: () => (asked.push('held'), false),
+  };
+  assert.equal(entryRefusal(lazy).reason, 'lock');
+  assert.deepEqual(asked, ['runner', 'lock']);
+  // Without the facts seam: an empty environment and no `--manual` is `not-under-runner`, found before any other check (no process starts, no file is read).
+  const output = [];
+  const refused = await main([], { env: {}, out: (text) => output.push(text), open: async () => assert.fail('no Edge') });
+  assert.equal(refused.code, 2);
+  assert.equal(refused.result.reason, 'not-under-runner');
+  assert.equal(output.length, 1);
+  // A bad argument is an error, not a switch that is ignored.
+  const bad = await main(['--kiosk'], { env: {}, out: () => {} });
+  assert.equal(bad.code, 1);
+  assert.equal(bad.result.reason, 'bad-arguments');
+});
+
+// ── R6-K8, K9: a page that is not the expected screen ───────────────────────
+
+test('R6-K8 (DW-528): the profile gate on a step that is not the profile step is error unexpected-screen with the name of the screen, never captured', async () => {
+  for (const [wrong, name] of [['/search', 'search'], ['/browse', 'browse']]) {
+    await withRun(async ({ server, go }) => {
+      server.state.htmlFor = (url) => (new URL(url).pathname === wrong && !jbv(url) ? fixture('profiles.html') : healthyHtml(url));
+      const { code, result } = await go();
+      assert.equal(code, 1, wrong);
+      assert.equal(result.result, 'error');
+      assert.equal(result.reason, 'unexpected-screen');
+      assert.match(result.detail, new RegExp(`screen ${name}\\b`));
+      assert.ok(rawOf(result).includes(`unexpected-${name}.html`), rawOf(result).join());
+      assert.ok(!rawOf(result).includes(`${name}.html`), 'not under the name of the screen');
+      assert.equal(result.browseCaptured, name === 'search');
+    });
+  }
+});
+
+test('R6-K8: a member page on the profile step is unexpected-screen too (the profile step needs the gate); a member page on a member step is captured', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/ProfilesGate' ? fixture('browse.html') : healthyHtml(url));
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'unexpected-screen');
+    assert.deepEqual(rawOf(result), ['browse.html', 'modal.html', 'search.html', 'title.html', 'unexpected-profiles.html']);
+    assert.deepEqual(result.counts, { planned: 5, captured: 4 });
+  });
+});
+
+test('R6-K8: stepVerdict is one table for the page and the markers', () => {
+  const step = (screen) => ({ screen });
+  const table = [
+    [step('browse'), { page: 'ok' }, { member: true, gate: false }, ['ok', 'screen']],
+    [step('browse'), { page: 'ok' }, { member: true, gate: true }, ['error', 'unexpected']],
+    [step('browse'), { page: 'ok' }, { member: false, gate: true }, ['error', 'unexpected']],
+    [step('profiles'), { page: 'ok' }, { member: false, gate: true }, ['ok', 'screen']],
+    [step('profiles'), { page: 'ok' }, { member: true, gate: false }, ['error', 'unexpected']],
+    [step('modal'), { page: 'limit' }, { member: false, gate: false }, ['could-not-run', 'stop']],
+    [step('modal'), { page: 'account-in-use' }, { member: false, gate: false }, ['could-not-run', 'stop']],
+    [step('modal'), { page: 'no-session' }, { member: false, gate: false }, ['could-not-run', 'stop']],
+    [step('modal'), { page: 'other' }, { member: false, gate: false }, ['error', 'unexpected']],
+  ];
+  for (const [planStep, classification, markers, [outcome, save]] of table) {
+    const verdict = stepVerdict(planStep, classification, markers);
+    assert.equal(verdict.outcome, outcome, JSON.stringify([planStep, classification, markers]));
+    assert.equal(verdict.save, save);
+  }
+  assert.equal(stepVerdict(step('x'), { page: 'limit' }, {}).reason, 'limit');
+  assert.equal(stepVerdict(step('x'), { page: 'account-in-use' }, {}).reason, 'limit');
+  assert.equal(stepVerdict(step('x'), { page: 'no-session' }, {}).reason, 'no-session');
+  assert.equal(stepVerdict(step('x'), { page: 'other' }, {}).reason, 'unexpected-page');
+  // The fixtures give the verdicts through the real classification and markers.
+  for (const [file, screen, outcome] of [['browse.html', 'browse', 'ok'], ['profiles.html', 'profiles', 'ok'], ['profiles.html', 'browse', 'error'], ['limit.html', 'browse', 'could-not-run'], ['login.html', 'browse', 'could-not-run']]) {
+    const html = fixture(file);
+    assert.equal(stepVerdict(step(screen), classifyPage({ url: 'https://www.netflix.com/browse', html }), screenMarkers(html)).outcome, outcome, `${file} on ${screen}`);
+  }
+});
+
+test('R6-K9: a page with no known marker is error unexpected-page, code 1, saved as unexpected-<file>', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = () => '<html><body><p>Hello</p></body></html>';
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'unexpected-page');
+    assert.deepEqual(rawOf(result), ['unexpected-browse.html']);
+    assert.equal(server.navigations().length, 1);
+  });
+});
+
+// ── R6-K10: a page that does not settle ─────────────────────────────────────
+
+test('R6-K10: a page with no load event and a changing page: the file holds the last read, settled false (negative: a stable page is settled, in K1)', async () => {
+  for (const sendLoad of [false, true]) {
+    await withRun(async ({ server, go }) => {
+      server.state.sendLoad = sendLoad;
+      server.state.htmlFor = (_url, read) => `${fixture('browse.html')}<!-- read ${read} -->`;
+      const { code, result } = await go({ plan: probeSteps('browse.html'), limits: { ...LIMITS, screen: 300 } });
+      assert.equal(code, 0, `sendLoad ${sendLoad}`);
+      assert.equal(result.result, 'captured');
+      assert.equal(result.screens[0].settled, false);
+      assert.equal(readFileSync(join(result.dumpDir, 'browse.html'), 'utf8'), server.state.served.at(-1), 'the last read is the dump');
+      assert.ok(server.state.served.length >= 1);
+    });
+  }
+});
+
+// ── R6-K11, R4-K12: a violation and an exception ────────────────────────────
+
+test('R6-K11: a main frame that goes to /watch is error left-allowed-paths, code 1; the client ends, close() runs, the tree is killed once', async () => {
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.frameUrl = () => 'https://www.netflix.com/watch/1';
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.result, 'error');
+    assert.equal(result.reason, 'left-allowed-paths');
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.equal(server.navigations().length, 1);
+    assert.deepEqual(rawOf(result), []);
+    // Negative: the detail names no address.
+    assert.ok(!/watch\/1|https?:/.test(result.detail ?? ''), result.detail);
+  });
+});
+
+test('R4-K12: a server that refuses DOM.getOuterHTML is an error, code 1; close() runs, the copy is gone, the tree is killed', async () => {
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.fail.add('DOM.getOuterHTML');
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.result, 'error');
+    assert.equal(result.reason, 'read-failed');
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.deepEqual(result.counts, { planned: 5, captured: 0 });
+  });
+});
+
+test('R4-K12: Page.enable and Page.navigate that fail, a navigation with an error text and a copy that stays are errors with their own reasons', async () => {
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.fail.add('Page.enable');
+    assert.equal((await go()).result.reason, 'open-failed');
+    server.state.fail.clear();
+    server.state.fail.add('Page.navigate');
+    assert.equal((await go({ now: () => new Date(Date.UTC(2026, 11, 22, 2, 0, 1)) })).result.reason, 'navigate-failed');
+    server.state.fail.clear();
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.deepEqual(launcher.calls.killTree, [4242, 4242]);
+    // A copy that close() could not remove turns `captured` into an error; an error keeps its reason.
+    const stubborn = async (options) => {
+      const session = await openServiceProfile(options);
+      return { ...session, close: async () => (await session.close(), false) };
+    };
+    const left = await go({ open: stubborn, now: () => new Date(Date.UTC(2026, 11, 22, 2, 0, 2)) });
+    assert.equal(left.code, 1);
+    assert.equal(left.result.reason, 'copy-left');
+    server.state.fail.add('DOM.getOuterHTML');
+    const both = await go({ open: stubborn, now: () => new Date(Date.UTC(2026, 11, 22, 2, 0, 3)) });
+    assert.equal(both.result.reason, 'read-failed');
+    assert.match(both.result.detail, /not removed/);
+  });
+});
+
+test('R4-K12: an Edge that does not start is error open-failed, with no run folder left half way and no address or path in the detail', async () => {
+  await withRun(async ({ root, source, go }) => {
+    const { code, result } = await go({ edgePath: join(source, 'no-edge.exe') });
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'open-failed');
+    assert.ok(!result.detail.includes(source), result.detail);
+    assert.deepEqual(stampDirs(root), [STAMP_OF_NOW], 'the folder of the run exists: the dump root had no other');
+  });
+});
+
+// ── R4-K13: retention ───────────────────────────────────────────────────────
+
+test('R4-K13: pruneDumps keeps the 7 newest folders of a stamp and nothing else is touched', () => {
+  const base = mkdtempSync(join(tmpdir(), 'drift-probe-prune-'));
+  try {
+    const stamps = Array.from({ length: 8 }, (_, index) => `2026120${index + 1}T020000Z`);
+    for (const stamp of stamps) mkdirSync(join(base, stamp, 'raw'), { recursive: true });
+    writeFileSync(join(base, 'summary.json'), '{}');
+    writeFileSync(join(base, 'last-alert.txt'), 'x');
+    mkdirSync(join(base, 'other-folder'));
+    writeFileSync(join(base, '20261209T020000Z'), 'a file with the name of a stamp stays');
+    const removed = pruneDumps(base, RETENTION);
+    assert.deepEqual(removed, ['20261201T020000Z']);
+    assert.deepEqual(stampDirs(base).filter((name) => statSync(join(base, name)).isDirectory()), stamps.slice(1));
+    for (const kept of ['summary.json', 'last-alert.txt', 'other-folder', '20261209T020000Z']) assert.ok(existsSync(join(base, kept)), kept);
+    // Negative: with 7 or fewer nothing goes; a root that does not exist is no error.
+    assert.deepEqual(pruneDumps(base, RETENTION), []);
+    assert.deepEqual(pruneDumps(join(base, 'none'), RETENTION), []);
+    // The protected folder stays and takes a place: the count stays at 7.
+    mkdirSync(join(base, '20250101T000000Z'));
+    assert.deepEqual(pruneDumps(base, RETENTION, '20250101T000000Z'), ['20261202T020000Z']);
+    assert.ok(existsSync(join(base, '20250101T000000Z')));
+    assert.equal(RETENTION, 7);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('R4-K13: a run on 7 old folders leaves 7: the oldest goes, the folder of the run is there, other names stay', async () => {
+  await withRun(async ({ root, go }) => {
+    const old = Array.from({ length: RETENTION }, (_, index) => `2026120${index + 1}T020000Z`);
+    for (const stamp of old) mkdirSync(join(root, stamp, 'raw'), { recursive: true });
+    writeFileSync(join(root, 'summary.json'), '{}');
+    mkdirSync(join(root, 'foreign'));
+    const { result } = await go();
+    assert.equal(result.result, 'captured');
+    assert.deepEqual(stampDirs(root), [...old.slice(1), STAMP_OF_NOW]);
+    assert.equal(stampDirs(root).length, RETENTION);
+    assert.ok(existsSync(join(root, 'summary.json')) && existsSync(join(root, 'foreign')));
+    // Negative: 3 old folders and a run give 4.
+    rmSync(root, { recursive: true, force: true });
+    for (const stamp of old.slice(0, 3)) mkdirSync(join(root, stamp, 'raw'), { recursive: true });
+    await go();
+    assert.equal(stampDirs(root).length, 4);
+  });
+});
+
+test('R4-K13: a run of the same second as a folder that exists is an error, and the folder is not written into', async () => {
+  await withRun(async ({ root, launcher, go }) => {
+    mkdirSync(join(root, STAMP_OF_NOW, 'raw'), { recursive: true });
+    writeFileSync(join(root, STAMP_OF_NOW, 'raw', 'keep.html'), 'x');
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'dump-dir');
+    assert.deepEqual(readdirNames(join(root, STAMP_OF_NOW, 'raw')), ['keep.html']);
+    assert.deepEqual(launcher.calls.copy, []);
+  });
+});
+
+// ── R6-K14: the dump has no script ──────────────────────────────────────────
+
+test('R6-K14: the sanitizer of the repo takes script and noscript out of a raw dump', async () => {
+  const { JSDOM } = createRequire(join(WEB, 'package.json'))('jsdom');
+  const { sanitizeFixture } = await import('../web/scripts/sanitize-fixture.mjs');
+  const window = new JSDOM('').window;
+  try {
+    const raw = fixture('browse.html').replace('</body>', '<script>var token = "secret";</script><noscript><p>no js</p></noscript></body>');
+    assert.ok(raw.includes('<script') && raw.includes('<noscript'), 'the raw page has both');
+    const sanitized = sanitizeFixture(window, raw, { screen: 'browse', date: '2026-12-22' });
+    assert.ok(!sanitized.includes('<script'), 'no script');
+    assert.ok(!sanitized.includes('<noscript'), 'no noscript');
+    assert.ok(!sanitized.includes('secret'));
+    assert.ok(sanitized.includes('nav-home'), 'the kept markers stay');
+  } finally {
+    window.close();
+  }
+});
+
+// ── R4-K15: the guard of the source ─────────────────────────────────────────
+
+const FORBIDDEN = ['--kiosk', '--mute-audio', '--remote-debugging-port', '--user-data-dir', '--disable-features', '--no-first-run', 'WebSocket', 'new Cdp', 'Cdp.open', 'spawn(', 'Runtime.', 'Input.'];
+
+// The text without comments: a string with `//` in it is not met in this file, so the plain pattern is enough.
+const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/.*$/gm, '$1');
+
+function sourceViolations(text) {
+  const code = withoutComments(text);
+  const found = FORBIDDEN.filter((pattern) => code.includes(pattern));
+  if (!/import\s*\{[^}]*\bopenServiceProfile\b[^}]*\}\s*from\s*'\.\/cdp\.mjs'/.test(code)) found.push('no import of openServiceProfile from ./cdp.mjs');
+  if (!/mode:\s*'account-read'/.test(code)) found.push("no mode: 'account-read'");
+  return found;
+}
+
+test('R4-K15: the source has no flag of Edge, no client of its own, no process start, no Runtime and no Input; a copy with one of them is caught', () => {
+  const text = readFileSync(join(TOOLS, 'drift-probe-capture.mjs'), 'utf8');
+  assert.deepEqual(sourceViolations(text), []);
+  for (const addition of ["const flag = '--kiosk';", 'const socket = new WebSocket(url);', 'const cdp = new Cdp(ws);', 'await Cdp.open(url);', "const c = spawn('x');", "await cdp.send('Input.dispatchMouseEvent');", "await cdp.send('Runtime.evaluate');", "const f = '--remote-debugging-port=9222';"]) {
+    assert.notDeepEqual(sourceViolations(`${text}\n${addition}\n`), [], addition);
+  }
+  // A comment may name them.
+  assert.deepEqual(sourceViolations(`${text}\n// the old probe used --kiosk and new WebSocket(\n/* Input. and Runtime. */\n`), []);
+  assert.notDeepEqual(sourceViolations(text.replace("from './cdp.mjs'", "from './other.mjs'")), []);
+  assert.notDeepEqual(sourceViolations(text.replace("mode: 'account-read'", "mode: 'account-manual'")), []);
+});
+
+test('the limits are numbers and the file names of the plan are the only names written under the screen name', () => {
+  for (const value of Object.values(LIMITS_MS)) assert.ok(Number.isInteger(value) && value > 0);
+  assert.equal(STAMP.test('20261222T020000Z'), true);
+  assert.equal(STAMP.test('20261222-020000'), false);
+});
