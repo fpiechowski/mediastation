@@ -5756,7 +5756,7 @@ reason: backlog-44 zmienia tylko `BrowserHostTests.ForeignDocument.cs` i `Browse
 owner: backlog
 status: open
 
-### DW-NEW-backlog-41-1: brak testu planu biegu na prawdziwej mapie (`tools/live-run.ps1 -ShowPlan`) w bramce
+### DW-542: brak testu planu biegu na prawdziwej mapie (`tools/live-run.ps1 -ShowPlan`) w bramce
 origin: Dev backlog-41 (review pass, lens verification-gap), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/plan.ps1` (`Get-LiveRunPlan`, powód `bad-run`), `tools/live-run.ps1` (`-ShowPlan`), `tools/run-gates.ps1`
 source_spec: `_bmad-output/backlog/story-mapa-pozycja-check-netflix-dpad-15-i-inne-kroki-przeacznikow.md` (REQ-05)
@@ -5766,7 +5766,7 @@ reason: późniejsza zmiana mapy może dać `run`, który parser planu odrzuca (
 owner: backlog
 status: open
 
-### DW-NEW-backlog-41-2: strażnik przełączników to ręczna kopia reguł checków i uproszczenie wiązania PowerShell
+### DW-543: strażnik przełączników to ręczna kopia reguł checków i uproszczenie wiązania PowerShell
 origin: Review backlog-41, 2026-12-22 (auto), niezależny review gałęzi ticketu backlog-41 (soczewki adversarial i edge-case-hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/test-coverage-map.ps1` (`$switchStepRules`, `Get-SwitchRunProblem`, `Get-SwitchRuleTableProblems`)
 source_spec: `_bmad-output/backlog/story-mapa-pozycja-check-netflix-dpad-15-i-inne-kroki-przeacznikow.md` (REQ-03, REQ-04)

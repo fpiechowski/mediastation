@@ -22,7 +22,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-41-1: brak testu planu biegu na mapie repo (`tools/live-run.ps1 -ShowPlan`) w bramce.
+      DW-542: brak testu planu biegu na mapie repo (`tools/live-run.ps1 -ShowPlan`) w bramce.
     evidence: |-
       Żaden krok bramki ani test xUnit nie buduje planu z mapy repo; self-testy `tools/live-run.ps1` używają fałszywej mapy. Późniejsza zmiana mapy może dać `bad-run` albo powtórzony tekst wywołania, który pokaże dopiero pierwszy żywy bieg.
     location: >-
@@ -135,7 +135,7 @@ Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
 - Self-test: 27 przypadków `switch-*` (`Kind = 'copy'` albo `'inline'`): po jednym na wiersz macierzy REQ-04 i dodatkowe przypadki negatywne (prefiks i wielkość liter przełącznika, lista z drugim wywołaniem, inny check w `run` daje jedną linię, `-Targets` z inną wielkością liter jest czerwony, `check-supervise`, `check-update`, tabela i jej literówki).
 - `tools/coverage-map.json`: tylko `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (jedna linia; plik zostaje CRLF, bez BOM, ASCII). Żadne pole `excluded` ani inna pozycja się nie zmieniły.
 - `tools/coverage-map.schema.md`: reguła przełączników i trzy teksty jej linii w wierszu `run`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-505 `status: done 2026-12-22` i linia `Update` z decyzją dla kroku 15 i strażnikiem (REQ-06). Nowy wpis `DW-NEW-backlog-41-1` (brak testu planu biegu na mapie repo w bramce).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-505 `status: done 2026-12-22` i linia `Update` z decyzją dla kroku 15 i strażnikiem (REQ-06). Nowy wpis `DW-542` (brak testu planu biegu na mapie repo w bramce).
 - Przegląd tabeli względem checków (REQ-02, REQ-03): jedyna zła pozycja to `check-netflix-dpad#15`; każda inna pozycja sześciu przełączników AD-22 oraz `-Netflix` i `-GitHub` wybiera swój krok.
 - Parser wywołania biegu (`tools/live-run/plan.ps1`, `ConvertTo-LiveRunInvocation`) przyjmuje tylko stałe argumenty: lista po przecinku i zmienna (`-X:$true`) w `run` dają `bad-run`. W mapie wartość `-Targets` albo `-Phases` to więc jedna nazwa. Strażnik czyta też listę po przecinku i jej nie ocenia.
 - Tracer (polecenie 1 z `## Verification`, przed zmianą mapy): stara mapa z `174821ef` daje `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts` (kod 1, `MAPTEST FAIL: 59 problems`: 58 linii `no inventory for runner` i ta jedna linia; brak linii `syntax error`, `does not parse`, `not readable JSON`). Skrypt z `174821ef` na tej samej mapie daje 58 problemów i żadnej linii dla `#15` (`%TEMP%\mediastation-briefs\backlog-41-baseline-tools\out.log`). Log: `%TEMP%\mediastation-briefs\backlog-41-dev-oldmap.log`.
@@ -165,10 +165,10 @@ Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
   - `[low]` `[patch]` (edge 6, claim) wpis DW-505 twierdzi, że przejrzano „pozostałe przełączniki”, a strażnik nie miał dwóch checków — po patchu edge 4 tabela ma wszystkie checki z `not-selected` od przełącznika; zdanie w DW-505 wymienia `-Netflix` i `-GitHub`.
   - `[low]` `[patch]` (edge 7, claim) schemat pisze „as PowerShell binds it”, a kod nie zna niejednoznaczności i pierwszeństwa nazwy dokładnej — jak blind 5 (zdanie w schemacie).
   - `[medium]` `[patch]` (verification-gap 1) wiersze tabeli nie są związane z mapą ani ze sobą (literówka w kroku, brak nazwy w `Names`) — jak blind 3; przypadek `switch-rule-table` sprawdza pozycję mapy, parametr (AST) i liczbę nazw, a `switch-rule-table-typo-is-red` pokazuje, że widzi cztery rodzaje literówek.
-  - `[medium]` `[defer]` (verification-gap 2) REQ-05 (`tools/live-run.ps1 -ShowPlan` na mapie repo, `bad=0`, bez powtórzonego tekstu) nie ma automatycznego testu w bramce — luka istniała przed zmianą (żaden krok nie buduje planu z mapy repo); zmiana tylko dodaje wywołanie. Wpis `DW-NEW-backlog-41-1`. Poprawka wymaga `tools/live-run*` albo nowego kroku bramki, poza zakresem ticketu.
+  - `[medium]` `[defer]` (verification-gap 2) REQ-05 (`tools/live-run.ps1 -ShowPlan` na mapie repo, `bad=0`, bez powtórzonego tekstu) nie ma automatycznego testu w bramce — luka istniała przed zmianą (żaden krok nie buduje planu z mapy repo); zmiana tylko dodaje wywołanie. Wpis `DW-542`. Poprawka wymaga `tools/live-run*` albo nowego kroku bramki, poza zakresem ticketu.
   - `[low]` `[reject]` (verification-gap 3, other) `-EpisodePrompts:$false` liczy się jako obecny — jak blind 4.
   - `[low]` `[reject]` (verification-gap 4, other) lista wartości bez przecinka (`-Targets edge chrome`) czytana jako jedna nazwa — PowerShell zwiąże `chrome` z innym parametrem pozycyjnym, a nie z `-Targets`; czerwień jest więc poprawna albo dotyczy formy, której nikt nie wpisze.
-  - `[false]` `[reject]` (intent 1) odczyt „poprawka na poziomie planu biegu” (REQ-05) nie ma testu — poziom planu biegu jest poza ticketem (`tools/live-run*`); wynik `-ShowPlan` jest w `## Verification`; automatyczny test w bramce idzie do `DW-NEW-backlog-41-1` (jak verification-gap 2).
+  - `[false]` `[reject]` (intent 1) odczyt „poprawka na poziomie planu biegu” (REQ-05) nie ma testu — poziom planu biegu jest poza ticketem (`tools/live-run*`); wynik `-ShowPlan` jest w `## Verification`; automatyczny test w bramce idzie do `DW-542` (jak verification-gap 2).
   - `[medium]` `[patch]` (intent 2) tabela jest ręczną kopią semantyki checków, bez porównania z nimi — jak blind 3 (porównanie z AST i mapą).
   - `[false]` `[reject]` (intent 3) tabela REQ-02 jest poza diffem — REQ-02 każe ją w planie („plan ma tabelę”); jest w sekcji „Tabela przełączników (REQ-02)”.
   - `[false]` `[reject]` (intent 4) brak dowodu, że inne pozycje sprawdzono z prawdziwym zachowaniem checków — tabela REQ-02 ma odnośniki do wierszy kodu checków (`check-home-s10.ps1:114-116`, `:763`, `check-audio-tiles.ps1:469`...), a po patchu edge 4 także `check-supervise` i `check-update`.
@@ -177,7 +177,7 @@ Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
   - `[false]` `[reject]` (intent 7) brak okablowania bramki i dowodu „czerwień na starej mapie” w diffie — krok `coverage-map` bramki biegnie `tools/test-coverage-map.ps1` (`tools/run-gates.ps1:201`); czerwień na starej mapie jest w `## Implementation Notes` i w poleceniu 1 z `## Verification`.
   - `[false]` `[reject]` (intent 8) strażnik idzie poza „krok bez swojego przełącznika” (rodzaje `forbids` i `lists`) — REQ-04 mówi o przełącznikach AD-22, które usuwają krok albo wybierają części (AD-22: „Tryb to także przełącznik”); Design Notes „Zakres strażnika” to zapisują.
 - patche zastosowane: tabela spójności (`Get-SwitchRuleTableProblems`, 2 przypadki); wiersze `check-supervise` i `check-update` (2 przypadki); zdanie o unikalności prefiksu w `.DESCRIPTION` i schemacie; dwie puste linie usunięte; zdanie o parserze biegu (komentarz przy tabeli) i dopasowane przypadki list; zdanie w DW-505.
-- defer: `DW-NEW-backlog-41-1` (medium).
+- defer: `DW-542` (medium).
 - do `Open` uchwytu (poza zakresem): tekst AD-22 (`-SkipShellTop` → `-SkipShellTopPass`; strażnik w Binds; kolumna `-Restore`, `-CrashRecovery`, `-Netflix`, `-GitHub`) — właściciel: Winston (`bmad-agent-architect`) przez Initiative Lead.
 
 ## Design Notes
@@ -228,8 +228,8 @@ Status: in-review
 Blocking condition: bramka (`tools/run-gates.ps1 -Ref backlog-41`) nie biegła: wstrzymanie bramki (GATE HOLD) z rozkazu Program Leada, do „gates frei”. Cała reszta pracy jest zrobiona i zatwierdzona.
 
 - Zmiana: `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (osobne wywołanie, bez `-IntroEpisodeId`); strażnik w `tools/test-coverage-map.ps1` (tabela `$switchStepRules`, `Get-SwitchRunProblem`, `Get-SwitchRuleTableProblems`, 27 przypadków `switch-*`), czerwony na mapie z `174821ef` na pozycji `check-netflix-dpad#15`, zielony na nowej; DW-505 `status: done 2026-12-22`.
-- Pliki: `tools/coverage-map.json` (jedna linia), `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-505 zamknięty; nowy `DW-NEW-backlog-41-1`), ten plan.
-- Przegląd (thorough, 4 soczewki): 29 uwag; patche: 2 wpisy medium (tabela spójności z AST i mapą; wiersze `check-supervise -Netflix` i `check-update -GitHub`) i 2 low (zdanie o unikalności prefiksu, puste linie); odroczone: 1 (`DW-NEW-backlog-41-1`, medium, brak testu `-ShowPlan` na mapie repo w bramce); odrzucone: 11 false i 12 low z powodami w `## Review Triage Log`.
+- Pliki: `tools/coverage-map.json` (jedna linia), `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-505 zamknięty; nowy `DW-542`), ten plan.
+- Przegląd (thorough, 4 soczewki): 29 uwag; patche: 2 wpisy medium (tabela spójności z AST i mapą; wiersze `check-supervise -Netflix` i `check-update -GitHub`) i 2 low (zdanie o unikalności prefiksu, puste linie); odroczone: 1 (`DW-542`, medium, brak testu `-ShowPlan` na mapie repo w bramce); odrzucone: 11 false i 12 low z powodami w `## Review Triage Log`.
 - Zalecany przegląd następny: `true`. Ryzyko bez niezależnego przeglądu: `Get-SwitchRuleTableProblems`, dwa wiersze tabeli i ich przypadki powstały po przeglądzie (2 patche medium).
 - Weryfikacja: patrz `## Verification`, „Zapis dev”. Pełna bramka czeka.
 - Ryzyka: bramka nie dała `GATE PASS`; testy xUnit `CoverageMapTestScriptTests` (uruchamiają `test-coverage-map.ps1` na mapie repo w 5.1 i 7) nie biegły osobno; na mapie repo bez `-InventoryDir` test mapy daje tylko linie `no inventory for runner` (0 linii strażnika).
@@ -241,7 +241,7 @@ Review backlog-41, 2026-12-22 (auto), ran on ALDER (`COMPUTERNAME` ALDER, płyta
 
 ### Triage
 
-24 uwagi soczewek (adversarial A1-A16, edge-case-hunter E1-E6, verification-gap V1-V2) i 2 własne (te same co A1 i A11): patch 11, defer 4 (jeden wpis `DW-NEW-backlog-41-2`), reject 9; A3 i A7 mają część patch albo defer i część reject.
+24 uwagi soczewek (adversarial A1-A16, edge-case-hunter E1-E6, verification-gap V1-V2) i 2 własne (te same co A1 i A11): patch 11, defer 4 (jeden wpis `DW-543`), reject 9; A3 i A7 mają część patch albo defer i część reject.
 
 - `[patch]` A1 (i własna): front matter planu nie miał końca: `severity: medium---`. Teraz `severity: medium` i osobna linia `---`.
 - `[patch]` A11 (i własna): `deferred-work.md` i ten plan nie miały końcowego znaku nowej linii (następny dopisany wpis DW skleiłby się ze `status: open`). Dodany.
@@ -251,9 +251,9 @@ Review backlog-41, 2026-12-22 (auto), ran on ALDER (`COMPUTERNAME` ALDER, płyta
 - `[patch]` A13: nowe przypadki `switch-list-forbids-element`, `switch-list-lists-element` (tekst `run element 2` dla rodzajów `forbids` i `lists`), `switch-list-needs-person` (lista `run` z `needsPerson`) i `switch-s10-first-rule-wins` (`-Restore` z `-SkipShellTop`: linia pierwszej reguły tabeli, `-SkipShellTopPass`).
 - `[patch]` A14: `Get-SwitchRuleTableProblems` gubił błąd składni i brak pliku checku (dawał mylącą linię „no parameter”). Teraz linie `tools/<check>.ps1 does not exist` i `tools/<check>.ps1 has a syntax error: ...`, bez linii parametru (jedna przyczyna, jedna linia); `switch-rule-table-typo-is-red` sprawdza brak pliku.
 - `[patch]` A8, A3 (część tekstu), E6 (claim): schemat i `.DESCRIPTION` mówiły „as PowerShell binds it” i podawały listę po przecinku jako formę wartości. Teraz: uproszczenie wiązania PowerShell (bez unikalności prefiksu, bez pierwszeństwa dokładnej nazwy, bez wartości, bez wiązania przez pozycję); lista po przecinku jest czytana, ale skrypt biegu odrzuca ją jako `bad-run`; `-Phases` bez wielkości liter.
-- `[defer]` A5, E1, E3, E4, A7 (część: dokładna nazwa innego parametru) → `DW-NEW-backlog-41-2` (low): tabela to ręczna kopia reguł checków (nowy przełącznik albo krok bez wiersza nie daje linii; zamiana `Names` przy tej samej liczbie przechodzi); strażnik nie czyta wartości wiązanej przez pozycję i nie rozwiązuje tokenu względem listy parametrów. Dziś żadna pozycja mapy nie ma takiej formy, a żaden przełącznik tabeli nie ma innego parametru, którego pełna nazwa jest jego prefiksem (sprawdzone na AST sześciu checków). Naprawa to nowa sonda AST, poza REQ ticketu.
+- `[defer]` A5, E1, E3, E4, A7 (część: dokładna nazwa innego parametru) → `DW-543` (low): tabela to ręczna kopia reguł checków (nowy przełącznik albo krok bez wiersza nie daje linii; zamiana `Names` przy tej samej liczbie przechodzi); strażnik nie czyta wartości wiązanej przez pozycję i nie rozwiązuje tokenu względem listy parametrów. Dziś żadna pozycja mapy nie ma takiej formy, a żaden przełącznik tabeli nie ma innego parametru, którego pełna nazwa jest jego prefiksem (sprawdzone na AST sześciu checków). Naprawa to nowa sonda AST, poza REQ ticketu.
 - `[reject]` A2: DW-505 `done` przed bramką. Gałąź idzie do `master` dopiero po bramce, którą kolejkuje Lead; REQ-06 każe zamknąć wpis z końcem ticketu, a dowód mapy (stara czerwona, nowa zielona) jest niżej.
-- `[reject]` A3 (reguła `bad-run` w teście mapy): to praca `DW-NEW-backlog-41-1` (test `-ShowPlan` na mapie repo w bramce); powtórzenie parsera `plan.ps1` w teście mapy dałoby trzecią kopię reguły. Tekst schematu poprawiony (patch wyżej).
+- `[reject]` A3 (reguła `bad-run` w teście mapy): to praca `DW-542` (test `-ShowPlan` na mapie repo w bramce); powtórzenie parsera `plan.ps1` w teście mapy dałoby trzecią kopię reguły. Tekst schematu poprawiony (patch wyżej).
 - `[reject]` A4: tabela jest sprawdzana tylko w `-SelfTest`. Bramka biegnie ten self-test przez xUnit `CoverageMapTestScriptTests` (5.1 i 7), więc literówka w tabeli daje czerwień bramki.
 - `[reject]` A6: `restore-chrome` z `-Restore` bez `-Targets` jest zielony, bo check bierze wtedy wszystkie cele restore (`check-home-s10.ps1:1896-1898`); reguła `lists` bez tokenu nie daje linii. Zgodne z checkiem i z tabelą REQ-02.
 - `[reject]` A7 (`-X:$false`, `-Moonlight`, liczba ujemna): jak triage dev (blind 4, edge 1): parser biegu odrzuca `$false`; niejednoznaczny prefiks PowerShell zatrzymuje sam; tekst schematu mówi teraz, że to uproszczenie.
