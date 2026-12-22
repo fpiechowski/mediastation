@@ -5730,7 +5730,7 @@ owner: backlog (Epic Lead epic-nocna-sonda-dryfu nada właściciela przy scaleni
 status: open
 Update 2026-12-22 (auto), Review 7.5: nowa sonda `tools/drift-probe-capture.mjs` otwiera Edge tylko przez `openServiceProfile` (wpis 7.5), więc jej ta luka nie dotyczy. Stare sondy (`netflix-dump-screens.mjs` i inne na `waitForPageTarget`) mają ją dalej. Naprawa zmienia `tools/cdp.mjs` albo `tools/netflix-probe-common.mjs`, których 7.5 nie może zmieniać (brief przeglądu, `Limity`), więc wpis nie ma już właściciela w 7.5.
 
-### DW-NEW-7.5-1: oczekiwania kroków sondy wobec prawdziwych stron Netflixa sprawdzone tylko na fixture'ach
+### DW-544: oczekiwania kroków sondy wobec prawdziwych stron Netflixa sprawdzone tylko na fixture'ach
 origin: Dev 7.5 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`stepVerdict`, `captureOrder`, odczyt do `settled`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (Design Notes, kroki 5-7; `## Review Triage Log`)
@@ -5740,7 +5740,7 @@ reason: jedna noc fałszywego `error` zasłania prawdziwy sygnał dryfu. Co rozs
 owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
 
-### DW-NEW-7.5-2: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
+### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`capture`, `finally` z `close()`), `tools/cdp.mjs` (`openServiceProfile`, kopie `%TEMP%\ms-service-profile-*`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
@@ -5750,17 +5750,17 @@ reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo 
 owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo backlog dla `tools/cdp.mjs`
 status: open
 
-### DW-NEW-7.5-3: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
+### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`capture`: `pruneDumps(root, RETENTION, stamp)` przed otwarciem Edge, `try/catch` bez śladu w wyniku)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
 severity: low
-evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-NEW-7.5-1. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
+evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-544. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
 reason: decyzja o znaczeniu retencji należy do właściciela AD-23. Opcje: liczyć tylko katalogi z co najmniej jednym plikiem ekranu albo usuwać pusty katalog nieudanego biegu na końcu biegu; pole w wyniku (np. `pruneFailed`), gdy usuwanie się nie udało.
 owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo Epic Lead (decyzja o AD-23)
 status: open
 
-### DW-NEW-7.5-4: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`)
+### DW-547: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`)
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`CODES`, `finish`: `browseCaptured`, `dumpDir`), `tools/drift-probe-assess.mjs` (kody wyjścia)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
@@ -5770,12 +5770,12 @@ reason: 7.7 mapuje oba narzędzia na raport. Gdy zaufa samym kodom, `error` prze
 owner: ticket 7.7 (epic-nocna-sonda-dryfu)
 status: open
 
-### DW-NEW-7.5-5: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie
+### DW-548: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`stepVerdict`: każdy krok poza `profiles` wymaga tylko `member && !gate`; `runSteps`: jeden `deadline` na czekanie na `Page.loadEventFired` i na odczyty do `settled`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
 severity: medium (unverified)
-evidence: krok `modal` ma adres `/browse?jbv=<id>`. Gdy Netflix pominie `jbv` albo okno modalne się nie otworzy, strona to zwykłe `/browse` ze znacznikiem członka, więc `stepVerdict` daje `ok` i zapisuje ją jako `modal.html`; tak samo `/title/<id>` odesłane na `/browse`. Ocena 7.1 da wtedy `drift` (brak znaczników okna), czyli fałszywy alarm. Czekanie na ładowanie i ustalanie dzielą 30 s: ładowanie w 29. sekundzie zostawia ok. 1 s na ustalenie, więc niedokończone drzewo jest oceniane (ryzyko DW-NEW-7.5-1). Repo nie ma znacznika okna modalnego ani strony tytułu w `screenMarkers`, a żywe checki są wyłączone.
+evidence: krok `modal` ma adres `/browse?jbv=<id>`. Gdy Netflix pominie `jbv` albo okno modalne się nie otworzy, strona to zwykłe `/browse` ze znacznikiem członka, więc `stepVerdict` daje `ok` i zapisuje ją jako `modal.html`; tak samo `/title/<id>` odesłane na `/browse`. Ocena 7.1 da wtedy `drift` (brak znaczników okna), czyli fałszywy alarm. Czekanie na ładowanie i ustalanie dzielą 30 s: ładowanie w 29. sekundzie zostawia ok. 1 s na ustalenie, więc niedokończone drzewo jest oceniane (ryzyko DW-544). Repo nie ma znacznika okna modalnego ani strony tytułu w `screenMarkers`, a żywe checki są wyłączone.
 reason: fałszywy `drift` albo `error` co noc zasłania prawdziwy sygnał. Naprawa po pierwszym żywym biegu: znacznik okna i strony tytułu w `screenMarkers` (z fixture'ów) wymagany dla kroków `modal` i `title`, albo porównanie ścieżki i zapytania `page.url` z trasą kroku; minimalne okno ustalania (np. 2×`poll`) po zdarzeniu ładowania.
 owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open

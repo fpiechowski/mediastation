@@ -22,35 +22,35 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-7.5-1: oczekiwania kroków sondy (brama na `/ProfilesGate` jako ostatni krok, ocena strony bez stanu stabilnego) sprawdzone tylko na fixture'ach, nie na prawdziwych stronach Netflixa.
+      DW-544: oczekiwania kroków sondy (brama na `/ProfilesGate` jako ostatni krok, ocena strony bez stanu stabilnego) sprawdzone tylko na fixture'ach, nie na prawdziwych stronach Netflixa.
     evidence: |-
       Testy używają fixture'ów repo i fałszywego serwera CDP. Konto z jednym profilem może odesłać `/ProfilesGate` na `/browse` (krok `profiles` dałby `error unexpected-screen` co noc), a niedokończone drzewo strony bez stanu stabilnego (`settled: false`) jest oceniane mimo to. Rozstrzygnie to pierwszy żywy bieg sondy.
     location: >-
       tools/drift-probe-capture.mjs (stepVerdict, captureOrder, odczyt do settled)
     severity: medium (unverified)
   - summary: >-
-      DW-NEW-7.5-2: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`.
+      DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`.
     evidence: |-
       Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
     location: >-
       tools/drift-probe-capture.mjs
     severity: medium
   - summary: >-
-      DW-NEW-7.5-3: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy.
+      DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy.
     evidence: |-
       Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
     location: >-
       tools/drift-probe-capture.mjs
     severity: low
   - summary: >-
-      DW-NEW-7.5-4: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`).
+      DW-547: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`).
     evidence: |-
       Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
     location: >-
       tools/drift-probe-capture.mjs
     severity: low
   - summary: >-
-      DW-NEW-7.5-5: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie.
+      DW-548: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie.
     evidence: |-
       Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
     location: >-
@@ -167,7 +167,7 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
 
 **R6-K14 potwierdzone**: test `R6-K14` daje `sanitizeFixture` surowy `browse.html` z dopisanym `<script>` i `<noscript>`; wynik nie ma `<script`, `<noscript` ani treści skryptu, a znaczniki `nav-home` zostają.
 
-**Zmiany w plikach spoza listy wpisu** (dozwolone przez Ticket Leada, 2026-12-22 (auto)): `tools/drift-probe-screens.mjs` (+ `.d.mts`, test): jeden nowy eksport `screenMarkers`; `classifyPage` używa tej samej reguły (`markersOfSource`) i zachowuje sygnaturę i wyniki (29 testów klasyfikacji przechodzi). `deferred-work.md`: DW-528 `done`, DW-529 i DW-530 z linią `Update 2026-12-22 (auto), 7.5` i właścicielem „ticket 7.10 albo ticket z pierwszego żywego biegu sondy”, nowy wpis DW-NEW-7.5-1.
+**Zmiany w plikach spoza listy wpisu** (dozwolone przez Ticket Leada, 2026-12-22 (auto)): `tools/drift-probe-screens.mjs` (+ `.d.mts`, test): jeden nowy eksport `screenMarkers`; `classifyPage` używa tej samej reguły (`markersOfSource`) i zachowuje sygnaturę i wyniki (29 testów klasyfikacji przechodzi). `deferred-work.md`: DW-528 `done`, DW-529 i DW-530 z linią `Update 2026-12-22 (auto), 7.5` i właścicielem „ticket 7.10 albo ticket z pierwszego żywego biegu sondy”, nowy wpis DW-544.
 
 **Decyzje (2026-12-22 (auto))**, poza tymi z planu:
 - Przejście strony na `/login` (też z prefiksem języka) kończy bieg przez klienta `account-read` jako naruszenie listy; narzędzie zamienia je w `could-not-run no-session` (R6-K5). Strony nie da się wtedy odczytać (klient nic więcej nie wyśle), więc `stop-<plik>` powstaje tylko wtedy, gdy login leży na dozwolonej ścieżce. Lista `allowedPaths` zostaje z `loadProbePlan` (bez `/login`).
@@ -192,7 +192,7 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
   - `[low]` `[reject]` Blind 5 — `page.url` nie śledzi `Page.navigatedWithinDocument`, a zdarzenie `loadEventFired` z poprzedniej strony może dojść późno — klient pilnuje `navigatedWithinDocument` jako naruszenia ścieżki; znacznik logowania jest też w kodzie strony; flaga `loaded` jest zerowana przed `Page.navigate`; poprawka wymaga `loaderId` (nowa maszyna stanów) bez pokazanego przypadku
   - `[false]` `[reject]` Blind 6 — `member && !gate` na krokach członka mógłby dać `unexpected-screen`, gdyby prawdziwe `/browse` miało `profile-selector` — `KEPT_UIA` sanitizera zachowuje `profile-selector`, a fixture `browse.html` (prawdziwy zrzut) go nie ma; `driver.ts` produktu uznaje bramę po tych samych znacznikach (`GATE`)
   - `[low]` `[reject]` Blind 7 — pierwsza strona nie tego ekranu kończy cały bieg, więc dryf późniejszych ekranów jest ukryty — wynik jest `error` i tak (kod 1), ocena 7.1 się wtedy nie uruchamia, więc dalsze strony nie mają odbiorcy; stop jest wprost w Design Notes 7
-  - `[maybe-false]` `[defer]` Blind 8 — `/ProfilesGate` odesłane na `/browse` daje `error unexpected-screen` co noc — rozstrzygnie pierwszy żywy bieg na koncie z jednym profilem; (średnia, gdyby prawdziwe); wpis DW-NEW-7.5-1
+  - `[maybe-false]` `[defer]` Blind 8 — `/ProfilesGate` odesłane na `/browse` daje `error unexpected-screen` co noc — rozstrzygnie pierwszy żywy bieg na koncie z jednym profilem; (średnia, gdyby prawdziwe); wpis DW-544
   - `[low]` `[reject]` Blind 9 — typy `.d.mts` luźne (`CouldNotRunReason` nieużyty, `cdp: any`), `readFacts` czyta `sourceProfile`, a `capture` bierze `source` — w produkcji oba to ten sam `sourceProfile` (szew `source` jest tylko w testach); typy nie psują wywołania
   - `[low]` `[patch]` Blind 10 — test ekranów bez końcowego newline i `assert.deepEqual` na wartości logicznej — dodany newline, `assert.equal`; pozostałe uwagi tego punktu (szablon w teście `screenMarkers`, `sameFile`, ramka 64-bitowa) są niskie i bez realnego błędu; `readFacts` objęty osobno (VG 2)
   - `[low]` `[reject]` Blind 11 — surowy zrzut ma wrażliwą treść bez ochrony — AD-13: surowy zrzut leży poza repo w katalogu użytkownika (`%LOCALAPPDATA%`), ocena 7.1 czyści `script` i `noscript` sanitizerem, a pliki `stop-`/`unexpected-` to dowód do lokalnego czytania
@@ -201,7 +201,7 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
   - `[low]` `[reject]` Edge 3 — katalog biegu z `open-failed` zalicza się do siedmiu — to samo co Blind 3
   - `[medium]` `[patch]` Edge 4 — `rmSync` starego katalogu rzuca (EBUSY, gdy osoba ma plik otwarty) i przerywa bieg jako `error dump-dir` przed Edge — retencja jest teraz best effort (`try/catch` wokół `pruneDumps`); uzasadnione: osoby będą otwierać stare zrzuty przy DW-529 i DW-530
   - `[low]` `[reject]` Edge 5 — nieaktualny `nodeId` między `DOM.getDocument` i `DOM.getOuterHTML` daje `read-failed` — brak pokazanego przypadku (dokument zmienia się tylko przy nawigacji, a to kończy się przed odczytem); ponowienie to nowa pętla
-  - `[maybe-false]` `[defer]` Edge 6 — strona bez stanu stabilnego w limicie jest oceniana mimo to, więc niedokończone drzewo może dać `unexpected-*` — K10 wprost każe zapisać ostatni odczyt; rozstrzygnie żywy bieg (billboard ze zwiastunem); wpis DW-NEW-7.5-1
+  - `[maybe-false]` `[defer]` Edge 6 — strona bez stanu stabilnego w limicie jest oceniana mimo to, więc niedokończone drzewo może dać `unexpected-*` — K10 wprost każe zapisać ostatni odczyt; rozstrzygnie żywy bieg (billboard ze zwiastunem); wpis DW-544
   - `[low]` `[reject]` Edge 7 — `loadEventFired` bez powiązania z nawigacją — to samo co Blind 5
   - `[low]` `[reject]` Edge 8 — dwa kroki z tą samą nazwą pliku albo nazwa z `stop-` — `screens.json` ma po jednym wpisie na plik, a nazwy z prefiksem nie występują; bez pokazanego przypadku
   - `[low]` `[patch]` Edge 9 — wyrażenie ścieżki dysku łapie `s:/` z `https://...` i daje `http<path>` w `detail` — dodany `(?<![A-Za-z])`; test w R4-K12 (adres i dwie ścieżki)
@@ -220,7 +220,7 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
   - `[low]` `[reject]` IA 9 — brak testu biegu na ośmiu katalogach i brak szpiega na `close()` — osiem katalogów daje siedem w teście `pruneDumps`, bieg na siedmiu daje siedem; skutki `close()` (`killTree`, pusty `tempRoot`) są sprawdzone w K1, K3, K11, K12
   - `[false]` `[reject]` IA 10 — „AST/grep” w bilecie to w teście sprawdzenie tekstu po zdjęciu komentarzy — bilet dopuszcza `grep`
 - patches applied: 8 findings in 7 changes (Blind 1 and Edge 1 share one change); followup: patched medium entries 4 (Blind 1 and Edge 1 in one entry, Edge 4, VG 1, VG 2)
-- deferred: DW-NEW-7.5-1 (Blind 8, Edge 6)
+- deferred: DW-544 (Blind 8, Edge 6)
 
 
 ## Independent review
@@ -242,15 +242,15 @@ Przegląd niezależny (`bmad-review`, pełny, soczewki: adversarial, edge-case-h
 - `[patch]` V4 — tytuł testu obiecywał sprawdzenie nazw plików — tytuł poprawiony.
 - `[patch]` A14, E8 — Design Notes: `LIMITS_MS.call` (stała 15 s, nie reszta terminu ekranu), najgorszy czas kroku i biegu, `pruneDumps(root, 7, <stamp>)`, krok 8 z nowymi regułami, przykład `bytes` bez zer.
 - `[patch]` A12 — DW-536 miał właściciela 7.5, którego naprawa leży w `tools/cdp.mjs` i `tools/netflix-probe-common.mjs` (poza zakresem 7.5) — właściciel `backlog`, linia `Update` z powodem.
-- `[defer]` A6, A7 — kopia zalogowanego profilu zostaje po zabiciu Node przez limit skryptu biegu albo po `copy-left`, i nic jej potem nie sprząta — DW-NEW-7.5-2 (naprawa w `tools/cdp.mjs`, którego ten bilet nie zmienia, i limit czasu w 7.7).
-- `[defer]` A1, E7 — retencja liczy też katalogi nieudanych biegów; błąd usuwania jest cichy — DW-NEW-7.5-3 (znaczenie „7 ostatnich surowych zrzutów” w AD-23 rozstrzyga jego właściciel; bilet, verify 3, liczy katalogi).
-- `[defer]` A2, A5, A15 — kontrakt wyniku dla 7.7: kody wyjścia przechwytywania (2 `could-not-run`, 1 `error`) i oceny 7.1 (1 `drift`, 2 `error`) różne; `browseCaptured` a „weszła na `/browse`” z AD-23; pełna ścieżka `dumpDir` na stdout — DW-NEW-7.5-4 (owner 7.7; kody 0/2/1 nakazuje bilet 7.5).
-- `[defer]` A4, A11 — kroki `modal` i `title` przyjmują zwykłe `/browse`; jeden termin na ładowanie i ustalanie — DW-NEW-7.5-5 (znaczniki okna i strony tytułu wymagają prawdziwych zrzutów; żywe checki wyłączone).
+- `[defer]` A6, A7 — kopia zalogowanego profilu zostaje po zabiciu Node przez limit skryptu biegu albo po `copy-left`, i nic jej potem nie sprząta — DW-545 (naprawa w `tools/cdp.mjs`, którego ten bilet nie zmienia, i limit czasu w 7.7).
+- `[defer]` A1, E7 — retencja liczy też katalogi nieudanych biegów; błąd usuwania jest cichy — DW-546 (znaczenie „7 ostatnich surowych zrzutów” w AD-23 rozstrzyga jego właściciel; bilet, verify 3, liczy katalogi).
+- `[defer]` A2, A5, A15 — kontrakt wyniku dla 7.7: kody wyjścia przechwytywania (2 `could-not-run`, 1 `error`) i oceny 7.1 (1 `drift`, 2 `error`) różne; `browseCaptured` a „weszła na `/browse`” z AD-23; pełna ścieżka `dumpDir` na stdout — DW-547 (owner 7.7; kody 0/2/1 nakazuje bilet 7.5).
+- `[defer]` A4, A11 — kroki `modal` i `title` przyjmują zwykłe `/browse`; jeden termin na ładowanie i ustalanie — DW-548 (znaczniki okna i strony tytułu wymagają prawdziwych zrzutów; żywe checki wyłączone).
 - `[reject]` A9 — `env` z `main` nie trafia do `lockHolder` — w prawdziwym biegu `env` to `process.env`, więc fakty są spójne; jedyny inny `env` dają testy, które podają `facts`. Zmiana `lockHolder` dotyczy `tools/netflix-probe-common.mjs`, którego bilet nie zmienia.
-- `[reject]` A13 — `DW-NEW-7.5-1` nie jest numerem `DW-<n>` — placeholder nakazuje reguła DW briefu; numer nadaje Epic Lead przy scaleniu.
+- `[reject]` A13 — `DW-544` nie jest numerem `DW-<n>` — placeholder nakazuje reguła DW briefu; numer nadaje Epic Lead przy scaleniu.
 - `[reject]` E1 — śmierć Edge w środku kroku daje `read-failed` po 30 s, nie osobny powód — wynik to dalej `error` z `detail` błędu gniazda; 30 s w nocnym biegu nie szkodzi; klient nie daje dziś zdarzenia zamknięcia bez zmiany `tools/cdp.mjs`.
 
-Nowe wpisy DW: DW-NEW-7.5-2, DW-NEW-7.5-3, DW-NEW-7.5-4, DW-NEW-7.5-5 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Commit poprawek: `7b6b75a5`.
+Nowe wpisy DW: DW-545, DW-546, DW-547, DW-548 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Commit poprawek: `7b6b75a5`.
 
 ## Design Notes
 
@@ -321,13 +321,13 @@ Etap dev (`bmad-build-auto`, route `full`), ran on ALDER (board `B760 Pro RS/D4`
 **Pliki:**
 - `tools/drift-probe-capture.mjs` (+ `.d.mts`, `.test.mjs`): narzędzie, typy, 29 testów na fałszywym serwerze CDP i `fakeLauncher`.
 - `tools/drift-probe-screens.mjs` (+ `.d.mts`, `.test.mjs`): nowy eksport `screenMarkers`; `classifyPage` bez zmiany zachowania.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-528 `done`, aktualizacje DW-529 i DW-530, nowy wpis DW-NEW-7.5-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-528 `done`, aktualizacje DW-529 i DW-530, nowy wpis DW-544.
 - ten plan.
 
-**Przegląd (thorough, 4 soczewki, 34 ustalenia):** high 0, medium 5, low 18, false 9, maybe-false 2. Poprawki: 8 ustaleń w 7 zmianach (ścieżka w `detail` naruszenia listy i opis DW-529; retencja best effort; szew `readFacts` z testem; test czekania na `Page.loadEventFired`; `safeDetail` z `(?<![A-Za-z])`; komentarz i strażnik źródła; newline i `assert.equal` w teście ekranów). Odroczone: DW-NEW-7.5-1 (brama `/ProfilesGate` jako ostatni krok na koncie z jednym profilem; ocena strony bez stanu stabilnego), oba `maybe-false`, medium (unverified). Odrzucone ustalenia i ich powody są w `## Review Triage Log` (m.in. retencja na starcie zgodna z biletem, brak `loaderId`, decyzje z briefu Ticket Leada).
+**Przegląd (thorough, 4 soczewki, 34 ustalenia):** high 0, medium 5, low 18, false 9, maybe-false 2. Poprawki: 8 ustaleń w 7 zmianach (ścieżka w `detail` naruszenia listy i opis DW-529; retencja best effort; szew `readFacts` z testem; test czekania na `Page.loadEventFired`; `safeDetail` z `(?<![A-Za-z])`; komentarz i strażnik źródła; newline i `assert.equal` w teście ekranów). Odroczone: DW-544 (brama `/ProfilesGate` jako ostatni krok na koncie z jednym profilem; ocena strony bez stanu stabilnego), oba `maybe-false`, medium (unverified). Odrzucone ustalenia i ich powody są w `## Review Triage Log` (m.in. retencja na starcie zgodna z biletem, brak `loaderId`, decyzje z briefu Ticket Leada).
 
 **Follow-up review recommendation:** `true`. Cztery wpisy medium poprawione w tej rundzie (przejście poza listę, retencja, `readFacts`, test czekania), a po poprawkach nie biegła druga runda soczewek. Niezweryfikowane ryzyko: `detail` naruszenia listy i `readFacts` z szwem `deps` zmienione po przeglądzie; bramka i mutacje je pokrywają, ale nikt niezależny ich nie czytał. Poprawione wpisy: medium 4, high 0.
 
 **Weryfikacja:** zapis poleceń, kodów wyjścia i commitów jest w `## Verification` (Record). Pozycje żywe: `not-applicable`, `live checks off`.
 
-**Ryzyka resztkowe:** założenia o prawdziwych stronach Netflixa (DW-NEW-7.5-1; DW-529 i DW-530 po pierwszym żywym biegu); strona startowa po wylogowaniu kończy bieg `error left-allowed-paths` bez zapisu strony (klient nie pozwala jej odczytać). Wszystkie zadania `## Tasks & Acceptance` są wykonane.
+**Ryzyka resztkowe:** założenia o prawdziwych stronach Netflixa (DW-544; DW-529 i DW-530 po pierwszym żywym biegu); strona startowa po wylogowaniu kończy bieg `error left-allowed-paths` bez zapisu strony (klient nie pozwala jej odczytać). Wszystkie zadania `## Tasks & Acceptance` są wykonane.
