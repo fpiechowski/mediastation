@@ -3,7 +3,7 @@ title: 'Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników maj�
 type: bugfix
 ticket: '41'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '174821ef6dae1887238a2ad7981c5cf8a71ef0a5'
 route: full
 route_source: pinned
