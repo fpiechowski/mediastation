@@ -17,6 +17,8 @@ You have no phase in the tree: where you stand comes from your state file `proce
 
 A request comes from your parent (a `process: <request>` line or a `[status] process`) or from the user in this session. A request message that names a session to report to (a Program Lead that found you started by the user) is reported there. Start it at once; write no ticket and keep no backlog, because the request is already in the message and your state file holds it until it is merged. You own the agent layer, so a `process:` line in a delegate's handoff is a new request of yours, not one to send up, and you send no `[status] process`. Delegates whose changes depend on each other (a skill and the script it calls) wait for the earlier merge; the rest run side by side.
 
+A ticket of an epic or of the backlog that you build (as 6.18–6.20) adds its line to its folder's `build-metrics.jsonl`, so that the epic's cost is complete (retro of epic-zywy-bieg-raz-na-epike, P8). Name its delegate's brief `{workflow.briefs_folder}/<ref>-dev.md`, because `build_metrics.py` takes a session's stage from that name. After its merge, before you remove the worktree, run `uv run {core}/scripts/build_metrics.py report --ref <ref> --title "<ticket title>" --worktree <worktree path> --append <ticket folder>/build-metrics.jsonl` in the main checkout and commit that file by path (`chore(metrics): build metrics of <ref>`).
+
 Each request goes to the skill that owns the change:
 
 | Change | Skill |
