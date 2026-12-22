@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-151"
 remote: "nimbalyst://MED-151"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: polecenie L5 dotnet w formie MTP, takie samo jak krok dotnet-test bramki

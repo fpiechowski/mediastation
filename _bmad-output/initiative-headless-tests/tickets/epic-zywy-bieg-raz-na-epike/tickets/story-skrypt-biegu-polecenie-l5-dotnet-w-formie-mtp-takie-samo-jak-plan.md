@@ -3,7 +3,7 @@ title: 'Skrypt biegu: polecenie L5 dotnet w formie MTP, takie samo jak krok dotn
 type: bugfix
 ticket: '24'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '210d95766bb89c158abb257b2791b18dc36a393d'
 route: full
 route_source: pinned
