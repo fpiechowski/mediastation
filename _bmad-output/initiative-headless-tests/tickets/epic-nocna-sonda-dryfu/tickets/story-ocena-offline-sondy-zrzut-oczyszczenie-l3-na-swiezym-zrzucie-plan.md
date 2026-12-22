@@ -16,7 +16,27 @@ followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: 'TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit has a 2 s wall-clock limit and fails under machine load (DW-NEW-7.1-1)'
+    evidence: 'See entry DW-NEW-7.1-1 in deferred-work.md.'
+    location: 'tests/MediaStation.Core.Tests/TestWaitTests.cs'
+    severity: low
+  - summary: 'drift-probe-assess.mjs does not see unhandled Vitest errors when a red case is also present (DW-NEW-7.1-2)'
+    evidence: 'See entry DW-NEW-7.1-2 in deferred-work.md.'
+    location: 'tools/drift-probe-assess.mjs'
+    severity: low
+  - summary: 'drift-probe-assess.mjs writes web/page/dist/runtime.js without a lock (DW-NEW-7.1-3)'
+    evidence: 'See entry DW-NEW-7.1-3 in deferred-work.md.'
+    location: 'tools/drift-probe-assess.mjs'
+    severity: low
+  - summary: 'process-tree kill at the L3 limit is not checked against a real Vitest with Edge (DW-NEW-7.1-4)'
+    evidence: 'See entry DW-NEW-7.1-4 in deferred-work.md.'
+    location: 'tools/drift-probe-assess.mjs'
+    severity: low
+  - summary: 'gate step selftests has a small time margin (1250-1255 s of 1500 s on ALDER) (DW-NEW-7.1-5)'
+    evidence: 'See entry DW-NEW-7.1-5 in deferred-work.md.'
+    location: 'tools/run-gates.ps1'
+    severity: low
 ---
 
 Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Worktree `C:\Users\fpiec\mediastation_worktrees\crystal-tide`, gałąź `ticket/7.1-ocena-offline-sondy-zrzut-oczyszczenie-l3-na`, baza `6c1f6e03` (master po epice 6). Ticket `epic-nocna-sonda-dryfu/7.1` (`tickets.py find 7.1`), tracker MED-136. Architektura: AD-23 („Ocena offline”, „Wynik”, linie 1353-1362), AD-19 („Świeży zrzut”, linia 1105), AD-21 (worktree biegu).
