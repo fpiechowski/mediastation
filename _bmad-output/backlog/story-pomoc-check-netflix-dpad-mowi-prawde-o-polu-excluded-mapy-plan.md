@@ -15,7 +15,21 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-48-1: self-test live-run pada w swiezym worktree na przypadku l5-dotnet-real-command-runs-under-mtp, bo projekty testowe nie sa zbudowane.
+    evidence: |-
+      backlog-48-dev-test-2.log, FAIL live-run [5.1] i [7]: no build, MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll. Po dotnet build MediaStation.slnx zielone (k=6).
+    location: >-
+      tools/live-run.ps1:3048, tools/live-run/l5.ps1:18, tools/run-all-check-selftests.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-backlog-48-2: node --test w run-all-check-selftests.ps1 pada w swiezym worktree, bo web/node_modules nie ma.
+    evidence: |-
+      backlog-48-dev-test-2.log, FAIL node --test: vitest not found, run npm ci in web/. Po npm ci i npm run contracts zielone (k=6).
+    location: >-
+      tools/l3-mutation.test.mjs:50, tools/run-all-check-selftests.ps1
+    severity: low
 ---
 
 <intent-contract>
