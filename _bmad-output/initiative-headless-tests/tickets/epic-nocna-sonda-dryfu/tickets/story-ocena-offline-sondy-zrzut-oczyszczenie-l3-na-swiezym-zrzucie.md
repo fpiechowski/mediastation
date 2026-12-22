@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-136"
 remote: "nimbalyst://MED-136"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygnał KEPT_UIA daje pass, drift albo error
