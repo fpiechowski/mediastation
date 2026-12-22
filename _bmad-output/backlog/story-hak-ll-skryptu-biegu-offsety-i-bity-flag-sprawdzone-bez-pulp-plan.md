@@ -16,7 +16,7 @@ followup_review_recommended: false
 context: []
 warnings: []
 deferred:
-  - id: DW-NEW-backlog-43-1
+  - id: DW-549
     severity: medium
     summary: 'SetCursorPos bez flagi: przypadek input-hook-setcursorpos-injected zatrzymuje cały żywy bieg w L5, linie info/CASE zależą od czasu'
 ---
@@ -269,7 +269,7 @@ Sesja `Review backlog-43` (bmad-review, pełny przegląd: adversarial, edge-case
 - `[low]` `[patch]` edge-case 7: komentarz `idle.ps1` „Only the desktop cases of check-checks-module.ps1 run it” był nieprawdziwy (żywy bieg startuje hak). Łatka: tekst komentarza; komentarz w `Invoke-DesktopCases` mówi teraz, że stop L5 daje `could-not-run` każdej pozycji wywołania.
 - `[low]` `[patch]` adversarial 13: macierz I/O mówiła „ruch myszy +1/-1”, kod robi ±4 (Implementation Notes 4). Łatka: wiersz REQ-03 macierzy.
 - `[low]` `[patch]` adversarial 14: linia `Update` DW-515 nie miała SHA. Łatka: commity `2d13bb36`, `39eb69bd` i commit tej poprawki.
-- `[medium]` `[defer]` adversarial 1 i 3, edge-case 1, verification-gap 2 → `DW-NEW-backlog-43-1`: gdy `SetCursorPos` nie ma flagi, wywołanie L5 kończy się `user-returned`, każda pozycja `desktop:check-checks-module#*` dostaje `could-not-run` i bieg staje przed L7 przy każdym ponowieniu; linie `info:`/`CASE` tego przypadku zależą od czasu (50 ms przypadku wobec 250 ms `Peek`). Bez przypadku bieg stanąłby i tak na `check-netflix-dpad` (kroki 08-10, 11, 15 wołają `SetCursorPos`), tylko później. Naprawa zmienia AD-21 albo `references/live-run.md`: poza ticketem (D6, D8).
+- `[medium]` `[defer]` adversarial 1 i 3, edge-case 1, verification-gap 2 → `DW-549`: gdy `SetCursorPos` nie ma flagi, wywołanie L5 kończy się `user-returned`, każda pozycja `desktop:check-checks-module#*` dostaje `could-not-run` i bieg staje przed L7 przy każdym ponowieniu; linie `info:`/`CASE` tego przypadku zależą od czasu (50 ms przypadku wobec 250 ms `Peek`). Bez przypadku bieg stanąłby i tak na `check-netflix-dpad` (kroki 08-10, 11, 15 wołają `SetCursorPos`), tylko później. Naprawa zmienia AD-21 albo `references/live-run.md`: poza ticketem (D6, D8).
 - `[low]` `[reject]` adversarial 4: „brak zdarzenia” to `FAIL`, choć jest bezpieczny — REQ-04 ticketu wymaga `CASE FAIL ... no hook event`; czerwona pozycja to sygnał dla Leada (D5).
 - `[low]` `[reject]` adversarial 5: wyjątek wcześniejszego przypadku pulpitu zatrzymuje nowe przypadki — istniejąca struktura `Invoke-DesktopCases`; wynik to widoczne `FAILED: the desktop cases stopped: ...`, nie fałszywy `PASS`.
 - `[low]` `[reject]` adversarial 9 = edge-case 8: wyrocznia to druga ręczna definicja, nie nagłówki Windows — zamierzone (D1); wartości potwierdzone przez trzy soczewki; gałąź x86 sprawdzona w tym przeglądzie (dowód niżej).

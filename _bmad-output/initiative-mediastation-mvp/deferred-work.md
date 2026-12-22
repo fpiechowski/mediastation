@@ -5835,7 +5835,7 @@ reason: następny check, który doda przełącznik trybu albo nowy krok pod `-Cr
 owner: backlog
 status: open
 
-### DW-NEW-backlog-43-1: Gdy `SetCursorPos` nie ma flagi wstrzyknięcia, przypadek pulpitu `input-hook-setcursorpos-injected` zatrzymuje cały żywy bieg w L5, a jego linie `info:` i `CASE` zależą od czasu
+### DW-549: Gdy `SetCursorPos` nie ma flagi wstrzyknięcia, przypadek pulpitu `input-hook-setcursorpos-injected` zatrzymuje cały żywy bieg w L5, a jego linie `info:` i `CASE` zależą od czasu
 origin: Review backlog-43, 2026-12-22 (auto), niezależny przegląd gałęzi ticketu backlog-43 (adversarial 1 i 3, edge-case-hunter 1, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (`Invoke-DesktopCases`, przypadek `input-hook-setcursorpos-injected`); `tools/live-run/report.ps1:493-516` (stop po `user-returned`); `tools/live-run/start.ps1` (`Invoke-LiveRunProcess`, `Peek` co 250 ms)
 source_spec: `_bmad-output/backlog/story-hak-ll-skryptu-biegu-offsety-i-bity-flag-sprawdzone-bez-pulp-plan.md` (Design Notes D6 i D8, `## Independent review`)
