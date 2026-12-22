@@ -165,7 +165,46 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pr
 **Live (not-applicable: live checks off):**
 - `tools/check-netflix-dpad.ps1` w żywym biegu (`tools/live-run.ps1`): krok 17 `excluded DW-540`, inne kroki liczone -- not-applicable, powód `live checks off`.
 
+**Wynik Dev (2026-12-22, ALDER: `COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home).** Kod zmiany: `99bd7ad0` (tylko `tools/check-netflix-dpad.ps1`, blok pomocy). Od tego commita w `tools/` nic się nie zmieniło; późniejsze commity (`bd946fe7`, `70e602cd`) dotyczą tylko `deferred-work.md` i tego planu. Logi w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod | Commit | Log / wynik |
+|---|---|---|---|
+| `pwsh -NoProfile -Command "Get-Help ./tools/check-netflix-dpad.ps1 -Full \| Out-String -Width 400"` | 0 | `99bd7ad0` | `backlog-48-dev-help-after.txt` (przed zmianą: `backlog-48-dev-help-before.txt`); zawiera `Get-MapExclusions`, `check-netflix-dpad#17`, `DW-540`, `2026-12-22 (backlog-40)`, `evidence but not into the exit code`; nie zawiera `No item has the field today` ani `The map has no` |
+| `Select-String -Path tools/check-netflix-dpad.ps1 -SimpleMatch 'The map has no','No item has the field today'` | 0 | `99bd7ad0` | brak wyniku |
+| `pwsh -NoProfile -Command "(Get-Content tools/coverage-map.json -Raw \| ConvertFrom-Json).items \| ? { $_.id -like 'check-netflix-dpad#*' -and $_.excluded } ..."` | 0 | `99bd7ad0` | `check-netflix-dpad#17 DW-540` |
+| `git diff -U0 4fa49f31 -- tools/check-netflix-dpad.ps1 \| Select-String '^@@'` | 0 | `99bd7ad0` | `@@ -68,2 +68,4 @@` i `@@ -88,2 +90 @@`; oba w liniach 1-141; `git diff --stat`: 1 plik, 5 wstawień, 4 usunięcia |
+| bajty pliku (`ReadAllBytes`) | 0 | `99bd7ad0` | brak BOM, 0 bajtów > 127, CR = 558 = LF; `git ls-files --eol`: `i/lf w/crlf`; 558 linii |
+| k=1 `pwsh -NoProfile -File tools/check-dpad-verdict.ps1` | 0 | `99bd7ad0` | `backlog-48-dev-test-1.log`: `All verdict cases passed.` |
+| k=2 `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 1 | `99bd7ad0` | `backlog-48-dev-test-2.log`: CZERWONE `live-run [5.1]` i `[7]` (1 z 239 przypadków: `l5-dotnet-real-command-runs-under-mtp`, `no build`) i `node --test` (`vitest not found`, brak `web/node_modules`). Przyczyna poza zmianą: DW-NEW-backlog-48-1 i DW-NEW-backlog-48-2 |
+| k=3 `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `99bd7ad0` | `backlog-48-dev-test-3.log`: `All module cases passed.` |
+| k=4 `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `99bd7ad0` | `backlog-48-dev-test-4.log`: `SELFTEST PASS (55 cases)` |
+| k=5 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | `99bd7ad0` | `backlog-48-dev-test-5.log`: `SELFTEST PASS (55 cases)` (w logu błąd `Get-Acl` o nieznanym module w 5.1, bez wpływu na wynik) |
+| przygotowanie: `npm ci`, `npm run contracts` (w `web/`), `dotnet build MediaStation.slnx` | 0, 0, 0 | `bd946fe7` | `backlog-48-dev-prep-*.log` |
+| k=6 `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` (drugi bieg po DW) | 0 | `bd946fe7` | `backlog-48-dev-test-6.log`: `SELFTESTS PASS: 26 checks x 2 editions + node --test (8 files), 1516.9 s (0 failed runs)` |
+
+Czerwone testy: k=2 `live-run [5.1]`, `live-run [7]`, `node --test` (wszystkie zielone w k=6 po przygotowaniu środowiska; wpisy DW-NEW-backlog-48-1 i -2 zostają otwarte, bo dotyczą kroku przygotowania w procesie).
+
+Uwagi o oknie: bieg k=2 (17:15-17:36) zaczął się w oknie bez prawdziwej bramki, ale bramka `-Ref 7.5-merge` ruszyła o 17:26. Osobny bieg diagnostyczny `tools/live-run.ps1 -SelfTest` (`backlog-48-dev-liverun-selftest-diag.log`, kod 1, ten sam przypadek `l5-dotnet-real-command-runs-under-mtp`) uruchomiłem, gdy ta bramka już biegła: to było sprzeczne z regułą briefu i ten bieg nie służy za dowód. Bieg k=6 zaczął się bez bramki, a na jego końcu biegły 2 (ruszyły w trakcie); jest zielony. Pełna bramka `tools/run-gates.ps1`: gate not run: lead queues it. `dotnet test`: nie uruchomiony (nic w `src/` ani `tests/` się nie zmienia).
+
+**Live (not-applicable: live checks off):** `tools/check-netflix-dpad.ps1` w żywym biegu: not-applicable, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
-Plan stage (bmad-build-auto, route `full` pinned, „Halt after planning”), 2026-12-22, ALDER. Plan spełnia standard Ready for Development; bez zmian kodu.
+Status: built
+
+Dev, 2026-12-22, ALDER. Route `full`, przegląd `thorough` (4 soczewki).
+
+**Zmiana:** w bloku pomocy `tools/check-netflix-dpad.ps1` dwa fałszywe zdania o braku pola `excluded` zniknęły (linie 68-69 i 88-89). Nowe zdanie mówi, że mapa trzyma listę, i podaje stan na 2026-12-22 (backlog-40): krok 17 z `DW-540`, a problem takiego kroku idzie do dowodu, ale nie do kodu wyjścia. Reszta pliku bez zmian (REQ-04 sprawdzone: 2 hunki w liniach 1-141, ASCII, CRLF = LF).
+
+**Pliki:**
+- `tools/check-netflix-dpad.ps1`: blok pomocy (`99bd7ad0`).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-NEW-backlog-48-1 i -2 (`bd946fe7`, poprawki `70e602cd`).
+- ten plan.
+
+**Przegląd:** 12 uwag (high 0, medium 0, low 6, false 6). Poprawione (patch): 2 niskie (brak końcowej nowej linii w `deferred-work.md`; `source_spec` i "Poprawka" w DW-NEW-backlog-48-1). Odrzucone z powodem w `## Review Triage Log`: 4 niskie i 6 fałszywych. Odroczone: 0 (lista `deferred` pusta; wpisy DW-NEW dotyczą czerwonych kroków środowiska, nie uwag przeglądu).
+
+**Zalecenie przeglądu dodatkowego:** `followup_review_recommended: false` (żadnej poprawki o wadze medium lub high).
+
+**Weryfikacja:** komendy, kody wyjścia i commity w `## Verification`; k=2 był czerwony z przyczyn poza zmianą (DW-NEW-backlog-48-1, -2), po przygotowaniu środowiska k=6 zielony. Bramka pełna: gate not run: lead queues it. Żywe punkty: not-applicable, `live checks off`.
+
+**Ryzyka:** wpisy DW-NEW-backlog-48-1 i -2 wskazują, że `run-all-check-selftests.ps1` w świeżym worktree wymaga wcześniejszego `npm ci`, `npm run contracts` i `dotnet build MediaStation.slnx`. Zmiana tego kroku należy do Process Leada (`AGENTS.md`, `fp-lead-core`). Bieg diagnostyczny `live-run -SelfTest` poszedł obok prawdziwej bramki wbrew briefowi; nie służy za dowód.
