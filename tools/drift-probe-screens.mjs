@@ -8,6 +8,7 @@
 //   cardIdFromBrowse(html)       the `jbv` of the first card of a captured `/browse` page
 //   resolveStepUrl(step, ...)    the address of a step (a route is an address: `account-read` sends no `Input.*`)
 //   classifyPage({ url, html })  `ok`, `limit`, `account-in-use`, `no-session` or `other`, with the reason of the report (AD-22)
+//   screenMarkers(html)          `{ member, gate, login, error }`: the markers that `classifyPage` reads (ticket 7.5, DW-528)
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +172,27 @@ function hasErrorMarker(html) {
   return false;
 }
 
+// The markers of the page, found in HTML that has no inert content already (`withoutInertContent`).
+function markersOfSource(source) {
+  return {
+    member: hasMemberLink(source),
+    gate: hasUia(source, GATE_UIA_PATTERN),
+    login: hasUia(source, LOGIN_FIELD_UIA_PATTERN),
+    error: hasErrorMarker(source),
+  };
+}
+
+// The markers of the HTML of a page, the same rule that `classifyPage` uses (DW-528: the capture checks that the page of a step is the
+// screen the step expects, not only that it is `ok`):
+//   `member`  `a[data-uia="nav-home"]`, the link of a signed-in profile;
+//   `gate`    `profile-gate-screen` or `profile-selector`, the profile gate;
+//   `login`   the login field `field-userLoginId`;
+//   `error`   one of the error classes of Netflix.
+// A marker in a comment, `script`, `style`, `noscript` or `template` does not count. The address of the page is not read here.
+export function screenMarkers(html) {
+  return markersOfSource(withoutInertContent(html));
+}
+
 // What the captured page is (the first rule that hits wins, the same markers as `recognizeScreen` of `driver.ts`):
 //   `ok`              a member page (`nav-home`) or the profile gate, with no limit text;
 //   `no-session`      `/login` or the login field with no error marker, reason `no-session` (before the limit text: the plan text of a
@@ -188,9 +210,10 @@ export function classifyPage({ url, html }) {
   } catch {
     // An address that `URL` cannot parse has no path; the markup decides.
   }
-  const errorMarker = hasErrorMarker(source);
-  const memberPage = hasMemberLink(source) || hasUia(source, GATE_UIA_PATTERN);
-  const loginPage = LOGIN_PATH.test(path) || hasUia(source, LOGIN_FIELD_UIA_PATTERN);
+  const markers = markersOfSource(source);
+  const errorMarker = markers.error;
+  const memberPage = markers.member || markers.gate;
+  const loginPage = LOGIN_PATH.test(path) || markers.login;
   if (loginPage && !errorMarker) return { page: 'no-session', reason: 'no-session' };
   if (errorMarker || !memberPage) {
     const text = pageText(source);

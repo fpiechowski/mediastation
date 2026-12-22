@@ -5694,7 +5694,8 @@ severity: medium
 evidence: brama profili (`profile-gate-screen`, `profile-selector`) jest stroną członka, więc `classifyPage({ url, html })` daje jej `ok` niezależnie od adresu. Kolejność kroków z `screens.json` stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate` albo Netflix odsyła `/search` lub `/title/<id>` na bramę, strona kroku `search` albo `title` dostaje `ok`, choć nie jest tym ekranem. Review pass 7.4 (Blind Hunter, Edge Case Hunter, Intent Alignment) zgłosił to trzykrotnie. Sygnatura `classifyPage({ url, html })` i wiersz R6-C1 są w planie 7.4, więc ten ticket tego nie zmienia.
 reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczyła. Naprawa w 7.5 (przechwytywanie), które zna oczekiwany ekran kroku: po każdym kroku porównuje ścieżkę i znaczniki strony z krokiem (brama poza krokiem `profiles` to `other` albo drift), albo ustawia krok `profiles` jako ostatni. Opcja w 7.4: rozszerzyć `classifyPage` o `expect` (nazwa ekranu kroku).
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
-status: open
+status: done 2026-12-22
+resolution: ticket 7.5 (auto) naprawił to bez zmiany `classifyPage`: `tools/drift-probe-capture.mjs` ustawia krok `profiles` jako ostatni (`captureOrder`) i po każdym kroku sprawdza stronę względem kroku (`stepVerdict` z nowym eksportem `screenMarkers` z `tools/drift-probe-screens.mjs`). Krok `profiles` wymaga bramy, każdy inny krok wymaga strony członka bez bramy; inaczej `error unexpected-screen`, a strona jest zapisana jako `unexpected-<plik>`. Test: `tools/drift-probe-capture.test.mjs`, wiersz R6-K8.
 
 ### DW-529: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5703,8 +5704,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: `no-session` wymaga ścieżki `/login` albo `data-uia="field-userLoginId"`. Wylogowane wejście na `/browse` może trafić na stronę startową (`/`, `/pl/`, `/signup`) z polem e-mail innym niż `field-userLoginId`. Wtedy `classifyPage` daje `other`, a ocena 7.1 i 7.7 robi z tego `error`. Soczewki adversarial i edge-case zgłosiły to osobno. Repo nie ma zrzutu strony startowej, a żywe checki są wyłączone, więc znaczników tej strony nie da się dziś sprawdzić.
 reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żywy bieg sondy (7.5) zapisuje stronę po wylogowanym wejściu na `/browse`; potem `classifyPage` dostaje jej znacznik (ścieżka startowa bez znacznika członka albo pole rejestracji) jako `no-session`, z testem na tym zrzucie.
-owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
+Update 2026-12-22 (auto), 7.5: narzędzie `tools/drift-probe-capture.mjs` zapisuje stronę, która zatrzymała bieg (`could-not-run`), jako `stop-<plik>` w `%LOCALAPPDATA%\MediaStation\drift-probe\<stamp>\raw\`, a stronę, która nie jest oczekiwanym ekranem, jako `unexpected-<plik>`. Strona startowa po wylogowaniu leży poza listą dozwolonych ścieżek, więc klient `account-read` kończy bieg przy przejściu na nią (`error left-allowed-paths`) i strony nie da się już odczytać; przejście na `/login` (także z prefiksem języka) daje `could-not-run no-session`, też bez zapisu strony. `detail` podaje ścieżkę, na którą poszła strona (bez adresu, bez zapytania, liczby jako `<id>`), więc pierwszy żywy bieg pokaże, dokąd Netflix odsyła wylogowany profil. Zapis samej strony wymaga dodania tej ścieżki do `allowedPaths` (zmiana planu 7.4 i decyzja o zakresie `account-read`), więc należy do ticketu właściciela.
 
 ### DW-530: tekst limitu czytany z całej strony, z ukrytymi elementami
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5713,8 +5715,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
-owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
+Update 2026-12-22 (auto), 7.5: narzędzie czyta `outerHTML` węzła `HTML` (nie `innerText`) i zapisuje surową stronę, także tę, która zatrzymała bieg (`stop-<plik>`, `unexpected-<plik>`), poza repo. Na tych plikach pierwszy żywy bieg sprawdzi, czy ukryte elementy z tekstem limitu istnieją.
 
 ### DW-536: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
 origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5723,6 +5726,60 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: reguła wyboru jest wspólna (`selectPageTarget`), ale pętla czekania sond nie ma czterech zabezpieczeń pętli `openServiceProfile` w `tools/cdp.mjs`: (1) cel bez `webSocketDebuggerUrl` nie jest kolejną próbą, więc `Cdp.open` dostaje `undefined`; (2) `fetch` listy `/json/list` i `/json/version` nie ma limitu czasu, więc zawieszona odpowiedź zatrzymuje pętlę bez końca; (3) wyjście Edge bez zdarzenia `error` nie kończy czekania, więc sonda czeka 60 s i pisze `no page target`; (4) `netflix-dump-screens.mjs` nie ma nasłuchu `error` na procesie Edge, więc błąd startu kończy proces przed `finally` i kopia profilu zostaje na dysku. Stara pętla (przed 7.3) miała te same braki; plan 7.3 zostawił zachowanie pętli bez zmiany.
 reason: dwie pętle czekania na ten sam cel rozchodzą się, a poprawka jednej nie trafia do drugiej. Naprawa: jedna pętla czekania w `tools/cdp.mjs` (z `fetchList`, `stopped` i limitem czasu), której używają `openServiceProfile` i sondy, z testem na celu bez `webSocketDebuggerUrl`, na zawieszonej odpowiedzi i na wyjściu Edge; albo przeniesienie sond na `openServiceProfile` (wpis 7.5).
+owner: backlog (Epic Lead epic-nocna-sonda-dryfu nada właściciela przy scaleniu 7.5)
+status: open
+Update 2026-12-22 (auto), Review 7.5: nowa sonda `tools/drift-probe-capture.mjs` otwiera Edge tylko przez `openServiceProfile` (wpis 7.5), więc jej ta luka nie dotyczy. Stare sondy (`netflix-dump-screens.mjs` i inne na `waitForPageTarget`) mają ją dalej. Naprawa zmienia `tools/cdp.mjs` albo `tools/netflix-probe-common.mjs`, których 7.5 nie może zmieniać (brief przeglądu, `Limity`), więc wpis nie ma już właściciela w 7.5.
+
+### DW-NEW-7.5-1: oczekiwania kroków sondy wobec prawdziwych stron Netflixa sprawdzone tylko na fixture'ach
+origin: Dev 7.5 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`stepVerdict`, `captureOrder`, odczyt do `settled`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (Design Notes, kroki 5-7; `## Review Triage Log`)
+severity: medium (unverified)
+evidence: testy używają fixture'ów repo i fałszywego serwera CDP, więc dwa założenia o prawdziwych stronach nie są sprawdzone. (1) `/ProfilesGate` jako ostatni krok może zostać odesłany na `/browse` (konto z jednym profilem albo z profilem wybranym na stałe); wtedy krok `profiles` nie ma bramy i daje `error unexpected-screen` co noc. (2) Strona, która nie ustala się w limicie ekranu (billboard ze zwiastunem), jest zapisana z `settled: false` i oceniana mimo to; niedokończone drzewo może dać `error unexpected-page` albo `unexpected-screen`. Plik `unexpected-<plik>` w `raw\` pokazuje, co poszło nie tak.
+reason: jedna noc fałszywego `error` zasłania prawdziwy sygnał dryfu. Co rozstrzygnie: pierwszy żywy bieg (wpis 7.10 albo ticket z pierwszego żywego biegu): `/ProfilesGate` na kopii profilu z jednym profilem i z kilkoma oraz `settled` na `/browse` z billboardem. Naprawa, gdyby tak było: krok `profiles` opcjonalny przy przekierowaniu na `/browse` (z zapisem faktu w wyniku), a ocena strony niedoczekanej stanu stabilnego jako `could-not-run` z nowym powodem po decyzji o liście powodów AD-22.
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+status: open
+
+### DW-NEW-7.5-2: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
+origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`capture`, `finally` z `close()`), `tools/cdp.mjs` (`openServiceProfile`, kopie `%TEMP%\ms-service-profile-*`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
+severity: medium
+evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces Node po swoim limicie czasu (taskkill, Ctrl+C), `finally` nie biegnie i kopia profilu z ciasteczkami sesji Netflixa zostaje w `%TEMP%`. Gdy `close()` zwraca `false`, wynik to `error copy-left`, ale nic potem tej kopii nie usuwa, a następny bieg jej nie szuka. Plan 7.5 ma pozycję żywą „Edge i kopia profilu znikają ... po zatrzymaniu przez limit skryptu biegu” jako `not-applicable`, bez ścieżki kodu, która by to robiła.
+reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
+owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo backlog dla `tools/cdp.mjs`
+status: open
+
+### DW-NEW-7.5-3: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
+origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`capture`: `pruneDumps(root, RETENTION, stamp)` przed otwarciem Edge, `try/catch` bez śladu w wyniku)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
+severity: low
+evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-NEW-7.5-1. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
+reason: decyzja o znaczeniu retencji należy do właściciela AD-23. Opcje: liczyć tylko katalogi z co najmniej jednym plikiem ekranu albo usuwać pusty katalog nieudanego biegu na końcu biegu; pole w wyniku (np. `pruneFailed`), gdy usuwanie się nie udało.
+owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo Epic Lead (decyzja o AD-23)
+status: open
+
+### DW-NEW-7.5-4: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`)
+origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`CODES`, `finish`: `browseCaptured`, `dumpDir`), `tools/drift-probe-assess.mjs` (kody wyjścia)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
+severity: low
+evidence: (1) przechwytywanie ma kody 0 `captured`, 2 `could-not-run`, 1 `error` (tak każe bilet 7.5), a ocena 7.1 ma 1 `drift` i 2 `error`: te same liczby znaczą co innego w dwóch narzędziach jednej sondy. (2) AD-23 „Wynik” daje `drift`, „gdy część żywa weszła na `/browse`”; `browseCaptured` jest `true` tylko wtedy, gdy strona `/browse` była ekranem `browse` i trafiła pod jego nazwę; `/browse` z bramą profili albo z nieznaną stroną daje `false`. (3) `dumpDir` w JSON na stdout to pełna ścieżka z nazwą konta Windows, a `detail` maskuje ścieżki jako `<path>`.
+reason: 7.7 mapuje oba narzędzia na raport. Gdy zaufa samym kodom, `error` przechwytywania (1) może wyglądać jak `drift` oceny (1); gdy przepisze `dumpDir` do raportu, nazwa konta trafi do biletów i commitów. Naprawa w 7.7: mapowanie po polu `result` JSON, nie po kodzie; zapis, że `browseCaptured` jest sygnałem „część żywa weszła na `/browse`” (albo osobne pole); `dumpDir` względem `dataRoot` w raporcie.
+owner: ticket 7.7 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-NEW-7.5-5: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie
+origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`stepVerdict`: każdy krok poza `profiles` wymaga tylko `member && !gate`; `runSteps`: jeden `deadline` na czekanie na `Page.loadEventFired` i na odczyty do `settled`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-przechwytywanie-ekranow-sondy-na-kopii-profilu-tylko-odczyt-plan.md` (`## Independent review`)
+severity: medium (unverified)
+evidence: krok `modal` ma adres `/browse?jbv=<id>`. Gdy Netflix pominie `jbv` albo okno modalne się nie otworzy, strona to zwykłe `/browse` ze znacznikiem członka, więc `stepVerdict` daje `ok` i zapisuje ją jako `modal.html`; tak samo `/title/<id>` odesłane na `/browse`. Ocena 7.1 da wtedy `drift` (brak znaczników okna), czyli fałszywy alarm. Czekanie na ładowanie i ustalanie dzielą 30 s: ładowanie w 29. sekundzie zostawia ok. 1 s na ustalenie, więc niedokończone drzewo jest oceniane (ryzyko DW-NEW-7.5-1). Repo nie ma znacznika okna modalnego ani strony tytułu w `screenMarkers`, a żywe checki są wyłączone.
+reason: fałszywy `drift` albo `error` co noc zasłania prawdziwy sygnał. Naprawa po pierwszym żywym biegu: znacznik okna i strony tytułu w `screenMarkers` (z fixture'ów) wymagany dla kroków `modal` i `title`, albo porównanie ścieżki i zapytania `page.url` z trasą kroku; minimalne okno ustalania (np. 2×`poll`) po zdarzeniu ładowania.
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+status: open
+
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
 
