@@ -35,7 +35,7 @@
 //                   What happens in a window of the list that the page opened is outside the sight of the client (the limit of the mode).
 //                   The command filter is an allow-list (DW-469): `send` throws, before it sends a frame, for every method outside
 //                   `ACCOUNT_READ_COMMANDS`, with or without a `sessionId` (`Runtime.*`, `Fetch.*`, `Page.reload`,
-//                   `Page.navigateToHistoryEntry` and every new method are outside it). So `evaluate()` throws in this mode. Outside
+//                   `Page.navigateToHistoryEntry` and every new method are outside it). So `evaluate()` rejects in this mode. Outside
 //                   this mode `cdp.violation` is always `null`.
 //
 // `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`

@@ -838,7 +838,9 @@ test('Cdp.open, account-read: a command outside the list never reaches the serve
     ];
     for (const method of outside) {
       for (const options of [undefined, { sessionId: 'S1' }]) {
-        assert.throws(() => cdp.send(method, { expression: '1', url: 'https://www.netflix.com/browse' }, options), /AD-19: account-read/, `${method} ${JSON.stringify(options)}`);
+        // The reason is pinned: only `Input.*` keeps its older message; every other method is refused by the list.
+        const reason = method.startsWith('Input.') ? /AD-19: account-read sends no Input/ : /AD-19: account-read sends only the commands of its list \(/;
+        assert.throws(() => cdp.send(method, { expression: '1', url: 'https://www.netflix.com/browse' }, options), reason, `${method} ${JSON.stringify(options)}`);
       }
     }
     await server.flush(cdp);

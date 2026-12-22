@@ -3,14 +3,14 @@ title: 'Klient account-read: lista dozwolonych poleceń CDP (DW-469, AD-19)'
 type: feature
 ticket: '2'
 created: '2026-12-22'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: 7728ebbda275bc14c65302e1ef68c9ea0c8d71e8
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -95,6 +95,32 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 11, false 9, maybe-false 0
+- lenses: blind-hunter (8 punktów, 10 podpunktów), edge-case-hunter (5), verification-gap (0), intent-alignment (opis czytań i rozbieżności, 4 rozbieżności z pytaniem o skutek)
+- findings:
+  - `[false]` `[reject]` blind: `#violate` omija listę i nie ma testu, że `Browser.close` dalej wychodzi — testy naruszenia (`Cdp.open, account-read: ...` z `Browser.close` w `server.methods()`) to sprawdzają; `Browser.close` jest też w liście.
+  - `[low]` `[reject]` blind: polecenia odczytu listy z `sessionId` przechodzą — plan (Design Notes, decyzja `(auto)`) mówi, że lista działa dla każdej sesji, a `account-read` nie ma dzieci (`Target.setAutoAttach` i `attachToTarget` są poza listą); poprawka dodałaby gałąź.
+  - `[low]` `[reject]` blind: test „żadna opcja nie poszerza listy” zgaduje nazwy kluczy — niezmiennik jest strukturalny (konstruktor czyta tylko `origin` i `allowedPaths`, lista to stała modułu); poprawka dodałaby złożoność.
+  - `[false]` `[reject]` blind: stare odrzucenia `Input.*`, `Page.disable`, `Target.createTarget` są nakładające — plan każe zostawić ich komunikaty (test l. 735 zostaje zielony).
+  - `[low]` `[reject]` blind: `method` nie-tekstowy daje `TypeError` — to samo robił `method.startsWith` przed zmianą (przed tym ticketem), nic nowego.
+  - `[false]` `[reject]` blind: test przed bramą obejmuje 4 z 7 poleceń — brama jest jedną gałęzią dla wszystkich poleceń listy; R6-c w planie wymienia dokładnie te cztery.
+  - `[low]` `[patch]` blind: komentarz „`evaluate()` throws” — `evaluate` jest `async`, więc odrzuca (rejects) — poprawione w nagłówku `cdp.mjs`.
+  - `[false]` `[reject]` blind: wywołujący nie sprawdzeni — grep po `tools/` i `web/` (plan, Code Map) i lens intent-alignment: `account-read` występuje tylko w `cdp.mjs`, `cdp.test.mjs`, `cdp.d.mts`, `service-profile.mjs`.
+  - `[low]` `[reject]` blind: typ `readonly string[]` jest luźny — plan wymaga tej deklaracji; krotka to zmiana publicznego typu bez wady.
+  - `[low]` `[reject]` blind: wpis DW — SHA z worktree może się zmienić przy merge, kolejność Update — plan każe podać SHA; Epic Lead scala bez squasha; wpis zachowuje kolejność dawniejszych Update.
+  - `[false]` `[reject]` edge: `Browser.close` przed bramą nie wychodzi — AD-19: przed odpowiedzią na `Page.enable` klient nie wysyła nic innego (plan, Always).
+  - `[low]` `[reject]` edge: `Page.enable` z `sessionId` lub powtórzony przechodzi — bez zmiany od ticketu 4.12 (test l. 693 to pinuje); nie wywołane tym ticketem.
+  - `[low]` `[reject]` edge: `Page.navigate` z dodatkowymi parametrami (`frameId`) — bez zmiany od ticketu 4.12; adres nadal sprawdza `accountReadAllows`.
+  - `[low]` `[reject]` edge: brak testu poleceń listy z `sessionId` — zachowanie pinuje decyzja planu; test nie wykrywa wady kodu.
+  - `[low]` `[patch]` edge: nazwy testów w wpisie DW-469 — prawda: przy usuniętej linii czerwone są R6-b, R6-d, R6-f i test bramy na stubie, nie R6-a — poprawiony tekst wpisu.
+  - `[false]` `[reject]` intent-alignment: lista przed bramą zmienia pierwszeństwo komunikatów — to decyzja planu (Design Notes), oba porządki odrzucają przed gniazdem.
+  - `[false]` `[reject]` intent-alignment: przepisane testy `account-read` bez `Runtime.evaluate` — planowane (task 3 d, e); asercje naruszenia zostały te same.
+  - `[low]` `[patch]` intent-alignment: regex R6-b `/AD-19: account-read/` pasuje do każdego komunikatu — przypięte: `Input.*` ma swój komunikat, reszta komunikat listy.
+  - `[false]` `[reject]` intent-alignment: brak nowego testu `Page.navigate` poza `allowedPaths` — testy l. 756-772 (stub) i l. 893-911 (serwer) to dalej pokrywają i biegną zielone.
+  - `[false]` `[reject]` intent-alignment: zmiana listy poza seedem to zmiana AD-19 — to pozycja `Open` handoffu, bez kodu.
+- patches applied: 3 (komentarz `evaluate()` w `tools/cdp.mjs`, regex R6-b w `tools/cdp.test.mjs`, tekst wpisu DW-469). Po patchach `node --test tools/cdp.test.mjs`: 77 pass, 0 fail (`%TEMP%\mediastation-briefs\7.2-dev-test-2.log`). Bramka, która biegła na kodzie przed patchami, została zatrzymana; biegnie jeszcze raz na kodzie po patchach.
 
 ## Design Notes
 
