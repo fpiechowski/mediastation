@@ -3,7 +3,7 @@ title: 'Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwa
 type: chore
 ticket: '40'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
@@ -66,8 +66,8 @@ Wiersze REQ-03 i REQ-04 biegną na drzewie roboczym z numerami (`dw_number.py --
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu `### DW-NEW-backlog-40-1: ...` (F5: AD-8, `managed=false` z projektu, ticket 10.10; zamknie go nowy scenariusz F5 albo decyzja architektury) i `### DW-NEW-backlog-40-2: ...` (krok 17: bramka profili po wyczyszczeniu ciasteczek, zachowanie serwisu z DW-113; zamknie go krok 17, który rozpoznaje bramkę profili). Każdy: `origin: backlog-40`, `location`, `severity: medium`, `owner`, przyczyna, `status: open`, zdanie o usunięciu pola `excluded` w commicie, który zamyka wpis. Zamknij DW-503: `status: done 2026-12-22`, linia `Update` z backlog-40 (MED-153) i oboma placeholderami -- REQ-01, REQ-05.
-- [ ] `tools/coverage-map.json` -- `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; nic więcej -- REQ-02.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu `### DW-NEW-backlog-40-1: ...` (F5: AD-8, `managed=false` z projektu, ticket 10.10; zamknie go nowy scenariusz F5 albo decyzja architektury) i `### DW-NEW-backlog-40-2: ...` (krok 17: bramka profili po wyczyszczeniu ciasteczek, zachowanie serwisu z DW-113; zamknie go krok 17, który rozpoznaje bramkę profili). Każdy: `origin: backlog-40`, `location`, `severity: medium`, `owner`, przyczyna, `status: open`, zdanie o usunięciu pola `excluded` w commicie, który zamyka wpis. Zamknij DW-503: `status: done 2026-12-22`, linia `Update` z backlog-40 (MED-153) i oboma placeholderami -- REQ-01, REQ-05.
+- [x] `tools/coverage-map.json` -- `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; nic więcej -- REQ-02.
 - [ ] commit gałęzi -- oba pliki i plan, po ścieżce, z placeholderami; zapisz SHA -- REQ-01, REQ-02, REQ-05.
 - [ ] dowód na drzewie z numerami -- kroki 1-6 z `## Verification` („Dowód z numerami”); wyniki i metoda do planu po przywróceniu plików -- REQ-03, REQ-04.
 
@@ -85,7 +85,11 @@ Wiersze REQ-03 i REQ-04 biegną na drzewie roboczym z numerami (`dw_number.py --
 
 ## Implementation Notes
 
-## Plan Change Log
+Dev, 2026-12-22 (auto), maszyna ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pro RS/D4). Baza `3a52969e` jest przodkiem HEAD (`git merge-base --is-ancestor`, exit 0); drzewo czyste na starcie (HEAD `8dcc3c4e`).
+
+- `deferred-work.md` (LF, UTF-8 bez BOM): dodane na końcu `### DW-NEW-backlog-40-1` (F5) i `### DW-NEW-backlog-40-2` (krok 17), oba `status: open`, `origin`, `location`, `severity: medium`, `owner`, przyczyna, warunek zamknięcia i zdanie o usunięciu pola `excluded` w commicie zamykającym (AD-22). DW-503: `status: done 2026-12-22` i nowa linia `Update` z backlog-40 (MED-153) i oboma placeholderami. Numer DW-503 bez zmiany.
+- `tools/coverage-map.json` (CRLF w drzewie roboczym, bez BOM, ASCII): `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; `git diff --stat`: 4 wstawienia i 2 usunięcia, wynikają tylko z dopisanego przecinka po `run` i nowej linii `excluded`; CRLF 1811 = LF 1811 (przed zmianą 1809).
+- Odchylenie planu, test mapy bez `-InventoryDir`: `pwsh -NoProfile -File tools/test-coverage-map.ps1` na stanie commitu daje exit 1 i 60 linii `FAIL`, nie 2. Dwie z nich to oczekiwane `excluded must be DW-<n>` (obie pozycje); pozostałe 58 to `no inventory for runner ...` (brak `cases.jsonl` i `vitest-edge.jsonl`: test mapy biegnie bez `-InventoryDir` biegu bramki), niezależne od tej zmiany. Pełny wynik biegu 1: `%TEMP%\mediastation-briefs\backlog-40-dev-test-1.log`. Bramka daje test mapy `-InventoryDir`, więc to ona jest dowodem REQ-04 (`GATE PASS`); kroki 2 dowodu z numerami oceniam po odjęciu linii `no inventory` i zapisuję to w `## Verification`.
 
 ## Review Triage Log
 
