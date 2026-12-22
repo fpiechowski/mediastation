@@ -41,7 +41,7 @@
       next invocation it decides again with no `lock` signal and with the `input` threshold "no input since the end of the invocation before" (a check injects input itself); during each
       invocation a low-level hook records the input, and real input (a flag `injected` that is not set) ends that invocation as `could-not-run user-returned`, not `fail`, and stops the run.
       An invocation that does not run gives its items `could-not-run <reason>`. Every decision is an `idleVerdict` event of run.jsonl, a lock is a `lock` event and a stop is a `stop` event.
-      The hook has no test that runs without a desktop (DW-515); the self-test compiles its type and runs the decision on fake events. Stopping the process of
+      The self-test compares the offsets and the bits of the hook with the Win32 structures (ticket backlog-43) and runs the decision on fake events; the desktop cases of check-checks-module.ps1 (-DesktopOnly, L5) start the hook (DW-515). Stopping the process of
       a check at real input is done by Invoke-LiveRunProcess (tools/live-run/start.ps1, ticket 6.17, DW-513).
 
     The lock (ticket 6.12, AD-21 "foreground.lock"; the seam is in tools/live-run/lock.ps1): this script is the only writer of foreground.lock. New-LiveRunLockSeam gives the `-Lock @{ Acquire; Release }` seam of
@@ -79,7 +79,7 @@
       under %LOCALAPPDATA%\MediaStation, the repository of the script, the real gate mutex and -BreakRule. A parameter of the tests with no test switch is refused by a real run before anything is read.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
-    file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
+    file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and cases compile the type of the input hook and compare its offsets and bits with the Win32 structures, without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
     For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence and input-stop it also runs
     itself as a child with -BreakRule: the rule turned wrong must give exit 1.
 
@@ -1455,8 +1455,8 @@ function Invoke-ProcessCases {
         }
         Add-LiveRunCase 'pipeline-late-failure-writes-an-error-event' ($lateWrong.Count -eq 0) ($lateWrong -join "`n")
 
-        # The idle check (ticket 6.11) in the child process with -TestPipeline -IdleFakePath: fake checks, a fake lock that is a file in the temp folder with a log. The hook has no test that runs
-        # without a desktop (no desktop case or desktop test runs it, DW-515): this self-test only compiles its type and looks at its members; it never calls Start.
+        # The idle check (ticket 6.11) in the child process with -TestPipeline -IdleFakePath: fake checks, a fake lock that is a file in the temp folder with a log. The hook runs only in the desktop cases
+        # of check-checks-module.ps1 (-DesktopOnly, L5; DW-515): this self-test only compiles its type, looks at its members and compares its offsets and bits with Win32 (the two cases below); it never calls Start.
         $hookProblems = New-Object System.Collections.Generic.List[string]
         $hookType = Get-LiveRunInputHookType
         $hookMethods = @($hookType.GetMethods() | ForEach-Object { $_.Name })
@@ -1466,6 +1466,27 @@ function Invoke-ProcessCases {
         foreach ($member in @('Start', 'Stop', 'Peek')) { if ($watchSeam[$member] -isnot [scriptblock]) { $hookProblems.Add("the watch has no script block $member") } }
         if ((New-LiveRunIdleFactsReader -LockPath (Join-Path $Temp 'reader.lock')) -isnot [scriptblock] -or (New-LiveRunIdleFactsReader) -isnot [scriptblock]) { $hookProblems.Add('a facts reader is not a script block') }
         Add-LiveRunCase 'input-hook-type-compiles' ($hookProblems.Count -eq 0) ($hookProblems -join '; ')
+
+        # REQ-01 (ticket backlog-43, DW-515): the hook reads the field `flags` of KBDLLHOOKSTRUCT and MSLLHOOKSTRUCT at the offsets of its two constants. The oracle is a second definition of the
+        # two structures (Get-Win32HookLayoutType, the layout of winuser.h); Marshal.OffsetOf gives its offsets. The source of the hook must read `flags` only through the two constants.
+        Add-IdleCase 'input-hook-flags-offsets-match-win32' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $oracle = Get-Win32HookLayoutType
+            $hook = Get-LiveRunInputHookType
+            foreach ($row in @(@('KBDLLHOOKSTRUCT', 'KeyboardFlagsOffset'), @('MSLLHOOKSTRUCT', 'MouseFlagsOffset'))) {
+                $win32Offset = [System.Runtime.InteropServices.Marshal]::OffsetOf($oracle[$row[0]], 'flags').ToInt32()
+                $memberName = [string]$row[1]
+                $hookOffset = $hook::$memberName
+                if ($hookOffset -isnot [int] -or $hookOffset -ne $win32Offset) { $p.Add("$($row[0]): the hook reads flags at offset [$hookOffset] ($($row[1])), Win32 has offset $win32Offset") }
+            }
+            $source = [string]$script:LiveRunHookSource
+            $reads = [regex]::Matches($source, 'ReadInt32\(').Count
+            if ($reads -ne 2) { $p.Add("the hook source calls ReadInt32 $reads times, expected 2 (one per flags field)") }
+            foreach ($call in @('Marshal.ReadInt32(lParam, KeyboardFlagsOffset)', 'Marshal.ReadInt32(lParam, MouseFlagsOffset)')) {
+                if (-not $source.Contains($call)) { $p.Add("the hook source has no [$call]") }
+            }
+            $p.ToArray()
+        }
 
         # The reader of the facts on the real machine, read only: a short pad window and a lock path that does not exist (the real foreground.lock is never read). It is not the pipeline, and it
         # writes nothing. It runs here, once, and not in the -BreakRule children.
@@ -1578,6 +1599,30 @@ exit 0
         finally { $env:LIVE_RUN_FAKE_LOCK = $savedLock; $env:LIVE_RUN_FAKE_MODULE = $savedModule }
     }
     finally { $env:LIVE_RUN_FAKE_COUNT = $savedCount }
+}
+
+function Get-Win32HookLayoutType {
+    # The oracle of input-hook-flags-offsets-match-win32 (ticket backlog-43): the two structures of the low-level hooks as winuser.h defines them (sequential layout), compiled once per process
+    # (C# 5 syntax; Windows PowerShell 5.1 compiles it). Returns @{ KBDLLHOOKSTRUCT = <type>; MSLLHOOKSTRUCT = <type> }. It installs nothing.
+    if (-not ('MediaStationLiveRunSelfTest.KBDLLHOOKSTRUCT' -as [type])) {
+        Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace MediaStationLiveRunSelfTest
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public UIntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int x; public int y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData; public uint flags; public uint time; public UIntPtr dwExtraInfo; }
+}
+'@
+    }
+    return @{ KBDLLHOOKSTRUCT = ('MediaStationLiveRunSelfTest.KBDLLHOOKSTRUCT' -as [type]); MSLLHOOKSTRUCT = ('MediaStationLiveRunSelfTest.MSLLHOOKSTRUCT' -as [type]) }
 }
 
 function Add-IdleCase {
@@ -1693,6 +1738,23 @@ function Invoke-IdleRuleCases {
             if ((ConvertTo-LiveRunInputEvent -Kind 'keyboard').Injected -ne $false) { $p.Add('no flags is not real') }
             if ((ConvertTo-LiveRunInputEvent -Kind 'mouse' -Flags 'x').Injected -ne $false) { $p.Add('flags that cannot be read are not real') }
             if ((ConvertTo-LiveRunInputEvent -Kind '' -Flags 0x11).Injected -ne $false) { $p.Add('an empty kind is not real') }
+            $p.ToArray()
+        }
+
+        # REQ-02 (ticket backlog-43, DW-515): the bits of ConvertTo-LiveRunInputEvent are the Win32 values LLKHF_INJECTED (0x10, KBDLLHOOKSTRUCT.flags) and LLMHF_INJECTED (0x01,
+        # MSLLHOOKSTRUCT.flags), written here from the Microsoft documentation, not read from idle.ps1. The Win32 bit alone is injected; every other bit is not.
+        Add-IdleCase 'input-event-injected-bits-match-win32' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $llkhfInjected = [uint32]0x10
+            $llmhfInjected = [uint32]0x01
+            foreach ($row in @(@('keyboard', $llkhfInjected), @('mouse', $llmhfInjected))) {
+                $bit = [uint32]$row[1]
+                $others = [uint32]([uint32]::MaxValue -bxor $bit)
+                $withBit = ConvertTo-LiveRunInputEvent -Kind $row[0] -Flags $bit
+                if ($withBit.Injected -isnot [bool] -or $withBit.Injected -ne $true) { $p.Add("$($row[0]) flags 0x$($bit.ToString('X')) (the Win32 bit) gave injected [$($withBit.Injected)], expected True") }
+                $withOthers = ConvertTo-LiveRunInputEvent -Kind $row[0] -Flags $others
+                if ($withOthers.Injected -isnot [bool] -or $withOthers.Injected -ne $false) { $p.Add("$($row[0]) flags 0x$($others.ToString('X')) (every bit but the Win32 bit) gave injected [$($withOthers.Injected)], expected False") }
+            }
             $p.ToArray()
         }
 

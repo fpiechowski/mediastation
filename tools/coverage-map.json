@@ -1760,6 +1760,18 @@
       "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
     },
     {
+      "id": "desktop:check-checks-module#input-hook-sendinput-injected",
+      "status": "live-only",
+      "reason": "the real low-level hook of the live run (New-LiveRunInputHookWatch) sees a key and a mouse move from SendInput as injected (LLKHF_INJECTED, LLMHF_INJECTED); no test without the desktop does this (DW-515)",
+      "run": "tools/check-checks-module.ps1 -DesktopOnly"
+    },
+    {
+      "id": "desktop:check-checks-module#input-hook-setcursorpos-injected",
+      "status": "live-only",
+      "reason": "the real low-level hook of the live run measures whether a cursor move by SetCursorPos has the injected flag LLMHF_INJECTED (the line `info: SetCursorPos mouse events=<n> injected=<k>`); no test without the desktop does this (DW-515)",
+      "run": "tools/check-checks-module.ps1 -DesktopOnly"
+    },
+    {
       "id": "desktop:check-checks-module#save-evidence-record",
       "status": "live-only",
       "reason": "Save-Evidence without a window takes a real screenshot of the desktop and writes the record with the PNG on disk; no test without the desktop does this",
