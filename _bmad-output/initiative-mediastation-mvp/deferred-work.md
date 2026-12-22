@@ -5026,8 +5026,9 @@ location: `tools/netflix-probe-common.mjs:256`, `tools/netflix-dump-screens.mjs:
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md` (D3)
 severity: medium
 reason: `tools/cdp.mjs:51` nazywa `selectPageTarget` „jedną regułą narzędzi”, a osiem miejsc ma starą regułę. Na Edge 158 stary filtr daje czerwień (DW-409). Zakres: migracja miejsc na wspólną regułę razem z migracją DW-404 (sondy pierwsze, bo zbuduje je następna epika; checki z listy DW-404).
-owner: epic-nocna-sonda-dryfu (sondy); checki z migracją DW-404
+owner: checki z migracją DW-404
 status: open
+Update 2026-12-22 (auto), ticket 7.3 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): sondy Node zmigrowane, commit kodu `7eaadb82392665873e011a96c61aa57cc2a632f6`. Oba miejsca (`startSession` w `tools/netflix-probe-common.mjs` i skrypt `tools/netflix-dump-screens.mjs`) biorą cel strony przez nową funkcję `waitForPageTarget` (`netflix-probe-common.mjs`), która woła `selectPageTarget` z `tools/cdp.mjs`; `cdp.mjs` i `tools/fixtures/cdp-targets.json` bez zmian. Test L4 w `tools/netflix-probe-common.test.mjs` czyta tę tabelę (trzeci czytelnik, obok `cdp.test.mjs` i `check-checks-module.ps1`): po jednym teście na wiersz (17), plus przypadki R6-c i R6-d i testy źródła obu miejsc. Powrót starego filtru w którymkolwiek z trzech miejsc (`startSession`, `netflix-dump-screens.mjs`, ciało `waitForPageTarget`) daje czerwień. Zostaje: pięć `tools/check-browserhost-*.ps1` i `Start-CheckBrowser` w `tools/MediaStation.Checks.psm1` (migracja DW-404, epika 6, wpis 6.9; owner zmieniony na „checki z migracją DW-404”). Też zostaje `tools/osk-overlay-probe/run.mjs:323`: ma ten sam stary filtr, ale własnego klienta CDP (DW-213, DW-225) i leży poza zakresem tego ticketu. Żywy bieg sondy na Edge 158: `not-applicable` (live checks off). Wpis zostaje `open`.
 
 ### DW-469: Tryb `account-read` to lista zakazów z wykryciem po nawigacji; część poleceń CDP przechodzi, a `fetch()` bez nawigacji nie jest wykryty.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5377,6 +5378,7 @@ evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core
 reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
 owner: backlog
 status: open
+Update 2026-12-22 (auto), Review 7.3 (independent review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` bramki `-Ref 7.3-review-2` (log `%TEMP%\mediastation-briefs\7.3-review-gate.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.4961743`, `DOTNET passed=6440 failed=1 skipped=0`. Przyczyna: obciążenie ALDER, w tym samym czasie biegły bramki `backlog-39` i `backlog-40`; gałąź 7.3 nie zmienia kodu C# (`git diff --stat afd32233 -- src tests` puste). Bramka biegnie jeszcze raz na tym samym kodzie.
 
 ### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5706,5 +5708,15 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-NEW-7.3-1: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
+origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs` (`waitForPageTarget`, `waitForSessionTarget`, `startSession`), `tools/netflix-dump-screens.mjs` (start Edge, `waitForPageTarget(CDP_PORT)`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-sondy-node-uzywaja-wspolnej-reguy-celu-strony-selectpagetarg-plan.md` (`## Independent review`)
+severity: low
+evidence: reguła wyboru jest wspólna (`selectPageTarget`), ale pętla czekania sond nie ma czterech zabezpieczeń pętli `openServiceProfile` w `tools/cdp.mjs`: (1) cel bez `webSocketDebuggerUrl` nie jest kolejną próbą, więc `Cdp.open` dostaje `undefined`; (2) `fetch` listy `/json/list` i `/json/version` nie ma limitu czasu, więc zawieszona odpowiedź zatrzymuje pętlę bez końca; (3) wyjście Edge bez zdarzenia `error` nie kończy czekania, więc sonda czeka 60 s i pisze `no page target`; (4) `netflix-dump-screens.mjs` nie ma nasłuchu `error` na procesie Edge, więc błąd startu kończy proces przed `finally` i kopia profilu zostaje na dysku. Stara pętla (przed 7.3) miała te same braki; plan 7.3 zostawił zachowanie pętli bez zmiany.
+reason: dwie pętle czekania na ten sam cel rozchodzą się, a poprawka jednej nie trafia do drugiej. Naprawa: jedna pętla czekania w `tools/cdp.mjs` (z `fetchList`, `stopped` i limitem czasu), której używają `openServiceProfile` i sondy, z testem na celu bez `webSocketDebuggerUrl`, na zawieszonej odpowiedzi i na wyjściu Edge; albo przeniesienie sond na `openServiceProfile` (wpis 7.5).
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
