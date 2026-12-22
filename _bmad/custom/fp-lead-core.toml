@@ -21,7 +21,7 @@ persistent_facts = [
 verification_stage = false
 
 # The live run (AD-21): `tools/live-run.ps1` runs the live checks and the `Category=Desktop` tests,
-# and it refuses (`could-not-run live-run-off`) while this is false. Only the user sets it (AGENTS.md,
+# and it refuses (prints `REFUSED live-run-off: <detail>` and `LIVE-RUN could-not-run none`, exit 2) while this is false. Only the user sets it (AGENTS.md,
 # "Still the user's"); false until they decide. No ticket build runs a live check with either value.
 # History: `live_checks` (false since 2026-11-29, the user's decision) switched the live items and the
 # Desktop tests of every session; ticket 6.18 removed it on 2026-12-21 for this key (AD-21).
