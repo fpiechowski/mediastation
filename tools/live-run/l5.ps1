@@ -1,7 +1,7 @@
 if ($MyInvocation.InvocationName -ne '.') { throw 'l5.ps1 is dot-sourced by tools/live-run.ps1; run that script.' }
 
 # The L5 part of tools/live-run.ps1 (ticket 6.15, AD-22, "L5" and "Inwentarz bramki"): the result of the items `desktop:` of the coverage map. L5 has two sources. The class items
-# `desktop:<className>` (a test class with the trait Category=Desktop) are judged from the rows of the TRX files of `dotnet test MediaStation.slnx --filter "Category=Desktop"`. The case items
+# `desktop:<className>` (a test class with the trait Category=Desktop) are judged from the rows of the TRX files of `dotnet test MediaStation.slnx --filter "Category=Desktop"`, in the form of the runner of global.json (Microsoft.Testing.Platform, ticket 6.24): `--report-xunit-trx --results-directory <dir> --results-directory-layout per-module`, the same TRX options as the step `dotnet-test` of the gate (`--logger trx` is not an option of that runner). The case items
 # `desktop:check-checks-module#<case>` are judged from the `CASE` lines of `tools/check-checks-module.ps1 -DesktopOnly`. The functions here run no process, except Read-LiveRunTrx (it reads
 # files) and Get-LiveRunDefaultL5Invoker (the real call, which no test runs), so `tools/live-run.ps1 -SelfTest` runs every rule on a fake TRX and on fake `CASE` lines.
 #
@@ -14,6 +14,8 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'l5.ps1 is dot-sourced by tool
 #     with no item in the map, DW-442) and `bad-run` (fail: the `run` of an item is not the source that this script runs).
 #   - The row outcome `NotRunnable` (an `Explicit` test that was not selected, DW-301) is left out of the judgment of a class and counted in the evidence; a class with only such rows is `no-test`.
 #   - More than one skipped row of a class with the text DW-310 or DW-311 (the reason of a foreground skip) is `fail` (AD-20, DW-347); one skipped row is `could-not-run skipped`.
+#   - The TRX options of the call are the TRX options of the step `dotnet-test` of tools/run-gates.ps1 (ticket 6.24): Get-LiveRunL5TrxOptionProblems compares them, the gate read from its syntax tree.
+#     Get-LiveRunL5ProbeProblems judges the output of a real call of that command shape on an empty filter (the case l5-dotnet-real-command-runs-under-mtp of the self-test).
 #   - -BreakRule (test only): `no-test` (an item with no result gets `pass`), `no-map-item` (a class with no item is not reported), `theory-row` (only the first row of each test counts).
 
 $script:LiveRunL5DotnetRun = 'dotnet test MediaStation.slnx --filter "Category=Desktop"'
@@ -52,12 +54,12 @@ function Get-LiveRunL5Name {
 }
 
 function Get-LiveRunL5Command {
-    # Pure. The command of an L5 call: `dotnet` with the TRX logger for -Kind dotnet (the files go to -OutDir), Windows PowerShell 5.1 with -DesktopOnly for -Kind cases. 5.1 on purpose, whatever the edition
+    # Pure. The command of an L5 call: `dotnet` with the TRX report of Microsoft.Testing.Platform for -Kind dotnet, the form of the step `dotnet-test` of the gate (the files go to -OutDir, one folder for each test module: <OutDir>\<module>\<tfm>_<arch>\), Windows PowerShell 5.1 with -DesktopOnly for -Kind cases. 5.1 on purpose, whatever the edition
     # of this script (ticket 6.15, Design Notes 2). Returns Path, Arguments and Text (for the log).
     param([string]$Kind, [string]$Root, [string]$OutDir, [string]$SystemRoot)
     if ($Kind -ceq 'dotnet') {
         $path = 'dotnet'
-        $arguments = @('test', (Join-Path $Root 'MediaStation.slnx'), '--filter', 'Category=Desktop', '--logger', 'trx', '--results-directory', $OutDir)
+        $arguments = @('test', (Join-Path $Root 'MediaStation.slnx'), '--filter', 'Category=Desktop', '--report-xunit-trx', '--results-directory', $OutDir, '--results-directory-layout', 'per-module')
     }
     elseif ($Kind -ceq 'cases') {
         $path = Join-Path $SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -66,6 +68,113 @@ function Get-LiveRunL5Command {
     else { throw "live-run: no L5 command for the kind '$Kind'" }
     $shown = foreach ($argument in $arguments) { if ($argument -match '\s') { '"' + $argument + '"' } else { $argument } }
     return [pscustomobject]@{ Path = $path; Arguments = [string[]]$arguments; Text = (@($path) + @($shown)) -join ' ' }
+}
+
+function Split-LiveRunCommandText {
+    # Pure (ticket 6.24). Splits the text of the arguments of a command at the spaces outside double quotes and takes the quotes off (`"{trx}"` is `{trx}`).
+    param([string]$Text)
+    $parts = New-Object System.Collections.Generic.List[string]
+    $current = New-Object System.Text.StringBuilder
+    $quoted = $false
+    $started = $false
+    foreach ($char in $Text.ToCharArray()) {
+        if ($char -eq [char]'"') { $quoted = -not $quoted; $started = $true; continue }
+        if ($char -eq [char]' ' -and -not $quoted) {
+            if ($started) { $parts.Add($current.ToString()); [void]$current.Clear(); $started = $false }
+            continue
+        }
+        [void]$current.Append($char)
+        $started = $true
+    }
+    if ($started) { $parts.Add($current.ToString()) }
+    return ,[string[]]$parts.ToArray()
+}
+
+function Get-LiveRunGateDotnetTestArguments {
+    # The arguments of the step `dotnet-test` of the gate script -Path (the file is parsed, not run): the table of that step is a hashtable with `Name = 'dotnet-test'`, and its `Args` text is split into arguments with
+    # the quotes taken off (Split-LiveRunCommandText). $null when the file has no such step; an empty list when the step has no Args text (ticket 6.24, the rule of the TRX options of L5).
+    param([string]$Path)
+    $tokens = $null
+    $errors = $null
+    $tree = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    if ($null -eq $tree) { return $null }
+    $stringFinder = { param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }
+    foreach ($table in @($tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $true))) {
+        $isStep = $false
+        $argumentText = $null
+        foreach ($pair in $table.KeyValuePairs) {
+            if ($pair.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { continue }
+            $value = $pair.Item2.Find($stringFinder, $true)
+            if ($null -eq $value) { continue }
+            if ($pair.Item1.Value -ceq 'Name' -and $value.Value -ceq 'dotnet-test') { $isStep = $true }
+            if ($pair.Item1.Value -ceq 'Args') { $argumentText = [string]$value.Value }
+        }
+        if (-not $isStep) { continue }
+        if ($null -eq $argumentText) { return ,[string[]]@() }
+        $split = Split-LiveRunCommandText -Text $argumentText
+        return ,[string[]]$split
+    }
+    return $null
+}
+
+function Get-LiveRunTrxReportOptions {
+    # Pure (ticket 6.24). The options of a `dotnet test` call that decide where the TRX files go and how: every `--report-*` option, `--logger`, `--results-directory` and `--results-directory-layout`, each with its value
+    # (the value of `--results-directory` is replaced by `<dir>`: the folder differs in each call). A sorted list of texts (ordinal), such as `--report-xunit-trx`, `--results-directory <dir>`, `--results-directory-layout per-module`.
+    param([string[]]$Arguments = @())
+    $options = New-Object System.Collections.Generic.List[string]
+    $list = @($Arguments)
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        $argument = [string]$list[$i]
+        $valued = @('--logger', '--results-directory', '--results-directory-layout') -ccontains $argument
+        if (-not $valued -and -not $argument.StartsWith('--report-', [StringComparison]::Ordinal)) { continue }
+        $value = ''
+        if ($i + 1 -lt $list.Count -and -not ([string]$list[$i + 1]).StartsWith('--', [StringComparison]::Ordinal)) {
+            $value = [string]$list[$i + 1]
+            $i++
+            if ($argument -ceq '--results-directory') { $value = '<dir>' }
+        }
+        if ($value.Length -gt 0) { $options.Add("$argument $value") } else { $options.Add($argument) }
+    }
+    $sorted = [string[]]$options.ToArray()
+    [Array]::Sort($sorted, [System.StringComparer]::Ordinal)
+    return ,$sorted
+}
+
+function Get-LiveRunL5TrxOptionProblems {
+    # Pure (ticket 6.24). The problems of the TRX options of the L5 `dotnet` call (-L5Arguments) against the step `dotnet-test` of the gate (-GateArguments, from Get-LiveRunGateDotnetTestArguments; $null is a gate with no
+    # such step). Each side must have `--report-xunit-trx`, `--results-directory <dir>` and `--results-directory-layout per-module` and no `--logger` (the runner of global.json is Microsoft.Testing.Platform, which
+    # has no such option: exit code 5, "Handshake failure", no TRX file). Then the two lists must be equal. An empty list is no problem.
+    param($GateArguments, [string[]]$L5Arguments = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    $required = @('--report-xunit-trx', '--results-directory <dir>', '--results-directory-layout per-module')
+    $sides = @(@{ Name = 'gate dotnet-test'; Arguments = $GateArguments }, @{ Name = 'L5 dotnet'; Arguments = $L5Arguments })
+    $lists = @()
+    foreach ($side in $sides) {
+        if ($null -eq $side.Arguments) { $problems.Add("$($side.Name): the step dotnet-test is not in tools/run-gates.ps1"); continue }
+        $options = [string[]](Get-LiveRunTrxReportOptions -Arguments @($side.Arguments))
+        $lists += ,@($options)
+        foreach ($need in $required) {
+            if ($options -cnotcontains $need) { $problems.Add("$($side.Name): the TRX options [$($options -join ', ')] have no '$need'") }
+        }
+        if (@($options | Where-Object { $_ -clike '--logger*' }).Count -gt 0) { $problems.Add("$($side.Name): --logger is not an option of Microsoft.Testing.Platform (global.json test.runner)") }
+    }
+    if ($lists.Count -eq 2 -and (($lists[0] -join "`n") -cne ($lists[1] -join "`n"))) { $problems.Add("the TRX options differ: gate [$($lists[0] -join ', ')], L5 [$($lists[1] -join ', ')]") }
+    return $problems.ToArray()
+}
+
+function Get-LiveRunL5ProbeProblems {
+    # Pure (ticket 6.24). The problems of a real call of the L5 command shape on an empty filter (`--no-build`, a filter that selects no test), from its exit code and its output lines: the exit code must be 8 (the runner
+    # ran no test) or 0; a line with "Handshake failure" (the runner did not know an option) is a problem; so is a line that starts with `live-run:` (the process was stopped, timed out or did not start).
+    param([int]$ExitCode, [string[]]$Lines = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($ExitCode -ne 8 -and $ExitCode -ne 0) { $problems.Add("exit code $ExitCode, expected 8 (zero tests) or 0") }
+    foreach ($line in @($Lines)) {
+        if (([string]$line).Contains('Handshake failure')) { $problems.Add("the runner reports a handshake failure: $line"); break }
+    }
+    foreach ($line in @($Lines)) {
+        if (([string]$line).StartsWith('live-run:', [StringComparison]::Ordinal)) { $problems.Add("the call did not end by itself: $line"); break }
+    }
+    return $problems.ToArray()
 }
 
 function Get-LiveRunDefaultL5Invoker {
@@ -88,7 +197,7 @@ function Get-LiveRunXmlChild {
 }
 
 function Read-LiveRunTrx {
-    # Reads every *.trx file under -Folder (recursive, ordinal order of the paths). Returns Files (how many), Rows and Problems. A row is one UnitTestResult: Class and Method from the TestMethod of its
+    # Reads every *.trx file under -Folder (recursive, ordinal order of the paths; the layout per-module of the MTP runner is <Folder>\<module>\<tfm>_<arch>\<user>_<host>_<time>.trx). Returns Files (how many), Rows and Problems. A row is one UnitTestResult: Class and Method from the TestMethod of its
     # UnitTest (the id of the UnitTest is the testId of the result), Outcome, Message (the text of Output/ErrorInfo/Message, else of Output/StdOut: the reason of a skip). A file that is not XML, a result whose
     # testId has no TestMethod and a TestMethod with no className are Problems: the row of such a result does not exist, so a class cannot be `pass` from it (the safe direction).
     param([string]$Folder)

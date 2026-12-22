@@ -416,7 +416,7 @@ function New-LiveRunFakeSeams {
             }
         }
     }
-    # The seam of the L5 calls (ticket 6.15): no process starts. A call of the `dotnet` source writes the fake TRX texts of `l5.trx` to its folder (fake-1.trx, fake-2.trx, ...) and returns no line; a call of the
+    # The seam of the L5 calls (ticket 6.15): no process starts. A call of the `dotnet` source writes the fake TRX texts of `l5.trx` to its folder (Write-FakeTrxFile: <folder>\Fake<n>.Tests\net10.0_x64\fake-<n>.trx, the layout per-module of the MTP runner, ticket 6.24) and returns no line; a call of the
     # `cases` source returns the lines of `l5.caseLines`; `l5.throws` makes both throw with that text. Each call adds its Kind to `L5Calls`.
     $l5Invoker = {
         param($Invocation, [string]$OutDir)
@@ -425,7 +425,7 @@ function New-LiveRunFakeSeams {
         if ($state.L5.Throws.Length -gt 0) { throw $state.L5.Throws }
         if ($Invocation.L5Kind -ceq 'dotnet') {
             $number = 0
-            foreach ($text in $state.L5.Trx) { $number++; [System.IO.File]::WriteAllText((Join-Path $OutDir "fake-$number.trx"), $text) }
+            foreach ($text in $state.L5.Trx) { $number++; Write-FakeTrxFile -Folder $OutDir -Number $number -Text $text }
             return @()
         }
         return @($state.L5.CaseLines)
@@ -1096,7 +1096,7 @@ function Invoke-ProcessCases {
             $kinds = (@($l5Out.Invocations | ForEach-Object { if ($null -ne $_.PSObject.Properties['kind']) { [string]$_.kind } else { 'check' } }) -join ',')
             if ($kinds -cne 'l5-dotnet,l5-cases,check') { $l5Problems.Add("the invocation events are [$kinds], expected the two L5 calls before the check") }
             $dotnetEvent = @($l5Out.Invocations | Where-Object { $null -ne $_.PSObject.Properties['kind'] -and $_.kind -ceq 'l5-dotnet' })
-            if ($dotnetEvent.Count -ne 1 -or @($dotnetEvent[0].trx).Count -ne 1 -or [string]@($dotnetEvent[0].trx)[0] -cnotlike '*\l5\dotnet\fake-1.trx' -or [string]$dotnetEvent[0].command -cnotlike 'dotnet test *--filter Category=Desktop --logger trx --results-directory *') { $l5Problems.Add("the dotnet event is wrong: $($dotnetEvent | ConvertTo-Json -Compress)") }
+            if ($dotnetEvent.Count -ne 1 -or @($dotnetEvent[0].trx).Count -ne 1 -or [string]@($dotnetEvent[0].trx)[0] -cnotlike '*\l5\dotnet\Fake1.Tests\net10.0_x64\fake-1.trx' -or [string]$dotnetEvent[0].command -cnotlike 'dotnet test *--filter Category=Desktop --report-xunit-trx --results-directory * --results-directory-layout per-module') { $l5Problems.Add("the dotnet event is wrong: $($dotnetEvent | ConvertTo-Json -Compress)") }
             $casesEvent = @($l5Out.Invocations | Where-Object { $null -ne $_.PSObject.Properties['kind'] -and $_.kind -ceq 'l5-cases' })
             if ($casesEvent.Count -ne 1 -or [string]$casesEvent[0].command -cnotlike '*powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File *check-checks-module.ps1 -DesktopOnly' -or @($casesEvent[0].lines).Count -ne 3) { $l5Problems.Add("the cases event is wrong: $($casesEvent | ConvertTo-Json -Compress)") }
             $classB = @($l5Out.Report.items | Where-Object { $_.id -ceq 'desktop:Ns.ClassB' })
@@ -2668,17 +2668,29 @@ function New-FakeTrxRows {
     return ,$rows.ToArray()
 }
 
+function Write-FakeTrxFile {
+    # Test only (ticket 6.24). Writes the fake TRX -Text of the call number -Number in the layout per-module of the MTP runner (`--results-directory-layout per-module`): <Folder>\Fake<n>.Tests\net10.0_x64\fake-<n>.trx.
+    # One function for the seam of the pipeline child and for Get-FakeDesktop: one place that knows the layout. Returns the path of the file.
+    param([string]$Folder, [int]$Number, [string]$Text)
+    $directory = Join-Path $Folder "Fake$Number.Tests\net10.0_x64"
+    [void](New-Item -ItemType Directory -Path $directory -Force)
+    $path = Join-Path $directory "fake-$Number.trx"
+    [System.IO.File]::WriteAllText($path, $Text)
+    return $path
+}
+
 function Get-FakeDesktop {
-    # The L5 judgment on fake input: -TrxTexts are the texts of TRX files that are written to a folder of -Temp and read by Read-LiveRunTrx ($null: the call did not run, no TRX); -CaseLines are the lines of the `cases` call.
+    # The L5 judgment on fake input: -TrxTexts are the texts of TRX files that are written to a folder of -Temp (one test module each, Write-FakeTrxFile) and read by Read-LiveRunTrx ($null: the call did not run, no TRX); -CaseLines are the lines of the `cases` call; -TrxFolder is a folder that is read as it is (nothing is written).
     # Returns Plan, All (the results, in order), ById and Trx (what Read-LiveRunTrx read).
-    param([object[]]$Items, [string]$Temp, [string[]]$TrxTexts = $null, [string[]]$CaseLines = $null, [System.Collections.IDictionary]$Stopped = $null)
+    param([object[]]$Items, [string]$Temp, [string[]]$TrxTexts = $null, [string[]]$CaseLines = $null, [System.Collections.IDictionary]$Stopped = $null, [string]$TrxFolder = '')
     $plan = Get-LiveRunPlan -Items $Items
     $trx = $null
-    if ($null -ne $TrxTexts) {
+    if ($TrxFolder.Length -gt 0) { $trx = Read-LiveRunTrx -Folder $TrxFolder }
+    elseif ($null -ne $TrxTexts) {
         $folder = Join-Path $Temp ('trx-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $folder -Force)
         $number = 0
-        foreach ($text in $TrxTexts) { $number++; [System.IO.File]::WriteAllText((Join-Path $folder "fake-$number.trx"), $text) }
+        foreach ($text in $TrxTexts) { $number++; Write-FakeTrxFile -Folder $folder -Number $number -Text $text }
         $trx = Read-LiveRunTrx -Folder $folder
     }
     $all = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $trx -CaseLines $CaseLines -Stopped $Stopped)
@@ -2706,9 +2718,10 @@ function Invoke-L5Cases {
         $dotnetCommand = Get-LiveRunL5Command -Kind 'dotnet' -Root 'C:\repo' -OutDir 'C:\out dir\l5\dotnet' -SystemRoot 'C:\Windows'
         $casesCommand = Get-LiveRunL5Command -Kind 'cases' -Root 'C:\repo' -OutDir 'C:\out\l5\cases' -SystemRoot 'C:\Windows'
         $commandWrong = New-Object System.Collections.Generic.List[string]
-        if ($dotnetCommand.Path -cne 'dotnet' -or ($dotnetCommand.Arguments -join '|') -cne 'test|C:\repo\MediaStation.slnx|--filter|Category=Desktop|--logger|trx|--results-directory|C:\out dir\l5\dotnet') { $commandWrong.Add("dotnet: $($dotnetCommand.Path) [$($dotnetCommand.Arguments -join '|')]") }
-        if ($dotnetCommand.Text -cne 'dotnet test C:\repo\MediaStation.slnx --filter Category=Desktop --logger trx --results-directory "C:\out dir\l5\dotnet"') { $commandWrong.Add("dotnet text: $($dotnetCommand.Text)") }
+        if ($dotnetCommand.Path -cne 'dotnet' -or ($dotnetCommand.Arguments -join '|') -cne 'test|C:\repo\MediaStation.slnx|--filter|Category=Desktop|--report-xunit-trx|--results-directory|C:\out dir\l5\dotnet|--results-directory-layout|per-module') { $commandWrong.Add("dotnet: $($dotnetCommand.Path) [$($dotnetCommand.Arguments -join '|')]") }
+        if ($dotnetCommand.Text -cne 'dotnet test C:\repo\MediaStation.slnx --filter Category=Desktop --report-xunit-trx --results-directory "C:\out dir\l5\dotnet" --results-directory-layout per-module') { $commandWrong.Add("dotnet text: $($dotnetCommand.Text)") }
         if ($casesCommand.Path -cne 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -or ($casesCommand.Arguments -join '|') -cne '-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-File|C:\repo\tools\check-checks-module.ps1|-DesktopOnly') { $commandWrong.Add("cases: $($casesCommand.Path) [$($casesCommand.Arguments -join '|')]") }
+        if (@($dotnetCommand.Arguments | Where-Object { $_ -ceq '--logger' }).Count -ne 0) { $commandWrong.Add('dotnet has --logger: the runner of global.json (MTP) has no such option') }
         $commandThrew = $false
         try { [void](Get-LiveRunL5Command -Kind 'none' -Root 'C:\repo' -OutDir 'C:\out' -SystemRoot 'C:\Windows') } catch { $commandThrew = $true }
         if (-not $commandThrew) { $commandWrong.Add('a kind with no source did not throw') }
@@ -2719,6 +2732,49 @@ function Invoke-L5Cases {
         }
         if (@(Get-StepLineProblems -Lines @('STEP 1 COULD-NOT-RUN no-test') -Steps @('1')).Count -eq 0) { $stepReasonWrong.Add('a STEP line with the reason no-test is accepted') }
         Add-LiveRunCase 'l5-reasons-are-not-step-reasons' ($stepReasonWrong.Count -eq 0) ($stepReasonWrong -join '; ')
+
+        # Ticket 6.24 (c): the TRX options of the L5 call are the ones of the step `dotnet-test` of the gate, read from its syntax tree. The gate is not changed: copies of it in the folder of the case are the negative cases.
+        if ($BreakRule -eq '') {
+            $syncProblems = New-Object System.Collections.Generic.List[string]
+            $gatePath = Join-Path $PSScriptRoot 'run-gates.ps1'
+            $gateArguments = Get-LiveRunGateDotnetTestArguments -Path $gatePath
+            $l5Arguments = @((Get-LiveRunL5Command -Kind 'dotnet' -Root 'C:\repo' -OutDir 'C:\out dir\l5\dotnet').Arguments)
+            foreach ($problem in @(Get-LiveRunL5TrxOptionProblems -GateArguments $gateArguments -L5Arguments $l5Arguments)) { $syncProblems.Add("true sources: $problem") }
+            $mutatedL5 = @($l5Arguments | ForEach-Object { if ($_ -ceq '--report-xunit-trx') { '--logger'; 'trx' } else { $_ } })
+            $noLayout = @($l5Arguments | Select-Object -First ($l5Arguments.Count - 2))
+            $mutantProblems = [ordered]@{
+                'L5 with --logger trx' = @(Get-LiveRunL5TrxOptionProblems -GateArguments $gateArguments -L5Arguments $mutatedL5)
+                'L5 with no layout' = @(Get-LiveRunL5TrxOptionProblems -GateArguments $gateArguments -L5Arguments $noLayout)
+            }
+            $loggerProblems = @($mutantProblems['L5 with --logger trx'])
+            if (@($loggerProblems | Where-Object { $_ -clike '*no ''--report-xunit-trx''*' }).Count -eq 0 -or @($loggerProblems | Where-Object { $_ -clike '*--logger is not an option*' }).Count -eq 0) { $syncProblems.Add("L5 with --logger trx: the problems do not name the missing --report-xunit-trx and the --logger [$($loggerProblems -join ' | ')]") }
+            if (@($mutantProblems['L5 with no layout']).Count -eq 0) { $syncProblems.Add('L5 with no --results-directory-layout has no problem') }
+            $gateText = [System.IO.File]::ReadAllText($gatePath)
+            $gateCopies = [ordered]@{
+                'gate with --report-trx' = $gateText.Replace('--report-xunit-trx', '--report-trx')
+                'gate with no layout' = $gateText.Replace(' --results-directory-layout per-module', '')
+                'gate with no dotnet-test' = $gateText.Replace("Name = 'dotnet-test'", "Name = 'dotnet-tes'")
+            }
+            foreach ($name in $gateCopies.Keys) {
+                $copyPath = Join-Path $temp ('run-gates-copy-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+                [System.IO.File]::WriteAllText($copyPath, $gateCopies[$name])
+                $copyProblems = @(Get-LiveRunL5TrxOptionProblems -GateArguments (Get-LiveRunGateDotnetTestArguments -Path $copyPath) -L5Arguments $l5Arguments)
+                if ($gateCopies[$name] -ceq $gateText) { $syncProblems.Add("[$name] is the true gate: the text to change was not found") }
+                elseif ($copyProblems.Count -eq 0) { $syncProblems.Add("[$name] has no problem") }
+            }
+            Add-LiveRunCase 'l5-dotnet-trx-options-are-the-gate-ones' ($syncProblems.Count -eq 0) ($syncProblems -join "`n")
+        }
+
+        # Ticket 6.24 (d), the pure part: the verdict on the exit code and the output of a call of the real command shape on an empty filter. 8 and 0 are the only good codes; a handshake failure is never good.
+        $probeCases = @(
+            @{ Code = 8; Lines = @(); Good = $true }, @{ Code = 0; Lines = @(); Good = $true }, @{ Code = 5; Lines = @('Handshake failures:'); Good = $false }, @{ Code = 8; Lines = @('Handshake failures:'); Good = $false }
+            @{ Code = 1; Lines = @(); Good = $false }, @{ Code = -1; Lines = @('live-run: the process could not be started: dotnet (x)'); Good = $false }, @{ Code = 8; Lines = @('live-run: the call passed its time limit of 5 min; its process tree was stopped'); Good = $false })
+        $probeWrong = New-Object System.Collections.Generic.List[string]
+        foreach ($probe in $probeCases) {
+            $found = @(Get-LiveRunL5ProbeProblems -ExitCode $probe.Code -Lines ([string[]]$probe.Lines))
+            if (($found.Count -eq 0) -ne $probe.Good) { $probeWrong.Add("exit $($probe.Code), lines [$($probe.Lines -join ' | ')]: problems [$($found -join ' | ')]") }
+        }
+        Add-LiveRunCase 'l5-probe-verdict-on-fake-output' ($probeWrong.Count -eq 0) ($probeWrong -join '; ')
 
         # The map and the plan.
         $realItems = @(Read-LiveRunMap -Path $script:MapPath)
@@ -2816,6 +2872,25 @@ function Invoke-L5Cases {
         $fakeMisleading = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($misleading)
         Add-LiveRunCase 'l5-name-of-a-test-comes-from-testmethod' ((Test-FakeResult $fakeMisleading $idA 'pass') -and (@($fakeMisleading.Trx.Rows | Where-Object { $_.Class -ceq 'Ns.ClassA' -and $_.Method -ceq 'Real' }).Count -eq 1)) (Format-FakeResults $fakeMisleading)
 
+        # Ticket 6.24 (b): the layout per-module of the MTP runner, `<folder>\<module>\<tfm>_<arch>\*.trx`, with nothing in the root of the folder. A module with no file leaves its classes with no row.
+        $classOfB = 'Ns.ClassB'
+        $moduleFolder = Join-Path $temp 'trx-per-module'
+        $moduleOne = Join-Path $moduleFolder 'Ns.One.Tests\net10.0_x64'
+        $moduleTwo = Join-Path $moduleFolder 'Ns.Two.Tests\net10.0-windows_x64'
+        [void](New-Item -ItemType Directory -Path $moduleOne -Force)
+        [void](New-Item -ItemType Directory -Path $moduleTwo -Force)
+        [System.IO.File]::WriteAllText((Join-Path $moduleOne 'user_host_2026-12-22_00_00_00.000001.trx'), (New-FakeTrxText -Rows (New-FakeTrxRows $classA 'One' @('Passed'))))
+        [System.IO.File]::WriteAllText((Join-Path $moduleTwo 'user_host_2026-12-22_00_00_00.000002.trx'), (New-FakeTrxText -Rows (New-FakeTrxRows $classOfB 'One' @('Passed'))))
+        $rootTrx = @(Get-ChildItem -LiteralPath $moduleFolder -Filter '*.trx' -File)
+        $bothItems = @($itemA, (New-FakeItem "desktop:$classOfB" -Run $dn))
+        $fakeBoth = Get-FakeDesktop -Temp $temp -Items $bothItems -TrxFolder $moduleFolder
+        $lonelyFolder = Join-Path $temp 'trx-per-module-lonely'
+        $lonelyOne = Join-Path $lonelyFolder 'Ns.One.Tests\net10.0_x64'
+        [void](New-Item -ItemType Directory -Path $lonelyOne -Force)
+        [System.IO.File]::WriteAllText((Join-Path $lonelyOne 'user_host_2026-12-22_00_00_00.000003.trx'), (New-FakeTrxText -Rows (New-FakeTrxRows $classA 'One' @('Passed'))))
+        $fakeLonely = Get-FakeDesktop -Temp $temp -Items $bothItems -TrxFolder $lonelyFolder
+        Add-LiveRunCase 'l5-reads-per-module-layout' ($rootTrx.Count -eq 0 -and $fakeBoth.Trx.Files -eq 2 -and (Test-FakeResult $fakeBoth $idA 'pass') -and (Test-FakeResult $fakeBoth "desktop:$classOfB" 'pass') -and $fakeLonely.Trx.Files -eq 1 -and (Test-FakeResult $fakeLonely $idA 'pass') -and (Test-FakeResult $fakeLonely "desktop:$classOfB" 'could-not-run' 'no-test')) "files in the root $($rootTrx.Count); both: files $($fakeBoth.Trx.Files), $(Format-FakeResults $fakeBoth); one module: files $($fakeLonely.Trx.Files), $(Format-FakeResults $fakeLonely)"
+
         # The CASE lines.
         $lines = @('edition 5.1', 'CASE PASS save-evidence-record', 'CASE FAIL save-evidence-passthru', '    detail of the failure', '    CASE PASS save-evidence-window', 'DESKTOPONLY cases=3', 'FAILED: 1 problem(s)')
         $caseItems = @((& $caseItem 'save-evidence-record'), (& $caseItem 'save-evidence-passthru'), (& $caseItem 'save-evidence-window'))
@@ -2854,6 +2929,88 @@ function Invoke-L5Cases {
         Add-LiveRunCase 'l5-report-writes-a-null-map-status' ($reportRows[0].mapStatus -ceq 'live-only' -and $null -eq $reportRows[2].mapStatus -and $reportRows[2].reason -ceq 'no-map-item') "map statuses [$(($reportRows | ForEach-Object { if ($null -eq $_.mapStatus) { 'null' } else { $_.mapStatus } }) -join ',')]"
     }
     finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Ticket 6.24 (d): a real call of the L5 command shape, on an empty filter. Test only; no test of the class `Desktop` runs, no window opens, nothing of the Netflix account is touched.
+
+function Get-L5BuildProblems {
+    # Test only (ticket 6.24). The problems of a repository folder -Root that has no build of its test projects: every `tests\<folder>\<name>.Tests.csproj` must have `<folder>\bin\Debug\*\<name>.dll`. The call of the
+    # real command uses `--no-build`, so a missing build must be a red case with a reason and never a PASS. A root with no test project is a problem too.
+    param([string]$Root)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $tests = Join-Path $Root 'tests'
+    $found = 0
+    if (Test-Path -LiteralPath $tests -PathType Container) {
+        foreach ($directory in @(Get-ChildItem -LiteralPath $tests -Directory)) {
+            foreach ($project in @(Get-ChildItem -LiteralPath $directory.FullName -Filter '*.Tests.csproj' -File)) {
+                $found++
+                $name = [System.IO.Path]::GetFileNameWithoutExtension($project.Name)
+                $bin = Join-Path $directory.FullName 'bin\Debug'
+                $dlls = @()
+                if (Test-Path -LiteralPath $bin -PathType Container) { $dlls = @(Get-ChildItem -LiteralPath $bin -Filter "$name.dll" -File -Recurse) }
+                if ($dlls.Count -eq 0) { $problems.Add("no build: $($project.Name) has no bin\Debug\*\$name.dll; build the test projects first (dotnet build MediaStation.slnx, or the gate step dotnet-test)") }
+            }
+        }
+    }
+    if ($found -eq 0) { $problems.Add("no build: $Root has no tests\*\*.Tests.csproj") }
+    return $problems.ToArray()
+}
+
+function Invoke-L5RealCommandCases {
+    # Ticket 6.24 (d): the command of L5 (the real Get-LiveRunL5Command) runs for real, with `--no-build` and a filter that selects no test (`Category=Desktop&FullyQualifiedName=No.Such.Test`). The runner of global.json
+    # is Microsoft.Testing.Platform: it must end with the code 8 (no test ran) or 0, with no "Handshake failure", and must write TRX files in the layout per-module with no row and no problem. A command with an
+    # option that the runner does not know (`--logger trx`) ends with the code 5 and no file. Not a test of the class Desktop and not a live check: no window, no foreground, no Netflix. -Temp is the folder of the cases.
+    param([string]$Temp)
+    # The negative case first: no build is a red case with a reason, and no process starts.
+    $buildRoot = Join-Path $Temp 'l5-build-root'
+    $project = Join-Path $buildRoot 'tests\X.Tests'
+    [void](New-Item -ItemType Directory -Path $project -Force)
+    [System.IO.File]::WriteAllText((Join-Path $project 'X.Tests.csproj'), '<Project />')
+    $noBuild = @(Get-L5BuildProblems -Root $buildRoot)
+    $noTests = @(Get-L5BuildProblems -Root (Join-Path $Temp 'l5-no-such-root'))
+    [void](New-Item -ItemType Directory -Path (Join-Path $project 'bin\Debug\net10.0') -Force)
+    [System.IO.File]::WriteAllText((Join-Path $project 'bin\Debug\net10.0\X.Tests.dll'), 'x')
+    $built = @(Get-L5BuildProblems -Root $buildRoot)
+    Add-LiveRunCase 'l5-real-command-needs-a-build' ($noBuild.Count -eq 1 -and $noBuild[0] -clike 'no build: X.Tests.csproj has no bin\Debug\*\X.Tests.dll; build the test projects first*' -and $noTests.Count -eq 1 -and $noTests[0] -clike 'no build: *has no tests\*\*.Tests.csproj' -and $built.Count -eq 0) "no build [$($noBuild -join ' | ')]; no tests folder [$($noTests -join ' | ')]; built [$($built -join ' | ')]"
+
+    $root = Split-Path -Parent $PSScriptRoot
+    $problems = New-Object System.Collections.Generic.List[string]
+    $buildProblems = @(Get-L5BuildProblems -Root $root)
+    foreach ($problem in $buildProblems) { $problems.Add($problem) }
+    $tail = @()
+    if ($buildProblems.Count -eq 0) {
+        $outDir = Join-Path $Temp 'l5-real\dotnet'
+        $command = Get-LiveRunL5Command -Kind 'dotnet' -Root $root -OutDir $outDir
+        $list = @($command.Arguments)
+        $arguments = New-Object System.Collections.Generic.List[string]
+        $filters = 0
+        for ($i = 0; $i -lt $list.Count; $i++) {
+            $argument = [string]$list[$i]
+            if ($argument -ceq 'Category=Desktop' -and $i -gt 0 -and [string]$list[$i - 1] -ceq '--filter') { $argument = 'Category=Desktop&FullyQualifiedName=No.Such.Test'; $filters++ }
+            $arguments.Add($argument)
+            if ($argument -clike '*MediaStation.slnx') { $arguments.Add('--no-build') }
+        }
+        if ($filters -ne 1) { $problems.Add("the command has $filters values of --filter Category=Desktop, expected 1: [$($list -join ' ')]") }
+        else {
+            $dotnet = 'dotnet'
+            $application = Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -ne $application) { $dotnet = [string]$application.Source }
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            $run = Invoke-LiveRunProcess -Path $dotnet -Arguments $arguments.ToArray() -WorkingDirectory $root -TimeoutMinutes 5
+            $watch.Stop()
+            $tail = @($run.Lines | Select-Object -Last 6)
+            foreach ($problem in @(Get-LiveRunL5ProbeProblems -ExitCode $run.ExitCode -Lines @($run.Lines))) { $problems.Add($problem) }
+            $read = Read-LiveRunTrx -Folder $outDir
+            if (@($read.Problems).Count -ne 0) { $problems.Add("Read-LiveRunTrx: problems [$(@($read.Problems) -join ' | ')]") }
+            if (@($read.Rows).Count -ne 0) { $problems.Add("Read-LiveRunTrx: $(@($read.Rows).Count) rows, expected 0 (the filter selects no test)") }
+            foreach ($file in @(Get-ChildItem -LiteralPath $outDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)) {
+                $relative = $file.FullName.Substring($outDir.Length).TrimStart('\')
+                if (@($relative.Split('\')).Count -ne 3) { $problems.Add("the TRX file is not in the layout per-module (<module>\<tfm>_<arch>\<file>): $relative") }
+            }
+            Write-Host ('L5-PROBE exit={0} seconds={1} trx={2}' -f $run.ExitCode, $watch.Elapsed.TotalSeconds.ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture), $read.Files)
+        }
+    }
+    Add-LiveRunCase 'l5-dotnet-real-command-runs-under-mtp' ($problems.Count -eq 0) (($problems -join "`n") + "`nlast lines [$($tail -join ' | ')]")
 }
 
 # --- The start of a real run (ticket 6.17): cases on a temp git repository, fake build steps and fake checks. No real run, no `npm`, no `dotnet publish`, nothing under %LOCALAPPDATA%\MediaStation, no real gate mutex. ---
@@ -3787,6 +3944,7 @@ function Invoke-LiveRunSelfTest {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
         try {
+            Invoke-L5RealCommandCases -Temp $temp
             Invoke-ProcessCases -Temp $temp
             Invoke-StartChildCases -Temp $temp
             Invoke-BreakRuleCases
