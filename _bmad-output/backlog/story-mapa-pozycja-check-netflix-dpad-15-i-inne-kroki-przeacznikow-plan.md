@@ -3,7 +3,7 @@ title: 'Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników maj�
 type: bugfix
 ticket: '41'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '174821ef6dae1887238a2ad7981c5cf8a71ef0a5'
 route: full
 route_source: pinned
@@ -278,3 +278,7 @@ Logi w `%TEMP%\mediastation-briefs\`. Brak czerwonych testów.
 Pełna bramka (`tools/run-gates.ps1 -Ref backlog-41`): **gate not run: lead queues it**. Wstrzymana z rozkazu Program Leada; Backlog Lead biegnie ją po scaleniu 40 i 39.
 
 **Live (not-applicable: live checks off)** — oba punkty `## Verification` bez zmian: `not-applicable`, powód `live checks off`.
+
+## Ticket Lead note (2026-12-22)
+
+The full gate did not run in the ticket build: the Backlog Lead queues it (gate queue rule) and runs it after the merges of backlog-40 and backlog-39, then records its result. Status set to `built` on this basis (auto).
