@@ -123,6 +123,7 @@ Etap dev (`bmad-build-auto`, route `full`, w tej sesji bez podagenta), ran on AL
 - Plan z samych wpisów (`buildProbePlan`) i z pliku (`loadProbePlan`) jest ten sam: osobny test to pilnuje.
 - Wpis `watch` z `probe: true` rzuca wyjątek także dla innych plików `watch-*.html`, bo reguła patrzy na pole `screen`.
 - Strona członka w `classifyPage` to znacznik `a[data-uia="nav-home"]` (tag `<a>`, nie dowolny element) albo brama; tak jak `MEMBER_PAGE` i `GATE` w `driver.ts`.
+- `ACCOUNT_IN_USE_PATTERN` ma tylko fixture syntetyczny (`tools/fixtures/drift-probe-account-in-use.synthetic.html`): pierwszy żywy bieg sprawdza prawdziwy komunikat „konto w użyciu” (polski i angielski); pozycja na liście Live niżej.
 - Wszystkie testy przeszły za pierwszym razem; `tsc --noEmit --strict tools/drift-probe-screens.d.mts` kończy się kodem 0.
 
 **Ryzyko dla 7.5** (nie zmienia tego planu): kolejność z pliku stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate`, następne strony mogą pokazać bramę (`classifyPage` da im `ok`, bo brama to strona członka). `tickets.py note` odmówił (`store is nimbalyst`), a narzędzia trackera nie działają w worktree (AGENTS.md), więc linia dla wpisu 5 idzie pod `Open` w handoffie dla Ticket Leada.
