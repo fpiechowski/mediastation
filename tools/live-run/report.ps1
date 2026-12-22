@@ -260,7 +260,7 @@ function Invoke-LiveRunPipeline {
     # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
     # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is the seam of foreground.lock (New-LiveRunLockSeam of tools/live-run/lock.ps1, ticket 6.12; Invoke-LiveRunStart gives the real path): the default takes nothing (`Acquire` gives $true, `Release` does nothing).
     # -Prepare (ticket 6.17, AD-21 step 3; optional script block, returns { Ok; Sha; Tree; Steps; Error }): the worktree of the run and its build, called once, after the lock and before the first invocation. The `build` event has
-    # `ok`, `sha`, `tree`, `steps` (`name`, `exitCode`, `seconds`, `timedOut`, `error` of each), `error`, `startedAt` and `endedAt`. A build that fails stops the run with the reason `no-build` (the `stop` event has `phase` = `build`),
+    # `ok`, `sha`, `tree`, `steps` (`name`, `exitCode`, `seconds`, `timedOut`, `error` of each), `error`, `startedAt` and `endedAt`. A build that fails stops the run with the reason `prepare-failed` (the `stop` event has `phase` = `build`),
     # and a machine that is not idle after it stops the run like a decision between invocations. Without -Prepare nothing changes.
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
@@ -362,7 +362,7 @@ function Invoke-LiveRunPipeline {
                     }
                     $lockHeld = $true
                     # Ticket 6.17, AD-21 step 3: the worktree of the run and its build, after the lock and before the first invocation. -Prepare returns { Ok; Sha; Tree; Steps; Error }; a failure (or a throw) is
-                    # `no-build` for every invocation of the run: the stop reason, the `build` event with `ok: false` and the `stop` event with `phase: build`. The build has no watch of the input, so the machine is
+                    # `prepare-failed` for every invocation of the run: the stop reason, the `build` event with `ok: false` and the `stop` event with `phase: build`. The build has no watch of the input, so the machine is
                     # decided again after it, since its start, as after a wait for the gate mutex (`idleVerdict` with `after` = `build`).
                     if ($null -ne $Prepare) {
                         $buildStarted = & $Clock
@@ -377,7 +377,8 @@ function Invoke-LiveRunPipeline {
                         & $emit 'build' $buildData
                         if (-not $buildOk) {
                             $stopPhase = 'build'
-                            $stopReason = 'no-build'
+                            # -BreakRule prepare-failed: the old reason `no-build` again (a reason of a STEP line of a check, not of the preparation of the tree; ticket backlog-39).
+                            $stopReason = $(if ($script:LiveRunBrokenRule -ceq 'prepare-failed') { 'no-build' } else { 'prepare-failed' })
                             $stopGate = $(if ($buildText.Length -gt 0) { "the tree of the run was not built ($buildText)" } else { 'the tree of the run was not built' })
                             $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = ''; Gate = $stopGate }
                             continue

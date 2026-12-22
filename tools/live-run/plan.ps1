@@ -19,7 +19,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'plan.ps1 is dot-sourced by to
 #     invocation in the `run` of the item becomes `excluded`, with the reason `DW-<n>`. A fail with a reason (no-reason, bad-step-line, not-selected, bad-run) is an error of the check or
 #     of the map and stays `fail`; PASS stays `pass`; the other results stay as they are. A field with a problem (bad format, a `covered` item, a `desktop:` item) is not applied.
 
-# Test only: one rule of this file turned wrong, to prove that its case turns red (`-BreakRule` of tools/live-run.ps1): no-reason, worst-of-list, not-selected, excluded.
+# Test only: one rule of this file turned wrong, to prove that its case turns red (`-BreakRule` of tools/live-run.ps1): no-reason, worst-of-list, not-selected, excluded, call-limit-evidence (the evidence of a step with no STEP line does not name the limit of the call).
 $script:LiveRunBrokenRule = ''
 $script:LiveRunRank = @{ 'fail' = 4; 'could-not-run' = 3; 'excluded' = 2; 'not-applicable' = 1; 'pass' = 0 }
 
@@ -145,6 +145,28 @@ function New-LiveRunVerdict {
     return [pscustomobject]@{ Result = $Result; Reason = $Reason; Evidence = $Evidence; State = $State }
 }
 
+function Format-LiveRunCallLimitNote {
+    # Pure (ticket backlog-39, AD-22 "Limit wywolania"). The line `live-run: ...` that Invoke-LiveRunProcess (start.ps1) adds to the lines of a call that the time limit stopped; -Minutes is the limit. It never starts with `STEP`.
+    # This is the one home of its text: the runner writes it with this function and Get-LiveRunCallLimitText reads it with the pattern of the same text.
+    param([double]$Minutes)
+    return ('live-run: the call passed its time limit of {0} min; its process tree was stopped' -f $Minutes.ToString('0.####', [System.Globalization.CultureInfo]::InvariantCulture))
+}
+
+function Get-LiveRunCallLimitText {
+    # Pure (ticket backlog-39, REQ-03). From the lines of an invocation: ` (the call passed its time limit of <m> min)` when a line is the note of Format-LiveRunCallLimitNote (the last one decides), else ''. The evidence of a step
+    # that has no STEP line gets this text, so a person sees that the limit, not the check, ended the call. -BreakRule call-limit-evidence: the text is always empty.
+    param([string[]]$Lines = @())
+    if ($script:LiveRunBrokenRule -ceq 'call-limit-evidence') { return '' }
+    $minutes = ''
+    foreach ($line in $Lines) {
+        if ($null -eq $line) { continue }
+        $match = [regex]::Match($line, '^live-run: the call passed its time limit of ([0-9]+(?:\.[0-9]+)?) min; its process tree was stopped$')
+        if ($match.Success) { $minutes = $match.Groups[1].Value }
+    }
+    if ($minutes.Length -eq 0) { return '' }
+    return " (the call passed its time limit of $minutes min)"
+}
+
 function Get-LiveRunStepVerdict {
     # Pure. The verdict of ONE invocation for ONE step, from the lines that invocation printed. State: `line` (a verdict), `absent` (no STEP line of the
     # step: could-not-run no-step-line) or `ignored` (a not-selected line of an invocation that is not in the `run` of the item: no verdict, -InItemRun $false).
@@ -156,7 +178,7 @@ function Get-LiveRunStepVerdict {
         $head = [regex]::Match($line, '^STEP ([^ ]+)')
         if ($head.Success -and $head.Groups[1].Value -ceq $Step) { $mine.Add($line) }
     }
-    if ($mine.Count -eq 0) { return (New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence "${Key}: no STEP $Step line" -State 'absent') }
+    if ($mine.Count -eq 0) { return (New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence ("${Key}: no STEP $Step line" + (Get-LiveRunCallLimitText -Lines $Lines)) -State 'absent') }
     $evidence = "${Key}: $($mine[0])"
     if ($mine.Count -gt 1) { return (New-LiveRunVerdict -Result 'fail' -Reason 'bad-step-line' -Evidence "${Key}: $($mine.Count) STEP lines of step $Step, expected 1") }
     $line = $mine[0]
@@ -264,15 +286,17 @@ function Get-LiveRunItemResults {
         }
         else {
             $seen = $false
+            $seenLines = New-Object System.Collections.Generic.List[string]
             foreach ($invocation in $Plan.Invocations) {
                 if ($invocation.Kind -cne 'check' -or -not $invocation.Runs -or $invocation.Script -cne "tools/$check.ps1") { continue }
                 if ($null -ne $Stopped -and $Stopped.Contains($invocation.Key)) { $verdicts.Add((New-LiveRunStoppedVerdict -Key $invocation.Key -Stop $Stopped[$invocation.Key])); $seen = $true; continue }
                 $lines = if ($Output.Contains($invocation.Key)) { @($Output[$invocation.Key]) } else { @() }
+                foreach ($seenLine in $lines) { $seenLines.Add([string]$seenLine) }
                 $verdict = Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $false -Key $invocation.Key
                 if ($verdict.State -ceq 'line') { $verdicts.Add($verdict) }
                 $seen = $true
             }
-            if ($seen -and $verdicts.Count -eq 0) { $verdicts.Add((New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence "tools/${check}.ps1: no STEP $step line" -State 'absent')) }
+            if ($seen -and $verdicts.Count -eq 0) { $verdicts.Add((New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence ("tools/${check}.ps1: no STEP $step line" + (Get-LiveRunCallLimitText -Lines $seenLines.ToArray())) -State 'absent')) }
         }
         $worst = Get-LiveRunWorst -Verdicts $verdicts.ToArray()
         if ($null -ne $worst) { $results.Add((New-LiveRunItemResult -Item $item -Verdict $worst)) }
