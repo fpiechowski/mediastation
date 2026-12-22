@@ -3,14 +3,14 @@ title: 'Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dow
 type: feature
 ticket: '39'
 created: '2026-12-22'
-status: in-progress
+status: in-review
 baseline_revision: '371cdfa3a143f5f3fd705ca58960481f7a914775'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -128,6 +128,32 @@ Dev, ran on ALDER (B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home), 2026-
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 15, false 6, maybe-false 0
+- lenses: Blind Hunter (9), Edge Case Hunter (6), Verification Gap (0 gaps, 2 other), Intent Alignment (4 divergences). Diff reviewed: `git diff 371cdfa3 -- tools _bmad-output/initiative-mediastation-mvp/deferred-work.md` at `74ee818f`. Patches in `b5293f23`.
+- findings:
+  - `[false]` `[reject]` BH1 AD-22, AD-21 and `references/live-run.md:29` stay stale, nothing tracks it — the Boundaries of the ticket put these texts outside it; REQ-07 makes the plan hand them to the Lead under `Open` (Design Notes 5), and that list is in the handoff.
+  - `[false]` `[reject]` BH2 Lead handling of `prepare-failed` is undefined — `fp-lead-core` `references/live-run.md` already knows `prepare-failed` (ticket References); the Lead text is outside the ticket.
+  - `[false]` `[reject]` BH3 other consumers of the reason are not checked — `git grep prepare-failed` and `'no-build'` in `tools/` outside the live-run files: the only hits are the checks module list and the STEP lines of the checks; no code reads the stop reason of the script. `start-good-build-step-line-no-build-stays` and `line-reasons-of-the-module` pin that `no-build` stays a STEP reason.
+  - `[low]` `[reject]` BH4 the limit text is not attributed to one invocation of a check with many invocations (root cause A, with ECH1 and VG2) — real only for a `covered` item whose check has two invocations of which one hit the limit (rare: the limit is 30 min); the result and the reason stay right. Not worth the extra per-invocation bookkeeping.
+  - `[low]` `[patch]` BH5 the text of the note has a formatter and a regex, with no round-trip case — patched: the case `no-step-line-names-the-call-limit` now reads the output of `Format-LiveRunCallLimitNote` with `Get-LiveRunCallLimitText` and compares the text (`b5293f23`).
+  - `[low]` `[reject]` BH6 `call-limit-evidence` is proven by the in-memory case only, the real-process case has no mutation — REQ-06 asks for one red case per mutation, as `build-stop` and `call-limit` have; the real-process case was red on the old logic (log `backlog-39-dev-test-3.log`).
+  - `[low]` `[patch]` BH7 the real-process case is timing-sensitive (limit 9 s, `STEP 1 PASS` must come first) (root cause B, with ECH4) — patched: the limit is 0.25 min (15 s); the check sleeps 20 s, so the stop still comes before its end (`b5293f23`).
+  - `[low]` `[reject]` BH8 "another HEAD" and the other preparation failures have no case of their own, the mutation is shown by one case — all failures go through the one assignment of the stop reason in `report.ps1`; REQ-01 lists four causes and each has a case.
+  - `[low]` `[reject]` BH9 small points: order of the names in `ValidateSet` and help (cosmetic), no other reference to the renamed cases (checked: none outside `_bmad-output`, which keeps history), story status not changed (the Leads own it) — nothing to fix.
+  - `[low]` `[reject]` ECH1 evidence merges the lines of all invocations of a `covered` item's check (root cause A) — see BH4.
+  - `[low]` `[reject]` ECH2 on a tie `Get-LiveRunWorst` takes the first verdict, so the limit text of a later invocation is lost — the tie rule is old (AD-22: the first one wins); the item still has `could-not-run no-step-line`, and its evidence names the first invocation.
+  - `[low]` `[reject]` ECH3 a check can print the note text itself and forge the limit text — only the evidence of a step that has no STEP line changes; no result or reason depends on it.
+  - `[low]` `[patch]` ECH4 the real-process case is timing-sensitive (root cause B) — see BH7.
+  - `[false]` `[reject]` ECH5 `needsPerson` items do not get `prepare-failed` — the `needsPerson` rule (`not-applicable needs-person`) is old and AD-22's; this change does not touch it.
+  - `[low]` `[reject]` ECH6 the header of `start.ps1` does not list `prepare-failed` — the header lists the rules whose code is in `start.ps1`; the rule `prepare-failed` is in `report.ps1`, and `call-limit-evidence` is in `plan.ps1` (its header lists it now).
+  - `[low]` `[reject]` VG1 the same as ECH6 (stale rule list in `start.ps1:7`).
+  - `[low]` `[reject]` VG2 the same as BH4 (limit text of a `covered` item with many invocations).
+  - `[low]` `[reject]` IA1 "another HEAD" is covered by construction, with no case — see BH8.
+  - `[false]` `[reject]` IA2 the step time limit case uses a fake `timedOut`, not the real runner — the real runner limit is pinned by `process-runner-call-limit`; the ticket keeps the 30 min limit and a case with a real 30 min wait is not possible.
+  - `[low]` `[reject]` IA3 `call-limit-evidence` is caught by the in-memory case only — see BH6.
+  - `[false]` `[reject]` IA4 the plan facts (grep list, machine, `Open` list, gate and self-test results) are not in the diff — the plan is the claims file and was left out of the diff on purpose; the facts are in `## Implementation Notes` and `## Verification`.
 
 ## Design Notes
 
