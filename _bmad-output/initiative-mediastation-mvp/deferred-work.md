@@ -5597,6 +5597,56 @@ evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog
 status: open
+
+### DW-NEW-7.1-1: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
+origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (ten sam wzorzec w `:84`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: bramka `tools/run-gates.ps1 -Ref 7.1`, krok `dotnet-test` (log `%TEMP%\mediastation-briefs\7.1-dev-gate.log`): `FAIL dotnet-test`, jedyny czerwony test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, asercja `Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")` z komunikatem `took 00:00:03.1282565`. Reszta: `DOTNET passed=6440 failed=1`. Gałąź 7.1 zmienia tylko `tools/drift-probe-assess.*` i pliki planu, więc kod .NET jest nietknięty. Test bramki czekał 30 min na mutex `Local\MediaStation.Gate` i biegł przy obciążonej maszynie (inne sesje, 14 procesów `pwsh`); krok `dotnet-test` trwał 145 s.
+reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny zegar nie czeka naprawdę; pod obciążeniem CPU 2 s to za mało, więc pada bez błędu w kodzie. Powiązany z DW-485 (bariera terminu hosta w `TestWait`). Naprawa: limit liczony z bazy zmierzonej w tym samym biegu albo zmierzenie liczby wywołań `Task.Delay` zamiast czasu.
+owner: backlog
+status: open
+
+### DW-NEW-7.1-2: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.mjs` (`assess`, warunek `l3.status !== 0 && !anyRed`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: reporter JSON Vitest (`web/node_modules/vitest/dist/chunks/cli-api.De07GUeT.js:9301-9376`) zapisuje `success`, liczniki i `testResults[].message` (błąd pliku), ale nie zapisuje nieobsłużonych błędów (`Unhandled Errors`). Vitest kończy się wtedy kodem 1. Gdy w tym samym biegu jest czerwony przypadek na pliku `probe: true`, narzędzie daje `drift`, nie `error`. Błąd pliku (`message`) jest od tego przeglądu `error` (`l3-red-outside-dump`).
+reason: Wykrycie wymaga drugiego źródła (np. wyjścia `stderr` Vitest albo własnego reportera), a tego nie ma w zakresie 7.1. Fałszywy `drift` nie daje fałszywego `pass` (AD-23), więc ryzyko jest niskie.
+owner: epic-nocna-sonda-dryfu (7.7)
+status: open
+
+### DW-NEW-7.1-3: `drift-probe-assess.mjs` pisze `web/page/dist/runtime.js` bez blokady.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.mjs` (`assess`, krok 2: `build-page.mjs`, potem Vitest)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: dwa biegi narzędzia na tym samym `--repo`, albo bieg obok `npm run test:edge` bramki w tym samym checkoucie, nadpisują sobie nawzajem `web/page/dist/runtime.js`. L3 może wtedy czytać obcy pakiet i dać fałszywe czerwone przypadki (`drift`).
+reason: Bieg nocny działa w swoim worktree (AD-21), jeden na raz, więc w 7.1 nie ma drugiego pisarza. Pozycja skryptu biegu (7.7) decyduje, czy wziąć mutex `Local\MediaStation.Gate` albo własny.
+owner: epic-nocna-sonda-dryfu (7.7)
+status: open
+
+### DW-NEW-7.1-4: zabicie drzewa procesów przy limicie L3 nie jest sprawdzone na prawdziwym Vitest z Edge.
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-assess.test.mjs` (przypadek `the time limit of L3 ...`, `runCli` z `CHILD_LIMIT_MS = 600_000`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: przypadek limitu daje `l3: 1` ms, więc Vitest ginie przed startem Edge (`limit: exit 2 ... l3-timeout`, `7.1-review-test-1.log`). `taskkill /T` sprawdza tylko przypadek z wnukiem `node`. Poza tym `runCli` testu używa `spawnSync` z limitem 600 s, który zabija tylko proces narzędzia, nie jego drzewo.
+reason: Prawdziwy test wymaga limitu dłuższego niż start Edge i sprawdzenia procesów `msedge.exe` z profilem harnessu; to wydłuża krok `selftests` (patrz DW-NEW-7.1-5). Biegi integracyjne trwają ok. 40 s, więc limit 600 s dotyczy tylko zawieszenia.
+owner: backlog
+status: open
+
+### DW-NEW-7.1-5: krok `selftests` bramki ma mały zapas czasu (1250-1255 s z 1500 s na ALDER).
+origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (limit kroku `selftests`, 25 min); `tools/drift-probe-assess.test.mjs` (ok. 230 s)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
+reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
+owner: backlog
+
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
