@@ -16,7 +16,7 @@ lenses_ran:
   - verification-gap
   - intent-alignment
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - tools/coverage-map.schema.md
 warnings: []
@@ -91,12 +91,12 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/test-coverage-map.ps1` -- dodaj tabelę `$switchStepRules`, funkcję `Get-SwitchRunProblem` i jej wywołanie w pętli `run` (:1085-1111) dla tekstu i dla każdego elementu listy, po regule prefiksu, bez pozycji z `needsPerson: true`; dopisz zdanie do `.DESCRIPTION` -- strażnik REQ-04. To jest tracer: zaraz po tej zmianie, przed zmianą mapy, uruchom polecenie 1 z `## Verification` na mapie z `174821ef` i zapisz linię `FAIL check-netflix-dpad#15: ...` w planie.
-- [ ] `tools/coverage-map.json` -- `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts`; żadnej innej zmiany -- REQ-01, REQ-03.
-- [ ] `tools/test-coverage-map.ps1` -- przypadki self-testu (`Kind = 'copy'`) dla każdego wiersza macierzy REQ-04 (nazwy `switch-*`), czerwone z `Fail = @('<id>')`, `Text` z tekstem linii i `Has = @('MAPTEST FAIL: 1 problems')`, zielone z `Code = 0`, `NoFail = $true` -- dowód reguł bez żywego biegu.
-- [ ] `tools/coverage-map.schema.md` -- w wierszu `run` (:31) dopisz regułę przełączników: tabela w teście mapy, prefiks parametru bez wielkości liter, wyjątek `needsPerson`, trzy teksty linii (forma tekstu i forma `run element <n>`) -- schemat podaje teksty linii testu mapy.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-505: `status: done 2026-12-22` i linia `Update 2026-12-22 (auto), Dev backlog-41, ran on <maszyna>: ...` z decyzją dla kroku 15 (`run` z `-EpisodePrompts` bez `-IntroEpisodeId`, osobne wywołanie), strażnikiem w teście mapy i odnośnikiem do backlog-41 (MED-154) -- REQ-06.
-- [ ] plan -- zapisz każde polecenie z `## Verification` (polecenie, kod wyjścia, commit, ścieżka logu, czerwone testy) w `## Implementation Notes`.
+- [x] `tools/test-coverage-map.ps1` -- dodaj tabelę `$switchStepRules`, funkcję `Get-SwitchRunProblem` i jej wywołanie w pętli `run` (:1085-1111) dla tekstu i dla każdego elementu listy, po regule prefiksu, bez pozycji z `needsPerson: true`; dopisz zdanie do `.DESCRIPTION` -- strażnik REQ-04. To jest tracer: zaraz po tej zmianie, przed zmianą mapy, uruchom polecenie 1 z `## Verification` na mapie z `174821ef` i zapisz linię `FAIL check-netflix-dpad#15: ...` w planie.
+- [x] `tools/coverage-map.json` -- `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts`; żadnej innej zmiany -- REQ-01, REQ-03.
+- [x] `tools/test-coverage-map.ps1` -- przypadki self-testu (`Kind = 'copy'`) dla każdego wiersza macierzy REQ-04 (nazwy `switch-*`), czerwone z `Fail = @('<id>')`, `Text` z tekstem linii i `Has = @('MAPTEST FAIL: 1 problems')`, zielone z `Code = 0`, `NoFail = $true` -- dowód reguł bez żywego biegu.
+- [x] `tools/coverage-map.schema.md` -- w wierszu `run` (:31) dopisz regułę przełączników: tabela w teście mapy, prefiks parametru bez wielkości liter, wyjątek `needsPerson`, trzy teksty linii (forma tekstu i forma `run element <n>`) -- schemat podaje teksty linii testu mapy.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-505: `status: done 2026-12-22` i linia `Update 2026-12-22 (auto), Dev backlog-41, ran on <maszyna>: ...` z decyzją dla kroku 15 (`run` z `-EpisodePrompts` bez `-IntroEpisodeId`, osobne wywołanie), strażnikiem w teście mapy i odnośnikiem do backlog-41 (MED-154) -- REQ-06.
+- [x] plan -- zapisz każde polecenie z `## Verification` (polecenie, kod wyjścia, commit, ścieżka logu, czerwone testy) w `## Implementation Notes`.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN skrypt biegu buduje plan z mapy, the system shall dać pozycji `check-netflix-dpad#15` wywołanie `tools/check-netflix-dpad.ps1 -EpisodePrompts`, które wybiera krok 15.
@@ -211,6 +211,25 @@ Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
 - `pwsh -NoProfile -File tools/live-run.ps1` w żywym biegu z `live_run = true` (main checkout) -- pozycja `check-netflix-dpad#15` w `report.json` ma wynik `pass` albo `not-applicable` z powodem `no-content`, nie `fail not-selected`. not-applicable: live checks off.
 - `pwsh -NoProfile -File tools/check-netflix-dpad.ps1 -EpisodePrompts -Manual` (człowiek) -- linia `STEP 15` ma `PASS` albo `NOT-APPLICABLE no-content`. not-applicable: live checks off.
 
+**Zapis dev (ALDER, 2026-12-22; kod bez zmian od commita `cf69b1118e5986130e19196d1dc8328fffb6d543`; logi w `%TEMP%\mediastation-briefs\`):**
+1. Stara mapa z `174821ef` (`backlog-41-dev-oldmap.log`): kod 1, `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts`, `MAPTEST FAIL: 59 problems` (58 linii `no inventory for runner` i ta jedna); brak `syntax error`, `does not parse`, `not readable JSON`. Skrypt z `174821ef` na tej mapie: 58 problemów, bez linii dla `#15`.
+2. Nowa mapa bez `-InventoryDir` (`backlog-41-dev-newmap.log`): kod 1 tylko z liniami `no inventory for runner` (`MAPTEST FAIL: 58 problems`), 0 linii `does not select the step`.
+3. `pwsh ... test-coverage-map.ps1 -SelfTest` (`backlog-41-dev-selftest7.log`): kod 0, `SELFTEST PASS: 203 cases`, 27 przypadków `switch-*` PASS. `powershell ... -SelfTest` (`backlog-41-dev-selftest51.log`): kod 0, `SELFTEST PASS: 203 cases`, 27 `switch-*` PASS.
+4. `pwsh ... live-run.ps1 -ShowPlan` (`backlog-41-dev-showplan-after.log`): kod 0, `PLAN RUN tools/check-netflix-dpad.ps1 -EpisodePrompts`, `PLAN invocations=35 run=34 skip=1 bad=0 l5=2`, 0 powtórzonych tekstów `PLAN RUN`.
+5. Self-testy bramki: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest`: kod 0, `SELFTEST PASS (55 cases)`, 376 s. `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest`: kod 0, `SELFTEST PASS (55 cases)`.
+6. Pełna bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-41`: **nie biegła**. Dwie próby (`backlog-41-dev-gate-1.log`, `-2.log`) i trzecia (`-3.log`) czekały na mutex `Local\MediaStation.Gate` (trzymają go bramki epiki 7) i zostały zabite przez Backlog Leada (rozkaz Program Leada: GATE HOLD do „gates frei”). Brak linii `DOTNET` i `RUNNER`, brak `GATE PASS` i `GATE FAIL`. Do zrobienia: jedna bramka po „gates frei” (po scaleniu `master` do gałęzi przez Backlog Leada), potem `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir <LogDir>\inventory` (oczekiwane `MAPTEST PASS`). Testy `dotnet test` i `npm test` biegną w bramce; osobnych pełnych przebiegów nie było, więc brak logów `backlog-41-dev-test-<k>.log` i brak czerwonych testów do zapisania.
+
+**Live (not-applicable: live checks off)** — oba punkty wyżej bez zmian, `not-applicable`, powód `live checks off`.
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: in-review
+
+Blocking condition: bramka (`tools/run-gates.ps1 -Ref backlog-41`) nie biegła: wstrzymanie bramki (GATE HOLD) z rozkazu Program Leada, do „gates frei”. Cała reszta pracy jest zrobiona i zatwierdzona.
+
+- Zmiana: `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (osobne wywołanie, bez `-IntroEpisodeId`); strażnik w `tools/test-coverage-map.ps1` (tabela `$switchStepRules`, `Get-SwitchRunProblem`, `Get-SwitchRuleTableProblems`, 27 przypadków `switch-*`), czerwony na mapie z `174821ef` na pozycji `check-netflix-dpad#15`, zielony na nowej; DW-505 `status: done 2026-12-22`.
+- Pliki: `tools/coverage-map.json` (jedna linia), `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-505 zamknięty; nowy `DW-NEW-backlog-41-1`), ten plan.
+- Przegląd (thorough, 4 soczewki): 29 uwag; patche: 2 wpisy medium (tabela spójności z AST i mapą; wiersze `check-supervise -Netflix` i `check-update -GitHub`) i 2 low (zdanie o unikalności prefiksu, puste linie); odroczone: 1 (`DW-NEW-backlog-41-1`, medium, brak testu `-ShowPlan` na mapie repo w bramce); odrzucone: 11 false i 12 low z powodami w `## Review Triage Log`.
+- Zalecany przegląd następny: `true`. Ryzyko bez niezależnego przeglądu: `Get-SwitchRuleTableProblems`, dwa wiersze tabeli i ich przypadki powstały po przeglądzie (2 patche medium).
+- Weryfikacja: patrz `## Verification`, „Zapis dev”. Pełna bramka czeka.
+- Ryzyka: bramka nie dała `GATE PASS`; testy xUnit `CoverageMapTestScriptTests` (uruchamiają `test-coverage-map.ps1` na mapie repo w 5.1 i 7) nie biegły osobno; na mapie repo bez `-InventoryDir` test mapy daje tylko linie `no inventory for runner` (0 linii strażnika).
+- Dla uchwytu: tekst AD-22 (`_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`) poza ticketem: `-SkipShellTop` → `-SkipShellTopPass`; strażnik w Binds; kolumny `-Restore`, `-CrashRecovery`, `-Netflix`, `-GitHub` (właściciel: Winston przez Initiative Leada).
