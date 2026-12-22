@@ -3,7 +3,7 @@ title: 'Przechwytywanie ekranów sondy na kopii profilu: tylko odczyt, could-not
 type: feature
 ticket: '5'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '4b13ea954e25b0dc2dd12511a4eccb0830882034'
 route: full
 route_source: pinned
@@ -55,7 +55,8 @@ deferred:
       Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
     location: >-
       tools/drift-probe-capture.mjs
-    severity: medium (unverified)---
+    severity: medium (unverified)
+---
 
 <intent-contract>
 
