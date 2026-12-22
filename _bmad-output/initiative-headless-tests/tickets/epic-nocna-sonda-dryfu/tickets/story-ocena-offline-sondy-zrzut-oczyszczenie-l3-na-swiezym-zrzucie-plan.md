@@ -3,14 +3,14 @@ title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygn
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: in-progress
+status: in-review
 baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -96,7 +96,7 @@ Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `
 
 Etap dev (bmad-build-auto, `7.1 full`), ALDER, 2026-12-22, baza `6c1f6e03a5215fa2dbf152c9a0e61be9b923313f`.
 
-- Nowe pliki: `tools/drift-probe-assess.mjs` (narzędzie; eksporty `decide`, `missingKeptUia`, `main`, `parseArgs`, `runNode`, `safeText`, `edgeCandidates`) i `tools/drift-probe-assess.test.mjs` (27 testów). Żadnego pliku istniejącego poza tym planem nie zmieniono: `sanitize-fixture.mjs`, `screens.json`, fixture'y, `harness.ts` i `l3-fixture-cases.mjs` są nietknięte.
+- Nowe pliki: `tools/drift-probe-assess.mjs` (narzędzie; eksporty `decide`, `missingKeptUia`, `main`, `parseArgs`, `runNode`, `safeText`, `edgeCandidates`) i `tools/drift-probe-assess.test.mjs` (44 testy po przeglądzie). Żadnego pliku istniejącego poza tym planem nie zmieniono: `sanitize-fixture.mjs`, `screens.json`, fixture'y, `harness.ts` i `l3-fixture-cases.mjs` są nietknięte.
 - Liczby przypadków z `fixtureCaseCounts`, oczyszczenie z CLI sanitizera repo, `KEPT_UIA` z modułu sanitizera repo (`import(pathToFileURL(...))`), jsdom z `web/node_modules` repo (`createRequire`). Jedyna kopia logiki to lista `edgeCandidates` (3 ścieżki `msedge.exe`), bo `harness.ts` jest TypeScriptem i narzędzie go nie importuje; test sprawdza listę.
 - `decide` dostaje `executed: null`, gdy L3 nie biegł (brak plików przy `--browse-captured no`, pusty zrzut). Wtedy nie liczy `zero-cases` dla plików, których L3 nie widział, i nigdy nie daje `pass` (decyzja dev, 2026-12-22 (auto); dopisana po pierwszym biegu testów, który pokazał fałszywe `zero-cases` przy `partial-no`).
 - Pliki zestawów, które Vitest nie mógł uruchomić (`status: failed`, brak czerwonych przypadków), liczą się jako `l3-red-outside` (nazwa `suite <plik>`). Kod wyjścia Vitest ≠ 0 bez żadnego czerwonego przypadku w raporcie daje `error` `l3-no-report`.
@@ -110,11 +110,51 @@ Czasy (ALDER, dwa biegi pliku testu; bieg 1 → bieg 2):
 - (d) `lost` (`nav-latest` usunięty → `drift`, bez `l3-red`): 30 s → 32 s.
 - (d) `partial-yes` (bez `search.html`, `yes` → `drift` `missing`): 26 s → 29 s; `partial-no` (`no` → `error`, L3 nie biegnie): 0 s.
 - (d) limit czasu L3 (1 ms → `l3-timeout`): 3,6 s.
-- Cały plik testu: 207 s (bieg 1, 1 test czerwony: asercja za ostra, poprawiona), 210 s (bieg 2, 27 z 27 zielonych). Limit kroku `selftests` to 25 min (`run-gates.ps1:200`), więc zapas jest ponad 7-krotny.
+- Cały plik testu: 207 s (bieg 1, 1 test czerwony: asercja za ostra, poprawiona), 210 s (bieg 2, 27 z 27 zielonych), 221 s (bieg 4, po łatach przeglądu: 44 z 44 zielonych; czasy (d): `control` 32 s, `renamed` 113 s, `lost` 31 s, `partial-yes` 25 s). Limit kroku `selftests` to 25 min (`run-gates.ps1:200`), więc zapas jest ponad 6-krotny.
+- Po przeglądzie (patrz `## Review Triage Log`): `runNode` jest asynchroniczny i zabija drzewo procesów przy limicie (`taskkill /T /F`); `checkWork` rozwiązuje najbliższego istniejącego przodka (junction) i nie myli `..x` z `..`; sprawdzenia `host-literals.json` i Edge idą przed pierwszym zapisem; klasyfikacja czerwieni raportu Vitest to eksportowana `classifyL3`; test ma stub repo (atrapy sanitizera, `build-page` i Vitest, pusty `msedge.exe`), który pokrywa każdy powód `error` bez Edge. Plik testu ma 44 testy.
+- Ograniczenie, którego nie zmierzono: zabicie drzewa przy limicie testowano na wnuku `node`, nie na prawdziwym Vitest z Edge (limit 15 min).
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 31 findings — high 0, medium 6, low 11, false 14, maybe-false 0
+- lenses: blind-hunter 11, edge-case-hunter 7, verification-gap 5 (2 luki + 3 inne), intent-alignment 8 (odchylenia opisane w raporcie; trzy potwierdzenia zgodności bez wiersza)
+- findings:
+  - `[low]` `[patch]` BH1: komentarz JSDoc `executed` uszkodzony (`ull when ...`) — bug mojego podstawienia tekstu (`` `n `` w PowerShell); poprawiony w `drift-probe-assess.mjs`. Ten sam defekt: VG-inne-1.
+  - `[medium]` `[patch]` BH2: limit czasu zabija tylko proces `node`, nie jego potomków (Vitest, Edge) — na Windows `SIGKILL` nie zabija drzewa; `runNode` jest teraz asynchroniczny (`spawn`) i przy limicie woła `taskkill /PID <pid> /T /F`; test zabija wnuka, który co 50 ms pisze do pliku, i sprawdza, że plik przestaje rosnąć. Ten sam defekt: EC1, VG-inne-3.
+  - `[low]` `[reject]` BH3: `detail` może nieść treść surowego zrzutu — surowy zrzut czyta tylko sanitizer, a jego komunikaty niosą nazwę ekranu i datę; stderr/stdout Vitest i `build-page` dotyczą oczyszczonych fixture'ów i kodu repo (AD-13: tekst nie przechodzi). Skrubowanie to nowa logika bez wykazanej drogi wycieku. Ten sam: EC7, VG-inne-2.
+  - `[low]` `[patch]` BH4: `checkWork` nie łapie katalogu roboczego pod junctionem do repo (ścieżka jeszcze nie istnieje) ani katalogu `..x` w repo — `realOrSame` rozwiązuje teraz najbliższego istniejącego przodka, a `..` rozpoznaje tylko `..` i `..\`; dwa nowe testy (junction, `..x`) z parą ujemną. Ten sam defekt: EC2, EC3. Część o `--work` w `--dump` odrzucona: zapis do podkatalogu zrzutu nie zmienia repo ani wyniku.
+  - `[low]` `[reject]` BH5: awaria poza `main` daje kod 1 jak `drift` — jedyne takie miejsce to `out(JSON.stringify(...))` (EPIPE na stdout), rzadkie; poprawka to osobna ścieżka kodu dla błędu zapisu na stdout.
+  - `[false]` `[reject]` BH6: `screens.json` sprawdzany zbyt luźno — `web/page/drivers/netflix/screens-json.test.ts` już pilnuje powtórzeń i `probe` jako boolean (testy „a duplicate”, „a probe that is not a boolean”), a narzędzie czyta tylko tę listę z repo.
+  - `[low]` `[patch]` BH7: sprawdzenia `host-literals.json` i Edge po pierwszym zapisie zostawiały niepusty katalog roboczy — przeniesione przed sanitizer; test sprawdza, że przy `no-host-literals` i `no-edge` katalog roboczy nie powstaje.
+  - `[medium]` `[patch]` BH8: większość powodów `error` bez testu — dodany stub repo (sanitizer, `build-page`, Vitest jako atrapy; Edge jako pusty plik `msedge.exe`): `sanitize-failed`, `build-page-failed`, `no-host-literals`, `no-edge`, `l3-no-report` (3 tryby), `l3-red-outside-dump` (2 tryby), `l3-red`, `zero-cases`, `kept-uia-missing`, każdy z parą ujemną (zielony stub daje `pass`). Ten sam defekt: VG-luka-1, VG-luka-2.
+  - `[false]` `[reject]` BH9: testy nie wpięte w bramkę — `tools/run-all-check-selftests.ps1` uruchamia `node --test` na `tools/*.test.mjs` (Code Map planu); czas pliku to 221 s przy limicie 25 min kroku `selftests`. Sprawdza to bieg bramki poniżej.
+  - `[false]` `[reject]` BH10: brak świeżości zrzutu, `pass` przy `--browse-captured no` z kompletem plików — AD-23 daje `error` tylko przy braku pliku albo zerze przypadków; komplet plików z zielonym L3 jest pełnym dowodem. Świeżość zrzutu to przechwycenie (7.5), poza tym ticketem.
+  - `[false]` `[reject]` BH11: przy częściowym zrzucie L3 mógłby dać czerwień dla brakujących plików — przypadek powstaje tylko, gdy folder ma wszystkie jego pliki (`fixture-cases.ts:21-25`); bieg `partial-yes` dał `missing` dla `search.html` i zielone przypadki pozostałych czterech.
+  - `[medium]` `[patch]` EC1: patrz BH2.
+  - `[low]` `[patch]` EC2: patrz BH4.
+  - `[low]` `[patch]` EC3: patrz BH4.
+  - `[false]` `[reject]` EC4: powtórzenia lub warianty wielkości liter w `screens.json` — jak BH6, pilnuje tego test repo.
+  - `[false]` `[reject]` EC5: `--browse-captured no` z kompletem plików daje `pass` — jak BH10.
+  - `[low]` `[patch]` EC6: nagłówek twierdził, że jedyny zapis poza `--work` to `runtime.js` — harness L3 tworzy też profil Edge w `%TEMP%`, a Vitest ma cache; nagłówek poprawiony (żaden z tych zapisów nie jest plikiem śledzonym).
+  - `[low]` `[reject]` EC7: patrz BH3.
+  - `[medium]` `[patch]` VG-luka-1: logika klasyfikacji czerwieni raportu Vitest bez testu — wyniesiona do eksportowanej funkcji `classifyL3` i opisana testami na raportach syntetycznych (przypadek na jednym i dwóch plikach, poza zrzutem, zestaw bez przypadków, `skipped`, pusty raport) oraz testami stuba (`l3-no-report` przy kodzie ≠ 0 bez czerwonego przypadku).
+  - `[medium]` `[patch]` VG-luka-2: ścieżki awarii narzędzia bez testu — patrz BH8.
+  - `[low]` `[patch]` VG-inne-1: patrz BH1.
+  - `[low]` `[reject]` VG-inne-2: patrz BH3.
+  - `[medium]` `[patch]` VG-inne-3: patrz BH2.
+  - `[false]` `[reject]` IA-1: „surowy zrzut” w testach to już oczyszczony fixture — ticket każe tak (Verify 1: surowy zrzut = HTML fixture'u), a Design Notes planu pokazują idempotencję sanitizera; sanitizer ma własne testy (`sanitize-fixture.test.ts`).
+  - `[false]` `[reject]` IA-2: czerwony przypadek poza plikami zrzutu daje `error`, nie `drift` — to wiersz macierzy kontraktu („Czerwony przypadek poza plikami zrzutu” → `error`) i decyzja planu (auto).
+  - `[false]` `[reject]` IA-3: zakres L3 szerszy niż pliki `probe: true` — decyzja planu (auto) nr 1: filtr `page/edge/netflix`; przypadki bez pliku w folderze nie powstają, więc liczą się tylko pliki zrzutu.
+  - `[false]` `[reject]` IA-5: dodatkowe powody `error` — wymienia je lista w Design Notes planu.
+  - `[false]` `[reject]` IA-6: sygnał `KEPT_UIA` liczony przed L3 — kolejność nie zmienia wyniku (`decide` ma jedną regułę), a tani krok idzie przed długim.
+  - `[false]` `[reject]` IA-7: zapis `web/page/dist/runtime.js` — kontrakt planu go wymienia (git-ignored), `git status` jest taki sam.
+  - `[false]` `[reject]` IA-8: testy integracyjne w bramce — zamierzone (kontrakt planu, AC 6); czas zmierzony.
+  - `[false]` `[reject]` IA-9: test `nav-home` nie przypina nazw przypadków — wiersz macierzy żąda `l3-red` z nazwą przypadku; test sprawdza `l3-red` dla `browse.html` z niepustymi nazwami, a konkretne nazwy zależą od zestawu L3 repo.
+- patches: 6 wpisów (po grupowaniu): JSDoc (low), drzewo procesów (medium), `checkWork` (low), warunki przed zapisem (low), testy (medium), nagłówek (low). Brak `defer`, brak `intent_gap`, brak `bad_plan`.
+- po łatach: `node --test tools/drift-probe-assess.test.mjs` — 44 testy, 0 czerwonych, 0 `skip` (dziennik `%TEMP%\mediastation-briefs\7.1-dev-test-4.log`, 221 s).
 
 ## Design Notes
 

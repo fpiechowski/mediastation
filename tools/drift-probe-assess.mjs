@@ -14,12 +14,14 @@
 // The output holds file names, screen names, case names of L3 and `data-uia` values: no titles, no profile names, no addresses. `detail` has addresses
 // as `<url>` and at most 500 characters.
 // Exit code: 0 `pass`, 1 `drift`, 2 `error`. A state without full proof never gives `pass` (AD-23); `error` goes before `drift`, `drift` before `pass`.
-// The tool does not commit and writes nothing in the repo; the one write outside `--work` is `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored).
+// The tool does not commit and writes no tracked file of the repo. The writes outside `--work` are `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored),
+// the cache of Vitest, and the temp profile folder that the L3 harness makes in the system temp folder for each headless Edge.
+// A child that passes its time limit is killed with its whole process tree (`taskkill /T` on Windows), so no Edge of a hung run stays.
 // It runs no live check: no CDP, no Edge with a window, no account (AD-18, AD-19, AD-21). `could-not-run` is not its result: the capture ends the run early (7.5).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fixtureCaseCounts } from './l3-fixture-cases.mjs';
 
@@ -50,8 +52,7 @@ class ToolError extends Error {
  * @param {Array<{ file: string, screen: string }>} input.probe The entries of the list with `probe: true`.
  * @param {boolean} input.browseCaptured Whether the live part reached `/browse`.
  * @param {Iterable<string>} input.present The probe files that the dump has.
- * @param {Record<string, number>|null} [input.executed] The L3 cases that ran on each file; 
-ull when L3 did not run (then the result is never pass).
+ * @param {Record<string, number>|null} [input.executed] The L3 cases that ran on each file; `null` when L3 did not run (then the result is never `pass`).
  * @param {Record<string, string[]>} [input.red] The red L3 cases that stand on each probe file.
  * @param {string[]} [input.redOutside] The red L3 cases that stand on no probe file.
  * @param {Record<string, string[]>} [input.keptMissing] The `KEPT_UIA` values that each file of the dump lacks.
@@ -104,11 +105,48 @@ export function edgeCandidates(env = process.env) {
     .map((root) => join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
 }
 
-/** Runs `node <args>` as a child: no shell, a time limit. Returns the exit code (`null` when it did not end), the texts and whether the limit stopped it. */
+const OUTPUT_MAX = 1_000_000;
+const KILL_GRACE_MS = 5_000;
+
+/** Kills a process and its children: `taskkill /T` on Windows (a plain kill leaves the workers of Vitest and the Edge of L3), the process group elsewhere. */
+function killTree(child) {
+  if (child.pid === undefined) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 });
+  child.kill('SIGKILL');
+}
+
+/**
+ * Runs `node <args>` as a child: no shell, a time limit; a child that passes the limit is killed with its tree.
+ * Resolves with the exit code (`null` when it did not end), the texts (cut at 1 MB each) and whether the limit stopped it.
+ */
 export function runNode(args, { cwd, env = process.env, timeout }) {
-  const child = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
-  const timedOut = child.error?.code === 'ETIMEDOUT';
-  return { status: child.status, timedOut, error: timedOut ? null : (child.error?.message ?? null), stdout: child.stdout ?? '', stderr: child.stderr ?? '' };
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let error = null;
+    let settled = false;
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done({ status, timedOut, error: timedOut ? null : error, stdout, stderr });
+    };
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout = (stdout + chunk).slice(0, OUTPUT_MAX); });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr = (stderr + chunk).slice(0, OUTPUT_MAX); });
+    child.on('error', (failure) => {
+      error = failure.message;
+      finish(null);
+    });
+    child.on('close', (status) => finish(timedOut ? null : status));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+      // The pipes close with the tree; when a grandchild keeps them, the result does not wait for it.
+      setTimeout(() => finish(null), KILL_GRACE_MS).unref();
+    }, timeout);
+  });
 }
 
 /** The arguments of the CLI; a bad one is an `error` with the reason `bad-arguments`. */
@@ -130,11 +168,24 @@ export function parseArgs(argv) {
 
 const isFolder = (path) => existsSync(path) && statSync(path).isDirectory();
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
-const realOrSame = (path) => (existsSync(path) ? realpathSync(path) : path);
+
+/** The real path of the nearest folder that exists, with the names below it appended: a junction in the path of a folder that is not made yet still counts. */
+function realOrSame(path) {
+  let head = path;
+  const tail = [];
+  while (!existsSync(head)) {
+    const parent = dirname(head);
+    if (parent === head) return path;
+    tail.unshift(basename(head));
+    head = parent;
+  }
+  return join(realpathSync(head), ...tail);
+}
 
 function checkWork(work, repo) {
   const rel = relative(realOrSame(repo), realOrSame(work));
-  if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) throw new ToolError('work-in-repo', 'the work folder is inside the repo');
+  // `..x` is a folder of the repo; only `..` and `..\` lead out of it.
+  if (rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) throw new ToolError('work-in-repo', 'the work folder is inside the repo');
   if (existsSync(work) && (!statSync(work).isDirectory() || readdirSync(work).length > 0)) throw new ToolError('work-not-empty', 'the work folder is not empty');
 }
 
@@ -152,6 +203,35 @@ function readList(repo) {
     throw new ToolError('bad-arguments', 'the list of the fixtures is not a list of entries with a file and a screen');
   }
   return { fixtures, entries, probe: entries.filter((entry) => entry.probe === true).map(({ file, screen }) => ({ file, screen })) };
+}
+
+/**
+ * Sorts the red cases of the JSON report of Vitest. A red case stands on the probe files of its `meta.fixtures`; a red case with none, or a file of tests that
+ * Vitest could not run (it has no case), stands on no probe file (`redOutside`, an `error`: it says nothing of the site).
+ * @param {{ testResults?: Array<object> }} l3Report
+ * @param {Set<string>} probeFiles
+ * @returns {{ red: Record<string, string[]>, redOutside: string[], anyRed: boolean }} Names sorted and unique.
+ */
+export function classifyL3(l3Report, probeFiles) {
+  const red = {};
+  const redOutside = [];
+  let anyRed = false;
+  for (const result of l3Report?.testResults ?? []) {
+    const cases = (result?.assertionResults ?? []).filter((item) => item?.status === 'failed');
+    for (const item of cases) {
+      anyRed = true;
+      const name = String(item.fullName ?? item.title ?? 'case');
+      const files = (Array.isArray(item.meta?.fixtures) ? item.meta.fixtures : []).filter((file) => probeFiles.has(file));
+      if (files.length === 0) redOutside.push(name);
+      for (const file of new Set(files)) (red[file] ??= []).push(name);
+    }
+    if (cases.length === 0 && result?.status === 'failed') {
+      anyRed = true;
+      redOutside.push(`suite ${String(result.name ?? '').split(/[\\/]/).pop()}`);
+    }
+  }
+  for (const file of Object.keys(red)) red[file] = [...new Set(red[file])].sort();
+  return { red, redOutside: [...new Set(redOutside)].sort(), anyRed };
 }
 
 function report(result) {
@@ -176,13 +256,17 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
   if (missing.length > 0 && !browseCaptured) return { ...decide({ probe, browseCaptured, present, executed: null }), detail: null, executed: {} };
   if (present.length === 0) return { ...decide({ probe, browseCaptured, present, executed: null }), detail: null, executed: {} };
 
+  // The conditions of L3 are checked before the first write, so a failed run leaves the work folder as it found it.
+  if (!isFile(join(web, 'contracts', 'host', 'host-literals.json'))) throw new ToolError('no-host-literals', 'web/contracts/host/host-literals.json is missing; run `npm run contracts` in web/');
+  if (!edgeCandidates().some((path) => existsSync(path))) throw new ToolError('no-edge', 'msedge.exe not found');
+
   // Step 1: the sanitizer of the repo, one process per file, into <work>/fixtures.
   const out = join(work, 'fixtures');
   mkdirSync(out, { recursive: true });
   const date = new Date().toISOString().slice(0, 10);
   const sanitizer = join(web, 'scripts', 'sanitize-fixture.mjs');
   for (const { file, screen } of probe.filter((entry) => present.includes(entry.file))) {
-    const run = runNode([sanitizer, '--in', join(dump, file), '--out', join(out, file), '--screen', screen, '--date', date], { cwd: repo, timeout: limits.sanitize });
+    const run = await runNode([sanitizer, '--in', join(dump, file), '--out', join(out, file), '--screen', screen, '--date', date], { cwd: repo, timeout: limits.sanitize });
     if (run.status !== 0 || !isFile(join(out, file))) {
       throw new ToolError('sanitize-failed', `${file}: ${run.timedOut ? 'time limit' : `exit ${run.status}`} ${safeText(run.error ?? (run.stderr || run.stdout))}`);
     }
@@ -202,12 +286,10 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
   }
 
   // Step 2: L3 on the sanitized dump, headless Edge (AD-19).
-  if (!isFile(join(web, 'contracts', 'host', 'host-literals.json'))) throw new ToolError('no-host-literals', 'web/contracts/host/host-literals.json is missing; run `npm run contracts` in web/');
-  if (!edgeCandidates().some((path) => existsSync(path))) throw new ToolError('no-edge', 'msedge.exe not found');
-  const build = runNode([join(web, 'scripts', 'build-page.mjs')], { cwd: repo, timeout: limits.build });
+  const build = await runNode([join(web, 'scripts', 'build-page.mjs')], { cwd: repo, timeout: limits.build });
   if (build.status !== 0) throw new ToolError('build-page-failed', `${build.timedOut ? 'time limit' : `exit ${build.status}`} ${safeText(build.error ?? (build.stderr || build.stdout))}`);
   const reportFile = join(work, 'l3-report.json');
-  const l3 = runNode([vitest, 'run', '--config', 'vitest.edge.config.ts', L3_FILTER, '--reporter=json', `--outputFile.json=${reportFile}`], {
+  const l3 = await runNode([vitest, 'run', '--config', 'vitest.edge.config.ts', L3_FILTER, '--reporter=json', `--outputFile.json=${reportFile}`], {
     cwd: web,
     env: { ...process.env, MS_FIXTURE_DIR: out },
     timeout: limits.l3,
@@ -224,30 +306,11 @@ async function assess({ dump, work, repo, browseCaptured }, limits) {
   const executed = {};
   for (const row of counts.rows) if (row.probe && present.includes(row.file)) executed[row.file] = row.executed;
 
-  // A red case stands on the probe files of its `meta.fixtures`; a red case with none, or a file of tests that Vitest could not run, stands on no probe file.
-  const probeFiles = new Set(probe.map((entry) => entry.file));
-  const red = {};
-  const redOutside = [];
-  let anyRed = false;
-  for (const result of l3Report.testResults ?? []) {
-    const cases = (result?.assertionResults ?? []).filter((item) => item?.status === 'failed');
-    for (const item of cases) {
-      anyRed = true;
-      const name = String(item.fullName ?? item.title ?? 'case');
-      const files = (Array.isArray(item.meta?.fixtures) ? item.meta.fixtures : []).filter((file) => probeFiles.has(file));
-      if (files.length === 0) redOutside.push(name);
-      for (const file of new Set(files)) (red[file] ??= []).push(name);
-    }
-    if (cases.length === 0 && result?.status === 'failed') {
-      anyRed = true;
-      redOutside.push(`suite ${String(result.name ?? '').split(/[\\/]/).pop()}`);
-    }
-  }
+  const { red, redOutside, anyRed } = classifyL3(l3Report, new Set(probe.map((entry) => entry.file)));
   // Vitest says red, the report does not say where: not a proof of anything.
   if (l3.status !== 0 && !anyRed) throw new ToolError('l3-no-report', `L3 exit ${l3.status} with no red case in the report ${safeText(l3.stderr || l3.stdout)}`);
-  for (const file of Object.keys(red)) red[file] = [...new Set(red[file])].sort();
 
-  return { ...decide({ probe, browseCaptured, present, executed, red, redOutside: [...new Set(redOutside)].sort(), keptMissing }), detail: null, executed };
+  return { ...decide({ probe, browseCaptured, present, executed, red, redOutside, keptMissing }), detail: null, executed };
 }
 
 /**
