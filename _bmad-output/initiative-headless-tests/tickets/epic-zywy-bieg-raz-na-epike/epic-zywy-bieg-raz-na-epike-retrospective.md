@@ -1,7 +1,7 @@
 ---
 epic: epic-zywy-bieg-raz-na-epike
 date: 2026-12-22
-verdict: rejected
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
 ---
@@ -225,7 +225,7 @@ Inne decyzje nie dostają ADR: jeden wynik na powód i lista powodów niesie AD-
 
 ## Acceptance verdict
 
-**rejected** (werdykt maszyny; kryteria zadeklarowane w pliku epiki, Done when 1–6; brak decyzji człowieka).
+**accepted-with-open-items** (werdykt maszyny po merge'u 6.24 `54e6368a` z zieloną bramką 1838 s; początkowo `rejected` przez D1; kryteria zadeklarowane w pliku epiki, Done when 1–6; brak decyzji człowieka).
 
 - `pending_tickets` jest puste: 23 z 23 `done`.
 - Done when 1, 2, 3, 4, 6: spełnione (A7).
@@ -254,3 +254,5 @@ Inne decyzje nie dostają ADR: jeden wynik na powód i lista powodów niesie AD-
 - Brak transkryptów sesji, handoffów, logów bramek i plików stanu: lekcje procesu z planów, metryk i gita. P3 i P6 podają fakty, nie przyczyny.
 - Retro nie pisze wpisów do `deferred-work.md`: DW-NEW-retro-6-1 do `-4` są tylko w tym dokumencie (E4). Dokument to jedyny zapis tego biegu.
 - Propozycje R1, R2, E1–E4, X1–X7, W1–W5, U1–U4 i dwa ADR są bez zgody człowieka (headless).
+
+**Aktualizacja 2026-12-22 (auto), Epic Lead:** 6.24 (MED-151) scalony jako 54e6368a, bramka GATE PASS (1838 s). D1 usunięte: polecenie L5 ma formę MTP. Werdykt maszyny zmieniony z rejected na accepted-with-open-items. To nie jest odbiór użytkownika.
