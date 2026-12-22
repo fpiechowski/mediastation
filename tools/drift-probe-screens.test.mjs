@@ -1,0 +1,176 @@
+// Tests of `drift-probe-screens.mjs` (AD-23, ticket 7.4) without a browser or an account: the plan of the probe from `screens.json` (rows
+// R4-P1..R4-P6 of the matrix of the plan) and the class of a captured page (rows R6-C1..R6-C7). The copies of `screens.json` live in
+// a temp folder and the changed HTML only in memory: no test writes into the repo.
+//   node --test tools/drift-probe-screens.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { accountReadAllows } from './cdp.mjs';
+import { ACCOUNT_IN_USE_PATTERN, ROUTES, SCREENS_JSON, buildProbePlan, cardIdFromBrowse, classifyPage, loadProbePlan, pageText, resolveStepUrl } from './drift-probe-screens.mjs';
+import { LIMIT_PATTERN } from './netflix-probe-common.mjs';
+
+const FIXTURES = dirname(SCREENS_JSON);
+const SYNTHETIC = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'drift-probe-account-in-use.synthetic.html');
+const ORIGIN = 'https://www.netflix.com';
+const fixture = (name) => readFileSync(join(FIXTURES, name), 'utf8');
+const entries = () => JSON.parse(readFileSync(SCREENS_JSON, 'utf8'));
+const withEntries = (change) => entries().map((entry) => ({ ...entry, ...(change[entry.file] ?? {}) }));
+
+// A copy of `screens.json` in a temp folder, loaded by `loadProbePlan` and removed at once.
+function planOfCopy(copy) {
+  const dir = mkdtempSync(join(tmpdir(), 'drift-probe-screens-'));
+  try {
+    const path = join(dir, 'screens.json');
+    writeFileSync(path, JSON.stringify(copy));
+    return loadProbePlan(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('R4-P1: the plan of the repo has the five browse screens in the order of the file and no watch path', () => {
+  const plan = loadProbePlan();
+  assert.deepEqual(plan.steps.map((step) => step.screen), ['browse', 'modal', 'profiles', 'search', 'title']);
+  assert.deepEqual(plan.steps.map((step) => step.file), ['browse.html', 'modal.html', 'profiles.html', 'search.html', 'title.html']);
+  assert.deepEqual(plan.dropped, []);
+  assert.deepEqual(plan.allowedPaths, ['/browse', '/ProfilesGate', '/search', '/title/*']);
+  assert.ok(plan.allowedPaths.every((path) => !path.startsWith('/watch')));
+});
+
+test('R4-P1: the module reads the file only when it is asked to (the plan of entries equals the plan of the file)', () => {
+  assert.deepEqual(buildProbePlan(entries()), loadProbePlan());
+});
+
+test('R4-P2: only the entries with probe: true count, each on its own place in the file', () => {
+  const plan = planOfCopy(withEntries({ 'search.html': { probe: false }, 'browse-progress-row.html': { probe: true } }));
+  assert.deepEqual(plan.steps.map((step) => step.file), ['browse-progress-row.html', 'browse.html', 'modal.html', 'profiles.html', 'title.html']);
+  assert.deepEqual(plan.steps.slice(0, 2).map((step) => step.screen), ['browse', 'browse']);
+  assert.ok(!plan.steps.some((step) => step.screen === 'search'));
+  assert.deepEqual(plan.allowedPaths, ['/browse', '/ProfilesGate', '/title/*']);
+});
+
+test('R4-P3: a watch screen with probe: true is an error that names watch, not a silent skip', () => {
+  assert.throws(() => planOfCopy(withEntries({ 'watch.html': { probe: true } })), /watch/);
+  assert.throws(() => buildProbePlan(withEntries({ 'watch-bar.html': { probe: true } })), /watch/);
+});
+
+test('R4-P4: a route that is a /watch path is an error, also with a language prefix or a query', () => {
+  assert.throws(() => buildProbePlan(entries(), { routes: { ...ROUTES, browse: '/watch/1' } }), /\/watch/);
+  assert.throws(() => buildProbePlan(entries(), { routes: { ...ROUTES, browse: '/pl/watch/1' } }), /\/watch/);
+  assert.throws(() => buildProbePlan(entries(), { routes: { ...ROUTES, profiles: '/watch?x=1' } }), /\/watch/);
+  // The route of a screen that is not in the plan does not count.
+  assert.doesNotThrow(() => buildProbePlan(withEntries({ 'search.html': { probe: false } }), { routes: { ...ROUTES, search: '/watch/1' } }));
+});
+
+test('R4-P5: a screen with probe: true and no address route is dropped with its reason', () => {
+  const plan = planOfCopy(withEntries({ 'error.html': { probe: true } }));
+  assert.deepEqual(plan.dropped, [{ file: 'error.html', screen: 'error', reason: 'no-address-route' }]);
+  assert.ok(!plan.steps.some((step) => step.screen === 'error'));
+  assert.deepEqual(plan.allowedPaths, ['/browse', '/ProfilesGate', '/search', '/title/*']);
+});
+
+test('R4-P5: an entry that is no { file, screen, probe } is an error', () => {
+  assert.throws(() => buildProbePlan({}), /array/);
+  assert.throws(() => buildProbePlan([{ file: 'x.html', screen: 'browse' }]), /file, screen, probe/);
+  assert.throws(() => buildProbePlan([null]), /file, screen, probe/);
+});
+
+test('R4-P6: the address of a step comes from the card of the captured browse page and passes the list of account-read', () => {
+  const plan = loadProbePlan();
+  const browseHtml = fixture('browse.html');
+  const urls = Object.fromEntries(plan.steps.map((step) => [step.screen, resolveStepUrl(step, { origin: ORIGIN, browseHtml })]));
+  assert.deepEqual(urls, {
+    browse: 'https://www.netflix.com/browse',
+    modal: 'https://www.netflix.com/browse?jbv=1',
+    profiles: 'https://www.netflix.com/ProfilesGate',
+    search: 'https://www.netflix.com/search?q=1',
+    title: 'https://www.netflix.com/title/1',
+  });
+  const list = { origin: ORIGIN, allowedPaths: plan.allowedPaths };
+  for (const [screen, url] of Object.entries(urls)) assert.equal(accountReadAllows(url, list), true, `${screen}: ${url}`);
+  assert.equal(accountReadAllows('https://www.netflix.com/watch/1', list), false);
+  assert.equal(accountReadAllows('https://www.netflix.com/title/', list), false);
+});
+
+test('R4-P6: a step with a card and a page with no card is an error, never a guessed address', () => {
+  const plan = loadProbePlan();
+  const modal = plan.steps.find((step) => step.screen === 'modal');
+  assert.throws(() => resolveStepUrl(modal, { origin: ORIGIN, browseHtml: fixture('profiles.html') }), /card/);
+  assert.throws(() => resolveStepUrl(modal, { origin: ORIGIN }), /card/);
+  assert.throws(() => resolveStepUrl(plan.steps[0], {}), /origin/);
+});
+
+test('R4-P6: a step with a card before any browse step has no page to take the id from', () => {
+  assert.throws(() => buildProbePlan(withEntries({ 'browse.html': { probe: false } })), /browse step/);
+  const reordered = [entries().find((entry) => entry.file === 'title.html'), ...entries().filter((entry) => entry.file !== 'title.html')];
+  assert.throws(() => buildProbePlan(reordered), /browse step/);
+});
+
+test('R4-P6: cardIdFromBrowse takes the first card in document order and only a card with a jbv id', () => {
+  assert.equal(cardIdFromBrowse(fixture('browse.html')), '1');
+  assert.equal(cardIdFromBrowse('<a data-uia="x-card" href="/title/9">a</a><a data-uia="standard-card" href="/browse?foo=1&jbv=77" aria-label="a > b">b</a>'), '77');
+  assert.equal(cardIdFromBrowse('<a data-uia="progress-card" href="/browse?jbv=abc">a</a><div data-uia="standard-card" href="/browse?jbv=5"></div>'), null);
+  assert.equal(cardIdFromBrowse(''), null);
+});
+
+test('R6-C1: the healthy screens of the repo are ok, with no reason', () => {
+  const routes = { 'browse.html': '/browse', 'modal.html': '/browse?jbv=1', 'profiles.html': '/ProfilesGate', 'search.html': '/search?q=1', 'title.html': '/title/1' };
+  for (const [file, path] of Object.entries(routes)) {
+    assert.deepEqual(classifyPage({ url: `${ORIGIN}${path}`, html: fixture(file) }), { page: 'ok', reason: null }, file);
+  }
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/pl/browse`, html: fixture('browse.html') }), { page: 'ok', reason: null });
+});
+
+test('R6-C2: the limit page is a limit with the reason limit', () => {
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/watch/1`, html: fixture('limit.html') }), { page: 'limit', reason: 'limit' });
+});
+
+test('R6-C3: the login page is no-session with the reason no-session', () => {
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/login`, html: fixture('login.html') }), { page: 'no-session', reason: 'no-session' });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/pl/login`, html: '<html><body></body></html>' }), { page: 'no-session', reason: 'no-session' });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: fixture('login.html') }), { page: 'no-session', reason: 'no-session' });
+});
+
+test('R6-C4: the page "account in use" is account-in-use with the reason limit, in Polish and in English', () => {
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: readFileSync(SYNTHETIC, 'utf8') }), { page: 'account-in-use', reason: 'limit' });
+  const english = fixture('limit.html').replace('Zbyt wiele osób korzysta teraz z Twojego konta.', 'Your account is in use on another device.');
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/watch/1`, html: english }), { page: 'account-in-use', reason: 'limit' });
+  assert.ok(LIMIT_PATTERN.test('Your account is in use on another device'), 'the English text matches both, so the class is checked first');
+  assert.ok(ACCOUNT_IN_USE_PATTERN.test('Konto jest w użyciu'));
+});
+
+test('R6-C5: a page with no known marker and no limit text is other, with no reason', () => {
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/something`, html: '<html><body><p>Hello</p></body></html>' }), { page: 'other', reason: null });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/something`, html: '' }), { page: 'other', reason: null });
+  assert.deepEqual(classifyPage({ url: 'not a url', html: '<div class="error-page"><h1>Oops</h1></div>' }), { page: 'other', reason: null });
+});
+
+test('R6-C6: the limit page with an empty heading is no limit', () => {
+  const empty = fixture('limit.html').replace(/<h1>.*<\/h1>/, '<h1></h1>');
+  assert.notEqual(empty, fixture('limit.html'));
+  const result = classifyPage({ url: `${ORIGIN}/watch/1`, html: empty });
+  assert.notEqual(result.page, 'limit');
+  assert.deepEqual(result, { page: 'other', reason: null });
+});
+
+test('R6-C7: the text of a limit in the content of a member page is no limit', () => {
+  const html = fixture('browse.html').replace('Tytuł 1', 'Zbyt wiele osób, Your account is in use on another device');
+  assert.notEqual(html, fixture('browse.html'));
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html }), { page: 'ok', reason: null });
+  const inLabel = fixture('browse.html').replace('<a data-uia="progress-card"', '<a data-uia="progress-card" title="too many people"');
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: inLabel }), { page: 'ok', reason: null });
+});
+
+test('the limit on a member page counts when the page has an error marker', () => {
+  const html = fixture('browse.html').replace('</body>', '<div class="error-page"><h1>Too many people are using your account</h1></div></body>');
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html }), { page: 'limit', reason: 'limit' });
+});
+
+test('pageText drops comments, scripts, styles and tags, decodes the basic entities and collapses white space', () => {
+  const html = '<!-- hidden --><style>a { b: c }</style><script>var limit = "too many people";</script><noscript>no</noscript><div>A &amp; B&nbsp;&#67;&#x44;\n <b>  e</b>&unknown;</div>';
+  assert.equal(pageText(html), 'A & B CD e &unknown;');
+  assert.equal(LIMIT_PATTERN.test(pageText(html)), false);
+});

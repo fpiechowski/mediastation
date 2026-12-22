@@ -3,7 +3,7 @@ title: 'Plan ekranów sondy z screens.json (probe: true) i klasyfikacja strony: 
 type: feature
 ticket: '4'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '3e23ab4e892aae90aab079176e7b26968bf700f8'
 route: full
 route_source: pinned
@@ -100,6 +100,25 @@ deferred: []
 - Wspólny `verify` epiki: WHEN bramka biegnie na gałęzi, it shall skończyć się `GATE PASS` z `MAP ... gap=<n>` bez wzrostu `gap`, a krok `selftests` shall wykazać testy z `tools/drift-probe-screens.test.mjs`; `git status` po testach shall być czysty poza plikami tego ticketu.
 
 ## Implementation Notes
+
+Etap dev (`bmad-build-auto`, route `full`, w tej sesji bez podagenta), ran on ALDER (board `B760 Pro RS/D4`), HEAD `01dbdd2e66fcdc9ee1029f2171cca13f0e224fba`.
+
+**Pliki:** `tools/drift-probe-screens.mjs` (moduł), `tools/drift-probe-screens.d.mts` (typy), `tools/fixtures/drift-probe-account-in-use.synthetic.html` (fixture syntetyczny), `tools/drift-probe-screens.test.mjs` (20 testów: R4-P1…R4-P6, R6-C1…R6-C7 i przypadki brzegowe).
+
+**Wynik `loadProbePlan()` na repo** (potwierdza tabelę tras z Design Notes: żaden ekran `probe: true` nie wypada):
+
+- `steps`: `browse` (`browse.html`, `/browse`), `modal` (`modal.html`, `/browse?jbv={id}`, `needsCard`), `profiles` (`profiles.html`, `/ProfilesGate`), `search` (`search.html`, `/search?q=1`), `title` (`title.html`, `/title/{id}`, `needsCard`).
+- `dropped`: `[]`.
+- `allowedPaths`: `['/browse', '/ProfilesGate', '/search', '/title/*']`.
+
+**Decyzje i odchylenia:**
+- `needsCard` pojawia się w kroku tylko dla tras z `{id}`; pozostałe kroki mają trzy pola. Test R4-P1 porównuje całą tablicę.
+- Plan z samych wpisów (`buildProbePlan`) i z pliku (`loadProbePlan`) jest ten sam: osobny test to pilnuje.
+- Wpis `watch` z `probe: true` rzuca wyjątek także dla innych plików `watch-*.html`, bo reguła patrzy na pole `screen`.
+- Strona członka w `classifyPage` to znacznik `a[data-uia="nav-home"]` (tag `<a>`, nie dowolny element) albo brama; tak jak `MEMBER_PAGE` i `GATE` w `driver.ts`.
+- Wszystkie testy przeszły za pierwszym razem; `tsc --noEmit --strict tools/drift-probe-screens.d.mts` kończy się kodem 0.
+
+**Ryzyko dla 7.5** (nie zmienia tego planu): kolejność z pliku stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate`, następne strony mogą pokazać bramę (`classifyPage` da im `ok`, bo brama to strona członka). `tickets.py note` odmówił (`store is nimbalyst`), a narzędzia trackera nie działają w worktree (AGENTS.md), więc linia dla wpisu 5 idzie pod `Open` w handoffie dla Ticket Leada.
 
 ## Plan Change Log
 
