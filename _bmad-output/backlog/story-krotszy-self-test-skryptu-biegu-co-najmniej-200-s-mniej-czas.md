@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-159"
 remote: "nimbalyst://MED-159"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Krótszy self-test skryptu biegu: co najmniej 200 s mniej czasu bramki
