@@ -1,0 +1,236 @@
+---
+title: 'Moduł checków: jeden szew wyniku kroku i jeden porządek po biegu w miejsce kopii w checkach'
+type: refactor
+ticket: '47'
+created: '2026-12-22'
+status: ready-for-dev
+baseline_revision: '81b628560b39c8c513ee713fd04a306a0b723408'
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - '_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06
+
+**Problem:** Checki `tools/check-*.ps1` zapisują wynik kroku na 7 sposobów (lokalne `Save-StepResult`, `Start-/Complete-StepPart`, `Start-/Complete-PassPart`, `Update-StepFailure`, znaczniki `$stepMarks`, bezpośrednie `.Add` na zbiorach, licznik `$problemsBefore` w każdej linii `STEP`) i sprzątają po biegu na 3 sposoby, każdy jako kopia w checku. Część sprzątania nie jest chroniona: wyjątek w `finally` pomija resztę sprzątania i linie `STEP` (DW-452, AD-22).
+
+**Approach:** Moduł `tools/MediaStation.Checks.psm1` dostaje jeden zapis kroku (`New-StepRecord` i pięć funkcji, które go zmieniają, oraz `Get-StepPartResult`) i jedną ramę sprzątania (`Invoke-RunCleanup`). Checki usuwają lokalne kopie i wołają moduł; funkcje drukujące i oceniające (`Write-RunSteps`, `Write-*Steps`, `Get-*StepResults`) zostają bez zmiany reguły, więc linie `STEP` się nie zmieniają. Nowa reguła AST `step-seam-copies` (z przypadkiem ujemnym `step-seam-copies-rule`) pilnuje, że kopia nie wróci.
+
+## Boundaries & Constraints
+
+**Always:**
+- Linie `STEP` i `CASE` self-testów checków, ich kolejność i kody wyjścia są takie same przed i po (porównanie z REQ-05); liczba przypadków żadnego self-testu nie spada.
+- Reguła wyniku kroku zostaje: krok jest `FAIL`, gdy lista problemów checku urosła między jego początkiem a końcem; w innym razie ma wynik podany przez check (domyślnie `PASS`). Moduł nie czyta zmiennej checku: lista problemów i dane kroku przychodzą raz przez `New-StepRecord` (jak `Set-CheckContext`); akcje sprzątania przychodzą jako bloki skryptu checku (callback).
+- Każdy check zachowuje swoje nazwy danych (`$stepResults`, `$stepReasons`, `$stepsBegun`, `$stepsDone`, `$stepsFailed`, `$stepMarks`) jako aliasy pól zapisu (`$stepResults = $stepRecord.Results`), więc wywołania funkcji drukujących i `-Facts` zostają; jedyne zmiany tekstu to `.ToArray()` na zbiorze `HashSet` → `@(...)` i `Entered` osk (Mapa zamian).
+- Sprzątanie biegnie w `finally` także po wyjątku i po `exit`/`return` w `try`; jedna akcja, która rzuca, nie pomija następnych.
+- Moduł nie woła `exit` (reguła `module-has-no-exit`). Pliki CRLF zostają CRLF; `tools/check-netflix-dpad.ps1` zostaje ASCII bez BOM, najwyżej 600 linii. Edycje narzędziem PowerShell albo skryptem; po każdej edycji `git diff --stat` (AGENTS.md, „Known pitfalls”).
+- Bez aplikacji, Edge z oknem, konta Netflix, live checków i testów `Category=Desktop`; `tools/check-checks-module.ps1` tylko z `-NoDesktop`.
+
+**Never:**
+- Zmiana `tools/live-run.ps1`, `tools/live-run/*`, `tools/coverage-map.json`, `$script:StepReasons`, `Get-StopReason`, `Write-UnfinishedSteps`, tekstu AD-22, AGENTS.md, `_bmad/custom/*`.
+- Zmiana reguły funkcji drukujących i oceniających (`Write-RunSteps`, `Write-DpadSteps`, `Write-OskSteps`, `Write-HomeSteps`, `Write-SuiteSteps`, `Write-PreflightSteps`, `Get-DpadStepResults`, `Get-OskStepResults`, `Get-HomeStepResults`, `Get-PassStepResult`, `Add-SmokeStepRecord`), kopii `Stop-CouldNotRun`/`Stop-NotApplicable` i ciał akcji sprzątania (tylko owinięcie w `Invoke-RunCleanup`): to wpisy DW-NEW-backlog-47-1 i DW-NEW-backlog-47-2.
+- Podział modułu i duplikaty wokół skryptu biegu (DW-524); pliki ticketu 45 poza `tools/check-checks-module.ps1`, a w nim tylko reguły wymienione w Tasks.
+- Pełna bramka (`tools/run-gates.ps1 -Ref ...`) w tym buildzie: kolejkuje ją Backlog Lead. Żaden bieg testów, gdy biegnie prawdziwa bramka (proces `run-gates.ps1` bez `-SelfTest`, DW-494).
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| REQ-02 | część kroku bez problemu | `Start-StepPart -Id 1`, brak nowego problemu, `Complete-StepPart -Id 1` | `Done` ma `1`, `Failed` nie ma `1`, `Open` = `''` | — |
+| REQ-02 | część kroku z problemem | jak wyżej, jeden problem między start i complete | `Failed` ma `1` | — |
+| REQ-02 | `Save-StepResult`, kolejność reguł | `-Since` z przyrostem; `Id` w `Failed`; `-Result` podany; `-Found` z elementem; nic | kolejno `FAIL`, `FAIL`, podany wynik (i `Reasons[Id]` tylko z niepustym `-Reason`), `FAIL`, `PASS` | — |
+| REQ-02 | supervise: `-Found` z elementem i `-Result 'NOT-APPLICABLE'` | jak `check-supervise.ps1:2536` | `NOT-APPLICABLE` z powodem (reguła 3 przed 4, jak dziś) | — |
+| REQ-02 | audio: `-Since` z przyrostem i `-Result` | jak `check-audio-tiles.ps1:1762` | `FAIL` (reguła 1 przed 3, jak dziś) | — |
+| REQ-02 | `Get-StepPartResult` | część otwarta z przyrostem / bez / z `-Result 'FAIL'` | `FAIL` / `PASS` / `FAIL` | krok nieotwarty i bez znacznika: rzuca z prefiksem `Get-StepPartResult:` |
+| REQ-02 | brak zapisu | funkcja zapisu przed `New-StepRecord` | — | rzuca `<funkcja>: no step record; call New-StepRecord first` |
+| REQ-03 | akcja rzuca | `Invoke-RunCleanup -Actions @({ throw 'x' }, { <znacznik> })` | druga akcja biegnie; problem `cleanup: x` w liście zapisu albo przez `-OnProblem` | wyjątek nie wychodzi z funkcji |
+| REQ-03 | `exit 2` w `try` | dziecko pwsh: `try { exit 2 } finally { Invoke-RunCleanup -Actions @({ <plik znacznika> }) }` | plik znacznika jest, kod wyjścia 2 | — |
+| REQ-03 | wyjątek w `try` | dziecko: `try { throw 'x' } finally { Invoke-RunCleanup ... }` | plik znacznika jest, kod wyjścia 1 | — |
+| REQ-04 | reguła na kopii | mutacje C1-C5 tekstu `tools/check-netflix-screens.ps1` (Design Notes) | każda daje co najmniej jeden problem | — |
+| REQ-05 | self-testy przed i po | `run-all-check-selftests.ps1 -OutputDir` na bazie i po zmianie | linie `STEP`/`CASE` każdego pliku wyjścia równe, kody wyjścia równe | różnica = czerwień ticketu |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/MediaStation.Checks.psm1:1-23` -- nagłówek modułu (zasady: stan przez `Set-CheckContext`, callbacki, bez `exit`); dopisać akapit o zapisie kroku i `Invoke-RunCleanup`.
+- `tools/MediaStation.Checks.psm1:1993-2002` -- `Complete-Step` (zapis do dowodów; zostaje, S2 woła go jak dziś). `:2004-2176` -- sekcja linii `STEP`: nowe funkcje idą za `Write-UnfinishedSteps` (`:2147-2176`, bez zmiany), przed `Get-RunnerRefusal` (`:2178`). `:2279` -- `Export-ModuleMember`: dopisać 8 nazw.
+- Checki ze spisu (miejsca w tabelach Design Notes): `tools/check-{audio-tiles,foreground-report,home-s10,hotfix-driver,install,moonlight-host,moonlight-return,native-tracer,netflix-dpad,netflix-pause,netflix-playback,netflix-screens,osk-netflix,release-package,shell-long-title,smoke,supervise,update}.ps1`, `tools/check-browserhost-{action,adopt,cdp-reset,e2e,errors,reconnect,reload,restart,tracer}.ps1`, `tools/check-osk-netflix/{foreground,moonlight-ui}.ps1`. `tools/check-netflix-preflight.ps1` zostaje bez zmiany (S6, brak sprzątania).
+- `tools/check-checks-module.ps1:3899-3956` -- `Get-StepWiringProblems` (R1 liczy `$stepsBegun.Add('<id>')`, R2 listy id) i `:4045-4053` mutacja W1 (`[void]$stepsBegun.Add('3')`): po zmianie liczy `Add-StepBegin -Id '<id>'`. `:3958-4016` -- `Get-AudioTilesWiringProblems` (liczy `$stepsBegun.Add`, `Start-PassPart`/`Complete-PassPart`) i `:4487-4495` mutacje A1-A4: po zmianie `Add-StepBegin`, `Start-StepPart`/`Complete-StepPart` (A2 `Complete-StepPart -Id 'home'`). `:4018-4036` -- `Get-WiringRuleProblems` (wzór przypadku `-rule`). `:4578-4646` -- `stop-reason-copies` i jego `-rule` (wzór nowej reguły; zbiór plików `$stopScopeFiles` `:4620-4631` do ponownego użycia). `:4647-4654` -- koniec pliku: nowe przypadki idą przed `if ($NoDesktop)`. `:238` -- `$moved` (bez zmiany; kopie nazw łapie reguła K1).
+- Self-testy, które przypinają stary tekst i trzeba je przepiąć bez zmiany nazwy i wyniku `CASE`: `tools/check-home-s10.ps1:1184-1209` (przypadek `wiring: each step begins and ends`, teksty `[void]$stepBegun.Add(...)`, `-Facts` z `.ToArray()`); `tools/check-netflix-pause.ps1` przypadki `wiring:` (sekwencja `Start-/Complete-StepPart`, bezpośrednie `$stepResults` dla 5b, 7, 8, 8b, 9c2); `tools/check-netflix-screens.ps1:633-650` (ta sama logika); `tools/check-dpad-verdict.ps1` przypadki `record-*` (wyciągają `Enter-Step` z AST); `tools/check-run-entries.ps1:749-769`, `:865-973` (osk: `Write-OskSteps` i jego `-Facts` w `foreground.ps1`, `moonlight-ui.ps1`).
+- `tools/run-all-check-selftests.ps1:41-43` -- `-OutputDir` zostawia pełne wyjście każdego biegu (`<check>-<edycja>.out.txt`, `.err.txt`): źródło porównania REQ-05.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md:4924-4937` -- DW-452 (`status: open`, LF); wzór zamknięcia: DW-451 `:4918`, `:4922`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] Przygotowanie (bez commitu): `dotnet build MediaStation.slnx`; w `web/` `npm ci` i `npm run contracts` (świeży worktree: bez nich `live-run -SelfTest` i `node --test` są czerwone, plany backlog-42 i backlog-46). Potem, **przed pierwszą edycją**, zapis bazy REQ-05 (Verification, krok 1) -- REQ-05.
+- [ ] `tools/MediaStation.Checks.psm1` -- `New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`, `Invoke-RunCleanup` (Design Notes, „API”); eksport; akapit w nagłówku -- REQ-02, REQ-03.
+- [ ] `tools/check-checks-module.ps1` -- przypadki modułu: `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result` (tabela kolejności, w tym wiersze supervise i audio z macierzy), `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-exit` i `run-cleanup-throw` (dzieci tej samej edycji, plik znacznika w folderze tymczasowym usuwanym w `finally`) -- REQ-02, REQ-03.
+- [ ] Checki S1-S4, S7 i znaczniki S5 (tabela „Szew”) -- usunąć lokalne funkcje zapisu, utworzyć `$stepRecord = New-StepRecord -Problems <lista problemów checku>` z aliasami, zamienić każdy zapis na funkcję modułu według tabeli „Mapa zamian”; w S7 `Write-MissingSteps -InProgress $currentStep` → `-InProgress $stepRecord.Open` -- REQ-02.
+- [ ] Checki z tabeli „Porządek” -- każde `finally`, które sprząta, woła `Invoke-RunCleanup` z akcjami checku; sprzątanie po `finally` (e2e: przywrócenie `apps.json` `:891-897`) idzie do akcji; krok sprzątania (P2) to `Add-StepBegin`/`Start-StepPart` przed i `Save-StepResult` po wywołaniu, jak dziś; zasoby tworzone przed `try`: sprawdzić, że żadne `exit`/`Stop-CouldNotRun` po nich nie omija sprzątania, a gdy omija, przenieść je do `try` -- REQ-03.
+- [ ] Self-testy z Code Map, które przypinają stary tekst -- przepiąć na nowe wywołania; nazwa i wynik `CASE` bez zmiany; `tools/check-dpad-verdict.ps1` i `tools/check-run-entries.ps1` tworzą zapis (`New-StepRecord`) przed wywołaniem wyciągniętego `Enter-Step` -- REQ-05.
+- [ ] `tools/check-checks-module.ps1` -- `step-wiring`/W1 i `audio-tiles-wiring`/A1-A4 na nowe nazwy; nowa reguła `Get-StepSeamCopies` z przypadkami `step-seam-copies` i `step-seam-copies-rule` (Design Notes, „Reguła”); pomoc pliku wymienia nowe przypadki -- REQ-04.
+- [ ] `tools/check-checks-module.ps1` -- przed zmianą checków puścić samą regułę na drzewie bazy i zapisać w planie jej listę problemów (spis z narzędzia; porównać z tabelami Design Notes, różnicę opisać) -- REQ-01.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-452: `status: done <data> (backlog-47)` i linia `Update` (wzór DW-451) z maszyną, commitem, nazwami nowych przypadków i odnośnikiem do `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`; nowe wpisy `### DW-NEW-backlog-47-1:` (kopie drukowania i oceny, Design Notes, „Poza ticketem”) i `### DW-NEW-backlog-47-2:` (kopie ciał akcji sprzątania), oba `severity: low`, `owner: backlog` -- REQ-06.
+- [ ] Ten plan -- rekord komend (komenda, exit code, commit, maszyna), wynik porównania REQ-05 (liczby `CASE` na plik przed i po), spis z reguły -- REQ-01, REQ-05.
+
+**Acceptance Criteria:**
+- REQ-01: WHEN plan jest gotowy, the plan shall mieć spis wzorów szwu (7) i porządku (3) z checkiem, plikiem, miejscem i wzorem, z powodem różnicy względem 6 i 3 z DW-452.
+- REQ-02: WHEN reguła `step-seam-copies` czyta checki po zmianie, it shall nie znaleźć lokalnej funkcji zapisu, kopii reguły licznika ani zapisu danych kroku poza modułem.
+- REQ-03: WHEN akcja sprzątania rzuca, albo `try` kończy się wyjątkiem albo `exit`, the cleanup frame shall uruchomić każdą akcję (przypadki `run-cleanup*`).
+- REQ-03: WHEN reguła `step-seam-copies` czyta checki po zmianie, it shall nie znaleźć bloku `finally`, który sprząta poza `Invoke-RunCleanup`, ani wywołania `Invoke-RunCleanup` poza `finally`.
+- REQ-04: WHEN `tools/check-checks-module.ps1 -NoDesktop` biegnie, the case `step-seam-copies` shall być PASS, a `step-seam-copies-rule` PASS (każda mutacja C1-C5 daje problem).
+- REQ-05: WHEN porównanie biegnie na wyjściu przed i po, each plik wyjścia shall mieć te same linie `STEP` i `CASE` w tej samej kolejności i ten sam wynik `PASS`/`FAIL` biegu; `check-checks-module.ps1 -NoDesktop` po zmianie shall mieć każdy przypadek bazy z tym samym wynikiem i tylko nowe przypadki ponad nie.
+- REQ-06: WHEN ticket się kończy, DW-452 shall mieć `status: done <data> (backlog-47)` i linię `Update` z odnośnikiem do backlog-47.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Maszyna planu:** ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Baza `81b628560b39c8c513ee713fd04a306a0b723408`.
+
+### Spis wzorów (REQ-01)
+
+Źródło: odczyt drzewa bazy (2026-12-22, ALDER), numery linii z bazy. DW-452 liczy 6 wzorów szwu z ticketów 3.10-3.19 i 3 wzory porządku. Drzewo ma **7 wzorów szwu**: sześć z DW-452 (S1-S6) i S7, licznik `$problemsBefore` w każdej linii `STEP` (checki browserhost z 3.7 i 3.8 oraz `release-package` i `shell-long-title`); DW-452 go nie liczył, bo spis retro obejmował tylko 3.10-3.19. **Porządek ma 3 wzory** (P1-P3), jak w DW-452; różnią się dodatkowo tym, czy akcje są chronione (kolumna „ochrona”).
+
+**Szew wyniku kroku**
+
+| Wzór | Check | Plik, miejsce | Wzór w kodzie |
+|---|---|---|---|
+| S1 znaczniki okna | foreground-report | `tools/check-foreground-report.ps1:73-75`, znaczniki `:632`, `:652`, `:673`, gotowe `:649`, `:670`, `:687` | `$stepMarks['<id>'] = $problems.Count`, `$stepsDone.Add('<id>')`; ocena okna w `Write-RunSteps` `:111-147` |
+| S1 | native-tracer | `tools/check-native-tracer.ps1:109-111`, 7 znaczników (`:521`-`:746`), 7 × `$stepsDone.Add` | jak wyżej; `Write-RunSteps` `:161-198` |
+| S2 początek + `Save-StepResult -Found` | install | `tools/check-install.ps1:92-94`, `Save-StepResult` `:101-105` (7 wywołań), 7 × `$stepsBegun.Add` | `[void]$stepsBegun.Add('<id>')` … `Complete-Step` → `Save-StepResult -Id '<id>' -Found $found` |
+| S2 | hotfix-driver | `tools/check-hotfix-driver.ps1:86-88`, `:98-102` (8), `$stepResults['0'] = 'PASS'` `:504` | jak wyżej (ciało `Save-StepResult` identyczne z install i update) |
+| S2 | update | `tools/check-update.ps1:123-127` (11), `:1109` | jak wyżej |
+| S2 | supervise | `tools/check-supervise.ps1:192-195`, `:1221-1227` (23, w tym 7 z `-Result`), `:2095` | jak wyżej, z `-Result`/`-Reason` (wynik podany wygrywa z `-Found`) |
+| S3 licznik `-Since` | moonlight-host | `tools/check-moonlight-host.ps1:121-124`, `:948-951` (13), 13 × `$stepsBegun.Add`, NA M1/M10 `:1501-1504` | `$mxAt = $problems.Count` … `Save-StepResult -Id 'Mx' -Since $mxAt` |
+| S3 | moonlight-return | `tools/check-moonlight-return.ps1:104-107`, `Update-StepFailure`/`Save-StepResult` `:665-672` (6/6) | porażka do `$stepsFailed` przez `-Since`, zapis czyta zbiór |
+| S3 | audio-tiles | `tools/check-audio-tiles.ps1:137-146`, `Save-StepResult` `:917` (6), `$stepsBegun.Add` `:1420`, `:1506`, `:1510`, `:1514`, `:1765` | `-Since` z `-Result`/`-Reason` (przyrost wygrywa) |
+| S4 części | audio-tiles | `Start-PassPart`/`Complete-PassPart` `:928-939` (8/7), `$stepsFailed.Add($script:stepOpen)` `:1666`, `:1670` | `$script:stepOpen`, `$script:partAt` |
+| S4 | netflix-pause | `tools/check-netflix-pause.ps1:1806-1811`, `:1865-1875` (19/19); bezpośrednio `$stepResults` `:2765`, `:2850`, `:2888`, `:2932`, `:3262`, `:3367`; `$stepsFailed.Add` `:3306`, `:3321`, `:3339`, `:3383`; `$stepsDone.Add` `:3339`, `:3388` | `Start-StepPart`/`Complete-StepPart` (ciało identyczne w pause, playback, screens) |
+| S4 | netflix-playback | `tools/check-netflix-playback.ps1:116-121`, `:166-176`; `$stepResults` `:804`, `:805`, `:869`; `$stepsFailed.Add` `:839`, `:885` | jak wyżej |
+| S4 | netflix-screens | `tools/check-netflix-screens.ps1:124-127`, `:173-183`; `$stepResults` `:765`, `:884`, `:1006` | jak wyżej |
+| S5 początek/koniec + czysta ocena | home-s10 | `tools/check-home-s10.ps1:136-137`, 6 × `.Add` (`:1916`/`:1918`, `:2068`/`:2082`, `:2093`/`:2143`); ocena `Get-HomeStepResults` `:706-778` | `$stepBegun` (List), `$stepEnded` |
+| S5 | smoke | `tools/check-smoke.ps1:154-158`, 7 × `$stepsBegun.Add`, 8 × `$stepsEnded.Add`, `$stepResults['user-data']` `:1201`; rekordy `Complete-SmokeStep` `:205-216` → `Add-SmokeStepRecord` `:746-766` | znaczniki + rekordy |
+| S5 | netflix-dpad | `tools/check-netflix-dpad.ps1:260-267`, `Enter-Step` `:359-370` (`$enteredSteps.Add` `:363`), `Add-ProblemRecord` `:346`; ocena `tools/check-netflix-dpad/verdict.ps1:180-238` | znacznik wejścia + problem oznaczony krokiem |
+| S5 | osk-netflix | `tools/check-osk-netflix.ps1:342-350`, `Enter-Step` `:521-525` (+ 9 wywołań w `check-osk-netflix/foreground.ps1`, 9 w `moonlight-ui.ps1`), `Problem` `:505`; ocena `Get-OskStepResults` `:372-440`; `Entered` z `$stepStarts` `:2941` | jak dpad, problem jako tekst `[krok] ...` |
+| S6 tekst | netflix-preflight | `tools/check-netflix-preflight.ps1:130-172` | `Write-PreflightSteps` z tekstów powodów, bez zapisu w biegu |
+| S7 licznik w linii `STEP` | browserhost-action, -adopt, -cdp-reset, -errors, -reconnect, -reload, -restart, -tracer | 4, 10, 6, 6, 5, 2 (+ 2 kroki trójgałęziowe `:431-433`, `:510-512`), 8, 7 wystąpień; trójgałęziowy krok 3 action `:469-471` | `$currentStep = '<id>'; $problemsBefore = $problems.Count` … `Write-StepResult -Id '<id>' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger` |
+| S7 | release-package | `tools/check-release-package.ps1:173-311` (6 × `$failures.Count -gt $before`) | jak wyżej, w `Invoke-ReleaseCheck` |
+| S7 | shell-long-title | `tools/check-shell-long-title.ps1:340` | jeden krok `all`, `$problems.Count -gt 0` |
+| — | browserhost-e2e | `tools/check-browserhost-e2e.ps1:379-415` | brak szwu: `Write-SuiteSteps` liczy wynik z rekordów faz na końcu |
+
+**Porządek po biegu**
+
+| Wzór | Check, miejsce (`try` / `finally`) | Ochrona akcji |
+|---|---|---|
+| P1 kroki w `try`, `finally` sprząta, problem `cleanup:` liczy się do werdyktu albo okna ostatniego kroku | browserhost-action `:363`/`:551-575`; -errors `:470`/`:578-583` (+ `try`/`finally` scenariuszy `:257`/`:318`, `:325`/`:353`, `:529`/`:572`); -reconnect `:253`/`:393-400`; -reload `:334`/`:524-539`; -restart `:459`/`:651-665`; -tracer `:252`/`:414-421`; foreground-report `:631`/`:692-708`; native-tracer `:520`/`:786-811`; moonlight-host `:1520`/`:1738-1747` (+ 5 scenariuszy `:1079`/`:1129`, `:1180`/`:1197`, `:1315`/`:1353`, `:1365`/`:1393`, `:1404`/`:1429`); moonlight-return `:847`/`:1015-1042`; home-s10 `:2035`/`:2149-2155`, `Invoke-RestoreRun` `:1906`/`:1924`, `Invoke-RestoreTarget` `:1873-1890`; release-package `:208`/`:307-309`; shell-long-title `:250`/`:324-337`; osk `foreground.ps1:375`/`:778-792`, `moonlight-ui.ps1:224`/`:424-449` | częściowa: reconnect, tracer (bh) i część action/errors bez ochrony |
+| P2 `finally` jako krok | browserhost-adopt krok `10` `:1051`/`:1552-1590`; install `7` `:500`/`:677-706`; hotfix-driver `8` `:510`/`:660-700`; update `Z` `:1114`/`:1371-1398`; supervise `16` `:2117`/`:3049-3105`; audio-tiles `isolation` `:1422`/`:1764-1795` (+ część `end` w `finally` przebiegu `:1548`/`:1673-1734`); smoke `user-data` `:1069`/`:1184-1194`; netflix-pause `cleanup` `:2492`/`:3310-3368`; netflix-playback `cleanup` `:684`/`:844-870`; netflix-screens `cleanup` `:709`/`:981-1007` | częściowa: adopt zamyka aplikacje i przechwytywacz bez ochrony |
+| P3 wynik liczony na końcu z faktów sprzątania | netflix-dpad `:446`/`:475-501` (problemy oznaczone `cleanup`); osk-netflix `:1481`/`:2873-2899` (`[cleanup]`); browserhost-e2e `:859`/`:880-888` plus przywrócenie `apps.json` po `finally` `:891-897` (fakty kroku `isolation`) | e2e: przywrócenie po `finally` nie biegnie po wyjątku (pułapka robi `break`) |
+
+Bez sprzątania po biegu: browserhost-cdp-reset (tylko `Remove-Item $resultPath` w kroku `:426`), netflix-preflight.
+
+Wczesne wyjścia: każde `Stop-CouldNotRun`/`exit` jest przed głównym `try` (nic jeszcze nie stworzone) albo w `try` (`release-package` `return` `:213`, `:225`; audio `Stop-CouldNotRun` rzuca), więc `finally` je obejmuje. Dev sprawdza to dla każdego checku przy zmianie (zadanie „Porządek”).
+
+### API (moduł)
+
+Jeden zapis na bieg checku; `New-StepRecord` ustawia go jako bieżący zapis modułu (`$script:StepRecord`) i zwraca go. Funkcje zapisu bez zapisu rzucają `<funkcja>: no step record; call New-StepRecord first`.
+
+```powershell
+$stepRecord = New-StepRecord -Problems $problems   # Problems: lista checku (czytana tylko .Count; List[string] albo List[object])
+# Pola: Problems; Results, Reasons (Dictionary[string,string], Ordinal); Begun, Done, Failed (HashSet[string], Ordinal); Marks ([ordered]@{}); Open (''); At (0)
+Add-StepBegin -Id '3'        # Begun.Add; Marks[Id] = Problems.Count, gdy Id nie ma jeszcze znacznika. Open i At bez zmiany (S2, S3, S5).
+Start-StepPart -Id '3'       # Add-StepBegin; Open = Id; At = Problems.Count (S1, S4, S7, Enter-Step dpad/osk).
+Complete-StepPart -Id '3' [-Since <int>]   # baza = -Since, albo At gdy Open -ceq Id, albo Problems.Count; przyrost → Failed.Add; Done.Add; Open = '' gdy Open -ceq Id.
+Add-StepFailure -Id '3' [-Since <int>]     # bez -Since: Failed.Add; z -Since: tylko przy przyroście; puste Id nic nie robi (dziś Add('') bez skutku).
+Save-StepResult -Id '3' [-Found <lista>] [-Since <int>] [-Result <s>] [-Reason <s>]
+#   Results[Id] = pierwsza pasująca reguła: (1) -Since i przyrost → FAIL; (2) Failed ma Id → FAIL; (3) -Result niepusty → -Result
+#   (i Reasons[Id] = -Reason, gdy niepusty); (4) -Found ma element → FAIL; (5) PASS. Wartość -Result zapisana jak jest ('NOT-APPLICABLE:no-content' w pause).
+Get-StepPartResult -Id '3' [-Result 'PASS']   # FAIL przy przyroście od At (Open -ceq Id) albo od Marks[Id]; inaczej -Result. Bez obu: rzuca.
+Invoke-RunCleanup -Actions @({ ... }, { ... }) [-OnProblem { param($Message) ... }]
+#   Każda akcja po kolei (& $action); wyjątek akcji → 'cleanup: <tekst wyjątku>' przez -OnProblem, a bez niego do Problems bieżącego zapisu
+#   (bez zapisu: rzuca po wszystkich akcjach). Nie woła exit, niczego nie zwraca.
+```
+
+Reguła (2) w `Save-StepResult` daje ten sam wynik co dziś: w pause zbiór `Failed` wygrywa w `Write-RunSteps` przed `Results`, a w audio identyfikatory części (`start`, `home`, `moonlight`, `web`, `end`) i zapisów (`install`, `K`, `D`, `T`, `isolation`) są rozłączne. Decyzja (auto) 2026-12-22: dwie funkcje początku (`Add-StepBegin`, `Start-StepPart`), bo w S2/S3 kroki się przeplatają (moonlight-host zapisuje M4, M5, M6, M11, M12, M8, M9, M7), a otwarta część w audio (`$script:stepOpen`) trafia do `Failed` w `catch`; `Start-StepPart` dla takich znaczników zmieniłby ten zbiór.
+
+Akcja `Invoke-RunCleanup` biegnie w zakresie potomnym (`&`): wartość dla dalszego kodu zapisuje do tabeli albo listy checku (`$cleanupState.ProfileRemoved = ...`), nigdy przez zwykłe przypisanie (e2e: `$profileRemoved`, `$installRemoved`). Akcja zachowuje swoją dzisiejszą ochronę (np. `catch` tylko z `Note`, tekst `cleanup runtime:` w restart); rama dodaje ochronę tylko tam, gdzie dziś wyjątek wychodził z `finally`. Decyzja (auto) 2026-12-22: to jedyna zmiana zachowania (ścieżka błędu, której żaden self-test nie biegnie): zamiast wyjątku bez linii `STEP` check daje problem `cleanup:` i swoje linie `STEP`.
+
+### Mapa zamian (REQ-02)
+
+| Dziś | Po zmianie |
+|---|---|
+| `New-Object` danych kroku (`$stepResults`, `$stepReasons`, `$stepsBegun`, `$stepsDone`, `$stepsFailed`, `$stepMarks`, `$stepBegun`/`$stepEnded` home, `$stepsEnded` smoke, `$enteredSteps` dpad) | `$stepRecord = New-StepRecord -Problems <lista>` i aliasy (`$stepsEnded`/`$stepEnded` = `Done`, `$stepBegun`/`$enteredSteps` = `Begun`); `.ToArray()` na zbiorze → `@(...)` |
+| `[void]$stepsBegun.Add('<id>')` (S2, S3, audio, smoke) / `$stepBegun.Add` (home) | `Add-StepBegin -Id '<id>'` |
+| `$stepMarks['<id>'] = $problems.Count` (S1) / `$currentStep = '<id>'; $problemsBefore = $problems.Count` (S7) / `Start-StepPart`, `Start-PassPart` (S4) / `$enteredSteps.Add($Id)` w `Enter-Step` (dpad; osk dodaje wywołanie) | `Start-StepPart -Id '<id>'` |
+| `$stepsDone.Add` / `$stepsEnded.Add` / `$stepEnded.Add` / `Complete-StepPart`, `Complete-PassPart` | `Complete-StepPart -Id '<id>'` (z `-Since`, gdy dziś baza jest inna niż otwarta część) |
+| `$stepsFailed.Add(<id>)`, `Update-StepFailure -Id -Since` | `Add-StepFailure -Id <id> [-Since]` |
+| lokalne `Save-StepResult`, `$stepResults['<id>'] = <wynik>` (i `$stepReasons[...]`) | `Save-StepResult -Id '<id>' ...` z modułu |
+| `-Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' })` (S7; trójgałęziowe kroki: `-Result $(if (<hit>) { 'PASS' } else { 'FAIL' })` jako `-Result` funkcji) | `-Result (Get-StepPartResult -Id '<id>')` |
+| osk `Entered = @($stepStarts | ForEach-Object { [string]$_.id })` (`:2941`, `foreground.ps1`, `moonlight-ui.ps1`) | `Entered = @($stepsBegun)` (`Enter-Step` woła `Start-StepPart` w tej samej chwili co `$stepStarts.Add`) |
+
+Zostają (decyzja (auto) 2026-12-22): oznaczanie problemu krokiem (`$script:currentStep` dpad/osk, `Add-ProblemRecord`, `Problem`) i czyste funkcje oceny S5 (jedna reguła na check, testowana przez wyciąganie z AST w `check-dpad-verdict.ps1`, `check-run-entries.ps1` i w self-testach); S6 (jeden check, tabela tekstów, brak zapisu w biegu); `$stepStarts` (dowody czasu). Nie są kopią jednej reguły; idą do DW-NEW-backlog-47-1 razem z kopiami drukowania.
+
+### Reguła `step-seam-copies` (REQ-04)
+
+`Get-StepSeamCopies -Ast -Label` na plikach `$stopScopeFiles` (każdy `tools/check-*.ps1` z `$Steps` na najwyższym poziomie i skrypty folderów `check-netflix-dpad/`, `check-osk-netflix/`). Kod self-testu się nie liczy: funkcja `Invoke-SelfTest`, blok `if ($SelfTest)` i funkcje pomocnicze self-testu z jawnej listy reguły (plik, nazwa; dev dopisuje te, które reguła wskaże na drzewie bazy, z powodem w komentarzu). Problem to `<plik>:<linia> <co>`:
+- K1: definicja funkcji o nazwie z modułu (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`, `Invoke-RunCleanup`) albo starej kopii (`Start-PassPart`, `Complete-PassPart`, `Update-StepFailure`).
+- K2: kopia reguły licznika: `if` albo podwyrażenie z warunkiem `<$problems|$failures|$found>.Count -gt <x>` i gałęziami będącymi stałymi `'FAIL'` i `'PASS'`.
+- K3: zapis danych kroku poza modułem: `.Add(` na `$stepsBegun`, `$stepBegun`, `$stepsDone`, `$stepsEnded`, `$stepEnded`, `$stepsFailed`, `$enteredSteps`; przypisanie do indeksu `$stepResults`, `$stepReasons`, `$stepMarks`; przypisanie `$script:stepOpen` albo `$script:partAt`.
+- K4: wywołanie `Invoke-RunCleanup` poza blokiem `finally`.
+- K5: blok `finally`, którego własne instrukcje (poza blokami skryptu argumentu `Invoke-RunCleanup`) wołają `Stop-Process`, `Stop-Profile`, `Stop-ProcessesUnder`, `Remove-TestProfile`, `Remove-Item`, `Move-Item`, `Unregister-ScheduledTask`, `Stop-FetchInterceptor` albo metodę `CloseMainWindow` lub `Kill`.
+- Kontrola zakresu: co najmniej 20 plików, co najmniej 20 wywołań `Start-StepPart`/`Add-StepBegin` i co najmniej 20 plików z `Invoke-RunCleanup` (dev ustala dokładne minima z drzewa po zmianie i zapisuje je w planie).
+
+`step-seam-copies-rule` przez `Get-WiringRuleProblems` na `check-netflix-screens.ps1`, `Old = 'function Write-RunSteps {'`, `Count = 1`, każda mutacja wstawia przed nim jedną funkcję (teksty składane z części, jak w `stop-reason-copies-rule`): C1 `function Start-StepPart { param([string]$Id) }`; C2 `function Get-PartWhy { if ($problems.Count -gt 0) { 'FAIL' } else { 'PASS' } }`; C3 `function Set-PartWhy { $stepResults['1'] = 'PASS' }`; C4 `function Clear-Late { try { } finally { Remove-Item -LiteralPath $installRoot -Recurse -Force } }`; C5 `function Clear-Early { Invoke-RunCleanup -Actions @({ }) }`.
+
+### Poza ticketem (wpisy DW)
+
+- DW-NEW-backlog-47-1 (low): kopie drukowania i oceny: pętla reguły `Write-RunSteps` identyczna w pause `:940-961`, playback `:185-206`, screens `:489-510`; prawie identyczne `Write-RunSteps` install, hotfix-driver, update, supervise, moonlight-host, moonlight-return, foreground-report, native-tracer; `Stop-CouldNotRun` (24 checki) i `Stop-NotApplicable` (5); linia `$unfinishedReason` dpad `:307` = osk `:449`; oznaczanie problemu krokiem w dpad i osk. Powód: drukowanie nie jest szwem zapisu, a linie `STEP` nie mogą się zmienić w tym tickecie.
+- DW-NEW-backlog-47-2 (low): kopie ciał akcji sprzątania: `Remove-TestProfile` (action `:177`, adopt `:269`, errors `:169`, reload `:161`, restart `:183`, e2e `:662` z bool), zamknięcie aplikacji (`CloseMainWindow` + `WaitForExit(8000)` + `Stop-Process`, 8 checków), przywrócenie kopii `apps.json` (6), zabicie MediaStation pod folderem (8), usunięcie `$installRoot` przez `Wait-For`. Rama jest w module; ciała zostają w akcjach.
+
+### Ryzyko
+
+`risk: high` (ticket: `medium`; podniesione 2026-12-22 (auto)): zmiana dotyka 29 skryptów checków (27 `tools/check-*.ps1` i 2 skrypty `tools/check-osk-netflix/`) oraz 2 pliki testów (`check-dpad-verdict.ps1`, `check-run-entries.ps1`); `check-browserhost-action`, `check-browserhost-reload` i `check-netflix-playback` nie mają self-testu (playback ma przypadki `playback-steps` w `check-checks-module.ps1`), a ścieżek wyjątku w `finally` nie biegnie żaden self-test. Te ścieżki sprawdza tylko reguła AST i przegląd diffu.
+
+## Verification
+
+Maszyna planu: ALDER. Dev identyfikuje maszynę poleceniem z AGENTS.md i przy każdej komendzie zapisuje: komendę, exit code, commit, maszynę. Przed każdym biegiem testów: brak procesu `run-gates.ps1` bez `-SelfTest` (DW-494). Logi w `%TEMP%\mediastation-briefs\backlog-47-*`.
+
+**Commands:**
+1. Baza REQ-05 (przed pierwszą edycją, po przygotowaniu): `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir %TEMP%\mediastation-briefs\backlog-47-before` i `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop > %TEMP%\mediastation-briefs\backlog-47-before\module.out.txt` -- expected: zapisany wynik (`SELFTESTS PASS`; czerwień bazy zapisać jako bazę, nie naprawiać).
+2. `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- expected: exit 0, `All module cases passed.`, nowe przypadki `step-record` … `run-cleanup-throw`, `step-seam-copies`, `step-seam-copies-rule`, a także `step-wiring`, `step-wiring-rule`, `audio-tiles-wiring`, `audio-tiles-wiring-rule`, `stop-reason-copies`, `early-exit-step-lines` PASS. To samo w `powershell -NoProfile -ExecutionPolicy Bypass -File ...`.
+3. Po zmianie: `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir %TEMP%\mediastation-briefs\backlog-47-after` i moduł do `...-after\module.out.txt` -- expected: `SELFTESTS PASS` (5.1 i 7, w tym `live-run` i `node --test`).
+4. Porównanie (skrypt w `%TEMP%`, nie w repo): dla każdego `<check>-<edycja>.out.txt` i `.err.txt` lista linii pasujących do `^\s*(STEP|CASE) ` (ścieżki `%TEMP%` → `<temp>`, czas `\d+(\.\d+)? ?m?s` → `<time>`) przed = po, w tej samej kolejności; linie `PASS|FAIL <check> [<edycja>]` przed = po; moduł: każda linia `CASE` bazy jest po zmianie bez zmiany, nowe linie tylko ponad nie -- expected: 0 różnic; w planie liczby `CASE` na plik przed i po.
+5. `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- expected: exit 0, raz na edycję.
+6. `git diff --stat 81b628560b39c8c513ee713fd04a306a0b723408 -- tools/live-run.ps1 tools/live-run tools/coverage-map.json AGENTS.md _bmad/custom` -- expected: pusto; `(Get-Content tools/check-netflix-dpad.ps1).Count` ≤ 600.
+7. `dotnet test --filter "Category!=Desktop"` -- nie w tym buildzie: zmiana nie dotyka `src/` ani `tests/`. Gdy jednak dotknie: raz, pełne wyjście do `%TEMP%\mediastation-briefs\backlog-47-plan-test-<k>.log`, ścieżka i czerwone testy w planie.
+8. Pełna bramka `tools/run-gates.ps1 -Ref backlog-47`: gate not run: lead queues it.
+
+**Live (not-applicable: live checks off):**
+- Każdy check ze spisu pod `tools/live-run.ps1` (`live_run = true`): linie `STEP` i kody wyjścia takie jak przed ticketem -- `not-applicable`, powód `live checks off`.
+- Wyjątek w akcji sprzątania w prawdziwym biegu (np. zablokowany profil Edge): problem `cleanup: ...`, kolejne akcje biegną, linie `STEP` są -- `not-applicable`, powód `live checks off`.
+- Po żywym biegu brak procesów MediaStation i Edge pod folderem testu i przywrócony `apps.json` -- `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu (bmad-build-auto, route `full`, zatrzymanie po planie), 2026-12-22 (auto), ran on ALDER (`B760 Pro RS/D4`), baza `81b628560b39c8c513ee713fd04a306a0b723408`. Bez zmiany kodu i bez biegu testów. Spis z drzewa: 7 wzorów szwu (DW-452: 6; nowy S7, licznik `$problemsBefore` w checkach browserhost, `release-package` i `shell-long-title`) i 3 wzory porządku (jak DW-452). Ryzyko podniesione z `medium` do `high` (29 skryptów checków, 3 bez self-testu). Decyzje (auto) są w Design Notes. Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, powód `live checks off`.
