@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -735,7 +736,133 @@ test('R4-K15: the source has no flag of Edge, no client of its own, no process s
   assert.notDeepEqual(sourceViolations(text.replace("mode: 'account-read'", "mode: 'account-manual'")), []);
 });
 
-test('the limits are numbers and the file names of the plan are the only names written under the screen name', () => {
+test('R4-K15: the tool imports only a fixed list from netflix-probe-common.mjs (a new helper that starts a process is caught)', () => {
+  const code = withoutComments(readFileSync(join(TOOLS, 'drift-probe-capture.mjs'), 'utf8'));
+  const imports = [...code.matchAll(/import\s*\{([^}]*)\}\s*from\s*'\.\/netflix-probe-common\.mjs'/g)];
+  assert.equal(imports.length, 1);
+  const names = imports[0][1].split(',').map((name) => name.trim()).filter(Boolean).sort();
+  assert.deepEqual(names, ['BASE', 'dataRoot', 'lockHolder', 'powershell', 'profileHeld', 'runnerRefusal', 'sourceProfile']);
+  // `powershell` is in the list for one fixed script only: the count of MediaStation processes.
+  assert.deepEqual([...code.matchAll(/powershell\(/g)].length, 1);
+  assert.match(code, /checks\.powershell\("@\(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue\)\.Count"\)/);
+});
+
+// ── Independent review of 7.5 ───────────────────────────────────────────────
+
+test('review: the wait for the load event starts again on each step (step 2 is not read before its own load event)', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.loadDelayMs = 150;
+    server.state.htmlFor = (url) => (server.state.loadSent ? healthyHtml(url) : '<html><body></body></html>');
+    const { code, result } = await go({ plan: probeSteps('browse.html', 'search.html') });
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.deepEqual(rawOf(result), ['browse.html', 'search.html']);
+    assert.ok(!server.state.served.includes('<html><body></body></html>'), 'no read of a page before its load event');
+    assert.equal(readFileSync(join(result.dumpDir, 'search.html'), 'utf8'), fixture('search.html'));
+  });
+});
+
+test('review: a captured /browse page with no card is error no-card, code 1, with browse captured, one navigation and close() run', async () => {
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/browse' && !jbv(url) ? fixture('browse.html').replace(/jbv=\d+/g, 'jbv=x') : healthyHtml(url));
+    const { code, result } = await go();
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'no-card');
+    assert.equal(result.browseCaptured, true);
+    assert.equal(server.navigations().length, 1);
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('review: started as a script outside the live-run script, the tool prints one JSON line and exits 2 not-under-runner', () => {
+  const env = { ...process.env };
+  delete env.MS_FOREGROUND_LOCK_OWNER;
+  const run = spawnSync(process.execPath, [join(TOOLS, 'drift-probe-capture.mjs')], { env, encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 2, run.stderr);
+  const lines = run.stdout.trim().split(/\r?\n/);
+  assert.equal(lines.length, 1);
+  const result = JSON.parse(lines[0]);
+  assert.equal(result.result, 'could-not-run');
+  assert.equal(result.reason, 'not-under-runner');
+  // Negative: a bad argument is code 1.
+  assert.equal(spawnSync(process.execPath, [join(TOOLS, 'drift-probe-capture.mjs'), '--kiosk'], { env, encoding: 'utf8', windowsHide: true }).status, 1);
+});
+
+test('review: a wildcard allowed path that covers /watch is bad-plan (C1); a wildcard of another path is not', () => {
+  const base = loadProbePlan();
+  for (const entry of ['/*', '/pl/*', '/en-gb/*']) assert.match(checkPlan({ ...base, allowedPaths: [...base.allowedPaths, entry] }) ?? '', /covers \/watch/, entry);
+  for (const entry of ['/title/*', '/browse']) assert.equal(checkPlan({ ...base, allowedPaths: [...base.allowedPaths, entry] }), null, entry);
+});
+
+test('review: the error page of Edge is error navigate-failed; another address without a path shows only its scheme', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.frameUrl = () => 'chrome-error://chromewebdata/';
+    const failed = await go();
+    assert.equal(failed.code, 1);
+    assert.equal(failed.result.reason, 'navigate-failed');
+    server.state.frameUrl = () => 'data:text/html,secret';
+    const data = await go({ now: () => new Date(Date.UTC(2026, 11, 22, 2, 0, 1)) });
+    assert.equal(data.result.reason, 'left-allowed-paths');
+    assert.equal(data.result.detail, 'the page left its allowed paths: data:');
+  });
+});
+
+test('review: a violation after a could-not-run step keeps the reason limit; after a capture it is still an error', async () => {
+  await withRun(async ({ server, root, go }) => {
+    // The client reports a violation once the file of the last step is written (the page went on to `/`): the step itself saw no violation.
+    const lateViolation = (lastFile) => async (options) => {
+      const session = await openServiceProfile(options);
+      const cdp = new Proxy(session.cdp, {
+        get(target, property) {
+          if (property === 'violation') return existsSync(join(root, STAMP_OF_NOW, 'raw', lastFile)) ? { url: 'https://www.netflix.com/', message: 'left' } : target.violation;
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      return { ...session, cdp };
+    };
+    server.state.htmlFor = (url) => (jbv(url) ? fixture('limit.html') : healthyHtml(url));
+    const stopped = await go({ open: lateViolation('stop-modal.html') });
+    assert.equal(stopped.code, 2, JSON.stringify(stopped.result));
+    assert.equal(stopped.result.reason, 'limit');
+    // Negative: after a full capture the same violation is still an error.
+    rmSync(root, { recursive: true, force: true });
+    server.state.htmlFor = (url) => healthyHtml(url);
+    const captured = await go({ open: lateViolation('profiles.html') });
+    assert.equal(captured.code, 1);
+    assert.equal(captured.result.reason, 'left-allowed-paths');
+  });
+});
+
+test('review: a copy that stays after a could-not-run run is error copy-left, and the detail keeps the reason of the stop', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = (url) => (jbv(url) ? fixture('limit.html') : healthyHtml(url));
+    const stubborn = async (options) => {
+      const session = await openServiceProfile(options);
+      return { ...session, close: async () => (await session.close(), false) };
+    };
+    const { code, result } = await go({ open: stubborn });
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'copy-left');
+    assert.match(result.detail, /could-not-run limit/);
+    assert.match(result.detail, /stop-modal\.html/);
+  });
+});
+
+test('review: a process check that could not run is an error of the tool, not a MediaStation that runs', async () => {
+  for (const reply of [{ status: 1, stdout: '' }, { status: 0, stdout: null }, { status: 0, stdout: 'Get-Process : error' }, null]) {
+    assert.throws(() => readFacts({ argv: [], env: {} }, { powershell: () => reply }).mediaStationRunning(), /MediaStation/, JSON.stringify(reply));
+  }
+  const output = [];
+  const facts = { ...GREEN, mediaStationRunning: () => readFacts({ argv: [], env: {} }, { powershell: () => ({ status: 1, stdout: '' }) }).mediaStationRunning() };
+  const { code, result } = await main(['--manual'], { facts, plan: loadProbePlan(), out: (text) => output.push(text), open: async () => assert.fail('no Edge') });
+  assert.equal(code, 1);
+  assert.equal(result.reason, 'internal');
+  // Negative: a count is read as before.
+  assert.equal(readFacts({ argv: [], env: {} }, { powershell: () => ({ status: 0, stdout: '1\r\n' }) }).mediaStationRunning(), true);
+});
+
+test('the limits are positive integers and STAMP matches the name of a dump folder', () => {
   for (const value of Object.values(LIMITS_MS)) assert.ok(Number.isInteger(value) && value > 0);
   assert.equal(STAMP.test('20261222T020000Z'), true);
   assert.equal(STAMP.test('20261222-020000'), false);

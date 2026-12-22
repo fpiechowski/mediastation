@@ -51,7 +51,10 @@ const safeDetail = (value) => safeText(String(value ?? '').replace(/(?<![A-Za-z]
 // The path of an address for `detail`: no origin, no query, a long number (an id) as `<id>`. The run ends there, so the path is what tells where the page went.
 function shownPath(url) {
   try {
-    return new URL(url).pathname.split('/').map((part) => (/^\d{3,}$/.test(part) ? '<id>' : part)).join('/');
+    const parsed = new URL(url);
+    // An address that is not a web page (`about:`, `data:`, `chrome-error:`) has no path to show; its scheme tells where the page went.
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return parsed.protocol;
+    return parsed.pathname.split('/').map((part) => (/^\d{3,}$/.test(part) ? '<id>' : part)).join('/');
   } catch {
     return 'unknown';
   }
@@ -97,6 +100,8 @@ export function checkPlan(plan) {
   for (const entry of plan.allowedPaths) {
     if (typeof entry !== 'string' || !entry.startsWith('/')) return 'an allowed path does not start with /';
     if (isWatchPath(entry)) return 'an allowed path is a /watch path (C1)';
+    // A wildcard whose prefix also starts a /watch path (`/*`, `/pl/*`) lets a redirect to /watch pass the client (C1).
+    if (entry.endsWith('*') && '/watch/'.startsWith(withoutLanguage(entry.slice(0, -1)))) return 'an allowed path is a wildcard that covers /watch (C1)';
   }
   return null;
 }
@@ -152,6 +157,8 @@ function violationVerdict(cdp) {
   try {
     const parsed = new URL(url);
     if (parsed.origin === BASE && LOGIN_PATH.test(withoutLanguage(parsed.pathname))) return { result: 'could-not-run', reason: 'no-session', detail: 'the profile has no session: the page went to the login' };
+    // The error page of Edge (no network, no name resolution) is a navigation that failed, not a page of Netflix.
+    if (parsed.protocol === 'chrome-error:') return { result: 'error', reason: 'navigate-failed', detail: 'the page did not load: Edge shows its error page' };
   } catch {
     // An address that cannot be parsed is not the login.
   }
@@ -265,15 +272,19 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
 
   let rawDir;
   let stamp;
+  let madeStamp = false;
   try {
     mkdirSync(root, { recursive: true });
     stamp = stampOf(now());
     // Without `recursive`: a folder of this stamp that exists is an error, not a place to write into.
     mkdirSync(join(root, stamp));
+    madeStamp = true;
     rawDir = join(root, stamp, 'raw');
     mkdirSync(rawDir);
     state.dumpDir = rawDir;
   } catch (error) {
+    // A folder of this run that has no `raw` is removed, so it takes no place of the retention. A folder that was there before is never touched.
+    if (madeStamp) rmSync(join(root, stamp), { recursive: true, force: true });
     return finish('error', 'dump-dir', error instanceof Error ? error.message : String(error));
   }
   try {
@@ -292,7 +303,9 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
   let verdict;
   try {
     verdict = await runSteps({ cdp: session.cdp, plan, state, limits: lim, rawDir });
-    if (session.cdp.violation !== null) verdict = violationVerdict(session.cdp);
+    // A violation after the last step spoils only a capture: a `could-not-run` or an `error` of a step keeps its own reason (a limit page that Netflix then
+    // sends to `/` is still `limit`).
+    if (verdict.result === 'captured' && session.cdp.violation !== null) verdict = violationVerdict(session.cdp);
   } catch (error) {
     verdict = errorVerdict(session.cdp, error);
   } finally {
@@ -304,13 +317,16 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
       gone = false;
     }
     if (!gone) {
-      verdict = verdict?.result === 'error' ? { ...verdict, detail: `${verdict.detail ?? ''} The copy of the profile was not removed.` } : { result: 'error', reason: 'copy-left', detail: 'the copy of the profile was not removed' };
+      if (verdict?.result === 'error') verdict = { ...verdict, detail: `${verdict.detail ?? ''} The copy of the profile was not removed.` };
+      else if (verdict?.result === 'could-not-run') verdict = { result: 'error', reason: 'copy-left', detail: `the copy of the profile was not removed; the run had stopped as could-not-run ${verdict.reason}: ${verdict.detail ?? ''}` };
+      else verdict = { result: 'error', reason: 'copy-left', detail: 'the copy of the profile was not removed' };
     }
   }
   return finish(verdict.result, verdict.reason, verdict.detail);
 }
 
-// The facts of the entry refusals, each read only when `entryRefusal` asks for it. The same checks as `refuseOnBlocks` of `netflix-probe-common.mjs`, without a wait.
+// The facts of the entry refusals, each read only when `entryRefusal` asks for it. The checks of `refuseOnBlocks` of `netflix-probe-common.mjs`, without a wait
+// and without the check for `msedge.exe`: a missing Edge is a fault of the machine, so it is `error open-failed`, not a refusal.
 // `deps` is a seam for the test of the wiring; the defaults are the real checks.
 const REAL_CHECKS = { runnerRefusal, lockHolder, powershell, existsSync, profileHeld, sourceProfile };
 
@@ -319,7 +335,13 @@ export function readFacts({ argv, env }, deps = REAL_CHECKS) {
   return {
     runnerRefusal: () => checks.runnerRefusal({ env, argv }),
     lockHolder: () => checks.lockHolder(),
-    mediaStationRunning: () => String(checks.powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout).trim() !== '0',
+    mediaStationRunning: () => {
+      // A check that could not run is an error of the tool (`internal`), not a MediaStation that runs: a false `busy` every night hides the fault.
+      const reply = checks.powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count");
+      const count = typeof reply?.stdout === 'string' ? reply.stdout.trim() : '';
+      if ((reply?.status ?? 0) !== 0 || !/^\d+$/.test(count)) throw new Error('the check for a running MediaStation failed');
+      return count !== '0';
+    },
     profileExists: () => checks.existsSync(checks.sourceProfile),
     profileHeld: () => checks.profileHeld(checks.sourceProfile),
   };

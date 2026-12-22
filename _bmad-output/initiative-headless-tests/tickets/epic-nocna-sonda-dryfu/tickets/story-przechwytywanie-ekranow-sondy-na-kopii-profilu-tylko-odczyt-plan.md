@@ -129,10 +129,10 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
   "dumpDir": "<temp>\\dump\\20261222T020000Z\\raw",
   "screens": [
     { "screen": "browse", "file": "browse.html", "page": "ok", "settled": true, "bytes": 51234 },
-    { "screen": "modal", "file": "modal.html", "page": "ok", "settled": true, "bytes": 0 },
-    { "screen": "search", "file": "search.html", "page": "ok", "settled": true, "bytes": 0 },
-    { "screen": "title", "file": "title.html", "page": "ok", "settled": true, "bytes": 0 },
-    { "screen": "profiles", "file": "profiles.html", "page": "ok", "settled": true, "bytes": 0 } ],
+    { "screen": "modal", "file": "modal.html", "page": "ok", "settled": true, "bytes": 48210 },
+    { "screen": "search", "file": "search.html", "page": "ok", "settled": true, "bytes": 39877 },
+    { "screen": "title", "file": "title.html", "page": "ok", "settled": true, "bytes": 45102 },
+    { "screen": "profiles", "file": "profiles.html", "page": "ok", "settled": true, "bytes": 12034 } ],
   "counts": { "planned": 5, "captured": 5 }, "dropped": [] }
 ```
 
@@ -200,14 +200,14 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
 **Kolejność biegu** (`main` → `capture`):
 1. `entryRefusal(facts)` (czysta; pierwsza reguła wygrywa): `runnerRefusal` → `not-under-runner`; `lockHolder() !== null` → `lock`; proces `MediaStation` działa → `busy`; brak `sourceProfile` → `no-profile`; `profileHeld(sourceProfile)` → `busy`. Odmowa = `could-not-run`, kod 2, bez katalogu i bez Edge. `--manual` przechodzi tylko do `runnerRefusal` (AD-21: dla człowieka). Decyzja (2026-12-22 (auto)): odmowa `not-under-runner` wchodzi już tu, bo 6.13 jest na `master` (AGENTS.md: sonda Node bez skryptu biegu odmawia); opis wpisu odkładał ją do 7.7 tylko dlatego, że 6.13 nie istniało przy cięciu.
 2. `capture` sprawdza sam istnienie `source` (szew; domyślnie `sourceProfile`) przed wszystkim innym: brak → `could-not-run no-profile` bez katalogu i bez `open` (R6-K6). `checkPlan(plan)`: każda ścieżka kroku i każda pozycja `allowedPaths` bez `/watch` (po prefiksie języka), nazwa pliku według `FILE_NAME` (`^[A-Za-z0-9][A-Za-z0-9._-]*\.html$`); inaczej `error bad-plan` przed katalogiem i przed Edge.
-3. Katalog `<root>\<stamp>\raw\` (`mkdirSync` bez `recursive` dla `<stamp>`: istniejący to `error`), potem `pruneDumps(root, 7)`. `<stamp>` = czas UTC `YYYYMMDDTHHMMSSZ` z szwu `now`; sortowanie po nazwie = po czasie. Decyzja (auto): `<data>` z opisu to ten znacznik czasu, bo dwa biegi jednego dnia (ręczny i nocny) nie mogą pisać do jednego katalogu. `pruneDumps` liczy tylko katalogi o nazwie `^\d{8}T\d{6}Z$`.
+3. Katalog `<root>\<stamp>\raw\` (`mkdirSync` bez `recursive` dla `<stamp>`: istniejący to `error`), potem `pruneDumps(root, 7, <stamp>)` (best effort; katalog biegu zajmuje jedno z 7 miejsc; Implementation Notes). `<stamp>` = czas UTC `YYYYMMDDTHHMMSSZ` z szwu `now`; sortowanie po nazwie = po czasie. Decyzja (auto): `<data>` z opisu to ten znacznik czasu, bo dwa biegi jednego dnia (ręczny i nocny) nie mogą pisać do jednego katalogu. `pruneDumps` liczy tylko katalogi o nazwie `^\d{8}T\d{6}Z$`.
 4. `openServiceProfile({ mode: 'account-read', options: { origin: BASE, allowedPaths }, source, launcher, limits, tempRoot })`, potem `Page.enable`.
 5. Kroki w `captureOrder(steps)`: kolejność planu, a kroki `profiles` na końcu (decyzja (auto), DW-528: brama otwarta na `/ProfilesGate` nie wpływa na wcześniejsze kroki). Plan repo daje `browse`, `modal`, `search`, `title`, `profiles`.
 6. Dla kroku: adres z `resolveStepUrl` (`browseHtml` = ostatni zapisany `/browse`; brak karty → `error no-card`); `Page.navigate` (`errorText` w odpowiedzi → `error navigate-failed`); czekanie na `Page.loadEventFired` do terminu ekranu; potem odczyt co `poll` ms: `DOM.getDocument({ depth: 1 })`, węzeł `HTML` z `root.children` (bez niego `root`), `DOM.getOuterHTML({ nodeId })`; dwa równe odczyty z rzędu = `settled: true`; termin ekranu = ostatni odczyt, `settled: false`. Adres strony do `classifyPage` = ostatni `Page.frameNavigated` głównej ramki (bez `sessionId`, bez `parentId`), inaczej adres kroku.
 7. `stepVerdict`: `limit`/`account-in-use` → `could-not-run limit`; `no-session` → `could-not-run no-session` (oba zapisują stronę jako `stop-<plik>`, nie pod nazwą z `screens.json`); `other` → `error unexpected-page` (zapis `unexpected-<plik>`); `ok` z krokiem `profiles` wymaga `gate`; `ok` z innym krokiem wymaga `member && !gate`; inaczej `error unexpected-screen` (zapis `unexpected-<plik>`). Tylko `ok` zgodne z krokiem zapisuje `<plik>`. `browseCaptured` = krok `browse` zapisany.
-8. `finally`: `close()`; `false` (kopia została) zmienia `captured` w `error copy-left`. `cdp.violation` → `error left-allowed-paths`. Każdy inny wyjątek → `error` z powodem (`open-failed`, `navigate-failed`, `internal`) i `detail` przez `safeText`.
+8. `finally`: `close()`; `false` (kopia została) zmienia `captured` i `could-not-run` w `error copy-left` (przy `could-not-run` `detail` zachowuje jego powód). `cdp.violation` → `error left-allowed-paths` (strona błędu Edge `chrome-error:` → `error navigate-failed`); naruszenie po kroku, który dał `could-not-run` albo `error`, nie zmienia jego powodu. Każdy inny wyjątek → `error` z powodem (`open-failed`, `navigate-failed`, `internal`) i `detail` przez `safeText`.
 
-Domyślne limity: `LIMITS_MS = { screen: 30_000, poll: 500 }`; `limits` helpera bez zmian (30 s). Każde `send` ma `timeoutMs` równe reszcie terminu ekranu (co najmniej 1 ms).
+Domyślne limity: `LIMITS_MS = { screen: 30_000, poll: 500, call: 15_000 }`; `limits` helpera bez zmian (30 s). Każde `send` ma `timeoutMs` równe `LIMITS_MS.call` (stała, nie reszta terminu ekranu: Implementation Notes). Najgorszy czas kroku to więc termin ekranu plus dwa odczyty po `call` (ok. 60 s), a biegu pięciu kroków ok. 5 min plus otwarcie Edge (60 s). (Aktualizacja przeglądu niezależnego 2026-12-22.)
 
 **Wynik** (jeden obiekt; adresów, tytułów i nazw profili brak; `dumpDir` to lokalna ścieżka katalogu `raw`, którą 7.7 poda ocenie 7.1):
 
