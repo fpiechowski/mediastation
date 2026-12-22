@@ -3,14 +3,14 @@ title: 'Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwa
 type: chore
 ticket: '40'
 created: '2026-12-22'
-status: in-progress
+status: built
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -68,8 +68,8 @@ Wiersze REQ-03 i REQ-04 biegną na drzewie roboczym z numerami (`dw_number.py --
 **Execution:**
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu `### DW-NEW-backlog-40-1: ...` (F5: AD-8, `managed=false` z projektu, ticket 10.10; zamknie go nowy scenariusz F5 albo decyzja architektury) i `### DW-NEW-backlog-40-2: ...` (krok 17: bramka profili po wyczyszczeniu ciasteczek, zachowanie serwisu z DW-113; zamknie go krok 17, który rozpoznaje bramkę profili). Każdy: `origin: backlog-40`, `location`, `severity: medium`, `owner`, przyczyna, `status: open`, zdanie o usunięciu pola `excluded` w commicie, który zamyka wpis. Zamknij DW-503: `status: done 2026-12-22`, linia `Update` z backlog-40 (MED-153) i oboma placeholderami -- REQ-01, REQ-05.
 - [x] `tools/coverage-map.json` -- `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; nic więcej -- REQ-02.
-- [ ] commit gałęzi -- oba pliki i plan, po ścieżce, z placeholderami; zapisz SHA -- REQ-01, REQ-02, REQ-05.
-- [ ] dowód na drzewie z numerami -- kroki 1-6 z `## Verification` („Dowód z numerami”); wyniki i metoda do planu po przywróceniu plików -- REQ-03, REQ-04.
+- [x] commit gałęzi -- oba pliki i plan, po ścieżce, z placeholderami; zapisz SHA -- REQ-01, REQ-02, REQ-05.
+- [x] dowód na drzewie z numerami -- kroki 1-6 z `## Verification` („Dowód z numerami”); wyniki i metoda do planu po przywróceniu plików -- REQ-03, REQ-04.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN ticket dodaje wykluczenia, `deferred-work.md` shall mieć dwa nowe wpisy `status: open` z nagłówkiem `### DW-NEW-backlog-40-<k>: ...`, z `origin`, `location`, `severity`, `owner`, przyczyną i warunkiem zamknięcia.
@@ -93,6 +93,27 @@ Dev, 2026-12-22 (auto), maszyna ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/
 
 ## Review Triage Log
 
+### 2026-12-22 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 11, false 7, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind: placeholder DW id in `excluded` can be rejected by the validators — placeholder on the branch is the decision of the brief and of Design Notes (opcja 3, 2026-12-22 (auto)); `dw_number.py` numbers the map at merge, proven with `--no-base` (kroki 1-4 w `## Dev Verification Record`).
+  - `[false]` `[reject]` Blind: nothing shows the change was validated — `## Dev Verification Record` has the commands, exit codes and logs (map test, `-ShowPlan`, REQ-03, `Get-MapExclusions`, gate `GATE PASS`).
+  - `[low]` `[reject]` Blind: `reason` text of the two map items does not say the step is known red — the DW entry carries the cause; the task says "nic więcej" in the map; rare, and the fix touches map text outside the ticket.
+  - `[low]` `[reject]` Blind: asymmetric description of which side reads `excluded`, and line numbers go stale — the entries cite the same conventions as DW-503 and the neighbours (line ranges); `plan.ps1` is the reader for both checks and the F5 entry names it; no wrong claim.
+  - `[low]` `[reject]` Blind: new entries have no ticket ref or re-check trigger — AD-22 asks for an open entry with the cause and the closing ticket; both entries state what closes them; other entries in the file use `owner: backlog`.
+  - `[low]` `[reject]` Blind: DW-503 `done` hides that it was closed by exclusion — the new `Update` line says so and names both successor entries; cosmetic.
+  - `[false]` `[reject]` Edge: merge numbering may skip the map — `dw_number.py` replaces each declared placeholder in every merged file; the run on `tools/coverage-map.json` numbered it (DW-536, DW-537), and the gate has the map test after the merge.
+  - `[low]` `[patch]` Edge: DW entry of F5 names only the `managed=false` branches but the field excludes every clean `FAIL` of F5 (`foreground.ps1:625-631`, `:639-646`, the not-established branch of `:655`) — verified in the code; fix applied: `location` and `reason` of `DW-NEW-backlog-40-1` name those branches (commit `f38d7988`).
+  - `[low]` `[reject]` Edge: a bare `FAIL` of step 17 from another cause becomes `excluded` — the accepted price of AD-22 (DW-522, `done`); the reason line of `DW-NEW-backlog-40-2` already says the field also hides a new regression in the step.
+  - `[false]` `[reject]` Edge: DW-503 `done` while the fix is placeholder-only — the DW-503 closing and the map change are in the same branch and merge together; a revert takes both.
+  - `[low]` `[reject]` Verification gap: no repo test pins `excluded` on the two real items; dropping it stays green — the ticket says the REQ-03 evidence is a command in the plan, not in the repo, and its scope excludes the check scripts and `live-run`; the dropped field would need a merge that loses a map line (a conflict on the same lines, backlog-41 and backlog-46 touch other items); the fix adds tests in files outside the scope.
+  - `[low]` `[reject]` Verification gap, other: nothing checks that the DW a map item cites exists and is open — pre-existing for every `excluded` field (AD-22 rule, DW-522), not caused by this change; a fix adds a new gate rule.
+  - `[low]` `[patch]` Verification gap, other: `Location` of the F5 entry lists only `:647-661` — same root cause as the Edge finding on F5; fixed with it (commit `f38d7988`).
+  - `[low]` `[reject]` Verification gap, other: help text of `tools/check-netflix-dpad.ps1:88-89` says the map has no `excluded` field for this check — caused by this change but the checks are outside the intent (Never); reported under `Open` in the handoff.
+  - `[false]` `[reject]` Verification gap, other: the committed state has no green gate — intended by the branch convention (placeholder); the gate and the map test ran on the numbered tree and the files were restored.
+  - `[false]` `[reject]` Intent alignment: the map surface rejects the placeholder (`^DW-[0-9]+\z`) so REQ-04 does not hold on the branch — the decision of the brief and Design Notes; REQ-04 is proved on the numbered tree, and the committed state is expected to give the two `excluded must be DW-<n>` lines (REQ-02 row of the matrix).
+  - `[low]` `[reject]` Intent alignment: REQ-03 and REQ-04 behaviours are not exercised by a repo test — same as the Verification gap finding: the ticket asks for a plan command; no new repo test in scope.
+  - `[false]` `[reject]` Intent alignment: REQ-01 numbers and REQ-05 numbers are placeholders — the brief replaces "next number" with the placeholder and the Backlog Lead numbers it at the merge (Design Notes, "REQ-01 następny numer").
 ## Design Notes
 
 **Placeholder w mapie, dowód bramki na drzewie z numerami (opcja 3; 2026-12-22 (auto), Ticket Lead, brief planu próby 2).** Reguła DW wymaga placeholdera `DW-NEW-backlog-40-<k>` w nagłówku wpisu i w każdym cytacie. Pole `excluded` cytuje wpis, ale format przyjmuje tylko `^DW-[0-9]+\z` (`tools/test-coverage-map.ps1:200`, `verdict.ps1:121`). Na commicie gałęzi mapa z placeholderami daje więc dwie linie `FAIL ... excluded must be DW-<n>` i czerwony `map-list`. Merge to naprawia: `dw_number.py` numeruje wpis i każdy jego cytat w plikach merge'a, także w mapie. Format numeru to jedyne, co sprawdza reguła, więc wynik bramki nie zależy od wartości numeru. Dlatego Dev dowodzi bramki i REQ-03/REQ-04 na drzewie roboczym z numerami, bez commitu, i potem przywraca pliki. Odrzucone: prawdziwe numery w commicie (kolizja z równoległymi ticketami, `dw_number.py` ich nie zmieni) i czerwona bramka gałęzi (zmiana Verify ticketu).
@@ -175,6 +196,23 @@ Próba 1 (2026-12-22, ALDER, commit 2f140e89) zatrzymała się na luce: placehol
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 Machine: ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22.
-Plan próby 2: luka próby 1 rozstrzygnięta (opcja 3, Design Notes); plan zatrzymany po planowaniu (`Halt after planning.`).
+
+Summary: dwa nowe otwarte wpisy DW (`DW-NEW-backlog-40-1` dla F5, `DW-NEW-backlog-40-2` dla kroku 17) w `deferred-work.md`, pole `excluded` na `check-osk-netflix#F5` i `check-netflix-dpad#17` w `tools/coverage-map.json` oraz DW-503 `status: done 2026-12-22`. Kod reguły i checki bez zmiany. Commit gałęzi ma placeholdery (opcja 3, 2026-12-22 (auto)); numery dał `dw_number.py --no-base` na drzewie bez commitu (DW-536, DW-537), potem pliki przywrócone.
+
+Files changed:
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dwa nowe wpisy na końcu, DW-503 zamknięty z linią `Update`.
+- `tools/coverage-map.json` -- pole `excluded` na dwóch pozycjach `live-only`.
+- plan (`...-plan.md`) -- ten plik: Implementation Notes, Dev Verification Record, Review Triage Log.
+
+Commits: `3c84cda88958cb8c081e008ef67bf86b9d97e214` (zmiana), `26bf3d170abcb6024f2efe3ac07bbfade588d779` (rekord weryfikacji), `f38d79886263acddd50b6fc78ac0c1d117fd2fc2` (poprawka wpisu F5 z przeglądu); commit planu z finalizacją po nich.
+
+Review (thorough, 4 lenses, 18 findings): patches applied 1 entry (low; wpis F5 nazywa wszystkie gałęzie `FAIL` objęte polem); items deferred 0; rejected 16 with reasons in `## Review Triage Log` (7 false, 9 low).
+
+Follow-up review recommendation: false (patched: high 0, medium 0, low 1).
+
+Verification performed (details, exit codes and logs in `## Dev Verification Record`): `dw_number.py --no-base` -> DW-536 i DW-537; `tools/test-coverage-map.ps1` na stanie commitu: dwie oczekiwane linie `excluded must be DW-<n>`; na drzewie z numerami zero linii o `excluded`; w obu biegach 58 linii `no inventory` (test mapy bez `-InventoryDir`), exit 1; `live-run.ps1 -ShowPlan`: `bad=0`; polecenie REQ-03 dla obu pozycji: czysty `FAIL` -> `excluded DW-536` i `DW-537`, reszta bez zmiany; `Get-MapExclusions`: wpis kroku 17, 0 problemów; `tools/run-gates.ps1 -Ref backlog-40` na drzewie z numerami: `GATE PASS`; self-test bramki `-SelfTest` w `powershell` 5.1 i `pwsh` 7: `SELFTEST PASS (55 cases)` oba. Po poprawce z przeglądu (tylko tekst `deferred-work.md`, którego żaden krok bramki nie czyta) powtórzono numerowanie i test mapy (0 linii `FAIL` poza `no inventory`); bramki nie powtórzono. Pliki przywrócone: `git diff --exit-code` na obu pustym. Live: `not-applicable`, `live checks off`.
+
+Residual risks: (1) pole `excluded` wyklucza cały krok, więc nowa regresja w F5 albo w kroku 17 daje `excluded` aż do zamknięcia wpisu (DW-522, przyjęte). (2) Commit gałęzi jest czerwony w teście mapy do numerowania przy merge'u (placeholdery); Backlog Lead uruchamia `dw_number.py` na plikach merge'a (`deferred-work.md`, `tools/coverage-map.json`, ten plan i ticket). (3) Żaden test w repo nie przypina `excluded` na tych dwóch pozycjach (ticket: polecenie w planie, nie w repo). (4) `dw_number.py` zgłasza 13 starych placeholderów `DW-NEW-retro-*` jako `undeclared` (stare linie HEAD, bez związku).
+Open: tekst pomocy `tools/check-netflix-dpad.ps1:88-89` ("The map has no `excluded` field for this check") jest nieprawdziwy po tym tickecie; checki poza zakresem.
