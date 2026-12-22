@@ -8,7 +8,7 @@
 //   1. refusals: `not-under-runner`, `lock` (foreground.lock held), `busy` (MediaStation runs), `no-profile` (no `profiles\netflix`), `busy` (the profile is in use);
 //   2. the folder `<root>\<stamp>\raw\` (stamp = UTC time of the start), then the retention: at most 7 folders `<stamp>`, this run's folder among them;
 //   3. Edge only through `openServiceProfile` of `cdp.mjs` in the mode `account-read`: a client that sends only the commands of `ACCOUNT_READ_COMMANDS`
-//      and that ends the run when the page leaves its allowed paths. This tool has no flag list, no process start and no CDP client of its own;
+//      and that ends the run when the page leaves its allowed paths. This tool has no flag list, no start of Edge and no CDP client of its own;
 //   4. for each step (the step `profiles` last, DW-528): `Page.navigate` to the address of the step, wait for the load event, read the whole HTML until two reads in a
 //      row are equal (`settled`) or the time of the screen ends, classify the page (`classifyPage`) and check that it is the screen the step expects (`screenMarkers`);
 //   5. `close()` of the helper, always: Edge ends and the copy is removed.
@@ -45,8 +45,17 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, Math.max(0, ms)));
 const withoutLanguage = (path) => path.replace(LANGUAGE_PREFIX, '');
 const isWatchPath = (path) => WATCH_PATH.test(withoutLanguage(String(path).split(/[?#]/)[0]));
 
-/** A text for `detail`: local paths as `<path>`, addresses as `<url>`, at most 500 characters. */
-const safeDetail = (value) => safeText(String(value ?? '').replace(/[A-Za-z]:[\\/][^\s"'<>|]*/g, '<path>'));
+/** A text for `detail`: local paths as `<path>`, addresses as `<url>`, at most 500 characters. The drive letter must not end a longer word (`https:/`). */
+const safeDetail = (value) => safeText(String(value ?? '').replace(/(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|]*/g, '<path>'));
+
+// The path of an address for `detail`: no origin, no query, a long number (an id) as `<id>`. The run ends there, so the path is what tells where the page went.
+function shownPath(url) {
+  try {
+    return new URL(url).pathname.split('/').map((part) => (/^\d{3,}$/.test(part) ? '<id>' : part)).join('/');
+  } catch {
+    return 'unknown';
+  }
+}
 
 /** An error that carries the `reason` of the result. */
 class ToolError extends Error {
@@ -139,14 +148,14 @@ export function pruneDumps(root, keep = RETENTION, protect = null) {
 
 // The verdict of a violation of the client: the page left its allowed paths. A page of the login (`/login`, also with a language prefix) is a missing session.
 function violationVerdict(cdp) {
-  const { url, message } = cdp.violation;
+  const { url } = cdp.violation;
   try {
     const parsed = new URL(url);
     if (parsed.origin === BASE && LOGIN_PATH.test(withoutLanguage(parsed.pathname))) return { result: 'could-not-run', reason: 'no-session', detail: 'the profile has no session: the page went to the login' };
   } catch {
     // An address that cannot be parsed is not the login.
   }
-  return { result: 'error', reason: 'left-allowed-paths', detail: message };
+  return { result: 'error', reason: 'left-allowed-paths', detail: `the page left its allowed paths: ${shownPath(url)}` };
 }
 
 function errorVerdict(cdp, error) {
@@ -255,17 +264,22 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
   if (problem !== null) return finish('error', 'bad-plan', problem);
 
   let rawDir;
+  let stamp;
   try {
     mkdirSync(root, { recursive: true });
-    const stamp = stampOf(now());
+    stamp = stampOf(now());
     // Without `recursive`: a folder of this stamp that exists is an error, not a place to write into.
     mkdirSync(join(root, stamp));
     rawDir = join(root, stamp, 'raw');
     mkdirSync(rawDir);
     state.dumpDir = rawDir;
-    pruneDumps(root, RETENTION, stamp);
   } catch (error) {
     return finish('error', 'dump-dir', error instanceof Error ? error.message : String(error));
+  }
+  try {
+    pruneDumps(root, RETENTION, stamp);
+  } catch {
+    // The retention is best effort: an old folder that a person holds open (EBUSY) must not stop the night's capture.
   }
 
   let session;
@@ -297,13 +311,17 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
 }
 
 // The facts of the entry refusals, each read only when `entryRefusal` asks for it. The same checks as `refuseOnBlocks` of `netflix-probe-common.mjs`, without a wait.
-function readFacts({ argv, env }) {
+// `deps` is a seam for the test of the wiring; the defaults are the real checks.
+const REAL_CHECKS = { runnerRefusal, lockHolder, powershell, existsSync, profileHeld, sourceProfile };
+
+export function readFacts({ argv, env }, deps = REAL_CHECKS) {
+  const checks = { ...REAL_CHECKS, ...deps };
   return {
-    runnerRefusal: () => runnerRefusal({ env, argv }),
-    lockHolder: () => lockHolder(),
-    mediaStationRunning: () => powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout.trim() !== '0',
-    profileExists: () => existsSync(sourceProfile),
-    profileHeld: () => profileHeld(sourceProfile),
+    runnerRefusal: () => checks.runnerRefusal({ env, argv }),
+    lockHolder: () => checks.lockHolder(),
+    mediaStationRunning: () => String(checks.powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout).trim() !== '0',
+    profileExists: () => checks.existsSync(checks.sourceProfile),
+    profileHeld: () => checks.profileHeld(checks.sourceProfile),
   };
 }
 

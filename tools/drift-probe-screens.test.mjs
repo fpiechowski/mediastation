@@ -269,6 +269,6 @@ test('screenMarkers (DW-528): the markers of each fixture, the rule that classif
 test('screenMarkers: a marker in a comment, a script or the visible text does not count (negative)', () => {
   const inert = '<!-- <a data-uia="nav-home"> --><script>var t = \'<div data-uia="profile-gate-screen"></div>\';</script><p> data-uia="field-userLoginId" class="error-page"</p>';
   assert.deepEqual(screenMarkers(`<html><body>${inert}</body></html>`), { member: false, gate: false, login: false, error: false });
-  assert.deepEqual(screenMarkers('<html><body><div data-uia="nav-home"></div></body></html>').member, false, 'only the link counts');
+  assert.equal(screenMarkers('<html><body><div data-uia="nav-home"></div></body></html>').member, false, 'only the link counts');
   assert.deepEqual(screenMarkers(fixture('browse.html').replace('</body>', `${inert}</body>`)), { member: true, gate: false, login: false, error: false });
 });

@@ -10,13 +10,24 @@ route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-7.5-1: oczekiwania kroków sondy (brama na `/ProfilesGate` jako ostatni krok, ocena strony bez stanu stabilnego) sprawdzone tylko na fixture'ach, nie na prawdziwych stronach Netflixa.
+    evidence: |-
+      Testy używają fixture'ów repo i fałszywego serwera CDP. Konto z jednym profilem może odesłać `/ProfilesGate` na `/browse` (krok `profiles` dałby `error unexpected-screen` co noc), a niedokończone drzewo strony bez stanu stabilnego (`settled: false`) jest oceniane mimo to. Rozstrzygnie to pierwszy żywy bieg sondy.
+    location: >-
+      tools/drift-probe-capture.mjs (stepVerdict, captureOrder, odczyt do settled)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -112,6 +123,46 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 34 findings — high 0, medium 5, low 18, false 9, maybe-false 2
+- findings:
+  - `[medium]` `[patch]` Blind 1 — DW-529: strona po przejściu poza listę nie jest zapisana, więc nie ma dowodu (strona startowa po wylogowaniu daje `error` bez śladu) — klient `account-read` kończy bieg przy naruszeniu i nie wolno wysłać już żadnego polecenia, więc strony nie da się odczytać bez zmiany `allowedPaths` (zakres 7.4/AD-23, poza tym biletem). Poprawka: `detail` podaje ścieżkę strony (bez adresu i zapytania, liczba jako `<id>`) i tekst aktualizacji DW-529 mówi to wprost; test R6-K11 sprawdza ścieżkę
+  - `[false]` `[reject]` Blind 2 — właściciel DW-529 i DW-530 „7.10 albo ticket z pierwszego żywego biegu” jest nieostry — brief Ticket Leada (2026-12-22 (auto)) każe wpisać dokładnie to i `status: open`; to decyzja, nie usterka kodu
+  - `[low]` `[reject]` Blind 3 — retencja na starcie usuwa dobre zrzuty po tygodniu nieudanych nocy — intencja biletu i macierz R4-K13 mówią „na starcie”, katalog biegu liczy się do siedmiu; poprawka (czyszczenie pustych katalogów, przycinanie po biegu) zmienia kontrakt retencji
+  - `[low]` `[patch]` Blind 4 — nagłówek mówi „no process start”, a `readFacts` woła `powershell`; strażnik źródła pilnuje tylko `spawn(` — komentarz poprawiony na „no start of Edge”; lista strażnika ma też `child_process`, `execFile`, `spawnSync`, `fetch(` (przypadki ujemne w R4-K15)
+  - `[low]` `[reject]` Blind 5 — `page.url` nie śledzi `Page.navigatedWithinDocument`, a zdarzenie `loadEventFired` z poprzedniej strony może dojść późno — klient pilnuje `navigatedWithinDocument` jako naruszenia ścieżki; znacznik logowania jest też w kodzie strony; flaga `loaded` jest zerowana przed `Page.navigate`; poprawka wymaga `loaderId` (nowa maszyna stanów) bez pokazanego przypadku
+  - `[false]` `[reject]` Blind 6 — `member && !gate` na krokach członka mógłby dać `unexpected-screen`, gdyby prawdziwe `/browse` miało `profile-selector` — `KEPT_UIA` sanitizera zachowuje `profile-selector`, a fixture `browse.html` (prawdziwy zrzut) go nie ma; `driver.ts` produktu uznaje bramę po tych samych znacznikach (`GATE`)
+  - `[low]` `[reject]` Blind 7 — pierwsza strona nie tego ekranu kończy cały bieg, więc dryf późniejszych ekranów jest ukryty — wynik jest `error` i tak (kod 1), ocena 7.1 się wtedy nie uruchamia, więc dalsze strony nie mają odbiorcy; stop jest wprost w Design Notes 7
+  - `[maybe-false]` `[defer]` Blind 8 — `/ProfilesGate` odesłane na `/browse` daje `error unexpected-screen` co noc — rozstrzygnie pierwszy żywy bieg na koncie z jednym profilem; (średnia, gdyby prawdziwe); wpis DW-NEW-7.5-1
+  - `[low]` `[reject]` Blind 9 — typy `.d.mts` luźne (`CouldNotRunReason` nieużyty, `cdp: any`), `readFacts` czyta `sourceProfile`, a `capture` bierze `source` — w produkcji oba to ten sam `sourceProfile` (szew `source` jest tylko w testach); typy nie psują wywołania
+  - `[low]` `[patch]` Blind 10 — test ekranów bez końcowego newline i `assert.deepEqual` na wartości logicznej — dodany newline, `assert.equal`; pozostałe uwagi tego punktu (szablon w teście `screenMarkers`, `sameFile`, ramka 64-bitowa) są niskie i bez realnego błędu; `readFacts` objęty osobno (VG 2)
+  - `[low]` `[reject]` Blind 11 — surowy zrzut ma wrażliwą treść bez ochrony — AD-13: surowy zrzut leży poza repo w katalogu użytkownika (`%LOCALAPPDATA%`), ocena 7.1 czyści `script` i `noscript` sanitizerem, a pliki `stop-`/`unexpected-` to dowód do lokalnego czytania
+  - `[medium]` `[patch]` Edge 1 — to samo co Blind 1 (brak strony przy naruszeniu) — ta sama poprawka
+  - `[low]` `[reject]` Edge 2 — `stepVerdict` nie porównuje ścieżki końcowej ze ścieżką kroku, więc przekierowanie `/title/<id>` na `/browse` zapisałoby stronę członka jako `title.html` — rzadkie, a ocena 7.1 i tak da `drift` (brak znaczników tytułu); poprawka to nowy parametr i reguła ścieżek
+  - `[low]` `[reject]` Edge 3 — katalog biegu z `open-failed` zalicza się do siedmiu — to samo co Blind 3
+  - `[medium]` `[patch]` Edge 4 — `rmSync` starego katalogu rzuca (EBUSY, gdy osoba ma plik otwarty) i przerywa bieg jako `error dump-dir` przed Edge — retencja jest teraz best effort (`try/catch` wokół `pruneDumps`); uzasadnione: osoby będą otwierać stare zrzuty przy DW-529 i DW-530
+  - `[low]` `[reject]` Edge 5 — nieaktualny `nodeId` między `DOM.getDocument` i `DOM.getOuterHTML` daje `read-failed` — brak pokazanego przypadku (dokument zmienia się tylko przy nawigacji, a to kończy się przed odczytem); ponowienie to nowa pętla
+  - `[maybe-false]` `[defer]` Edge 6 — strona bez stanu stabilnego w limicie jest oceniana mimo to, więc niedokończone drzewo może dać `unexpected-*` — K10 wprost każe zapisać ostatni odczyt; rozstrzygnie żywy bieg (billboard ze zwiastunem); wpis DW-NEW-7.5-1
+  - `[low]` `[reject]` Edge 7 — `loadEventFired` bez powiązania z nawigacją — to samo co Blind 5
+  - `[low]` `[reject]` Edge 8 — dwa kroki z tą samą nazwą pliku albo nazwa z `stop-` — `screens.json` ma po jednym wpisie na plik, a nazwy z prefiksem nie występują; bez pokazanego przypadku
+  - `[low]` `[patch]` Edge 9 — wyrażenie ścieżki dysku łapie `s:/` z `https://...` i daje `http<path>` w `detail` — dodany `(?<![A-Za-z])`; test w R4-K12 (adres i dwie ścieżki)
+  - `[low]` `[reject]` Edge 10 — `copy-left` zmienia `could-not-run` w `error` — decyzja (auto) z Design Notes tej pracy: kopia zalogowanego profilu na dysku jest błędem, a nie powodem `could-not-run`; opisane w Implementation Notes
+  - `[medium]` `[patch]` VG 1 — brak testu, że pierwszy odczyt idzie po `Page.loadEventFired` (usunięcie pętli czekania zostawiało testy zielone) — nowy test z opóźnionym zdarzeniem (serwer daje powłokę strony do czasu zdarzenia) i przypadek ujemny bez zdarzenia; sprawdzone mutacją (pętla usunięta → czerwień)
+  - `[medium]` `[patch]` VG 2 — `readFacts` (odmowy z prawdziwych kontroli) bez testu: `=== '0'` zamiast `!== '0'` albo brak `profileHeld` zostawiały testy zielone — `readFacts(context, deps)` wyeksportowane z szwem `deps`, test sprawdza każdy fakt i argumenty; mutacje (`=== '0'`, argument `profileHeld`) dają czerwień
+  - `[low]` `[reject]` VG other — twierdzenie DW-529 (strona startowa kończy bieg bez zapisu) nie ma własnego testu — ta sama ścieżka kodu co test R6-K11 (`left-allowed-paths`), który sprawdza też kod, `close()` i `detail`
+  - `[false]` `[reject]` IA 1 — `not-under-runner` wdrożone tu, choć opis biletu zostawia je wpisowi 7 — decyzja (auto) etapu planu i Ticket Leada (6.13 jest na `master`; AGENTS.md: sonda Node bez skryptu biegu odmawia)
+  - `[false]` `[reject]` IA 2 — wynik ma powody poza `limit`, `no-session`, `no-profile` — powody `could-not-run` to słowa listy AD-22; `error` ma własne powody narzędzia, jak `assess`
+  - `[false]` `[reject]` IA 3 — sprawdzenie oczekiwanego ekranu (DW-528) nie stoi w tekście biletu — DW-528 ma właściciela w tym wpisie i brief Ticket Leada każe je naprawić
+  - `[false]` `[reject]` IA 4 — pliki poza listą „Pliki:” (`drift-probe-screens.*`, `deferred-work.md`) — brief Ticket Leada (2026-12-22 (auto)) wprost to dopuszcza i każe zapisać w planie
+  - `[low]` `[reject]` IA 5 — test R6-K14 zależy od `web/node_modules` (jsdom) — jak test 7.1 (`drift-probe-assess.test.mjs`); `## Verification` planu ma `npm ci` przed testem
+  - `[false]` `[reject]` IA 6 — `dumpDir` to lokalna ścieżka z katalogiem użytkownika w JSON — Design Notes: `dumpDir` ma trafić do oceny 7.1; „bez adresów” dotyczy adresów stron, nie ścieżki dysku
+  - `[false]` `[reject]` IA 7 — pliki `stop-`/`unexpected-` zamiast nazw z `screens.json` — decyzja planu (DW-529, DW-530): ocena czyta tylko nazwy z `screens.json`, więc strona zatrzymania nie może pod nimi leżeć
+  - `[low]` `[reject]` IA 8 — odmowy wejścia biegną przed `checkPlan` w `main` — niezależne awarie; każda kończy się wynikiem bez Edge, a `capture` ma własny przypadek R6-K2
+  - `[low]` `[reject]` IA 9 — brak testu biegu na ośmiu katalogach i brak szpiega na `close()` — osiem katalogów daje siedem w teście `pruneDumps`, bieg na siedmiu daje siedem; skutki `close()` (`killTree`, pusty `tempRoot`) są sprawdzone w K1, K3, K11, K12
+  - `[false]` `[reject]` IA 10 — „AST/grep” w bilecie to w teście sprawdzenie tekstu po zdjęciu komentarzy — bilet dopuszcza `grep`
+- patches applied: 8 findings in 7 changes (Blind 1 and Edge 1 share one change); followup: patched medium entries 4 (Blind 1 and Edge 1 in one entry, Edge 4, VG 1, VG 2)
+- deferred: DW-NEW-7.5-1 (Blind 8, Edge 6)
 
 ## Design Notes
 

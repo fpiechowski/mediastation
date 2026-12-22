@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNT_READ_COMMANDS, openServiceProfile } from './cdp.mjs';
-import { LIMITS_MS, RETENTION, STAMP, capture, captureOrder, checkPlan, entryRefusal, main, pruneDumps, stepVerdict } from './drift-probe-capture.mjs';
+import { LIMITS_MS, RETENTION, STAMP, capture, captureOrder, checkPlan, entryRefusal, main, pruneDumps, readFacts, stepVerdict } from './drift-probe-capture.mjs';
 import { SCREENS_JSON, buildProbePlan, classifyPage, loadProbePlan, screenMarkers } from './drift-probe-screens.mjs';
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
@@ -86,7 +86,7 @@ function healthyHtml(url) {
 // `state` is what a test changes: `htmlFor(url, read)` is the outer HTML (`read` counts the reads since the start), `frameUrl(url)` the address of the main frame
 // after a navigation, `sendLoad` whether `Page.loadEventFired` follows, `fail` the methods that get an error.
 async function startServer() {
-  const state = { htmlFor: (url) => healthyHtml(url), frameUrl: (url) => url, sendLoad: true, fail: new Set(), current: null, reads: 0, served: [] };
+  const state = { htmlFor: (url) => healthyHtml(url), frameUrl: (url) => url, sendLoad: true, loadDelayMs: 0, loadSent: false, fail: new Set(), current: null, reads: 0, served: [] };
   const received = [];
   const sockets = new Set();
   let url = '';
@@ -118,7 +118,15 @@ async function startServer() {
           state.current = command.params.url;
           send({ id: command.id, result: { frameId: 'F1' } });
           send({ method: 'Page.frameNavigated', params: { frame: { id: 'F1', url: state.frameUrl(state.current) } } });
-          if (state.sendLoad) send({ method: 'Page.loadEventFired', params: { timestamp: 1 } });
+          state.loadSent = false;
+          if (state.sendLoad) {
+            const load = () => {
+              state.loadSent = true;
+              if (!socket.destroyed) send({ method: 'Page.loadEventFired', params: { timestamp: 1 } });
+            };
+            if (state.loadDelayMs > 0) setTimeout(load, state.loadDelayMs);
+            else load();
+          }
         } else if (command.method === 'DOM.getDocument') {
           send({ id: command.id, result: { root: { nodeId: 1, nodeName: '#document', children: [{ nodeId: 2, nodeName: 'HTML' }] } } });
         } else if (command.method === 'DOM.getOuterHTML') {
@@ -407,6 +415,31 @@ test('R4-K7: the facts are read one by one: a refusal stops the checks after it,
   assert.equal(bad.result.reason, 'bad-arguments');
 });
 
+test('R4-K7: readFacts connects each fact to its check, with the profile of the repo, and the switch --manual reaches the runner check', () => {
+  const calls = [];
+  const deps = {
+    runnerRefusal: (options) => (calls.push(['runner', options]), 'not-under-runner'),
+    lockHolder: () => (calls.push(['lock']), '55'),
+    powershell: (script) => (calls.push(['ps', script]), { stdout: '2\r\n' }),
+    existsSync: (path) => (calls.push(['exists', path]), true),
+    profileHeld: (path) => (calls.push(['held', path]), true),
+    sourceProfile: 'P:\\profile',
+  };
+  const env = { MS_FOREGROUND_LOCK_OWNER: '9' };
+  const facts = readFacts({ argv: ['--manual'], env }, deps);
+  assert.equal(facts.runnerRefusal(), 'not-under-runner');
+  assert.equal(facts.lockHolder(), '55');
+  assert.equal(facts.mediaStationRunning(), true);
+  assert.equal(facts.profileExists(), true);
+  assert.equal(facts.profileHeld(), true);
+  assert.deepEqual(calls[0], ['runner', { env, argv: ['--manual'] }]);
+  assert.match(calls.find((call) => call[0] === 'ps')[1], /Get-Process -Name 'MediaStation'/);
+  assert.deepEqual(calls.filter((call) => call[0] === 'exists' || call[0] === 'held'), [['exists', 'P:\\profile'], ['held', 'P:\\profile']]);
+  // Negative: a count of 0 is no MediaStation, and an unset check keeps the real one.
+  assert.equal(readFacts({ argv: [], env }, { ...deps, powershell: () => ({ stdout: '0\r\n' }) }).mediaStationRunning(), false);
+  assert.equal(entryRefusal(readFacts({ argv: [], env }, { ...deps, runnerRefusal: () => null, lockHolder: () => null, powershell: () => ({ stdout: '0' }), profileHeld: () => false })), null);
+  assert.equal(typeof readFacts({ argv: [], env: {} }).profileExists, 'function');
+});
 // ── R6-K8, K9: a page that is not the expected screen ───────────────────────
 
 test('R6-K8 (DW-528): the profile gate on a step that is not the profile step is error unexpected-screen with the name of the screen, never captured', async () => {
@@ -493,6 +526,34 @@ test('R6-K10: a page with no load event and a changing page: the file holds the 
   }
 });
 
+test('R6-K1: the first read comes after Page.loadEventFired (a page that loads late is not read as its shell)', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.loadDelayMs = 150;
+    server.state.htmlFor = (url) => (server.state.loadSent ? healthyHtml(url) : '<html><body></body></html>');
+    const { code, result } = await go({ plan: probeSteps('browse.html') });
+    assert.equal(code, 0);
+    assert.equal(server.state.served[0], fixture('browse.html'), 'the first read is the loaded page');
+    assert.equal(readFileSync(join(result.dumpDir, 'browse.html'), 'utf8'), fixture('browse.html'));
+    assert.equal(result.screens[0].settled, true);
+    // Negative: with no load event the wait ends at the time of the screen and the shell is what was read.
+    server.state.sendLoad = false;
+    server.state.served.length = 0;
+    const early = await go({ plan: probeSteps('browse.html'), limits: { ...LIMITS, screen: 150 }, now: () => new Date(Date.UTC(2026, 11, 22, 2, 0, 1)) });
+    assert.equal(early.result.reason, 'unexpected-page');
+    assert.equal(server.state.served[0], '<html><body></body></html>');
+  });
+});
+
+test('R4-K12: the detail of an error has no address and no local path, also when the drive letter ends a word (https:/)', async () => {
+  await withRun(async ({ go }) => {
+    const open = async () => {
+      throw new Error('failed https://www.netflix.com/browse?x=1 at C:\\Users\\someone\\copy and D:/x/y');
+    };
+    const { result } = await go({ open });
+    assert.equal(result.reason, 'open-failed');
+    assert.equal(result.detail, 'failed <url> at <path> and <path>');
+  });
+});
 // ── R6-K11, R4-K12: a violation and an exception ────────────────────────────
 
 test('R6-K11: a main frame that goes to /watch is error left-allowed-paths, code 1; the client ends, close() runs, the tree is killed once', async () => {
@@ -506,8 +567,18 @@ test('R6-K11: a main frame that goes to /watch is error left-allowed-paths, code
     assert.deepEqual(readdirNames(tempRoot), []);
     assert.equal(server.navigations().length, 1);
     assert.deepEqual(rawOf(result), []);
-    // Negative: the detail names no address.
-    assert.ok(!/watch\/1|https?:/.test(result.detail ?? ''), result.detail);
+    // The detail names the path and no origin.
+    assert.match(result.detail, /allowed paths: \/watch\/1$/);
+    assert.ok(!/netflix|https?:/i.test(result.detail), result.detail);
+  });
+});
+
+test('R6-K11: the detail of a page that left its paths has no query, and a long number in the path is <id> (negative: the other parts stay)', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.frameUrl = () => 'https://www.netflix.com/signup/1234567?email=a%40b.c#x';
+    const { result } = await go();
+    assert.equal(result.reason, 'left-allowed-paths');
+    assert.equal(result.detail, 'the page left its allowed paths: /signup/<id>');
   });
 });
 
@@ -639,7 +710,7 @@ test('R6-K14: the sanitizer of the repo takes script and noscript out of a raw d
 
 // ── R4-K15: the guard of the source ─────────────────────────────────────────
 
-const FORBIDDEN = ['--kiosk', '--mute-audio', '--remote-debugging-port', '--user-data-dir', '--disable-features', '--no-first-run', 'WebSocket', 'new Cdp', 'Cdp.open', 'spawn(', 'Runtime.', 'Input.'];
+const FORBIDDEN = ['--kiosk', '--mute-audio', '--remote-debugging-port', '--user-data-dir', '--disable-features', '--no-first-run', 'WebSocket', 'new Cdp', 'Cdp.open', 'spawn(', 'Runtime.', 'Input.', 'child_process', 'execFile', 'spawnSync', 'fetch('];
 
 // The text without comments: a string with `//` in it is not met in this file, so the plain pattern is enough.
 const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/.*$/gm, '$1');
@@ -655,7 +726,7 @@ function sourceViolations(text) {
 test('R4-K15: the source has no flag of Edge, no client of its own, no process start, no Runtime and no Input; a copy with one of them is caught', () => {
   const text = readFileSync(join(TOOLS, 'drift-probe-capture.mjs'), 'utf8');
   assert.deepEqual(sourceViolations(text), []);
-  for (const addition of ["const flag = '--kiosk';", 'const socket = new WebSocket(url);', 'const cdp = new Cdp(ws);', 'await Cdp.open(url);', "const c = spawn('x');", "await cdp.send('Input.dispatchMouseEvent');", "await cdp.send('Runtime.evaluate');", "const f = '--remote-debugging-port=9222';"]) {
+  for (const addition of ["const flag = '--kiosk';", 'const socket = new WebSocket(url);', 'const cdp = new Cdp(ws);', 'await Cdp.open(url);', "const c = spawn('x');", "await cdp.send('Input.dispatchMouseEvent');", "await cdp.send('Runtime.evaluate');", "const f = '--remote-debugging-port=9222';", "import { execFileSync } from 'node:child_process';", "await fetch('http://127.0.0.1:9222/json');"]) {
     assert.notDeepEqual(sourceViolations(`${text}\n${addition}\n`), [], addition);
   }
   // A comment may name them.

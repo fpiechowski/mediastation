@@ -32,6 +32,9 @@ export interface EntryFacts {
   profileHeld?: Fact<boolean | undefined>;
 }
 
+/** The facts of the entry refusals on this machine, each read when `entryRefusal` asks for it. `deps` replaces some checks (a seam for the tests). */
+export function readFacts(context: { argv: readonly string[]; env: Record<string, string | undefined> }, deps?: Record<string, unknown>): EntryFacts;
+
 /** The refusal before the start (the first rule that hits wins), or null. */
 export function entryRefusal(facts: EntryFacts): { reason: 'not-under-runner' | 'lock' | 'busy' | 'no-profile'; detail: string } | null;
 
