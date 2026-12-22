@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-152"
 remote: "nimbalyst://MED-152"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dowód pozycji nazywa limit wywołania
@@ -95,3 +95,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) `dotnet build MediaS
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
 - Decision: kryteria REQ-01 i REQ-06 wymieniają przypadki z nazwy, bez stałej liczby przypadków self-testu (2026-12-22 (auto)).
 - Decision: kryteria w formie Given/When/Then, jak backlog-36 do backlog-38; ostrzeżenia `spec_lint.py` (EARS `shall`, długość zdania) są doradcze i zostają (2026-12-22 (auto)).
+- 2026-12-22 (auto): zmergowany razem z backlog-39, 40, 42 i 44 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `33361e58`.

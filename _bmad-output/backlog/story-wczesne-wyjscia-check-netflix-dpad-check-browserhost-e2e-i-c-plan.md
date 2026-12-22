@@ -3,7 +3,7 @@ title: 'Wczesne wyjścia check-netflix-dpad, check-browserhost-e2e i check-nativ
 type: bugfix
 ticket: '42'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned

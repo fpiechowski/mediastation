@@ -3,7 +3,7 @@ title: 'backlog-44: test ForeignDocument_without_hello_close_from_the_menu czeka
 type: bugfix
 ticket: 44
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
@@ -86,8 +86,8 @@ deferred:
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu pliku wpis `### DW-541: ...` dla czterech testów `BrowserHostTests.DocumentReload` z tym samym wzorcem (pola jak w innych wpisach: `origin`, `location`, `source_spec` = ten plan, `severity: medium`, `evidence`, `reason`, `owner: backlog`, `status: open`); dodaj ten placeholder do frontmatter `deferred` planu -- BUG-04.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar po zmianie, `## Implementation Notes`) -- `dotnet build` raz, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU dla testu docelowego oraz 20 biegów lokalnie dla testu rodzeństwa; wszystkie zielone -- BUG-01.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pełny test, `## Implementation Notes`) -- pełny `dotnet test --filter "Category!=Desktop"` raz; zapisz `passed/failed` i każdy czerwony test -- BUG-05 (pre-check).
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (bramka, `## Auto Run Result`) -- bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` raz, w tle, limit co najmniej 45 min; `GATE PASS` -- BUG-05.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-520, :5552) -- zmień `status: open` na `status: done 2026-12-22` i dodaj linię `Update <data> (auto), Dev (backlog-44), ran on <maszyna>: ...` z potwierdzoną przyczyną (wyścig terminu `SendAndAwaitHelloAsync` z obsługą odpowiedzi `Page.navigate`), poprawką, wynikiem pętli, dowodem BUG-02 i odnośnikiem do `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr.md` (backlog-44, MED-157) -- BUG-06.
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (bramka, `## Auto Run Result`) -- bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` raz, w tle, limit co najmniej 45 min; `GATE PASS` -- BUG-05.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-520, :5552) -- zmień `status: open` na `status: done 2026-12-22` i dodaj linię `Update <data> (auto), Dev (backlog-44), ran on <maszyna>: ...` z potwierdzoną przyczyną (wyścig terminu `SendAndAwaitHelloAsync` z obsługą odpowiedzi `Page.navigate`), poprawką, wynikiem pętli, dowodem BUG-02 i odnośnikiem do `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr.md` (backlog-44, MED-157) -- BUG-06.
 - [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (kontrola BUG-03, `## Implementation Notes`) -- `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src` daje pusty wynik; zapisz go -- BUG-03.
 
 **Acceptance Criteria:**
@@ -243,3 +243,5 @@ Dev stage (bmad-build-auto, route `full`), 2026-12-22, ran on ALDER (`B760 Pro R
 - Live checks: not-applicable, `live checks off`.
 
 **Residual risks.** The gate `tools/run-gates.ps1 -Ref backlog-44` did not run (task 9 stays `[ ]`); DW-520 closes (task 10 stays `[ ]`) after `GATE PASS`. The race did not show in 40 baseline runs, so the proof of the fix is the BUG-02 run and the code reading, not a before/after change of a failure rate. Four `DocumentReload` tests keep the same race until `DW-541` is built.
+
+**Gate (Backlog lead, 2026-12-22 (auto)).** The gate ran once for backlog-39, 40, 42 and 44 together on `integration/backlog-40-39-42-44` (`tools/run-gates.ps1 -Ref backlog-integration`, ran on ALDER): `GATE PASS` (RUNNER node 307, selftest 5348, check 1848, CHECKS failed=0, MAP gap=0). Merged into `master` as `33361e58`; the merge of this branch inside is `e0d3af8c`. DW-520 is `done 2026-12-22`; `DW-541` numbered (`98ee7a80`).

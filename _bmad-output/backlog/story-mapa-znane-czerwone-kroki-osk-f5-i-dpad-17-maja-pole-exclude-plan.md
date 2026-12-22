@@ -3,7 +3,7 @@ title: 'Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwa
 type: chore
 ticket: '40'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned

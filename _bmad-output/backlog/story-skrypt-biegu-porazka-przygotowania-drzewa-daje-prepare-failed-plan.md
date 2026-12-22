@@ -3,7 +3,7 @@ title: 'Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dow
 type: feature
 ticket: '39'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '371cdfa3a143f5f3fd705ca58960481f7a914775'
 route: full
 route_source: pinned
