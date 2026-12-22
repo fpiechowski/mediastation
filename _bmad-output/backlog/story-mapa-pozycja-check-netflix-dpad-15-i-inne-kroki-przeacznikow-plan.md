@@ -3,21 +3,31 @@ title: 'Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników maj�
 type: bugfix
 ticket: '41'
 created: '2026-12-22'
-status: in-progress
+status: in-review
 baseline_revision: '174821ef6dae1887238a2ad7981c5cf8a71ef0a5'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - tools/coverage-map.schema.md
 warnings: []
-deferred: []
----
+deferred:
+  - summary: >-
+      DW-NEW-backlog-41-1: brak testu planu biegu na mapie repo (`tools/live-run.ps1 -ShowPlan`) w bramce.
+    evidence: |-
+      Żaden krok bramki ani test xUnit nie buduje planu z mapy repo; self-testy `tools/live-run.ps1` używają fałszywej mapy. Późniejsza zmiana mapy może dać `bad-run` albo powtórzony tekst wywołania, który pokaże dopiero pierwszy żywy bieg.
+    location: >-
+      tools/live-run/plan.ps1, tools/live-run.ps1 (-ShowPlan), tools/run-gates.ps1
+    severity: medium---
 
 <intent-contract>
 
@@ -118,18 +128,56 @@ Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
 
 ## Implementation Notes
 
-- Machine: ALDER (`COMPUTERNAME` ALDER, board `B760 Pro RS/D4`, model `B760 Pro RS/D4`; 2026-12-22). Base `174821ef6dae1887238a2ad7981c5cf8a71ef0a5` is an ancestor of HEAD (`git merge-base --is-ancestor`, exit 0).
-- `tools/test-coverage-map.ps1`: table `$switchStepRules` (rows: check, full switch name, kind `needs`/`forbids`/`lists`, steps, names), function `Get-SwitchRunProblem` (first broken rule of the table, as one text), call in the `run` loop for the text and for each element of a list, after the rule of the prefix and the OSK rule (one cause, one line), skipped for an item with `needsPerson: true`. Sentence in `.DESCRIPTION`. Rows follow the table "Tabela przełączników (REQ-02)" of this plan; `-Restore` forbids the `s10-*` steps and needs the `restore-*` steps; `-CrashRecovery` needs `K`, `D`, `T` and is forbidden for `start`, `home`, `moonlight`, `web`, `end`.
-- Self-test: 23 cases `switch-*` (`Kind = 'copy'`), one for each row of the I/O matrix REQ-04 and extra negative cases (prefix and case of a switch, colon form, list with a space after the comma, a list in which each element selects, other check in `run` has one line, `-Targets` with another case of letters is red).
-- `tools/coverage-map.json`: only `run` of `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (one line; file stays CRLF, no BOM, ASCII). No `excluded` field changed, no other item changed.
-- `tools/coverage-map.schema.md`: switch rule and the three texts of its line added to the `run` row.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-505 `status: done 2026-12-22` and an `Update` line with the decision for step 15 and the guard (REQ-06). No new DW entry so far.
-- Review of the table against the checks (REQ-02/REQ-03): the only wrong item is `check-netflix-dpad#15`; every other item of the six switches selects its step.
-- Tracer (command 1 of `## Verification`, before the change of the map): the old map of `174821ef` gives `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts` (exit 1, `MAPTEST FAIL: 59 problems`: 58 lines `no inventory for runner` and that one line; no line `syntax error`, `does not parse` or `not readable JSON`). The script of `174821ef` on the same map gives 58 problems and no line for `#15` (`%TEMP%\mediastation-briefs\backlog-41-baseline-tools\out.log`). Log: `%TEMP%\mediastation-briefs\backlog-41-dev-oldmap.log`.
+- Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`; 2026-12-22). Baza `174821ef6dae1887238a2ad7981c5cf8a71ef0a5` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0).
+- `tools/test-coverage-map.ps1`: tabela `$switchStepRules` (wiersze: check, pełna nazwa przełącznika, rodzaj `needs`/`forbids`/`lists`, kroki, nazwy), funkcja `Get-SwitchRunProblem` (pierwsza złamana reguła tabeli jako jeden tekst), wywołanie w pętli `run` dla tekstu i dla każdego elementu listy, po regule prefiksu i regule OSK (jedna przyczyna, jedna linia), pominięte dla pozycji z `needsPerson: true`. Zdanie w `.DESCRIPTION`. Wiersze według tabeli „Tabela przełączników (REQ-02)” tego planu: `-Restore` wymaga kroków `restore-*` i zabrania kroków `s10-*`; `-CrashRecovery` wymaga `K`, `D`, `T` i jest zabroniony dla `start`, `home`, `moonlight`, `web`, `end`.
+- Po przeglądzie dodane (patche, patrz `## Review Triage Log`): wiersze `check-supervise -Netflix` (kroki 12, 14) i `check-update -GitHub` (krok G); funkcja `Get-SwitchRuleTableProblems` (każdy przełącznik jest parametrem swojego checku wg AST, każdy krok ma pozycję w mapie, liczba nazw zgadza się z liczbą kroków) i dwa przypadki `switch-rule-table` oraz `switch-rule-table-typo-is-red`; zdanie, że strażnik nie sprawdza unikalności prefiksu; przypadki list dopasowane do parsera biegu (`switch-s10-targets-list-is-read`).
+- Self-test: 27 przypadków `switch-*` (`Kind = 'copy'` albo `'inline'`): po jednym na wiersz macierzy REQ-04 i dodatkowe przypadki negatywne (prefiks i wielkość liter przełącznika, lista z drugim wywołaniem, inny check w `run` daje jedną linię, `-Targets` z inną wielkością liter jest czerwony, `check-supervise`, `check-update`, tabela i jej literówki).
+- `tools/coverage-map.json`: tylko `run` pozycji `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (jedna linia; plik zostaje CRLF, bez BOM, ASCII). Żadne pole `excluded` ani inna pozycja się nie zmieniły.
+- `tools/coverage-map.schema.md`: reguła przełączników i trzy teksty jej linii w wierszu `run`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-505 `status: done 2026-12-22` i linia `Update` z decyzją dla kroku 15 i strażnikiem (REQ-06). Nowy wpis `DW-NEW-backlog-41-1` (brak testu planu biegu na mapie repo w bramce).
+- Przegląd tabeli względem checków (REQ-02, REQ-03): jedyna zła pozycja to `check-netflix-dpad#15`; każda inna pozycja sześciu przełączników AD-22 oraz `-Netflix` i `-GitHub` wybiera swój krok.
+- Parser wywołania biegu (`tools/live-run/plan.ps1`, `ConvertTo-LiveRunInvocation`) przyjmuje tylko stałe argumenty: lista po przecinku i zmienna (`-X:$true`) w `run` dają `bad-run`. W mapie wartość `-Targets` albo `-Phases` to więc jedna nazwa. Strażnik czyta też listę po przecinku i jej nie ocenia.
+- Tracer (polecenie 1 z `## Verification`, przed zmianą mapy): stara mapa z `174821ef` daje `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts` (kod 1, `MAPTEST FAIL: 59 problems`: 58 linii `no inventory for runner` i ta jedna linia; brak linii `syntax error`, `does not parse`, `not readable JSON`). Skrypt z `174821ef` na tej samej mapie daje 58 problemów i żadnej linii dla `#15` (`%TEMP%\mediastation-briefs\backlog-41-baseline-tools\out.log`). Log: `%TEMP%\mediastation-briefs\backlog-41-dev-oldmap.log`.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 29 findings — high 0, medium 6, low 12, false 11, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (blind 1) krok 15 bez `-IntroEpisodeId` może dać `fail` — `Get-DpadStepVerdictReason` (`tools/check-netflix-dpad/verdict.ps1:168-175`): z `-EpisodePrompts` luka treści daje `no-content` (NOT-APPLICABLE), a nie `fail`; `fail` daje tylko prawdziwa luka, która nie jest w liście `no-content`.
+  - `[false]` `[reject]` (blind 2) dpad biegnie dwa razy, brak zapisu kompromisu — Design Notes „Osobne wywołanie dla kroku 15 (2026-12-22 (auto))” zapisuje decyzję, odrzucony wariant i koszt (drugi bieg dpad).
+  - `[medium]` `[patch]` (blind 3) tabela może się rozjechać z checkami (nikt nie sprawdza przełącznika ani kroków) — literówka w tabeli po cichu wyłącza strażnika dla kroku. Poprawka: `Get-SwitchRuleTableProblems` i przypadki `switch-rule-table`, `switch-rule-table-typo-is-red`.
+  - `[low]` `[reject]` (blind 4) przełącznik z wartością fałsz (`-X:$false`) liczy się jako obecny — parser planu biegu odrzuca `$false` jako `bad-run` (argument nie jest stałą), a `-X:0` nikt nie wpisze do mapy; poprawka dodałaby gałąź do funkcji bez realnego przypadku.
+  - `[low]` `[patch]` (blind 5) prefiks niejednoznaczny: PowerShell go odrzuca, strażnik przyjmuje — poprawka: zdanie w `.DESCRIPTION` i w schemacie, że strażnik nie sprawdza unikalności prefiksu i czyta tylko nazwę (zastosowana).
+  - `[low]` `[reject]` (blind 6) reguła `lists` może odrzucić poprawne wartości (`all`, symbol zastępczy, zmienna) — parser planu biegu przyjmuje tylko stałe; błąd dałby fałszywą czerwień tylko dla formy, której mapa nie może mieć; `requirements` i `isolation` poza `-Phases` są w teście `switch-browserhost-steps-without-phase-name`.
+  - `[low]` `[reject]` (blind 7) luki tabeli i nierówne testy (`K`, `D`, `T` ze stand-in, `-Restore` z `-SkipShellTopPass`, brak testu `run element` dla `forbids` i `lists`) — plan (REQ-02) nie każe reguł dla tych par; tekst `run element <n>` jest jedną linią kodu wspólną dla trzech rodzajów i ma test dla `needs`; tabela dostała test spójności (blind 3).
+  - `[low]` `[patch]` (blind 8) `$Matches` zależne od kolejności i zbędne puste linie — usunięte dwie puste linie, dopisany komentarz przy `$switchStep`.
+  - `[low]` `[reject]` (blind 9) długi akapit w schemacie, tekst AD-22 nie zmieniony — schemat ma jeden wiersz `run` z regułami OSK i listy w tym samym stylu; tekst AD-22 jest poza ticketem (Boundaries): trafia do `Open` uchwytu.
+  - `[false]` `[reject]` (blind 10) wpis DW zamknięty z małym dowodem, plik ticketu poza diffem — wpis cytuje ticket i strażnika, dowody (kody, logi) są w `## Implementation Notes` i `## Verification`; plik ticketu zostaje bez zmian z zasady („Never write to a ticket file”).
+  - `[low]` `[reject]` (edge 1) `-Restore:0` i `-X:$false` liczą się jako obecne — jak blind 4.
+  - `[low]` `[patch]` (edge 2) prefiks niejednoznaczny (`-Moonlight` w `check-audio-tiles`) — jak blind 5.
+  - `[false]` `[reject]` (edge 3) wartość listy jako `@('edge','chrome')` albo zmienna daje fałszywe „does not name” — parser planu biegu odrzuca taką wartość jako `bad-run` (`plan.ps1:57`), więc `run` jest zły z innej przyczyny, którą pokazuje `-ShowPlan`.
+  - `[medium]` `[patch]` (edge 4) `check-supervise -Netflix` (kroki 12, 14) i `check-update -GitHub` (krok G) też dają `not-selected`, a tabela ich nie ma — mapa ma dziś te przełączniki w każdym `run`; usunięcie jednego dałoby `fail not-selected` bez linii strażnika (REQ-03 obejmuje każdy krok, nie tylko sześć z listy AD-22). Poprawka: dwa wiersze tabeli i przypadki `switch-supervise-without-netflix`, `switch-update-without-github`.
+  - `[medium]` `[patch]` (edge 5) wiersz tabeli ze krokiem, który zniknął z `$Steps` checku, nie daje błędu — jak blind 3.
+  - `[low]` `[patch]` (edge 6, claim) wpis DW-505 twierdzi, że przejrzano „pozostałe przełączniki”, a strażnik nie miał dwóch checków — po patchu edge 4 tabela ma wszystkie checki z `not-selected` od przełącznika; zdanie w DW-505 wymienia `-Netflix` i `-GitHub`.
+  - `[low]` `[patch]` (edge 7, claim) schemat pisze „as PowerShell binds it”, a kod nie zna niejednoznaczności i pierwszeństwa nazwy dokładnej — jak blind 5 (zdanie w schemacie).
+  - `[medium]` `[patch]` (verification-gap 1) wiersze tabeli nie są związane z mapą ani ze sobą (literówka w kroku, brak nazwy w `Names`) — jak blind 3; przypadek `switch-rule-table` sprawdza pozycję mapy, parametr (AST) i liczbę nazw, a `switch-rule-table-typo-is-red` pokazuje, że widzi cztery rodzaje literówek.
+  - `[medium]` `[defer]` (verification-gap 2) REQ-05 (`tools/live-run.ps1 -ShowPlan` na mapie repo, `bad=0`, bez powtórzonego tekstu) nie ma automatycznego testu w bramce — luka istniała przed zmianą (żaden krok nie buduje planu z mapy repo); zmiana tylko dodaje wywołanie. Wpis `DW-NEW-backlog-41-1`. Poprawka wymaga `tools/live-run*` albo nowego kroku bramki, poza zakresem ticketu.
+  - `[low]` `[reject]` (verification-gap 3, other) `-EpisodePrompts:$false` liczy się jako obecny — jak blind 4.
+  - `[low]` `[reject]` (verification-gap 4, other) lista wartości bez przecinka (`-Targets edge chrome`) czytana jako jedna nazwa — PowerShell zwiąże `chrome` z innym parametrem pozycyjnym, a nie z `-Targets`; czerwień jest więc poprawna albo dotyczy formy, której nikt nie wpisze.
+  - `[false]` `[reject]` (intent 1) odczyt „poprawka na poziomie planu biegu” (REQ-05) nie ma testu — poziom planu biegu jest poza ticketem (`tools/live-run*`); wynik `-ShowPlan` jest w `## Verification`; automatyczny test w bramce idzie do `DW-NEW-backlog-41-1` (jak verification-gap 2).
+  - `[medium]` `[patch]` (intent 2) tabela jest ręczną kopią semantyki checków, bez porównania z nimi — jak blind 3 (porównanie z AST i mapą).
+  - `[false]` `[reject]` (intent 3) tabela REQ-02 jest poza diffem — REQ-02 każe ją w planie („plan ma tabelę”); jest w sekcji „Tabela przełączników (REQ-02)”.
+  - `[false]` `[reject]` (intent 4) brak dowodu, że inne pozycje sprawdzono z prawdziwym zachowaniem checków — tabela REQ-02 ma odnośniki do wierszy kodu checków (`check-home-s10.ps1:114-116`, `:763`, `check-audio-tiles.ps1:469`...), a po patchu edge 4 także `check-supervise` i `check-update`.
+  - `[false]` `[reject]` (intent 5) nazwa `-SkipShellTop` z ticketu a `-SkipShellTopPass` w kodzie, dodane `-Restore` i `-CrashRecovery` — to prawdziwa nazwa parametru (`check-home-s10.ps1:114`), a tryby dają ten sam fałszywy `fail not-selected` (Design Notes „Zakres strażnika”); tekst AD-22 ma tu błąd, który idzie do `Open`.
+  - `[false]` `[reject]` (intent 6) krok 15 wybrany wariantem (1) bez dowodu `no-content` — dowód to `verdict.ps1:168-175` (jak blind 1) i przypadek `dpad-step-15-*` w self-teście `live-run.ps1`.
+  - `[false]` `[reject]` (intent 7) brak okablowania bramki i dowodu „czerwień na starej mapie” w diffie — krok `coverage-map` bramki biegnie `tools/test-coverage-map.ps1` (`tools/run-gates.ps1:201`); czerwień na starej mapie jest w `## Implementation Notes` i w poleceniu 1 z `## Verification`.
+  - `[false]` `[reject]` (intent 8) strażnik idzie poza „krok bez swojego przełącznika” (rodzaje `forbids` i `lists`) — REQ-04 mówi o przełącznikach AD-22, które usuwają krok albo wybierają części (AD-22: „Tryb to także przełącznik”); Design Notes „Zakres strażnika” to zapisują.
+- patche zastosowane: tabela spójności (`Get-SwitchRuleTableProblems`, 2 przypadki); wiersze `check-supervise` i `check-update` (2 przypadki); zdanie o unikalności prefiksu w `.DESCRIPTION` i schemacie; dwie puste linie usunięte; zdanie o parserze biegu (komentarz przy tabeli) i dopasowane przypadki list; zdanie w DW-505.
+- defer: `DW-NEW-backlog-41-1` (medium).
+- do `Open` uchwytu (poza zakresem): tekst AD-22 (`-SkipShellTop` → `-SkipShellTopPass`; strażnik w Binds; kolumna `-Restore`, `-CrashRecovery`, `-Netflix`, `-GitHub`) — właściciel: Winston (`bmad-agent-architect`) przez Initiative Lead.
 
 ## Design Notes
 
