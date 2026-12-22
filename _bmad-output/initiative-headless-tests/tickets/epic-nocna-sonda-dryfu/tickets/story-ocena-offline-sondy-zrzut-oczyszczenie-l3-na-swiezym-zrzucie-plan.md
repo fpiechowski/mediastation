@@ -3,7 +3,7 @@ title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygn
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: in-review
+status: blocked
 baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
 route: full
 route_source: pinned
@@ -12,11 +12,13 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
 deferred: []
+blocked_at: "2026-12-22"
+blocked_reason: "gate red: dotnet-test TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit (took 3.1 s and 3.5 s, limit 2 s) on both runs; no .NET code changed by this ticket; DW-NEW-7.1-1"
 ---
 
 Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Worktree `C:\Users\fpiec\mediastation_worktrees\crystal-tide`, gałąź `ticket/7.1-ocena-offline-sondy-zrzut-oczyszczenie-l3-na`, baza `6c1f6e03` (master po epice 6). Ticket `epic-nocna-sonda-dryfu/7.1` (`tickets.py find 7.1`), tracker MED-136. Architektura: AD-23 („Ocena offline”, „Wynik”, linie 1353-1362), AD-19 („Świeży zrzut”, linia 1105), AD-21 (worktree biegu).
@@ -199,8 +201,36 @@ node tools/drift-probe-assess.mjs --dump <dir> --work <dir> --repo <dir> --brows
 **Live (not-applicable: live checks off):**
 - Ocena prawdziwego zrzutu z konta Netflix (część żywa sondy: przechwycenie 7.5, pozycja skryptu biegu 7.7, `tools/live-run.ps1`) -- `not-applicable`, powód `live checks off`.
 
+**Record of the dev stage (ALDER, 2026-12-22; dzienniki w `%TEMP%\mediastation-briefs\`):**
+- `node --test tools/drift-probe-assess.test.mjs`, bieg 1 (commit `4e04c78f`): exit 1; 26 z 27 zielonych, 1 czerwony (`a renamed selector that the driver reads gives drift ...`: asercja, że czerwieni nie ma na `profiles.html`, była za ostra; poprawiona w teście). Dziennik `7.1-dev-test-1.log`.
+- ten sam, bieg 2 (po poprawce `decide` dla L3, który nie biegł): exit 0; 27/27, 0 skip. `7.1-dev-test-2.log`.
+- `node --test tools/l3-mutation.test.mjs tools/l3-fixture-cases.test.mjs` (commit `4e04c78f`): exit 0; 19/19. `7.1-dev-test-3.log`. Pliki nie zmienione.
+- `node --test tools/drift-probe-assess.test.mjs`, bieg 4 (po łatach przeglądu, commit `4f920d58`): exit 0; 44/44, 0 skip, 221 s. `7.1-dev-test-4.log`.
+- `git status --porcelain -uall` po testach: tylko pliki ticketu (`tools/drift-probe-assess.mjs`, `tools/drift-probe-assess.test.mjs`, plan, `deferred-work.md`); nic w `web/page/drivers/netflix/fixtures/`. Test sam pilnuje tego po każdym przypadku CLI (e).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 7.1`, bieg 1 (commit `4f920d58`; czekał 30 min na mutex `Local\MediaStation.Gate`): ostatnia linia `GATE FAIL`, exit 1. `DOTNET passed=6440 failed=1 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3812 failed=1`, `vitest passed=2476 failed=0`, `vitest-edge passed=112 failed=0`, `node passed=219 failed=0`, `selftest passed=5334 failed=0`, `check passed=1836 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`. Czerwony krok: `dotnet-test`, jedyny test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 00:00:03.1282565` przy limicie 2 s). Krok `selftests` zielony, 1250 s (limit 25 min). Dziennik `7.1-dev-gate.log`.
+- Wpis `DW-NEW-7.1-1` (commit `a22b36f5`) z krokiem, linią logu i przyczyną (limit zegara ściennego pod obciążeniem), potem drugi bieg bramki na tym samym kodzie: `GATE FAIL`, exit 1; ten sam jedyny czerwony test (`took 00:00:03.5187429`), reszta jak wyżej (`DOTNET passed=6440 failed=1`, `RUNNER node passed=219 failed=0`, `MAP ... gap=0`), `selftests` 1255 s. Dziennik `7.1-dev-gate-2.log`. Czerwień wróciła, więc wg briefu jest uznana za czerwień ticketu.
+- Kod .NET w tej gałęzi nie jest zmieniony: `git diff 6c1f6e03 HEAD --stat` obejmuje `tools/` i pliki planu i `deferred-work.md`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: blocked
 
-Etap plan (bmad-build-auto, `7.1 full. Halt after planning.`), ALDER, 2026-12-22, baza `6c1f6e03a5215fa2dbf152c9a0e61be9b923313f`. Trasa `full` (pinned), ryzyko `high` (z ticketu). Zmiana `web/page/edge/harness.ts` nie jest potrzebna (Design Notes). Etap planu nie uruchomił testów ani bramki: w worktree nie ma `web/node_modules`. Jedyna próba to idempotencja sanitizera na 5 fixture'ach `probe: true` (wynik w `%TEMP%`, poza repo).
+Blocking condition: bramka `tools/run-gates.ps1 -Ref 7.1` czerwona dwa razy na tym samym kodzie: jedyny czerwony test to `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (asercja `watch.Elapsed < 2 s`, `took 00:00:03.1282565` i `took 00:00:03.5187429`). Gałąź nie zmienia kodu .NET. Wpis `DW-NEW-7.1-1` (niski) zapisany przed drugim biegiem; czerwień wróciła, więc wg briefu jest uznana za czerwień ticketu, a decyzja jest Ticket Leada.
+
+Etap dev (bmad-build-auto, `7.1 full`), ALDER (płyta `B760 Pro RS/D4`), 2026-12-22, baza `6c1f6e03a5215fa2dbf152c9a0e61be9b923313f`. Poprzedni blok etapu plan (`ready-for-dev`) jest zastąpiony tym wynikiem.
+
+**Zmiana.** Nowe narzędzie `tools/drift-probe-assess.mjs`: oczyszcza pliki `probe: true` sanitizerem repo do katalogu roboczego, uruchamia L3 Netflixa na headless Edge z `MS_FIXTURE_DIR`, liczy przypadki na plik z raportu JSON Vitest, porównuje `KEPT_UIA` fixture'u repo z surowym zrzutem i wypisuje jeden obiekt JSON (`pass`/`drift`/`error`, kod 0/1/2). Reguła wyniku w czystej funkcji `decide`, klasyfikacja czerwieni w `classifyL3`.
+
+**Pliki.**
+- `tools/drift-probe-assess.mjs` — narzędzie (nowe).
+- `tools/drift-probe-assess.test.mjs` — 44 testy `node --test` (nowe): reguła wyniku z parami ujemnymi, `missingKeptUia`, CLI bez Edge, stub repo dla każdego powodu `error`, integracja na headless Edge (kopie 5 fixture'ów → `pass`; `nav-home` zmieniony → `drift` z `l3-red` i `kept-uia-missing`; `nav-latest` usunięty → `drift` bez `l3-red`; część plików; limit czasu), `git status` i bajty fixture'ów bez zmian po każdym przypadku.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — wpis `DW-NEW-7.1-1`.
+- Ten plan (Implementation Notes z czasami, Triage Log, Verification).
+
+**Przegląd (thorough, 4 soczewki).** 31 wpisów: high 0, medium 6, low 11, false 14. Patche (6 grup po zgrupowaniu): drzewo procesów zabijane przy limicie (medium), testy każdej ścieżki `error` i `classifyL3` (medium), JSDoc, `checkWork` (junction, `..x`), warunki L3 przed pierwszym zapisem, nagłówek o zapisach (low). Odrzucone: `detail` a treść zrzutu (low), awaria `out` na stdout (low), brak świeżości zrzutu, `pass` przy `--browse-captured no` z kompletem plików, walidacja `screens.json` (pilnuje jej test repo), 8 odchyleń intent-alignment (zgodne z kontraktem planu). Deferred: brak (jedyny wpis DW jest `low`, spoza listy `deferred`).
+
+**Weryfikacja.** `node --test tools/drift-probe-assess.test.mjs`: 44/44, exit 0 (221 s). Sąsiednie narzędzia: 19/19. Bramka: `GATE FAIL` dwa razy, tylko `dotnet-test`; `selftests` zielone (1250 i 1255 s przy limicie 25 min), `RUNNER node passed=219 failed=0`, `MAP covered=33 live-only=252 gap=0`. Żywe pozycje: `not-applicable`, powód `live checks off`. Szczegóły w `## Verification`.
+
+**Follow-up review recommended: true.** Dwa wpisy `medium` zostały załatane (drzewo procesów, testy). Niezweryfikowane ryzyko: zabijanie drzewa przy limicie 15 min sprawdzono na wnuku `node`, nie na prawdziwym Vitest z Edge; nie ma też żywego biegu (poza ticketem).
+
+**Ryzyka resztkowe.** Czerwony test czasowy `.NET` na ALDER (patrz wyżej); krok `selftests` zajął 1250 s z limitu 1500 s przy obciążonej maszynie (sam plik testu 221 s).
