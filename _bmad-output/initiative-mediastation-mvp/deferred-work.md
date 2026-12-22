@@ -5594,3 +5594,13 @@ evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog
 status: open
+
+### DW-NEW-architecture-after-epic-6-1: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
+origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (`$stepTable`, wiersz `selftests`, `LimitMinutes = 25`, :200; reguła limitu :188-190; `-StepTimeoutMinutes` :125-127, :163)
+source_spec: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-20, „Czas bramki”, punkt „limit `selftests`”)
+severity: medium
+evidence: reguła ticketu backlog-37: limit kroku to ok. 2 razy jego czas na runnerze, co najmniej 5 i najwyżej 30 min (`tools/run-gates.ps1:188-189`). Bieg `ci.yml` 49750872416 na `1b431986` (2026-12-16, `GATE PASS`): krok `selftests` trwał 1055,5 s, czyli 70 % limitu 1500 s (1,42 razy). Po tym commicie self-test skryptu żywego biegu urósł (tickety 6.17 i 6.24; 227 przypadków w planie 6.17, 232 w planie 6.24). Na ALDER krok `selftests` trwał 1214,7 s w 6.17 i 1053,1 s w 6.24. Bieg CI z całą epiką jeszcze nie był (`origin/master` jest 61 commitów za `master`, 2026-12-22).
+reason: wolny runner może zatrzymać zielony krok na limicie i dać `FAIL selftests` z `GATE FAIL` bez regresji. Reguła „ok. 2 razy” (ok. 35 min) nie mieści się w górnej granicy 30 min. Naprawa: najpierw DW-525 (ok. 300 s mniej). Gdy krok dalej trwa na runnerze ponad ok. połowę limitu: `LimitMinutes` kroku `selftests` do 30 min albo podział kroku na dwa (np. self-test skryptu biegu osobno). Limit ponad 30 min wymaga też wyższego `-StepTimeoutMinutes` (najwyżej 60 przy `timeout-minutes: 90`, AD-20). Verify: pierwszy bieg `ci.yml` po pushu `master` daje czas kroku `selftests` i jego stosunek do limitu.
+owner: backlog
+status: open
