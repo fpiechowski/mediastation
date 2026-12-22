@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-155"
 remote: "nimbalyst://MED-155"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Wczesne wyjścia `check-netflix-dpad`, `check-browserhost-e2e` i `check-native-tracer` drukują linie `STEP`

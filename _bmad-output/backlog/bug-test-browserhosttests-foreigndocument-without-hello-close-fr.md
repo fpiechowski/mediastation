@@ -12,7 +12,7 @@ risk: low
 severity: P2
 tracker_id: "MED-157"
 remote: "nimbalyst://MED-157"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Test `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`)

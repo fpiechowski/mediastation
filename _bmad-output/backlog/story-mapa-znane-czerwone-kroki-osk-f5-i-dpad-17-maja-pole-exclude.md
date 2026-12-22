@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-153"
 remote: "nimbalyst://MED-153"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwartym wpisem DW
