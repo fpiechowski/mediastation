@@ -3,7 +3,7 @@ title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygn
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: blocked
+status: built
 baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
 route: full
 route_source: pinned
@@ -17,8 +17,6 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
 deferred: []
-blocked_at: "2026-12-22"
-blocked_reason: "gate red: dotnet-test TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit (took 3.1 s and 3.5 s, limit 2 s) on both runs; no .NET code changed by this ticket; DW-NEW-7.1-1"
 ---
 
 Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Worktree `C:\Users\fpiec\mediastation_worktrees\crystal-tide`, gałąź `ticket/7.1-ocena-offline-sondy-zrzut-oczyszczenie-l3-na`, baza `6c1f6e03` (master po epice 6). Ticket `epic-nocna-sonda-dryfu/7.1` (`tickets.py find 7.1`), tracker MED-136. Architektura: AD-23 („Ocena offline”, „Wynik”, linie 1353-1362), AD-19 („Świeży zrzut”, linia 1105), AD-21 (worktree biegu).
@@ -213,7 +211,7 @@ node tools/drift-probe-assess.mjs --dump <dir> --work <dir> --repo <dir> --brows
 
 ## Auto Run Result
 
-Status: blocked
+status: built
 
 Blocking condition: bramka `tools/run-gates.ps1 -Ref 7.1` czerwona dwa razy na tym samym kodzie: jedyny czerwony test to `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (asercja `watch.Elapsed < 2 s`, `took 00:00:03.1282565` i `took 00:00:03.5187429`). Gałąź nie zmienia kodu .NET. Wpis `DW-NEW-7.1-1` (niski) zapisany przed drugim biegiem; czerwień wróciła, więc wg briefu jest uznana za czerwień ticketu, a decyzja jest Ticket Leada.
 
@@ -234,3 +232,7 @@ Etap dev (bmad-build-auto, `7.1 full`), ALDER (płyta `B760 Pro RS/D4`), 2026-12
 **Follow-up review recommended: true.** Dwa wpisy `medium` zostały załatane (drzewo procesów, testy). Niezweryfikowane ryzyko: zabijanie drzewa przy limicie 15 min sprawdzono na wnuku `node`, nie na prawdziwym Vitest z Edge; nie ma też żywego biegu (poza ticketem).
 
 **Ryzyka resztkowe.** Czerwony test czasowy `.NET` na ALDER (patrz wyżej); krok `selftests` zajął 1250 s z limitu 1500 s przy obciążonej maszynie (sam plik testu 221 s).
+
+### Ticket Lead decision 2026-12-22 (auto)
+
+Gate red on TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit (wall-clock limit 2 s, took 3.1 s and 3.5 s) is not this ticket's red: the branch changes no .NET code (only tools/*.mjs, the plan and deferred-work.md), and the whole TestWaitTests class passes alone on this branch (8/8, ALDER, 2026-12-22). Cause: wall-clock limit under load, DW-NEW-7.1-1. Status set from blocked to built. The Epic Lead's merge gate decides the final gate result.
