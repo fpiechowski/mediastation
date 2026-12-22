@@ -5346,7 +5346,7 @@ owner: backlog-40 (`_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-
 status: done 2026-12-22
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-40 (MED-153), priorytet wysoki (P1), przed `live_run = true`. Ticket dodaje pole `excluded` dla `check-osk-netflix#F5` i `check-netflix-dpad#17` z dwoma nowymi otwartymi wpisami DW (warunki AD-22, DW-522) i zamyka ten wpis. Status bez zmiany: zamknie go backlog-40. Poprzedni właściciel jest w liniach `Update` wyżej.
-Update 2026-12-22 (auto), Dev backlog-40 (MED-153), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty przez ticket backlog-40 (`_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md`). Pozycje `check-osk-netflix#F5` i `check-netflix-dpad#17` w `tools/coverage-map.json` mają pole `excluded`; ich otwarte wpisy to DW-NEW-backlog-40-1 (F5) i DW-NEW-backlog-40-2 (krok 17), warunki AD-22 (DW-522).
+Update 2026-12-22 (auto), Dev backlog-40 (MED-153), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty przez ticket backlog-40 (`_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md`). Pozycje `check-osk-netflix#F5` i `check-netflix-dpad#17` w `tools/coverage-map.json` mają pole `excluded`; ich otwarte wpisy to DW-539 (F5) i DW-540 (krok 17), warunki AD-22 (DW-522).
 
 ### DW-504: `check-browserhost-cdp-reset`: każdy wyjątek `Start-Elevated` to `needs-person`, a kroki 4-6 po odmowie zamykają pozycje `live-only` jako `needs-person`
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5722,7 +5722,7 @@ reason: dwie pętle czekania na ten sam cel rozchodzą się, a poprawka jednej n
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
 
-### DW-NEW-backlog-40-1: Część F5 `check-osk-netflix` daje `FAIL` z projektu (`managed=false`, AD-8), więc pozycja `check-osk-netflix#F5` ma pole `excluded`
+### DW-539: Część F5 `check-osk-netflix` daje `FAIL` z projektu (`managed=false`, AD-8), więc pozycja `check-osk-netflix#F5` ma pole `excluded`
 origin: backlog-40 (MED-153), 2026-12-22 (auto), z DW-503; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-osk-netflix/foreground.ps1:647-661` (dwie gałęzie `FAIL` części F5: z `managed=false` i bez), `:625-631` (brak drugiego okna Notatnika w 8 s) i `:639-646` (drugie okno bez foreground), `tools/coverage-map.json` (pozycja `check-osk-netflix#F5`, pole `excluded`)
 source_spec: `_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md` (REQ-01, REQ-02); AD-8 i AD-22 w `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`
@@ -5732,7 +5732,7 @@ reason: bez pola `excluded` pierwszy żywy bieg z `live_run = true` da fałszywy
 owner: backlog (decyzja architektury albo nowy scenariusz F5)
 status: open
 
-### DW-NEW-backlog-40-2: Krok 17 `check-netflix-dpad` daje `FAIL`, bo po wyczyszczeniu ciasteczek serwis pokazuje bramkę profili, więc pozycja `check-netflix-dpad#17` ma pole `excluded`
+### DW-540: Krok 17 `check-netflix-dpad` daje `FAIL`, bo po wyczyszczeniu ciasteczek serwis pokazuje bramkę profili, więc pozycja `check-netflix-dpad#17` ma pole `excluded`
 origin: backlog-40 (MED-153), 2026-12-22 (auto), z DW-503 i DW-113; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-netflix-dpad/verdict.ps1` (krok 17), `tools/coverage-map.json` (pozycja `check-netflix-dpad#17`, pole `excluded`)
 source_spec: `_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md` (REQ-01, REQ-02); DW-113 (przyczyna po stronie serwisu, `done`); AD-22 w `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`

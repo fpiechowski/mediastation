@@ -17,10 +17,10 @@ context:
   - tools/coverage-map.schema.md
 warnings: []
 deferred:
-  - id: DW-NEW-backlog-40-1
+  - id: DW-539
     severity: medium
     summary: 'Czesc F5 check-osk-netflix daje FAIL z projektu (managed=false, AD-8); pozycja check-osk-netflix#F5 ma pole excluded.'
-  - id: DW-NEW-backlog-40-2
+  - id: DW-540
     severity: medium
     summary: 'Krok 17 check-netflix-dpad daje FAIL, bo serwis pokazuje bramke profili (DW-113); pozycja check-netflix-dpad#17 ma pole excluded.'
 ---
@@ -37,7 +37,7 @@ deferred:
 
 ## Boundaries & Constraints
 
-**Always:** Pole `excluded` tylko na tych dwóch pozycjach, obie `live-only`. Wpis F5 to `DW-NEW-backlog-40-1`, wpis kroku 17 to `DW-NEW-backlog-40-2`: placeholder na początku nagłówka (`### DW-NEW-backlog-40-<k>: <tytuł>`) i w każdym cytacie (pole `excluded`, zamknięcie DW-503, plan). Każdy nowy wpis ma `status: open`, `origin`, `location`, `severity`, `owner` i przyczynę, oraz mówi, co go zamknie i że ticket, który go zamyka, usuwa pole `excluded` w tym samym commicie (AD-22). Mapa zostaje ASCII bez BOM, z obecnymi końcami linii. Commit gałęzi nie ma prawdziwego numeru nowego wpisu.
+**Always:** Pole `excluded` tylko na tych dwóch pozycjach, obie `live-only`. Wpis F5 to `DW-539`, wpis kroku 17 to `DW-540`: placeholder na początku nagłówka (`### DW-NEW-backlog-40-<k>: <tytuł>`) i w każdym cytacie (pole `excluded`, zamknięcie DW-503, plan). Każdy nowy wpis ma `status: open`, `origin`, `location`, `severity`, `owner` i przyczynę, oraz mówi, co go zamknie i że ticket, który go zamyka, usuwa pole `excluded` w tym samym commicie (AD-22). Mapa zostaje ASCII bez BOM, z obecnymi końcami linii. Commit gałęzi nie ma prawdziwego numeru nowego wpisu.
 
 **Never:** Zmiana `tools/live-run.ps1`, `tools/live-run/*`, `tools/MediaStation.Checks.psm1`, checków (`check-osk-netflix`, `check-netflix-dpad`, `check-dpad-verdict`), tekstu AD-8 i AD-22, AGENTS.md. Węższe wykluczenie (podkrok, prefiks problemu: DW-439, DW-453). Przełącznik `live_run` i każdy żywy bieg. Pole `excluded` na innej pozycji. Commit drzewa z numerami z `dw_number.py`. Tickety backlog-41 i backlog-46 też zmieniają mapę: nie ruszaj ich pozycji.
 
@@ -72,14 +72,14 @@ Wiersze REQ-03 i REQ-04 biegną na drzewie roboczym z numerami (`dw_number.py --
 ## Tasks & Acceptance
 
 **Execution:**
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu `### DW-NEW-backlog-40-1: ...` (F5: AD-8, `managed=false` z projektu, ticket 10.10; zamknie go nowy scenariusz F5 albo decyzja architektury) i `### DW-NEW-backlog-40-2: ...` (krok 17: bramka profili po wyczyszczeniu ciasteczek, zachowanie serwisu z DW-113; zamknie go krok 17, który rozpoznaje bramkę profili). Każdy: `origin: backlog-40`, `location`, `severity: medium`, `owner`, przyczyna, `status: open`, zdanie o usunięciu pola `excluded` w commicie, który zamyka wpis. Zamknij DW-503: `status: done 2026-12-22`, linia `Update` z backlog-40 (MED-153) i oboma placeholderami -- REQ-01, REQ-05.
-- [x] `tools/coverage-map.json` -- `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; nic więcej -- REQ-02.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu `### DW-539: ...` (F5: AD-8, `managed=false` z projektu, ticket 10.10; zamknie go nowy scenariusz F5 albo decyzja architektury) i `### DW-540: ...` (krok 17: bramka profili po wyczyszczeniu ciasteczek, zachowanie serwisu z DW-113; zamknie go krok 17, który rozpoznaje bramkę profili). Każdy: `origin: backlog-40`, `location`, `severity: medium`, `owner`, przyczyna, `status: open`, zdanie o usunięciu pola `excluded` w commicie, który zamyka wpis. Zamknij DW-503: `status: done 2026-12-22`, linia `Update` z backlog-40 (MED-153) i oboma placeholderami -- REQ-01, REQ-05.
+- [x] `tools/coverage-map.json` -- `"excluded": "DW-539"` na `check-osk-netflix#F5`, `"excluded": "DW-540"` na `check-netflix-dpad#17`; nic więcej -- REQ-02.
 - [x] commit gałęzi -- oba pliki i plan, po ścieżce, z placeholderami; zapisz SHA -- REQ-01, REQ-02, REQ-05.
 - [x] dowód na drzewie z numerami -- kroki 1-6 z `## Verification` („Dowód z numerami”); wyniki i metoda do planu po przywróceniu plików -- REQ-03, REQ-04.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN ticket dodaje wykluczenia, `deferred-work.md` shall mieć dwa nowe wpisy `status: open` z nagłówkiem `### DW-NEW-backlog-40-<k>: ...`, z `origin`, `location`, `severity`, `owner`, przyczyną i warunkiem zamknięcia.
-- REQ-02: WHEN mapa jest zmieniona, `check-osk-netflix#F5` shall mieć `excluded` = `DW-NEW-backlog-40-1`, a `check-netflix-dpad#17` shall mieć `excluded` = `DW-NEW-backlog-40-2`.
+- REQ-02: WHEN mapa jest zmieniona, `check-osk-netflix#F5` shall mieć `excluded` = `DW-539`, a `check-netflix-dpad#17` shall mieć `excluded` = `DW-540`.
 - REQ-02: WHEN mapa jest zmieniona, żadna inna pozycja shall nie mieć `excluded`.
 - REQ-02: WHEN `dw_number.py --no-base` numeruje drzewo robocze, pole `excluded` każdej z dwóch pozycji shall dostać ten sam `DW-<n>` co nagłówek jej wpisu.
 - REQ-03: WHEN polecenie REQ-03 biegnie na mapie z numerami, czysta linia `FAIL` każdej pozycji shall dać `excluded <DW>` z `(excluded <DW>)` w dowodzie.
@@ -93,8 +93,8 @@ Wiersze REQ-03 i REQ-04 biegną na drzewie roboczym z numerami (`dw_number.py --
 
 Dev, 2026-12-22 (auto), maszyna ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pro RS/D4). Baza `3a52969e` jest przodkiem HEAD (`git merge-base --is-ancestor`, exit 0); drzewo czyste na starcie (HEAD `8dcc3c4e`).
 
-- `deferred-work.md` (LF, UTF-8 bez BOM): dodane na końcu `### DW-NEW-backlog-40-1` (F5) i `### DW-NEW-backlog-40-2` (krok 17), oba `status: open`, `origin`, `location`, `severity: medium`, `owner`, przyczyna, warunek zamknięcia i zdanie o usunięciu pola `excluded` w commicie zamykającym (AD-22). DW-503: `status: done 2026-12-22` i nowa linia `Update` z backlog-40 (MED-153) i oboma placeholderami. Numer DW-503 bez zmiany.
-- `tools/coverage-map.json` (CRLF w drzewie roboczym, bez BOM, ASCII): `"excluded": "DW-NEW-backlog-40-1"` na `check-osk-netflix#F5`, `"excluded": "DW-NEW-backlog-40-2"` na `check-netflix-dpad#17`; `git diff --stat`: 4 wstawienia i 2 usunięcia, wynikają tylko z dopisanego przecinka po `run` i nowej linii `excluded`; CRLF 1811 = LF 1811 (przed zmianą 1809).
+- `deferred-work.md` (LF, UTF-8 bez BOM): dodane na końcu `### DW-539` (F5) i `### DW-540` (krok 17), oba `status: open`, `origin`, `location`, `severity: medium`, `owner`, przyczyna, warunek zamknięcia i zdanie o usunięciu pola `excluded` w commicie zamykającym (AD-22). DW-503: `status: done 2026-12-22` i nowa linia `Update` z backlog-40 (MED-153) i oboma placeholderami. Numer DW-503 bez zmiany.
+- `tools/coverage-map.json` (CRLF w drzewie roboczym, bez BOM, ASCII): `"excluded": "DW-539"` na `check-osk-netflix#F5`, `"excluded": "DW-540"` na `check-netflix-dpad#17`; `git diff --stat`: 4 wstawienia i 2 usunięcia, wynikają tylko z dopisanego przecinka po `run` i nowej linii `excluded`; CRLF 1811 = LF 1811 (przed zmianą 1809).
 - Odchylenie planu, test mapy bez `-InventoryDir`: `pwsh -NoProfile -File tools/test-coverage-map.ps1` na stanie commitu daje exit 1 i 60 linii `FAIL`, nie 2. Dwie z nich to oczekiwane `excluded must be DW-<n>` (obie pozycje); pozostałe 58 to `no inventory for runner ...` (brak `cases.jsonl` i `vitest-edge.jsonl`: test mapy biegnie bez `-InventoryDir` biegu bramki), niezależne od tej zmiany. Pełny wynik biegu 1: `%TEMP%\mediastation-briefs\backlog-40-dev-test-1.log`. Bramka daje test mapy `-InventoryDir`, więc to ona jest dowodem REQ-04 (`GATE PASS`); kroki 2 dowodu z numerami oceniam po odjęciu linii `no inventory` i zapisuję to w `## Verification`.
 
 ## Review Triage Log
@@ -109,8 +109,8 @@ Dev, 2026-12-22 (auto), maszyna ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/
   - `[low]` `[reject]` Blind: new entries have no ticket ref or re-check trigger — AD-22 asks for an open entry with the cause and the closing ticket; both entries state what closes them; other entries in the file use `owner: backlog`.
   - `[low]` `[reject]` Blind: DW-503 `done` hides that it was closed by exclusion — the new `Update` line says so and names both successor entries; cosmetic.
   - `[false]` `[reject]` Edge: merge numbering may skip the map — `dw_number.py` replaces each declared placeholder in every merged file; the run on `tools/coverage-map.json` numbered it (DW-536, DW-537), and the gate has the map test after the merge.
-  - `[low]` `[patch]` Edge: DW entry of F5 names only the `managed=false` branches but the field excludes every clean `FAIL` of F5 (`foreground.ps1:625-631`, `:639-646`, the not-established branch of `:655`) — verified in the code; fix applied: `location` and `reason` of `DW-NEW-backlog-40-1` name those branches (commit `f38d7988`).
-  - `[low]` `[reject]` Edge: a bare `FAIL` of step 17 from another cause becomes `excluded` — the accepted price of AD-22 (DW-522, `done`); the reason line of `DW-NEW-backlog-40-2` already says the field also hides a new regression in the step.
+  - `[low]` `[patch]` Edge: DW entry of F5 names only the `managed=false` branches but the field excludes every clean `FAIL` of F5 (`foreground.ps1:625-631`, `:639-646`, the not-established branch of `:655`) — verified in the code; fix applied: `location` and `reason` of `DW-539` name those branches (commit `f38d7988`).
+  - `[low]` `[reject]` Edge: a bare `FAIL` of step 17 from another cause becomes `excluded` — the accepted price of AD-22 (DW-522, `done`); the reason line of `DW-540` already says the field also hides a new regression in the step.
   - `[false]` `[reject]` Edge: DW-503 `done` while the fix is placeholder-only — the DW-503 closing and the map change are in the same branch and merge together; a revert takes both.
   - `[low]` `[reject]` Verification gap: no repo test pins `excluded` on the two real items; dropping it stays green — the ticket says the REQ-03 evidence is a command in the plan, not in the repo, and its scope excludes the check scripts and `live-run`; the dropped field would need a merge that loses a map line (a conflict on the same lines, backlog-41 and backlog-46 touch other items); the fix adds tests in files outside the scope.
   - `[low]` `[reject]` Verification gap, other: nothing checks that the DW a map item cites exists and is open — pre-existing for every `excluded` field (AD-22 rule, DW-522), not caused by this change; a fix adds a new gate rule.
@@ -136,7 +136,7 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pr
 - `pwsh -NoProfile -File tools/test-coverage-map.ps1` -- expected: exit 1, dokładnie dwie linie `FAIL`, dla `check-osk-netflix#F5` i `check-netflix-dpad#17`, obie `excluded must be DW-<n>`. Ten wynik jest oczekiwany (placeholder przed merge'em); inna linia `FAIL` to błąd zmiany.
 
 **Dowód z numerami (drzewo robocze, bez commitu; po commicie gałęzi, na czystym drzewie):**
-1. `uv run .agents/skills/fp-lead-core/scripts/dw_number.py --deferred _bmad-output/initiative-mediastation-mvp/deferred-work.md --no-base tools/coverage-map.json` -- expected: exit 0; `numbered` ma dokładnie `DW-NEW-backlog-40-1` i `DW-NEW-backlog-40-2`; `changed` to te dwa pliki; brak `undeclared`. Nie podawaj planu ani `--commit`. Zapisz JSON w planie.
+1. `uv run .agents/skills/fp-lead-core/scripts/dw_number.py --deferred _bmad-output/initiative-mediastation-mvp/deferred-work.md --no-base tools/coverage-map.json` -- expected: exit 0; `numbered` ma dokładnie `DW-539` i `DW-540`; `changed` to te dwa pliki; brak `undeclared`. Nie podawaj planu ani `--commit`. Zapisz JSON w planie.
 2. `pwsh -NoProfile -File tools/test-coverage-map.ps1` -- expected: exit 0, brak linii `FAIL`.
 3. `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` -- expected: plan bez wywołań `bad` (nie startuje żadnego checku).
 4. REQ-03 (polecenie tylko w planie, nie w repo):
@@ -170,13 +170,13 @@ Dev, 2026-12-22 (auto), maszyna ALDER (B760 Pro RS/D4, Windows 11 Home). Commit 
 | # | Polecenie (stan drzewa) | Exit | Czas | Wynik / log |
 |---|-------------------------|------|------|-------------|
 | B1 | `pwsh -NoProfile -File tools/test-coverage-map.ps1` (commit gałęzi, placeholdery) | 1 | 5 s | Oczekiwane dwie linie `FAIL ... excluded must be DW-<n>` (`check-netflix-dpad#17`, `check-osk-netflix#F5`) są. Poza nimi 58 linii `FAIL ... no inventory for runner ...` (test mapy biegnie bez `-InventoryDir` biegu bramki; brak `cases.jsonl` i `vitest-edge.jsonl`). Zero innych linii `FAIL`. Log: `backlog-40-dev-test-1.log`. Odchylenie planu: plan oczekiwał dokładnie 2 linii. |
-| 1 | `dw_number.py --deferred ... --no-base tools/coverage-map.json` (drzewo z numerami, bez commitu) | 0 | 0 s | `numbered`: `DW-NEW-backlog-40-1` -> DW-536, `DW-NEW-backlog-40-2` -> DW-537; `changed`: `deferred-work.md` i `tools/coverage-map.json`; `next_free` DW-538. `kept` i `undeclared` nie są puste: 13 placeholderów `DW-NEW-retro-*` i `DW-NEW-retro-kontrakt-*` ze starych linii HEAD, bez związku z tym ticketem (nie są zadeklarowane nagłówkiem). W mapie `excluded` F5 = DW-536, krok 17 = DW-537; nagłówki `### DW-536` i `### DW-537` w `deferred-work.md`. Log: `backlog-40-dev-step1.json`. |
+| 1 | `dw_number.py --deferred ... --no-base tools/coverage-map.json` (drzewo z numerami, bez commitu) | 0 | 0 s | `numbered`: `DW-539` -> DW-536, `DW-540` -> DW-537; `changed`: `deferred-work.md` i `tools/coverage-map.json`; `next_free` DW-538. `kept` i `undeclared` nie są puste: 13 placeholderów `DW-NEW-retro-*` i `DW-NEW-retro-kontrakt-*` ze starych linii HEAD, bez związku z tym ticketem (nie są zadeklarowane nagłówkiem). W mapie `excluded` F5 = DW-536, krok 17 = DW-537; nagłówki `### DW-536` i `### DW-537` w `deferred-work.md`. Log: `backlog-40-dev-step1.json`. |
 | 2 | `pwsh -NoProfile -File tools/test-coverage-map.ps1` (drzewo z numerami) | 1 | 4 s | 58 linii `FAIL`, wszystkie `no inventory ...` (jak w B1); zero linii `FAIL` o `excluded`; zero innych `FAIL`. Brak `excluded must be DW-<n>`. Odchylenie planu: plan oczekiwał exit 0; exit 1 z samego braku `-InventoryDir`. Pełny test mapy z inwentarzem biegnie w bramce (krok 5: `MAP covered=33 live-only=252 gap=0`, `PASS coverage-map`). Log: `backlog-40-dev-test-2.log`. |
 | 3 | `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` (drzewo z numerami) | 0 | 1 s | `PLAN invocations=34 run=33 skip=1 bad=0 l5=2`; `check-netflix-dpad.ps1` i `check-osk-netflix.ps1 -Target foreground` są `RUN`. Log: `backlog-40-dev-step3.log`. |
 | 4 | REQ-03: polecenie z kroku 4 `## Verification`, zapisane w pliku poza repo `%TEMP%\mediastation-briefs\backlog-40-dev-req03.ps1` | 0 | 1 s | Patrz niżej. Log: `backlog-40-dev-step4.log`. |
 | 4b | `Get-MapExclusions -MapText <mapa> -Steps 1..17` (REQ-04, odczyt przez dpad) | 0 | 2 s | `entries: 17 check-netflix-dpad#17 DW-537`, `problems: 0`. Log: `backlog-40-dev-step4b.log`. |
 | 5 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-40` (drzewo z numerami, w tle, bez commitu w czasie biegu) | 0 | start 09:03:48, ok. 1 h 43 min z kolejką na mutex `Local\MediaStation.Gate` (inne biegi bramki), sam bieg ok. 31 min | Ostatnia linia `GATE PASS`. Kroki: dotnet-test 172,6 s, npm-test-edge 131,4 s, selftests 1407,5 s, check-checks-module [5.1] 137,9 s i [7] 100,6 s, coverage-map 8,3 s; `RUNNER selftest passed=5334 failed=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `RUNNER node passed=254`. Log: `backlog-40-dev-gate.log`. |
-| 6 | `git checkout -- tools/coverage-map.json _bmad-output/initiative-mediastation-mvp/deferred-work.md`, potem `git diff --exit-code -- <te same pliki>` | 0 | 0 s | Diff pusty; `tools/coverage-map.json` znowu z placeholderami (`DW-NEW-backlog-40-1`, `-2`), CRLF w drzewie roboczym. |
+| 6 | `git checkout -- tools/coverage-map.json _bmad-output/initiative-mediastation-mvp/deferred-work.md`, potem `git diff --exit-code -- <te same pliki>` | 0 | 0 s | Diff pusty; `tools/coverage-map.json` znowu z placeholderami (`DW-539`, `-2`), CRLF w drzewie roboczym. |
 | S1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | 380 s | `SELFTEST PASS (55 cases)`. Log: `backlog-40-dev-test-3.log`. |
 | S2 | `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | 359 s | `SELFTEST PASS (55 cases)`. Log: `backlog-40-dev-test-4.log`. |
 
@@ -205,7 +205,7 @@ Próba 1 (2026-12-22, ALDER, commit 2f140e89) zatrzymała się na luce: placehol
 Status: built
 Machine: ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22.
 
-Summary: dwa nowe otwarte wpisy DW (`DW-NEW-backlog-40-1` dla F5, `DW-NEW-backlog-40-2` dla kroku 17) w `deferred-work.md`, pole `excluded` na `check-osk-netflix#F5` i `check-netflix-dpad#17` w `tools/coverage-map.json` oraz DW-503 `status: done 2026-12-22`. Kod reguły i checki bez zmiany. Commit gałęzi ma placeholdery (opcja 3, 2026-12-22 (auto)); numery dał `dw_number.py --no-base` na drzewie bez commitu (DW-536, DW-537), potem pliki przywrócone.
+Summary: dwa nowe otwarte wpisy DW (`DW-539` dla F5, `DW-540` dla kroku 17) w `deferred-work.md`, pole `excluded` na `check-osk-netflix#F5` i `check-netflix-dpad#17` w `tools/coverage-map.json` oraz DW-503 `status: done 2026-12-22`. Kod reguły i checki bez zmiany. Commit gałęzi ma placeholdery (opcja 3, 2026-12-22 (auto)); numery dał `dw_number.py --no-base` na drzewie bez commitu (DW-536, DW-537), potem pliki przywrócone.
 
 Files changed:
 - `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dwa nowe wpisy na końcu, DW-503 zamknięty z linią `Update`.
