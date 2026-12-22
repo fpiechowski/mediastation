@@ -54,25 +54,28 @@ function New-LiveRunProbePlan {
 }
 
 function ConvertFrom-LiveRunProbeOutput {
-    # Pure. The JSON object of the output of a Node tool: the last line that is a JSON object (a line `{...}`); $null when no line is one. A tool prints one such line; a line of stderr or the line `live-run: ...`
-    # of a stopped call is never one.
+    # Pure. The JSON object of the output of a Node tool: the last line that is a JSON object (a line `{...}`) with a field `result`; with none, the last JSON object; $null when no line is one. A tool prints one such
+    # line; a line of stderr or the line `live-run: ...` of a stopped call is never one, and a stderr object with no `result` does not hide the answer of the tool (review of 7.7).
     param([string[]]$Lines = @())
     $all = @($Lines | Where-Object { $null -ne $_ })
+    $fallback = $null
     for ($index = $all.Count - 1; $index -ge 0; $index--) {
         $text = ([string]$all[$index]).Trim()
         if (-not $text.StartsWith('{', [StringComparison]::Ordinal) -or -not $text.EndsWith('}', [StringComparison]::Ordinal)) { continue }
         try {
             $parsed = $text | ConvertFrom-Json -ErrorAction Stop
-            if ($parsed -is [System.Management.Automation.PSCustomObject]) { return $parsed }
+            if ($parsed -isnot [System.Management.Automation.PSCustomObject]) { continue }
+            if ($null -ne $parsed.PSObject.Properties['result']) { return $parsed }
+            if ($null -eq $fallback) { $fallback = $parsed }
         }
         catch { continue }
     }
-    return $null
+    return $fallback
 }
 
 function Format-LiveRunProbePath {
-    # Pure. A path for the evidence: a path under %LOCALAPPDATA% starts with the text `%LOCALAPPDATA%` (no name of the Windows account); another path is `...\` and its last two parts.
-    param([string]$Path, [string]$LocalAppData = $env:LOCALAPPDATA)
+    # Pure. A path for the evidence: a path under %LOCALAPPDATA% starts with the text `%LOCALAPPDATA%` and one under the profile with `%USERPROFILE%` (no name of the Windows account); another path is `...\` and its last two parts.
+    param([string]$Path, [string]$LocalAppData = $env:LOCALAPPDATA, [string]$UserProfile = $env:USERPROFILE)
     if ([string]::IsNullOrWhiteSpace($Path)) { return '' }
     $full = $Path
     try { $full = [System.IO.Path]::GetFullPath($Path) } catch { $full = $Path }
@@ -82,16 +85,32 @@ function Format-LiveRunProbePath {
         if ($full.Length -gt $base.Length -and $full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { return '%LOCALAPPDATA%' + $full.Substring($base.Length) }
         if ($full -ieq $base) { return '%LOCALAPPDATA%' }
     }
+    if (-not [string]::IsNullOrWhiteSpace($UserProfile)) {
+        $profileBase = $UserProfile.TrimEnd('\', '/')
+        if ($full.Length -gt $profileBase.Length -and $full.StartsWith($profileBase + '\', [StringComparison]::OrdinalIgnoreCase)) { return '%USERPROFILE%' + $full.Substring($profileBase.Length) }
+    }
     $parts = @($full -split '[\\/]' | Where-Object { $_.Length -gt 0 })
     $last = @($parts | Select-Object -Last 2)
     return '...\' + ($last -join '\')
+}
+
+function Protect-LiveRunProbeText {
+    # Pure. The text of the evidence without the name of the Windows account: the folder of %LOCALAPPDATA% and then the folder of the profile are named by their variable (DW-547). Review of 7.7: a text of an exception
+    # or of a stop can hold a path of the profile.
+    param([string]$Text, [string]$LocalAppData = $env:LOCALAPPDATA, [string]$UserProfile = $env:USERPROFILE)
+    $clean = [string]$Text
+    foreach ($pair in @(@($LocalAppData, '%LOCALAPPDATA%'), @($UserProfile, '%USERPROFILE%'))) {
+        if ([string]::IsNullOrWhiteSpace($pair[0])) { continue }
+        $clean = [regex]::Replace($clean, [regex]::Escape($pair[0].TrimEnd('\', '/')), $pair[1].Replace('$', '$$'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    }
+    return $clean
 }
 
 function New-LiveRunProbeOutcome {
     # Pure. { Result; Reason; Evidence; DumpDir } for the item: the evidence is `<word>: <text>` with `; dump <path>` when -DumpDir is given, at most 500 characters (the text is cut, never the path).
     # -Word is the word of AD-23. White space in the text is one space, so one report line never has a line break.
     param([string]$Result, [string]$Reason = '', [string]$Word, [string]$Text = '', [string]$DumpDir = '')
-    $clean = ([regex]::Replace([string]$Text, '\s+', ' ')).Trim()
+    $clean = ([regex]::Replace((Protect-LiveRunProbeText -Text $Text), '\s+', ' ')).Trim()
     $suffix = ''
     if (-not [string]::IsNullOrWhiteSpace($DumpDir)) { $suffix = '; dump ' + (Format-LiveRunProbePath -Path $DumpDir) }
     $head = "${Word}: "
@@ -253,7 +272,8 @@ function Get-LiveRunProbeItemResult {
     $row = { param([string]$Result, [string]$Reason, [string]$Evidence) return [pscustomobject]@{ Id = $script:LiveRunProbeItemId; MapStatus = 'probe'; Result = $Result; Reason = $Reason; Evidence = $Evidence } }
     if ($null -ne $Stopped) {
         $verdict = New-LiveRunStoppedVerdict -Key $script:LiveRunProbeItemId -Stop $Stopped
-        return (& $row 'could-not-run' $verdict.Reason ('could-not-run: ' + $verdict.Evidence))
+        $shown = New-LiveRunProbeOutcome -Result 'could-not-run' -Reason ([string]$verdict.Reason) -Word 'could-not-run' -Text ([string]$verdict.Evidence)
+        return (& $row 'could-not-run' $verdict.Reason $shown.Evidence)
     }
     if ($null -eq $Outcome) { return (& $row 'fail' 'error' 'error: the probe gave no result') }
     return (& $row ([string]$Outcome.Result) ([string]$Outcome.Reason) ([string]$Outcome.Evidence))

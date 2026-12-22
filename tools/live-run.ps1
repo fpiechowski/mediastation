@@ -78,6 +78,15 @@
       -TestStart runs the same Invoke-LiveRunStart on a spec file (-StartSpecPath) of a temp git repository, with fake build steps and fake seams of the idle check; its guard refuses a path outside the temp folder, a path
       under %LOCALAPPDATA%\MediaStation, the repository of the script, the real gate mutex and -BreakRule. A parameter of the tests with no test switch is refused by a real run before anything is read.
 
+    The drift probe (ticket 7.7, AD-21, AD-22, AD-23; the functions are in tools/live-run/probe.ps1): `tools/live-run.ps1 -Trigger probe` (no scope) runs the same real run, but its plan is ONE invocation, the item `drift-probe`
+      (`mapStatus` probe), and the map is not planned. The order of AD-21 stays (refusal, idle decision, lock, build of the tree, the item, release in `finally`, report). Inside the item, three Node tools of the tree of the run
+      run in turn, each through Invoke-LiveRunProcess (the folder of the tree, a limit of 30 minutes, no GIT_* variable, MS_FOREGROUND_LOCK_OWNER inherited from the lock): `tonight` (tools/drift-probe-summary.mjs, a report of a probe
+      of this night is `could-not-run busy`; a refusal is `fail error`), the capture (tools/drift-probe-capture.mjs) and the assessment (tools/drift-probe-assess.mjs). The result comes from the field `result` of the JSON of each
+      tool, never from its exit code (DW-547): `pass` is `pass`, `drift` is `fail drift`, `error` is `fail error`, `could-not-run` keeps its reason; no JSON, or an unknown `result`, is `fail error`. The `evidence` starts with the word of AD-23
+      and holds the path of the dump relative to %LOCALAPPDATA%. A page after the end of the session is `could-not-run no-session` (DW-NEW-7.7-1). The item is there also after a stop of the run (`busy`, `locked`, `prepare-failed`,
+      `user-returned`). The key `allowLocked` of tools/drift-probe.config.json (of the SHA of the run; only a JSON `true`) lets the probe run on a locked screen when `notification:locked` is the only busy signal; any other signal still stops it.
+      The script never sets `live_run` and never registers a task (ticket 7.8).
+
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
     For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence and input-stop it also runs
@@ -97,11 +106,16 @@
     tools\live-run.ps1, tools\coverage-map.json or .git (another checkout or copy), an empty -ReportRoot, a -ReportRoot under the MediaStation folder of %LOCALAPPDATA%,
     of the known local application data folder or of AppData\Local in the real user profile, and -BreakRule. Exit code 0, 1 or 2 as the verdict; the last line of stdout is `LIVE-RUN <verdict> <path>`.
 
+.PARAMETER ProbeAssessCases
+    Test only (ticket 7.7, R6-P14): runs the real assessment of the drift probe (`node tools/drift-probe-assess.mjs`, L3 in headless Edge on fixtures) in the pipeline of a probe run, in this process, with a fake `tonight` and a fake
+    capture that gives a copy of the fixtures of the repository as the dump. Two cases: a clean dump (`LIVE-RUN green`, exit 0) and a dump with `nav-home` renamed in browse.html (`LIVE-RUN red`, `fail drift`). It needs `npm ci` and
+    `npm run contracts` in web/, takes about 150 s, and is not part of -SelfTest (the step `selftests` of the gate has a limit of 25 min). Prints `CASE PASS|FAIL` lines and `SELFTEST PASS|FAIL: <n> cases`.
+
 .PARAMETER ReportRoot
     The folder of the runs (-TestPipeline): the run writes `<ReportRoot>\<runId>\run.jsonl` and `report.json`, and the retention works in it. There is no default here.
 
 .PARAMETER Trigger
-    -TestPipeline: `epic`, `backlog`, `probe` or `measure`. Allowed pairs with -Scope: epic and epic-<slug>, backlog and backlog, probe and measure with no scope.
+    -TestPipeline: `epic`, `backlog`, `probe` or `measure` (a real run: `epic`, `backlog` or `probe`; `probe` has its own plan and no scope). Allowed pairs with -Scope: epic and epic-<slug>, backlog and backlog, measure with no scope. `-TestPipeline -Trigger probe` is refused with `needs -ProbeRunner` (exit 2): the probe has its own seam, so its cases run in -SelfTest and -ProbeAssessCases.
 
 .PARAMETER Scope
     -TestPipeline: `epic-<slug>` or `backlog`; empty for `probe` and `measure`.
@@ -3085,7 +3099,7 @@ function New-LiveRunTestRepo {
     # and two items `desktop:`), the config and the two fake checks. A fake check prints what it sees: its folder, its working folder, MS_FOREGROUND_LOCK_OWNER, the record and the state of the lock, and __COMPAT_LAYER,
     # and says `STEP 1 PASS` only when the run is right (a folder of the worktree with a `.git`, the variable is the pid of the record, the lock is `own`, no __COMPAT_LAYER); the red one says `STEP 1 FAIL`.
     # -NoGit makes the folder with the files and no repository. The module and the lock reach the checks as LIVE_RUN_FAKE_MODULE and LIVE_RUN_FAKE_LOCK (Invoke-StartRun sets them).
-    param([string]$Folder, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '')
+    param([string]$Folder, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '')
     $map = '{ "schemaVersion": 1, "items": [' +
         '{ "id": "check-fake-green#1", "status": "live-only", "run": "tools/check-fake-green.ps1" },' +
         '{ "id": "check-fake-red#1", "status": "live-only", "run": "tools/check-fake-red.ps1" },' +
@@ -3132,6 +3146,13 @@ exit 0
     }
     if ($ConfigJson.Length -gt 0) { $files['tools/live-run.config.json'] = $ConfigJson }
     if ($ProbeConfigJson.Length -gt 0) { $files['tools/drift-probe.config.json'] = $ProbeConfigJson }
+    # -ProbeAssessResult (`pass` or `drift`): the three tools of the drift probe as fake `node` scripts in the repository, so the tree of a run has them (the real seam of the probe runs them).
+    if ($ProbeAssessResult.Length -gt 0) {
+        $dumpJson = (Join-Path $Folder 'dump').Replace('\', '\\')
+        $files['tools/drift-probe-summary.mjs'] = "console.log(JSON.stringify({ result: 'done', ranTonight: false, runId: null }));`n"
+        $files['tools/drift-probe-capture.mjs'] = "console.log(JSON.stringify({ result: 'captured', reason: null, detail: null, browseCaptured: true, dumpDir: '$dumpJson' }));`n"
+        $files['tools/drift-probe-assess.mjs'] = "console.log(JSON.stringify({ result: '$ProbeAssessResult', reason: null, detail: null, findings: [{ kind: 'l3-red', file: 'browse.html' }], executed: {} }));`n"
+    }
     foreach ($name in $files.Keys) {
         $path = Join-Path $Folder ($name -replace '/', '\')
         [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $path))
@@ -3147,10 +3168,10 @@ exit 0
 
 function New-StartFixture {
     # The folders of one case: <Temp>\<Name>\repo (the test repository), \live-runs (the report folder) with \live-runs\tree (the worktree of the run, as in a real run), foreground.lock and build.log.
-    param([string]$Temp, [string]$Name, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '')
+    param([string]$Temp, [string]$Name, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '')
     $base = Join-Path $Temp $Name
     $repo = Join-Path $base 'repo'
-    [void](New-LiveRunTestRepo -Folder $repo -Toml $Toml -NoGit:$NoGit -ConfigJson $ConfigJson -ProbeConfigJson $ProbeConfigJson)
+    [void](New-LiveRunTestRepo -Folder $repo -Toml $Toml -NoGit:$NoGit -ConfigJson $ConfigJson -ProbeConfigJson $ProbeConfigJson -ProbeAssessResult $ProbeAssessResult)
     $reportRoot = Join-Path $base 'live-runs'
     return [pscustomobject]@{ Base = $base; Repo = $repo; ReportRoot = $reportRoot; Tree = (Join-Path $reportRoot 'tree'); LockPath = (Join-Path $base 'foreground.lock'); BuildLog = (Join-Path $base 'build.log'); Name = $Name }
 }
@@ -4167,6 +4188,11 @@ function Invoke-ProbeCases {
         $good = @('noise', '{"result":"old"}', 'more noise', '{"result":"pass","n":1}', 'live-run: the call passed its time limit of 30 min; its process tree was stopped')
         $json = ConvertFrom-LiveRunProbeOutput -Lines $good
         if ($null -eq $json -or $json.result -cne 'pass') { $p.Add('the last JSON object is not read') }
+        # A stderr object with no `result` after the answer does not hide it; an object with no `result` is read only when it is the only one.
+        $mixed = ConvertFrom-LiveRunProbeOutput -Lines @('{"result":"pass"}', '{"warning":"x"}')
+        if ($null -eq $mixed -or $mixed.result -cne 'pass') { $p.Add('an object with no result hid the answer') }
+        $only = ConvertFrom-LiveRunProbeOutput -Lines @('{"warning":"x"}')
+        if ($null -eq $only -or $null -ne $only.PSObject.Properties['result']) { $p.Add('the only object is not read as it is') }
         # Negative: no object, a list, a broken object and a null line give nothing, never a result.
         foreach ($bad in @(@(), @('noise'), @('[1,2]'), @('{"result":'), @($null, ''), @('{not json}'))) {
             if ($null -ne (ConvertFrom-LiveRunProbeOutput -Lines @($bad))) { $p.Add("[$(@($bad) -join ' | ')] gave an object") }
@@ -4187,8 +4213,17 @@ function Invoke-ProbeCases {
         $base = $(if (-not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { $local })
         $long = New-LiveRunProbeOutcome -Result 'fail' -Reason 'drift' -Word 'drift' -Text ('x' * 900) -DumpDir "$base\MediaStation\a\raw"
         if ($long.Evidence.Length -gt 500 -or -not $long.Evidence.StartsWith('drift: x', [StringComparison]::Ordinal) -or -not $long.Evidence.EndsWith('; dump %LOCALAPPDATA%\MediaStation\a\raw', [StringComparison]::Ordinal)) { $p.Add("long evidence [$($long.Evidence.Length)]") }
+        # No account name (review of 7.7): a path of the profile and a path of %LOCALAPPDATA% in a text, and a path of the profile alone, are named by their variable; another account is not touched.
+        $profile = 'C:\Users\someone'
+        if ((Format-LiveRunProbePath -Path "$profile\raw" -LocalAppData $local -UserProfile $profile) -cne '%USERPROFILE%\raw') { $p.Add('a path of the profile keeps the account name') }
+        $protected = Protect-LiveRunProbeText -Text "boom at $local\x and $profile\y" -LocalAppData $local -UserProfile $profile
+        if ($protected -cne 'boom at %LOCALAPPDATA%\x and %USERPROFILE%\y') { $p.Add("a text keeps the account name [$protected]") }
+        if ((Protect-LiveRunProbeText -Text 'C:\Users\other\y and nothing' -LocalAppData $local -UserProfile $profile) -cne 'C:\Users\other\y and nothing') { $p.Add('another account was changed') }
         $line = New-LiveRunProbeOutcome -Result 'pass' -Word 'pass' -Text "one`r`ntwo   three"
         if ($line.Evidence -cne 'pass: one two three') { $p.Add("white space [$($line.Evidence)]") }
+        # The evidence of a stopped item is cut and has one line, as the evidence of a tool (review of 7.7).
+        $stopRow = Get-LiveRunProbeItemResult -Stopped ([pscustomobject]@{ Reason = 'prepare-failed'; Ran = $false; Cause = ''; Gate = ("the build failed`r`n" + ('y' * 900)) })
+        if ($stopRow.Evidence.Length -gt 500 -or $stopRow.Evidence.Contains("`n") -or $stopRow.Result -cne 'could-not-run' -or $stopRow.Reason -cne 'prepare-failed' -or -not $stopRow.Evidence.StartsWith('could-not-run: drift-probe: not run, the build failed y', [StringComparison]::Ordinal)) { $p.Add("a long stop text [$($stopRow.Evidence.Length)] [$($stopRow.Evidence.Substring(0, [Math]::Min(80, $stopRow.Evidence.Length)))]") }
         $p.ToArray()
     }
 
@@ -4472,6 +4507,42 @@ function Invoke-ProbeCases {
         $p.ToArray()
     }
 
+    # The start of a probe with no seam of the tools: the real runner of the probe (New-LiveRunProbeRunner on the tree of the run) runs the fake `node` tools that the commit holds, and the result is the field `result` of the last one.
+    Add-IdleCase 'probe-start-builds-the-real-runner' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real runner cannot be tried') }
+        foreach ($case in @(@{ Name = 'pass'; Code = 0; Result = 'pass'; Evidence = 'pass: ' }, @{ Name = 'drift'; Code = 1; Result = 'fail drift'; Evidence = 'drift: l3-red browse.html' })) {
+            $fixture = New-StartFixture -Temp $temp -Name "probe-start-real-$($case.Name)" -ProbeAssessResult $case.Name
+            $run = Invoke-StartRun -Fixture $fixture -Seams (New-StartSeams -Fixture $fixture) -Trigger 'probe' -Scope ''
+            $evidence = $(if ($null -ne $run.Report -and @($run.Report.items).Count -eq 1) { [string]$run.Report.items[0].evidence } else { '' })
+            if ($run.Code -ne $case.Code -or $run.ById['drift-probe'] -cne $case.Result -or -not $evidence.StartsWith($case.Evidence, [StringComparison]::Ordinal)) { $p.Add("$($case.Name): exit $($run.Code), result [$($run.ById['drift-probe'])], evidence [$evidence], err [$($run.Err)]") }
+        }
+        $p.ToArray()
+    }
+
+    # The arguments that the item gives to the assessment are the ones that the real tool takes: the real `drift-probe-assess.mjs` on an empty dump says `drift` with the five missing screens, not `bad-arguments`
+    # (a fast check of the contract; the real L3 run is -ProbeAssessCases). Negative: one more option makes the real tool refuse, and the item is `fail error`.
+    Add-IdleCase 'probe-assess-arguments-reach-the-real-tool' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real tool cannot be tried') }
+        $repo = Split-Path -Parent $PSScriptRoot
+        $empty = Join-Path $temp 'p-contract-dump'
+        [void](New-Item -ItemType Directory -Path $empty -Force)
+        foreach ($case in @(@{ Name = 'plain'; Extra = @(); Code = 1; Result = 'fail drift'; Evidence = 'drift: missing browse.html' }, @{ Name = 'bogus'; Extra = @('--bogus', 'x'); Code = 1; Result = 'fail error'; Evidence = 'error: assess bad-arguments' })) {
+            $script:ContractExtra = @($case.Extra)
+            $script:ContractRepo = $repo
+            $answers = New-ProbeAnswers -Dump $empty
+            $answers['assess'] = {
+                param($Arguments)
+                $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+                return (Invoke-LiveRunProcess -Path $node -Arguments (@((Join-Path $script:ProbeToolsDir 'drift-probe-assess.mjs')) + @($Arguments) + @($script:ContractExtra)) -WorkingDirectory $script:ContractRepo -TimeoutMinutes 2)
+            }
+            $r = Invoke-FakePipeline -Temp $temp -Name "probe-contract-$($case.Name)" -Items @() -Trigger 'probe' -Scope '' -ProbeRunner (New-FakeProbeRunner -Answers $answers) -Root $repo
+            foreach ($problem in @(Get-ProbeItemProblems -Run $r -Code $case.Code -Verdict 'red' -Result 'fail' -Reason $(if ($case.Name -ceq 'plain') { 'drift' } else { 'error' }) -Evidence $case.Evidence)) { $p.Add("$($case.Name): $problem") }
+        }
+        $p.ToArray()
+    }
+
     # The start of a probe: the item runs on the built tree, and `allowLocked` comes from tools/drift-probe.config.json of the commit.
     Add-IdleCase 'probe-start-reads-allow-locked-from-the-commit' {
         $p = New-Object System.Collections.Generic.List[string]
@@ -4484,6 +4555,19 @@ function Invoke-ProbeCases {
         $event = @(Get-StartEvents $run 'idleVerdict' | Where-Object { $_.phase -ceq 'before-first-item' })
         if ($event.Count -ne 1 -or $event[0].allowLocked -ne $true) { $p.Add('the decision of the start did not use allowLocked') }
         if (@($run.Build).Count -ne 4 -or $script:FakeProbeCalls.Count -ne 3) { $p.Add("build steps $(@($run.Build).Count), probe calls $($script:FakeProbeCalls.Count)") }
+        # The decision after the build of the tree (the one that every real start takes) has the switch too: a locked screen after the build lets the probe run, and the same facts with allowLocked false stop it.
+        $afterBuild = @{ afterBuild = @{ NotificationState = 1 } }
+        $afterOn = New-StartFixture -Temp $temp -Name 'probe-start-after-build-on' -ProbeConfigJson '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": true }'
+        $afterOnSeams = New-StartSeams -Fixture $afterOn -Extra $afterBuild
+        $afterOnSeams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+        $afterRun = Invoke-StartRun -Fixture $afterOn -Seams $afterOnSeams -Trigger 'probe' -Scope ''
+        $afterEvent = @(Get-StartEvents $afterRun 'idleVerdict' | Where-Object { $_.phase -ceq 'between-items' })
+        if ($afterRun.Code -ne 0 -or $afterRun.ById['drift-probe'] -cne 'pass' -or $script:FakeProbeCalls.Count -ne 3 -or $afterEvent.Count -ne 1 -or $afterEvent[0].allowLocked -ne $true -or @($afterEvent[0].reasons) -cnotcontains 'notification:locked') { $p.Add("allowLocked after the build: exit $($afterRun.Code), result [$($afterRun.ById['drift-probe'])], probe calls $($script:FakeProbeCalls.Count), events $($afterEvent.Count)") }
+        $afterOff = New-StartFixture -Temp $temp -Name 'probe-start-after-build-off' -ProbeConfigJson '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }'
+        $afterOffSeams = New-StartSeams -Fixture $afterOff -Extra $afterBuild
+        $afterOffSeams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+        $afterStop = Invoke-StartRun -Fixture $afterOff -Seams $afterOffSeams -Trigger 'probe' -Scope ''
+        if ($afterStop.Code -ne 2 -or $afterStop.ById['drift-probe'] -cne 'could-not-run locked' -or $script:FakeProbeCalls.Count -ne 0) { $p.Add("allowLocked false after the build: exit $($afterStop.Code), result [$($afterStop.ById['drift-probe'])], probe calls $($script:FakeProbeCalls.Count)") }
         # Negative: a repository with allowLocked false, and one with no such file, stop on the locked screen.
         foreach ($name in @('false', 'none')) {
             $json = $(if ($name -ceq 'false') { '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }' } else { '' })
@@ -4535,6 +4619,7 @@ function Invoke-ProbeAssessCases {
                 $r = Invoke-FakePipeline -Temp $temp -Name "probe-assess-$mode" -Items @() -Trigger 'probe' -Scope '' -ProbeRunner (New-FakeProbeRunner -Answers $answers) -Root $repo
                 if ($mode -ceq 'green') { foreach ($problem in @(Get-ProbeItemProblems -Run $r -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ')) { $p.Add($problem) } }
                 else { foreach ($problem in @(Get-ProbeItemProblems -Run $r -Code 1 -Verdict 'red' -Result 'fail' -Reason 'drift' -Evidence 'drift')) { $p.Add($problem) } }
+                if ($mode -ceq 'red' -and $null -ne $r.Report -and -not ([string]$r.Report.items[0].evidence).Contains('browse.html')) { $p.Add('the evidence of the drift does not name browse.html') }
                 Write-Host ("PROBE-ASSESS {0} exit={1} evidence=[{2}]" -f $mode, $r.Code, $(if ($null -ne $r.Report) { $r.Report.items[0].evidence }))
                 $p.ToArray()
             }

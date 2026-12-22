@@ -5749,6 +5749,7 @@ evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces No
 reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
 owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo backlog dla `tools/cdp.mjs`
 status: open
+Update 2026-12-22 (auto), 7.7: limit wywołania sondy w skrypcie biegu to 30 min na każde z trzech narzędzi, czyli więcej niż ok. 6 min biegu przechwycenia, więc skrypt zabija je tylko przy zawieszeniu. Stop przy realnym wejściu człowieka zabija drzewo procesu (`taskkill /T`) i też zostawia kopię profilu. 7.7 nie zmienia `tools/cdp.mjs`; właściciel naprawy to `backlog`.
 
 ### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5757,8 +5758,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-544. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
 reason: decyzja o znaczeniu retencji należy do właściciela AD-23. Opcje: liczyć tylko katalogi z co najmniej jednym plikiem ekranu albo usuwać pusty katalog nieudanego biegu na końcu biegu; pole w wyniku (np. `pruneFailed`), gdy usuwanie się nie udało.
-owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo Epic Lead (decyzja o AD-23)
+owner: Epic Lead (decyzja o AD-23)
 status: open
+Update 2026-12-22 (auto), 7.7: 7.7 nie zmienia retencji (`tools/drift-probe-capture.mjs` jest poza jego zakresem), a skrypt biegu jej nie liczy. Właściciel: Epic Lead, decyzja AD-23.
 
 ### DW-547: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`)
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5768,7 +5770,8 @@ severity: low
 evidence: (1) przechwytywanie ma kody 0 `captured`, 2 `could-not-run`, 1 `error` (tak każe bilet 7.5), a ocena 7.1 ma 1 `drift` i 2 `error`: te same liczby znaczą co innego w dwóch narzędziach jednej sondy. (2) AD-23 „Wynik” daje `drift`, „gdy część żywa weszła na `/browse`”; `browseCaptured` jest `true` tylko wtedy, gdy strona `/browse` była ekranem `browse` i trafiła pod jego nazwę; `/browse` z bramą profili albo z nieznaną stroną daje `false`. (3) `dumpDir` w JSON na stdout to pełna ścieżka z nazwą konta Windows, a `detail` maskuje ścieżki jako `<path>`.
 reason: 7.7 mapuje oba narzędzia na raport. Gdy zaufa samym kodom, `error` przechwytywania (1) może wyglądać jak `drift` oceny (1); gdy przepisze `dumpDir` do raportu, nazwa konta trafi do biletów i commitów. Naprawa w 7.7: mapowanie po polu `result` JSON, nie po kodzie; zapis, że `browseCaptured` jest sygnałem „część żywa weszła na `/browse`” (albo osobne pole); `dumpDir` względem `dataRoot` w raporcie.
 owner: ticket 7.7 (epic-nocna-sonda-dryfu)
-status: open
+status: done 2026-12-22
+result: Dev 7.7 (2026-12-22 (auto)): pozycja `drift-probe` mapuje wynik po polu `result` JSON każdego narzędzia, nigdy po kodzie wyjścia (`tools/live-run/probe.ps1`: `Get-LiveRunProbeCaptureOutcome`, `Get-LiveRunProbeAssessOutcome`); wyjście bez obiektu JSON albo z nieznanym `result` daje `fail error`. `browseCaptured` przechwycenia jest wartością `--browse-captured yes|no` oceny. Ścieżka zrzutu w `evidence` jest względna do `%LOCALAPPDATA%` (bez nazwy konta Windows). Self-test: przypadki `probe-result-field-beats-exit-code` (R6-P6) i `probe-healthy-dump-is-pass` (R6-P1).
 
 ### DW-548: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5831,4 +5834,34 @@ severity: low
 evidence: `Get-SwitchRuleTableProblems` sprawdza tylko jeden kierunek: każdy wiersz tabeli ma parametr w checku (AST) i pozycję w mapie. Nie znajduje nowego przełącznika albo nowego kroku, który check drukuje jako `not-selected`, a tabela go nie ma. Nie sprawdza też, czy `Names` wiersza `lists` są we właściwej kolejności (zamiana dwóch nazw przy tej samej liczbie nazw przechodzi). `Get-SwitchRunProblem` czyta tylko nazwane tokeny: wartość wiązana przez pozycję (np. `tools/check-home-s10.ps1 edge` dla `-Targets`) nie jest czytana, a token, który jest dokładną nazwą innego parametru i prefiksem przełącznika reguły, liczy się jako przełącznik reguły. Dziś żadna pozycja mapy nie ma takiej formy i żaden przełącznik tabeli nie ma parametru, którego pełna nazwa jest jego prefiksem (sprawdzone na AST sześciu checków, 2026-12-22).
 reason: następny check, który doda przełącznik trybu albo nowy krok pod `-CrashRecovery` lub `-Phases`, przejdzie test mapy z gołym `run`, a pierwszy żywy bieg da znowu `fail not-selected` (jak DW-505). Naprawa: sonda AST albo tekstu, która dla każdego `tools/check-*.ps1` z tekstem `not-selected` wymaga wiersza tabeli albo wpisu na liście wyjątków; rozwiązanie tokenu względem listy parametrów checku (dokładna nazwa najpierw, niejednoznaczny prefiks jako linia); linia dla wartości pozycyjnej przełącznika `lists`.
 owner: backlog
+status: open
+
+### DW-NEW-7.7-1: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/probe.ps1` (`Get-LiveRunProbeCaptureOutcome`, `$script:LiveRunProbeHomePath`), `tools/drift-probe-capture.mjs` (`violationVerdict`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Design Notes, decyzje (auto))
+severity: medium (unverified)
+evidence: AD-23 („Zakres”) każe dać `could-not-run` z powodem, gdy profil nie ma sesji. Przechwytywanie (7.5) rozpoznaje tylko stronę `/login` (z prefiksem języka) jako `no-session`. Gdy Netflix po końcu sesji odeśle na stronę startową (`/`, `/pl/`, `/pl-en`), przechwytywanie daje `error left-allowed-paths` z `detail` `the page left its allowed paths: <ścieżka>` (bez originu i bez zapytania). Pozycja `drift-probe` czyta tę ścieżkę z `detail` i dla wzorca `^/([a-z]{2}(-[a-z]{2})?/?)?$` (bez względu na wielkość liter) daje `could-not-run no-session`. Prawdziwy adres strony po wylogowaniu zna dopiero żywy bieg, więc wzorzec jest zgadnięty z fixture'ów i z reguł `violationVerdict`.
+reason: gdy wzorzec jest za wąski, noc bez sesji daje `fail error` zamiast `could-not-run no-session` i otwiera ticket naprawczy, którego produkt nie może wykonać; gdy jest za szeroki, prawdziwy dryf, który odsyła na stronę startową, wygląda jak brak sesji. Przegląd 7.7 dodał dwa przypadki: wzorzec nie zna przedrostków języka dłuższych niż dwie litery (na przykład `es-419`), a strona poza Netflixem o ścieżce `/` (przekierowanie, strona logowania do sieci) wygląda tak samo jak strona startowa Netflixa, bo `detail` nie ma originu. Naprawa: rozpoznanie braku sesji w `violationVerdict` przechwytywania (z originem i ścieżką zapisanymi w wyniku), a w skrypcie biegu zostaje czytanie pola `reason` `no-session`.
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+status: open
+
+### DW-NEW-7.7-2: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (`-Trigger probe`), `tools/drift-probe-summary.mjs` (`summary`, `writeSummary`, `toastSink`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries, `Never`)
+severity: medium
+evidence: 7.6 daje polecenie `summary` (plik `summary.json`, `last-alert.txt`, toast dla `drift` i `error`), a 7.7 woła tylko `tonight` przed przechwytywaniem. Po biegu `-Trigger probe` raport ma wynik pozycji, ale nic nie liczy podsumowania nocy ani nie pokazuje alarmu. Noc bez biegu (`missed`) też nie ma kto zgłosić.
+reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` albo `error`. Wywołanie po biegu zmienia kolejność AD-21 (po zwolnieniu locka, z `finally`) i dotyka toastu na pulpicie, a decyzja o tym należy do właściciela zadania zaplanowanego (7.8), bo to on wyzwala bieg. Naprawa: 7.8 woła `node tools/drift-probe-summary.mjs summary` po skrypcie biegu (osobne zadanie albo drugi krok akcji zadania), albo Epic Lead dodaje je do końca skryptu biegu po zwolnieniu locka.
+owner: ticket 7.8 (epic-nocna-sonda-dryfu) albo Epic Lead
+status: open
+
+### DW-NEW-7.7-3: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (`Invoke-ProbeAssessCases`, przełącznik `-ProbeAssessCases`), `tools/run-gates.ps1` (krok `selftests`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries; Design Notes, „Przełącznik `-ProbeAssessCases`”)
+severity: low
+evidence: krok `selftests` bramki ma limit 25 min, a w bramce 7.5 zajął 1392,8 s (DW-535). Prawdziwa ocena (L3 w Edge bez okna, ok. 150 s na edycję) zmieściłaby się w tym limicie tylko z ryzykiem, więc biegnie w osobnym przełączniku `-ProbeAssessCases`, którego bramka nie woła. Styk pozycji z oceną (argumenty `--dump`, `--work`, `--repo`, `--browse-captured` i czytanie JSON) w bramce sprawdza tylko fałszywy JSON oceny, a samą ocenę sprawdzają jej testy `node` (7.1).
+reason: zmiana CLI oceny, której nie złapią jej testy `node`, może zepsuć pozycję bez czerwieni w bramce. Naprawa: osobny krok bramki z własnym limitem albo zwiększenie limitu kroku `selftests` (DW-535), gdy bramka dostanie czas na dwa przebiegi L3.
+owner: Epic Lead (decyzja o czasie bramki, DW-535)
 status: open
