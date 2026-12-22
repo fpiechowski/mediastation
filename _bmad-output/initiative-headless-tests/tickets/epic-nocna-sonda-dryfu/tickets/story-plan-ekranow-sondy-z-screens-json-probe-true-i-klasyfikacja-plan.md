@@ -110,7 +110,7 @@ deferred:
 
 Etap dev (`bmad-build-auto`, route `full`, w tej sesji bez podagenta), ran on ALDER (board `B760 Pro RS/D4`), HEAD `01dbdd2e66fcdc9ee1029f2171cca13f0e224fba`.
 
-**Pliki:** `tools/drift-probe-screens.mjs` (moduł), `tools/drift-probe-screens.d.mts` (typy), `tools/fixtures/drift-probe-account-in-use.synthetic.html` (fixture syntetyczny), `tools/drift-probe-screens.test.mjs` (20 testów: R4-P1…R4-P6, R6-C1…R6-C7 i przypadki brzegowe).
+**Pliki:** `tools/drift-probe-screens.mjs` (moduł), `tools/drift-probe-screens.d.mts` (typy), `tools/fixtures/drift-probe-account-in-use.synthetic.html` (fixture syntetyczny), `tools/drift-probe-screens.test.mjs` (23 testy po review pass dev: R4-P1…R4-P6, R6-C1…R6-C7 i przypadki brzegowe; 27 po niezależnym review, zob. `## Independent review`).
 
 **Wynik `loadProbePlan()` na repo** (potwierdza tabelę tras z Design Notes: żaden ekran `probe: true` nie wypada):
 
@@ -204,6 +204,8 @@ classifyPage({ url: 'https://www.netflix.com/login', html: loginHtml });        
 4. Ścieżka `/login` (po prefiksie języka) albo `data-uia="field-userLoginId"` → `no-session`.
 5. Znacznik błędu → `other`. Strona członka → `ok`. Reszta → `other`.
 
+Zmiana kolejności (2026-12-22 (auto), niezależne review): reguła 4 bez znacznika błędu idzie przed regułą 3. Tekst planów na stronie wylogowanej („Watch on more screens”) pasuje do `LIMIT_PATTERN` i dawał `limit` zamiast `no-session`. Ze znacznikiem błędu kolejność 3, 4 zostaje. Znaczniki (reguła 2, pole logowania) są szukane tylko w tagach, a reguła 1 usuwa też `template`, jednym przejściem od lewej.
+
 `ACCOUNT_IN_USE_PATTERN` (decyzja 2026-12-22 (auto)): angielska gałąź `in use on another` z `LIMIT_PATTERN` (komunikat Netflixa „Your account is in use on another device”, badanie [30]) plus polskie formy: `/in use on another|używan\p{L}* na innym|konto[^.]{0,40}w użyciu/iu`. Sprawdzany przed `LIMIT_PATTERN`, bo angielski tekst pasuje do obu. Brak prawdziwego zrzutu tego komunikatu: fixture jest syntetyczny (`.synthetic` w nazwie); prawdziwy tekst sprawdza pierwszy żywy bieg (lista Live niżej).
 
 Decyzja (2026-12-22 (auto)): `classifyPage` zwraca klasę `account-in-use` z powodem `limit`; verify (2) „fixture konto w użyciu daje `limit`” znaczy powód. Test sprawdza obie wartości.
@@ -223,6 +225,9 @@ Ryzyko dla 7.5 (nie zmienia tego planu): kolejność z pliku stawia `/ProfilesGa
 - Na koncie `https://www.netflix.com/search?q=1`, `/title/<id>` i `/browse?jbv=<id>` z `<id>` z żywego `/browse` dają strony, które `classifyPage` ocenia `ok`. — not-applicable, live checks off
 - Prawdziwy komunikat „konto w użyciu” (polski i angielski) pasuje do `ACCOUNT_IN_USE_PATTERN` albo `LIMIT_PATTERN` i daje powód `limit`. — not-applicable, live checks off
 - Żywa strona logowania daje `no-session`. — not-applicable, live checks off
+- `classifyPage` na przechwyconych żywych `/browse`, `/search` i `/title/<id>` (z inline `script` i komentarzami React) daje `ok`. — not-applicable, live checks off
+- `cardIdFromBrowse` na żywym `/browse` daje `jbv` (kształt `href` żywej karty). — not-applicable, live checks off
+- Wylogowane wejście na `/browse` daje `no-session` (także przekierowanie na stronę startową, `DW-NEW-7.4-2`). — not-applicable, live checks off
 
 **Record (etap dev, ran on ALDER, board `B760 Pro RS/D4`):**
 
@@ -237,6 +242,45 @@ Uwagi do rekordu:
 - Pierwszy start bramki (przed poprawkami z review) zatrzymałem, zanim wziął mutex; zielony jest drugi bieg, na kodzie po review.
 - `gap` bez wzrostu: `MAP ... gap=0`. Nowy plik `tools/drift-probe-screens.test.mjs` trafia do kroku `selftests` przez glob `tools/*.test.mjs`; wiersze `inventory\node.jsonl` tego biegu nie dały się odczytać (katalog dziennika bramki jest tymczasowy i znika po biegu), więc dowodem jest `RUNNER node passed=202 failed=0 skipped=0` i `PASS selftests`. To nie jest odczyt wierszy `tools/drift-probe-screens.test.mjs#…`.
 - Żadnego testu z `Category=Desktop`, żadnego żywego checku, aplikacji ani Edge z oknem w tym etapie.
+
+## Independent review
+
+Etap review (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap), ran on ALDER (board `B760 Pro RS/D4`), 2026-12-22. Diff gałęzi względem `3e23ab4e892aae90aab079176e7b26968bf700f8`, HEAD `6a923a14`; ten plan jako `claims` dla edge-case. `also_consider`: oczyszczanie HTML i `&amp;` sprawdzone tylko na fixture'ach.
+
+**Wynik:** 25 uwag (adversarial 15, edge-case 8, verification-gap 2): patch 19, defer 4, reject 2. Kilka soczewek zgłosiło to samo; grupy niżej.
+
+**Patche** (commit `8ea6710b`, kod i testy; ten commit: plan i `deferred-work.md`):
+- `[patch]` `<!--` w inline `script` otwierał komentarz do następnego `-->` i zjadał `nav-home` (adversarial 1, edge 1, verification-gap 1; odtworzone: wynik `other` zamiast `ok`) — `withoutInertContent` usuwa komentarze, `script`, `style`, `noscript` jednym przejściem od lewej; test z `var s="<!--"` i separatorem `<!-- -->`.
+- `[patch]` Własny element `<style-x>`, `<script-loader>` brany za tag nieaktywny (edge 2) — nazwa tagu kończy się spacją, `>` albo `/`; test.
+- `[patch]` Treść `template` liczona jako strona (edge 3, adversarial 5 w części `template`) — `template` w zbiorze tagów nieaktywnych; test.
+- `[patch]` `cardIdFromBrowse` brał kartę z komentarza albo skryptu (edge 4) — szuka w HTML bez treści nieaktywnej; test.
+- `[patch]` `class="error-page"` albo `data-uia="…"` w widocznym tekście dawało znacznik (`outerHTML` nie zamienia cudzysłowu w tekście) (edge 5) — znaczniki szukane tylko w tagach; wzorce `data-uia` kompilowane raz (adversarial 8, część o wydajności); test.
+- `[patch]` Strona logowania z tekstem planów („Watch on more screens”) dawała `limit` zamiast `no-session` (adversarial 2, edge 7) — strona logowania bez znacznika błędu jest `no-session` przed regułą limitu (Design Notes, zmiana kolejności (auto)); ze znacznikiem błędu tekst limitu nadal wygrywa; test.
+- `[patch]` Kształt `href` żywej karty (`/watch/<id>?…&amp;jbv=`) bez testu (verification-gap 2, adversarial 4 w części kształtu) — test pętli po pięciu kształtach, porównany z odczytem `URL.searchParams`, jak w żywych checkach.
+- `[patch]` Luki testów oczyszczania (adversarial 11: `<!--` w skrypcie, `</SCRIPT >` wielkimi literami) — testy wyżej. Strona pełnej wielkości: w `DW-NEW-7.4-3`.
+- `[patch]` „20 testów” w Implementation Notes wobec 23 w Record (adversarial 13, edge 8) — poprawione. Pole `review_loop_iteration` zostaje: to pole etapu dev.
+- `[patch]` Lista Live bez najbardziej ryzykownych punktów (adversarial 14) — trzy pozycje dodane (oczyszczanie na żywych stronach, `jbv` z żywego `/browse`, wylogowanie).
+- `[patch]` Dowód, że bramka liczy nowy plik testów (adversarial 12) — ten bieg: `RUNNER node passed=206` wobec `202` w biegu dev; różnica 4 to dokładnie 4 nowe testy tego review, więc `tools/drift-probe-screens.test.mjs` jest w kroku `selftests`.
+- `[patch]` Brak nowej linii na końcu `deferred-work.md` (adversarial 15) — dodana.
+
+**Odroczone:**
+- `[defer]` Wylogowana sesja na stronie startowej (`/`, `/pl/`) daje `other` (adversarial 3, edge 6) — `DW-NEW-7.4-2`: brak zrzutu strony startowej, znacznik ustala pierwszy żywy bieg (7.5).
+- `[defer]` Tekst limitu z całej strony, z elementami ukrytymi (adversarial 5 w części `hidden`, adversarial 6), i `ACCOUNT_IN_USE_PATTERN` przez granice elementów (adversarial 7) — `DW-NEW-7.4-3`: wymaga prawdziwych zrzutów (7.5).
+
+**Odrzucone:**
+- `[reject]` `resolveStepUrl` skleja origin i ścieżkę (adversarial 9) — jak w review pass dev: kroki pochodzą z `buildProbePlan`, origin z `BASE`; zły adres odrzuca `accountReadAllows`, więc nie otwiera innej strony. Encje `&#38;`/`&#x26;` (adversarial 4): serializacja DOM pisze `&amp;`.
+- `[reject]` Brak oczekiwanego ekranu w `classifyPage` (adversarial 10) — już odroczone jako `DW-NEW-7.4-1` (7.5). Bezpańskie cudzysłowy w tagach (adversarial 8, reszta): poprawny `outerHTML` ich nie ma.
+
+**Weryfikacja** (ran on ALDER, board `B760 Pro RS/D4`):
+
+| Polecenie | Kod wyjścia | Commit | Wynik |
+|---|---|---|---|
+| `node --test tools/drift-probe-screens.test.mjs` (log `%TEMP%\mediastation-briefs\7.4-review-test-1.log`) | 0 | `8ea6710b` (przed commitem, ten sam kod) | 27 testów, 27 pass, 0 fail, 0 skip, 0 todo |
+| Nowe testy na module z `6a923a14` (kopia tymczasowa, usunięta) | 1 | `6a923a14` | 4 nowe testy czerwone, test kształtów `href` zielony (strażnik regresji) — testy łapią naprawione błędy |
+| `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-screens.d.mts` | 0 | `8ea6710b` | bez błędów |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 7.4-review` (log `%TEMP%\mediastation-briefs\7.4-review-gate.log`) | 0 | `8ea6710b` | `GATE PASS`; `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`; `RUNNER node passed=206 failed=0 skipped=0`; `RUNNER selftest passed=5334 failed=0 skipped=0`; `RUNNER check passed=1836 failed=0 skipped=16`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; `MAP covered=33 live-only=252 gap=0` (bez wzrostu `gap`); krok `selftests` PASS (1056,9 s) |
+
+`verify` ticketu: (1) i (2) przez testy wyżej; (3) tabela tras i wynik `loadProbePlan()` bez zmian (test R4-P1 zielony). Pozycje żywe: `not-applicable`, powód `live checks off`. Żadnego testu `Category=Desktop`, żywego checku, aplikacji ani Edge z oknem.
 
 ## Auto Run Result
 
