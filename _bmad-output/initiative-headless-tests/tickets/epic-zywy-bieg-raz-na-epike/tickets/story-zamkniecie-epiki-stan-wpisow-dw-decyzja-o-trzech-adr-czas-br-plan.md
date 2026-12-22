@@ -10,7 +10,7 @@ route_source: pinned
 risk: low
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,6 +18,8 @@ context:
 warnings: []
 deferred: []
 ---
+
+> **Zmiana D2 (2026-12-22 (auto), decyzja Ticket Leada; patrz Plan Change Log):** kontrakt niżej jest tylko do odczytu i nie jest tu poprawiany. Trzy jego miejsca są zastąpione: „Never”, pierwsza linia (zakaz zmiany danych przypadków R3), wiersz R3 macierzy („dokładnie 5 trafień”) i AC R3 („5 linii danych”). Obowiązuje: po commicie `43222fc5` `git grep -n live_checks -- tools` nie drukuje nic (0 trafień), a dane przypadków R3 budują stary klucz zmienną `$oldKey`.
 
 <intent-contract>
 
@@ -65,7 +67,7 @@ deferred: []
 ## Code Map
 
 - **Zmiana D2 (2026-12-22 (auto), decyzja Ticket Leada, patrz Plan Change Log): do poprawki są też pięć linii danych przypadków R3 niżej. Stary klucz buduje jedna zmienna `$oldKey = 'live_' + 'checks'` (w `Invoke-StartCases`, po linii `$temp`), a nazwy i komunikaty przypadków nie mają `live_checks`. Zachowanie przypadków bez zmiany.**
-- `tools/live-run.ps1` -- skrypt biegu (CRLF, ASCII). Komentarze do poprawki: linia 70 (pomoc: „`live_checks` is another switch and never starts a run”), linia 115 (pomoc `-BreakRule`: „live-run-key (the reader of the switch reads `live_checks` and not `live_run`)”), linia 3168 (komentarz R3: „`live_checks` is the switch of the live checks of the agents”). Nie zmieniać: linie 3129, 3130, 3151, 3174, 3176 (dane przypadków `switch-reader-forms`, `start-live-run-off-is-refused`, `start-live-checks-does-not-switch-on`), nazwa przypadku `start-live-checks-does-not-switch-on` (linie 2866, 3169, 3766), lista reguł w linii 83 i `ValidateSet` w linii 158.
+- `tools/live-run.ps1` -- skrypt biegu (CRLF, ASCII). Komentarze do poprawki: linia 70 (pomoc: „`live_checks` is another switch and never starts a run”), linia 115 (pomoc `-BreakRule`: „live-run-key (the reader of the switch reads `live_checks` and not `live_run`)”), linia 3168 (komentarz R3: „`live_checks` is the switch of the live checks of the agents”). Dawniej „nie zmieniać” (zastąpione zmianą D2, zmienione w `43222fc5`): linie 3129, 3130, 3151, 3174, 3176 (dane przypadków `switch-reader-forms`, `start-live-run-off-is-refused`, `start-live-checks-does-not-switch-on`), nazwa przypadku `start-live-checks-does-not-switch-on` (linie 2866, 3169, 3766), lista reguł w linii 83 i `ValidateSet` w linii 158.
 - `tools/live-run/start.ps1` -- linia 16 (komentarz reguły przełącznika: „The key of `live_checks` is never read: it switches the live checks of the agents, not this run.”). Linie 39-40 (`'live_' + 'checks'`) już omijają grep: bez zmiany.
 - `tools/run-gates.ps1` -- tylko do odczytu. `-Ref 6.21` daje folder logów `%TEMP%\mediastation-briefs\6.21-gate\`, inwentarz w `<LogDir>\inventory\` (`dotnet.jsonl`, `cases.jsonl`). Po każdym kroku linia `PASS|FAIL <step> <s> s`; brak linii sumy czasu. Self-test `tools/live-run.ps1` jest w kroku `selftests` (wpis 6, `Get-SelfTestChecks`); test mapy to krok `coverage-map`.
 - `tools/check-checks-module.ps1` -- tylko do odczytu. Przypadek `moonlight-host-could-not-run` (linie 3890-3894, `Get-NoExeProblems` linie 3870-3887): bieg `check-moonlight-host.ps1` bez exe daje exit 2, `STEP <id> COULD-NOT-RUN no-build` dla każdego kroku i jedną linię `VERDICT could not run`. Dowód zamknięcia DW-435.
@@ -118,7 +120,8 @@ Etap dev (bmad-build-auto, route `full`, próba 1), 2026-12-22, ran on ALDER (`A
 
 **Czas bramki (D6, AD-20; bez decyzji, tylko liczby).** 24 linie kroków; suma sekund kroków **1838,9 s**; czas ścienny **1842 s**. Wobec bazy AD-20 (ok. 1200 s): **+638,9 s**. Próg 1320 s (1200 s + 120 s): **przekroczony o 518,9 s**. Wobec bramki 6.19-20 (`88cb7a63`, 1829,4 s): +9,5 s, więc bieg nie jest wolniejszy niż ostatnia bramka epiki. Kroki: `dotnet-test` 148,9; `dotnet-list-desktop` 1,4; `npm-ci` 2,5; `npm-contracts` 3,6; `npm-build-shell` 3,7; `npm-typecheck` 3,1; `npm-test` 17,1; `npm-test-edge` 111,9; `selftests` 1044,9; `check-checks-module` [5.1] 103,0 i [7] 85,3; `check-run-entries` [5.1] 18,8 i [7] 15,9; `check-dpad-verdict` [5.1] 6,8 i [7] 5,4; `check-watch-keys-prompt` [5.1] 114,6 i [7] 111,7; `check-dpad-title-steps` [5.1] 6,0 i [7] 6,0; `check-dpad-login-step` [5.1] 6,9 i [7] 6,8; `check-log-append` [5.1] 5,1 i [7] 3,2; `coverage-map` 6,3. Największy przyrost wobec bramki 5.8b (`bad9a29a`, 1204,7 s): `selftests` +566,1 s (478,8 → 1044,9; w tym `live-run` [5.1] 282,7 i [7] 271,9 s w `selftests.log`) i `check-checks-module` +75,4 s (59,9 + 53,0 → 103,0 + 85,3). Reszta kroków 5.8b nie jest tu porównana. Punkt dla Epic Leada w `Open` handoffu. Bramki nie zmieniono.
 
-**DW (D3).** `deferred-work.md` (LF, bez BOM, bez końcowego newline jak przed zmianą): 14 linii Update i dwa statusy (DW-432 i DW-435 `closed`), zapis od końca pliku skryptem `%TEMP%\mediastation-briefs\6.21-edit-2.ps1` z asercją każdej kotwicy (nagłówek, linia statusu, ostatnia linia wpisu). `git diff --stat`: 17 wstawień, 3 usunięcia. Polecenie 8 (statusy po zapisie): DW-431, 433, 439, 440, 444, 448, 451, 452, 515, 519, 520 `status: open`; DW-432 i DW-435 `status: closed`; DW-476 `status: done`; każdy z 14 ma ostatnią linię `Update 2026-12-22 (auto), Dev (ticket 6.21)`. DW-435 zamknięty, bo przypadek `moonlight-host-could-not-run` dał `PASS` w obu edycjach (polecenie 5). DW-520: w tej bramce test przeszedł (`failed=0`), wpis zostaje open (jeden zielony bieg nie dowodzi, że wyścig zniknął). Nowych wpisów `DW-NEW-6.21-<k>`: 0 (żaden czerwony krok, żaden nowy wpis z przeglądu poza `deferred` w planie, patrz wyżej, jeśli powstanie).
+**DW (D3).** `deferred-work.md` (LF, bez BOM, bez końcowego newline jak przed zmianą): 14 linii Update i dwa statusy (DW-432 i DW-435 `closed`), zapis od końca pliku skryptem `%TEMP%\mediastation-briefs\6.21-edit-2.ps1` z asercją każdej kotwicy (nagłówek, linia statusu, ostatnia linia wpisu). `git diff --stat`: 17 wstawień, 3 usunięcia. Polecenie 8 (statusy po zapisie): DW-431, 433, 439, 440, 444, 448, 451, 452, 515, 519, 520 `status: open`; DW-432 i DW-435 `status: closed`; DW-476 `status: done`; każdy z 14 ma ostatnią linię `Update 2026-12-22 (auto), Dev (ticket 6.21)`. DW-435 zamknięty, bo przypadek `moonlight-host-could-not-run` dał `PASS` w obu edycjach (polecenie 5). DW-520: w tej bramce test przeszedł (`failed=0`), wpis zostaje open (jeden zielony bieg nie dowodzi, że wyścig zniknął). Nowych wpisów `DW-NEW-6.21-<k>`: 0 (żaden krok bramki nie był czerwony, a przegląd nie dał odroczeń o stopniu `medium` ani `high`).
+- Cytaty w liniach Update sprawdzone w drzewie (tylko odczyt, dev 2026-12-22): `tools/check-moonlight-host.ps1:1461` (`Stop-CouldNotRun ... -StepReason 'no-build'`), commit `1a8fd926` (6.23), `tools/live-run.ps1:1424` i `tools/live-run/idle.ps1:22` (komentarz „no desktop case or desktop test runs it, DW-515”), `tools/check-osk-netflix.ps1:254-256` (`-ForegroundApp`, `exit 2`), `tools/check-checks-module.ps1:1284` (lista reguły `preconditions-could-not-run` z `check-moonlight-host.ps1`), `git grep -n __COMPAT_LAYER -- AGENTS.md` (exit 1, 0 trafień), `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (istnieje). Notes epiki z 2026-12-11 (linia 63) wymienia DW-432 („duplikat … przyjęty”).
 - Notes epiki: jedna nowa linia po linii 79 (D1, data 2026-12-22), CRLF zachowany (`bare lf=0`), bez BOM.
 - Wynik dla pozycji mapy z `owner` (macierz R5): `tools/coverage-map.json` na `fba6994f` nie ma pola `owner` ani `excluded` (grep: 0 trafień); mapa bez zmiany.
 
@@ -134,6 +137,42 @@ Etap dev (bmad-build-auto, route `full`, próba 1), 2026-12-22, ran on ALDER (`A
 
 ## Review Triage Log
 
+### 2026-12-22 — Review pass
+- verdicts: 27 findings — high 0, medium 3, low 16, false 8, maybe-false 0
+- findings:
+  - Soczewka blind-hunter (12):
+    - `[medium]` `[patch]` plan sam sobie przeczy w sprawie `live_checks` (Never, wiersz R3, AC R3 mówią o 5 trafieniach; Code Map, polecenie 1 i D2 też) — dev dał 0 trafień zgodnie z D2 Ticket Leada; kontrakt jest tylko do odczytu, więc poprawka: widoczny znacznik „zastąpione” przed kontraktem, w Code Map, w poleceniu 1 i w D2 (poza kontraktem)
+    - `[low]` `[patch]` Auto Run Result z etapu planu i zdanie „patrz wyżej, jeśli powstanie” — zdanie poprawione, Auto Run Result zastąpione w Finalize
+    - `[low]` `[reject]` przekroczenie czasu bramki nie ma trwałego miejsca poza handoffem — plan (Implementation Notes, czas bramki) i `Open` handoffu niosą liczby; decyzja jest Epic Leada (AD-20), a ticket zabrania decyzji; wpis DW byłby decyzją ponad plan
+    - `[low]` `[reject]` następcy wpisów „bez ticketu” tylko w handoffie — Notes epiki niesie punkt dla Winstona, a D4 i D7 planu niosą resztę; lista nowych właścicieli to decyzja retro (D4)
+    - `[low]` `[patch]` DW-515: Update mówi „właścicielem jest wpis 21”, a pole `owner` mówi „wpis 14” — Update przepisany: wpis 21 przejmuje wpis, pole `owner` bez zmiany (D4)
+    - `[low]` `[patch]` zamknięcie DW-432 gubi pomiar drugiego biegu `e2e` — pomiar dopisany do listy „czeka na pomiar w pierwszym żywym biegu” w D5 i do Update DW-432; cytat Notes 2026-12-11 sprawdzony (linia 63 epiki wymienia DW-432), więc ta część twierdzenia jest fałszywa
+    - `[low]` `[patch]` zamknięcie DW-435 nie pokrywa listy reguły `preconditions-could-not-run` — sprawdzone: `check-moonlight-host.ps1` jest na liście (`check-checks-module.ps1:1284`), przypadki `preconditions-could-not-run` i `-rule` `PASS` w 5.1 i 7; dowód dopisany do Update. Tytuł wpisu zostaje (wpisy zamknięte nie zmieniają tytułu)
+    - `[low]` `[reject]` `$oldKey` to obejście i drugi zapis klucza — decyzja D2 Ticket Leada i ten sam sposób co `start.ps1:40`; rozjazd dwóch zapisów łapie przypadek `break-rule-live-run-key-is-red`
+    - `[false]` `[reject]` brak dowodu, że mutacja `live-run-key` nadal czerwieni — `Invoke-BreakRuleCases` (`tools/live-run.ps1:3769-3773`) uruchamia dziecko `-SelfTest -BreakRule live-run-key` i wymaga exit 1 oraz `CASE FAIL start-live-checks-does-not-switch-on`; to jest część `PASS live-run [5.1]` i `[7]` w `selftests.log` tej bramki
+    - `[low]` `[patch]` twierdzenia „nadal” w Update bez zapisanej weryfikacji — dopisane do Implementation Notes cytaty sprawdzone w drzewie (tylko odczyt); stare numery linii w długim pliku: zostają, jak w innych wpisach
+    - `[low]` `[patch]` `6ce7fd2e` w DW-448 bez wyjaśnienia — dopisane: commit z 2026-12-11, baza polecenia 6 planu; ścieżka testu DW-520 istnieje (sprawdzone)
+    - `[low]` `[reject]` linie Update są długie i używają skrótów („E2”, „wpis 21”) — poprawka to przepisanie 14 linii; skróty są w tych samych wpisach (`owner:`) i w Notes epiki
+  - Soczewka edge-case-hunter (8):
+    - `[false]` `[reject]` dwa niezależne zapisy klucza mogą się rozjechać i mutacja zostaje zielona — przypadek `break-rule-live-run-key-is-red` wymaga CASE FAIL przy zepsutej regule, więc rozjazd zaczerwieni self-test (ten sam dowód co wyżej)
+    - `[low]` `[reject]` komunikat błędu bez nazwy klucza — nazwa starego klucza jest w nazwie przypadku `start-live-checks-does-not-switch-on` i w komentarzu; zmiana kodu wymagałaby nowej bramki (30 min) dla kosmetyki
+    - `[medium]` `[patch]` AC R3, wiersz R3 i „Never” kontraktu żądają 5 trafień — ta sama przyczyna co pierwsza pozycja blind-hunter, ta sama poprawka
+    - `[low]` `[patch]` „bez kodu poza komentarzami” w Intent i Never a diff zmienia self-test — ta sama przyczyna i poprawka (znacznik przed kontraktem); kod produktu bez zmiany
+    - `[low]` `[patch]` DW-432: pomiar bez śledzenia po zamknięciu — ta sama poprawka co wyżej (D5 i Update)
+    - `[low]` `[patch]` DW-435: zamknięcie opiera się na jednym przypadku — ta sama poprawka co wyżej (lista reguły)
+    - `[low]` `[patch]` Auto Run Result z `ready-for-dev` — Finalize zastępuje blok
+    - `[false]` `[reject]` `deferred-work.md` bez końcowego LF po nowym Update — plik nie miał końcowego LF przed zmianą i nie ma go po niej; dopisanie na końcu działa tak samo jak przedtem
+  - Soczewka verification-gap (0 znalezisk, 4 „Other findings”):
+    - `[medium]` `[patch]` kontrakt przestarzały po D2 — ta sama przyczyna i poprawka co pierwsza pozycja
+    - `[low]` `[patch]` tekst D2 w Design Notes mówi o 5 trafieniach — D2 ma znacznik „zastąpione”
+    - `[false]` `[reject]` tabela D3 zgodna z diffem DW-435 i DW-432 — to potwierdzenie, nie wada
+    - `[false]` `[reject]` koniec pliku bez nowej linii — to samo co w edge-case-hunter
+  - Soczewka intent-alignment (3 rozbieżności):
+    - `[false]` `[reject]` DW-435 zamknięty wbrew liście (a) ticketu — decyzja D3 (auto) planu z dowodem z drzewa (`1a8fd926`, przypadek `PASS` w 5.1 i 7), potwierdzona briefem Ticket Leada
+    - `[false]` `[reject]` Update w DW-448, DW-515, DW-519, DW-520 spoza listy (a) ticketu — decyzje (1) i (4) Epic Leada z briefu (2026-12-22 (auto))
+    - `[false]` `[reject]` zebranie odroczeń (e) tylko w planie (D5) — ticket mówi „zbiera”, a „Pliki” to `deferred-work.md`, plan i Notes epiki; wpisy poza D3 zostają bez zmiany z decyzji planu
+- Poprawki (bez zmiany kodu, bramka `GATE PASS` zostaje ważna): plan (znaczniki D2, D5, Implementation Notes), `deferred-work.md` (DW-432, DW-435, DW-448, DW-515). Skrypt `%TEMP%\mediastation-briefs\6.21-edit-3.ps1`.
+
 ## Design Notes
 
 Decyzje planu (2026-12-22 (auto), Plan 6.21, ALDER). Decyzje Epic Leada z briefu (2026-12-22 (auto)): (1) właścicielem DW-515 jest ten wpis (wpis 14 scalony); (2) poprawka komentarzy `live_checks` w jednym commicie; (3) bramka raz na gałęzi, porównanie z ok. 1200 s (AD-20), przyrost ponad 2 min to Open dla Epic Leada; (4) DW-518, DW-519, DW-520 z 6.16 i 6.17 w tabeli; (5) decyzja o trzech ADR w Notes epiki, bez edycji architektury.
@@ -141,7 +180,7 @@ Decyzje planu (2026-12-22 (auto), Plan 6.21, ALDER). Decyzje Epic Leada z briefu
 **D1. Linia Notes epiki (dev wpisuje ją dosłownie, data budowy):**
 `- Decision (<data> (auto), ticket 6.21, maszyna ALDER, master `fba6994f`): trzy ADR z retro epic-mapa-pokrycia. AD-22 niesie „strażnika kroków w teście mapy” (akapit „Protokół kroków”) i „check czyta mapę w czasie biegu” (pole `excluded` i `check-netflix-dpad`), więc `tools/adr-steps-guard-lives-in-the-map-test.md` i `tools/adr-check-reads-the-coverage-map-at-run-time.md` nie powstają. Decyzji „żywe checki nie mają szwu `-Io`” nie niesie ani AD-22, ani AD-20: to Open dla Winstona (przez Initiative Leada); `tools/adr-live-checks-have-no-io-seam.md` nie powstaje bez niej. Ta linia potwierdza decyzję Sofii z 2026-12-11 na kodzie epiki po 6.23.`
 
-**D2. Komentarze i grep (decyzja (auto)).** Brief każe po poprawce „`grep` nie znajduje `live_checks` w `tools/`”. Na `fba6994f` grep daje 9 linii: 4 komentarze (70, 115, 3168, `start.ps1:16`) i 5 linii danych przypadków R3 w self-teście (3129, 3130, 3151, 3174, 3176). Dane przypadków to kod: dowodzą, że stary klucz nie włącza biegu (6.18 zostawił je celowo: „Przypadki self-testu z `live_checks = true` zostają słuszne”). Limit briefu („no code beyond the comment fix”) i „Done when” 3 epiki („`live_checks` w starym znaczeniu zniknął”) wybierają odczyt: po poprawce żaden komentarz ani tekst pomocy w `tools/` nie zawiera `live_checks`, a zostaje 5 linii danych R3. Jeśli Epic Lead chce zera trafień, linie danych dostają nazwę składaną jak w `start.ps1:40` (`'live_' + 'checks'`), bez zmiany zachowania: to zmiana kodu, więc Open dla Ticket Leada. Przykładowe teksty (ASCII; dev może je skrócić, ale bez `live_checks`):
+**D2. Komentarze i grep (decyzja (auto)). [Zastąpione akapitem „D2, zmiana 2026-12-22” niżej: po poprawce są 0 trafień, nie 5.]** Brief każe po poprawce „`grep` nie znajduje `live_checks` w `tools/`”. Na `fba6994f` grep daje 9 linii: 4 komentarze (70, 115, 3168, `start.ps1:16`) i 5 linii danych przypadków R3 w self-teście (3129, 3130, 3151, 3174, 3176). Dane przypadków to kod: dowodzą, że stary klucz nie włącza biegu (6.18 zostawił je celowo: „Przypadki self-testu z `live_checks = true` zostają słuszne”). Limit briefu („no code beyond the comment fix”) i „Done when” 3 epiki („`live_checks` w starym znaczeniu zniknął”) wybierają odczyt: po poprawce żaden komentarz ani tekst pomocy w `tools/` nie zawiera `live_checks`, a zostaje 5 linii danych R3. Jeśli Epic Lead chce zera trafień, linie danych dostają nazwę składaną jak w `start.ps1:40` (`'live_' + 'checks'`), bez zmiany zachowania: to zmiana kodu, więc Open dla Ticket Leada. Przykładowe teksty (ASCII; dev może je skrócić, ale bez `live_checks`):
 - linia 70: `... a key in another section) is off. No other key of the file starts a run. Then it asks git ...` (zdanie o `live_checks` zastąpione).
 - linia 115: `live-run-key (the reader of the switch reads another key of the file and not `live_run`)`.
 - linia 3168: `# R3: the old key of the live checks (removed by ticket 6.18) never starts this run. With -BreakRule live-run-key the reader reads that key, and the refusal is gone.`
@@ -181,7 +220,7 @@ Decyzje planu (2026-12-22 (auto), Plan 6.21, ALDER). Decyzje Epic Leada z briefu
 **D4. Właściciel po zamknięciu epiki (decyzja (auto)).** Ten wpis nie zmienia pola `owner`. Wpisy, które zostają open z właścicielem tej epiki, dostają nowego właściciela w retro (wzór E2 retro epic-mapa-pokrycia), bo część czeka na pierwszy żywy bieg tej epiki (`references/live-run.md`: bieg po ostatnim scaleniu, przed retro). Lista jest w `Open` handoffu.
 
 **D5. Odroczenia planów epiki (punkt (e)): zebrane tutaj, bez zmiany wpisów poza D3.** `deferred` niepuste mają plany 6.4 (DW-491, low, `owner: backlog`: nie zbieram), 6.6 (DW-505), 6.8 (DW-506 zamknięty, DW-507), 6.10 (DW-508, DW-509, DW-510, DW-511 zamknięty, DW-512), 6.11 (DW-513 zamknięty, DW-514, DW-515), 6.13 (DW-516), 6.15 (DW-517), 6.16 (DW-520). Po wycięciu epiki doszły 6.22 (DW-495 done, DW-496 done, DW-497, DW-498, DW-499 done) i 6.23 (DW-500). Plany 6.1-6.3, 6.5, 6.7, 6.9, 6.12, 6.14, 6.17 mają `deferred: []`; 6.18-6.20 nie mają pola `deferred` (ścieżka `process`). Wynik każdego otwartego wpisu (stan na `fba6994f`, sprawdzony w drzewie):
-- czeka na pomiar w pierwszym żywym biegu (bez kodu teraz): DW-508, DW-509, DW-510, DW-514, DW-515, DW-517;
+- czeka na pomiar w pierwszym żywym biegu (bez kodu teraz): DW-508, DW-509, DW-510, DW-514, DW-515, DW-517, a po zamknięciu DW-432 (2026-12-22, dopisane po przeglądzie) także czas drugiego biegu faz `e2e` z `run.jsonl`;
 - trzeba rozstrzygnąć przed `live_run = true` (mapa; ten wpis mapy nie zmienia): DW-503 (0 pozycji z `excluded`; `check-osk-netflix#F5` i `check-netflix-dpad#17` bez pola), DW-505 (`check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`), DW-504 (`check-browserhost-cdp-reset#4..#6` bez `needsPerson`);
 - decyzja Winstona: DW-502;
 - poprawka kodu bez zależności od żywego biegu: DW-497, DW-498, DW-500, DW-501, DW-507, DW-512, DW-516 (`tools/osk-overlay-probe/run.mjs` nadal bez `runnerRefusal`), DW-520.
@@ -196,7 +235,7 @@ DW-501 i DW-502..DW-504 pochodzą z przeglądu 6.23, nie z `deferred` jego planu
 Wszystkie polecenia w narzędziu PowerShell (nie Bash: `*>` w Bash to glob, AGENTS.md), z katalogu worktree. `$G = "$env:TEMP\mediastation-briefs\6.21-gate"`.
 
 **Commands:**
-1. `git grep -n live_checks -- tools` -- expected: 5 linii, wszystkie w `tools/live-run.ps1` (3129, 3130, 3151, 3174, 3176); 0 w komentarzach i w pomocy.
+1. `git grep -n live_checks -- tools` -- expected (zmiana D2): brak wyjścia, exit 1 (0 trafień). Dawniej: 5 linii danych R3 w `tools/live-run.ps1`.
 2. `Select-String _bmad/custom/fp-lead-core.toml -Pattern '^live_run = false'` -- expected: jedno trafienie (linia 28).
 3. `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue; $s = Get-Date; pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.21 *> "$env:TEMP\mediastation-briefs\6.21-gate-console.log"; "exit=$LASTEXITCODE wall=$([int]((Get-Date) - $s).TotalSeconds) s" | Add-Content "$env:TEMP\mediastation-briefs\6.21-gate-console.log"` -- w tle, limit 45 min lub więcej (zwykle 20-23 min na ALDER); expected: ostatnia linia raportu `GATE PASS`, `exit=0`, `MAP covered=33 live-only=252 gap=0`, `DOTNET ... failed=0 skipped=0`. Suma czasu: `$s = Select-String "$env:TEMP\mediastation-briefs\6.21-gate-console.log" -Pattern '^(PASS|FAIL) (\S+)( \[[\d.]+\])? ([\d.,]+) s$'; $s.Count; ($s | % { [double]($_.Matches[0].Groups[4].Value -replace ',','.') } | Measure-Object -Sum).Sum` -- expected: 24 linie kroków (czyste checki mają `[5.1]`/`[7]`); plan zapisuje sumę, czas ścienny i każdy krok.
 4. `Select-String "$G\selftests.log" -Pattern '^(PASS|FAIL) live-run \[' | % Line` -- expected: `PASS live-run [5.1] <s> s` i `PASS live-run [7] <s> s`, bez `FAIL` (self-test skryptu biegu nie pisze rekordów do `cases.jsonl`; jego wiersz jest tylko w `selftests.log`, `tools/run-all-check-selftests.ps1:10-12`).
