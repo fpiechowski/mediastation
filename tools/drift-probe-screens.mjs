@@ -54,12 +54,14 @@ function isWatchPath(path) {
   return WATCH_PATH.test(withoutLanguage(path.split('?')[0]));
 }
 
-// The HTML without comments, `script`, `style` and `noscript`: what the page shows is not in them, and a marker string inside them
-// (a template, a JSON blob) must not count as a marker.
+// The HTML without comments, `script`, `style`, `noscript` and `template`: what the page shows is not in them, and a marker string
+// inside them (a template, a JSON blob) must not count as a marker. One pass from left to right: whichever starts first wins, so a
+// `<!--` inside a script does not open a comment that eats the page up to the next `-->`. The tag name must end at a space, `>` or
+// `/`, so a custom element such as `<style-x>` is not inert.
+const INERT = /<!--[\s\S]*?-->|<(script|style|noscript|template)(?=[\s>/])[\s\S]*?<\/\1\s*>/gi;
+
 function withoutInertContent(html) {
-  return String(html)
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ');
+  return String(html).replace(INERT, ' ');
 }
 
 function describeEntry(entry) {
@@ -107,7 +109,8 @@ export function loadProbePlan(path = SCREENS_JSON) {
 // The `jbv` of the first card (`a[data-uia$="-card"]` with `href` `...jbv=<digits>`, in document order) of the HTML of a `/browse` page,
 // or null when the page has none.
 export function cardIdFromBrowse(html) {
-  for (const tag of String(html).match(ANCHOR) ?? []) {
+  // A card inside a comment, a script or a template is not on the page.
+  for (const tag of withoutInertContent(html).match(ANCHOR) ?? []) {
     if (!/\sdata-uia\s*=\s*(["'])[^"']*-card\1/i.test(tag)) continue;
     // `&amp;` too: the outer HTML of the DOM escapes the `&` of an attribute. The id ends at a non-word character (no `jbv=12abc`).
     const href = /\shref\s*=\s*(["'])[^"']*?(?:[?&]|&amp;)jbv=(\d+)(?!\w)/i.exec(tag);
@@ -141,22 +144,40 @@ export function pageText(html) {
     .trim();
 }
 
-function hasUia(html, values) {
-  return values.some((value) => new RegExp(`\\sdata-uia\\s*=\\s*(["'])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`, 'i').test(html));
+// The tags of the HTML. The markers are attributes, so they are looked for only inside tags: the outer HTML of the DOM does not escape
+// a quote in a text node, so the visible text `class="error-page"` must not count as a marker.
+function tagsOf(html) {
+  return html.match(TAG) ?? [];
+}
+
+function uiaPattern(values) {
+  return new RegExp(`\\sdata-uia\\s*=\\s*(["'])(?:${values.map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\1`, 'i');
+}
+
+const GATE_UIA_PATTERN = uiaPattern(GATE_UIA);
+const MEMBER_UIA_PATTERN = uiaPattern([MEMBER_UIA]);
+const LOGIN_FIELD_UIA_PATTERN = uiaPattern([LOGIN_FIELD_UIA]);
+
+function hasUia(html, pattern) {
+  return tagsOf(html).some((tag) => pattern.test(tag));
 }
 
 function hasErrorMarker(html) {
-  for (const match of html.matchAll(/\sclass\s*=\s*(["'])(.*?)\1/gis)) {
-    if (match[2].split(/\s+/).some((name) => ERROR_CLASSES.includes(name))) return true;
+  for (const tag of tagsOf(html)) {
+    for (const match of tag.matchAll(/\sclass\s*=\s*(["'])(.*?)\1/gis)) {
+      if (match[2].split(/\s+/).some((name) => ERROR_CLASSES.includes(name))) return true;
+    }
   }
   return false;
 }
 
 // What the captured page is (the first rule that hits wins, the same markers as `recognizeScreen` of `driver.ts`):
 //   `ok`              a member page (`nav-home`) or the profile gate, with no limit text;
+//   `no-session`      `/login` or the login field with no error marker, reason `no-session` (before the limit text: the plan text of a
+//                     logged-out page, such as "Watch on more screens", matches `LIMIT_PATTERN`);
 //   `limit`           the text of `LIMIT_PATTERN`, reason `limit`;
 //   `account-in-use`  the text of `ACCOUNT_IN_USE_PATTERN`, reason `limit`;
-//   `no-session`      `/login` or the login field, reason `no-session`;
+//   `no-session`      `/login` or the login field with an error marker and no limit text, reason `no-session`;
 //   `other`           anything else, reason null (the offline evaluation of 7.1 and 7.7 turns it into `error`).
 // The text of a limit counts only with an error marker or outside a member page: a title with such a sentence on `/browse` is no limit.
 export function classifyPage({ url, html }) {
@@ -168,13 +189,15 @@ export function classifyPage({ url, html }) {
     // An address that `URL` cannot parse has no path; the markup decides.
   }
   const errorMarker = hasErrorMarker(source);
-  const memberPage = hasMemberLink(source) || hasUia(source, GATE_UIA);
+  const memberPage = hasMemberLink(source) || hasUia(source, GATE_UIA_PATTERN);
+  const loginPage = LOGIN_PATH.test(path) || hasUia(source, LOGIN_FIELD_UIA_PATTERN);
+  if (loginPage && !errorMarker) return { page: 'no-session', reason: 'no-session' };
   if (errorMarker || !memberPage) {
     const text = pageText(source);
     if (ACCOUNT_IN_USE_PATTERN.test(text)) return { page: 'account-in-use', reason: 'limit' };
     if (LIMIT_PATTERN.test(text)) return { page: 'limit', reason: 'limit' };
   }
-  if (LOGIN_PATH.test(path) || hasUia(source, [LOGIN_FIELD_UIA])) return { page: 'no-session', reason: 'no-session' };
+  if (loginPage) return { page: 'no-session', reason: 'no-session' };
   if (errorMarker) return { page: 'other', reason: null };
   if (memberPage) return { page: 'ok', reason: null };
   return { page: 'other', reason: null };
@@ -182,5 +205,5 @@ export function classifyPage({ url, html }) {
 
 // `a[data-uia="nav-home"]`: the link itself, not any element with that value.
 function hasMemberLink(html) {
-  return (html.match(ANCHOR) ?? []).some((tag) => hasUia(tag, [MEMBER_UIA]));
+  return (html.match(ANCHOR) ?? []).some((tag) => MEMBER_UIA_PATTERN.test(tag));
 }

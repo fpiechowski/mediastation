@@ -117,6 +117,24 @@ test('R4-P6: cardIdFromBrowse takes the first card in document order and only a 
   // The outer HTML of the DOM escapes the `&` of an attribute; an id with trailing characters is no id.
   assert.equal(cardIdFromBrowse('<a data-uia="standard-card" href="/browse?foo=1&amp;jbv=88">a</a>'), '88');
   assert.equal(cardIdFromBrowse('<a data-uia="standard-card" href="/browse?jbv=12abc">a</a><a data-uia="standard-card" href="/browse?jbv=13&amp;x=1">b</a>'), '13');
+  // A card inside a comment or a script is not on the page.
+  assert.equal(cardIdFromBrowse('<!-- <a data-uia="standard-card" href="/browse?jbv=5">x</a> --><script>var c = \'<a data-uia="standard-card" href="/browse?jbv=6">\';</script><a data-uia="standard-card" href="/browse?jbv=7">y</a>'), '7');
+});
+
+test('R4-P6: cardIdFromBrowse gives the jbv that the live checks read, for each known shape of a card href', () => {
+  // The fixtures have only the `/browse?jbv=` href that the sanitizer writes; a live card links to `/watch/<id>?...jbv=` too
+  // (`netflix-probe-common.test.mjs`). The live checks read the id with `URL.searchParams` (`netflix-probe-common.mjs`).
+  const hrefs = [
+    '/watch/1?jbv=81234567',
+    '/watch/1?tctx=0%2C0%2C&amp;jbv=81234567',
+    '/browse?jbv=81234567',
+    '/browse?a=1&amp;jbv=81234567&amp;b=2',
+    '/title/81234567?jbv=81234567&amp;s=a',
+  ];
+  for (const href of hrefs) {
+    const expected = new URL(href.replaceAll('&amp;', '&'), ORIGIN).searchParams.get('jbv');
+    assert.equal(cardIdFromBrowse(`<a class="x" data-uia="progress-card" href="${href}">a</a>`), expected, href);
+  }
 });
 
 test('R6-C1: the healthy screens of the repo are ok, with no reason', () => {
@@ -195,6 +213,35 @@ test('a marker inside a comment, a script or a style is no marker', () => {
   const inert = '<!-- <a data-uia="nav-home"> --><script>var t = \'<div class="error-page"></div>\'; var m = "data-uia=\\"field-userLoginId\\"";</script><style>.error-page { color: red }</style>';
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: fixture('browse.html').replace('</body>', `${inert}</body>`) }), { page: 'ok', reason: null });
   assert.deepEqual(classifyPage({ url: `${ORIGIN}/x`, html: `<html><body>${inert}</body></html>` }), { page: 'other', reason: null });
+});
+
+test('a <!-- inside a script opens no comment, and the inert tags are found in one pass', () => {
+  // React writes `<!-- -->` between text nodes; a script that holds the text `<!--` must not eat the page up to the next `-->`.
+  const member = '<html><body><script>var s="<!--";</script><nav><a data-uia="nav-home" href="/browse">Home</a></nav><!-- -->x</body></html>';
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: member }), { page: 'ok', reason: null });
+  const upper = '<html><body><SCRIPT type="x">var a = \'<a data-uia="nav-home">\';</SCRIPT ><template><a data-uia="nav-home"></a></template><p>Hello</p></body></html>';
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/x`, html: upper }), { page: 'other', reason: null });
+  // A custom element whose name starts with an inert tag name is visible markup.
+  const custom = '<html><body><style-x></style-x><nav><a data-uia="nav-home" href="/browse">Home</a></nav><style>a{}</style></body></html>';
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html: custom }), { page: 'ok', reason: null });
+  assert.equal(pageText('<script-loader>a</script-loader><template>too many people</template>b'), 'a b');
+});
+
+test('a marker in the visible text is no marker: the outer HTML does not escape a quote in a text node', () => {
+  const html = fixture('browse.html').replace('</body>', '<p> class="error-page" data-uia="field-userLoginId"</p></body>');
+  assert.notEqual(html, fixture('browse.html'));
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/browse`, html }), { page: 'ok', reason: null });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/x`, html: '<html><body><p> data-uia="nav-home"</p></body></html>' }), { page: 'other', reason: null });
+});
+
+test('the login page with the plan text of a logged-out page is no-session, not limit', () => {
+  const html = fixture('login.html').replace('</body>', '<p>Watch on more screens. Oglądaj na więcej urządzeń, limit ekranów zależy od planu.</p></body>');
+  assert.notEqual(html, fixture('login.html'));
+  assert.ok(LIMIT_PATTERN.test(pageText(html)), 'the plan text matches LIMIT_PATTERN');
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/login`, html }), { page: 'no-session', reason: 'no-session' });
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/pl/login`, html: '<html><body><p>Too many people</p></body></html>' }), { page: 'no-session', reason: 'no-session' });
+  // With an error marker the limit text still wins: the limit page can sit on a login address.
+  assert.deepEqual(classifyPage({ url: `${ORIGIN}/login`, html: fixture('limit.html') }), { page: 'limit', reason: 'limit' });
 });
 
 test('the limit on a member page counts when the page has an error marker', () => {
