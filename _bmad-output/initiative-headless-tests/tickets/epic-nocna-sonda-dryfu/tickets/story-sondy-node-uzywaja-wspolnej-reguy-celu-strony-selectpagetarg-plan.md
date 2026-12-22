@@ -3,7 +3,7 @@ title: 'Sondy Node używają wspólnej reguły celu strony selectPageTarget (DW-
 type: refactor
 ticket: '3'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: afd322334ee67535765cedd322e5bcaf0792eb3a
 route: full
 route_source: pinned

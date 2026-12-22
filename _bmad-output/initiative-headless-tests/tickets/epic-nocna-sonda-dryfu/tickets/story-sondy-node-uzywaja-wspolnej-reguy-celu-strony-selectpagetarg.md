@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-138"
 remote: "nimbalyst://MED-138"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Sondy Node używają wspólnej reguły celu strony selectPageTarget (DW-468, część sond)
