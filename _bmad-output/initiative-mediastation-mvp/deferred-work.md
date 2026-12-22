@@ -5620,7 +5620,7 @@ reason: osoba albo sesja, która uruchamia sam `-SelfTest` (bez bramki), dostaje
 owner: backlog
 status: open
 
-### DW-NEW-7.4-1: `classifyPage` daje `ok` dla bramy profili na każdym kroku sondy
+### DW-528: `classifyPage` daje `ok` dla bramy profili na każdym kroku sondy
 origin: Dev 7.4 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-screens.mjs` (`classifyPage`, reguły 2 i 5 z Design Notes planu 7.4)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, „Ryzyko dla 7.5”; wiersz R6-C1: `profiles.html` daje `ok`)
@@ -5630,7 +5630,7 @@ reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczył
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
 
-### DW-NEW-7.4-2: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
+### DW-529: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-screens.mjs` (`classifyPage`, `LOGIN_PATH`, `LOGIN_FIELD_UIA`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 4; `## Independent review`)
@@ -5640,7 +5640,7 @@ reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żyw
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
 
-### DW-NEW-7.4-3: tekst limitu czytany z całej strony, z ukrytymi elementami
+### DW-530: tekst limitu czytany z całej strony, z ukrytymi elementami
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-screens.mjs` (`classifyPage`, `pageText`, `ACCOUNT_IN_USE_PATTERN`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 3; `## Independent review`)
