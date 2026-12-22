@@ -528,6 +528,12 @@ public partial class BrowserHostTests
         /// <summary>Metoda, na którą odpowiedź czeka na <see cref="ReleaseHeld"/> (zawieszony cel albo wolna sieć).</summary>
         public volatile string? HoldMethod;
 
+        /// <summary>The method whose reply is pushed only after <see cref="ReplyDelay"/> of real time: the receive loop answers late, as it does under load, with no artificial clock involved (backlog-44, DW-520).</summary>
+        public volatile string? DelayMethod;
+
+        /// <summary>Real time that passes before the reply of <see cref="DelayMethod"/> is pushed.</summary>
+        public TimeSpan ReplyDelay = TimeSpan.FromMilliseconds(200);
+
         /// <summary>Replies waiting for <see cref="ReleaseHeld"/>; a request shows in <see cref="Sent"/> before its reply is held, so wait on this before releasing.</summary>
         public int HeldCount => _held.Count;
 
@@ -613,6 +619,10 @@ public partial class BrowserHostTests
             else if (method == HoldMethod)
             {
                 _held.Enqueue(response);
+            }
+            else if (method == DelayMethod)
+            {
+                _ = Task.Delay(ReplyDelay).ContinueWith(_ => Push(response), TaskScheduler.Default);
             }
             else
             {
