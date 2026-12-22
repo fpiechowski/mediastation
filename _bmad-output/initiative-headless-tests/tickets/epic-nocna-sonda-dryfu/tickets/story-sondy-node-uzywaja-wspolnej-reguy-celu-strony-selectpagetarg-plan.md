@@ -3,7 +3,7 @@ title: 'Sondy Node używają wspólnej reguły celu strony selectPageTarget (DW-
 type: refactor
 ticket: '3'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: afd322334ee67535765cedd322e5bcaf0792eb3a
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
@@ -155,12 +155,29 @@ if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spa
 - Przypadek ujemny (task 5): trzy biegi `node --test tools/netflix-probe-common.test.mjs` na tymczasowej zmianie -- expected: kod 1 i czerwone testy z tasku 5; po `git checkout` czysty `git status`.
 - `tools/run-gates.ps1` w tle, limit czasu 45 min lub więcej (ok. 31 min na ALDER) -- expected: ostatnia linia `GATE PASS`; `MAP ... gap=<n>` bez wzrostu względem `master`; nowe testy w `inventory\node.jsonl` (krok `selftests`).
 
+**Record (Dev 7.3, ran on ALDER, B760 Pro RS/D4, Windows 11 Home, 2026-12-22; code commits `7eaadb82392665873e011a96c61aa57cc2a632f6` and `e4957791cffb8e0555f2c3042cb5409189841abf`):**
+- `node --test tools/netflix-probe-common.test.mjs` -- run 1 on `7eaadb82`: exit 0, 89 tests, 89 pass (log `%TEMP%\mediastation-briefs\7.3-dev-test-1.log`); run 3 on the patched tests, before commit `e4957791`: exit 0, 89 tests, 89 pass (log `%TEMP%\mediastation-briefs\7.3-dev-test-3.log`). No red test.
+- `node --test tools/cdp.test.mjs` -- on `7eaadb82`: exit 0, 77 tests (log `%TEMP%\mediastation-briefs\7.3-dev-test-2.log`). No red test.
+- `Select-String -Path tools/*.mjs -Exclude *.test.mjs -Pattern "\.type === 'page'"` -- on `7eaadb82`: one line, `cdp.mjs:68`.
+- `git diff --stat afd322334ee67535765cedd322e5bcaf0792eb3a -- tools/cdp.mjs tools/fixtures/cdp-targets.json tools/MediaStation.Checks.psm1 tools/check-browserhost-*.ps1` -- on `7eaadb82`: empty output (exit 0).
+- Negative cases (i), (ii), (iii) (`%TEMP%\mediastation-briefs\7.3-negative.mjs`), on `7eaadb82` and again on `e4957791`: each exit 1 with the red tests named in Implementation Notes and the Review Triage Log; `git status --short -- tools` empty after each.
+- `tools/run-gates.ps1 -LogDir %TEMP%\mediastation-briefs\7.3-gate-logs`, in the background (time limit 3600 s), on code commit `e4957791` (HEAD `ce27c0d8` adds only plan text): exit 0, last line `GATE PASS`, 3292 s with the wait for the gate mutex (another session's gate held it); log `%TEMP%\mediastation-briefs\7.3-dev-gate.log`. Lines: `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3813 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0 skipped=0`, `RUNNER node passed=229 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `MAP covered=33 live-only=252 gap=0` (`gap` cannot grow above 0), `GATE PASS`. The new tests of the section 7.3 are in `inventory\node.jsonl`. No red step.
+- I/O matrix: R6-a and R6-b are the 17 table tests, R6-c and R6-d have one test each, R6-e is the negative cases and the two source tests; each ran and passed in the run above.
+
 **Live (not-applicable: live checks off):**
 - `node tools/netflix-dump-screens.mjs --manual` pod `tools/live-run.ps1` na Edge 158 z profilem Netflixa: sonda bierze cel `about:blank`, nie `edge://sync-confirmation-dialog/`, i dochodzi do `01-entry` -- `not-applicable`, powód `live checks off`.
 - Sonda `netflix-watch-panel-probe.mjs --manual` (przez `startSession`) na tym samym Edge: start bez błędu `no page target` -- `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (`bmad-build-auto`, trasa `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22. Baza `afd322334ee67535765cedd322e5bcaf0792eb3a`. Etap planu nie uruchomił testów ani bramki (brak logu `7.3-plan-test-<k>.log`) i nie zmienił kodu. Decyzje (auto): jedna wspólna funkcja `waitForPageTarget` w `netflix-probe-common.mjs` dla obu miejsc; test na tabeli plus test tekstu źródła każdego z dwóch miejsc; `osk-overlay-probe/run.mjs` tylko zapisany w Update DW-468.
+Dev 7.3 (`bmad-build-auto`, trasa `full`, review `thorough`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22. Baza `afd322334ee67535765cedd322e5bcaf0792eb3a`.
+
+- Summary: both probe places take the page target from the new `waitForPageTarget` (`netflix-probe-common.mjs`), which calls `selectPageTarget` of `cdp.mjs`; the old DW-409 filter is gone from both. A table test reads `tools/fixtures/cdp-targets.json` (17 rows) and tests of the source text pin the call in `startSession` and in `netflix-dump-screens.mjs`. DW-468 has the Update line, owner `checki z migracją DW-404`, status `open`.
+- Files changed: `tools/netflix-probe-common.mjs` (export `waitForPageTarget`; `startSession` uses it with `stopped` tied to `spawnError`), `tools/netflix-dump-screens.mjs` (`pageTarget()` and its loop replaced by `waitForPageTarget(CDP_PORT)`), `tools/netflix-probe-common.test.mjs` (section 7.3: table, R6-c, R6-d, no-address test, two source tests), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-468 owner and Update), this plan.
+- Commits: `7eaadb82392665873e011a96c61aa57cc2a632f6` (code and tests), `f3672644d42a3b8e9d6b60d87e3848a474f9533f` (DW-468), `e4957791cffb8e0555f2c3042cb5409189841abf` (review patch), plan commits `6856bcec` and `ce27c0d8`; later plan commit with this result.
+- Review (4 lenses, 22 findings: high 0, medium 5, low 14, false 3): patches applied: 2 medium entries (the call is looked for in the body of `startSession`, not in the whole file; the filter pattern covers more spellings) and 2 low (guard for a table without `cases`; the comment on the reason). Deferred: none (`deferred: []`, no `DW-NEW-7.3-<k>` entry). Rejected: 13 low and 3 false, each with its reason in the Review Triage Log (among them: no test of the `spawnError` precedence, no timeout in the fetch and no `stopped` in the dump script, all as in the old loop; `osk-overlay-probe/run.mjs:323` outside the scope by the ticket).
+- Follow-up review recommendation: `true` (2 medium entries patched). Unverified risk: the wiring of `startSession` (`stopped`, the `.catch` and the order `msedge.exe did not start` before `no page target`) is pinned only by tests of the source text; no test runs it, because it starts a real Edge on a copy of the profile (live checks off).
+- Verification performed: see the Record under `## Verification`; `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6441 failed=0 skipped=0`, `RUNNER node passed=229 failed=0 skipped=0`. The two live items are `not-applicable`, reason `live checks off`.
+- Residual risks: the follow-up risk above; the two live probes on Edge 158 (`about:blank` instead of `edge://sync-confirmation-dialog/`) were not run; the five `check-browserhost-*.ps1`, `Start-CheckBrowser` and `osk-overlay-probe/run.mjs:323` keep the old filter (DW-468 stays `open`).
