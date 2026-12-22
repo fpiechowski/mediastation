@@ -5619,3 +5619,33 @@ evidence: `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w worktree bez bu
 reason: osoba albo sesja, która uruchamia sam `-SelfTest` (bez bramki), dostaje czerwień bez regresji. Opis `-SelfTest` w pomocy skryptu jest nieaktualny od 6.24 i nie nazywa tego warunku. Przypadek jest poprawny: bez buildu daje czerwień z powodem, nigdy `PASS`, więc pominięcie przypadku osłabiłoby self-test. Naprawa: opis w pomocy skryptu mówi, że jeden przypadek uruchamia prawdziwe `dotnet test --no-build` bez okien i wymaga `dotnet build MediaStation.slnx` przed `-SelfTest` (albo kroku `dotnet-test` bramki). Bez zmiany zachowania. Inny tekst o odmowie (komentarz `_bmad/custom/fp-lead-core.toml:24`) jest już zgodny z wyjściem skryptu (commit `bd5ffc89`, Process Lead), więc nie należy do tego wpisu.
 owner: backlog
 status: open
+
+### DW-NEW-7.4-1: `classifyPage` daje `ok` dla bramy profili na każdym kroku sondy
+origin: Dev 7.4 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, reguły 2 i 5 z Design Notes planu 7.4)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, „Ryzyko dla 7.5”; wiersz R6-C1: `profiles.html` daje `ok`)
+severity: medium
+evidence: brama profili (`profile-gate-screen`, `profile-selector`) jest stroną członka, więc `classifyPage({ url, html })` daje jej `ok` niezależnie od adresu. Kolejność kroków z `screens.json` stawia `/ProfilesGate` przed `/search` i `/title/<id>`. Gdy żywa brama zostaje po wejściu na `/ProfilesGate` albo Netflix odsyła `/search` lub `/title/<id>` na bramę, strona kroku `search` albo `title` dostaje `ok`, choć nie jest tym ekranem. Review pass 7.4 (Blind Hunter, Edge Case Hunter, Intent Alignment) zgłosił to trzykrotnie. Sygnatura `classifyPage({ url, html })` i wiersz R6-C1 są w planie 7.4, więc ten ticket tego nie zmienia.
+reason: sonda dryfu (AD-23) może uznać za zdrowy ekran, którego nie zobaczyła. Naprawa w 7.5 (przechwytywanie), które zna oczekiwany ekran kroku: po każdym kroku porównuje ścieżkę i znaczniki strony z krokiem (brama poza krokiem `profiles` to `other` albo drift), albo ustawia krok `profiles` jako ostatni. Opcja w 7.4: rozszerzyć `classifyPage` o `expect` (nazwa ekranu kroku).
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-NEW-7.4-2: wylogowana sesja przekierowana na stronę startową daje `other`, nie `no-session`
+origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, `LOGIN_PATH`, `LOGIN_FIELD_UIA`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 4; `## Independent review`)
+severity: medium
+evidence: `no-session` wymaga ścieżki `/login` albo `data-uia="field-userLoginId"`. Wylogowane wejście na `/browse` może trafić na stronę startową (`/`, `/pl/`, `/signup`) z polem e-mail innym niż `field-userLoginId`. Wtedy `classifyPage` daje `other`, a ocena 7.1 i 7.7 robi z tego `error`. Soczewki adversarial i edge-case zgłosiły to osobno. Repo nie ma zrzutu strony startowej, a żywe checki są wyłączone, więc znaczników tej strony nie da się dziś sprawdzić.
+reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żywy bieg sondy (7.5) zapisuje stronę po wylogowanym wejściu na `/browse`; potem `classifyPage` dostaje jej znacznik (ścieżka startowa bez znacznika członka albo pole rejestracji) jako `no-session`, z testem na tym zrzucie.
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
+
+### DW-NEW-7.4-3: tekst limitu czytany z całej strony, z ukrytymi elementami
+origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`classifyPage`, `pageText`, `ACCOUNT_IN_USE_PATTERN`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-plan-ekranow-sondy-z-screens-json-probe-true-i-klasyfikacja-plan.md` (Design Notes, reguła 3; `## Independent review`)
+severity: low
+evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
+reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
