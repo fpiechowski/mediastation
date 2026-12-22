@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-160"
 remote: "nimbalyst://MED-160"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Moduł checków: jeden szew wyniku kroku i jeden porządek po biegu w miejsce kopii w checkach
