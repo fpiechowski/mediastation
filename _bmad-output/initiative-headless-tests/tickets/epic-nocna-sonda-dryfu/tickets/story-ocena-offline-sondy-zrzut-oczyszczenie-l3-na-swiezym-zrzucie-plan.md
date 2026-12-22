@@ -3,7 +3,7 @@ title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygn
 type: feature
 ticket: '1'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
 route: full
 route_source: pinned
@@ -80,9 +80,9 @@ Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/drift-probe-assess.mjs` -- nowe narzędzie: nagłówek z AD-23/AD-19, użyciem i kodami (styl `l3-fixture-cases.mjs`); eksporty `decide(input)` (czysta reguła wyniku), `missingKeptUia(window, repoHtml, rawHtml, kept)` i `main(argv)` (zwraca `{ code, result }`); start jako skrypt przez porównanie realnych ścieżek jak w `l3-fixture-cases.mjs:74-75` -- jedno miejsce reguły AD-23, testowalne bez Edge.
-- [ ] `tools/drift-probe-assess.test.mjs` -- testy `node --test`: (a) `decide` dla każdego wiersza macierzy, każdy z parą ujemną (ten sam wejściowy stan bez zmiany daje `pass`); (b) `missingKeptUia` z usuniętą i nieusuniętą wartością; (c) CLI w procesie potomnym bez Edge: zły argument, brak argumentu, `--repo` w pustym katalogu tymczasowym (brak `web/node_modules`), katalog roboczy niepusty i katalog roboczy w repo dają `error` i kod 2, a pusty zrzut daje `drift`/kod 1 przy `yes` i `error`/kod 2 przy `no`; (d) integracja z headless Edge (warunki wstępne jak `l3-mutation.test.mjs`): kopie 5 fixture'ów → `pass`/0; `nav-home` zmieniony → `drift`/1 z `l3-red` i `kept-uia-missing` dla `browse.html`; usunięta wartość `KEPT_UIA`, której `web/page/drivers/netflix/driver.ts` nie nazywa → `drift`/1 bez `l3-red` dla tego pliku; (e) po każdym przypadku z (c) i (d) `git status --porcelain` repo jest taki sam jak przed testem, a 5 fixture'ów repo ma te same bajty -- verify (1)-(5).
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md` -- w `## Implementation Notes` zapisać czas biegu L3 w każdym przypadku (d) i czas całego pliku testu -- krok `selftests` ma limit 25 min (`run-gates.ps1:200`).
+- [x] `tools/drift-probe-assess.mjs` -- nowe narzędzie: nagłówek z AD-23/AD-19, użyciem i kodami (styl `l3-fixture-cases.mjs`); eksporty `decide(input)` (czysta reguła wyniku), `missingKeptUia(window, repoHtml, rawHtml, kept)` i `main(argv)` (zwraca `{ code, result }`); start jako skrypt przez porównanie realnych ścieżek jak w `l3-fixture-cases.mjs:74-75` -- jedno miejsce reguły AD-23, testowalne bez Edge.
+- [x] `tools/drift-probe-assess.test.mjs` -- testy `node --test`: (a) `decide` dla każdego wiersza macierzy, każdy z parą ujemną (ten sam wejściowy stan bez zmiany daje `pass`); (b) `missingKeptUia` z usuniętą i nieusuniętą wartością; (c) CLI w procesie potomnym bez Edge: zły argument, brak argumentu, `--repo` w pustym katalogu tymczasowym (brak `web/node_modules`), katalog roboczy niepusty i katalog roboczy w repo dają `error` i kod 2, a pusty zrzut daje `drift`/kod 1 przy `yes` i `error`/kod 2 przy `no`; (d) integracja z headless Edge (warunki wstępne jak `l3-mutation.test.mjs`): kopie 5 fixture'ów → `pass`/0; `nav-home` zmieniony → `drift`/1 z `l3-red` i `kept-uia-missing` dla `browse.html`; usunięta wartość `KEPT_UIA`, której `web/page/drivers/netflix/driver.ts` nie nazywa → `drift`/1 bez `l3-red` dla tego pliku; (e) po każdym przypadku z (c) i (d) `git status --porcelain` repo jest taki sam jak przed testem, a 5 fixture'ów repo ma te same bajty -- verify (1)-(5).
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md` -- w `## Implementation Notes` zapisać czas biegu L3 w każdym przypadku (d) i czas całego pliku testu -- krok `selftests` ma limit 25 min (`run-gates.ps1:200`).
 
 **Acceptance Criteria:**
 - R6: WHEN `node tools/drift-probe-assess.mjs --dump <kopie 5 fixture'ów repo> --work <pusty katalog w %TEMP%> --repo <worktree> --browse-captured yes` runs, the tool shall print one JSON object with `"result":"pass"` and exit with code 0.
@@ -93,6 +93,24 @@ Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `
 - R6: WHEN `tools/run-gates.ps1` runs on the branch, the gate shall end with `GATE PASS`, the `selftests` step shall list the tests of `tools/drift-probe-assess.test.mjs` with no skip, and the line `MAP ... gap=<n>` shall not show a higher `gap` than on master `6c1f6e03`.
 
 ## Implementation Notes
+
+Etap dev (bmad-build-auto, `7.1 full`), ALDER, 2026-12-22, baza `6c1f6e03a5215fa2dbf152c9a0e61be9b923313f`.
+
+- Nowe pliki: `tools/drift-probe-assess.mjs` (narzędzie; eksporty `decide`, `missingKeptUia`, `main`, `parseArgs`, `runNode`, `safeText`, `edgeCandidates`) i `tools/drift-probe-assess.test.mjs` (27 testów). Żadnego pliku istniejącego poza tym planem nie zmieniono: `sanitize-fixture.mjs`, `screens.json`, fixture'y, `harness.ts` i `l3-fixture-cases.mjs` są nietknięte.
+- Liczby przypadków z `fixtureCaseCounts`, oczyszczenie z CLI sanitizera repo, `KEPT_UIA` z modułu sanitizera repo (`import(pathToFileURL(...))`), jsdom z `web/node_modules` repo (`createRequire`). Jedyna kopia logiki to lista `edgeCandidates` (3 ścieżki `msedge.exe`), bo `harness.ts` jest TypeScriptem i narzędzie go nie importuje; test sprawdza listę.
+- `decide` dostaje `executed: null`, gdy L3 nie biegł (brak plików przy `--browse-captured no`, pusty zrzut). Wtedy nie liczy `zero-cases` dla plików, których L3 nie widział, i nigdy nie daje `pass` (decyzja dev, 2026-12-22 (auto); dopisana po pierwszym biegu testów, który pokazał fałszywe `zero-cases` przy `partial-no`).
+- Pliki zestawów, które Vitest nie mógł uruchomić (`status: failed`, brak czerwonych przypadków), liczą się jako `l3-red-outside` (nazwa `suite <plik>`). Kod wyjścia Vitest ≠ 0 bez żadnego czerwonego przypadku w raporcie daje `error` `l3-no-report`.
+- Przypadek, który stoi na dwóch plikach, trafia do `l3-red` pod plikami swojego `meta.fixtures`. W teście „zmieniony selektor” czerwony jest też przypadek `L3 browsing: the gate and browse in one document ...`, który ma w `meta.fixtures` `profiles.html`, więc `l3-red` pojawia się też dla `profiles.html`. Test (d) nie żąda więc listy tylko z `browse.html`; wiersz macierzy żąda `l3-red` dla `browse.html`, i ten jest.
+- Wartość „driver jej nie czyta” w teście (d): `nav-latest` (jest w `KEPT_UIA`, jest raz w `browse.html`, `driver.ts` jej nie nazywa; test sprawdza to przed biegiem).
+- Limit czasu: `spawnSync` z `killSignal: 'SIGKILL'` zabija proces Vitest, ale nie jego potomków. Harness L3 sprząta Edge po katalogu profilu; przy limicie 15 min proces potomny mógłby zostać. Nie mierzono (test limitu zabija Vitest po 1 ms, przed startem Edge).
+
+Czasy (ALDER, dwa biegi pliku testu; bieg 1 → bieg 2):
+- (d) `control` (5 kopii → `pass`): 32 s → 30 s.
+- (d) `renamed` (`nav-home` → `nav-home-renamed` → `drift`, `l3-red` + `kept-uia-missing`): 112 s → 112 s. Najdłuższy: czerwone przypadki czekają na limity czasu harnessu.
+- (d) `lost` (`nav-latest` usunięty → `drift`, bez `l3-red`): 30 s → 32 s.
+- (d) `partial-yes` (bez `search.html`, `yes` → `drift` `missing`): 26 s → 29 s; `partial-no` (`no` → `error`, L3 nie biegnie): 0 s.
+- (d) limit czasu L3 (1 ms → `l3-timeout`): 3,6 s.
+- Cały plik testu: 207 s (bieg 1, 1 test czerwony: asercja za ostra, poprawiona), 210 s (bieg 2, 27 z 27 zielonych). Limit kroku `selftests` to 25 min (`run-gates.ps1:200`), więc zapas jest ponad 7-krotny.
 
 ## Plan Change Log
 
