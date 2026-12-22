@@ -3,7 +3,7 @@ title: 'Moduł checków: jeden szew wyniku kroku i jeden porządek po biegu w mi
 type: refactor
 ticket: '47'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '81b628560b39c8c513ee713fd04a306a0b723408'
 route: full
 route_source: pinned
