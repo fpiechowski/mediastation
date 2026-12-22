@@ -28,7 +28,34 @@ deferred:
     location: >-
       tools/drift-probe-capture.mjs (stepVerdict, captureOrder, odczyt do settled)
     severity: medium (unverified)
----
+  - summary: >-
+      DW-NEW-7.5-2: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`.
+    evidence: |-
+      Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
+    location: >-
+      tools/drift-probe-capture.mjs
+    severity: medium
+  - summary: >-
+      DW-NEW-7.5-3: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy.
+    evidence: |-
+      Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
+    location: >-
+      tools/drift-probe-capture.mjs
+    severity: low
+  - summary: >-
+      DW-NEW-7.5-4: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`).
+    evidence: |-
+      Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
+    location: >-
+      tools/drift-probe-capture.mjs
+    severity: low
+  - summary: >-
+      DW-NEW-7.5-5: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie.
+    evidence: |-
+      Szczegóły we wpisie w deferred-work.md; przegląd niezależny.
+    location: >-
+      tools/drift-probe-capture.mjs
+    severity: medium (unverified)---
 
 <intent-contract>
 
@@ -194,6 +221,36 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `t
   - `[false]` `[reject]` IA 10 — „AST/grep” w bilecie to w teście sprawdzenie tekstu po zdjęciu komentarzy — bilet dopuszcza `grep`
 - patches applied: 8 findings in 7 changes (Blind 1 and Edge 1 share one change); followup: patched medium entries 4 (Blind 1 and Edge 1 in one entry, Edge 4, VG 1, VG 2)
 - deferred: DW-NEW-7.5-1 (Blind 8, Edge 6)
+
+
+## Independent review
+
+Przegląd niezależny (`bmad-review`, pełny, soczewki: adversarial, edge-case-hunter z planem jako `claims`, verification-gap; structure i prose nie biegły: treść to diff kodu), 2026-12-22 (auto), ran on ALDER (board `B760 Pro RS/D4`). Diff gałęzi `ticket/7.5-przechwytywanie-ekranow-sondy-na-kopii-profilu` względem bazy `4b13ea954e25b0dc2dd12511a4eccb0830882034`, kod na `f25de567`. Sesja „Review 7.5” (`1064df36-89b2-496d-b00a-50b1d4b3151a`). 28 ustaleń: adversarial 15 (A1–A15), edge-case 9 (E1–E9), verification-gap 4 (V1–V4). Nakładanie: A10 i E9 (werdykt nadpisany po biegu), A14 i E8 (nieaktualne Design Notes), A1 i E7 (retencja), A6 i A7 (kopia profilu).
+
+**Triage:**
+- `[patch]` A10 — naruszenie listy po kroku, który dał `could-not-run`, zmieniało `limit` w `error left-allowed-paths` — `capture` sprawdza `cdp.violation` po `runSteps` tylko przy `captured`. Test „a violation after a could-not-run step keeps the reason limit”.
+- `[patch]` E9 — `copy-left` gubił powód `could-not-run` — wynik dalej `error copy-left` (decyzja dev, Edge 10), ale `detail` zachowuje `could-not-run <powód>: <detail>`. Test „a copy that stays after a could-not-run run”.
+- `[patch]` E2 — strona błędu Edge (`chrome-error://chromewebdata/`) dawała `left-allowed-paths` z pustą ścieżką — teraz `error navigate-failed`. E3 — adres bez ścieżki WWW (`about:`, `data:`) w `detail` pokazuje tylko schemat (bez treści adresu `data:`). Test „the error page of Edge is error navigate-failed”.
+- `[patch]` A3 — `checkPlan` przepuszczał wieloznacznik pokrywający `/watch` (`/*`, `/pl/*`) — nowa reguła C1. Test „a wildcard allowed path that covers /watch is bad-plan”.
+- `[patch]` E5 — nieudane sprawdzenie procesu MediaStation (`powershell` z kodem różnym od 0 albo bez liczby) dawało co noc fałszywe `busy` — teraz wyjątek, wynik `error internal`. Test „a process check that could not run is an error of the tool”.
+- `[patch]` E6 — po nieudanym `mkdirSync(raw)` pusty katalog `<stamp>` zostawał i zajmował miejsce retencji — usuwany, tylko gdy ten bieg go zrobił (istniejący katalog nietknięty, test K13 „same second” dalej zielony). Bez osobnego testu: błąd `mkdirSync` drugiego poziomu nie ma szwu.
+- `[patch]` E4 — komentarz `readFacts` mówił o tych samych sprawdzeniach co `refuseOnBlocks`; brak Edge to świadomie `error open-failed` — komentarz poprawiony.
+- `[patch]` A8 — strażnik źródła nie widział importów z `netflix-probe-common.mjs` (np. `powershell`) — nowy test: stała lista importów i jedno wywołanie `powershell` z jednym skryptem.
+- `[patch]` V1 — reset czekania na `Page.loadEventFired` na każdym kroku nie miał testu — test dwóch kroków z opóźnionym zdarzeniem ładowania.
+- `[patch]` V2 — brak testu `error no-card` — test strony `/browse` bez karty.
+- `[patch]` V3 — brak testu startu narzędzia jako skryptu (kod wyjścia, jedna linia JSON) — test `spawnSync` poza skryptem biegu: kod 2 `not-under-runner`; zły argument: kod 1.
+- `[patch]` V4 — tytuł testu obiecywał sprawdzenie nazw plików — tytuł poprawiony.
+- `[patch]` A14, E8 — Design Notes: `LIMITS_MS.call` (stała 15 s, nie reszta terminu ekranu), najgorszy czas kroku i biegu, `pruneDumps(root, 7, <stamp>)`, krok 8 z nowymi regułami, przykład `bytes` bez zer.
+- `[patch]` A12 — DW-536 miał właściciela 7.5, którego naprawa leży w `tools/cdp.mjs` i `tools/netflix-probe-common.mjs` (poza zakresem 7.5) — właściciel `backlog`, linia `Update` z powodem.
+- `[defer]` A6, A7 — kopia zalogowanego profilu zostaje po zabiciu Node przez limit skryptu biegu albo po `copy-left`, i nic jej potem nie sprząta — DW-NEW-7.5-2 (naprawa w `tools/cdp.mjs`, którego ten bilet nie zmienia, i limit czasu w 7.7).
+- `[defer]` A1, E7 — retencja liczy też katalogi nieudanych biegów; błąd usuwania jest cichy — DW-NEW-7.5-3 (znaczenie „7 ostatnich surowych zrzutów” w AD-23 rozstrzyga jego właściciel; bilet, verify 3, liczy katalogi).
+- `[defer]` A2, A5, A15 — kontrakt wyniku dla 7.7: kody wyjścia przechwytywania (2 `could-not-run`, 1 `error`) i oceny 7.1 (1 `drift`, 2 `error`) różne; `browseCaptured` a „weszła na `/browse`” z AD-23; pełna ścieżka `dumpDir` na stdout — DW-NEW-7.5-4 (owner 7.7; kody 0/2/1 nakazuje bilet 7.5).
+- `[defer]` A4, A11 — kroki `modal` i `title` przyjmują zwykłe `/browse`; jeden termin na ładowanie i ustalanie — DW-NEW-7.5-5 (znaczniki okna i strony tytułu wymagają prawdziwych zrzutów; żywe checki wyłączone).
+- `[reject]` A9 — `env` z `main` nie trafia do `lockHolder` — w prawdziwym biegu `env` to `process.env`, więc fakty są spójne; jedyny inny `env` dają testy, które podają `facts`. Zmiana `lockHolder` dotyczy `tools/netflix-probe-common.mjs`, którego bilet nie zmienia.
+- `[reject]` A13 — `DW-NEW-7.5-1` nie jest numerem `DW-<n>` — placeholder nakazuje reguła DW briefu; numer nadaje Epic Lead przy scaleniu.
+- `[reject]` E1 — śmierć Edge w środku kroku daje `read-failed` po 30 s, nie osobny powód — wynik to dalej `error` z `detail` błędu gniazda; 30 s w nocnym biegu nie szkodzi; klient nie daje dziś zdarzenia zamknięcia bez zmiany `tools/cdp.mjs`.
+
+Nowe wpisy DW: DW-NEW-7.5-2, DW-NEW-7.5-3, DW-NEW-7.5-4, DW-NEW-7.5-5 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Commit poprawek: `7b6b75a5`.
 
 ## Design Notes
 
