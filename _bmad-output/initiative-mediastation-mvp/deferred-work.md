@@ -5597,7 +5597,6 @@ evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog
 status: open
-<<<<<<< HEAD
 
 ### DW-NEW-7.1-1: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
 origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5647,8 +5646,7 @@ severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
 owner: backlog
-||||||| 6c1f6e03
-=======
+
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
@@ -5700,5 +5698,4 @@ severity: low
 evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
->>>>>>> master
 status: open
