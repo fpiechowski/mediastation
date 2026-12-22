@@ -27,7 +27,8 @@ deferred:
       Żaden krok bramki ani test xUnit nie buduje planu z mapy repo; self-testy `tools/live-run.ps1` używają fałszywej mapy. Późniejsza zmiana mapy może dać `bad-run` albo powtórzony tekst wywołania, który pokaże dopiero pierwszy żywy bieg.
     location: >-
       tools/live-run/plan.ps1, tools/live-run.ps1 (-ShowPlan), tools/run-gates.ps1
-    severity: medium---
+    severity: medium
+---
 
 <intent-contract>
 
@@ -233,3 +234,47 @@ Blocking condition: bramka (`tools/run-gates.ps1 -Ref backlog-41`) nie biegła: 
 - Weryfikacja: patrz `## Verification`, „Zapis dev”. Pełna bramka czeka.
 - Ryzyka: bramka nie dała `GATE PASS`; testy xUnit `CoverageMapTestScriptTests` (uruchamiają `test-coverage-map.ps1` na mapie repo w 5.1 i 7) nie biegły osobno; na mapie repo bez `-InventoryDir` test mapy daje tylko linie `no inventory for runner` (0 linii strażnika).
 - Dla uchwytu: tekst AD-22 (`_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`) poza ticketem: `-SkipShellTop` → `-SkipShellTopPass`; strażnik w Binds; kolumny `-Restore`, `-CrashRecovery`, `-Netflix`, `-GitHub` (właściciel: Winston przez Initiative Leada).
+
+## Independent review
+
+Review backlog-41, 2026-12-22 (auto), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Skill `bmad-review`, pełny przegląd diffu `174821ef..d4d64fcd` (baza jest przodkiem HEAD, `git merge-base --is-ancestor`, kod 0). Soczewki: `adversarial`, `edge-case-hunter` (z planem jako `claims`), `verification-gap`; `structure` i `prose` nie dotyczą diffu kodu. Każda soczewka biegła w osobnym agencie i nie widziała wyników innych. Plan nie był źródłem zaufania: każdą uwagę sprawdziłem w kodzie.
+
+### Triage
+
+24 uwagi soczewek (adversarial A1-A16, edge-case-hunter E1-E6, verification-gap V1-V2) i 2 własne (te same co A1 i A11): patch 11, defer 4 (jeden wpis `DW-NEW-backlog-41-2`), reject 9; A3 i A7 mają część patch albo defer i część reject.
+
+- `[patch]` A1 (i własna): front matter planu nie miał końca: `severity: medium---`. Teraz `severity: medium` i osobna linia `---`.
+- `[patch]` A11 (i własna): `deferred-work.md` i ten plan nie miały końcowego znaku nowej linii (następny dopisany wpis DW skleiłby się ze `status: open`). Dodany.
+- `[patch]` A10: linia `Update` DW-505 mówiła, że bez `-IntroEpisodeId` check daje wynik `no-content`. `Get-DpadStepVerdictReason` (`verdict.ps1:168-175`) daje `no-content` tylko dla znanych luk; inna luka daje `FAIL`. Zdanie poprawione: `PASS`, `NOT-APPLICABLE no-content` dla znanych luk albo `FAIL` dla innej luki.
+- `[patch]` V2, E2, E5 (claim): `check-browserhost-e2e` zmienia fazy na małe litery (`check-browserhost-e2e.ps1:142`), a strażnik porównywał `-Phases` z wielkością liter: `-Phases Tracer` dawał fałszywą czerwień. Wiersz `-Phases` ma teraz `IgnoreCase = $true`, `Get-SwitchRunProblem` porównuje wtedy bez wielkości liter; `-Targets` (`check-home-s10`, `-cnotcontains`) zostaje porządkowy. Nowy przypadek `switch-browserhost-phases-case-ignored` (zielony); `switch-s10-targets-case-differs` dalej czerwony. Zdanie w Design Notes („inna wielkość liter daje czerwień, kierunek bezpieczny”) jest prawdziwe tylko dla `-Targets`.
+- `[patch]` V1: przypadek `switch-dpad-15-with-episodeprompts` dawał mapie tę samą wartość, którą mapa repo już ma (powtórka `repo-copy`). Teraz `switch-dpad-15-with-episodeprompts-and-value` z `-EpisodePrompts -IntroEpisodeId 1` (forma z pomocy checku i z self-testu biegu).
+- `[patch]` A13: nowe przypadki `switch-list-forbids-element`, `switch-list-lists-element` (tekst `run element 2` dla rodzajów `forbids` i `lists`), `switch-list-needs-person` (lista `run` z `needsPerson`) i `switch-s10-first-rule-wins` (`-Restore` z `-SkipShellTop`: linia pierwszej reguły tabeli, `-SkipShellTopPass`).
+- `[patch]` A14: `Get-SwitchRuleTableProblems` gubił błąd składni i brak pliku checku (dawał mylącą linię „no parameter”). Teraz linie `tools/<check>.ps1 does not exist` i `tools/<check>.ps1 has a syntax error: ...`, bez linii parametru (jedna przyczyna, jedna linia); `switch-rule-table-typo-is-red` sprawdza brak pliku.
+- `[patch]` A8, A3 (część tekstu), E6 (claim): schemat i `.DESCRIPTION` mówiły „as PowerShell binds it” i podawały listę po przecinku jako formę wartości. Teraz: uproszczenie wiązania PowerShell (bez unikalności prefiksu, bez pierwszeństwa dokładnej nazwy, bez wartości, bez wiązania przez pozycję); lista po przecinku jest czytana, ale skrypt biegu odrzuca ją jako `bad-run`; `-Phases` bez wielkości liter.
+- `[defer]` A5, E1, E3, E4, A7 (część: dokładna nazwa innego parametru) → `DW-NEW-backlog-41-2` (low): tabela to ręczna kopia reguł checków (nowy przełącznik albo krok bez wiersza nie daje linii; zamiana `Names` przy tej samej liczbie przechodzi); strażnik nie czyta wartości wiązanej przez pozycję i nie rozwiązuje tokenu względem listy parametrów. Dziś żadna pozycja mapy nie ma takiej formy, a żaden przełącznik tabeli nie ma innego parametru, którego pełna nazwa jest jego prefiksem (sprawdzone na AST sześciu checków). Naprawa to nowa sonda AST, poza REQ ticketu.
+- `[reject]` A2: DW-505 `done` przed bramką. Gałąź idzie do `master` dopiero po bramce, którą kolejkuje Lead; REQ-06 każe zamknąć wpis z końcem ticketu, a dowód mapy (stara czerwona, nowa zielona) jest niżej.
+- `[reject]` A3 (reguła `bad-run` w teście mapy): to praca `DW-NEW-backlog-41-1` (test `-ShowPlan` na mapie repo w bramce); powtórzenie parsera `plan.ps1` w teście mapy dałoby trzecią kopię reguły. Tekst schematu poprawiony (patch wyżej).
+- `[reject]` A4: tabela jest sprawdzana tylko w `-SelfTest`. Bramka biegnie ten self-test przez xUnit `CoverageMapTestScriptTests` (5.1 i 7), więc literówka w tabeli daje czerwień bramki.
+- `[reject]` A6: `restore-chrome` z `-Restore` bez `-Targets` jest zielony, bo check bierze wtedy wszystkie cele restore (`check-home-s10.ps1:1896-1898`); reguła `lists` bez tokenu nie daje linii. Zgodne z checkiem i z tabelą REQ-02.
+- `[reject]` A7 (`-X:$false`, `-Moonlight`, liczba ujemna): jak triage dev (blind 4, edge 1): parser biegu odrzuca `$false`; niejednoznaczny prefiks PowerShell zatrzymuje sam; tekst schematu mówi teraz, że to uproszczenie.
+- `[reject]` A9: dpad biegnie dwa razy. `-ShowPlan` pokazuje kolejność: goły `tools/check-netflix-dpad.ps1` przed `... -EpisodePrompts`, a pozycje `#16`, `#17` mają wynik tylko z gołego wywołania, więc przesunięcie pozycji przez krok 15 ich nie dotyka. Koszt czasu jest w Design Notes.
+- `[reject]` A12: `DW-NEW-backlog-41-<k>` to forma, którą każe brief; numer daje Lead przy scaleniu.
+- `[reject]` A15: odnośniki wierszy w Code Map dotyczą `baseline_revision`; zadania są zrobione, a bramka nie jest zadaniem planu (wstrzymana, niżej).
+- `[reject]` A16: tekst AD-22 jest poza ticketem; idzie do `Open` uchwytu (właściciel: Winston przez Initiative Leada), jak w triage dev.
+
+### Weryfikacja (ALDER, 2026-12-22)
+
+Logi w `%TEMP%\mediastation-briefs\`. Brak czerwonych testów.
+
+1. `backlog-41-review-test-1.log`: `powershell ... tools/run-gates.ps1 -SelfTest`, zatrzymany przeze mnie po ok. 1 min (biegła bramka `7.3-review-4`; reguła kolejki bramek Backlog Leada). Bez wyniku; nie liczy się.
+2. Stara mapa z `174821ef` (`-MapPath`, `backlog-41-review-test-3.log`): kod 1, `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts`, `MAPTEST FAIL: 59 problems`; brak `syntax error`, `does not parse`, `not readable JSON`.
+3. Nowa mapa bez `-InventoryDir` (`backlog-41-review-test-4.log`): kod 1, `MAPTEST FAIL: 58 problems`, same linie `no inventory for runner`, 0 linii `does not select the step`.
+4. `pwsh ... tools/test-coverage-map.ps1 -SelfTest` (`backlog-41-review-test-5.log`): kod 0, `SELFTEST PASS: 208 cases`, 32 przypadki `switch-*` PASS. `powershell ... -SelfTest` (`backlog-41-review-test-6.log`): kod 0, `SELFTEST PASS: 208 cases`.
+5. `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` (`backlog-41-review-test-7.log`): kod 0, `PLAN RUN tools/check-netflix-dpad.ps1 -EpisodePrompts`, `PLAN invocations=35 run=34 skip=1 bad=0 l5=2`, 0 powtórzonych tekstów `PLAN RUN`.
+6. Punkty 4 (5.1) i 5 skończyły się ok. 1 min po starcie bramki `7.3-merge` (13:09:27); oba zielone. Dalsze testy czekały na koniec bramki.
+7. Self-testy bramki po końcu bramki `7.3-merge` (13:48:07): `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (`backlog-41-review-test-8.log`): kod 0, `SELFTEST PASS (55 cases)`, 321 s. `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (`backlog-41-review-test-9.log`): kod 0, `SELFTEST PASS (55 cases)`, 373 s. Bramka w `mediastation_worktrees\backlog-integration` ruszyła o 13:54:54, w czasie drugiego self-testu (13:54-14:00); self-test zielony, wpływ na tamtą bramkę (DW-494) ocenia Lead.
+8. `dotnet test`: nie biegł (brak zmiany kodu .NET).
+
+Pełna bramka (`tools/run-gates.ps1 -Ref backlog-41`): **gate not run: lead queues it**. Wstrzymana z rozkazu Program Leada; Backlog Lead biegnie ją po scaleniu 40 i 39.
+
+**Live (not-applicable: live checks off)** — oba punkty `## Verification` bez zmian: `not-applicable`, powód `live checks off`.
