@@ -16,7 +16,13 @@ followup_review_recommended: false
 context:
   - tools/coverage-map.schema.md
 warnings: []
-deferred: []
+deferred:
+  - id: DW-NEW-backlog-40-1
+    severity: medium
+    summary: 'Czesc F5 check-osk-netflix daje FAIL z projektu (managed=false, AD-8); pozycja check-osk-netflix#F5 ma pole excluded.'
+  - id: DW-NEW-backlog-40-2
+    severity: medium
+    summary: 'Krok 17 check-netflix-dpad daje FAIL, bo serwis pokazuje bramke profili (DW-113); pozycja check-netflix-dpad#17 ma pole excluded.'
 ---
 
 <intent-contract>
