@@ -3,7 +3,7 @@ title: 'Przechwytywanie ekranów sondy na kopii profilu: tylko odczyt, could-not
 type: feature
 ticket: '5'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '4b13ea954e25b0dc2dd12511a4eccb0830882034'
 route: full
 route_source: pinned
@@ -16,7 +16,7 @@ lenses_ran:
   - verification-gap
   - intent-alignment
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
@@ -98,14 +98,14 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/drift-probe-screens.mjs` -- dodać eksport `screenMarkers(html)` → `{ member, gate, login, error }` z istniejących prywatnych reguł (bez zmiany `classifyPage`) -- jedna reguła znaczników dla klasyfikacji i dla oczekiwanego ekranu (DW-528).
-- [ ] `tools/drift-probe-screens.d.mts` -- typ `screenMarkers`.
-- [ ] `tools/drift-probe-screens.test.mjs` -- przypadki `screenMarkers` na `browse.html` (member), `profiles.html` (gate, bez member), `login.html` (login), `limit.html` (error); przypadek ujemny: znacznik w komentarzu albo `script` się nie liczy.
-- [ ] `tools/drift-probe-capture.mjs` -- nowe narzędzie: `RETENTION = 7`, `LIMITS_MS`, `STAMP`, `entryRefusal(facts)`, `checkPlan(plan)`, `captureOrder(steps)`, `stepVerdict(step, classification, markers)`, `pruneDumps(root, keep)`, `capture({...})`, `main(argv, deps)`, start CLI jak `drift-probe-assess.mjs` -- zasady w Design Notes.
-- [ ] `tools/drift-probe-capture.d.mts` -- typy eksportów.
-- [ ] `tools/drift-probe-capture.test.mjs` -- testy wierszy R6-K1…R4-K15 na fałszywym serwerze CDP (własna kopia z `cdp.test.mjs`, z odpowiedziami zależnymi od adresu) i `fakeLauncher`; katalogi tylko w `mkdtempSync` -- verify (1)-(5) ticketu; każdy przypadek ma przypadek ujemny.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-528: `status: done 2026-12-22` z wynikiem (krok `profiles` ostatni, `stepVerdict` z `screenMarkers`; test R6-K8). DW-529 i DW-530: linia `Update 2026-12-22 (auto), 7.5` (narzędzie zapisuje stronę zatrzymania `stop-<plik>` i `unexpected-<plik>` poza repo; znacznik ustala pierwszy żywy bieg), `owner` → `ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy`, `status` zostaje `open`.
-- [ ] ten plan -- `## Implementation Notes`: kształt wyniku na repo (przykład JSON z testu R6-K1), potwierdzenie R6-K14 (sanitizer zdejmuje `script` i `noscript`), lista decyzji (auto).
+- [x] `tools/drift-probe-screens.mjs` -- dodać eksport `screenMarkers(html)` → `{ member, gate, login, error }` z istniejących prywatnych reguł (bez zmiany `classifyPage`) -- jedna reguła znaczników dla klasyfikacji i dla oczekiwanego ekranu (DW-528).
+- [x] `tools/drift-probe-screens.d.mts` -- typ `screenMarkers`.
+- [x] `tools/drift-probe-screens.test.mjs` -- przypadki `screenMarkers` na `browse.html` (member), `profiles.html` (gate, bez member), `login.html` (login), `limit.html` (error); przypadek ujemny: znacznik w komentarzu albo `script` się nie liczy.
+- [x] `tools/drift-probe-capture.mjs` -- nowe narzędzie: `RETENTION = 7`, `LIMITS_MS`, `STAMP`, `entryRefusal(facts)`, `checkPlan(plan)`, `captureOrder(steps)`, `stepVerdict(step, classification, markers)`, `pruneDumps(root, keep)`, `capture({...})`, `main(argv, deps)`, start CLI jak `drift-probe-assess.mjs` -- zasady w Design Notes.
+- [x] `tools/drift-probe-capture.d.mts` -- typy eksportów.
+- [x] `tools/drift-probe-capture.test.mjs` -- testy wierszy R6-K1…R4-K15 na fałszywym serwerze CDP (własna kopia z `cdp.test.mjs`, z odpowiedziami zależnymi od adresu) i `fakeLauncher`; katalogi tylko w `mkdtempSync` -- verify (1)-(5) ticketu; każdy przypadek ma przypadek ujemny.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-528: `status: done 2026-12-22` z wynikiem (krok `profiles` ostatni, `stepVerdict` z `screenMarkers`; test R6-K8). DW-529 i DW-530: linia `Update 2026-12-22 (auto), 7.5` (narzędzie zapisuje stronę zatrzymania `stop-<plik>` i `unexpected-<plik>` poza repo; znacznik ustala pierwszy żywy bieg), `owner` → `ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy`, `status` zostaje `open`.
+- [x] ten plan -- `## Implementation Notes`: kształt wyniku na repo (przykład JSON z testu R6-K1), potwierdzenie R6-K14 (sanitizer zdejmuje `script` i `noscript`), lista decyzji (auto).
 
 **Acceptance Criteria:**
 - R6: WHEN `capture` biegnie z planem repo na fałszywym serwerze ze zdrowymi stronami, the tool shall zapisać 5 plików pod nazwami z `screens.json`, wypisać `result: captured` z `browseCaptured: true` i skończyć się kodem 0.
@@ -120,6 +120,37 @@ deferred:
 
 ## Implementation Notes
 
+Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja na gałęzi `ticket/7.5-przechwytywanie-ekranow-sondy-na-kopii-profilu`, baza `4b13ea95`.
+
+**Kształt wyniku** (przykład z testu R6-K1, plan repo, fałszywy serwer; ścieżki skrócone):
+
+```json
+{ "result": "captured", "reason": null, "detail": null, "browseCaptured": true,
+  "dumpDir": "<temp>\\dump\\20261222T020000Z\\raw",
+  "screens": [
+    { "screen": "browse", "file": "browse.html", "page": "ok", "settled": true, "bytes": 51234 },
+    { "screen": "modal", "file": "modal.html", "page": "ok", "settled": true, "bytes": 0 },
+    { "screen": "search", "file": "search.html", "page": "ok", "settled": true, "bytes": 0 },
+    { "screen": "title", "file": "title.html", "page": "ok", "settled": true, "bytes": 0 },
+    { "screen": "profiles", "file": "profiles.html", "page": "ok", "settled": true, "bytes": 0 } ],
+  "counts": { "planned": 5, "captured": 5 }, "dropped": [] }
+```
+
+(`bytes` to rozmiar UTF-8 HTML z serwera; liczby w przykładzie są ilustracją kształtu, test sprawdza `bytes > 0`.) Kolejność `screens` to kolejność biegu: krok `profiles` jest ostatni (DW-528).
+
+**R6-K14 potwierdzone**: test `R6-K14` daje `sanitizeFixture` surowy `browse.html` z dopisanym `<script>` i `<noscript>`; wynik nie ma `<script`, `<noscript` ani treści skryptu, a znaczniki `nav-home` zostają.
+
+**Zmiany w plikach spoza listy wpisu** (dozwolone przez Ticket Leada, 2026-12-22 (auto)): `tools/drift-probe-screens.mjs` (+ `.d.mts`, test): jeden nowy eksport `screenMarkers`; `classifyPage` używa tej samej reguły (`markersOfSource`) i zachowuje sygnaturę i wyniki (29 testów klasyfikacji przechodzi). `deferred-work.md`: DW-528 `done`, DW-529 i DW-530 z linią `Update 2026-12-22 (auto), 7.5` i właścicielem „ticket 7.10 albo ticket z pierwszego żywego biegu sondy”, nowy wpis DW-NEW-7.5-1.
+
+**Decyzje (2026-12-22 (auto))**, poza tymi z planu:
+- Przejście strony na `/login` (też z prefiksem języka) kończy bieg przez klienta `account-read` jako naruszenie listy; narzędzie zamienia je w `could-not-run no-session` (R6-K5). Strony nie da się wtedy odczytać (klient nic więcej nie wyśle), więc `stop-<plik>` powstaje tylko wtedy, gdy login leży na dozwolonej ścieżce. Lista `allowedPaths` zostaje z `loadProbePlan` (bez `/login`).
+- `detail` naruszenia listy (`left-allowed-paths`) podaje samą ścieżkę (bez adresu i zapytania, liczba z 3+ cyframi jako `<id>`).
+- Limit czasu pojedynczego polecenia CDP to stała `LIMITS_MS.call` (15 s), a nie reszta terminu ekranu: z resztą 1 ms ostatni odczyt po terminie nie miałby czasu (R6-K10 wymaga zapisu ostatniego odczytu).
+- `close()` zwraca `false` (kopia została): wynik `captured` albo `could-not-run` staje się `error copy-left`; `error` zachowuje swój powód i dostaje dopisek w `detail`.
+- Fakty odmów są odczytywane leniwie (wartość albo funkcja), więc odmowa `not-under-runner` nie uruchamia żadnego procesu; `readFacts` jest eksportowany z szwem `deps` do testu połączeń.
+- Retencja jest best effort (`try/catch` wokół `pruneDumps`): stary katalog, który ktoś trzyma otwarty, nie zatrzymuje nocnego przechwytywania.
+- `pruneDumps(root, keep, protect)` dostał trzeci parametr `protect`: katalog biegu zajmuje jedno z `keep` miejsc, więc liczba zostaje na 7 także przy zegarze starszym od istniejących katalogów.
+- DW-536 (pętla czekania sond na cel strony; właściciel „ticket 7.5”) nie jest w briefie tego etapu, a jego naprawa zmienia `tools/cdp.mjs` albo `tools/netflix-probe-common.mjs`, które bilet zakazuje ruszać: wpis zostaje `open`, sprawa dla Ticket Leada (handoff, `Open`).
 ## Plan Change Log
 
 ## Review Triage Log
@@ -211,10 +242,35 @@ Domyślne limity: `LIMITS_MS = { screen: 30_000, poll: 500 }`; `limits` helpera 
 - Prawdziwy `limit`, „konto w użyciu” i wylogowane wejście dają `could-not-run` z powodem `limit` i `no-session`; strona `stop-<plik>` daje znacznik dla DW-529 i DW-530. — not-applicable, live checks off
 - Edge i kopia profilu znikają po prawdziwym biegu i po zatrzymaniu przez limit skryptu biegu. — not-applicable, live checks off
 
+**Record (dev, ALDER, kod z commita `f25de567`; gałąź `ticket/7.5-przechwytywanie-ekranow-sondy-na-kopii-profilu`):**
+- `npm ci` i `npm run contracts` w `web/`: nie osobno; `web/node_modules` był, a bramka biegnie oba kroki (`npm-ci` PASS 3.5 s, `npm-contracts` PASS 4.0 s).
+- `node --test tools/drift-probe-capture.test.mjs`: exit 0, 25 testów pass, 0 fail, 0 skipped, 0 todo na commicie `8698fffe` (log `%TEMP%\mediastation-briefs\7.5-dev-test-1.log`); po poprawkach przeglądu na `f25de567`: exit 0, 29 testów pass, 0 fail (log `%TEMP%\mediastation-briefs\7.5-dev-test-2.log`). Czerwonych testów: brak.
+- `node --test tools/drift-probe-screens.test.mjs`: exit 0, 29 testów pass, 0 fail, 0 skipped (log `%TEMP%\mediastation-briefs\7.5-dev-test-3.log`), `f25de567`.
+- `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-capture.d.mts tools/drift-probe-screens.d.mts`: exit 0, `f25de567`.
+- `git status --short` po testach: czysty (poza plikami tego ticketu); żaden plik w `web/page/drivers/netflix/fixtures/`.
+- Mutacje (ręczne, na kopii kodu, cofnięte): usunięcie `captureOrder` (2 czerwone), `expected = true` w `stepVerdict` (3), `gone = true` zamiast `close()` (6), brak `pruneDumps` (1), usunięcie czekania na `Page.loadEventFired` (1), `=== '0'` w `readFacts` (1), zły argument `profileHeld` (1), brak `(?<![A-Za-z])` w `safeDetail` (1).
+- `pwsh -NoProfile -File tools/run-gates.ps1` (w tle, limit 90 min, log `%TEMP%\mediastation-briefs\7.5-dev-gate.log`), `f25de567`: exit 0, ostatnia linia logu `GATE PASS`, 4300 s razem z czekaniem na mutex (kroki ok. 2330 s). `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`, `RUNNER node passed=338 failed=0 skipped=0` (`dotnet 3813`, `vitest 2476`, `vitest-edge 112`, `selftest 5334`, `check 1836 skipped=16`), `MAP covered=33 live-only=252 gap=0` (bez wzrostu `gap`), `CHECKS runs=14 failed=0`.
+- Macierz: każdy wiersz R6-K1…R4-K15 ma test w `tools/drift-probe-capture.test.mjs` (K1, K2, K3, K4, K5 ×2, K6, K7 ×2, K8 ×3, K9, K10, K11 ×2, K12 ×3, K13 ×3, K14, K15), wszystkie uruchomione i zielone w `7.5-dev-test-2.log` oraz w kroku `selftests` bramki.
+
+Pozycje żywe (`Live (not-applicable: live checks off)`): wszystkie sześć powyżej jest `not-applicable`, powód `live checks off`.
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `4b13ea954e25b0dc2dd12511a4eccb0830882034`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie był zmieniany, testy nie biegły.
+Etap dev (`bmad-build-auto`, route `full`), ran on ALDER (board `B760 Pro RS/D4`), baza `4b13ea954e25b0dc2dd12511a4eccb0830882034`, kod na `f25de567`. Bramka `GATE PASS`, `MAP ... gap=0`.
 
-Decyzje (2026-12-22 (auto)) w Design Notes: odmowa `not-under-runner` już w 7.5 (6.13 jest na `master`); krok `profiles` ostatni i sprawdzenie bramy albo strony członka po każdym kroku (`screenMarkers`, nowy eksport `tools/drift-probe-screens.mjs`; naprawa DW-528); `<data>` katalogu to znacznik czasu UTC `YYYYMMDDTHHMMSSZ`; retencja 7 katalogów razem z katalogiem biegu; strona zatrzymania jako `stop-<plik>` i `unexpected-<plik>` poza repo dla DW-529 i DW-530 (zostają `open`, właściciel 7.10 albo pierwszy żywy bieg); fałszywy serwer CDP jako kopia w nowym teście, `cdp.test.mjs` bez zmian.
+**Zmiana:** nowe narzędzie `tools/drift-probe-capture.mjs`: odmowy przed startem (`not-under-runner`, `lock`, `busy`, `no-profile`), Edge tylko przez `openServiceProfile` w trybie `account-read`, dla każdego kroku planu `Page.navigate`, czekanie na `Page.loadEventFired`, odczyt `DOM.getOuterHTML` do stanu stabilnego, `classifyPage` i sprawdzenie oczekiwanego ekranu (`stepVerdict` z `screenMarkers`, krok `profiles` ostatni: DW-528), zapis surowego HTML poza repo (`stop-<plik>`, `unexpected-<plik>` dla stron zatrzymania), retencja 7 katalogów, wynik JSON i kody 0/2/1.
+
+**Pliki:**
+- `tools/drift-probe-capture.mjs` (+ `.d.mts`, `.test.mjs`): narzędzie, typy, 29 testów na fałszywym serwerze CDP i `fakeLauncher`.
+- `tools/drift-probe-screens.mjs` (+ `.d.mts`, `.test.mjs`): nowy eksport `screenMarkers`; `classifyPage` bez zmiany zachowania.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-528 `done`, aktualizacje DW-529 i DW-530, nowy wpis DW-NEW-7.5-1.
+- ten plan.
+
+**Przegląd (thorough, 4 soczewki, 34 ustalenia):** high 0, medium 5, low 18, false 9, maybe-false 2. Poprawki: 8 ustaleń w 7 zmianach (ścieżka w `detail` naruszenia listy i opis DW-529; retencja best effort; szew `readFacts` z testem; test czekania na `Page.loadEventFired`; `safeDetail` z `(?<![A-Za-z])`; komentarz i strażnik źródła; newline i `assert.equal` w teście ekranów). Odroczone: DW-NEW-7.5-1 (brama `/ProfilesGate` jako ostatni krok na koncie z jednym profilem; ocena strony bez stanu stabilnego), oba `maybe-false`, medium (unverified). Odrzucone ustalenia i ich powody są w `## Review Triage Log` (m.in. retencja na starcie zgodna z biletem, brak `loaderId`, decyzje z briefu Ticket Leada).
+
+**Follow-up review recommendation:** `true`. Cztery wpisy medium poprawione w tej rundzie (przejście poza listę, retencja, `readFacts`, test czekania), a po poprawkach nie biegła druga runda soczewek. Niezweryfikowane ryzyko: `detail` naruszenia listy i `readFacts` z szwem `deps` zmienione po przeglądzie; bramka i mutacje je pokrywają, ale nikt niezależny ich nie czytał. Poprawione wpisy: medium 4, high 0.
+
+**Weryfikacja:** zapis poleceń, kodów wyjścia i commitów jest w `## Verification` (Record). Pozycje żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka resztkowe:** założenia o prawdziwych stronach Netflixa (DW-NEW-7.5-1; DW-529 i DW-530 po pierwszym żywym biegu); strona startowa po wylogowaniu kończy bieg `error left-allowed-paths` bez zapisu strony (klient nie pozwala jej odczytać). Wszystkie zadania `## Tasks & Acceptance` są wykonane.
