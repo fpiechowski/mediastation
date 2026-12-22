@@ -5708,3 +5708,13 @@ evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegn�
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
+
+### DW-NEW-backlog-44-1: Cztery testy `BrowserHostTests.DocumentReload` przesuwają zegar do terminu po samym `Page.reload`, nie po jego odpowiedzi
+origin: Dev backlog-44, 2026-12-22 (auto), lista podobnych testów planu (BUG-04, DW-520); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs:870-889` (`Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info`), `:828` (`Document_reload_without_hello_fails_the_tile_and_j4_restores_the_app`), `:924` (`Document_cdp_lost_of_an_adopted_session_restarts_through_j4_without_reuse`), `:962` (`Document_cdp_lost_of_an_adopted_session_leaves_no_channel_for_a_reusing_start`); `ReconnectAndReload` (`:74`)
+source_spec: `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (Design Notes, tabela BUG-04)
+severity: medium
+evidence: `ReconnectAndReload` czeka tylko na `Page.reload` w `Methods()` (wysłanie), a test od razu przesuwa sztuczny zegar do terminu 30 s. Gdy pętla odbioru hosta nie obsłużyła jeszcze odpowiedzi na `Page.reload`, termin anuluje wysyłkę i host daje `reloadFailed`, nie `helloTimeout` (ten sam wyścig co DW-520 dla `Page.navigate`). Test z `:870` sprawdza powód `cdpLost` (`helloTimeout`, `:889`), więc może paść w pełnej bramce; trzy pozostałe sprawdzają tylko fakt `CdpLost` i stan `Failed`, więc przechodzą w obu wynikach.
+reason: backlog-44 zmienia tylko `BrowserHostTests.ForeignDocument.cs` i `BrowserHostTests.Support.cs` (brief Ticket Leada). Poprawka: `await h.WaitLog("pageReloaded")` (albo licznik wpisów `pageReloaded`) przed przesunięciem zegara, a test z `:870` dostaje opóźnienie odpowiedzi `Page.reload` przez `FakeTransport.DelayMethod` (dodane w backlog-44), jak ForeignDocument.
+owner: backlog
+status: open
