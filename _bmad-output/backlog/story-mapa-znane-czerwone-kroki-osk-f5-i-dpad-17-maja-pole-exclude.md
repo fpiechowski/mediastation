@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-153"
 remote: "nimbalyst://MED-153"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwartym wpisem DW
@@ -82,3 +82,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) `pwsh -NoProfile -Fi
 - Decision: nowe wpisy DW, a nie DW-503 ani DW-113: DW-503 zamyka ten ticket, a DW-113 jest `done`; AD-22 wymaga otwartego wpisu z przyczyną (2026-12-22 (auto)).
 - Decision: priorytet wysoki (P1), ryzyko `medium`: zły zakres pola ukrywa regresję w kroku albo zostawia fałszywy `fail` w pierwszym żywym biegu (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-22 (auto): zmergowany razem z backlog-39, 40, 42 i 44 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `33361e58`.

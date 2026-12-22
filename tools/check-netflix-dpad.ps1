@@ -100,8 +100,8 @@
     `no-content` for 2 without a gate, 14 without a progress card or at the R5 button, and 15 with gaps of content; `not-selected` for 15 without -EpisodePrompts; FAIL for 15 with a gap that is a fact of the run
     and for 17 with the login gap; else PASS. The line does not know `excluded`: it stays PASS or FAIL.
     tools/coverage-map.json has an item for each step.
-    A run that ends before it can print them has none: a file of check-netflix-dpad/ that is missing or does not parse, a map that is wrong (`map: ...`), and
-    an exception outside the `try` (DW-431).
+    A run that ends before it can print them has none, an exception outside the `try` (DW-431). A file of check-netflix-dpad/ that is missing or does not
+    parse, and a map that is wrong or cannot be read (`map: ...`), print one `STEP <id> FAIL` line for each step before their message (Write-UnfinishedSteps; DW-451, backlog-42).
 
     Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
     1 = FAIL: at least one counted problem. 2 = not applicable, with
@@ -109,7 +109,7 @@
     of step 15 could not run or the login of step 17 found the profile gate twice (`loginGap`), each reason on its own
     line. Code 1 wins over 2. Before the run, a held `foreground.lock` or a missing build also ends with 2. A file of
     tools/check-netflix-dpad/ that is missing or does not parse ends the run with 1 before anything starts, printing
-    `missing <path>` or `parse errors in <path>`, with no VERDICT line and no summary.
+    `missing <path>` or `parse errors in <path>`, after the 20 `STEP FAIL` lines, with no VERDICT line and no summary.
 
 .PARAMETER BreakStep
     Test only: when the run enters this step id (for example 8), it raises the problem
@@ -371,21 +371,22 @@ function Enter-Step {
 
 # Helpers, page expressions and steps: tools/check-netflix-dpad/, dot-sourced into this scope. A missing file, or one that
 # does not parse, stops the run here, before the lock wait, the profile copy or apps.json; tools/check-dpad-verdict.ps1 checks the list against the lines below.
+# AD-22 (DW-451, backlog-42): a stop here, and the one of the map below, prints one STEP FAIL line for each step first (Write-UnfinishedSteps), then its message; the exit code is 1.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
 $dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'verdict.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-levels.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
 foreach ($dpadFile in $dpadFiles) {
     $dpadPath = Join-Path $dpadDir $dpadFile
-    if (-not (Test-Path -LiteralPath $dpadPath)) { Write-Host "missing $dpadPath"; exit 1 }
+    if (-not (Test-Path -LiteralPath $dpadPath)) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger; Write-Host "missing $dpadPath"; exit 1 }
     $dpadErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($dpadPath, [ref]$null, [ref]$dpadErrors)
-    if ($dpadErrors.Count -gt 0) { Write-Host ("parse errors in {0}: {1} (line {2})" -f $dpadPath, $dpadErrors[0].Message, $dpadErrors[0].Extent.StartLineNumber); exit 1 }
+    if ($dpadErrors.Count -gt 0) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger; Write-Host ("parse errors in {0}: {1} (line {2})" -f $dpadPath, $dpadErrors[0].Message, $dpadErrors[0].Extent.StartLineNumber); exit 1 }
 }
 . (Join-Path $dpadDir 'helpers.ps1')
 . (Join-Path $dpadDir 'page-expressions.ps1')
 . (Join-Path $dpadDir 'verdict.ps1')
 # The known red steps are the `excluded` fields of the map (AD-22); a map that cannot be read, or an entry that is wrong, stops the run before it starts.
 $mapCheck = try { Get-MapExclusions -MapText ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps } catch { New-Object PSObject -Property ([ordered]@{ entries = @(); problems = @('the map cannot be read: ' + $_.Exception.Message) }) }
-if (@($mapCheck.problems).Count -gt 0) { Write-Host ('map: ' + (@($mapCheck.problems) -join '; ')); exit 1 }
+if (@($mapCheck.problems).Count -gt 0) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger; Write-Host ('map: ' + (@($mapCheck.problems) -join '; ')); exit 1 }
 $mapExcluded = @($mapCheck.entries)
 
 # --- Preflight. ---

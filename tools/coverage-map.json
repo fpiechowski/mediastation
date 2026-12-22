@@ -1254,7 +1254,7 @@
       "id": "check-netflix-dpad#15",
       "status": "live-only",
       "reason": "the skip and next-episode buttons of the real player, found by seeks on the real account; each run moves the position by about 22 s, so the step runs only with -EpisodePrompts and is NOT-APPLICABLE without it; check-watch-keys-prompt checks the rules on artificial facts only",
-      "run": "tools/check-netflix-dpad.ps1"
+      "run": "tools/check-netflix-dpad.ps1 -EpisodePrompts"
     },
     {
       "id": "check-netflix-dpad#16",
@@ -1266,7 +1266,8 @@
       "id": "check-netflix-dpad#17",
       "status": "live-only",
       "reason": "a restart of the real app with the ring on the remembered profile, and the ring on the main action of the login page after the cookies of the copy are cleared; check-dpad-login-step checks the paths only on artificial facts",
-      "run": "tools/check-netflix-dpad.ps1"
+      "run": "tools/check-netflix-dpad.ps1",
+      "excluded": "DW-540"
     },
     {
       "id": "check-netflix-dpad#cleanup",
@@ -1560,7 +1561,8 @@
       "id": "check-osk-netflix#F5",
       "status": "live-only",
       "reason": "Save As of the real Notepad on top: the keyboard opened over it and OK give targetNotForeground and targetLost, and nothing is typed; no test opens a real dialog",
-      "run": "tools/check-osk-netflix.ps1 -Target foreground"
+      "run": "tools/check-osk-netflix.ps1 -Target foreground",
+      "excluded": "DW-539"
     },
     {
       "id": "check-osk-netflix#F6",

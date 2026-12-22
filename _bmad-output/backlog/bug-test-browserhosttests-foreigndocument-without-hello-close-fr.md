@@ -12,7 +12,7 @@ risk: low
 severity: P2
 tracker_id: "MED-157"
 remote: "nimbalyst://MED-157"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Test `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`)
@@ -93,3 +93,4 @@ Hipoteza; builder potwierdza ją pomiarem przed zmianą. Test używa sztucznego 
 - Decision: test nie dostaje cechy `Category=Desktop`: nie otwiera okna i nie bierze pierwszego planu (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
 - Assumption: przyczyną jest wyścig sztucznego zegara z terminem nawigacji pod obciążeniem; builder potwierdza to pomiarem przed zmianą (2026-12-22 (auto)).
+- 2026-12-22 (auto): zmergowany razem z backlog-39, 40, 42 i 44 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `33361e58`.

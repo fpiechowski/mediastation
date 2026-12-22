@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-155"
 remote: "nimbalyst://MED-155"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Wczesne wyjścia `check-netflix-dpad`, `check-browserhost-e2e` i `check-native-tracer` drukują linie `STEP`
@@ -84,3 +84,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) self-testy trzech ch
 - Decision: kod wyjścia bez zmiany, jak w DW-435: zmiana kodu zmienia to, co check sprawdza dla człowieka; AD-22 czyta tylko linie `STEP` (2026-12-22 (auto)).
 - Decision: priorytet wysoki (P1), ryzyko `medium`: zły wynik linii daje fałszywe ponowienie albo fałszywy `fail` w pierwszym żywym biegu (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-22 (auto): zmergowany razem z backlog-39, 40, 42 i 44 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `33361e58`.
