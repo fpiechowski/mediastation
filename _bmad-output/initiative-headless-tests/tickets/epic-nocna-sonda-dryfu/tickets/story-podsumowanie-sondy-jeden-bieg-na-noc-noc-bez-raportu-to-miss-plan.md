@@ -3,7 +3,7 @@ title: 'Podsumowanie sondy: jeden bieg na noc, noc bez raportu to missed, powiad
 type: feature
 ticket: '6'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '245e44e82d961986580a9d411f9797e6f7dab960'
 route: full
 route_source: pinned
@@ -88,11 +88,11 @@ Okno w przykładach: `01:00`–`04:00` (jedna data) albo `23:00`–`02:00` (prze
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/drift-probe.config.json` -- nowy plik: `{ "windowStart": "", "windowEnd": "", "nights": 7 }` (UTF-8 bez BOM, `\n`) -- okno puste do pomiaru (7.9); `nights` 7 = retencja 7 zrzutów (AD-23). 7.7 doda `allowLocked`, więc czytnik przyjmuje nieznane klucze.
-- [ ] `tools/drift-probe-summary.mjs` -- nowy moduł i CLI wg Design Notes: `parseWindow`, `WindowError`, `nightAt`, `alreadyRanTonight`, `probeOutcome`, `summarize`, `alertText`, `readProbeReports`, `writeSummary`, `toastSink`, `NETWORK_PATTERNS`, `findNetworkCalls`, `main` -- jedna noc na bieg (7.7), `missed`, powiadomienie lokalne.
-- [ ] `tools/drift-probe-summary.d.mts` -- typy eksportów, jak `tools/drift-probe-screens.d.mts` -- moduł `.mjs` z typami dla konsumentów TypeScript.
-- [ ] `tools/drift-probe-summary.test.mjs` -- jeden test na każdy wiersz macierzy (nazwa testu zaczyna się od ID wiersza), w tym przypadki ujemne; CLI przez `spawnSync(process.execPath, [tool, ...])` tylko dla R4-T6 (kod 2) i kodu 1 przy złym argumencie; reszta przez `main({ argv, env, now, sink })` -- verify (1)–(5) ticketu, przypadek ujemny na każdy przypadek (verify epiki).
-- [ ] Plan, `## Implementation Notes` -- zapisać kształt CLI `tonight` dla 7.7 i spróbować `tickets.py note epic-nocna-sonda-dryfu 7 "..."`; przy odmowie (`store is nimbalyst`, jak w 7.4) linia idzie pod `Open` w handoffie -- 7.7 jest konsumentem.
+- [x] `tools/drift-probe.config.json` -- nowy plik: `{ "windowStart": "", "windowEnd": "", "nights": 7 }` (UTF-8 bez BOM, `\n`) -- okno puste do pomiaru (7.9); `nights` 7 = retencja 7 zrzutów (AD-23). 7.7 doda `allowLocked`, więc czytnik przyjmuje nieznane klucze.
+- [x] `tools/drift-probe-summary.mjs` -- nowy moduł i CLI wg Design Notes: `parseWindow`, `WindowError`, `nightAt`, `alreadyRanTonight`, `probeOutcome`, `summarize`, `alertText`, `readProbeReports`, `writeSummary`, `toastSink`, `NETWORK_PATTERNS`, `findNetworkCalls`, `main` -- jedna noc na bieg (7.7), `missed`, powiadomienie lokalne.
+- [x] `tools/drift-probe-summary.d.mts` -- typy eksportów, jak `tools/drift-probe-screens.d.mts` -- moduł `.mjs` z typami dla konsumentów TypeScript.
+- [x] `tools/drift-probe-summary.test.mjs` -- jeden test na każdy wiersz macierzy (nazwa testu zaczyna się od ID wiersza), w tym przypadki ujemne; CLI przez `spawnSync(process.execPath, [tool, ...])` tylko dla R4-T6 (kod 2) i kodu 1 przy złym argumencie; reszta przez `main({ argv, env, now, sink })` -- verify (1)–(5) ticketu, przypadek ujemny na każdy przypadek (verify epiki).
+- [x] Plan, `## Implementation Notes` -- zapisać kształt CLI `tonight` dla 7.7 i spróbować `tickets.py note epic-nocna-sonda-dryfu 7 "..."`; przy odmowie (`store is nimbalyst`, jak w 7.4) linia idzie pod `Open` w handoffie -- 7.7 jest konsumentem.
 
 **Acceptance Criteria:**
 - R4: WHEN `tools/drift-probe.config.json` ma puste okno, `node tools/drift-probe-summary.mjs summary` shall wypisać `{"result":"refused","reason":"no-window"}`, zakończyć się kodem 2 i nie utworzyć `summary.json`.
@@ -214,12 +214,27 @@ Okno w przykładach: `01:00`–`04:00` (jedna data) albo `23:00`–`02:00` (prze
 - `git status --short` po testach -- expected: tylko pliki tego ticketu.
 - `tools/run-gates.ps1` w tle, limit czasu ≥ 45 min, cały log do pliku z briefu dev -- expected: `GATE PASS`, `MAP ... gap=<n>` bez wzrostu `gap`, w `inventory\node.jsonl` wiersze `tools/drift-probe-summary.test.mjs#…` z `PASS`. Bramka biegnie `dotnet test --filter "Category!=Desktop"` i `check-checks-module.ps1 -NoDesktop`.
 
+**Record of the dev run** (ran on ALDER, board `B760 Pro RS/D4`; the logs are in `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):
+- `node --test tools/drift-probe-summary.test.mjs`, run 1 on `560f6d96`: exit 1, log `7.6-dev-test-1.log`, red test `R6-A4: a sink that throws gives toast failed, code 0, and both files are written` (my test used a `now` on a night with no report; the test was wrong, not the code).
+- the same, run 2 after the test fix: exit 0, 23 tests, 0 skip, 0 todo, log `7.6-dev-test-2.log`.
+- the same, run 3 on the tree of the review patches: exit 0, 26 tests, log `7.6-dev-test-3.log`. Run 4 on `613ab86c55912e3f8c7bf32313a2e31307f9465c`: exit 0, 26 pass, 0 fail, 0 skip, 0 todo, log `7.6-dev-test-4.log`.
+- `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-summary.d.mts` on `613ab86c`: exit 0.
+- `node tools/drift-probe-summary.mjs summary --runs <temp>/runs --out <temp>/out` (config of the repo, empty window) on `613ab86c`: stdout `{"result":"refused","reason":"no-window"}`, exit 2, the temp folder stayed empty.
+- `git status --short` after the tests on `613ab86c`: empty (no file outside the commits).
+- the toast script text parsed with the Windows PowerShell 5.1 parser: 0 errors (parse only, not run).
+- `tools/run-gates.ps1` in the background, on `613ab86c55912e3f8c7bf32313a2e31307f9465c`, exit 0, log `7.6-dev-gate-1.log`. (A first start waited for the gate mutex that another gate run held and was stopped before any step; this run is the only one that ran steps.) Last line `GATE PASS`. `MAP covered=33 live-only=252 gap=0`. `RUNNER dotnet passed=3813 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0 skipped=0`, `RUNNER node passed=280 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`. `inventory\node.jsonl` has 26 rows `tools/drift-probe-summary.test.mjs#...`, all `PASS`.
+
 **Live (not-applicable: live checks off):**
 - Prawdziwy toast Windows na pulpicie ALDER z `toastSink` (zadanie planisty w sesji użytkownika) -- `not-applicable`, powód `live checks off`; żaden test nie pokazuje toastu.
 - Podsumowanie na prawdziwym `report.json` biegu `-Trigger probe` (7.7, `live_run = true`) -- `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-status: in-review
+Status: built
 
-Etap planu (`bmad-build-auto 7.6 full. Halt after planning.`), ran on ALDER, baza `245e44e82d961986580a9d411f9797e6f7dab960`. Route `full` (pinned), risk `medium` (z ticketu; badanie nie podniosło). Bez kodu i bez testów w tym etapie. Decyzje (auto) planu: Design Notes, „Decyzje (2026-12-22 (auto))”.
+- Summary: the tool `tools/drift-probe-summary.mjs` (module and CLI `summary` and `tonight`) gives one probe run per night (`alreadyRanTonight`, `tonightReport`), the outcome of a night from the `drift-probe` item (`probeOutcome`: only an item with `pass` gives `pass`), `missed` with `runId: null` for a night with no probe report, `summary.json` (UTC, atomic) and, for `drift` or `error` on the last night, `last-alert.txt` and one call of the sink (default: a Windows toast from Windows PowerShell 5.1, the text in `MS_DRIFT_ALERT`). No window gives `refused` `no-window`, exit 2, and no file. The tool only reads the folder of the runs and has no network call (C1-N1 checks the text).
+- Files changed: `tools/drift-probe-summary.mjs` (module and CLI), `tools/drift-probe-summary.d.mts` (types), `tools/drift-probe-summary.test.mjs` (26 tests: one per matrix row, the name starts with the row ID, with the negative cases), `tools/drift-probe.config.json` (empty window, `nights` 7), and this plan. Commits: `560f6d96297bc9d7eccaebe1a85479200c0781a3` (code), `613ab86c55912e3f8c7bf32313a2e31307f9465c` (review patches and the triage log).
+- Review (`thorough`, 4 lenses): 41 findings — high 0, medium 5, low 32, false 3, maybe-false 1. Patched: `tonight` read `nights` (the call moved into `summary`), the `runId` text "null" (now null), the `..` prefix in the `--out` guard, the CLI test tied to the empty shipped config (own config now), the no-op assertion of R6-A4, a test of a new alert over an old `last-alert.txt`, a process-level test of `tonight`. Deferred: none. Rejected: 31 rows, each with its reason in `## Review Triage Log`. The main one: a toast that fails is not tried again (the plan decides that the same text gives no second toast); it goes under `Open` of the handoff.
+- Follow-up review recommended: `false` (no `high` patched; the patches were a moved call, a test config and tests).
+- Verification: see `## Verification` (each command, exit code and commit; `GATE PASS`, `gap=0`).
+- Residual risks: the real toast was never shown (live check off); `last-alert.txt` marks an alert as done even when the toast failed; the window is empty until 7.9, so the tool refuses until then.
