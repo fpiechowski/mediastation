@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: stan wpisów DW, decyzja o trzech ADR, czas bramki i 
 type: chore
 ticket: '21'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: 'fba6994f84a2efbf76b75cea75d962ab77a2ffc2'
 route: full
 route_source: pinned
@@ -252,10 +252,30 @@ Wszystkie polecenia w narzędziu PowerShell (nie Bash: `*>` w Bash to glob, AGEN
 **Manual checks (if no CLI):**
 - Tabela D3 w planie i `deferred-work.md` po commicie: każdy wiersz ma ten sam wynik w obu miejscach (polecenie 8 pokazuje statusy i Update).
 
+## Earlier stage: plan (bmad-build-auto, route `full`, „Halt after planning”)
+
+Plan stage, 2026-12-22, ran on ALDER, baza `fba6994f84a2efbf76b75cea75d962ab77a2ffc2`: plan `ready-for-dev` w commicie `fba6095d`. Jego decyzje (auto) D2 (5 trafień `live_checks`) i D3, D4, D6 są w Design Notes; D2 została zmieniona przez Ticket Leada (patrz Plan Change Log).
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (bmad-build-auto, route `full`, „Halt after planning”), 2026-12-22, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`), baza `fba6994f84a2efbf76b75cea75d962ab77a2ffc2` (`merge-base --is-ancestor` exit 0, drzewo czyste). Zmiany w repo: tylko ten plan. Testów nie uruchamiano (etap planu nie zmienia kodu); bramkę uruchamia etap dev.
+**Zmiana.** Etap dev ticketu 6.21 (próba 1), 2026-12-22, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`). Cztery komentarze i pięć linii danych przypadków R3 w skryptach biegu nie mają już literału `live_checks` (stary klucz buduje zmienna `$oldKey`; zmiana D2 Ticket Leada). Stan wpisów DW z właścicielem epiki zapisany w `deferred-work.md`: 14 linii Update `(auto)`, DW-432 i DW-435 `closed`. Jedna linia Notes epiki o trzech ADR. Czas bramki zapisany w Implementation Notes: `GATE PASS`, suma kroków 1838,9 s, czas ścienny 1842 s, +638,9 s wobec bazy 1200 s AD-20, próg 1320 s przekroczony o 518,9 s (decyzja Epic Leada, AD-20).
 
-Decyzje planu (auto): D2 (po poprawce komentarzy zostaje 5 trafień `live_checks` w danych self-testu R3, bo limit briefu wyklucza zmianę kodu), D3 (DW-435 zamknięty z dowodem z drzewa, odstępstwo od listy (a); DW-432 zamknięty decyzją „duplikat przyjęty”), D4 (pole `owner` bez zmiany, nowy właściciel w retro), D6 (bramka 6.19-20 miała 1829,4 s: oczekiwany przyrost ok. 10 min ponad bazę 1200 s, Open dla Epic Leada).
+**Pliki.**
+- `tools/live-run.ps1` -- trzy komentarze i dane przypadków R3 (zmienna `$oldKey`, nowe nazwy przypadków i komunikat), commit `43222fc5`.
+- `tools/live-run/start.ps1` -- komentarz w linii 16, commit `43222fc5`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update i statusy według D3, commit `669690d9`, poprawki po przeglądzie w `231326a5`.
+- `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike.md` -- jedna linia Notes (D1), commit `669690d9`.
+- Ten plan -- zapis dev, log przeglądu, ten wynik.
+
+**Przegląd (`thorough`, 4 soczewki).** 27 znalezisk: high 0, medium 3, low 16, false 8, maybe-false 0. Poprawek (patch): 14 wierszy w 7 grupach (kontrakt a D2; Auto Run Result; DW-515; DW-432; DW-435; cytaty; `6ce7fd2e`), tylko tekst planu i wpisów DW; stopień najwyższy w poprawionych wpisach: 1 wpis `medium` (kontrakt a D2). Odroczone: 0. Odrzucone z powodem (wiersze w `## Review Triage Log`): 8 `false` (w tym mutacja `live-run-key`, którą pokrywa przypadek `break-rule-live-run-key-is-red` w `PASS live-run [5.1]` i `[7]`) oraz 5 `low` (czas bramki bez wpisu DW: decyzja Epic Leada; następcy wpisów w handoffie; `$oldKey` jako obejście: decyzja D2; komunikat błędu bez nazwy klucza: kosmetyka, zmiana kodu wymagałaby nowej bramki; długość linii Update).
+Follow-up review recommendation: `false` (poprawiony 1 wpis `medium`, 0 `high`; bez zmiany kodu po bramce).
+
+**Weryfikacja** (polecenia i kody wyjścia w Implementation Notes): `git grep -n live_checks -- tools` exit 1, 0 trafień; `live_run = false` w linii 28 `_bmad/custom/fp-lead-core.toml`; bramka `tools/run-gates.ps1 -Ref 6.21` na `43222fc5`: exit 0, `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`, 0 czerwonych testów; `PASS live-run [5.1]` i `PASS live-run [7]` w `selftests.log`; przypadek `moonlight-host-could-not-run` `PASS` w 5.1 i 7; historia `run-gates.ps1` bez commitu wpisu 6.x; 0 plików ADR decyzji. Po przeglądzie ponownie: polecenia 1, 2 i 8 (statusy DW). Pozycje żywe: `not-applicable`, powód `live checks off`. Zadania `## Tasks & Acceptance` wszystkie `[x]`.
+
+**Ryzyka i Open.**
+- Czas bramki (AD-20): 1838,9 s wobec ok. 1200 s; decyzja Epic Leada. Główna różnica: krok `selftests` (+566,1 s wobec 5.8b), w nim self-test skryptu biegu ok. 555 s.
+- Kontrakt planu (`<intent-contract>`, tylko do odczytu) mówi o 5 trafieniach i zakazuje zmiany danych przypadków; zastępuje go zmiana D2 (znacznik przed kontraktem, Plan Change Log). Ticket Lead sprawdza ten punkt przy odbiorze.
+- Open dla Winstona (przez Initiative Leada): D7 w Design Notes (AD-21 kroki 1, 4, 5 i „Binds” z `live_checks`; AD-22 `busy`, `no-build` przy `npm ci`, limit czasu jako `no-step-line`; brak decyzji „żywe checki nie mają szwu `-Io`”; z planu 6.19: ponawianie `user-returned` i `lock`).
+- Nowi właściciele wpisów open z właścicielem tej epiki (D4): DW-431, 433, 439, 440, 444, 448, 451, 452, 515, 519, 520: decyzja retro.
