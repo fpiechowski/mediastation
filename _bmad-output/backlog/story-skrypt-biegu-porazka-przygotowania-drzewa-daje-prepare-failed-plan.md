@@ -3,7 +3,7 @@ title: 'Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dow
 type: feature
 ticket: '39'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '371cdfa3a143f5f3fd705ca58960481f7a914775'
 route: full
 route_source: pinned
@@ -76,18 +76,18 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/live-run.ps1` -- najpierw testy (przed zmianą reguł): przypadki z macierzy, nazwy niżej; uruchomić `-SelfTest` na starej logice i zapisać czerwone `CASE FAIL` nowych i zmienionych przypadków -- dowód, że przypadki łapią starą regułę.
+- [x] `tools/live-run.ps1` -- najpierw testy (przed zmianą reguł): przypadki z macierzy, nazwy niżej; uruchomić `-SelfTest` na starej logice i zapisać czerwone `CASE FAIL` nowych i zmienionych przypadków -- dowód, że przypadki łapią starą regułę.
   - Każdy nowy przypadek używa `Add-IdleCase` (wyjątek ciała to problem przypadku, `:1548-1555`): na starej logice daje `CASE FAIL <nazwa>`, a nie wyjątek, który zatrzyma self-test.
   - `Invoke-RuleCases` (w pamięci): `no-step-line-names-the-call-limit` (linie z notą limitu jako tekst literalny, ten sam co `start.ps1:221`, np. `@('STEP 1 PASS', 'live-run: the call passed its time limit of 30 min; its process tree was stopped')`; osobna asercja, że `Format-LiveRunCallLimitNote -Minutes 30` daje ten sam tekst, w `try` przypadku: krok 2 `could-not-run no-step-line`, `evidence` ma `time limit of 30 min`; linie bez noty: `evidence` bez `time limit`; pozycja `covered` bez `run` z tymi liniami: to samo) i `prepare-failed-is-not-a-step-line-reason` (`Get-StepLineProblems -Lines @('STEP 1 COULD-NOT-RUN prepare-failed') -Steps @('1')` niepuste; pozycja z tą linią `fail bad-step-line`).
   - Start: zmienić `start-build-step-fails-stops` na `prepare-failed` (stop, pozycje) i dodać asercje REQ-04 (`report.verdict` `could-not-run`, ostatnia linia `^LIVE-RUN could-not-run .+report\.json$`, kod 2) i `evidence` pozycji `*not run, the tree of the run was not built (*npm-ci*`; przemianować `start-foreign-tree-folder-is-no-build` → `start-foreign-tree-folder-is-prepare-failed` i `start-publish-without-exe-is-no-build` → `start-publish-without-exe-is-prepare-failed` z oczekiwaniem `could-not-run prepare-failed` i `stop.reason` `prepare-failed`; dodać `start-build-step-time-limit-is-prepare-failed` (spec `npm-contracts` z `timedOut = $true`: kroki `npm-ci,npm-contracts`, błąd `*npm-contracts passed its time limit*`, pozycje `prepare-failed`) i `start-good-build-step-line-no-build-stays` (REQ-02, wzór commitu z `start-existing-tree-is-put-on-the-new-sha`).
   - Pipeline na prawdziwym procesie (tylko bez `-BreakRule`): `start-call-limit-names-the-limit-in-evidence` (wzór `process-runner-input-stop`: pozycje `check-fake-slow#1`, `check-fake-slow#2`, `check-fake-echo#1`; `New-LiveRunCheckInvoker -TimeoutMinutes 0.15`; fałszywe szwy bez `Peek`; `LIVE_RUN_FAKE_PIDFILE` ustawione i oddane; wnuk zatrzymany).
-- [ ] `tools/live-run.ps1` -- `New-LiveRunFakeStepRunner`: klucz `timedOut` spec daje `TimedOut = $true` -- przypadek limitu kroku bez prawdziwego czekania.
-- [ ] `tools/live-run/plan.ps1` -- dodać `Format-LiveRunCallLimitNote -Minutes` (dzisiejszy tekst noty z `start.ps1:221`, kultura niezmienna, format `0.####`) i `Get-LiveRunCallLimitText -Lines` (minuty z ostatniej noty, która pasuje do wzorca, albo `''`; przy `$script:LiveRunBrokenRule -ceq 'call-limit-evidence'` zawsze `''`); dopisać ` (the call passed its time limit of <m> min)` do `evidence` gałęzi `absent` w `Get-LiveRunStepVerdict` i do `evidence` `:275` (linie wywołań checku, które pozycja widziała) -- REQ-03 w jednym miejscu reguły.
-- [ ] `tools/live-run/start.ps1` -- nota limitu przez `Format-LiveRunCallLimitNote`; komentarz `:20-21` mówi `prepare-failed` -- jeden dom tekstu noty; REQ-05.
-- [ ] `tools/live-run/report.ps1` -- `:380` `prepare-failed` (mutacja `prepare-failed`: `no-build`); komentarze `:263`, `:365` -- REQ-01, REQ-05.
-- [ ] `tools/live-run.ps1` -- `ValidateSet` i pomoc (`:75`, `:83`, `:110-116`): nowe mutacje i `prepare-failed`; `Test-StartCaseWanted`: `'prepare-failed' → start-build-step-fails-stops`; lista `:3252` z `prepare-failed`; `Invoke-BreakRuleCases`: `'prepare-failed' = 'start-build-step-fails-stops'`, `'call-limit-evidence' = 'no-step-line-names-the-call-limit'` -- REQ-05, REQ-06.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-521: `status: done 2026-12-22`, linia `Update 2026-12-22 (auto), Dev (ticket backlog-39), ran on <maszyna>: zamknięty; <commit>; plan <ścieżka planu>` -- REQ-07.
-- [ ] plan -- lista trafień grep `no-build` (REQ-05) z decyzją każdego, liczba przypadków przed i po, dowody komend; zdania poza ticketem pod `Open` handoffu (lista w Design Notes 5).
+- [x] `tools/live-run.ps1` -- `New-LiveRunFakeStepRunner`: klucz `timedOut` spec daje `TimedOut = $true` -- przypadek limitu kroku bez prawdziwego czekania.
+- [x] `tools/live-run/plan.ps1` -- dodać `Format-LiveRunCallLimitNote -Minutes` (dzisiejszy tekst noty z `start.ps1:221`, kultura niezmienna, format `0.####`) i `Get-LiveRunCallLimitText -Lines` (minuty z ostatniej noty, która pasuje do wzorca, albo `''`; przy `$script:LiveRunBrokenRule -ceq 'call-limit-evidence'` zawsze `''`); dopisać ` (the call passed its time limit of <m> min)` do `evidence` gałęzi `absent` w `Get-LiveRunStepVerdict` i do `evidence` `:275` (linie wywołań checku, które pozycja widziała) -- REQ-03 w jednym miejscu reguły.
+- [x] `tools/live-run/start.ps1` -- nota limitu przez `Format-LiveRunCallLimitNote`; komentarz `:20-21` mówi `prepare-failed` -- jeden dom tekstu noty; REQ-05.
+- [x] `tools/live-run/report.ps1` -- `:380` `prepare-failed` (mutacja `prepare-failed`: `no-build`); komentarze `:263`, `:365` -- REQ-01, REQ-05.
+- [x] `tools/live-run.ps1` -- `ValidateSet` i pomoc (`:75`, `:83`, `:110-116`): nowe mutacje i `prepare-failed`; `Test-StartCaseWanted`: `'prepare-failed' → start-build-step-fails-stops`; lista `:3252` z `prepare-failed`; `Invoke-BreakRuleCases`: `'prepare-failed' = 'start-build-step-fails-stops'`, `'call-limit-evidence' = 'no-step-line-names-the-call-limit'` -- REQ-05, REQ-06.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-521: `status: done 2026-12-22`, linia `Update 2026-12-22 (auto), Dev (ticket backlog-39), ran on <maszyna>: zamknięty; <commit>; plan <ścieżka planu>` -- REQ-07.
+- [x] plan -- lista trafień grep `no-build` (REQ-05) z decyzją każdego, liczba przypadków przed i po, dowody komend; zdania poza ticketem pod `Open` handoffu (lista w Design Notes 5).
 
 **Acceptance Criteria:**
 - REQ-01: WHEN przygotowanie drzewa biegu pada z kodem kroku ≠ 0, po limicie kroku, przez publish bez `MediaStation.exe` albo przez obcy folder drzewa, the live-run script shall dać każdej pozycji `could-not-run prepare-failed`, zdarzenie `stop` z `phase: build` i `reason: prepare-failed`, zdarzenie `build` z `ok: false` i błędem kroku, i `evidence` z tekstem `not run, the tree of the run was not built (`.
@@ -102,6 +102,28 @@ deferred: []
 - REQ-07: WHEN ticket się kończy, `deferred-work.md` shall mieć dla DW-521 `status: done 2026-12-22` i odnośnik do ticketu backlog-39, a handoff shall wymienić pod `Open` zdania poza ticketem z Design Notes 5.
 
 ## Implementation Notes
+
+Dev, ran on ALDER (B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home), 2026-12-22, base `371cdfa3`. Code commit `b5ffa617e8752d024755f5a01d852fef0be2bc2c`.
+
+- Order: first the cases (red on the old logic, log `backlog-39-dev-test-3.log`), then the rules (green, `backlog-39-dev-test-4.log`).
+- Files touched: `tools/live-run.ps1` (help, `ValidateSet`, fake step runner key `timedOut`, 2 rule cases, 3 changed and 2 new start cases, 1 new process case, `Test-StartCaseWanted`, `Invoke-StartCases`, `Invoke-BreakRuleCases`), `tools/live-run/plan.ps1` (`Format-LiveRunCallLimitNote`, `Get-LiveRunCallLimitText`, evidence of the `absent` branch and of the item with no `run`), `tools/live-run/start.ps1` (the note comes from `Format-LiveRunCallLimitNote`; header comment), `tools/live-run/report.ps1` (`prepare-failed`, mutation, 2 comments), the DW file (DW-521 `status: done 2026-12-22`, one `Update` line), this plan.
+- Decision (auto, 2026-12-22): the case `prepare-failed-is-not-a-step-line-reason` and the case `start-good-build-step-line-no-build-stays` are green on the old logic too. They guard rules that must not change (REQ-02, REQ-04), so they are not in the red list.
+- Decision (auto, 2026-12-22): the case `no-step-line-names-the-call-limit` is red on the old logic by an exception inside `Add-IdleCase` (the function `Format-LiveRunCallLimitNote` does not exist there), reported as `CASE FAIL <name>`. The case `start-call-limit-names-the-limit-in-evidence` is red by an assertion on the evidence text.
+- Decision (auto, 2026-12-22): `Get-LiveRunCallLimitText` reads the last note of the lines (a call has one note). The text added to the evidence is ` (the call passed its time limit of <m> min)`.
+- Decision (auto, 2026-12-22): the L5 reason `no-test` for a limited L5 call is unchanged (Boundaries).
+- Case count: base 232 (log `backlog-39-dev-test-1.log`: 231 PASS and 1 FAIL, `l5-dotnet-real-command-runs-under-mtp`, because the test projects were not built yet); after the change 239 (`SELFTEST PASS: 239 cases`, pwsh 7 and Windows PowerShell 5.1). The 7 new cases: `no-step-line-names-the-call-limit`, `prepare-failed-is-not-a-step-line-reason`, `start-build-step-time-limit-is-prepare-failed`, `start-good-build-step-line-no-build-stays`, `start-call-limit-names-the-limit-in-evidence`, `break-rule-prepare-failed-is-red`, `break-rule-call-limit-evidence-is-red`. Three cases changed their names or their expectation: `start-build-step-fails-stops`, `start-foreign-tree-folder-is-prepare-failed` (was `-is-no-build`), `start-publish-without-exe-is-prepare-failed` (was `-is-no-build`).
+- REQ-05, grep `no-build` in `tools/live-run.ps1` and `tools/live-run/` after the change, with the decision of each hit:
+  - `tools/live-run.ps1:75` (help, "The real run"): changed to `prepare-failed`; the text says that `no-build` stays the reason of a STEP line.
+  - `tools/live-run.ps1:116` (help, `-BreakRule` list): `prepare-failed (... gives `no-build` again)`; this describes the mutation, stays.
+  - `tools/live-run.ps1:614`, `:616` (cases `line-pass-and-fail-have-no-reason`, `line-reasons-of-the-module`): the STEP line `no-build` of a check; stays.
+  - `tools/live-run.ps1:2942`, `:2970`, `:2992`, `:3023` (L5 `dotnet test --no-build`): the option of `dotnet`; stays.
+  - `tools/live-run.ps1:3498` (comment of `start-build-step-fails-stops`): describes the mutation `prepare-failed`; stays.
+  - `tools/live-run.ps1:3560`-`:3575` (case `start-good-build-step-line-no-build-stays`): REQ-02, the STEP line of a check; stays.
+  - `tools/live-run/l5.ps1:166` (`--no-build` of `dotnet test`): stays.
+  - `tools/live-run/report.ps1:380`, `:381`: the mutation `prepare-failed` gives `no-build` again; stays. The comments at old `:263` and `:365` now say `prepare-failed`.
+  - `tools/live-run/start.ps1:21`: now says `prepare-failed`, and that `no-build` stays the reason of a STEP line.
+  - The old hits `tools/live-run.ps1:3444`-`:3497` (cases of the start) and `tools/live-run/start.ps1:20` are changed to `prepare-failed`.
+- `git diff 371cdfa3 -- tools/MediaStation.Checks.psm1 tools/coverage-map.json tools/coverage-map.schema.md tools/run-gates.ps1 .agents AGENTS.md _bmad/custom` is empty (checked at the end of the run, see Verification).
 
 ## Plan Change Log
 
