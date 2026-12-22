@@ -264,8 +264,8 @@ export async function refuseOnBlocks(port) {
 // no probe has a filter of its own. It asks `/json/list` every `stepMs` for at most `tries` tries. An Edge that does not answer yet, a
 // list with no page and a list that `selectPageTarget` refuses are the next try, not an error. `stopped()` true before a try ends the wait
 // with `null` (the caller reads its own reason, such as `spawnError`). After the last try it throws `no page target after <n> tries: <reason>`;
-// the reason is the message of the last failed try: the refusal of `selectPageTarget` (no address of a page) or the error of the fetch. The test on the table `fixtures/cdp-targets.json` is in
-// `netflix-probe-common.test.mjs` (AD-19, DW-468).
+// the reason is the last failed try as `pageTargetReason` gives it: the refusal of `selectPageTarget` or the error of the fetch, with no
+// text of the reply and no address. The test on the table `fixtures/cdp-targets.json` is in `netflix-probe-common.test.mjs` (AD-19, DW-468).
 export async function waitForPageTarget(port, { tries = 120, stepMs = 500, fetchList = (url) => fetch(url).then((reply) => reply.json()), stopped = () => false } = {}) {
   let reason = 'no try';
   for (let i = 0; i < tries; i++) {
@@ -274,10 +274,32 @@ export async function waitForPageTarget(port, { tries = 120, stepMs = 500, fetch
     try {
       return selectPageTarget(await fetchList(`http://127.0.0.1:${port}/json/list`));
     } catch (error) {
-      reason = String(error?.message ?? error);
+      reason = pageTargetReason(error);
     }
   }
   throw new Error(`no page target after ${tries} tries: ${reason}`);
+}
+
+// The reason of a failed try of `waitForPageTarget`, with no text of the reply and no address of a page (7.3 review). A reply that is no
+// JSON is named only, because its `SyntaxError` quotes the body. An address in another message is replaced by `<address>`. The
+// `cause.code` of a failed fetch (such as `ECONNREFUSED`) is added, because the message of the fetch is only `fetch failed`.
+export function pageTargetReason(error) {
+  if (error instanceof SyntaxError) return 'the reply of /json/list is no JSON';
+  const message = String(error?.message ?? error).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '<address>');
+  return error?.cause?.code ? `${message} (${error.cause.code})` : message;
+}
+
+// The page target of a probe session (DW-468, 7.3 review): `waitForPageTarget` that a start error of Edge (`session.spawnError`) stops. The
+// start error comes before `no page target`, also when it arrives during the last try. `options` go to `waitForPageTarget` (the tests give
+// `fetchList`, `tries` and `stepMs`); `stopped` is always the start error.
+export async function waitForSessionTarget(port, session, options = {}) {
+  const target = await waitForPageTarget(port, { ...options, stopped: () => Boolean(session.spawnError) }).catch((error) => {
+    if (session.spawnError) return null;
+    throw error;
+  });
+  if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spawnError.code ?? session.spawnError.message}`);
+  if (!target) throw new Error('no page target: the wait was stopped');
+  return target;
 }
 
 export const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -295,12 +317,8 @@ export async function startSession(port, prefix, session) {
   session.edge.on('error', (error) => {
     session.spawnError = error;
   });
-  // The rule of the target is `selectPageTarget` (DW-468). A start error of Edge ends the wait and comes before `no page target`.
-  const target = await waitForPageTarget(port, { stopped: () => Boolean(session.spawnError) }).catch((error) => {
-    if (session.spawnError) return null;
-    throw error;
-  });
-  if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spawnError.code ?? session.spawnError.message}`);
+  // The rule of the target is `selectPageTarget` (DW-468); a start error of Edge ends the wait and comes before `no page target`.
+  const target = await waitForSessionTarget(port, session);
   session.product = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
   session.cdp = await Cdp.open(target.webSocketDebuggerUrl, 'account-manual');
   return session.cdp;
