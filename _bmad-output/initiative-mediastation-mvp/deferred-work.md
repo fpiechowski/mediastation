@@ -5711,7 +5711,7 @@ reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwe
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
 
-### DW-NEW-7.3-1: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
+### DW-536: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
 origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/netflix-probe-common.mjs` (`waitForPageTarget`, `waitForSessionTarget`, `startSession`), `tools/netflix-dump-screens.mjs` (start Edge, `waitForPageTarget(CDP_PORT)`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-sondy-node-uzywaja-wspolnej-reguy-celu-strony-selectpagetarg-plan.md` (`## Independent review`)
