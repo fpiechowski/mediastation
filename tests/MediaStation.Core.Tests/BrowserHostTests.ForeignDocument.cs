@@ -220,11 +220,13 @@ public partial class BrowserHostTests
         using var h = harness = new Harness(connect: (_, _) =>
             Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
         h.Transport.FrameUrl = NewTab;
+        h.Transport.DelayMethod = "Page.navigate"; // The reply is late in every run, so the wait for pageNavigated below is what the test proves (DW-520).
         var orphan = h.AddOrphan();
         var pump = new J4Pump(h, orchestrator);
         h.Host.Probe(probe);
         await h.WaitLog("probeExisting");
         await Eventually(() => Navigations(h.Transport).Length == 1);
+        await h.WaitLog("pageNavigated");
         var navigateAt = h.Time.GetUtcNow();
         await pump.Feed(1);
         Assert.Equal(AppLifecycleState.Background, pump.State);
@@ -232,6 +234,7 @@ public partial class BrowserHostTests
         h.Time.Advance(navigateAt.AddSeconds(30) - h.Time.GetUtcNow());
         await pump.Feed(2);
         Assert.Equal(new CdpLost(AppId), h.Posted[1]);
+        Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);
         Assert.Equal(AppLifecycleState.Failed, pump.State);
 
         pump.Handle(new RestartApp(AppId));
@@ -248,7 +251,9 @@ public partial class BrowserHostTests
 
     /// <summary>
     /// Ticket 12.7 (AD-14): after no <c>hello</c> the tile is <c>Failed</c> with the channel detached, so a close from the menu
-    /// drops <c>prepareClose</c> with <c>noChannel</c> on <c>info</c> and stops the kiosk the usual way.
+    /// drops <c>prepareClose</c> with <c>noChannel</c> on <c>info</c> and stops the kiosk the usual way. The test waits for the host
+    /// entry <c>pageNavigated</c> (the reply to <c>Page.navigate</c> is handled) before it moves the clock to the deadline, and the reply
+    /// is always late (backlog-44, DW-520): a request in <c>Sent</c> alone does not mean the receive loop has handled its reply.
     /// </summary>
     [Fact]
     public async Task ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info()
@@ -257,11 +262,13 @@ public partial class BrowserHostTests
         var probe = orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<ProbeExisting>().Single(p => p.AppId == AppId);
         using var h = new Harness();
         h.Transport.FrameUrl = NewTab;
+        h.Transport.DelayMethod = "Page.navigate"; // The reply is late in every run, so the wait for pageNavigated below is what the test proves (DW-520).
         var orphan = h.AddOrphan();
         var pump = new J4Pump(h, orchestrator) { RealPrepareClose = true };
         h.Host.Probe(probe);
         await h.WaitLog("probeExisting");
         await Eventually(() => Navigations(h.Transport).Length == 1);
+        await h.WaitLog("pageNavigated");
         var navigateAt = h.Time.GetUtcNow();
         await pump.Feed(1);
 

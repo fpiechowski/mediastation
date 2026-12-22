@@ -276,3 +276,15 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["tools/MediaStation.Checks.psm1", "tools/check-checks-module.ps1", "tools/check-*.ps1", "_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md, D3, G3", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-452"]
+
+[[entry]]
+id = 48
+type = "story"
+title = "Pomoc `check-netflix-dpad` mówi prawdę o polu `excluded` mapy"
+description = "Priorytet niski (P3, 2026-12-22 (auto)). Tekst pomocy `tools/check-netflix-dpad.ps1` (dziś linie 88-89) mówi, że mapa nie ma pola `excluded` dla tego checku. Po backlog-40 (DW-503) pozycja `check-netflix-dpad#17` ma to pole, więc tekst jest fałszywy. Po zmianie pomoc nazywa kroki z polem `excluded` i ich wpis DW tak jak mapa i mówi, że `Get-MapExclusions` czyta je przy starcie. Tylko blok pomocy się zmienia. Po backlog-40 (pole) i backlog-42 (ten sam plik)."
+verify = "Na bieżącej maszynie `Get-Help tools/check-netflix-dpad.ps1 -Full` pokazuje nowy tekst; plan zapisuje stary i nowy akapit oraz pole `excluded` pozycji `check-netflix-dpad#*` z mapy; `git diff` zmienia tylko blok pomocy; `pwsh -NoProfile -File tools/check-dpad-verdict.ps1` zielony; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `tools/check-checks-module.ps1 -NoDesktop`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [40, 42]
+hitl = false
+refine = true
+risk = "low"
+references = ["tools/check-netflix-dpad.ps1", "tools/coverage-map.json", "tools/coverage-map.schema.md", "_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-503"]

@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // DW-213: the CDP client, the refusals, the lock rule and the profile checks are the ones of the other probes.
-import { BASE, EDGE, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, runnerRefusal, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
+import { BASE, EDGE, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, runnerRefusal, sleep, sourceProfile, waitFor, waitForPageTarget } from './netflix-probe-common.mjs';
 import { Cdp } from './cdp.mjs';
 import { copyServiceProfile } from './service-profile.mjs';
 
@@ -57,11 +57,6 @@ function refuse(reason) {
 function copyProfile(destination) {
   // The copy is in `service-profile.mjs` (AD-19, ticket 12): the codes of robocopy below 8 mean success.
   copyServiceProfile(sourceProfile, destination);
-}
-
-async function pageTarget() {
-  const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
-  return list.find((target) => target.type === 'page' && !target.url.startsWith('devtools://'));
 }
 
 /** Zapis jednego kroku: HTML i zrzut ekranu poza repo, na wyjście tylko liczby. */
@@ -211,12 +206,8 @@ try {
   delete env.__COMPAT_LAYER;
   edge = spawn(EDGE, args, { env, stdio: 'ignore' });
 
-  let target = null;
-  for (let i = 0; i < 120 && !target; i++) {
-    await sleep(500);
-    target = await pageTarget().catch(() => null);
-  }
-  if (!target) throw new Error('no page target');
+  // DW-468: the target is chosen by `selectPageTarget` through the wait of the common module.
+  const target = await waitForPageTarget(CDP_PORT);
   results.product = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).Browser;
   cdp = await Cdp.open(target.webSocketDebuggerUrl, 'account-manual');
   cdp.profile = copy;

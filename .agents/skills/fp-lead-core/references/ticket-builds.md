@@ -26,6 +26,13 @@ No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many a
 - the files they will change, as their entries, leaf files and plans name them, do not overlap: a shared file conflicts at the merge and costs a re-drive;
 - a `five_hour` reading you take just before the launch is below 50%, because two builds spend the 5-hour usage limit about twice as fast (epic-daily-use hit it at about 17:00; 2026-11-30 (auto); 5.2 and 5.5 started together at 72-74%, and their plans took 130 min, not 4-9; retro of epic-luki-mapy, P1). Take it with `uv run {core}/scripts/build_metrics.py limit --log "{workflow.briefs_folder}/<state name>-limits.jsonl" --ref <state name> --stage ticket --event start`, `<state name>` your state file's name without `-state.md`, and read `five_hour.utilization` in the line it prints. A line with `error` counts as 50% or more.
 
+**The gate queue** (2026-12-22, from the 7.3/7.6, backlog-39 and backlog-44 runs): every gate takes the mutex Local\MediaStation.Gate, so with many builds the gate queue, not the weekly limit, sets the pace. With 6 builds at once the merge gates of 7.3 and 7.6 waited from 09:36 to about 13:00, backlog-39 waited 78 min, and waiting gates were killed by the 2 h cap.
+
+- A background gate waits for the mutex inside its 2 h cap. Start a gate only when you expect the mutex within about 1 h; otherwise wait and ask your Lead.
+- The mutex goes in this order: the merge gate of a ticket in its quiet window, then review gates, then dev gates. A Lead that holds a quiet window may ask the other Leads to hold new gates until its merge gate ends.
+- Do not launch another Ticket Lead while 2 or more gates wait for the mutex.
+- Do not run a test run beside a gate: it caused a DW-494 flake in 7.3.
+
 ## The program queue
 
 The Program Lead decides which ticket of the program starts next (`fp-program-lead`, `references/program-queue.md`; the user's decision, 2026-12-06). This section holds only while you have a `Program queue: <path>` line (`{core}/SKILL.md`, "The program queue") and that file exists without `status: closed`. Otherwise take your rows in `next` order, as your Lead's skill says.
