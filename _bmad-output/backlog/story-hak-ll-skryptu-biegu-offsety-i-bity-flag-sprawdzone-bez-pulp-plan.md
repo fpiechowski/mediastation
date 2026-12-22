@@ -12,10 +12,13 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - id: DW-NEW-backlog-43-1
+    severity: medium
+    summary: 'SetCursorPos bez flagi: przypadek input-hook-setcursorpos-injected zatrzymuje cały żywy bieg w L5, linie info/CASE zależą od czasu'
 ---
 
 <intent-contract>
@@ -55,8 +58,8 @@ deferred: []
 | REQ-01 | offset zmieniony | tymczasowa zmiana `KeyboardFlagsOffset = 12` | `CASE FAIL input-hook-flags-offsets-match-win32`, szczegół nazywa strukturę, offset haka i offset Win32 | zmiana nie idzie do commitu |
 | REQ-02 | bity zgodne | `keyboard` z `LLKHF_INJECTED`; `keyboard` z `0xFFFFFFFF -bxor LLKHF_INJECTED`; to samo dla `mouse` i `LLMHF_INJECTED` | `Injected` `$true` dla samego bitu, `$false` dla wszystkich innych bitów; `CASE PASS input-event-injected-bits-match-win32` | — |
 | REQ-02 | bit zmieniony | tymczasowa zmiana bitu klawiatury `0x10` → `0x01` w `ConvertTo-LiveRunInputEvent` | `CASE FAIL input-event-injected-bits-match-win32`, szczegół nazywa rodzaj, flagi i wynik | zmiana nie idzie do commitu |
-| REQ-03 | `SendInput` (L5, `-DesktopOnly`) | hak przez `New-LiveRunInputHookWatch`; F24 w dół i w górę, ruch myszy +1/-1 | `CASE PASS input-hook-sendinput-injected` tylko gdy `Stop` zwraca ≥ 1 zdarzenie `keyboard` i ≥ 1 `mouse`, wszystkie z `Injected = $true`, bez `overflow` | hak nie startuje albo brak zdarzenia: `CASE FAIL` ze szczegółem (liczby, flagi hex, wynik `SendInput`); `Stop` w `finally` |
-| REQ-04 | `SetCursorPos` z flagą (L5) | kursor o 1 px i z powrotem | linia `info: SetCursorPos mouse events=<n> injected=<k>`, potem `CASE PASS input-hook-setcursorpos-injected` | — |
+| REQ-03 | `SendInput` (L5, `-DesktopOnly`) | hak przez `New-LiveRunInputHookWatch`; F24 w dół i w górę, ruch myszy +4/-4 (Implementation Notes 4) | `CASE PASS input-hook-sendinput-injected` tylko gdy `Stop` zwraca ≥ 1 zdarzenie `keyboard` i ≥ 1 `mouse`, wszystkie z `Injected = $true`, bez `overflow` | hak nie startuje albo brak zdarzenia: `CASE FAIL` ze szczegółem (liczby, flagi hex, wynik `SendInput`); `Stop` w `finally` |
+| REQ-04 | `SetCursorPos` z flagą (L5) | kursor o 1 px; po ostatniej linii `CASE` kursor wraca na miejsce sprzed pierwszego przypadku (Independent review) | linia `info: SetCursorPos mouse events=<n> injected=<k>`, potem `CASE PASS input-hook-setcursorpos-injected` | — |
 | REQ-04 | `SetCursorPos` bez flagi | jak wyżej, zdarzenie bez `LLMHF_INJECTED` | `CASE FAIL input-hook-setcursorpos-injected`, szczegół `injected=<k> of <n>` z flagami (w żywym biegu hak biegu może wcześniej zatrzymać wywołanie L5 jako `user-returned`, D6) | — |
 | REQ-04 | brak zdarzenia haka | żadne zdarzenie `mouse` w 2000 ms | `CASE FAIL input-hook-setcursorpos-injected`, szczegół `no hook event for SetCursorPos in 2000 ms` | kursor wraca na miejsce |
 | REQ-03, REQ-04 | `-NoDesktop` | bramka, ta sesja | `CASE SKIP input-hook-sendinput-injected: -NoDesktop`, `CASE SKIP input-hook-setcursorpos-injected: -NoDesktop`, `NODESKTOP excluded=10`; `CASE PASS input-injector-type-compiles` w 7 i 5.1 | — |
@@ -248,3 +251,52 @@ Etap dev (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (B760 
 **Weryfikacja:** tabela dowodów w `## Verification` (20 wierszy, logi `backlog-43-dev-test-1..15.log`, `backlog-43-dev-build-1.log`). Na `39eb69bd`: `live-run.ps1 -SelfTest` w 7 i 5.1 `SELFTEST PASS: 241 cases` (baza 239, +2); `check-checks-module.ps1 -NoDesktop` w 7 i 5.1 `All module cases passed.`, `NODESKTOP excluded=10`; `test-coverage-map.ps1 -InventoryDir` `MAPTEST PASS`; `run-gates.ps1 -SelfTest` w 7 i 5.1 `SELFTEST PASS (55 cases)` na `2d13bb36`. Mutacja offsetu i bitu (D3): 6 czerwonych przypadków, w tym oba nowe na swoich asercjach; kod przywrócony. Brama nie biegła: gate not run: lead queues it. Przypadki pulpitu i punkty żywe: `not-applicable`, powód `live checks off`.
 
 **Ryzyka resztkowe:** (1) przypadki pulpitu `input-hook-*` nie biegły nigdzie; pierwszy pomiar to pierwszy żywy bieg (L5) albo odbiór na UM760 (DW-515); (2) gdy `SetCursorPos` nie ma flagi, hak biegu zatrzyma wywołanie L5 jako `user-returned`, zanim drugi przypadek wydrukuje linię `CASE` (D6); (3) polecenie `test-coverage-map.ps1` z briefu jest zielone tylko z `-InventoryDir` inwentarza bramy.
+
+## Independent review
+
+Sesja `Review backlog-43` (bmad-review, pełny przegląd: adversarial, edge-case-hunter, verification-gap), ran on ALDER (`B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home), 2026-12-22, diff `4fa49f31..39eb69bd`. Przegląd nie ufał sekcji przeglądu wyżej.
+
+**Sprawdzone wprost (brief, punkty a–d):** (a) kolejność: `sendinput` przed `setcursorpos`, `setcursorpos` ostatni w `Invoke-DesktopCases`; każdy przypadek ma własny `Start`, `Stop` w `finally`, wyjątek daje `CASE FAIL exception: ...`; brak zdarzenia daje `CASE FAIL no hook event for SetCursorPos in 2000 ms`. (b) `KBDLLHOOKSTRUCT.flags` = 8, `MSLLHOOKSTRUCT.flags` = 12 (x86 i x64), `LLKHF_INJECTED` = 0x10, `LLMHF_INJECTED` = 0x01: zgodne z winuser.h (trzy soczewki niezależnie; dowód x86 niżej). Bity `LOWER_IL_INJECTED` (0x02) Windows ustawia tylko razem z bitem głównym. (c) `Get-IdleVerdict` (`tools/MediaStation.Checks.psm1`) bez diffu; w `idle.ps1` zmienione tylko nagłówek, komentarze, dwie stałe i dwa argumenty `ReadInt32`; `ConvertTo-LiveRunInputEvent`, `Get-LiveRunInputVerdict`, `New-LiveRunDuringItemData` (`user-returned`) i progi bez zmiany. (d) `tools/coverage-map.json`: jeden hunk, `12 0`.
+
+**Triage (24 ustalenia: patch 9, defer 1 grupa z 4 ustaleń, reject 11):**
+
+- `[medium]` `[patch]` verification-gap 1 = adversarial 8: reguły PASS/FAIL obu przypadków pulpitu były wpisane w ciało pulpitu i nie biegły nigdzie. Decyzja 2026-12-22 (auto): zmienia odrzucenie z przeglądu w buildzie (Review Triage Log). Łatka: czyste funkcje `Get-InputHookSendInputVerdict` i `Get-InputHookSetCursorVerdict`, użyte przez oba przypadki; nowy przypadek bez pulpitu `input-hook-case-verdicts` (biegnie też z `-NoDesktop`): 7 wierszy `SendInput` i 6 wierszy `SetCursorPos` (zdarzenie realne, brak rodzaju, brak zdarzeń, `overflow`, mieszane, linia `info:`).
+- `[low]` `[patch]` edge-case 5: przypadek `SetCursorPos` nie sprawdzał zdarzenia `overflow`. Łatka: `overflow` daje `FAIL` w `Get-InputHookSetCursorVerdict`.
+- `[medium]` `[patch]` adversarial 2: commit `39eb69bd` i Implementation Notes 6 mówią „cursor restore after the CASE line”, a kod przywracał kursor w `finally` przed `Report`. Łatka: przywrócenie po ostatniej linii `CASE`.
+- `[low]` `[patch]` adversarial 7 = edge-case 3: pierwszy przypadek nie przywracał kursora (względne ruchy ±4 z przyspieszeniem wskaźnika). Łatka: `GetCursor` przed pierwszym przypadkiem; po ostatniej linii `CASE` kursor wraca do tej pozycji (bez `SetCursorPos` przed linią `CASE` pierwszego przypadku).
+- `[low]` `[patch]` edge-case 2: `SetCursor` przywracający kursor zwraca `$false` bez wyjątku i nic tego nie mówiło. Łatka: linia `info: the cursor could not go back to <x>,<y>` przy `$false` albo wyjątku.
+- `[low]` `[patch]` adversarial 6: przy wyjątku brakowało linii `info:` (REQ-04). Łatka: `info: SetCursorPos mouse events=unknown injected=unknown` w `catch`.
+- `[low]` `[patch]` edge-case 7: komentarz `idle.ps1` „Only the desktop cases of check-checks-module.ps1 run it” był nieprawdziwy (żywy bieg startuje hak). Łatka: tekst komentarza; komentarz w `Invoke-DesktopCases` mówi teraz, że stop L5 daje `could-not-run` każdej pozycji wywołania.
+- `[low]` `[patch]` adversarial 13: macierz I/O mówiła „ruch myszy +1/-1”, kod robi ±4 (Implementation Notes 4). Łatka: wiersz REQ-03 macierzy.
+- `[low]` `[patch]` adversarial 14: linia `Update` DW-515 nie miała SHA. Łatka: commity `2d13bb36`, `39eb69bd` i commit tej poprawki.
+- `[medium]` `[defer]` adversarial 1 i 3, edge-case 1, verification-gap 2 → `DW-NEW-backlog-43-1`: gdy `SetCursorPos` nie ma flagi, wywołanie L5 kończy się `user-returned`, każda pozycja `desktop:check-checks-module#*` dostaje `could-not-run` i bieg staje przed L7 przy każdym ponowieniu; linie `info:`/`CASE` tego przypadku zależą od czasu (50 ms przypadku wobec 250 ms `Peek`). Bez przypadku bieg stanąłby i tak na `check-netflix-dpad` (kroki 08-10, 11, 15 wołają `SetCursorPos`), tylko później. Naprawa zmienia AD-21 albo `references/live-run.md`: poza ticketem (D6, D8).
+- `[low]` `[reject]` adversarial 4: „brak zdarzenia” to `FAIL`, choć jest bezpieczny — REQ-04 ticketu wymaga `CASE FAIL ... no hook event`; czerwona pozycja to sygnał dla Leada (D5).
+- `[low]` `[reject]` adversarial 5: wyjątek wcześniejszego przypadku pulpitu zatrzymuje nowe przypadki — istniejąca struktura `Invoke-DesktopCases`; wynik to widoczne `FAILED: the desktop cases stopped: ...`, nie fałszywy `PASS`.
+- `[low]` `[reject]` adversarial 9 = edge-case 8: wyrocznia to druga ręczna definicja, nie nagłówki Windows — zamierzone (D1); wartości potwierdzone przez trzy soczewki; gałąź x86 sprawdzona w tym przeglądzie (dowód niżej).
+- `[low]` `[reject]` adversarial 10: kontrola tekstu źródła łamie się na nieszkodliwej edycji (komentarz z `ReadInt32(`) — ścisłość zamierzona (D1); fałszywa czerwień jest widoczna i tania w poprawce.
+- `[low]` `[reject]` adversarial 11: test bitów wymaga, aby samo 0x02 było realne — to obecna polityka `ConvertTo-LiveRunInputEvent` (Must not change); zmiana polityki ma zmienić test świadomie.
+- `[low]` `[reject]` adversarial 12: `input-injector-type-compiles` nie sprawdza kolejności pól unii — rozmiar 40/28 łapie złe wyrównanie; zły układ daje w L5 `FAIL` z `SendInput accepted [...]`, nie fałszywy `PASS`.
+- `[low]` `[reject]` adversarial 13 (druga część): próg przerwania czekania 2+2 wobec reguły 1+1 — czekanie na wszystkie 4 zdarzenia jest zamierzone, reguła PASS jest minimalna; koszt to najwyżej 2000 ms.
+- `[low]` `[reject]` edge-case 4: wątek starej sesji haka po przekroczeniu 5 s `Start` — kod haka sprzed ticketu (`idle.ps1:322-358`, bez zmian); skutek to `FAIL` drugiego przypadku, nie fałszywy `PASS`.
+- `[low]` `[reject]` edge-case 6: dot-source `idle.ps1` bez `try` — plik jest w repo; błąd zatrzymuje skrypt głośno (czerwień bramki), nie daje fałszywego wyniku.
+- `[false]` `[reject]` verification-gap (b): „wyrocznia porównuje kod sam ze sobą” — nie: bity są literałami w przypadku, offsety z `Marshal.OffsetOf` osobnego typu.
+- `[false]` `[reject]` adversarial (c), (d): bez ustaleń, sprawdzone wyżej.
+
+**Dowody (ALDER, 2026-12-22; logi w `%TEMP%\mediastation-briefs\`):**
+
+Każdy bieg na `06c5c42c` + łatki przeglądu (drzewo robocze, potem ten commit), ok. 19:03–19:27, po końcu bramy backlog-46 (sprawdzone `Win32_Process`). Maszyna spała 19:00–22:56; biegi 1–7 skończyły się przed uśpieniem (znaczniki czasu logów), więc żaden nie był powtarzany.
+
+| # | Polecenie | Kod | Wynik | Log |
+|---|-----------|-----|-------|-----|
+| 1 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.`, `NODESKTOP excluded=10`, `DEFERRED excluded=0`, `CASE SKIP` obu przypadków pulpitu, `CASE PASS input-injector-type-compiles`, `CASE PASS input-hook-case-verdicts` | `backlog-43-review-test-1.log` |
+| 2 | to samo w `powershell -NoProfile -ExecutionPolicy Bypass` (5.1) | 0 | jak wyżej | `backlog-43-review-test-2.log` |
+| 3 | `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 241 cases` | `backlog-43-review-test-3.log` |
+| 4 | to samo w Windows PowerShell 5.1 | 0 | `SELFTEST PASS: 241 cases` | `backlog-43-review-test-4.log` |
+| 5 | `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\backlog-41-gate\inventory` | 0 | `MAP covered=33 live-only=254 gap=0`, `MAPTEST PASS` | `backlog-43-review-test-5.log` |
+| 6 | skrypt przeglądu `x86-layout.ps1` w 32-bitowym `SysWOW64\...\powershell.exe` (kompiluje `InputInjector`, wyrocznię i hak; bez wejścia, bez `Start`) | 1 | `IntPtr.Size=4`, `InputSize=28 expected=28`, `KBDLLHOOKSTRUCT.flags=8 hook=8`, `MSLLHOOKSTRUCT.flags=12 hook=12`; kod 1 to błąd dodatkowej linii rozmiarów w samym skrypcie (`Marshal.SizeOf` wybrał przeciążenie `object`), nie w kodzie ticketu | `backlog-43-review-test-6.log` |
+| 7 | to samo w 64-bitowym `pwsh` | 1 | `IntPtr.Size=8`, `InputSize=40 expected=40`, offsety 8 i 12 jak w haku; kod 1 jak w wierszu 6 | `backlog-43-review-test-7.log` |
+| 8 | `git diff --numstat 4fa49f31 -- tools/coverage-map.json` | 0 | `12 0` (plik bez zmian w tym przeglądzie) | |
+
+Czerwonych przypadków: 0. `run-gates.ps1 -SelfTest` nie biegł: łatki nie dotykają linii, które czyta bramka (`NODESKTOP excluded`, `DEFERRED excluded`, lista `$desktopCases` bez zmian).
+
+Nie biegły: `tools/run-gates.ps1 -Ref backlog-43`: gate not run: lead queues it; `dotnet test --filter "Category!=Desktop"` (zmiana nie dotyka `src/` ani `tests/`); `check-checks-module.ps1 -DesktopOnly` i punkty żywe: `not-applicable`, powód `live checks off`. `live_run` zostaje `false`.

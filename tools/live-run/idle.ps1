@@ -186,7 +186,7 @@ function New-LiveRunDuringItemData {
     return $data
 }
 
-# --- The thin layer: the only code that touches the machine. Only the desktop cases of check-checks-module.ps1 run it (see the header). ---
+# --- The thin layer: the only code that touches the machine. A live run starts the hook; the only tests that start it are the desktop cases of check-checks-module.ps1 (see the header). ---
 
 $script:LiveRunHookTypeName = 'MediaStationLiveRun.InputHook'
 $script:LiveRunHookSource = @'
