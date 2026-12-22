@@ -3,7 +3,7 @@ title: 'Pomoc `check-netflix-dpad` mówi prawdę o polu `excluded` mapy'
 type: chore
 ticket: '48'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '4fa49f3115a561cbc80ce710d59e64f4d7e38855'
 route: full
 route_source: pinned

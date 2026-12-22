@@ -3,7 +3,7 @@ title: 'Hak LL skryptu biegu: offsety i bity flag sprawdzone bez pulpitu, wstrzy
 type: feature
 ticket: '43'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '4fa49f3115a561cbc80ce710d59e64f4d7e38855'
 route: full
 route_source: pinned

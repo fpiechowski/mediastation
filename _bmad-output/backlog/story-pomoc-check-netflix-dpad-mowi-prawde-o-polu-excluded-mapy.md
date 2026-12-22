@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-161"
 remote: "nimbalyst://MED-161"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Pomoc `check-netflix-dpad` mówi prawdę o polu `excluded` mapy
@@ -69,3 +69,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) `Get-Help tools/chec
 - Decision: bez nowego wpisu DW: reguły repo nie wymagają wpisu dla ticketu, który sam opisuje pracę (2026-12-22 (auto)).
 - Decision: bez `tools/run-gates.ps1` w `verify`: zmiana jest tylko w komentarzu; bramkę scalenia uruchamia Backlog Lead według swoich reguł (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-23 (auto): zmergowany razem z backlog-43 i 48 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `fb933e97`.
