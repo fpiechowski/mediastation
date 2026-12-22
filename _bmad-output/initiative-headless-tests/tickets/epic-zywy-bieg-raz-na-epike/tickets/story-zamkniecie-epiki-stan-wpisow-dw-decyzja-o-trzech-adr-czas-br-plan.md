@@ -3,13 +3,13 @@ title: 'Zamknięcie epiki: stan wpisów DW, decyzja o trzech ADR, czas bramki i 
 type: chore
 ticket: '21'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'fba6994f84a2efbf76b75cea75d962ab77a2ffc2'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -64,6 +64,7 @@ deferred: []
 
 ## Code Map
 
+- **Zmiana D2 (2026-12-22 (auto), decyzja Ticket Leada, patrz Plan Change Log): do poprawki są też pięć linii danych przypadków R3 niżej. Stary klucz buduje jedna zmienna `$oldKey = 'live_' + 'checks'` (w `Invoke-StartCases`, po linii `$temp`), a nazwy i komunikaty przypadków nie mają `live_checks`. Zachowanie przypadków bez zmiany.**
 - `tools/live-run.ps1` -- skrypt biegu (CRLF, ASCII). Komentarze do poprawki: linia 70 (pomoc: „`live_checks` is another switch and never starts a run”), linia 115 (pomoc `-BreakRule`: „live-run-key (the reader of the switch reads `live_checks` and not `live_run`)”), linia 3168 (komentarz R3: „`live_checks` is the switch of the live checks of the agents”). Nie zmieniać: linie 3129, 3130, 3151, 3174, 3176 (dane przypadków `switch-reader-forms`, `start-live-run-off-is-refused`, `start-live-checks-does-not-switch-on`), nazwa przypadku `start-live-checks-does-not-switch-on` (linie 2866, 3169, 3766), lista reguł w linii 83 i `ValidateSet` w linii 158.
 - `tools/live-run/start.ps1` -- linia 16 (komentarz reguły przełącznika: „The key of `live_checks` is never read: it switches the live checks of the agents, not this run.”). Linie 39-40 (`'live_' + 'checks'`) już omijają grep: bez zmiany.
 - `tools/run-gates.ps1` -- tylko do odczytu. `-Ref 6.21` daje folder logów `%TEMP%\mediastation-briefs\6.21-gate\`, inwentarz w `<LogDir>\inventory\` (`dotnet.jsonl`, `cases.jsonl`). Po każdym kroku linia `PASS|FAIL <step> <s> s`; brak linii sumy czasu. Self-test `tools/live-run.ps1` jest w kroku `selftests` (wpis 6, `Get-SelfTestChecks`); test mapy to krok `coverage-map`.
@@ -80,14 +81,14 @@ deferred: []
 
 **Execution:**
 Każde polecenie idzie do `## Implementation Notes` tego planu: polecenie, kod wyjścia, commit, kluczowe linie wyjścia.
-- [ ] `<plan>` -- sprawdzić maszynę (`AGENTS.md`, „Current machine”), `git rev-parse HEAD` i `git merge-base --is-ancestor fba6994f HEAD`; zapisać -- dowód „ran on” i commit.
-- [ ] `tools/live-run.ps1`, `tools/live-run/start.ps1` -- przepisać cztery komentarze z Code Map tak, żeby żaden nie zawierał `live_checks` (przykłady w Design Notes, D2); jeden commit po ścieżkach `docs(live-run): comments no longer call live_checks a switch of the agents (6.21)` -- punkt (d) ticketu i decyzja 2 Epic Leada.
-- [ ] `<plan>` -- uruchomić polecenie 1 (grep) i polecenie 2 (`live_run`) z `## Verification`; zapisać trafienia -- punkt (d).
-- [ ] `%TEMP%\mediastation-briefs\6.21-gate\` -- uruchomić bramkę (polecenie 3) na commicie z komentarzami, w tle, limit 45 min lub więcej, czekać do `GATE PASS`/`GATE FAIL`; skopiować `<LogDir>\dotnet-test.log` do pliku logu testów z reguły briefu dev; czerwony test według macierzy -- verify (2), (3).
-- [ ] `<plan>` -- uruchomić polecenia 4 (self-test skryptu biegu w `selftests.log`), 5 (przypadek DW-435), 6 (historia `run-gates.ps1`) i 7 (pliki ADR); zapisać czas bramki: suma sekund kroków, czas ścienny, każdy krok, różnica wobec 1200 s, werdykt progu 1320 s -- verify (2), (3), punkty (b), (c) ticketu.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zapisać linie Update i statusy dokładnie według tabeli w Design Notes (D3), od końca pliku; `git diff --stat` i `git diff -U0` na pliku -- punkt (a) ticketu i verify (1).
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike.md` -- dodać jedną linię `Notes` po linii 79 (tekst w Design Notes, D1), CRLF -- punkt (b) ticketu.
-- [ ] `<plan>` -- uruchomić polecenie 8 (statusy DW po zapisie) i wpisać wynik do Implementation Notes; jeden commit po ścieżkach `deferred-work.md`, plik epiki i plan: `docs(6.21): close epic-zywy-bieg-raz-na-epike: DW state, ADR decision, gate time` -- verify (1).
+- [x] `<plan>` -- sprawdzić maszynę (`AGENTS.md`, „Current machine”), `git rev-parse HEAD` i `git merge-base --is-ancestor fba6994f HEAD`; zapisać -- dowód „ran on” i commit.
+- [x] `tools/live-run.ps1`, `tools/live-run/start.ps1` -- (zmiana D2) przepisać cztery komentarze z Code Map i pięć linii danych przypadków R3 tak, żeby żaden nie zawierał `live_checks` (stary klucz z części `'live_' + 'checks'` w jednej zmiennej `$oldKey`); jeden commit po ścieżkach `43222fc5` -- punkt (d) ticketu i decyzje 2 Epic Leada i D2 Ticket Leada.
+- [x] `<plan>` -- uruchomić polecenie 1 (grep) i polecenie 2 (`live_run`) z `## Verification`; zapisać trafienia -- punkt (d).
+- [x] `%TEMP%\mediastation-briefs\6.21-gate\` -- uruchomić bramkę (polecenie 3) na commicie z komentarzami, w tle, limit 45 min lub więcej, czekać do `GATE PASS`/`GATE FAIL`; skopiować `<LogDir>\dotnet-test.log` do pliku logu testów z reguły briefu dev; czerwony test według macierzy -- verify (2), (3).
+- [x] `<plan>` -- uruchomić polecenia 4 (self-test skryptu biegu w `selftests.log`), 5 (przypadek DW-435), 6 (historia `run-gates.ps1`) i 7 (pliki ADR); zapisać czas bramki: suma sekund kroków, czas ścienny, każdy krok, różnica wobec 1200 s, werdykt progu 1320 s -- verify (2), (3), punkty (b), (c) ticketu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zapisać linie Update i statusy dokładnie według tabeli w Design Notes (D3), od końca pliku; `git diff --stat` i `git diff -U0` na pliku -- punkt (a) ticketu i verify (1).
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike.md` -- dodać jedną linię `Notes` po linii 79 (tekst w Design Notes, D1), CRLF -- punkt (b) ticketu.
+- [x] `<plan>` -- uruchomić polecenie 8 (statusy DW po zapisie) i wpisać wynik do Implementation Notes; jeden commit po ścieżkach `deferred-work.md`, plik epiki i plan: `docs(6.21): close epic-zywy-bieg-raz-na-epike: DW state, ADR decision, gate time` -- verify (1).
 
 **Acceptance Criteria:**
 - R3: WHEN the dev stage runs `git grep -n live_checks -- tools` after the comment commit, the output shall list exactly the 5 self-test data lines of `tools/live-run.ps1` (3129, 3130, 3151, 3174, 3176) and no comment or help line.
@@ -100,7 +101,36 @@ Każde polecenie idzie do `## Implementation Notes` tego planu: polecenie, kod w
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, route `full`, próba 1), 2026-12-22, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`; polecenie z `AGENTS.md`, „Current machine”). Worktree `ticket/6.21-zamkniecie-epiki-stan-wpisow-dw-decyzja-o-trzech`, baza `fba6994f` (`git merge-base --is-ancestor fba6994f HEAD`: exit 0), `HEAD` przed zmianą `fba6095d45623b3891b5e9c22f4f49112495b023`, drzewo czyste.
+
+**Commit 1: `43222fc58049023b524a4fdc2cb9641cda6db108`** (`docs(live-run): comments and R3 self-test data no longer name the old live_checks key (6.21)`). Pliki: `tools/live-run.ps1` (11 wstawień, 9 usunięć), `tools/live-run/start.ps1` (1 linia). CRLF zachowany (`crlf=3900 lf=0` i `crlf=531 lf=0`), bez BOM, 0 znaków spoza ASCII; edycja skryptem `%TEMP%\mediastation-briefs\6.21-edit-1.ps1` (`ReadAllText`, `Replace`, `WriteAllText` UTF-8 bez BOM); `git diff --stat` i `git diff -U0` pokazały tylko zamierzone linie. Parser PowerShell: 0 błędów w pwsh 7 i w Windows PowerShell 5.1 dla obu plików.
+- Komentarze: linie 70, 115 i 3168 `tools/live-run.ps1` oraz linia 16 `tools/live-run/start.ps1` (teksty z Design Notes, D2).
+- Dane przypadków R3 (zmiana D2): w `Invoke-StartCases` zmienna `$oldKey = 'live_' + 'checks'` (po linii `$temp`, z komentarzem bez starego klucza). Pięć linii danych (dawniej 3129, 3130, 3151, 3174, 3176) interpoluje `$oldKey`. Nazwy przypadków w `$forms`: `'old key only'`, `'old key true, live_run false'`, `'old key on'`. Komunikat błędu: „with the old key on and live_run off”. Te same fixtury i te same oczekiwania. Kod produktu (`Read-LiveRunSwitch`, `Get-LiveRunStartRefusal`, każda inna funkcja) bez zmiany; nazwa przypadku `start-live-checks-does-not-switch-on` (z myślnikami) bez zmiany. `-BreakRule live-run-key` nie uruchomiono przeciwko produktowi.
+
+**Polecenia z `## Verification`** (wszystkie w PowerShell z katalogu worktree):
+1. `git grep -n live_checks -- tools` na `43222fc5`: exit 1, **brak wyjścia** (0 trafień; zmiana D2: oczekiwane 0, nie 5).
+2. `Select-String _bmad/custom/fp-lead-core.toml -Pattern '^live_run = false'`: jedno trafienie, linia 28 `live_run = false`.
+3. Bramka: `Remove-Item Env:\__COMPAT_LAYER ...; pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.21 *> %TEMP%\mediastation-briefs\6.21-gate-console.log` na `43222fc5`, w tle, limit 60 min: **exit 0, `GATE PASS`**, czas ścienny 1842 s. `MAP covered=33 live-only=252 gap=0`. `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`. `RUNNER dotnet passed=3813 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0 skipped=0`, `RUNNER node passed=175 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `EDGE version=159.0.4402.72`, `DOTNET-SDK version=10.0.402`. Czerwonych testów: brak (żaden krok `FAIL`). Logi: `%TEMP%\mediastation-briefs\6.21-dev-test-1.log` (kopia `dotnet-test.log` kroku `dotnet-test`), `%TEMP%\mediastation-briefs\6.21-dev-test-2.log` (cała konsola bramki, kopia `6.21-gate-console.log`), folder `%TEMP%\mediastation-briefs\6.21-gate\`.
+4. `selftests.log`: `PASS live-run [5.1] 282.7 s` i `PASS live-run [7] 271.9 s`, bez `FAIL live-run`.
+5. Przypadek `moonlight-host-could-not-run` w `inventory\cases.jsonl`: `5.1 PASS` i `7 PASS` (dowód DW-435).
+6. `git log --format='%h %s' 6ce7fd2e..HEAD -- tools/run-gates.ps1`: tylko `80175f33` (backlog-38) i `b60f31dc` (backlog-37).
+7. `Get-ChildItem tools -Filter 'adr-*.md'`: `adr-gate-fails-on-any-skipped-test-including-explicit.md`, `adr-gate-nodesktop-skips-headless-edge-cases.md`, `adr-release-tests-in-default-configuration.md`. Nie ma żadnego z trzech plików ADR decyzji (`adr-live-checks-have-no-io-seam.md`, `adr-steps-guard-lives-in-the-map-test.md`, `adr-check-reads-the-coverage-map-at-run-time.md`).
+
+**Czas bramki (D6, AD-20; bez decyzji, tylko liczby).** 24 linie kroków; suma sekund kroków **1838,9 s**; czas ścienny **1842 s**. Wobec bazy AD-20 (ok. 1200 s): **+638,9 s**. Próg 1320 s (1200 s + 120 s): **przekroczony o 518,9 s**. Wobec bramki 6.19-20 (`88cb7a63`, 1829,4 s): +9,5 s, więc bieg nie jest wolniejszy niż ostatnia bramka epiki. Kroki: `dotnet-test` 148,9; `dotnet-list-desktop` 1,4; `npm-ci` 2,5; `npm-contracts` 3,6; `npm-build-shell` 3,7; `npm-typecheck` 3,1; `npm-test` 17,1; `npm-test-edge` 111,9; `selftests` 1044,9; `check-checks-module` [5.1] 103,0 i [7] 85,3; `check-run-entries` [5.1] 18,8 i [7] 15,9; `check-dpad-verdict` [5.1] 6,8 i [7] 5,4; `check-watch-keys-prompt` [5.1] 114,6 i [7] 111,7; `check-dpad-title-steps` [5.1] 6,0 i [7] 6,0; `check-dpad-login-step` [5.1] 6,9 i [7] 6,8; `check-log-append` [5.1] 5,1 i [7] 3,2; `coverage-map` 6,3. Największy przyrost wobec bramki 5.8b (`bad9a29a`, 1204,7 s): `selftests` +566,1 s (478,8 → 1044,9; w tym `live-run` [5.1] 282,7 i [7] 271,9 s w `selftests.log`) i `check-checks-module` +75,4 s (59,9 + 53,0 → 103,0 + 85,3). Reszta kroków 5.8b nie jest tu porównana. Punkt dla Epic Leada w `Open` handoffu. Bramki nie zmieniono.
+
+**DW (D3).** `deferred-work.md` (LF, bez BOM, bez końcowego newline jak przed zmianą): 14 linii Update i dwa statusy (DW-432 i DW-435 `closed`), zapis od końca pliku skryptem `%TEMP%\mediastation-briefs\6.21-edit-2.ps1` z asercją każdej kotwicy (nagłówek, linia statusu, ostatnia linia wpisu). `git diff --stat`: 17 wstawień, 3 usunięcia. Polecenie 8 (statusy po zapisie): DW-431, 433, 439, 440, 444, 448, 451, 452, 515, 519, 520 `status: open`; DW-432 i DW-435 `status: closed`; DW-476 `status: done`; każdy z 14 ma ostatnią linię `Update 2026-12-22 (auto), Dev (ticket 6.21)`. DW-435 zamknięty, bo przypadek `moonlight-host-could-not-run` dał `PASS` w obu edycjach (polecenie 5). DW-520: w tej bramce test przeszedł (`failed=0`), wpis zostaje open (jeden zielony bieg nie dowodzi, że wyścig zniknął). Nowych wpisów `DW-NEW-6.21-<k>`: 0 (żaden czerwony krok, żaden nowy wpis z przeglądu poza `deferred` w planie, patrz wyżej, jeśli powstanie).
+- Notes epiki: jedna nowa linia po linii 79 (D1, data 2026-12-22), CRLF zachowany (`bare lf=0`), bez BOM.
+- Wynik dla pozycji mapy z `owner` (macierz R5): `tools/coverage-map.json` na `fba6994f` nie ma pola `owner` ani `excluded` (grep: 0 trafień); mapa bez zmiany.
+
+**Odchylenia.** Sekcja `<intent-contract>` jest tylko do odczytu (reguła kroku 3), więc zmiana D2 Ticket Leada nie edytuje jej tekstu: jej „Never” (zakaz zmiany danych przypadków), wiersz R3 macierzy (5 trafień) i AC R3 (5 linii danych) są zastąpione przez wpis w Plan Change Log. Wymaganie D2 Ticket Leada (`git grep live_checks -- tools` nic nie drukuje) jest spełnione, a nie spełnia go już tekst AC R3 w kontrakcie. Punkt dla Ticket Leada w `Open`.
+
 ## Plan Change Log
+
+### 2026-12-22 (auto), Dev (ticket 6.21), decyzja Ticket Leada D2 (brief `6.21-dev.md`)
+- Wyzwalacz: ticket (d) i brief Epic Leada żądają, żeby `git grep live_checks -- tools` po poprawce nic nie znajdował; plan (D2) zostawiał 5 linii danych R3.
+- Zmiana: poza czterema komentarzami także pięć linii danych przypadków R3 w `tools/live-run.ps1` traci literał: stary klucz buduje zmienna `$oldKey = 'live_' + 'checks'` (jak `tools/live-run/start.ps1:40`), nazwy przypadków i komunikaty nie mają `live_checks`. Zachowanie przypadków bez zmiany. Zmieniono: Code Map, Tasks (zadanie 2), D2, to wpis. Nie zmieniono (tylko do odczytu): `<intent-contract>`, więc jego „Never” (linia o danych przypadków), wiersz R3 macierzy (5 trafień) i AC R3 (5 linii danych) są nieaktualne: obowiązuje 0 trafień.
+- Stan znany jako zły, do uniknięcia: zmiana funkcji produktu (`Read-LiveRunSwitch`, `Get-LiveRunStartRefusal`) i uruchomienie `-BreakRule live-run-key` przeciwko produktowi.
+- KEEP: te same fixtury i te same oczekiwania przypadków `switch-reader-forms`, `start-live-run-off-is-refused` i `start-live-checks-does-not-switch-on`; nazwa przypadku `start-live-checks-does-not-switch-on` bez zmiany; działanie w Windows PowerShell 5.1 i pwsh 7.
 
 ## Review Triage Log
 
@@ -116,6 +146,8 @@ Decyzje planu (2026-12-22 (auto), Plan 6.21, ALDER). Decyzje Epic Leada z briefu
 - linia 115: `live-run-key (the reader of the switch reads another key of the file and not `live_run`)`.
 - linia 3168: `# R3: the old key of the live checks (removed by ticket 6.18) never starts this run. With -BreakRule live-run-key the reader reads that key, and the refusal is gone.`
 - `start.ps1:16`: `... is off. No other key is read: the old key of the live checks (removed by ticket 6.18) does not start this run.`
+
+**D2, zmiana 2026-12-22 (auto), decyzja Ticket Leada (brief `6.21-dev.md`).** Odczyt „zero trafień” wygrywa: Epic Lead chce, żeby `git grep -n live_checks -- tools` nic nie drukowało. Linie danych R3 też tracą literał (stary klucz z części `'live_' + 'checks'`, jedna zmienna `$oldKey`); to zmiana self-testu, nie produktu. Zachowanie przypadków bez zmiany. Zrobione w commicie `43222fc5`; wynik polecenia 1: 0 trafień. Zdania wyżej („zostaje 5 linii danych”, „Jeśli Epic Lead chce zera trafień ...”) są zastąpione tym akapitem.
 
 **D3. Tabela DW: wynik i zapis w `deferred-work.md`** (wiersze w kolejności zapisu od końca pliku; „Update” = nowa ostatnia linia wpisu w formie z Boundaries; treść Update po polsku, z dowodem):
 
