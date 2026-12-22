@@ -264,7 +264,7 @@ export async function refuseOnBlocks(port) {
 // no probe has a filter of its own. It asks `/json/list` every `stepMs` for at most `tries` tries. An Edge that does not answer yet, a
 // list with no page and a list that `selectPageTarget` refuses are the next try, not an error. `stopped()` true before a try ends the wait
 // with `null` (the caller reads its own reason, such as `spawnError`). After the last try it throws `no page target after <n> tries: <reason>`;
-// the reason is the message of `selectPageTarget` and holds no address of a page. The test on the table `fixtures/cdp-targets.json` is in
+// the reason is the message of the last failed try: the refusal of `selectPageTarget` (no address of a page) or the error of the fetch. The test on the table `fixtures/cdp-targets.json` is in
 // `netflix-probe-common.test.mjs` (AD-19, DW-468).
 export async function waitForPageTarget(port, { tries = 120, stepMs = 500, fetchList = (url) => fetch(url).then((reply) => reply.json()), stopped = () => false } = {}) {
   let reason = 'no try';

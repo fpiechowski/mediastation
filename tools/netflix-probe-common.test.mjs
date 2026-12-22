@@ -573,7 +573,8 @@ const PAGE_TARGET_TABLE = new URL('./fixtures/cdp-targets.json', import.meta.url
 const readPageTargetCases = () => JSON.parse(readFileSync(PAGE_TARGET_TABLE, 'utf8')).cases;
 const pageTargetCases = (() => {
   try {
-    return readPageTargetCases();
+    const cases = readPageTargetCases();
+    return Array.isArray(cases) ? cases : [];
   } catch {
     return [];
   }
@@ -633,11 +634,20 @@ test('waitForPageTarget: the error holds no address of a page', async () => {
 
 // The two probe places have no filter of their own (R6-e). `netflix-dump-screens.mjs` has code at the top level (the refusal, the start of
 // Edge), so it is not imported: its text is read. The old filter of DW-409 was `.type === 'page'`.
-const OWN_PAGE_FILTER = /\.type\s*===?\s*['"]page['"]/;
-for (const name of ['netflix-probe-common.mjs', 'netflix-dump-screens.mjs']) {
+// The call is looked for in the place that needs the target (the body of `startSession`, the top level of the script), not in the file: the
+// definition of `waitForPageTarget` would satisfy a search of the whole file. The filter is looked for in the whole file in its spellings
+// (`.type === 'page'`, `!== 'page'`, `['type']`, `startsWith('devtools://')`); only the body of `selectPageTarget` in `cdp.mjs` has them.
+const OWN_PAGE_FILTER = /\btype\b['"\]]?\s*[!=]==?\s*['"]page['"]|\[\s*['"]type['"]\s*\]|startsWith\(\s*['"](devtools|edge):/;
+const SOURCE_PLACES = [
+  { name: 'netflix-probe-common.mjs', place: (source) => source.slice(source.indexOf('export async function startSession'), source.indexOf('export async function stopSession')) },
+  { name: 'netflix-dump-screens.mjs', place: (source) => source },
+];
+for (const { name, place } of SOURCE_PLACES) {
   test(`${name}: the page target comes from waitForPageTarget and the file has no filter of its own`, () => {
     const source = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
-    assert.match(source, /waitForPageTarget\(/);
+    const where = place(source);
+    assert.ok(where.length > 0, 'the place of the call was not found in the file');
+    assert.match(where, /await waitForPageTarget\(/);
     assert.doesNotMatch(source, OWN_PAGE_FILTER);
   });
 }
