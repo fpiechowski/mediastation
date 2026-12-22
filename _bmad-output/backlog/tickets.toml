@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-38 (2026-12-01 to 2026-12-13, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 40
+# Backlog counter; standalone tickets here have no entries, except 25-47 (2026-12-01 to 2026-12-22, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 48
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -180,3 +180,99 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["tools/live-run.ps1", "tools/live-run/report.ps1", "tools/live-run/start.ps1", ".agents/skills/fp-lead-core/references/live-run.md", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-21, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-521, DW-522"]
+
+# Bilety z otwartych wpisów DW po epic-zywy-bieg-raz-na-epike (decyzja użytkownika 2026-12-22 przez Program Leada: limit tygodniowy, Backlog Lead buduje gotowe tickety backlogu). Sofia, brief Initiative Leada initiative-headless-tests, 2026-12-22 (auto).
+# 40-43: właściciel DW „przed `live_run = true`”, priorytet P1. 44-47: właściciel DW `backlog`, P2 albo P3.
+# Tickety, które zmieniają `tools/live-run.ps1` albo `tools/live-run/`, nie biegną obok backlog-39 ani ticketu 7.7 (epic-nocna-sonda-dryfu): `after` ma 39, a 7.7 jest w Notes ticketu.
+# Tickety 40, 41 i 46 zmieniają `tools/coverage-map.json`: Backlog Lead nie buduje ich naraz albo scala je po kolei i rozwiązuje konflikt mapy.
+
+[[entry]]
+id = 40
+type = "story"
+title = "Mapa: znane czerwone kroki osk F5 i dpad 17 mają pole `excluded` z otwartym wpisem DW"
+description = "Priorytet wysoki (P1, 2026-12-22 (auto)): przed `live_run = true`. Zamyka DW-503. Po 6.23 część F5 `check-osk-netflix` (bramka foreground trzyma okno jako `managed=false`, AD-8, z projektu) i krok 17 `check-netflix-dpad` (bramka profili zamiast logowania, zachowanie serwisu, DW-113) dają `FAIL`, którego produkt nie naprawi. Pozycje `check-osk-netflix#F5` i `check-netflix-dpad#17` dostają pole `excluded` na warunkach AD-22 („który wynik staje się `excluded`”, DW-522 zamknięty): każde pole nazywa nowy otwarty wpis DW z przyczyną. Bez zmian w skrypcie biegu."
+verify = "Na bieżącej maszynie `pwsh -NoProfile -File tools/test-coverage-map.ps1` zielony; `tools/live-run.ps1 -ShowPlan` na prawdziwej mapie bez `bad`; ocena dwóch prawdziwych pozycji regułą `ConvertTo-LiveRunExcluded` (polecenie w planie, nie w repo): czysta linia `STEP <krok> FAIL` daje `excluded DW-<n>`, linia `FAIL` z powodem daje `fail`; dwa nowe wpisy DW otwarte z przyczyną; DW-503 `done`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/coverage-map.json", "tools/coverage-map.schema.md", "tools/live-run/plan.ps1", "tools/check-osk-netflix/foreground.ps1", "tools/check-netflix-dpad/verdict.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-8, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-503, DW-522, DW-113"]
+
+[[entry]]
+id = 41
+type = "story"
+title = "Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników mają `run`, które je wybiera"
+description = "Priorytet wysoki (P1, 2026-12-22 (auto)): przed `live_run = true`. Zamyka DW-505. Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected` (AD-22, „Krok trybu, który nie biegnie”). Ten sam typ ryzyka mają przełączniki z AD-22: `-SkipShellTop` i `-Targets` (`check-home-s10`), `-Phases` (`check-browserhost-e2e`), `-NetflixStandIn` i `-MoonlightStandIn` (`check-audio-tiles`). Ticket poprawia mapę i dodaje strażnika, który pada na pozycji z `run` bez przełącznika jej kroku. Bez zmian w skrypcie biegu."
+verify = "Na bieżącej maszynie nowy strażnik mapy jest czerwony na starej mapie (pozycja `check-netflix-dpad#15`) na asercji z nazwą pozycji, zielony po zmianie; `pwsh -NoProfile -File tools/test-coverage-map.ps1` zielony; `tools/live-run.ps1 -ShowPlan` na prawdziwej mapie bez `bad` i z wywołaniem, które wybiera krok 15; plan ma tabelę przełączników AD-22 (pozycja, `run`, decyzja); DW-505 `done`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/coverage-map.json", "tools/coverage-map.schema.md", "tools/test-coverage-map.ps1", "tools/check-netflix-dpad.ps1", "tools/check-home-s10.ps1", "tools/check-browserhost-e2e.ps1", "tools/check-audio-tiles.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-505"]
+
+[[entry]]
+id = 42
+type = "story"
+title = "Wczesne wyjścia `check-netflix-dpad`, `check-browserhost-e2e` i `check-native-tracer` drukują linie `STEP`"
+description = "Priorytet wysoki (P1, 2026-12-22 (auto)): przed `live_run = true`. Zamyka DW-451. Brak albo błąd pliku podziału i zła mapa w `check-netflix-dpad` (`exit 1`), wyjątek przed krokiem w `check-browserhost-e2e` i wyjątek na najwyższym poziomie w `check-native-tracer` kończą bieg bez linii `STEP`. Po zmianie każde z tych wyjść drukuje jedną linię `STEP` na każdy zadeklarowany krok przez moduł checków, z wynikiem według AD-22, a kod wyjścia się nie zmienia. Poza ticketem: DW-431, DW-433, DW-435, DW-440, DW-444 (właściciel: pierwszy żywy bieg)."
+verify = "Na bieżącej maszynie self-testy trzech checków z nowymi przypadkami (każde wyjście z DW-451), czerwonymi na starej logice na asercji, nie na błędzie składni; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `tools/check-checks-module.ps1 -NoDesktop`; liczba przypadków nie spada; DW-451 `done`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/check-netflix-dpad.ps1", "tools/check-browserhost-e2e.ps1", "tools/check-native-tracer.ps1", "tools/MediaStation.Checks.psm1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-451"]
+
+[[entry]]
+id = 43
+type = "story"
+title = "Hak LL skryptu biegu: offsety i bity flag sprawdzone bez pulpitu, wstrzyknięcie `SendInput` i `SetCursorPos` w przypadku pulpitu"
+description = "Priorytet wysoki (P1, 2026-12-22 (auto)): przed `live_run = true`. Zamyka część kodu DW-515; pomiar na pulpicie idzie do pierwszego żywego biegu (L5). Self-test sprawdza mapowanie flag na `injected` tylko na liczbach z ręki i nie startuje haka. Ticket dodaje test bez pulpitu, który porównuje offsety pól `flags` i bity `INJECTED` typu `MediaStationLiveRun.InputHook` z układem struktur Win32, oraz przypadek pulpitu, który startuje hak, wstrzykuje klawisz i mysz przez `SendInput` i ruch przez `SetCursorPos` i zapisuje, co hak widzi. Zmienia `tools/live-run/`: nie biegnie obok backlog-39 ani ticketu 7.7."
+verify = "Na bieżącej maszynie `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w PowerShell 7 i 5.1, oba `SELFTEST PASS`, z nowym przypadkiem offsetów i bitów, czerwonym na zmienionym offsecie albo bicie (mutacja) na asercji; przypadek pulpitu jest na liście przypadków pulpitu i ma pozycję `desktop:` w mapie, ale ticket go nie uruchamia (live checks off, AD-21); `pwsh -NoProfile -File tools/test-coverage-map.ps1` zielony; DW-515 z linią Update; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [39]
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/live-run/idle.ps1", "tools/live-run.ps1", "tools/check-checks-module.ps1", "tools/coverage-map.json", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-21, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-515"]
+
+[[entry]]
+id = 44
+type = "bug"
+title = "Test `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`)"
+description = "Priorytet średni (P2, 2026-12-22 (auto)). Zamyka DW-520. Test pada w pełnej bramce z `Actual: navigateFailed`, a sam przechodzi; gałąź, na której padł, nie zmieniała `src/` ani `tests/`. Hipoteza: wyścig czasu pod obciążeniem (jak DW-149). Zakres: tylko test i jego pomocniki, bez zmian w `src/`, chyba że builder znajdzie prawdziwy błąd (wtedy Open)."
+verify = "Na bieżącej maszynie 20 biegów samego testu lokalnie i pod obciążeniem CPU (pętle PowerShell na wszystkich rdzeniach, bez aplikacji, Edge i żywych sprawdzeń), wszystkie zielone; zmieniony test pada przed poprawką na asercji przy wymuszonej wolnej ścieżce (nie błąd kompilacji); raz `dotnet test --filter \"Category!=Desktop\"`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`; DW-520 `done`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = ["tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs", "tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-520, DW-149, DW-485"]
+
+[[entry]]
+id = 45
+type = "story"
+title = "Krótszy self-test skryptu biegu: co najmniej 200 s mniej czasu bramki"
+description = "Priorytet średni (P2, 2026-12-22 (auto)). Zamyka DW-525. `live-run [5.1]` i `[7]` dają w bramce razem 554,6 s (bramka `-Ref 6.21`, 1838,9 s). Szwy z retro (P9, R2) skracają bieg bez utraty dowodu: krótszy sen i limit fałszywego checku, mutacje reguł w procesie zamiast procesu potomnego na regułę (poza tymi, które wymagają procesu), krótsze trzymania mutexu i trzymacz w wątku poza `pipeline-gate-mutex-held`, przypadki BreakRule w jednej edycji. Zmienia `tools/live-run.ps1`: po backlog-39 i backlog-43, nie obok ticketu 7.7."
+verify = "Na bieżącej maszynie `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` w PowerShell 7 i 5.1, oba `SELFTEST PASS`; liczba przypadków nie spada (plan podaje liczbę przed i po); każda mutacja `break-rule-*` dalej daje `CASE FAIL`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`, a `live-run [5.1]` + `[7]` w jej raporcie co najmniej 200 s mniej niż 554,6 s; plan podaje nową bazę czasu bramki; DW-525 `done`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [39, 43]
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/live-run.ps1", "tools/run-gates.ps1", "_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md, P9, R2, W1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-20", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-525"]
+
+[[entry]]
+id = 46
+type = "story"
+title = "`check-browserhost-cdp-reset`: tylko odmowa UAC daje `needs-person`, a kroki po odmowie zgadzają się z mapą"
+description = "Priorytet niski (P3, 2026-12-22 (auto)). Zamyka DW-504. `catch` wokół `Start-Elevated` bierze każdy wyjątek `Start-Process -Verb RunAs`, nie tylko odmowę UAC (kod 1223), a kroki 4-6 po odmowie mają `NOT-APPLICABLE needs-person`, choć w mapie tylko `#3` ma `needsPerson: true`. Skrypt biegu uruchomiłby więc to wywołanie bez człowieka i monit UAC czekałby na nikogo. Po zmianie tylko odmowa UAC (kod 1223 na wyjątku albo na wyjątku wewnętrznym) daje `needs-person`, inny wyjątek daje `FAIL`, a mapa i wynik kroków po odmowie są zgodne."
+verify = "Na bieżącej maszynie self-test `check-browserhost-cdp-reset` z nowymi przypadkami (odmowa 1223 opakowana i nieopakowana, inny wyjątek), czerwonymi na starej logice na asercji; `pwsh -NoProfile -File tools/test-coverage-map.ps1` zielony; `tools/live-run.ps1 -ShowPlan` na prawdziwej mapie pokazuje decyzję dla tego wywołania (plan ją zapisuje); `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `tools/check-checks-module.ps1 -NoDesktop`; DW-504 `done`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Monit UAC: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = ["tools/check-browserhost-cdp-reset.ps1", "tools/coverage-map.json", "tools/coverage-map.schema.md", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-504"]
+
+[[entry]]
+id = 47
+type = "story"
+title = "Moduł checków: jeden szew wyniku kroku i jeden porządek po biegu w miejsce kopii w checkach"
+description = "Priorytet średni (P2, 2026-12-22 (auto)). Zamyka resztę DW-452: szew „wynik kroku” ma 6 wzorów, a porządek po biegu 3 wzory w checkach (`Get-StopReason` i `Write-UnfinishedSteps` są już w module po 6.2, 6.3, 6.22). Po zmianie moduł `tools/MediaStation.Checks.psm1` ma jedną funkcję na każdą z tych dwóch spraw, checki ją wołają, a reguła AST w `check-checks-module.ps1` pilnuje, że kopia nie wróci. Linie `STEP` checków się nie zmieniają. Po backlog-42 i backlog-46 (te same checki)."
+verify = "Na bieżącej maszynie plan ma spis 6 wzorów szwu i 3 wzorów porządku (plik, miejsce) sprzed zmiany; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `tools/check-checks-module.ps1 -NoDesktop`, z nową regułą AST i jej przypadkiem ujemnym (czerwony na kopii); wyjście linii `STEP` i `CASE` self-testów checków jest takie samo przed i po (porównanie w planie); liczba przypadków nie spada; DW-452 `done`; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, limit co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [42, 46]
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/MediaStation.Checks.psm1", "tools/check-checks-module.ps1", "tools/check-*.ps1", "_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md, D3, G3", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-452"]
