@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-139"
 remote: "nimbalyst://MED-139"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Plan ekranów sondy z screens.json (probe: true) i klasyfikacja strony: ok, limit, konto w użyciu, brak sesji

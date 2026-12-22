@@ -3,7 +3,7 @@ title: 'Plan ekranów sondy z screens.json (probe: true) i klasyfikacja strony: 
 type: feature
 ticket: '4'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '3e23ab4e892aae90aab079176e7b26968bf700f8'
 route: full
 route_source: pinned
