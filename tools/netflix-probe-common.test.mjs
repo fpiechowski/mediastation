@@ -8,7 +8,8 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, lockOwnerEnv, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, runnerRefusal, seekBackAndVerify } from './netflix-probe-common.mjs';
+import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, lockOwnerEnv, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, runnerRefusal, seekBackAndVerify, waitForPageTarget } from './netflix-probe-common.mjs';
+import { selectPageTarget } from './cdp.mjs';
 
 const MODEL = {
   'Movie:{"videoId":1001}': { runtimeSec: 5000, bookmark: { position: 300 } },
@@ -563,3 +564,80 @@ test('netflix-dump-screens.mjs: a run with no variable and no --manual refuses f
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── 7.3 (DW-468): the page target of the probes on the table `fixtures/cdp-targets.json` ─────────────────────────
+// The wait of both probe places (`startSession` and `netflix-dump-screens.mjs`) is `waitForPageTarget`, and its choice is `selectPageTarget` of
+// `cdp.mjs`: the third reader of the table that `cdp.test.mjs` and `check-checks-module.ps1` read (AD-19). The table is read inside the tests: a
+// file that is absent or no JSON makes the first test red, not the whole file of tests. `stepMs: 0` and few tries keep the rows quick.
+const PAGE_TARGET_TABLE = new URL('./fixtures/cdp-targets.json', import.meta.url);
+const readPageTargetCases = () => JSON.parse(readFileSync(PAGE_TARGET_TABLE, 'utf8')).cases;
+const pageTargetCases = (() => {
+  try {
+    return readPageTargetCases();
+  } catch {
+    return [];
+  }
+})();
+
+test('waitForPageTarget table: the table is readable and has rows with expect and with error', () => {
+  const cases = readPageTargetCases();
+  assert.ok(Array.isArray(cases) && cases.length >= 1, 'the table has no case');
+  assert.ok(cases.some((row) => 'expect' in row), "no row with 'expect'");
+  assert.ok(cases.some((row) => 'error' in row), "no row with 'error'");
+});
+
+for (const row of pageTargetCases) {
+  test(`waitForPageTarget table: ${row.name}`, async () => {
+    let asked = 0;
+    const fetchList = async () => {
+      asked++;
+      return row.targets;
+    };
+    if ('expect' in row) {
+      const found = await waitForPageTarget(9, { tries: 3, stepMs: 0, fetchList });
+      assert.equal(found, selectPageTarget(row.targets));
+      assert.equal(found, row.targets.find((target) => target?.id === row.expect));
+      assert.equal(asked, 1);
+    } else {
+      await assert.rejects(waitForPageTarget(9, { tries: 2, stepMs: 0, fetchList }), (error) => error.message.startsWith('no page target') && error.message.includes(row.error));
+      assert.equal(asked, 2);
+    }
+  });
+}
+
+test('waitForPageTarget: an Edge that does not answer yet is the next try, not an error (R6-c)', async () => {
+  const answers = [() => Promise.reject(new Error('fetch failed')), () => [], () => [{ id: 'a', type: 'page', url: 'about:blank' }]];
+  let asked = 0;
+  const found = await waitForPageTarget(9, { tries: 5, stepMs: 0, fetchList: async () => answers[asked++]() });
+  assert.equal(found.id, 'a');
+  assert.equal(asked, 3);
+});
+
+test('waitForPageTarget: stopped() true before a try gives null with no further fetch (R6-d)', async () => {
+  let asked = 0;
+  const found = await waitForPageTarget(9, { tries: 5, stepMs: 0, fetchList: async () => { asked++; return []; }, stopped: () => true });
+  assert.equal(found, null);
+  assert.equal(asked, 0);
+  let stoppedNow = false;
+  const later = await waitForPageTarget(9, { tries: 5, stepMs: 0, fetchList: async () => { asked++; stoppedNow = true; return []; }, stopped: () => stoppedNow });
+  assert.equal(later, null);
+  assert.equal(asked, 1);
+});
+
+test('waitForPageTarget: the error holds no address of a page', async () => {
+  const targets = [{ id: 'x', type: 'page', url: 'edge://sync-confirmation-dialog/' }, { id: 'y', type: 'page', url: 'https://www.netflix.com/browse' }];
+  const found = await waitForPageTarget(9, { tries: 1, stepMs: 0, fetchList: async () => targets });
+  assert.equal(found.id, 'y');
+  await assert.rejects(waitForPageTarget(9, { tries: 1, stepMs: 0, fetchList: async () => [targets[0]] }), (error) => error.message.startsWith('no page target') && !/https?:|edge:\/\//.test(error.message));
+});
+
+// The two probe places have no filter of their own (R6-e). `netflix-dump-screens.mjs` has code at the top level (the refusal, the start of
+// Edge), so it is not imported: its text is read. The old filter of DW-409 was `.type === 'page'`.
+const OWN_PAGE_FILTER = /\.type\s*===?\s*['"]page['"]/;
+for (const name of ['netflix-probe-common.mjs', 'netflix-dump-screens.mjs']) {
+  test(`${name}: the page target comes from waitForPageTarget and the file has no filter of its own`, () => {
+    const source = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+    assert.match(source, /waitForPageTarget\(/);
+    assert.doesNotMatch(source, OWN_PAGE_FILTER);
+  });
+}

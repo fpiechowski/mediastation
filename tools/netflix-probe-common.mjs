@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Cdp } from './cdp.mjs';
+import { Cdp, selectPageTarget } from './cdp.mjs';
 import { EDGE, EXCLUDED_DIRS, copyServiceProfile, dataRoot, sourceProfile } from './service-profile.mjs';
 
 // The copy of the profile and its constants are in `service-profile.mjs` (AD-19, ticket 12); the probes still import them from here.
@@ -260,6 +260,26 @@ export async function refuseOnBlocks(port) {
   if (portAnswers) refuse(`port ${port} already answers CDP`);
 }
 
+// The wait for the page target of a probe (DW-409, DW-468). The choice is `selectPageTarget` of `cdp.mjs`, the one rule of the tools (AD-19);
+// no probe has a filter of its own. It asks `/json/list` every `stepMs` for at most `tries` tries. An Edge that does not answer yet, a
+// list with no page and a list that `selectPageTarget` refuses are the next try, not an error. `stopped()` true before a try ends the wait
+// with `null` (the caller reads its own reason, such as `spawnError`). After the last try it throws `no page target after <n> tries: <reason>`;
+// the reason is the message of `selectPageTarget` and holds no address of a page. The test on the table `fixtures/cdp-targets.json` is in
+// `netflix-probe-common.test.mjs` (AD-19, DW-468).
+export async function waitForPageTarget(port, { tries = 120, stepMs = 500, fetchList = (url) => fetch(url).then((reply) => reply.json()), stopped = () => false } = {}) {
+  let reason = 'no try';
+  for (let i = 0; i < tries; i++) {
+    if (stopped()) return null;
+    await sleep(stepMs);
+    try {
+      return selectPageTarget(await fetchList(`http://127.0.0.1:${port}/json/list`));
+    } catch (error) {
+      reason = String(error?.message ?? error);
+    }
+  }
+  throw new Error(`no page target after ${tries} tries: ${reason}`);
+}
+
 export const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
 // A copy of the profile without caches, Edge on it (kiosk, muted, no foreground) and a CDP client on its page. `session.copy` is the
@@ -275,14 +295,12 @@ export async function startSession(port, prefix, session) {
   session.edge.on('error', (error) => {
     session.spawnError = error;
   });
-  let target = null;
-  for (let i = 0; i < 120 && !target && !session.spawnError; i++) {
-    await sleep(500);
-    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((reply) => reply.json(), () => null);
-    target = list?.find((entry) => entry.type === 'page' && !entry.url.startsWith('devtools://')) ?? null;
-  }
+  // The rule of the target is `selectPageTarget` (DW-468). A start error of Edge ends the wait and comes before `no page target`.
+  const target = await waitForPageTarget(port, { stopped: () => Boolean(session.spawnError) }).catch((error) => {
+    if (session.spawnError) return null;
+    throw error;
+  });
   if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spawnError.code ?? session.spawnError.message}`);
-  if (!target) throw new Error('no page target');
   session.product = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
   session.cdp = await Cdp.open(target.webSocketDebuggerUrl, 'account-manual');
   return session.cdp;
