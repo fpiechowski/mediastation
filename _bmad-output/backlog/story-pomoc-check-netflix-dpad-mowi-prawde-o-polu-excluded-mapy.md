@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-161"
 remote: "nimbalyst://MED-161"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Pomoc `check-netflix-dpad` mówi prawdę o polu `excluded` mapy

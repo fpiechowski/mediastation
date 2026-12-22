@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-158"
 remote: "nimbalyst://MED-158"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # `check-browserhost-cdp-reset`: tylko odmowa UAC daje `needs-person`, a kroki po odmowie zgadzają się z mapą
