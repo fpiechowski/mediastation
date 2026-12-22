@@ -136,6 +136,39 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta B760 Pro RS/D4, model B760 Pr
 - `tools/check-osk-netflix.ps1 -Target foreground -Manual` (część F5 daje `STEP F5 FAIL`, a żywy bieg ocenia pozycję `excluded`) -- not-applicable, live checks off.
 - `tools/check-netflix-dpad.ps1 -Manual` (start czyta mapę bez błędu; krok 17 wykluczony w werdykcie) -- not-applicable, live checks off.
 
+## Dev Verification Record
+
+Dev, 2026-12-22 (auto), maszyna ALDER (B760 Pro RS/D4, Windows 11 Home). Commit gałęzi: `3c84cda88958cb8c081e008ef67bf86b9d97e214` (placeholdery). Logi w `%TEMP%\mediastation-briefs\` (`backlog-40-dev-*`). Żaden test nie był czerwony poza tym, co opisano niżej.
+
+| # | Polecenie (stan drzewa) | Exit | Czas | Wynik / log |
+|---|-------------------------|------|------|-------------|
+| B1 | `pwsh -NoProfile -File tools/test-coverage-map.ps1` (commit gałęzi, placeholdery) | 1 | 5 s | Oczekiwane dwie linie `FAIL ... excluded must be DW-<n>` (`check-netflix-dpad#17`, `check-osk-netflix#F5`) są. Poza nimi 58 linii `FAIL ... no inventory for runner ...` (test mapy biegnie bez `-InventoryDir` biegu bramki; brak `cases.jsonl` i `vitest-edge.jsonl`). Zero innych linii `FAIL`. Log: `backlog-40-dev-test-1.log`. Odchylenie planu: plan oczekiwał dokładnie 2 linii. |
+| 1 | `dw_number.py --deferred ... --no-base tools/coverage-map.json` (drzewo z numerami, bez commitu) | 0 | 0 s | `numbered`: `DW-NEW-backlog-40-1` -> DW-536, `DW-NEW-backlog-40-2` -> DW-537; `changed`: `deferred-work.md` i `tools/coverage-map.json`; `next_free` DW-538. `kept` i `undeclared` nie są puste: 13 placeholderów `DW-NEW-retro-*` i `DW-NEW-retro-kontrakt-*` ze starych linii HEAD, bez związku z tym ticketem (nie są zadeklarowane nagłówkiem). W mapie `excluded` F5 = DW-536, krok 17 = DW-537; nagłówki `### DW-536` i `### DW-537` w `deferred-work.md`. Log: `backlog-40-dev-step1.json`. |
+| 2 | `pwsh -NoProfile -File tools/test-coverage-map.ps1` (drzewo z numerami) | 1 | 4 s | 58 linii `FAIL`, wszystkie `no inventory ...` (jak w B1); zero linii `FAIL` o `excluded`; zero innych `FAIL`. Brak `excluded must be DW-<n>`. Odchylenie planu: plan oczekiwał exit 0; exit 1 z samego braku `-InventoryDir`. Pełny test mapy z inwentarzem biegnie w bramce (krok 5: `MAP covered=33 live-only=252 gap=0`, `PASS coverage-map`). Log: `backlog-40-dev-test-2.log`. |
+| 3 | `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` (drzewo z numerami) | 0 | 1 s | `PLAN invocations=34 run=33 skip=1 bad=0 l5=2`; `check-netflix-dpad.ps1` i `check-osk-netflix.ps1 -Target foreground` są `RUN`. Log: `backlog-40-dev-step3.log`. |
+| 4 | REQ-03: polecenie z kroku 4 `## Verification`, zapisane w pliku poza repo `%TEMP%\mediastation-briefs\backlog-40-dev-req03.ps1` | 0 | 1 s | Patrz niżej. Log: `backlog-40-dev-step4.log`. |
+| 4b | `Get-MapExclusions -MapText <mapa> -Steps 1..17` (REQ-04, odczyt przez dpad) | 0 | 2 s | `entries: 17 check-netflix-dpad#17 DW-537`, `problems: 0`. Log: `backlog-40-dev-step4b.log`. |
+| 5 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-40` (drzewo z numerami, w tle, bez commitu w czasie biegu) | 0 | start 09:03:48, ok. 1 h 43 min z kolejką na mutex `Local\MediaStation.Gate` (inne biegi bramki), sam bieg ok. 31 min | Ostatnia linia `GATE PASS`. Kroki: dotnet-test 172,6 s, npm-test-edge 131,4 s, selftests 1407,5 s, check-checks-module [5.1] 137,9 s i [7] 100,6 s, coverage-map 8,3 s; `RUNNER selftest passed=5334 failed=0`, `RUNNER check passed=1836 failed=0 skipped=16`, `RUNNER node passed=254`. Log: `backlog-40-dev-gate.log`. |
+| 6 | `git checkout -- tools/coverage-map.json _bmad-output/initiative-mediastation-mvp/deferred-work.md`, potem `git diff --exit-code -- <te same pliki>` | 0 | 0 s | Diff pusty; `tools/coverage-map.json` znowu z placeholderami (`DW-NEW-backlog-40-1`, `-2`), CRLF w drzewie roboczym. |
+| S1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | 380 s | `SELFTEST PASS (55 cases)`. Log: `backlog-40-dev-test-3.log`. |
+| S2 | `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | 359 s | `SELFTEST PASS (55 cases)`. Log: `backlog-40-dev-test-4.log`. |
+
+Wynik REQ-03 (`backlog-40-dev-step4.log`, numery z `--no-base`):
+
+```
+check-osk-netflix#F5 | STEP F5 FAIL | excluded DW-536 | tools/check-osk-netflix.ps1 -Target foreground: STEP F5 FAIL (excluded DW-536)
+check-osk-netflix#F5 | STEP F5 FAIL busy | fail bad-step-line | ... (the line 'STEP F5 FAIL busy': the result FAIL takes no reason, got 'busy')
+check-osk-netflix#F5 | STEP F5 COULD-NOT-RUN busy | could-not-run busy | ...: STEP F5 COULD-NOT-RUN busy
+check-osk-netflix#F5 | STEP F5 NOT-APPLICABLE no-content | not-applicable no-content | ...: STEP F5 NOT-APPLICABLE no-content
+check-netflix-dpad#17 | STEP 17 FAIL | excluded DW-537 | tools/check-netflix-dpad.ps1: STEP 17 FAIL (excluded DW-537)
+check-netflix-dpad#17 | STEP 17 FAIL busy | fail bad-step-line | ... (the line 'STEP 17 FAIL busy': the result FAIL takes no reason, got 'busy')
+check-netflix-dpad#17 | STEP 17 COULD-NOT-RUN busy | could-not-run busy | ...: STEP 17 COULD-NOT-RUN busy
+check-netflix-dpad#17 | STEP 17 NOT-APPLICABLE no-content | not-applicable no-content | ...: STEP 17 NOT-APPLICABLE no-content
+```
+
+Testów .NET i Desktop: osobno nie biegły; bramka biegnie `dotnet test --filter "Category!=Desktop"` (krok `dotnet-test`, PASS), a testy `Category=Desktop` nie biegły (żywe sprawdzenia wyłączone).
+
+Live (not-applicable: live checks off): `tools/check-osk-netflix.ps1 -Target foreground -Manual` i `tools/check-netflix-dpad.ps1 -Manual`.
 ## Earlier plan attempt 1
 
 Próba 1 (2026-12-22, ALDER, commit 2f140e89) zatrzymała się na luce: placeholder `DW-NEW-backlog-40-<k>` w polu `excluded` nie przechodzi reguły `^DW-[0-9]+\z`, więc bramka gałęzi nie da `GATE PASS`. Ticket Lead wybrał opcję 3 (Design Notes).
