@@ -3,7 +3,7 @@ title: 'backlog-44: test ForeignDocument_without_hello_close_from_the_menu czeka
 type: bugfix
 ticket: 44
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '3a52969e3f40ae99ac98534a05006a9ba992ea06'
 route: full
 route_source: pinned
@@ -78,17 +78,17 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar przed zmianą, `## Implementation Notes`) -- na niezmienionym kodzie, po jednym `dotnet build`, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU (komendy w `## Verification`); zapisz liczbę zielonych i czerwonych biegów -- ticket każe potwierdzić hipotezę pomiarem przed zmianą; wynik bazowy daje porównanie.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- dodaj w `FakeTransport` opóźnienie odpowiedzi na jedną metodę w czasie rzeczywistym (np. pole `DelayMethod` i czas opóźnienia, domyślnie 200 ms): `SendAsync` zapisuje żądanie w `Sent` jak teraz, a odpowiedź wysyła przez `Push` dopiero po opóźnieniu (bez blokowania `SendAsync`). Dokumentuj pole jednym zdaniem `<summary>` po angielsku -- symuluje wolną pętlę odbioru pod obciążeniem bez sztucznego zegara.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test docelowy, :254) -- włącz opóźnienie dla `Page.navigate` przed `h.Host.Probe(probe)`; po `Eventually(... Navigations ... == 1)` dodaj `await h.WaitLog("pageNavigated");` przed `navigateAt` i przesunięciem zegara; zostaw `navigateAt` z chwili wysłania (zegar nie biegnie w czasie oczekiwania). Uzupełnij komentarz `<summary>` jednym zdaniem o czekaniu na stan hosta (backlog-44, DW-520) -- BUG-01.
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (dowód na starej logice, `## Implementation Notes`) -- tymczasowo usuń samą linię `await h.WaitLog("pageNavigated");` z testu docelowego (opóźnienie zostaje), `dotnet build`, jeden bieg testu: oczekiwany czerwony na asercji `helloTimeout` z `Actual: navigateFailed`. Zapisz komendę, exit code i komunikat w `## Implementation Notes`, potem przywróć linię (`git diff` pokazuje ją z powrotem) -- BUG-02.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test rodzeństwo, :213) -- ta sama zmiana: opóźnienie `Page.navigate` i `await h.WaitLog("pageNavigated");` przed `navigateAt`; dodaj asercję `Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);` po `Assert.Equal(new CdpLost(AppId), h.Posted[1]);` -- BUG-04, decyzja w Design Notes.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu pliku wpis `### DW-NEW-backlog-44-1: ...` dla czterech testów `BrowserHostTests.DocumentReload` z tym samym wzorcem (pola jak w innych wpisach: `origin`, `location`, `source_spec` = ten plan, `severity: medium`, `evidence`, `reason`, `owner: backlog`, `status: open`); dodaj ten placeholder do frontmatter `deferred` planu -- BUG-04.
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar po zmianie, `## Implementation Notes`) -- `dotnet build` raz, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU dla testu docelowego oraz 20 biegów lokalnie dla testu rodzeństwa; wszystkie zielone -- BUG-01.
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pełny test, `## Implementation Notes`) -- pełny `dotnet test --filter "Category!=Desktop"` raz; zapisz `passed/failed` i każdy czerwony test -- BUG-05 (pre-check).
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar przed zmianą, `## Implementation Notes`) -- na niezmienionym kodzie, po jednym `dotnet build`, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU (komendy w `## Verification`); zapisz liczbę zielonych i czerwonych biegów -- ticket każe potwierdzić hipotezę pomiarem przed zmianą; wynik bazowy daje porównanie.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- dodaj w `FakeTransport` opóźnienie odpowiedzi na jedną metodę w czasie rzeczywistym (np. pole `DelayMethod` i czas opóźnienia, domyślnie 200 ms): `SendAsync` zapisuje żądanie w `Sent` jak teraz, a odpowiedź wysyła przez `Push` dopiero po opóźnieniu (bez blokowania `SendAsync`). Dokumentuj pole jednym zdaniem `<summary>` po angielsku -- symuluje wolną pętlę odbioru pod obciążeniem bez sztucznego zegara.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test docelowy, :254) -- włącz opóźnienie dla `Page.navigate` przed `h.Host.Probe(probe)`; po `Eventually(... Navigations ... == 1)` dodaj `await h.WaitLog("pageNavigated");` przed `navigateAt` i przesunięciem zegara; zostaw `navigateAt` z chwili wysłania (zegar nie biegnie w czasie oczekiwania). Uzupełnij komentarz `<summary>` jednym zdaniem o czekaniu na stan hosta (backlog-44, DW-520) -- BUG-01.
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (dowód na starej logice, `## Implementation Notes`) -- tymczasowo usuń samą linię `await h.WaitLog("pageNavigated");` z testu docelowego (opóźnienie zostaje), `dotnet build`, jeden bieg testu: oczekiwany czerwony na asercji `helloTimeout` z `Actual: navigateFailed`. Zapisz komendę, exit code i komunikat w `## Implementation Notes`, potem przywróć linię (`git diff` pokazuje ją z powrotem) -- BUG-02.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs` (test rodzeństwo, :213) -- ta sama zmiana: opóźnienie `Page.navigate` i `await h.WaitLog("pageNavigated");` przed `navigateAt`; dodaj asercję `Assert.Equal("helloTimeout", Assert.Single(Entries(h, "cdpLost")).Data!["reason"]);` po `Assert.Equal(new CdpLost(AppId), h.Posted[1]);` -- BUG-04, decyzja w Design Notes.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj na końcu pliku wpis `### DW-NEW-backlog-44-1: ...` dla czterech testów `BrowserHostTests.DocumentReload` z tym samym wzorcem (pola jak w innych wpisach: `origin`, `location`, `source_spec` = ten plan, `severity: medium`, `evidence`, `reason`, `owner: backlog`, `status: open`); dodaj ten placeholder do frontmatter `deferred` planu -- BUG-04.
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pomiar po zmianie, `## Implementation Notes`) -- `dotnet build` raz, pętla 20 biegów lokalnie i 20 pod obciążeniem CPU dla testu docelowego oraz 20 biegów lokalnie dla testu rodzeństwa; wszystkie zielone -- BUG-01.
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (pełny test, `## Implementation Notes`) -- pełny `dotnet test --filter "Category!=Desktop"` raz; zapisz `passed/failed` i każdy czerwony test -- BUG-05 (pre-check).
 - [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (bramka, `## Auto Run Result`) -- bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` raz, w tle, limit co najmniej 45 min; `GATE PASS` -- BUG-05.
 - [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-520, :5552) -- zmień `status: open` na `status: done 2026-12-22` i dodaj linię `Update <data> (auto), Dev (backlog-44), ran on <maszyna>: ...` z potwierdzoną przyczyną (wyścig terminu `SendAndAwaitHelloAsync` z obsługą odpowiedzi `Page.navigate`), poprawką, wynikiem pętli, dowodem BUG-02 i odnośnikiem do `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr.md` (backlog-44, MED-157) -- BUG-06.
-- [ ] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (kontrola BUG-03, `## Implementation Notes`) -- `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src` daje pusty wynik; zapisz go -- BUG-03.
+- [x] `_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md` (kontrola BUG-03, `## Implementation Notes`) -- `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src` daje pusty wynik; zapisz go -- BUG-03.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN test docelowy biegnie 20 razy lokalnie i 20 razy pod obciążeniem CPU po jednym `dotnet build`, the system shall dać 40 zielonych biegów.
@@ -116,20 +116,28 @@ Dev, 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; `powershell -N
 
 **Measurement before the change (BUG-07 pre-check).** One `dotnet build tests/MediaStation.Core.Tests` (exit 0) on unchanged code at `5af6bbd5`, then:
 - local, 20 runs of the target test (`%TEMP%\b44\base-local.log`): 20 × exit 0, 0 red.
-- under CPU load, 20 runs: (pending)
+- under CPU load, 20 runs (20 `pwsh` processes with `while ($true) { }` on 20 logical cores, started under the gate mutex `Local\MediaStation.Gate`, taken 11:36:56, load stopped 11:39:15; baseline binaries, xUnit v3 exe runner; `%TEMP%\b44\loadall.log`): 20 × exit 0, 0 red. The baseline did not fail in 40 runs, so the race is rare; per BUG-07 this does not replace the fix, whose cause is shown by the code and by the BUG-02 proof.
 
 **Proof on the old logic (BUG-02).** The line `await h.WaitLog("pageNavigated");` was removed from the target test for one build and one run, the delay stayed on. `dotnet test tests/MediaStation.Core.Tests --no-build --filter "Category!=Desktop&FullyQualifiedName~ForeignDocument_without_hello_close_from_the_menu"` gave exit 2 (the runner of this repo returns 2 for failed tests, not 1), `failed ... ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info (127ms)`, `Assert.Equal() Failure: Values differ`, `Expected: helloTimeout`, `Actual:   navigateFailed`, at `BrowserHostTests.ForeignDocument.cs:277` (the `cdpLost` reason assertion, `:278` with the line back). Log: `%TEMP%\b44\bug02.log`. The line was put back (the file was restored from a copy, `git diff` shows the line again) and the project was built again.
 
 **Measurement after the change (BUG-01).** One `dotnet build tests/MediaStation.Core.Tests` (exit 0) at the code of `9d0ccf7d`, then:
 - local, 20 runs of the target test (`%TEMP%\b44\fix-local.log`): 20 × exit 0, `succeeded: 1` per run.
 - local, 20 runs of the sibling test `ForeignDocument_without_hello_fails_the_tile` (`%TEMP%\b44\fix-sibling.log`): 20 × exit 0.
-- under CPU load, 20 runs of the target test: (pending)
+- under CPU load, 20 runs of the target test (same load and mutex hold as above, `dotnet test ... --no-build`; `%TEMP%\b44\loadall.log`, tag `fix-load`): 20 × exit 0, 0 red. The binaries of these runs were built at `9d0ccf7d`; the later commit `add78087` adds only two comments (review patch), and one more build plus one run of each test after it gave exit 0 (`succeeded: 1` each).
 
 **Full test run (BUG-05 pre-check).** `dotnet test --filter "Category!=Desktop"` once, exit 0, `total: 6441, failed: 0, succeeded: 6441, skipped: 0` (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-44-dev-test-1.log`). No red test.
 
 **Similar tests (BUG-04).** The table in Design Notes is the list: two tests of `ForeignDocument.cs` are corrected here (target and sibling); four tests of `DocumentReload.cs` go to `DW-NEW-backlog-44-1` (outside the file scope of the brief). No other `BrowserHostTests` test has the pattern: the other callers of `AssertLostExactlyAtTheDeadline` wait for the reply entry first, and the `HoldMethod` tests wait for the deadline on purpose.
 
-**BUG-03 check.** `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src`: (pending)
+**BUG-03 check.** `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src` at `add78087`: empty output (no change in `src/`).
+
+**Gate self-tests.** `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest`: exit 0, `SELFTEST PASS (55 cases)` (299 s). `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest`: `SELFTEST PASS (55 cases)` (logs `%TEMP%\b44\selftest-ps5.log`, `selftest-pwsh.log`). Both at `add78087`.
+
+**Gate on hold by order (not could-not-run by fault).** The gate `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-44` was started three times (11:39, 12:09, 12:29) and each time only waited on the gate mutex behind the gates of other builds; no step ran. The Ticket Lead and the Backlog Lead stopped them and ordered: no gate until the Ticket Lead sends "gates frei" (about 13:00 or later). So the gate is on hold by order. It did not run, so BUG-05 is open and this plan has no gate result; the last full test run (6441 passed, 0 failed, `backlog-44-dev-test-1.log`) is the pre-check. No gate process of this session is left (checked 2026-12-22 after the order).
+
+**Review (step 4).** See `## Review Triage Log`: 20 findings, 2 patches applied (comment at the two `DelayMethod` sites; wording of the `:962` line of `DW-NEW-backlog-44-1`), `DW-NEW-backlog-44-1` kept as the one deferred group, 16 rejected with their reasons.
+
+**DW-520.** An `Update` line with the cause, the fix and the evidence is added. `status` stays `open` until `GATE PASS`: the Ticket Lead then sets `status: done 2026-12-22` (BUG-06).
 
 ## Plan Change Log
 
@@ -210,6 +218,28 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Dev sprawdza maszynę 
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (bmad-build-auto, route `full`, `Halt after planning.`), 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Baza `3a52969e3f40ae99ac98534a05006a9ba992ea06` (`git merge-base --is-ancestor` exit 0). Bez zmian kodu i bez biegów testów w tym etapie. Przyczyna DW-520 potwierdzona czytaniem kodu (Design Notes); pomiar i dowód BUG-02 robi etap dev.
+Dev stage (bmad-build-auto, route `full`), 2026-12-22, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Base `3a52969e3f40ae99ac98534a05006a9ba992ea06`; code commits `9d0ccf7d` and `add78087`. **The gate has not run: it is on hold by order of the Ticket Lead, the Backlog Lead and the Program lead ("gates frei" is awaited), so BUG-05 is open and DW-520 is still `open`.** The hand-off to the Ticket Lead is `Status: partial`.
+
+**Summary.** The race of DW-520 is in the test, not in `src/`: the test moved the artificial clock to the 30 s deadline when `Page.navigate` was only in `Sent`, so a slow receive loop gave `cdpLost {reason: navigateFailed}` instead of `helloTimeout`. `FakeTransport` now has `DelayMethod` and `ReplyDelay` (200 ms of real time). The target test and its sibling set `DelayMethod = "Page.navigate"` and wait for the host entry `pageNavigated` before the clock move; the sibling also asserts the `cdpLost` reason `helloTimeout`.
+
+**Files changed.**
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: `DelayMethod`, `ReplyDelay`, a delayed `Push` branch in `SendAsync`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`: the two tests as above.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: new `DW-NEW-backlog-44-1` (four `DocumentReload` tests); an `Update` line on DW-520 (status stays `open`).
+- This plan.
+
+**Review.** Thorough, 4 lenses, 20 findings: 2 patches applied (low), 1 deferred group (`DW-NEW-backlog-44-1`, medium, in the plan `deferred` list and in `deferred-work.md`), 16 rejected with their reasons in `## Review Triage Log`. Follow-up review recommended: `false` (no `high` patched, no `medium` patched).
+
+**Verification (ALDER).**
+- `dotnet build tests/MediaStation.Core.Tests`: exit 0 (before and after the change).
+- Baseline, unchanged code: 20/20 green local, 20/20 green under CPU load.
+- Old-logic proof (BUG-02): exit 2, `Expected: helloTimeout`, `Actual: navigateFailed`.
+- After the change: target 20/20 local and 20/20 under load; sibling 20/20 local.
+- `dotnet test --filter "Category!=Desktop"`: exit 0, 6441 passed, 0 failed, 0 skipped (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-44-dev-test-1.log`). No red test.
+- Gate self-tests, both editions: `SELFTEST PASS (55 cases)`.
+- `git diff --stat 3a52969e3f40ae99ac98534a05006a9ba992ea06 -- src`: empty (BUG-03).
+- Live checks: not-applicable, `live checks off`.
+
+**Residual risks.** The gate `tools/run-gates.ps1 -Ref backlog-44` did not run (task 9 stays `[ ]`); DW-520 closes (task 10 stays `[ ]`) after `GATE PASS`. The race did not show in 40 baseline runs, so the proof of the fix is the BUG-02 run and the code reading, not a before/after change of a failure rate. Four `DocumentReload` tests keep the same race until `DW-NEW-backlog-44-1` is built.
