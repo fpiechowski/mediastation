@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-154"
 remote: "nimbalyst://MED-154"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników mają `run`, które je wybiera
