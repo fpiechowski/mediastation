@@ -103,6 +103,34 @@ Dev 7.3 (`bmad-build-auto`, trasa `full`, Dev in place), ran on ALDER (B760 Pro 
 
 ## Review Triage Log
 
+### 2026-12-22 — Review pass
+- verdicts: 22 findings — high 0, medium 5, low 14, false 3, maybe-false 0
+- findings (lenses in the order blind-hunter, edge-case-hunter, verification-gap, intent-alignment; the lens `verification-gap` reported 1 gap finding and 2 other findings):
+  - `[medium]` `[patch]` blind: the source test of `netflix-probe-common.mjs` cannot fail, because `/waitForPageTarget\(/` matches the definition — real (`assert.match(source, /waitForPageTarget\(/)` on the whole file). Patched: the call is looked for as `await waitForPageTarget(` in the body of `startSession` only (commit `e4957791cffb8e0555f2c3042cb5409189841abf`).
+  - `[low]` `[reject]` blind: nothing tests the `spawnError` precedence in `startSession` — `startSession` starts a real Edge on a copy of the Netflix profile (live checks off); a test needs an injected `spawn`, which is more than a direct correction. The code keeps the order of the old code (`spawnError` first, then `no page target`); the plan decided a test on the source text.
+  - `[low]` `[reject]` blind: `waitForPageTarget` retries on any error, `fetch` has no `reply.ok` check and no timeout — the old loop swallowed every error too (`.then(…, () => null)`) and had no timeout; the plan keeps the wait loop as it was (Boundaries, 120 tries, 500 ms).
+  - `[low]` `[reject]` blind: `netflix-dump-screens.mjs` does not stop early on a start error of Edge — the old script did not either (no `error` listener; 120 tries); the ticket leaves the rest of the script unchanged.
+  - `[false]` `[reject]` blind: the error text changed and a caller may match the old one — `grep -rn "no page target"` over `tools`, `web` and the code finds no matcher of the old text outside the tests of this change; `osk-overlay-probe/run.mjs:780` has its own text and its own client.
+  - `[low]` `[reject]` blind: the DW-468 entry is half updated (`location`, `reason` say eight places) — the plan prescribes exactly the owner change and one Update line; the Update line names what migrated and what stays; the entry stays `open` for the checks.
+  - `[low]` `[reject]` blind: the Update line holds a commit SHA and the number 17 — the plan asks for the SHA of the code commit; the SHA is the commit that holds the code and does not change on a merge of the branch (no squash in the Epic Lead flow); the number is the count at 2026-12-22.
+  - `[low]` `[reject]` blind: mixed API (`null`, target, throw), `tries: 0` gives `no try`, sleep before the first try — the sleep first is the order of the old loop; `tries` below 1 is not reachable from the two callers.
+  - `[medium]` `[patch]` edge: same root as the first blind finding (call assertion satisfied by the definition) — patched with it (commit `e4957791`).
+  - `[medium]` `[patch]` edge: `OWN_PAGE_FILTER` matches only the literal `.type === 'page'` — real (a destructured, bracketed, `!==` or `startsWith('devtools://')` filter passes). Patched: the pattern covers `type === 'page'`, `type !== 'page'`, `['type']` and `startsWith('devtools:` / `startsWith('edge:` (commit `e4957791`).
+  - `[low]` `[patch]` edge: a table that is JSON but has no `cases` array makes `for…of undefined` throw at the load of the file — real but small. Patched: `Array.isArray(cases) ? cases : []`; the first test of the section stays red for it.
+  - `[low]` `[patch]` edge: the comment says the reason is the message of `selectPageTarget`, but it can be the error of the fetch — real (the comment was wrong). Patched: the comment now says the reason is the message of the last failed try.
+  - `[low]` `[reject]` edge: the default `fetchList` has no timeout, so a stalled request blocks the wait — the old loop had the same property; the plan keeps the loop.
+  - `[low]` `[reject]` edge: a chosen target with no `webSocketDebuggerUrl` is not retried — the old filter picked such a target too; `selectPageTarget` is the rule and is not changed here.
+  - `[low]` `[reject]` edge: `netflix-dump-screens.mjs` passes no `stopped` — duplicate of the third blind finding.
+  - `[medium]` `[patch]` gap: the adoption of `waitForPageTarget` by `startSession` is checked by a source assertion that its own definition satisfies — same root as the first blind finding; patched with it. A behavioural test of `startSession` (injected `spawn` and `fetch`) is not added: it needs a change of `startSession`'s signature and a fake Edge, and the live checks are off.
+  - `[low]` `[reject]` gap (other): `tools/osk-overlay-probe/run.mjs:323` keeps the old filter — the ticket's Never list excludes it (own CDP client, DW-213, DW-225) and the DW-468 Update names it.
+  - `[false]` `[reject]` gap (other): the Update line must name the right commit — checked: `7eaadb82392665873e011a96c61aa57cc2a632f6` is the commit that holds the code of the two probe files; later commits change only the tests and one comment.
+  - `[low]` `[reject]` intent: the table tests exercise the helper, not the two call sites — the call sites need an Edge on a copy of the profile (live checks off) or run at the top level of the script; the plan decided one shared function with a table test plus a source test of each place (Design Notes).
+  - `[medium]` `[patch]` intent: the negative case is caught only for the literal spelling of the old filter — same root as the second edge finding; patched with it.
+  - `[false]` `[reject]` intent: a third site (`waitForPageTarget`) and a retry on a refusal of `selectPageTarget` are a change of the failure semantics — the matrix rows R6-b and R6-c ask for exactly that (the wait goes on until the last try; the error after the last try starts with `no page target`).
+  - `[low]` `[reject]` intent: the grep of verify (3) and `osk-overlay-probe/run.mjs:323` — duplicate of the gap lens' other finding.
+- routes: patch 2 medium entries (call assertion; filter spellings) and 2 low entries; no `intent_gap`, no `bad_plan`, no `defer`.
+- after the patch: `node --test tools/netflix-probe-common.test.mjs` exit 0, 89 tests (log `%TEMP%\mediastation-briefs\7.3-dev-test-3.log`); the three negative cases run again on the patched tests: (i) and (ii) red with the source test of their place only, (iii) red with the 13 table rows, the no-address test and the source test of `netflix-probe-common.mjs`; `git status --short -- tools` empty after each.
+
 ## Design Notes
 
 - Jedna wspólna funkcja zamiast dwóch kopii pętli (decyzja 2026-12-22 (auto), Plan 7.3). Obie pętle są dziś kopiami (120 prób, 500 ms, `/json/list`). Funkcja w `netflix-probe-common.mjs` daje jedno miejsce do testu na tabeli; `netflix-dump-screens.mjs` już importuje z tego modułu. Nie przenosić całego startu Edge z `netflix-dump-screens.mjs` do `startSession`: to większa zmiana i wpis 7.5 buduje nowe narzędzie na `openServiceProfile`.
