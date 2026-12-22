@@ -14,6 +14,7 @@
     `run` is not empty for live-only and gap, and for `<check>#<step>` and `desktop:<check>#<case>` (ticket 3.21) it starts with tools/<check>.ps1.
     `run` is a string or a non-empty list of strings (ticket 6.4, AD-22): each element is a string that is not empty, with no duplicate, and has the form of a single `run` (the prefix rule holds for each element).
     The run of an item `check-osk-netflix#<step>` (ticket 6.5, AD-22, DW-449) must select the scenario of its step: each call (the text, or each element of a list) is equal (ordinal, not a prefix) to the call of that scenario (the table at the top of this script).
+    The run of an item `<check>#<step>` must also select its step (backlog-41, AD-22 "A step of a mode that does not run", DW-505): the table `$switchStepRules` at the top of this script says which switch of a check adds a step (the call must have it), takes a step away (the call must not have it) or lists the parts to run (the list must name the step). Each call (the text, or each element of a list) that has passed the rule of the prefix is read for it, unless the item has `needsPerson: true`. A switch is matched by the prefix of its name, with no regard to the case, as PowerShell binds it (the guard does not check that the prefix is unique: PowerShell stops on an ambiguous one), and only by its name, not by its value; it also does not prefer the exact name of another parameter and does not read a value bound by position (a simplification of the binding of PowerShell). The names of a list compare in the ordinal way, except for a rule with IgnoreCase (-Phases: the check lower-cases them). A self-test case reads the table itself (each switch is a parameter of its check, each step has an item in the map). The texts of the lines are in tools/coverage-map.schema.md, field `run`.
     Rules of the steps (AST, no run): the name of each tools/check-*.ps1 is check-[a-z0-9-]+.ps1; each such file that assigns `$Steps` does it once, at the top
     level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
     step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
@@ -112,6 +113,30 @@ $oskMoonlightCall = 'tools/check-osk-netflix.ps1 -Target foreground -ForegroundA
 # Ticket 6.7 (AD-22, DW-453): the checks that read the `excluded` fields of the map themselves at their start (Get-MapExclusions of tools/check-netflix-dpad/verdict.ps1) take `excluded` only on
 # a numbered step (`^[0-9]+\z`): the verdict of the check assigns a sub-step such as `13e` to its numbered step. This table repeats that rule; change it and Get-MapExclusions in one commit.
 $checksThatReadExcluded = @('check-netflix-dpad')
+# Backlog-41 (AD-22, "A step of a mode that does not run", DW-505): the run of an item <check>#<step> must select its step, else the run script gives the item `fail not-selected`, a mistake of the map. A switch of a check
+# adds a step (kind needs: without the switch the step is NOT-APPLICABLE not-selected), takes steps away (kind forbids: with the switch they are not-selected), or lists the parts to run (kind lists: a step whose name is not
+# in the list is not-selected). This table repeats those rules of the checks (the map test imports no check); when a switch of a check changes, change this table and the map in one commit.
+# The run script (tools/live-run/plan.ps1) takes only constant arguments, so a value of a list in the map is one name; the guard reads a comma list too (a run that has one is `bad-run` there, and the guard does not judge it).
+# Switch is the full name of the parameter. Steps are the steps of the check that the rule covers. Names (kind lists) is the name of each step in the value of the list, at the same position as in Steps.
+$switchStepRules = @(
+    # tools/check-netflix-dpad.ps1: the step 15 runs only with -EpisodePrompts (tools/check-netflix-dpad/verdict.ps1).
+    [pscustomobject]@{ Check = 'check-netflix-dpad'; Switch = 'EpisodePrompts'; Kind = 'needs'; Steps = @('15'); Names = @() }
+    # tools/check-home-s10.ps1: -SkipShellTopPass takes s10-shell-top away; -Restore is the mode of the restore-* steps and takes the s10-* steps away; -Targets lists the targets of the other steps.
+    [pscustomobject]@{ Check = 'check-home-s10'; Switch = 'SkipShellTopPass'; Kind = 'forbids'; Steps = @('s10-shell-top'); Names = @() }
+    [pscustomobject]@{ Check = 'check-home-s10'; Switch = 'Restore'; Kind = 'needs'; Steps = @('restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop'); Names = @() }
+    [pscustomobject]@{ Check = 'check-home-s10'; Switch = 'Restore'; Kind = 'forbids'; Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top'); Names = @() }
+    [pscustomobject]@{ Check = 'check-home-s10'; Switch = 'Targets'; Kind = 'lists'; Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 'restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop'); Names = @('shell-hung', 'edge', 'moonlight', 'desktop', 'edge', 'chrome', 'moonlight', 'desktop') }
+    # tools/check-browserhost-e2e.ps1: -Phases lists the phases to run (the steps that are phases). The check lower-cases the names it reads, so the guard compares them with no regard to the case (IgnoreCase).
+    [pscustomobject]@{ Check = 'check-browserhost-e2e'; Switch = 'Phases'; Kind = 'lists'; Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart'); Names = @('tracer', 'reconnect', 'errors', 'adopt', 'restart'); IgnoreCase = $true }
+    # tools/check-audio-tiles.ps1: a stand-in takes the parts of its side away; -CrashRecovery is the mode of K, D and T and takes the other parts away.
+    [pscustomobject]@{ Check = 'check-audio-tiles'; Switch = 'NetflixStandIn'; Kind = 'forbids'; Steps = @('start', 'home', 'moonlight', 'web', 'end'); Names = @() }
+    [pscustomobject]@{ Check = 'check-audio-tiles'; Switch = 'MoonlightStandIn'; Kind = 'forbids'; Steps = @('home', 'moonlight', 'web', 'end'); Names = @() }
+    [pscustomobject]@{ Check = 'check-audio-tiles'; Switch = 'CrashRecovery'; Kind = 'needs'; Steps = @('K', 'D', 'T'); Names = @() }
+    [pscustomobject]@{ Check = 'check-audio-tiles'; Switch = 'CrashRecovery'; Kind = 'forbids'; Steps = @('start', 'home', 'moonlight', 'web', 'end'); Names = @() }
+    # tools/check-supervise.ps1: the steps 12 and 14 are not-selected without -Netflix; tools/check-update.ps1: the step G is not-selected without -GitHub. The map has these switches today; the rows keep them.
+    [pscustomobject]@{ Check = 'check-supervise'; Switch = 'Netflix'; Kind = 'needs'; Steps = @('12', '14'); Names = @() }
+    [pscustomobject]@{ Check = 'check-update'; Switch = 'GitHub'; Kind = 'needs'; Steps = @('G'); Names = @() }
+)
 $desktopItemPattern = '^desktop:\S+\z'
 # Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) are not classes: the bijection of the classes skips them. Ticket 3.21: they have a bijection of their own with
 # $desktopCases of the check ($desktopCasePattern: group 1 is the check, group 2 the case).
@@ -150,6 +175,80 @@ function Get-OskScenarioCall {
     if ($Step -cmatch '^F') { return $oskForegroundCall }
     if ($Step -cmatch '^M') { return $oskMoonlightCall }
     return $oskWebCall
+}
+
+function Get-SwitchRunProblem {
+    # Backlog-41: '' when the call selects the step, else the text after `run does not select the step: ` (the first rule of the table that the call breaks). The caller has checked that the call starts with tools/<check>.ps1.
+    param([string]$Check, [string]$Step, [string]$Call)
+    $rest = $Call.Substring(('tools/' + $Check + '.ps1').Length)
+    $tokens = @($rest -split '\s+' | Where-Object { $_ -ne '' })
+    foreach ($rule in $switchStepRules) {
+        if ($rule.Check -cne $Check) { continue }
+        $index = [System.Array]::IndexOf([string[]]$rule.Steps, $Step)
+        if ($index -lt 0) { continue }
+        # The token of the switch: -<name> or -<name>:<value>, where <name> is not empty and the full name of the switch starts with it (PowerShell binds the prefix of a parameter, with no regard to the case).
+        $at = -1
+        for ($i = 0; $i -lt $tokens.Count; $i++) {
+            if (-not $tokens[$i].StartsWith('-', [System.StringComparison]::Ordinal)) { continue }
+            $name = $tokens[$i].Substring(1)
+            $colon = $name.IndexOf(':')
+            if ($colon -ge 0) { $name = $name.Substring(0, $colon) }
+            if ($name -ne '' -and $rule.Switch.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase)) { $at = $i; break }
+        }
+        if ($rule.Kind -ceq 'needs') {
+            if ($at -lt 0) { return ('the call has no -' + $rule.Switch) }
+        }
+        elseif ($rule.Kind -ceq 'forbids') {
+            if ($at -ge 0) { return ('the call has -' + $rule.Switch) }
+        }
+        elseif ($at -ge 0) {
+            # kind lists: the value is the text after the colon, then the next tokens up to the next switch; the names are split at the comma and compared in the ordinal way (with no regard to the case for a rule with IgnoreCase).
+            $value = ''
+            $colon = $tokens[$at].IndexOf(':')
+            if ($colon -ge 0) { $value = $tokens[$at].Substring($colon + 1) }
+            for ($i = $at + 1; $i -lt $tokens.Count -and -not $tokens[$i].StartsWith('-', [System.StringComparison]::Ordinal); $i++) { $value += ' ' + $tokens[$i] }
+            $names = @($value -split ',' | ForEach-Object { $_.Trim().Trim('''', '"') } | Where-Object { $_ -ne '' })
+            $named = if ($rule.PSObject.Properties['IgnoreCase'] -and $rule.IgnoreCase) { $names -contains $rule.Names[$index] } else { $names -ccontains $rule.Names[$index] }
+            if (-not $named) { return ('-' + $rule.Switch + ' of the call does not name ' + $rule.Names[$index]) }
+        }
+    }
+    return ''
+}
+
+function Get-SwitchRuleTableProblems {
+    # Backlog-41: the problems of a table of switch rules, as texts: a kind that is not needs, forbids or lists; a Switch that is not a parameter of its check (AST of tools/<check>.ps1 in $ToolsDir); a step that has no item
+    # <check>#<step> in the map; a step that the rule names twice; a number of names that is not the number of steps for a lists rule (and none for another kind). A typo in the table would switch the guard off for a step with no line.
+    param($Rules, $Map, [string]$ToolsDir)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($item in @($Map.items)) { [void]$ids.Add([string]$item.id) }
+    $parameters = @{}
+    foreach ($rule in $Rules) {
+        $label = '{0} -{1} ({2})' -f $rule.Check, $rule.Switch, $rule.Kind
+        if (@('needs', 'forbids', 'lists') -cnotcontains $rule.Kind) { $lines.Add(('rule {0}: the kind is not needs, forbids or lists' -f $label)) }
+        if (-not $parameters.ContainsKey($rule.Check)) {
+            $names = @()
+            $checkFile = Join-Path $ToolsDir ($rule.Check + '.ps1')
+            # A missing or broken check file has its own line (one cause, one line), not the line of a missing parameter.
+            if (-not (Test-Path -LiteralPath $checkFile -PathType Leaf)) { $names = $null; $lines.Add(('rule {0}: tools/{1}.ps1 does not exist' -f $label, $rule.Check)) }
+            else {
+                $parseErrors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($checkFile, [ref]$null, [ref]$parseErrors)
+                if (@($parseErrors).Count -gt 0) { $names = $null; $lines.Add(('rule {0}: tools/{1}.ps1 has a syntax error: {2}' -f $label, $rule.Check, @($parseErrors)[0].Message)) }
+                elseif ($null -ne $ast.ParamBlock) { $names = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) }
+            }
+            $parameters[$rule.Check] = $names
+        }
+        if ($null -ne $parameters[$rule.Check] -and @($parameters[$rule.Check]) -cnotcontains $rule.Switch) { $lines.Add(('rule {0}: the check has no parameter {1}' -f $label, $rule.Switch)) }
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($step in @($rule.Steps)) {
+            if (-not $seen.Add([string]$step)) { $lines.Add(('rule {0}: the step {1} is named twice' -f $label, $step)) }
+            if (-not $ids.Contains($rule.Check + '#' + $step)) { $lines.Add(('rule {0}: the map has no item {1}#{2}' -f $label, $rule.Check, $step)) }
+        }
+        $wanted = if ($rule.Kind -ceq 'lists') { @($rule.Steps).Count } else { 0 }
+        if (@($rule.Names).Count -ne $wanted) { $lines.Add(('rule {0}: it has {1} names, wants {2}' -f $label, @($rule.Names).Count, $wanted)) }
+    }
+    return $lines.ToArray()
 }
 
 function Get-ItemProblems {
@@ -1084,18 +1183,28 @@ function Get-CoverageMapReport {
         }
         # The run of an item <check>#<step> and of an item desktop:<check>#<case> (ticket 3.21) starts with tools/<check>.ps1.
         $runCheck = $null
+        $switchStep = ''
         $oskCall = ''
         if ($idOk -and $id -cmatch $checkItemPattern) {
             $runCheck = $Matches[1]
+            # Backlog-41: the step of the item for the rule of the switches, read before the next -cmatch too.
+            $switchStep = $Matches[2]
             # Ticket 6.5: keep the call of the scenario before the next -cmatch (it overwrites $Matches).
             if ($runCheck -ceq $oskCheckName) { $oskCall = Get-OskScenarioCall -Step $Matches[2] }
         }
         elseif ($idOk -and $id -cmatch $desktopCasePattern) { $runCheck = $Matches[1] }
+        # Backlog-41: an item with needsPerson true is outside the rule of the switches (the run script gives it needs-person, not not-selected).
+        $switchGuard = $switchStep -ne '' -and -not ($item.PSObject.Properties['needsPerson'] -and $item.needsPerson -is [bool] -and $item.needsPerson)
         if ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [string] -and $item.run -ne '') {
             $expected = 'tools/' + $runCheck + '.ps1'
             if (-not ($item.run -ceq $expected -or $item.run.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run must start with {1}' -f $id, $expected)) }
             # Ticket 6.5: one cause, one line: the scenario rule only for a call that has passed the rule of the prefix.
             elseif ($oskCall -ne '' -and $item.run -cne $oskCall) { $problems.Add(('FAIL {0}: run must select the scenario of the step: {1}' -f $id, $oskCall)) }
+            # Backlog-41: the same one-cause rule for the switches of the step (the call has passed the rule of the prefix).
+            elseif ($switchGuard) {
+                $switchProblem = Get-SwitchRunProblem -Check $runCheck -Step $switchStep -Call $item.run
+                if ($switchProblem -ne '') { $problems.Add(('FAIL {0}: run does not select the step: {1}' -f $id, $switchProblem)) }
+            }
         }
         elseif ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [System.Array]) {
             # Ticket 6.4: the same rule for each element that is a string that is not empty (the other elements have their line from Get-ItemProblems). The number counts from 1.
@@ -1107,6 +1216,11 @@ function Get-CoverageMapReport {
                 if (-not ($call -ceq $expected -or $call.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run element {1} must start with {2}' -f $id, $callPosition, $expected)) }
                 # Ticket 6.5: the same scenario rule for each element that has passed the rule of the prefix.
                 elseif ($oskCall -ne '' -and $call -cne $oskCall) { $problems.Add(('FAIL {0}: run element {1} must select the scenario of the step: {2}' -f $id, $callPosition, $oskCall)) }
+                # Backlog-41: the same rule of the switches for each element that has passed the rule of the prefix.
+                elseif ($switchGuard) {
+                    $switchProblem = Get-SwitchRunProblem -Check $runCheck -Step $switchStep -Call $call
+                    if ($switchProblem -ne '') { $problems.Add(('FAIL {0}: run element {1} does not select the step: {2}' -f $id, $callPosition, $switchProblem)) }
+                }
             }
         }
         $itemStatus = if ($item.PSObject.Properties['status']) { $item.status } else { $null }
@@ -1454,6 +1568,53 @@ function Invoke-SelfTest {
         @{ Name = 'osk-run-list-two-scenarios'; Text = 'run element 2 must select the scenario of the step: tools/check-osk-netflix.ps1 -Target foreground'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = @('tools/check-osk-netflix.ps1 -Target foreground', 'tools/check-osk-netflix.ps1 -Target web') }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
         @{ Name = 'osk-run-list-other-check'; Text = 'run element 2 must start with tools/check-osk-netflix.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = @('tools/check-osk-netflix.ps1 -Target foreground', 'tools/check-log-append.ps1') }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
         @{ Name = 'osk-run-other-check'; Text = 'run must start with tools/check-osk-netflix.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
+        # Backlog-41 (AD-22, DW-505): the run of an item <check>#<step> selects its step (the table $switchStepRules). The calls are written in full on purpose: they do not use the table.
+        @{ Name = 'switch-dpad-15-without-episodeprompts'; Text = 'run does not select the step: the call has no -EpisodePrompts'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = 'tools/check-netflix-dpad.ps1' }; Code = 1; Fail = @('check-netflix-dpad#15'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-dpad-15-with-episodeprompts-and-value'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = 'tools/check-netflix-dpad.ps1 -EpisodePrompts -IntroEpisodeId 1' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-dpad-15-needs-person'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-netflix-dpad#15'; $item.run = 'tools/check-netflix-dpad.ps1'; $item | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-dpad-15-prefix-and-case'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = 'tools/check-netflix-dpad.ps1 -episodeprompts' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-dpad-15-other-switch'; Text = 'run does not select the step: the call has no -EpisodePrompts'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = 'tools/check-netflix-dpad.ps1 -EpisodePrompt2' }; Code = 1; Fail = @('check-netflix-dpad#15'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-list-second-call'; Text = 'run element 2 does not select the step: the call has no -EpisodePrompts'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = @('tools/check-netflix-dpad.ps1 -EpisodePrompts', 'tools/check-netflix-dpad.ps1') }; Code = 1; Fail = @('check-netflix-dpad#15'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-list-both-calls-select'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = @('tools/check-netflix-dpad.ps1 -EpisodePrompts', 'tools/check-netflix-dpad.ps1 -EpisodePrompts -Manual') }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-list-forbids-element'; Text = 'run element 2 does not select the step: the call has -SkipShellTopPass'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-top').run = @('tools/check-home-s10.ps1 -InjectHome', 'tools/check-home-s10.ps1 -InjectHome -SkipShellTopPass') }; Code = 1; Fail = @('check-home-s10#s10-shell-top'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-list-lists-element'; Text = 'run element 2 does not select the step: -Phases of the call does not name tracer'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-browserhost-e2e#tracer').run = @('tools/check-browserhost-e2e.ps1', 'tools/check-browserhost-e2e.ps1 -Phases reconnect') }; Code = 1; Fail = @('check-browserhost-e2e#tracer'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-list-needs-person'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-netflix-dpad#15'; $item.run = @('tools/check-netflix-dpad.ps1', 'tools/check-netflix-dpad.ps1 -Manual'); $item | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-s10-first-rule-wins'; Text = 'run does not select the step: the call has -SkipShellTopPass'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-top').run = 'tools/check-home-s10.ps1 -InjectHome -Restore -SkipShellTop' }; Code = 1; Fail = @('check-home-s10#s10-shell-top'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-run-other-check-one-line'; Text = 'run must start with tools/check-netflix-dpad.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#15').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-netflix-dpad#15'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-s10-shell-top-skip-prefix'; Text = 'run does not select the step: the call has -SkipShellTopPass'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-top').run = 'tools/check-home-s10.ps1 -InjectHome -SkipShellTop' }; Code = 1; Fail = @('check-home-s10#s10-shell-top'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-s10-targets-missing-name'; Text = 'run does not select the step: -Targets of the call does not name shell-hung'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-hung').run = 'tools/check-home-s10.ps1 -InjectHome -Targets edge' }; Code = 1; Fail = @('check-home-s10#s10-shell-hung'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-s10-targets-named'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-hung').run = 'tools/check-home-s10.ps1 -InjectHome -Targets shell-hung'; (& $itemOf $m 'check-home-s10#restore-edge').run = 'tools/check-home-s10.ps1 -Restore -Targets:edge'; (& $itemOf $m 'check-home-s10#restore-chrome').run = 'tools/check-home-s10.ps1 -Restore -Targets chrome' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # The run script calls a list value `bad-run` (it takes constant arguments only); the guard reads a comma list all the same and does not judge the form.
+        @{ Name = 'switch-s10-targets-list-is-read'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#restore-edge').run = 'tools/check-home-s10.ps1 -Restore -Targets:shell-hung,edge'; (& $itemOf $m 'check-home-s10#restore-chrome').run = 'tools/check-home-s10.ps1 -Restore -Targets edge, chrome' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-s10-targets-case-differs'; Text = 'run does not select the step: -Targets of the call does not name shell-hung'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-hung').run = 'tools/check-home-s10.ps1 -InjectHome -Targets Shell-Hung' }; Code = 1; Fail = @('check-home-s10#s10-shell-hung'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-s10-restore-missing'; Text = 'run does not select the step: the call has no -Restore'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#restore-edge').run = 'tools/check-home-s10.ps1' }; Code = 1; Fail = @('check-home-s10#restore-edge'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-s10-restore-on-s10-step'; Text = 'run does not select the step: the call has -Restore'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-home-s10#s10-shell-hung').run = 'tools/check-home-s10.ps1 -InjectHome -Restore' }; Code = 1; Fail = @('check-home-s10#s10-shell-hung'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-browserhost-phases-missing-name'; Text = 'run does not select the step: -Phases of the call does not name tracer'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-browserhost-e2e#tracer').run = 'tools/check-browserhost-e2e.ps1 -Phases reconnect' }; Code = 1; Fail = @('check-browserhost-e2e#tracer'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-browserhost-phases-named'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-browserhost-e2e#tracer').run = 'tools/check-browserhost-e2e.ps1 -Phases tracer,errors'; (& $itemOf $m 'check-browserhost-e2e#errors').run = 'tools/check-browserhost-e2e.ps1 -Phases tracer,errors' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # The check lower-cases the phases it reads (IgnoreCase); -Targets of check-home-s10 compares in the ordinal way (switch-s10-targets-case-differs).
+        @{ Name = 'switch-browserhost-phases-case-ignored'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-browserhost-e2e#tracer').run = 'tools/check-browserhost-e2e.ps1 -Phases Tracer' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-browserhost-steps-without-phase-name'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-browserhost-e2e#requirements').run = 'tools/check-browserhost-e2e.ps1 -Phases tracer'; (& $itemOf $m 'check-browserhost-e2e#isolation').run = 'tools/check-browserhost-e2e.ps1 -Phases tracer' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-audio-tiles-netflix-stand-in'; Text = 'run does not select the step: the call has -NetflixStandIn'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-audio-tiles#start').run = 'tools/check-audio-tiles.ps1 -NetflixStandIn' }; Code = 1; Fail = @('check-audio-tiles#start'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-audio-tiles-moonlight-stand-in'; Text = 'run does not select the step: the call has -MoonlightStandIn'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-audio-tiles#web').run = 'tools/check-audio-tiles.ps1 -MoonlightStandIn' }; Code = 1; Fail = @('check-audio-tiles#web'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-audio-tiles-moonlight-stand-in-keeps-start'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-audio-tiles#start').run = 'tools/check-audio-tiles.ps1 -MoonlightStandIn' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'switch-audio-tiles-crash-missing'; Text = 'run does not select the step: the call has no -CrashRecovery'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-audio-tiles#K').run = 'tools/check-audio-tiles.ps1' }; Code = 1; Fail = @('check-audio-tiles#K'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-audio-tiles-crash-on-web'; Text = 'run does not select the step: the call has -CrashRecovery'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-audio-tiles#web').run = 'tools/check-audio-tiles.ps1 -CrashRecovery' }; Code = 1; Fail = @('check-audio-tiles#web'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-supervise-without-netflix'; Text = 'run does not select the step: the call has no -Netflix'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-supervise#12').run = 'tools/check-supervise.ps1' }; Code = 1; Fail = @('check-supervise#12'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-update-without-github'; Text = 'run does not select the step: the call has no -GitHub'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-update#G').run = 'tools/check-update.ps1' }; Code = 1; Fail = @('check-update#G'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'switch-rule-table'; Kind = 'inline'; Run = { Get-SwitchRuleTableProblems -Rules $switchStepRules -Map ([System.IO.File]::ReadAllText($realMap) | ConvertFrom-Json) -ToolsDir $realTools } }
+        @{ Name = 'switch-rule-table-typo-is-red'; Kind = 'inline'; Run = {
+                $typos = @(
+                    [pscustomobject]@{ Check = 'check-home-s10'; Switch = 'Restor'; Kind = 'forbids'; Steps = @('s10-destkop'); Names = @() }
+                    [pscustomobject]@{ Check = 'check-browserhost-e2e'; Switch = 'Phases'; Kind = 'lists'; Steps = @('tracer', 'errors'); Names = @('tracer') }
+                    [pscustomobject]@{ Check = 'check-audio-tiles'; Switch = 'CrashRecovery'; Kind = 'needs'; Steps = @('K', 'K'); Names = @('x') }
+                    [pscustomobject]@{ Check = 'check-update'; Switch = 'GitHub'; Kind = 'sometimes'; Steps = @('G'); Names = @() }
+                    [pscustomobject]@{ Check = 'check-missing-file'; Switch = 'Any'; Kind = 'needs'; Steps = @(); Names = @() }
+                )
+                $got = @(Get-SwitchRuleTableProblems -Rules $typos -Map ([System.IO.File]::ReadAllText($realMap) | ConvertFrom-Json) -ToolsDir $realTools)
+                foreach ($want in 'the check has no parameter Restor', 'the map has no item check-home-s10#s10-destkop', 'it has 1 names, wants 2', 'the step K is named twice', 'it has 1 names, wants 0', 'the kind is not needs, forbids or lists', 'tools/check-missing-file.ps1 does not exist') {
+                    if (@($got | Where-Object { $_.Contains($want) }).Count -eq 0) { "the table test does not see: $want" }
+                }
+            } }
         @{ Name = 'tools-folder-missing'; Text = 'does not exist'; Kind = 'fixture'; Checks = @{}; MissingTools = $true; MapText = '{"schemaVersion":1,"items":[]}'; Code = 1; Fail = @('map') }
         @{ Name = 'steps-empty'; Text = '$Steps is empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @()' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
