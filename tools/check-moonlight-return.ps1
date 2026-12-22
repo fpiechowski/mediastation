@@ -100,11 +100,8 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 $Steps = @('start', 'home', 'ok', 'back', 'log', 'end')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS or FAIL), the steps that began, and the steps that had
-# at least one problem (a cycle step gets its result after the last cycle).
+# at least one problem (a cycle step gets its result after the last cycle). All but the ledger are in the step record ($stepRecord).
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $StreamClass = 'SDL_app'
 $StandInHost = 'mediastation-standin.invalid'
@@ -656,20 +653,12 @@ public static uint SendKey(ushort vk, bool extended, bool up)
 
 $native = [MoonlightReturn.Native]
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$stepResults = $stepRecord.Results
+$stepsBegun = $stepRecord.Begun
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { if (-not [string]::IsNullOrEmpty($message)) { Problem $message } } }
-
-# AD-22: a step fails when the list of problems grew since the step began (-Since is the count then). A cycle step runs in every cycle, so Update-StepFailure
-# marks it and Save-StepResult writes its result once, after the last cycle: FAIL when one cycle had a problem, else PASS.
-function Update-StepFailure {
-    param([string]$Id, [int]$Since)
-    if ($problems.Count -gt $Since) { [void]$stepsFailed.Add($Id) }
-}
-function Save-StepResult {
-    param([string]$Id)
-    $stepResults[$Id] = if ($stepsFailed.Contains($Id)) { 'FAIL' } else { 'PASS' }
-}
 
 function Send-KeyPress {
     param([int]$VirtualKey, [bool]$Extended = $false)
@@ -845,7 +834,7 @@ $launchPid = 0
 $entries = @()
 $logsBefore = @(Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | ForEach-Object Name)
 try {
-    [void]$stepsBegun.Add('start')
+    Add-StepBegin -Id 'start'
     $startAt = $problems.Count
     if ($hadApps) { Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force }
     [void](New-Item -ItemType Directory -Path $configDir -Force)
@@ -899,14 +888,14 @@ try {
     if ($oneMonitor) { Note 'info: several monitors not applicable: 1 monitor; TV is in the UM760 acceptance' }
     if ($StandIn) { Note 'info: audio sessions not applicable until the end of the run: the stand-in window has no audio' }
     else { Note 'info: key arrival in the Moonlight client not applicable: the client does not log keys' }
-    Update-StepFailure -Id 'start' -Since $startAt
+    Add-StepFailure -Id 'start' -Since $startAt
     Save-StepResult -Id 'start'
 
     for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
         $label = "cycle $cycle"
 
         # Home.
-        [void]$stepsBegun.Add('home')
+        Add-StepBegin -Id 'home'
         $homeAt = $problems.Count
         $mark = Get-Mark -App $app
         $homeKeysBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count } else { -1 }
@@ -930,10 +919,10 @@ try {
         Add-Problems (Get-HomeUnlockProblems -Entries $homeEntries -Hwnd $hwndValue -Label $label)
         if ($cycle -eq 1) { Note ('{0}: shell shot {1}' -f $label, (Save-Shot -Handle $shell -Name 'cycle1-home' -Full)) }
         Add-Problems (Get-HomeCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -RootPid $rootPid -Iconic $iconic -Visible $visible -ShellTop $shellTop -Label $label)
-        Update-StepFailure -Id 'home' -Since $homeAt
+        Add-StepFailure -Id 'home' -Since $homeAt
 
         # OK on the Background tile: back to the same session, not a new stream.
-        [void]$stepsBegun.Add('ok')
+        Add-StepBegin -Id 'ok'
         $okAt = $problems.Count
         [void](Set-FrontWindowIfNeeded -Handle $shell -Label $label)
         Start-Sleep -Milliseconds 800
@@ -963,10 +952,10 @@ try {
             $shotB = Save-Shot -Handle $streamWindow -Name ('cycle{0}-b' -f $cycle)
             Note ('{0}: stream shots {1} / {2} ({3})' -f $label, $shotA, $shotB, $(if ($shotA -ne $shotB) { 'differ' } else { 'same' }))
         }
-        Update-StepFailure -Id 'ok' -Since $okAt
+        Add-StepFailure -Id 'ok' -Since $okAt
 
         # Back: one Escape, no Set-FrontWindow, so it goes to the stream window that is on top.
-        [void]$stepsBegun.Add('back')
+        Add-StepBegin -Id 'back'
         $backAt = $problems.Count
         $keysBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count } else { -1 }
         $mark = Get-Mark -App $app
@@ -986,7 +975,7 @@ try {
 
         Note ('{0}: Back -> logged={1} IsIconic={2} foreground=0x{3:X} standInKeys+{4}' -f $label, $backDone, $iconic, $foregroundHandle, $keyDelta)
         Add-Problems (Get-BackCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -Hwnd $hwndValue -ForegroundHwnd $foregroundHandle -Iconic $iconic -StandInKeyDelta $keyDelta -Label $label)
-        Update-StepFailure -Id 'back' -Since $backAt
+        Add-StepFailure -Id 'back' -Since $backAt
     }
     # A cycle step ends after the last cycle: a run that stopped in a cycle never gets here, so its three steps stay FAIL.
     Save-StepResult -Id 'home'
@@ -994,7 +983,7 @@ try {
     Save-StepResult -Id 'back'
 
     # The whole run, from the log.
-    [void]$stepsBegun.Add('log')
+    Add-StepBegin -Id 'log'
     $logAt = $problems.Count
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $attachedCount = @($entries | Where-Object { $_.msg -eq 'appWindowAttached' }).Count
@@ -1006,43 +995,55 @@ try {
     if ($StandIn) {
         Add-Problems (Get-StandInProblems -Events @(Read-StandInEvents -Path $standInEventsPath) -Cycles $Cycles -ExpectedArgs (Get-ExpectedArgs -StreamHost $MoonlightHost -App $MoonlightApp))
     }
-    Update-StepFailure -Id 'log' -Since $logAt
+    Add-StepFailure -Id 'log' -Since $logAt
     Save-StepResult -Id 'log'
 }
 catch {
     $problems.Add(('run aborted: {0}' -f $_.Exception.Message))
 }
 finally {
-    Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-    # The client flushes its log when it closes: ask the stream window to close (WM_CLOSE), then stop what is left, by the pid of `appLaunch` only.
-    if ($streamWindow -ne [IntPtr]::Zero -and $native::IsWindow($streamWindow)) { [void]$native::PostMessageW($streamWindow, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
-    if ($launchPid -gt 0) {
-        $client = Get-Process -Id $launchPid -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
-        if ($null -ne $client) {
-            [void]$client.WaitForExit(8000)
-            if (-not $client.HasExited) { Stop-Process -Id $launchPid -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+        },
+        {
+            # The client flushes its log when it closes: ask the stream window to close (WM_CLOSE), then stop what is left, by the pid of `appLaunch` only.
+            if ($streamWindow -ne [IntPtr]::Zero -and $native::IsWindow($streamWindow)) { [void]$native::PostMessageW($streamWindow, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+        },
+        {
+            if ($launchPid -gt 0) {
+                $client = Get-Process -Id $launchPid -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
+                if ($null -ne $client) {
+                    [void]$client.WaitForExit(8000)
+                    if (-not $client.HasExited) { Stop-Process -Id $launchPid -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        },
+        {
+            if ($null -ne $app) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                # The pid of appLaunch also when the window never attached.
+                foreach ($launched in @(Get-RunEntries -ProcessId $app.Id -Msg 'appLaunch')) {
+                    $left = Get-Process -Id ([int]$launched.data.pid) -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
+                    if ($null -ne $left) { Stop-Process -Id $left.Id -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        },
+        {
+            # The files of the product's configuration: the copy is put back, a file that did not exist is removed again.
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+            elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
+            elseif ($StandIn -and -not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force }
         }
-    }
-
-    if ($null -ne $app) {
-        [void]$app.CloseMainWindow()
-        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-        # The pid of appLaunch also when the window never attached.
-        foreach ($launched in @(Get-RunEntries -ProcessId $app.Id -Msg 'appLaunch')) {
-            $left = Get-Process -Id ([int]$launched.data.pid) -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
-            if ($null -ne $left) { Stop-Process -Id $left.Id -Force -ErrorAction SilentlyContinue }
-        }
-    }
-
-    # The files of the product's configuration: the copy is put back, a file that did not exist is removed again.
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force }
-    if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
-    elseif ($StandIn -and -not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force }
+    )
 }
 
 # The step `end` begins after `finally`, so it has a result also when the run stopped before it.
-[void]$stepsBegun.Add('end')
+Add-StepBegin -Id 'end'
 $endAt = $problems.Count
 Add-Problems (Get-RestoreProblems -Name 'apps.json' -Before $filesBefore.apps -After (Get-FileState -Path $appsPath))
 # settings.json is the product's own file in a real-client run, which the check never writes: only the stand-in run has to leave it as it was.
@@ -1077,7 +1078,7 @@ if ($rootPid -gt 0 -and $entries.Count -gt 0) {
     if ($audioReason.Length -gt 0) { Note "info: audio sessions not applicable: $audioReason" }
     else { Add-Problems (Get-AudioSessionProblems -Entries $entries -RootPid $rootPid) }
 }
-Update-StepFailure -Id 'end' -Since $endAt
+Add-StepFailure -Id 'end' -Since $endAt
 Save-StepResult -Id 'end'
 
 Write-RunSteps -Results $stepResults -Begun $stepsBegun -Ledger $stepLedger
