@@ -61,6 +61,9 @@
         runner-refusal-table, runner-refusal-table-mutation-is-red, runner-refusal-env-read, runner-refusal-lines, three runner-refusal-child-* cases (a live check
         as a child with no variable and no -Manual) and runner-refusal-child-with-owner-env; runner-gate-wiring (the AST rule: each live check calls Test-UnderRunner
         right after $Steps) and runner-gate-wiring-rule (copies of one check with one mutation each).
+      - early-exit-step-lines and early-exit-step-lines-rule (backlog-42, DW-451, AD-22): the AST rule that the early exits of check-netflix-dpad (each top-level exit 1) and check-browserhost-e2e and
+        check-native-tracer (one top-level trap) print their STEP FAIL lines through Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger, with no -Reason and no local copy of a STEP line; and
+        the copies of each check with one mutation each (the call removed, replaced by a loop, with -Reason, the trap removed, break replaced by continue).
       - Test-LockOwnerAlive with -StartSource, the seam of this self-test (DW-202): a source that gives no start time for a
         live pid is held ($true, AGENTS.md: an unknown start time is not a proof of reuse), a source with a start before
         the lock is held, one with a start after it is reused ($false), a dead pid is $false whatever the source says.
@@ -4268,6 +4271,100 @@ $runnerGateMutations = @(
 $runnerGateWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $runnerGateMutations -Rule { param($Ast) Get-RunnerGateProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
 Report -Name 'runner-gate-wiring-rule' -Ok ($runnerGateWrong.Count -eq 0) -Detail ('misjudged: ' + ($runnerGateWrong -join ' | '))
 
+# Ticket backlog-42 (DW-451, AD-22): a live check that stops early still prints one STEP FAIL line for each step, from the function of the module, never from a copy.
+# (E1) check-netflix-dpad.ps1: each `exit 1` of the top level (not in a function, a script block or the `if ($SelfTest)` block) has, before it in the same block, a call
+# `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` (no -Reason: the result is FAIL), and there are at least 3 such exits. (E2) check-browserhost-e2e.ps1 and check-native-tracer.ps1:
+# exactly one trap at the top level, whose body calls Write-UnfinishedSteps with exactly those arguments once and ends with `break` (the error and the exit code stay).
+# (E3) In all three, no `Write-Host 'STEP ...'` outside Invoke-SelfTest: a local copy of the rule.
+function Get-UnfinishedCallArgs {
+    param([System.Management.Automation.Language.CommandAst]$Call)
+    $given = New-Object System.Collections.Generic.List[string]
+    $elements = @($Call.CommandElements)
+    for ($k = 1; $k -lt $elements.Count; $k++) {
+        $element = $elements[$k]
+        if ($element -isnot [System.Management.Automation.Language.CommandParameterAst]) { $given.Add("positional $($element.Extent.Text)"); continue }
+        if ($null -ne $element.Argument) { $given.Add("$($element.ParameterName)=$($element.Argument.Extent.Text)") }
+        elseif ($k + 1 -lt $elements.Count) { $given.Add("$($element.ParameterName)=$($elements[$k + 1].Extent.Text)"); $k++ }
+        else { $given.Add("$($element.ParameterName)=") }
+    }
+    return (@($given | Sort-Object) -join ' ')
+}
+
+function Get-EarlyExitStepLineProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [ValidateSet('exits', 'trap')][string]$Kind)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $wantArgs = 'Ledger=$stepLedger Steps=$Steps'
+    $isCall = { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-UnfinishedSteps' }
+    if ($Kind -ceq 'exits') {
+        $counted = 0
+        foreach ($exit in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] -and $null -ne $n.Pipeline -and $n.Pipeline.Extent.Text -ceq '1' }, $true))) {
+            $skip = $false
+            for ($up = $exit.Parent; $null -ne $up; $up = $up.Parent) {
+                if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $up -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $skip = $true; break }
+                if ($up -is [System.Management.Automation.Language.IfStatementAst] -and @($up.Clauses | Where-Object { $_.Item1.Extent.Text -ceq '$SelfTest' }).Count -gt 0) { $skip = $true; break }
+            }
+            if ($skip) { continue }
+            $counted++
+            # The statement block that holds the exit, and the statement of it that holds the exit.
+            $inner = $exit
+            while ($null -ne $inner.Parent -and $inner.Parent -isnot [System.Management.Automation.Language.StatementBlockAst] -and $inner.Parent -isnot [System.Management.Automation.Language.NamedBlockAst]) { $inner = $inner.Parent }
+            $statements = @($inner.Parent.Statements)
+            $before = @($statements | Where-Object { $_.Extent.EndOffset -le $inner.Extent.StartOffset })
+            $calls = @($before | ForEach-Object { $_.FindAll($isCall, $true) })
+            if ($calls.Count -ne 1) { $problems.Add("${Label}: E1 the exit 1 at line $($exit.Extent.StartLineNumber) has $($calls.Count) calls of Write-UnfinishedSteps before it in its block, expected 1"); continue }
+            $callArgs = Get-UnfinishedCallArgs -Call $calls[0]
+            if ($callArgs -cne $wantArgs) { $problems.Add("${Label}: E1 the call before the exit 1 at line $($exit.Extent.StartLineNumber) has the arguments [$callArgs], expected [$wantArgs]") }
+        }
+        if ($counted -lt 3) { $problems.Add("${Label}: E1 only $counted exits 1 at the top level, expected at least 3") }
+    }
+    else {
+        $traps = @($Ast.EndBlock.Traps | Where-Object { $null -ne $_ })
+        if ($traps.Count -ne 1) { $problems.Add("${Label}: E2 $($traps.Count) traps at the top level, expected 1") }
+        else {
+            $calls = @($traps[0].Body.FindAll($isCall, $true))
+            if ($calls.Count -ne 1) { $problems.Add("${Label}: E2 the trap calls Write-UnfinishedSteps $($calls.Count) times, expected 1") }
+            else {
+                $callArgs = Get-UnfinishedCallArgs -Call $calls[0]
+                if ($callArgs -cne $wantArgs) { $problems.Add("${Label}: E2 the call of the trap has the arguments [$callArgs], expected [$wantArgs]") }
+            }
+            $last = @($traps[0].Body.Statements | Select-Object -Last 1)
+            if ($last.Count -eq 0 -or $last[0] -isnot [System.Management.Automation.Language.BreakStatementAst]) { $problems.Add("${Label}: E2 the last statement of the trap is not break") }
+        }
+    }
+    foreach ($copy in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-Host' -and $n.Extent.Text -cmatch '^Write-Host\s+\(?\s*["'']STEP ' }, $true))) {
+        $inSelfTest = $false
+        for ($up = $copy.Parent; $null -ne $up; $up = $up.Parent) { if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $up.Name -ceq 'Invoke-SelfTest') { $inSelfTest = $true; break } }
+        if (-not $inSelfTest) { $problems.Add("${Label}: E3 line $($copy.Extent.StartLineNumber) prints a STEP line itself: $($copy.Extent.Text)") }
+    }
+    return $problems.ToArray()
+}
+
+$earlyExitFiles = @(@{ Name = 'check-netflix-dpad.ps1'; Kind = 'exits' }, @{ Name = 'check-browserhost-e2e.ps1'; Kind = 'trap' }, @{ Name = 'check-native-tracer.ps1'; Kind = 'trap' })
+$earlyExitProblems = @(foreach ($earlyExitFile in $earlyExitFiles) {
+        $earlyExitPath = Join-Path $PSScriptRoot $earlyExitFile.Name
+        if (-not (Test-Path -LiteralPath $earlyExitPath)) { "$($earlyExitFile.Name): missing" }
+        else { Get-EarlyExitStepLineProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($earlyExitPath, [ref]$null, [ref]$null)) -Label $earlyExitFile.Name -Kind $earlyExitFile.Kind }
+    })
+Report -Name 'early-exit-step-lines' -Ok ($earlyExitProblems.Count -eq 0) -Detail ("$($earlyExitFiles.Count) live checks; " + ($earlyExitProblems -join '; '))
+$earlyExitCall = 'Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger'
+$earlyExitTrap = 'trap { if (-not $SelfTest -and $null -ne $stepLedger) { ' + $earlyExitCall + ' }; break }'
+$dpadMutations = @(
+    @{ Name = 'D1 the call before missing removed'; Old = '{ ' + $earlyExitCall + '; Write-Host "missing $dpadPath"; exit 1 }'; New = '{ Write-Host "missing $dpadPath"; exit 1 }'; Count = 1 },
+    @{ Name = 'D2 the call before map replaced by a loop'; Old = $earlyExitCall + '; Write-Host (''map: '''; New = 'foreach ($s in $Steps) { Write-Host "STEP $s FAIL" }; Write-Host (''map: '''; Count = 1 },
+    @{ Name = 'D3 -Reason added before parse errors'; Old = $earlyExitCall + '; Write-Host ("parse errors'; New = $earlyExitCall + ' -Reason ''lock''; Write-Host ("parse errors'; Count = 1 }
+)
+$trapMutations = @(
+    @{ Name = 'T1 the trap removed'; Old = $earlyExitTrap; New = ''; Count = 1 },
+    @{ Name = 'T2 the call replaced by a loop'; Old = '{ ' + $earlyExitCall + ' }; break }'; New = '{ foreach ($s in $Steps) { Write-Host "STEP $s FAIL" } }; break }'; Count = 1 },
+    @{ Name = 'T3 break replaced by continue'; Old = $earlyExitCall + ' }; break }'; New = $earlyExitCall + ' }; continue }'; Count = 1 },
+    @{ Name = 'T4 -Reason added'; Old = $earlyExitCall + ' }; break }'; New = $earlyExitCall + ' -Reason ''lock'' }; break }'; Count = 1 }
+)
+$earlyExitWrong = @(
+    @(Get-WiringRuleProblems -Script 'check-netflix-dpad.ps1' -Mutations $dpadMutations -Rule { param($Ast) Get-EarlyExitStepLineProblems -Ast $Ast -Label 'check-netflix-dpad.ps1' -Kind 'exits' })
+    @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $trapMutations -Rule { param($Ast) Get-EarlyExitStepLineProblems -Ast $Ast -Label 'check-native-tracer.ps1' -Kind 'trap' })
+    @(Get-WiringRuleProblems -Script 'check-browserhost-e2e.ps1' -Mutations $trapMutations -Rule { param($Ast) Get-EarlyExitStepLineProblems -Ast $Ast -Label 'check-browserhost-e2e.ps1' -Kind 'trap' })
+)
+Report -Name 'early-exit-step-lines-rule' -Ok ($earlyExitWrong.Count -eq 0) -Detail ('misjudged: ' + ($earlyExitWrong -join ' | '))
 # R6 (ticket 6.22): a stop whose text names a resource in use (MediaStation running, a port or a browser profile held, the instance mutex) has -StepReason 'busy'.
 # Without it the steps print FAIL for a busy machine. The texts are the ones of the Stop-CouldNotRun calls of the live checks.
 function Get-BusyStopProblems {

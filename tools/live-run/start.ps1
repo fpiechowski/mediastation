@@ -17,8 +17,8 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'start.ps1 is dot-sourced by t
 #   - The refusal prints `REFUSED <reason>: <detail>` (reason `live-run-off` or `worktree`; they are reasons of the script, not of a step, so they are not in $script:StepReasons), then `LIVE-RUN could-not-run none`, and gives exit 2.
 #     A checkout of the script is a linked worktree when `--git-dir` and `--git-common-dir` of git differ; no answer of git is `worktree` (the safe direction).
 #   - Every `git` call of this file runs with no GIT_* variable of the process (put back in `finally`): a parent such as a hook of git sets GIT_DIR and would send the call to another repository (DW-506).
-#   - The worktree of the run is `%LOCALAPPDATA%\MediaStation\live-runs\tree`, detached on the SHA of step 2, and the build runs only in it. A folder that exists and is not a worktree of this repository is not touched (`no-build`).
-#     An existing worktree is put on the SHA with `checkout --detach --force` and `clean -ffdx`. A failed step, no MediaStation.exe after the publish or another HEAD is `no-build` for every invocation.
+#   - The worktree of the run is `%LOCALAPPDATA%\MediaStation\live-runs\tree`, detached on the SHA of step 2, and the build runs only in it. A folder that exists and is not a worktree of this repository is not touched (`prepare-failed`).
+#     An existing worktree is put on the SHA with `checkout --detach --force` and `clean -ffdx`. A failed step, no MediaStation.exe after the publish or another HEAD is `prepare-failed` for every invocation (ticket backlog-39, AD-22; `no-build` stays the reason of a STEP line of a check).
 #   - A check runs with -Root and the working folder in the worktree, with MS_FOREGROUND_LOCK_OWNER (the seam of the lock, ticket 6.12) and with no __COMPAT_LAYER (Start-CheckChildProcess, DW-476).
 #   - Every call has a time limit. At the limit, and at real input of a person (the watch of the hook: Peek), Invoke-LiveRunProcess stops the whole process tree (taskkill /T) and gives the lines it has plus one
 #     line `live-run: ...` (never a STEP line): the check then has no STEP line (`no-step-line`) or, with real input, the pipeline decides `user-returned`.
@@ -218,7 +218,7 @@ function Invoke-LiveRunProcess {
         while (-not $process.WaitForExit(250)) {
             if ($script:LiveRunBrokenRule -cne 'call-limit' -and $watch.ElapsedMilliseconds -ge $limitMs) {
                 $timedOut = $true
-                $note = ('live-run: the call passed its time limit of {0} min; its process tree was stopped' -f $TimeoutMinutes.ToString('0.####', [System.Globalization.CultureInfo]::InvariantCulture))
+                $note = Format-LiveRunCallLimitNote -Minutes $TimeoutMinutes
                 break
             }
             if ($null -ne $StopWhen -and $script:LiveRunBrokenRule -cne 'input-stop') {

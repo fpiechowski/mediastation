@@ -32,6 +32,10 @@
     own top-level `Write-DpadSteps` call, `record-steps-could-not-run` the body of `Stop-CouldNotRun` (20 STEP lines, then the VERDICT line, and `exit 2` last),
     and `stop-step-reasons` reads the 17 calls of `Stop-CouldNotRun` from the AST for their `-StepReason`.
 
+    The cases `early-exit-split-file-missing`, `early-exit-split-file-parse-error`, `early-exit-map-wrong-excluded` and `early-exit-map-missing` (backlog-42, DW-451, AD-22) run a copy of the script,
+    the module, the folder and a map in %TEMP% with one change, as a child of this edition with -Manual (it stops before the lock wait, the app, Edge and the account), and check the exit code 1, one
+    `STEP <id> FAIL` line for each step of `$Steps` in order (`Get-StepLineProblems` finds nothing), and the message (`missing `, `parse errors in `, `map: `) once, after the last STEP line.
+
     Since story 7.31 the script dot-sources its helpers and steps from tools/check-netflix-dpad/, one line per file,
     `. (Join-Path $dpadDir '<name>')`: the helper files at the top level, the step files inside the try, in step order.
     This self-test reads those lines from the script's AST, in order, and parses each file. The header and id checks
@@ -949,6 +953,60 @@ try {
     Report -Name 'summary-json' -Ok $ok -Detail $json
 }
 catch { Report -Name 'summary-json' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+
+# Ticket backlog-42 (DW-451, AD-22): the exits of check-netflix-dpad.ps1 before its first step (a split file that is missing or does not parse, a map that is wrong or cannot
+# be read) print one `STEP <id> FAIL` line for each step of `$Steps`, in order, before their message, and keep the exit code 1. Each case runs a copy of the script, its module,
+# its folder and a map in a temp folder, with one change, as a child of this edition with -Manual: the child stops before the lock wait, the build, the app, Edge and the account.
+$earlyRoot = Join-Path $env:TEMP ('check-dpad-early-exit-' + [Guid]::NewGuid().ToString('N'))
+$earlyMapOk = New-MapText @((New-MapItem 'check-netflix-dpad#1' '' 'live-only'))
+$earlyCases = @(
+    @{ name = 'early-exit-split-file-missing'; want = '^missing '
+        change = { param($Tools) Remove-Item -LiteralPath (Join-Path $Tools 'check-netflix-dpad\steps-11-search.ps1') } },
+    @{ name = 'early-exit-split-file-parse-error'; want = '^parse errors in '
+        change = { param($Tools) $p = Join-Path $Tools 'check-netflix-dpad\steps-12-13-errors-back.ps1'; [IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p) + "if (`r`n", $ascii) } },
+    @{ name = 'early-exit-map-wrong-excluded'; want = '^map: .*excluded must be DW-<n>'
+        change = { param($Tools) [IO.File]::WriteAllText((Join-Path $Tools 'coverage-map.json'), (New-MapText @((New-MapItem 'check-netflix-dpad#1' 'bogus' 'live-only'))), $ascii) } },
+    @{ name = 'early-exit-map-missing'; want = '^map: the map cannot be read: '
+        change = { param($Tools) Remove-Item -LiteralPath (Join-Path $Tools 'coverage-map.json') } }
+)
+$earlyEdition = (Get-Process -Id $PID).Path
+$savedLocalAppData = $env:LOCALAPPDATA
+$savedErrorAction = $ErrorActionPreference
+try {
+    $k = 0
+    foreach ($ec in $earlyCases) {
+        $k++
+        $caseName = $ec.name
+        try {
+            $caseDir = Join-Path $earlyRoot ([string]$k)
+            $tools = Join-Path $caseDir 'tools'
+            [void](New-Item -ItemType Directory -Path $tools -Force)
+            Copy-Item -LiteralPath $scriptPath -Destination (Join-Path $tools 'check-netflix-dpad.ps1')
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Destination $tools
+            Copy-Item -LiteralPath $dpadDir -Destination (Join-Path $tools 'check-netflix-dpad') -Recurse
+            [IO.File]::WriteAllText((Join-Path $tools 'coverage-map.json'), $earlyMapOk, $ascii)
+            & $ec.change $tools
+            $env:LOCALAPPDATA = $caseDir
+            $ErrorActionPreference = 'Continue'
+            $out = @(& $earlyEdition -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'check-netflix-dpad.ps1') -Manual -LogsDir (Join-Path $caseDir 'logs') -MediaStation (Join-Path $caseDir 'missing.exe') 2>&1 | ForEach-Object { [string]$_ })
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $savedErrorAction
+            $env:LOCALAPPDATA = $savedLocalAppData
+            $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+            $expected = @($dpadStepList | ForEach-Object { "STEP $_ FAIL" })
+            $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $dpadStepList)
+            # One message line of the case, and no STEP line after it.
+            $messageAt = @(0..($out.Count - 1) | Where-Object { $out[$_] -cmatch $ec.want })
+            $lastStepAt = -1
+            for ($i = 0; $i -lt $out.Count; $i++) { if ($out[$i].StartsWith('STEP ', [StringComparison]::Ordinal)) { $lastStepAt = $i } }
+            $ok = $code -eq 1 -and (($stepLines -join "`n") -ceq ($expected -join "`n")) -and $lineProblems.Count -eq 0 -and $messageAt.Count -eq 1 -and $messageAt[0] -gt $lastStepAt
+            Report -Name $caseName -Ok $ok -Detail "exit $code (expected 1), $($stepLines.Count) STEP lines (expected $($expected.Count), all FAIL, in order of `$Steps), line problems [$($lineProblems -join '; ')], message lines $($messageAt.Count) matching '$($ec.want)' after the last STEP line, output [$($out -join ' | ')]"
+        }
+        catch { Report -Name $caseName -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+        finally { $ErrorActionPreference = $savedErrorAction; $env:LOCALAPPDATA = $savedLocalAppData }
+    }
+}
+finally { Remove-Item -LiteralPath $earlyRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($BreakCase.Length -gt 0 -and $BreakCase -cne 'split-files' -and @($cases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0 -and @($stepCases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
