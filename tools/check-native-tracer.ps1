@@ -105,9 +105,7 @@ Set-ChecksPSModulePath
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('N1', 'N2', 'N3', 'N4', 'R1', 'R2', 'R3')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
-# The facts of the run that Write-RunSteps reads: the count of problems when each step began, the steps that ran to their end, and the STEP lines printed.
-$stepMarks = [ordered]@{}
-$stepsDone = New-Object System.Collections.Generic.List[string]
+# The STEP lines printed. The other facts of the run that Write-RunSteps reads (the count of problems when each step began, the steps that ran to their end) are in the step record below.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # AD-22 (DW-451, backlog-42): an exception that leaves the top level still prints a STEP FAIL line for each step with none; break keeps the error and the exit code 1.
 trap { if (-not $SelfTest -and $null -ne $stepLedger) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger }; break }
@@ -135,6 +133,9 @@ if (-not ('NativeTracer.Native' -as [type])) {
 
 $native = [NativeTracer.Native]
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$stepMarks = $stepRecord.Marks
+$stepsDone = $stepRecord.Done
 # The check's own data root (AD-17): the copy of the app, its install.json, the config and the log all live under $tmp.
 $userDataRoot = Join-Path $env:LOCALAPPDATA 'MediaStation'
 $userLogsDir = Join-Path $userDataRoot 'logs'
@@ -518,7 +519,7 @@ function Get-StandinPids { return @(Get-ProcessesUnder -Folder $standinDir | Whe
 
 $app = $null
 try {
-    $stepMarks['N1'] = $problems.Count
+    Start-StepPart -Id 'N1'
     # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
     Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
@@ -548,10 +549,10 @@ try {
     Note ('N1: appWindowAttached {0}, Notepad processes {1}' -f $beforeAttached, $beforeNotepad)
     if ($beforeAttached -ne 0) { Problem "N1: appWindowAttached x$beforeAttached before OK" }
     if ($beforeNotepad -ne 0) { Problem "N1: $beforeNotepad Notepad process(es) before OK" }
-    $stepsDone.Add('N1')
+    Complete-StepPart -Id 'N1'
 
     # N2: OK starts the tile (N2b and N2c below are parts of N2).
-    $stepMarks['N2'] = $problems.Count
+    Start-StepPart -Id 'N2'
     Note '=== N2. OK on the tile ==='
     $mark = Get-Mark -App $app
     Send-ShellTileKey -App $app -Vk 0x0D -Name 'OK (start)'
@@ -615,10 +616,10 @@ try {
     if (-not $edgeFront) { Problem ("N2c: the same window is not the foreground window ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
     if ($again.Count -ne 0) { Problem "N2c: a second appLaunch or appWindowAttached ($($again.Count)) on the return" }
     [void](Save-Evidence -Stage 'n2c-resumed' -Window $window -Extra @{ transitions = $transitions; windowForeground = $edgeFront })
-    $stepsDone.Add('N2')
+    Complete-StepPart -Id 'N2'
 
     # N3: Home sends it to the background and puts the shell on top.
-    $stepMarks['N3'] = $problems.Count
+    Start-StepPart -Id 'N3'
     Note '=== N3. Home ==='
     $mark = Get-Mark -App $app
     Note 'injected Home'
@@ -631,10 +632,10 @@ try {
     if (-not $shellTop) { Problem 'N3: the shell is not the foreground window after Home' }
     if (-not $native::IsWindow($window)) { Problem 'N3: the Notepad window vanished on Home' }
     [void](Save-Evidence -Stage 'n3-home' -Window $window -Extra @{ transitions = $transitions; shellForeground = $shellTop })
-    $stepsDone.Add('N3')
+    Complete-StepPart -Id 'N3'
 
     # N4: long-press OK opens the AppMenu, Down, OK = Zamknij.
-    $stepMarks['N4'] = $problems.Count
+    Start-StepPart -Id 'N4'
     Note '=== N4. Zamknij ==='
     Send-ShellTileKey -App $app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
     Start-Sleep -Milliseconds 1200
@@ -677,10 +678,10 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary-n'; appLaunch = $launchAll; appWindowAttached = $attachedAll; processExited = $exitedAll; problems = @($problems) })
     Stop-Run -Run $app
     $app = $null
-    $stepsDone.Add('N4')
+    Complete-StepPart -Id 'N4'
 
     # ===== Restart phase: R1-R3 on the stand-in (F1) =====
-    $stepMarks['R1'] = $problems.Count
+    Start-StepPart -Id 'R1'
     $script:AppId = $StandinAppId
     Write-CheckConfig -DataRoot $dataRoot -Apps @($standinTile)
 
@@ -710,10 +711,10 @@ try {
     if (-not $standinAlive) { Problem "R1: the stand-in $standinPid did not survive the exit of MediaStation" }
     if ($standinsAfterExit.Count -ne 1 -or $standinsAfterExit[0] -ne $standinPid) { Problem ("R1: stand-in processes [{0}], expected only {1}" -f ($standinsAfterExit -join ', '), $standinPid) }
     if (-not $standinAlive) { throw 'R1: no live stand-in, R2 and R3 cannot run.' }
-    $stepsDone.Add('R1')
+    Complete-StepPart -Id 'R1'
 
     # R2: the window is hidden while M3 starts, so the startup probe finds nothing; the OK after it takes the start branch and adopts.
-    $stepMarks['R2'] = $problems.Count
+    Start-StepPart -Id 'R2'
     Note '=== R2. restart with the window hidden for the probe, then OK (start branch) ==='
     [void]$native::ShowWindow($standinWindow, 0)
     $hiddenOk = Wait-For -Seconds 5 -Condition { -not $native::IsWindowVisible($standinWindow) }
@@ -740,10 +741,10 @@ try {
     [void](Save-Evidence -Stage 'r2-adopted' -Window $standinWindow -Extra @{ branch = $r2.Branch; windowForeground = $r2Front; transitions = @(Get-AdoptTransitions -Entries $r2Entries -TileId $StandinAppId) })
     Stop-Run -Run $m3
     if (-not (Wait-For -Seconds 5 -Condition { $null -ne (Get-Process -Id $standinPid -ErrorAction SilentlyContinue) })) { throw 'R2: the stand-in did not survive the exit of MediaStation.' }
-    $stepsDone.Add('R2')
+    Complete-StepPart -Id 'R2'
 
     # R3: a quick OK right after the startup of M4; whichever branch finds the stand-in, there is one adoption and no second instance.
-    $stepMarks['R3'] = $problems.Count
+    Start-StepPart -Id 'R3'
     Note '=== R3. restart with the window visible, quick OK ==='
     $m4 = Start-Run
     Send-ShellTileKey -App $m4 -Vk 0x0D -Name 'OK (quick, after the restart)' -NoLeadIn
@@ -778,36 +779,54 @@ try {
     if ($standinsLeft.Count -ne 0) { Problem ("R3: stand-in processes left after Zamknij: [{0}]" -f ($standinsLeft -join ', ')) }
     [void](Save-Evidence -Stage 'r3-closed' -Window ([IntPtr]::Zero) -Extra @{ windowGone = $r3WindowGone; rootGone = $r3RootGone })
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary-r'; r2Branch = $r2.Branch; r3Branch = $r3.Branch; standinPid = $standinPid; problems = @($problems) })
-    $stepsDone.Add('R3')
+    Complete-StepPart -Id 'R3'
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    foreach ($run in @($instances.ToArray())) { Stop-Run -Run $run }
-    # Notepad is the product's to close; a window that the run left behind is closed by its own window message, never by taskkill.
-    # The window is found by the title that names the file, or by the process that owns the window the host attached (a Notepad title may lack the file name).
-    foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle.IndexOf($stem, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or ($script:notepadOwnerPid -gt 0 -and $_.Id -eq $script:notepadOwnerPid)) })) {
-        [void]$left.CloseMainWindow()
-    }
-    # Only what runs from under the check's folder (the app copies, the stand-in), never anything else.
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $problems.Add("cleanup: processes under $tmp are still alive") }
-    # The log of the check's own data root is the run's log, kept in the evidence.
-    try {
-        $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
-        [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
-        [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
-    }
-    catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
-    # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
-    try {
-        if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $problems.Add("the user's config folder changed during the run") }
-        foreach ($problem in (Get-UserLogStartProblems -LogsDir $userLogsDir -Since $notBefore -Pids @(Get-StartPids -LogsDir $checkLogsDir))) { $problems.Add($problem) }
-    }
-    catch { $problems.Add('cleanup: the isolation check failed: ' + $_.Exception.Message) }
-    if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $problems.Add("a process under $tmp is still alive after the run") }
-    Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
-    try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
+    Invoke-RunCleanup -Actions @(
+        {
+            foreach ($run in @($instances.ToArray())) { Stop-Run -Run $run }
+        },
+        {
+            # Notepad is the product's to close; a window that the run left behind is closed by its own window message, never by taskkill.
+            # The window is found by the title that names the file, or by the process that owns the window the host attached (a Notepad title may lack the file name).
+            foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle.IndexOf($stem, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or ($script:notepadOwnerPid -gt 0 -and $_.Id -eq $script:notepadOwnerPid)) })) {
+                [void]$left.CloseMainWindow()
+            }
+        },
+        {
+            # Only what runs from under the check's folder (the app copies, the stand-in), never anything else.
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { $problems.Add("cleanup: processes under $tmp are still alive") }
+        },
+        {
+            # The log of the check's own data root is the run's log, kept in the evidence.
+            try {
+                $runLog = @(Get-ChildItem -LiteralPath $checkLogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, $utf8) })
+                [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
+                [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'mediastation.jsonl'), $(if ($runLog.Count -gt 0) { ($runLog -join "`n") + "`n" } else { '' }), $utf8)
+            }
+            catch { $problems.Add('cleanup: the run log was not kept: ' + $_.Exception.Message) }
+        },
+        {
+            # The user's own data stayed untouched: its config is byte for byte the same and its log has no start of a process of the check.
+            try {
+                if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $problems.Add("the user's config folder changed during the run") }
+                foreach ($problem in (Get-UserLogStartProblems -LogsDir $userLogsDir -Since $notBefore -Pids @(Get-StartPids -LogsDir $checkLogsDir))) { $problems.Add($problem) }
+            }
+            catch { $problems.Add('cleanup: the isolation check failed: ' + $_.Exception.Message) }
+        },
+        {
+            if (@(Get-ProcessesUnder -Folder $tmp).Count -ne 0) { $problems.Add("a process under $tmp is still alive after the run") }
+        },
+        {
+            Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+        },
+        {
+            try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
+        }
+    )
 }
 
 # The STEP lines (AD-22), from the facts of the whole run: a problem of the cleanup above counts for the last step that began.
