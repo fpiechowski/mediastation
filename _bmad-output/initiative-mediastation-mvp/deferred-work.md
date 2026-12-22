@@ -4700,6 +4700,7 @@ status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: test mapy (tryb ścisły) sprawdza na AST, że każdy krok z $Steps ma wywołanie Write-StepResult z literalnym id, że żywy check nie przypisuje $Steps drugi raz (także w funkcji) i nie używa Set-Variable, i że check z -SelfTest liczy linie STEP przez Get-StepLineProblems (sześć checków browserhosta dostało to w przypadku steps:; check-browserhost-e2e ma $transitions zamiast lokalnego $steps). Ścieżki PASS, FAIL, run aborted i lock żywej części nadal nie mają biegu na fałszywych faktach (koszt lock, brak szwu -Io). Commity 558c91aaa9714fd2e6a49f5c8d43f6427a081328 i 5f954db7a98c89d8f9bbfeab7f9df4c7a588937b.
 Update 2026-12-12 (auto), Dev 5.7, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zakres obejmuje też odroczenie D3 planu 3.8 (ścieżki `run aborted` i `lock` czterech checków browserhosta: restart, errors, action, reload), ocenione tam `medium`; ticket 5.7 zostawia je tutaj (decyzja Ticket Leada 2026-12-12 (auto), DW-455), z severity `low` jak dotąd i z właścicielem tego wpisu (`epic-zywy-bieg-raz-na-epike`). Severity zostaje `low`, bo ten ticket nie zmienia żywej ścieżki żadnego checku, a poprawka (szew `-Io` w checku) wymaga żywych checków. Powód: ta sama przyczyna (brak szwu `-Io`) i koszt przypadku `lock` (60-75 s na check i edycję bramki); część `run aborted` potrzebuje prawdziwego exe (a `action` także sieci). Ścieżka could-not-run `action` i `reload` ma od 5.7 stałe przypadki (`check-checks-module`: `browserhost-action-could-not-run`, `browserhost-reload-could-not-run`). Status i severity bez zmian.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): ścieżki `PASS`, `FAIL`, `run aborted` i `lock` żywej części nadal bez szwu `-Io`. Decyzja „żywe checki nie mają szwu `-Io`” czeka na Winstona (Notes epiki, linia z 2026-12-22).
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-432: Żywy bieg uruchomi pięć checków browserhosta dwa razy: osobno i jako fazy check-browserhost-e2e.
 origin: 3.9 (kroki i mapa: check-browserhost-e2e i -adopt), 2026-12-04 (auto), Plan 3.9; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4722,6 +4723,7 @@ owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro 
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez testu i bez poprawki. Test ścieżki finally wymaga działającej aplikacji (action i reload nie mają -SelfTest, errors i restart mają tylko bieg could not run), a poprawka zmienia wynik kroku (problem z finally dałby FAIL kroku zamiast PASS): kryterium PASS, Boundaries epic-mapa-pokrycia. Decyzja o poprawce: Epic Lead.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): `finally` z problemami nadal jest w action, errors, reload i restart. Poprawka zmienia wynik kroku.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-435: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
 origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4765,6 +4767,7 @@ owner: epic-zywy-bieg-raz-na-epike (wynik `excluded` żywego biegu)
 status: open
 Update 2026-12-13 (auto), Amelia (ticket 6.7), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wykluczenie obejmuje cały krok; pole podkroku albo prefiksu problemu (DW-373) nie powstaje, bo mapa nie ma dziś żadnego `excluded` (`tools/coverage-map.json`: 0 pozycji na 2026-12-13), a pole to zmiana schematu (architektura, AD-22). Źródło wyniku `excluded` w skrypcie biegu jest (`tools/live-run/plan.ps1`, `ConvertTo-LiveRunExcluded`): czysta linia `STEP <krok> FAIL` pozycji z `excluded` daje wynik `excluded` z powodem `DW-<n>`, w każdym wywołaniu `run` pozycji, więc nowy błąd tego samego kroku jest ukryty do zamknięcia wpisu (zdanie w `tools/coverage-map.schema.md`). Status `open`: wpis zamknie się albo przy pierwszym `excluded` w mapie z potrzebą prefiksu (decyzja Winstona o schemacie), albo gdy żywy bieg pokaże, że cały krok wystarcza. Reguła w `AGENTS.md` („A live check with a known red step...”) zmienia się we wpisie 20 epiki. Commit 577df7af48a8d7d016263e3c4310b25cd65cdcfa.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część zrobiona: wykluczenie całego kroku jest (6.7, `ConvertTo-LiveRunExcluded` w `tools/live-run/plan.ps1`, zdanie w `tools/coverage-map.schema.md`). Pola podkroku albo prefiksu nie ma: to zmiana schematu (AD-22, Winston). Mapa na `fba6994f` ma 0 pozycji z `excluded`. Zostaje open.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-438: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
 origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4785,6 +4788,7 @@ owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro 
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki, z tego samego powodu co DW-435 (zmiana kodu wyjścia albo wyjścia bramki -ForegroundApp, Boundaries epic-mapa-pokrycia). Kształt bramki -ForegroundApp (steps=[]) przypina już przypadek osk-entry-<powłoka>-web-foregroundapp-gate.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): bramka `-ForegroundApp` (`tools/check-osk-netflix.ps1:254-256`, exit 2 bez `STEP`) i brak pliku dpad nadal bez linii `STEP`. AD-22: `could-not-run no-step-line`.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-441: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
 origin: 3.19 (kroki i mapa: check-home-s10), 2026-12-05 (auto), Plan 3.19; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4816,6 +4820,7 @@ reason: przypadek dziecka `-Restore -Targets moonlight` z atrapą `-MediaStation
 owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): poprawka to szew w `check-home-s10.ps1`, czyli zmiana tego, co check robi.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-443: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.
 origin: ticket backlog-35, Dev, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4877,6 +4882,7 @@ reason: self-test bramki pokrywa zaślepkę wersji i błąd odczytu (`n/a`), ale
 owner: epic-zywy-bieg-raz-na-epike albo następna epika dotykająca `tools/run-gates.ps1` (Epic Lead nie buduje osobnego ticketu)
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu: żaden wpis epiki nie zmienił `tools/run-gates.ps1` (`git log 6ce7fd2e..HEAD -- tools/run-gates.ps1` daje tylko `80175f33` backlog-38 i `b60f31dc` backlog-37; `6ce7fd2e` to commit z 2026-12-11, baza polecenia 6 planu 6.21). Czeka na następną epikę, która zmienia ten plik.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: następna zmiana `run-gates.ps1`. Powód: poprawka zmienia `tools/run-gates.ps1`; robi ją następny ticket, który ten plik zmienia (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-449: `check-osk-netflix.ps1` ma trzy scenariusze (`-Target`), a pozycje mapy mają jedno `run` bez parametrów.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-1`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4910,6 +4916,7 @@ reason: Brak lub błąd pliku podziału i zła mapa w `check-netflix-dpad` (`exi
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (decyzja Epic Leada 2026-12-05, E2): AD-22 ocenia wyjście bez `STEP` jako `could-not-run no-step-line`. Pierwszy żywy bieg z `live_run = true` pokaże, czy trzeba ticketu naprawczego (`fp-lead-core`, `references/live-run.md`).
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-452: Szew wyniku kroku, mapowanie tekstu zatrzymania na powód i porządek po biegu żyją w checkach, nie w module.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-4`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4923,6 +4930,7 @@ Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on A
 Update 2026-12-12 (auto), Amelia (ticket 6.3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): usunięte siedem kopii reguły „tekst zatrzymania na powód” (6.2: audio-tiles, dpad, smoke; 6.3: osk, pause, playback, screens); wszystkie biorą wynik i powód z `Get-StopReason`, a reguła AST `stop-reason-copies` w `check-checks-module.ps1` (z przypadkiem ujemnym `stop-reason-copies-rule`) pilnuje, że kopia nie wróci. Status `open`, właściciel bez zmian. Zostaje: szew wyniku kroku (6 wzorów), porządek po biegu (3 wzory), kopie `Write-MissingSteps` w checkach browserhost i w `check-release-package` (6.22) oraz `Get-SuperviseStepReason` w `tools/check-supervise.ps1` (własne teksty spoza tabeli `Get-StopReason`, nie było go na liście DW-452; reguła `stop-reason-copies` go nie obejmuje).
 Update 2026-12-13 (auto), Amelia (ticket 6.22), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): kopie logiki `Write-MissingSteps` w checkach browserhost (action, adopt, cdp-reset, e2e, errors, reconnect, reload, restart, tracer) i w `check-release-package` zastąpione wywołaniem `Write-UnfinishedSteps` z modułu (lokalna funkcja zostaje jako cienkie opakowanie bez własnej reguły). Lokalne `Write-RunSteps` w foreground-report, native-tracer, hotfix-driver, install, moonlight-host, moonlight-return, supervise i update oraz w osk, home-s10, audio-tiles, pause, playback, screens, preflight i dpad dają ten sam wynik i powód co `Write-UnfinishedSteps` (brak wyniku bez powodu to `FAIL`). `Get-SuperviseStepReason` zostaje poza regułą `stop-reason-copies`, a jego pusty wynik daje `FAIL` w `Write-RunSteps` supervise. Status `open`, właściciel bez zmian. Zostaje: szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory).
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część zrobiona w epice: `Get-StopReason` w miejsce siedmiu kopii (6.2, 6.3), `Write-UnfinishedSteps` w miejsce kopii `Write-MissingSteps` (6.22), wynik według powodu (6.23). Zostaje open z resztą: szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory). Reszta jest poza zakresem epiki (Notes 2026-12-11: „część”).
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5331,6 +5339,7 @@ severity: medium
 reason: 6.23 zamieniło `NOT-APPLICABLE busy` tych części na `FAIL` (AD-22: fakt biegu bez przyczyny z listy). Gałąź F5 „the foreground gate holds that window as managed=false ... AD-8, by design” opisuje zachowanie z projektu (UM760, ticket 10.10), a krok 17 zachowanie serwisu (bramka zamiast logowania, DW-113). Po włączeniu `live_run` każdy taki bieg daje `FAIL` i ticket naprawczy, którego produkt nie może zrobić. AGENTS.md wymaga jawnego wykluczenia znanego czerwonego kroku. Naprawa: decyzja Epic Leada przed pierwszym biegiem z `live_run = true`: pole `excluded` w mapie (po 6.7) albo zmiana scenariusza F5. Plan 6.23 (Open) nazwał już krok 17.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-504: `check-browserhost-cdp-reset`: każdy wyjątek `Start-Elevated` to `needs-person`, a kroki 4-6 po odmowie zamykają pozycje `live-only` jako `needs-person`
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5340,6 +5349,7 @@ severity: low
 reason: `catch` bierze każdy wyjątek `Start-Process -Verb RunAs`, nie tylko odmowę UAC (Win32Exception 1223); `Start-Process` opakowuje ją w inny wyjątek, więc filtr typu trzeba sprawdzić z prawdziwym monitem UAC, a żywe checki są wyłączone. Po odmowie `Write-UnfinishedSteps` daje `NOT-APPLICABLE needs-person` krokom 4-6, a w mapie tylko `#3` ma `needsPerson: true`; skrypt żywego biegu uruchomi więc to wywołanie bez człowieka (AD-22, „Jeden bieg na wywołanie”), monit UAC poczeka na nikogo, a pozycje `#5` i `#6` dostaną `not-applicable`. Naprawa: filtr `NativeErrorCode -eq 1223` (na wyjątku wewnętrznym) sprawdzony z UAC, gdy żywe checki wrócą; `needsPerson: true` dla `#4` do `#6` albo inny powód kroków po odmowie, zgodny z mapą.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-493: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
 origin: Dev backlog-37, 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5371,6 +5381,7 @@ evidence: przypadek `dpad-step-15-without-episode-prompts` w `tools/live-run.ps1
 reason: krok 15 `check-netflix-dpad.ps1` biegnie tylko z `-EpisodePrompts` (każdy bieg przesuwa pozycję o ok. 22 s) i bez niego drukuje `STEP 15 NOT-APPLICABLE not-selected`. Pozycja `check-netflix-dpad#15` ma `run` bez tego parametru, więc zgodnie z AD-22 („Krok trybu, który nie biegnie”) skrypt ocenia ją jako `fail not-selected` (błąd mapy, bez ponowienia): pierwszy żywy bieg z `live_run = true` da czerwoną pozycję. Naprawa jest w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` dla pozycji `#15` albo `needsPerson`. Ten sam typ ryzyka mają przełączniki z AD-22, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy: `-SkipShellTop` i `-Targets` w `check-home-s10`, `-Phases` w `check-browserhost-e2e`, `-NetflixStandIn` i `-MoonlightStandIn` w `check-audio-tiles`.
 owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-506: `Get-LiveRunSha` czyta zmienne `GIT_*` procesu, więc `sha` w `report.json` może być SHA innego repozytorium.
 origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5475,6 +5486,7 @@ reason: pomiar wymaga pulpitu, klawiatury i myszy człowieka, a żywe checki są
 owner: epic-zywy-bieg-raz-na-epike (wpis 14)
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wpis 21 przejmuje ten wpis od wpisu 14 (decyzja Epic Leada 2026-12-22 (auto), wpis 14 jest scalony). Pole `owner` zostaje bez zmiany (decyzja D4 planu 6.21). Wpis 14 dodał `-DesktopOnly`, ale żaden przypadek pulpitu nie uruchamia haka (`tools/live-run.ps1:1424`, `tools/live-run/idle.ps1:22`). Wpis 21 nie dodaje kodu. Pomiar wymaga pulpitu i człowieka: przypadek pulpitu w L5 żywego biegu albo odbiór na UM760. Zostaje open.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-516: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
 origin: Review 6.13, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.13 (edge-case-hunter 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5518,6 +5530,7 @@ owner: epic-zywy-bieg-raz-na-epike (wpis 21, razem z DW-448)
 update: 2026-12-21 (auto), ticket 6.17; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Część reguły zamknięta: przypadek `gate-mutex-rule-is-the-gate-one` czyta AST `Get-GateMutex` (`tools/run-gates.ps1`) i `Enter-LiveRunGateMutex` i wymaga w obu `WaitOne(0)` oraz `WaitOne` z limitem, każdego w `try` z `catch` na `AbandonedMutexException`, i linii `waiting for {0}: `. Zostaje tekst bramki (`another gate run or live run holds it`): ticket 6.17 nie zmienia `tools/run-gates.ps1`, więc idzie do wpisu 21 razem z DW-448 (Design Notes 9 planu 6.17).
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): reszta (tekst bramki „another gate run or live run holds it” w `Get-GateMutex`) zostaje open, bez ticketu w tej epice: wpis 21 nie zmienia kodu poza komentarzami. Idzie z DW-448 do następnego ticketu, który zmienia `tools/run-gates.ps1`. Część AST zamknięta w 6.17, bez zmiany.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: następna zmiana `run-gates.ps1`. Powód: poprawka zmienia `tools/run-gates.ps1`; robi ją następny ticket, który ten plik zmienia (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 
 ### DW-520: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
 origin: Review 6.16, 2026-12-21 (auto), bramka `tools/run-gates.ps1 -Ref 6.16-review` po patchach review (commit `e24b8e9c`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5529,3 +5542,54 @@ reason: wygląda na wyścig czasu pod obciążeniem pełnego przebiegu (jak DW-1
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w bramce `-Ref 6.21` (commit `43222fc5`, `GATE PASS`, `DOTNET passed=6441 failed=0 skipped=0`) test przeszedł, więc nie padł w tym biegu. Jeden zielony bieg nie dowodzi, że wyścig zniknął. Zostaje open, bez ticketu w tej epice: poprawka to zmiana testu (`tests/`), poza limitem wpisu 21. Idzie do ticketu, który zmienia `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs`.
+Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
+
+### DW-NEW-retro-6-1: Błąd przygotowania żywego biegu daje zawsze `no-build`, a check zatrzymany limitem 30 min daje `no-step-line`
+origin: retro epic-zywy-bieg-raz-na-epike (D2), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/start.ps1` (`Invoke-LiveRunPrepare`, ok. :359-366, :388-394; limit checku ok. :219-223), `tools/live-run/report.ps1` (ok. :378-383)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D2; `### Nowe wpisy deferred-work.md`)
+severity: medium
+evidence: `Invoke-LiveRunPrepare` zmienia każdy błąd kroku przygotowania (`git clean -ffdx` na pliku, który trzyma osierocony proces; `npm ci` bez sieci) w `no-build` dla każdej pozycji. AD-22 mówi, że `no-build` w biegu to błąd skryptu i Lead go nie ponawia (ARCH ok. :1257, :1296). Stan maszyny daje więc ticket naprawczy na każdą pozycję. Check zatrzymany limitem 30 min daje `no-step-line`. 6.17 zgłosiło to jako Open dla Winstona (plan 6.17 ok. :152-164).
+reason: rozdzielenie stanu maszyny od błędu skryptu to zmiana AD-22 (retro W2(c)); kod zmienia się po decyzji Winstona.
+owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
+status: open
+
+### DW-NEW-retro-6-2: `excluded` zmienia każdy goły `FAIL` kroku, więc nowa regresja w wykluczonym kroku daje `excluded`
+origin: retro epic-zywy-bieg-raz-na-epike (D3), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/plan.ps1` (`ConvertTo-LiveRunExcluded`, ok. :194-202), `tools/MediaStation.Checks.psm1` (`Get-StopReason` ok. :2144, `Write-UnfinishedSteps` ok. :2173)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D3; `### Nowe wpisy deferred-work.md`)
+severity: medium
+evidence: `ConvertTo-LiveRunExcluded` zmienia każdy goły `FAIL` kroku w `excluded`. Goły `FAIL` daje też `Write-UnfinishedSteps` dla kroku w toku i tekst zatrzymania bez wiersza w `Get-StopReason`. Check, który pada w wykluczonym kroku z nowego powodu, dalej daje `excluded DW-<n>`. Dziś mapa nie ma żadnego `excluded`, ale DW-503 dodaje je dla osk F5 i dpad 17.
+reason: reguła, który `FAIL` może być `excluded`, to zmiana AD-22 (retro W2(d)). Rozstrzygnąć przed pierwszym wpisem `excluded` (DW-503).
+owner: epic-zywy-bieg-raz-na-epike (przed DW-503)
+status: open
+
+### DW-NEW-retro-6-3: Skrypt biegu, drobne: wyścig locka, `busy` bez przyczyny, lock trzymany przez czekanie na mutex, kotwica `$` w wyrażeniu `STEP`
+origin: retro epic-zywy-bieg-raz-na-epike (D4, D5, D6), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/lock.ps1` (ok. :37, :43-47), `tools/live-run/report.ps1` (ok. :353-435), `tools/live-run/plan.ps1` (ok. :163), `tools/MediaStation.Checks.psm1` (ok. :2035, :2082)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, D4-D6; `### Nowe wpisy deferred-work.md`)
+severity: low
+evidence: (1) `lock.ps1` czyta stan, przy stanie `dead` robi `Remove-Item`, potem `CreateNew`: dwa biegi, które oba widzą `dead`, mogą trzymać lock razem (wymaga dwóch biegów naraz). (2) `Acquire` przy ustawionym `MS_FOREGROUND_LOCK_OWNER` zwraca `$false` z `error = null`, więc zdarzenie `busy` nie ma przyczyny. (3) Lock biegu jest wzięty przed czekaniem na `Local\MediaStation.Gate` (do 60 min); `references/live-run.md` nie mówi o tym czasie trzymania. (4) `plan.ps1:163` i `psm1:2082` używają kotwicy `$`, a reguła modułu mówi `\z`; dziś bez skutku, bo linie pochodzą z `-split "\r?\n"`.
+reason: każdy punkt jest mały i dziś bez skutku; tekst o locku w czasie czekania na mutex to też sprawa Winstona (retro W3).
+owner: backlog
+status: open
+
+### DW-NEW-retro-6-4: Duplikaty i rozrost wokół skryptu biegu
+origin: retro epic-zywy-bieg-raz-na-epike (A1-A4), 2026-12-22 (auto), wpis Sofii z remediacji retro (E4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/l5.ps1` (ok. :90-129, :203, :206), `tools/run-gates.ps1` (ok. :206-207, :240-284, :300-344), `tools/live-run/start.ps1` (ok. :73-99, :179, :196-209), `tools/check-netflix-dpad/verdict.ps1` (ok. :112), `tools/test-coverage-map.ps1` (ok. :194-199), `tools/live-run.ps1`, `tools/MediaStation.Checks.psm1`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, A1-A4; `### Nowe wpisy deferred-work.md`)
+severity: low
+evidence: dwa czytniki TRX (`Read-LiveRunTrx` i `Get-TrxCounts`, różnią się DTD i `NotRunnable`); dwie kopie wyrażeń `CASE` i `STEP`; dwa uruchamiacze procesów (`Invoke-LiveRunProcess` z `taskkill /T` i `Invoke-TimedChild`/`Stop-OwnTree`); dwa czyszczenia `GIT_*` w `start.ps1`; reguła `excluded` w folderze checku (`check-netflix-dpad/verdict.ps1`, ładowana przez skrypt biegu) z kopią w teście mapy; pięć rejestrów stanu po `id` w `live-run.ps1` (wpisy nie są usuwane). `tools/live-run.ps1`: 3900 linii, z tego ok. 3500 linii self-testu. `tools/MediaStation.Checks.psm1`: 2279 linii, 105 funkcji (bezczynność, lock, formaty `STEP`/`CASE`, powody, fetch interceptor w jednym module). Polecenie L5 `dotnet` było drugą kopią kroku `dotnet-test` bramki: to naprawia ticket 6.24.
+reason: porządek bez zmiany zachowania; podział modułu i wspólne pliki reguł obserwuje następne retro. Proponowany ADR-1 (reguła `excluded` w folderze checku dpad) czeka na decyzję.
+owner: backlog
+status: open
+
+### DW-NEW-retro-6-5: Krótszy self-test skryptu biegu: ok. 300 s mniej czasu bramki
+origin: retro epic-zywy-bieg-raz-na-epike (P9, R2), 2026-12-22 (auto), decyzja Sofii z remediacji retro: R2 to wpis DW, nie ticket; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (`-SelfTest`: `Invoke-BreakRuleCases`, `Invoke-GateMutexCases`, `Invoke-ProcessCases`, `Invoke-StartCases`; sen fałszywego checku ok. :3061, `Test-ProcessGone` ok. :3085, trzymania mutexu ok. :2408, :2434, :2552, :2619, `process-runner-call-limit` ok. :3467)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/epic-zywy-bieg-raz-na-epike-retrospective.md` (`## Findings`, P9; `### (a) Remediacja`, R2)
+severity: medium
+evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę ok. 1200 s z AD-20. `live-run [5.1]` i `[7]` dają razem 554,6 s. Bieg pwsh 7 na ALDER (282,6 s, 227 przypadków): `Invoke-BreakRuleCases` 151 s (25 procesów potomnych; `break-rule-call-limit` i `break-rule-input-stop` po 32 s), `Invoke-GateMutexCases` 45,5 s, `Invoke-ProcessCases` 42 s, `Invoke-StartCases` 28 s.
+reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
+owner: backlog
+status: open
