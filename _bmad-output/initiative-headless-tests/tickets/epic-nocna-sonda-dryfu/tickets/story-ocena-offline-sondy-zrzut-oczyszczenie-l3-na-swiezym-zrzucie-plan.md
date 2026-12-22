@@ -1,0 +1,148 @@
+---
+title: 'Ocena offline sondy: zrzut, oczyszczenie, L3 na świeżym zrzucie i sygnał KEPT_UIA daje pass, drift albo error'
+type: feature
+ticket: '1'
+created: '2026-12-22'
+status: ready-for-dev
+baseline_revision: '6c1f6e03a5215fa2dbf152c9a0e61be9b923313f'
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+warnings: []
+deferred: []
+---
+
+Maszyna planu: **ALDER** (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Worktree `C:\Users\fpiec\mediastation_worktrees\crystal-tide`, gałąź `ticket/7.1-ocena-offline-sondy-zrzut-oczyszczenie-l3-na`, baza `6c1f6e03` (master po epice 6). Ticket `epic-nocna-sonda-dryfu/7.1` (`tickets.py find 7.1`), tracker MED-136. Architektura: AD-23 („Ocena offline”, „Wynik”, linie 1353-1362), AD-19 („Świeży zrzut”, linia 1105), AD-21 (worktree biegu).
+
+<intent-contract>
+
+## Intent
+
+**Traces:** R6
+
+**Problem:** Sonda dryfu (AD-23) potrzebuje oceny offline: świeży zrzut ekranów Netflixa ma dać `pass`, `drift` albo `error`. Takiego narzędzia nie ma. `tools/l3-fixture-cases.mjs` daje tylko liczby przypadków na plik i mówi wprost, że werdykt to zadanie sondy.
+
+**Approach:** Nowe narzędzie Node `tools/drift-probe-assess.mjs`. Bierze katalog surowych zrzutów, pusty katalog roboczy poza repo, katalog repo i flagę „`/browse` przechwycony”. Oczyszcza pliki `probe: true` sanitizerem repo, uruchamia L3 Netflixa na headless Edge z `MS_FIXTURE_DIR` na katalogu roboczym, liczy przypadki na plik z raportu JSON Vitest, porównuje wartości `KEPT_UIA` fixture'u repo z surowym zrzutem i wypisuje jeden obiekt JSON z kodem 0, 1 albo 2.
+
+## Boundaries & Constraints
+
+**Always:**
+- Wynik to tylko `pass`, `drift` albo `error`; kod wyjścia 0, 1, 2. Stan bez pełnego dowodu nigdy nie daje `pass` (AD-23).
+- Pierwszeństwo: `error` przed `drift`, `drift` przed `pass`.
+- Zakres: tylko wpisy `screens.json` z `probe: true` z repo podanego w `--repo`. Pliki `probe: false` i inne pliki zrzutu narzędzie pomija.
+- Wyjście bez tytułów, nazw profili i adresów: tylko nazwy plików, ekranów, przypadków L3 i wartości `data-uia`. Tekst błędu ma adresy zamienione na `<url>` i najwyżej 500 znaków.
+- Narzędzie nie commituje, nie pisze w repo i nie pisze w `web/page/drivers/netflix/fixtures/`. Jedyny zapis poza katalogiem roboczym to `web/page/dist/runtime.js` z `build-page.mjs` (git-ignored, jak w `npm run test:edge`).
+- Każdy proces potomny: `node` bez powłoki, z limitem czasu. Edge tylko headless, przez harness L3 (AD-18, AD-19).
+- Każdy nowy przypadek testu ma przypadek ujemny (wspólny `verify` epiki).
+
+**Never:**
+- Bez części żywej: bez CDP do konta, bez Edge z oknem, bez `account-read` i `account-manual`, bez `could-not-run` (przechwycenie, wpis 7.5).
+- Bez planu ekranów i klasyfikacji strony (7.4), przechwytywania i źródła flagi `/browse` (7.5), podsumowania nocy i powiadomienia (7.6), pozycji skryptu biegu i `report.json` (7.7), retencji surowych zrzutów.
+- Bez zmian w `web/scripts/sanitize-fixture.mjs`, `screens.json`, fixture'ach, `manifest.json`, `web/page/edge/*` (także `harness.ts`) i `tools/l3-fixture-cases.mjs`.
+- Bez kopii logiki: liczby przypadków z `fixtureCaseCounts`, oczyszczenie z CLI sanitizera, `KEPT_UIA` z modułu sanitizera repo.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R6 | Zrzut zgodny z repo | 5 plików `probe: true` = kopie fixture'ów repo, `--browse-captured yes` | `result: pass`, kod 0, `executed` > 0 dla każdego z 5 plików, `findings: []` | brak |
+| R6 | Zmieniony selektor drivera | `browse.html` z `data-uia="nav-home"` zmienionym na `nav-home-renamed` | `result: drift`, kod 1; `findings` ma `l3-red` dla `browse.html`/`browse` z nazwą przypadku i `kept-uia-missing` z `nav-home` | brak |
+| R6 | Brak wartości `KEPT_UIA`, L3 zielony | `browse.html` bez jednej wartości `KEPT_UIA`, której driver nie czyta | `result: drift`, kod 1; `kept-uia-missing` dla `browse.html` z tą wartością; brak `l3-red` dla tego pliku | brak |
+| R6 | Brak pliku `probe: true`, `/browse` przechwycony | pusty katalog zrzutu (albo bez części plików), `--browse-captured yes` | `result: drift`, kod 1, `missing` dla każdego brakującego pliku | L3 nie biegnie, gdy nie ma żadnego pliku |
+| R6 | Brak pliku `probe: true`, `/browse` nieprzechwycony | jak wyżej, `--browse-captured no` | `result: error`, kod 2, `reason: probe-files-missing`, `missing` dla plików | L3 nie biegnie |
+| R6 | Zero przypadków L3 na pliku | plik obecny, `executed` = 0 | `drift` przy `yes` (`zero-cases`), `error` przy `no` (`reason: probe-files-missing`) | brak |
+| R6 | Czerwony przypadek poza plikami zrzutu | czerwony przypadek bez `meta.fixtures` z pliku `probe: true` | `result: error`, kod 2, `reason: l3-red-outside-dump`, nazwy przypadków | nigdy `drift` ani `pass` |
+| R6 | Awaria narzędzia | zły albo brakujący argument; `--repo` bez `web/node_modules`; brak `host-literals.json` lub `msedge.exe`; katalog roboczy niepusty albo w repo; sanitizer z kodem ≠ 0; brak raportu Vitest; przekroczony limit czasu | `result: error`, kod 2, `reason` z listy Design Notes | nigdy `pass` |
+
+</intent-contract>
+
+## Code Map
+
+- `web/page/drivers/netflix/fixtures/screens.json` -- lista plików; 5 wpisów `probe: true`: `browse.html` (browse), `modal.html` (modal), `profiles.html` (profiles), `search.html` (search), `title.html` (title). Tylko czytać.
+- `web/scripts/sanitize-fixture.mjs` -- CLI `--in --out --screen [--date]`, kod 2 przy złym argumencie, wyjątek przy złym ekranie albo dacie; `export const KEPT_UIA` (linia 12). Moduł na górze importuje tylko `node:*` (jsdom ładuje dopiero CLI), więc dynamiczny import z `--repo` jest tani. Tylko czytać.
+- `tools/l3-fixture-cases.mjs` -- `fixtureCaseCounts(report, entries)` daje `rows[{file, probe, executed}]` i `unknown`; liczy tylko `passed` i `failed` z `meta.fixtures`. Użyć bez zmian.
+- `tools/l3-mutation.test.mjs` -- wzór: `spawnSync(process.execPath, [VITEST, 'run', '--config', 'vitest.edge.config.ts', <plik>, '--reporter=json', '--outputFile.json=<raport>'], { cwd: WEB, env: { ...process.env, MS_FIXTURE_DIR } })`; `build-page.mjs` przed L3; warunki wstępne (`vitest.mjs`, `host-literals.json`); folder w `tmpdir()`; asercje, że fixture repo się nie zmienił. Test 3 pokazuje, że folder bez pliku daje 0 przypadków tego pliku i żadnego `skip`.
+- `web/page/edge/harness.ts:183-197` -- `fixtureEnvDir()`/`fixtureSource()`: `MS_FIXTURE_DIR` podmienia katalog HTML, arkusz `layout.css` zostaje z repo; zmienna wskazująca nie-katalog rzuca błąd. `edgeCandidates()` (linia 212): `ProgramFiles(x86)`, `ProgramFiles`, `LOCALAPPDATA` + `Microsoft\Edge\Application\msedge.exe`.
+- `web/page/edge/fixture-cases.ts:21-52` -- z `MS_FIXTURE_DIR` przypadek i suita powstają tylko, gdy folder ma wszystkie ich pliki; inaczej 0 wykonanych przypadków, bez `skip`.
+- `web/page/edge/collect-fixture-cases.mjs:24` -- usuwa `MS_FIXTURE_DIR`: sprawdza kontrakt repo, nie zrzut. Narzędzie go nie używa.
+- `web/page/edge/netflix*.edge.test.ts` -- przypadki L3 drivera Netflixa. Każdy z 5 plików `probe: true` ma własne przypadki z jednym plikiem (np. `netflix-browsing.edge.test.ts:396` `search.html`, `netflix-detail.edge.test.ts:347` `title.html`, tracer `browse.html` w `netflix.edge.test.ts`).
+- `web/vitest.edge.config.ts` -- `include: **/*.edge.test.ts`, `fileParallelism: false`, `testTimeout` 60 s.
+- `tools/netflix-dump-screens.mjs` -- wzór wyjścia: jeden JSON na stdout, adresy zamienione na `<url>`. Nie zmieniać.
+- `tools/run-all-check-selftests.ps1` -- krok `selftests` bramki uruchamia `node --test` na `tools/*.test.mjs`; nowy test wchodzi sam.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/drift-probe-assess.mjs` -- nowe narzędzie: nagłówek z AD-23/AD-19, użyciem i kodami (styl `l3-fixture-cases.mjs`); eksporty `decide(input)` (czysta reguła wyniku), `missingKeptUia(window, repoHtml, rawHtml, kept)` i `main(argv)` (zwraca `{ code, result }`); start jako skrypt przez porównanie realnych ścieżek jak w `l3-fixture-cases.mjs:74-75` -- jedno miejsce reguły AD-23, testowalne bez Edge.
+- [ ] `tools/drift-probe-assess.test.mjs` -- testy `node --test`: (a) `decide` dla każdego wiersza macierzy, każdy z parą ujemną (ten sam wejściowy stan bez zmiany daje `pass`); (b) `missingKeptUia` z usuniętą i nieusuniętą wartością; (c) CLI w procesie potomnym bez Edge: zły argument, brak argumentu, `--repo` w pustym katalogu tymczasowym (brak `web/node_modules`), katalog roboczy niepusty i katalog roboczy w repo dają `error` i kod 2, a pusty zrzut daje `drift`/kod 1 przy `yes` i `error`/kod 2 przy `no`; (d) integracja z headless Edge (warunki wstępne jak `l3-mutation.test.mjs`): kopie 5 fixture'ów → `pass`/0; `nav-home` zmieniony → `drift`/1 z `l3-red` i `kept-uia-missing` dla `browse.html`; usunięta wartość `KEPT_UIA`, której `web/page/drivers/netflix/driver.ts` nie nazywa → `drift`/1 bez `l3-red` dla tego pliku; (e) po każdym przypadku z (c) i (d) `git status --porcelain` repo jest taki sam jak przed testem, a 5 fixture'ów repo ma te same bajty -- verify (1)-(5).
+- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md` -- w `## Implementation Notes` zapisać czas biegu L3 w każdym przypadku (d) i czas całego pliku testu -- krok `selftests` ma limit 25 min (`run-gates.ps1:200`).
+
+**Acceptance Criteria:**
+- R6: WHEN `node tools/drift-probe-assess.mjs --dump <kopie 5 fixture'ów repo> --work <pusty katalog w %TEMP%> --repo <worktree> --browse-captured yes` runs, the tool shall print one JSON object with `"result":"pass"` and exit with code 0.
+- R6: WHEN one screen of the dump lacks a `KEPT_UIA` value that its repo fixture has, the tool shall print `"result":"drift"` with the file, the screen and that value, and exit with code 1.
+- R6: WHEN an L3 case that stands on a `probe: true` file is red, the tool shall print `"result":"drift"` with the case name and the file, and exit with code 1.
+- R6: WHEN the tool cannot complete a step (argument, dependency, sanitizer, L3 report, time limit), the tool shall print `"result":"error"` with a `reason`, and exit with code 2.
+- R6: WHEN the tool ends with any result, `git status --porcelain` of the repo shall be the same as before the run.
+- R6: WHEN `tools/run-gates.ps1` runs on the branch, the gate shall end with `GATE PASS`, the `selftests` step shall list the tests of `tools/drift-probe-assess.test.mjs` with no skip, and the line `MAP ... gap=<n>` shall not show a higher `gap` than on master `6c1f6e03`.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Ustalenia z badania (zapis wymagany przez opis ticketu):
+- `MS_FIXTURE_DIR` działa tak, jak mówi AD-19: harness bierze HTML z folderu zmiennej, arkusz z repo. Zmiana `harness.ts` nie jest potrzebna.
+- Brak pliku `probe: false` w folderze daje 0 wykonanych przypadków tego pliku i żadnego `skip` (`fixture-cases.ts:21-30`, test 3 w `l3-mutation.test.mjs`). „Nie dotyczy” z AD-19 to więc reguła oceny: narzędzie nie ocenia wierszy `probe: false`.
+- Sanitizer jest idempotentny na fixture'ach `probe: true`: próba planu 2026-12-22 na ALDER (CLI sanitizera głównego checkoutu, ten sam plik co na `6c1f6e03`, wynik w `%TEMP%`) dała dla każdego z 5 plików tekst równy fixture'owi poza linią 1 (komentarz z datą). Więc kopia fixture'ów jako zrzut daje L3 jak na repo.
+- Brak `.d.mts`: z sąsiednich narzędzi ma go tylko `tools/cdp.mjs`, bo importuje go `harness.ts`. Nowego narzędzia nie importuje kod TypeScript.
+
+Decyzje (2026-12-22 (auto), plan 7.1):
+- L3 biegnie tylko na plikach `page/edge/netflix` (filtr pliku Vitest), nie na całym `test:edge`. Powód: zakres L3 to pliki `probe: true`; `shell-long-title` potrzebuje zbudowanego Shella, a `harness` i `fixture-coverage` nie czytają zrzutu. Krok 1 to `node web/scripts/build-page.mjs`, krok 2 `vitest run` (to samo co `npm run test:edge`, bez `npm` i bez powłoki).
+- Czerwony przypadek, którego `meta.fixtures` nie ma pliku `probe: true`, daje `error` (`l3-red-outside-dump`), nie `drift`: nie mówi o zrzucie, ale nie może dać `pass`.
+- Warunki wstępne przed L3 (`web/node_modules/vitest/vitest.mjs`, `web/node_modules/jsdom`, `web/contracts/host/host-literals.json`, `msedge.exe` z listy `edgeCandidates`) dają `error`. Bez nich każdy przypadek L3 byłby czerwony i wyglądałby jak `drift`.
+- Katalog roboczy musi nie istnieć albo być pusty i leżeć poza `--repo`. Stary plik w folderze mógłby udawać świeży zrzut.
+- Surowy zrzut czyta jsdom z `web/node_modules` repo (`createRequire`), nie wyrażenie regularne. `KEPT_UIA` przychodzi z modułu sanitizera repo (`import(pathToFileURL(...))`).
+
+Wejście i wyjście:
+
+```text
+node tools/drift-probe-assess.mjs --dump <dir> --work <dir> --repo <dir> --browse-captured yes|no
+<work>/fixtures/<plik>   wynik sanitizera (--screen z screens.json, --date dziś UTC) = MS_FIXTURE_DIR
+<work>/l3-report.json    raport JSON Vitest
+```
+
+```json
+{ "result": "drift", "reason": null, "detail": null,
+  "findings": [ { "kind": "kept-uia-missing", "file": "browse.html", "screen": "browse", "uia": ["nav-home"] },
+                { "kind": "l3-red", "file": "browse.html", "screen": "browse", "cases": ["L3 ... > reports the screen browse, ..."] } ],
+  "executed": { "browse.html": 1, "modal.html": 4 } }
+```
+
+`kind` ∈ `missing`, `zero-cases`, `l3-red`, `kept-uia-missing`, `l3-red-outside` (ten ostatni bez `file`). `reason` przy `error` ∈ `bad-arguments`, `work-not-empty`, `work-in-repo`, `no-node-modules`, `no-host-literals`, `no-edge`, `probe-files-missing`, `sanitize-failed`, `build-page-failed`, `l3-no-report`, `l3-timeout`, `l3-red-outside-dump`, `internal`. Limity: sanitizer 60 s na plik, `build-page` 180 s, Vitest 15 min.
+
+## Verification
+
+**Commands:** (w `web/` worktree najpierw `npm ci`, potem `npm run contracts`: worktree nie ma `web/node_modules` ani `host-literals.json`)
+- `node --test tools/drift-probe-assess.test.mjs` -- expected: exit 0, wszystkie testy `pass`, 0 `skip`/`todo`; pełne wyjście do pliku logu, ścieżka w planie.
+- `node --test tools/l3-mutation.test.mjs tools/l3-fixture-cases.test.mjs` -- expected: exit 0 (regresja sąsiednich narzędzi; nie zmienione).
+- `git status --porcelain` po testach -- expected: tylko pliki ticketu (nowe narzędzie, test, plan); nic w `web/page/drivers/netflix/fixtures/`.
+- `tools/run-gates.ps1` w tle, limit ≥ 45 min -- expected: ostatnia linia `GATE PASS`; `MAP ... gap=<n>` bez wzrostu względem `6c1f6e03`; inwentarz `node` ma testy `tools/drift-probe-assess.test.mjs`. Bramka uruchamia `dotnet test --filter "Category!=Desktop"`; testów `Desktop` nie uruchamiać.
+
+**Live (not-applicable: live checks off):**
+- Ocena prawdziwego zrzutu z konta Netflix (część żywa sondy: przechwycenie 7.5, pozycja skryptu biegu 7.7, `tools/live-run.ps1`) -- `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap plan (bmad-build-auto, `7.1 full. Halt after planning.`), ALDER, 2026-12-22, baza `6c1f6e03a5215fa2dbf152c9a0e61be9b923313f`. Trasa `full` (pinned), ryzyko `high` (z ticketu). Zmiana `web/page/edge/harness.ts` nie jest potrzebna (Design Notes). Etap planu nie uruchomił testów ani bramki: w worktree nie ma `web/node_modules`. Jedyna próba to idempotencja sanitizera na 5 fixture'ach `probe: true` (wynik w `%TEMP%`, poza repo).
