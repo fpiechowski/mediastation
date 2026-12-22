@@ -625,6 +625,9 @@ function Invoke-RuleCases {
         $note = 'live-run: the call passed its time limit of 30 min; its process tree was stopped'
         $made = Format-LiveRunCallLimitNote -Minutes 30
         if ($made -cne $note) { $p.Add("the note of the limit is [$made], expected [$note]") }
+        # The reader takes the text of the writer: a change of one of the two alone turns this red.
+        $read = Get-LiveRunCallLimitText -Lines @($made)
+        if ($read -cne ' (the call passed its time limit of 30 min)') { $p.Add("the reader gives [$read] for the note of the writer") }
         $limited = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#2' -Run $a), (New-FakeItem 'check-fake-a#3' -Status 'covered')) -Lines @{ $a = @('STEP 1 PASS', $note) }
         foreach ($id in @('check-fake-a#2', 'check-fake-a#3')) {
             if (-not (Test-FakeResult $limited $id 'could-not-run' 'no-step-line')) { $p.Add("item $id is [$(Format-FakeResults $limited)], expected could-not-run no-step-line") }
@@ -3688,7 +3691,7 @@ function Invoke-StartCases {
             }
 
             # Ticket backlog-39, REQ-03 (AD-22 "Limit wywolania"): the pipeline on real processes. A check that the call limit stops keeps `could-not-run no-step-line` for the step it has no line for, and the evidence of that item
-            # names the limit and its value; a check that ends before the limit has no such text. The limit is 0.15 min (9 s); the slow check sleeps 20 s, its grandchild 60 s (stopped with the tree).
+            # names the limit and its value; a check that ends before the limit has no such text. The limit is 0.25 min (15 s), so a slow start of the check still gives its `STEP 1 PASS` before the stop; the slow check sleeps 20 s, its grandchild 60 s (stopped with the tree).
             Add-IdleCase 'start-call-limit-names-the-limit-in-evidence' {
                 $p = New-Object System.Collections.Generic.List[string]
                 $folder = Join-Path $temp 'limit-evidence'
@@ -3706,7 +3709,7 @@ function Invoke-StartCases {
                 $caught = New-Object System.IO.StringWriter
                 [Console]::SetError($caught)
                 try {
-                    $invoker = New-LiveRunCheckInvoker -WorkingDirectory $folder -TimeoutMinutes 0.15
+                    $invoker = New-LiveRunCheckInvoker -WorkingDirectory $folder -TimeoutMinutes 0.25
                     $out = @(Invoke-LiveRunPipeline -Items $items -ExtraArguments @() -Root $folder -ReportRoot (Join-Path $folder 'reports') -Trigger 'epic' -Scope 'epic-fake' -Invoker $invoker -Machine $machine -Sha $null @seams 6>&1)
                     $gone = Test-ProcessGone -PidFile $pidFile
                 }
@@ -3722,7 +3725,7 @@ function Invoke-StartCases {
                     $got = $(if ($byId.ContainsKey($id)) { ("$($byId[$id].result) $($byId[$id].reason)").Trim() } else { 'no item' })
                     if ($got -cne $expected[$id]) { $p.Add("item $id is [$got], expected $($expected[$id])") }
                 }
-                if ($byId.ContainsKey('check-fake-slow#2') -and [string]$byId['check-fake-slow#2'].evidence -cnotlike '*time limit of 0.15 min*') { $p.Add("evidence of check-fake-slow#2 is [$($byId['check-fake-slow#2'].evidence)], expected the name of the call limit and 0.15 min") }
+                if ($byId.ContainsKey('check-fake-slow#2') -and [string]$byId['check-fake-slow#2'].evidence -cnotlike '*time limit of 0.25 min*') { $p.Add("evidence of check-fake-slow#2 is [$($byId['check-fake-slow#2'].evidence)], expected the name of the call limit and 0.25 min") }
                 if ($byId.ContainsKey('check-fake-echo#1') -and [string]$byId['check-fake-echo#1'].evidence -clike '*time limit*') { $p.Add("evidence of check-fake-echo#1 has the text of the limit: [$($byId['check-fake-echo#1'].evidence)]") }
                 if ($code.Count -ne 1) { $p.Add("exit [$($code -join ',')]") }
                 if ($gone -ne $true) { $p.Add("the grandchild of the call is still running ($gone)") }
