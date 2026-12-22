@@ -5595,7 +5595,7 @@ reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-
 owner: backlog
 status: open
 
-### DW-NEW-architecture-after-epic-6-1: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
+### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
 origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (`$stepTable`, wiersz `selftests`, `LimitMinutes = 25`, :200; reguła limitu :188-190; `-StepTimeoutMinutes` :125-127, :163)
 source_spec: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-20, „Czas bramki”, punkt „limit `selftests`”)
