@@ -1,0 +1,142 @@
+---
+title: 'Skrypt biegu: porażka przygotowania drzewa daje `prepare-failed`, a dowód pozycji nazywa limit wywołania'
+type: feature
+ticket: '39'
+created: '2026-12-22'
+status: ready-for-dev
+baseline_revision: '371cdfa3a143f5f3fd705ca58960481f7a914775'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07 (ticket backlog-39, `covers: []`; źródło DW-521, AD-22 „Wyniki i powody skryptu biegu”, punkty „Porażka przygotowania drzewa biegu” i „Limit wywołania”)
+
+**Problem:** Każda porażka kroku 4 AD-21 (worktree biegu, `git clean`, kroki budowy, publish bez `MediaStation.exe`, inny HEAD, obcy folder) daje każdej pozycji `could-not-run no-build`. Lead nie ponawia `no-build`, więc chwilowy stan maszyny daje ticket naprawczy na każdą pozycję. Check zatrzymany limitem wywołania daje `no-step-line`, a `evidence` pozycji nie nazywa limitu.
+
+**Approach:** Pipeline (`report.ps1`) daje przy porażce `-Prepare` nowy powód skryptu `prepare-failed`; `no-build` zostaje tylko powodem linii `STEP`. Reguła kroku bez linii (`plan.ps1`) dopisuje do `evidence` limit wywołania, gdy linie wywołania mają notę limitu z `Invoke-LiveRunProcess`. Self-test dostaje przypadki obu reguł i dwie nowe mutacje `-BreakRule`.
+
+## Boundaries & Constraints
+
+**Always:**
+- Ranga wyników (`fail` > `could-not-run` > `excluded` > `not-applicable` > `pass`), reguła `excluded` (DW-522) i kolejność kroków AD-21 zostają bez zmiany.
+- Lista powodów kroku `$script:StepReasons` i `Get-StepLineProblems` w `tools/MediaStation.Checks.psm1` zostają bez zmiany; `prepare-failed` jest powodem skryptu, nie linii `STEP`.
+- Limit wywołania (30 min) i limit kroku budowy (30 min) zostają.
+- Wywołanie zatrzymane limitem dalej daje `could-not-run no-step-line` dla kroków bez linii; zmienia się tylko `evidence`.
+- Tekst noty limitu ma jeden dom: funkcję w `plan.ps1`, którą woła `Invoke-LiveRunProcess` (`start.ps1`) i którą czyta reguła dowodu.
+- Liczba przypadków `SELFTEST PASS: <n> cases` po zmianie nie jest mniejsza niż na bazie (`371cdfa3`).
+
+**Never:**
+- Żaden żywy bieg: `tools/live-run.ps1` tylko z `-SelfTest`; żaden `tools/check-*.ps1` bez `-SelfTest`; żaden test `Category=Desktop`.
+- Żadnej zmiany w AD-21/AD-22 (architektura), `.agents/skills/fp-lead-core/**`, `AGENTS.md`, `_bmad/custom/*`, `tools/MediaStation.Checks.psm1`, `tools/coverage-map.*`, `tools/run-gates.ps1`. Te teksty idą pod `Open` (REQ-07).
+- Żadnego ponowienia w skrypcie: ponowienie `prepare-failed` to decyzja Leada.
+- Żadnej zmiany powodu L5 (`no-test`) przy limicie wywołania L5: REQ-03 dotyczy wywołania checku.
+- Diff mały: ticket 7.7 też zmienia `tools/live-run*`. Żadnych zmian stylu ani porządków poza zakresem.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| REQ-01 | krok budowy z kodem ≠ 0 | fałszywy `npm-ci` z `exit 1` | każda pozycja (także `desktop:`) `could-not-run prepare-failed`; `stop` z `phase: build`, `reason: prepare-failed`; `build` z `ok: false` i błędem `npm-ci ... exit code 1`; `evidence` ma `not run, the tree of the run was not built (` | dalsze kroki nie biegną; lock wraca |
+| REQ-01 | krok budowy po limicie kroku | fałszywy krok z `TimedOut = $true` | jak wyżej; błąd `build` nazywa krok i `passed its time limit` | jak wyżej |
+| REQ-01 | publish bez `MediaStation.exe` | `dotnet-publish` z `exit 0` i bez `exe` | jak wyżej; błąd `build` ma `MediaStation.exe` | żaden check nie startuje |
+| REQ-01 | folder drzewa nie jest worktree | folder `tree` z obcym plikiem | jak wyżej; folder bez zmiany; żaden krok budowy nie biegnie | folder nietknięty |
+| REQ-02 | dobre przygotowanie, check drukuje `STEP 1 COULD-NOT-RUN no-build` | fixture z dodatkowym checkiem i pozycją w mapie (commit w repo testowym) | ta pozycja `could-not-run no-build`; `build` z `ok: true`; brak zdarzenia `stop` | — |
+| REQ-03 | check zatrzymany limitem wywołania | prawdziwy proces `check-fake-slow` (drukuje `STEP 1 PASS`, śpi 20 s), limit 0.15 min | `#1` `pass`; `#2` `could-not-run no-step-line`, `evidence` nazywa limit wywołania i `0.15 min` | drzewo procesu zatrzymane |
+| REQ-03 | wywołanie skończone przed limitem | check bez linii `STEP`, bez noty limitu (w pamięci i `check-fake-echo`) | `could-not-run no-step-line`, `evidence` bez tekstu limitu | — |
+| REQ-04 | bieg z porażką przygotowania | jak pierwszy wiersz REQ-01 | `report.json` `verdict` `could-not-run`; ostatnia linia `LIVE-RUN could-not-run <pełna ścieżka>\report.json`; kod 2 | — |
+| REQ-04 | linia `STEP 1 COULD-NOT-RUN prepare-failed` | linie w pamięci | moduł odrzuca linię (`Get-StepLineProblems` ma problem); pozycja `fail bad-step-line` | — |
+| REQ-06 | `-BreakRule prepare-failed` | porażka przygotowania daje znów `no-build` | dziecko self-testu: exit 1, `CASE FAIL start-build-step-fails-stops` | — |
+| REQ-06 | `-BreakRule call-limit-evidence` | dowód bez nazwy limitu | dziecko self-testu: exit 1, `CASE FAIL no-step-line-names-the-call-limit` | — |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: blok `-Prepare` (ok. :364-384). `:380` `$stopReason = 'no-build'` → `prepare-failed` (z mutacją `prepare-failed`: znów `no-build`). `$stopGate` (`:381`) zostaje: daje `evidence` `<key>: not run, the tree of the run was not built (<błąd>) (<powód>)` przez `New-LiveRunStoppedVerdict`. Komentarze `:263` i `:365` → `prepare-failed`. Zdarzenie `stop` bierze `$stopReason` (`:514`) bez zmiany kodu.
+- `tools/live-run/plan.ps1` -- `Get-LiveRunStepVerdict` (`:148-181`, gałąź `absent` `:159`) i `Get-LiveRunItemResults` (gałąź pozycji bez `run`, `:266-275`): tu reguła dowodu limitu. `New-LiveRunStoppedVerdict` (`:204-217`) bez zmiany. Nagłówek `:22` (lista mutacji pliku) dostaje `call-limit-evidence`.
+- `tools/live-run/start.ps1` -- `Invoke-LiveRunProcess` (`:219-222`) buduje notę limitu: ma wołać funkcję z `plan.ps1`. Komentarz nagłówka `:20-21` → `prepare-failed`. `Invoke-LiveRunPrepare` (`:345-398`) bez zmiany kodu: tekst błędu zostaje.
+- `tools/live-run/l5.ps1` -- desktop: pozycje zatrzymane przez `New-LiveRunStoppedVerdict` (`:391-392`); bez zmiany. `:166` (`--no-build`) zostaje.
+- `tools/live-run.ps1` -- pomoc: `:75` (część „The real run”) → `prepare-failed`; `:83`, `:110-116` lista mutacji i ich opis → dodać `prepare-failed` i `call-limit-evidence`; `ValidateSet` `-BreakRule` `:158`. Self-test: `Invoke-RuleCases` (`:533`, biegnie przy każdej mutacji; tu przypadki w pamięci); `New-LiveRunFakeStepRunner` (`:443-471`, dodać klucz `timedOut` spec); `Test-StartCaseWanted` (`:3018-3030`) i lista `:3252` → `prepare-failed`; przypadki startu `:3444-3500` (`start-foreign-tree-folder-is-no-build`, `start-build-step-fails-stops`, `start-publish-without-exe-is-no-build`); wzór przypadku na prawdziwym procesie i pipeline `process-runner-input-stop` (`:3640-3690`) i `Write-StartScript` (`:3207`, rodzaje `slow` i `echo`); `Invoke-BreakRuleCases` (`:3917-3931`). Trafienia `no-build`, które zostają: `:611`, `:613` (linia `STEP` checku), `:2910`, `:2938`, `:2960`, `:2991` (`dotnet test --no-build`).
+- `tools/MediaStation.Checks.psm1` -- tylko do odczytu: `$script:StepReasons` `:2016`, `Get-StepLineProblems`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis DW-521 (`:5549-5558`): `status: done 2026-12-22` i linia `Update`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/live-run.ps1` -- najpierw testy (przed zmianą reguł): przypadki z macierzy, nazwy niżej; uruchomić `-SelfTest` na starej logice i zapisać czerwone `CASE FAIL` nowych i zmienionych przypadków -- dowód, że przypadki łapią starą regułę.
+  - Każdy nowy przypadek używa `Add-IdleCase` (wyjątek ciała to problem przypadku, `:1548-1555`): na starej logice daje `CASE FAIL <nazwa>`, a nie wyjątek, który zatrzyma self-test.
+  - `Invoke-RuleCases` (w pamięci): `no-step-line-names-the-call-limit` (linie z notą limitu jako tekst literalny, ten sam co `start.ps1:221`, np. `@('STEP 1 PASS', 'live-run: the call passed its time limit of 30 min; its process tree was stopped')`; osobna asercja, że `Format-LiveRunCallLimitNote -Minutes 30` daje ten sam tekst, w `try` przypadku: krok 2 `could-not-run no-step-line`, `evidence` ma `time limit of 30 min`; linie bez noty: `evidence` bez `time limit`; pozycja `covered` bez `run` z tymi liniami: to samo) i `prepare-failed-is-not-a-step-line-reason` (`Get-StepLineProblems -Lines @('STEP 1 COULD-NOT-RUN prepare-failed') -Steps @('1')` niepuste; pozycja z tą linią `fail bad-step-line`).
+  - Start: zmienić `start-build-step-fails-stops` na `prepare-failed` (stop, pozycje) i dodać asercje REQ-04 (`report.verdict` `could-not-run`, ostatnia linia `^LIVE-RUN could-not-run .+report\.json$`, kod 2) i `evidence` pozycji `*not run, the tree of the run was not built (*npm-ci*`; przemianować `start-foreign-tree-folder-is-no-build` → `start-foreign-tree-folder-is-prepare-failed` i `start-publish-without-exe-is-no-build` → `start-publish-without-exe-is-prepare-failed` z oczekiwaniem `could-not-run prepare-failed` i `stop.reason` `prepare-failed`; dodać `start-build-step-time-limit-is-prepare-failed` (spec `npm-contracts` z `timedOut = $true`: kroki `npm-ci,npm-contracts`, błąd `*npm-contracts passed its time limit*`, pozycje `prepare-failed`) i `start-good-build-step-line-no-build-stays` (REQ-02, wzór commitu z `start-existing-tree-is-put-on-the-new-sha`).
+  - Pipeline na prawdziwym procesie (tylko bez `-BreakRule`): `start-call-limit-names-the-limit-in-evidence` (wzór `process-runner-input-stop`: pozycje `check-fake-slow#1`, `check-fake-slow#2`, `check-fake-echo#1`; `New-LiveRunCheckInvoker -TimeoutMinutes 0.15`; fałszywe szwy bez `Peek`; `LIVE_RUN_FAKE_PIDFILE` ustawione i oddane; wnuk zatrzymany).
+- [ ] `tools/live-run.ps1` -- `New-LiveRunFakeStepRunner`: klucz `timedOut` spec daje `TimedOut = $true` -- przypadek limitu kroku bez prawdziwego czekania.
+- [ ] `tools/live-run/plan.ps1` -- dodać `Format-LiveRunCallLimitNote -Minutes` (dzisiejszy tekst noty z `start.ps1:221`, kultura niezmienna, format `0.####`) i `Get-LiveRunCallLimitText -Lines` (minuty z ostatniej noty, która pasuje do wzorca, albo `''`; przy `$script:LiveRunBrokenRule -ceq 'call-limit-evidence'` zawsze `''`); dopisać ` (the call passed its time limit of <m> min)` do `evidence` gałęzi `absent` w `Get-LiveRunStepVerdict` i do `evidence` `:275` (linie wywołań checku, które pozycja widziała) -- REQ-03 w jednym miejscu reguły.
+- [ ] `tools/live-run/start.ps1` -- nota limitu przez `Format-LiveRunCallLimitNote`; komentarz `:20-21` mówi `prepare-failed` -- jeden dom tekstu noty; REQ-05.
+- [ ] `tools/live-run/report.ps1` -- `:380` `prepare-failed` (mutacja `prepare-failed`: `no-build`); komentarze `:263`, `:365` -- REQ-01, REQ-05.
+- [ ] `tools/live-run.ps1` -- `ValidateSet` i pomoc (`:75`, `:83`, `:110-116`): nowe mutacje i `prepare-failed`; `Test-StartCaseWanted`: `'prepare-failed' → start-build-step-fails-stops`; lista `:3252` z `prepare-failed`; `Invoke-BreakRuleCases`: `'prepare-failed' = 'start-build-step-fails-stops'`, `'call-limit-evidence' = 'no-step-line-names-the-call-limit'` -- REQ-05, REQ-06.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-521: `status: done 2026-12-22`, linia `Update 2026-12-22 (auto), Dev (ticket backlog-39), ran on <maszyna>: zamknięty; <commit>; plan <ścieżka planu>` -- REQ-07.
+- [ ] plan -- lista trafień grep `no-build` (REQ-05) z decyzją każdego, liczba przypadków przed i po, dowody komend; zdania poza ticketem pod `Open` handoffu (lista w Design Notes 5).
+
+**Acceptance Criteria:**
+- REQ-01: WHEN przygotowanie drzewa biegu pada z kodem kroku ≠ 0, po limicie kroku, przez publish bez `MediaStation.exe` albo przez obcy folder drzewa, the live-run script shall dać każdej pozycji `could-not-run prepare-failed`, zdarzenie `stop` z `phase: build` i `reason: prepare-failed`, zdarzenie `build` z `ok: false` i błędem kroku, i `evidence` z tekstem `not run, the tree of the run was not built (`.
+- REQ-02: WHEN przygotowanie się udaje i check drukuje `STEP <n> COULD-NOT-RUN no-build`, the live-run script shall dać tej pozycji `could-not-run no-build`.
+- REQ-02: WHILE jakiekolwiek przygotowanie pada, the live-run script shall nie dawać żadnej pozycji powodu `no-build`.
+- REQ-03: WHEN wywołanie checku zatrzymuje limit wywołania, the live-run script shall dać każdemu krokowi bez linii `STEP` `could-not-run no-step-line` z `evidence`, które nazywa limit wywołania i jego wartość w minutach.
+- REQ-03: WHEN wywołanie checku kończy się przed limitem, the live-run script shall dać krokowi bez linii `evidence` bez tekstu limitu.
+- REQ-04: WHEN bieg kończy się porażką przygotowania, the live-run script shall zapisać `report.json` z `verdict` `could-not-run`, wydrukować jako ostatnią linię `LIVE-RUN could-not-run <ścieżka report.json>` i wyjść z kodem 2.
+- REQ-04: WHEN check drukuje `STEP <n> COULD-NOT-RUN prepare-failed`, the checks module shall odrzucić linię, a `git diff 371cdfa3 -- tools/MediaStation.Checks.psm1` shall być pusty.
+- REQ-05: WHEN plan przechodzi grep `no-build` w `tools/live-run.ps1` i `tools/live-run/`, the plan shall pokazać każde trafienie z decyzją, a każde trafienie o porażce przygotowania shall mówić `prepare-failed`.
+- REQ-06: WHEN self-test biegnie z `-BreakRule prepare-failed` albo `-BreakRule call-limit-evidence`, the self-test shall dać exit 1 i `CASE FAIL` przypadku tej reguły, a pełny `-SelfTest` shall mieć `CASE PASS break-rule-prepare-failed-is-red` i `CASE PASS break-rule-call-limit-evidence-is-red` i co najmniej tyle przypadków, ile na bazie.
+- REQ-07: WHEN ticket się kończy, `deferred-work.md` shall mieć dla DW-521 `status: done 2026-12-22` i odnośnik do ticketu backlog-39, a handoff shall wymienić pod `Open` zdania poza ticketem z Design Notes 5.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Maszyna planu: ALDER (`B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home), 2026-12-22.
+
+1. **Powód i dowód (2026-12-22 (auto)).** `prepare-failed` zastępuje `no-build` tylko w `report.ps1:380`. `$stopGate` zostaje, więc `evidence` pozycji to dalej `<key>: not run, the tree of the run was not built (<błąd>) (prepare-failed)`. „`evidence` zaczyna się od `the tree of the run was not built`” (REQ-01) czytamy jako: część po `<key>: not run, ` zaczyna się od tego tekstu, jak dziś. Kod `Invoke-LiveRunPrepare` się nie zmienia: wszystkie porażki kroku 4 (także `git cannot list`, `checkout`, `clean`, `worktree add`, inny HEAD, wyjątek `-Prepare`) idą przez tę jedną gałąź.
+2. **Nota limitu ma jeden dom (2026-12-22 (auto)).** `plan.ps1` jest dot-source'owany przed `start.ps1`, więc funkcja noty jest w `plan.ps1`. Wzór czytania: `^live-run: the call passed its time limit of ([0-9]+(?:\.[0-9]+)?) min; its process tree was stopped$` (ordinal, `-cmatch`). Przykład `evidence`: `tools/check-fake-slow.ps1: no STEP 2 line (the call passed its time limit of 0.15 min)`. Linia `live-run:` nigdy nie zaczyna się od `STEP`, więc nie zmienia oceny kroków.
+3. **Mutacje (2026-12-22 (auto)).** Nazwy: `prepare-failed` (reguła powodu) i `call-limit-evidence` (reguła dowodu), wzór `build-stop`, `call-limit`. `prepare-failed` czerwieni `start-build-step-fails-stops` (przypadek reguły kroku 4; `build-stop` czerwieni go innym tropem, dwa klucze na jeden przypadek są dozwolone). `call-limit-evidence` czerwieni przypadek w pamięci w `Invoke-RuleCases`, który biegnie przy każdej mutacji, więc dziecko jest szybkie.
+4. **Przypadek REQ-02 na dobrym przygotowaniu.** Przypadek dopisuje w repo testowym fixture'u `tools/check-fake-nobuild.ps1` (`'STEP 1 COULD-NOT-RUN no-build'`) i pozycję `check-fake-nobuild#1` do `tools/coverage-map.json`, potem commit (wzór `start-existing-tree-is-put-on-the-new-sha`). `New-LiveRunTestRepo` się nie zmienia, więc sekwencja zdarzeń `start-full-run-on-fakes` zostaje.
+5. **Teksty poza ticketem (REQ-07, do `Open`).** Zdania, które po tym tickecie są nieaktualne albo mówią „do zmiany DW-521”: architektura `architecture-mediastation.md` `:1226` („dziś powód `no-build`; decyzja DW-521…”), `:1269` („Porażkę kroku 4 … Lead ponawia jak `busy` (decyzja DW-521)” — dopisać nazwę `prepare-failed` do listy powodów ponowienia), `:1340` („Dziś ten powód daje też każdej pozycji porażka kroku 4 … To zmienia DW-521”), `:1344` (zdania „Zmianę kodu … robi DW-521 przed pierwszym biegiem …” i „Do tej zmiany Lead czyta `could-not-run no-build` …”), `:1345` („a DW-521 dopisuje go do `evidence` pozycji”), `:1594` („przed `live_run = true` zostaje zmiana kodu DW-521”); `.agents/skills/fp-lead-core/references/live-run.md:29` („until DW-521 is built the script still shows this failure as `no-build`”). Właściciele: Winston (architektura), Process Lead (`references/live-run.md`). Ticket ich nie zmienia.
+6. **REQ-05, trafienia grep `no-build` na bazie (do potwierdzenia po zmianie).** `tools/live-run.ps1:75` zmiana; `:611`, `:613` zostają (linia `STEP`); `:2910`, `:2938`, `:2960`, `:2991` zostają (`dotnet test --no-build`); `:3444-3497` zmiana (przypadki); `tools/live-run/start.ps1:20`, `:21` zmiana; `tools/live-run/report.ps1:263`, `:365`, `:380` zmiana; `tools/live-run/l5.ps1:166` zostaje (`--no-build`). Po zmianie dev wpisuje wynik nowego grepa i decyzję każdego trafienia do Implementation Notes.
+
+## Verification
+
+Bieżąca maszyna: zapisać wynik `powershell -NoProfile -Command "$env:COMPUTERNAME; (Get-CimInstance Win32_BaseBoard).Product; (Get-CimInstance Win32_ComputerSystem).Model"` (plan: ALDER). Pełne wyjście każdej komendy do `%TEMP%\mediastation-briefs\backlog-39-<etap>-test-<k>.log`; w planie: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych przypadków.
+
+**Commands:**
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` na bazie `371cdfa3` (przed zmianą) -- expected: `SELFTEST PASS: <n> cases`; `<n>` to liczba bazowa.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` z nowymi przypadkami na starej logice -- expected: exit 1; `CASE FAIL` dla `no-step-line-names-the-call-limit`, `start-build-step-fails-stops`, `start-foreign-tree-folder-is-prepare-failed`, `start-publish-without-exe-is-prepare-failed`, `start-build-step-time-limit-is-prepare-failed`, `start-call-limit-names-the-limit-in-evidence`; asercje z nazwą przypadku, nie błąd składni.
+- `dotnet build MediaStation.slnx` -- expected: exit 0.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` -- expected: `SELFTEST PASS: <m> cases`, `<m>` ≥ `<n>`; są `CASE PASS break-rule-prepare-failed-is-red` i `CASE PASS break-rule-call-limit-evidence-is-red`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` (Windows PowerShell 5.1) -- expected: `SELFTEST PASS: <m> cases`.
+- `git diff 371cdfa3 -- tools/MediaStation.Checks.psm1 tools/coverage-map.json tools/coverage-map.schema.md tools/run-gates.ps1 .agents AGENTS.md _bmad/custom` -- expected: pusty.
+- `git grep -n "no-build" -- tools/live-run.ps1 tools/live-run/` -- expected: tylko trafienia linii `STEP` checku i `dotnet test --no-build` (lista w Implementation Notes).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-39` raz, w tle, limit ≥ 45 min, czekać na koniec w tej samej turze -- expected: ostatnia linia `GATE PASS`.
+
+**Live (not-applicable: live checks off):**
+- Pierwszy żywy bieg `tools/live-run.ps1 -Trigger backlog -Scope backlog` z `live_run = true` na drzewie, którego przygotowanie pada (np. plik w `%LOCALAPPDATA%\MediaStation\live-runs\tree` trzymany przez proces): pozycje `could-not-run prepare-failed`, zdarzenie `stop` `reason: prepare-failed` -- `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap plan (bmad-build-auto, route `full` pinned), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-22, baza `371cdfa3a143f5f3fd705ca58960481f7a914775`. Bramka „Ready for Development” przeszła za pierwszym razem. Żadna komenda testów nie biegła w tym etapie. Render skilla przeszedł przez `tools/render-skill-retry.py` po `[WinError 5]` (AGENTS.md).
