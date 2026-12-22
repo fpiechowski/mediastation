@@ -99,12 +99,14 @@
       "id": "check-browserhost-cdp-reset#1",
       "status": "live-only",
       "reason": "reads the TCP table of a running MediaStation and /json/list of a real Edge",
+      "needsPerson": true,
       "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
     },
     {
       "id": "check-browserhost-cdp-reset#2",
       "status": "live-only",
       "reason": "reads timeOrigin and href of a real document over a second CDP connection",
+      "needsPerson": true,
       "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
     },
     {
@@ -126,12 +128,14 @@
       "id": "check-browserhost-cdp-reset#5",
       "status": "live-only",
       "reason": "the identity of a real document after the reset; BrowserHostTests check the decision not to reload on a fake transport",
+      "needsPerson": true,
       "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
     },
     {
       "id": "check-browserhost-cdp-reset#6",
       "status": "live-only",
       "reason": "whether Edge delivers bindingCalled from the loaded document to the new session; BrowserHostTests check it on a fake transport only",
+      "needsPerson": true,
       "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
     },
     {
