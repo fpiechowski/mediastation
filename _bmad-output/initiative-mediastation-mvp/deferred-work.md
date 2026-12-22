@@ -5650,3 +5650,13 @@ evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegn�
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
 owner: ticket 7.5 (epic-nocna-sonda-dryfu)
 status: open
+
+### DW-NEW-7.3-1: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
+origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs` (`waitForPageTarget`, `waitForSessionTarget`, `startSession`), `tools/netflix-dump-screens.mjs` (start Edge, `waitForPageTarget(CDP_PORT)`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-sondy-node-uzywaja-wspolnej-reguy-celu-strony-selectpagetarg-plan.md` (`## Independent review`)
+severity: low
+evidence: reguła wyboru jest wspólna (`selectPageTarget`), ale pętla czekania sond nie ma czterech zabezpieczeń pętli `openServiceProfile` w `tools/cdp.mjs`: (1) cel bez `webSocketDebuggerUrl` nie jest kolejną próbą, więc `Cdp.open` dostaje `undefined`; (2) `fetch` listy `/json/list` i `/json/version` nie ma limitu czasu, więc zawieszona odpowiedź zatrzymuje pętlę bez końca; (3) wyjście Edge bez zdarzenia `error` nie kończy czekania, więc sonda czeka 60 s i pisze `no page target`; (4) `netflix-dump-screens.mjs` nie ma nasłuchu `error` na procesie Edge, więc błąd startu kończy proces przed `finally` i kopia profilu zostaje na dysku. Stara pętla (przed 7.3) miała te same braki; plan 7.3 zostawił zachowanie pętli bez zmiany.
+reason: dwie pętle czekania na ten sam cel rozchodzą się, a poprawka jednej nie trafia do drugiej. Naprawa: jedna pętla czekania w `tools/cdp.mjs` (z `fetchList`, `stopped` i limitem czasu), której używają `openServiceProfile` i sondy, z testem na celu bez `webSocketDebuggerUrl`, na zawieszonej odpowiedzi i na wyjściu Edge; albo przeniesienie sond na `openServiceProfile` (wpis 7.5).
+owner: ticket 7.5 (epic-nocna-sonda-dryfu)
+status: open
