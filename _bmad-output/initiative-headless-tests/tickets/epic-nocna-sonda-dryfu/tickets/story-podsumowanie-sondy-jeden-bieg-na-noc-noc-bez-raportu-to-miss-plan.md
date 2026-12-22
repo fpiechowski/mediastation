@@ -3,7 +3,7 @@ title: 'Podsumowanie sondy: jeden bieg na noc, noc bez raportu to missed, powiad
 type: feature
 ticket: '6'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '245e44e82d961986580a9d411f9797e6f7dab960'
 route: full
 route_source: pinned

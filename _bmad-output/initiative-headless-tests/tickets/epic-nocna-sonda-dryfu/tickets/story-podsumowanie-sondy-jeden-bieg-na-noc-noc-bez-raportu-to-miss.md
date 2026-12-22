@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-141"
 remote: "nimbalyst://MED-141"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Podsumowanie sondy: jeden bieg na noc, noc bez raportu to missed, powiadomienie lokalne
