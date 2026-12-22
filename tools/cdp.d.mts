@@ -5,6 +5,9 @@ export type CdpMode = 'fixture' | 'account-read' | 'account-manual';
 
 export const CDP_MODES: readonly CdpMode[];
 
+/** The closed list of commands of the mode `account-read` (AD-19, W4): the seed of AD-19, frozen. No option changes it. A method outside it makes `send` throw. */
+export const ACCOUNT_READ_COMMANDS: readonly string[];
+
 /** One entry of the list of targets (`/json/list`). */
 export interface CdpTarget {
   id: string;
