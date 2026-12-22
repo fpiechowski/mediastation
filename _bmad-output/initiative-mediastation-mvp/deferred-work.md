@@ -5594,3 +5594,13 @@ evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog
 status: open
+
+### DW-NEW-7.1-1: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
+origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (ten sam wzorzec w `:84`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-ocena-offline-sondy-zrzut-oczyszczenie-l3-na-swiezym-zrzucie-plan.md`
+severity: low
+evidence: bramka `tools/run-gates.ps1 -Ref 7.1`, krok `dotnet-test` (log `%TEMP%\mediastation-briefs\7.1-dev-gate.log`): `FAIL dotnet-test`, jedyny czerwony test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, asercja `Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")` z komunikatem `took 00:00:03.1282565`. Reszta: `DOTNET passed=6440 failed=1`. Gałąź 7.1 zmienia tylko `tools/drift-probe-assess.*` i pliki planu, więc kod .NET jest nietknięty. Test bramki czekał 30 min na mutex `Local\MediaStation.Gate` i biegł przy obciążonej maszynie (inne sesje, 14 procesów `pwsh`); krok `dotnet-test` trwał 145 s.
+reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny zegar nie czeka naprawdę; pod obciążeniem CPU 2 s to za mało, więc pada bez błędu w kodzie. Powiązany z DW-485 (bariera terminu hosta w `TestWait`). Naprawa: limit liczony z bazy zmierzonej w tym samym biegu albo zmierzenie liczby wywołań `Task.Delay` zamiast czasu.
+owner: backlog
+status: open
