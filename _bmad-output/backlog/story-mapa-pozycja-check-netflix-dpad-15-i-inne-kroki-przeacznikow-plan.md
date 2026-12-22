@@ -3,7 +3,7 @@ title: 'Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników maj�
 type: bugfix
 ticket: '41'
 created: '2026-12-22'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '174821ef6dae1887238a2ad7981c5cf8a71ef0a5'
 route: full
 route_source: pinned
@@ -117,6 +117,15 @@ Fakty z kodu na `174821ef`. `n-s` = `NOT-APPLICABLE not-selected`.
 Wynik: jedna zła pozycja, `check-netflix-dpad#15` (zgodne z DW-505).
 
 ## Implementation Notes
+
+- Machine: ALDER (`COMPUTERNAME` ALDER, board `B760 Pro RS/D4`, model `B760 Pro RS/D4`; 2026-12-22). Base `174821ef6dae1887238a2ad7981c5cf8a71ef0a5` is an ancestor of HEAD (`git merge-base --is-ancestor`, exit 0).
+- `tools/test-coverage-map.ps1`: table `$switchStepRules` (rows: check, full switch name, kind `needs`/`forbids`/`lists`, steps, names), function `Get-SwitchRunProblem` (first broken rule of the table, as one text), call in the `run` loop for the text and for each element of a list, after the rule of the prefix and the OSK rule (one cause, one line), skipped for an item with `needsPerson: true`. Sentence in `.DESCRIPTION`. Rows follow the table "Tabela przełączników (REQ-02)" of this plan; `-Restore` forbids the `s10-*` steps and needs the `restore-*` steps; `-CrashRecovery` needs `K`, `D`, `T` and is forbidden for `start`, `home`, `moonlight`, `web`, `end`.
+- Self-test: 23 cases `switch-*` (`Kind = 'copy'`), one for each row of the I/O matrix REQ-04 and extra negative cases (prefix and case of a switch, colon form, list with a space after the comma, a list in which each element selects, other check in `run` has one line, `-Targets` with another case of letters is red).
+- `tools/coverage-map.json`: only `run` of `check-netflix-dpad#15` = `tools/check-netflix-dpad.ps1 -EpisodePrompts` (one line; file stays CRLF, no BOM, ASCII). No `excluded` field changed, no other item changed.
+- `tools/coverage-map.schema.md`: switch rule and the three texts of its line added to the `run` row.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-505 `status: done 2026-12-22` and an `Update` line with the decision for step 15 and the guard (REQ-06). No new DW entry so far.
+- Review of the table against the checks (REQ-02/REQ-03): the only wrong item is `check-netflix-dpad#15`; every other item of the six switches selects its step.
+- Tracer (command 1 of `## Verification`, before the change of the map): the old map of `174821ef` gives `FAIL check-netflix-dpad#15: run does not select the step: the call has no -EpisodePrompts` (exit 1, `MAPTEST FAIL: 59 problems`: 58 lines `no inventory for runner` and that one line; no line `syntax error`, `does not parse` or `not readable JSON`). The script of `174821ef` on the same map gives 58 problems and no line for `#15` (`%TEMP%\mediastation-briefs\backlog-41-baseline-tools\out.log`). Log: `%TEMP%\mediastation-briefs\backlog-41-dev-oldmap.log`.
 
 ## Plan Change Log
 
