@@ -1,0 +1,169 @@
+---
+title: 'Przechwytywanie ekranów sondy na kopii profilu: tylko odczyt, could-not-run z powodem, retencja siedmiu zrzutów'
+type: feature
+ticket: '5'
+created: '2026-12-22'
+status: ready-for-dev
+baseline_revision: '4b13ea954e25b0dc2dd12511a4eccb0830882034'
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** R6, R4
+
+**Problem:** Sonda dryfu (AD-23) ma plan ekranów i klasyfikację strony (7.4) oraz ocenę offline (7.1), ale nic nie przechodzi po ekranach na kopii zalogowanego profilu i nie zapisuje surowych zrzutów. Bez tego ocena offline nie ma wejścia, a `limit`, „konto w użyciu”, brak sesji i brak profilu nie dają `could-not-run` z powodem.
+
+**Approach:** Nowe narzędzie Node `tools/drift-probe-capture.mjs`: odmowy przed startem, Edge przez `openServiceProfile` (`account-read`), dla każdego kroku planu `Page.navigate`, czekanie na `Page.loadEventFired` i stabilny odczyt `DOM.getOuterHTML`, `classifyPage` i sprawdzenie oczekiwanego ekranu kroku, zapis surowego HTML poza repo, retencja 7 katalogów, wynik JSON i kod 0/2/1. Testy `node --test` na fałszywym serwerze CDP i fałszywym `launcher`, bez Edge i bez konta.
+
+## Boundaries & Constraints
+
+**Always:**
+- C1, AD-23 „Zakres”: żaden krok nie nawiguje na `/watch`; narzędzie nie wysyła `Input.*`, `Runtime.*` ani nic spoza `ACCOUNT_READ_COMMANDS` (klient to egzekwuje); nie wpisuje tekstu, nie loguje się, nie wylogowuje, nie czyści cookies, nie commituje.
+- AD-23 „Przeglądarka”: Edge tylko przez `openServiceProfile({ mode: 'account-read', options: { origin, allowedPaths } })` z `tools/cdp.mjs`. Narzędzie nie ma własnej listy flag Edge, własnego `spawn` Edge, własnego klienta CDP (`WebSocket`, `new Cdp`, `Cdp.open`) ani własnej kopii profilu.
+- `allowedPaths` i kroki pochodzą z `loadProbePlan()` (7.4); `BASE` z `tools/netflix-probe-common.mjs` to `origin`.
+- AD-23 „Profil serwisu”: brak katalogu `sourceProfile` daje `could-not-run` z powodem `no-profile` przed `copy` i przed `spawn`.
+- Powody `could-not-run` to słowa listy AD-22: `not-under-runner`, `lock`, `busy`, `no-profile`, `limit`, `no-session`.
+- AD-23 „Wynik”, AD-13: surowe zrzuty tylko w `%LOCALAPPDATA%\MediaStation\drift-probe\<stamp>\raw\`, pod nazwami pliku z `screens.json`; po biegu zostaje najwyżej 7 katalogów `<stamp>`, razem z katalogiem tego biegu.
+- Wyjście: jeden obiekt JSON na stdout, bez tytułów, nazw profili i adresów (`safeText` z `tools/drift-probe-assess.mjs` dla `detail`). Kody: 0 `captured`, 2 `could-not-run`, 1 `error`.
+- `close()` helpera biegnie po każdym biegu, który otworzył Edge, także po wyjątku.
+
+**Never:**
+- Pozycja skryptu biegu, `MS_FOREGROUND_LOCK_OWNER` w skrypcie, mapowanie na `report.json`, `allowLocked`, odmowa drugiego biegu w nocy: wpis 7.7. Ścieżka strony urządzeń w `allowedPaths`: wpis 7.9. Ocena offline: wpis 7.1. Podsumowanie nocy: wpis 7.6. Zamknięcie DW-529 i DW-530 po żywym biegu: wpis 7.10 albo ticket z pierwszego żywego biegu.
+- Zmiana `tools/cdp.mjs` (lista poleceń jest stała, AD-19), `tools/live-run*`, `tools/netflix-probe-common.mjs`, `tools/netflix-dump-screens.mjs`, `screens.json`, fixture'ów w `web/page/drivers/netflix/fixtures/`, `web/scripts/sanitize-fixture.mjs`.
+- Zmiana `classifyPage` w `tools/drift-probe-screens.mjs` (sygnatura i reguły z planu 7.4 zostają). Wolno dodać jeden nowy eksport (`screenMarkers`, Design Notes).
+- Czekanie na `foreground.lock` (narzędzie odmawia od razu), rejestracja zadania, ustawienie `live_run`, żywy check, Edge z oknem, konto Netflix, testy `Category=Desktop`.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R6-K1 | Pięć ekranów, zdrowe strony | plan repo; fałszywy serwer daje `browse.html`, `modal.html`, `search.html`, `title.html`, `profiles.html` (fixture'y repo) dla tras kroków | `captured`, kod 0; 5 plików w `raw\` pod nazwami z `screens.json`, treść = `outerHTML` serwera; `browseCaptured: true`; `counts` `{ planned: 5, captured: 5 }`; ramki serwera ⊆ `ACCOUNT_READ_COMMANDS`, pierwsza `Page.enable`; krok `profiles` nawigowany ostatni | — |
+| R6-K2 | `/watch` w planie (ujemny) | plan z krokiem `path: '/watch/1'` albo `allowedPaths` z `/watch/*` | `error`, powód `bad-plan`, kod 1 | `launcher.copy` i `launcher.spawn` nie wywołane; brak katalogu `<stamp>` |
+| R6-K3 | Limit na kroku 2 | serwer daje `limit.html` dla trasy kroku 2 | `could-not-run`, powód `limit`, kod 2; plik kroku 1 jest, plików kroków 2+ nie ma; `Page.navigate` wysłane 2 razy; `stop-<plik>` w `raw\` | — |
+| R6-K4 | Konto w użyciu | `tools/fixtures/drift-probe-account-in-use.synthetic.html` na kroku 1 | `could-not-run`, powód `limit`, kod 2; jedna nawigacja | — |
+| R6-K5 | Brak sesji | `login.html` na kroku 1 (adres `/login` w `Page.frameNavigated`) | `could-not-run`, powód `no-session`, kod 2; `browseCaptured: false` | — |
+| R6-K6 | Brak profilu | `source` nie istnieje | `could-not-run`, powód `no-profile`, kod 2 | `copy` i `spawn` nie wywołane; brak katalogu `<stamp>` |
+| R4-K7 | Odmowy przed startem | fakty: brak `MS_FOREGROUND_LOCK_OWNER` bez `--manual`; `lockHolder` ≠ null; MediaStation działa; profil zajęty | `could-not-run` z powodem `not-under-runner`, `lock`, `busy`, `busy` (w tej kolejności reguł), kod 2 | `openServiceProfile` nie wywołane |
+| R6-K8 | Brama poza krokiem `profiles` (DW-528) | `profiles.html` dla `/search` albo dla `/browse` | `error`, powód `unexpected-screen`, kod 1, z nazwą ekranu; `unexpected-<plik>` w `raw\` | — |
+| R6-K9 | Strona nieznana | HTML bez znaczników na kroku 1 | `error`, powód `unexpected-page`, kod 1 | — |
+| R6-K10 | Strona bez stanu stabilnego | brak `Page.loadEventFired`, `outerHTML` zmienia się przy każdym odczycie, limit ekranu 300 ms | plik zapisany z ostatnim odczytem, `settled: false` | — |
+| R6-K11 | Wyjście poza listę | serwer po `Page.navigate` wysyła `Page.frameNavigated` głównej ramki na `https://www.netflix.com/watch/1` | `error`, powód `left-allowed-paths`, kod 1 | `close()` wywołane, `killTree` raz |
+| R4-K12 | Wyjątek w trakcie | serwer odrzuca `DOM.getOuterHTML` | `error`, kod 1 | `close()` wywołane; kopia profilu usunięta; `killTree` `[4242]` |
+| R4-K13 | Retencja | 8 katalogów `<stamp>` + `summary.json` + obcy folder w korzeniu | `pruneDumps(root, 7)`: 7 najnowszych katalogów, najstarszy znika; `summary.json` i obcy folder zostają. Bieg na 7 starych: po biegu 7 (najstarszy znika, katalog biegu jest) | — |
+| R6-K14 | Odczyt bez skryptów | surowy HTML z `<script>` i `<noscript>` przez `sanitizeFixture` | wynik bez `<script` i `<noscript` | — |
+| R4-K15 | Strażnik źródła (ujemny) | tekst `drift-probe-capture.mjs` bez komentarzy; kopia tekstu z dodaną flagą `--kiosk` albo `new WebSocket(` | plik repo: zero naruszeń; kopia: naruszenie | — |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/cdp.mjs:376-476` -- `openServiceProfile({ mode, options, source, edgePath, tempRoot, limits, launcher })` zwraca `{ cdp, profileDir, port, close }`; rzuca przed kopią dla złego trybu, braku `edgePath` albo `source`. `close()` zamyka klienta, zabija drzewo (`killTree` raz), usuwa kopię, zwraca `true`, gdy kopii nie ma. Przy `cdp.violation` helper sam zabija drzewo. Nie zmieniać.
+- `tools/cdp.mjs:55` -- `ACCOUNT_READ_COMMANDS` (`Page.enable`, `Page.navigate`, `Page.captureScreenshot`, `DOM.getDocument`, `DOM.getOuterHTML`, `DOMSnapshot.captureSnapshot`, `Browser.getVersion`, `Browser.close`); `:206-210` `cdp.on(method, fn(params, sessionId))` (bez `off`); `:295` `send(method, params, { timeoutMs })`; `:214-227` strażnik ustawia `mainFrameId` i `violation`. `Page.loadEventFired` to zdarzenie, nie polecenie: lista go nie dotyczy.
+- `tools/cdp.test.mjs:189-330` -- wzór fałszywego serwera (HTTP `/json/list`, upgrade WS, `readFrames`, `textFrame`); `:1063-1084` `fakeLauncher` (pid 4242, `writePort`); `:1087-1098` `withFolders`. Funkcje są lokalne w tym pliku: nowy test ma własną, mniejszą kopię (Design Notes).
+- `tools/drift-probe-screens.mjs` -- `loadProbePlan()` (kroki `browse`, `modal`, `profiles`, `search`, `title`; `allowedPaths` `['/browse', '/ProfilesGate', '/search', '/title/*']`), `resolveStepUrl(step, { origin, browseHtml })` (rzuca bez karty), `classifyPage({ url, html })` → `{ page, reason }`. Prywatne `hasUia`, `GATE_UIA_PATTERN`, `hasMemberLink`, `hasErrorMarker`, `withoutInertContent` (`:61-209`): źródło nowego eksportu `screenMarkers`.
+- `tools/netflix-probe-common.mjs` -- `BASE`, `sourceProfile`, `dataRoot`, `lockHolder()`, `runnerRefusal({ env, argv })`, `profileHeld(dir)`, `powershell(script)`. Import jest bezpieczny w teście (tak robi `drift-probe-screens.mjs`).
+- `tools/netflix-dump-screens.mjs:169-182` -- wzór odmów (kolejność, polecenie `Get-Process -Name 'MediaStation'`). Nie zmieniać.
+- `tools/drift-probe-assess.mjs:38` -- `safeText(value)` (adresy jako `<url>`, ≤ 500 znaków); `:365-374` wzór startu CLI (`sameFile`, `process.exitCode`); `:30` wzór nazwy pliku `FILE_NAME`.
+- `tools/drift-probe-summary.mjs:3-4` -- w `%LOCALAPPDATA%\MediaStation\drift-probe\` leżą `summary.json` i `last-alert.txt` (7.6): retencja ich nie dotyka.
+- `web/scripts/sanitize-fixture.mjs:150` -- `sanitizeFixture(window, html, { screen, date })`, import bez startu CLI; jsdom przez `createRequire(join(web, 'package.json'))('jsdom')` jak `tools/drift-probe-assess.test.mjs:184`.
+- `tools/fixtures/drift-probe-account-in-use.synthetic.html`, `web/page/drivers/netflix/fixtures/{browse,modal,profiles,search,title,limit,login}.html` -- strony fałszywego serwera (tylko odczyt).
+- `tools/drift-probe-screens.d.mts`, `tools/cdp.d.mts` -- wzór `.d.mts`.
+- `tools/run-gates.ps1` -- krok `selftests` biegnie `node --test` na `tools/*.test.mjs`; nowy test wchodzi sam. Gałąź nie dodaje `.ps1`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/drift-probe-screens.mjs` -- dodać eksport `screenMarkers(html)` → `{ member, gate, login, error }` z istniejących prywatnych reguł (bez zmiany `classifyPage`) -- jedna reguła znaczników dla klasyfikacji i dla oczekiwanego ekranu (DW-528).
+- [ ] `tools/drift-probe-screens.d.mts` -- typ `screenMarkers`.
+- [ ] `tools/drift-probe-screens.test.mjs` -- przypadki `screenMarkers` na `browse.html` (member), `profiles.html` (gate, bez member), `login.html` (login), `limit.html` (error); przypadek ujemny: znacznik w komentarzu albo `script` się nie liczy.
+- [ ] `tools/drift-probe-capture.mjs` -- nowe narzędzie: `RETENTION = 7`, `LIMITS_MS`, `STAMP`, `entryRefusal(facts)`, `checkPlan(plan)`, `captureOrder(steps)`, `stepVerdict(step, classification, markers)`, `pruneDumps(root, keep)`, `capture({...})`, `main(argv, deps)`, start CLI jak `drift-probe-assess.mjs` -- zasady w Design Notes.
+- [ ] `tools/drift-probe-capture.d.mts` -- typy eksportów.
+- [ ] `tools/drift-probe-capture.test.mjs` -- testy wierszy R6-K1…R4-K15 na fałszywym serwerze CDP (własna kopia z `cdp.test.mjs`, z odpowiedziami zależnymi od adresu) i `fakeLauncher`; katalogi tylko w `mkdtempSync` -- verify (1)-(5) ticketu; każdy przypadek ma przypadek ujemny.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-528: `status: done 2026-12-22` z wynikiem (krok `profiles` ostatni, `stepVerdict` z `screenMarkers`; test R6-K8). DW-529 i DW-530: linia `Update 2026-12-22 (auto), 7.5` (narzędzie zapisuje stronę zatrzymania `stop-<plik>` i `unexpected-<plik>` poza repo; znacznik ustala pierwszy żywy bieg), `owner` → `ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy`, `status` zostaje `open`.
+- [ ] ten plan -- `## Implementation Notes`: kształt wyniku na repo (przykład JSON z testu R6-K1), potwierdzenie R6-K14 (sanitizer zdejmuje `script` i `noscript`), lista decyzji (auto).
+
+**Acceptance Criteria:**
+- R6: WHEN `capture` biegnie z planem repo na fałszywym serwerze ze zdrowymi stronami, the tool shall zapisać 5 plików pod nazwami z `screens.json`, wypisać `result: captured` z `browseCaptured: true` i skończyć się kodem 0.
+- C1: WHILE `capture` biegnie, every command frame received by the fake server shall należeć do `ACCOUNT_READ_COMMANDS`, a żaden `Page.navigate` shall nie mieć ścieżki `/watch`.
+- R6: IF strona kroku to `limit`, „konto w użyciu” albo logowanie, THEN the tool shall skończyć się `could-not-run` z powodem `limit` albo `no-session`, kodem 2, bez nawigacji kolejnego kroku.
+- R6: IF katalog profilu nie istnieje, THEN the tool shall dać `could-not-run no-profile` bez wywołania `launcher.copy` i `launcher.spawn`.
+- R6: IF krok inny niż `profiles` pokazuje bramę profili, THEN the tool shall dać `error unexpected-screen`, a nie `captured`.
+- R4: WHEN bieg się kończy (zwykle, przez `could-not-run` po starcie Edge albo przez wyjątek), the tool shall wywołać `close()` helpera, a kopia profilu shall nie istnieć.
+- R4: WHEN bieg przejdzie odmowy, the dump root shall mieć po biegu najwyżej 7 katalogów `<stamp>`, a pliki i foldery innych nazw shall zostać.
+- C1, AD-23: the source of `drift-probe-capture.mjs` shall nie mieć flag Edge, `WebSocket`, `new Cdp`, `Cdp.open`, `spawn`, `Runtime.evaluate` ani `Input.`; the guard test shall zaczerwienić się na kopii z dodaną flagą.
+- Wspólny `verify` epiki: WHEN bramka biegnie na gałęzi, it shall skończyć się `GATE PASS` z `MAP ... gap=<n>` bez wzrostu `gap`, a krok `selftests` shall liczyć testy z `tools/drift-probe-capture.test.mjs`; `git status` po testach shall być czysty poza plikami tego ticketu.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Kolejność biegu** (`main` → `capture`):
+1. `entryRefusal(facts)` (czysta; pierwsza reguła wygrywa): `runnerRefusal` → `not-under-runner`; `lockHolder() !== null` → `lock`; proces `MediaStation` działa → `busy`; brak `sourceProfile` → `no-profile`; `profileHeld(sourceProfile)` → `busy`. Odmowa = `could-not-run`, kod 2, bez katalogu i bez Edge. `--manual` przechodzi tylko do `runnerRefusal` (AD-21: dla człowieka). Decyzja (2026-12-22 (auto)): odmowa `not-under-runner` wchodzi już tu, bo 6.13 jest na `master` (AGENTS.md: sonda Node bez skryptu biegu odmawia); opis wpisu odkładał ją do 7.7 tylko dlatego, że 6.13 nie istniało przy cięciu.
+2. `capture` sprawdza sam istnienie `source` (szew; domyślnie `sourceProfile`) przed wszystkim innym: brak → `could-not-run no-profile` bez katalogu i bez `open` (R6-K6). `checkPlan(plan)`: każda ścieżka kroku i każda pozycja `allowedPaths` bez `/watch` (po prefiksie języka), nazwa pliku według `FILE_NAME` (`^[A-Za-z0-9][A-Za-z0-9._-]*\.html$`); inaczej `error bad-plan` przed katalogiem i przed Edge.
+3. Katalog `<root>\<stamp>\raw\` (`mkdirSync` bez `recursive` dla `<stamp>`: istniejący to `error`), potem `pruneDumps(root, 7)`. `<stamp>` = czas UTC `YYYYMMDDTHHMMSSZ` z szwu `now`; sortowanie po nazwie = po czasie. Decyzja (auto): `<data>` z opisu to ten znacznik czasu, bo dwa biegi jednego dnia (ręczny i nocny) nie mogą pisać do jednego katalogu. `pruneDumps` liczy tylko katalogi o nazwie `^\d{8}T\d{6}Z$`.
+4. `openServiceProfile({ mode: 'account-read', options: { origin: BASE, allowedPaths }, source, launcher, limits, tempRoot })`, potem `Page.enable`.
+5. Kroki w `captureOrder(steps)`: kolejność planu, a kroki `profiles` na końcu (decyzja (auto), DW-528: brama otwarta na `/ProfilesGate` nie wpływa na wcześniejsze kroki). Plan repo daje `browse`, `modal`, `search`, `title`, `profiles`.
+6. Dla kroku: adres z `resolveStepUrl` (`browseHtml` = ostatni zapisany `/browse`; brak karty → `error no-card`); `Page.navigate` (`errorText` w odpowiedzi → `error navigate-failed`); czekanie na `Page.loadEventFired` do terminu ekranu; potem odczyt co `poll` ms: `DOM.getDocument({ depth: 1 })`, węzeł `HTML` z `root.children` (bez niego `root`), `DOM.getOuterHTML({ nodeId })`; dwa równe odczyty z rzędu = `settled: true`; termin ekranu = ostatni odczyt, `settled: false`. Adres strony do `classifyPage` = ostatni `Page.frameNavigated` głównej ramki (bez `sessionId`, bez `parentId`), inaczej adres kroku.
+7. `stepVerdict`: `limit`/`account-in-use` → `could-not-run limit`; `no-session` → `could-not-run no-session` (oba zapisują stronę jako `stop-<plik>`, nie pod nazwą z `screens.json`); `other` → `error unexpected-page` (zapis `unexpected-<plik>`); `ok` z krokiem `profiles` wymaga `gate`; `ok` z innym krokiem wymaga `member && !gate`; inaczej `error unexpected-screen` (zapis `unexpected-<plik>`). Tylko `ok` zgodne z krokiem zapisuje `<plik>`. `browseCaptured` = krok `browse` zapisany.
+8. `finally`: `close()`; `false` (kopia została) zmienia `captured` w `error copy-left`. `cdp.violation` → `error left-allowed-paths`. Każdy inny wyjątek → `error` z powodem (`open-failed`, `navigate-failed`, `internal`) i `detail` przez `safeText`.
+
+Domyślne limity: `LIMITS_MS = { screen: 30_000, poll: 500 }`; `limits` helpera bez zmian (30 s). Każde `send` ma `timeoutMs` równe reszcie terminu ekranu (co najmniej 1 ms).
+
+**Wynik** (jeden obiekt; adresów, tytułów i nazw profili brak; `dumpDir` to lokalna ścieżka katalogu `raw`, którą 7.7 poda ocenie 7.1):
+
+```json
+{ "result": "captured", "reason": null, "detail": null, "browseCaptured": true,
+  "dumpDir": "C:\\...\\MediaStation\\drift-probe\\20261222T020000Z\\raw",
+  "screens": [{ "screen": "browse", "file": "browse.html", "page": "ok", "settled": true, "bytes": 51234 }],
+  "counts": { "planned": 5, "captured": 5 }, "dropped": [] }
+```
+
+**Szwy** (`main(argv, deps)` i `capture(options)`): `facts` (fakty odmów), `open` (domyślnie `openServiceProfile`), `launcher`, `source`, `edgePath`, `tempRoot`, `root` (korzeń zrzutów, domyślnie `join(dataRoot, 'drift-probe')`), `plan`, `now`, `limits`, `out`. Test woła `main` z fałszywymi faktami i `capture` z prawdziwym `openServiceProfile`, `edgePath: process.execPath` i `fakeLauncher`.
+
+**Fałszywy serwer w teście:** kopia mechaniki z `cdp.test.mjs` (HTTP `/json/list` z celem `about:blank`, upgrade WS, ramki tekstowe), z funkcją `respond(command)`: `Page.navigate` → odpowiedź, potem `Page.frameNavigated { frame: { id: 'F1', url } }` i `Page.loadEventFired`; `DOM.getDocument` → `{ root: { nodeId: 1, nodeName: '#document', children: [{ nodeId: 2, nodeName: 'HTML' }] } }`; `DOM.getOuterHTML` → HTML strony dla ścieżki ostatniej nawigacji. Kopia, nie wspólny moduł: `cdp.test.mjs` zostaje bez zmian, a pomocnik w `tools/` bez `.test` nie jest testem bramki; zysk ze wspólnego modułu jest mniejszy niż zmiana pliku testu 7.2.
+
+**Strażnik źródła (R4-K15):** funkcja testu `sourceViolations(text)` na tekście bez komentarzy (`//…`, `/*…*/`): wzorce `--kiosk`, `--mute-audio`, `--remote-debugging-port`, `--user-data-dir`, `--disable-features`, `--no-first-run`, `WebSocket`, `new Cdp`, `Cdp.open`, `spawn(`, `Runtime.`, `Input.`; plus import `openServiceProfile` z `./cdp.mjs`.
+
+## Verification
+
+**Commands:**
+- `npm ci` i `npm run contracts` w `web/` (gdy brak `web/node_modules`) -- expected: exit 0; jsdom dla R6-K14.
+- `node --test tools/drift-probe-capture.test.mjs` (pełne wyjście do `%TEMP%\mediastation-briefs\7.5-dev-test-<k>.log`) -- expected: exit 0, każdy wiersz macierzy ma test, 0 `skip`/`todo`.
+- `node --test tools/drift-probe-screens.test.mjs` -- expected: exit 0 (stare testy i `screenMarkers`).
+- `node web/node_modules/typescript/bin/tsc --noEmit --strict tools/drift-probe-capture.d.mts tools/drift-probe-screens.d.mts` -- expected: exit 0.
+- `git status --short` po testach -- expected: tylko pliki tego ticketu; żaden plik w `web/page/drivers/netflix/fixtures/`.
+- `tools/run-gates.ps1` w tle, limit czasu ≥ 45 min -- expected: `GATE PASS`, `MAP ... gap=<n>` bez wzrostu `gap` (dziś `gap=0`), `RUNNER node passed` większe niż przed gałęzią o liczbę nowych testów. Bramka biegnie `dotnet test --filter "Category!=Desktop"` i `check-checks-module.ps1 -NoDesktop`.
+
+**Live (not-applicable: live checks off):** każda pozycja to `not-applicable`, powód `live checks off`.
+- Pod `tools/live-run.ps1 -Trigger probe` (po 7.7, `live_run = true`) na kopii zalogowanego profilu narzędzie zapisuje 5 plików w `%LOCALAPPDATA%\MediaStation\drift-probe\<stamp>\raw\` i daje `captured`, kod 0. — not-applicable, live checks off
+- Na prawdziwym Edge `Page.loadEventFired` przychodzi po `Page.navigate`, a `DOM.getOuterHTML` węzła `HTML` daje cały dokument; `settled` na stronach Netflixa (billboard ze zwiastunem może nie dać stanu stabilnego w 30 s). — not-applicable, live checks off
+- Kopia profilu na `/browse` nie pokazuje bramy profili (inaczej `error unexpected-screen` co noc); `/ProfilesGate` na końcu nie zmienia wyboru profilu w koncie. — not-applicable, live checks off
+- Netflix nie przekierowuje zalogowanych tras na ścieżkę z prefiksem języka (`/pl/browse`); taki adres to `left-allowed-paths`. — not-applicable, live checks off
+- Prawdziwy `limit`, „konto w użyciu” i wylogowane wejście dają `could-not-run` z powodem `limit` i `no-session`; strona `stop-<plik>` daje znacznik dla DW-529 i DW-530. — not-applicable, live checks off
+- Edge i kopia profilu znikają po prawdziwym biegu i po zatrzymaniu przez limit skryptu biegu. — not-applicable, live checks off
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `4b13ea954e25b0dc2dd12511a4eccb0830882034`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie był zmieniany, testy nie biegły.
+
+Decyzje (2026-12-22 (auto)) w Design Notes: odmowa `not-under-runner` już w 7.5 (6.13 jest na `master`); krok `profiles` ostatni i sprawdzenie bramy albo strony członka po każdym kroku (`screenMarkers`, nowy eksport `tools/drift-probe-screens.mjs`; naprawa DW-528); `<data>` katalogu to znacznik czasu UTC `YYYYMMDDTHHMMSSZ`; retencja 7 katalogów razem z katalogiem biegu; strona zatrzymania jako `stop-<plik>` i `unexpected-<plik>` poza repo dla DW-529 i DW-530 (zostają `open`, właściciel 7.10 albo pierwszy żywy bieg); fałszywy serwer CDP jako kopia w nowym teście, `cdp.test.mjs` bez zmian.
