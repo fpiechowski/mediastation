@@ -1258,7 +1258,7 @@
       "id": "check-netflix-dpad#15",
       "status": "live-only",
       "reason": "the skip and next-episode buttons of the real player, found by seeks on the real account; each run moves the position by about 22 s, so the step runs only with -EpisodePrompts and is NOT-APPLICABLE without it; check-watch-keys-prompt checks the rules on artificial facts only",
-      "run": "tools/check-netflix-dpad.ps1"
+      "run": "tools/check-netflix-dpad.ps1 -EpisodePrompts"
     },
     {
       "id": "check-netflix-dpad#16",

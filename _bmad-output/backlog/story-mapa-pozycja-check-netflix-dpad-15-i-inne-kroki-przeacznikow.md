@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-154"
 remote: "nimbalyst://MED-154"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Mapa: pozycja `check-netflix-dpad#15` i inne kroki przełączników mają `run`, które je wybiera
@@ -84,3 +84,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) nowy strażnik jest 
 - Decision: strażnik obejmuje wszystkie przełączniki z listy AD-22, nie tylko `-EpisodePrompts`: ten sam błąd mapy daje ten sam fałszywy `fail` (2026-12-22 (auto)).
 - Decision: priorytet wysoki (P1), ryzyko `medium`: zła decyzja daje fałszywy `fail` w pierwszym żywym biegu albo dodatkowy ruch na koncie (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-22 (auto): bramka osobno po merge'u master do gałęzi (`GATE PASS` na ALDER); merge na master `69f01a1d`; DW-542 i DW-543 ponumerowane przed bramką.
