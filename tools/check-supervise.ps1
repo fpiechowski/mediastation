@@ -190,9 +190,6 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN), the reason
 # code of a step that has one, the steps that began, and the steps that do not apply to this run (12 and 14 without -Netflix).
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepsNotApplicable = @(if ($Netflix) { @() } else { @('12', '14') })
 
 $MutexName = 'Local\MediaStation.SingleInstance'
@@ -1218,14 +1215,6 @@ function Test-WindowOfPid {
     }
 }
 
-function Save-StepResult {
-    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). -Result gives another result (NOT-APPLICABLE or COULD-NOT-RUN)
-    # and -Reason its reason code ('' = none). It runs right after Complete-Step (or after the record of a step that is not applicable), before any throw.
-    param([string]$Id, [System.Collections.Generic.List[string]]$Found, [string]$Result = '', [string]$Reason = '')
-    if ($Result.Length -gt 0) { $stepResults[$Id] = $Result; $stepReasons[$Id] = $Reason }
-    else { $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' } }
-}
-
 function Get-SuperviseStepReason {
     # AD-22: the reason code of the texts of a step that is not applicable, by the start of each text; the code of the first text that has one, else '' (no reason).
     # The texts are the ones of Get-SlowRunNotApplicableReasons, Get-NotApplicableReasons and the branches of steps 12 and 14, so a changed text there gives no reason here,
@@ -1908,6 +1897,10 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # --- Live run ---
 
 $failures = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $failures
+$stepResults = $stepRecord.Results
+$stepsBegun = $stepRecord.Begun
+$stepReasons = $stepRecord.Reasons
 $remarks = New-Object System.Collections.Generic.List[string]
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
 $unique = "$stamp-$PID"
@@ -2092,7 +2085,7 @@ $interceptorF = $null
 $trustBefore = Get-TrustSnapshot
 if ($Netflix) { $netflixReasons = @(Get-NotApplicableReasons) }
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; profilesManifest = $profilesManifestBefore.Hash; profilesFiles = $profilesManifestBefore.Files; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
-$stepResults['0'] = 'PASS'
+Save-StepResult -Id '0'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -2118,7 +2111,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
     # --- 1. Package and the stand-in app ---
-    [void]$stepsBegun.Add('1')
+    Add-StepBegin -Id '1'
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -2150,7 +2143,7 @@ try {
     if ($found.Count -gt 0) { throw 'no package or no stand-in, the next steps cannot run' }
 
     # --- 2. Install into the data root of the check ---
-    [void]$stepsBegun.Add('2')
+    Add-StepBegin -Id '2'
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -2172,7 +2165,7 @@ try {
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. Run K: kill the child three times ---
-    [void]$stepsBegun.Add('3')
+    Add-StepBegin -Id '3'
     $found = New-Found
     $markK = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     Start-TestTask -TaskName $taskName
@@ -2235,7 +2228,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 4. Run W: the shell cannot start ---
-    [void]$stepsBegun.Add('4')
+    Add-StepBegin -Id '4'
     $found = New-Found
     $webView2 = Join-Path $dataRoot 'webview2'
     $dialogOwners = New-Object System.Collections.Generic.List[int]
@@ -2287,7 +2280,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 5. Run U: the instance mutex is not available ---
-    [void]$stepsBegun.Add('5')
+    Add-StepBegin -Id '5'
     $found = New-Found
     $instanceEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $MutexName)
     $markU = [DateTimeOffset]::UtcNow.AddSeconds(-1)
@@ -2313,7 +2306,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 6. Run I: install.json invalid ---
-    [void]$stepsBegun.Add('6')
+    Add-StepBegin -Id '6'
     $found = New-Found
     $installJson = Join-Path $installRoot 'install.json'
     [System.IO.File]::WriteAllText($installJson, '{"schemaVersion":2}', $utf8)
@@ -2332,7 +2325,7 @@ try {
     Save-StepResult -Id '6' -Found $found
 
     # --- 7. Run R: the WebView2 of the shell fails (renderer twice, then the browser process) ---
-    [void]$stepsBegun.Add('7')
+    Add-StepBegin -Id '7'
     $found = New-Found
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
     $markR = [DateTimeOffset]::UtcNow.AddSeconds(-1)
@@ -2406,7 +2399,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 8. Run A: the process of the app dies in Foreground and in Background ---
-    [void]$stepsBegun.Add('8')
+    Add-StepBegin -Id '8'
     $found = New-Found
     $markA = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     Start-TestTask -TaskName $taskName
@@ -2472,7 +2465,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 9. Run L: the shell document does not load ---
-    [void]$stepsBegun.Add('9')
+    Add-StepBegin -Id '9'
     $found = New-Found
     $shellIndex = Join-Path $versionDir 'shell\index.html'
     $shellOff = $shellIndex + '.check-off'
@@ -2526,7 +2519,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 10. Run F: the adoption window with a slow start page (ticket 11.5, AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli") ---
-    [void]$stepsBegun.Add('10')
+    Add-StepBegin -Id '10'
     $found = New-Found
     if ($slowReasons.Count -gt 0) {
         $reasonF = $slowReasons -join '; '
@@ -2608,7 +2601,7 @@ try {
     }
 
     # --- 11. Warnings of the runs ---
-    [void]$stepsBegun.Add('11')
+    Add-StepBegin -Id '11'
     $found = New-Found
     # Ticket 11.23 (P2): the step counts what it checked: the runs it scored, the warn/error entries it compared with the lists and the updateCheckFailed entries
     # (GitHub 403 or 429) it let through. A step that scored no run checked nothing, so it is `couldNotRun`, never `pass`.
@@ -2645,7 +2638,7 @@ try {
     }
 
     # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
-    [void]$stepsBegun.Add('12')
+    Add-StepBegin -Id '12'
     $found = New-Found
     if (-not $Netflix) {
         $netflixSkip = 'not requested (-Netflix)'
@@ -2724,7 +2717,7 @@ try {
     }
 
     # --- 13. Run H (ticket 11.11, AD-17): `--apply-version` over the running version N, the handoff of the supervisor to N+1 ---
-    [void]$stepsBegun.Add('13')
+    Add-StepBegin -Id '13'
     $found = New-Found
     $handoffSamples = New-Object System.Collections.Generic.List[object]
     $sPidH = 0
@@ -2835,7 +2828,7 @@ try {
     [void](Stop-AllOfCheck)
 
     # --- 14. Run H2 (only with -Netflix): the handoff back to N; the browser of the copied Netflix profile is adopted after it (best effort, nothing is done on the page) ---
-    [void]$stepsBegun.Add('14')
+    Add-StepBegin -Id '14'
     $found = New-Found
     if (-not $Netflix -or $netflixSkip.Length -gt 0) {
         $stepH2Reason = if (-not $Netflix) { 'not requested (-Netflix)' } else { "step 12 did not run on the copy of the Netflix profile: $netflixSkip" }
@@ -2921,7 +2914,7 @@ try {
     # S1 = the supervisor of N+1 (started by the check with a plain `Start-Process`, the only process that gets MEDIASTATION_DEBUG_CRASH=dispatcher:0.05@N+2, and so does everything it
     # starts: its child and, by the handoff, S2 and the children of N+2). N+2 is the package of N+1 under another folder name, so the switch crashes only the exe of that folder (before
     # readiness, 50 ms after the start), never N+1. S2 = the supervisor of N+2 (`--supervise --rollback-to N+1`), S3 = the supervisor of N+1 that the rollback starts (`--supervise`).
-    [void]$stepsBegun.Add('15')
+    Add-StepBegin -Id '15'
     $found = New-Found
     $sS1 = 0
     $sS2 = 0
@@ -2947,7 +2940,7 @@ try {
         $s1Process = $null
         $env:MEDIASTATION_DEBUG_CRASH = $crashSwitch
         try { $s1Process = Start-Process -FilePath $exePathNext -ArgumentList @('--supervise') -WorkingDirectory $versionDirNext -PassThru }
-        finally { Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }
+        finally { Invoke-RunCleanup -Actions @({ Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }) -OnProblem { param($Message) $found.Add($Message) } }
         $sS1 = [int]$s1Process.Id
         Note "run X: S1 (supervisor of N+1) pid $sS1, MEDIASTATION_DEBUG_CRASH=$crashSwitch for this start only"
         $pairX = $null
@@ -3048,58 +3041,97 @@ catch {
 }
 finally {
     # --- 16. Clean up: only what this run created ---
-    [void]$stepsBegun.Add('16')
+    Add-StepBegin -Id '16'
     $stepFound = New-Found
-    if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
-    if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
-    }
-    # The shell document of run L, when the run was cut short between the move and the restore (the folder is removed below, so this is for the evidence only).
-    try { if ($null -ne $shellOff -and $null -ne $shellIndex -and (Test-Path -LiteralPath $shellOff -PathType Leaf)) { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } } catch { }
-    # The interceptor of run F is stopped by its own pid, nothing else.
-    if ($null -ne $interceptorF) { Stop-FetchInterceptor -InterceptorPid $interceptorF.pid }
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
-    try {
-        $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
-        foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
-    }
-    catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
-    # The pids the data root of the check saw and its log, before that folder is removed.
-    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    # Ticket 11.23 (DW-351): how many update checks of the children of this check GitHub refused with 403 or 429 (all runs, also H and X), counted once from the log of the check.
-    try {
-        $letThrough = 0
-        foreach ($loggedRun in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) { $letThrough += (Get-LevelCounts -Run $loggedRun).Excepted }
-        if ($letThrough -gt 0) { $remarks.Add("$letThrough updateCheckFailed entries (GitHub HTTP 403 or 429, the rate limit) were let through in all runs; the check does not test the updater (check-update.ps1 does)") }
-    }
-    catch { Note "the updateCheckFailed entries could not be counted: $($_.Exception.Message)" }
-    try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
-    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
-        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
-    }
-    if (Test-Path -LiteralPath $tmp) {
-        Note "the temporary folder $tmp could not be removed"
-        # With -Netflix it holds a copy of the Netflix profile of the user (sign-in cookies): say so loudly, so that the folder is deleted by hand.
-        $remarks.Add("The temporary folder $tmp could not be removed; it may hold a copy of the Netflix profile (sign-in data): delete it")
-    }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
-    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
-    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
-    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
-    try {
-        if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
-    }
-    catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
-    try {
-        $profilesManifestAfter = Get-FolderManifest -Folder $profilesDir
-        foreach ($problem in (Get-ManifestProblems -Before $profilesManifestBefore -After $profilesManifestAfter -Name 'profiles\ of the user')) { $stepFound.Add($problem) }
-        Note ("profiles\ manifest: {0} files before ({1}), {2} files after ({3})" -f $profilesManifestBefore.Files, $profilesManifestBefore.Hash, $profilesManifestAfter.Files, $profilesManifestAfter.Hash)
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 profiles manifest'; before = $profilesManifestBefore.Hash; after = $profilesManifestAfter.Hash; filesBefore = $profilesManifestBefore.Files; filesAfter = $profilesManifestAfter.Files })
-    }
-    catch { $stepFound.Add("the profiles folder could not be listed after the run: $($_.Exception.Message)") }
-    if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+    $cleanupState = @{ CheckPids = @() }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
+        },
+        {
+            if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
+            }
+        },
+        {
+            # The shell document of run L, when the run was cut short between the move and the restore (the folder is removed below, so this is for the evidence only).
+            try { if ($null -ne $shellOff -and $null -ne $shellIndex -and (Test-Path -LiteralPath $shellOff -PathType Leaf)) { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } } catch { }
+        },
+        {
+            # The interceptor of run F is stopped by its own pid, nothing else.
+            if ($null -ne $interceptorF) { Stop-FetchInterceptor -InterceptorPid $interceptorF.pid }
+        },
+        {
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+        },
+        {
+            try {
+                $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
+                foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
+            }
+            catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
+        },
+        {
+            # The pids the data root of the check saw and its log, before that folder is removed.
+            $cleanupState.CheckPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            # Ticket 11.23 (DW-351): how many update checks of the children of this check GitHub refused with 403 or 429 (all runs, also H and X), counted once from the log of the check.
+            try {
+                $letThrough = 0
+                foreach ($loggedRun in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) { $letThrough += (Get-LevelCounts -Run $loggedRun).Excepted }
+                if ($letThrough -gt 0) { $remarks.Add("$letThrough updateCheckFailed entries (GitHub HTTP 403 or 429, the rate limit) were let through in all runs; the check does not test the updater (check-update.ps1 does)") }
+            }
+            catch { Note "the updateCheckFailed entries could not be counted: $($_.Exception.Message)" }
+        },
+        {
+            try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
+        },
+        {
+            for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+                try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+            }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) {
+                Note "the temporary folder $tmp could not be removed"
+                # With -Netflix it holds a copy of the Netflix profile of the user (sign-in cookies): say so loudly, so that the folder is deleted by hand.
+                $remarks.Add("The temporary folder $tmp could not be removed; it may hold a copy of the Netflix profile (sign-in data): delete it")
+            }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+        },
+        {
+            try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $cleanupState.CheckPids)) { $stepFound.Add($problem) } }
+            catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+        },
+        {
+            foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
+        },
+        {
+            try {
+                if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
+            }
+            catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+        },
+        {
+            try {
+                $profilesManifestAfter = Get-FolderManifest -Folder $profilesDir
+                foreach ($problem in (Get-ManifestProblems -Before $profilesManifestBefore -After $profilesManifestAfter -Name 'profiles\ of the user')) { $stepFound.Add($problem) }
+                Note ("profiles\ manifest: {0} files before ({1}), {2} files after ({3})" -f $profilesManifestBefore.Files, $profilesManifestBefore.Hash, $profilesManifestAfter.Files, $profilesManifestAfter.Hash)
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '16 profiles manifest'; before = $profilesManifestBefore.Hash; after = $profilesManifestAfter.Hash; filesBefore = $profilesManifestBefore.Files; filesAfter = $profilesManifestAfter.Files })
+            }
+            catch { $stepFound.Add("the profiles folder could not be listed after the run: $($_.Exception.Message)") }
+        },
+        {
+            if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+        }
+    ) -OnProblem { param($Message) $stepFound.Add($Message) }
     Complete-Step -Failures $failures -Name '16 cleanup' -Found $stepFound
     Save-StepResult -Id '16' -Found $stepFound
 }

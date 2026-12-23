@@ -69,9 +69,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
-# The facts of the run that Write-RunSteps reads: the count of problems when each step began, the steps that ran to their end, and the STEP lines printed.
-$stepMarks = [ordered]@{}
-$stepsDone = New-Object System.Collections.Generic.List[string]
+# The STEP lines printed. The other facts of the run that Write-RunSteps reads (the count of problems when each step began, the steps that ran to their end) are in the step record below.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 function Test-ForegroundStep {
@@ -420,6 +418,9 @@ $VK_MENU = 0x12
 $VK_TAB = 0x09
 $KEYEVENTF_KEYUP = 2
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$stepMarks = $stepRecord.Marks
+$stepsDone = $stepRecord.Done
 $allowed = @('appIconMissing')
 $couldNotRun = ''
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('foreground-report-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -629,7 +630,7 @@ $lateSteps = 0
 $eventSteps = 0
 $eventStepsFromProbe = 0
 try {
-    $stepMarks['1'] = $problems.Count
+    Start-StepPart -Id '1'
     $witness = New-Object ForegroundReport.Witness
     $foreignHwnd = Start-ForeignWindow
 
@@ -646,10 +647,10 @@ try {
         Stop-App -App $app
         $app = $null
     }
-    $stepsDone.Add('1')
+    Complete-StepPart -Id '1'
 
     # 2. Raises.
-    $stepMarks['2'] = $problems.Count
+    Start-StepPart -Id '2'
     Note '=== 2. raises ==='
     Show-ForeignOnTop -Hwnd $foreignHwnd -Stage 'raises'
     $app = Start-App
@@ -667,10 +668,10 @@ try {
         if ((Get-ForegroundHwnd) -eq $target) { $target = $sequence[($step + 1) % $sequence.Count] }
         Invoke-Step -App $app -Stage 'raise' -Index ($step + 1) -Shell $shellHwnd -Expected $target -Act { Set-Front -Hwnd $target }
     }
-    $stepsDone.Add('2')
+    Complete-StepPart -Id '2'
 
     # 3. Alt+Tab: the shell and the foreign window are the two windows on top, so each switch goes between them.
-    $stepMarks['3'] = $problems.Count
+    Start-StepPart -Id '3'
     Note '=== 3. Alt+Tab ==='
     Set-Front -Hwnd $shellHwnd
     Start-Sleep -Milliseconds 500
@@ -684,27 +685,35 @@ try {
     Save-Screenshot -Stage 'after-alt-tab'
     Stop-App -App $app
     $app = $null
-    $stepsDone.Add('3')
+    Complete-StepPart -Id '3'
 }
 catch {
     if ($couldNotRun.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
-    try {
-        if ($null -ne $app -and -not $app.HasExited) {
-            [void]$app.CloseMainWindow()
-            if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                if ($null -ne $app -and -not $app.HasExited) {
+                    [void]$app.CloseMainWindow()
+                    if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                }
+            }
+            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            foreach ($disposable in @($secondHelper, $witness)) {
+                if ($null -ne $disposable) {
+                    try { $disposable.Dispose() } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                }
+            }
+        },
+        {
+            if ($null -ne $foreignProcess -and -not $foreignProcess.HasExited) {
+                try { $foreignProcess.Kill() } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+            }
         }
-    }
-    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    foreach ($disposable in @($secondHelper, $witness)) {
-        if ($null -ne $disposable) {
-            try { $disposable.Dispose() } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-        }
-    }
-    if ($null -ne $foreignProcess -and -not $foreignProcess.HasExited) {
-        try { $foreignProcess.Kill() } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    }
+    )
 }
 
 # The STEP lines (AD-22), from the facts of the whole run: a problem of the cleanup above counts for the last step that began.

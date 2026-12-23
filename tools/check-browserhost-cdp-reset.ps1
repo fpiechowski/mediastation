@@ -322,6 +322,7 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
@@ -389,7 +390,7 @@ function Wait-LogEntry {
     return $null
 }
 
-$problemsBefore = $problems.Count
+Start-StepPart -Id '1'
 $apps = @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)
 # The reason comes from the row of Get-StopReason (two processes or more: busy; none: FAIL), so the check keeps no copy of the condition.
 if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." -StepReason (Get-StopReason -Text "expected one MediaStation process, found $($apps.Count).").Reason }
@@ -405,17 +406,17 @@ $target = $targets[0]
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model }
 Note ('machine ' + ($machine | ConvertTo-Json -Compress))
 Note ("MediaStation pid {0}, connection 127.0.0.1:{1} -> 127.0.0.1:{2}, target {3} {4}" -f $appPid, $localPort, $Port, $target.id, $target.url)
-Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
 
 # Step 2: the identity of the document before the reset.
-$problemsBefore = $problems.Count
+Start-StepPart -Id '2'
 $before = Get-DocumentIdentity -WebSocketUrl $target.webSocketDebuggerUrl
 Note ("document before: timeOrigin {0}, binding {1}, webdriver {2}, {3}" -f $before.timeOrigin, $before.binding, $before.webdriver, $before.href)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'before'; machine = $machine; appPid = $appPid; localPort = $localPort; targetId = $target.id; document = $before })
-Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $stepLedger
 
 # Step 3: the elevated reset of the connection.
-$problemsBefore = $problems.Count
+Start-StepPart -Id '3'
 $resultPath = Join-Path $env:TEMP ('cdp-reset-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 Note 'asking for elevation (UAC) to reset the connection'
 Invoke-ElevationStep -Elevate ${function:Start-Elevated} -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath), '-Manual')
@@ -430,33 +431,33 @@ if ($reset.hostCode -ne 0) { Problem "SetTcpEntry on MediaStation's row returned
 # With the host's row deleted, the reset has already taken the browser's: SetTcpEntry answers 1168 or 317 for the missing row.
 if ($reset.hostCode -eq 0 -and $reset.peerCode -notin @(0, $ERROR_NOT_FOUND, $ERROR_MR_MID_NOT_FOUND)) { Problem "SetTcpEntry on the browser's row returned $($reset.peerCode)." }
 if (@(Get-OwnedConnections -OwnerPid $appPid -RemotePort $Port | Where-Object { $_.LocalPort -eq $localPort }).Count -ne 0) { Problem "The connection from port $localPort is still established after the reset." }
-Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $stepLedger
 
 # Step 4 runs only when steps 1 to 3 found no problem; a step that does not run gets FAIL from Write-MissingSteps.
 if ($problems.Count -eq 0) {
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '4'
     $closed = Wait-LogEntry -Since $resetAt -Msg 'cdpClosed' -Seconds 5
     if ($null -eq $closed) { Problem 'No cdpClosed within 5 s of the reset.' }
     $reconnected = Wait-LogEntry -Since $resetAt -Msg 'cdpReconnected' -Seconds $ReconnectSeconds -Where { $_.data.trigger -eq 'cdpClosed' }
     if ($null -eq $reconnected) { Problem "No cdpReconnected {trigger: cdpClosed} within $ReconnectSeconds s." }
     else { Note ("cdpReconnected after {0} ms, attempts {1}" -f $reconnected.data.elapsedMs, $reconnected.data.attempts) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reconnect'; cdpClosed = $closed; cdpReconnected = $reconnected })
-    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $stepLedger
 }
 
 # Steps 5 and 6 run only when steps 1 to 4 found no problem.
 if ($problems.Count -eq 0) {
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '5'
     $after = @(Get-PageTargets)
     if ($after.Count -ne 1 -or $after[0].id -ne $target.id) { Problem 'The page target changed across the reset.' }
     $document = Get-DocumentIdentity -WebSocketUrl $target.webSocketDebuggerUrl
     Note ("document after: timeOrigin {0}, binding {1}, webdriver {2}, {3}" -f $document.timeOrigin, $document.binding, $document.webdriver, $document.href)
     if ($document.timeOrigin -ne $before.timeOrigin) { Problem 'timeOrigin changed: the document was reloaded, so this says nothing about the loaded document.' }
     if ($document.binding -ne 'function') { Problem "window.__msBridge is '$($document.binding)' in the loaded document." }
-    Write-StepResult -Id '5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '5' -Result (Get-StepPartResult -Id '5') -Ledger $stepLedger
 
     # Step 6: the binding call of the loaded document reaches the host's new session.
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '6'
     $beforeCall = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     $expression = "(function(){window.__msBridge(JSON.stringify({v:1,type:'hello',id:null,payload:{service:'$Service',driverVersion:'$Marker',webdriver:navigator.webdriver===true}}));return 'sent';})()"
     $sent = Invoke-PageEvaluate -WebSocketUrl $target.webSocketDebuggerUrl -Expression $expression
@@ -466,7 +467,7 @@ if ($problems.Count -eq 0) {
     elseif ($hello.data.webdriver -ne $false) { Problem 'pageHello reports webdriver true.' }
     else { Note ("pageHello from the loaded document on the new session: {0}" -f ($hello | ConvertTo-Json -Compress -Depth 4)) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'binding'; document = $document; pageHello = $hello })
-    Write-StepResult -Id '6' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '6' -Result (Get-StepPartResult -Id '6') -Ledger $stepLedger
 }
 
 # A step that did not run (steps 4 to 6 after a problem) gets its line now, before the verdict.

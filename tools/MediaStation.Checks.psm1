@@ -17,6 +17,9 @@
     Windows PowerShell 5.1 and PowerShell 7. Nothing here calls `exit`: Wait-ForegroundLock returns its reason and the caller
     decides (`$r = Wait-ForegroundLock; if ($r) { Stop-CouldNotRun $r }`).
 
+    A check keeps the results of its steps in one record (ticket backlog-47, DW-452): $stepRecord = New-StepRecord -Problems $problems, then Add-StepBegin or Start-StepPart,
+    Complete-StepPart, Add-StepFailure, Save-StepResult and Get-StepPartResult; the finally of a check calls Invoke-RunCleanup with its cleanup actions (one try for each action).
+    No check writes a result or a mark by hand, and none has a finally that cleans up outside Invoke-RunCleanup (the rule step-seam-copies of tools/check-checks-module.ps1).
     A live check refuses to run outside tools/live-run.ps1 (ticket 6.13, AD-21): Test-UnderRunner prints STEP <id> COULD-NOT-RUN not-under-runner for each
     step and returns $false, and the check exits 2. The first statement after $Steps is
     `if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }`.
@@ -2175,6 +2178,131 @@ function Write-UnfinishedSteps {
     }
 }
 
+# --- The step record and the cleanup frame (ticket backlog-47, DW-452, AD-22) ---
+# One record of the steps of a run, in the module, in place of the copies in the checks: the results, the reasons, which steps began, ended and failed, the count of
+# problems when each step began, and the step that is open. The result rule is one: a step is FAIL when the list of problems of the check grew between its start and its end;
+# else it has the result the check gives (PASS by default). The module does not read a variable of the check: the list of problems comes in once, through New-StepRecord
+# (a List of the check, read for .Count only), as Set-CheckContext brings the rest. A check keeps its own names as aliases of the fields of the record
+# (`$stepResults = $stepRecord.Results`), so the functions that print and judge the steps (Write-RunSteps and its kin) stay in the check and their STEP lines do not change.
+# The cleanup frame runs the actions of a check in `finally`, each in its own try: an action that throws gives the problem 'cleanup: <text>' and the next one runs.
+
+$script:StepRecord = $null
+
+function Get-ModuleStepRecord {
+    # The record of New-StepRecord; throws with the name of the caller when there is none.
+    param([string]$Caller)
+    if ($null -eq $script:StepRecord) { throw "${Caller}: no step record; call New-StepRecord first" }
+    return $script:StepRecord
+}
+
+function New-StepRecord {
+    # Makes the record of one run, keeps it as the record of this module and returns it. -Problems: the list of problems of the check (List[string] or List[object]); only .Count is read.
+    # Fields: Problems; Results and Reasons (Dictionary[string,string], ordinal); Begun, Done and Failed (HashSet[string], ordinal); Marks ([ordered], id -> count of problems when the step began);
+    # Open (the step that is open, '' for none) and At (the count of problems when it opened).
+    param([Parameter(Mandatory)][AllowEmptyCollection()]$Problems)
+    $ordinal = [System.StringComparer]::Ordinal
+    $script:StepRecord = [pscustomobject]@{
+        Problems = $Problems
+        Results  = New-Object 'System.Collections.Generic.Dictionary[string,string]' $ordinal
+        Reasons  = New-Object 'System.Collections.Generic.Dictionary[string,string]' $ordinal
+        Begun    = New-Object 'System.Collections.Generic.HashSet[string]' $ordinal
+        Done     = New-Object 'System.Collections.Generic.HashSet[string]' $ordinal
+        Failed   = New-Object 'System.Collections.Generic.HashSet[string]' $ordinal
+        Marks    = [ordered]@{}
+        Open     = ''
+        At       = 0
+    }
+    return $script:StepRecord
+}
+
+function Add-StepBegin {
+    # The step began: it is in Begun, and Marks has the count of problems at this moment unless the step has a mark already. Open and At stay as they were
+    # (steps that run one after the other and write their result later, and steps that interleave).
+    param([Parameter(Mandatory)][string]$Id)
+    $record = Get-ModuleStepRecord 'Add-StepBegin'
+    [void]$record.Begun.Add($Id)
+    if (-not $record.Marks.Contains($Id)) { $record.Marks[$Id] = [int]$record.Problems.Count }
+}
+
+function Start-StepPart {
+    # A step or a part of a step opens: Add-StepBegin, and the step is the open one from the count of problems now.
+    param([Parameter(Mandatory)][string]$Id)
+    $record = Get-ModuleStepRecord 'Start-StepPart'
+    Add-StepBegin -Id $Id
+    $record.Open = $Id
+    $record.At = [int]$record.Problems.Count
+}
+
+function Complete-StepPart {
+    # The step or part ended: it is in Done, and in Failed when the list of problems grew since its base: -Since, else the count at the start of the open step
+    # (when it is the open one), else the count now (no growth). The open step is closed.
+    param([Parameter(Mandatory)][string]$Id, [int]$Since = -1)
+    $record = Get-ModuleStepRecord 'Complete-StepPart'
+    $base = if ($Since -ge 0) { $Since } elseif ($record.Open -ceq $Id) { $record.At } else { [int]$record.Problems.Count }
+    if ($record.Problems.Count -gt $base) { [void]$record.Failed.Add($Id) }
+    [void]$record.Done.Add($Id)
+    if ($record.Open -ceq $Id) { $record.Open = '' }
+}
+
+function Add-StepFailure {
+    # The step failed: it is in Failed. With -Since only when the list of problems grew since that count. An empty id changes nothing.
+    param([string]$Id = '', [int]$Since = -1)
+    $record = Get-ModuleStepRecord 'Add-StepFailure'
+    if ($Id.Length -eq 0) { return }
+    if ($Since -lt 0 -or $record.Problems.Count -gt $Since) { [void]$record.Failed.Add($Id) }
+}
+
+function Save-StepResult {
+    # The result of a step that ended: the first rule that fits. 1: -Since and the list of problems grew since it: FAIL. 2: the step is in Failed: FAIL.
+    # 3: -Result is not empty: that result as it is (and -Reason in Reasons when it is not empty). 4: -Found has an item: FAIL. 5: PASS.
+    param([Parameter(Mandatory)][string]$Id, $Found = $null, [int]$Since = -1, [string]$Result = '', [string]$Reason = '')
+    $record = Get-ModuleStepRecord 'Save-StepResult'
+    $hasFound = $null -ne $Found -and @($Found).Count -gt 0
+    if ($Since -ge 0 -and $record.Problems.Count -gt $Since) { $record.Results[$Id] = 'FAIL' }
+    elseif ($record.Failed.Contains($Id)) { $record.Results[$Id] = 'FAIL' }
+    elseif ($Result.Length -gt 0) {
+        $record.Results[$Id] = $Result
+        if ($Reason.Length -gt 0) { $record.Reasons[$Id] = $Reason }
+    }
+    elseif ($hasFound) { $record.Results[$Id] = 'FAIL' }
+    else { $record.Results[$Id] = 'PASS' }
+}
+
+function Get-StepPartResult {
+    # The result of a step that is open or has a mark: FAIL when the list of problems grew since the start of the step, else -Result (PASS by default).
+    # A step that is not open and has no mark throws.
+    param([Parameter(Mandatory)][string]$Id, [string]$Result = 'PASS')
+    $record = Get-ModuleStepRecord 'Get-StepPartResult'
+    $base = if ($record.Open -ceq $Id) { $record.At } elseif ($record.Marks.Contains($Id)) { [int]$record.Marks[$Id] } else { throw "Get-StepPartResult: the step '$Id' is not open and has no mark" }
+    if ($record.Problems.Count -gt $base) { return 'FAIL' }
+    return $Result
+}
+
+function Invoke-RunCleanup {
+    # The cleanup of a run, for the `finally` of a check: each action in -Actions runs in order, each in its own try, so an action that throws does not skip the next ones. A thrown
+    # action gives the problem 'cleanup: <text>' at once to -OnProblem (it gets the text as $Message), else to the list of problems of the record, so a later action (the end of a step) sees it.
+    # A handler that throws too does not stop the frame: the problem then goes to the record. With neither a record nor a handler that works (nor a list of the record that takes it), the frame throws after all actions ran.
+    # It calls no `exit` and returns nothing. The action runs in a child scope: it keeps a value for the code after it in a table or a list of the check, not in a variable it assigns.
+    param([Parameter(Mandatory)][AllowEmptyCollection()][scriptblock[]]$Actions, [scriptblock]$OnProblem = $null)
+    $unreported = New-Object System.Collections.Generic.List[string]
+    foreach ($action in $Actions) {
+        # The loop of one pass: a break or a continue in the action that is not in a loop of its own ends only this action (PowerShell looks for the loop up the call stack).
+        try { do { $null = & $action } while ($false) }
+        catch {
+            $message = "cleanup: $($_.Exception.Message)"
+            try {
+                if ($null -ne $OnProblem) { & $OnProblem $message }
+                elseif ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) }
+                else { $unreported.Add($message) }
+            }
+            catch {
+                if ($null -ne $script:StepRecord) { try { $script:StepRecord.Problems.Add($message) } catch { $unreported.Add($message) } } else { $unreported.Add($message) }
+            }
+        }
+    }
+    if ($unreported.Count -gt 0) { throw "Invoke-RunCleanup: $($unreported -join '; ')" }
+}
+
 function Get-RunnerRefusal {
     # AD-21 (only through the script, ticket 6.13): '' when a live check may run, else 'not-under-runner'. The guard stops the mistake of an agent that starts a check by hand;
     # it does not stop a person (or a shell) that sets the variable to any pid or passes -Manual. It may run with -SelfTest (no action on the machine),
@@ -2276,4 +2404,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Get-RunnerRefusal, Test-UnderRunner, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, New-StepRecord, Add-StepBegin, Start-StepPart, Complete-StepPart, Add-StepFailure, Save-StepResult, Get-StepPartResult, Invoke-RunCleanup, Get-RunnerRefusal, Test-UnderRunner, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict

@@ -105,6 +105,7 @@ $native = [BrowserAction.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $allowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
@@ -126,7 +127,6 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -361,8 +361,7 @@ $app = $null
 $minimizedHit = $false
 $minimizedReason = ''
 try {
-    $currentStep = '1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '1'
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -397,11 +396,10 @@ try {
     if ($facts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
     if ($facts.deliverInWindow -ne $false) { Problem '__msDeliver is in window' }
     if ($facts.recorder -ne $true) { Problem 'the recorder is not on console.info' }
-    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $stepLedger
 
     # 2. Visible.
-    $currentStep = '2'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '2'
     Note '=== 2. visible ==='
     Set-Front -Handle $window
     if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { Problem "the app window is not in the foreground: $((Get-Foreground) | ConvertTo-Json -Compress)" }
@@ -439,11 +437,10 @@ try {
     if ($facts.keydown -ne 0) { Problem "the page saw keydown x$($facts.keydown)" }
     Assert-WebdriverFalse -Facts $facts -Step 'step 2'
     Save-Evidence -Stage 'visible' -Window $window -Extra @{ visibility = $facts.visibility; webdriver = $facts.webdriver; entries = @($facts.entries); keydown = $facts.keydown; repeats = $repeats }
-    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $stepLedger
 
     # 3. Minimized.
-    $currentStep = '3'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '3'
     Note '=== 3. minimized, SW_SHOWMINIMIZED ==='
     $firstPass = Invoke-Minimized -App $app -Window $window -Vk $vks['up'] -ShowCommand $SW_SHOWMINIMIZED -Variant 'SW_SHOWMINIMIZED'
     $minimizedHit = $firstPass.Hit
@@ -466,13 +463,10 @@ try {
     Assert-WebdriverFalse -Facts (Get-PageFacts) -Step 'step 3'
     Restore-Foreground -App $app -Window $window
     # No hit of the minimized window in this run is FAIL: no reason of the list fits it (AD-22; it was COULD-NOT-RUN busy in ticket 6.22, which was no resource in use; ticket 6.23).
-    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $minimizedHit) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
+    Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3' -Result $(if ($minimizedHit) { 'PASS' } else { 'FAIL' })) -Ledger $stepLedger
 
     # 4. Back goes to the page and, without a driver, out to the shell. Then the keys that do not go to the page.
-    $currentStep = '4'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id '4'
     Note '=== 4. Back, Keyboard, Home ==='
     $facts = Get-PageFacts
     if ($facts.visibility -ne 'visible') { Problem "step 4: visibilityState is $($facts.visibility), expected visible" }
@@ -532,10 +526,9 @@ try {
     if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
     Assert-WebdriverFalse -Facts $finalFacts -Step 'step 4'
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'silent-keys'; kinds = $actionKinds; entries = @($finalFacts.entries).Count; delivered = $delivered; keydown = $finalFacts.keydown })
-    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $stepLedger
 
-    $currentStep = 'log'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'log'
     $dropped = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDropped')
     if ($dropped.Count -gt 0 -and -not $minimizedHit) {
         # A press in a minimized state with the foreground elsewhere can be dropped on the way; the verdict names the state.
@@ -543,39 +536,45 @@ try {
     }
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; minimizedReached = $minimizedHit; minimizedReason = $minimizedReason; problems = @($problems) })
-    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'log' -Result (Get-StepPartResult -Id 'log') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    try {
-        # Its own catch: after a failed close the loop below still stops the app, and the profile still goes.
-        try {
-            if ($null -ne $app -and -not $app.HasExited) {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                # Its own catch: after a failed close the loop below still stops the app, and the profile still goes.
+                try {
+                    if ($null -ne $app -and -not $app.HasExited) {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                    $path = try { $process.Path } catch { $null }
+                    if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                }
+                Remove-TestProfile
+            }
+            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
             }
         }
-        catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-            $path = try { $process.Path } catch { $null }
-            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        }
-        Remove-TestProfile
-    }
-    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    finally {
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

@@ -242,11 +242,13 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($ShellDir)) { $ShellDir = Join-Path $repoRoot 'web\shell\dist' }
 $evidenceDir = Join-Path $LogsDir ('shell-long-title-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $profileDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-long-title-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $listener = $null
 $server = $null
 $browser = $null
 
+Start-StepPart -Id 'all'
 try {
     if (-not (Test-Path -LiteralPath (Join-Path $ShellDir 'index.html'))) { throw "no built Shell in $ShellDir - run: cd web; npm run build:shell" }
     if (-not (Test-Path -LiteralPath $Edge)) { throw "no Edge at $Edge" }
@@ -322,22 +324,34 @@ try {
 }
 catch { $problems.Add($_.Exception.Message) }
 finally {
-    try { if ($null -ne $script:cdpSocket) { $script:cdpSocket.Dispose() } } catch { }
-    if ($null -ne $browser) {
-        # The child processes of the temporary profile too, and nothing else.
-        $mine = @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) })
-        foreach ($process in $mine) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
-    }
-    if ($null -ne $listener) { try { $listener.Stop(); $listener.Close() } catch { } }
-    if ($null -ne $server) { try { $server.Dispose() } catch { } }
-    foreach ($attempt in 1..10) {
-        if (-not (Test-Path -LiteralPath $profileDir)) { break }
-        try { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
-    }
+    Invoke-RunCleanup -Actions @(
+        {
+            try { if ($null -ne $script:cdpSocket) { $script:cdpSocket.Dispose() } } catch { }
+        },
+        {
+            if ($null -ne $browser) {
+                # The child processes of the temporary profile too, and nothing else.
+                $mine = @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) })
+                foreach ($process in $mine) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            if ($null -ne $listener) { try { $listener.Stop(); $listener.Close() } catch { } }
+        },
+        {
+            if ($null -ne $server) { try { $server.Dispose() } catch { } }
+        },
+        {
+            foreach ($attempt in 1..10) {
+                if (-not (Test-Path -LiteralPath $profileDir)) { break }
+                try { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
+            }
+        }
+    )
 }
 
 # The one STEP line (AD-22), from the whole run: a problem of the cleanup above counts too. The check has no could-not-run path.
-Write-StepResult -Id 'all' -Result $(if ($problems.Count -gt 0) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+Write-StepResult -Id 'all' -Result (Get-StepPartResult -Id 'all') -Ledger $stepLedger
 
 Write-Host ''
 if (Test-Path -LiteralPath $evidenceDir) { Write-Host "Evidence: $evidenceDir" }

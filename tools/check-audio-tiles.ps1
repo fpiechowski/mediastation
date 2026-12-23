@@ -135,13 +135,6 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one and the reason of a result that has one, the steps that began,
 # the steps of a pass part that had a problem or ended, the open pass part, and the steps of the mode that is not run (NOT-APPLICABLE).
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepOpen = ''
-$partAt = 0
 $script:couldNotRunStep = ''
 $stepsNotApplicable = @(if ($CrashRecovery) { @('start', 'home', 'moonlight', 'web', 'end') } else { @('K', 'D', 'T') })
 $allowedWarnings = @('appIconMissing')
@@ -877,6 +870,12 @@ if (-not ('AudioTiles.Native' -as [type])) {
 $native = [AudioTiles.Native]
 
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$stepResults = $stepRecord.Results
+$stepReasons = $stepRecord.Reasons
+$stepsBegun = $stepRecord.Begun
+$stepsFailed = $stepRecord.Failed
+$stepsDone = $stepRecord.Done
 $script:notApplicable = ''
 $script:couldNotRun = ''
 $app = $null
@@ -912,31 +911,6 @@ function Problem {
 }
 
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { if (-not [string]::IsNullOrEmpty($message)) { Problem $message } } }
-
-# AD-22: a step is FAIL when the list of problems grew since the step began (-Since is the count then), else -Result; the -Reason goes with a result that is not FAIL.
-function Save-StepResult {
-    param([string]$Id, [int]$Since, [string]$Result = 'PASS', [string]$Reason = '')
-    if ($problems.Count -gt $Since) { $stepResults[$Id] = 'FAIL' }
-    else {
-        $stepResults[$Id] = $Result
-        if ($Reason.Length -gt 0) { $stepReasons[$Id] = $Reason }
-    }
-}
-
-# AD-22: a part of the switches runs in every cycle and in every pass. Start-PassPart opens it, Complete-PassPart closes it: a problem in any run of it marks the step failed,
-# and a step that never completed has no result (COULD-NOT-RUN).
-function Start-PassPart {
-    param([string]$Id)
-    [void]$stepsBegun.Add($Id)
-    $script:stepOpen = $Id
-    $script:partAt = $problems.Count
-}
-function Complete-PassPart {
-    param([string]$Id)
-    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
-    [void]$stepsDone.Add($Id)
-    $script:stepOpen = ''
-}
 
 function Stop-NotApplicable {
     # Inside a pass: its `finally` still has to clean up, so this leaves through the catch of the pass.
@@ -1102,10 +1076,18 @@ function Test-NewSession {
         Add-Problems (Get-NewSessionProblems -AppearMs $appear -SettledMs $settled -ExpectMuted $ExpectMuted -LoggedMuted $logged -FirstSeenMuted $firstMuted -InTree $inTree -Relapsed $relapsed -Label $Label)
     }
     finally {
-        # Unmuted before it is killed, so no muted entry of this exe is left in the mixer's memory.
-        [void](& $toneExe set-mute --pid $tonePid --mute false | Out-String)
-        Stop-Process -Id $tonePid -Force -ErrorAction SilentlyContinue
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'newSession'; label = $Label; rootPid = $RootPid; pid = $tonePid; expectMuted = $ExpectMuted; appearMs = $appear; settledMs = $settled; firstSeenMuted = $firstMuted; logged = $logged; inTree = $inTree; relapsed = $relapsed })
+        Invoke-RunCleanup -Actions @(
+            {
+                # Unmuted before it is killed, so no muted entry of this exe is left in the mixer's memory.
+                [void](& $toneExe set-mute --pid $tonePid --mute false | Out-String)
+            },
+            {
+                Stop-Process -Id $tonePid -Force -ErrorAction SilentlyContinue
+            },
+            {
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'newSession'; label = $Label; rootPid = $RootPid; pid = $tonePid; expectMuted = $ExpectMuted; appearMs = $appear; settledMs = $settled; firstSeenMuted = $firstMuted; logged = $logged; inTree = $inTree; relapsed = $relapsed })
+            }
+        )
     }
     if ($null -eq $appear -or $null -eq $settled) { return $null }
     return [int]($settled - $appear)
@@ -1219,7 +1201,7 @@ function Start-CrashRun {
     # starts it after a restart is the same file. -CrashSwitch is the value of MEDIASTATION_DEBUG_CRASH for this one start.
     param([string]$CrashSwitch = '')
     if ($CrashSwitch.Length -gt 0) { $env:MEDIASTATION_DEBUG_CRASH = $CrashSwitch }
-    try { $script:app = Start-Process -FilePath $exePath -PassThru } finally { Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }
+    try { $script:app = Start-Process -FilePath $exePath -PassThru } finally { Invoke-RunCleanup -Actions @({ Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }) }
     $runIds.Add($script:app.Id)
     Note ("MediaStation pid {0}{1}" -f $script:app.Id, $(if ($CrashSwitch.Length -gt 0) { " with MEDIASTATION_DEBUG_CRASH=$CrashSwitch" } else { '' }))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'mediastation-start'; pid = $script:app.Id; crashSwitch = $CrashSwitch })
@@ -1417,7 +1399,7 @@ $passes = @()
 $passIndex = 0
 $taskRegistered = $false
 
-[void]$stepsBegun.Add('install')
+Add-StepBegin -Id 'install'
 $installAt = $problems.Count
 try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
@@ -1503,15 +1485,15 @@ try {
         foreach ($copy in @($standInA, $standInB)) { Copy-Item -LiteralPath $standInDir -Destination $copy -Recurse -Force }
         $tileA = [ordered]@{ type = 'native'; id = $idA; category = 'video'; title = 'Audio crash A'; icon = 'netflix.png'; exe = (Join-Path $standInA 'sdl-app-standin.exe'); args = @() }
         $tileB = [ordered]@{ type = 'native'; id = $idB; category = 'video'; title = 'Audio crash B'; icon = 'return.png'; exe = (Join-Path $standInB 'sdl-app-standin.exe'); args = @() }
-        [void]$stepsBegun.Add('K')
+        Add-StepBegin -Id 'K'
         $crashAtK = $problems.Count
         Invoke-CrashRunK
         Save-StepResult -Id 'K' -Since $crashAtK
-        [void]$stepsBegun.Add('D')
+        Add-StepBegin -Id 'D'
         $crashAtD = $problems.Count
         Invoke-CrashRunLastChance -Mode 'dispatcher' -ToneName 'tone-d'
         Save-StepResult -Id 'D' -Since $crashAtD
-        [void]$stepsBegun.Add('T')
+        Add-StepBegin -Id 'T'
         $crashAtT = $problems.Count
         Invoke-CrashRunLastChance -Mode 'thread' -ToneName 'tone-t'
         Save-StepResult -Id 'T' -Since $crashAtT
@@ -1546,7 +1528,7 @@ try {
         $watchStart = $null
         $webWindow = [IntPtr]::Zero
         try {
-            Start-PassPart -Id 'start'
+            Start-StepPart -Id 'start'
             Remove-TestProfile
             if ($passKind -eq 'netflix') { Note 'copying profiles\netflix'; [void](New-Item -ItemType Directory -Path $profilesRoot -Force); Copy-NetflixProfile -Source $sourceProfile -Destination $profileDir }
             if ($useMoonlightStandIn) {
@@ -1603,16 +1585,16 @@ try {
                     if (-not (Wait-For -Seconds 15 -Condition { @((Get-Mixer -Roots @($script:treeRoots['web'])).sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' }).Count -gt 0 })) { Stop-NotApplicable 'the tone page has no audio session within 15 s (is https://example.com/ reachable?)' }
                 }
             }
-            Complete-PassPart -Id 'start'
+            Complete-StepPart -Id 'start'
 
             for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
-                Start-PassPart -Id 'home'
+                Start-StepPart -Id 'home'
                 Invoke-Switch -From $webId -To 'home' -State 'home' -AllowedApps @($webId, $moonlightId) -Action {
                     Note "cycle ${cycle}: Home over the web app"
                     Send-Key -Vk $vks['home']
                 }
-                Complete-PassPart -Id 'home'
-                Start-PassPart -Id 'moonlight'
+                Complete-StepPart -Id 'home'
+                Start-StepPart -Id 'moonlight'
                 Invoke-Switch -From 'home' -To $moonlightId -State 'moonlight' -AllowedApps @($webId, $moonlightId) -Action {
                     Send-ShellTileKey -App $app -Vk $vks['right'] -Name 'right (to the Moonlight tile)'
                     Send-ShellTileKey -App $app -Vk $vks['ok'] -Name 'OK (Moonlight tile)'
@@ -1629,14 +1611,14 @@ try {
                         Start-Sleep -Seconds 4
                     }
                 }
-                Complete-PassPart -Id 'moonlight'
-                Start-PassPart -Id 'home'
+                Complete-StepPart -Id 'moonlight'
+                Start-StepPart -Id 'home'
                 Invoke-Switch -From $moonlightId -To 'home' -State 'home' -AllowedApps @($webId, $moonlightId) -Action {
                     Note "cycle ${cycle}: Home over Moonlight"
                     Send-Key -Vk $vks['home']
                 }
-                Complete-PassPart -Id 'home'
-                Start-PassPart -Id 'web'
+                Complete-StepPart -Id 'home'
+                Start-StepPart -Id 'web'
                 Invoke-Switch -From 'home' -To $webId -State 'web' -AllowedApps @($webId, $moonlightId) -Action {
                     Send-ShellTileKey -App $app -Vk $vks['left'] -Name 'left (to the web tile)'
                     Send-ShellTileKey -App $app -Vk $vks['ok'] -Name 'OK (web tile)'
@@ -1652,10 +1634,10 @@ try {
                         Problem "cycle ${cycle}: Netflix did not resume after OK within 10 s (playing, position growing)"
                     }
                 }
-                Complete-PassPart -Id 'web'
+                Complete-StepPart -Id 'web'
             }
 
-            Start-PassPart -Id 'end'
+            Start-StepPart -Id 'end'
             Add-Problems (Get-SwitchCountProblems -Count $switchTotal -Min $MinSwitches)
         }
         catch {
@@ -1663,74 +1645,88 @@ try {
                 Note "pass $passIndex is not applicable: $($script:notApplicable)"
                 if ($passKind -eq 'netflix') { $netflixNotApplicable = $script:notApplicable } else { $tonePassNotApplicable = $script:notApplicable }
                 # The part this pass stopped in does not end here (the next pass repeats it), but a problem it already had counts (a problem in an aborted or stand-in pass counts too).
-                if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
+                if ($stepRecord.Open.Length -gt 0) { Add-StepFailure -Id $stepRecord.Open -Since $stepRecord.At }
             }
             else {
                 Problem "run aborted: $($_.Exception.Message)"
-                if ($script:stepOpen.Length -gt 0) { [void]$stepsFailed.Add($script:stepOpen) }
+                Add-StepFailure -Id $stepRecord.Open
             }
         }
         finally {
-            if ($script:stepOpen -cne 'end') { Start-PassPart -Id 'end' }
-            Remove-Item Env:\SDL_APP_STANDIN_TONE -ErrorAction SilentlyContinue
-            $entries = @()
-            if ($null -ne $app) {
-                try { $entries = @(Get-RunEntries -ProcessId $app.Id) } catch { }
-                if ($passKind -eq 'netflix' -and $null -ne $watchStart -and $webWindow -ne [IntPtr]::Zero -and $native::IsWindow($webWindow)) { Restore-NetflixPosition -Start $watchStart }
-                $roots = [int[]]@(@($script:treeRoots['web'], $script:treeRoots['moonlight']) | Where-Object { $_ -gt 0 })
-                # DW-318 (review of 10.11): the reading after the close judges only the sessions that exist then. Before the close each tree has a session, or a row says that it has none.
-                if ($roots.Count -gt 0 -and -not $app.HasExited) {
-                    try {
-                        $beforeClose = Get-Mixer -Roots $roots
-                        $trees = @{}
-                        if ([int]$script:treeRoots['web'] -gt 0) { $trees[$webId] = [int]$script:treeRoots['web'] }
-                        if ([int]$script:treeRoots['moonlight'] -gt 0) { $trees[$moonlightId] = [int]$script:treeRoots['moonlight'] }
-                        foreach ($name in @($trees.Keys | Sort-Object)) {
-                            Note ('close: before CloseMainWindow {0} (rootPid {1}) has {2} session(s)' -f $name, $trees[$name], @($beforeClose.sessions | Where-Object { $null -ne $_.root -and [int]$_.root -eq [int]$trees[$name] -and [string]$_.state -ne 'expired' }).Count)
+            Invoke-RunCleanup -Actions @(
+                {
+                    if ($stepRecord.Open -cne 'end') { Start-StepPart -Id 'end' }
+                },
+                {
+                    Remove-Item Env:\SDL_APP_STANDIN_TONE -ErrorAction SilentlyContinue
+                },
+                {
+                    $entries = @()
+                    if ($null -ne $app) {
+                        try { $entries = @(Get-RunEntries -ProcessId $app.Id) } catch { }
+                        if ($passKind -eq 'netflix' -and $null -ne $watchStart -and $webWindow -ne [IntPtr]::Zero -and $native::IsWindow($webWindow)) { Restore-NetflixPosition -Start $watchStart }
+                        $roots = [int[]]@(@($script:treeRoots['web'], $script:treeRoots['moonlight']) | Where-Object { $_ -gt 0 })
+                        # DW-318 (review of 10.11): the reading after the close judges only the sessions that exist then. Before the close each tree has a session, or a row says that it has none.
+                        if ($roots.Count -gt 0 -and -not $app.HasExited) {
+                            try {
+                                $beforeClose = Get-Mixer -Roots $roots
+                                $trees = @{}
+                                if ([int]$script:treeRoots['web'] -gt 0) { $trees[$webId] = [int]$script:treeRoots['web'] }
+                                if ([int]$script:treeRoots['moonlight'] -gt 0) { $trees[$moonlightId] = [int]$script:treeRoots['moonlight'] }
+                                foreach ($name in @($trees.Keys | Sort-Object)) {
+                                    Note ('close: before CloseMainWindow {0} (rootPid {1}) has {2} session(s)' -f $name, $trees[$name], @($beforeClose.sessions | Where-Object { $null -ne $_.root -and [int]$_.root -eq [int]$trees[$name] -and [string]$_.state -ne 'expired' }).Count)
+                                }
+                                foreach ($line in (Get-CloseCoverageLines -Sessions @($beforeClose.sessions) -Trees $trees)) { Note $line }
+                            }
+                            catch { Problem "close: the mixer could not be read before the close: $($_.Exception.Message)" }
                         }
-                        foreach ($line in (Get-CloseCoverageLines -Sessions @($beforeClose.sessions) -Trees $trees)) { Note $line }
-                    }
-                    catch { Problem "close: the mixer could not be read before the close: $($_.Exception.Message)" }
-                }
-                # MediaStation first: closing it unmutes every tree with a rule (AD-5), and Windows remembers the mute of an application, so no client is closed while muted.
-                if ($app.HasExited) { Problem "close: MediaStation had already exited (code $($app.ExitCode)), so it did not unmute the trees" }
-                else { [void]$app.CloseMainWindow() }
-                if (-not $app.WaitForExit(8000)) {
-                    Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-                    Problem 'close: MediaStation did not close within 8 s and was stopped, so it did not unmute the trees; Windows remembers the mute of an application, so check the volume mixer entries of Moonlight and Edge'
-                }
-                if ($roots.Count -gt 0) {
-                    $closed = $null
-                    try {
-                        [void](Wait-For -Seconds 3 -Condition { $script:closed = Get-Mixer -Roots $roots; @($script:closed.sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' -and $_.muted }).Count -eq 0 })
-                        $closed = Get-Mixer -Roots $roots
-                        Add-Problems (Get-CloseProblems -Sessions @($closed.sessions) -Roots $roots)
-                        Note ('close: sessions of the trees after MediaStation closed: {0}, muted {1}' -f @($closed.sessions | Where-Object { $null -ne $_.root }).Count, @($closed.sessions | Where-Object { $null -ne $_.root -and $_.muted }).Count)
-                        # A tree MediaStation left muted (stopped or crashed) is unmuted here before its client is closed, because Windows would keep that mute for the next start of the app.
-                        foreach ($left in @($closed.sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' -and $_.muted })) {
-                            $unmuted = (& $probeExe set-mute --pid ([int]$left.pid) --mute false | Out-String)
-                            Note "close: unmuted session pid $($left.pid) of rootPid $($left.root) before closing its client: $($unmuted.Trim())"
+                        # MediaStation first: closing it unmutes every tree with a rule (AD-5), and Windows remembers the mute of an application, so no client is closed while muted.
+                        if ($app.HasExited) { Problem "close: MediaStation had already exited (code $($app.ExitCode)), so it did not unmute the trees" }
+                        else { [void]$app.CloseMainWindow() }
+                        if (-not $app.WaitForExit(8000)) {
+                            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+                            Problem 'close: MediaStation did not close within 8 s and was stopped, so it did not unmute the trees; Windows remembers the mute of an application, so check the volume mixer entries of Moonlight and Edge'
+                        }
+                        if ($roots.Count -gt 0) {
+                            $closed = $null
+                            try {
+                                [void](Wait-For -Seconds 3 -Condition { $script:closed = Get-Mixer -Roots $roots; @($script:closed.sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' -and $_.muted }).Count -eq 0 })
+                                $closed = Get-Mixer -Roots $roots
+                                Add-Problems (Get-CloseProblems -Sessions @($closed.sessions) -Roots $roots)
+                                Note ('close: sessions of the trees after MediaStation closed: {0}, muted {1}' -f @($closed.sessions | Where-Object { $null -ne $_.root }).Count, @($closed.sessions | Where-Object { $null -ne $_.root -and $_.muted }).Count)
+                                # A tree MediaStation left muted (stopped or crashed) is unmuted here before its client is closed, because Windows would keep that mute for the next start of the app.
+                                foreach ($left in @($closed.sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' -and $_.muted })) {
+                                    $unmuted = (& $probeExe set-mute --pid ([int]$left.pid) --mute false | Out-String)
+                                    Note "close: unmuted session pid $($left.pid) of rootPid $($left.root) before closing its client: $($unmuted.Trim())"
+                                }
+                            }
+                            catch { Problem "close: the mixer could not be read: $($_.Exception.Message)" }
+                        }
+                        try { $entries = @(Get-RunEntries -ProcessId $app.Id) } catch { }
+                        Add-Problems (Get-UnexpectedLogProblems -Entries $entries -Allowed $allowedWarnings)
+                        Close-Client -StreamWindow $streamWindow -LaunchPid $launchPid
+                        # The pid of appLaunch also when the window never attached.
+                        foreach ($launched in @($entries | Where-Object { $_.msg -eq 'appLaunch' -and [string]$_.data.appId -eq $moonlightId })) {
+                            $left = Get-Process -Id ([int]$launched.data.pid) -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
+                            if ($null -ne $left) { Stop-Process -Id $left.Id -Force -ErrorAction SilentlyContinue }
                         }
                     }
-                    catch { Problem "close: the mixer could not be read: $($_.Exception.Message)" }
+                },
+                {
+                    # The test profile of the pass, whose removal can throw.
+                    try { Remove-TestProfile } catch { Problem "cleanup: the test profile could not be removed: $($_.Exception.Message)" }
+                },
+                {
+                    if (-not $useMoonlightStandIn) {
+                        Start-Sleep -Seconds 1
+                        $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | Where-Object { $logsBefore -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1
+                        if ($null -ne $clientLog) { $script:clientLines = @(Get-Content -LiteralPath $clientLog.FullName) }
+                    }
+                },
+                {
+                    Complete-StepPart -Id 'end'
                 }
-                try { $entries = @(Get-RunEntries -ProcessId $app.Id) } catch { }
-                Add-Problems (Get-UnexpectedLogProblems -Entries $entries -Allowed $allowedWarnings)
-                Close-Client -StreamWindow $streamWindow -LaunchPid $launchPid
-                # The pid of appLaunch also when the window never attached.
-                foreach ($launched in @($entries | Where-Object { $_.msg -eq 'appLaunch' -and [string]$_.data.appId -eq $moonlightId })) {
-                    $left = Get-Process -Id ([int]$launched.data.pid) -ErrorAction SilentlyContinue | Where-Object { $clientNames -contains $_.ProcessName }
-                    if ($null -ne $left) { Stop-Process -Id $left.Id -Force -ErrorAction SilentlyContinue }
-                }
-            }
-            # The test profile of the pass, whose removal can throw.
-            try { Remove-TestProfile } catch { Problem "cleanup: the test profile could not be removed: $($_.Exception.Message)" }
-            if (-not $useMoonlightStandIn) {
-                Start-Sleep -Seconds 1
-                $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | Where-Object { $logsBefore -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1
-                if ($null -ne $clientLog) { $clientLines = @(Get-Content -LiteralPath $clientLog.FullName) }
-            }
-            Complete-PassPart -Id 'end'
+            )
         }
 
         # A pass that went to the Netflix stand-in is followed by the pass with the tone page; the Moonlight side stays as chosen.
@@ -1739,20 +1735,19 @@ try {
 
     # What each side was heard through: the trees had sessions of their own (not the tone processes of this check) at least once, or the reason they did not.
     if (-not $CrashRecovery) {
-        Start-PassPart -Id 'end'
+        Start-StepPart -Id 'end'
         foreach ($side in @(@{ Kind = 'web'; Site = $(if ($netflixNotApplicable.Length -eq 0) { 'Netflix' } else { 'tone page' }); StandIn = ($netflixNotApplicable.Length -gt 0) }, @{ Kind = 'moonlight'; Site = 'Moonlight'; StandIn = $useMoonlightStandIn })) {
             $reason = Get-OwnSessionReason -Site $side.Site -OwnSeen $ownSeen[$side.Kind] -ClientLogLines $clientLines -StandIn ([bool]$side.StandIn)
             if ($reason.Length -gt 0) { Note "info: $reason" }
         }
         if ($useMoonlightStandIn) { Add-Problems (Get-StandInToneProblems -Events @(Read-StandInEvents -Path $standInEvents)) }
-        Complete-PassPart -Id 'end'
+        Complete-StepPart -Id 'end'
         # The result of each part of the switches, from all the passes: a problem in any pass is FAIL, a side on a stand-in the call asked for is NOT-APPLICABLE, the text of
         # another side goes through Get-StopReason (ticket 6.2). A part that never ended has no result: Write-RunSteps prints it.
         foreach ($id in @('start', 'home', 'moonlight', 'web', 'end')) {
             $partResult = Get-PassStepResult -Failed:($stepsFailed.Contains($id)) -Done:($stepsDone.Contains($id)) -Netflix $netflixNotApplicable -Moonlight $moonlightReason -WebOnly:($id -ceq 'start') -NetflixRequested:$NetflixStandIn -MoonlightRequested:$MoonlightStandIn
             if ($null -ne $partResult) {
-                $stepResults[$id] = $partResult.Result
-                $stepReasons[$id] = $partResult.Reason
+                Save-StepResult -Id $id -Result $partResult.Result -Reason $partResult.Reason
             }
         }
     }
@@ -1762,35 +1757,64 @@ catch {
     else { Save-StepResult -Id 'install' -Since $installAt -Result $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { Get-StepReasonResult -Reason $script:couldNotRunStep } else { 'FAIL' }) -Reason $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { $script:couldNotRunStep } else { '' }) }
 }
 finally {
-    [void]$stepsBegun.Add('isolation')
+    Add-StepBegin -Id 'isolation'
     $isolationAt = $problems.Count
-    # --- Clean up: only what this run created, then the proof that nothing of the user's changed. ---
-    foreach ($tone in @($script:tones.ToArray())) {
-        # Unmuted before it is killed, so no muted entry of its exe path is left in the mixer's memory.
-        try { [void](& $tone.Exe set-mute --pid $tone.Pid --mute false 2>&1 | Out-String) } catch { }
-    }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { Problem "cleanup: could not remove the test task: $($_.Exception.Message)" }
-    }
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { Problem 'cleanup: processes of the temporary folder are still running' }
-    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $ShotsDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
-    try { if (Test-Path -LiteralPath $journalPath) { Copy-Item -LiteralPath $journalPath -Destination (Join-Path $ShotsDir 'journal-final.json') -Force } } catch { Note "the journal could not be copied: $($_.Exception.Message)" }
-    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
-        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
-    }
-    if (Test-Path -LiteralPath $tmp) {
-        # With the Netflix pass it holds a copy of the Netflix profile of the user (sign-in cookies): say so loudly, so that the folder is deleted by hand.
-        Problem "cleanup: the temporary folder $tmp could not be removed; it may hold a copy of the Netflix profile (sign-in data): delete it"
-    }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { Problem 'cleanup: the test task is still registered' }
-    # Isolation: the log, the folders and the config of the user are as before.
-    try { Add-Problems (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids (@($checkPids) + @($runIds.ToArray()))) }
-    catch { Problem "cleanup: the log of the user could not be read after the run: $($_.Exception.Message)" }
-    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { Problem "cleanup: $name\ appeared in the data of the user" } }
-    try { if ((Get-FolderHash -Folder $userConfigDir) -cne $configHashBefore) { Problem 'cleanup: the files of the config folder of the user changed during the run' } }
-    catch { Problem "cleanup: the config folder of the user could not be hashed after the run: $($_.Exception.Message)" }
-    if (-not $programsFolderExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { Problem 'cleanup: Programs\MediaStation was created' }
+    $cleanupState = @{ CheckPids = @() }
+    Invoke-RunCleanup -Actions @(
+        {
+            # --- Clean up: only what this run created, then the proof that nothing of the user's changed. ---
+            foreach ($tone in @($script:tones.ToArray())) {
+                # Unmuted before it is killed, so no muted entry of its exe path is left in the mixer's memory.
+                try { [void](& $tone.Exe set-mute --pid $tone.Pid --mute false 2>&1 | Out-String) } catch { }
+            }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { Problem "cleanup: could not remove the test task: $($_.Exception.Message)" }
+            }
+        },
+        {
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { Problem 'cleanup: processes of the temporary folder are still running' }
+        },
+        {
+            $cleanupState.CheckPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $ShotsDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
+        },
+        {
+            try { if (Test-Path -LiteralPath $journalPath) { Copy-Item -LiteralPath $journalPath -Destination (Join-Path $ShotsDir 'journal-final.json') -Force } } catch { Note "the journal could not be copied: $($_.Exception.Message)" }
+        },
+        {
+            for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+                try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+            }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) {
+                # With the Netflix pass it holds a copy of the Netflix profile of the user (sign-in cookies): say so loudly, so that the folder is deleted by hand.
+                Problem "cleanup: the temporary folder $tmp could not be removed; it may hold a copy of the Netflix profile (sign-in data): delete it"
+            }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { Problem 'cleanup: the test task is still registered' }
+        },
+        {
+            # Isolation: the log, the folders and the config of the user are as before.
+            try { Add-Problems (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids (@($cleanupState.CheckPids) + @($runIds.ToArray()))) }
+            catch { Problem "cleanup: the log of the user could not be read after the run: $($_.Exception.Message)" }
+        },
+        {
+            foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { Problem "cleanup: $name\ appeared in the data of the user" } }
+        },
+        {
+            try { if ((Get-FolderHash -Folder $userConfigDir) -cne $configHashBefore) { Problem 'cleanup: the files of the config folder of the user changed during the run' } }
+            catch { Problem "cleanup: the config folder of the user could not be hashed after the run: $($_.Exception.Message)" }
+        },
+        {
+            if (-not $programsFolderExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { Problem 'cleanup: Programs\MediaStation was created' }
+        }
+    )
     Save-StepResult -Id 'isolation' -Since $isolationAt
 }
 

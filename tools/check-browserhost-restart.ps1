@@ -123,6 +123,7 @@ $native = [BrowserRestart.Native]
 # Physical pixels: without DPI awareness a scaled TV output gives logical metrics and the screenshot shows only a corner.
 [void]$native::SetProcessDPIAware()
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $profileDir = Join-Path $profilesRoot $AppId
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-restart-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
@@ -354,7 +355,6 @@ function Open-AppMenu {
 }
 
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-$currentStep = ''
 
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
@@ -457,8 +457,7 @@ $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Brow
 $app = $null
 $roots = [ordered]@{}
 try {
-    $currentStep = 'P1'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P1'
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -476,11 +475,10 @@ try {
     Note '=== P1. failure on the first plan ==='
     $r1 = Invoke-FailingLaunch -App $app -Phase 'P1'
     $roots.R1 = $r1.root
-    Write-StepResult -Id 'P1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P1' -Result (Get-StepPartResult -Id 'P1') -Ledger $stepLedger
 
     # P2: AppMenu, Uruchom ponownie; the restarted app fails again.
-    $currentStep = 'P2'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P2'
     Note '=== P2. restart that fails again ==='
     Open-AppMenu -App $app -Stage 'p2-appmenu'
     $mark = Get-Mark -App $app
@@ -506,11 +504,10 @@ try {
     $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P2' -Reason 'version'
     $p2Window = if ($null -ne $r2) { [IntPtr]$r2.hwnd } else { [IntPtr]::Zero }
     [void](Save-Evidence -Stage 'p2-failed-again' -Window $p2Window -Extra @{ launch = $r2; roots = $current; transitions = $transitions; shellForeground = $shell; close = $close })
-    Write-StepResult -Id 'P2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P2' -Result (Get-StepPartResult -Id 'P2') -Ledger $stepLedger
 
     # P3: AppMenu, Down, Zamknij.
-    $currentStep = 'P3'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P3'
     Note '=== P3. Zamknij ==='
     Open-AppMenu -App $app -Stage 'p3-appmenu'
     $mark = Get-Mark -App $app
@@ -525,19 +522,17 @@ try {
     if (-not $gone) { Problem "P3: profile processes left: $(@(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { $_.ProcessId }) -join ',')" }
     $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P3' -Reason 'version'
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'p3-closed'; transitions = $transitions; profileProcessesGone = $gone; close = $close })
-    Write-StepResult -Id 'P3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P3' -Result (Get-StepPartResult -Id 'P3') -Ledger $stepLedger
 
     # P4: OK on the NotRunning tile fails again, as in P1.
-    $currentStep = 'P4'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P4'
     Note '=== P4. launch from notRunning ==='
     $r3 = Invoke-FailingLaunch -App $app -Phase 'P4'
     $roots.R3 = $r3.root
-    Write-StepResult -Id 'P4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P4' -Result (Get-StepPartResult -Id 'P4') -Ledger $stepLedger
 
     # P5: the runtime is repaired, so the restart brings the tile to the foreground.
-    $currentStep = 'P5'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P5'
     Note '=== P5. restart after the repair ==='
     Restore-Runtime
     $restoredHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
@@ -573,11 +568,10 @@ try {
     if (@($since | Where-Object { $_.msg -eq 'pageMessageRejected' }).Count -ne 0) { Problem 'P5: pageMessageRejected after the repair' }
     $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P5' -Reason 'version'
     [void](Save-Evidence -Stage 'p5-foreground' -Window $window -Extra @{ launch = $r4; roots = $current; transitions = $transitions; pageHello = @($since | Where-Object { $_.msg -eq 'pageHello' } | ForEach-Object { $_.data }); close = $close })
-    Write-StepResult -Id 'P5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P5' -Result (Get-StepPartResult -Id 'P5') -Ledger $stepLedger
 
     # P6: Home sends the restarted app to the background.
-    $currentStep = 'P6'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P6'
     Note '=== P6. Home ==='
     $mark = Get-Mark -App $app
     Note 'injected Home'
@@ -591,11 +585,10 @@ try {
     Assert-Sequence -Phase 'P6' -Transitions $transitions -Expected @('foreground>background')
     if (-not $shell.ok) { Problem 'P6: the shell is not foreground after Home' }
     if (-not ($iconic -and $shot.visible)) { Problem 'P6: the Edge window is not IsIconic and IsWindowVisible' }
-    Write-StepResult -Id 'P6' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P6' -Result (Get-StepPartResult -Id 'P6') -Ledger $stepLedger
 
     # P7: the process of the app in the background dies (S42), then "Uruchom ponownie": prepareClose has no page session.
-    $currentStep = 'P7'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'P7'
     Note '=== P7. restart after the process died ==='
     if ($null -eq $r4) { throw 'P7: no root R4 to kill' }
     $mark = Get-Mark -App $app
@@ -631,11 +624,10 @@ try {
     }
     if (-not $edgeFront) { Problem "P7: the foreground window is not in R5's tree ($((Get-Foreground) | ConvertTo-Json -Compress))" }
     [void](Save-Evidence -Stage 'p7-foreground' -Window $window -Extra @{ launch = $r5; roots = $current; transitions = $transitions; close = $close })
-    Write-StepResult -Id 'P7' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'P7' -Result (Get-StepPartResult -Id 'P7') -Ledger $stepLedger
 
     # The whole run: only the expected warnings, and the full appStateChanged sequence for the record.
-    $currentStep = 'log'
-    $problemsBefore = $problems.Count
+    Start-StepPart -Id 'log'
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     foreach ($entry in @($entries | Where-Object { $_.level -in @('warn', 'error') })) {
         $expected = $entry.msg -eq 'appIconMissing' -or ($entry.msg -eq 'pageMessageRejected' -and $entry.data.reason -eq 'version') -or (Test-FailedStateEntry -Entry $entry)
@@ -643,29 +635,41 @@ try {
     }
     $all = @(Get-Transitions -App $app -Mark 0)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; roots = $roots; appStateChanged = $all; problems = @($problems) })
-    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    Write-StepResult -Id 'log' -Result (Get-StepPartResult -Id 'log') -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    if ($null -ne $app -and -not $app.HasExited) {
-        [void]$app.CloseMainWindow()
-        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-    }
-    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Get-Process -Name 'MediaStation' | Stop-Process -Force -ErrorAction SilentlyContinue }
-    try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    try {
-        Restore-Runtime
-        $finalHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
-        if ($finalHash -ne $runtimeHash) { $problems.Add("cleanup: page\runtime.js hash $finalHash differs from the original $runtimeHash") }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'runtime-restored'; sha256 = $finalHash; equal = ($finalHash -eq $runtimeHash) })
-    } catch { $problems.Add('cleanup runtime: ' + $_.Exception.Message) }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne $app -and -not $app.HasExited) {
+                [void]$app.CloseMainWindow()
+                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+        },
+        {
+            if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Get-Process -Name 'MediaStation' | Stop-Process -Force -ErrorAction SilentlyContinue }
+        },
+        {
+            try { Remove-TestProfile } catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            try {
+                Restore-Runtime
+                $finalHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
+                if ($finalHash -ne $runtimeHash) { $problems.Add("cleanup: page\runtime.js hash $finalHash differs from the original $runtimeHash") }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'runtime-restored'; sha256 = $finalHash; equal = ($finalHash -eq $runtimeHash) })
+            } catch { $problems.Add('cleanup runtime: ' + $_.Exception.Message) }
+        }
+    )
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $currentStep
+Write-MissingSteps -InProgress $stepRecord.Open
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

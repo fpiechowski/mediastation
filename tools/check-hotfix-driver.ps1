@@ -84,8 +84,6 @@ $Steps = @('0', '1', '2', '3', '4', '5', '6', '7', '8')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), and the steps that began.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
@@ -94,12 +92,6 @@ $Service = 'hotfix-check'
 $Port = 9232
 $OldDriverVersion = '0.0.0'
 $utf8 = New-Object System.Text.UTF8Encoding $false
-
-function Save-StepResult {
-    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
-    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
-    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
-}
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
@@ -431,6 +423,9 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # --- Live run ---
 
 $failures = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $failures
+$stepResults = $stepRecord.Results
+$stepsBegun = $stepRecord.Begun
 $remarks = New-Object System.Collections.Generic.List[string]
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
 $unique = "$stamp-$PID"
@@ -501,7 +496,7 @@ $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\Medi
 # What the check must leave as it found it (AD-13): no certificate and no Edge policy changes, read again in the cleanup.
 $trustBefore = Get-TrustSnapshot
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent })
-$stepResults['0'] = 'PASS'
+Save-StepResult -Id '0'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $interceptor = $null
@@ -511,7 +506,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
     # --- 1. Package ---
-    [void]$stepsBegun.Add('1')
+    Add-StepBegin -Id '1'
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -524,7 +519,7 @@ try {
     if ($found.Count -gt 0) { throw 'no package, the next steps cannot run' }
 
     # --- 2. Install into the data root of the check ---
-    [void]$stepsBegun.Add('2')
+    Add-StepBegin -Id '2'
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -543,7 +538,7 @@ try {
     if ($found.Count -gt 0) { throw 'the install is not as the check needs it, the next steps cannot run' }
 
     # --- 3. The tile, its driver and the browser of the check ---
-    [void]$stepsBegun.Add('3')
+    Add-StepBegin -Id '3'
     $found = New-Found
     [void](Write-SlowPageDriver -AppDir $versionDir -Service $Service)
     $origin = Get-SlowPageOrigin -Service $Service
@@ -564,7 +559,7 @@ try {
     Save-StepResult -Id '3' -Found $found
 
     # --- 4. The first start: the child adopts the browser and the page says hello with the old driver ---
-    [void]$stepsBegun.Add('4')
+    Add-StepBegin -Id '4'
     $found = New-Found
     Note "Start-ScheduledTask $taskName"
     Start-ScheduledTask -TaskName $taskName
@@ -588,7 +583,7 @@ try {
     if ($found.Count -gt 0) { throw 'the first start did not reach the old driver, no hotfix to make' }
 
     # --- 5. Facts before, then the hotfix of the two files ---
-    [void]$stepsBegun.Add('5')
+    Add-StepBegin -Id '5'
     $found = New-Found
     $factsBefore = Get-InstallFacts -SupervisorPid $sPid -ChildPid $cPid
     $hotfixStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
@@ -613,7 +608,7 @@ try {
     Save-StepResult -Id '5' -Found $found
 
     # --- 6. Restart from the AppMenu: long OK on the tile, OK on the first item ---
-    [void]$stepsBegun.Add('6')
+    Add-StepBegin -Id '6'
     $found = New-Found
     $mark = [DateTimeOffset]::UtcNow
     $childProcess = Get-Process -Id $cPid
@@ -637,7 +632,7 @@ try {
     Save-StepResult -Id '6' -Found $found
 
     # --- 7. The new document: the hello with the marker, then the score ---
-    [void]$stepsBegun.Add('7')
+    Add-StepBegin -Id '7'
     $found = New-Found
     $gotHello = Wait-For -Seconds 60 -What 'pageHello with the marker' -Condition { @(Get-TileEntries -Since $mark -Msg 'pageHello' | Where-Object { [string]$_.data.driverVersion -ceq $expectedHello }).Count -ge 1 }
     if (-not $gotHello) { Note 'no pageHello with the marker within 60 s' }
@@ -659,42 +654,73 @@ catch {
 }
 finally {
     # --- 8. Clean up: only what this run created ---
-    [void]$stepsBegun.Add('8')
+    Add-StepBegin -Id '8'
     $stepFound = New-Found
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
-    }
-    # The interceptor is stopped by its own pid, nothing else.
-    # A throw here would skip the rest of the cleanup, and a MediaStation.exe of the check would stay on the machine: so it is caught and reported.
-    try {
-        if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
-        if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
-    }
-    catch { $stepFound.Add("the processes of the check could not be stopped: $($_.Exception.Message)") }
-    try {
-        $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
-        foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '8 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
-    }
-    catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
-    # The pids the data root of the check saw and its log, before that folder is removed.
-    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
-    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
-        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
-    }
-    if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed"; $remarks.Add("The temporary folder $tmp could not be removed; delete it by hand") }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
-    if (@(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'" | Where-Object { Test-PathUnderFolder -Path $_.ExecutablePath -Folder $tmp }).Count -gt 0) { $stepFound.Add('a MediaStation.exe of the check is still running') }
-    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
-    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
-    foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
-    try {
-        if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
-    }
-    catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
-    if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    if (Test-TcpPortListening -Port $Port) { $stepFound.Add("port $Port still listens after the run") }
+    $cleanupState = @{ CheckPids = @() }
+    Invoke-RunCleanup -Actions @(
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
+            }
+        },
+        {
+            # The interceptor is stopped by its own pid, nothing else.
+            # A throw here would skip the rest of the cleanup, and a MediaStation.exe of the check would stay on the machine: so it is caught and reported.
+            try {
+                if ($null -ne $interceptor) { Stop-FetchInterceptor -InterceptorPid $interceptor.pid }
+                if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+            }
+            catch { $stepFound.Add("the processes of the check could not be stopped: $($_.Exception.Message)") }
+        },
+        {
+            try {
+                $trust = Get-TrustProblems -Before $trustBefore -After (Get-TrustSnapshot)
+                foreach ($problem in @($trust.Problems)) { $stepFound.Add($problem) }
+                Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '8 trust'; problems = @($trust.Problems); notes = @($trust.Notes) })
+            }
+            catch { $stepFound.Add("the certificate stores and Edge policies could not be compared: $($_.Exception.Message)") }
+        },
+        {
+            # The pids the data root of the check saw and its log, before that folder is removed.
+            $cleanupState.CheckPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            try { if (Test-Path -LiteralPath $checkLogsDir) { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-data-logs') -Recurse -Force } } catch { Note "the log of the check could not be copied: $($_.Exception.Message)" }
+        },
+        {
+            for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+                try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+            }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed"; $remarks.Add("The temporary folder $tmp could not be removed; delete it by hand") }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+        },
+        {
+            if (@(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'" | Where-Object { Test-PathUnderFolder -Path $_.ExecutablePath -Folder $tmp }).Count -gt 0) { $stepFound.Add('a MediaStation.exe of the check is still running') }
+        },
+        {
+            try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $cleanupState.CheckPids)) { $stepFound.Add($problem) } }
+            catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+        },
+        {
+            foreach ($name in $userFoldersAbsent) { if (Test-Path -LiteralPath (Join-Path $userDataRoot $name)) { $stepFound.Add("$name\ appeared in the data of the user") } }
+        },
+        {
+            try {
+                if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder changed during the run') }
+            }
+            catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+        },
+        {
+            if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+        },
+        {
+            if (Test-TcpPortListening -Port $Port) { $stepFound.Add("port $Port still listens after the run") }
+        }
+    ) -OnProblem { param($Message) $stepFound.Add($Message) }
     Complete-Step -Failures $failures -Name '8 cleanup' -Found $stepFound
     Save-StepResult -Id '8' -Found $stepFound
 }

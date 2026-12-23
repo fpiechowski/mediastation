@@ -259,7 +259,8 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
 $problems = New-Object System.Collections.Generic.List[object]
-$enteredSteps = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$enteredSteps = $stepRecord.Begun
 # { id, at } per Enter-Step (`at` ms since the epoch UTC, the clock of the page's `Date.now()`): which step a stray key of the page came in (ticket 8.19).
 $stepStarts = New-Object System.Collections.Generic.List[object]
 $script:currentStep = 'setup'
@@ -361,7 +362,7 @@ function Enter-Step {
     # Every step header: the line it always printed, the step its problems belong to, and the record that it ran.
     param([string]$Id, [string]$Title)
     $script:currentStep = $Id
-    $enteredSteps.Add($Id)
+    Start-StepPart -Id $Id
     $stepStarts.Add([pscustomobject]@{ id = $Id; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
     Note "=== $Id. $Title ==="
     if ($BreakStep.Length -gt 0 -and $Id -ceq $BreakStep) {
@@ -476,29 +477,35 @@ catch {
 finally {
     # Problems of the cleanup belong to no step, so they always count.
     $script:currentStep = 'cleanup'
-    try {
-        # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
-        try {
-            if ($null -ne $app -and -not $app.HasExited) {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
+                try {
+                    if ($null -ne $app -and -not $app.HasExited) {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+                catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
+                foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                    $path = try { $process.Path } catch { $null }
+                    if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                }
+                Remove-TestProfile
+            }
+            catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
             }
         }
-        catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
-        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-            $path = try { $process.Path } catch { $null }
-            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        }
-        Remove-TestProfile
-    }
-    catch { Add-ProblemRecord -Message ('cleanup: ' + $_.Exception.Message) }
-    finally {
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
+    ) -OnProblem { param($Message) Add-ProblemRecord -Message $Message }
 }
 
 # After the run: these problems belong to no step, so they always count.
@@ -512,9 +519,9 @@ foreach ($runId in $runIds) { Assert-NoProfileId -Text (@(Get-RunEntries -Proces
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
 
 # ToArray: Windows PowerShell 5.1 throws "argument types do not match" on `@($list)` of a List[object] as an argument.
-$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $mapExcluded -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray() -LoginGap $script:loginGap
+$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $mapExcluded -Entered @($enteredSteps) -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray() -LoginGap $script:loginGap
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = $verdict.code; notApplicable = $script:notApplicable; noGate = $script:noGate; loginGap = $script:loginGap; problems = @($verdict.counted); excluded = @($verdict.excluded); results = $summary })
-Write-DpadSteps -Facts @{ Problems = $problems.ToArray(); Entered = $enteredSteps.ToArray(); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; NoGate = $script:noGate; WatchKeysNotApplicable = [string]$watchKeysNotApplicable; EpisodePrompts = [bool]$EpisodePrompts; PromptGaps = $promptGaps.ToArray(); LoginGap = $script:loginGap } -Ledger $stepLedger
+Write-DpadSteps -Facts @{ Problems = $problems.ToArray(); Entered = @($enteredSteps); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; NoGate = $script:noGate; WatchKeysNotApplicable = [string]$watchKeysNotApplicable; EpisodePrompts = [bool]$EpisodePrompts; PromptGaps = $promptGaps.ToArray(); LoginGap = $script:loginGap } -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

@@ -119,9 +119,6 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS, FAIL or NOT-APPLICABLE), the reason code of a
 # NOT-APPLICABLE step, and the steps that began.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $StreamClass = 'SDL_app'
 $MissingHost = 'mediastation-no-such-host.invalid'
@@ -925,6 +922,10 @@ public static string[] WindowsOfPids(int[] pids) {
 
 $native = [MoonlightHostCheck.Native]
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
+$stepResults = $stepRecord.Results
+$stepReasons = $stepRecord.Reasons
+$stepsBegun = $stepRecord.Begun
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('moonlight-host-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl (Join-Path $evidenceDir 'measurements.jsonl') -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
@@ -943,12 +944,6 @@ $hadSettings = Test-Path -LiteralPath $settingsPath
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { Problem $message } }
-
-# AD-22: the result of a step that ended is FAIL when the list of problems grew since the step began (-Since is the count then), else PASS.
-function Save-StepResult {
-    param([string]$Id, [int]$Since)
-    $stepResults[$Id] = if ($problems.Count -gt $Since) { 'FAIL' } else { 'PASS' }
-}
 
 function Get-Foreground {
     $window = $native::GetForegroundWindow()
@@ -1127,11 +1122,23 @@ function Invoke-StandInScenario {
         return @()
     }
     finally {
-        Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Stop-RunClients -Pids $clientPids
-        Remove-StandInQuitLogs
+        Invoke-RunCleanup -Actions @(
+            {
+                Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
+            },
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Stop-RunClients -Pids $clientPids
+            },
+            {
+                Remove-StandInQuitLogs
+            }
+        )
     }
 }
 
@@ -1195,14 +1202,22 @@ function Invoke-RealQuitObservation {
     }
     catch { Note ('M7: the observation aborted: ' + $_.Exception.Message) }
     finally {
-        foreach ($id in @($treePids)) {
-            $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-            if ($null -ne $process) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-        }
-        if ($null -ne $started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
-        Start-Sleep -Milliseconds 500
-        $left = @(@($treePids) + @($(if ($null -ne $started) { $started.Id })) | Where-Object { $_ -gt 0 -and $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) } | Sort-Object -Unique)
-        Add-Problems (Get-QuitCleanupProblems -LeftPids $left)
+        Invoke-RunCleanup -Actions @(
+            {
+                foreach ($id in @($treePids)) {
+                    $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+                    if ($null -ne $process) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+                }
+            },
+            {
+                if ($null -ne $started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue }
+            },
+            {
+                Start-Sleep -Milliseconds 500
+                $left = @(@($treePids) + @($(if ($null -ne $started) { $started.Id })) | Where-Object { $_ -gt 0 -and $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) } | Sort-Object -Unique)
+                Add-Problems (Get-QuitCleanupProblems -LeftPids $left)
+            }
+        )
     }
 }
 
@@ -1351,9 +1366,17 @@ function Invoke-StandInAdoption {
     }
     catch { $problems.Add('M8 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Stop-RunClients -Pids $clientPids
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Stop-RunClients -Pids $clientPids
+            }
+        )
     }
 }
 
@@ -1391,9 +1414,17 @@ function Invoke-StandInHiddenWindow {
     }
     catch { $problems.Add('M9 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Stop-RunClients -Pids $clientPids
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Stop-RunClients -Pids $clientPids
+            }
+        )
     }
 }
 
@@ -1427,9 +1458,17 @@ function Invoke-RealAdoption {
     }
     catch { $problems.Add('M10 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Close-LeftoverMoonlight
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Close-LeftoverMoonlight
+            }
+        )
     }
 }
 
@@ -1498,10 +1537,8 @@ Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); sta
 if ($m1Reason.Length -gt 0) {
     Note "M1 not applicable: $m1Reason"
     # AD-22: the host is hardware that this machine may not have, so M1 and M10, the steps that need it, are NOT-APPLICABLE and not a pass.
-    $stepResults['M1'] = 'NOT-APPLICABLE'
-    $stepReasons['M1'] = 'no-hardware:moonlight-host'
-    $stepResults['M10'] = 'NOT-APPLICABLE'
-    $stepReasons['M10'] = 'no-hardware:moonlight-host'
+    Save-StepResult -Id 'M1' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:moonlight-host'
+    Save-StepResult -Id 'M10' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:moonlight-host'
 }
 
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
@@ -1522,7 +1559,7 @@ try {
 
     # M1: the stream starts borderless with the SDL window attached; Zamknij closes it. An abort of M1 is a problem of its own and does not skip M2.
     if ($m1Reason.Length -eq 0) {
-     [void]$stepsBegun.Add('M1')
+     Add-StepBegin -Id 'M1'
      $m1At = $problems.Count
      # Ticket 10.13 (DW-309): one attempt. The stop is `stage: quit` in under 29.9 s; a `close` (the 30 s limit of an old client behavior) fails and is not repeated.
      for ($attempt = 1; $attempt -le 1; $attempt++) {
@@ -1611,7 +1648,7 @@ try {
 
     # M10 (ticket 10.7): the real stream outlives a killed MediaStation and the next instance adopts it. It uses the real settings.json, so it runs before M3.
     if ($m1Reason.Length -eq 0) {
-        [void]$stepsBegun.Add('M10')
+        Add-StepBegin -Id 'M10'
         $m10At = $problems.Count
         Invoke-RealAdoption
         Save-StepResult -Id 'M10' -Since $m10At
@@ -1619,7 +1656,7 @@ try {
     else { Note "M10 not applicable: $m1Reason" }
 
     # M2: a host that does not exist ends in an error state, not a hang.
-    [void]$stepsBegun.Add('M2')
+    Add-StepBegin -Id 'M2'
     $m2At = $problems.Count
     Note '=== M2. a host that does not exist ==='
     $AppId = 'moonlight-host-missing'
@@ -1656,7 +1693,7 @@ try {
     Save-StepResult -Id 'M2' -Since $m2At
 
     # M3 (ticket 10.4): the client file does not exist, whatever the host does. Only `moonlightExe` of settings.json changes, and `finally` puts the file back.
-    [void]$stepsBegun.Add('M3')
+    Add-StepBegin -Id 'M3'
     $m3At = $problems.Count
     Note '=== M3. a client that does not exist ==='
     $missingClient = Join-Path $evidenceDir 'no-such-client\Moonlight.exe'
@@ -1690,43 +1727,43 @@ try {
     Save-StepResult -Id 'M3' -Since $m3At
     # M4-M6 (ticket 10.6): Zamknij of a stand-in session, over `quit <host>` with the 30 s limit; no stream host is needed.
     # M4 begins before the build: a build that fails is a problem of M4, and M5, M6, M8, M9, M11 and M12 do not begin.
-    [void]$stepsBegun.Add('M4')
+    Add-StepBegin -Id 'M4'
     $m4At = $problems.Count
     $script:StandInExe = Build-StandIn
     if ($null -ne $script:StandInExe) {
         $script:StandInEvents = Join-Path (Split-Path -Parent $script:StandInExe) 'standin-events.jsonl'
         [void](Invoke-StandInScenario -Phase 'M4' -Mode '' -Scenario 'quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0)
         Save-StepResult -Id 'M4' -Since $m4At
-        [void]$stepsBegun.Add('M5')
+        Add-StepBegin -Id 'M5'
         $m5At = $problems.Count
         [void](Invoke-StandInScenario -Phase 'M5' -Mode 'ignore-close' -Scenario 'ignore-close' -Stages @('kill') -MinSeconds 30 -MaxSeconds 37 -TimedOut 1)
         Save-StepResult -Id 'M5' -Since $m5At
-        [void]$stepsBegun.Add('M6')
+        Add-StepBegin -Id 'M6'
         $m6At = $problems.Count
         [void](Invoke-StandInScenario -Phase 'M6' -Mode 'quit-fails' -Scenario 'quit-fails' -Stages @('close') -MinSeconds 30 -MaxSeconds 32 -TimedOut 1 -ExitCode 3)
         Save-StepResult -Id 'M6' -Since $m6At
         # M11-M12 (ticket 10.13, DW-309): the two ways the real client behaves after the host answered `quit`; the stop ends on a signal, long before the 30 s limit.
-        [void]$stepsBegun.Add('M11')
+        Add-StepBegin -Id 'M11'
         $m11At = $problems.Count
         [void](Invoke-StandInScenario -Phase 'M11' -Mode 'linger' -Scenario 'linger' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1 -Signal 'windowGone' -Graceful $false)
         Save-StepResult -Id 'M11' -Since $m11At
-        [void]$stepsBegun.Add('M12')
+        Add-StepBegin -Id 'M12'
         $m12At = $problems.Count
         [void](Invoke-StandInScenario -Phase 'M12' -Mode 'wait-quit' -Scenario 'wait-quit' -Stages @('quit') -MinSeconds 0 -MaxSeconds 10 -TimedOut 0 -NotRunningLagSeconds 1 -Signal 'answered' -Graceful $true)
         Save-StepResult -Id 'M12' -Since $m12At
         # M8-M9 (ticket 10.7): a client that outlives MediaStation is adopted by the next instance; one without a stream window is left alone.
-        [void]$stepsBegun.Add('M8')
+        Add-StepBegin -Id 'M8'
         $m8At = $problems.Count
         Invoke-StandInAdoption
         Save-StepResult -Id 'M8' -Since $m8At
-        [void]$stepsBegun.Add('M9')
+        Add-StepBegin -Id 'M9'
         $m9At = $problems.Count
         Invoke-StandInHiddenWindow
         Save-StepResult -Id 'M9' -Since $m9At
     }
 
     # M7 (ticket 10.6): the real client's own `quit` against a host that does not exist, an observation.
-    [void]$stepsBegun.Add('M7')
+    Add-StepBegin -Id 'M7'
     $m7At = $problems.Count
     Invoke-RealQuitObservation
     Save-StepResult -Id 'M7' -Since $m7At
@@ -1736,18 +1773,32 @@ catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-    Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
-    Stop-MediaStation -App $app
-    Close-LeftoverMoonlight
-    if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
-    elseif (-not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+        },
+        {
+            Remove-Item "Env:$StandInModeVariable" -ErrorAction SilentlyContinue
+        },
+        {
+            Stop-MediaStation -App $app
+        },
+        {
+            Close-LeftoverMoonlight
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+            elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
+        },
+        {
+            if (Test-Path -LiteralPath $settingsBackupPath) { Move-Item -LiteralPath $settingsBackupPath -Destination $settingsPath -Force }
+            elseif (-not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
+        }
+    )
 }
 
 # AC 5: the configuration files are what they were before the run.
-[void]$stepsBegun.Add('config')
+Add-StepBegin -Id 'config'
 $configAt = $problems.Count
 Add-Problems (Get-ConfigRestoreProblems -Before $configBefore -After @{ 'apps.json' = (Get-FileDigest -Path $appsPath); 'settings.json' = (Get-FileDigest -Path $settingsPath) })
 Save-StepResult -Id 'config' -Since $configAt

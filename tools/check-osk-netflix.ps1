@@ -338,6 +338,7 @@ $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
 
 $problems = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $problems
 # { id, at } per Enter-Step (`at` ms since the epoch UTC, the clock of the page's `Date.now()`): which step a stray key of the page came in (ticket 11.17, DW-302).
 $stepStarts = New-Object System.Collections.Generic.List[object]
 $script:currentStep = 'setup'
@@ -521,6 +522,7 @@ function Add-KnownRed {
 function Enter-Step {
     param([string]$Id, [string]$Title)
     $script:currentStep = $Id
+    Start-StepPart -Id $Id
     $stepStarts.Add([pscustomobject]@{ id = $Id; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
     Note "=== $Id. $Title ==="
 }
@@ -2872,30 +2874,36 @@ catch {
 }
 finally {
     $script:currentStep = 'cleanup'
-    try {
-        try {
-            if ($null -ne $app -and -not $app.HasExited) {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                try {
+                    if ($null -ne $app -and -not $app.HasExited) {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+                catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
+                foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                    $path = try { $process.Path } catch { $null }
+                    if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                }
+                # A killed App never released its cursor clip, and the clip belongs to the whole system: free the mouse whatever ended the run.
+                [void]$native::ClipCursor([IntPtr]::Zero)
+                Remove-TestProfile
+            }
+            catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
             }
         }
-        catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
-        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-            $path = try { $process.Path } catch { $null }
-            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        }
-        # A killed App never released its cursor clip, and the clip belongs to the whole system: free the mouse whatever ended the run.
-        [void]$native::ClipCursor([IntPtr]::Zero)
-        Remove-TestProfile
-    }
-    catch { $problems.Add('[cleanup] ' + $_.Exception.Message) }
-    finally {
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
+    ) -OnProblem { param($Message) $problems.Add('[cleanup] ' + $Message) }
 }
 
 # --- The end of the run: what the whole log says. ---
@@ -2938,7 +2946,7 @@ if ($runIds.Count -gt 0) {
     }
 }
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
-Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
+Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepRecord.Begun); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

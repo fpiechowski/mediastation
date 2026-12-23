@@ -162,7 +162,7 @@ function New-ReleaseCheckIo {
                 $process.WaitForExit()
                 return [pscustomobject]@{ Pid = $processId; TimedOut = $false; ExitCode = $process.ExitCode; Stdout = $stdoutTask.Result; Stderr = $stderrTask.Result }
             }
-            finally { try { if (-not $process.HasExited) { $process.Kill() } } catch { } }
+            finally { Invoke-RunCleanup -Actions @({ try { if (-not $process.HasExited) { $process.Kill() } } catch { } }) }
         }
         GetLogProblems = { param($LogsDir, $Since, $Pids) Get-UserLogStartProblems -LogsDir $LogsDir -Since $Since -Pids $Pids }
     }
@@ -176,7 +176,7 @@ function Invoke-ReleaseCheck {
 
     $ledger = New-Object 'System.Collections.Generic.HashSet[string]'
     $failures = New-Object System.Collections.Generic.List[string]
-    $current = ''
+    $stepRecord = New-StepRecord -Problems $failures
 
     function Add-Step {
         param([string]$Name, [string[]]$Problems)
@@ -207,8 +207,7 @@ function Invoke-ReleaseCheck {
 
     try {
         # --- 1. The zip ---
-        $current = '1'
-        $before = $failures.Count
+        Start-StepPart -Id '1'
         if ([string]::IsNullOrWhiteSpace($Zip)) {
             if (-not (& $Io.HasDotnet)) { return (Write-CouldNotRun 'dotnet is not on the PATH, so the package cannot be built (pass -Zip to check one that exists)') }
             $pkgDir = Join-Path $tmp 'pkg'
@@ -229,11 +228,10 @@ function Invoke-ReleaseCheck {
         $zipName = Split-Path -Leaf $Zip
         $expectedName = "MediaStation-$Version-win-x64.zip"
         if ($zipName -cne $expectedName) { Add-Step '1b zip name' @("the zip is named '$zipName', expected '$expectedName'") }
-        Write-StepResult -Id '1' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1') -Ledger $ledger
 
         # --- 2. The .sha256 ---
-        $current = '2'
-        $before = $failures.Count
+        Start-StepPart -Id '2'
         $shaPath = "$Zip.sha256"
         if (-not (& $Io.FileExists $shaPath)) { Add-Step '2 sha256' @("no file at $shaPath") }
         else {
@@ -241,18 +239,16 @@ function Invoke-ReleaseCheck {
             $shaBytes = [byte[]]@(& $Io.ReadBytes $shaPath)
             Add-Step '2 sha256' @(Get-Sha256FileProblems -Bytes $shaBytes -ZipName $zipName -ExpectedHash $realHash)
         }
-        Write-StepResult -Id '2' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '2' -Result (Get-StepPartResult -Id '2') -Ledger $ledger
 
         # --- 3. The entries of the zip ---
-        $current = '3'
-        $before = $failures.Count
+        Start-StepPart -Id '3'
         $names = @(& $Io.GetEntries $Zip)
         Add-Step '3 entries' @(Get-ZipEntryProblems -Names $names -Required $RequiredEntries)
-        Write-StepResult -Id '3' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $ledger
 
         # --- 4. The versions of the exe ---
-        $current = '4'
-        $before = $failures.Count
+        Start-StepPart -Id '4'
         $unpacked = Join-Path $tmp 'unpacked'
         $null = & $Io.Expand $Zip $unpacked
         $exe = Join-Path $unpacked 'MediaStation.exe'
@@ -272,11 +268,10 @@ function Invoke-ReleaseCheck {
             }
         }
         Add-Step '4 versions of the exe' $problems
-        Write-StepResult -Id '4' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '4' -Result (Get-StepPartResult -Id '4') -Ledger $ledger
 
         # --- 5. --version ---
-        $current = '5'
-        $before = $failures.Count
+        Start-StepPart -Id '5'
         $problems = @()
         if (-not (& $Io.FileExists $exe)) { $problems += 'no MediaStation.exe to run' }
         else {
@@ -290,25 +285,28 @@ function Invoke-ReleaseCheck {
             }
         }
         Add-Step '5 --version' $problems
-        Write-StepResult -Id '5' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '5' -Result (Get-StepPartResult -Id '5') -Ledger $ledger
 
         # --- 6. No log entry of that process ---
-        $current = '6'
-        $before = $failures.Count
+        Start-StepPart -Id '6'
         $problems = @()
         if ($versionRan) { $problems += @(& $Io.GetLogProblems -LogsDir $LogsDir -Since $began -Pids @($versionPid)) }
         Add-Step '6 no start entry in the log of the user' $problems
-        Write-StepResult -Id '6' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+        Write-StepResult -Id '6' -Result (Get-StepPartResult -Id '6') -Ledger $ledger
     }
     catch {
         $failures.Add("stopped: $($_.Exception.Message)")
         Write-Host "STOPPED: $($_.Exception.Message)" -ForegroundColor Red
     }
     finally {
-        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        Invoke-RunCleanup -Actions @(
+            {
+                if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        )
     }
 
-    Write-MissingSteps -InProgress $current
+    Write-MissingSteps -InProgress $stepRecord.Open
     Write-Host ''
     if ($failures.Count -gt 0) { Write-Host "VERDICT FAIL: $($failures.Count) problems" -ForegroundColor Red; return 1 }
     Write-Host 'VERDICT PASS' -ForegroundColor Green
