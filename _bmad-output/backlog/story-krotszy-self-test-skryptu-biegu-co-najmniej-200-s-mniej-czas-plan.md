@@ -3,20 +3,27 @@ title: 'Krótszy self-test skryptu biegu: co najmniej 200 s mniej czasu bramki'
 type: refactor
 ticket: '45'
 created: '2026-12-23'
-status: ready-for-dev
+status: built
 baseline_revision: '21a39e51e2aa9ff3730a496aac93ebfbc7893e89'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-45-1: skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified).
+    evidence: |-
+      Trzy lensy przeglądu wskazały mniejszy margines niż przed ticketem (limit 15 s i 9 s, trzymania 8 s i 6 s). Bieg `-SelfTest` na ALDER przeszedł 3 razy w każdej edycji, ale bramka z kilkoma ticketami naraz nie była mierzona. Rozstrzygnięcie: kolejne bramki z `live-run [5.1]` i `[7]`; przy pierwszym `CASE FAIL` jednego z tych przypadków podnieść limit do 0.15 min i trzymania o 2-4 s.
+    location: >-
+      tools/live-run.ps1 (start-call-limit-names-the-limit-in-evidence, process-runner-call-limit, gate-mutex-wait-then-taken, gate-mutex-user-returned-during-wait, gate-mutex-abandoned-while-waiting, gate-mutex-input-during-wait-stops-l5)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -85,17 +92,17 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] pomiar przed -- `dotnet build MediaStation.slnx`, potem `backlog-45-plan-measure.ps1 -Tag before2` na kodzie bazy, przed pierwszą edycją -- ten sam stan i obciążenie co pomiar „po” (REQ-01).
-- [ ] `tools/live-run.ps1` -- `Add-LiveRunCase`: tryb przechwytu. Gdy `$script:BreakRuleCapture` nie jest `$null` (lista), dopisać `{ Name; Ok; Detail }` i nie drukować, nie liczyć `caseCount`/`caseFailed`, nie dotykać ledgera. Inicjalizacja `$script:BreakRuleCapture = $null` w `Invoke-LiveRunSelfTest` -- jedno miejsce wydruku zostaje.
-- [ ] `tools/live-run.ps1` -- `Invoke-BreakRuleCases`: mapa reguła → grupa (Code Map). Dla każdej reguły w procesie: zapisać `$script:LiveRunBrokenRule` i `$script:BreakRule`, ustawić obie na regułę i pustą listę przechwytu, wywołać funkcję grupy (`Invoke-RuleCases`, `Invoke-IdleRuleCases`, `Invoke-LockSeamCases`, `Invoke-L5Cases`, `Invoke-GateMutexCases`, `Invoke-StartCases`) w `try`, w `finally` przywrócić obie zmienne i `$script:BreakRuleCapture = $null`. `Add-LiveRunCase "break-rule-<reguła>-is-red"` z Ok = przechwycony przypadek z `$expected[$rule]` istnieje i ma Ok `$false`; szczegół: wynik przypadku, liczba przechwyconych FAIL, wyjątek grupy. `gate-mutex-release`: dalej `Invoke-LiveRunChild -Arguments @('-SelfTest','-BreakRule','gate-mutex-release')` i obecny test (exit 1 i `CASE FAIL`). Kolejność przypadków zostaje kolejnością `$expected`.
-- [ ] `tools/live-run.ps1` -- `Write-StartScript -Kind slow`: sen z `LIVE_RUN_FAKE_SLEEP_S` (domyślnie 20, gdy zmienna jest pusta); po śnie zapis pliku `LIVE_RUN_FAKE_END` (gdy zmienna jest ustawiona). `Test-ProcessGone`: czekanie na koniec procesu 8 s → 3 s.
-- [ ] `tools/live-run.ps1` -- `process-runner-call-limit`: sen 6 s, limit 0.05 min (3 s); dowód zatrzymania przed końcem = brak pliku końca (w miejsce progu `-gt 25` z `:3822`), tekst `0.05 min` w `:3819` i w tekście problemu `:3822`. `process-runner-input-stop`: sen 6 s; dowód = brak pliku końca (w miejsce progu `-gt 19` z `:3876`). `start-call-limit-names-the-limit-in-evidence`: limit 0.1 min (6 s), sen 10 s, tekst `0.1 min` w `:3791`. Każda zmienna środowiska ustawiona w przypadku wraca w `finally` (wzór `:3768`, `:3779`).
-- [ ] `tools/live-run.ps1` -- trzymacz w wątku: typ C# (`Add-Type` raz na proces, wzór `Get-Win32HookLayoutType`), np. `MediaStationLiveRunSelfTest.MutexHolder` z `Start(name, holdMs, release)`: wątek tła bierze mutex, ustawia `ManualResetEvent`, trzyma `holdMs`, potem oddaje (`release`) albo kończy bez oddania (porzucony); `Stop()` kończy trzymanie wcześniej. Funkcje `Start-LiveRunThreadMutexHolder`/`Stop-LiveRunThreadMutexHolder` o tym samym kształcie co procesowe (`Signaled`, czekanie na sygnał do 30 s; `Stop` nigdy nie rzuca). Użyć we wszystkich trzymaczach `Invoke-GateMutexCases` i `gate-mutex-wait-in-slices`; `pipeline-gate-mutex-held` dalej `Start-LiveRunMutexHolder` (proces). Komentarz przy `pipeline-gate-mutex-held`: drugi proces z Done when 6 epiki, nie zmieniać na wątek.
-- [ ] `tools/live-run.ps1` -- krótsze trzymania (Design Notes D3): `:2506`, `:2532` 8 s → 3 s; `:2717` 8 s → 4 s i próg `:2727` `thresholdS -lt 5` → `-lt 3`; `:2650` 6 s → 3 s; `:2561` 1 s bez zmiany; `:2690` `waitMinutes = 0.1` bez zmiany (próg `:2702` związany z oknem wejścia 2 s); `:3898` 3 s → 2 s. Komentarz `:2505` z nowym czasem.
-- [ ] `tools/live-run.ps1` -- pomoc (`:81-84`, `:109-117`): mutacje biegną w procesie na grupie reguły, `gate-mutex-release` w procesie potomnym; `-BreakRule` z wiersza poleceń dalej działa.
-- [ ] `tools/live-run.ps1` -- test harnessu (bez commitu): tymczasowo usunąć warunek `no-reason` w `tools/live-run/plan.ps1:191`, jeden bieg `pwsh -SelfTest`: `CASE FAIL break-rule-no-reason-is-red`, exit 1; potem `git checkout -- tools/live-run/plan.ps1` i `git diff --stat` pusty dla `tools/live-run`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-525: `status: done`, linia `Update 2026-12-23 (auto)` z odnośnikiem do backlog-45 (plik ticketu i plan), czasami `-SelfTest` przed i po w obu edycjach (ALDER) i zdaniem, że czasy kroków bramki dopisze Backlog Lead przy scaleniu. Numer DW-525 zostaje.
-- [ ] plan -- `## Verification`: komendy, kody wyjścia, SHA; czasy przed/po; liczby `CASE`; `gate not run: lead queues it`.
+- [x] pomiar przed -- `dotnet build MediaStation.slnx`, potem `backlog-45-plan-measure.ps1 -Tag before2` na kodzie bazy, przed pierwszą edycją -- ten sam stan i obciążenie co pomiar „po” (REQ-01).
+- [x] `tools/live-run.ps1` -- `Add-LiveRunCase`: tryb przechwytu. Gdy `$script:BreakRuleCapture` nie jest `$null` (lista), dopisać `{ Name; Ok; Detail }` i nie drukować, nie liczyć `caseCount`/`caseFailed`, nie dotykać ledgera. Inicjalizacja `$script:BreakRuleCapture = $null` w `Invoke-LiveRunSelfTest` -- jedno miejsce wydruku zostaje.
+- [x] `tools/live-run.ps1` -- `Invoke-BreakRuleCases`: mapa reguła → grupa (Code Map). Dla każdej reguły w procesie: zapisać `$script:LiveRunBrokenRule` i `$script:BreakRule`, ustawić obie na regułę i pustą listę przechwytu, wywołać funkcję grupy (`Invoke-RuleCases`, `Invoke-IdleRuleCases`, `Invoke-LockSeamCases`, `Invoke-L5Cases`, `Invoke-GateMutexCases`, `Invoke-StartCases`) w `try`, w `finally` przywrócić obie zmienne i `$script:BreakRuleCapture = $null`. `Add-LiveRunCase "break-rule-<reguła>-is-red"` z Ok = przechwycony przypadek z `$expected[$rule]` istnieje i ma Ok `$false`; szczegół: wynik przypadku, liczba przechwyconych FAIL, wyjątek grupy. `gate-mutex-release`: dalej `Invoke-LiveRunChild -Arguments @('-SelfTest','-BreakRule','gate-mutex-release')` i obecny test (exit 1 i `CASE FAIL`). Kolejność przypadków zostaje kolejnością `$expected`.
+- [x] `tools/live-run.ps1` -- `Write-StartScript -Kind slow`: sen z `LIVE_RUN_FAKE_SLEEP_S` (domyślnie 20, gdy zmienna jest pusta); po śnie zapis pliku `LIVE_RUN_FAKE_END` (gdy zmienna jest ustawiona). `Test-ProcessGone`: czekanie na koniec procesu 8 s → 3 s.
+- [x] `tools/live-run.ps1` -- `process-runner-call-limit`: sen 6 s, limit 0.05 min (3 s); dowód zatrzymania przed końcem = brak pliku końca (w miejsce progu `-gt 25` z `:3822`), tekst `0.05 min` w `:3819` i w tekście problemu `:3822`. `process-runner-input-stop`: sen 6 s; dowód = brak pliku końca (w miejsce progu `-gt 19` z `:3876`). `start-call-limit-names-the-limit-in-evidence`: limit 0.1 min (6 s), sen 10 s, tekst `0.1 min` w `:3791`. Każda zmienna środowiska ustawiona w przypadku wraca w `finally` (wzór `:3768`, `:3779`).
+- [x] `tools/live-run.ps1` -- trzymacz w wątku: typ C# (`Add-Type` raz na proces, wzór `Get-Win32HookLayoutType`), np. `MediaStationLiveRunSelfTest.MutexHolder` z `Start(name, holdMs, release)`: wątek tła bierze mutex, ustawia `ManualResetEvent`, trzyma `holdMs`, potem oddaje (`release`) albo kończy bez oddania (porzucony); `Stop()` kończy trzymanie wcześniej. Funkcje `Start-LiveRunThreadMutexHolder`/`Stop-LiveRunThreadMutexHolder` o tym samym kształcie co procesowe (`Signaled`, czekanie na sygnał do 30 s; `Stop` nigdy nie rzuca). Użyć we wszystkich trzymaczach `Invoke-GateMutexCases` i `gate-mutex-wait-in-slices`; `pipeline-gate-mutex-held` dalej `Start-LiveRunMutexHolder` (proces). Komentarz przy `pipeline-gate-mutex-held`: drugi proces z Done when 6 epiki, nie zmieniać na wątek.
+- [x] `tools/live-run.ps1` -- krótsze trzymania (Design Notes D3): `:2506`, `:2532` 8 s → 3 s; `:2717` 8 s → 4 s i próg `:2727` `thresholdS -lt 5` → `-lt 3`; `:2650` 6 s → 3 s; `:2561` 1 s bez zmiany; `:2690` `waitMinutes = 0.1` bez zmiany (próg `:2702` związany z oknem wejścia 2 s); `:3898` 3 s → 2 s. Komentarz `:2505` z nowym czasem.
+- [x] `tools/live-run.ps1` -- pomoc (`:81-84`, `:109-117`): mutacje biegną w procesie na grupie reguły, `gate-mutex-release` w procesie potomnym; `-BreakRule` z wiersza poleceń dalej działa.
+- [x] `tools/live-run.ps1` -- test harnessu (bez commitu): tymczasowo usunąć warunek `no-reason` w `tools/live-run/plan.ps1:191`, jeden bieg `pwsh -SelfTest`: `CASE FAIL break-rule-no-reason-is-red`, exit 1; potem `git checkout -- tools/live-run/plan.ps1` i `git diff --stat` pusty dla `tools/live-run`.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-525: `status: done`, linia `Update 2026-12-23 (auto)` z odnośnikiem do backlog-45 (plik ticketu i plan), czasami `-SelfTest` przed i po w obu edycjach (ALDER) i zdaniem, że czasy kroków bramki dopisze Backlog Lead przy scaleniu. Numer DW-525 zostaje.
+- [x] plan -- `## Verification`: komendy, kody wyjścia, SHA; czasy przed/po; liczby `CASE`; `gate not run: lead queues it`.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN `tools/live-run.ps1 -SelfTest` biegnie po zmianie w pwsh 7 i w Windows PowerShell 5.1 na ALDER, the self-test shall dać `SELFTEST PASS` w obu edycjach, a suma czasów obu biegów shall być o ≥ 271 s mniejsza niż pomiar przed zmianą w tych samych warunkach; plan podaje czas każdej edycji przed i po.
@@ -108,9 +115,51 @@ deferred: []
 
 ## Implementation Notes
 
+Dev, ALDER (B760 Pro RS/D4), 2026-12-23 (auto), baza `21a39e51`. Kod: commity `96e7a4ac` (zmiana) i `a475a6f1` (poprawki przeglądu); `b49cd27e` (DW). Tylko `tools/live-run.ps1` i `deferred-work.md`; `tools/live-run/*`, `run-gates.ps1`, `Write-CaseResult` bez zmian (`git diff --stat 21a39e51 HEAD -- tools`: jeden plik).
+
+- Tryb przechwytu: `$script:BreakRuleCapture` (lista) w `Add-LiveRunCase`; `Invoke-BreakRuleCases` ustawia `$script:LiveRunBrokenRule` i `$script:BreakRule` na regułę, woła grupę z mapy `$groupOf` i w `finally` przywraca obie zmienne. `gate-mutex-release` zostaje w dziecku. Uwaga: `@($script:BreakRuleCapture)` rzuca „Argument types do not match" w pwsh 7.7.1 i 5.1 (lista obiektów `pscustomobject`); kod używa `.ToArray()`.
+- Sen fałszywego checku z `LIVE_RUN_FAKE_SLEEP_S` (domyślnie 20) i plik końca z `LIVE_RUN_FAKE_END`; dowód „zatrzymany przed końcem" to brak pliku końca. `Test-ProcessGone`: 5 s na koniec procesu.
+- Trzymacz w wątku: typ C# `MediaStationLiveRunSelfTest.MutexHolder` (`Add-Type` raz na proces), `Start-`/`Stop-LiveRunThreadMutexHolder`; użyty w `Invoke-GateMutexCases` i `gate-mutex-wait-in-slices`. `pipeline-gate-mutex-held` dalej `Start-LiveRunMutexHolder` (proces), z komentarzem.
+- Odchylenia od liczb planu (D3, margines pod obciążeniem; wpisane w Plan Change Log): limity wywołań 0.1 min (6 s) zamiast 0.05 min w `process-runner-call-limit`; sen 9 s (call-limit), 8 s (input-stop), 10 s (`start-call-limit-names-the-limit-in-evidence`); trzymania 4 s (wait-then-taken, user-returned, abandoned-while-waiting) i 5 s z progiem `-lt 3` (input-during-wait-stops-l5); `wait-in-slices` holder2 2 s; `Test-ProcessGone` 5 s zamiast 3 s.
+- Zmienne środowiska fałszywego checku (`LIVE_RUN_FAKE_SLEEP_S`, `LIVE_RUN_FAKE_END`) wracają w `finally` każdego przypadku.
+
 ## Plan Change Log
 
+- 2026-12-23 (auto), Dev: stałe czasowe D3 zmienione w kodzie z powodu marginesu pod obciążeniem bramki (patrz Implementation Notes). Spadek `-SelfTest` mierzony: 734,0 s → 342,5 s, więc margines względem progu (271 s) zostaje ponad 120 s. Intencja (`<intent-contract>`) bez zmian.
+
 ## Review Triage Log
+
+### 2026-12-23 — Review pass
+- verdicts: 26 findings — high 0, medium 0, low 20, false 2, maybe-false 4
+- findings:
+  - `[low]` `[reject]` BH: DW-525 `done` przed bramką — brief każe zamknąć wpis z czasami `-SelfTest`; czasy bramki dopisze Backlog Lead (REQ-06 w linii `Update`).
+  - `[low]` `[reject]` BH: AD-20/W1 bez zmiany — poza zakresem ticketu (tekst AD-20); idzie pod `Open` handoffu dla Winstona.
+  - `[low]` `[reject]` BH: różne bazy (554,6 / 625,0 / 734,0 s) — linia `Update` podaje oba pomiary i ich warunki; próg REQ-01 liczy Backlog Lead z kroków bramki.
+  - `[maybe-false]` `[defer]` BH: skrócone limity i trzymania, mały margines pod obciążeniem — czego brakuje: bramki z kilkoma ticketami naraz; grupa z EC1, EC3, VG1 → DW-NEW-backlog-45-1 (medium, unverified).
+  - `[low]` `[reject]` BH: słabsze asercje (`thresholdS` 5→3, brak górnej granicy czasu) — próg 3 s nadal jest większy niż `InputIdleS` 2 s, czyli rozróżnia wariant „od końca czekania"; brak pliku końca łapie każdy stop przed końcem checku, ostrzej niż stare 25 s i 19 s.
+  - `[low]` `[reject]` BH: ścieżka CLI `-BreakRule` tylko dla jednej reguły — wymaga tego plan i REQ-03 (jedno dziecko); `ValidateSet` pilnuje nazw, bo `$script:BreakRule = $rule` waliduje atrybut.
+  - `[low]` `[reject]` BH: brak własnych testów trybu przechwytu i mapy `$groupOf`, obejście `Write-CaseResult` — 26 przypadków `break-rule-*` ćwiczy tryb; brak grupy daje wyjątek, a po poprawce EC7 przypadek jest czerwony; jedyny wywołujący `Write-CaseResult` to `Add-LiveRunCase` (grep).
+  - `[low]` `[patch]` BH: trzymacz w wątku ukrywa przyczynę błędu — `Start-LiveRunThreadMutexHolder` rzuca z tekstem błędu wątku (`a475a6f1`); brak limitu `WaitOne` odrzucony (nazwy z GUID, nikt inny nie trzyma).
+  - `[false]` `[reject]` BH: stan współdzielony między grupami — grupy przywracają stan w `finally` (env właściciela lock, własne foldery temp), `LiveRunLeakedMutexes` tylko w dziecku; grupa reguł biegnie na końcu, a wszystkie 26 przypadków przechodzi w 3 biegach.
+  - `[low]` `[reject]` BH: „czerwony" nie sprawdza przyczyny — tak samo robiło dziecko przed ticketem (nazwa przypadku z `CASE FAIL`); zmiana nie pogarsza.
+  - `[low]` `[reject]` BH: dokumentacja `-BreakRule` w części — `.DESCRIPTION` zaktualizowany; `.PARAMETER BreakRule` opisuje reguły, nie sposób biegu.
+  - `[low]` `[reject]` BH: język wpisu DW — nowy tekst po angielsku (dokumentacja po angielsku od 2026-11-07); wpis jest długi, ale spójny z sąsiednimi liniami `Update`.
+  - `[maybe-false]` `[defer]` EC: trzymania 4-5 s zamiast 8 s, pipeline musi czekać w ok. 2 s — DW-NEW-backlog-45-1 (grupa z BH4).
+  - `[low]` `[patch]` EC: `Test-ProcessGone` 3 s zamiast 8 s — podniesiony do 5 s (`a475a6f1`).
+  - `[maybe-false]` `[defer]` EC: limit wywołania 6 s i `STEP 1 PASS` przed nim — DW-NEW-backlog-45-1.
+  - `[low]` `[reject]` EC: późny stop (przed końcem checku) przechodzi — dowód to „nie doszedł do końca"; poprzedni próg 25 s też nie łapał stopu o 15 s.
+  - `[low]` `[reject]` EC: `WaitOne()` bez limitu w wątku — nazwy z GUID, nikt inny nie trzyma; ten sam wniosek co w BH8.
+  - `[low]` `[patch]` EC: `Error` wątku nigdy nie czytany — jak BH8 (`a475a6f1`).
+  - `[low]` `[patch]` EC: wyjątek grupy po przechwyceniu FAIL daje PASS — `$red` wymaga pustego `$thrown` (`a475a6f1`).
+  - `[false]` `[reject]` EC: sieroty i sześć pełnych przebiegów `StartCases` — `Test-StartCaseWanted` zostawia jeden przypadek na regułę, a wnuk (60 s) jest zabijany w `Test-ProcessGone`.
+  - `[low]` `[patch]` EC: brak komentarza przy `pipeline-gate-mutex-held` (zadanie planu) — dodany (`a475a6f1`).
+  - `[low]` `[patch]` EC: stałe w kodzie różnią się od planu — zapisane w Implementation Notes i Plan Change Log; kod bez zmian.
+  - `[low]` `[reject]` EC: DW `done` przed bramką — jak BH1.
+  - `[maybe-false]` `[defer]` VG (Other): mniejszy margines trzymań i limitów — DW-NEW-backlog-45-1.
+  - `[low]` `[reject]` VG (Other): CLI `-BreakRule` tylko dla `gate-mutex-release` — jak BH6.
+  - `[low]` `[reject]` IA: raport opisowy (3 bazy czasu, szwy mniej agresywne, asercje czasowe zastąpione plikiem końca, brak dowodów bramki w diffie) — nic poza już wpisanymi wierszami; dowód bramki dopisze Backlog Lead.
+
+Patche (low): 6 wpisów (BH8, EC2, EC6, EC7, EC9, EC10). `followup_review_recommended: false` (żaden patch `high`, żadne dwa `medium`).
 
 ## Design Notes
 
@@ -171,7 +220,29 @@ Add-LiveRunCase "break-rule-$rule-is-red" ($hit.Count -eq 1 -and -not $hit[0].Ok
 **Live (not-applicable: live checks off):**
 - Żaden: ticket zmienia tylko self-test; żywy bieg `tools/live-run.ps1` bez `-SelfTest` jest poza ticketem.
 
+**Record (Dev backlog-45, ALDER, B760 Pro RS/D4, 2026-12-23; logi w `%TEMP%\mediastation-briefs\backlog-45-dev-test-<k>.log`):**
+- Maszyna w pomiarach: 9-12 procesów PowerShell innych sesji, brak `_probe-dev` i brak działającej bramki (brak procesu `run-gates.ps1` bez `-SelfTest`); pomiar „przed" i „po" w tej samej sesji, po `dotnet build`.
+- `npm ci`, `npm run contracts` w `web/` — exit 0; `dotnet build MediaStation.slnx` — exit 0 (log `-test-1.log`), na bazie `21a39e51`.
+- `-SelfTest` przed (kod bazy, `backlog-45-plan-measure.ps1 -Tag before2`): pwsh 7 361,9 s, 5.1 372,1 s, suma 734,0 s; po 241 `CASE`, `SELFTEST PASS`, exit 0 w obu.
+- `-SelfTest` po (kod `a475a6f1`, `-Tag after3`; logi `-test-7.log` pwsh 7, `-test-8.log` 5.1): pwsh 7 170,0 s, 5.1 172,5 s, suma 342,5 s; po 241 `CASE`, `SELFTEST PASS`, exit 0. Spadek 391,5 s ≥ 271 s. Wcześniejszy bieg na `96e7a4ac` (`-test-2.log`, `-test-3.log`): 166,5 s i 164,7 s, suma 331,2 s.
+- Grupy przed → po (pwsh 7 / 5.1): `Invoke-BreakRuleCases` 197,9 → 41,4 s / 204,6 → 44,3 s; `Invoke-GateMutexCases` 46,5 → 31,2 / 45,9 → 30,6; `Invoke-StartCases` 51,1 → 33,8 / 46,6 → 33,5; `Invoke-ProcessCases` 45,4 → 42,9 / 50,9 → 44,5; `Invoke-StartChildCases` 12,1 → 12,7 / 15,7 → 12,0.
+- `CASE`: 241 → 241 w każdej edycji, ta sama lista nazw w tej samej kolejności, lista usuniętych albo połączonych pusta, 26 × `CASE PASS break-rule-<reguła>-is-red`, zero `CASE SKIP` i `CASE FAIL`.
+- Mutacja (REQ-03): wszystkie 26 `break-rule-*-is-red` PASS w obu edycjach (w tym `gate-mutex-release` przez dziecko `-SelfTest -BreakRule gate-mutex-release`). Test harnessu: `if ($false -and ... 'no-reason')` w `tools/live-run/plan.ps1:191`, `pwsh -File tools/live-run.ps1 -SelfTest` → exit 1, `CASE FAIL break-rule-no-reason-is-red`, `SELFTEST FAIL: 1 of 241 cases` (`-test-4.log`); `git checkout -- tools/live-run/plan.ps1`, `git diff --stat -- tools/live-run` pusty.
+- `tools/run-gates.ps1 -SelfTest`: pwsh 7 exit 0, `SELFTEST PASS (55 cases)`, 338 s (`-test-5.log`); Windows PowerShell 5.1 exit 0, `SELFTEST PASS (55 cases)` (`-test-6.log`). Biegi na `96e7a4ac`; `run-gates.ps1` bez zmian w całym tickecie.
+- `git diff --stat 21a39e51 HEAD -- tools`: tylko `tools/live-run.ps1`.
+- `dotnet test --filter "Category!=Desktop"`: nie biegnie, zmiana nie dotyka `src/` ani `tests/`. Pełna bramka: gate not run: lead queues it.
+- Żywe punkty: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
+Etap: dev (bmad-build-auto, route `full`), ran on ALDER (B760 Pro RS/D4), 2026-12-23, baza `21a39e51`, kod `a475a6f1`.
+
+Zmiana: self-test `tools/live-run.ps1` w procesie: 25 z 26 mutacji reguł biegnie w tym samym procesie (tryb przechwytu), `gate-mutex-release` w dziecku; fałszywy check śpi 8-10 s z krótszymi limitami; trzymacze mutexu to wątki (poza `pipeline-gate-mutex-held`, drugi proces). Wynik: `-SelfTest` 734,0 s → 342,5 s (pwsh 7 361,9 → 170,0 s, 5.1 372,1 → 172,5 s), 241 `CASE` w obu edycjach, ta sama lista, 26 mutacji czerwonych.
+
+Pliki: `tools/live-run.ps1` (self-test, pomoc); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-525 `done`, DW-NEW-backlog-45-1); plan.
+
+Przegląd: 26 wpisów, patche 6 (low), odroczone 1 (DW-NEW-backlog-45-1, medium unverified), odrzucone 16 z powodami w `## Review Triage Log`. Follow-up review recommended: false (patche: 0 high, 0 medium).
+
+Ryzyka: margines czasowy skróconych przypadków pod obciążeniem bramki (DW-NEW-backlog-45-1); ostateczny dowód REQ-01 to czasy `live-run [5.1]` + `[7]` z bramki Backlog Leada (≤ 354,6 s); REQ-05 (suma kroków i czas wall bramki) uzupełnia Backlog Lead.
 Etap: plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4), 2026-12-23. Baza `21a39e51e2aa9ff3730a496aac93ebfbc7893e89`. Pomiar przed zmianą: `-SelfTest` pwsh 7 352,2 s i 5.1 329,8 s (241 `CASE` w każdej, jeden znany `CASE FAIL l5-dotnet-real-command-runs-under-mtp` bez zbudowanych projektów testów); bramka integracji: `live-run [5.1]` 313,9 s, `[7]` 311,1 s. Bez zmian kodu w tym etapie.
