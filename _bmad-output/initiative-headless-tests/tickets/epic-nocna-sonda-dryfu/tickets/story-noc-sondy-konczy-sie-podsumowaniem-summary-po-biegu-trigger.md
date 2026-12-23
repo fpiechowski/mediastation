@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-162"
 remote: "nimbalyst://MED-162"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Noc sondy kończy się podsumowaniem: summary po biegu -Trigger probe (DW-554)
