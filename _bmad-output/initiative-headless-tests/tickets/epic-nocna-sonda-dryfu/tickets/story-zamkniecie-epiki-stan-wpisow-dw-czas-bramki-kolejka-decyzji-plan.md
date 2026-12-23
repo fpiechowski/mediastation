@@ -3,14 +3,14 @@ title: 'Zamknięcie epiki: stan wpisów DW, czas bramki, kolejka decyzji użytko
 type: chore
 ticket: '10'
 created: '2026-12-23'
-status: ready-for-dev
+status: in-review
 baseline_revision: '51385f4ff2486ca60612469d6b2baf0a2ca3efb5'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -69,9 +69,9 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `deferred-work.md` -- (a) dopisz linię `Update 2026-12-23 (auto), 7.10 ...` i zmień `owner:` dokładnie wg kolumny „Zmiana” tabeli A (Design Notes); (b) dopisz `status: open` po `owner: backlog` DW-535 (przed pustą linią i jego `Update`) i po ostatniej linii DW-556; (c) usuń osieroconą parę `owner: ticket 7.5 (epic-nocna-sonda-dryfu)` / `status: open` (i jedną z dwóch pustych linii) między DW-548 a `### DW-539` -- zgodność rejestru z tabelą (verify 1).
-- [ ] `epic-nocna-sonda-dryfu.md` -- na końcu `## Notes` dopisz blok z Design Notes „Blok Notes” (CRLF, jak reszta pliku); w linii 58 zamień BEL na `` `a `` + domknięcie (`` `after: [epic-kontrakt-strony-headless]` ``) i FF na `` `f `` (`` `false` ``) -- lista kroków użytkownika (verify 3), naprawa zapisu.
-- [ ] ten plan -- w `## Verification` wpisz komendy (d), (a), (b) jak uruchomione, kody wyjścia, wyniki i commit; w tabeli A uzupełnij kolumnę „Po zmianie (HEAD)” -- dowód (verify 1, 2, 4).
+- [x] `deferred-work.md` -- (a) dopisz linię `Update 2026-12-23 (auto), 7.10 ...` i zmień `owner:` dokładnie wg kolumny „Zmiana” tabeli A (Design Notes); (b) dopisz `status: open` po `owner: backlog` DW-535 (przed pustą linią i jego `Update`) i po ostatniej linii DW-556; (c) usuń osieroconą parę `owner: ticket 7.5 (epic-nocna-sonda-dryfu)` / `status: open` (i jedną z dwóch pustych linii) między DW-548 a `### DW-539` -- zgodność rejestru z tabelą (verify 1).
+- [x] `epic-nocna-sonda-dryfu.md` -- na końcu `## Notes` dopisz blok z Design Notes „Blok Notes” (CRLF, jak reszta pliku); w linii 58 zamień BEL na `` `a `` + domknięcie (`` `after: [epic-kontrakt-strony-headless]` ``) i FF na `` `f `` (`` `false` ``) -- lista kroków użytkownika (verify 3), naprawa zapisu.
+- [x] ten plan -- w `## Verification` wpisz komendy (d), (a), (b) jak uruchomione, kody wyjścia, wyniki i commit; w tabeli A uzupełnij kolumnę „Po zmianie (HEAD)” -- dowód (verify 1, 2, 4).
 
 **Acceptance Criteria:**
 - R6: WHEN dev skończy, the plan shall mieć tabelę A z każdym wpisem DW z listy (a) i z `rg 'owner:.*nocna'`, każdy z wynikiem (zamknięty / Update / bez ticketu + powód), a `deferred-work.md` na HEAD gałęzi shall mieć dla każdego wiersza ten sam `owner:` i `status:` co tabela.
@@ -83,10 +83,31 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 7.10, attempt 1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), base `51385f4ff2486ca60612469d6b2baf0a2ca3efb5` (is ancestor of HEAD: exit 0). Docs only; no code, no `tools/`, no test, no gate.
+
+- `deferred-work.md` (LF, 0 CR before and after): new `owner:` and one `Update 2026-12-23 (auto), 7.10 ...` line at the end of DW-529, 530, 532, 533, 536, 544, 545, 548, 553, 554, 557, 567; `status: open` added to DW-535 and DW-556 (each with a short Update line, an addition beyond table A: the rule of the plan says each change of an entry is an Update line); the orphaned `owner: ticket 7.5` / `status: open` pair after DW-548 removed (git diff: 2 lines and 1 blank line less there). DW-468, 469, 490, 528, 531, 534, 546, 547, 555, 558, 559: no change (as table A).
+- DW-557 owner text: `user (po `-Register`, krok użytkownika 6 w Notes epiki), potem backlog` (the Update line says why).
+- Epic file (CRLF, 60 CR / 60 LF before, 70 / 70 after): the BEL (0x07) and FF (0x0C) of line 58 repaired to `` `after: [epic-kontrakt-strony-headless]` `` and `` `false` ``; the 10 lines of the "Blok Notes" appended at the end of `## Notes` (copied by script from this plan, converted to CRLF). 0 control characters after.
+- No new DW entry (table E): no `DW-NEW-7.10-<k>` exists. The `low` item of plan 7.9 (the measurement steps are only in `.SYNOPSIS` and DW-567, not in `AGENTS.md` / `live-run.md`) has no entry; it goes to the handoff as a `process:` line.
+- Surprise: the rule of table A for the check `rg 'owner:.*nocna'` after the edit gives 3 lines: DW-469 (done), DW-528 (done), DW-547 (done). As planned.
+- Count of own Edge flags in DW-490 (regex `--(remote-debugging-port|user-data-dir|no-first-run|disable-)`): `netflix-dump-screens.mjs` 4 lines, `netflix-probe-common.mjs` 2 lines (the plan stage counted 3 and 1 with another regex); the claim of DW-490 holds either way.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-23 — Review pass
+- verdicts: 9 findings — high 0, medium 1, low 7, false 1, maybe-false 0
+- findings:
+  - `[low]` `[reject]` `## Auto Run Result` still shows the plan stage's `ready-for-dev` block and the dev record sits above it — the section is written at Finalize of this same step (the plan stage's block is replaced there); it names no defect in the diff, only the state of the plan before Finalize.
+  - `[low]` `[patch]` Table A row 490 holds the plan stage's counts of own Edge flags (3 and 1), the dev's count is 4 and 2 — row 490 now names the regex and the dev's counts; the claim of the row did not change.
+  - `[low]` `[patch]` Table A column "owner / status na HEAD" for DW-555 is shortened (`Epic Lead (DW-535)`) — the cell now holds the literal `owner:` text of the register.
+  - `[low]` `[patch]` the new user-step list in the epic Notes overlaps the old Open questions (lines 44-46 and 55-57) and is not marked as the one that rules — one sentence added to the first line of the block: the list collects those questions in one place and rules when the words differ (epic file, CRLF kept, 70 CR / 70 LF).
+  - `[medium]` `[patch]` step 2 of the list (`could-not-run locked`, "chyba że krok 7") leads a reader to expect that the config key `allowLocked` also fixes the measurement; `tools/live-run.ps1:95-96` and `:117-119` say that the key has no effect on `-Trigger measure` — step 2 now reads "chyba że krok 7 (sonda) albo `-AllowLocked` w kroku 4 (pomiar)".
+  - `[low]` `[reject]` open DW entries (DW-546, 554, 555, 558, 559; 556 `albo Epic Lead`) are owned by `Epic Lead`, a role that ends with the epic — the brief names these decisions as the Epic Lead's, not the dev's; they go under Open in the handoff. A new owner is a decision, not a direct correction of this diff.
+  - `[low]` `[reject]` old text in the bodies of DW-544 (`reason`, "wpis 7.10") and DW-567 (`reason`, "albo 7.10") still names 7.10 as a resolver (the reviewer named DW-549, which has no such text) — the rule of the ticket keeps the old text and the Update line of 7.10 at the end of each entry gives the owner that holds; rewriting the old text is more than a direct correction.
+  - `[low]` `[patch]` the expected sum is `1924.8`, the shell prints `1924,8` — the Verification command line now says so.
+  - `[false]` `[reject]` the Dev record cites `989348551c3a1b334c30a4ee67e3899610c77e04` as a commit that holds this plan, so it cannot carry its own hash — the record says the commit holds the document edits (`deferred-work.md`, the epic file); the plan is committed after it, and the first commit exists (`git rev-parse HEAD` after it printed that hash).
 ## Design Notes
 
 **Decyzje (auto), 2026-12-23, plan 7.10:** (1) 7.10 to dokumenty przy `live_run = false`, więc nie rozstrzyga wpisów, które czekają na żywy bieg: właściciel „7.10 albo ticket z pierwszego żywego biegu” staje się `backlog (ticket z pierwszego żywego biegu sondy)`. (2) Wpis, którego scalony właściciel (7.7, 7.8, 7.9) nie ruszył, dostaje `Update` z dowodem i właściciela, który zostaje: `backlog` dla `low` w kodzie, `Epic Lead` tam, gdzie decyzja jest jego (DW-554), `user` dla kroku po `-Register` (DW-557). (3) Wpisy z właścicielem `Epic Lead` (DW-546, 555, 558, 559) i `... albo Epic Lead` (DW-556) zostają bez zmiany właściciela: to decyzje Epic Leada, idą pod Open handoffu. (4) Znaki sterujące w linii 58 Notes to błąd zapisu, nie treść: naprawa bez zmiany sensu.
@@ -95,32 +116,32 @@ deferred: []
 
 | DW | sev | owner / status na HEAD | Wynik | Zmiana w `deferred-work.md` | Po zmianie (HEAD) |
 |----|-----|------------------------|-------|-----------------------------|-------------------|
-| 468 | medium | checki z migracją DW-404 / open | Update (7.3: sondy zmigrowane, checki zostają) | brak | |
-| 469 | medium | epic-nocna-sonda-dryfu / done 2026-12-22 | zamknięty (7.2) | brak | |
-| 490 | low | backlog / open | bez ticketu: nadal prawda (`rg SERVICE_EDGE_FLAGS\|openServiceProfile` w 4 sondach: brak, exit 1; własne flagi: `netflix-dump-screens.mjs` 3, `netflix-probe-common.mjs` 1) | brak | |
-| 528 | medium | ticket 7.5 / done 2026-12-22 | zamknięty (7.5) | brak | |
-| 529 | medium | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga żywego zrzutu strony po wylogowaniu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | |
-| 530 | low | jw. / open | bez ticketu: wymaga prawdziwych zrzutów | jw. | |
-| 531 | low | backlog / open | bez ticketu (flak .NET; 7.7-merge) | brak | |
-| 532 | low | epic-nocna-sonda-dryfu (7.7) / open | bez ticketu: plan 7.7 go nie wymienia (0 trafień), routing tylko w planie 7.1 :284 | Update; `owner: backlog` | |
-| 533 | low | epic-nocna-sonda-dryfu (7.7) / open | bez ticketu: plan 7.7 go nie wymienia, routing w planie 7.1 :285; bieg nocny jeden, w worktree biegu (AD-21) | Update; `owner: backlog` | |
-| 534 | low | backlog / open | bez ticketu | brak | |
-| 535 | low | backlog / (brak `status:`) | bez ticketu (backlog) | `status: open` dopisany | |
-| 536 | low | backlog (Epic Lead nada właściciela przy scaleniu 7.5) / open | bez ticketu: 7.5 Update mówi „bez właściciela w 7.5” | Update; `owner: backlog` | |
-| 544 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga żywego `/ProfilesGate` i billboardu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | |
-| 545 | medium | ticket 7.7 albo backlog dla `tools/cdp.mjs` / open | Update 7.7 już mówi: naprawa `backlog` | Update; `owner: backlog (tools/cdp.mjs)` | |
-| 546 | low | Epic Lead (decyzja o AD-23) / open | bez ticketu: decyzja Epic Leada (Open) | brak | |
-| 547 | low | ticket 7.7 / done 2026-12-22 | zamknięty (7.7) | brak | |
-| 548 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga znaczników okna i tytułu z żywego zrzutu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | |
-| — | — | osierocona para :5792-5793 | błąd rejestru (resztka starego właściciela) | usunięta | |
-| 553 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wzorzec bez pomiaru na koncie | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | |
-| 554 | medium | ticket 7.8 albo Epic Lead / open | bez ticketu: 7.8 oddał Epic Leadowi (plan 7.8 :46, :135), 7.9 poza zakresem (plan 7.9 :67) | Update; `owner: Epic Lead` | |
-| 555 | low | Epic Lead (DW-535) / open | bez ticketu: decyzja Epic Leada (Open) | brak | |
-| 556 | low | pierwszy żywy bieg albo Epic Lead / (brak `status:`) | bez ticketu | `status: open` dopisany | |
-| 557 | low | ticket 7.9 (krok użytkownika) albo Epic Lead / open | bez ticketu: plan 7.9 go nie wymienia; porównanie po `-Register` to krok 6 listy Notes | Update; `owner: user (po -Register, krok 6 w Notes epiki), potem backlog` | |
-| 558 | medium | Epic Lead albo pierwszy żywy bieg / open | bez ticketu: krok 8 listy Notes, decyzja Epic Leada (Open) | brak | |
-| 559 | low | Epic Lead albo pierwszy żywy bieg / open | bez ticketu: decyzja Epic Leada (Open) | brak | |
-| 567 | medium (unverified) | user (pierwszy pomiar), potem 7.10 albo ticket naprawczy / open | bez ticketu: wymaga pomiaru (krok 4 listy Notes) | Update; `owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)` | |
+| 468 | medium | checki z migracją DW-404 / open | Update (7.3: sondy zmigrowane, checki zostają) | brak | owner: checki z migracją DW-404 / status: open |
+| 469 | medium | epic-nocna-sonda-dryfu / done 2026-12-22 | zamknięty (7.2) | brak | owner: epic-nocna-sonda-dryfu / status: done 2026-12-22 |
+| 490 | low | backlog / open | bez ticketu: nadal prawda (`rg SERVICE_EDGE_FLAGS\|openServiceProfile` w 4 sondach: brak, exit 1; własne flagi (regex `--(remote-debugging-port|user-data-dir|no-first-run|disable-)`, dev 7.10): `netflix-dump-screens.mjs` 4 linie, `netflix-probe-common.mjs` 2 linie) | brak | owner: backlog / status: open |
+| 528 | medium | ticket 7.5 / done 2026-12-22 | zamknięty (7.5) | brak | owner: ticket 7.5 (epic-nocna-sonda-dryfu) / status: done 2026-12-22 |
+| 529 | medium | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga żywego zrzutu strony po wylogowaniu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | owner: backlog (ticket z pierwszego żywego biegu sondy) / status: open / Update 7.10 |
+| 530 | low | jw. / open | bez ticketu: wymaga prawdziwych zrzutów | jw. | owner: backlog (ticket z pierwszego żywego biegu sondy) / status: open / Update 7.10 |
+| 531 | low | backlog / open | bez ticketu (flak .NET; 7.7-merge) | brak | owner: backlog / status: open |
+| 532 | low | epic-nocna-sonda-dryfu (7.7) / open | bez ticketu: plan 7.7 go nie wymienia (0 trafień), routing tylko w planie 7.1 :284 | Update; `owner: backlog` | owner: backlog / status: open / Update 7.10 |
+| 533 | low | epic-nocna-sonda-dryfu (7.7) / open | bez ticketu: plan 7.7 go nie wymienia, routing w planie 7.1 :285; bieg nocny jeden, w worktree biegu (AD-21) | Update; `owner: backlog` | owner: backlog / status: open / Update 7.10 |
+| 534 | low | backlog / open | bez ticketu | brak | owner: backlog / status: open |
+| 535 | low | backlog / (brak `status:`) | bez ticketu (backlog) | `status: open` dopisany | owner: backlog / status: open / Update 7.10 |
+| 536 | low | backlog (Epic Lead nada właściciela przy scaleniu 7.5) / open | bez ticketu: 7.5 Update mówi „bez właściciela w 7.5” | Update; `owner: backlog` | owner: backlog / status: open / Update 7.10 |
+| 544 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga żywego `/ProfilesGate` i billboardu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | owner: backlog (ticket z pierwszego żywego biegu sondy) / status: open / Update 7.10 |
+| 545 | medium | ticket 7.7 albo backlog dla `tools/cdp.mjs` / open | Update 7.7 już mówi: naprawa `backlog` | Update; `owner: backlog (tools/cdp.mjs)` | owner: backlog (`tools/cdp.mjs`) / status: open / Update 7.10 |
+| 546 | low | Epic Lead (decyzja o AD-23) / open | bez ticketu: decyzja Epic Leada (Open) | brak | owner: Epic Lead (decyzja o AD-23) / status: open |
+| 547 | low | ticket 7.7 / done 2026-12-22 | zamknięty (7.7) | brak | owner: ticket 7.7 (epic-nocna-sonda-dryfu) / status: done 2026-12-22 |
+| 548 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wymaga znaczników okna i tytułu z żywego zrzutu | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | owner: backlog (ticket z pierwszego żywego biegu sondy) / status: open / Update 7.10 |
+| — | — | osierocona para :5792-5793 | błąd rejestru (resztka starego właściciela) | usunięta | brak: ubyły dokładnie 2 linie i 1 pusta (git diff) |
+| 553 | medium (unverified) | 7.10 albo pierwszy żywy bieg / open | bez ticketu: wzorzec bez pomiaru na koncie | Update; `owner: backlog (ticket z pierwszego żywego biegu sondy)` | owner: backlog (ticket z pierwszego żywego biegu sondy) / status: open / Update 7.10 |
+| 554 | medium | ticket 7.8 albo Epic Lead / open | bez ticketu: 7.8 oddał Epic Leadowi (plan 7.8 :46, :135), 7.9 poza zakresem (plan 7.9 :67) | Update; `owner: Epic Lead` | owner: Epic Lead / status: open / Update 7.10 |
+| 555 | low | Epic Lead (decyzja o czasie bramki, DW-535) / open | bez ticketu: decyzja Epic Leada (Open) | brak | owner: Epic Lead (decyzja o czasie bramki, DW-535) / status: open |
+| 556 | low | pierwszy żywy bieg albo Epic Lead / (brak `status:`) | bez ticketu | `status: open` dopisany | owner: ticket z pierwszego żywego biegu sondy albo Epic Lead / status: open / Update 7.10 |
+| 557 | low | ticket 7.9 (krok użytkownika) albo Epic Lead / open | bez ticketu: plan 7.9 go nie wymienia; porównanie po `-Register` to krok 6 listy Notes | Update; `owner: user (po -Register, krok 6 w Notes epiki), potem backlog` | owner: user (po `-Register`, krok użytkownika 6 w Notes epiki), potem backlog / status: open / Update 7.10 |
+| 558 | medium | Epic Lead albo pierwszy żywy bieg / open | bez ticketu: krok 8 listy Notes, decyzja Epic Leada (Open) | brak | owner: Epic Lead (zmiana akcji ponad treść ticketu 7.8) albo pierwszy żywy bieg sondy / status: open |
+| 559 | low | Epic Lead albo pierwszy żywy bieg / open | bez ticketu: decyzja Epic Leada (Open) | brak | owner: Epic Lead albo pierwszy żywy bieg sondy / status: open |
+| 567 | medium (unverified) | user (pierwszy pomiar), potem 7.10 albo ticket naprawczy / open | bez ticketu: wymaga pomiaru (krok 4 listy Notes) | Update; `owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)` | owner: user (pierwszy pomiar), potem ticket naprawczy (backlog) / status: open / Update 7.10 |
 
 Tekst linii `Update` (jeden wzór, z powodem z kolumny „Wynik”): `Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. <powód>. Właściciel: <nowy>. Status bez zmiany.`
 
@@ -151,7 +172,7 @@ Tekst linii `Update` (jeden wzór, z powodem z kolumny „Wynik”): `Update 202
 - `rg -n 'DriftProbe|drift-probe' tools/install.ps1` -- expected: brak wyjścia, exit 1 (plan: tak).
 - `rg -n 'owner:.*nocna' _bmad-output --glob '**/deferred-work.md'` przed i po edycji -- expected przed: 14 linii (Tabela A); po: dokładnie 3 linie, wpisy zamknięte DW-469, DW-528, DW-547 (pozostałe 11: właściciel zmieniony albo para usunięta).
 - `rg -n '^owner:.*7\.10' _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- expected po: brak wyjścia, exit 1.
-- Polecenie sumy kroków z Design Notes „Czas bramki” -- expected: `1924.8`.
+- Polecenie sumy kroków z Design Notes „Czas bramki” -- expected: `1924.8` (the shell prints the Polish decimal comma: `1924,8`).
 - `git diff --stat` i `git diff -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- expected: tylko dopisane `Update`, zmienione `owner:`, 2 linie `status: open`, usunięta para; brak `\r` w pliku LF. Dla pliku epiki: CRLF zachowane (`git diff` bez zmian końców linii w innych wierszach), 0 znaków sterujących (`[regex]::Matches($t,'[\x00-\x08\x0B\x0C\x0E-\x1F]').Count` = 0).
 - Bez testów: ticket nie zmienia kodu; bramkę robi Epic Lead (verify 2).
 
@@ -161,6 +182,43 @@ Tekst linii `Update` (jeden wzór, z powodem z kolumny „Wynik”): `Update 202
 - `tools/register-drift-probe-task.ps1 -Register` -- `not-applicable`, live checks off (krok użytkownika).
 - Testy `Category=Desktop` -- `not-applicable`, live checks off.
 
+### Dev record, attempt 1 (ran on ALDER, B760 Pro RS/D4, Windows 11 Home; read-only commands ran on the tree of base `51385f4f` + the document edits, committed as `989348551c3a1b334c30a4ee67e3899610c77e04`)
+
+Base check: `git merge-base --is-ancestor 51385f4ff2486ca60612469d6b2baf0a2ca3efb5 HEAD` -> exit 0.
+
+(d) read-only state checks (`live_run`, task, installer):
+
+| Command | Exit | Result |
+|---------|------|--------|
+| `Select-String -Path _bmad/custom/fp-lead-core.toml -Pattern 'live_run'` | 0 | `_bmad\custom\fp-lead-core.toml:28:live_run = false` (one line) |
+| `@(Get-ScheduledTask -TaskName 'MediaStation-DriftProbe' -ErrorAction SilentlyContinue).Count` | 0 | `0` |
+| `schtasks /Query /TN MediaStation-DriftProbe` | 1 | `ERROR: The system cannot find the file specified.` (task not registered) |
+| `rg -n 'DriftProbe\|drift-probe' tools/install.ps1` | 1 | no output (no trace of the task) |
+
+(a) DW state:
+
+| Command | Exit | Result |
+|---------|------|--------|
+| `rg -n 'owner:.*nocna' _bmad-output --glob '**/deferred-work.md'` before the edit | 0 | 14 lines (5042, 5640, 5650, 5702, 5713, 5724, 5735, 5746, 5756, 5778, 5789, 5792, 5906, 5917) as table A |
+| the same after the edit | 0 | 3 lines: 5042 DW-469 (`done`), 5706 DW-528 (`done`), 5787 DW-547 (`done`) |
+| `rg -n '^owner:.*7\.10' _bmad-output/initiative-mediastation-mvp/deferred-work.md` after the edit | 1 | no output |
+| `git diff --numstat 51385f4f HEAD -- deferred-work.md epic-nocna-sonda-dryfu.md` | 0 | `deferred-work.md` 28 added, 15 removed; epic file 11 added, 1 removed |
+| count of `\r` in `git diff 51385f4f HEAD -- deferred-work.md` | 0 | 0 (the file stays LF) |
+| `rg 'SERVICE_EDGE_FLAGS\|openServiceProfile'` on `netflix-dump-screens.mjs`, `netflix-watch-bar-probe.mjs`, `netflix-watch-panel-probe.mjs`, `netflix-probe-common.mjs` (DW-490) | 1 | no output; the entry is still true |
+
+End-of-line check of the edited files (counts of CR and LF bytes): `deferred-work.md` CR=0 LF=6040 (LF, as before: CR=0 LF=6027); epic file CR=70 LF=70 (CRLF, as before: 60 / 60); control characters `[\x00-\x08\x0B\x0C\x0E-\x1F]` in the epic file: 0 (before: 2). This plan: LF, as before (CR=0).
+
+(b) Gate time (no gate run in this stage; the Epic Lead runs the merge gate):
+
+- Command: `$m = Select-String -Path "$env:TEMP\mediastation-briefs\7.9-merge-gate.log" -Pattern '^PASS .* ([0-9.]+) s$'; ($m | % { [double]$_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum` -> exit 0, 24 `PASS` lines, sum **1924,8 s** (printed with the Polish decimal comma; `selftests` 1089,8 s, `dotnet-test` 142,9 s, `coverage-map` 5,9 s). The log ends `MAP covered=33 live-only=254 gap=0`, `GATE PASS`, `EXIT 0 secs 1928`; it has no mutex wait line.
+- Comparison: `AGENTS.md` ("tools/run-gates.ps1 takes about 1890 s of steps") +34,8 s; AD-20 (`architecture-mediastation.md` :1191, sum 1917 s from `7.8-merge`) +7,8 s; the last value in the Notes of epic 6 (`epic-zywy-bieg-raz-na-epike.md` :81, 6.21, 1839 s of steps) +85,8 s. Each rise is below 2 min, so no separate decision of the Epic Lead is needed. Earlier gates of this epic: `7.1-merge` 3388 s wall (with mutex wait), `7.8-merge` 1920 s wall.
+- The `GATE PASS` and `MAP ... gap=0` of the merge of this ticket are the Epic Lead's (verify 2).
+
+(e) Table E (the sweep of the deferrals of entries 1-9): checked against the register: DW-528, 529, 544, 545, 548, 553, 554, 558, 567 (`medium`/`high`) and the `low` ones (DW-530, 531-536, 546, 547, 555, 556, 557, 559) all have a `### DW-<n>` entry. No new entry (`DW-NEW-7.10-<k>`) was needed.
+
+No test run, no build, no gate in this stage: the diff has only Markdown files (`deferred-work.md`, the epic file, this plan).
+
+Live (not-applicable: live checks off): the four items above stay `not-applicable`, reason `live checks off`; none ran.
 ## Auto Run Result
 
 Status: ready-for-dev
