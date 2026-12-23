@@ -12,6 +12,8 @@
 
 # "optimal": the routes as written. "max": each model one tier up, effort unchanged.
 routing_mode = "optimal"
+# A time after which the mode is "optimal" again; "" sets no end.
+routing_mode_until = ""
 
 # Instructions run before activation continues.
 activation_steps_prepend = []
