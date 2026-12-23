@@ -5259,6 +5259,40 @@ function Invoke-MeasureStartCases {
         if ($second.Code -ne 2 -or $second.ById['measure'] -cne 'could-not-run busy' -or @(Get-StartEvents $second 'invocation').Count -ne 0 -or @($second.Build).Count -ne @($run.Build).Count) { $p.Add("second start: exit $($second.Code), result [$($second.ById['measure'])], build steps $(@($second.Build).Count)/$(@($run.Build).Count)") }
         $p.ToArray()
     }
+
+    # R4-M8 and R4-M9 on the command line: the switch of the script reaches Invoke-LiveRunStart through its own parameter block (-TestStart). With the switch a locked screen is measured; without it the item is `locked`;
+    # with another trigger the call is an error (exit 2, the message, nothing started).
+    Add-IdleCase 'measure-start-child-passes-the-switch' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real runner cannot be tried') }
+        $savedModule = $env:LIVE_RUN_FAKE_MODULE
+        $env:LIVE_RUN_FAKE_MODULE = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+        try {
+            $startChild = {
+                param([string]$Name, [string[]]$Arguments)
+                $fixture = New-StartFixture -Temp $temp -Name $Name -MeasureCapture
+                $spec = [ordered]@{ repoRoot = $fixture.Repo; tree = $fixture.Tree; reportRoot = $fixture.ReportRoot; lockPath = $fixture.LockPath; buildLog = $fixture.BuildLog; callTimeoutMinutes = 5
+                    idle = [ordered]@{ lock = [ordered]@{ real = $true; path = $fixture.LockPath }; decisions = @([ordered]@{ NotificationState = 1 }) }; build = [ordered]@{ 'dotnet-publish' = [ordered]@{ exit = 0; exe = $true } } }
+                $specPath = Join-Path $fixture.Base 'spec.json'
+                [System.IO.File]::WriteAllText($specPath, ($spec | ConvertTo-Json -Depth 8))
+                return [pscustomobject]@{ Fixture = $fixture; Child = (Invoke-LiveRunChild -Arguments (@('-TestStart', '-StartSpecPath', $specPath) + $Arguments)) }
+            }
+            $on = & $startChild 'm8-child-on' @('-Trigger', 'measure', '-AllowLocked')
+            $onLast = $(if (@($on.Child.Lines).Count -gt 0) { [string]@($on.Child.Lines)[-1] } else { '' })
+            if ($on.Child.Code -ne 0 -or -not $onLast.StartsWith('LIVE-RUN green ', [StringComparison]::Ordinal) -or -not (Test-Path -LiteralPath (Join-Path $on.Fixture.ReportRoot 'measure.done') -PathType Leaf)) { $p.Add("switch: exit $($on.Child.Code), last [$onLast]") }
+            # Negative: the same call with no switch stops on the locked screen and writes no marker.
+            $off = & $startChild 'm8-child-off' @('-Trigger', 'measure')
+            $offLast = $(if (@($off.Child.Lines).Count -gt 0) { [string]@($off.Child.Lines)[-1] } else { '' })
+            if ($off.Child.Code -ne 2 -or -not $offLast.StartsWith('LIVE-RUN could-not-run ', [StringComparison]::Ordinal) -or (Test-Path -LiteralPath (Join-Path $off.Fixture.ReportRoot 'measure.done'))) { $p.Add("no switch: exit $($off.Child.Code), last [$offLast]") }
+            # The switch with another trigger is an error of the call.
+            $other = & $startChild 'm9-child-probe' @('-Trigger', 'probe', '-AllowLocked')
+            $otherText = @($other.Child.Lines) -join "`n"
+            $otherLast = $(if (@($other.Child.Lines).Count -gt 0) { [string]@($other.Child.Lines)[-1] } else { '' })
+            if ($other.Child.Code -ne 2 -or $otherLast -cne 'LIVE-RUN could-not-run none' -or $otherText -cnotmatch '(?m)^live-run: -AllowLocked is only for -Trigger measure\s*$') { $p.Add("probe with the switch: exit $($other.Child.Code), last [$otherLast]") }
+        }
+        finally { $env:LIVE_RUN_FAKE_MODULE = $savedModule }
+        $p.ToArray()
+    }
 }
 
 function Invoke-ProbeAssessCases {
@@ -5376,6 +5410,8 @@ function Invoke-LiveRunSelfTest {
     Invoke-LockSeamCases
     Invoke-GateMutexCases
     Invoke-StartCases
+    # The cases of the measurement need no temp folder of this function (they make their own), so the rule `measure-done` of `-SelfTest -BreakRule measure-done` reaches them.
+    Invoke-MeasureCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
@@ -5384,7 +5420,6 @@ function Invoke-LiveRunSelfTest {
             Invoke-ProcessCases -Temp $temp
             Invoke-StartChildCases -Temp $temp
             Invoke-ProbeCases -Temp $temp
-            Invoke-MeasureCases
             Invoke-MeasureStartCases -Temp $temp
             Invoke-BreakRuleCases
         }

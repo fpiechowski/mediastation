@@ -951,6 +951,9 @@ test('R11-N3: occupiesScreen is yes only for the row of this session that is act
   // Negative: a current row with no activity and no row with activity is unknown, never no.
   assert.equal(occupies(rows('c')), 'unknown');
   assert.equal(occupies(rows('c', '')), 'unknown');
+  // A long row is read to its end: the marker of activity far in the row still counts (no cut, so no false no).
+  const longRow = devicesPage([{ name: 'd0', current: true, active: false }]).replace('</li>', `<div>${'x'.repeat(30000)}</div><span data-uia="device-streaming"></span></li>`);
+  assert.equal(occupies(longRow), 'yes');
   assert.deepEqual(devicesFacts(rows('ca', 'a', ''), MARKERS), { known: true, devices: 3, activeDevices: 2, currentRows: 1, currentActive: true });
   assert.deepEqual(devicesFacts('<html></html>', MARKERS), { known: false, devices: 0, activeDevices: 0, currentRows: 0, currentActive: false });
   // A marker in a comment, a script or a template is not on the page.
@@ -1011,6 +1014,8 @@ test('R11-N6: a config that is not valid is error bad-config before Edge starts;
     { ...MEASURE_CONFIG, devicesMarkers: { ...MARKERS, current: 'cur"rent' } },
     { ...MEASURE_CONFIG, devicesMarkers: { ...MARKERS, active: 'two words' } },
     { ...MEASURE_CONFIG, devicesMarkers: { item: 'device-item', current: 'current-device' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { item: 'device-item', current: 'current-device', active: 'device-item' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { item: 'same', current: 'same', active: 'same' } },
     null,
     [],
   ];

@@ -3,20 +3,38 @@ title: 'Pomiar ekranów (R11): pozycja trigger measure, strona urządzeń tylko 
 type: feature
 ticket: '9'
 created: '2026-12-23'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-7.9-1: the seed of the devices path and markers, and the occupiesScreen rule, are not checked on the real Netflix devices page (the tests use a fake page written with the same marker words).
+    evidence: |-
+      No live access in the build. A wrong seed gives error devices-page-unknown, left-allowed-paths or occupiesScreen unknown, and the run is spent (measure.done). What would settle it: the first measurement of the user, and unexpected-devices.html in the dump folder.
+    location: >-
+      tools/drift-probe.config.json, tools/drift-probe-capture.mjs (devicesFacts, occupiesScreen)
+    severity: medium (unverified)
+  - summary: >-
+      The user steps of the measurement (the command -Trigger measure -AllowLocked, how to read the evidence, deleting measure.done for a repeat, which config keys to change after unexpected-devices.html) are in the .SYNOPSIS of tools/live-run.ps1 and in DW-NEW-7.9-1 only, not in AGENTS.md or in the live-run reference of fp-lead-core.
+    evidence: |-
+      The fix edits agent-context files (AGENTS.md, the fp-lead-core references), which this ticket must not change. The Process Lead owns them.
+    location: >-
+      AGENTS.md, .agents/skills/fp-lead-core/references/live-run.md
+    severity: low
 ---
 
 <intent-contract>
@@ -131,6 +149,39 @@ Pozostałe miejsca:
 
 ## Review Triage Log
 
+### 2026-12-23 — Review pass
+- verdicts: 28 findings — high 0, medium 2, low 22, false 3, maybe-false 1
+- lenses: blind-hunter (15), edge-case-hunter (9), verification-gap (1), intent-alignment (3 rows: its report is descriptive; each divergence it names is one row)
+- findings:
+  - `[low]` `[reject]` blind: an error result (bad-config, tool crash, no JSON) writes measure.done and spends the one run — the acceptance criterion and the user's decision of 2026-11-28 say "a result other than could-not-run"; R4-M4 pins "no JSON, marker written"; the user deletes the marker (the evidence says how). Named under Open for Sofia/Winston.
+  - `[false]` `[reject]` blind: a pass with occupiesScreen unknown writes the marker — unknown is a measured outcome (R11-N3), not a failure; the criterion is on the result, not on the value.
+  - `[low]` `[reject]` blind: tests pin devicesPath and allowLocked of the repo config — the plan's Tasks demand the seed case, and the 7.7 case probe-config-allow-locked-needs-json-true already pins allowLocked false; the user step that sets true changes that case in the same commit.
+  - `[false]` `[reject]` blind: checkMeasureConfig accepts /pl/accountaccess against the DW text — the DW says the default path leaves the allowed paths when Netflix redirects to /pl/accountaccess; a config that names /pl/accountaccess puts that exact path in allowedPaths, so there is no contradiction.
+  - `[low]` `[reject]` blind: no denylist of sign-out or account paths for devicesPath — the value is committed text of the user's repo, the check rejects /watch and wildcards, and a denylist adds a list that Netflix can outdate.
+  - `[low]` `[reject]` blind: the last row window runs to the end of the page — a marker word must be a data-uia word of a tag; it needs the current and the active word in the footer. The cut part of the claim is the finding of the edge lens (patched).
+  - `[low]` `[reject]` blind: the devices-page-unknown branch takes dumpDir with no check — the value reaches the evidence only through Format-LiveRunProbePath, and the tool is this repo's own.
+  - `[low]` `[reject]` blind: Test-LiveRunMeasureBlock checks types, not consistency — the tool is this repo's own; an incoherent block needs a bug of the tool that its tests (R11-N2) cover.
+  - `[low]` `[reject]` blind: counts.planned includes the devices step, captured never does — no reader of counts exists in tools/ (grep of live-run/*.ps1 and the assess and summary tools), and the plan names the devices step as separate from screens.
+  - `[low]` `[reject]` blind: the built measure plan is not checked again in main — buildMeasurePlan only appends a path that checkMeasureConfig validated; R11-N1 runs checkPlan on the result.
+  - `[low]` `[reject]` blind: devices.html keeps names unredacted in the dump — by design (Design Notes): the dump is outside the repo, has the retention of 7 folders like every 7.7 dump, and the user needs the page to confirm the seed.
+  - `[low]` `[reject]` blind: domOk and screenshotOrDomOk overstate the measure — the names are those of the entry (AD-22 fields); Design Notes step 4 says that the DOM is the signal.
+  - `[low]` `[reject]` blind: billboardVideo counts a hidden video — the rule is "a video element on /browse" (R11-N5); the page is read as text, so visibility is not known.
+  - `[low]` `[reject]` blind: INERT, TAG and withoutInert are a copy of drift-probe-screens.mjs — that file is out of this ticket's list and INERT is not exported; the plan names the copy.
+  - `[low]` `[defer]` blind: the user steps are not in AGENTS.md or the live-run reference — the fix edits agent-context files; deferred (low). The test file with no final newline is a patch (the newline is back).
+  - `[medium]` `[patch]` edge: devicesFacts cuts a row at 20000 characters — a current row whose active marker lies after the cut gave a false `no`; fixed: the cut is gone (ROW_TEXT_MAX), the test R11-N3 has a 30000-character row that gives `yes`. The part about the end of the page is rejected as the blind row above.
+  - `[low]` `[patch]` edge: item, current and active may be the same word — an item that equals active makes every row active; fixed: checkMeasureConfig needs three different words, R11-N6 has two negative configs.
+  - `[low]` `[reject]` blind-same: marker written for errors before the devices page was read — `carried` from the first blind row (same claim, same location).
+  - `[low]` `[reject]` edge: a kill between the capture and the marker write lets a second run start — the marker comes after the report by the Tasks and by the rule "result other than could-not-run" (the result is not known before); the CreateNew write keeps the file if two runs race. Named under Open.
+  - `[low]` `[reject]` edge: an empty marker stays after a failed write — an unreadable marker is `busy` by R4-M6 (conservative), the failure goes to stderr and the event `error`.
+  - `[low]` `[reject]` edge: captured with devicesKnown false is a pass — the tool answers `error devices-page-unknown` in that case; the same block-consistency claim as the blind row.
+  - `[low]` `[patch]` edge: -SelfTest -BreakRule measure-done ended PASS — Invoke-MeasureCases sat inside the `BreakRule -eq ''` block; fixed: the call is outside it (the group needs no temp folder), and the command now ends exit 1 with 3 CASE FAIL lines of the group (run on ALDER).
+  - `[low]` `[reject]` edge: free text of the tool can reach report.json — the evidence takes the text through Get-LiveRunProbeCaptureOutcome and Protect-LiveRunProbeText as in 7.7, and the Node detail strings are fixed texts (R11-N2 checks the output for the names of the fake page).
+  - `[low]` `[reject]` edge: capturedWhileLocked is fixed before the call — AD-21 and the plan say it is the last idle decision before the call; the value is named so.
+  - `[medium]` `[patch]` verification-gap: the command-line switch -AllowLocked reaches Invoke-LiveRunStart with no test — fixed: the case measure-start-child-passes-the-switch runs the script as a child (-TestStart): the switch gives `LIVE-RUN green` and a marker on a locked screen, no switch gives `could-not-run`, `-Trigger probe -AllowLocked` gives exit 2 and the message.
+  - `[maybe-false]` `[defer]` intent-alignment: the fake devices page is written with the marker words that the code searches, so no test shows the real Netflix page — what would settle it is the first measurement of the user; already in the deferred list as DW-NEW-7.9-1 (medium, unverified).
+  - `[false]` `[reject]` intent-alignment: the marker check comes after the SHA, the run folder and the retention — the plan's order is "start event and retention, then the marker, then the first idle decision"; no idle decision, lock, build or child happens (R4-M5).
+  - `[low]` `[reject]` intent-alignment: "only a person gives -AllowLocked" is a convention, not code — the plan makes the config unable to give it and the switch the only source; no code can tell a person from an agent.
+
 ## Design Notes
 
 **Ponowne użycie (wymóg briefu).** Pozycja `measure` to drugi rodzaj wywołania w tym samym potoku co `probe`: `Invoke-LiveRunPipeline` (pętla, cztery decyzje bezczynności, lock, `-Prepare`, nasłuch wejścia, raport), `Invoke-LiveRunIdleDecision -AllowLocked` (reguła 7.7 bez zmian), seam `ProbeRunner` i `New-LiveRunProbeRunner`/`Invoke-LiveRunProbeCall` (prawdziwy `node <Tree>\tools\drift-probe-capture.mjs --measure` przez `Invoke-LiveRunProcess` z `New-LiveRunPeekStop`), `ConvertFrom-LiveRunProbeOutput`, `Get-LiveRunProbeCaptureOutcome` (wynik `could-not-run`, strona po wylogowaniu, `fail error`), `New-LiveRunProbeOutcome`, `Format-LiveRunProbePath`, `Protect-LiveRunProbeText`, `New-LiveRunStoppedVerdict` przez `Get-LiveRunProbeItemResult`. Kod się nie powtarza: dwie funkcje 7.7 dostają parametry `-Id`/`-Kind`/`-MapStatus`, a nowa część `measure.ps1` ma tylko to, czego sonda nie ma (znacznik, blok pomiaru, dowód). Po stronie Node: `capture`, `runSteps`, `readHtml`, `checkPlan`, `loadProbePlan`, `classifyPage` bez zmiany zachowania dla sondy.
@@ -151,10 +202,10 @@ Pozostałe miejsca:
 - `-BreakRule measure-done`: w `measure.ps1` przy sprawdzeniu znacznika kod usuwa plik i mówi „brak znacznika”. Przypadek `measure-second-run-is-busy-and-keeps-the-marker` musi wtedy być czerwony (`Invoke-BreakRuleCases`). To jest przypadek ujemny verify (2): „skrypt, który go usuwa, czerwieni test”.
 
 **Tryb pomiaru przechwycenia** (`drift-probe-capture.mjs --measure`):
-- Config: `devicesPath` (zaczyna się od `/`, pasuje do `^/[A-Za-z0-9/_-]+$`, bez `*`, nie jest ścieżką `/watch`) i `devicesMarkers` `{ item, current, active }` (każdy niepusty, `^[A-Za-z0-9_-]+$`). Inny config → `error bad-config` z tekstem problemu, bez Edge i bez katalogu zrzutu.
+- Config: `devicesPath` (zaczyna się od `/`, pasuje do `^/[A-Za-z0-9/_-]+$`, bez `*`, nie jest ścieżką `/watch`) i `devicesMarkers` `{ item, current, active }` (każdy niepusty, `^[A-Za-z0-9_-]+$`, wszystkie trzy różne: ten sam znacznik dla `item` i `active` robiłby każdy wiersz aktywnym). Inny config → `error bad-config` z tekstem problemu, bez Edge i bez katalogu zrzutu.
 - `buildMeasurePlan(plan, config)`: nowy plan (bez zmiany wejścia) z krokiem `{ screen: 'devices', path: devicesPath, file: 'devices.html' }` zaraz po kroku `browse` i z `devicesPath` dopisaną do `allowedPaths`. `checkPlan` sprawdza wynik jak dziś.
 - Krok `devices` w `runSteps`: nawigacja i odczyt jak każdy krok (`Page.navigate`, czekanie na `loadEventFired`, `readHtml` do `settled`). Ocena `devicesVerdict`: `classifyPage` `limit`/`account-in-use` → `could-not-run limit`, `no-session` → `could-not-run no-session` (zapis `stop-devices.html`, koniec biegu); inaczej `devicesFacts`: `known` → zapis `devices.html`; nie `known` → zapis `unexpected-devices.html`, bieg idzie dalej, a wynik końcowy `captured` zamienia się na `error devices-page-unknown` (`detail` `the devices page is unknown (no device row); the page is saved as unexpected-devices.html`). Krok, który kończy bieg wcześniej, ma pierwszeństwo. Krok `devices` nie trafia do `screens` (ocena 7.1 czyta tylko nazwy `screens.json`) ani do `browseCaptured`.
-- `devicesFacts(html, markers)`: HTML bez treści obojętnej (komentarze, `script`, `style`, `noscript`, `template`; mała kopia reguły `INERT` z `drift-probe-screens.mjs:62`, bo tamten plik jest poza listą tego ticketu). Wiersz = znacznik otwierający z atrybutem `data-uia`, którego wartość (lista słów rozdzielonych spacją) zawiera `markers.item`; treść wiersza to tekst od jego znacznika do następnego wiersza albo do końca (najwyżej 20 000 znaków). Wiersz jest `current`/`active`, gdy w jego treści jest atrybut `data-uia` ze słowem `markers.current`/`markers.active`. Wynik: `{ known: devices >= 1, devices, activeDevices, currentRows, currentActive }`.
+- `devicesFacts(html, markers)`: HTML bez treści obojętnej (komentarze, `script`, `style`, `noscript`, `template`; mała kopia reguły `INERT` z `drift-probe-screens.mjs:62`, bo tamten plik jest poza listą tego ticketu). Wiersz = znacznik otwierający z atrybutem `data-uia`, którego wartość (lista słów rozdzielonych spacją) zawiera `markers.item`; treść wiersza to tekst od jego znacznika do następnego wiersza albo do końca strony (bez limitu długości: cięcie po 20 000 znakach dawało fałszywe `no`, review 7.9). Wiersz jest `current`/`active`, gdy w jego treści jest atrybut `data-uia` ze słowem `markers.current`/`markers.active`. Wynik: `{ known: devices >= 1, devices, activeDevices, currentRows, currentActive }`.
 - `occupiesScreen(facts)`: `!known` → `unknown`; `currentRows !== 1` → `unknown` (sesja niewidoczna albo niejednoznaczna); wiersz `current` z `active` → `yes` (sesja pomiaru widoczna jako aktywna podczas przeglądania); wiersz `current` bez `active`, a co najmniej jeden inny wiersz z `active` → `no` (znacznik aktywności działa na tej stronie, a sesja go nie ma); inaczej → `unknown`.
 - `billboardVideo`: HTML kroku `browse` (zapisany jako `browseHtml`) bez treści obojętnej zawiera `<video` (bez względu na wielkość liter) → `true`; brak → `false`; krok `browse` nieodczytany → `false` i `domOk:false`.
 - Blok w wyniku (tylko z `--measure`): `measure: { devicesPath, devicesKnown, devices, activeDevices, currentRows, occupiesScreen, billboardVideo, domOk }`; `domOk` = każdy krok planu poza `devices` dał `ok`. Bieg zakończony przed krokiem `devices`: `devicesKnown:false`, liczby 0, `occupiesScreen:'unknown'`. Blok nie ma tekstu ze strony.

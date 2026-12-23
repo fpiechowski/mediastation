@@ -142,7 +142,6 @@ const TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 const UIA = /\sdata-uia\s*=\s*(["'])(.*?)\1/gis;
 const DEVICES_PATH = /^\/[A-Za-z0-9/_-]+$/;
 const MARKER_WORD = /^[A-Za-z0-9_-]+$/;
-const ROW_TEXT_MAX = 20_000;
 const MEASURE_FILE = 'devices.html';
 
 const withoutInert = (html) => String(html).replace(INERT, ' ');
@@ -169,6 +168,7 @@ export function checkMeasureConfig(config) {
   for (const name of ['item', 'current', 'active']) {
     if (typeof markers[name] !== 'string' || !MARKER_WORD.test(markers[name])) return `devicesMarkers.${name} is missing or is not one plain word`;
   }
+  if (new Set([markers.item, markers.current, markers.active]).size !== 3) return 'devicesMarkers.item, current and active are not three different words';
   return null;
 }
 
@@ -197,7 +197,7 @@ export function devicesFacts(html, markers) {
   let currentRows = 0;
   let currentActive = false;
   starts.forEach((start, index) => {
-    const content = source.slice(start, starts[index + 1] ?? source.length).slice(0, ROW_TEXT_MAX);
+    const content = source.slice(start, starts[index + 1] ?? source.length);
     const words = (content.match(TAG) ?? []).flatMap(uiaWords);
     const active = words.includes(markers.active);
     if (active) activeDevices += 1;
