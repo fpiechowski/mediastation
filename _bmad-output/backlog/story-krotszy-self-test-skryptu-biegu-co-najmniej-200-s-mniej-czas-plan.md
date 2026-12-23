@@ -3,7 +3,7 @@ title: 'Krótszy self-test skryptu biegu: co najmniej 200 s mniej czasu bramki'
 type: refactor
 ticket: '45'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '21a39e51e2aa9ff3730a496aac93ebfbc7893e89'
 route: full
 route_source: pinned

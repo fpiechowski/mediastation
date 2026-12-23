@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-159"
 remote: "nimbalyst://MED-159"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Krótszy self-test skryptu biegu: co najmniej 200 s mniej czasu bramki
@@ -86,3 +86,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) `pwsh -NoProfile -Fi
 - Decision: priorytet średni (P2), ryzyko `medium`: zły szew zostawia regułę bez czerwonej mutacji, czyli słabszy dowód skryptu biegu (2026-12-22 (auto)).
 - Decision: kryterium czasu jako minimum (200 s), nie stała wartość; liczba przypadków jako minimum (2026-12-22 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- Decision: bramka backlog-45 (2026-12-23 (auto), ALDER): GATE PASS, `live-run [5.1]` 168,6 s + `[7]` 161,0 s = 329,6 s (próg 354,6 s; baza 625,0 s), suma kroków 1891,7 s, wall 2371,6 s; merge `08c85ca6` (`--no-ff`). Bramkę puściłem przed handoffem ticketu 47, mutex był wolny.
