@@ -4936,6 +4936,7 @@ Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windo
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel reszty (szew wyniku kroku, porządek po biegu): ticket backlog-47 (MED-160), priorytet średni (P2), po backlog-42 i backlog-46. Status bez zmiany: zamknie go backlog-47. Poprzedni właściciel jest w liniach `Update` wyżej.
 Update 2026-12-23 (auto), Dev (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-47 (`_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`), commit 4f247715. Moduł `tools/MediaStation.Checks.psm1` ma jeden zapis kroku (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`) i jedną ramę sprzątania (`Invoke-RunCleanup`: każda akcja w swoim `try`, wyjątek daje problem `cleanup: ...`, bez `exit`). 29 skryptów checków (siedem wzorów szwu S1-S7 i trzy wzory porządku P1-P3; DW-452 liczył sześć szwów, siódmy to licznik `$problemsBefore` w checkach browserhost, `release-package` i `shell-long-title`) woła moduł zamiast lokalnych kopii; linie `STEP`/`CASE` i kody wyjścia self-testów są takie same przed i po (porównanie w planie). Dowód: przypadki `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result`, `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-exit`, `run-cleanup-throw` oraz reguła AST `step-seam-copies` z `step-seam-copies-rule` (mutacje C1-C5) w `tools/check-checks-module.ps1`. Poza ticketem zostają kopie drukowania i oceny (DW-NEW-backlog-47-1) i kopie ciał akcji sprzątania (DW-NEW-backlog-47-2).
+Update 2026-12-23 (auto), Review (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): linia Dev wyżej podaje stan z commitu 4f247715. Stan końcowy: przypadki modułu także `run-cleanup-handler-throws`, `run-cleanup-step-part`, `run-cleanup-scope`, `run-cleanup-break`, `run-cleanup-fixed-list`, `step-part-ids` i `step-part-ids-rule` (I1-I4); `step-seam-copies-rule` ma mutacje C1-C13. Poprawki review Dev w `33bfc149`, poprawki niezależnego review w commicie gałęzi z `## Independent review` planu. Odroczone z review: DW-NEW-backlog-47-3 do DW-NEW-backlog-47-6. Status bez zmiany (`done`).
 
 ### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5850,5 +5851,41 @@ location: `Remove-TestProfile` w `tools/check-browserhost-action.ps1:177`, `-ado
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (Design Notes, „Poza ticketem”)
 severity: low
 reason: Rama `Invoke-RunCleanup` chroni kolejność i wyjątki, ale ciała akcji (usunięcie profilu testowego, zamknięcie aplikacji, przywrócenie `apps.json`) mają w checkach po kilka kopii. Poprawka jednej (np. dłuższe czekanie na zwolnienie profilu) nie dojdzie do reszty. Ticket backlog-47 owinął ciała w ramę bez zmiany ich treści.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-47-3: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi
+origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: końcowe `finally` z `Invoke-RunCleanup` w `tools/check-browserhost-action.ps1`, `-reload.ps1`, `-reconnect.ps1`, `-restart.ps1`, `-tracer.ps1` i `tools/check-moonlight-host.ps1` (linie `STEP` drukuje `try`, rama biegnie po nich)
+source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
+severity: medium
+reason: `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta). Gdy akcja sprzątania po ostatniej linii `STEP` rzuca (np. `Move-Item` kopii `apps.json`), check daje problem `cleanup: ...`, `VERDICT FAIL` i exit 1, ale każda linia `STEP` jest `PASS`, więc żywy bieg jest zielony, a `apps.json` użytkownika może zostać zmieniony. Tak samo było przed backlog-47 (wyjątek z `finally` po wydrukowanych liniach `STEP`), więc to nie regresja ticketu. Poprawka: krok sprzątania, którego okno obejmuje ramę (jak `10` w adopt albo `cleanup` w pause), albo linie `STEP` po ramie; reguła, że każdy check z ramą ma taki krok.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-47-4: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą
+origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (`Get-StepSeamCopies`, `$removers`, `$methods`); `finally` poza ramą: `tools/check-netflix-dpad/steps-15-episode-prompts.ps1:238`, `:298` (`Restore-EpisodePosition`), `tools/check-netflix-dpad/steps-14-watch-keys.ps1:386` (`Send-KeyUp`), `tools/check-osk-netflix.ps1:791` (`mouse_event` LEFTUP), `tools/check-netflix-pause.ps1:3299` (`SetEnvironmentVariable`), metody `Dispose`, `Close`, `Stop` na gniazdach
+source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
+severity: low
+reason: K5 widzi `finally`, który sprząta poza `Invoke-RunCleanup`, tylko gdy nazwa komendy albo metody jest na liście. Review dopisało pomocniki, które ticket owinął w ramę (`Restore-Runtime`, `Close-Client`, `Stop-Main`, `Close-CheckedApp` i inne, mutacja C13), ale `finally` z tych miejsc zostają poza ramą, a nowy pomocnik sprzątania nie jest widoczny, dopóki ktoś nie dopisze nazwy. Wyjątek w takim `finally` pomija resztę jego sprzątania (DW-452). Pliki `check-netflix-dpad` są też w zakresie ticketu 48, więc review ich nie zmieniało. Poprawka: owinąć te `finally` w ramę i zamienić listę na regułę ogólną (np. każda instrukcja `finally` poza ramą, z krótką listą wyjątków).
+owner: backlog
+status: open
+
+### DW-NEW-backlog-47-5: rama bez `-OnProblem` omija funkcję `Problem` checku; w dpad zapas wpisuje tekst do listy rekordów
+origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Invoke-RunCleanup`, ścieżka bez handlera i zapas po wyjątku handlera); ramy bez `-OnProblem` w audio-tiles, moonlight-host, moonlight-return, browserhost-cdp-reset, netflix-pause, -playback, -screens; `tools/check-netflix-dpad.ps1` (handler `Add-ProblemRecord`, lista `List[object]` rekordów)
+source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
+severity: low
+reason: Bez `-OnProblem` rama dodaje `cleanup: ...` wprost do listy zapisu, więc w logu dowodów nie ma linii `PROBLEM:`, którą daje funkcja `Problem` checku (problem jest w liczbie i w liście przy `VERDICT`). Gdy handler dpad rzuci, zapas wpisuje zwykły tekst do listy rekordów `{step, message, abort}`, a `Get-DpadVerdict` czyta z niej `.step` i `.message`. Obie ścieżki są ścieżkami błędu, których nie biegnie żaden self-test. Poprawka: `-OnProblem { param($Message) Problem $Message }` w tych checkach albo zapas przez `-OnProblem` z `Set-CheckContext`; w dpad zapas w kształcie rekordu.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-47-6: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
+origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Save-StepResult`: `Reasons[Id]` tylko przy regule 3 z niepustym `-Reason`)
+source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
+severity: low
+reason: Stare kopie się różniły: supervise i audio pisały powód przy każdym zapisie (także pusty), pause i screens nie ruszały powodu przy `FAIL`. Moduł idzie za drugą: przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary powód, a AD-22 chce, by powód należał do swojego wyniku. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami (porównanie REQ-05 równe). Poprawka: usunąć `Reasons[Id]` przy każdym zapisie, który nie podaje powodu, po sprawdzeniu, że `Write-RunSteps` każdego checku daje te same linie `STEP`.
 owner: backlog
 status: open

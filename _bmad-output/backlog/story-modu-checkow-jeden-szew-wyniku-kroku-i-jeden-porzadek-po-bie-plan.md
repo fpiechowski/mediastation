@@ -322,3 +322,55 @@ Dev (bmad-build-auto, route `full`, review `thorough`), 2026-12-23 (auto), ran o
 **Weryfikacja.** `SELFTESTS PASS` przed i po (106 plików wyjścia, 0 różnic w liniach `STEP`/`CASE`/`PASS|FAIL`); `check-checks-module.ps1 -NoDesktop` 396 → 414 przypadków, w `pwsh` i `powershell`, exit 0, 0 przypadków bazy zmienionych; `run-gates.ps1 -SelfTest` exit 0 w obu edycjach (`SELFTEST PASS (55 cases)`); `git diff` po plikach zakazanych pusty; `check-netflix-dpad.ps1` 564 linie. Bramka: gate not run: lead queues it. `dotnet test`: nie biegło (brak zmian w `src/` i `tests/`). Punkty żywe: `not-applicable`, powód `live checks off`. Szczegóły w `## Verification`.
 
 **Ryzyka resztkowe.** Zmiana zachowania (wyjątek akcji sprzątania daje problem `cleanup:` zamiast przerwania biegu) nie ma żywego dowodu; K5 rozpoznaje sprzątanie po liście nazw (nowe pomocniki sprzątania wymagają dopisania nazwy); minima reguły to wartości z drzewa po zmianie (43 pliki, 188 begin/start, 28 plików z ramą, 26 z `New-StepRecord`, 20 `Get-StepPartResult`).
+
+## Independent review
+
+Review (bmad-review, pełny przegląd: soczewki adversarial, edge-case-hunter, verification-gap; plan jako `claims` tylko dla edge-case), 2026-12-23 (auto), ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), diff gałęzi `ticket/backlog-47-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie` od `81b628560b39c8c513ee713fd04a306a0b723408` do `13ba9948`. Wpisy `## Review Triage Log` i `## Auto Run Result` nie były brane na wiarę. Soczewki: adversarial 17 wyników (A1-A17), edge-case 12 (E1-E12, w tym 2 o `claims`), verification-gap 4 (V1-V4). Te same wady z kilku soczewek mają jeden wiersz.
+
+**Ważne ustalenie.** `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta, `live-run.ps1:12`). Problem sprzątania, który nie zmienia linii `STEP`, żywy bieg więc pomija. Stąd patche P2 i wpis DW-NEW-backlog-47-3.
+
+**Triage.**
+
+| # | Wynik (soczewki) | Decyzja | Uzasadnienie / zmiana |
+|---|---|---|---|
+| P1 | Ramka `Invoke-RestoreRun` w home-s10 bez `-OnProblem`: problem idzie do listy zastępczej zapisu, bieg może dać PASS bez przywróconego `apps.json` (A1, E1, E11) | patch | `tools/check-home-s10.ps1`: `-OnProblem { param($Message) $problems.Add($Message) }` (lista problemów biegu restore). |
+| P2 | Ramy wewnątrz kroków ocenianych przez `$found` (update `Start-CheckedApp`, `Invoke-Run`, bieg A, R; supervise krok 15; smoke `Test-ErrorCode`) dają problem do `$failures`, a nie do `$found` kroku: `STEP` PASS przy `VERDICT FAIL`; przed zmianą wyjątek zostawiał krok bez wyniku (A2, A14 część 2, E3, E12) | patch | update i supervise: `-OnProblem { param($Message) $found.Add($Message) }` (`$found` kroku, który woła funkcję; gdy go nie ma, handler rzuca i rama oddaje problem do zapisu jak dotąd). smoke: handler dopisuje rekord `fail` tego samego przypadku (`Complete-SmokeStep -Name $name`), więc krok 3 jest FAIL. |
+| P3 | Wewnętrzny `catch` ramy woła `Problems.Add` bez ochrony: lista, która odrzuca `Add` (tablica), wypuszcza wyjątek z ramy i pomija resztę akcji (E6) | patch | `tools/MediaStation.Checks.psm1`: `Add` w `try`, przy błędzie problem idzie do niezgłoszonych (rama rzuca po wszystkich akcjach). Przypadek `run-cleanup-fixed-list`. |
+| P4 | `break`/`continue` w akcji bez własnej pętli wychodzi z `foreach` ramy (PowerShell szuka pętli w górę stosu): reszta akcji nie biegnie i nie ma problemu; sprawdzone sondą (A10) | patch | Rama woła akcję w pętli jednego przejścia (`do { } while ($false)`). Dziś żadna akcja nie ma gołego `break` (jedyny, `check-shell-long-title.ps1:346`, jest we własnej pętli). Przypadek `run-cleanup-break`. |
+| P5 | `step-part-ids` nie sprawdza, że id `Get-StepPartResult` to id kroku, którego wynik podaje (`Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '3')` przechodzi) (V1, E10, A12 część) | patch | `tools/check-checks-module.ps1`: id musi równać się literalnemu `-Id` komendy wokół; mutacja I4. Dziś 58 wywołań się zgadza. |
+| P6 | K5 nie zna pomocników sprzątania, które ticket owinął w ramę (`Restore-Runtime`, `Close-Client`, `Stop-Main`, `Close-CheckedApp`...) (V2, E9, A6 część) | patch | Lista `$removers` uzupełniona o 9 nazw; mutacja C13. Na drzewie: 0 problemów. |
+| P7 | K3 pilnuje `$script:stepOpen`, ale nie pól `$stepRecord.Open`/`.At` (V3) | patch | K3 łapie przypisanie do `$stepRecord.Open`/`.At`; mutacja C12. |
+| P8 | Linia `Update` DW-452 podaje stan z `4f247715` (11 przypadków, C1-C5) (A15) | patch | Nowa linia `Update` review przy DW-452 ze stanem końcowym; linia Dev zostaje. |
+| D1 | Problem sprzątania po ostatniej linii `STEP` (końcowe `finally` browserhost action/reload/reconnect/restart/tracer, moonlight-host) nie zmienia `STEP`, żywy bieg jest zielony (A3) | defer | DW-NEW-backlog-47-3 (medium). Nie regresja: na bazie linie `STEP` też były wydrukowane przed `finally`. |
+| D2 | K5 to zamknięta lista; `finally` poza ramą zostają (dpad `Restore-EpisodePosition`, `Send-KeyUp`, osk `mouse_event`, pause `SetEnvironmentVariable`, `Dispose`) (A6) | defer | DW-NEW-backlog-47-4 (low). Pliki dpad są też w zakresie ticketu 48. |
+| D3 | Rama bez `-OnProblem` omija `Problem` checku (brak linii `PROBLEM:`), a zapas w dpad wpisuje tekst do listy rekordów (A8, E7, E8) | defer | DW-NEW-backlog-47-5 (low). Problem jest w liczbie i w liście przy `VERDICT` (np. `check-install.ps1:736`). |
+| D4 | `Save-StepResult` zostawia starszy `Reasons[Id]` przy drugim zapisie bez powodu (A13) | defer | DW-NEW-backlog-47-6 (low). Stare kopie się różniły; porównanie REQ-05 równe. |
+| R1 | smoke `$userDataProblemsBefore` przed ramą: problem sprzątania liczy się w `user-data` (A4) | reject | Zmiana z review Dev (zamierzona): żywy bieg czyta tylko `STEP`, więc problem sprzątania musi dać FAIL jakiegoś kroku; okno `user-data` obejmuje ramę. Linie `STEP` na ścieżkach self-testów bez zmian. |
+| R2 | smoke: następne przypadki kroku 3 na nieusuniętym profilu (A5) | reject | Każdy przypadek zaczyna od `Remove-CheckProfile` w swoim `try` (`check-smoke.ps1:555`); po P2 krok 3 jest FAIL. |
+| R3 | e2e: przywrócenie `apps.json` nadal po `finally`, a plan mówi, że w akcji (A7) | reject | Ramka ma `-OnProblem`, które nie rzuca (łączenie tekstów), więc rama nie rzuca i linia `:905` biegnie po każdym błędzie akcji. Rozbieżność tekstu planu z kodem bez skutku. |
+| R4 | Rekord modułu wspólny (`$script:StepRecord`): rama bez handlera może pisać do starego zapisu (A9) | reject | Każdy bieg checku tworzy zapis przed swoimi ramami; `RunProcess` release-package biegnie po `New-StepRecord` biegu. Jeden zapis na proces z założenia (Design Notes, API). |
+| R5 | Jedna akcja z całą sekwencją (zamknięcie aplikacji + procesy + profil) (A11) | reject | Plan, Never: ciała akcji bez zmiany; kopie ciał to DW-NEW-backlog-47-2. |
+| R6 | Stałe minima `step-seam-copies` (A16) | reject | Decyzja (auto) Dev zapisana w Implementation Notes (spadek zakresu widoczny od razu). |
+| R7 | dpad/osk: `$script:currentStep` i `$stepRecord.Open` mogą się różnić (A17) | reject | Nic w dpad ani osk nie czyta `$stepRecord.Open`; problem oznacza krokiem `$script:currentStep` jak przed zmianą. |
+| R8 | Ramy w środku biegu (playback `Restore-Position`, errors `Stop-Run`) już nie przerywają biegu (V4) | reject | Jedyna zmiana zachowania zapisana jako decyzja (auto) 2026-12-22 (Design Notes, API); problem trafia do listy, więc otwarty krok jest FAIL, a bieg `VERDICT FAIL`. |
+| R9 | Handler home-s10 `$result.Problems += ...` może rzucić (E2) | reject | Przypisanie do pola obiektu nie rzuca w praktyce; po P1 lista zastępcza nie dostaje problemów biegu restore. |
+| R10 | smoke `$script:checkStartPids` niezdefiniowane, gdy akcja rzuci (E4) | reject | `Get-UserLogStartProblems -Pids` nie jest obowiązkowy, `$null` nie rzuca; problem akcji i tak daje FAIL `user-data`. |
+| R11 | update `$entriesA` niezdefiniowane, gdy akcja rzuci (E5, A14 część 1) | reject | `$entriesA = @()` jest ustawione wcześniej (`check-update.ps1:1193`). |
+
+Odroczone: 4 (DW-NEW-backlog-47-3 medium, -4, -5, -6 low) w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Odrzucone: 11. Patche: 8.
+
+**Weryfikacja (ALDER, po patchach; pełne wyjścia w `%TEMP%\mediastation-briefs\`).** Przed każdym biegiem sprawdzone, że nie biegnie prawdziwa bramka; biegi czekały na koniec bramki `7.8-merge` innego Epic Leada.
+
+| # | Komenda | Exit | Wynik | Log |
+|---|---|---|---|---|
+| 0 | `npm run contracts` (w `web/`), `dotnet build MediaStation.slnx` | 0, 0 | przygotowanie | `backlog-47-review-contracts.log`, `backlog-47-review-build.log` |
+| 1 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 416 `CASE` (414 + `run-cleanup-break`, `run-cleanup-fixed-list`), `All module cases passed.` | `backlog-47-review-test-1.log` |
+| 2 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir ...\backlog-47-review-after` | 0 | `SELFTESTS PASS: 26 checks x 2 editions + node --test (9 files), 1358.0 s (0 failed runs)` | `backlog-47-review-test-2.log` |
+| 3 | porównanie REQ-05 (`%TEMP%\mediastation-briefs\b47\compare-all.ps1`) `backlog-47-before` z `backlog-47-review-after` | 0 | 106 plików wyjścia, 0 różnic w liniach `STEP`/`CASE`/`PASS|FAIL`; moduł 396 → 416: 0 przypadków bazy zmienionych, 20 nowych | — |
+| 4 | `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | `backlog-47-review-test-3.log` |
+| 5 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | `backlog-47-review-test-4.log` |
+| 6 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 416 `CASE`, 0 `CASE FAIL`, `All module cases passed.` | `backlog-47-review-test-5.log` |
+| 7 | `dotnet test --filter "Category!=Desktop"` | — | nie biegło: brak zmian w `src/` i `tests/` | — |
+| 8 | pełna bramka `tools/run-gates.ps1 -Ref ...` | — | gate not run: lead queues it | — |
+
+Czerwone przypadki: brak. Punkty żywe: `not-applicable`, powód `live checks off`.
