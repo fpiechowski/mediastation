@@ -776,22 +776,36 @@ function Invoke-ForegroundScenario {
         else { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
     }
     finally {
-        if ($null -ne $foreign -and -not $foreign.HasExited) { Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue }
-        if ($null -ne $script:fgApp -and -not $script:fgApp.HasExited) {
-            [void]$script:fgApp.CloseMainWindow()
-            if (-not $script:fgApp.WaitForExit(8000)) { Stop-Process -Id $script:fgApp.Id -Force -ErrorAction SilentlyContinue }
-        }
-        # Notepad is the product's to close; a window the run left behind is closed by its own window message, never by taskkill.
-        foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf($script:fgStem, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
-            [void]$left.CloseMainWindow()
-        }
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-        elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
-        Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $foreignDir -Recurse -Force -ErrorAction SilentlyContinue
+        Invoke-RunCleanup -Actions @(
+            {
+                if ($null -ne $foreign -and -not $foreign.HasExited) { Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue }
+            },
+            {
+                if ($null -ne $script:fgApp -and -not $script:fgApp.HasExited) {
+                    [void]$script:fgApp.CloseMainWindow()
+                    if (-not $script:fgApp.WaitForExit(8000)) { Stop-Process -Id $script:fgApp.Id -Force -ErrorAction SilentlyContinue }
+                }
+            },
+            {
+                # Notepad is the product's to close; a window the run left behind is closed by its own window message, never by taskkill.
+                foreach ($left in @(Get-Process -Name 'Notepad' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf($script:fgStem, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
+                    [void]$left.CloseMainWindow()
+                }
+            },
+            {
+                if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+                elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
+            },
+            {
+                Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+            },
+            {
+                Remove-Item -LiteralPath $foreignDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        ) -OnProblem { param($Message) $problems.Add('[cleanup] ' + $Message) }
     }
 
-    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
+    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepRecord.Begun); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
     Write-Host ''
     Write-Host ('Evidence: ' + $evidenceDir)
     if ($problems.Count -gt 0) {

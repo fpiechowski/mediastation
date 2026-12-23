@@ -918,7 +918,7 @@ Report -Variant 'osk-steps' -Name 'wiring: every part that the foreground lock s
 
 # Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, with the facts of the run (the same keys and expressions in the three), and the first statement of its `catch` keeps the step it stopped in.
 $places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0; $factsOk = 0
-$wantFacts = 'Scenario=$OskScenario; Problems=$problems.ToArray(); Entered=@($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn=$script:stoppedIn; NotApplicable=$script:notApplicable; PartNotApplicable=@($stepsPartNotApplicable)'
+$wantFacts = 'Scenario=$OskScenario; Problems=$problems.ToArray(); Entered=@($stepRecord.Begun); StoppedIn=$script:stoppedIn; NotApplicable=$script:notApplicable; PartNotApplicable=@($stepsPartNotApplicable)'
 foreach ($p in $oskParsed) {
     foreach ($call in @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-OskSteps' }, $true))) {
         $place = Get-OskEnclosingFunction $call
