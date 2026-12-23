@@ -43,6 +43,8 @@
         `selftest-runner-named-live-run` and `selftest-runner-named-live-run-no-switch` (ticket 6.6): the one file `live-run.ps1` of the folder, which is not `check-*`, counts by its name
         when its param block has `[switch]$SelfTest`: `-List` names it after the checks and the run has `PASS live-run [5.1]` and `[7]`; with no such parameter the runner prints
         `FAIL live-run: ...` and ends with 1, with the run and with `-List`; `live-run` is one of the names on the real tools/.
+        `selftest-runner-named-register` (ticket 7.8): the second named file `register-drift-probe-task.ps1` counts the same way: `-List` names it after `live-run`, the run has `PASS register-drift-probe-task [5.1]` and
+        `[7]`; a file with no `[switch]$SelfTest` is a `FAIL register-drift-probe-task: ...` line and exit 1, with the run and with `-List` (the negative case); it is one of the names on the real tools/.
         `selftest-runner-node-test-pass|fail|list` (DW-368, ticket 13.12): the `*.test.mjs` files of the folder (no subfolder) run once as
         `node --test`: a green file is a `PASS node --test` row and exit 0, a red one a `FAIL node --test` row and exit 1, the summary line
         has ` + node --test (<n> files)`, and `-List` lists only the checks.
@@ -1748,6 +1750,25 @@ try {
     $liveBadRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $liveBadDir)
     $liveFailLine = '(?m)^FAIL live-run: tools/live-run\.ps1 has no \[switch\]\$SelfTest parameter'
     Report -Name 'selftest-runner-named-live-run-no-switch' -Ok ($liveBadListed.Code -eq 1 -and ($liveBadListed.Lines -join "`n") -match $liveFailLine -and ($liveBadListed.Lines -join "`n") -match 'SELFTESTS FAIL' -and $liveBadRun.Code -eq 1 -and ($liveBadRun.Lines -join "`n") -match $liveFailLine -and ($liveBadRun.Lines -join "`n") -match 'SELFTESTS FAIL') -Detail "list exit $($liveBadListed.Code) [$($liveBadListed.Lines -join ' | ')], run exit $($liveBadRun.Code) [$($liveBadRun.Lines -join ' | ')]"
+    # Ticket 7.8: tools/register-drift-probe-task.ps1 is the second file that the runner takes by its name, after live-run. With a [switch]$SelfTest it is listed and runs in both editions; without it, it is a FAIL line and exit 1,
+    # with the run and with -List, and the line of live-run does not change.
+    $registerDir = Join-Path $runnerTemp 'register'
+    $registerBadDir = Join-Path $runnerTemp 'register-bad'
+    foreach ($dir in @($registerDir, $registerBadDir)) {
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        [System.IO.File]::WriteAllText((Join-Path $dir 'check-a.ps1'), $fixtureFiles['check-a.ps1'])
+        [System.IO.File]::WriteAllText((Join-Path $dir 'live-run.ps1'), $pass)
+    }
+    [System.IO.File]::WriteAllText((Join-Path $registerDir 'register-drift-probe-task.ps1'), $pass)
+    [System.IO.File]::WriteAllText((Join-Path $registerBadDir 'register-drift-probe-task.ps1'), "param([string]`$X)`nexit 0")
+    $registerListed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $registerDir, '-List')
+    $registerRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $registerDir)
+    $registerRunText = $registerRun.Lines -join "`n"
+    Report -Name 'selftest-runner-named-register' -Ok ($registerListed.Code -eq 0 -and ($registerListed.Lines -join ',') -ceq 'check-a,live-run,register-drift-probe-task' -and $registerRun.Code -eq 0 -and $registerRunText -match '(?m)^PASS register-drift-probe-task \[5\.1\]' -and $registerRunText -match '(?m)^PASS register-drift-probe-task \[7\]' -and $registerRunText -match 'SELFTESTS PASS: 3 checks x 2 editions') -Detail "list exit $($registerListed.Code) [$($registerListed.Lines -join ',')], run exit $($registerRun.Code), output [$($registerRun.Lines -join ' | ')]"
+    $registerBadListed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $registerBadDir, '-List')
+    $registerBadRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $registerBadDir)
+    $registerFailLine = '(?m)^FAIL register-drift-probe-task: tools/register-drift-probe-task\.ps1 has no \[switch\]\$SelfTest parameter'
+    Report -Name 'selftest-runner-named-register-no-switch' -Ok ($registerBadListed.Code -eq 1 -and ($registerBadListed.Lines -join "`n") -match $registerFailLine -and ($registerBadListed.Lines -join "`n") -match 'SELFTESTS FAIL' -and ($registerBadListed.Lines -join "`n") -notmatch '(?m)^FAIL live-run' -and $registerBadRun.Code -eq 1 -and ($registerBadRun.Lines -join "`n") -match $registerFailLine -and ($registerBadRun.Lines -join "`n") -match 'SELFTESTS FAIL') -Detail "list exit $($registerBadListed.Code) [$($registerBadListed.Lines -join ' | ')], run exit $($registerBadRun.Code) [$($registerBadRun.Lines -join ' | ')]"
     $empty = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $none)
     Report -Name 'selftest-runner-empty-folder' -Ok ($empty.Code -eq 1 -and ($empty.Lines -join "`n") -match 'SELFTESTS FAIL: no check') -Detail "exit $($empty.Code), output [$($empty.Lines -join ' | ')]"
     # A self-test that hangs: the run past -TimeoutMinutes is a FAIL, the tree of the hung child is stopped, and a process of the test that is not under the runner stays alive.
@@ -1797,7 +1818,7 @@ try {
     $noNodeText = $noNode.Lines -join "`n"
     Report -Name 'selftest-runner-node-test-no-node' -Ok ($noNode.Code -eq 1 -and $noNodeText -match '(?m)^FAIL node --test ' -and $noNodeText -match 'node\.exe not found' -and $noNodeText -match '(?m)^PASS check-a \[7\]') -Detail "exit $($noNode.Code), output [$($noNode.Lines -join ' | ')]"
     $real = Invoke-SelfTestRunner -Arguments @('-List')
-    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return', 'check-netflix-screens', 'live-run')
+    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return', 'check-netflix-screens', 'live-run', 'register-drift-probe-task')
     $mustNot = @('check-dpad-verdict', 'pause-measure', 'check-checks-module', 'check-run-entries')
     $missing = @($mustList | Where-Object { $real.Lines -cnotcontains $_ })
     $extra = @($mustNot | Where-Object { $real.Lines -ccontains $_ })

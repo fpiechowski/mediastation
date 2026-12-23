@@ -1,15 +1,16 @@
 <#
 .SYNOPSIS
-    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one (and of tools/live-run.ps1, ticket 6.6), in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
+    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one (and of tools/live-run.ps1, ticket 6.6, and of tools/register-drift-probe-task.ps1, ticket 7.8), in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
     The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-lead-core.toml).
 
 .DESCRIPTION
     Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter
     named `SelfTest` of type `[switch]` (the AST of the file, not its text). A comment that names -SelfTest, `[switch]$SelfTestOnly`, a file that is
     not `check-*` and a file in a subfolder do not count. `tools/check-checks-module.ps1` has no such parameter (it is a self-test by itself) and
-    is a merge check of its own. One file that is not `check-*` counts, by its name: tools/live-run.ps1 (ticket 6.6, AD-21), with the same rule of the param block;
-    it runs after the checks and its row has the name `live-run`. When that file exists and has no `[switch]$SelfTest` parameter, the runner prints
-    `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter` and ends with 1, also with -List (a live run that no gate tests is a failure, not a skip).
+    is a merge check of its own. Two files that are not `check-*` count, by their names: tools/live-run.ps1 (ticket 6.6, AD-21) and tools/register-drift-probe-task.ps1 (ticket 7.8, AD-23),
+    each with the same rule of the param block; they run after the checks, in this order, and their rows have the names `live-run` and `register-drift-probe-task`. When such a file exists and has
+    no `[switch]$SelfTest` parameter, the runner prints `FAIL <name>: tools/<name>.ps1 has no [switch]$SelfTest parameter` (for example `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`)
+    and ends with 1, also with -List (a script that no gate tests is a failure, not a skip). A new tools/*.ps1 that has a `-SelfTest` and is not `check-*` is added to the list `$script:NamedSelfTestFiles`.
 
     Each check runs in each edition as `<host> -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <check> -SelfTest`, one after another (some
     self-tests use files of fixed names), each child with a time limit (-TimeoutMinutes): past it the runner stops the process tree of its own
@@ -73,25 +74,33 @@ function Test-HasSelfTestSwitch {
     return $false
 }
 
+# The files that are not `check-*` and count by their names, in this order, after the checks: live-run (ticket 6.6) and register-drift-probe-task (ticket 7.8).
+$script:NamedSelfTestFiles = @('live-run', 'register-drift-probe-task')
+
 function Get-SelfTestChecks {
-    # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order; then, by its name,
-    # live-run.ps1 of the folder (ticket 6.6) when it has the same parameter.
+    # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order; then, by their names,
+    # the files of $script:NamedSelfTestFiles that exist in the folder and have the same parameter.
     param([string]$Folder)
     $found = New-Object System.Collections.Generic.List[object]
     foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter 'check-*.ps1' -File | Sort-Object Name)) {
         if (Test-HasSelfTestSwitch -Path $file.FullName) { $found.Add($file) }
     }
-    $liveRun = Join-Path $Folder 'live-run.ps1'
-    if ((Test-Path -LiteralPath $liveRun -PathType Leaf) -and (Test-HasSelfTestSwitch -Path $liveRun)) { $found.Add((Get-Item -LiteralPath $liveRun)) }
+    foreach ($named in $script:NamedSelfTestFiles) {
+        $path = Join-Path $Folder ($named + '.ps1')
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and (Test-HasSelfTestSwitch -Path $path)) { $found.Add((Get-Item -LiteralPath $path)) }
+    }
     return $found.ToArray()
 }
 
 function Get-SelfTestProblems {
-    # The named file live-run.ps1 (ticket 6.6) that exists and has no [switch]$SelfTest parameter: one FAIL line. No file: no problem.
+    # Each named file of $script:NamedSelfTestFiles (tickets 6.6 and 7.8) that exists and has no [switch]$SelfTest parameter: one FAIL line `FAIL <name>: tools/<name>.ps1 has no [switch]$SelfTest parameter`. No file: no problem.
     param([string]$Folder)
-    $liveRun = Join-Path $Folder 'live-run.ps1'
-    if ((Test-Path -LiteralPath $liveRun -PathType Leaf) -and -not (Test-HasSelfTestSwitch -Path $liveRun)) { return @('FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter') }
-    return @()
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($named in $script:NamedSelfTestFiles) {
+        $path = Join-Path $Folder ($named + '.ps1')
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and -not (Test-HasSelfTestSwitch -Path $path)) { $problems.Add(('FAIL {0}: tools/{0}.ps1 has no [switch]$SelfTest parameter' -f $named)) }
+    }
+    return $problems.ToArray()
 }
 
 function Stop-OwnTree {
