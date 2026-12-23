@@ -1,6 +1,7 @@
 ---
 epic: epic-luki-mapy
 date: 2026-12-12
+updated: 2026-12-23
 verdict: accepted-with-open-items
 criteria: declared
 headless: true
@@ -10,11 +11,58 @@ headless: true
 
 Bieg: `bmad-retrospective -H`, maszyna ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-12. Worktree `timely-spring`, gałąź `doc/epic-luki-mapy-retro`, baza `master` `3ab0ed60`. Żywe checki są wyłączone. Retro czyta pliki, git, logi bramek, handoffy i metryki. Retro nie uruchamia aplikacji, Edge, żadnego `tools/check-*`, żadnej bramki i niczego na koncie Netflix.
 
+## Aktualizacja 2026-12-23: remediacja R1 i R2
+
+Bieg: `bmad-retrospective -H` jako aktualizacja, maszyna ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-23. Worktree `drifting-frost`, gałąź `doc/initiative-headless-tests-retro-epic-luki-mapy`, baza `master` `6d15f3db`. Powód: `phase.py --batch-acceptance` dawał fazę 3 („tickets changed after the retrospective”: retro `05629d5`, tickety `0384cdf` = 5.10 `done`). Aktualizacja czyta tickety, plany, merge'e, diffy i kod na `master`. Nie uruchamia testów, bramki, aplikacji ani żywego checku.
+
+Remediacja R1 i R2 jest zrobiona jako tickety 5.9 i 5.10. Oba są `done`. Werdykt maszyny zostaje **accepted-with-open-items**. Plan odbioru `epic-luki-mapy-alder-acceptance.md` (merge `9e278bbf`) jest bez zmian.
+
+| Ticket | Merge | Baza planu | Zmiana (bez `_bmad-output/`) | Bramka | Koszt |
+|---|---|---|---|---|---|
+| 5.9 R1: M3 i `install#6` sprawdzają produkt | `228f54f1` | `7afac182` | `SuperviseMode.cs` (+2 −1, tylko `private` → `internal`), `SupervisorKillTests.cs`, `SupervisorStandIn.cs`, `MoonlightHostTests.cs`, mapa (2 `reason`); +243 −49 | `-Ref 5.9` na `683e12d9`: `GATE PASS`, 1197 s, `DOTNET passed=6408 failed=0`, `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS` | 6,44 USD |
+| 5.10 R2: `InstallScriptTests` bez prawdziwych danych i zadań | `0979bb8b` | `b6d169c7` (zawiera merge 5.9) | `InstallScriptTests.cs`, mapa (6 `reason`); +185 −30 | bramka 1 przerwana z sesją; bramka 2 `GATE FAIL` (2 czerwone spoza ticketu, DW-489); bramka 3 na `315f5edc`: `GATE PASS`, 1200 s, `DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS` | 7,57 USD |
+
+Źródła: plan 5.9 (`## Verification`, „Record dev”, `## Auto Run Result`); plan 5.10 (`## Verification`, „Dev record”, `## Auto Run Result`); `git diff --stat <merge>^1 <merge>`; `build-metrics.jsonl` (wiersze 5.9 i 5.10).
+
+### Pozycje R1 i R2 wobec dowodów
+
+| Część | Dowód (kod na `master` `6d15f3db`, plany) | Wynik |
+|---|---|---|
+| R1 (a) M3 przez prawdziwą ścieżkę `CompositionRoot` | Reguła źródłowa `AssertCompositionRootLogsHostEnabledFromTheConfiguredExe` w teście M3 (`MoonlightHostTests.cs:733`, `:782`). Mutacja M1 (`null` zamiast `config.Settings.MoonlightExe`) daje czerwień z komunikatem, który nazywa plik i wywołanie (plan 5.9, „Mutacja M1”). Decyzja `(auto)`: reguła źródłowa zamiast szwu, bo `CompositionRoot.cs` nie kompiluje się w projekcie testów (plan 5.9, Design Notes). | zrobione (druga z dwóch dróg R1) |
+| R1 (b) launcher produktu zamiast kopii | `SuperviseMode.cs:80` `internal sealed class ProcessChildLauncher`; `SupervisorStandIn.cs:60` `new SuperviseMode.ProcessChildLauncher(supervisorPid)`; kopia usunięta. Mutacja M2 (job object z kill-on-close w launcherze produktu) daje czerwień „The child of the killed supervisor ended” (plan 5.9, „Mutacja M2”). | zrobione |
+| R1 (c) odczyty przez całe okno ciszy | `SupervisorKillTests.cs:28` `SampleInterval` 250 ms, odczyty przez całe `QuietWindow`, `samples >= 2`. Mutacja M3 (proces od 1 s do 2 s okna) daje czerwień na zbiorze procesów. | zrobione |
+| R1 (d) sprzątanie i tożsamość pid | `EndAllAsync` (`:156`) idzie dalej po `Win32Exception` i `FailException`; `OpenOwnProcess` (`:182`) sprawdza obraz i czas startu; `bodyPassed` (`:127`): błąd sprzątania nie zastępuje błędu ciała; dwa nowe testy (`:210`, `:246`). | zrobione |
+| R1 (e) `reason` obu pozycji | Nowe `reason` `check-install#6` i `check-moonlight-host#M3`; przegląd poprawił dwa przesadzone zdania (`70d16630`). `tests` i `status` bez zmian. | zrobione |
+| R2 migawka prawdziwych korzeni | `InstallScriptTests.cs:216` `SnapshotTree`, `:262` `RealRoots` (`%LOCALAPPDATA%\MediaStation` i `%LOCALAPPDATA%\Programs\MediaStation`), porównanie po każdym biegu (`:370`). Stały test `The_tree_snapshot_sees_added_removed_and_changed_entries` (`:161`). Mutacje M1 i M1b (zapis do obu prawdziwych korzeni) dają czerwień z listą zmian (plan 5.10, „M1”, „M1b”). | zrobione |
+| R2 zaślepki poleceń zadania | Sterownik zastępuje każde inne polecenie modułu `ScheduledTasks`, `schtasks` i `schtasks.exe` zaślepką z `[Environment]::Exit(99)` (`:40`, `:52-57`). Stały `[Theory]` `A_task_command_outside_the_five_stubs_stops_the_install_with_the_guard_code` (8 wierszy, `:140-146`) zamiast jednorazowej mutacji z verify R2, decyzja `(auto)` planu 5.10. Mutacja M3 (sterownik bez zaślepek) daje 8 czerwonych wierszy; lista zadań przed i po równa. | zrobione |
+
+R1 ma jedną resztkę: test `install#6` woła launcher produktu przez stand-in, ale nic nie przypina jego użycia w `SuperviseMode.Start` (DW-488, medium, odroczone w planie 5.9). Ta luka była przed R1; R1 jej nie obiecywał. Reguła M3 przypina tekst wywołania, nie przepływ (ryzyko resztkowe planu 5.9). Pełna bramka 5.9 nie biegła po patchach przeglądu (`70d16630`: puste linie i tekst `reason`), ale bramka 3 ticketu 5.10 biegła na drzewie, które zawiera merge 5.9 (`git merge-base --is-ancestor 228f54f1 b6d169c7`: 0), i przeszła.
+
+### Nowe ustalenia z 5.9 i 5.10
+
+| # | Ustalenie | Źródło | Dyspozycja |
+|---|---|---|---|
+| A9 | **DW-485 pokazał się w bramce.** Bramka 2 ticketu 5.10 miała czerwony `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (2,3 s) i `check-checks-module [7]` `fetch-interceptor-live-body-file-answers`. Oba zielone osobno i w bramce 3. To kształt z D4 i A4: granica `watch.Elapsed < 2 s` w `TestWaitTests` mierzy czas ściany. Ryzyko z D4 („utajone”) jest teraz widoczne. | plan 5.10, „Bramka 2”; DW-489; DW-494 | defer: DW-485, DW-489, DW-494 (backlog) |
+| A10 | **Strażnik 5.10 da czerwień, gdy aplikacja tego samego użytkownika pisze logi.** Migawka porównuje całe drzewo `%LOCALAPPDATA%\MediaStation`, bez wyjątku dla `logs\` i `webview2\` (decyzja `(auto)` planu 5.10). Na UM760 z działającym kioskiem testy `InstallScriptTests` w bramce będą czerwone z nazwanym wpisem. Na ALDER drzewo nie zmieniło się od 2026-10-24. | plan 5.10, Design Notes (decyzja 2), `## Auto Run Result` „Ryzyka” | accept (czerwień z nazwą lepsza niż cichy wyciek); uwaga do U1 |
+| A11 | **Ponowne biegi bramki 5.10.** Bramka 1 przerwana z sesją, bramka 2 czerwona spoza ticketu, bramka 3 zielona. Dev 5.10 trwał 266,9 min wall (224,9 min aktywnie). Ticket zapisał niestabilność jako DW-489 (`b3a63301`, numer `93305496`), więc reguła X3 (wpis DW, potem jeden ponowny bieg) zadziałała. | plan 5.10, „Bramka 1–3”; `build-metrics.jsonl` 5.10 | accept |
+
+### Inne pozycje retro po 2026-12-12
+
+| Pozycja | Stan | Dowód |
+|---|---|---|
+| E1, E2 | zrobione | `epic-luki-mapy.md:49` (1211 s to bramka 5.7; brak bazy bez `__COMPAT_LAYER`), `:50` (wyjątek `src/` w 5.6) |
+| E3, E4 | zrobione | `epic-luki-mapy.md:51`; `05629d5d` (5.9, 5.10, DW-484 do DW-487) |
+| W1, W3 | zrobione | `30bd456f`, merge `36a06525` (AD-18; AD-20: 1200 s bez `__COMPAT_LAYER`, bramka 3 ticketu 5.10) |
+| W2 | zrobione | `tools/coverage-map.schema.md:27` ma zdanie o części żywej przy `covered` |
+| Dwa ADR | zapisane przez Winstona | `30bd456f`: `tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md`, `tests/MediaStation.App.Tests/adr-supervisor-stand-in-startup-hook.md` |
+| X1–X5, X7 | zrobione | `f025dd70`, merge `eeb2a61d`; np. `ticket-builds.md:27` (odczyt `five_hour` przed startem), `:93` (jedna reguła czerwieni spoza ticketu), `build_metrics.py:60`, `sessions.md:44` |
+| X6 | nieaktualne | `_bmad/custom/fp-lead-core.toml` nie ma już tekstu „about 16 min” (późniejsze zmiany, np. `eb7fd69a`) |
+
 ## Epic summary
 
-Epika: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/` (MED-21), 8 wpisów w `tickets/tickets.toml`.
+Epika: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/` (MED-21), 8 wpisów w `tickets/tickets.toml` w dniu retro; od remediacji 10 (5.9 MED-134, 5.10 MED-135).
 
-`tickets.py status <folder>`: 8 wpisów, 8 `done` (`status`, `state` i `tracker_status`). `pending_tickets` jest puste. Żaden ticket nie stoi na `built`.
+`tickets.py status <folder>` (2026-12-23): 10 wpisów, 10 `done` (`status`, `state` i `tracker_status`). `pending_tickets` jest puste. Żaden ticket nie stoi na `built`. Tabela niżej opisuje 5.1–5.8; 5.9 i 5.10 są w sekcji „Aktualizacja 2026-12-23”.
 
 Kolejność budowy (Notes, decyzja 2026-12-11): 5.2 i 5.5 obok siebie, potem 5.1, 5.3, 5.4, 5.6, 5.7, 5.8.
 
@@ -60,11 +108,11 @@ Dyspozycje: **fix now** (pozycja akcji), **defer** (wpis DW, właściciel), **ac
 
 | # | Ustalenie | Źródło | Granica | Dyspozycja |
 |---|---|---|---|---|
-| D1 | **Pozycja M3 mówi więcej, niż test sprawdza.** Test woła `MoonlightCli.HostEnabledFields` wprost. Żaden test nie uruchamia `CreateMoonlightHost`. `reason` w mapie mówi „the function the composition root uses”. Gdy `CompositionRoot.cs:684` poda `null` zamiast `config.Settings.MoonlightExe`, testy zostają zielone. Plan 5.6 nazywa to ryzykiem resztkowym (plan 5.6:220). Przegląd dev odrzucił to jako dozwolone przez ticket (plan 5.6:122, :136, :141). | `MoonlightHostTests.cs:742-749`; `CompositionRoot.cs:684`; mapa `check-moonlight-host#M3` | 5.6 ↔ mapa | fix now: R1 |
-| D2 | **Test `install#6` sprawdza kopię, nie produkt.** `SupervisorStandIn.cs:95-103` kopiuje ciało prywatnego `SuperviseMode.ProcessChildLauncher` (`SuperviseMode.cs:79-87`). Gdy produkt zmieni start dziecka (np. job object z kill-on-close), dziecko zginie z nadzorcą, a test zostanie zielony. Martwy nadzorca nie może nic uruchomić, więc „nic nowego nie startuje” sprawdza głównie system. `reason` mówi „no other process … for 5 s”, a test robi jeden odczyt po `Task.Delay(QuietWindow)` (`SupervisorKillTests.cs:69-73`). | przegląd F2; adversarial 4, 5; verification-gap 2 | 5.6 ↔ produkt i mapa | fix now: R1 |
-| D3 | **Strażnik prawdziwego korzenia danych w `InstallScriptTests` nic nie widzi na maszynie z instalacją.** `SnapshotRealDataRoot` zapisuje tylko, czy folder istnieje (`InstallScriptTests.cs:209-222`). Na ALDER i UM760 foldery `%LOCALAPPDATA%\MediaStation\{config,data,profiles,logs}` już są. Wyciek `LOCALAPPDATA` do prawdziwych danych przejdzie test. Domyślny korzeń instalacji `%LOCALAPPDATA%\Programs\MediaStation` nie jest sprawdzany. Zaślepki obejmują tylko pięć poleceń zadania; nowe `Unregister-/Start-ScheduledTask` albo `schtasks.exe` w `install.ps1` dotknęłyby prawdziwego Task Scheduler z testu jednostkowego. | przegląd F3; adversarial 12, 13; edge-case 3 | 5.5 | fix now: R2 |
+| D1 | **Pozycja M3 mówi więcej, niż test sprawdza.** Test woła `MoonlightCli.HostEnabledFields` wprost. Żaden test nie uruchamia `CreateMoonlightHost`. `reason` w mapie mówi „the function the composition root uses”. Gdy `CompositionRoot.cs:684` poda `null` zamiast `config.Settings.MoonlightExe`, testy zostają zielone. Plan 5.6 nazywa to ryzykiem resztkowym (plan 5.6:220). Przegląd dev odrzucił to jako dozwolone przez ticket (plan 5.6:122, :136, :141). | `MoonlightHostTests.cs:742-749`; `CompositionRoot.cs:684`; mapa `check-moonlight-host#M3` | 5.6 ↔ mapa | fix now: R1 — zrobione w 5.9 (`228f54f1`) |
+| D2 | **Test `install#6` sprawdza kopię, nie produkt.** `SupervisorStandIn.cs:95-103` kopiuje ciało prywatnego `SuperviseMode.ProcessChildLauncher` (`SuperviseMode.cs:79-87`). Gdy produkt zmieni start dziecka (np. job object z kill-on-close), dziecko zginie z nadzorcą, a test zostanie zielony. Martwy nadzorca nie może nic uruchomić, więc „nic nowego nie startuje” sprawdza głównie system. `reason` mówi „no other process … for 5 s”, a test robi jeden odczyt po `Task.Delay(QuietWindow)` (`SupervisorKillTests.cs:69-73`). | przegląd F2; adversarial 4, 5; verification-gap 2 | 5.6 ↔ produkt i mapa | fix now: R1 — zrobione w 5.9; resztka `SuperviseMode.Start`: DW-488 |
+| D3 | **Strażnik prawdziwego korzenia danych w `InstallScriptTests` nic nie widzi na maszynie z instalacją.** `SnapshotRealDataRoot` zapisuje tylko, czy folder istnieje (`InstallScriptTests.cs:209-222`). Na ALDER i UM760 foldery `%LOCALAPPDATA%\MediaStation\{config,data,profiles,logs}` już są. Wyciek `LOCALAPPDATA` do prawdziwych danych przejdzie test. Domyślny korzeń instalacji `%LOCALAPPDATA%\Programs\MediaStation` nie jest sprawdzany. Zaślepki obejmują tylko pięć poleceń zadania; nowe `Unregister-/Start-ScheduledTask` albo `schtasks.exe` w `install.ps1` dotknęłyby prawdziwego Task Scheduler z testu jednostkowego. | przegląd F3; adversarial 12, 13; edge-case 3 | 5.5 | fix now: R2 — zrobione w 5.10 (`0979bb8b`) |
 | D4 | **Sztuczny zegar bez bariery.** `TestWait.AdvanceUntil` i `AdvanceUntilAsync` (`TestWait.cs:60-73`, `:102-115`) przesuwają zegar o `FakeStep` (100 ms) co 2–5 ms, także gdy host nie zarejestrował następnego terminu. Dokumentacja (`TestWait.cs:11-12`, `:57-58`) mówi „the speed of the machine cannot fail it”. Przy limicie 60 s to ok. 600 kroków, czyli kilka sekund czasu ściany: pod obciążeniem host może nie zdążyć. Bariera `HasTimerDueAt` jest w `BrowserHostTests.Cdp.cs:341-344` i `.Restart.cs:362-365`, ale nie w pomocniku. `HasTimerDueAt` nie usuwa starych terminów (`BrowserHostTests.Support.cs:22-31`). Brak testu, że strażnik czeka pełne `HangGuard`. Pięć biegów 5.2 pod 40 procesami CPU było zielonych (plan 5.2:137-143), więc ryzyko jest utajone. | przegląd F1, F13; adversarial 1, 2, 11; verification-gap 3 | 5.2 ↔ jego użytkownicy | defer: DW-485 (low) |
-| D5 | **Sprzątanie w `SupervisorKillTests`.** `EndAsync` łapie tylko `InvalidOperationException` (`:141-146`): `Win32Exception` z `Kill` albo `FailException` z `TestWait` w `finally` zastąpi prawdziwy błąd i przerwie pętlę sprzątania. `GetProcessById(pid)` z logu nie sprawdza obrazu ani czasu startu (ponowne użycie pid). Dzieci i `ping -n 600` żyją do 10 min po awarii hosta testów i mogą blokować pliki wyjścia (MSB3027). | przegląd F5, F16; edge-case 1, 2 | 5.6 ↔ 5.2, 5.4 | defer: DW-487; część w R1 |
+| D5 | **Sprzątanie w `SupervisorKillTests`.** `EndAsync` łapie tylko `InvalidOperationException` (`:141-146`): `Win32Exception` z `Kill` albo `FailException` z `TestWait` w `finally` zastąpi prawdziwy błąd i przerwie pętlę sprzątania. `GetProcessById(pid)` z logu nie sprawdza obrazu ani czasu startu (ponowne użycie pid). Dzieci i `ping -n 600` żyją do 10 min po awarii hosta testów i mogą blokować pliki wyjścia (MSB3027). | przegląd F5, F16; edge-case 1, 2 | 5.6 ↔ 5.2, 5.4 | defer: DW-487; część w R1 (sprzątanie i tożsamość pid zrobione w 5.9) |
 | D6 | **Krawędzie lintu 5.7 w `check-checks-module.ps1`.** `Invoke-NoExeChild` (`:2445-2467`) uruchamia `check-browserhost-action.ps1` i `-reload.ps1` bez `-SelfTest` i bez limitu czasu; bezpieczeństwo zależy od kolejności linii w checku (`check-browserhost-action.ps1:321` przed `:328`). `@(Get-StepsLiteral …)` daje 1 dla `$null` (`:2475`), więc strażnik „brak `$Steps`” nie działa. `Get-CommandArgText` (`:2432`) nie czyta `-Id:'3'`. `Get-AudioTilesWiringProblems` ma stałe liczby i wzorce tekstu (`:2589`). Self-test kroku 6 `check-release-package.ps1:446-453` ma ukryty limit 5 s ściany i nie przypina marginesu `-5` (`:200`). | przegląd F10, F11, F12, F14; adversarial 3, 8, 17 | 5.7 ↔ reguła `live_checks` | defer: DW-486 (low) |
 | D7 | **Drobne krawędzie testów.** `LoopbackCdpServer.cs:107` (`Split(' ', 3)[1]`) i `SupervisorKillTests.cs:193` (`GetProperty("msg")`) rzucają wyjątki poza filtrem `catch`; `DisposeAsync` zastępuje wtedy wynik testu. `BrowserProcessLauncherTests.cs:52` startuje `cmd.exe` przez `ProcessBrowserLauncher` bez `CreateNoWindow`, a test nie ma cechy `Desktop` (okno konsoli możliwe, gdy host testów nie ma konsoli). Świadek tabeli TCP (`LoopbackCdpServerTests.cs:51-54`) czeka do 30 s na zniknięcie wiersza; krótki `TcpTimedWaitDelay` mógłby przepuścić łagodne zamknięcie. Drugi równoległy bieg testów z tego samego folderu wyjścia psuje zbiór procesów w `SupervisorKillTests.cs:37`. | przegląd F9, F15; adversarial 9, 15; edge-case 6, 7, 8 | 5.1, 5.4, 5.6 | defer: DW-487 (low) |
 
@@ -120,12 +168,12 @@ Wszystkie pozycje to propozycje. Retro nic nie stosuje. Nowe tickety dopisuje So
 
 ### (a) Remediacja: nowe tickety tej epiki (proponowane)
 
-Sofia (`bmad-agent-po`) dopisuje je jako 5.9 i 5.10, `hitl = false`, `after` 5.8. Żaden nie wymaga żywego biegu, Edge ani konta. Oba poprawiają wierność pozycji `covered`, którą ta epika zapisała.
+Stan 2026-12-23: oba zrobione (5.9 merge `228f54f1`, 5.10 merge `0979bb8b`; dowody w sekcji „Aktualizacja 2026-12-23”). Sofia (`bmad-agent-po`) dopisuje je jako 5.9 i 5.10, `hitl = false`, `after` 5.8. Żaden nie wymaga żywego biegu, Edge ani konta. Oba poprawiają wierność pozycji `covered`, którą ta epika zapisała.
 
 | # | Ticket | Zakres i verify | Źródło |
 |---|---|---|---|
-| **R1** | **Pozycje M3 i `install#6` sprawdzają produkt, nie kopię** | (a) Test wpisu `moonlightHostEnabled` przez prawdziwą ścieżkę `CompositionRoot` (szew `internal`, który bierze `LoadedConfig` i `log`) albo reguła źródłowa, że `CompositionRoot` loguje ten wpis tylko przez `HostEnabledFields` z `config.Settings.MoonlightExe`. (b) `SuperviseMode.ProcessChildLauncher` jako `internal`; `SupervisorStandIn` go używa zamiast kopii. (c) Odczyt procesów przez całe okno ciszy (np. co 250 ms), nie raz po nim. (d) `EndAsync` łapie też `Win32Exception` i `FailException`; `GetProcessById` sprawdza obraz i czas startu. (e) `reason` obu pozycji mapy mówi dokładnie, co test sprawdza. Verify: mutacja `null` zamiast `config.Settings.MoonlightExe` w `CompositionRoot.cs:684` daje czerwień; mutacja launchera produktu (dziecko kończy się z nadzorcą) daje czerwień; bramka `GATE PASS`, `MAP … gap=0`. | D1, D2, D5 |
-| **R2** | **`InstallScriptTests` nie może dotknąć prawdziwych danych ani zadań** | Migawka prawdziwego `%LOCALAPPDATA%\MediaStation` i `%LOCALAPPDATA%\Programs\MediaStation`: lista plików i czasy zapisu, porównane po biegu. Sterownik definiuje zaślepki rzucające dla każdego polecenia modułu `ScheduledTasks` i funkcję `schtasks`; pozwala tylko na pięć zapisanych. Verify: mutacja wycieku `LOCALAPPDATA` (dziecko pisze do prawdziwego korzenia) daje czerwień; mutacja z `Start-ScheduledTask` w kopii `install.ps1` daje kod 99 strażnika; bramka `GATE PASS`. | D3 |
+| **R1** | **Pozycje M3 i `install#6` sprawdzają produkt, nie kopię** — zrobione (5.9) | (a) Test wpisu `moonlightHostEnabled` przez prawdziwą ścieżkę `CompositionRoot` (szew `internal`, który bierze `LoadedConfig` i `log`) albo reguła źródłowa, że `CompositionRoot` loguje ten wpis tylko przez `HostEnabledFields` z `config.Settings.MoonlightExe`. (b) `SuperviseMode.ProcessChildLauncher` jako `internal`; `SupervisorStandIn` go używa zamiast kopii. (c) Odczyt procesów przez całe okno ciszy (np. co 250 ms), nie raz po nim. (d) `EndAsync` łapie też `Win32Exception` i `FailException`; `GetProcessById` sprawdza obraz i czas startu. (e) `reason` obu pozycji mapy mówi dokładnie, co test sprawdza. Verify: mutacja `null` zamiast `config.Settings.MoonlightExe` w `CompositionRoot.cs:684` daje czerwień; mutacja launchera produktu (dziecko kończy się z nadzorcą) daje czerwień; bramka `GATE PASS`, `MAP … gap=0`. | D1, D2, D5 |
+| **R2** | **`InstallScriptTests` nie może dotknąć prawdziwych danych ani zadań** — zrobione (5.10) | Migawka prawdziwego `%LOCALAPPDATA%\MediaStation` i `%LOCALAPPDATA%\Programs\MediaStation`: lista plików i czasy zapisu, porównane po biegu. Sterownik definiuje zaślepki rzucające dla każdego polecenia modułu `ScheduledTasks` i funkcję `schtasks`; pozwala tylko na pięć zapisanych. Verify: mutacja wycieku `LOCALAPPDATA` (dziecko pisze do prawdziwego korzenia) daje czerwień; mutacja z `Start-ScheduledTask` w kopii `install.ps1` daje kod 99 strażnika; bramka `GATE PASS`. | D3 |
 
 Jeśli Epic Lead nie chce remediacji przed odbiorem, R1 i R2 idą jako wpisy DW (medium, właściciel `backlog`), a U2 zostaje w odbiorze.
 
@@ -153,7 +201,7 @@ Numery nadane 2026-12-12 (Sofia, remediacja): DW-484 (dawniej `DW-NEW-retro-luki
 
 Epika dodaje testy bez pulpitu. Odbiór jest krótki. Plan odbioru pisze Initiative Lead (`fp-acceptance`). Żaden punkt nie wymaga konta Netflix ani foregroundu.
 
-1. **U1: bramka na UM760.** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref um760-luki`. Oczekiwane: `GATE PASS`; `DOTNET passed=6406 failed=0` (lub więcej); `MAP covered=33 live-only=252 gap=0`; `MAPTEST PASS`. Zapisać czas wobec 1208 s z ALDER. W czasie biegu nie pokazuje się żadne okno, także okno konsoli (D7).
+1. **U1: bramka na UM760.** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref um760-luki`. Oczekiwane: `GATE PASS`; `DOTNET passed=6406 failed=0` (lub więcej); `MAP covered=33 live-only=252 gap=0`; `MAPTEST PASS`. Zapisać czas wobec 1208 s z ALDER. W czasie biegu nie pokazuje się żadne okno, także okno konsoli (D7). Od 5.10: działająca aplikacja MediaStation tego samego użytkownika daje czerwień `InstallScriptTests` z nazwanym wpisem (A10).
 2. **U2: po bramce nic nie zostaje.** W Menedżerze zadań nie ma `MediaStation.App.Tests.exe` ani `PING.EXE` z testów. W Harmonogramie zadań nie ma nowego zadania `MediaStation-*` z czasu bramki. Pliki w `%LOCALAPPDATA%\MediaStation` mają czasy zapisu sprzed bramki (D3, D5).
 3. **U3: CI na runnerze GitHub.** Bieg `ci.yml` zielony. Czerwony `check-run-entries [7]` na `Start-Process` to DW-483, nie regresja.
 4. **U4: decyzje `(auto)` do ewentualnego cofnięcia:**
@@ -204,22 +252,23 @@ Inne decyzje nie dostają ADR: `covered` z częścią żywą w `reason` zapisuje
 
 **accepted-with-open-items** (werdykt maszyny; kryteria zadeklarowane w pliku epiki, Done when 1–3; brak decyzji człowieka).
 
-- `pending_tickets` jest puste: 8 z 8 `done`.
+- `pending_tickets` jest puste: 10 z 10 `done` (stan 2026-12-23, z remediacją 5.9 i 5.10).
 - Done when 1: spełniony. Mapa ma `gap=0`; 15 pozycji z właścicielem `epic-luki-mapy` ma test bez pulpitu (porównanie `dd45020c` z `3ab0ed60`; 14 nazw testów istnieje w kodzie).
 - Done when 2: spełniony. 46 testów epiki jest w inwentarzu bramki jako wykonane i zaliczone (`EPICTESTS total=46 failed=0`); `ci.yml` uruchamia tę samą bramkę (`-Ref ci`, 12 `CiWorkflowTests` PASS); `MAPTEST PASS` (plan 5.8:114-135).
 - Done when 3: spełniony bez nowej pozycji `live-only`. Każdy nowy `reason` przy `covered` cytuje AD-18. To decyzja 2026-12-11 `(auto)` (A5); użytkownik może ją cofnąć (U4).
-- Bramka końcowa `GATE PASS`, 1208 s, poniżej progu 1477 s.
-- Żaden finding nie blokuje kryteriów. D1–D3 (medium) to luki wierności testów: testy istnieją i są zielone, ale dwie pozycje `covered` mówią więcej, niż test sprawdza (D1, D2), a jeden strażnik danych użytkownika nic nie widzi (D3). Propozycja: R1, R2.
-- Pozycje otwarte z właścicielami: R1, R2, E1–E4, DW-484 do `-4`, X1–X7, W1–W3, U1–U5; DW-479–483 (backlog).
+- Bramka końcowa `GATE PASS`, 1208 s, poniżej progu 1477 s. Po remediacji: bramka 3 ticketu 5.10 na drzewie z 5.9 i 5.10, `GATE PASS`, 1200 s.
+- Żaden finding nie blokuje kryteriów. D1–D3 (medium) były lukami wierności testów. R1 (5.9) i R2 (5.10) je zamknęły; dowody to mutacje M1–M3 każdego ticketu i bramki `GATE PASS` (1197 s, 1200 s) z `MAP covered=33 live-only=252 gap=0`.
+- Aktualizacja 2026-12-23: werdykt zostaje **accepted-with-open-items**. Pozycje otwarte z właścicielami: DW-484 do DW-489 i DW-494 (backlog; DW-488 medium: użycie launchera w `SuperviseMode.Start` bez testu), U1–U5 (odbiór użytkownika), DW-479–483 (backlog). R1, R2, E1–E4, W1–W3 i X1–X7 nie są już otwarte (sekcja „Aktualizacja 2026-12-23”).
 - Werdykt maszyny nie jest odbiorem użytkownika. Tylko jego „accepted” pozwala Sofii zamknąć epikę.
 
 ## Open questions
 
-1. Czy R1 i R2 idą jako tickety 5.9 i 5.10 przed odbiorem, czy jako wpisy DW? Decyduje Epic Lead.
+1. ~~Czy R1 i R2 idą jako tickety 5.9 i 5.10 przed odbiorem, czy jako wpisy DW?~~ Rozstrzygnięte: tickety przed odbiorem (`epic-luki-mapy.md:51`), oba `done`.
 2. Dlaczego żadna sesja nie pracowała od ok. 19:40 do 23:33 (P3)? Bez zapisów sesji retro tego nie ustali.
 3. Czy plany 5.2 i 5.5 czekały na reset limitu 5 h (P1)? Pasują czasy, ale brak zapisów sesji.
 4. Ile trwa bramka na UM760 i na runnerze GitHub (U1, U3)?
 5. Czy sprzątanie Edge w harnessie L3 pada pod obciążeniem także na `windows-latest` (DW-484)?
+6. Czy na UM760 z działającym kioskiem testy `InstallScriptTests` w bramce dają czerwień z wpisem logów (A10)? Wtedy U1 na UM760 wymaga zamkniętej aplikacji.
 
 ## Assumptions
 
@@ -231,3 +280,4 @@ Inne decyzje nie dostają ADR: `covered` z częścią żywą w `reason` zapisuje
 - Brak transkryptów sesji: lekcje procesu z planów, handoffów, plików stanu, metryk, logów i gita. P1 i P3 podają fakty i czasy, nie przyczynę.
 - Retro nie pisze wpisów do `deferred-work.md`: DW-484 do `-4` są tylko w tym dokumencie (E4). Dokument to jedyny zapis tego biegu.
 - Propozycje R1, R2, E1–E4, X1–X7, W1–W3, U1–U5 i dwa ADR są bez zgody człowieka (headless).
+- Aktualizacja 2026-12-23 (headless, ALDER): epika z briefu Initiative Leada; `tickets.py status <folder>` bez błędu, 10 z 10 `done`, `pending_tickets` puste. Werdykt maszyny `accepted-with-open-items` zostaje bez decyzji człowieka. Aktualizacja czytała plany 5.9 i 5.10, merge'e `228f54f1` i `0979bb8b` (`git diff --stat` wobec pierwszego rodzica), wpisy DW-488, DW-489, DW-494 i kod na `master` `6d15f3db` (linie w tabeli R1/R2). Nie uruchamiała testów, bramki ani przeglądu `bmad-review` diffu 5.9 i 5.10: każdy ticket miał przegląd `thorough` z 4 soczewkami (31 i 23 ustalenia, triage w planach). Ustalenia A9–A11 i stan pozycji E, W, X pochodzą z planów, commitów i plików na `master`. Plik planu odbioru nie zmienia się.
