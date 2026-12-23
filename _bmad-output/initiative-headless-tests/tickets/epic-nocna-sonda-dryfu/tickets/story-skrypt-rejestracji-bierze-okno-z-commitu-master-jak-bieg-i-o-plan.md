@@ -1,0 +1,178 @@
+---
+title: 'Skrypt rejestracji bierze okno z commitu master, jak bieg, i odmawia przy niezacommitowanym configu'
+type: bugfix
+ticket: '12'
+created: '2026-12-23'
+status: ready-for-dev
+baseline_revision: '524723341d6881c5ca0b323ed30d43d8a12a8ee0'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** R4
+
+**Problem:** `tools/register-drift-probe-task.ps1` czyta okno (`windowStart`, `windowEnd`) z pliku roboczego `<główny checkout>\tools\drift-probe.config.json`, a bieg czyta config z commitu `refs/heads/master` (`allowLocked` przez `git show`, `tonight` z drzewa biegu na tym SHA). Gdy użytkownik wpisze okno i nie zrobi commitu, zadanie startuje o nowej godzinie, a `tonight` co noc daje `fail error` (`no-window`) (retro D2, R3).
+
+**Approach:** Bez `-ConfigPath` skrypt bierze tekst configu z `git show <sha>:tools/drift-probe.config.json`, gdzie `<sha>` to `refs/heads/master` głównego checkoutu. Gdy plik roboczy różni się od tego tekstu w kluczu, który czyta zadanie albo bieg, skrypt odmawia `REFUSED config-not-committed: <klucze>`, kod 2, i nic nie rejestruje. `-ConfigPath` z podglądem działa jak dziś.
+
+## Boundaries & Constraints
+
+**Always:**
+- Lista kluczy (b), w tej kolejności, jako stała `$script:DriftProbeCommittedKeys`: `windowStart`, `windowEnd`, `taskTimeLimitMinutes`, `allowLocked`, `nights`. Kto czyta każdy klucz:
+  - `windowStart`, `windowEnd`: wyzwalacz zadania (ten skrypt) i `tonight` (`tools/live-run/probe.ps1` :270 → `tools/drift-probe-summary.mjs` :384-386, plik z drzewa biegu na SHA `master`).
+  - `taskTimeLimitMinutes`: `ExecutionTimeLimit` zadania (ten skrypt, `Get-DriftProbeTaskSettings`).
+  - `allowLocked`: start biegu `-Trigger probe` (`tools/live-run/start.ps1` :468-472, `Read-LiveRunProbeConfig` w `tools/live-run/probe.ps1` :29-38).
+  - `nights`: `summary` (`tools/drift-probe-summary.mjs` :393); po wpisie 11 bieg `-Trigger probe` woła `summary` na końcu, więc ten klucz czyta bieg zadania.
+  - Poza listą: `devicesPath`, `devicesMarkers` (czyta tylko `-Trigger measure`, `tools/drift-probe-capture.mjs` :157-166; zadanie nie uruchamia pomiaru) i każdy inny klucz.
+- Nazwa klucza porównywana z wielkością liter (`-ceq`), jak `Get-DriftProbeConfigValue`. Wartości porównywane po parsowaniu JSON (`ConvertTo-Json -Compress -Depth 5`, porównanie ordinal), więc kolejność kluczy, odstępy, końce linii i BOM nie dają różnicy. Brak klucza po jednej stronie i obecność po drugiej to różnica.
+- Kolejność kontroli bez `-ConfigPath`: `no-repo` → `no-master` → `no-committed-config` → `bad-config` (tekst commitu nie jest obiektem JSON albo plik roboczy istnieje i nie jest obiektem JSON) → `config-not-committed` → `no-window`/`bad-window`/`bad-config` (okno i limit z commitu) → definicja → (`-Register`) `no-live-run` → rejestracja. Różnica pliku roboczego idzie przed kontrolą okna (verify 1: commit bez okna i plik roboczy z oknem dają `config-not-committed`).
+- Brak pliku roboczego to plik bez kluczy: różnica w każdym kluczu z listy, który ma commit.
+- Ref to `refs/heads/master`, ta sama wartość co `$script:LiveRunMasterRef` w `tools/live-run/start.ps1` :27 (stała skopiowana z komentarzem; przypadek self-testu czyta tekst `start.ps1` tylko do odczytu i sprawdza tę linię).
+- Każde wywołanie git przez `Invoke-DriftProbeGit` (bez zmiennych `GIT_*`) albo przez seam `-Git`; SHA pełne, 40 znaków, z `git rev-parse --verify --quiet refs/heads/master^{commit}`.
+- `-Register` z `-ConfigPath` jest odmową `bad-switches` na poziomie przełączników (dziś) i od tego wpisu także w `Invoke-DriftProbeTaskCommand` (tryb `Register` z niepustym `-Path`).
+- Self-test buduje definicję w pamięci, używa repozytoriów git w folderze tymczasowym (bez hooków, bez szablonu, `--initial-branch`), nie woła `Register-ScheduledTask` ani `Unregister-ScheduledTask` poza shimami. Każdy nowy przypadek ma przypadek ujemny.
+- Skrypt działa w PowerShell 5.1 i 7; plik zostaje ASCII.
+
+**Never:**
+- Nie zmieniać `tools/live-run.ps1`, `tools/live-run/*`, `tools/drift-probe-summary.mjs` (pliki wpisu 7.11, budowany równolegle) ani `tools/drift-probe.config.json`. Gdyby zmiana była konieczna: zapis w planie i `blocked`.
+- Nie zmieniać AD-23 ani architektury (zdanie o źródle okna idzie do Winstona przez Initiative Leada, retro W3).
+- Nie rejestrować zadania na ALDER, nie uruchamiać `-Register` ani `-Unregister` skryptu, nie zmieniać `live_run`.
+- Nie czytać okna z pliku roboczego bez `-ConfigPath`, także nie jako zapas, gdy commit nie ma pliku.
+- Nie uruchamiać `tools/run-gates.ps1`; bramkę scalenia uruchamia Epic Lead.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R4-C1 | Commit bez okna, plik roboczy z oknem | master: `windowStart`/`windowEnd` puste; plik roboczy: `01:00`/`04:00` | `REFUSED config-not-committed: windowStart, windowEnd (...)`, kod 2, brak linii `TASK`, `-Register` nie woła schedulera | Odmowa; nic nie zarejestrowane |
+| R4-C2 | Commit i plik roboczy równe, z oknem | oba `02:00`/`05:00`, inny układ odstępów | `CONFIG refs/heads/master <sha>`, `TRIGGER daily at=02:00 `, ostatnia linia `NOT-REGISTERED (use -Register)`, kod 0 | Brak błędu |
+| R4-C3 | Różnica tylko poza listą | plik roboczy: inny `devicesPath` (i osobno inny `devicesMarkers`) | Jak R4-C2, kod 0 | Brak odmowy |
+| R4-C4 | Różnica w jednym kluczu listy | po jednym przypadku na każdy z 5 kluczy | `REFUSED config-not-committed: <ten klucz> (...)`, kod 2; szczegół wymienia tylko ten klucz | Odmowa |
+| R4-C5 | Brak ref `master` | repozytorium z gałęzią `other`, bez `master` | `REFUSED no-master: ...`, kod 2 | Odmowa, plik roboczy nieczytany jako źródło |
+| R4-C6 | Brak pliku w commicie | master bez `tools/drift-probe.config.json`, plik roboczy z oknem | `REFUSED no-committed-config: ...`, kod 2 | Odmowa |
+| R4-C7 | Tekst commitu nie jest JSON | master: `not json` | `REFUSED bad-config: ... refs/heads/master ...`, kod 2 | Odmowa |
+| R4-C8 | Plik roboczy nie jest JSON | master z oknem, plik roboczy `not json` | `REFUSED bad-config: ... working file ...`, kod 2 | Odmowa |
+| R4-C9 | Brak pliku roboczego | master z oknem, pliku roboczego brak | `REFUSED config-not-committed: windowStart, windowEnd, ...` (klucze, które ma commit), kod 2 | Odmowa |
+| R4-C10 | `-Register` z commitu | repozytorium z `tools/live-run.ps1` i oknem `01:00`/`04:00` w commicie i w pliku roboczym | Jeden `Register`, definicja bez problemów, wyzwalacz `01:00`, `REGISTERED MediaStation-DriftProbe`, kod 0 | Brak błędu |
+| R4-C11 | `-Register` z `-ConfigPath` w poleceniu | `Invoke-DriftProbeTaskCommand -Mode Register -Path <plik>` | `REFUSED bad-switches: ...`, kod 2, scheduler bez wywołań | Odmowa |
+| R4-C12 | `-ConfigPath` z podglądem | dotychczasowe przypadki R4-T1..R4-T5, R4-T8 | Bez zmiany wyniku i nazw przypadków | Jak dziś |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/register-drift-probe-task.ps1` -- jedyny plik kodu tego wpisu.
+  - :1-51 `.SYNOPSIS`/`.DESCRIPTION`: linia :9 (godzina `windowStart` „of tools/drift-probe.config.json”), :21 („the config that the live run reads”), :26 (`-ConfigPath`), :28 (lista powodów `REFUSED`), :29 (linie wyjścia) do zmiany (d).
+  - :89-153 config: `Get-DriftProbeConfigValue` (klucz `-ceq`, użyć do porównania), `Get-DriftProbeTaskSettings` (okno i limit; bez zmian), `Read-DriftProbeTaskConfig` (plik → parsowanie; wydzielić parsowanie tekstu do nowej funkcji i użyć jej dla pliku i dla tekstu commitu; komunikaty `-ConfigPath` bez zmiany).
+  - :157-204 git: `Invoke-DriftProbeGit` (zwraca `{ ExitCode; Lines }`, stderr odrzucony), `Get-DriftProbeRepoRoot` z seamem `-Git` (wzór dla nowego odczytu commitu).
+  - :343-393 `Invoke-DriftProbeTaskCommand`: :364-369 to miejsce zmiany (komentarz :366 i odczyt pliku roboczego :367). Odmowa `Register` + `-Path` na początku trybów innych niż `Unregister`.
+  - :395-403 `Invoke-DriftProbeMain`: bez zmian logiki.
+  - :634-906 `Invoke-DriftProbeTaskSelfTestCases`: :643-645 `fakeRepo` (folder z `tools\live-run.ps1`, bez git), :716-721 dwa przypadki `r4-t4-default-config-*` testują stary odczyt pliku roboczego (zastąpić), :766-783 i :811-823 przypadki `-Register` z `-Path $windowConfig` (przenieść na repozytorium git), :878-890 wzór tworzenia repozytorium git bez hooków.
+  - :929-937 główna część: bez zmian.
+- `tools/live-run/start.ps1` -- tylko do odczytu: :27 `$script:LiveRunMasterRef`, :419-472 odczyt SHA i `git show` configu (wzór zachowania).
+- `tools/live-run/probe.ps1`, `tools/drift-probe-summary.mjs`, `tools/drift-probe-capture.mjs` -- tylko do odczytu: źródło listy kluczy (Always).
+- `tools/run-all-check-selftests.ps1` :77-78 -- `$script:NamedSelfTestFiles` zawiera `register-drift-probe-task`; bez zmian (verify 5).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/register-drift-probe-task.ps1` -- dodać stałe `$script:DriftProbeMasterRef = 'refs/heads/master'` (komentarz: ta sama wartość co `$script:LiveRunMasterRef` w `tools/live-run/start.ps1`), `$script:DriftProbeConfigRelative = 'tools/drift-probe.config.json'` i `$script:DriftProbeCommittedKeys` (Always) -- jedno miejsce prawdy dla ref i listy (b).
+- [ ] `tools/register-drift-probe-task.ps1` -- wydzielić z `Read-DriftProbeTaskConfig` czyste parsowanie tekstu (`ConvertFrom-DriftProbeConfigText -Text -Source`: BOM zdjęty, pusty tekst, nie-JSON i nie-obiekt dają `bad-config` z nazwą źródła); `Read-DriftProbeTaskConfig` daje te same komunikaty co dziś -- wspólna ścieżka dla pliku i commitu, przypadki `-ConfigPath` bez zmian.
+- [ ] `tools/register-drift-probe-task.ps1` -- dodać `Get-DriftProbeCommittedConfig -RepoRoot -Git` (SHA z `rev-parse --verify --quiet`, potem `show <sha>:tools/drift-probe.config.json`, linie złączone `\n`; wynik `{ Ok; Reason; Detail; Sha; Text }` z powodami `no-master`, `no-committed-config`) i czystą `Get-DriftProbeConfigDifferences -Committed -Working` (lista kluczy z `$script:DriftProbeCommittedKeys`, kolejność listy) -- źródło okna = commit, różnica = odmowa.
+- [ ] `tools/register-drift-probe-task.ps1` -- w `Invoke-DriftProbeTaskCommand` przy pustym `-Path`: kolejność kontroli z Always; okno i limit z obiektu commitu (`Get-DriftProbeTaskSettings`); przed liniami definicji linia `CONFIG refs/heads/master <sha>: tools/drift-probe.config.json`. Przy niepustym `-Path` w trybie `Register`: `REFUSED bad-switches: -ConfigPath is only for the print mode (no other switch)`, kod 2. Komentarz przy odczycie mówi prawdę (d) -- (a), (b), (c).
+- [ ] `tools/register-drift-probe-task.ps1` -- pomoc: `.DESCRIPTION` (:9, :21, :26) mówi, że okno pochodzi z commitu `refs/heads/master` głównego checkoutu, jak w biegu, a różnica pliku roboczego w kluczach listy daje odmowę; lista powodów `REFUSED` ma `no-master`, `no-committed-config`, `config-not-committed`; linie wyjścia mają `CONFIG` -- (d).
+- [ ] `tools/register-drift-probe-task.ps1` -- self-test: funkcja pomocnicza tworzy repozytorium git w `$Temp` (`init --initial-branch=<gałąź>`, `init.templateDir` i `core.hooksPath` na pusty folder, `user.name`/`user.email`/`commit.gpgsign=false` przez `-c`), zapisuje commitowany tekst configu i opcjonalnie `tools\live-run.ps1`, robi commit, potem zapisuje plik roboczy (albo go usuwa). Przypadki z macierzy, nazwy:
+  - `r12-commit-without-window-working-with-window-is-refused` (R4-C1, wydruk i `-Register` z fałszywym schedulerem: 0 wywołań);
+  - `r12-commit-equals-working-prints-the-commit-window` (R4-C2);
+  - `r12-difference-outside-the-list-is-not-refused-devicesPath`, `r12-difference-outside-the-list-is-not-refused-devicesMarkers` (R4-C3);
+  - `r12-difference-in-<klucz>-is-refused` dla każdego z 5 kluczy (R4-C4);
+  - `r12-no-master-is-refused` (R4-C5); `r12-no-committed-config-is-refused` (R4-C6);
+  - `r12-committed-config-not-json-is-refused` (R4-C7); `r12-working-config-not-json-is-refused` (R4-C8); `r12-missing-working-file-is-refused` (R4-C9);
+  - `r12-register-reads-the-commit` (R4-C10); `r12-register-with-config-path-is-refused` (R4-C11);
+  - `r12-ref-is-the-ref-of-the-live-run` (tekst `tools/live-run/start.ps1` ma `$script:LiveRunMasterRef = 'refs/heads/master'` i stała skryptu ma tę wartość);
+  - `r12-key-list-is-the-list-of-the-plan` (stała ma dokładnie 5 kluczy z Always, w tej kolejności);
+  - `r12-differences-rule-judges-short-inputs` (czysta funkcja na obiektach w pamięci: równe → 0, inna kolejność kluczy → 0, `WindowStart` zamiast `windowStart` po stronie roboczej → różnica w `windowStart`, klucz tylko po jednej stronie → różnica).
+  -- verify 1, 2, 4.
+- [ ] `tools/register-drift-probe-task.ps1` -- self-test: zastąpić `r4-t4-default-config-is-the-main-checkout-one` i `r4-t4-default-config-missing-in-the-main-checkout` (stary odczyt pliku roboczego) przypadkami r12; przenieść przypadki `-Register` (`r4-t6-register-calls-the-scheduler-once`, `r4-t6-register-refuses-a-bad-definition`, `r4-t6-register-failure-is-an-error`, `r4-t6-main-wires-the-switches`, shimy `r4-t6-real-seam-runs-on-shims-register`) na repozytorium git z oknem `01:00`/`04:00` i `tools\live-run.ps1` (z `-Path ''`), a `r4-t6-register-without-live-run-is-refused` na repozytorium git z oknem bez `tools\live-run.ps1`. Nazwy i asercje przypadków zostają. Przypadki wydruku z `-ConfigPath` (R4-T1..R4-T5, R4-T8) zostają bez zmiany -- verify 4.
+- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestracji-bierze-okno-z-commitu-master-jak-bieg-i-o-plan.md` -- zapisać w `## Verification` komendy, kody wyjścia, SHA commitu i wynik mutacji -- dowód dla Epic Leada (etap weryfikacji wyłączony).
+
+**Acceptance Criteria:**
+- R4: WHEN `tools/register-drift-probe-task.ps1` runs without `-ConfigPath` and the working file differs from the commit `refs/heads/master` in a key of the list, the script shall print `REFUSED config-not-committed: <keys>` and exit 2.
+- R4: WHEN the script refuses with `config-not-committed`, `no-master` or `no-committed-config` in the mode `-Register`, the script shall register no task.
+- R4: WHEN the working file and the commit are equal in every key of the list, the script shall print the trigger hour of the commit and end with `NOT-REGISTERED (use -Register)`, exit 0.
+- R4: WHEN the help of the script is printed (`Get-Help`), the help shall say that the window comes from the commit `refs/heads/master` of the main checkout, and the list of `REFUSED` reasons shall have `config-not-committed`.
+- R4: WHEN the source of the window in the code is changed back to the working file (mutation), the self-test case `r12-commit-without-window-working-with-window-is-refused` shall print `CASE FAIL` and the self-test shall exit 1.
+- R4: WHEN `tools/register-drift-probe-task.ps1 -SelfTest` runs in Windows PowerShell 5.1 and in PowerShell 7, each run shall print `SELFTEST PASS` and exit 0.
+- R4: WHEN the dev stage ends, the task `MediaStation-DriftProbe` shall not be registered on ALDER.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje (2026-12-23 (auto), plan, maszyna ALDER):
+- D1. Lista kluczy (b): 5 kluczy z Always. `nights` jest na liście, bo `summary` go czyta, a wpis 11 dodaje `summary` na końcu biegu `-Trigger probe`; bez wpisu 11 klucz czyta tylko `summary` z CLI. Różnica w `nights` daje odmowę, a koszt to jeden commit więcej. `devicesPath` i `devicesMarkers` są poza listą (verify 1 podaje `devicesPath` jako przykład).
+- D2. Nowe powody `REFUSED`: `no-master`, `no-committed-config`, `config-not-committed`. Tekst commitu, który nie jest obiektem JSON, i plik roboczy, który nie jest obiektem JSON, to istniejący powód `bad-config` ze źródłem w szczególe.
+- D3. Brak pliku roboczego to różnica, a nie `bad-config`: bieg go nie czyta, ale usunięcie bez commitu to też niezacommitowana zmiana. Klucze w szczególe to te, które ma commit.
+- D4. Wartości porównywane po parsowaniu, nie tekst pliku: zmiana odstępów albo kolejności kluczy (np. formatowanie w edytorze) nie blokuje rejestracji.
+- D5. Linia `CONFIG refs/heads/master <sha>: tools/drift-probe.config.json` tylko w trybie bez `-ConfigPath` i tylko przed liniami definicji (odmowy nadal mają `REFUSED` w linii 0). Użytkownik widzi SHA, z którego pochodzi godzina.
+- D6. Stała ref jest kopią, nie importem `start.ps1` (plik wpisu 11, ładowany z całym skryptem biegu). Dryf łapie przypadek `r12-ref-is-the-ref-of-the-live-run`.
+- D7. Kopia logiki odczytu `git show` z `start.ps1` zostaje kopią: wspólny moduł zmieniłby pliki wpisu 11.
+
+Kształt odczytu (przykład, nie kod docelowy):
+
+```powershell
+$committed = Get-DriftProbeCommittedConfig -RepoRoot $RepoRoot -Git $Git   # no-master | no-committed-config
+$config = ConvertFrom-DriftProbeConfigText -Text $committed.Text -Source "refs/heads/master $($committed.Sha)"
+$working = <working file parsed, or $null when the file is missing>          # bad-config when not JSON
+$keys = @(Get-DriftProbeConfigDifferences -Committed $config.Config -Working $working)
+if ($keys.Count -gt 0) { REFUSED config-not-committed: ($keys -join ', ') (...) ; exit 2 }
+$window = Get-DriftProbeTaskSettings -Config $config.Config                 # the window of the commit
+```
+
+Mutacja (verify 3): w `Invoke-DriftProbeTaskCommand` tekst commitu zastąpiony tekstem pliku roboczego (`$committed.Text = [System.IO.File]::ReadAllText(<plik roboczy>)`). Wtedy porównanie nie widzi różnicy, a okno pochodzi z pliku roboczego. Oczekiwana czerwień: `CASE FAIL r12-commit-without-window-working-with-window-is-refused: expected exit 2 and REFUSED config-not-committed: windowStart, windowEnd; got exit 0, lines [...]` (szczegół przypadku ma ten kształt), `SELFTEST FAIL`, kod 1.
+
+## Verification
+
+Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`; sprawdzone na etapie planu). Git 2.45.1 (ma `--initial-branch`). Każdy przebieg testu startuje dopiero po `WaitOne(0)` na mutexie `Local\MediaStation.Gate` i zwalnia go po końcu:
+
+```powershell
+$m = New-Object System.Threading.Mutex($false, 'Local\MediaStation.Gate'); if (-not $m.WaitOne(0)) { 'GATE BUSY' } else { try { <komenda> } finally { $m.ReleaseMutex() } }
+```
+
+**Commands:**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` -- expected: `SELFTEST PASS (<n> cases)`, exit 0; wszystkie przypadki r12 i dotychczasowe r4 PASS (verify 1, 2, 4, 5).
+- `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` -- expected: jak wyżej w PowerShell 7 (verify 5).
+- Mutacja (po commicie kodu): edycja z Design Notes, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest`, potem `git checkout -- tools/register-drift-probe-task.ps1` i `git diff --quiet -- tools/register-drift-probe-task.ps1` -- expected: `CASE FAIL r12-commit-without-window-working-with-window-is-refused` z komunikatem asercji, `SELFTEST FAIL`, exit 1; po przywróceniu diff pusty, exit 0 (verify 3). Zapisać pełną linię `CASE FAIL`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1 -List` -- expected: exit 0, lista ma `register-drift-probe-task` (verify 5: krok `selftests` bramki wykrywa skrypt).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1` (z worktree, podgląd, czyta główny checkout tylko do odczytu) -- expected: `REFUSED no-window: ...`, exit 2 (master ma puste okno), albo `REFUSED config-not-committed: ...`, exit 2, gdy główny checkout ma niezacommitowaną zmianę configu; zapisać wynik.
+- `$t = Get-ScheduledTask -TaskPath '\' -TaskName 'MediaStation-DriftProbe' -ErrorAction SilentlyContinue; "found=$($null -ne $t)"` i `schtasks /Query /TN MediaStation-DriftProbe; "exit=$LASTEXITCODE"`, na początku i na końcu etapu dev -- expected: brak zadania, `schtasks` exit 1 (verify 6).
+- `git diff --name-only 524723341d6881c5ca0b323ed30d43d8a12a8ee0 HEAD` -- expected: tylko `tools/register-drift-probe-task.ps1`, ten plan i ewentualnie `_bmad-output/initiative-mediastation-mvp/deferred-work.md`; brak `tools/live-run*`, `tools/drift-probe-summary.mjs`, `tools/drift-probe.config.json`.
+- Nie dotyczy: `dotnet test --filter "Category!=Desktop"` i `npm test` (wpis nie zmienia `src`, `tests` ani `web`; nowe testy Node: brak). Pełna bramka (`tools/run-gates.ps1`, wspólny verify epiki: `GATE PASS`, `MAP ... gap` bez wzrostu) to bramka scalenia Epic Leada, nie etapu dev (verify 7).
+
+**Live (not-applicable: live checks off):**
+- Rejestracja zadania przez użytkownika (`-Register` w głównym checkoucie po commicie okna na `master`) i porównanie `Export-ScheduledTask -TaskPath '\' -TaskName MediaStation-DriftProbe` z wydrukiem: krok użytkownika 6 z Notes epiki; `not-applicable`, powód `live checks off`.
+- Pierwsza noc zadania z oknem z commitu (`tonight` bez `no-window`): bieg `-Trigger probe`; `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu (bmad-build-auto `7.12 full. Halt after planning.`), maszyna ALDER, baza `524723341d6881c5ca0b323ed30d43d8a12a8ee0`. Plan napisany; kod nie zmieniony; testy nie uruchomione na tym etapie. Zadanie `MediaStation-DriftProbe` nie zarejestrowane przez ten etap.
