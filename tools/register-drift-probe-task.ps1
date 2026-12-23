@@ -25,6 +25,7 @@
 
     The source of the window (ticket 7.12, R4): with no -ConfigPath the window and the other keys of the task come from `tools/drift-probe.config.json` in the commit `refs/heads/master` of the main checkout
     (`git show <sha>:tools/drift-probe.config.json`), the config that the live run reads (the live run is built from that commit; the working file is not the source). When the working file of the
+    main checkout is not a JSON object (or cannot be read), the script refuses with `bad-config` before it compares anything. When the working file of the
     main checkout differs from that text in a key that the task or its run reads (windowStart, windowEnd, taskTimeLimitMinutes, allowLocked, nights; the values after parsing, so layout and key order
     do not count; a missing file counts as a file with no keys), the script refuses with `config-not-committed` and registers nothing: commit the change to master, or restore the file. Other keys
     (devicesPath, devicesMarkers) are not compared.
@@ -830,6 +831,24 @@ function Invoke-DriftProbeCommitSourceCases {
     $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c9' -CommittedText $fullText -WorkingText $null
     $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
     Add-DriftProbeCase -Name 'r12-missing-working-file-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED config-not-committed: windowStart, windowEnd, taskTimeLimitMinutes, allowLocked, nights (')) -Detail (Get-DriftProbeRunDetail $run)
+
+    # The review of this ticket: the parser branches and the checks of the window and the limit run on the text of the commit (git show), with a BOM too.
+    $bomText = [string][char]0xFEFF + ((Get-DriftProbeFullConfigJson) -replace ', ', ",`r`n  ")
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-bom' -CommittedText $bomText -WorkingText $fullText
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-committed-config-with-a-bom-is-read' -Ok ($repo.Ok -and $run.Code -eq 0 -and $run.Lines[0].StartsWith('CONFIG refs/heads/master ') -and (($run.Lines -join "`n") -match '(?m)^TRIGGER daily at=01:00 ')) -Detail (Get-DriftProbeRunDetail $run)
+    foreach ($form in @(@('not-an-object', '[1]', 'is not a JSON object'), @('empty', '   ', 'is empty'))) {
+        $repo = New-DriftProbeTestRepo -Temp $Temp -Name "r12-bad-committed-$($form[0])" -CommittedText $form[1] -WorkingText $windowText
+        $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+        Add-DriftProbeCase -Name "r12-committed-config-$($form[0])-is-refused" -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED bad-config: ') -and $run.Lines[0].Contains($form[2])) -Detail (Get-DriftProbeRunDetail $run)
+    }
+    $badWindowText = Get-DriftProbeFullConfigJson -Override @{ windowStart = '"25:00"' }
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-bad-window' -CommittedText $badWindowText -WorkingText $badWindowText
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-window-of-the-commit-is-checked' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED bad-window: ')) -Detail (Get-DriftProbeRunDetail $run)
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-limit' -CommittedText $fullText -WorkingText $fullText
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-time-limit-comes-from-the-commit' -Ok ($repo.Ok -and $run.Code -eq 0 -and (($run.Lines -join "`n") -match '(?m)^SETTINGS .* executionTimeLimit=PT1H30M ')) -Detail (Get-DriftProbeRunDetail $run)
 
     # R4-C10: -Register reads the commit: one Register call with the window of the commit.
     $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c10' -CommittedText $windowText -WorkingText $windowText -LiveRun
