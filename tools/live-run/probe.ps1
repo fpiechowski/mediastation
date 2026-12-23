@@ -13,7 +13,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'probe.ps1 is dot-sourced by t
 #     `could-not-run` or `error`), then `: ` and a description of at most 500 characters in all. With a dump, the description ends with `; dump <path of the folder raw>` (the path, never its content), and the
 #     path starts with `%LOCALAPPDATA%` so that the name of the Windows account is not in the report.
 #   - A second run in one night is `could-not-run busy` (`tonight` says `ranTonight`); a refusal of `tonight` (`no-window`) is `fail error`.
-#   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page or of the login page) is `could-not-run no-session` (DW-NEW-7.7-1).
+#   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page or of the login page) is `could-not-run no-session` (DW-553).
 #   - The item is always there: after a stop of the run it is `could-not-run` with the reason of the stop, and after an exception of a seam it is `fail error`.
 #   - `allowLocked` (the file tools/drift-probe.config.json of the SHA of the run, read by Read-LiveRunProbeConfig) is true only for a bare JSON `true`; the rule of the decision is in idle.ps1.
 
@@ -21,7 +21,7 @@ $script:LiveRunProbeStates = @{}
 $script:LiveRunProbeItemId = 'drift-probe'
 $script:LiveRunProbeEvidenceMax = 500
 $script:LiveRunProbeCaptureReasons = @('limit', 'no-session', 'no-profile', 'busy', 'lock', 'locked', 'user-returned', 'not-under-runner')
-# A home page or the login page, with an optional language prefix (`pl`, `pl-en`, `es-419`); independent review of 7.7: the usual target of an ended session is `/login` (DW-NEW-7.7-1 stays: the pattern is not seen live).
+# A home page or the login page, with an optional language prefix (`pl`, `pl-en`, `es-419`); independent review of 7.7: the usual target of an ended session is `/login` (DW-553 stays: the pattern is not seen live).
 $script:LiveRunProbeHomePath = '^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z'
 $script:LiveRunProbeTools = @{ tonight = 'drift-probe-summary.mjs'; capture = 'drift-probe-capture.mjs'; assess = 'drift-probe-assess.mjs' }
 
@@ -194,7 +194,7 @@ function Get-LiveRunProbeCaptureOutcome {
             return (& $fail "capture could-not-run with the reason '$reason': $detail" $dump)
         }
         'error' {
-            # The page after the end of the session (AD-23, "Zakres"): the capture says only the path of the page it left to, so a home page is a missing session (DW-NEW-7.7-1).
+            # The page after the end of the session (AD-23, "Zakres"): the capture says only the path of the page it left to, so a home page is a missing session (DW-553).
             if ($reason -ceq 'left-allowed-paths') {
                 $index = $detail.LastIndexOf(': ', [StringComparison]::Ordinal)
                 $path = $(if ($index -ge 0) { $detail.Substring($index + 2).Trim() } else { '' })

@@ -5840,7 +5840,7 @@ reason: następny check, który doda przełącznik trybu albo nowy krok pod `-Cr
 owner: backlog
 status: open
 
-### DW-NEW-7.7-1: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
+### DW-553: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/probe.ps1` (`Get-LiveRunProbeCaptureOutcome`, `$script:LiveRunProbeHomePath`), `tools/drift-probe-capture.mjs` (`violationVerdict`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Design Notes, decyzje (auto))
@@ -5851,7 +5851,7 @@ owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego bie
 status: open
 Update 2026-12-23 (auto), niezależny przegląd 7.7 (ALDER): wzorzec rozszerzony do `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`: zna teraz stronę `/login` (zwykły cel po końcu sesji, z prefiksem języka lub bez) i prefiks `es-419`. Wpis zostaje otwarty: wzorzec dalej nie jest sprawdzony na żywym Netflixie, a `detail` dalej nie ma originu.
 
-### DW-NEW-7.7-2: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
+### DW-554: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1` (`-Trigger probe`), `tools/drift-probe-summary.mjs` (`summary`, `writeSummary`, `toastSink`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries, `Never`)
@@ -5861,7 +5861,7 @@ reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` 
 owner: ticket 7.8 (epic-nocna-sonda-dryfu) albo Epic Lead
 status: open
 
-### DW-NEW-7.7-3: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
+### DW-555: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1` (`Invoke-ProbeAssessCases`, przełącznik `-ProbeAssessCases`), `tools/run-gates.ps1` (krok `selftests`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries; Design Notes, „Przełącznik `-ProbeAssessCases`”)
@@ -5871,7 +5871,7 @@ reason: zmiana CLI oceny, której nie złapią jej testy `node`, może zepsuć p
 owner: Epic Lead (decyzja o czasie bramki, DW-535)
 status: open
 
-### DW-NEW-7.7-4: każde z trzech narzędzi sondy ma pełny limit wywołania (30 min), także `tonight`
+### DW-556: każde z trzech narzędzi sondy ma pełny limit wywołania (30 min), także `tonight`
 origin: niezależny przegląd 7.7 (`bmad-review`, soczewka adversarial), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/probe.ps1` (`New-LiveRunProbeRunner`, `Invoke-LiveRunProbeCall`), `tools/live-run/start.ps1` (`Invoke-LiveRunStart`, `-TimeoutMinutes $CallTimeoutMinutes`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (`## Independent review`)

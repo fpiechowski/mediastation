@@ -18,21 +18,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      Strona po wylogowaniu jest rozpoznana po ścieżce z `detail` przechwytywania (DW-NEW-7.7-1), bez originu i bez znanych adresów z żywego Netflixa.
+      Strona po wylogowaniu jest rozpoznana po ścieżce z `detail` przechwytywania (DW-553), bez originu i bez znanych adresów z żywego Netflixa.
     evidence: |-
       Wzorzec `^/([a-z]{2}(-[a-z]{2})?/?)?\z` jest zgadnięty. Nie zna przedrostków dłuższych niż dwie litery (`es-419`), a strona poza Netflixem o ścieżce `/` wygląda jak strona startowa. Rozstrzygnie to pierwszy żywy bieg albo zmiana `violationVerdict` przechwytywania.
     location: >-
       tools/live-run/probe.ps1 (Get-LiveRunProbeCaptureOutcome), tools/drift-probe-capture.mjs (violationVerdict)
     severity: medium (unverified)
   - summary: >-
-      Nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje (DW-NEW-7.7-2).
+      Nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje (DW-554).
     evidence: |-
       Skrypt biegu zapisuje raport, ale po nim nie ma wywołania `summary`. Noc z `drift` albo z kilkoma `could-not-run` pod rząd nie daje alarmu. Właściciel: 7.8 albo Epic Lead.
     location: >-
       tools/live-run.ps1 (-Trigger probe), tools/drift-probe-summary.mjs
     severity: medium
   - summary: >-
-      Każde z trzech narzędzi sondy ma pełny limit wywołania 30 min, także `tonight` (DW-NEW-7.7-4, niezależny przegląd).
+      Każde z trzech narzędzi sondy ma pełny limit wywołania 30 min, także `tonight` (DW-556, niezależny przegląd).
     evidence: |-
       Zawieszone narzędzie trzyma lock do 30 min, pozycja do 90 min; stop przy realnym wejściu działa dalej.
     location: >-
@@ -63,7 +63,7 @@ deferred:
 
 **Never:**
 - Ustawienie `live_run`, rejestracja zadania (7.8), żywy check, Edge z oknem, konto Netflix, testy `Category=Desktop`, prawdziwy bieg `tools/live-run.ps1` bez przełącznika testu.
-- Pozycja `measure` i `allowLocked` dla pomiaru (7.9); wywołanie `drift-probe-summary.mjs summary` i toast po biegu (DW-NEW-7.7-2, właściciel 7.8 albo Epic Lead); zmiana AD-21, AD-22, AD-23 (Winston, Open w handoffie).
+- Pozycja `measure` i `allowLocked` dla pomiaru (7.9); wywołanie `drift-probe-summary.mjs summary` i toast po biegu (DW-554, właściciel 7.8 albo Epic Lead); zmiana AD-21, AD-22, AD-23 (Winston, Open w handoffie).
 - Zmiana `tools/drift-probe-capture.mjs`, `tools/drift-probe-assess.mjs`, `tools/drift-probe-summary.mjs`, `tools/cdp.mjs`, `tools/netflix-probe-common.mjs`, `tools/coverage-map.json`, `tools/MediaStation.Checks.psm1` (`Get-IdleVerdict` zostaje bez zmiany), `_bmad/custom/fp-lead-core.toml`.
 - Nowy powód linii `STEP` w `$script:StepReasons`.
 
@@ -124,7 +124,7 @@ Pozostałe miejsca:
 - [x] `tools/live-run/start.ps1` -- `Invoke-LiveRunStart`: `ProbeRunner` na liście seamów (`:451`); przy `probe` `Get-LiveRunShownText ... 'tools/drift-probe.config.json'` → `Read-LiveRunProbeConfig` → `-AllowLocked`; seam bez `ProbeRunner` przy `probe` → `New-LiveRunProbeRunner -Tree $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch']`. `New-LiveRunRealSeams` bez zmiany zachowania dla `epic` i `backlog`.
 - [x] `tools/live-run.ps1` -- ładowanie `live-run\probe.ps1`; przełącznik `-ProbeAssessCases` (tylko przypadki R6-P14; w strażniku ścieżki prawdziwej jako przełącznik testu); `Invoke-FakePipeline` z parametrami `-Trigger`, `-Scope`, `-ProbeRunner`, `-AllowLocked`; nowa grupa `Invoke-ProbeCases` w `Invoke-LiveRunSelfTest` (wiersze R6-P1…R4-P13, w procesie, każdy z przypadkiem ujemnym; R4-P12 i R4-P9 jedyne z dziećmi `node`); nagłówek pliku (`probe`, `-ProbeAssessCases`).
 - [x] `tools/drift-probe.config.json` -- klucz `"allowLocked": false` (UTF-8 bez BOM, `\n`, kolejność: okno, `nights`, `allowLocked`) -- AD-21; ustawia go człowiek po pomiarze (7.9), nigdy agent.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-547 `status: done 2026-12-22` z wynikiem (mapowanie po polu, `browseCaptured` → `--browse-captured`, ścieżka względem `%LOCALAPPDATA%`; przypadki R6-P1, R6-P6). DW-545 i DW-546: linia `Update 2026-12-22 (auto), 7.7` (DW-545: limit wywołania 30 min > ok. 6 min biegu przechwycenia; stop przy realnym wejściu zabija drzewo i też zostawia kopię; właściciel `backlog` dla `tools/cdp.mjs`; DW-546: 7.7 nie zmienia retencji, właściciel Epic Lead, decyzja AD-23). Nowe wpisy: DW-NEW-7.7-1, DW-NEW-7.7-2, DW-NEW-7.7-3 (Design Notes).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-547 `status: done 2026-12-22` z wynikiem (mapowanie po polu, `browseCaptured` → `--browse-captured`, ścieżka względem `%LOCALAPPDATA%`; przypadki R6-P1, R6-P6). DW-545 i DW-546: linia `Update 2026-12-22 (auto), 7.7` (DW-545: limit wywołania 30 min > ok. 6 min biegu przechwycenia; stop przy realnym wejściu zabija drzewo i też zostawia kopię; właściciel `backlog` dla `tools/cdp.mjs`; DW-546: 7.7 nie zmienia retencji, właściciel Epic Lead, decyzja AD-23). Nowe wpisy: DW-553, DW-554, DW-555 (Design Notes).
 - [x] ten plan -- `## Implementation Notes`: przykład `report.json` z R6-P2, czasy self-testu `live-run` w obu edycjach przed i po zmianie, lista decyzji (auto) dev.
 
 **Acceptance Criteria:**
@@ -177,7 +177,7 @@ Pomiar „przed" ma jeden czerwony przypadek (`l5-dotnet-real-command-runs-under
   - `[false]` `[reject]` Blind: `captured` bez sprawdzenia `counts.captured` i `dropped` — `drift-probe-capture.mjs` daje `captured` tylko wtedy, gdy każdy krok planu skończył się `ok` (inny wynik kroku kończy bieg); `dropped` to ekrany wyrzucone z planu z założenia.
   - `[false]` `[reject]` Blind: `pass` oceny bez sprawdzenia `executed` — `decide` w `drift-probe-assess.mjs` daje `pass` tylko przy `executed` różnym od `null` i bez `zero-cases`.
   - `[false]` `[reject]` Blind: tymczasowe identyfikatory `DW-NEW-7.7-<k>` — nazwa jest wymagana przez brief; Epic Lead numeruje wpisy przy scaleniu.
-  - `[maybe-false]` `[defer]` Blind: wzorzec strony po wylogowaniu nie zna `es-419` — DW-NEW-7.7-1, medium (unverified); rozstrzygnie pierwszy żywy bieg; opis wpisu rozszerzony.
+  - `[maybe-false]` `[defer]` Blind: wzorzec strony po wylogowaniu nie zna `es-419` — DW-553, medium (unverified); rozstrzygnie pierwszy żywy bieg; opis wpisu rozszerzony.
   - `[low]` `[patch]` Blind: ścieżka poza `%LOCALAPPDATA%` może zawierać nazwę konta — dodane `%USERPROFILE%` w `Format-LiveRunProbePath` i `Protect-LiveRunProbeText` (przypadek `probe-path-and-evidence-format`).
   - `[low]` `[reject]` Blind: `Substring(0,500)` może uciąć ścieżkę zrzutu — ścieżka zrzutu ma ok. 70 znaków, więc zapas `room` jest ujemny dopiero przy sufiksie ponad 490 znaków; poprawka dodałaby gałąź bez realnego przypadku.
   - `[low]` `[reject]` Blind: zepsuta `coverage-map.json` zatrzymuje bieg `probe` — zepsuta mapa w commicie to zepsute repozytorium, a bramka ją sprawdza; poprawka dodałaby gałąź.
@@ -186,15 +186,15 @@ Pomiar „przed" ma jeden czerwony przypadek (`l5-dotnet-real-command-runs-under
   - `[false]` `[reject]` Blind: przypadek `probe-real-tonight-tool` zależy od pory dnia — okno `teraz ±2 h` przeszło przez północ w biegu 00:35 i przypadek przeszedł; narzędzie 7.6 liczy okna przez północ.
   - `[false]` `[reject]` Blind: P2–P5 bez straży `LOCALAPPDATA` — zmienna jest zawsze ustawiona w Windows; `Get-ProbeDumpDir` ma ścieżkę zastępczą spójną z `$dumpShown` tylko tam, gdzie zmienna jest.
   - `[low]` `[patch]` Blind: czerwony `-ProbeAssessCases` sprawdza tylko przedrostek `drift` — dodane sprawdzenie, że `evidence` zawiera `browse.html`.
-  - `[false]` `[reject]` Blind: właściciel DW-NEW-7.7-2 niejasny — „7.8 albo Epic Lead" to decyzja planu; to nie jest błąd kodu.
+  - `[false]` `[reject]` Blind: właściciel DW-554 niejasny — „7.8 albo Epic Lead" to decyzja planu; to nie jest błąd kodu.
   - `[false]` `[reject]` Blind: stop `user-returned` zastępuje znaleziony dryf — wiersz R4-P11 wymaga `could-not-run user-returned` także przy `drift` oceny.
-  - `[maybe-false]` `[defer]` Edge: przekierowanie poza Netflix na ścieżkę `/` czytane jako `no-session` — DW-NEW-7.7-1 (przechwytywanie nie podaje originu); opis wpisu rozszerzony.
+  - `[maybe-false]` `[defer]` Edge: przekierowanie poza Netflix na ścieżkę `/` czytane jako `no-session` — DW-553 (przechwytywanie nie podaje originu); opis wpisu rozszerzony.
   - `[low]` `[patch]` Edge: `-TestPipeline -Trigger probe` bez seamu — ten sam korzeń co wyżej; opis poprawiony.
   - `[low]` `[reject]` Edge: tymczasowe `could-not-run` zużywa noc — jak wyżej, decyzja 7.6 i AD-23.
   - `[low]` `[patch]` Edge: dowód stopu bez limitu 500 znaków i bez zwinięcia białych znaków — `Get-LiveRunProbeItemResult` przechodzi przez `New-LiveRunProbeOutcome` (przypadek `probe-path-and-evidence-format`).
   - `[low]` `[patch]` Edge: tekst wyjątku seamu może mieć ścieżkę z nazwą konta — `Protect-LiveRunProbeText` w `New-LiveRunProbeOutcome` (ten sam przypadek).
   - `[low]` `[patch]` Edge: obiekt JSON bez `result` na stderr po odpowiedzi ukrywa wynik — `ConvertFrom-LiveRunProbeOutput` wybiera ostatni obiekt z polem `result` (przypadek `probe-output-is-the-last-json-object`).
-  - `[maybe-false]` `[defer]` Edge: wzorzec nie zna dłuższych przedrostków języka — DW-NEW-7.7-1, jak wyżej.
+  - `[maybe-false]` `[defer]` Edge: wzorzec nie zna dłuższych przedrostków języka — DW-553, jak wyżej.
   - `[low]` `[reject]` Edge: `Substring(0,500)` tnie ścieżkę — jak wyżej.
   - `[medium]` `[patch]` VG: decyzja po buildzie z `allowLocked` bez testu — dodane do `probe-start-reads-allow-locked-from-the-commit`: `afterBuild` zablokowane, `allowLocked` true daje `pass` i zdarzenie z `allowLocked`; `false` daje `could-not-run locked`.
   - `[medium]` `[patch]` VG: domyślny seam `New-LiveRunProbeRunner` w `Invoke-LiveRunStart` bez testu — nowy przypadek `probe-start-builds-the-real-runner` (start bez seamu, prawdziwy runner na fałszywych narzędziach `node` w commicie; `pass` i `drift`).
@@ -224,13 +224,13 @@ Pomiar „przed" ma jeden czerwony przypadek (`l5-dotnet-real-command-runs-under
 
 **Decyzje (2026-12-22 (auto), plan 7.7):**
 - Drugi bieg w nocy: `could-not-run busy` (decyzja Sofii w opisie wpisu; nowy powód to zmiana AD-22, Open dla Winstona).
-- Strona startowa po wylogowaniu (otwarta decyzja briefu): AD-23 („Zakres”: brak sesji daje `could-not-run` z powodem) ją rozstrzyga, więc `could-not-run no-session`. Pozycja rozpoznaje ją po ścieżce z `detail`, bo przechwycenie (7.5, poza zakresem) nie podaje originu: DW-NEW-7.7-1 (medium, unverified; prawdziwy adres strony po wylogowaniu zna dopiero żywy bieg; właściwe miejsce to `violationVerdict` przechwycenia; właściciel 7.10 albo ticket z pierwszego żywego biegu).
+- Strona startowa po wylogowaniu (otwarta decyzja briefu): AD-23 („Zakres”: brak sesji daje `could-not-run` z powodem) ją rozstrzyga, więc `could-not-run no-session`. Pozycja rozpoznaje ją po ścieżce z `detail`, bo przechwycenie (7.5, poza zakresem) nie podaje originu: DW-553 (medium, unverified; prawdziwy adres strony po wylogowaniu zna dopiero żywy bieg; właściwe miejsce to `violationVerdict` przechwycenia; właściciel 7.10 albo ticket z pierwszego żywego biegu).
 - Brak okna (`no-window`): `fail error`, przechwycenie nie startuje. To błąd konfiguracji, a nie stan maszyny; kierunek jest bezpieczny (fałszywy `fail` daje ticket, AD-22), a nowy powód nie jest potrzebny.
 - Bieg poza oknem (`ranTonight:false`): sonda biegnie (7.6 zostawił to 7.7). Wyzwalacz planisty i tak startuje w oknie; ręczny bieg poza oknem nie należy do żadnej nocy podsumowania.
 - `tonight` biegnie wewnątrz pozycji, po locku i buildzie drzewa: narzędzie i config pochodzą z SHA biegu. Drugi bieg w nocy buduje więc drzewo na próżno; planista startuje raz na noc.
 - Build drzewa biegu bez zmian (także `dotnet publish`), bo `Invoke-LiveRunPrepare` jest wspólny; ocena potrzebuje `npm ci`, `contracts` i `build:page`.
-- Nikt nie woła `drift-probe-summary.mjs summary` (toast) po biegu: 7.7 tego nie dodaje; DW-NEW-7.7-2 (medium; właściciel 7.8 albo Epic Lead).
-- Prawdziwa ocena poza bramką: DW-NEW-7.7-3 (low; regresja styku pozycji z oceną w bramce trzyma tylko fałszywy JSON oceny i testy 7.1; powiązane z DW-535, limit kroku `selftests`).
+- Nikt nie woła `drift-probe-summary.mjs summary` (toast) po biegu: 7.7 tego nie dodaje; DW-554 (medium; właściciel 7.8 albo Epic Lead).
+- Prawdziwa ocena poza bramką: DW-555 (low; regresja styku pozycji z oceną w bramce trzyma tylko fałszywy JSON oceny i testy 7.1; powiązane z DW-535, limit kroku `selftests`).
 - `allowLocked` dla `measure`: 7.9.
 
 ## Verification
@@ -255,7 +255,7 @@ Czerwone testy: brak. Pierwsze uruchomienie harnessu (kopia skryptu bez straży 
 **Live (not-applicable: live checks off):** każda pozycja to `not-applicable`, powód `live checks off`.
 - `tools/live-run.ps1 -Trigger probe` przy `live_run = true` na ALDER z zalogowanym profilem: bieg po bezczynności, lock, build, pozycja `drift-probe` `pass`, `LIVE-RUN green`, kod 0, `foreground.lock` usunięty po biegu. — not-applicable, live checks off
 - Drugi `-Trigger probe` tej samej nocy (okno ustawione po 7.9): `could-not-run busy`, Edge nie startuje. — not-applicable, live checks off
-- Ekran po wylogowaniu na prawdziwym Netflixie daje `could-not-run no-session` (ścieżka strony zgodna z regułą DW-NEW-7.7-1). — not-applicable, live checks off
+- Ekran po wylogowaniu na prawdziwym Netflixie daje `could-not-run no-session` (ścieżka strony zgodna z regułą DW-553). — not-applicable, live checks off
 - Zablokowana sesja przy `allowLocked = true`: sonda biegnie i daje zrzut. — not-applicable, live checks off
 
 ## Auto Run Result
@@ -271,15 +271,15 @@ Status: built
 - `tools/live-run/start.ps1`: odczyt `allowLocked` z SHA i domyślny runner sondy.
 - `tools/live-run.ps1`: ładowanie części, `-ProbeAssessCases`, `Invoke-ProbeCases` (20 przypadków), nagłówek.
 - `tools/drift-probe.config.json`: `"allowLocked": false`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-547 done, DW-545 i DW-546 z `Update`, nowe DW-NEW-7.7-1, -2, -3.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-547 done, DW-545 i DW-546 z `Update`, nowe DW-553, -2, -3.
 
-**Przegląd (4 soczewki, `thorough`):** 32 ustalenia: 11 łatek zastosowanych (3 medium: testy decyzji po buildzie, domyślnego runnera i styku argumentów oceny; 8 low), 3 odroczone (`maybe-false`, wszystkie dotyczą DW-NEW-7.7-1), 18 odrzuconych z powodem w `## Review Triage Log` (8 `false`, 10 `low`).
+**Przegląd (4 soczewki, `thorough`):** 32 ustalenia: 11 łatek zastosowanych (3 medium: testy decyzji po buildzie, domyślnego runnera i styku argumentów oceny; 8 low), 3 odroczone (`maybe-false`, wszystkie dotyczą DW-553), 18 odrzuconych z powodem w `## Review Triage Log` (8 `false`, 10 `low`).
 
 **Weryfikacja:** tabela w `## Verification`; wszystko zielone; bramka nie biegła w dev.
 
 **Follow-up review recommended: true.** Zastosowano 3 łatki `medium`, a nowe testy i zmiany `Protect-LiveRunProbeText` oraz `ConvertFrom-LiveRunProbeOutput` nie przeszły drugiego przeglądu.
 
-**Ryzyka:** (1) krok `selftests` bramki ok. 1450 s przy limicie 1500 s; (2) wzorzec strony po wylogowaniu zgadnięty (DW-NEW-7.7-1); (3) brak toastu po biegu (DW-NEW-7.7-2); (4) prawdziwa ocena nie jest w bramce (DW-NEW-7.7-3).
+**Ryzyka:** (1) krok `selftests` bramki ok. 1450 s przy limicie 1500 s; (2) wzorzec strony po wylogowaniu zgadnięty (DW-553); (3) brak toastu po biegu (DW-554); (4) prawdziwa ocena nie jest w bramce (DW-555).
 
 Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `7f0d33c6c630e3d23047ae56b00d7e8410e866b9`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie jest zmieniony. Decyzje (auto) planu są w `## Design Notes`.
 
@@ -287,10 +287,10 @@ Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDE
 
 Niezależny przegląd 7.7 (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; każda w osobnym podagencie), 2026-12-23, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Diff gałęzi `ticket/7.7-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu` do bazy `7f0d33c6`, ten plan jako `claims` (tylko edge-case-hunter). `## Review Triage Log` i `also_consider` z `## Auto Run Result` nie były wejściem przeglądu.
 
-**Wynik:** 24 ustalenia (adversarial 14, edge-case-hunter 8, verification-gap 2); po złączeniu powtórzeń: 9 łatek, 1 odroczone (DW-NEW-7.7-4), reszta odrzucona z powodem.
+**Wynik:** 24 ustalenia (adversarial 14, edge-case-hunter 8, verification-gap 2); po złączeniu powtórzeń: 9 łatek, 1 odroczone (DW-556), reszta odrzucona z powodem.
 
 **Łatki (patch):**
-- ADV4 (strona po wylogowaniu): wzorzec `$script:LiveRunProbeHomePath` zna teraz `/login` (z prefiksem języka lub bez) i prefiks `es-419`: `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`. DW-NEW-7.7-1 zostaje otwarty (linia `Update 2026-12-23`). Przypadek `probe-logged-out-page-is-no-session`: nowe wiersze dodatnie (`/login`, `/pl/login`, `/PL/Login/`, `/es-419/`, `/es-419/login`) i ujemne (`/pllogin`, `/login/x`, `/loginhelp`, `/pl/browse`).
+- ADV4 (strona po wylogowaniu): wzorzec `$script:LiveRunProbeHomePath` zna teraz `/login` (z prefiksem języka lub bez) i prefiks `es-419`: `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`. DW-553 zostaje otwarty (linia `Update 2026-12-23`). Przypadek `probe-logged-out-page-is-no-session`: nowe wiersze dodatnie (`/login`, `/pl/login`, `/PL/Login/`, `/es-419/`, `/es-419/login`) i ujemne (`/pllogin`, `/login/x`, `/loginhelp`, `/pl/browse`).
 - ADV5, ECH1, ECH8 (nazwa konta w dowodzie): `Protect-LiveRunProbeText` zastępuje też formę z `/` (ścieżka Node, URL `file:///C:/Users/...`). Krótkie nazwy 8.3 odrzucone: Node ich nie wypisuje.
 - ECH2: `Format-LiveRunProbePath` dla ścieżki równej profilowi daje `%USERPROFILE%`. Przypadek `probe-path-and-evidence-format`.
 - ADV10, ECH3, ECH7 (`AllowLocked` innej wielkości liter włączał przełącznik): `Read-LiveRunProbeConfig` porównuje nazwę klucza z wielkością liter (`-ceq`). Przypadek `probe-config-allow-locked-needs-json-true`: `AllowLocked` i `ALLOWLOCKED` dają `false`.
@@ -301,7 +301,7 @@ Niezależny przegląd 7.7 (`bmad-review`, pełny: soczewki adversarial, edge-cas
 - VG2 (prawdziwy `tonight` tylko na ręcznym `report.json`): przypadek `probe-real-tonight-tool` biegnie też na raporcie, który zapisał sam potok (`Invoke-ProbeRun -Clock { [datetime]::UtcNow }`): następny bieg to `could-not-run busy` z `runId` tego raportu.
 
 **Odroczone (defer):**
-- ADV7: limit 30 min dla każdego z trzech narzędzi (także `tonight`) → DW-NEW-7.7-4 (low; właściciel: ticket pierwszego żywego biegu albo Epic Lead).
+- ADV7: limit 30 min dla każdego z trzech narzędzi (także `tonight`) → DW-556 (low; właściciel: ticket pierwszego żywego biegu albo Epic Lead).
 
 **Odrzucone (reject), z powodem:**
 - ADV1 (ocena przerwana przez realne wejście): decyzja R4-P11, `could-not-run user-returned` także przy dryfie; człowiek przy maszynie to nie jest noc bezczynna (AD-21). Ślad dryfu i zrzutu zostaje teraz w dowodzie (ADV2).

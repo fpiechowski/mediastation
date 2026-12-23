@@ -83,7 +83,7 @@
       run in turn, each through Invoke-LiveRunProcess (the folder of the tree, a limit of 30 minutes, no GIT_* variable, MS_FOREGROUND_LOCK_OWNER inherited from the lock): `tonight` (tools/drift-probe-summary.mjs, a report of a probe
       of this night is `could-not-run busy`; a refusal is `fail error`), the capture (tools/drift-probe-capture.mjs) and the assessment (tools/drift-probe-assess.mjs). The result comes from the field `result` of the JSON of each
       tool, never from its exit code (DW-547): `pass` is `pass`, `drift` is `fail drift`, `error` is `fail error`, `could-not-run` keeps its reason; no JSON, or an unknown `result`, is `fail error`. The `evidence` starts with the word of AD-23
-      and holds the path of the dump relative to %LOCALAPPDATA%. A page after the end of the session is `could-not-run no-session` (DW-NEW-7.7-1). The item is there also after a stop of the run (`busy`, `locked`, `prepare-failed`,
+      and holds the path of the dump relative to %LOCALAPPDATA%. A page after the end of the session is `could-not-run no-session` (DW-553). The item is there also after a stop of the run (`busy`, `locked`, `prepare-failed`,
       `user-returned`). The key `allowLocked` of tools/drift-probe.config.json (of the SHA of the run; only a JSON `true`) lets the probe run on a locked screen when `notification:locked` is the only busy signal; any other signal still stops it.
       The script never sets `live_run` and never registers a task (ticket 7.8).
 
@@ -4489,7 +4489,7 @@ function Invoke-ProbeCases {
         $p.ToArray()
     }
 
-    # R6-P5: a page after the end of the session is `could-not-run no-session` (DW-NEW-7.7-1); a page of the site is an error.
+    # R6-P5: a page after the end of the session is `could-not-run no-session` (DW-553); a page of the site is an error.
     Add-IdleCase 'probe-logged-out-page-is-no-session' {
         $p = New-Object System.Collections.Generic.List[string]
         $number = 0
