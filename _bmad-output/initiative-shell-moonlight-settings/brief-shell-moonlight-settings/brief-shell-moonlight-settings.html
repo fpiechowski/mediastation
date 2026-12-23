@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brief: Hosty Moonlight i ustawienia w aplikacji</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ground: #0F1012; --dim: #1A1C20; --surface: #1E2024; --surface-2: #26292E; --line: #34383F;
+  --text: #FFFFFF; --text-2: #C4C7CC; --text-3: #9AA0A6; --accent: #8AB4F8;
+  --font: "Roboto Flex", Roboto, "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--ground); scroll-behavior: smooth; }
+body { margin: 0; font: 17px/1.6 var(--font); color: var(--text-2); }
+main { max-width: 68rem; margin: 0 auto; padding: 3.5rem 1.5rem 4rem; }
+h1, h2, h3, strong { color: var(--text); }
+h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; max-width: 20ch; }
+h2 { margin: 0 0 1.25rem; font-size: 1.6rem; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+h3 { margin: 0 0 0.5rem; font-size: 1.08rem; font-weight: 600; }
+p { margin: 0 0 1rem; max-width: 68ch; }
+a { color: var(--accent); }
+code { font: 0.9em ui-monospace, Consolas, monospace; color: var(--text); }
+.meta { margin: 1rem 0 0; font-size: 0.92rem; color: var(--text-3); }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.75rem 0 0; }
+nav a { padding: 0.4rem 0.95rem; border-radius: 99px; background: var(--surface); color: var(--text-2); text-decoration: none; font-size: 0.92rem; }
+nav a:hover, nav a:focus-visible { background: #FFFFFF; color: #0F1012; outline: none; }
+section { margin-top: 4rem; scroll-margin-top: 1.5rem; }
+.lead { margin-top: 2.5rem; font-size: 1.15rem; color: var(--text); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+.card { background: var(--surface); border-radius: 1rem; padding: 1.35rem 1.5rem; min-width: 0; }
+.card > :last-child { margin-bottom: 0; }
+ul { margin: 0 0 1rem; padding-left: 1.15rem; }
+li { margin: 0 0 0.4rem; }
+li::marker { color: var(--text-3); }
+figure { margin: 1.5rem 0; background: var(--dim); border-radius: 1.25rem; padding: 1.5rem; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { margin-top: 1rem; font-size: 0.9rem; color: var(--text-3); }
+.scroll { overflow-x: auto; }
+.scroll svg { min-width: 44rem; }
+ol.plain { list-style: none; margin: 0; padding: 0; }
+.criteria li { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.25rem 1.5rem; padding: 1rem 0; margin: 0; border-top: 1px solid var(--line); }
+.criteria li:last-child { border-bottom: 1px solid var(--line); }
+.criteria b { color: var(--text); font-weight: 600; }
+.stack li { display: grid; grid-template-columns: 2rem 15rem minmax(0, 1fr); gap: 0.25rem 1rem; align-items: baseline; padding: 0.9rem 1.25rem; margin: 0 0 0.4rem; background: var(--surface); border-radius: 0.75rem; }
+.stack li.core { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--accent); }
+.stack .n { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.stack b { color: var(--text); font-weight: 600; }
+.note { color: var(--text-3); font-size: 0.95rem; }
+table { width: 100%; border-collapse: collapse; font-size: 0.96rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.8rem 1rem 0.8rem 0; border-bottom: 1px solid var(--line); }
+th { color: var(--text-3); font-weight: 500; font-size: 0.9rem; }
+td:first-child { color: var(--text); }
+.wrap { overflow-x: auto; }
+.wrap table { min-width: 38rem; }
+.gap { margin-top: 2rem; }
+@media (max-width: 52rem) {
+  .two, .three { grid-template-columns: minmax(0, 1fr); }
+  .criteria li { grid-template-columns: minmax(0, 1fr); }
+  .stack li { grid-template-columns: 2rem minmax(0, 1fr); }
+  .stack li span:last-child { grid-column: 2; }
+}
+@media print {
+  :root { color-scheme: light; --ground: #fff; --dim: #f4f5f7; --surface: #f4f5f7; --surface-2: #e9ecf1; --line: #cfd3d9; --text: #111; --text-2: #222; --text-3: #555; --accent: #2457a6; }
+  nav { display: none; }
+  section { margin-top: 2rem; }
+  .card, .stack li, .criteria li, figure { break-inside: avoid; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hosty Moonlight i ustawienia w aplikacji</h1>
+    <p class="meta">Brief inicjatywy MediaStation. Zatwierdzony 2026-12-23. Źródłem jest plik <a href="brief-shell-moonlight-settings.md">brief-shell-moonlight-settings.md</a>.</p>
+    <nav aria-label="Części briefu">
+      <a href="#problem">Problem</a><a href="#rozwiazanie">Rozwiązanie</a><a href="#dla-kogo">Dla kogo</a><a href="#sukces">Sukces</a><a href="#zakres">Zakres</a><a href="#spec">Zmiany w specu</a><a href="#pytania">Pytania i ryzyka</a>
+    </nav>
+  </header>
+
+  <div class="lead">
+    <p>MediaStation zamienia komputer z Windows 11 pod telewizorem w TV box obsługiwany pilotem. Dziś działa dobrze w jednym domu, bo autor ręcznie edytuje jej pliki. Ta inicjatywa usuwa tę zależność. Ustawienia trafiają do aplikacji i działają od razu. Zakładka Game pokazuje wszystkie hosty z Moonlight i ich gry.</p>
+    <p>Druga połowa to przygotowanie do publicznego wydania. Obca osoba z GitHuba instaluje MediaStation graficznym instalatorem, a kreator prowadzi ją do działającego ekranu głównego, po polsku albo po angielsku. Aplikacja jest darmowa, a jej kod przestaje być publiczny.</p>
+    <p>Inicjatywa się udała, gdy autor przez 2 tygodnie nie otwiera pliku config, a 3 osoby, które nie znają MediaStation, instalują ją same. Gdy trzeba ciąć, zostają najpierw ustawienia i Moonlight.</p>
+  </div>
+
+  <section id="problem">
+    <h2>Problem</h2>
+    <div class="two">
+      <div class="card">
+        <h3>Autor edytuje pliki</h3>
+        <p>Każda zmiana ustawień to ręczna edycja <code>apps.json</code>, <code>input.json</code> albo <code>settings.json</code>. Aplikacja czyta je tylko przy starcie, więc po zmianie trzeba ją uruchomić ponownie.</p>
+        <p>MediaStation nie zna hostów Moonlight, czyli komputerów, z których Moonlight przesyła gry. Kafelek prowadzi do jednego hosta i jednej aplikacji z pliku albo otwiera samo okno Moonlight. Kto ma kilka hostów, nie widzi ich na ekranie głównym.</p>
+      </div>
+      <div class="card">
+        <h3>Obca osoba nie uruchomi aplikacji</h3>
+        <p>Instalacja to skrypt PowerShell. Tworzy pusty folder <code>config\</code>, a aplikacja wymaga w nim trzech plików. Po instalacji widać ekran „Coś nie gra w konfiguracji”, na którym pilot i pad nie działają.</p>
+        <p>Teksty są tylko po polsku, a powitanie ma na stałe wpisane imię.</p>
+      </div>
+    </div>
+    <p class="gap"><strong>Dlaczego teraz:</strong> MediaStation idzie do publicznego wydania.</p>
+  </section>
+
+  <section id="rozwiazanie">
+    <h2>Rozwiązanie</h2>
+    <h3>Moonlight na ekranie głównym</h3>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1000 372" role="img" aria-label="Zakładka Game prowadzi do trzech rodzajów kafelków. Kafelek hosta otwiera aplikacje hosta, a aplikacja uruchamia stream. Przypięta gra uruchamia stream od razu. Kafelek całej aplikacji Moonlight otwiera jej główny widok, gdzie dodaje się i paruje hosta." font-family="Roboto Flex, Roboto, Segoe UI, sans-serif">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9AA0A6"/></marker></defs>
+        <g stroke="#9AA0A6" stroke-width="2" fill="none" marker-end="url(#ar)">
+          <path d="M170 186 C205 186 205 66 246 66"/>
+          <path d="M170 186 H246"/>
+          <path d="M170 186 C205 186 205 306 246 306"/>
+          <path d="M470 66 H536"/>
+          <path d="M760 66 C800 66 792 118 826 118"/>
+          <path d="M470 186 C640 186 700 146 826 146"/>
+          <path d="M470 306 H536"/>
+        </g>
+        <g font-size="19" font-weight="600" fill="#FFFFFF">
+          <rect x="10" y="152" width="160" height="68" rx="34" fill="#FFFFFF"/><text x="90" y="193" text-anchor="middle" fill="#0F1012">Zakładka Game</text>
+          <rect x="250" y="20" width="220" height="92" rx="16" fill="#26292E"/><text x="272" y="60">Kafelek hosta</text>
+          <rect x="250" y="140" width="220" height="92" rx="16" fill="#26292E"/><text x="272" y="180">Przypięta gra</text>
+          <rect x="250" y="260" width="220" height="92" rx="16" fill="#26292E"/><text x="272" y="300">Cała aplikacja</text>
+          <rect x="540" y="20" width="220" height="92" rx="16" fill="#26292E"/><text x="562" y="60">Aplikacje hosta</text>
+          <rect x="540" y="260" width="220" height="92" rx="16" fill="#26292E"/><text x="562" y="300">Okno Moonlight</text>
+          <rect x="830" y="86" width="160" height="92" rx="16" fill="#8AB4F8"/><text x="910" y="139" text-anchor="middle" fill="#0F1012">Stream</text>
+        </g>
+        <g font-size="16" fill="#C4C7CC">
+          <text x="272" y="86">także wyłączony</text><text x="272" y="206">od razu do gry</text><text x="272" y="326">Moonlight</text><text x="562" y="86">z okładkami</text><text x="562" y="326">dodanie, parowanie</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption>Schemat drogi użytkownika. To nie jest projekt ekranu.</figcaption>
+    </figure>
+    <ul>
+      <li>Zakładka Game pokazuje kafelek każdego hosta, którego zna Moonlight. Wyłączony host jest wyraźnie oznaczony.</li>
+      <li>Dopiero wybór aplikacji hosta uruchamia stream.</li>
+      <li>Widać, która aplikacja działa na hoście. Można ją wznowić albo zakończyć. Dziś da się ją zakończyć tylko w oknie Moonlight.</li>
+      <li>Nowego hosta użytkownik dodaje i paruje w oknie Moonlight. MediaStation potem sama go pokazuje.</li>
+    </ul>
+    <div class="two gap">
+      <div class="card">
+        <h3>Ustawienia w aplikacji</h3>
+        <p>Przycisk w prawym górnym rogu ekranu głównego otwiera widok ustawień, który obsługuje się pilotem. Zmiana działa od razu, a użytkownik niczego nie uruchamia ponownie. Dopuszczamy krótki, automatyczny restart ekranu MediaStation. Otwarte aplikacje działają wtedy dalej.</p>
+      </div>
+      <div class="card">
+        <h3>Droga obcej osoby</h3>
+        <p>Pobiera graficzny instalator, taki jak w popularnych aplikacjach. Po instalacji kreator pierwszego uruchomienia prowadzi ją do ekranu głównego. Kreator używa tych samych ekranów co ustawienia.</p>
+      </div>
+    </div>
+    <h3 class="gap">Dlaczego nie coś innego</h3>
+    <p>MediaStation łączy pod jednym przyciskiem Home gry z Moonlight, Netflixa sterowanego strzałkami i zwykłe aplikacje Windows. Ta inicjatywa daje to osobie, która nie jest autorem.</p>
+    <div class="wrap"><table>
+      <tr><th scope="col">Alternatywa</th><th scope="col">Czego brakuje</th></tr>
+      <tr><td>Nic nie robić</td><td>Autor dalej edytuje pliki. Obca osoba dalej nie uruchomi MediaStation.</td></tr>
+      <tr><td>Sama aplikacja Moonlight</td><td>Pokazuje hosty i gry, ale nie ma wspólnego ekranu z filmami ani powrotu przez Home.</td></tr>
+      <tr><td>Flex Launcher, Playnite, Steam Big Picture</td><td>Uruchamiają aplikacje z pilota, ale nie sterują stroną serwisu i nie wyciszają aplikacji w tle (ustalenie <a href="../../initiative-mediastation-mvp/brief-mediastation/brief-mediastation.md">briefu MVP</a>).</td></tr>
+    </table></div>
+  </section>
+
+  <section id="dla-kogo">
+    <h2>Dla kogo</h2>
+    <div class="three">
+      <div class="card"><h3>Autor</h3><p>Siedzi na kanapie i chce zagrać. Wybiera hosta, wybiera grę, gra. Nową aplikację dodaje pilotem, a nie w pliku.</p></div>
+      <div class="card"><h3>Obca osoba z GitHuba</h3><p>Ma komputer z Windows 11 pod telewizorem. Chce grać przez Moonlight, oglądać Netflixa albo jedno i drugie. Zna popularne instalatory, ale nie zna plików config MediaStation. Chce mieć działający ekran główny bez pytania autora.</p></div>
+      <div class="card"><h3>Domownicy autora</h3><p>Nie zajmują się ustawieniami. Po aktualizacji nic nie może się dla nich zepsuć.</p></div>
+    </div>
+    <p class="gap"><strong>Co obiecujemy obcej osobie:</strong> działanie na Windows 11 x64, z telewizorem 1080p albo 4K, z padem, klawiaturą albo pilotem, który Windows widzi jako klawiaturę.</p>
+  </section>
+
+  <section id="sukces">
+    <h2>Po czym poznamy sukces</h2>
+    <ol class="plain criteria">
+      <li><b>Bez plików</b><span>Autor przez 2 tygodnie codziennego używania ani razu nie otwiera pliku config.</span></li>
+      <li><b>Gra z pilota</b><span>Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem. Nie widzi po drodze listy hostów w oknie Moonlight.</span></li>
+      <li><b>Czysty komputer</b><span>Na czystym Windows 11 instalator i kreator prowadzą do działającego ekranu głównego. Nikt nie edytuje pliku i nie używa PowerShell. Ostrzeżenie Windows o nieznanym wydawcy jest dozwolone.</span></li>
+      <li><b>Obce osoby</b><span>3 osoby, które nie znają MediaStation, instalują ją same, tylko z dokumentacją, bez pytania do autora.</span></li>
+      <li><b>Domownicy</b><span>Po aktualizacji w domu autora kafelki i logowanie do Netflixa zostają bez zmian.</span></li>
+    </ol>
+  </section>
+
+  <section id="zakres">
+    <h2>Zakres</h2>
+    <p>Zakres i warunki wydania to decyzje autora z 2026-12-23. Części są w kolejności ważności. Gdy trzeba ciąć, tniemy od dołu. Ustawienia i Moonlight są równie ważne.</p>
+    <ol class="plain stack">
+      <li class="core"><span class="n">1</span><b>Ustawienia w aplikacji</b><span>Lista niżej</span></li>
+      <li class="core"><span class="n">2</span><b>Hosty i aplikacje Moonlight</b><span>Hosty, aplikacje z okładkami, wznowienie i zakończenie sesji, przypięcie gry, kafelek całej aplikacji Moonlight</span></li>
+      <li><span class="n">3</span><b>Graficzny instalator</b><span>Instalacja i odinstalowanie bez PowerShell, sprawdzenie, czy są Edge i Moonlight</span></li>
+      <li><span class="n">4</span><b>Kreator pierwszego uruchomienia</b><span>Droga od instalacji do ekranu głównego, na ekranach ustawień</span></li>
+      <li><span class="n">5</span><b>Wersja angielska</b><span>Aplikacja, instalator i dokumentacja po polsku i po angielsku, według języka Windows</span></li>
+      <li><span class="n">6</span><b>Dokumentacja dla użytkownika</b><span>Instalacja, przejście przez ostrzeżenie Windows, pierwsze kroki, znane ograniczenia</span></li>
+    </ol>
+    <p class="note">Bez części 3, 4 i 6 kryteria „Czysty komputer” i „Obce osoby” nie są spełnione, więc ich cięcie odsuwa publiczne wydanie.</p>
+
+    <div class="two gap">
+      <div class="card">
+        <h3>Ustawienia w pierwszej wersji</h3>
+        <ul>
+          <li>kafelki: włączenie, wyłączenie i kolejność</li>
+          <li>własna aplikacja Windows (np. Plex, Kodi), wybrana z listy zainstalowanych programów</li>
+          <li>kafelek z dowolną stroną WWW, obsługiwany kursorem pilota albo myszą i klawiaturą ekranową; Home i Back działają</li>
+          <li>nauka przycisków pilota</li>
+          <li>język aplikacji i imię w powitaniu</li>
+          <li>położenie programu Moonlight, gdy aplikacja sama go nie znajdzie</li>
+          <li>start MediaStation razem z Windows</li>
+          <li>kanał aktualizacji: stabilny albo testowy</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Poza zakresem</h3>
+        <ul>
+          <li>strzałki pilota na dowolnej stronie WWW; działają tylko w serwisach z własnym sterownikiem</li>
+          <li>sterowniki HBO Max i Disney+ (osobna inicjatywa)</li>
+          <li>własne parowanie hostów Moonlight w MediaStation</li>
+          <li>instalowanie klienta Moonlight za użytkownika; instalator tylko go wykrywa i podaje link</li>
+          <li>mapa przycisków pada, limity czasu i inne wartości techniczne w UI; zostają w plikach</li>
+          <li>płatności i inne formy zarabiania na aplikacji</li>
+          <li>open source, podpis kodu, Microsoft Store i winget</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 class="gap">Warunki publicznego wydania</h3>
+    <ul>
+      <li>Aplikacja jest darmowa, a kod zamknięty. Kod przechodzi do prywatnego repo. Osobne publiczne repo zawiera tylko wydania, z których korzysta aktualizacja w aplikacji.</li>
+      <li>Pierwsze wydania nie mają podpisu kodu, żeby uniknąć kosztów.</li>
+      <li>Użytkownicy zgłaszają błędy w publicznym repo z wydaniami. Autor nie obiecuje terminu odpowiedzi.</li>
+      <li>Inicjatywa kończy się, gdy aplikacja jest gotowa do publicznego wydania. Samo wydanie to osobna decyzja autora.</li>
+      <li>Ustawienia i Moonlight mogą trafić do domu autora w zwykłym wydaniu, zanim gotowa jest część publiczna.</li>
+    </ul>
+  </section>
+
+  <section id="spec">
+    <h2>Co się zmienia w <a href="../../initiative-mediastation-mvp/initiative-mediastation-mvp.md">specu MVP</a></h2>
+    <div class="wrap"><table>
+      <tr><th scope="col">Linia specu MVP</th><th scope="col">Zmiana</th></tr>
+      <tr><td>Non-goal „Kafelki Moonlight per host i per gra”</td><td>Wchodzi do zakresu. Grafika kafelków to okładki z Moonlight. Vibepollo zostaje poza zakresem.</td></tr>
+      <tr><td>Non-goal „Wydanie open source (licencja, społeczność, wsparcie)”</td><td>Open source zostaje poza zakresem. Wchodzi publiczne, darmowe wydanie z zamkniętym kodem. Repo z kodem przestaje być publiczne.</td></tr>
+      <tr><td>Constraint „Konfiguracja to ręcznie edytowany JSON, bez UI ustawień”</td><td>Ustawienia zmienia się w aplikacji. Ręczna edycja zostaje dla wartości technicznych.</td></tr>
+      <tr><td>Constraint „Jedna maszyna i jedna powierzchnia: UM760 […]”</td><td>Aplikacja działa też na komputerach i telewizorach innych osób.</td></tr>
+      <tr><td>Constraint „UI jest po polsku […]”</td><td>UI jest po polsku i po angielsku.</td></tr>
+      <tr><td>Constraint „D-pad wystarcza do każdej akcji […]”</td><td>Wyjątek: dowolna strona WWW wymaga kursora.</td></tr>
+    </table></div>
+  </section>
+
+  <section id="pytania">
+    <h2>Otwarte pytania</h2>
+    <div class="wrap"><table>
+      <tr><th scope="col">Pytanie</th><th scope="col">Kto rozstrzyga</th><th scope="col">Kiedy</th></tr>
+      <tr><td>Czy regulaminy Netflixa i innych serwisów oraz prawa do ich nazw i ikon pozwalają na publiczną, a kiedyś płatną aplikację? Nikt tego nie sprawdził.</td><td>autor</td><td>przed publicznym wydaniem</td></tr>
+      <tr><td>Jaki tekst licencji użytkownika i jakie informacje o cudzych bibliotekach musi mieć aplikacja z zamkniętym kodem?</td><td>autor, na podstawie propozycji z epiki instalatora</td><td>przed publicznym wydaniem</td></tr>
+      <tr><td>Kim są 3 osoby do próby instalacji?</td><td>autor</td><td>przed odbiorem instalatora</td></tr>
+      <tr><td>Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI?</td><td>Winston (architektura)</td><td>przed rozdzieleniem repo</td></tr>
+      <tr><td>Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji?</td><td>Winston (architektura)</td><td>przed rozdzieleniem repo</td></tr>
+      <tr><td>Jak odczytać listę hostów z Moonlight? Program nie ma do tego polecenia, a jego wewnętrzny zapis może się zmienić. Trzeba to sprawdzić na prawdziwym kliencie.</td><td>Winston (architektura), potem pierwszy bilet Moonlight</td><td>przed cięciem epiki Moonlight</td></tr>
+    </table></div>
+
+    <h2 class="gap">Ryzyka, które przyjmujemy</h2>
+    <div class="two">
+      <div class="card"><h3>Brak podpisu kodu</h3><p>Windows ostrzega przy instalacji, a na komputerach z włączonym Smart App Control aplikacja może się nie uruchomić. Wracamy do decyzji, gdy autor zaczyna zarabiać na aplikacji albo użytkownicy zgłaszają blokady.</p></div>
+      <div class="card"><h3>Kod był publiczny od 2026-10-18</h3><p>Zmiana repo na prywatne nie cofa kopii, które ktoś już zrobił.</p></div>
+      <div class="card"><h3>Lista hostów zależy od wewnętrznego zapisu Moonlight</h3><p>Gdy MediaStation nie umie go odczytać, kafelek całej aplikacji Moonlight nadal pozwala grać.</p></div>
+      <div class="card"><h3>Netflix zmienia stronę</h3><p>Publiczna aplikacja psuje się wtedy u wszystkich naraz, a naprawia ją tylko autor.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Wizja</h2>
+    <p>MediaStation staje się aplikacją, którą osoba z komputerem pod telewizorem instaluje sama w jeden wieczór. Kolejne serwisy, najpierw HBO Max, potem Disney+, dochodzą jako aktualizacje. Autor nie wyklucza, że kiedyś będzie na niej zarabiać.</p>
+  </section>
+</main>
+</body>
+</html>
