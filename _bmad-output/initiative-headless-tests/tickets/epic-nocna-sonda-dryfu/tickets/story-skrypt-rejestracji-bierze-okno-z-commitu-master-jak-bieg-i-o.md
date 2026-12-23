@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-163"
 remote: "nimbalyst://MED-163"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt rejestracji bierze okno z commitu master, jak bieg, i odmawia przy niezacommitowanym configu
