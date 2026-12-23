@@ -266,7 +266,12 @@ function Invoke-LiveRunPipeline {
     # is not planned, so -Items is not read. The invocation goes through the same decisions, lock, -Prepare and watch of the input as a check; inside it -ProbeRunner (required for a probe, no default: param([string]$Tool,
     # [string[]]$Arguments) -> { Lines; ExitCode; TimedOut; Stopped; Error }; the real one is New-LiveRunProbeRunner, given by Invoke-LiveRunStart) runs the three tools of the probe, and the report has exactly one item. The
     # event `invocation` of the probe has `key`, `kind`, `calls` (the tool and the exit code of each), `lines`, `startedAt` and `endedAt`. A stop of the run gives the item `could-not-run` with the reason of the stop.
-    # -AllowLocked (used only with a probe; the decision is in idle.ps1) lets the probe run on a locked screen when that is the only busy signal.
+    # -AllowLocked (used only with a probe or a measurement; the decision is in idle.ps1) lets the run go on a locked screen when that is the only busy signal.
+    # The measurement of the screens (ticket 7.9, AD-21, AD-22, AD-23 "Pomiar ekranow"; the functions are in tools/live-run/measure.ps1): with -Trigger measure the plan is one invocation of the kind `measure` (the item
+    # `measure`, `mapStatus` measure), the map is not planned, and -ProbeRunner (required, the same seam as the probe: a tool is `capture` with the argument `--measure`) runs the one tool. Before the first idle decision the
+    # run looks for the marker `<ReportRoot>\measure.done`: one that is there ends the item `could-not-run busy` (the line `MEASURE done-already ...`), with no decision, no lock, no build and no call. After the report, an
+    # item that is not `could-not-run` writes the marker (the line `MEASURE marker ...`); nothing removes or overwrites it. `capturedWhileLocked` of the evidence is whether the last idle decision before the call saw
+    # `notificationState` 1. The event `invocation` of the measurement has the same fields as the one of the probe.
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
         [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null,
@@ -283,8 +288,8 @@ function Invoke-LiveRunPipeline {
         # Ticket 6.15: the seam of the two L5 calls (param($Invocation, $OutDir), returns the lines of the call). No default here: the real one (Get-LiveRunDefaultL5Invoker) is given by Invoke-LiveRunStart, so that nothing starts a
         # real `dotnet test` or a window by silence.
         if ($null -eq $L5Invoker) { throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run' }
-        # Ticket 7.7: the seam of the three tools of the drift probe has no default either: nothing starts a real `node` by silence.
-        if ($Trigger -ceq 'probe' -and $null -eq $ProbeRunner) { throw 'live-run: the pipeline needs -ProbeRunner, the seam of the drift probe' }
+        # Ticket 7.7: the seam of the three tools of the drift probe has no default either: nothing starts a real `node` by silence. Ticket 7.9: the measurement of the screens uses the same seam.
+        if (($Trigger -ceq 'probe' -or $Trigger -ceq 'measure') -and $null -eq $ProbeRunner) { throw 'live-run: the pipeline needs -ProbeRunner, the seam of the drift probe' }
         # Ticket 6.16: the name of the gate mutex has no default here either: the real name is $script:LiveRunGateMutexName (mutex.ps1), given by Invoke-LiveRunStart, and the fake seams give a name of a test, so that a
         # test never waits for the gate that runs it.
         if ([string]::IsNullOrEmpty($GateMutexName)) { throw 'live-run: the pipeline needs -GateMutexName, the name of the gate mutex' }
@@ -308,7 +313,7 @@ function Invoke-LiveRunPipeline {
         $retention = Invoke-LiveRunRetention -ReportRoot $ReportRoot -Now $startedAt -Days $script:LiveRunRetentionDays
         & $emit 'retention' ([ordered]@{ days = $script:LiveRunRetentionDays; deleted = @($retention.Deleted); errors = @($retention.Errors) })
 
-        $plan = $(if ($Trigger -ceq 'probe') { New-LiveRunProbePlan } else { Get-LiveRunPlan -Items $Items -ExtraArguments $ExtraArguments })
+        $plan = $(if ($Trigger -ceq 'probe') { New-LiveRunProbePlan } elseif ($Trigger -ceq 'measure') { New-LiveRunProbePlan -Id $script:LiveRunMeasureItemId -Kind 'measure' } else { Get-LiveRunPlan -Items $Items -ExtraArguments $ExtraArguments })
         & $emit 'plan' ([ordered]@{ invocations = $plan.Count; run = $plan.Run; skip = $plan.Skip; bad = $plan.Bad })
 
         $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
@@ -324,10 +329,13 @@ function Invoke-LiveRunPipeline {
         $stopCause = ''
         $stopGate = ''
         $previousEnded = $null
-        # Ticket 7.7: the locked screen is let through only for the drift probe (AD-21).
-        $allowLockedHere = ($AllowLocked -and $Trigger -ceq 'probe')
-        # The outcome of the probe tools (Invoke-LiveRunProbe), $null when the probe did not run or threw.
+        # Ticket 7.7: the locked screen is let through only for the drift probe (AD-21). Ticket 7.9: and for the measurement of the screens, by the switch of the call only.
+        $allowLockedHere = ($AllowLocked -and ($Trigger -ceq 'probe' -or $Trigger -ceq 'measure'))
+        # The outcome of the probe tools (Invoke-LiveRunProbe) or of the measurement (Invoke-LiveRunMeasure), $null when the item did not run or threw.
         $probeOutcome = $null
+        # The data of the last idle decision (ticket 7.9): `notificationState` 1 before the call of the measurement is `capturedWhileLocked`.
+        $lastDecisionData = $null
+        $measureDone = $null
         # Ticket 6.16: the gate mutex of the L5 block. The L5 calls that the mutex did not let run (`busy`, not a stop of the run): slot -> { Reason; Ran; Cause; Gate }. $gate holds the state: the handle
         # of Enter-LiveRunGateMutex, whether the first L5 call tried it, whether it failed (and the text of the cause), and whether the release was done (it is done once).
         $gateSkipped = New-Object 'System.Collections.Specialized.OrderedDictionary'
@@ -338,6 +346,17 @@ function Invoke-LiveRunPipeline {
             $failure = Exit-LiveRunGateMutex -Handle $gate.Handle
             $gate.Released = $true
             & $emit 'gateMutex' ([ordered]@{ action = 'release'; name = $GateMutexName; ok = ($failure.Length -eq 0); error = $(if ($failure.Length -eq 0) { $null } else { $failure }) })
+        }
+        # Ticket 7.9 (R4, the decision of the user of 2026-11-28): the measurement of the screens runs once. A marker that is there ends the run before the idle check: the item is `could-not-run busy`, nothing else starts.
+        if ($Trigger -ceq 'measure') {
+            $marker = Get-LiveRunMeasureMarker -ReportRoot $ReportRoot
+            if ($marker.Exists) {
+                $measureDone = $marker
+                $probeOutcome = Get-LiveRunMeasureDoneOutcome -Marker $marker
+                $runnable = @()
+                & $emit 'measureDone' ([ordered]@{ marker = (Format-LiveRunProbePath -Path $marker.Path); readable = $marker.Readable; runId = $(if ($marker.Readable) { $marker.RunId } else { $null }); date = $(if ($marker.Readable) { $marker.Date } else { $null }) })
+                Write-Host "MEASURE done-already $(if ($marker.Readable) { "run $($marker.RunId) $($marker.Date)" } else { 'run unreadable' }): a repeat is the user's decision (delete the marker)"
+            }
         }
         try {
             for ($index = 0; $index -lt $runnable.Count; $index++) {
@@ -355,6 +374,7 @@ function Invoke-LiveRunPipeline {
                     # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
                     $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'before-first-item' -Next $invocation.Key -Index 0 -AllowLocked:$allowLockedHere
                     & $emit 'idleVerdict' $decision.Data
+                    $lastDecisionData = $decision.Data
                     # -BreakRule idle-before-first: the decision before the first invocation is ignored.
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-before-first') {
                         $stopPhase = 'before-first-item'
@@ -398,6 +418,7 @@ function Invoke-LiveRunPipeline {
                         $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $buildStarted -Next $invocation.Key -Index $index -After 'build' -AllowLocked:$allowLockedHere
                         $decision.Data['after'] = 'build'
                         & $emit 'idleVerdict' $decision.Data
+                        $lastDecisionData = $decision.Data
                         if (-not $decision.Idle) {
                             $stopPhase = 'between-items'
                             $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
@@ -410,6 +431,7 @@ function Invoke-LiveRunPipeline {
                     # AD-21 step 5: the decision between invocations, with no `lock` signal and the threshold since the end of the invocation before.
                     $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $previousEnded -Next $invocation.Key -Index $index -AllowLocked:$allowLockedHere
                     & $emit 'idleVerdict' $decision.Data
+                    $lastDecisionData = $decision.Data
                     # -BreakRule idle-between: the decision between invocations is ignored.
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-between') {
                         $stopPhase = 'between-items'
@@ -439,6 +461,7 @@ function Invoke-LiveRunPipeline {
                         $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $waitStarted -Next $invocation.Key -Index $index -AfterWait -AllowLocked:$allowLockedHere
                         $decision.Data['after'] = 'gate-mutex-wait'
                         & $emit 'idleVerdict' $decision.Data
+                        $lastDecisionData = $decision.Data
                         if (-not $decision.Idle) {
                             $stopPhase = 'between-items'
                             $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
@@ -479,6 +502,15 @@ function Invoke-LiveRunPipeline {
                     }
                     catch { $problem = $_.Exception.Message; $lines = @(); $probeOutcome = $null }
                 }
+                elseif ($invocation.Kind -ceq 'measure') {
+                    # The measurement of the screens (ticket 7.9): the one tool of measure.ps1, in the tree of the run. `capturedWhileLocked` is what the last idle decision before the call saw. Invoke-LiveRunMeasure never throws.
+                    $capturedWhileLocked = ($null -ne $lastDecisionData -and "$($lastDecisionData['notificationState'])" -ceq '1')
+                    try {
+                        $probeOutcome = Invoke-LiveRunMeasure -Run $ProbeRunner -CapturedWhileLocked $capturedWhileLocked
+                        $lines = @($probeOutcome.Lines)
+                    }
+                    catch { $problem = $_.Exception.Message; $lines = @(); $probeOutcome = $null }
+                }
                 else {
                     # An L5 call (ticket 6.15): the folder of its files is <runDir>\l5\<dotnet|cases>; the seam gets the call, with its command, and the folder, and returns the lines. It never reads a STEP line and
                     # the exit code of the command is not returned. A seam that throws gives no line and no TRX: its items are `could-not-run no-test`.
@@ -502,7 +534,7 @@ function Invoke-LiveRunPipeline {
                 if ($invocation.Kind -ceq 'check') {
                     $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
                 }
-                elseif ($invocation.Kind -ceq 'probe') {
+                elseif ($invocation.Kind -ceq 'probe' -or $invocation.Kind -ceq 'measure') {
                     $data = [ordered]@{ key = $invocation.Key; kind = $invocation.Kind; calls = @(if ($null -ne $probeOutcome) { @($probeOutcome.Calls) }); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
                 }
                 else {
@@ -559,6 +591,10 @@ function Invoke-LiveRunPipeline {
             # Ticket 7.7: a probe has exactly one item, `drift-probe`: a stop of the run decides it, else the outcome of the tools.
             $results = @(Get-LiveRunProbeItemResult -Outcome $probeOutcome -Stopped $(if ($judged.Contains($script:LiveRunProbeItemId)) { $judged[$script:LiveRunProbeItemId] } else { $null }))
         }
+        elseif ($Trigger -ceq 'measure') {
+            # Ticket 7.9: a measurement has exactly one item, `measure`: the marker of an earlier run or a stop of the run decides it, else the outcome of the tool.
+            $results = @(Get-LiveRunProbeItemResult -Outcome $probeOutcome -Stopped $(if ($judged.Contains($script:LiveRunMeasureItemId)) { $judged[$script:LiveRunMeasureItemId] } else { $null }) -Id $script:LiveRunMeasureItemId -MapStatus 'measure')
+        }
         else {
             $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $judged)
             $caseKey = 'l5:' + $script:LiveRunL5CasesRun
@@ -575,6 +611,16 @@ function Invoke-LiveRunPipeline {
         $reportPath = Join-Path $runDir 'report.json'
         Write-LiveRunReport -Path $reportPath -Report $report
         & $emit 'end' ([ordered]@{ verdict = $verdict; report = $reportPath })
+        # Ticket 7.9: the marker of the one measurement, after the report and only for an item that is not `could-not-run`. A marker that is there is never overwritten; a failed write is a message and an event, and the
+        # result of the report stays.
+        if ($Trigger -ceq 'measure' -and $null -eq $measureDone -and @($results).Count -eq 1 -and [string]$results[0].Result -cne 'could-not-run') {
+            $markerWrite = Write-LiveRunMeasureMarker -ReportRoot $ReportRoot -RunId $runId -Date (Format-LiveRunTime -Time $endedAt) -Result ([string]$results[0].Result)
+            if ($markerWrite.Written) { Write-Host "MEASURE marker $(Format-LiveRunProbePath -Path $markerWrite.Path) run $runId" }
+            else {
+                [Console]::Error.WriteLine("live-run: measure.done not written: $($markerWrite.Error)")
+                try { Write-LiveRunEvent -Path $eventsPath -RunId $runId -Event 'error' -Data ([ordered]@{ message = "measure.done not written: $($markerWrite.Error)" }) -Clock $Clock } catch { }
+            }
+        }
         $count = { param([string]$Name) return @($results | Where-Object { $_.Result -ceq $Name }).Count }
         Write-Host ('RESULT pass={0} fail={1} could-not-run={2} not-applicable={3} excluded={4}' -f (& $count 'pass'), (& $count 'fail'), (& $count 'could-not-run'), (& $count 'not-applicable'), (& $count 'excluded'))
         Write-Host (Format-LiveRunLine -Verdict $verdict -Path $reportPath)
