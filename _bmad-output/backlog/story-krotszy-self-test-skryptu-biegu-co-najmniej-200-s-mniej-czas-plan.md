@@ -232,6 +232,7 @@ Add-LiveRunCase "break-rule-$rule-is-red" ($hit.Count -eq 1 -and -not $hit[0].Ok
 - `git diff --stat 21a39e51 HEAD -- tools`: tylko `tools/live-run.ps1`.
 - `dotnet test --filter "Category!=Desktop"`: nie biegnie, zmiana nie dotyka `src/` ani `tests/`. Pełna bramka: gate not run: lead queues it.
 - Żywe punkty: `not-applicable`, powód `live checks off`.
+- Bramka Backlog Leada (`tools/run-gates.ps1 -Ref backlog-45`, ALDER, 2026-12-23 (auto), log `%TEMP%\mediastation-briefs\gate45.log`, kod `4e155bbf`/`cb9de7ed` na masterze `0d0b82e4`): `GATE PASS`. REQ-01: `live-run [5.1]` 168,6 s + `[7]` 161,0 s = 329,6 s (próg 354,6 s spełniony; baza 625,0 s, spadek 295,4 s). REQ-05: suma kroków 1891,7 s (z tego `selftests` 1061,1 s, `dotnet-test` 156,0 s, `npm-test-edge` 118,8 s, `check-watch-keys-prompt` 114,7 s + 111,4 s, `check-checks-module` 104,9 s + 91,4 s); czas wall bramki 2371,6 s (ok. 39,5 min, 01:34:43-02:14:14; ok. 480 s ponad sumę kroków: start, czekanie na mutex i narzut poza krokami, w tym obciążenie maszyny przez inne sesje). Liczby: DOTNET 6441, dotnet 3813, vitest 2476, vitest-edge 112, node 347, selftest 5364, check 1852, MAP covered=33 live-only=254 gap=0.
 
 ## Auto Run Result
 
