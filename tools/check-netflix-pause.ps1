@@ -1691,14 +1691,16 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             if (($got -join ', ') -cne ($want -join ', ')) { $out += "the calls are [$($got -join ', ')], expected [$($want -join ', ')]" }
             $last = @($body.Statements)[-1]
             if ($null -eq $last -or $last.Extent.Text -cne "Complete-StepPart -Id '9d'") { $out += "the last statement of the try is [$($last.Extent.Text)], expected [Complete-StepPart -Id '9d']" }
-            $assigns = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and $n.Left.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.Target.VariablePath.UserPath -ceq 'stepResults' -and $n.Right.Extent.Text -cmatch "^('FAIL'|Get-(BarHome|BrowseTitle)Result -(Reason|Gaps) .+)\z" }, $true) | Sort-Object { $_.Extent.StartOffset })
-            $keys = @($assigns | ForEach-Object { [string]$_.Left.Index.Value })
+            $namedText = { param($Command, [string]$Name) $el = @($Command.CommandElements); for ($i = 1; $i -lt $el.Count - 1; $i++) { if ($el[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $el[$i].ParameterName -ceq $Name) { return $el[$i + 1].Extent.Text } }; return $null }
+            $assigns = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Save-StepResult' -and (& $namedText $n 'Result') -cmatch "^('FAIL'|\(Get-(BarHome|BrowseTitle)Result -(Reason|Gaps) .+\))\z" }, $true) | Sort-Object { $_.Extent.StartOffset })
+            $keys = @($assigns | ForEach-Object { [string](& $namedValue $_ 'Id') })
             if (($keys -join ', ') -cne '5b, 7, 8, 8b, 9c2') { $out += "the results of a part that did not run are set for [$($keys -join ', ')], expected [5b, 7, 8, 8b, 9c2]" }
             # Ticket 6.23: 7, 8 and 8b are FAIL, never NOT-APPLICABLE with a reason that fits no state of the account; 5b and 9c2 choose with the pure functions.
-            $wantRight = @{ '5b' = 'Get-BarHomeResult -Reason $barHomeStep.reason'; '7' = "'FAIL'"; '8' = "'FAIL'"; '8b' = "'FAIL'"; '9c2' = 'Get-BrowseTitleResult -Gaps $browseGaps' }
+            $wantRight = @{ '5b' = '(Get-BarHomeResult -Reason $barHomeStep.reason)'; '7' = "'FAIL'"; '8' = "'FAIL'"; '8b' = "'FAIL'"; '9c2' = '(Get-BrowseTitleResult -Gaps $browseGaps)' }
             foreach ($assign in $assigns) {
-                $assignKey = [string]$assign.Left.Index.Value
-                if ($assign.Right.Extent.Text -cne $wantRight[$assignKey]) { $out += "the result of part $assignKey is [$($assign.Right.Extent.Text)], expected [$($wantRight[$assignKey])]" }
+                $assignKey = [string](& $namedValue $assign 'Id')
+                $assignText = & $namedText $assign 'Result'
+                if ($assignText -cne $wantRight[$assignKey]) { $out += "the result of part $assignKey is [$assignText], expected [$($wantRight[$assignKey])]" }
             }
             $writes = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Write-RunSteps' }, $true) | Where-Object { -not (& $inFunction $_) })
             if ($writes.Count -ne 1) { $out += "$($writes.Count) Write-RunSteps calls outside functions, expected 1" }
@@ -1804,11 +1806,10 @@ $secrets = New-Object System.Collections.Generic.HashSet[string]
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE of a part that did not run, and `cleanup`),
 # the steps that had a problem or ended, and the open part with the place of its first problem.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$script:stepOpen = ''
-$script:partAt = 0
+$stepRecord = New-StepRecord -Problems $problems
+$stepResults = $stepRecord.Results
+$stepsFailed = $stepRecord.Failed
+$stepsDone = $stepRecord.Done
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
 $sourceProfile = Join-Path $profilesRoot 'netflix'
 $profileDir = Join-Path $profilesRoot $AppId
@@ -1860,19 +1861,6 @@ function Stop-NotApplicable {
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
 function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if (-not [string]::IsNullOrEmpty($item)) { Problem $item } } }
-
-# AD-22: a step is one range of the run. Start-StepPart opens it and Complete-StepPart closes it: a problem that came up inside it marks the step failed, and the step is done.
-function Start-StepPart {
-    param([string]$Id)
-    $script:stepOpen = $Id
-    $script:partAt = $problems.Count
-}
-function Complete-StepPart {
-    param([string]$Id)
-    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
-    [void]$stepsDone.Add($Id)
-    $script:stepOpen = ''
-}
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -2762,7 +2750,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '5b'
-    if (-not $script:barHomeRan) { $stepResults['5b'] = Get-BarHomeResult -Reason $barHomeStep.reason }
+    if (-not $script:barHomeRan) { Save-StepResult -Id '5b' -Result (Get-BarHomeResult -Reason $barHomeStep.reason) }
     Start-StepPart -Id '6'
     # 6. A hung page does not hold the shell, and the deadline hides the window.
     Note '=== 6. a hung page ==='
@@ -2847,7 +2835,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '7'
-    if (-not $script:reloadRan) { $stepResults['7'] = 'FAIL' }
+    if (-not $script:reloadRan) { Save-StepResult -Id '7' -Result 'FAIL' }
     Start-StepPart -Id '8'
     # 8. Home while /watch loads (DW-74). The app is on top and playing.
     Note '=== 8. Home while /watch loads ==='
@@ -2885,7 +2873,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '8'
-    if (-not $script:loadingRan) { $stepResults['8'] = 'FAIL' }
+    if (-not $script:loadingRan) { Save-StepResult -Id '8' -Result 'FAIL' }
     Start-StepPart -Id '8b'
     # 8b. Back on the tile inside the wait of a hung page. The app is on top and playing.
     Note '=== 8b. back on the tile inside the wait ==='
@@ -2929,7 +2917,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '8b'
-    if (-not $script:returnRan) { $stepResults['8b'] = 'FAIL' }
+    if (-not $script:returnRan) { Save-StepResult -Id '8b' -Result 'FAIL' }
     Start-StepPart -Id '8c'
     # 8c. An error screen on the title, with the app on top and playing (story 7.18).
     Note '=== 8c. an error screen on top ==='
@@ -3259,7 +3247,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '9c2'
-    if (-not $script:browseTitleRan) { $stepResults['9c2'] = Get-BrowseTitleResult -Gaps $browseGaps }
+    if (-not $script:browseTitleRan) { Save-StepResult -Id '9c2' -Result (Get-BrowseTitleResult -Gaps $browseGaps) }
     Start-StepPart -Id '9d'
     # 9d. Close on a hung page. The restarted app is on top.
     Note '=== 9d. close on a hung page ==='
@@ -3303,7 +3291,7 @@ try {
     Complete-StepPart -Id '9d'
 }
 catch {
-    if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
+    if ($stepRecord.Open.Length -gt 0) { Add-StepFailure -Id $stepRecord.Open -Since $stepRecord.At }
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
     if (-not $_.Exception.Message.StartsWith('not applicable:')) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
@@ -3318,7 +3306,7 @@ finally {
         # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
         Start-Sleep -Seconds 2
     }
-    if ($problems.Count -gt $wayBackAt) { [void]$stepsFailed.Add('9') }
+    Add-StepFailure -Id '9' -Since $wayBackAt
 
     # 10. The verdict on the log, with the app still there.
     $logAt = $problems.Count
@@ -3336,35 +3324,41 @@ finally {
         }
         catch { $problems.Add('log: ' + $_.Exception.Message) }
     }
-    if ($problems.Count -gt $logAt) { [void]$stepsFailed.Add('10') } elseif ($null -ne $app -and $script:notApplicable.Length -eq 0) { [void]$stepsDone.Add('10') }
+    if ($null -ne $app -and $script:notApplicable.Length -eq 0) { Complete-StepPart -Id '10' -Since $logAt } else { Add-StepFailure -Id '10' -Since $logAt }
 
     $cleanupAt = $problems.Count
-    try {
-        # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
-        try {
-            if ($null -ne $app -and -not $app.HasExited) {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) { $problems.Add('the app did not close within 8 s'); Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-                elseif ($app.ExitCode -ne 0) { $problems.Add("the app exited with code $($app.ExitCode)") }
-                else { Note 'the app exited with code 0' }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
+                try {
+                    if ($null -ne $app -and -not $app.HasExited) {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) { $problems.Add('the app did not close within 8 s'); Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                        elseif ($app.ExitCode -ne 0) { $problems.Add("the app exited with code $($app.ExitCode)") }
+                        else { Note 'the app exited with code 0' }
+                    }
+                }
+                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                    $path = try { $process.Path } catch { $null }
+                    if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                }
+                Remove-TestProfile
+            }
+            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
             }
         }
-        catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-            $path = try { $process.Path } catch { $null }
-            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        }
-        Remove-TestProfile
-    }
-    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    finally {
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
-    $stepResults['cleanup'] = if ($problems.Count -gt $cleanupAt) { 'FAIL' } else { 'PASS' }
+    )
+    Save-StepResult -Id 'cleanup' -Since $cleanupAt
 }
 
 # The scan names no value: the evidence is what must stay free of them, and so does the console.
@@ -3380,14 +3374,14 @@ function Test-Leak {
 $summaryRecord = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary }
 $written = if (Test-Path -LiteralPath $evidenceJsonl) { [System.IO.File]::ReadAllText($evidenceJsonl, $utf8) } else { '' }
 if (Test-Leak -Text ($written + ($summaryRecord | ConvertTo-Json -Compress -Depth 8))) {
-    [void]$stepsFailed.Add('end')
+    Add-StepFailure -Id 'end'
     $problems.Add('measurements.jsonl holds a title or an id that the run read')
     $summaryRecord.problems = @($problems)
     $summaryRecord.results = $null
 }
-[void]$stepsDone.Add('end')
+Complete-StepPart -Id 'end'
 Add-Jsonl -Record $summaryRecord
-Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StopText $script:notApplicable -Ledger $stepLedger
+Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $stepRecord.Open -StopText $script:notApplicable -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

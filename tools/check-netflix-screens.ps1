@@ -122,11 +122,10 @@ $notApplicableSteps = New-Object System.Collections.Generic.List[string]
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE:no-content of a step 1 without a gate, a step 6 without a card, and `cleanup`),
 # the steps that had a problem or ended, and the open part with the place of its first problem.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$script:stepOpen = ''
-$script:partAt = 0
+$stepRecord = New-StepRecord -Problems $problems
+$stepResults = $stepRecord.Results
+$stepsFailed = $stepRecord.Failed
+$stepsDone = $stepRecord.Done
 $expected = New-Object System.Collections.Generic.List[object]
 $allowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
@@ -168,19 +167,6 @@ function Stop-NotApplicable {
 }
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
-
-# AD-22: a step is one range of the run. Start-StepPart opens it and Complete-StepPart closes it: a problem that came up inside it marks the step failed, and the step is done.
-function Start-StepPart {
-    param([string]$Id)
-    $script:stepOpen = $Id
-    $script:partAt = $problems.Count
-}
-function Complete-StepPart {
-    param([string]$Id)
-    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
-    [void]$stepsDone.Add($Id)
-    $script:stepOpen = ''
-}
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -762,7 +748,7 @@ try {
         Note 'step 1 gate: not applicable, no gate at the start'
     }
     Complete-StepPart -Id '1'
-    if (-not $gate) { $stepResults['1'] = 'NOT-APPLICABLE:no-content' }
+    if (-not $gate) { Save-StepResult -Id '1' -Result 'NOT-APPLICABLE:no-content' }
 
     Start-StepPart -Id '2'
     # 2. The gate's clicks, to /browse with cards.
@@ -881,7 +867,7 @@ try {
         Note 'step 6: not applicable, no progress-card'
     }
     Complete-StepPart -Id '6'
-    if (-not $hasProgress) { $stepResults['6'] = 'NOT-APPLICABLE:no-content' }
+    if (-not $hasProgress) { Save-StepResult -Id '6' -Result 'NOT-APPLICABLE:no-content' }
 
     Start-StepPart -Id '7'
     # 7. Real error pages. /browse between them, so across documents only the reload of /watch/1 repeats an entry.
@@ -975,39 +961,45 @@ try {
     Complete-StepPart -Id '9'
 }
 catch {
-    if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
+    if ($stepRecord.Open.Length -gt 0) { Add-StepFailure -Id $stepRecord.Open -Since $stepRecord.At }
     if ($script:notApplicable.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
     $cleanupAt = $problems.Count
-    try {
-        # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
-        try {
-            if ($null -ne $app -and -not $app.HasExited) {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+    Invoke-RunCleanup -Actions @(
+        {
+            try {
+                # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
+                try {
+                    if ($null -ne $app -and -not $app.HasExited) {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
+                    $path = try { $process.Path } catch { $null }
+                    if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                }
+                Remove-TestProfile
+            }
+            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+        },
+        {
+            if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+        },
+        {
+            if (Test-Path -LiteralPath $installRoot) {
+                [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
             }
         }
-        catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-        foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
-            $path = try { $process.Path } catch { $null }
-            if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        }
-        Remove-TestProfile
-    }
-    catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
-    finally {
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-    }
-    if (Test-Path -LiteralPath $installRoot) {
-        [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-        if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
-    }
-    $stepResults['cleanup'] = if ($problems.Count -gt $cleanupAt) { 'FAIL' } else { 'PASS' }
+    )
+    Save-StepResult -Id 'cleanup' -Since $cleanupAt
 }
 
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary })
-Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StopText $script:notApplicable -Ledger $stepLedger
+Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $stepRecord.Open -StopText $script:notApplicable -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
