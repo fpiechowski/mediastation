@@ -188,8 +188,9 @@
     `no-session`, `foreground-refused` (a "(foreground lock)" text) or `no-build`, NOT-APPLICABLE with `no-hardware:moonlight-client`, FAIL for a text of the product or a text with no row. The steps of the scenario that were not entered have the result that goes with the reason of that text, or are FAIL when it has none
     (`Write-UnfinishedSteps` of the module); a part that did not run is COULD-NOT-RUN with the reason `foreground-refused` when the system refused the foreground to a window the check opened (6c, F4, F5), else FAIL (ticket 6.23, AD-22). A run that a problem aborted leaves the steps after it FAIL. `setup`, `cleanup` and
     `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and has no problem of their own. Any other step is PASS.
-    The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
-    (DW-440). tools/coverage-map.json has an item for each step.
+    The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL.
+    The gate of `-ForegroundApp` with `-Target web` prints every step NOT-APPLICABLE `not-selected` before its `VERDICT` line, and a missing file of check-netflix-dpad
+    prints every step FAIL before its `missing` line (DW-440, backlog-51). tools/coverage-map.json has an item for each step.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
@@ -250,12 +251,6 @@ if ($SelfTest) {
 
 $ErrorActionPreference = 'Stop'
 
-# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
-if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
-    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
-    exit 2
-}
-
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
@@ -267,6 +262,14 @@ $Steps = @('setup', '1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', 
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $OskScenario = if ($Target -eq 'foreground') { if ($ForegroundApp -eq 'moonlight') { 'moonlight' } else { 'foreground' } } else { 'web' }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
+# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
+# AD-22 (DW-440, backlog-51): the call selects no scenario, so each step is not-selected. The gate stands after Test-UnderRunner (AD-21).
+if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
+    foreach ($step in $Steps) { Write-StepResult -Id $step -Result 'NOT-APPLICABLE' -Reason 'not-selected' -Ledger $stepLedger }
+    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
+    exit 2
+}
 
 $AppId = 'netflix-osk-check'
 $Service = 'netflix'
@@ -543,7 +546,7 @@ if ($Target -eq 'foreground') {
 # The probe's helpers and page expressions, dot-sourced into this scope (they use the variables above).
 foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
     $borrowedPath = Join-Path $dpadDir $borrowed
-    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-Host "missing $borrowedPath"; exit 1 }
+    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger; Write-Host "missing $borrowedPath"; exit 1 }
     . $borrowedPath
 }
 
