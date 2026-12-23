@@ -428,7 +428,8 @@ function Invoke-LiveRunStart {
     # -Sha, the real check invoker and -Prepare. -Seams is the hashtable of the seams (IdleFacts, InputWatch, Lock, L5Invoker, GateMutexName, GateMutexWaitMinutes and, when it has it, IdleConfig; the self-test gives the
     # fake ones, New-LiveRunRealSeams the real ones); without IdleConfig it is the section of this machine in the config of the SHA. -StepRunner is the seam of the steps of the build (see Invoke-LiveRunPrepare).
     # -Trigger probe (ticket 7.7): the same order, but the one item is the drift probe (tools/live-run/probe.ps1); the map is read but not planned, `allowLocked` comes from tools/drift-probe.config.json of the SHA, and the seam
-    # -Seams.ProbeRunner (default: New-LiveRunProbeRunner) runs its three tools with the limit of a call for each.
+    # -Seams.ProbeRunner (default: New-LiveRunProbeRunner) runs its three tools with the limit of a call for each. Ticket 7.11 (DW-554): the seam -Seams.ProbeSummary (default: New-LiveRunProbeSummaryRunner, limit of
+    # one minute, no stop at input) runs `summary` once after the run (Invoke-LiveRunPipeline, report.ps1); `--out` is the default of the pipeline, `drift-probe` beside -ReportRoot, so -SummaryOut is not passed here.
     # -Trigger measure (ticket 7.9): the same order, but the one item is the measurement of the screens (tools/live-run/measure.ps1); the map is read but not planned. `allowLocked` is the switch -AllowLocked of the call and
     # nothing else (the file tools/drift-probe.config.json is not read for it, AD-21); -AllowLocked with any other trigger is an error of the call (`live-run: -AllowLocked is only for -Trigger measure`, exit 2, nothing starts).
     # The seam -Seams.ProbeRunner (default: New-LiveRunProbeRunner) runs its one tool, `capture --measure`.
@@ -455,7 +456,7 @@ function Invoke-LiveRunStart {
         $items = @(Read-LiveRunMap -Text $mapText)
         $extra = $(if ($null -ne $configText) { @(Read-LiveRunConfig -Text $configText) } else { @() })
         $arguments = @{}
-        foreach ($name in @('IdleFacts', 'InputWatch', 'Lock', 'L5Invoker', 'GateMutexName', 'GateMutexWaitMinutes', 'ProbeRunner')) { if ($Seams.ContainsKey($name)) { $arguments[$name] = $Seams[$name] } }
+        foreach ($name in @('IdleFacts', 'InputWatch', 'Lock', 'L5Invoker', 'GateMutexName', 'GateMutexWaitMinutes', 'ProbeRunner', 'ProbeSummary')) { if ($Seams.ContainsKey($name)) { $arguments[$name] = $Seams[$name] } }
         if ($Seams.ContainsKey('IdleConfig')) { $arguments['IdleConfig'] = $Seams['IdleConfig'] }
         else {
             $arguments['IdleConfig'] = $null
@@ -474,6 +475,7 @@ function Invoke-LiveRunStart {
         # Ticket 7.9: the measurement takes `allowLocked` from the switch of the call only, never from the config of the commit.
         elseif ($Trigger -ceq 'measure') { $probeAllowLocked = [bool]$AllowLocked }
         if (($Trigger -ceq 'probe' -or $Trigger -ceq 'measure') -and -not $arguments.ContainsKey('ProbeRunner')) { $arguments['ProbeRunner'] = New-LiveRunProbeRunner -Tree $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch'] }
+        if ($Trigger -ceq 'probe' -and -not $arguments.ContainsKey('ProbeSummary')) { $arguments['ProbeSummary'] = New-LiveRunProbeSummaryRunner -Tree $Tree }
         $invoker = New-LiveRunCheckInvoker -WorkingDirectory $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch']
         $prepareId = [Guid]::NewGuid().ToString('N')
         $script:LiveRunPrepareStates[$prepareId] = @{ RepoRoot = $RepoRoot; Tree = $Tree; Sha = $sha; StepRunner = $StepRunner; StepTimeoutMinutes = $StepTimeoutMinutes }

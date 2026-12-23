@@ -16,6 +16,10 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'probe.ps1 is dot-sourced by t
 #   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page or of the login page) is `could-not-run no-session` (DW-553).
 #   - The item is always there: after a stop of the run it is `could-not-run` with the reason of the stop, and after an exception of a seam it is `fail error`.
 #   - `allowLocked` (the file tools/drift-probe.config.json of the SHA of the run, read by Read-LiveRunProbeConfig) is true only for a bare JSON `true`; the rule of the decision is in idle.ps1.
+#   - The summary after the run (ticket 7.11, DW-554): after the report of a run with -Trigger probe, the pipeline (report.ps1) calls `tools/drift-probe-summary.mjs summary` once through its own seam -ProbeSummary
+#     (not through -ProbeRunner: that seam is the three tools of the item, with a limit of 30 min and a stop at real input). The call is after the release of foreground.lock and after the event `end`; it reads the
+#     folder of the runs and writes only the folder `--out` (Get-LiveRunSummaryOut: `drift-probe` beside the folder of the runs). Its result, or its error, is the event `summary` and one line `SUMMARY ...`; it
+#     never changes the verdict or the exit code (Get-LiveRunProbeSummaryOutcome, Invoke-LiveRunProbeSummary). The real seam has a limit of 1 minute and no stop at input (New-LiveRunProbeSummaryRunner).
 
 $script:LiveRunProbeStates = @{}
 $script:LiveRunProbeItemId = 'drift-probe'
@@ -24,6 +28,10 @@ $script:LiveRunProbeCaptureReasons = @('limit', 'no-session', 'no-profile', 'bus
 # A home page or the login page, with an optional language prefix (`pl`, `pl-en`, `es-419`); independent review of 7.7: the usual target of an ended session is `/login` (DW-553 stays: the pattern is not seen live).
 $script:LiveRunProbeHomePath = '^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z'
 $script:LiveRunProbeTools = @{ tonight = 'drift-probe-summary.mjs'; capture = 'drift-probe-capture.mjs'; assess = 'drift-probe-assess.mjs' }
+# Ticket 7.11: the real call of `summary` reads at most 90 days of run folders and the toast has a limit of 30 s of its own, so one minute is room enough.
+$script:LiveRunProbeSummaryTimeoutMinutes = 1
+$script:LiveRunProbeSummaryTool = 'drift-probe-summary.mjs'
+$script:LiveRunProbeSummaryText = 300
 
 function Read-LiveRunProbeConfig {
     # Pure. The part of tools/drift-probe.config.json that the run reads: { AllowLocked }. -Text is the text of the file (from `git show <sha>:<path>`). A missing text, text that is not JSON, no key or a value
@@ -312,6 +320,73 @@ function Get-LiveRunProbeItemResult {
     return (& $row ([string]$Outcome.Result) ([string]$Outcome.Reason) ([string]$Outcome.Evidence))
 }
 
+function Get-LiveRunSummaryOut {
+    # Pure. The default folder `--out` of the summary after a probe run (ticket 7.11): `drift-probe` beside the folder of the runs. With the real -ReportRoot (`%LOCALAPPDATA%\MediaStation\live-runs`) it is
+    # `%LOCALAPPDATA%\MediaStation\drift-probe`, the folder of the CLI default; it never lies in the folder of the runs (the CLI refuses that).
+    param([string]$ReportRoot)
+    $trimmed = $ReportRoot.TrimEnd('\', '/')
+    $parent = Split-Path -Parent $trimmed
+    # A folder of the runs with no parent (a drive) gives a folder inside it; the CLI refuses that with an error, which the run shows in the line SUMMARY, and Join-Path does not throw.
+    if ([string]::IsNullOrEmpty($parent)) { $parent = $trimmed }
+    return (Join-Path $parent 'drift-probe')
+}
+
+function New-LiveRunProbeSummaryError {
+    # Pure. The outcome of a `summary` call that failed: { Result = 'error'; Alert; Toast; Nights; SummaryPath; ExitCode; Error; Line }. The text has no name of the Windows account (Protect-LiveRunProbeText),
+    # white space is one space, and it has at most 300 characters; `Line` is `SUMMARY error <text>`.
+    param([string]$Text, $ExitCode = $null)
+    $clean = ([regex]::Replace((Protect-LiveRunProbeText -Text $Text), '\s+', ' ')).Trim()
+    if ($clean.Length -gt $script:LiveRunProbeSummaryText) { $clean = $clean.Substring(0, $script:LiveRunProbeSummaryText).TrimEnd() }
+    if ($clean.Length -eq 0) { $clean = 'the summary call failed' }
+    return [pscustomobject]@{ Result = 'error'; Alert = $null; Toast = $null; Nights = $null; SummaryPath = $null; ExitCode = $ExitCode; Error = $clean; Line = "SUMMARY error $clean" }
+}
+
+function Get-LiveRunProbeSummaryOutcome {
+    # Pure. The answer of `summary` for the event and the line of the run (see New-LiveRunProbeSummaryError for the shape): { Result; Alert; Toast; Nights; SummaryPath; ExitCode; Error; Line }. -Process is { Lines; ExitCode; TimedOut; Stopped; Error }.
+    # `Result` is `done` or `error`; `Line` is `SUMMARY done alert=<..> toast=<..> nights=<n>` or `SUMMARY error <text>` (text without the name of the Windows account, white space as one space, at most
+    # 300 characters). The rules in order: a limit gives `error`; no JSON gives `error`; `result` done with exit code 0 is `done`; `refused` and any other answer, and any exit code that is not 0, give `error`.
+    param($Process)
+    if ($null -eq $Process) { return (New-LiveRunProbeSummaryError 'the summary call gave no result of the process' $null) }
+    $exitCode = $Process.ExitCode
+    if ($true -eq [bool]$Process.TimedOut) { return (New-LiveRunProbeSummaryError "the summary call passed its time limit of $($script:LiveRunProbeSummaryTimeoutMinutes) min" $exitCode) }
+    $json = ConvertFrom-LiveRunProbeOutput -Lines @($Process.Lines)
+    if ($null -eq $json) { return (New-LiveRunProbeSummaryError "summary gave no JSON result ($(Get-LiveRunProbeProcessText -Process $Process))" $exitCode) }
+    $result = Get-LiveRunProbeField -Object $json -Name 'result'
+    $reason = Get-LiveRunProbeField -Object $json -Name 'reason'
+    $detail = Get-LiveRunProbeField -Object $json -Name 'detail'
+    if ($result -ceq 'done' -and $exitCode -eq 0) {
+        # The two words are shown in the line and kept in the event: anything that is not a word of the closed lists of the tool (a letter, a digit, a dash) is a question mark, so a line never breaks.
+        $alert = (Get-LiveRunProbeField -Object $json -Name 'alert') -replace '[^A-Za-z0-9_-]', '?'
+        $toast = (Get-LiveRunProbeField -Object $json -Name 'toast') -replace '[^A-Za-z0-9_-]', '?'
+        if ($alert.Length -gt 20) { $alert = $alert.Substring(0, 20) }
+        if ($toast.Length -gt 20) { $toast = $toast.Substring(0, 20) }
+        $nightsText = Get-LiveRunProbeField -Object $json -Name 'nights'
+        $nights = $null
+        $parsedNights = 0
+        if ([int]::TryParse($nightsText, [System.Globalization.NumberStyles]::Integer, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedNights)) { $nights = $parsedNights }
+        $path = Format-LiveRunProbePath -Path (Get-LiveRunProbeField -Object $json -Name 'summaryPath')
+        $shownAlert = $(if ($alert.Length -gt 0) { $alert } else { 'none' })
+        $shownToast = $(if ($toast.Length -gt 0) { $toast } else { 'none' })
+        $shownNights = $(if ($null -ne $nights) { [string]$nights } else { '?' })
+        return [pscustomobject]@{ Result = 'done'; Alert = $(if ($alert.Length -gt 0) { $alert } else { $null }); Toast = $(if ($toast.Length -gt 0) { $toast } else { $null }); Nights = $nights; SummaryPath = $(if ($path.Length -gt 0) { $path } else { $null }); ExitCode = $exitCode; Error = $null; Line = "SUMMARY done alert=$shownAlert toast=$shownToast nights=$shownNights" }
+    }
+    if ($result -ceq 'refused') { return (New-LiveRunProbeSummaryError "summary refused ($reason)" $exitCode) }
+    return (New-LiveRunProbeSummaryError "summary said '$result' $reason $detail (exit code $exitCode)" $exitCode)
+}
+
+function Invoke-LiveRunProbeSummary {
+    # The call of `summary` after a probe run (ticket 7.11): -Run is the seam (param([string[]]$Arguments) -> { Lines; ExitCode; TimedOut; Stopped; Error }). The arguments are `summary --config <Tree>\tools\drift-probe.config.json
+    # --runs <ReportRoot> --out <OutDir>` (the same config as `tonight`). It never throws: a seam that throws, or a seam that is missing, is an outcome with Result `error`. Returns the outcome of
+    # Get-LiveRunProbeSummaryOutcome.
+    param([scriptblock]$Run, [string]$Tree, [string]$ReportRoot, [string]$OutDir)
+    try {
+        if ($null -eq $Run) { throw 'there is no summary seam' }
+        $process = & $Run @('summary', '--config', (Join-Path $Tree 'tools\drift-probe.config.json'), '--runs', $ReportRoot, '--out', $OutDir)
+        return (Get-LiveRunProbeSummaryOutcome -Process $process)
+    }
+    catch { return (New-LiveRunProbeSummaryError "the summary seam threw: $($_.Exception.Message)" $null) }
+}
+
 function Invoke-LiveRunProbeCall {
     param([string]$Id, [string]$Tool, [string[]]$Arguments)
     $state = $script:LiveRunProbeStates[$Id]
@@ -332,4 +407,30 @@ function New-LiveRunProbeRunner {
     $id = [Guid]::NewGuid().ToString('N')
     $script:LiveRunProbeStates[$id] = @{ Tree = $Tree; TimeoutMinutes = $TimeoutMinutes; InputWatch = $InputWatch }
     return [scriptblock]::Create("param([string]`$Tool, [string[]]`$Arguments) Invoke-LiveRunProbeCall -Id '$id' -Tool `$Tool -Arguments `$Arguments")
+}
+
+function Invoke-LiveRunProbeSummaryCall {
+    param([string]$Id, [string[]]$Arguments)
+    $state = $script:LiveRunProbeStates[$Id]
+    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $node) {
+        return [pscustomobject]@{ Lines = @('live-run: node is not installed or is not on the path'); ExitCode = -1; TimedOut = $false; Stopped = $false; Error = 'node was not found' }
+    }
+    $script = Join-Path (Join-Path $state.Tree 'tools') $script:LiveRunProbeSummaryTool
+    # The tree of a run that stopped before the build has no tool: no process starts and the answer says why.
+    if (-not (Test-Path -LiteralPath $script -PathType Leaf)) {
+        $text = "live-run: the summary tool is not in the tree of the run: $script"
+        return [pscustomobject]@{ Lines = @($text); ExitCode = -1; TimedOut = $false; Stopped = $false; Error = $text }
+    }
+    # No -StopWhen: the run has ended, so a person's input does not matter, and `summary` takes no plan of the screen.
+    return (Invoke-LiveRunProcess -Path ([string]$node.Source) -Arguments (@($script) + @($Arguments | Where-Object { $null -ne $_ })) -WorkingDirectory $state.Tree -TimeoutMinutes $state.TimeoutMinutes)
+}
+
+function New-LiveRunProbeSummaryRunner {
+    # The seam -ProbeSummary of Invoke-LiveRunPipeline for the real run (ticket 7.11): `node <Tree>\tools\drift-probe-summary.mjs <arguments>` in a child process with -Tree as its folder and the limit -TimeoutMinutes
+    # (one minute), through Invoke-LiveRunProcess, with no stop at real input. The environment variable MS_DRIFT_PROBE_TOAST_FILE is not set here: the real run shows the real toast, and only a test sets the variable.
+    param([string]$Tree, [double]$TimeoutMinutes = $script:LiveRunProbeSummaryTimeoutMinutes)
+    $id = [Guid]::NewGuid().ToString('N')
+    $script:LiveRunProbeStates[$id] = @{ Tree = $Tree; TimeoutMinutes = $TimeoutMinutes }
+    return [scriptblock]::Create("param([string[]]`$Arguments) Invoke-LiveRunProbeSummaryCall -Id '$id' -Arguments `$Arguments")
 }

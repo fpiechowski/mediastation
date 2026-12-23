@@ -4,7 +4,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'report.ps1 is dot-sourced by 
 # old run folders and one function for the whole pipeline. The functions that are pure run no process and write no file, so `tools/live-run.ps1 -SelfTest`
 # runs every rule on artificial results. The script that dot-sources this file has already imported tools/MediaStation.Checks.psm1 (Add-Jsonl) and
 # tools/live-run/plan.ps1 (the plan and the result of each item: this file keeps no copy of their rules). `$script:LiveRunBrokenRule` is declared in plan.ps1;
-# here -BreakRule `verdict`, `retention`, `report`, `idle-before-first` and `idle-between` turn one rule wrong (test only). The idle check of the pipeline (ticket 6.11) uses the functions of
+# here -BreakRule `verdict`, `retention`, `report`, `idle-before-first`, `idle-between` and `summary-call` (ticket 7.11: the call of `summary` after a probe run is left out) turn one rule wrong (test only). The idle check of the pipeline (ticket 6.11) uses the functions of
 # tools/live-run/idle.ps1, which the script dot-sources after this file.
 #
 # The rules, from AD-22:
@@ -267,6 +267,11 @@ function Invoke-LiveRunPipeline {
     # [string[]]$Arguments) -> { Lines; ExitCode; TimedOut; Stopped; Error }; the real one is New-LiveRunProbeRunner, given by Invoke-LiveRunStart) runs the three tools of the probe, and the report has exactly one item. The
     # event `invocation` of the probe has `key`, `kind`, `calls` (the tool and the exit code of each), `lines`, `startedAt` and `endedAt`. A stop of the run gives the item `could-not-run` with the reason of the stop.
     # -AllowLocked (used only with a probe or a measurement; the decision is in idle.ps1) lets the run go on a locked screen when that is the only busy signal.
+    # The summary after the probe (ticket 7.11, DW-554; the functions are in probe.ps1): with -Trigger probe the pipeline calls `tools/drift-probe-summary.mjs summary` once, at the end: after the `finally` that releases the lock
+    # (so the event `lock` with `action` release is before it), after report.json and after the event `end`. The seam is -ProbeSummary (required for a probe, no default: param([string[]]$Arguments) -> { Lines; ExitCode;
+    # TimedOut; Stopped; Error }; the real one is New-LiveRunProbeSummaryRunner, given by Invoke-LiveRunStart), not -ProbeRunner. -SummaryOut is the folder `--out` (default: Get-LiveRunSummaryOut of -ReportRoot). The result
+    # (or the error) is the event `summary` (`result`, `alert`, `toast`, `nights`, `summaryPath`, `exitCode`, `error`, `startedAt`, `endedAt`) and one line `SUMMARY ...` on stdout, before `RESULT` and `LIVE-RUN`. It never
+    # changes the verdict or the exit code, and the block never throws into the catch of the pipeline. It does not run for another trigger, after a refusal of the start, or on the path of the catch (no report).
     # The measurement of the screens (ticket 7.9, AD-21, AD-22, AD-23 "Pomiar ekranow"; the functions are in tools/live-run/measure.ps1): with -Trigger measure the plan is one invocation of the kind `measure` (the item
     # `measure`, `mapStatus` measure), the map is not planned, and -ProbeRunner (required, the same seam as the probe: a tool is `capture` with the argument `--measure`) runs the one tool. Before the first idle decision the
     # run looks for the marker `<ReportRoot>\measure.done`: one that is there ends the item `could-not-run busy` (the line `MEASURE done-already ...`), with no decision, no lock, no build and no call. After the report, an
@@ -276,7 +281,7 @@ function Invoke-LiveRunPipeline {
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
         [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null,
         [string]$GateMutexName = '', [ValidateRange(0, 1440)][double]$GateMutexWaitMinutes = 60, [scriptblock]$Prepare = $null,
-        [scriptblock]$ProbeRunner = $null, [switch]$AllowLocked)
+        [scriptblock]$ProbeRunner = $null, [switch]$AllowLocked, [scriptblock]$ProbeSummary = $null, [string]$SummaryOut = '')
     $eventsPath = ''
     $runId = ''
     try {
@@ -290,6 +295,8 @@ function Invoke-LiveRunPipeline {
         if ($null -eq $L5Invoker) { throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run' }
         # Ticket 7.7: the seam of the three tools of the drift probe has no default either: nothing starts a real `node` by silence. Ticket 7.9: the measurement of the screens uses the same seam.
         if (($Trigger -ceq 'probe' -or $Trigger -ceq 'measure') -and $null -eq $ProbeRunner) { throw 'live-run: the pipeline needs -ProbeRunner, the seam of the drift probe' }
+        # Ticket 7.11: the summary after a probe run has a seam of its own and no default either: nothing starts a real `node` by silence.
+        if ($Trigger -ceq 'probe' -and $null -eq $ProbeSummary) { throw 'live-run: the pipeline needs -ProbeSummary, the seam of the summary of the probe' }
         # Ticket 6.16: the name of the gate mutex has no default here either: the real name is $script:LiveRunGateMutexName (mutex.ps1), given by Invoke-LiveRunStart, and the fake seams give a name of a test, so that a
         # test never waits for the gate that runs it.
         if ([string]::IsNullOrEmpty($GateMutexName)) { throw 'live-run: the pipeline needs -GateMutexName, the name of the gate mutex' }
@@ -620,6 +627,25 @@ function Invoke-LiveRunPipeline {
                 [Console]::Error.WriteLine("live-run: measure.done not written: $($markerWrite.Error)")
                 try { Write-LiveRunEvent -Path $eventsPath -RunId $runId -Event 'error' -Data ([ordered]@{ message = "measure.done not written: $($markerWrite.Error)" }) -Clock $Clock } catch { }
             }
+        }
+        # Ticket 7.11 (DW-554): the summary of the probe, after the release of the lock (the `finally` above), the report and the event `end`. The block has its own try: nothing it does reaches the catch of the pipeline, so the
+        # verdict and the exit code stay as the items made them. A failure of the event or of the line is lost, never thrown. -BreakRule summary-call leaves the call out.
+        if ($Trigger -ceq 'probe' -and $script:LiveRunBrokenRule -cne 'summary-call') {
+            try {
+                $summaryStarted = & $Clock
+                $outDir = $(if ([string]::IsNullOrEmpty($SummaryOut)) { Get-LiveRunSummaryOut -ReportRoot $ReportRoot } else { $SummaryOut })
+                $summary = Invoke-LiveRunProbeSummary -Run $ProbeSummary -Tree $Root -ReportRoot $ReportRoot -OutDir $outDir
+                try {
+                    & $emit 'summary' ([ordered]@{
+                        result = $summary.Result; alert = $summary.Alert; toast = $summary.Toast; nights = $summary.Nights
+                        summaryPath = $summary.SummaryPath; exitCode = $summary.ExitCode; error = $summary.Error
+                        startedAt = (Format-LiveRunTime -Time $summaryStarted); endedAt = (Format-LiveRunTime -Time (& $Clock))
+                    })
+                }
+                catch { }
+                Write-Host $summary.Line
+            }
+            catch { try { Write-Host (New-LiveRunProbeSummaryError -Text $_.Exception.Message).Line } catch { } }
         }
         $count = { param([string]$Name) return @($results | Where-Object { $_.Result -ceq $Name }).Count }
         Write-Host ('RESULT pass={0} fail={1} could-not-run={2} not-applicable={3} excluded={4}' -f (& $count 'pass'), (& $count 'fail'), (& $count 'could-not-run'), (& $count 'not-applicable'), (& $count 'excluded'))
