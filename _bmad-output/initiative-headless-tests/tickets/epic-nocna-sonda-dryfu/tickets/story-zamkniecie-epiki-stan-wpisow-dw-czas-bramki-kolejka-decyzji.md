@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-145"
 remote: "nimbalyst://MED-145"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Zamknięcie epiki: stan wpisów DW, czas bramki, kolejka decyzji użytkownika i zebranie odroczeń
