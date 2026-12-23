@@ -1314,7 +1314,7 @@ try {
             Start-Sleep -Seconds 5
         }
     }
-    finally { Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }
+    finally { Invoke-RunCleanup -Actions @({ Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }) }
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'R' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
