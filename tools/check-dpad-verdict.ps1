@@ -755,7 +755,9 @@ $verdictCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.
 function Reset-Recording {
     $script:mapExcluded = $list
     $script:problems = New-Object System.Collections.Generic.List[object]
-    $script:enteredSteps = New-Object System.Collections.Generic.List[string]
+    # The step record of the module, as the script makes it: $enteredSteps is its set of the steps that began (Enter-Step fills it with Start-StepPart).
+    $script:stepRecord = New-StepRecord -Problems $script:problems
+    $script:enteredSteps = $script:stepRecord.Begun
     $script:stepStarts = New-Object System.Collections.Generic.List[object]
     $script:promptGaps = New-Object System.Collections.Generic.List[string]
     $script:currentStep = 'setup'; $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''; $script:breakStepEntered = $false
@@ -923,8 +925,8 @@ try {
     $problems = New-Object System.Collections.Generic.List[object]
     $problems.Add((P '5' 'right-settled'))
     $problems.Add((P '8' 'deliberately broken assertion (-BreakStep 8)'))
-    $enteredSteps = New-Object System.Collections.Generic.List[string]
-    foreach ($id in $all) { $enteredSteps.Add($id) }
+    $enteredSteps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $all) { [void]$enteredSteps.Add($id) }
     $promptGaps = New-Object System.Collections.Generic.List[string]
     $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''
     . ([scriptblock]::Create($verdictCalls[0].Extent.Text))

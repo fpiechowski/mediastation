@@ -152,10 +152,6 @@ if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) {
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step from its records (PASS, FAIL, COULD-NOT-RUN or NOT-APPLICABLE), the reason code of a
 # COULD-NOT-RUN or NOT-APPLICABLE step, and the steps that began and that ended.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepsEnded = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -187,6 +183,11 @@ Set-CheckContext -LogsDir $checkLogsDir -EvidenceDir $evidenceDir -EvidenceJsonl
 if ((Split-Path -Leaf $profileDir) -cne 'netflix' -or -not (Test-PathUnderFolder -Path $profileDir -Folder $tmp) -or $profileDir -ieq $userProfileDir) { throw "Refusing to use profile $profileDir." }
 
 $failures = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $failures
+$stepResults = $stepRecord.Results
+$stepReasons = $stepRecord.Reasons
+$stepsBegun = $stepRecord.Begun
+$stepsEnded = $stepRecord.Done
 $notApplicable = New-Object System.Collections.Generic.List[string]
 $remarks = New-Object System.Collections.Generic.List[string]
 $main = $null
@@ -574,8 +575,14 @@ function Test-ErrorCode {
         Complete-SmokeStep -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
     }
     finally {
-        if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
-        Remove-CheckProfile
+        Invoke-RunCleanup -Actions @(
+            {
+                if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
+            },
+            {
+                Remove-CheckProfile
+            }
+        ) -OnProblem { param($Message) $cleanupFound = New-Found; $cleanupFound.Add($Message); Complete-SmokeStep -Name $name -Found $cleanupFound }
     }
 }
 
@@ -1076,21 +1083,21 @@ try {
     Note "data root $dataRoot, app copy $appDir, CDP port $CdpPort"
 
     # --- 1. Bad arguments ---
-    [void]$stepsBegun.Add('1')
+    Add-StepBegin -Id '1'
     $found = New-Found
     Test-BadArgument -Arguments '--smoke " "' -Name 'bad-space' -Found $found
     Test-BadArgument -Arguments '--smoke "a b"' -Name 'bad-inner-space' -Found $found
     Complete-SmokeStep -Name 'bad arguments' -Found $found
-    [void]$stepsEnded.Add('1')
+    Complete-StepPart -Id '1'
 
     # --- 2. Apps the mode cannot run ---
-    [void]$stepsBegun.Add('2')
+    Add-StepBegin -Id '2'
     Test-Rejected -AppId $MissingAppId -Failure 'unknownApp' -Name 'unknown app' -RunLog 'unknown-app'
     Test-Rejected -AppId $MoonlightAppId -Failure 'notWebApp' -Name 'not web' -RunLog 'not-web'
-    [void]$stepsEnded.Add('2')
+    Complete-StepPart -Id '2'
 
     # --- 3. The three error codes, on the empty profile of the check ---
-    [void]$stepsBegun.Add('3')
+    Add-StepBegin -Id '3'
     $blocker = Get-CheckBlocker
     if ($null -ne $blocker) {
         Complete-SmokeStep -Name 'error codes' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
@@ -1119,17 +1126,17 @@ try {
             return @{}
         } -Cleanup $null
     }
-    [void]$stepsEnded.Add('3')
+    Complete-StepPart -Id '3'
 
     # --- 4 and 5. The live steps ---
-    [void]$stepsBegun.Add('4')
+    Add-StepBegin -Id '4'
     $blocker = Get-LiveBlocker
     if ($null -ne $blocker) {
         Complete-SmokeStep -Name 'live instance' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
-        [void]$stepsEnded.Add('4')
-        [void]$stepsBegun.Add('5')
+        Complete-StepPart -Id '4'
+        Add-StepBegin -Id '5'
         Complete-SmokeStep -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
-        [void]$stepsEnded.Add('5')
+        Complete-StepPart -Id '5'
     } else {
         # A live main instance owns the mutex.
         $found = New-Found
@@ -1158,11 +1165,11 @@ try {
         Stop-Main
         Save-RunLog -EvidenceDir $evidenceDir -Name 'main-instance' -ProcessId $main.Id
         $main = $null
-        [void]$stepsEnded.Add('4')
+        Complete-StepPart -Id '4'
 
         # The full passes on a copy of the user's profile (read only on the source), one straight after the other. The pause measurement
         # can take the lock while the main instance or a previous run is on screen, so each run checks the blockers again.
-        [void]$stepsBegun.Add('5')
+        Add-StepBegin -Id '5'
         Remove-CheckProfile
         Note "copying the Netflix profile of the user to $profileDir"
         Copy-NetflixProfile -Source $userProfileDir -Destination $profileDir
@@ -1175,31 +1182,41 @@ try {
             $liveStarted = $true
             if (-not (Test-LiveRun -Index $n)) { break }
         }
-        [void]$stepsEnded.Add('5')
+        Complete-StepPart -Id '5'
     }
 }
 catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
-    [void]$stepsBegun.Add('user-data')
-    Stop-Main
-    # The pids of the processes the check saw, before the log folder goes with $tmp.
-    $checkStartPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    # Only what runs from under the folder of the check or on a profile under it; then the folder with the copy of the account's cookies.
-    try { [void](Stop-ProcessesUnder -Folder $tmp) } catch { Note "stopping the processes of the check failed: $($_.Exception.Message)" }
-    if (Test-Path -LiteralPath $tmp) {
-        [void](Wait-For -Seconds 20 -Condition { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $tmp) })
-    }
+    $userDataProblemsBefore = $failures.Count
+    Add-StepBegin -Id 'user-data'
+    Invoke-RunCleanup -Actions @(
+        {
+            Stop-Main
+        },
+        {
+            # The pids of the processes the check saw, before the log folder goes with $tmp.
+            $script:checkStartPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            # Only what runs from under the folder of the check or on a profile under it; then the folder with the copy of the account's cookies.
+            try { [void](Stop-ProcessesUnder -Folder $tmp) } catch { Note "stopping the processes of the check failed: $($_.Exception.Message)" }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) {
+                [void](Wait-For -Seconds 20 -Condition { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $tmp) })
+            }
+        }
+    )
 }
 
 # --- The user's data stays as it was ---
-$userDataProblemsBefore = $failures.Count
 if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $failures.Add("the user's config folder $userConfigDir changed during the run") }
 foreach ($problem in @(Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkStartPids)) { $failures.Add($problem) }
 if (Test-Path -LiteralPath $tmp) { $failures.Add("the folder of the check is still there: $tmp") }
-$stepResults['user-data'] = if ($failures.Count -gt $userDataProblemsBefore) { 'FAIL' } else { 'PASS' }
-[void]$stepsEnded.Add('user-data')
+Save-StepResult -Id 'user-data' -Since $userDataProblemsBefore
+Complete-StepPart -Id 'user-data'
 
 if ($liveStarted) {
     $gateNote = $null

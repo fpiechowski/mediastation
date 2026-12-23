@@ -422,33 +422,45 @@ function Invoke-MoonlightUiScenario {
         else { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
     }
     finally {
-        if ($null -ne $script:fgApp -and -not $script:fgApp.HasExited) {
-            [void]$script:fgApp.CloseMainWindow()
-            if (-not $script:fgApp.WaitForExit(8000)) { Stop-Process -Id $script:fgApp.Id -Force -ErrorAction SilentlyContinue }
-        }
-        # The client of this run only (the root pid of appWindowAttached): its own window message first, then Stop-Process after 8 s. Never a client of a person.
-        if ($clientPid -gt 0) {
-            $left = Get-Process -Id $clientPid -ErrorAction SilentlyContinue
-            if ($null -ne $left -and $left.ProcessName -ieq 'Moonlight') {
-                [void]$left.CloseMainWindow()
-                if (-not $left.WaitForExit(8000)) { Stop-Process -Id $clientPid -Force -ErrorAction SilentlyContinue }
+        Invoke-RunCleanup -Actions @(
+            {
+                if ($null -ne $script:fgApp -and -not $script:fgApp.HasExited) {
+                    [void]$script:fgApp.CloseMainWindow()
+                    if (-not $script:fgApp.WaitForExit(8000)) { Stop-Process -Id $script:fgApp.Id -Force -ErrorAction SilentlyContinue }
+                }
+            },
+            {
+                # The client of this run only (the root pid of appWindowAttached): its own window message first, then Stop-Process after 8 s. Never a client of a person.
+                if ($clientPid -gt 0) {
+                    $left = Get-Process -Id $clientPid -ErrorAction SilentlyContinue
+                    if ($null -ne $left -and $left.ProcessName -ieq 'Moonlight') {
+                        [void]$left.CloseMainWindow()
+                        if (-not $left.WaitForExit(8000)) { Stop-Process -Id $clientPid -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+            },
+            {
+                if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
+                elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
+            },
+            {
+                # The host list is compared again once the client has exited (it no longer rewrites the key) and put back when it differs, whether M7 saw it or the run
+                # ended before M7 (a run that stopped early reports it too).
+                if ($null -ne $hostsBefore) {
+                    $afterRun = Get-MlHostsSnapshot
+                    if ($afterRun.text -cne $hostsBefore.text) {
+                        if (-not $hostsProblemReported) { $problems.Add('[cleanup] the host list of the client changed (host list changed); it is put back from the copy') }
+                        Restore-MlHosts -CopyPath $hostsCopy -HadCopy $hostsExported
+                    }
+                }
+            },
+            {
+                Remove-Item -LiteralPath $hostsCopy -Force -ErrorAction SilentlyContinue
             }
-        }
-        if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
-        elseif (-not $hadApps -and (Test-Path -LiteralPath $appsPath)) { Remove-Item -LiteralPath $appsPath -Force -ErrorAction SilentlyContinue }
-        # The host list is compared again once the client has exited (it no longer rewrites the key) and put back when it differs, whether M7 saw it or the run
-        # ended before M7 (a run that stopped early reports it too).
-        if ($null -ne $hostsBefore) {
-            $afterRun = Get-MlHostsSnapshot
-            if ($afterRun.text -cne $hostsBefore.text) {
-                if (-not $hostsProblemReported) { $problems.Add('[cleanup] the host list of the client changed (host list changed); it is put back from the copy') }
-                Restore-MlHosts -CopyPath $hostsCopy -HadCopy $hostsExported
-            }
-        }
-        Remove-Item -LiteralPath $hostsCopy -Force -ErrorAction SilentlyContinue
+        ) -OnProblem { param($Message) $problems.Add('[cleanup] ' + $Message) }
     }
 
-    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
+    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepRecord.Begun); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
     Write-Host ''
     Write-Host ('Evidence: ' + $evidenceDir)
     if ($problems.Count -gt 0) {

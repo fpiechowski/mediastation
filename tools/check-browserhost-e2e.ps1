@@ -878,13 +878,23 @@ else {
         Note "RUN ABORTED: $runError"
     }
     finally {
-        Stop-InstallProcesses -Folder $installApp
-        $profileRemoved = Remove-TestProfile
-        if ($installCreated -and -not $KeepInstall) {
-            [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
-            $installRemoved = -not (Test-Path -LiteralPath $installRoot)
-        }
-        elseif ($KeepInstall) { $installRemoved = $false }
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-InstallProcesses -Folder $installApp
+            },
+            {
+                $script:profileRemoved = $false
+                $script:profileRemoved = Remove-TestProfile
+            },
+            {
+                if ($installCreated -and -not $KeepInstall) {
+                    $script:installRemoved = $false
+                    [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
+                    $script:installRemoved = -not (Test-Path -LiteralPath $installRoot)
+                }
+                elseif ($KeepInstall) { $script:installRemoved = $false }
+            }
+        ) -OnProblem { param($Message) $script:runError = (@($script:runError, $Message) | Where-Object { -not [string]::IsNullOrEmpty($_) }) -join '; ' }
     }
 }
 

@@ -110,8 +110,6 @@ $Steps = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'G', 'Z')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), the steps that began, and the steps that do not apply.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
-$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepsNotApplicable = @(if ($GitHub) { @() } else { @('G') })
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -119,12 +117,6 @@ $MutexName = 'Local\MediaStation.SingleInstance'
 $CheckRepo = 'check-owner/mediastation-check'
 $ShellHost = 'shell.mediastation.example'
 $utf8 = New-Object System.Text.UTF8Encoding $false
-
-function Save-StepResult {
-    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
-    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
-    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
-}
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
@@ -831,6 +823,9 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # --- Live run ---
 
 $failures = New-Object System.Collections.Generic.List[string]
+$stepRecord = New-StepRecord -Problems $failures
+$stepResults = $stepRecord.Results
+$stepsBegun = $stepRecord.Begun
 $remarks = New-Object System.Collections.Generic.List[string]
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
 $unique = "$stamp-$PID"
@@ -1038,8 +1033,14 @@ function Start-CheckedApp {
         return (Start-Process @startParams)
     }
     finally {
-        if ($null -eq $savedApi) { Remove-Item Env:\MEDIASTATION_UPDATE_API -ErrorAction SilentlyContinue } else { $env:MEDIASTATION_UPDATE_API = $savedApi }
-        if ($null -eq $savedArgs) { Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue } else { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $savedArgs }
+        Invoke-RunCleanup -Actions @(
+            {
+                if ($null -eq $savedApi) { Remove-Item Env:\MEDIASTATION_UPDATE_API -ErrorAction SilentlyContinue } else { $env:MEDIASTATION_UPDATE_API = $savedApi }
+            },
+            {
+                if ($null -eq $savedArgs) { Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue } else { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $savedArgs }
+            }
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
 }
 
@@ -1075,9 +1076,17 @@ function Invoke-Run {
         & $Drive $process $cdpPort
     }
     finally {
-        $result.Closed = Close-CheckedApp -Process $process
-        if (-not $result.Closed) { Stop-ProcessesUnder -Folder $tmp | Out-Null }
-        Save-RunLog -EvidenceDir $evidenceDir -Name $Name -ProcessId $process.Id
+        Invoke-RunCleanup -Actions @(
+            {
+                $result.Closed = Close-CheckedApp -Process $process
+            },
+            {
+                if (-not $result.Closed) { Stop-ProcessesUnder -Folder $tmp | Out-Null }
+            },
+            {
+                Save-RunLog -EvidenceDir $evidenceDir -Name $Name -ProcessId $process.Id
+            }
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
     return [pscustomobject]$result
 }
@@ -1106,7 +1115,7 @@ $configHashBefore = Get-FolderHash -Folder $configDir
 $programsExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 $userCdpPorts = @(Get-UserCdpPorts -ConfigDir $configDir)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; current = $current; next = $next; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $programsExisted; userCdpPorts = $userCdpPorts; checkDataRoot = $dataRoot })
-$stepResults['0'] = 'PASS'
+Save-StepResult -Id '0'
 Note ("machine {0} / {1} / {2}; versions {3} -> {4}; task {5}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $current, $next, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $taskRegistered = $false
@@ -1115,7 +1124,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp, $filesDir -Force)
 
     # --- 1. Packages ---
-    [void]$stepsBegun.Add('1')
+    Add-StepBegin -Id '1'
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $zips = @{}
@@ -1132,7 +1141,7 @@ try {
     if ($found.Count -gt 0) { throw 'no packages, the runs cannot start' }
 
     # --- 2. Install N, the check's own config ---
-    [void]$stepsBegun.Add('2')
+    Add-StepBegin -Id '2'
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zips[$current], '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -1148,7 +1157,7 @@ try {
     if ($found.Count -gt 0) { throw 'N is not installed, the runs cannot start' }
 
     # --- 3. The stand-in server ---
-    [void]$stepsBegun.Add('3')
+    Add-StepBegin -Id '3'
     $port = Get-FreePort
     $origin = "http://localhost:$port"
     $api = "$origin/repos/$CheckRepo/releases/latest"
@@ -1174,7 +1183,7 @@ try {
     # The exe of N is started with `--supervise` (ApplyUpdate is rejected without a supervisor): S starts the child of N, which shows the offer. The check presses Up, Up and Enter on the
     # shell (the keys of the remote reach the InputHub), N downloads, unpacks and hands off to N+1: S starts S' (`--supervise --rollback-to N`) and ends, S' starts the child of N+1.
     # The test task is registered by install.ps1 but never started: the handoff re-points only it. Both supervisors and both children inherit the two variables of this start.
-    [void]$stepsBegun.Add('A')
+    Add-StepBegin -Id 'A'
     $found = New-Found
     $cdpPortA = Get-FreePort
     $supervisor = Start-CheckedApp -Api $origin -CdpPort $cdpPortA -Supervise
@@ -1216,10 +1225,16 @@ try {
     }
     catch { $found.Add("run A aborted: $($_.Exception.Message)") }
     finally {
-        if (-not (Stop-ProcessesUnder -Folder $tmp)) { $found.Add('processes of the temporary folder are still running after run A') }
-        $linesA = @(Read-CheckLogLines)
-        [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'run-A.jsonl'), [string[]]$linesA, $utf8)
-        $entriesA = @(ConvertTo-Entries $linesA)
+        Invoke-RunCleanup -Actions @(
+            {
+                if (-not (Stop-ProcessesUnder -Folder $tmp)) { $found.Add('processes of the temporary folder are still running after run A') }
+            },
+            {
+                $linesA = @(Read-CheckLogLines)
+                [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'run-A.jsonl'), [string[]]$linesA, $utf8)
+                $script:entriesA = @(ConvertTo-Entries $linesA)
+            }
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
     $runsA = @(Split-UpdateSupervisorRuns -Entries $entriesA)
     $oldRun = @($runsA | Where-Object { $_.Pid -eq $supervisor.Id }) | Select-Object -First 1
@@ -1237,7 +1252,7 @@ try {
     Remove-Item -LiteralPath $versionDirNext -Recurse -Force -ErrorAction SilentlyContinue
 
     # --- B. Wrong sum, the Intent by keys, then a retry from failed ---
-    [void]$stepsBegun.Add('B')
+    Add-StepBegin -Id 'B'
     $found = New-Found
     [System.IO.File]::WriteAllText((Join-Path $filesDir $shaName), $shaBad, $utf8)
     $run = Invoke-Run -Name 'B' -Api $origin -Drive {
@@ -1269,7 +1284,7 @@ try {
     Save-StepResult -Id 'B' -Found $found
 
     # --- C. The same version ---
-    [void]$stepsBegun.Add('C')
+    Add-StepBegin -Id 'C'
     $found = New-Found
     [System.IO.File]::WriteAllText($latestFile, (Get-UpdateJson -Version $current -Origin $origin), $utf8)
     $run = Invoke-Run -Name 'C' -Api $origin -Drive {
@@ -1287,7 +1302,7 @@ try {
     Save-StepResult -Id 'C' -Found $found
 
     # --- R. A rejected version ---
-    [void]$stepsBegun.Add('R')
+    Add-StepBegin -Id 'R'
     $found = New-Found
     [System.IO.File]::WriteAllText($latestFile, (Get-UpdateJson -Version $next -Origin $origin), $utf8)
     $rejectedPath = Join-Path $dataRoot 'rejected-versions.json'
@@ -1299,7 +1314,7 @@ try {
             Start-Sleep -Seconds 5
         }
     }
-    finally { Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }
+    finally { Invoke-RunCleanup -Actions @({ Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }) -OnProblem { param($Message) $found.Add($Message) } }
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'R' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
@@ -1307,7 +1322,7 @@ try {
     Save-StepResult -Id 'R' -Found $found
 
     # --- Requests of runs A, B, C and R ---
-    [void]$stepsBegun.Add('S')
+    Add-StepBegin -Id 'S'
     $found = New-Found
     $requests = @(Read-Requests)
     Copy-Item -LiteralPath $requestsPath -Destination (Join-Path $evidenceDir 'requests.jsonl') -Force
@@ -1325,7 +1340,7 @@ try {
     Save-StepResult -Id 'S' -Found $found
 
     # --- D. No network: the server is stopped ---
-    [void]$stepsBegun.Add('D')
+    Add-StepBegin -Id 'D'
     $found = New-Found
     Stop-StandInServer
     $run = Invoke-Run -Name 'D' -Api $origin -Drive {
@@ -1343,7 +1358,7 @@ try {
 
     # --- G. The public API (best effort) ---
     if ($GitHub) {
-        [void]$stepsBegun.Add('G')
+        Add-StepBegin -Id 'G'
         $found = New-Found
         Set-Settings -Repo 'fpiechowski/mediastation'
         $run = Invoke-Run -Name 'G' -Api '' -Drive {
@@ -1370,29 +1385,58 @@ catch {
 }
 finally {
     # --- Z. Clean up: only what this run created ---
-    [void]$stepsBegun.Add('Z')
+    Add-StepBegin -Id 'Z'
     $stepFound = New-Found
-    Remove-Item Env:\MEDIASTATION_UPDATE_API -ErrorAction SilentlyContinue
-    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
-    Stop-StandInServer
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
-    }
-    if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
-    $checkPids = @(Get-StartPids -LogsDir $checkLogsDir)
-    if (Test-Path -LiteralPath $checkLogsDir) {
-        try { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-logs') -Recurse -Force } catch { Note "the log of the check's data root could not be copied: $($_.Exception.Message)" }
-    }
-    for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
-        try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
-    }
-    if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed" }
-    if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
-    try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkPids)) { $stepFound.Add($problem) } }
-    catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
-    try { if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder of the user changed during the run') } }
-    catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
-    if (-not $programsExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+    $cleanupState = @{ CheckPids = @() }
+    Invoke-RunCleanup -Actions @(
+        {
+            Remove-Item Env:\MEDIASTATION_UPDATE_API -ErrorAction SilentlyContinue
+        },
+        {
+            Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+        },
+        {
+            Stop-StandInServer
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
+            }
+        },
+        {
+            if (-not (Stop-ProcessesUnder -Folder $tmp)) { $stepFound.Add('processes of the temporary folder are still running') }
+        },
+        {
+            $cleanupState.CheckPids = @(Get-StartPids -LogsDir $checkLogsDir)
+        },
+        {
+            if (Test-Path -LiteralPath $checkLogsDir) {
+                try { Copy-Item -LiteralPath $checkLogsDir -Destination (Join-Path $evidenceDir 'check-logs') -Recurse -Force } catch { Note "the log of the check's data root could not be copied: $($_.Exception.Message)" }
+            }
+        },
+        {
+            for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $tmp); $try++) {
+                try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Seconds 1 }
+            }
+        },
+        {
+            if (Test-Path -LiteralPath $tmp) { Note "the temporary folder $tmp could not be removed" }
+        },
+        {
+            if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { $stepFound.Add('the test task is still registered') }
+        },
+        {
+            try { foreach ($problem in (Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $cleanupState.CheckPids)) { $stepFound.Add($problem) } }
+            catch { $stepFound.Add("the log of the user could not be read after the run: $($_.Exception.Message)") }
+        },
+        {
+            try { if ((Get-FolderHash -Folder $configDir) -cne $configHashBefore) { $stepFound.Add('the files of the config folder of the user changed during the run') } }
+            catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
+        },
+        {
+            if (-not $programsExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
+        }
+    ) -OnProblem { param($Message) $stepFound.Add($Message) }
     Complete-Step -Failures $failures -Name 'Z cleanup' -Found $stepFound
     Save-StepResult -Id 'Z' -Found $stepFound
 }
