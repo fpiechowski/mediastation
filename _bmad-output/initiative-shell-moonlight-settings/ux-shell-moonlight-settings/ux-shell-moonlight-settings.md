@@ -89,23 +89,10 @@ Każda makieta ma ekrany 1920×1080 jeden pod drugim. Klawisz `L` przełącza j�
 | [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie |
 
 - **Winston:** 15 potrzeb H-1–H-15 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury).
-- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-18 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Rozstrzygają trzy punkty specu: znaczenie 4K (UX-1), dane przy odinstalowaniu (UX-3), logowanie w kreatorze i powitanie bez imienia (UX-4, UX-5).
+- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-18 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Spec i scope trzeba zgrać z briefem w sprawie Vibepollo: brief obiecuje je jako komputer z grami. Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
 - **Bez makiety**, opisane tekstem i istniejącymi komponentami: „Dodaj kafelek” z listą programów, sekcje Moonlight i Wersja, dialogi wyboru, ekran błędu konfiguracji. Makietę robi epika, gdy jej potrzebuje.
 
 ## Open questions
-
-Sześć decyzji **czeka na użytkownika**. Kontrakty używają propozycji z briefu z Mary jako założeń roboczych.
-
-| Decyzja | Założenie robocze |
-|---|---|
-| UX-3 | Odinstalowanie pyta, czy usunąć ustawienia i logowania, i domyślnie je zostawia |
-| UX-4 | Kreator: język, imię, pilot, kafelki i Moonlight, który można pominąć. Logowanie do Netflixa przy pierwszym otwarciu |
-| UX-5 | Puste imię daje powitanie bez imienia |
-| UX-16 | Instalacja dla bieżącego konta Windows, bez praw administratora. Start z Windows domyślnie włączony, z możliwością wyłączenia |
-| UX-17 | Kanał testowy widzi każdy, z ostrzeżeniem, że powrót nie cofa wersji |
-| UX-18 | Najstarsza wersja Moonlight: 6.2.0 |
-
-Pozostałe pytania:
 
 | Pytanie | Właściciel | Kiedy |
 |---|---|---|

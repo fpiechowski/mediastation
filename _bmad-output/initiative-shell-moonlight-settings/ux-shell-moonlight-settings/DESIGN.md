@@ -119,10 +119,12 @@ components:
     extends: '{components.text-field}'
     icon: error
     subColor: '{colors.text-2}'
-  osk-address-row:
+  osk-extra-row:
     keyStyle: '{components.osk-key}'
     separator: '2px solid {colors.line}'
-    keys: '. / - : .pl .com (EN: . / - : .com .net)'
+    keysAddress: '. / - : ? = & .pl .com (EN: .com .net)'
+    keysName: "Aa - . '"
+    caseKeyOn: 'tło {colors.text-2}, tekst {colors.focus-ink}'
   dialog:
     width: 880px
     padding: '{spacing.6}'
@@ -264,7 +266,7 @@ Scena ma 1920×1080 jednostek i skaluje się do okna (`EXPERIENCE.md` → [Found
 | Podstrona | Jeden panel `{spacing.page-width}` od `{spacing.gutter}` |
 | Wiersze | `{spacing.row-height}` co `{spacing.row-gap}`. W panelu mieści się 8 wierszy, a z etykietami grup 6 albo 7. Lista przewija się tak, żeby wiersz z fokusem był cały w title-safe |
 | Ekran komputera | Pasek `{spacing.slot-height}` na `{spacing.tabs-top}`, siatka okładek od `{spacing.apps-top}`, 6 kolumn. Drugi rząd wystaje i mówi, że jest dalej |
-| Pole z klawiaturą | Górna krawędź OSK z rzędem adresu stoi na 610. Trzy wiersze formularza mieszczą się nad nią |
+| Pole z klawiaturą | Górna krawędź OSK z rzędem znaków stoi na 610. Trzy wiersze formularza mieszczą się nad nią |
 
 Pasek sesji i podpowiedź o przypinaniu zajmują to samo miejsce (`{spacing.slot-height}`). Siatka okładek nie przesuwa się, gdy gra się zaczyna albo kończy.
 
@@ -287,13 +289,13 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | **Wiersz ustawienia** (`setting-row`) | Ikona (opcjonalna), etykieta, podpis (opcjonalny), wartość, przełącznik albo strzałka `chevron_right`. Strzałka mówi: OK otwiera następny ekran | Fokus: białe tło. Nieaktywny: etykieta `{colors.text-3}`, bez strzałki, powód w podpisie. Podniesiony: `setting-row-moving`, [makieta](mockups/key-settings-tiles.html), ekran 5 |
 | **Przełącznik** (`switch`) | Pigułka 72×40 z gałką. Obok zawsze jest słowo („Włączone”) | Wyłączony: obrys i gałka z lewej. Włączony: pełne tło i gałka z prawej. Na białym wierszu kolory odwrócone |
 | **Pole tekstowe** (`text-field`) | Wiersz, który stał się polem: tekst z karetką, a pod nim nazwa pola | Błąd: ikona `error` i tekst błędu w miejscu nazwy pola. Pole nie jest białe, bo jedyny fokus stoi na klawiszu. [Makieta](mockups/key-text-entry.html) |
-| **Rząd adresu** (`osk-address-row`) | Dodatkowy rząd nad literami, tylko dla adresu | Klawisze jak `{components.osk-key}` |
+| **Rząd znaków** (`osk-extra-row`) | Dodatkowy rząd nad literami w polach MediaStation: znaki adresu albo `Aa` i znaki nazwy | Klawisze jak `{components.osk-key}`. Włączone `Aa`: tło `{colors.text-2}` i wielkie litery na klawiszach |
 | **Dialog** (`dialog`) | Pytanie, jedno zdanie skutku, przyciski jeden pod drugim | Fokus startowy stoi na bezpiecznej odpowiedzi, która jest pierwsza. [Makieta](mockups/key-moonlight-game.html), ekran 5 |
 | **Rama kreatora** (`wizard-frame`) | Ta sama geometria co ustawienia. W lewej kolumnie zamiast listy sekcji: „Krok 1 z 4”, nagłówek, dwa zdania, [Dalej], [Wstecz] | [Makieta](mockups/key-wizard.html) |
 | **Kafelek komputera** (`host-tile`) | Kafelek 544×306, ikona komputera, nazwa | Włączony: bez chipa. W grze, wyłączony, niesparowany: chip i linia. Wyłączony: ciemniejsze tło i szary znak. [Makieta](mockups/key-moonlight-game.html), ekrany 1 i 2 |
 | **Przypięta gra** (`pinned-tile`) | Kafelek 544×306: okładka po lewej, tytuł po prawej | Stany cyklu życia jak kafelek aplikacji z MVP. [Makieta](mockups/key-moonlight-game.html), ekran 2 |
 | **Okładka** (`cover-tile`) | 240×320, nazwa pod spodem w jednej linii z wielokropkiem | Bez okładki: gradient i tytuł gry na nim. Fokus: ring z MVP. [Makieta](mockups/key-moonlight-game.html), ekrany 3 i 4 |
-| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle” |
+| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle” |
 | **Krok nauki** (`learn-prompt`) | Środek ekranu: ikona pilota, „Naciśnij na pilocie”, nazwa funkcji, linia pomocy | Bez elementu z fokusem. [Makieta](mockups/key-settings-remote.html), ekrany 2 i 3 |
 | **Próba** (`trial-countdown`) | Tytuł, instrukcja, liczba sekund, [Cofnij], [Zostaw] | Liczba zmienia się co sekundę, bez animacji. [Makieta](mockups/key-settings-remote.html), ekran 4 |
 | **Linia zapisu** (`save-status`) | Tekst w miejscu `update-status` | „Zapisano” przez 3 s albo komunikat błędu |
@@ -309,7 +311,7 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | Komputer wyłączony | `chip-host-off` „Wyłączony” | „Nie odpowiada w sieci domowej” |
 | Komputer niesparowany | `chip-host-unpaired` „Niesparowany” | „Sparuj w oknie Moonlight” |
 | Stream MediaStation w tle | `chip-background-muted` z MVP | `state-dot` i „W tle · <gra>” |
-| Program albo komputer zniknął | `chip-unavailable` z MVP | „Nie ma tego programu” / „Nie ma tego komputera w Moonlight” |
+| Czegoś brakuje w systemie | `chip-unavailable` z MVP | „Nie ma tego programu” / „Nie ma tego komputera w Moonlight” / „Zainstaluj Moonlight” / „Zainstaluj Microsoft Edge” |
 
 Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).
 
