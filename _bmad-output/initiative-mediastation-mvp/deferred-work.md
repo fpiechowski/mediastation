@@ -5919,3 +5919,33 @@ evidence: trzy lensy przeglądu wskazały, że margines między czasem startu `p
 reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 60 osieroconych `pwsh` z `humming-spire` też je zniekształca). Rozstrzygnięcie: kolejne bramki z `live-run [5.1]` i `[7]` w raporcie; przy pierwszym `CASE FAIL` jednego z tych przypadków bez zmiany kodu podnieść limit do 0.15 min i trzymania o 2-4 s (koszt ok. 10-15 s na edycję).
 owner: backlog
 status: open
+
+### DW-NEW-7.8-1: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`New-DriftProbeRealScheduler`, `Invoke-DriftProbeTaskCommand`, gałęzie Register i Unregister)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: low
+evidence: `Register-ScheduledTask -Force` zastępuje zadanie `MediaStation-DriftProbe` w folderze `\` bez wydruku starej definicji. Po rejestracji skrypt nie czyta zadania z Task Schedulera i nie sprawdza go przez `Get-DriftProbeTaskProblems`, więc normalizacja wartości przez planistę (np. `StartBoundary`, format limitu) nie jest widoczna. `-Unregister` usuwa zadanie także wtedy, gdy jego bieg trwa (bieg nie kończy się przez to). Prawdziwy planista nie biegnie w żadnym teście (rejestracja zabroniona); self-test sprawdza seam na shimach (`r4-t6-real-seam-runs-on-shims-*`).
+reason: odczytu po rejestracji nie da się sprawdzić bez rejestracji, a jak planista zapisuje wartości, wiadomo dopiero z prawdziwego `-Register`. Naprawa: przy kroku użytkownika (7.9) po `-Register` porównać `Export-ScheduledTask -TaskPath '\' -TaskName MediaStation-DriftProbe` z wydrukiem; potem dodać odczyt po rejestracji (exit 1 przy problemie), linię `REPLACING` przy istniejącym zadaniu i ostrzeżenie `State Running` przy `-Unregister`.
+owner: ticket 7.9 (krok użytkownika) albo Epic Lead
+status: open
+
+### DW-NEW-7.8-2: akcja `powershell.exe` zadania z `LogonType Interactive` otwiera okno konsoli na pulpicie użytkownika
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`, `New-DriftProbeTaskDefinition`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: medium
+evidence: ticket 7.8 ustala akcję `powershell.exe -NoProfile -File tools/live-run.ps1 -Trigger probe` (`nic więcej`). Zadanie biegnie `tylko gdy użytkownik jest zalogowany`, więc Task Scheduler otwiera okno konsoli na pulpicie (na UM760 na ekranie TV) tuż przed decyzjami sondy o bezczynności i pierwszym planie. Nie zmierzono, czy to okno bierze pierwszy plan i czy zmienia wynik sondy (żywe checki wyłączone).
+reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i jest widoczne na TV. Naprawa po decyzji: `-WindowStyle Hidden` (krótki błysk) albo ukryty starter (`conhost --headless`), wpisany w `Get-DriftProbeActionArguments` i w sprawdzenie definicji; decyzja należy do treści ticketu (akcja) i pierwszego żywego biegu sondy.
+owner: Epic Lead (zmiana akcji ponad treść ticketu 7.8) albo pierwszy żywy bieg sondy
+status: open
+
+### DW-NEW-7.8-3: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`New-ScheduledTaskSettingsSet -ExecutionTimeLimit`), `tools/live-run.ps1` (pozycja `-Trigger probe`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: low
+evidence: po limicie czasu (`taskTimeLimitMinutes`, domyślnie 2 h) Task Scheduler kończy proces akcji. Dzieci żywego biegu (Node, Edge, aplikacja) nie są w obiekcie zadania (job), którym steruje skrypt. Nie zmierzono, czy zostają (żywe checki wyłączone; rejestracja zabroniona).
+reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix, a lock jest wolny (pid martwy). Naprawa: pomiar z zadaniem testowym z limitem 1 min bez żywego biegu (krok człowieka) albo własny limit `live-run.ps1` krótszy niż `taskTimeLimitMinutes`, który kończy własne drzewo procesów.
+owner: Epic Lead albo pierwszy żywy bieg sondy
+status: open
