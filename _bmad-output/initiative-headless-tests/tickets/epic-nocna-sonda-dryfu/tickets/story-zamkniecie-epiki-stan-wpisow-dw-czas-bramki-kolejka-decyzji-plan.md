@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: stan wpisów DW, czas bramki, kolejka decyzji użytko
 type: chore
 ticket: '10'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '51385f4ff2486ca60612469d6b2baf0a2ca3efb5'
 route: full
 route_source: pinned
