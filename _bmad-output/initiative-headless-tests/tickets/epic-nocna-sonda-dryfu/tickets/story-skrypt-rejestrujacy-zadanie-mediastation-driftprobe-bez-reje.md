@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-143"
 remote: "nimbalyst://MED-143"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt rejestrujący zadanie MediaStation-DriftProbe (bez rejestracji na ALDER)

@@ -3,7 +3,7 @@ title: 'Skrypt rejestrujący zadanie MediaStation-DriftProbe (bez rejestracji na
 type: feature
 ticket: '8'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
 route: full
 route_source: pinned
