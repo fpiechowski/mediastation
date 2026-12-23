@@ -5637,8 +5637,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: reporter JSON Vitest (`web/node_modules/vitest/dist/chunks/cli-api.De07GUeT.js:9301-9376`) zapisuje `success`, liczniki i `testResults[].message` (błąd pliku), ale nie zapisuje nieobsłużonych błędów (`Unhandled Errors`). Vitest kończy się wtedy kodem 1. Gdy w tym samym biegu jest czerwony przypadek na pliku `probe: true`, narzędzie daje `drift`, nie `error`. Błąd pliku (`message`) jest od tego przeglądu `error` (`l3-red-outside-dump`).
 reason: Wykrycie wymaga drugiego źródła (np. wyjścia `stderr` Vitest albo własnego reportera), a tego nie ma w zakresie 7.1. Fałszywy `drift` nie daje fałszywego `pass` (AD-23), więc ryzyko jest niskie.
-owner: epic-nocna-sonda-dryfu (7.7)
+owner: backlog
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Ticket 7.7 (scalony) nie ruszył wpisu: plan 7.7 go nie wymienia (0 trafień `DW-532`), a routing jest tylko w planie 7.1 (linia 284 `A10, E2`). Właściciel: `backlog`. Status bez zmiany.
 
 ### DW-533: `drift-probe-assess.mjs` pisze `web/page/dist/runtime.js` bez blokady.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5647,8 +5648,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: dwa biegi narzędzia na tym samym `--repo`, albo bieg obok `npm run test:edge` bramki w tym samym checkoucie, nadpisują sobie nawzajem `web/page/dist/runtime.js`. L3 może wtedy czytać obcy pakiet i dać fałszywe czerwone przypadki (`drift`).
 reason: Bieg nocny działa w swoim worktree (AD-21), jeden na raz, więc w 7.1 nie ma drugiego pisarza. Pozycja skryptu biegu (7.7) decyduje, czy wziąć mutex `Local\MediaStation.Gate` albo własny.
-owner: epic-nocna-sonda-dryfu (7.7)
+owner: backlog
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Ticket 7.7 (scalony) nie ruszył wpisu: plan 7.7 go nie wymienia (0 trafień `DW-533`), a routing jest tylko w planie 7.1 (linia 285 `A14, E5`); bieg nocny jest jeden, w worktree biegu (AD-21). Właściciel: `backlog`. Status bez zmiany.
 
 ### DW-534: zabicie drzewa procesów przy limicie L3 nie jest sprawdzone na prawdziwym Vitest z Edge.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5668,8 +5670,10 @@ severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
 owner: backlog
+status: open
 
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open` (stan z Update Sofii 2026-12-22 bez zmiany). Właściciel: `backlog`.
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
 origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5710,9 +5714,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: `no-session` wymaga ścieżki `/login` albo `data-uia="field-userLoginId"`. Wylogowane wejście na `/browse` może trafić na stronę startową (`/`, `/pl/`, `/signup`) z polem e-mail innym niż `field-userLoginId`. Wtedy `classifyPage` daje `other`, a ocena 7.1 i 7.7 robi z tego `error`. Soczewki adversarial i edge-case zgłosiły to osobno. Repo nie ma zrzutu strony startowej, a żywe checki są wyłączone, więc znaczników tej strony nie da się dziś sprawdzić.
 reason: utrata sesji w nocnym raporcie wygląda jak dryf. Naprawa: pierwszy żywy bieg sondy (7.5) zapisuje stronę po wylogowanym wejściu na `/browse`; potem `classifyPage` dostaje jej znacznik (ścieżka startowa bez znacznika członka albo pole rejestracji) jako `no-session`, z testem na tym zrzucie.
-owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-22 (auto), 7.5: narzędzie `tools/drift-probe-capture.mjs` zapisuje stronę, która zatrzymała bieg (`could-not-run`), jako `stop-<plik>` w `%LOCALAPPDATA%\MediaStation\drift-probe\<stamp>\raw\`, a stronę, która nie jest oczekiwanym ekranem, jako `unexpected-<plik>`. Strona startowa po wylogowaniu leży poza listą dozwolonych ścieżek, więc klient `account-read` kończy bieg przy przejściu na nią (`error left-allowed-paths`) i strony nie da się już odczytać; przejście na `/login` (także z prefiksem języka) daje `could-not-run no-session`, też bez zapisu strony. `detail` podaje ścieżkę, na którą poszła strona (bez adresu, bez zapytania, liczby jako `<id>`), więc pierwszy żywy bieg pokaże, dokąd Netflix odsyła wylogowany profil. Zapis samej strony wymaga dodania tej ścieżki do `allowedPaths` (zmiana planu 7.4 i decyzja o zakresie `account-read`), więc należy do ticketu właściciela.
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis czeka na żywy zrzut strony po wylogowanym wejściu na `/browse`, a `live_run` jest `false` (odczyt `_bmad/custom/fp-lead-core.toml`), więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 
 ### DW-530: tekst limitu czytany z całej strony, z ukrytymi elementami
 origin: Review 7.4 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5721,9 +5726,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: przy znaczniku błędu albo poza stroną członka wzorce limitu biegną po tekście całej strony. Tekst elementów z `hidden`, `aria-hidden="true"` albo `display:none` też się liczy, a tekst sąsiednich elementów łączy się spacją, więc `konto[^.]{0,40}w użyciu` może złapać dwa różne elementy. `recognizeScreen` w `driver.ts` czyta tekst samego elementu błędu. Fixture'y repo nie mają ukrytych okien ani dużych stron, więc testy tego nie pokazują. Odrzucenie z review pass dev (Edge 2) mówi, że czytanie samego elementu błędu wymaga wyciągania elementu z tekstu HTML.
 reason: ukryte okno z tekstem limitu albo uśpiony kontener błędu na prawdziwej stronie może dać fałszywy `limit` albo `other`. Naprawa po pierwszym żywym biegu (7.5): na prawdziwych zrzutach sprawdzić, czy takie elementy są; jeśli tak, czytać tekst tylko z elementu błędu albo brać `innerText` w 7.5 zamiast `outerHTML`, z testem na zrzucie pełnej wielkości.
-owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-22 (auto), 7.5: narzędzie czyta `outerHTML` węzła `HTML` (nie `innerText`) i zapisuje surową stronę, także tę, która zatrzymała bieg (`stop-<plik>`, `unexpected-<plik>`), poza repo. Na tych plikach pierwszy żywy bieg sprawdzi, czy ukryte elementy z tekstem limitu istnieją.
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga prawdziwych zrzutów stron, a żywe checki są wyłączone, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 
 ### DW-536: pętla czekania sond na cel strony jest słabsza niż pętla `openServiceProfile`
 origin: Review 7.3 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5732,9 +5738,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: reguła wyboru jest wspólna (`selectPageTarget`), ale pętla czekania sond nie ma czterech zabezpieczeń pętli `openServiceProfile` w `tools/cdp.mjs`: (1) cel bez `webSocketDebuggerUrl` nie jest kolejną próbą, więc `Cdp.open` dostaje `undefined`; (2) `fetch` listy `/json/list` i `/json/version` nie ma limitu czasu, więc zawieszona odpowiedź zatrzymuje pętlę bez końca; (3) wyjście Edge bez zdarzenia `error` nie kończy czekania, więc sonda czeka 60 s i pisze `no page target`; (4) `netflix-dump-screens.mjs` nie ma nasłuchu `error` na procesie Edge, więc błąd startu kończy proces przed `finally` i kopia profilu zostaje na dysku. Stara pętla (przed 7.3) miała te same braki; plan 7.3 zostawił zachowanie pętli bez zmiany.
 reason: dwie pętle czekania na ten sam cel rozchodzą się, a poprawka jednej nie trafia do drugiej. Naprawa: jedna pętla czekania w `tools/cdp.mjs` (z `fetchList`, `stopped` i limitem czasu), której używają `openServiceProfile` i sondy, z testem na celu bez `webSocketDebuggerUrl`, na zawieszonej odpowiedzi i na wyjściu Edge; albo przeniesienie sond na `openServiceProfile` (wpis 7.5).
-owner: backlog (Epic Lead epic-nocna-sonda-dryfu nada właściciela przy scaleniu 7.5)
+owner: backlog
 status: open
 Update 2026-12-22 (auto), Review 7.5: nowa sonda `tools/drift-probe-capture.mjs` otwiera Edge tylko przez `openServiceProfile` (wpis 7.5), więc jej ta luka nie dotyczy. Stare sondy (`netflix-dump-screens.mjs` i inne na `waitForPageTarget`) mają ją dalej. Naprawa zmienia `tools/cdp.mjs` albo `tools/netflix-probe-common.mjs`, których 7.5 nie może zmieniać (brief przeglądu, `Limity`), więc wpis nie ma już właściciela w 7.5.
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Update 7.5 mówi, że wpis nie ma właściciela w 7.5, a nie ma ticketu, który by go wziął. Właściciel: `backlog`. Status bez zmiany.
 
 ### DW-544: oczekiwania kroków sondy wobec prawdziwych stron Netflixa sprawdzone tylko na fixture'ach
 origin: Dev 7.5 (review pass), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5743,8 +5750,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium (unverified)
 evidence: testy używają fixture'ów repo i fałszywego serwera CDP, więc dwa założenia o prawdziwych stronach nie są sprawdzone. (1) `/ProfilesGate` jako ostatni krok może zostać odesłany na `/browse` (konto z jednym profilem albo z profilem wybranym na stałe); wtedy krok `profiles` nie ma bramy i daje `error unexpected-screen` co noc. (2) Strona, która nie ustala się w limicie ekranu (billboard ze zwiastunem), jest zapisana z `settled: false` i oceniana mimo to; niedokończone drzewo może dać `error unexpected-page` albo `unexpected-screen`. Plik `unexpected-<plik>` w `raw\` pokazuje, co poszło nie tak.
 reason: jedna noc fałszywego `error` zasłania prawdziwy sygnał dryfu. Co rozstrzygnie: pierwszy żywy bieg (wpis 7.10 albo ticket z pierwszego żywego biegu): `/ProfilesGate` na kopii profilu z jednym profilem i z kilkoma oraz `settled` na `/browse` z billboardem. Naprawa, gdyby tak było: krok `profiles` opcjonalny przy przekierowaniu na `/browse` (z zapisem faktu w wyniku), a ocena strony niedoczekanej stanu stabilnego jako `could-not-run` z nowym powodem po decyzji o liście powodów AD-22.
-owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga żywego `/ProfilesGate` i billboardu, a `live_run` jest `false`, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 
 ### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5753,9 +5761,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces Node po swoim limicie czasu (taskkill, Ctrl+C), `finally` nie biegnie i kopia profilu z ciasteczkami sesji Netflixa zostaje w `%TEMP%`. Gdy `close()` zwraca `false`, wynik to `error copy-left`, ale nic potem tej kopii nie usuwa, a następny bieg jej nie szuka. Plan 7.5 ma pozycję żywą „Edge i kopia profilu znikają ... po zatrzymaniu przez limit skryptu biegu” jako `not-applicable`, bez ścieżki kodu, która by to robiła.
 reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
-owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo backlog dla `tools/cdp.mjs`
+owner: backlog (`tools/cdp.mjs`)
 status: open
 Update 2026-12-22 (auto), 7.7: limit wywołania sondy w skrypcie biegu to 30 min na każde z trzech narzędzi, czyli więcej niż ok. 6 min biegu przechwycenia, więc skrypt zabija je tylko przy zawieszeniu. Stop przy realnym wejściu człowieka zabija drzewo procesu (`taskkill /T`) i też zostawia kopię profilu. 7.7 nie zmienia `tools/cdp.mjs`; właściciel naprawy to `backlog`.
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Update 7.7 już mówi, że naprawa to `backlog` (7.7 nie zmienia `tools/cdp.mjs`). Właściciel: `backlog` (`tools/cdp.mjs`). Status bez zmiany.
 
 ### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5786,11 +5795,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium (unverified)
 evidence: krok `modal` ma adres `/browse?jbv=<id>`. Gdy Netflix pominie `jbv` albo okno modalne się nie otworzy, strona to zwykłe `/browse` ze znacznikiem członka, więc `stepVerdict` daje `ok` i zapisuje ją jako `modal.html`; tak samo `/title/<id>` odesłane na `/browse`. Ocena 7.1 da wtedy `drift` (brak znaczników okna), czyli fałszywy alarm. Czekanie na ładowanie i ustalanie dzielą 30 s: ładowanie w 29. sekundzie zostawia ok. 1 s na ustalenie, więc niedokończone drzewo jest oceniane (ryzyko DW-544). Repo nie ma znacznika okna modalnego ani strony tytułu w `screenMarkers`, a żywe checki są wyłączone.
 reason: fałszywy `drift` albo `error` co noc zasłania prawdziwy sygnał. Naprawa po pierwszym żywym biegu: znacznik okna i strony tytułu w `screenMarkers` (z fixture'ów) wymagany dla kroków `modal` i `title`, albo porównanie ścieżki i zapytania `page.url` z trasą kroku; minimalne okno ustalania (np. 2×`poll`) po zdarzeniu ładowania.
-owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
-
-owner: ticket 7.5 (epic-nocna-sonda-dryfu)
-status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga znaczników okna i strony tytułu z żywego zrzutu, a żywe checki są wyłączone, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 
 ### DW-539: Część F5 `check-osk-netflix` daje `FAIL` z projektu (`managed=false`, AD-8), więc pozycja `check-osk-netflix#F5` ma pole `excluded`
 origin: backlog-40 (MED-153), 2026-12-22 (auto), z DW-503; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5903,9 +5910,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium (unverified)
 evidence: AD-23 („Zakres”) każe dać `could-not-run` z powodem, gdy profil nie ma sesji. Przechwytywanie (7.5) rozpoznaje tylko stronę `/login` (z prefiksem języka) jako `no-session`. Gdy Netflix po końcu sesji odeśle na stronę startową (`/`, `/pl/`, `/pl-en`), przechwytywanie daje `error left-allowed-paths` z `detail` `the page left its allowed paths: <ścieżka>` (bez originu i bez zapytania). Pozycja `drift-probe` czyta tę ścieżkę z `detail` i dla wzorca `^/([a-z]{2}(-[a-z]{2})?/?)?$` (bez względu na wielkość liter) daje `could-not-run no-session`. Prawdziwy adres strony po wylogowaniu zna dopiero żywy bieg, więc wzorzec jest zgadnięty z fixture'ów i z reguł `violationVerdict`.
 reason: gdy wzorzec jest za wąski, noc bez sesji daje `fail error` zamiast `could-not-run no-session` i otwiera ticket naprawczy, którego produkt nie może wykonać; gdy jest za szeroki, prawdziwy dryf, który odsyła na stronę startową, wygląda jak brak sesji. Przegląd 7.7 dodał dwa przypadki: wzorzec nie zna przedrostków języka dłuższych niż dwie litery (na przykład `es-419`), a strona poza Netflixem o ścieżce `/` (przekierowanie, strona logowania do sieci) wygląda tak samo jak strona startowa Netflixa, bo `detail` nie ma originu. Naprawa: rozpoznanie braku sesji w `violationVerdict` przechwytywania (z originem i ścieżką zapisanymi w wyniku), a w skrypcie biegu zostaje czytanie pola `reason` `no-session`.
-owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-23 (auto), niezależny przegląd 7.7 (ALDER): wzorzec rozszerzony do `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`: zna teraz stronę `/login` (zwykły cel po końcu sesji, z prefiksem języka lub bez) i prefiks `es-419`. Wpis zostaje otwarty: wzorzec dalej nie jest sprawdzony na żywym Netflixie, a `detail` dalej nie ma originu.
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wzorzec strony po wylogowaniu wymaga pomiaru na koncie, a żywe checki są wyłączone, więc 7.10 go nie rozstrzyga (patrz też Update niezależnego przeglądu 7.7). Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 
 ### DW-554: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5914,8 +5922,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: 7.6 daje polecenie `summary` (plik `summary.json`, `last-alert.txt`, toast dla `drift` i `error`), a 7.7 woła tylko `tonight` przed przechwytywaniem. Po biegu `-Trigger probe` raport ma wynik pozycji, ale nic nie liczy podsumowania nocy ani nie pokazuje alarmu. Noc bez biegu (`missed`) też nie ma kto zgłosić.
 reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` albo `error`. Wywołanie po biegu zmienia kolejność AD-21 (po zwolnieniu locka, z `finally`) i dotyka toastu na pulpicie, a decyzja o tym należy do właściciela zadania zaplanowanego (7.8), bo to on wyzwala bieg. Naprawa: 7.8 woła `node tools/drift-probe-summary.mjs summary` po skrypcie biegu (osobne zadanie albo drugi krok akcji zadania), albo Epic Lead dodaje je do końca skryptu biegu po zwolnieniu locka.
-owner: ticket 7.8 (epic-nocna-sonda-dryfu) albo Epic Lead
+owner: Epic Lead
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Ticket 7.8 oddał wpis Epic Leadowi (plan 7.8, linie 46 i 135), a ticket 7.9 ma go poza zakresem (plan 7.9, linia 67). Decyzja o wywołaniu `summary` należy do Epic Leada. Właściciel: `Epic Lead`. Status bez zmiany.
 
 ### DW-555: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5935,6 +5944,8 @@ severity: low
 evidence: runner sondy daje każdemu narzędziu limit `-CallTimeoutMinutes` (30 min). `tonight` czyta pliki i kończy się w ok. 1 s, przechwycenie trwa ok. 6 min (DW-545), ocena ok. 150 s. Zawieszone narzędzie trzyma lock i maszynę do 30 min, a pozycja w najgorszym razie do 90 min. Stop przy realnym wejściu dalej działa, więc człowiek nie czeka.
 reason: zawieszony `tonight` albo ocena zużywa okno nocy i trzyma lock dłużej, niż trzeba. Naprawa: limit na narzędzie w `$script:LiveRunProbeTools` (na przykład `tonight` 2 min, przechwycenie 15 min, ocena 25 min), przekazany do `Invoke-LiveRunProcess`; liczby po pomiarze z pierwszych żywych biegów.
 owner: ticket z pierwszego żywego biegu sondy albo Epic Lead
+status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open`. Właściciel bez zmiany (decyzja Epic Leada).
 
 ### DW-549: Gdy `SetCursorPos` nie ma flagi wstrzyknięcia, przypadek pulpitu `input-hook-setcursorpos-injected` zatrzymuje cały żywy bieg w L5, a jego linie `info:` i `CASE` zależą od czasu
 origin: Review backlog-43, 2026-12-22 (auto), niezależny przegląd gałęzi ticketu backlog-43 (adversarial 1 i 3, edge-case-hunter 1, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5983,8 +5994,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium (unverified)
 evidence: kod i testy używają seeda `/accountaccess` i znaczników `device-item`, `current-device`, `device-streaming` (atrybut `data-uia`), wybranych bez żywego dostępu do konta (`live checks off`, brak fixture strony urządzeń). Plik `drift-probe-capture.mjs` czyta stronę urządzeń po wyjściu z `/browse`, więc zwiastun na `/browse` już nie gra; ścieżka z prefiksem języka (`/pl/accountaccess`) jest dla klienta `account-read` naruszeniem (`left-allowed-paths`). Testy Node (`R11-N1`…`R11-N7`) sprawdzają tylko własną, fałszywą stronę urządzeń.
 reason: zły seed daje `error devices-page-unknown` (strona zapisana jako `unexpected-devices.html`), `left-allowed-paths` albo `occupiesScreen unknown` i zużywa jedyny bieg pomiaru (znacznik `measure.done`). Reguła `occupiesScreen` daje `no` tylko z dowodem (wiersz `current` bez `active` i inny wiersz z `active`), więc błąd seeda nie daje fałszywego `no`, ale pomiar może nic nie rozstrzygnąć. Poprawka: krok użytkownika po pierwszym pomiarze (obejrzeć `devices.html` albo `unexpected-devices.html` w `raw\`, poprawić klucze configu, usunąć `measure.done`), potem ticket naprawczy albo 7.10.
-owner: user (pierwszy pomiar), potem 7.10 albo ticket naprawczy
+owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga pomiaru (krok użytkownika 4 w Notes epiki), a ticket 7.10 go nie robi. Właściciel: `user` (pierwszy pomiar), potem ticket naprawczy (`backlog`). Status bez zmiany.
 
 ### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5993,8 +6005,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: `Register-ScheduledTask -Force` zastępuje zadanie `MediaStation-DriftProbe` w folderze `\` bez wydruku starej definicji. Po rejestracji skrypt nie czyta zadania z Task Schedulera i nie sprawdza go przez `Get-DriftProbeTaskProblems`, więc normalizacja wartości przez planistę (np. `StartBoundary`, format limitu) nie jest widoczna. `-Unregister` usuwa zadanie także wtedy, gdy jego bieg trwa (bieg nie kończy się przez to). Prawdziwy planista nie biegnie w żadnym teście (rejestracja zabroniona); self-test sprawdza seam na shimach (`r4-t6-real-seam-runs-on-shims-*`).
 reason: odczytu po rejestracji nie da się sprawdzić bez rejestracji, a jak planista zapisuje wartości, wiadomo dopiero z prawdziwego `-Register`. Naprawa: przy kroku użytkownika (7.9) po `-Register` porównać `Export-ScheduledTask -TaskPath '\' -TaskName MediaStation-DriftProbe` z wydrukiem; potem dodać odczyt po rejestracji (exit 1 przy problemie), linię `REPLACING` przy istniejącym zadaniu i ostrzeżenie `State Running` przy `-Unregister`.
-owner: ticket 7.9 (krok użytkownika) albo Epic Lead
+owner: user (po `-Register`, krok użytkownika 6 w Notes epiki), potem backlog
 status: open
+Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Plan 7.9 nie wymienia wpisu (0 trafień `DW-557`); porównanie `Export-ScheduledTask` z wydrukiem po `-Register` to krok użytkownika 6 z Notes epiki, a dodanie odczytu po rejestracji to potem ticket w backlogu. Właściciel: `user`, potem `backlog`. Status bez zmiany.
 
 ### DW-558: akcja `powershell.exe` zadania z `LogonType Interactive` otwiera okno konsoli na pulpicie użytkownika
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
