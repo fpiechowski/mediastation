@@ -8,9 +8,9 @@ baseline_revision: '524723341d6881c5ca0b323ed30d43d8a12a8ee0'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -133,6 +133,37 @@ Etap dev (2026-12-23, maszyna ALDER), jedyny plik kodu: `tools/register-drift-pr
 
 ## Review Triage Log
 
+### 2026-12-23 — Review pass
+- verdicts: 23 findings — high 0, medium 2, low 14, false 7, maybe-false 0
+- findings:
+  - Blind Hunter:
+    - `[low]` `[reject]` Test `r12-key-list-is-the-list-of-the-plan` porównuje stałą z jej kopią i nie łapie dryfu względem czytników kluczy — plan wprost wymaga tego przypadku (lista (b) w Always), a test z kodem czytników dotykałby plików wpisu 7.11; szkoda tylko dla przyszłego nowego klucza, poprawka to skan cudzych skryptów (złożoność większa niż bezpośrednia poprawka).
+    - `[low]` `[reject]` Główny checkout na innej gałęzi niż `master` daje `config-not-committed` — to zamierzone (bieg czyta tylko `master`), komunikat „commit the change to master, or restore the file” mówi, co zrobić; rzadki układ.
+    - `[low]` `[reject]` Odmowa pokazuje nazwy kluczy bez wartości — kosmetyka, `git show` pokazuje wartość; poprawka to nowy kod wydruku.
+    - `[low]` `[reject]` Zadanie nie śledzi późniejszych commitów zmieniających `windowStart` na `master` — zachowanie sprzed wpisu (wcześniej to samo z plikiem roboczym), kroki użytkownika 5-7 w Notes epiki mówią o ponownej rejestracji; poprawka (porównanie z zarejestrowanym wyzwalaczem) to nowa funkcja poza intencją. Ta sama przyczyna: wiersz Edge „późniejszy commit”.
+    - `[medium]` `[patch]` Brak przypadków dla gałęzi „nie obiekt JSON” i „pusty tekst” oraz dla BOM w tekście commitu — poprawka: przypadki `r12-committed-config-not-an-object-is-refused`, `r12-committed-config-empty-is-refused`, `r12-committed-config-with-a-bom-is-read` (PASS w 5.1 i 7; BOM przechodzi przez prawdziwy `git show`, więc obawa o `ï»¿` nie zachodzi).
+    - `[low]` `[patch]` Brak przypadków dla kontroli okna i limitu z tekstu commitu — poprawka: `r12-window-of-the-commit-is-checked` (`bad-window` z commitu przy równym pliku roboczym) i `r12-time-limit-comes-from-the-commit` (`PT1H30M` z commitu). Stopień `low`: ścieżka `Get-DriftProbeTaskSettings` jest już pokryta przez `r4-t3`/`r4-t4`, a źródło obiektu pokrywa mutacja.
+    - `[low]` `[patch]` Pomoc nie mówi, że nieczytelny albo nie-obiektowy plik roboczy daje `bad-config` — poprawka: zdanie w `.DESCRIPTION`.
+    - `[low]` `[reject]` Każda porażka `rev-parse`/`show` daje `no-master`/`no-committed-config` — komunikat nazywa skutek (brak commitu / brak pliku) i odmowa jest bezpieczna; rozróżnianie przyczyn git to dodatkowa gałąź.
+    - `[false]` `[reject]` Pomocnik repozytorium nie czyści `GIT_*` i nie sprząta — `Invoke-DriftProbeGit` zdejmuje zmienne `GIT_*`, `Invoke-DriftProbeTaskSelfTest` usuwa `$temp` w `finally`; Git 2.45.1 ma `--initial-branch` (plan, Verification), `autocrlf` nie zmienia wartości JSON.
+    - `[false]` `[reject]` Koszt czasowy self-testu — zmierzone: 10 s (5.1) i 11 s (7) dla 128 przypadków, bez wpływu na budżet bramki (`7.12-dev-test-6.log`, `-7.log`).
+    - `[low]` `[reject]` Dwa zapisy tej samej ścieżki (`tools\drift-probe.config.json` i stała z ukośnikiem) — kosmetyka, jedno użycie każdego.
+  - Edge Case Hunter:
+    - `[low]` `[reject]` Klucz nieobecny a jawna wartość domyślna (`allowLocked` false) albo `90` a `90.0` daje różnicę — Always planu mówi, że brak klucza po jednej stronie to różnica (D4), wynik jest bezpieczny (odmowa, fix to commit); rzadkie.
+    - `[low]` `[reject]` Plik roboczy jako folder daje „does not exist” — nierealne w użyciu; poprawka to nowa gałąź.
+    - `[low]` `[reject]` `-Depth 5` obcina wartości zagnieżdżone głębiej — klucze listy są skalarne, a `-Depth 5` wpisano w Always planu.
+    - `[low]` `[reject]` Późniejszy commit okna po rejestracji — ta sama przyczyna co wiersz Blind „zadanie nie śledzi”.
+  - Verification Gap Reviewer:
+    - `[medium]` `[patch]` Tekst commitu z BOM i końcami CRLF nie jest czytany przez prawdziwy git w żadnym przypadku — poprawka: `r12-committed-config-with-a-bom-is-read` (ta sama przyczyna co wiersz Blind „brak przypadków dla gałęzi”; commit `df7f49ac`).
+    - `[false]` `[reject]` Przypadki `r12-ref-...` i `r12-key-list-...` to testy tekstu, nie zachowania — to dokładnie ich zadanie (dryf ref), nie liczą się jako pokrycie zachowania; zachowanie pokrywają przypadki R4-C1..C11.
+    - `[false]` `[reject]` Brak przebiegu procesu bez `-ConfigPath` na prawdziwym checkoutcie — komenda 7 z `## Verification` (skrypt z worktree, bez przełączników) przeszła przez prawdziwy `git rev-parse --git-common-dir`, `rev-parse refs/heads/master` i `git show` i dała `REFUSED no-window`, kod 2.
+  - Intent Alignment Auditor (opisowy; każda rozbieżność jako wiersz):
+    - `[low]` `[reject]` Powierzchnia procesu z prawdziwym checkoutem poza self-testem — ta sama przyczyna i ten sam dowód co wiersz Gap (komenda 7).
+    - `[false]` `[reject]` Lista kluczy szersza niż cztery klucze z opisu (`nights`) — opis zostawia listę builderowi, D1 planu zapisuje powód.
+    - `[false]` `[reject]` Wybory przy braku pliku roboczego, pliku roboczym nie-JSON i kolejności kontroli — ustalone w Always i D2/D3 planu.
+    - `[false]` `[reject]` Przypadki `r4-t6` i `r4-t2` z `-Register` przeniesione z `-Path` na repozytorium git — konieczne, bo `-Register` z `-Path` jest `bad-switches` (Implementation Notes); nazwy i asercje bez zmiany.
+    - `[low]` `[reject]` Asercja `TRIGGER ... 02:00` w `r12-commit-equals-working-prints-the-commit-window` zachodzi też dla okna z pliku roboczego — ze źródłem commitu wiąże ją linia `CONFIG refs/heads/master <sha>`, a źródło okna łapie mutacja w `r12-commit-without-window-...`.
+
 ## Design Notes
 
 Decyzje (2026-12-23 (auto), plan, maszyna ALDER):
@@ -195,6 +226,14 @@ Maszyna: ALDER (`$env:COMPUTERNAME`). Przed każdym przebiegiem mutex `Local\Med
 | 8 | `Get-ScheduledTask -TaskPath '\' -TaskName 'MediaStation-DriftProbe'` i `schtasks /Query /TN MediaStation-DriftProbe`, na początku i na końcu etapu | `a07abe1e` | schtasks 1 | oba razy `found=False`, `schtasks` kod 1 (zadanie nie zarejestrowane) |
 | 9 | `git diff --name-only 524723341d6881c5ca0b323ed30d43d8a12a8ee0 HEAD` | po commicie kodu | 0 | tylko `tools/register-drift-probe-task.ps1` i ten plan; brak `tools/live-run*`, `tools/drift-probe-summary.mjs`, `tools/drift-probe.config.json` |
 
+Po przeglądzie (poprawki `patch`, commit `df7f49ac7ba878e2c5ff9443539fdc3ebfcdce35`, 5 nowych przypadków `r12-*`, zdanie w pomocy), komendy z wierszy 1 i 2 uruchomione ponownie na tym commicie:
+
+| # | Komenda | Commit | Kod | Wynik / log |
+|---|---------|--------|-----|-------------|
+| 10 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` | `df7f49ac` | 0 | `SELFTEST PASS (128 cases)`, 24 przypadki `r12-*` PASS, 10 s; `7.12-dev-test-6.log` |
+| 11 | `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` | `df7f49ac` | 0 | `SELFTEST PASS (128 cases)`, 11 s; `7.12-dev-test-7.log` |
+| 12 | `Get-ScheduledTask`/`schtasks /Query` na końcu etapu | `df7f49ac` | schtasks 1 | `found=False`, zadanie nie zarejestrowane |
+
 Czerwone testy: brak poza celową mutacją (wiersz 3). Nie dotyczy: `dotnet test --filter "Category!=Desktop"` i `npm test` (wpis nie zmienia `src`, `tests` ani `web`); pełna bramka (`GATE PASS`, `MAP ... gap` bez wzrostu) to bramka scalenia Epic Leada.
 
 Matryca I/O: R4-C1 `r12-commit-without-window-working-with-window-is-refused`; R4-C2 `r12-commit-equals-working-prints-the-commit-window`; R4-C3 `r12-difference-outside-the-list-is-not-refused-devicesPath` i `-devicesMarkers`; R4-C4 `r12-difference-in-<klucz>-is-refused` (5); R4-C5 `r12-no-master-is-refused`; R4-C6 `r12-no-committed-config-is-refused`; R4-C7 `r12-committed-config-not-json-is-refused`; R4-C8 `r12-working-config-not-json-is-refused`; R4-C9 `r12-missing-working-file-is-refused`; R4-C10 `r12-register-reads-the-commit`; R4-C11 `r12-register-with-config-path-is-refused`; R4-C12 przypadki `r4-t1`..`r4-t5`, `r4-t8` bez zmiany nazw i PASS. Wszystkie biegły i przeszły (wiersze 1, 2, 4, 5).
@@ -209,4 +248,11 @@ Kryterium pomocy (`Get-Help`): `.DESCRIPTION` mówi, że okno pochodzi z commitu
 
 Status: built
 
-Etap dev (bmad-build-auto `7.12 full`), maszyna ALDER, baza `524723341d6881c5ca0b323ed30d43d8a12a8ee0`, kod w commicie `a07abe1e3ab32a214b30cd1a5e2036da08beb3c0`. Wszystkie zadania wykonane. Self-test `register-drift-probe-task.ps1 -SelfTest` w Windows PowerShell 5.1 i w pwsh 7: `SELFTEST PASS (123 cases)`, kod 0; mutacja źródła okna daje `CASE FAIL r12-commit-without-window-working-with-window-is-refused` i kod 1. Zadanie `MediaStation-DriftProbe` nie zarejestrowane. Pełna bramka nie uruchamiana (bramka scalenia: Epic Lead). Dowód i komendy: `## Verification`, sekcja „Wynik etapu dev”. Przegląd: nie uruchamiany w tym etapie; `followup_review_recommended: false`.
+Etap dev (bmad-build-auto `7.12 full`), maszyna ALDER, baza `524723341d6881c5ca0b323ed30d43d8a12a8ee0`, kod w commitach `a07abe1e3ab32a214b30cd1a5e2036da08beb3c0` (zmiana) i `df7f49ac7ba878e2c5ff9443539fdc3ebfcdce35` (poprawki po przeglądzie).
+
+- Zmiana: skrypt rejestracji bez `-ConfigPath` bierze okno, limit i `allowLocked`/`nights` z `git show <sha>:tools/drift-probe.config.json`, gdzie `<sha>` to `refs/heads/master` głównego checkoutu, i odmawia (`REFUSED config-not-committed: <klucze>`, kod 2) przy różnicy pliku roboczego w kluczach listy (b); nowe powody `no-master`, `no-committed-config`; linia `CONFIG`; `-Register` z `-Path` w poleceniu to `bad-switches`.
+- Pliki: `tools/register-drift-probe-task.ps1` (kod, pomoc, self-test); ten plan.
+- Przegląd (thorough, 4 soczewki, 23 znaleziska: high 0, medium 2, low 14, false 7): poprawki `patch` 3 wpisy z 4 znalezisk (medium 1 wpis z 2 znalezisk, low 2); odroczone 0; odrzucone 19 z powodami w `## Review Triage Log`.
+- Follow-up review recommendation: `false` (poprawiony 1 wpis `medium`, żaden `high`; poprawki to przypadki testowe i zdanie w pomocy, brak niezweryfikowanego ryzyka).
+- Weryfikacja: self-test w Windows PowerShell 5.1 i pwsh 7 na `df7f49ac`: `SELFTEST PASS (128 cases)`, kod 0, po 10-11 s; mutacja źródła okna: `CASE FAIL r12-commit-without-window-working-with-window-is-refused`, `SELFTEST FAIL`, kod 1, po przywróceniu diff pusty; `run-all-check-selftests.ps1 -List` ma skrypt; podgląd z worktree: `REFUSED no-window`, kod 2; zadanie `MediaStation-DriftProbe` nie zarejestrowane (`found=False`, `schtasks` 1). Pełna bramka nie uruchamiana (bramka scalenia: Epic Lead). Komendy, kody i logi: `## Verification`.
+- Ryzyka resztkowe: zadanie nie śledzi późniejszej zmiany okna na `master` po rejestracji (jak przed wpisem; ponowna rejestracja, kroki użytkownika 5-7 epiki); lista kluczy (b) nie ma testu względem czytników (komentarz i plan). Live (`-Register` użytkownika, pierwsza noc): `not-applicable`, powód `live checks off`.
