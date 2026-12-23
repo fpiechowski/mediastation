@@ -3,14 +3,14 @@ title: 'Self-test check-home-s10 prowadzi prawdziwe -Restore do końca'
 type: chore
 ticket: '53'
 created: '2026-12-23'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: 'fff76cf82258c8538e6b32dc899d17a2d40debe8'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -73,13 +73,13 @@ Linie dotyczą `81880cc1`. Plik ma w worktree CRLF, w indeksie LF.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-home-s10.ps1` -- dodaj parametr `[ValidateNotNullOrEmpty()][string]$SeamProcessName = 'MediaStation'` i znacznik `$script:SeamBound = $PSBoundParameters.ContainsKey('SeamProcessName')`. W `Invoke-RestoreRun` zamień literał w warunku odmowy na `Get-Process -Name $SeamProcessName`; tekst odmowy zostaje. W `Invoke-RestoreTarget`, zaraz przed `$appId = ...`, dodaj strażnika: gdy `$script:SeamBound`, rzuć `the seam -SeamProcessName starts no application`. Opisz parametr w `.PARAMETER SeamProcessName`: tylko dla self-testu, ADR, DW-444 -- jedyny szew.
-- [ ] `tools/check-home-s10.ps1` -- rozszerz `$runEntry` o tryb atrap i `$entryCase` o jego użycie. Atrapy w folderze dziecka: istniejący plik jako `-MediaStation`, istniejący plik klienta Moonlight, `MediaStation\config\settings.json` z `moonlightExe` na ten plik, `MediaStation\config\apps.json` z treścią kontrolną. Porównaj pliki folderu `config` (nazwy i treść) przed dzieckiem i po nim; dopisz `config=same|changed` do `got` i `want` każdego przypadku `entry:`. Pusty `-Tail` znaczy: brak linii `FAIL: ` i `VERDICT could not run: `. Cztery obecne przypadki zachowują swoje znaczenie -- wspólna droga porównania.
-- [ ] `tools/check-home-s10.ps1` -- port bez odpowiedzi: gniazdo TCP związane z `127.0.0.1:0`, bez `Listen`, trzymane przez cały przypadek i zwolnione w `finally` -- nikt inny nie zajmie portu.
-- [ ] `tools/check-home-s10.ps1` -- dodaj przypadki `entry:` dla trzech pierwszych wierszy macierzy i przypadek `wiring:` dla czwartego. `wiring:` sprawdza też, że poza `Invoke-SelfTest` nazwa `$SeamProcessName` jest tylko w `param` i w warunku odmowy oraz że strażnik stoi przed `$appId`, czyli przed `try` -- REQ-01, REQ-02, REQ-03.
-- [ ] `tools/check-home-s10.ps1` -- popraw opis `entry:` w pomocy i komentarz przy 1064–1068: przypadki biegną też z atrapami do końca `-Restore` -- opis zgodny z kodem.
-- [ ] `_bmad-output/backlog/story-self-test-check-home-s10-prowadzi-prawdziwe-restore-do-konca-plan.md` -- wykonaj mutacje z Design Notes na kopii folderu `tools/` w katalogu tymczasowym. Wpisz do `## Implementation Notes` dla każdej: zmianę, kod wyjścia, czerwone przypadki i linię `got:` -- REQ-04.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- we wpisie DW-444 ustaw `status: done <data>`, dodaj `resolution: backlog-53` i linię `Update` z maszyną, commitem kodu, nazwami przypadków i wynikiem mutacji. Nie zmieniaj innych wpisów -- REQ-05.
+- [x] `tools/check-home-s10.ps1` -- dodaj parametr `[ValidateNotNullOrEmpty()][string]$SeamProcessName = 'MediaStation'` i znacznik `$script:SeamBound = $PSBoundParameters.ContainsKey('SeamProcessName')`. W `Invoke-RestoreRun` zamień literał w warunku odmowy na `Get-Process -Name $SeamProcessName`; tekst odmowy zostaje. W `Invoke-RestoreTarget`, zaraz przed `$appId = ...`, dodaj strażnika: gdy `$script:SeamBound`, rzuć `the seam -SeamProcessName starts no application`. Opisz parametr w `.PARAMETER SeamProcessName`: tylko dla self-testu, ADR, DW-444 -- jedyny szew.
+- [x] `tools/check-home-s10.ps1` -- rozszerz `$runEntry` o tryb atrap i `$entryCase` o jego użycie. Atrapy w folderze dziecka: istniejący plik jako `-MediaStation`, istniejący plik klienta Moonlight, `MediaStation\config\settings.json` z `moonlightExe` na ten plik, `MediaStation\config\apps.json` z treścią kontrolną. Porównaj pliki folderu `config` (nazwy i treść) przed dzieckiem i po nim; dopisz `config=same|changed` do `got` i `want` każdego przypadku `entry:`. Pusty `-Tail` znaczy: brak linii `FAIL: ` i `VERDICT could not run: `. Cztery obecne przypadki zachowują swoje znaczenie -- wspólna droga porównania.
+- [x] `tools/check-home-s10.ps1` -- port bez odpowiedzi: gniazdo TCP związane z `127.0.0.1:0`, bez `Listen`, trzymane przez cały przypadek i zwolnione w `finally` -- nikt inny nie zajmie portu.
+- [x] `tools/check-home-s10.ps1` -- dodaj przypadki `entry:` dla trzech pierwszych wierszy macierzy i przypadek `wiring:` dla czwartego. `wiring:` sprawdza też, że poza `Invoke-SelfTest` nazwa `$SeamProcessName` jest tylko w `param` i w warunku odmowy oraz że strażnik stoi przed `$appId`, czyli przed `try` -- REQ-01, REQ-02, REQ-03.
+- [x] `tools/check-home-s10.ps1` -- popraw opis `entry:` w pomocy i komentarz przy 1064–1068: przypadki biegną też z atrapami do końca `-Restore` -- opis zgodny z kodem.
+- [x] `_bmad-output/backlog/story-self-test-check-home-s10-prowadzi-prawdziwe-restore-do-konca-plan.md` -- wykonaj mutacje z Design Notes na kopii folderu `tools/` w katalogu tymczasowym. Wpisz do `## Implementation Notes` dla każdej: zmianę, kod wyjścia, czerwone przypadki i linię `got:` -- REQ-04.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- we wpisie DW-444 ustaw `status: done <data>`, dodaj `resolution: backlog-53` i linię `Update` z maszyną, commitem kodu, nazwami przypadków i wynikiem mutacji. Nie zmieniaj innych wpisów -- REQ-05.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN biegnie `tools/check-home-s10.ps1 -SelfTest`, the system shall wydrukować `CASE PASS` dla przypadku, w którym prawdziwe `-Restore -Targets moonlight` kończy się kodem 0 i ma jedną linię `STEP` na każdy krok z `$Steps`.
@@ -90,9 +90,50 @@ Linie dotyczą `81880cc1`. Plik ma w worktree CRLF, w indeksie LF.
 
 ## Implementation Notes
 
+**Dev, ALDER (płyta `B760 Pro RS/D4`), 2026-12-23.** Kod: commit `dc4b6c68bf1c5ea4f3a58e3dff02bc80b592accb`. Zmienione pliki: `tools/check-home-s10.ps1`, `deferred-work.md` (DW-444), ten plan.
+
+- Szew, strażnik i przypadki są zgodne z Tasks. Atrapy powstają w `$runEntry` przy `-StandIns`; funkcja `$readConfig` porównuje pliki folderu `config` przed dzieckiem i po nim.
+- Przy pustym `-Tail` pole `order=True` znaczy: nie ma linii `FAIL: ` ani `VERDICT could not run: `. Linia, która się pojawi, jest wtedy w całości w `tail=[...]`.
+- Testy czekały na mutex bramki (`run-gates.ps1 -Ref backlog-run2-base2`, start 22:19) do 23:04.
+- `npm run contracts` w `web/` i `dotnet build MediaStation.slnx` (0 błędów) przed self-testami.
+
+**Mutacje (REQ-04)** na commicie `dc4b6c68`, każda na świeżej kopii `tools/` w katalogu tymczasowym, self-test w PowerShell 7. Skrypt: `%TEMP%\mediastation-briefs\backlog-53-dev-mutations.ps1`, logi `backlog-53-dev-mutation-M<n>.log` obok. W liniach `got:` poniżej pominięte są kroki `NOT-APPLICABLE:not-selected`.
+
+| # | Zmiana | Kod | Czerwone przypadki | `got:` przypadku |
+|---|--------|-----|--------------------|------------------|
+| M1 | `Skipped` → `Omitted` w zapisie (`Invoke-RestoreTarget`, 2 miejsca) | 1 | `entry: restore to its end without a Moonlight host` | `exit=1 steps=[restore-moonlight:FAIL] tail=[FAIL: moonlight: 0/4] order=False config=same` |
+| M2 | `Skipped` → `Omitted` tylko w `Get-RestoreSkipTargets` | 1 | `entry: restore to its end without a Moonlight host`; trzy przypadki `skip split:` | `exit=0 steps=[restore-moonlight:PASS] tail=[] order=True config=same` (wada z DW-444) |
+| M3 | `Skipped` → `Omitted` tylko w podsumowaniu `Invoke-RestoreRun` | 1 | `entry: restore to its end without a Moonlight host` | `exit=1 steps=[restore-moonlight:NOT-APPLICABLE:no-hardware:moonlight-host] tail=[FAIL: moonlight: 0/4] order=False config=same` |
+| M4 | domyślna wartość szwu `'MediaStation'` → `'Other'` | 1 | `wiring: the seam of the running-application refusal` | `default='Other' refusal=True uses=Invoke-RestoreRun:CommandAst,script:ParameterAst guard=True bound=True` |
+| M5 | usunięty warunek odmowy | 1 | `wiring: the seam of the running-application refusal`; `entry: restore refused while the application runs` | `exit=0 steps=[restore-moonlight:NOT-APPLICABLE:no-hardware:moonlight-host] tail=[] order=False config=same` |
+
+**Audyt macierzy:** wiersz 1 → `entry: restore to its end without a Moonlight host`; wiersz 2 → `entry: restore refused while the application runs`; wiersz 3 → `entry: the seam starts no application`; wiersz 4 → `wiring: the seam of the running-application refusal`. Wszystkie cztery: `CASE PASS` w PowerShell 5.1 i 7.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-23 — Review pass
+- verdicts: 18 findings — high 0, medium 4, low 7, false 7, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Blind Hunter 1: bieg ze szwem bez `-Restore` idzie do S10 i startuje aplikację, wbrew intencji i `.PARAMETER` — potwierdzone: jedyny strażnik stoi w `Invoke-RestoreTarget`, a S10 wywołuje `Start-Process $MediaStation`.
+  - `[low]` `[patch]` Blind Hunter 2: „tylko dla `-SelfTest`” nie jest wymuszone, a komentarz przy `wiring:` mówi, że strażnik stoi przed dotknięciem konfiguracji — komentarz poprawiony (direct correction). Wymuszenia nie ma: trzeba ręcznie podać parametr testowy, a `Restore-AppsJson` oddaje tylko prawdziwy `apps.json` z przerwanego biegu; przed zmianą robił to też blok `finally` po odmowie.
+  - `[low]` `[reject]` Blind Hunter 3: gdy strażnik się zepsuje, dziecko `-Targets edge` dojdzie do `Stop-RestoreProcesses` i startu atrapy — trzeba najpierw zepsuć strażnika, a wtedy `wiring:` jest czerwony; zabija tylko procesy z profilem `restore-*`, atrapa nie jest programem. Poprawka to nowa gałąź w self-teście.
+  - `[low]` `[reject]` Blind Hunter 4: `wiring:` sprawdza, że strażnik stoi tuż przed `$appId`, a nie przed `try` — różnica ujawni się tylko po przebudowie funkcji, która przenosi obie instrukcje; poprawka to dodatkowy warunek na hipotetyczny stan.
+  - `[low]` `[reject]` Blind Hunter 5: `config=same` nie ma w tych przypadkach nic do zapisania ani odtworzenia — porównanie widzi każdy zapis dziecka do kontrolnego `apps.json`; przypadek z `.restore-bak` to nowa ścieżka testu poza Tasks, o małym zysku.
+  - `[false]` `[reject]` Blind Hunter 6: plan nie mówi, czemu logiki nie da się wyjąć do czystej funkcji (warunek ADR) — ticket zdecydował o szwie (Notes, Sofia (auto)); sprawdzana jest droga `Invoke-RestoreRun` od odmowy do kodu wyjścia, a czysta funkcja jej nie przechodzi.
+  - `[false]` `[reject]` Blind Hunter 7: `## Auto Run Result` mówi `ready-for-dev` — Finalize zastępuje ten blok; finding o planie bez wady w kodzie.
+  - `[false]` `[reject]` Blind Hunter 8: DW-444 ma `done` przed bramką — bramkę uruchamia Lead przed merge (brief), więc wpis trafia na `master` tylko z zieloną bramką; mutacje są w tabeli planu.
+  - `[medium]` `[patch]` Edge Case Hunter 1: `-SeamProcessName` bez `-Restore` nie ma strażnika — ta sama przyczyna co Blind Hunter 1.
+  - `[low]` `[reject]` Edge Case Hunter 2: bieg ze szwem omija odmowę i dwa razy wywołuje `Restore-AppsJson` — jak w Blind Hunter 2: oddaje prawdziwy plik użytkownika, a bez szwu `finally` robił to samo; wymaga ręcznego parametru testowego.
+  - `[low]` `[reject]` Edge Case Hunter 3: dziecko `edge` biegnie też przy zepsutym `wiring:` — jak w Blind Hunter 3.
+  - `[medium]` `[patch]` Verification Gap (other): obietnica „nigdy nie startuje aplikacji” jest fałszywa bez `-Restore` — ta sama przyczyna co Blind Hunter 1.
+  - `[medium]` `[patch]` Intent Alignment 3.1: gwarancja szwu jest szersza niż kod — ta sama przyczyna co Blind Hunter 1.
+  - `[false]` `[reject]` Intent Alignment 3.2: odmowa bez szwu jest przypięta tylko AST — przypadek odmowy przechodzi tę samą instrukcję z inną wartością nazwy, a domyślną wartość pilnuje `wiring:` (M4 jest czerwona).
+  - `[false]` `[reject]` Intent Alignment 3.3: żaden przypadek nie ma procesu `MediaStation` — dziecko pyta tylko o nazwę ze szwu (`uses=` w `wiring:`), więc taki proces nie zmienia wyniku.
+  - `[false]` `[reject]` Intent Alignment 3.4: mutacje biegły raz, w PowerShell 7 — `verify` i REQ-04 chcą mutacji z czerwonym wynikiem w planie; jest.
+  - `[false]` `[reject]` Intent Alignment 3.5: DW-444 zamknięty przed bramką — jak w Blind Hunter 8.
+  - `[low]` `[reject]` Intent Alignment 3.6: ze szwem `Restore-AppsJson` działa na tym `LOCALAPPDATA`, który jest — jak w Edge Case Hunter 2.
 
 ## Design Notes
 
@@ -132,6 +173,22 @@ Zapisz przy każdej komendzie nazwę maszyny, kod wyjścia i commit. Nie startuj
 **Live (not-applicable: live checks off):**
 - `tools/check-home-s10.ps1 -Restore` pod `tools/live-run.ps1` na maszynie z hostem Moonlight: 4 kroki `restore-*` jak przed zmianą -- `not-applicable`, powód `live checks off`.
 - `tools/check-home-s10.ps1 -Restore` pod `tools/live-run.ps1` przy działającej MediaStation: odmowa `A MediaStation instance is already running; close it and retry.` -- `not-applicable`, powód `live checks off`.
+
+**Przebieg (etap dev, ALDER, 2026-12-23).** Logi w `%TEMP%\mediastation-briefs\`. Przed każdym biegiem mutex bramki był wolny.
+
+| Komenda | Kod | Commit | Wynik, log |
+|---------|-----|--------|------------|
+| `npm run contracts` (w `web/`) | 0 | `fff76cf8` + zmiana kodu przed commitem | przygotowanie |
+| `dotnet build MediaStation.slnx` | 0 | `fff76cf8` + zmiana kodu przed commitem | 0 błędów; `backlog-53-dev-build.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-home-s10.ps1 -SelfTest` | 0 | `fff76cf8` + plik taki sam jak w `dc4b6c68` | `Self-test passed.`; `backlog-53-dev-selftest-ps51.log` |
+| `pwsh -NoProfile -File tools/check-home-s10.ps1 -SelfTest` | 0 | `fff76cf8` + plik taki sam jak w `dc4b6c68` | `Self-test passed.`, 130 `CASE PASS`, 0 `CASE FAIL`; `backlog-53-dev-selftest-ps7.log` |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 0 | `dc4b6c68` | `SELFTESTS PASS: 27 checks x 2 editions + node --test (9 files), 2192.7 s (0 failed runs)`; `backlog-53-dev-run-all-selftests.log` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `dc4b6c68` | `All module cases passed.`, `NODESKTOP excluded=10`; `backlog-53-dev-checks-module.log` |
+| `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` | 0 | `dc4b6c68` | `SELFTEST PASS: 208 cases`; `backlog-53-dev-coverage-map.log` |
+| `git diff --stat 81880cc1db08e8bb06ae3d25aea2de2bf59442e3` | 0 | `dc4b6c68` + plan i `deferred-work.md` | 3 pliki: `tools/check-home-s10.ps1`, `deferred-work.md`, ten plan |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` | — | — | gate not run: lead queues it |
+
+`dotnet test` i `npm test` nie biegły: ticket zmienia tylko skrypt checka. Żywe punkty (2): `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
