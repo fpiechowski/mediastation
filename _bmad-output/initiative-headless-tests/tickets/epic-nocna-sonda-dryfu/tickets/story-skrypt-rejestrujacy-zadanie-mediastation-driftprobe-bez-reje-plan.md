@@ -3,14 +3,14 @@ title: 'Skrypt rejestrujący zadanie MediaStation-DriftProbe (bez rejestracji na
 type: feature
 ticket: '8'
 created: '2026-12-23'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -104,6 +104,42 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-23 — Review pass
+- verdicts: 33 findings — high 0, medium 3, low 22, false 7, maybe-false 1
+- findings (kolejność: Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment):
+  - `[low]` `[reject]` BH1 brak straży `-Register` (sesja nieinteraktywna) — „agent nie rejestruje" to reguła procesu (AGENTS.md, brief), nie wymaganie kodu; straż psułaby test z fałszywym planistą; fix to nowa gałąź
+  - `[low]` `[reject]` BH2 druk zawsze kończy `NOT-REGISTERED (use -Register)`, także gdy zadanie istnieje — tekst ostatniej linii jest w macierzy R4-T1; znaczy „ten bieg nic nie zarejestrował"; czytanie planisty w druku to nowa funkcja
+  - `[low]` `[reject]` BH3 brak odczytu zadania po rejestracji — odczyt wymaga prawdziwej rejestracji, której ticket zabrania; nie do pokazania w teście
+  - `[low]` `[reject]` BH4 `-Unregister` pokazuje `NOT-REGISTERED` także przy błędzie `Get-ScheduledTask` (odmowa dostępu) — rzadkie; poprawka to nowa gałąź w seamie (to samo co E4)
+  - `[low]` `[reject]` BH5 limit czasu nie porównany z długością okna — intencja tego nie wymaga; okno pilnuje skrypt biegu (`Get-IdleVerdict`), nie zadanie
+  - `[low]` `[reject]` BH6 parytet z `parseWindow`: klucz bez rozróżnienia wielkości liter, brak dokumentacji `taskTimeLimitMinutes` — spacje `trim` robi też `parseWindow` (false); wielkość liter dotyczy ręcznie psutego configu; nieznany klucz ignoruje strona Node (Code Map)
+  - `[false]` `[reject]` BH7 config niebędący obiektem daje `no-window` zamiast `bad-config` — `parseWindow` robi to samo (`isEmpty(window) || typeof window !== 'object'` → `no-window`)
+  - `[low]` `[patch]` BH8 self-test zależny od maszyny: przypadek `description-user` i sprawdzenie nazwy użytkownika (krótka nazwa, nazwa będąca częścią opisu, np. „run" daje stałe `bad-definition`); 8.3 i `git` w PATH — reszta odrzucona jako nieprawdopodobna — usunięto zbędne sprawdzenia opisu (`@`, nazwa użytkownika): dokładne porównanie z stałym tekstem je zawiera (wspólna przyczyna z E3, V3, V4)
+  - `[low]` `[reject]` BH9 sprawdzenie AST „tylko seam rejestruje" omijalne (`Enable-ScheduledTask`, `& $zmienna`) — reguła pilnuje komend tego pliku; plik ich nie ma
+  - `[low]` `[patch]` BH10 nagłówek mówi „jeden proces potomny", są dwa — poprawiono tekst nagłówka
+  - `[false]` `[reject]` BH11 brak czasu self-testu i brak innych miejsc z listą nazw — czasy trafiają do Implementation Notes; `grep` po `tools/` pokazuje jedyne miejsce listy (runner)
+  - `[low]` `[reject]` BH12 braki w testach runnera (kolejność biegu, brak `live-run`, dwa błędy naraz) — kolejność biegu i listy to ta sama lista `$script:NamedSelfTestFiles`; przypadki ujemne wymagane przez macierz są
+  - `[low]` `[reject]` BH13 zadanie z `live_run=false` odmówi co noc — to zamierzone (`live_run` ustawia użytkownik, AD-21; brief)
+  - `[low]` `[patch]` BH14 nazwa pliku `repo.json` myląca; komentarze z `R4-Tn` — zmieniono nazwę na `empty-window.json`; komentarze zostają (nagłówek podaje R4 i AD-23)
+  - `[low]` `[reject]` E1 jednoelementowa tablica JSON w `windowStart` przechodzi jak tekst — config pisany ręcznie, nikt nie da tablicy; fix to dodatkowe gałęzie
+  - `[low]` `[reject]` E2 klucz o innej wielkości liter (`WindowStart`) — to samo co BH6
+  - `[low]` `[patch]` E3 nazwa użytkownika będąca częścią opisu blokuje każde `-Register` — usunięte (patrz BH8)
+  - `[low]` `[reject]` E4 `Get-ScheduledTask -ErrorAction SilentlyContinue` ukrywa błąd inny niż „brak zadania" — to samo co BH4
+  - `[low]` `[patch]` E5 względny `-ConfigPath` czytany z innego katalogu niż lokalizacja PowerShella (`Test-Path` kontra .NET) — `Resolve-Path` przed odczytem
+  - `[medium]` `[patch]` E6 ścieżka głównego checkoutu ze znakami spoza ASCII jest źle czytana z `git` w Windows PowerShell 5.1 (kodowanie konsoli) — zadanie dostałoby nieistniejącą ścieżkę i sonda nigdy by nie ruszyła; ustawiono UTF-8 na czas wywołania `git` jak w `tools/live-run/start.ps1`; przypadek `r4-t10-root-from-a-linked-worktree...` biegnie teraz na folderach z literami `ą`, `ż`, `ę` w obu edycjach
+  - `[maybe-false]` `[reject]` E7 `windowStart` w luce zmiany czasu (np. 02:30) gubi jedną noc — gdyby prawdziwe: `low` (jedna noc z siedmiu), więc odrzucone; rozstrzygnąłby pomiar zachowania Task Schedulera w dniu zmiany czasu
+  - `[low]` `[reject]` E8 repozytorium w korzeniu dysku (`C:/.git`) daje katalog roboczy `C:` — nieprawdopodobne
+  - `[medium]` `[patch]` V1 wybór trybu z przełączników (`-Register` → Register) bez testu; odwrócony wybór drukowałby zamiast rejestrować albo usuwałby zadanie — funkcja `Resolve-DriftProbeMode` używana w głównym bloku, przypadek `r4-t6-mode-follows-the-switch` (trzy wyniki, brak przełącznika = Print)
+  - `[medium]` `[patch]` V2 reguła AST seamu sprawdza obecność `-TaskName`, nie jego wartość; `-TaskName ($Name + '*')` przeszłoby — reguła wymaga teraz zmiennej `$Name`; przypadek `r4-t6-seam-rule-judges-short-sources` ocenia 8 krótkich źródeł (także z gwiazdką)
+  - `[low]` `[patch]` V3 przypadki `description-at-sign` i `description-user` nie dowodzą osobnych sprawdzeń (dokładne porównanie łapie je pierwsze) — osobne sprawdzenia usunięte (patrz BH8)
+  - `[low]` `[patch]` V4 `description-user` zależy od `$env:USERNAME` — po usunięciu sprawdzenia przypadek łapie dokładne porównanie, bez zależności od długości nazwy
+  - `[false]` `[reject]` IA1 self-test nie czyta prawdziwego `tools/drift-probe.config.json` — plan to rozstrzyga (macierz: „config jak w repo (`""`)" jako treść; po 7.9 prawdziwy config ma okno i self-test ma zostać zielony); prawdziwy plik czyta komenda z `## Verification`
+  - `[low]` `[reject]` IA2 główny blok (`REFUSED bad-switches` i `exit 2`, gałęzie `-Register`/`-Unregister` jako proces) nie biegnie w teście — proces z `-Register`/`-Unregister` zmieniłby prawdziwy planista, gdyby reguła się zepsuła; wybór trybu pokrywa V1, resztę dwie linie kodu
+  - `[false]` `[reject]` IA3 zarejestrowane zadanie kontra obiekt w pamięci — ticket zabrania rejestracji; obiekty w pamięci są uzgodnionym wzorem
+  - `[false]` `[reject]` IA4 porównanie stanu przed/po to `null` kontra `null` na ALDER — decyzja D6 (siła przypadku w `r4-t8-state-compare-sees-a-change` i po rejestracji przez użytkownika)
+  - `[low]` `[reject]` IA5 `$mustList` nie pilnuje kolejności na prawdziwym `-List` — kolejność pilnuje przypadek na fixture'ach
+  - `[false]` `[reject]` IA6 dodatki poza tekstem ticketu (`-ConfigPath`, `RunLevel Limited`, argumenty) — są w macierzy i Design Notes (D3, D5), nie ma rozbieżności
+  - `[false]` `[reject]` IA7 zapis w planie (komenda „nie zarejestrowano" i wynik) nie w diffie — plan nie jest w diffie `tools/`; wpis jest zadaniem 4 i robi go dev w Implementation Notes
 ## Design Notes
 
 Decyzje planu (2026-12-23, (auto), ran on ALDER):
