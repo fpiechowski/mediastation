@@ -6005,3 +6005,13 @@ evidence: po limicie czasu (`taskTimeLimitMinutes`, domyślnie 2 h) Task Schedul
 reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix, a lock jest wolny (pid martwy). Naprawa: pomiar z zadaniem testowym z limitem 1 min bez żywego biegu (krok człowieka) albo własny limit `live-run.ps1` krótszy niż `taskTimeLimitMinutes`, który kończy własne drzewo procesów.
 owner: Epic Lead albo pierwszy żywy bieg sondy
 status: open
+
+### DW-NEW-backlog-47-7: test L3 Edge `netflix-errors.edge.test.ts` („reloads once on a page of a title…”) padł raz w bramce backlog-47 z `Error: cdp closed`, a osobno przechodzi.
+origin: bramka backlog-47 (Backlog Lead), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/netflix-errors.edge.test.ts` („L3 errors: error.html > reloads once on a page of a title: a new document with the same screen, the mark taken, the address unchanged”), `tools/cdp.mjs:197` (zamknięcie gniazda CDP kończy oczekujące wywołania błędem `cdp closed`)
+source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`
+severity: low
+evidence: krok `npm-test-edge` bramki `-Ref backlog-47` (05:37-06:10, `%TEMP%\mediastation-briefs\gate47.log`, `backlog-47-gate\npm-test-edge.log`): 111 z 112 testów zielonych, jeden czerwony z `Error: cdp closed`; `coverage-map` padł na tym samym teście (`check-netflix-screens#7`). Gałąź zmienia tylko `tools/`, moduł checków, plan i `deferred-work.md` (nic w `src/`, `tests/`, `web/`). Ten sam test osobno: 9 z 9 biegów `npx vitest run --config vitest.edge.config.ts page/edge/netflix-errors.edge.test.ts` w worktree backlog-47, exit 0, 8 testów zielonych w każdym (Edge 159.0.4402.78). Bramka backlog-45 miała Edge 159.0.4402.72 i ten test zielony.
+reason: gniazdo CDP headless Edge zamknęło się w trakcie testu; przyczyna nie jest w kodzie ticketu (nie dotyka stron ani harnessu L3). Podejrzenia bez dowodu (unverified): ruszona w tle aktualizacja Edge (`.72` do `.78` między bramkami) albo inna sesja, która zakończyła procesy `msedge.exe` obok bramki. Naprawa, gdy wróci: log Edge i lista procesów w chwili czerwieni; harness L3 może ponowić test po `cdp closed` dokładnie raz albo `launchEdge` nazwać błąd z powodem zamknięcia. Verify: ten test zielony w 3 kolejnych bramkach.
+owner: backlog
+status: open
