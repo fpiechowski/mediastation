@@ -1,0 +1,143 @@
+---
+title: 'Skrypt rejestrujący zadanie MediaStation-DriftProbe (bez rejestracji na ALDER)'
+type: feature
+ticket: '8'
+created: '2026-12-23'
+status: ready-for-dev
+baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** R4
+
+**Problem:** Sonda dryfu (7.7: `tools/live-run.ps1 -Trigger probe`) nie ma wyzwalacza. AD-23 („Wyzwalacz”) wymaga zadania Task Scheduler `MediaStation-DriftProbe`, które rejestruje skrypt narzędzi, a nie `tools/install.ps1`. Tego skryptu nie ma.
+
+**Approach:** Nowy skrypt `tools/register-drift-probe-task.ps1` buduje definicję zadania w pamięci (`New-ScheduledTask*`), sprawdza każde ustawienie i drukuje definicję. Rejestruje ją tylko z `-Register` (krok człowieka), a `-Unregister` usuwa tylko to zadanie. `-SelfTest` sprawdza definicję i przypadki ujemne przez fałszywy seam planisty. Runner self-testów bramki uruchamia skrypt po nazwie, jak `live-run.ps1`.
+
+## Boundaries & Constraints
+
+**Always:**
+- R4, AD-23: zadanie `MediaStation-DriftProbe`: `LogonType Interactive` („tylko gdy użytkownik jest zalogowany”), jeden wyzwalacz dzienny o godzinie `windowStart` z `tools/drift-probe.config.json`, `WakeToRun` false, `StartWhenAvailable` false, `ExecutionTimeLimit` niezerowy (domyślnie `PT2H`), `RestartCount` 0, `MultipleInstances IgnoreNew`. Jedna akcja: `powershell.exe` z `-File "<główny checkout>\tools\live-run.ps1" -Trigger probe`, katalog roboczy = główny checkout. Nic więcej (Design Notes, D3).
+- Brak okna (`windowStart` albo `windowEnd` puste, brak, `null`) daje `REFUSED no-window: <opis>` i kod 2 w każdym trybie, który buduje definicję (druk i `-Register`). Zły format daje `REFUSED bad-window` i kod 2. Format i reguły okna jak `parseWindow` w `tools/drift-probe-summary.mjs:75-103` (`HH:mm`, start ≠ koniec).
+- Skrypt nie rejestruje definicji, która nie przechodzi własnych sprawdzeń (`Get-DriftProbeTaskProblems`). Druk i `-Register` używają tej samej funkcji budowy i tej samej funkcji sprawdzeń co `-SelfTest`.
+- Każdy przypadek self-testu ma przypadek ujemny (wspólny `verify` epiki). Skrypt biegnie w Windows PowerShell 5.1 i w pwsh 7.
+- Opis zadania to stały tekst bez danych konta, bez nazwy profilu, bez `@` i bez `$env:USERNAME`.
+- Plan zapisuje komendę, która pokazuje, że `MediaStation-DriftProbe` nie jest zarejestrowane na ALDER, i jej wynik (Implementation Notes).
+
+**Never:**
+- `-Register` na tej maszynie i rejestracja jakiegokolwiek zadania, także testowego. Testy używają fałszywego seamu planisty; `Get-ScheduledTask` (tylko odczyt) jest dozwolony.
+- Tekst `install.ps1` i `PauseMeasure` w skrypcie (verify 3: `Select-String` nic nie znajduje, także w kodzie self-testu: wzorce składać z części, Design Notes D9).
+- Zmiana `tools/drift-probe.config.json` (okno to krok użytkownika po pomiarze, 7.9; `allowLocked` zostaje `false`), `tools/live-run.ps1` i `tools/live-run/*.ps1`, `tools/drift-probe-*.mjs`, `tools/run-gates.ps1`, `_bmad/custom/fp-lead-core.toml`, ustawienie `live_run`.
+- Wywołanie `drift-probe-summary.mjs summary` i toast po biegu (DW-554, DW-NEW-7.7-2 z handoffu 7.7): akcja zadania ma jedną pozycję (opis wpisu: „nic więcej”). Zostaje w Open handoffu dla Epic Leada.
+- Pomiar ekranów i okno z pomiaru (7.9); zamknięcie epiki i numeracja DW (7.10, Epic Lead).
+- Żywy check, aplikacja, Edge z oknem, konto Netflix, testy `Category=Desktop`.
+
+## I/O & Edge-Case Matrix
+
+„Okno” = plik config w katalogu tymczasowym z `windowStart: "01:00"`, `windowEnd: "04:00"`. „Fałszywy planista” = seam `{ Get; Register; Unregister }`, który zapisuje wywołania i nic nie rejestruje.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R4-T1 | Druk definicji | okno; bez przełączników; fałszywy planista | linie `TASK`, `TRIGGER daily at=01:00`, `ACTION`, `PRINCIPAL`, `SETTINGS`, ostatnia `NOT-REGISTERED (use -Register)`; kod 0; zero wywołań `Register` | ujemny: R4-T2 |
+| R4-T2 | Brak okna | config jak w repo (`""`), także `null`, brak klucza, tylko `windowEnd` pusty | `REFUSED no-window: ...`, kod 2, brak linii `TASK`; z `-Register` też zero wywołań `Register` | — |
+| R4-T3 | Złe okno | `1:00`, `25:00`, `01:60`, liczba `100`, start = koniec | `REFUSED bad-window: ...`, kod 2 | ujemny: `23:00`-`02:00` (przez północ) daje kod 0 |
+| R4-T4 | Limit czasu | brak klucza `taskTimeLimitMinutes`; `90`; `0`, `-5`, `1441`, `"2h"`, `1.5` | brak klucza: `PT2H`; `90`: `PT1H30M`; reszta: `REFUSED bad-config`, kod 2 | — |
+| R4-T5 | Sprawdzenia definicji | poprawna definicja z okna; potem po jednej zmianie: `WakeToRun` true; `StartWhenAvailable` true; `LogonType` `Password`, `S4U`; `ExecutionTimeLimit` `PT0S` i pusty; dwa wyzwalacze; wyzwalacz tygodniowy albo `DaysInterval` 2; godzina ≠ `windowStart`; `StartBoundary` z `Z` albo z przesunięciem; dwie akcje; argumenty z `-Scope`, z `-Manual` albo inny skrypt; `RestartCount` 1; `MultipleInstances Parallel`; opis z `@` | poprawna: zero problemów; każda zmiana: co najmniej jeden problem, który nazywa to ustawienie | — |
+| R4-T6 | `-Register` | okno; fałszywy planista | jedno wywołanie `Register` z nazwą `MediaStation-DriftProbe`, sprawdzoną definicją i `-Force`; linia `REGISTERED MediaStation-DriftProbe`; kod 0 | ujemny: definicja z problemem (wstrzyknięta do funkcji wewnętrznej) daje `REFUSED bad-definition`, kod 2, zero wywołań; `Register`, który rzuca: `ERROR register: ...`, kod 1 |
+| R4-T7 | `-Unregister` | fałszywy planista z zadaniem i bez zadania; config bez okna | z zadaniem: jedno wywołanie `Unregister` z dokładną nazwą `MediaStation-DriftProbe` (bez `*`), `UNREGISTERED`, kod 0; bez zadania: `NOT-REGISTERED`, kod 0, zero wywołań; brak okna nie blokuje | ujemny: `Unregister` nie dostaje innej nazwy |
+| R4-T8 | Prawdziwy proces bez `-Register` | skrypt jako proces potomny w tej samej edycji: (a) config repo, (b) `-ConfigPath` z oknem | (a) `REFUSED no-window`, kod 2; (b) druk definicji, kod 0; stan `MediaStation-DriftProbe` w `Get-ScheduledTask` po biegu = stan przed (brak → brak; jest → ten sam XML z `Export-ScheduledTask`) | — |
+| R4-T9 | Złe przełączniki | `-Register -Unregister`; `-Register -ConfigPath x`; `-SelfTest` z innym trybem | `REFUSED bad-switches: ...`, kod 2, zero wywołań planisty | — |
+| R4-T10 | Główny checkout | `--git-common-dir` `C:/r/.git` (też z worktree); brak git albo zła odpowiedź | akcja `-File "C:\r\tools\live-run.ps1"`, katalog roboczy `C:\r`; brak git: `REFUSED no-repo`, kod 2 | ujemny: katalog worktree nie trafia do akcji |
+| R4-T11 | Wykrycie przez bramkę | `tools/run-all-check-selftests.ps1 -List` na prawdziwym `tools/`; folder z plikiem `register-drift-probe-task.ps1` bez `[switch]$SelfTest` | lista ma `register-drift-probe-task` (po `live-run`), kod 0; plik bez przełącznika: `FAIL register-drift-probe-task: tools/register-drift-probe-task.ps1 has no [switch]$SelfTest parameter`, kod 1 | linia `FAIL live-run: ...` bez zmiany tekstu |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/drift-probe.config.json` -- `{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }`. Tylko odczyt. Nieznany klucz ignorują `drift-probe-summary.mjs` (`parseWindow`) i `Read-LiveRunProbeConfig` (`tools/live-run/probe.ps1`), więc opcjonalny `taskTimeLimitMinutes` nic tam nie łamie.
+- `tools/drift-probe-summary.mjs:35` (`HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/`), `:73-103` (`isEmpty`, `parseTime`, `parseWindow`: `no-window`, `bad-window`) -- reguły okna do powtórzenia w PowerShell (te same powody).
+- `tools/live-run.ps1:81-87`, `:117-118`, `:183-184` -- `-Trigger probe` bez `-Scope`; skrypt biegu odmawia startu z linked worktree (`tools/live-run/start.ps1:18`, `:105-121`: `--git-dir` ≠ `--git-common-dir`), więc akcja musi wskazać główny checkout. Wzór odczytu git: `start.ps1:105-110` (`rev-parse --path-format=absolute --git-dir --git-common-dir`), bez zmiennych `GIT_*` (`start.ps1:19`, DW-506).
+- `tools/bug23-monitor.ps1:1814-1823` -- wzór `New-ScheduledTaskSettingsSet`/`Trigger`/`Action`/`Principal` i `Register-ScheduledTask -Force` (tam `StartWhenAvailable` i limit 0: tu odwrotnie).
+- `tools/MediaStation.Checks.psm1:2229` -- `Write-CaseResult -Name -Result -Reason -Detail -Ledger` (format `CASE PASS|FAIL <case>`). Importować moduł, nie kopiować funkcji: `check-checks-module.ps1:1311-1340` zgłasza kopię funkcji modułu w `tools/*.ps1` i parsuje każdy `tools/*.ps1` w obu edycjach.
+- `tools/run-all-check-selftests.ps1:3`, `:10-12` (nagłówek), `:76-95` (`Get-SelfTestChecks`, `Get-SelfTestProblems`: jeden plik po nazwie, `live-run.ps1`) -- nowy skrypt NIE jest wykryty (reguła `check-*.ps1` plus `live-run.ps1`); dodać drugi plik po nazwie.
+- `tools/check-checks-module.ps1:37-45` (opis), `:1733-1750` (przypadki `selftest-runner-named-live-run*` na fixture'ach), `:1799-1804` (`selftest-runner-real-tools`, `$mustList`) -- testy runnera.
+- `tests/MediaStation.Core.Tests/CheckInventoryTests.cs:86-130` -- czyta `-List`; nazwa spoza `check-*` na liście nie daje problemu (sprawdzone: pętla idzie po plikach `check-*.ps1`). Bez zmian.
+- `tools/run-gates.ps1:200` (krok `selftests`, limit 25 min), `:954-955` (linie `CASE` czyta tylko z plików `check-*-<edycja>.out.txt`) -- bez zmian. Krok `selftests` w bramce 7.7-merge: 1063,9 s z 1500 s (DW-535); nowy self-test ma biec kilka sekund na edycję.
+- Pomiar obiektów na ALDER (2026-12-23, obie edycje, bez rejestracji): `New-ScheduledTaskTrigger -Daily -At <dziś 01:00>` daje `StartBoundary` `2026-12-23T00:00:00Z` (UTC), `MSFT_TaskDailyTrigger`, `DaysInterval 1`; `Principal.LogonType` `Interactive` (`LogonTypeEnum`); `Settings`: `WakeToRun False`, `StartWhenAvailable False`, `ExecutionTimeLimit PT2H`, `RestartCount 0`, `MultipleInstances IgnoreNew`; właściwości `Settings` da się zmienić w pamięci (`$k.Settings.WakeToRun = $true`). Budowa ok. 0,3 s.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/register-drift-probe-task.ps1` -- nowy skrypt: nagłówek z opisem trybów, kodów wyjścia i reguły „agent nie rejestruje”; `param([switch]$Register, [switch]$Unregister, [switch]$SelfTest, [string]$ConfigPath = '')`; funkcje: `Read-DriftProbeTaskConfig` (okno i limit, powody `no-window`, `bad-window`, `bad-config`), `Get-DriftProbeRepoRoot` (rodzic `--git-common-dir`; `no-repo`), `New-DriftProbeTaskDefinition`, `Get-DriftProbeTaskProblems`, `Format-DriftProbeTaskDefinition`, `Invoke-DriftProbeTaskCommand -Mode -ConfigPath -Scheduler` (zwraca linie i kod), prawdziwy seam planisty (`Get-ScheduledTask`, `Register-ScheduledTask -Force`, `Unregister-ScheduledTask -Confirm:$false`, tylko dokładna nazwa), `Invoke-DriftProbeTaskSelfTest` (wiersze R4-T1…R4-T10, każdy z przypadkiem ujemnym; R4-T8 jedyny z procesem potomnym), linia końcowa `SELFTEST PASS|FAIL (<n> cases)` -- AD-23, R4.
+- [ ] `tools/run-all-check-selftests.ps1` -- pliki po nazwie jako lista (`live-run.ps1`, potem `register-drift-probe-task.ps1`): `Get-SelfTestChecks` i `Get-SelfTestProblems` po tej liście, linia `FAIL <nazwa>: tools/<plik> has no [switch]$SelfTest parameter` (tekst dla `live-run` bez zmiany); nagłówek (`.SYNOPSIS`, `.DESCRIPTION`) -- wspólny zakres epiki: nowy `tools/*.ps1` z `-SelfTest` musi trafić do runnera.
+- [ ] `tools/check-checks-module.ps1` -- `$mustList` w `selftest-runner-real-tools` dostaje `register-drift-probe-task`; nowy przypadek `selftest-runner-named-register` na fixture'ach (plik z przełącznikiem: `-List` = `check-a,live-run,register-drift-probe-task` przy obu plikach; plik bez przełącznika: linia FAIL i kod 1); opis przypadków w nagłówku (`:37-45`) -- przypadek ujemny runnera.
+- [ ] ten plan -- `## Implementation Notes`: komenda „nie zarejestrowano na ALDER” i wynik (przed i po testach), czasy `-SelfTest` w obu edycjach, przykład wydruku definicji (R4-T1), decyzje (auto) dev.
+
+**Acceptance Criteria:**
+- R4: WHEN `tools/register-drift-probe-task.ps1 -SelfTest` runs in Windows PowerShell 5.1 and in pwsh 7, it shall end with `SELFTEST PASS` and exit code 0 in each edition.
+- R4: WHEN the script runs without `-Register`, the presence and the definition of the task `MediaStation-DriftProbe` in Task Scheduler shall be the same after the run as before it.
+- R4: IF `windowStart` or `windowEnd` in the config is empty, THEN the script shall print `REFUSED no-window` and exit with code 2.
+- R4: WHEN the script prints the definition, it shall show `LogonType Interactive`, one daily trigger at the `windowStart` hour in local time, `WakeToRun` false, `StartWhenAvailable` false, a non-zero `ExecutionTimeLimit` and one action with `-Trigger probe`.
+- R4: WHEN `Select-String -Pattern 'install\.ps1|PauseMeasure'` runs on `tools/register-drift-probe-task.ps1`, it shall find no line.
+- R4: WHEN `tools/run-all-check-selftests.ps1 -List` runs on the real `tools/` folder, its output shall contain `register-drift-probe-task`.
+- R4: The plan shall record the command that shows that `MediaStation-DriftProbe` is not registered on ALDER, and its result.
+- Wspólny `verify` epiki: WHEN the merge gate runs on the branch, it shall end with `GATE PASS` and `MAP ... gap=<n>` with no higher `gap`, and the step `selftests` shall stay under its limit of 25 min; `git status` after the tests shall show only the files of this ticket.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje planu (2026-12-23, (auto), ran on ALDER):
+
+- **D1 Limit czasu w config:** opcjonalny klucz `taskTimeLimitMinutes` (liczba całkowita 1-1440) w `tools/drift-probe.config.json`; bez klucza 120 min (seed wpisu: 2 h). Ten ticket nie zmienia pliku config (brief: okno i plik to kroki użytkownika). 2 h to więcej niż typowy bieg (build drzewa plus ok. 6 min przechwycenia), ale mniej niż najgorszy przypadek limitów wywołań (4 × 30 min buildu + 3 × 30 min narzędzi). Gdy Task Scheduler zatrzyma `powershell.exe`, `foreground.lock` ma martwy `pid`, więc lock jest wolny (`Get-ForegroundLockState`).
+- **D2 Godzina lokalna:** `New-ScheduledTaskTrigger -At` zapisuje `StartBoundary` w UTC z `Z` (pomiar w Code Map). Zadanie z `Z` biegnie o stałej godzinie UTC, więc po zmianie czasu (DST) przesuwa się o godzinę poza okno. Skrypt ustawia `StartBoundary` na lokalny tekst bez strefy: `'yyyy-MM-ddTHH:mm:ss'` (dzisiejsza data, `windowStart`, sekundy `00`). Sprawdzenie: `^\d{4}-\d{2}-\d{2}T<HH>:<mm>:00$`.
+- **D3 Akcja:** `Execute` = `powershell.exe` (jak w wpisie i w `bug23-monitor.ps1`); `Arguments` dokładnie `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<root>\tools\live-run.ps1" -Trigger probe`; `WorkingDirectory` = `<root>`. `-ExecutionPolicy Bypass` jak w każdym wywołaniu skryptów w repo (żeby polityka maszyny nie zatrzymała biegu). Sprawdzenie porównuje cały tekst argumentów z oczekiwanym, więc `-Scope`, `-Manual` i każdy dodatek dają problem.
+- **D4 Główny checkout:** `<root>` = rodzic `git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir` (bez `GIT_*` w środowisku tego wywołania). Z worktree to też główny checkout, bo `live-run.ps1` odmawia startu z worktree. Funkcja z wejściem tekstowym (odpowiedź git), żeby self-test sprawdził ją bez git.
+- **D5 Reszta ustawień:** `New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited`; `New-ScheduledTaskSettingsSet -ExecutionTimeLimit <D1> -MultipleInstances IgnoreNew` (AD-23: bez drugiego biegu w nocy); reszta domyślna (`WakeToRun`, `StartWhenAvailable`, `RunOnlyIfIdle` false, `RestartCount` 0). Bezczynność sprawdza skrypt biegu (`Get-IdleVerdict`), nie planista. Opis: dokładnie `MediaStation drift probe (AD-23): one live run with -Trigger probe per night.`
+- **D6 Asercja „nic nie zarejestrowano” (R4-T8):** stan przed = stan po (brak albo ten sam XML), a nie „zadania nie ma”. Powód: po rejestracji przez użytkownika self-test w bramce zostaje zielony i nadal łapie skrypt, który rejestruje albo zmienia zadanie bez `-Register`.
+- **D7 Seam planisty:** hashtable trzech scriptblocków przekazany do `Invoke-DriftProbeTaskCommand`; prawdziwy seam tylko na ścieżce bez `-SelfTest`. Self-test nie wywołuje `Register-ScheduledTask` ani `Unregister-ScheduledTask` (sprawdzenie AST w self-teście: te komendy są tylko w funkcji prawdziwego seamu).
+- **D8 Kody wyjścia:** 0 = druk, rejestracja, usunięcie, brak zadania przy `-Unregister`, `SELFTEST PASS`; 1 = błąd planisty, `SELFTEST FAIL`; 2 = odmowa (`no-window`, `bad-window`, `bad-config`, `no-repo`, `bad-switches`, `bad-definition`). Linie odmowy: `REFUSED <powód>: <opis>`.
+- **D9 Grep (verify 3):** self-test, który sprawdza brak tekstów w pliku, buduje wzorce z części (np. `'install' + '.ps1'`, `'Pause' + 'Measure'`), żeby plik sam ich nie zawierał.
+- **D10 Runner po nazwie:** lista plików po nazwie zamiast drugiej kopii kodu `live-run.ps1`; kolejność `live-run`, `register-drift-probe-task` (po checkach). Plik CASE tego skryptu w bramce nie jest czytany (reguła `check-*` w `run-gates.ps1:955`); bramka czyta tylko kod wyjścia.
+
+## Verification
+
+**Commands:**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` -- expected: ostatnia linia `SELFTEST PASS (<n> cases)`, kod 0, czas zapisany.
+- `pwsh -NoProfile -File tools/register-drift-probe-task.ps1 -SelfTest` -- expected: jak wyżej.
+- `pwsh -NoProfile -File tools/register-drift-probe-task.ps1` -- expected: `REFUSED no-window: ...`, kod 2 (config repo bez okna).
+- `Select-String -LiteralPath tools/register-drift-probe-task.ps1 -Pattern 'install\.ps1|PauseMeasure'` -- expected: brak wyniku.
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` -- expected: kod 0, wynik zawiera `live-run` i `register-drift-probe-task`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` i `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- expected: kod 0, przypadki `selftest-runner-*` (także nowy `selftest-runner-named-register`) PASS.
+- `dotnet test --filter "Category!=Desktop&FullyQualifiedName~CheckInventoryTests"` -- expected: zielone (lista `-List` z nową nazwą nie daje problemu).
+- `$t = Get-ScheduledTask -TaskName 'MediaStation-DriftProbe' -ErrorAction SilentlyContinue; "found=" + [bool]$t; schtasks.exe /Query /TN MediaStation-DriftProbe; $LASTEXITCODE` -- expected: `found=False`, `ERROR: The system cannot find the file specified.`, `1`. Na etapie planu (ALDER, 2026-12-23, HEAD `d7e7a1603edfdef07b858f25b88861a092d6446b`): `found=False`, ten komunikat, kod 1; zadań `MediaStation-*` brak. Dev powtarza po testach.
+- Pełna bramka `tools/run-gates.ps1` -- reguła bramki (2026-12-23): bramkę scalenia uruchamia Epic Lead; dev uruchamia ją tylko wtedy, gdy mówi to jego brief.
+
+**Live (not-applicable: live checks off):**
+- Rejestracja zadania na ALDER (`tools/register-drift-probe-task.ps1 -Register`, polecenie dla człowieka) i odczyt zadania w Task Scheduler -- not-applicable: live checks off; krok użytkownika po oknie z pomiaru (7.9) i decyzji o nocy (Open epiki).
+- Bieg zadania w nocy (`live-run.ps1 -Trigger probe` przez Task Scheduler, raport `probe`) -- not-applicable: live checks off; `live_run = false`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Plan 7.8, `bmad-build-auto` route `full` (pinned), halt po planowaniu; ran on ALDER (płyta `B760 Pro RS/D4`), baza `d7e7a1603edfdef07b858f25b88861a092d6446b`. Bez zmian kodu, bez testów i bez bramki (reguła bramki 2026-12-23). Zadanie `MediaStation-DriftProbe` nie jest zarejestrowane na ALDER (komenda i wynik w `## Verification`).
