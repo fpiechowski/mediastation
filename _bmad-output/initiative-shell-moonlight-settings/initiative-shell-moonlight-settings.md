@@ -44,11 +44,11 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 | --- | --- | --- | --- |
 | CAP-1 | Ustawienia w aplikacji, obsługiwane pilotem, działające od razu | — (przed podziałem) | OKR-1, OKR-5 |
 | CAP-2 | Hosty i aplikacje Moonlight na zakładce Game | — | OKR-1, OKR-2 |
-| CAP-3 | Graficzny instalator: instalacja i odinstalowanie bez PowerShell, sprawdzenie Edge i Moonlight | — | OKR-3, OKR-4 |
-| CAP-4 | Kreator pierwszego uruchomienia na ekranach ustawień | — | OKR-3, OKR-4 |
+| CAP-3 | Graficzny instalator: instalacja bez praw administratora dla bieżącego użytkownika Windows i odinstalowanie, bez PowerShell; sprawdzenie Edge i Moonlight | — | OKR-3, OKR-4 |
+| CAP-4 | Kreator pierwszego uruchomienia na ekranach ustawień: język, imię, pilot, aplikacje, Moonlight (do pominięcia) | — | OKR-3, OKR-4 |
 | CAP-5 | Wersja angielska obok polskiej: aplikacja, instalator i dokumentacja, według języka Windows | — | OKR-4 |
 | CAP-6 | Dokumentacja dla użytkownika: instalacja, ostrzeżenie Windows, pierwsze kroki, znane ograniczenia | — | OKR-4 |
-| CAP-7 | Warunki publicznego wydania: prywatne repo z kodem, publiczne repo z wydaniami, aktualizacja bez przerwy | — | OKR-5 |
+| CAP-7 | Warunki publicznego wydania: prywatne repo z kodem, publiczne repo z wydaniami, zgłoszeniami i dokumentacją, aktualizacja bez przerwy | — | OKR-5 |
 
 ## Invariants
 
@@ -79,11 +79,12 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Non-goal: Mapa przycisków pada, limity czasu i inne wartości techniczne w UI.
 - Non-goal: Płatności i inne formy zarabiania na aplikacji.
 - Non-goal: Open source, podpis kodu, Microsoft Store i winget.
-- Non-goal: Vibepollo.
+- Non-goal: Funkcje Vibepollo, których Moonlight nie pokazuje; MediaStation widzi Vibepollo tylko przez Moonlight, jak każdy inny host.
+- Non-goal: Filmy w 4K, HDR i Atmos.
 - Non-goal: Samo publiczne wydanie; to osobna decyzja autora.
 - Non-goal: Zmiana widoczności obecnego repo i utworzenie repo z wydaniami przez sesję agenta; robi to sam użytkownik (INV-9 mówi kiedy).
-- Touch point: Klient Moonlight na PC i hosty w sieci domowej — lista hostów i aplikacji, stream, wznowienie, zakończenie; owner: CAP-2.
-- Touch point: GitHub (prywatne repo z kodem, publiczne repo z wydaniami i zgłoszeniami, Actions) — budowa, wydania, aktualizacja; owner: CAP-7.
+- Touch point: Klient Moonlight 6.2.0 albo nowszy na PC i hosty w sieci domowej (obietnica: Sunshine i Vibepollo) — lista hostów i aplikacji, stream, wznowienie, zakończenie; owner: CAP-2.
+- Touch point: GitHub (prywatne repo z kodem, publiczne repo z wydaniami, zgłoszeniami i dokumentacją, Actions) — budowa, wydania, aktualizacja, dokumentacja; owner: CAP-7.
 - Touch point: Microsoft Edge — przeglądarka serwisów i kafelków WWW; instalator sprawdza, czy jest; owner: CAP-3.
 - Touch point: Zainstalowane programy Windows — wybór własnej aplikacji z listy; owner: CAP-1.
 
@@ -105,10 +106,10 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Decision (2026-12-03, decyzja użytkownika): przed tą inicjatywą kafelek „PC” otwiera aplikację Moonlight zamiast streamu na stałym hoście (bilet `backlog/30`). Lista hostów i aplikacji w MediaStation buduje na tym.
 - Decision (2026-11-29, decyzja użytkownika): graficzny instalator należy do tej inicjatywy. Kreator pierwszego uruchomienia używa tych samych ekranów co ustawienia w aplikacji.
 - Decision (2026-11-29, decyzja użytkownika): instalatorem instalują też inne osoby, nie tylko autor.
-- Do rozstrzygnięcia w setupie: ta inicjatywa zmienia spec MVP (`spec-mediastation`, od 2026-12-21 złożony w `initiative-mediastation-mvp/initiative-mediastation-mvp.md`). Dotyczy to linii „Non-goal” w jego Boundaries („Kafelki Moonlight per host i per gra”, „Wydanie open source (licencja, społeczność, wsparcie)”) i linii Constraints „Konfiguracja to ręcznie edytowany JSON, bez UI ustawień”. Instalacja przez inne osoby otwiera też podpis kodu, licencję, wsparcie i dokumentację dla użytkownika oraz zmianę AD-17 (katalog instalacji, data root, aktualizacje z rollbackiem). Rozstrzygnięcia: decyzje D1–D11 niżej (2026-12-23) i [scope](scope-shell-moonlight-settings.md), sekcja „Zmiany specu MVP”.
+- Do rozstrzygnięcia w setupie: ta inicjatywa zmienia spec MVP (`spec-mediastation`, od 2026-12-21 złożony w `initiative-mediastation-mvp/initiative-mediastation-mvp.md`). Dotyczy to linii „Non-goal” w jego Boundaries („Kafelki Moonlight per host i per gra”, „Wydanie open source (licencja, społeczność, wsparcie)”) i linii Constraints „Konfiguracja to ręcznie edytowany JSON, bez UI ustawień”. Instalacja przez inne osoby otwiera też podpis kodu, licencję, wsparcie i dokumentację dla użytkownika oraz zmianę AD-17 (katalog instalacji, data root, aktualizacje z rollbackiem). Rozstrzygnięcia: decyzje D1–D20 niżej (2026-12-23) i [scope](scope-shell-moonlight-settings.md), sekcja „Zmiany specu MVP”.
 - Decision (2026-12-23, decyzja użytkownika): setup zaczyna się teraz, przed akceptacją initiative-headless-tests. Ścieżka setupu: brief z Mary (coached). Idea: tytuł inicjatywy i pomysły zapisane wyżej. Użytkownik wybrał tę opcję pytaniem Program Leada („Teraz, brief z Mary”).
 - Decision (2026-12-23, (user), D1): odbiorcy to obce osoby z GitHuba. Aplikacja idzie do publicznego wydania.
-- Decision (2026-12-23, (user), D2–D4): kod przechodzi do prywatnego repo; osobne publiczne repo ma tylko wydania; aplikacja jest darmowa, kod zamknięty; bez podpisu kodu na start (unikanie kosztów, ryzyko przyjęte). Zarabianie w przyszłości nie jest wykluczone.
+- Decision (2026-12-23, (user), D2–D4): kod przechodzi do prywatnego repo; osobne publiczne repo ma tylko wydania; aplikacja jest darmowa, kod zamknięty; bez podpisu kodu na start (unikanie kosztów, ryzyko przyjęte). Zarabianie w przyszłości nie jest wykluczone. D19 (niżej) zmienia w D3 zapis „tylko wydania”.
 - Decision (2026-12-23, Program Lead) (auto): rozdzielenie repo zostaje w tej inicjatywie. Obecne repo zostaje publiczne, dopóki Winston nie opisze przejścia i wydanie z nowego źródła nie działa na zainstalowanych aplikacjach. Zmianę widoczności repo i utworzenie repo z wydaniami robi sam użytkownik; żadna sesja tego nie robi.
 - Decision (2026-12-23, (user), D5): UI, instalator i dokumentacja są po polsku i po angielsku, według języka Windows.
 - Decision (2026-12-23, (user), D6): ustawienia w UI to kafelki (włączenie, wyłączenie, kolejność), własna aplikacja Windows, dowolna strona WWW, nauka pilota, język, imię w powitaniu, położenie Moonlight, start z Windows i kanał aktualizacji. Wejście to przycisk w prawym górnym rogu ekranu głównego. Zmiana działa od razu; krótki automatyczny restart ekranu MediaStation jest dozwolony.
@@ -117,24 +118,38 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Decision (2026-12-23, (user), D9): kolejność przy cięciu: ustawienia i Moonlight (równie ważne), instalator, kreator, angielski, dokumentacja.
 - Decision (2026-12-23, (user), D10): pięć kryteriów sukcesu z briefu to materiał do „Done when”.
 - Decision (2026-12-23, (user), D11): inicjatywa kończy się gotowością do publicznego wydania. Samo wydanie to osobna decyzja użytkownika. Ustawienia i Moonlight mogą wyjść wcześniej w zwykłym wydaniu.
+- Decision (2026-12-23, (user), D12): obiecujemy działanie z Sunshine i z Vibepollo. Autor używa Vibepollo. Inne hosty, np. Apollo, mogą działać, ale bez obietnicy.
+- Decision (2026-12-23, (user), D13): MediaStation wymaga klienta Moonlight 6.2.0 albo nowszego.
+- Decision (2026-12-23, (user), D14): kroki kreatora to język, imię, pilot, aplikacje, Moonlight. Krok Moonlight można pominąć. Kreator nie prowadzi logowania do Netflixa i kończy się na ekranie głównym.
+- Decision (2026-12-23, (user), D15): puste imię oznacza powitanie bez imienia.
+- Decision (2026-12-23, (user), D16): instalacja jest tylko dla bieżącego użytkownika Windows, bez praw administratora. Start z Windows jest domyślnie włączony i można go odznaczyć w instalatorze.
+- Decision (2026-12-23, (user), D17): odinstalowanie pyta, czy usunąć ustawienia i logowania. Domyślnie je zostawia.
+- Decision (2026-12-23, (user), D18): przełącznik kanału aktualizacji widzi każdy, z ostrzeżeniem: wersja testowa może mieć błędy, a powrót na kanał stabilny nie cofa wersji.
+- Decision (2026-12-23, (user), D19): dokumentacja dla użytkownika jest w publicznym repo z wydaniami. Zmienia D3: publiczne repo ma wydania, zgłoszenia błędów i dokumentację, nadal bez kodu.
+- Decision (2026-12-23, (user), D20): na telewizorze 4K ekrany MediaStation działają i są ostre. Filmy w 4K, HDR i Atmos są poza zakresem. Rozstrzyga konflikt briefu z Non-goal 4K specu MVP; ten Non-goal zostaje bez zmian.
 - Decision (2026-12-23 (auto), Sofia): „Done when” to propozycja z pięciu kryteriów sukcesu briefu (D10). Użytkownik potwierdza ją później, przez Initiative Leada, po podziale na epiki.
 - Decision (2026-12-23 (auto), Sofia): części 1–6 zakresu briefu to CAP-1–CAP-6, a warunki publicznego wydania, które wymagają pracy (repo), to CAP-7.
 - Decision (2026-12-23 (auto), Sofia): gdy decyzja użytkownika różni się od researchu, obowiązuje decyzja użytkownika. Dotyczy R7 (lista hostów i aplikacji jest z Moonlight i na zakładce Game, a nie własna lista w MediaStation), R10 (SignPath i Certum Open Source odpadają przy zamkniętym kodzie) i pytania 11 (kafelki WWW z dowolnym adresem i aplikacje Windows w UI).
 - Decision (2026-12-23 (auto), Sofia): 16 otwartych wpisów `deferred-work.md` MVP z właścicielem `initiative-shell-moonlight-settings` (DW-193–DW-195, DW-215, DW-248, DW-304, DW-305, DW-307, DW-308, DW-320, DW-385–DW-387, DW-389–DW-391) i propozycje `DW-NEW-recon-1` do `-6` przydziela sesja, która tnie na epiki.
-- Source conflict: spec MVP ma Non-goal „HDR, Atmos, 4K i przełączanie trybów obrazu na TV”, a brief obiecuje działanie z telewizorem 1080p albo 4K. UX i architektura rozstrzygają, co „działa na 4K” znaczy dla ekranów MediaStation, przed cięciem epiki instalatora.
+- Note (2026-12-23 (auto), Sofia): pierwszy bilet Moonlight sprawdza na prawdziwym kliencie 6.2.0: odczyt listy hostów, `list <host> --csv` z hostem Vibepollo i zgłoszenie #2039 (brief, research rozdział 2.5).
 - Waits on initiative-headless-tests because: `after` tej inicjatywy; setup idzie wcześniej (decyzja z 2026-12-23 wyżej).
 - Assumption: klient Moonlight nie ma polecenia, które wypisuje hosty; `moonlight list <host> --csv` daje aplikacje hosta (research, sieć, niezweryfikowane).
 - Assumption: hosty są tylko w wewnętrznym, nieudokumentowanym magazynie ustawień klienta, który może się zmienić (research, sieć, niezweryfikowane).
-- Assumption: `list` pyta hosta na żywo dopiero od klienta 6.2.0, więc ta wersja może być minimum (research, sieć, niezweryfikowane).
+- Assumption: `list` pyta hosta na żywo dopiero od klienta 6.2.0 (research, sieć, niezweryfikowane); minimalna wersja z D13 wynika z tego założenia.
 - Assumption: parowanie wymaga wpisania PIN-u po stronie hosta (research, sieć, niezweryfikowane).
 - Assumption: Windows ostrzega przy pliku bez podpisu w każdej wersji, a Smart App Control może zablokować aplikację i jej aktualizacje (research, sieć, niezweryfikowane).
 - Assumption: Inno Setup 7 nadaje się na instalator per użytkownik bez praw administratora (research R8, sieć, niezweryfikowane; wybór należy do architektury).
+- Assumption: Vibepollo to fork z rodziny Sunshine i Apollo; zgodność jego listy aplikacji, okładek i kończenia sesji jest nieznana (krótkie wyszukiwanie, research tego nie badał).
+- Assumption: Moonlight 6.2.0 może mieć błąd startu streamu (zgłoszenie #2039, jeden użytkownik macOS; sieć, niezweryfikowane).
 - Open question: Czy regulaminy Netflixa i innych serwisów oraz prawa do ich nazw i ikon pozwalają na publiczną, a kiedyś płatną aplikację? Właściciel: autor. Termin: przed publicznym wydaniem.
 - Open question: Jaki tekst licencji użytkownika i jakie informacje o cudzych bibliotekach musi mieć aplikacja z zamkniętym kodem? Właściciel: autor, na podstawie propozycji z epiki instalatora. Termin: przed publicznym wydaniem.
 - Open question: Kim są 3 osoby do próby instalacji? Właściciel: autor. Termin: przed odbiorem instalatora.
 - Open question: Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
 - Open question: Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
 - Open question: Jak odczytać listę hostów z Moonlight? Trzeba to sprawdzić na prawdziwym kliencie. Właściciel: Winston (architektura), potem pierwszy bilet Moonlight. Termin: przed cięciem epiki Moonlight.
-- Open question: Czy odinstalowanie zostawia, czy usuwa dane użytkownika (config, profile przeglądarek z logowaniem)? Właściciel: Sally (UX). Termin: przed cięciem epiki instalatora.
-- Open question: Które hosty obiecujemy (Sunshine, Apollo, GeForce Experience)? Właściciel: Winston (architektura), decyzję produktową potwierdza Initiative Lead. Termin: przed cięciem epiki Moonlight.
-- Open question: Czy kreator prowadzi logowanie do serwisów i co pokazuje powitanie bez imienia? Właściciel: Sally (UX). Termin: przed cięciem epiki kreatora.
+- Open question: Która część aplikacji zapisuje konfigurację i jak zmiana zaczyna działać bez udziału użytkownika? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
+- Open question: Co się dzieje z konfiguracją, gdy aktualizacja się nie uda i wraca starsza wersja, która odrzuca nieznany klucz? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
+- Open question: Jak tekst z klawiatury ekranowej trafia do ekranów MediaStation, np. imię? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
+- Open question: Jak działa pierwsze uruchomienie bez plików config i jak działają wtedy pilot i pad? Właściciel: Winston (architektura). Termin: przed cięciem epiki kreatora.
+- Open question: Jaką technologią zrobić instalator i co robi instalator, a co sama aplikacja? Właściciel: Winston (architektura). Termin: przed cięciem epiki instalatora.
+- Open question: Jak sprawdzić obietnicę dla Sunshine, gdy autor ma w domu Vibepollo? Właściciel: Winston (architektura). Termin: przed cięciem epiki Moonlight.
