@@ -53,7 +53,8 @@
     records are written only when preflight passed; a preflight failure gives only the isolation and summary records.
     Exit code 0 only when every phase passes, every row passes and the isolation checks hold.
 
-    Steps (AD-22): `$Steps` is the five phases (`tracer`, `reconnect`, `errors`, `adopt`, `restart`), `requirements` (the requirement matrix) and
+    Steps (AD-22): `$Steps` is the five phases (`tracer`, `reconnect`, `errors`, `adopt`, `restart`), `requirements` (the requirement matrix),
+    `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no other step) and
     `isolation` (the isolation checks). The preflight is not a step. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>|NOT-APPLICABLE <reason>` line for
     each step (Write-SuiteSteps, from the facts of the run), after `report.jsonl` is written and before the empty line of the summary. A phase is
     PASS when its record says `pass`, and FAIL when it says `fail` or when the run ended in it; a phase that -Phases did not select is
@@ -68,7 +69,7 @@
     the fixture (each row's markers removed in turn, plus a few targeted variants) must fail exactly its own row. It
     also checks the subset rule (`partial`), the verdict rules and the log window cut. Each case prints one
     `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-SuiteSteps on artificial facts and check its `STEP`
-    lines (AD-22); the case `echo: ...` checks the indent of the `STEP` lines of a child in the console. The cases `early exit: ...` run this script as a child with an unknown phase and with no phase selected: exit 1, the error text and the seven `STEP FAIL` lines.
+    lines (AD-22); the case `echo: ...` checks the indent of the `STEP` lines of a child in the console. The cases `early exit: ...` run this script as a child with an unknown phase and with no phase selected: exit 1, the error text and the eight `STEP FAIL` lines.
 
 .PARAMETER MediaStation
     The published MediaStation.exe whose folder is copied (default: the Release win-x64 publish folder).
@@ -113,7 +114,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
-$Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart', 'requirements', 'isolation')
+$Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart', 'requirements', 'cleanup', 'isolation')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 # AD-22 (DW-451, backlog-42): an exception that leaves the top level still prints a STEP FAIL line for each step with none; break keeps the error and the exit code 1.
@@ -381,8 +382,9 @@ function Write-SuiteSteps {
     # A failed preflight: every selected step FAIL, or the result of -PreflightReason (Get-PreflightStepReason: COULD-NOT-RUN busy, COULD-NOT-RUN no-build, NOT-APPLICABLE no-hardware:edge).
     # A phase that -Phases did not select: NOT-APPLICABLE not-selected (also after a failed preflight). A phase with a record: PASS for `pass`, else FAIL.
     # The first selected phase without a record is where the run ended: FAIL; each selected phase after it: FAIL too (no reason is known). `requirements` is FAIL when a
-    # selected phase has no record, else FAIL when a row says `fail`, else PASS. `isolation` is PASS when the isolation checks hold.
-    param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger, [string]$PreflightReason = '')
+    # selected phase has no record, else FAIL when a row says `fail`, else PASS. `cleanup` is FAIL when -CleanupProblems (the problems that the final cleanup added)
+    # has an item, else PASS. `isolation` is PASS when the isolation checks hold.
+    param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger, [string]$PreflightReason = '', [string[]]$CleanupProblems = @())
     $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $reasonOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     if (-not [string]::IsNullOrEmpty($PreflightError)) {
@@ -401,6 +403,7 @@ function Write-SuiteSteps {
             else { $result[$phase] = 'FAIL' }
         }
         $result['requirements'] = $(if ($ended -or @($Rows | Where-Object { $_.verdict -ceq 'fail' }).Count -gt 0) { 'FAIL' } else { 'PASS' })
+        $result['cleanup'] = $(if ($CleanupProblems.Count -gt 0) { 'FAIL' } else { 'PASS' })
         $result['isolation'] = $(if ($IsolationOk) { 'PASS' } else { 'FAIL' })
     }
     # The ids stay constants in the calls: the guard of the coverage map reads them.
@@ -411,6 +414,7 @@ function Write-SuiteSteps {
     Write-StepResult -Id 'adopt' -Result $result['adopt'] -Reason (& $reasonFor 'adopt') -Ledger $Ledger
     Write-StepResult -Id 'restart' -Result $result['restart'] -Reason (& $reasonFor 'restart') -Ledger $Ledger
     Write-StepResult -Id 'requirements' -Result $result['requirements'] -Reason (& $reasonFor 'requirements') -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason (& $reasonFor 'cleanup') -Ledger $Ledger
     Write-StepResult -Id 'isolation' -Result $result['isolation'] -Reason (& $reasonFor 'isolation') -Ledger $Ledger
 }
 
@@ -556,11 +560,11 @@ function Invoke-SelfTest {
     }
     $recordsOf = { param([string[]]$Phases, [string]$Failing = '') @($Phases | ForEach-Object { @{ phase = $_; verdict = $(if ($_ -ceq $Failing) { 'fail' } else { 'pass' }) } }) }
     $failingRows = @(@{ id = 'R-start'; verdict = 'fail'; detail = 'x' }) + @($rows | Select-Object -Skip 1)
-    & $stepsCase 'every phase passes' 'PASS|PASS|PASS|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true }
-    & $stepsCase 'preflight failed' 'FAIL|FAIL|FAIL|FAIL|FAIL|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
-    & $stepsCase 'preflight busy' 'COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'port 9222 is already listening; free it and retry'; PreflightReason = 'busy'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
-    & $stepsCase 'preflight failed with phases not selected' 'FAIL|NOT-APPLICABLE not-selected|FAIL|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
-    & $stepsCase 'preflight busy with phases not selected' 'COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'MediaStation is running; close it and retry'; PreflightReason = 'busy'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'every phase passes' 'PASS|PASS|PASS|PASS|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'preflight failed' 'FAIL|FAIL|FAIL|FAIL|FAIL|FAIL|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight busy' 'COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'port 9222 is already listening; free it and retry'; PreflightReason = 'busy'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight failed with phases not selected' 'FAIL|NOT-APPLICABLE not-selected|FAIL|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|FAIL|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight busy with phases not selected' 'COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'MediaStation is running; close it and retry'; PreflightReason = 'busy'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
     # The texts of the preflight messages that mean "a resource is in use" (pinned: a reworded message would turn COULD-NOT-RUN busy into FAIL).
     Add-Case 'preflight busy: MediaStation running' (Test-PreflightBusy -Messages @('MediaStation is running; close it and retry')) 'the message was not read as busy'
     Add-Case 'preflight busy: the CDP port listening' (Test-PreflightBusy -Messages @('port 9222 is already listening; free it and retry')) 'the message was not read as busy'
@@ -583,11 +587,12 @@ function Invoke-SelfTest {
         $code = Get-PreflightStepReason -Messages $reasonCase.Messages
         Add-Case "preflight reason: $($reasonCase.Name)" ($code -ceq $reasonCase.Code) "got '$code', expected '$($reasonCase.Code)'"
     }
-    & $stepsCase 'a phase fails' 'PASS|PASS|FAIL|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases 'errors'); Rows = $rows; IsolationOk = $true }
-    & $stepsCase 'phases not selected' 'PASS|NOT-APPLICABLE not-selected|PASS|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|PASS|PASS' @{ PreflightError = ''; SelectedPhases = @('tracer', 'errors'); PhaseRecords = (& $recordsOf @('tracer', 'errors')); Rows = $subset; IsolationOk = $true }
-    & $stepsCase 'run aborted in errors' 'PASS|PASS|FAIL|FAIL|FAIL|FAIL|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf @('tracer', 'reconnect')); Rows = $rows; IsolationOk = $true }
-    & $stepsCase 'a row fails' 'PASS|PASS|PASS|PASS|PASS|FAIL|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $failingRows; IsolationOk = $true }
-    & $stepsCase 'isolation broken' 'PASS|PASS|PASS|PASS|PASS|PASS|FAIL' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $false }
+    & $stepsCase 'a phase fails' 'PASS|PASS|FAIL|PASS|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases 'errors'); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'phases not selected' 'PASS|NOT-APPLICABLE not-selected|PASS|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = @('tracer', 'errors'); PhaseRecords = (& $recordsOf @('tracer', 'errors')); Rows = $subset; IsolationOk = $true }
+    & $stepsCase 'run aborted in errors' 'PASS|PASS|FAIL|FAIL|FAIL|FAIL|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf @('tracer', 'reconnect')); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'a row fails' 'PASS|PASS|PASS|PASS|PASS|FAIL|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $failingRows; IsolationOk = $true }
+    & $stepsCase 'a problem of the cleanup' 'PASS|PASS|PASS|PASS|PASS|PASS|FAIL|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true; CleanupProblems = @('cleanup: x') }
+    & $stepsCase 'isolation broken' 'PASS|PASS|PASS|PASS|PASS|PASS|PASS|FAIL' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $false }
 
     # AD-22: the echo of a child shows a STEP line of the child with two spaces in front, and whole lines only until -Flush. The position that Write-NewOutput
     # returns goes to the output stream, so the block assigns it; the echo is what Write-Host writes (stream 6).
@@ -851,6 +856,8 @@ $profileRemoved = $true
 $phaseRecords = @()
 $phaseData = @{}
 $runError = ''
+# The problems of the final cleanup only: the step `cleanup` reads them. $runError carries them too, for the verdict.
+$cleanupProblems = New-Object System.Collections.Generic.List[string]
 
 if ($preflight.Count -gt 0) {
     Note "PREFLIGHT FAIL: $preflightError"
@@ -894,7 +901,11 @@ else {
                 }
                 elseif ($KeepInstall) { $script:installRemoved = $false }
             }
-        ) -OnProblem { param($Message) $script:runError = (@($script:runError, $Message) | Where-Object { -not [string]::IsNullOrEmpty($_) }) -join '; ' }
+        ) -OnProblem {
+            param($Message)
+            $cleanupProblems.Add($Message)
+            $script:runError = (@($script:runError, $Message) | Where-Object { -not [string]::IsNullOrEmpty($_) }) -join '; '
+        }
     }
 }
 
@@ -922,7 +933,7 @@ $summary = [ordered]@{
     isolationOk = $isolationOk; startUtc = $startedUtc.ToString('o'); endUtc = $endedUtc.ToString('o'); reportDir = $Out; exitCode = $exitCode
 }
 Write-Jsonl -Path (Join-Path $Out 'report.jsonl') -Records (@($phaseRecords) + @($rows) + @($isolation) + @($summary))
-Write-SuiteSteps -PreflightError $preflightError -SelectedPhases $Selected -PhaseRecords $phaseRecords -Rows $rows -IsolationOk $isolationOk -Ledger $stepLedger -PreflightReason $preflightReason
+Write-SuiteSteps -PreflightError $preflightError -SelectedPhases $Selected -PhaseRecords $phaseRecords -Rows $rows -IsolationOk $isolationOk -Ledger $stepLedger -PreflightReason $preflightReason -CleanupProblems $cleanupProblems
 
 Write-Host ''
 Write-Host ('Machine: {0} / {1} / {2}; Edge {3}' -f $machine.computer, $machine.board, $machine.model, $edgeVersion)

@@ -71,7 +71,7 @@
     Before it starts anything it waits up to -LockWaitMinutes (default 240) for foreground.lock of the pause measurement.
     It never uses `taskkill`: the only close it makes is the product's own (`WM_CLOSE` to the attached window, then the host's tree kill); a Moonlight left behind by an aborted phase is closed by its window, then stopped, in `finally`.
 
-    Steps (AD-22): `$Steps` is M1 to M12 and `config` (the check of the two configuration files after the run), and a live run prints one
+    Steps (AD-22): `$Steps` is M1 to M12, `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no other step) and `config` (the check of the two configuration files after the run), and a live run prints one
     `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the check of the configuration files, before the blank line and `Evidence:`).
     The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS (`Save-StepResult`). M1 and M10 are NOT-APPLICABLE with the
     reason `no-hardware:moonlight-host` when the host does not answer. A step that began and has no result (the run stopped in it, `run aborted`, or for M4 the stand-in did not
@@ -114,7 +114,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
 
-$Steps = @('M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'config')
+$Steps = @('M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'cleanup', 'config')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS, FAIL or NOT-APPLICABLE), the reason code of a
 # NOT-APPLICABLE step, and the steps that began.
@@ -583,6 +583,7 @@ function Write-RunSteps {
     Write-StepResult -Id 'M10' -Result $result['M10'] -Reason $why['M10'] -Ledger $Ledger
     Write-StepResult -Id 'M11' -Result $result['M11'] -Reason $why['M11'] -Ledger $Ledger
     Write-StepResult -Id 'M12' -Result $result['M12'] -Reason $why['M12'] -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger
     Write-StepResult -Id 'config' -Result $result['config'] -Reason $why['config'] -Ledger $Ledger
 }
 
@@ -867,13 +868,16 @@ if ($SelfTest) {
     $failFive['M5'] = 'FAIL'
     Assert-StepLines 'steps: a problem in M5' (Get-RunStepLines -Result $failFive -Started $Steps) 'PASS' @{ M5 = 'FAIL' }
     $noBuild = @{}
-    foreach ($id in @('M1', 'M2', 'M3', 'M7', 'M10', 'config')) { $noBuild[$id] = 'PASS' }
-    Assert-StepLines 'steps: the stand-in did not build' (Get-RunStepLines -Result $noBuild -Started @('M1', 'M10', 'M2', 'M3', 'M4', 'M7', 'config')) 'PASS' @{
+    foreach ($id in @('M1', 'M2', 'M3', 'M7', 'M10', 'cleanup', 'config')) { $noBuild[$id] = 'PASS' }
+    Assert-StepLines 'steps: the stand-in did not build' (Get-RunStepLines -Result $noBuild -Started @('M1', 'M10', 'M2', 'M3', 'M4', 'M7', 'cleanup', 'config')) 'PASS' @{
         M4 = 'FAIL'; M5 = 'FAIL'; M6 = 'FAIL'; M8 = 'FAIL'; M9 = 'FAIL'; M11 = 'FAIL'; M12 = 'FAIL' }
     $abortedTwo = @{}
-    foreach ($id in @('M1', 'M10', 'config')) { $abortedTwo[$id] = 'PASS' }
-    Assert-StepLines 'steps: run aborted in M2' (Get-RunStepLines -Result $abortedTwo -Started @('M1', 'M10', 'M2', 'config')) 'FAIL' @{
-        M1 = 'PASS'; M2 = 'FAIL'; M10 = 'PASS'; config = 'PASS' }
+    foreach ($id in @('M1', 'M10', 'cleanup', 'config')) { $abortedTwo[$id] = 'PASS' }
+    Assert-StepLines 'steps: run aborted in M2' (Get-RunStepLines -Result $abortedTwo -Started @('M1', 'M10', 'M2', 'cleanup', 'config')) 'FAIL' @{
+        M1 = 'PASS'; M2 = 'FAIL'; M10 = 'PASS'; cleanup = 'PASS'; config = 'PASS' }
+    $failCleanup = Get-FullResult
+    $failCleanup['cleanup'] = 'FAIL'
+    Assert-StepLines 'steps: a problem of the cleanup' (Get-RunStepLines -Result $failCleanup -Started $Steps) 'PASS' @{ cleanup = 'FAIL' }
     $failConfig = Get-FullResult
     $failConfig['config'] = 'FAIL'
     Assert-StepLines 'steps: a problem with the config files' (Get-RunStepLines -Result $failConfig -Started $Steps) 'PASS' @{ config = 'FAIL' }
@@ -1773,6 +1777,9 @@ catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
+    # Step cleanup (AD-22) counts the problems of this block only.
+    Add-StepBegin -Id 'cleanup'
+    $cleanupAt = $problems.Count
     Invoke-RunCleanup -Actions @(
         {
             Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -1795,6 +1802,7 @@ finally {
             elseif (-not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
         }
     )
+    Save-StepResult -Id 'cleanup' -Since $cleanupAt
 }
 
 # AC 5: the configuration files are what they were before the run.
