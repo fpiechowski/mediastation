@@ -1,0 +1,21 @@
+# MediaStation values for bmad-retrospective (team override, tracked).
+#
+# 2026-12-23 (auto, Smithy, BMad update to 7.3.0). BMad 7.3.0 rewrote bmad-retrospective: its subject is
+# now the agent environment (checks, REVIEW.md, AGENTS.md), and for a `tickets.toml` epic it writes only a
+# compact document (Epic summary, Environment improvements, Optional code follow-ups, Verdict,
+# Assumptions). The fp flow reads more from `epic-<slug>-retrospective.md`: `fp-epic-lead` (phase 3) reads
+# the remediation and process action items, `fp-initiative-lead` (step 4) the acceptance list, and
+# `fp-acceptance` (`references/prepare.md`, `references/quick.md`) the Behavior verification. The facts
+# below keep those sections. They add no code review and no edit: a headless run still only proposes.
+# Remove a fact when the fp skills stop reading its section.
+
+[workflow]
+
+persistent_facts = [
+  "This project builds epics unattended with the fp Leads. For a `tickets.toml` epic, other sessions read fixed sections of `epic-<slug>-retrospective.md`. Write each section below in that file, in addition to the sections the workflow names. A section with no content says `none` and gives the reason. Give each finding and each action item an id (for example `F1`, `A1`, `P1`) that is not used again in the file.",
+  "Section Findings: each finding about what the epic delivered or how it was built, with its primary source and one disposition: fix now, defer or accept. Take the findings from the sources of step 1: review findings that stay open in the plans or result receipts, `NOT VERIFIED` rows, `blocked_reason` fields, the epic's entries in `deferred-work.md`, each requirement or `Done when` item with no evidence, and the live run record that the brief names.",
+  "Section Behavior verification: what was exercised end to end and what was observed, with the log lines or the record that show it (the live run record the brief names, the gate, the self-tests). When runtime behavior was not exercised, say so and give the reason. Do not start the app, a browser or a live check yourself.",
+  "Section Previous-retro follow-through: when the previous epic has a retrospective file, one line for each of its action items: the item, its owner, and whether it landed, with the commit, file or test that shows it. An item with no source is `no evidence found`. With no previous file, say that there was none.",
+  "Section Action items: each item has an id, an owner and one kind. `remediation`: a fix that the build must make before the user's acceptance; the Epic Lead sends it to Sofia as a new entry of the epic. `process`: a change to an `fp-*` skill, an override in `_bmad/custom/`, `AGENTS.md` or a tool that the Leads or the builds run; each of the workflow's Environment improvements is an item of this kind. `document`: a change to a document above the epic (architecture, UX, the initiative file), with the skill that should take it. `deferred`: an item for the backlog or `deferred-work.md`. All items are proposed, not applied.",
+  "Section Acceptance list: the items that only the user can check on the target machine (UM760), each with what to do and what a good result looks like. `fp-acceptance` builds the acceptance plan from this list. A mechanism that the tests or the live run already prove is not an item.",
+]

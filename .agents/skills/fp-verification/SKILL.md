@@ -1,6 +1,6 @@
 ---
 name: fp-verification
-description: 'Runs the verification stage of an unattended ticket build: every verify item and acceptance criterion given evidence on the current machine, with the verdict written into the plan. Use when a brief says "run the verification stage" for a plan, or names this skill. Not for writing tests (bmad-qa-generate-e2e-tests), the build itself (bmad-build-auto), a review of a diff (bmad-review) or the user''s epic acceptance (fp-acceptance).'
+description: 'Runs the verification stage of an unattended ticket build: every verify item and acceptance criterion given evidence on the current machine, with the verdict written into the plan. Use when a brief says "run the verification stage" for a plan, or names this skill. Not for writing tests (bmad-agent-dev), the build itself (bmad-build-auto), a review of a diff (bmad-review) or the user''s epic acceptance (fp-acceptance).'
 ---
 
 # Verification stage
