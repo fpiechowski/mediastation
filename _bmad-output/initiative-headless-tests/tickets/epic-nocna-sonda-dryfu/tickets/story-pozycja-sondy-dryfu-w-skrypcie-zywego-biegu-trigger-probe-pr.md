@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-142"
 remote: "nimbalyst://MED-142"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Pozycja sondy dryfu w skrypcie żywego biegu: trigger probe, przechwycenie, ocena, raport i kody wyjścia

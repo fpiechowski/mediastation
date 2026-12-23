@@ -3,7 +3,7 @@ title: 'Pozycja sondy dryfu w skrypcie żywego biegu: trigger probe, przechwycen
 type: feature
 ticket: '7'
 created: '2026-12-22'
-status: built
+status: done
 baseline_revision: '7f0d33c6c630e3d23047ae56b00d7e8410e866b9'
 route: full
 route_source: pinned
