@@ -883,10 +883,12 @@ else {
                 Stop-InstallProcesses -Folder $installApp
             },
             {
+                $script:profileRemoved = $false
                 $script:profileRemoved = Remove-TestProfile
             },
             {
                 if ($installCreated -and -not $KeepInstall) {
+                    $script:installRemoved = $false
                     [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
                     $script:installRemoved = -not (Test-Path -LiteralPath $installRoot)
                 }

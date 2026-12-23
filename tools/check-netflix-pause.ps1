@@ -3301,8 +3301,10 @@ finally {
     $wayBackAt = $problems.Count
     if ($null -ne $startPosition) {
         Note '=== 9. the way back ==='
-        if ($startOther) { Restore-Position -Start $startPosition -Stage 'finally, another title' -Duration $startLength }
-        else { Restore-Position -Start $startPosition -Stage 'finally' }
+        Invoke-RunCleanup -Actions @({
+                if ($startOther) { Restore-Position -Start $startPosition -Stage 'finally, another title' -Duration $startLength }
+                else { Restore-Position -Start $startPosition -Stage 'finally' }
+            })
         # The player saves the position while it plays and on the way out, so it gets a moment on the position it went back to.
         Start-Sleep -Seconds 2
     }
@@ -3324,7 +3326,7 @@ finally {
         }
         catch { $problems.Add('log: ' + $_.Exception.Message) }
     }
-    if ($null -ne $app -and $script:notApplicable.Length -eq 0) { Complete-StepPart -Id '10' -Since $logAt } else { Add-StepFailure -Id '10' -Since $logAt }
+    if ($problems.Count -gt $logAt) { Add-StepFailure -Id '10' -Since $logAt } elseif ($null -ne $app -and $script:notApplicable.Length -eq 0) { Complete-StepPart -Id '10' -Since $logAt }
 
     $cleanupAt = $problems.Count
     Invoke-RunCleanup -Actions @(

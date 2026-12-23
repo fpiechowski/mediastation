@@ -772,7 +772,7 @@ try {
         Note '=== 3. play, pause, resume ==='
         $videoId = [string]$fact.known.data.videoId
         try { Test-Playing -App $app -Mark $mark -VideoId $videoId }
-        finally { Restore-Position -Start $start }
+        finally { Invoke-RunCleanup -Actions @({ Restore-Position -Start $start }) }
         Complete-StepPart -Id '3'; Start-StepPart -Id '4'
         Note '=== 4. final fact ==='
         $finalFound = Measure-FinalFact -App $app

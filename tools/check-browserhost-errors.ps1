@@ -316,7 +316,7 @@ function Invoke-VersionScenario {
 
         Assert-Levels -Scenario $Scenario -Entries @(Get-RunEntries -ProcessId $app.Id) -Allowed @()
     }
-    finally { Stop-Run -App $app }
+    finally { Invoke-RunCleanup -Actions @({ Stop-Run -App $app }) }
 }
 
 # Scenarios C and D: a held resource gives a distinguishable CommandFailed and nothing is launched.
@@ -351,7 +351,7 @@ function Invoke-HeldScenario {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $Scenario; browserStartFailed = @($startFailed | ForEach-Object { $_.data }); commandFailed = @($failed | ForEach-Object { $_.data }); profileProcessesBefore = $before; profileProcessesAfter = $after })
         Assert-Levels -Scenario $Scenario -Entries $entries -Allowed @('browserStartFailed', 'commandFailed') -AllowFailedState
     }
-    finally { Stop-Run -App $app }
+    finally { Invoke-RunCleanup -Actions @({ Stop-Run -App $app }) }
 }
 
 function Get-ProfilePids { return @(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
@@ -563,7 +563,7 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'E'; browserVersion = $version.data; cdpUnavailable = @($unavailable | ForEach-Object { $_.data }); commandFailed = @($failed | ForEach-Object { $_.data }); mutes = @($mutes | ForEach-Object { $_.data }); processExited = $exited.Count })
         Assert-Levels -Scenario 'E' -Entries $entries -Allowed @('cdpUnavailable', 'commandFailed') -AllowFailedState
     }
-    finally { Stop-Run -App $app }
+    finally { Invoke-RunCleanup -Actions @({ Stop-Run -App $app }) }
     Write-StepResult -Id 'E' -Result (Get-StepPartResult -Id 'E') -Ledger $stepLedger
 }
 catch {

@@ -1366,9 +1366,17 @@ function Invoke-StandInAdoption {
     }
     catch { $problems.Add('M8 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Stop-RunClients -Pids $clientPids
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Stop-RunClients -Pids $clientPids
+            }
+        )
     }
 }
 
@@ -1406,9 +1414,17 @@ function Invoke-StandInHiddenWindow {
     }
     catch { $problems.Add('M9 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Stop-RunClients -Pids $clientPids
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Stop-RunClients -Pids $clientPids
+            }
+        )
     }
 }
 
@@ -1442,9 +1458,17 @@ function Invoke-RealAdoption {
     }
     catch { $problems.Add('M10 aborted: ' + $_.Exception.Message) }
     finally {
-        Stop-MediaStation -App $script:app
-        $script:app = $null
-        Close-LeftoverMoonlight
+        Invoke-RunCleanup -Actions @(
+            {
+                Stop-MediaStation -App $script:app
+            },
+            {
+                $script:app = $null
+            },
+            {
+                Close-LeftoverMoonlight
+            }
+        )
     }
 }
 

@@ -2280,18 +2280,26 @@ function Get-StepPartResult {
 
 function Invoke-RunCleanup {
     # The cleanup of a run, for the `finally` of a check: each action in -Actions runs in order, each in its own try, so an action that throws does not skip the next ones. A thrown
-    # action gives the problem 'cleanup: <text>' to -OnProblem (it gets the text as $Message), else to the list of problems of the record; with no record it throws after all actions ran.
+    # action gives the problem 'cleanup: <text>' at once to -OnProblem (it gets the text as $Message), else to the list of problems of the record, so a later action (the end of a step) sees it.
+    # A handler that throws too does not stop the frame: the problem then goes to the record. With neither a record nor a handler that works, the frame throws after all actions ran.
     # It calls no `exit` and returns nothing. The action runs in a child scope: it keeps a value for the code after it in a table or a list of the check, not in a variable it assigns.
     param([Parameter(Mandatory)][AllowEmptyCollection()][scriptblock[]]$Actions, [scriptblock]$OnProblem = $null)
-    $messages = New-Object System.Collections.Generic.List[string]
+    $unreported = New-Object System.Collections.Generic.List[string]
     foreach ($action in $Actions) {
-        try { $null = & $action } catch { $messages.Add("cleanup: $($_.Exception.Message)") }
+        try { $null = & $action }
+        catch {
+            $message = "cleanup: $($_.Exception.Message)"
+            try {
+                if ($null -ne $OnProblem) { & $OnProblem $message }
+                elseif ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) }
+                else { $unreported.Add($message) }
+            }
+            catch {
+                if ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) } else { $unreported.Add($message) }
+            }
+        }
     }
-    foreach ($message in $messages) {
-        if ($null -ne $OnProblem) { & $OnProblem $message }
-        elseif ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) }
-    }
-    if ($messages.Count -gt 0 -and $null -eq $OnProblem -and $null -eq $script:StepRecord) { throw "Invoke-RunCleanup: $($messages -join '; ')" }
+    if ($unreported.Count -gt 0) { throw "Invoke-RunCleanup: $($unreported -join '; ')" }
 }
 
 function Get-RunnerRefusal {

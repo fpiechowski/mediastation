@@ -1933,7 +1933,7 @@ function Invoke-RestoreRun {
         $problems.Add(('run aborted: {0}' -f $_.Exception.Message))
     }
     finally {
-        [void](Restore-AppsJson)
+        Invoke-RunCleanup -Actions @({ [void](Restore-AppsJson) })
     }
 
     # A target that -Restore skipped: no Moonlight client or no -MoonlightHost is no-hardware:moonlight-client, an unreachable Sunshine port no-hardware:moonlight-host (ticket 6.23).

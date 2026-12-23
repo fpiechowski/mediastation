@@ -575,8 +575,14 @@ function Test-ErrorCode {
         Complete-SmokeStep -Name $name -Found $found -Detail ([ordered]@{ pid = $run.Id; code = $run.Code; report = @($entries | Where-Object { $_.msg -ceq 'smokeReport' } | ForEach-Object { $_.data }) })
     }
     finally {
-        if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
-        Remove-CheckProfile
+        Invoke-RunCleanup -Actions @(
+            {
+                if ($null -ne $Cleanup) { try { & $Cleanup $context } catch { Note "cleanup of $name failed: $($_.Exception.Message)" } }
+            },
+            {
+                Remove-CheckProfile
+            }
+        )
     }
 }
 
@@ -1183,6 +1189,7 @@ catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
+    $userDataProblemsBefore = $failures.Count
     Add-StepBegin -Id 'user-data'
     Invoke-RunCleanup -Actions @(
         {
@@ -1205,7 +1212,6 @@ finally {
 }
 
 # --- The user's data stays as it was ---
-$userDataProblemsBefore = $failures.Count
 if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $failures.Add("the user's config folder $userConfigDir changed during the run") }
 foreach ($problem in @(Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkStartPids)) { $failures.Add($problem) }
 if (Test-Path -LiteralPath $tmp) { $failures.Add("the folder of the check is still there: $tmp") }
