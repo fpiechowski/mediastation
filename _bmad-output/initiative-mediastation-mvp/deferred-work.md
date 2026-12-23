@@ -6118,3 +6118,13 @@ severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
 owner: backlog
 status: open
+
+### DW-NEW-backlog-49-1: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
+origin: Dev backlog-49, przegląd (Blind Hunter, B1 i B2), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Stop-Profile`, ok. :249-263), `tools/check-browserhost-e2e.ps1` (`Stop-InstallProcesses`, ok. :675-682), `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1` (końcowa rama: `Note` o pozostawionej kopii instalacji)
+source_spec: `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` (`## Review Triage Log`)
+severity: medium
+evidence: `Stop-Profile` odrzuca wynik `Wait-For`, więc proces Edge, który został po 10 s, nie jest problemem. `Stop-Process` ma `-ErrorAction SilentlyContinue`. Kopia instalacji, której nie można usunąć, daje tylko `Note`. Zachowanie istniało przed backlog-49; backlog-49 dał ramie własną linię `STEP cleanup`, która w tych przypadkach pokazuje PASS.
+reason: pozostawiony proces albo plik nie zatrzymuje żywego biegu; skutek może wyjść dopiero w następnym checku (zajęty port albo profil). Naprawa: czekanie po zamknięciu i usunięcie, które się nie udały, dodają problem `cleanup: <tekst>` przez `Invoke-RunCleanup`.
+owner: backlog
+status: open

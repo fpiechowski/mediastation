@@ -10,7 +10,7 @@ route_source: 'pinned'
 risk: 'medium'
 review: 'thorough'
 review_source: 'pinned'
-lenses_ran: []
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,21 @@ context:
   - tools/check-browserhost-adopt.ps1
   - tools/check-netflix-pause.ps1
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-49-1: końcowa rama checków nie zgłasza części nieudanych zamknięć i usunięć jako problemu, więc krok `cleanup` może dać PASS, gdy proces albo plik został.
+    evidence: |-
+      `Stop-Profile` odrzuca wynik `Wait-For`; `Stop-Process` ma `-ErrorAction SilentlyContinue`; `check-browserhost-action.ps1` i `check-browserhost-reload.ps1` piszą o pozostawionej kopii instalacji tylko `Note`. Zachowanie istniało przed tym ticketem (kod wyjścia 0).
+    location: >-
+      tools/MediaStation.Checks.psm1:249-263
+    severity: medium
+  - summary: >-
+      W `check-moonlight-host.ps1` rzut z `Add-Jsonl` po zapisie `M7` dodaje `run aborted` przed początkiem kroku `cleanup`, więc żaden krok nie jest FAIL.
+    evidence: |-
+      `Add-Jsonl` (linia 1774) stoi po `Save-StepResult -Id 'M7'`, jeszcze w `try`; `catch` dodaje problem przed `$cleanupAt`. Układ istniał przed tym ticketem i nie dotyczy sprzątania.
+    location: >-
+      tools/check-moonlight-host.ps1:1773-1778
+    severity: low
 ---
 
 <intent-contract>
@@ -143,6 +157,32 @@ Wynik reguły na tekście 9 checków z `ae2d4244` (`git show`, parsowanie w pami
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 22 findings — high 0, medium 2, low 16, false 4, maybe-false 0
+- findings:
+  - `[medium]` `[defer]` (B1) Cichy błąd zamknięcia daje `cleanup PASS` -- `Stop-Profile` odrzuca wynik `Wait-For`, `Stop-Process` ma `SilentlyContinue`; zachowanie sprzed ticketu; DW-NEW-backlog-49-1.
+  - `[low]` `[defer]` (B2) Pozostawiona kopia instalacji w `action` i `reload` daje tylko `Note`, więc `PASS` -- ta sama przyczyna co B1, sprzed ticketu; DW-NEW-backlog-49-1.
+  - `[low]` `[patch]` (B3) Nagłówek e2e mówi „changes no other step”, a nieusunięty profil lub instalacja daje też `isolation FAIL` -- poprawiony tekst nagłówka w `e2e`; to samo dla `config` (moonlight-host) i `end` (moonlight-return).
+  - `[false]` `[reject]` (B4) `cleanup` może mieć FAIL, choć blok sprzątania nie biegł -- intent żąda tego wprost: ścieżka „could not run” daje kroku `cleanup` ten sam wynik i powód co innym krokom.
+  - `[low]` `[patch]` (B5) Zdania „A run ends early” w sześciu nagłówkach browserhosta nie znają wyjątku `cleanup` -- dopisany wyjątek w każdym nagłówku.
+  - `[false]` `[reject]` (B6) Reguła przyjmuje dowolne okno (znak gdziekolwiek przed ramą, stary licznik) -- każdy z tych kształtów nadal daje FAIL kroku z problemem ramy; intent nie żąda osobnego kroku w tym samym `finally`.
+  - `[low]` `[reject]` (B7) Brak mutacji dla kształtu „lista”, `Add-StepFailure` i `Start-StepPart` -- za mocne zawężenie rozpoznania czerwieni przypadek na drzewie; za słabe wymaga przyszłej zmiany reguły; naprawa to nowe mutacje, nie poprawka.
+  - `[low]` `[reject]` (B8) Próg 20 przy 25 plikach; `try` w `try` cicho gubi ramę -- próg 20 ustala matryca intentu; żaden check nie ma dziś końcowej ramy w `try` wewnątrz `try`, a naprawa to nowa logika reguły.
+  - `[low]` `[reject]` (B9) Brak testu zachowania nowego okablowania w checkach browserhosta -- `finally` nie biegnie bez aplikacji; Ticket Lead przyjął dowód pośredni, a plan nie chce osobnej uprzęży; naprawa to uprzęż.
+  - `[low]` `[reject]` (B10) Ta sama zmiana skopiowana do sześciu skryptów -- intent zabrania zmiany zapisu kroków w module (backlog-50).
+  - `[low]` `[reject]` (B11) Niezmiennik nie jest w `coverage-map.schema.md` ani w architekturze -- reguła go wymusza i jej komunikat podaje check i linię; architektura jest poza zakresem tego buildu.
+  - `[low]` `[reject]` (E1) Zewnętrzny `try` wokół ścieżki biegu cicho pomija ramę -- żaden check nie ma dziś tego kształtu; naprawa to nowa logika reguły (ta sama obserwacja co B8).
+  - `[low]` `[reject]` (E2) `Add-StepFailure -Since` po zapisanym wyniku kroku przechodzi przez regułę, a `STEP` zostaje PASS -- żaden check nie ma tego kształtu; naprawa wymaga śledzenia kolejności zapisów.
+  - `[low]` `[defer]` (E3) Rzut z `Add-Jsonl` po `M7` daje kod 1 bez kroku FAIL -- prawdziwe, ale sprzed ticketu i poza sprzątaniem.
+  - `[low]` `[reject]` (E4) Reguła pomija ramę w funkcji, np. `Invoke-ReleaseCheck` w `check-release-package.ps1` -- jedyna akcja tej ramy usuwa katalog tymczasowy z `SilentlyContinue`, więc problem jest mało prawdopodobny; naprawa to śledzenie funkcji i nowy krok.
+  - `[medium]` `[patch]` (V1) Żaden test nie łapie zgubionego `-Except 'cleanup'` (bieg czysty drukuje wtedy `cleanup FAIL` i rzuca na drugiej linii) -- reguła żąda `-Except '<id>'` w kształcie „znak”; nowa mutacja F6 (tracer).
+  - `[false]` `[reject]` (I1) Zmienionych jest 9 checków, a ticket wymienia 7 -- BUG-03 żąda zielonej reguły na każdym żywym checku z końcową ramą; Ticket Lead przyjął zakres.
+  - `[low]` `[reject]` (I2) Ramy `check-release-package.ps1` w funkcji nie obejmuje reguła -- jak E4.
+  - `[low]` `[reject]` (I3) Oczekiwanie intentu dotyczy zachowania, a testy sprawdzają strukturę -- jak B9.
+  - `[low]` `[reject]` (I4) Reguła nie sprawdza, czy ujście problemu ramy to lista, którą liczy krok -- w dzisiejszych checkach jest to ta sama lista; naprawa to nowa analiza przepływu.
+  - `[low]` `[patch]` (I5) Nagłówek e2e „changes no other step” -- jak B3, ten sam patch.
+  - `[false]` `[reject]` (I6) Próg 20 jest niższy niż 25 znalezionych plików -- próg 20 ustala matryca intentu (BUG-03).
 
 ## Design Notes
 
