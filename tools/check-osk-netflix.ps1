@@ -181,7 +181,7 @@
     `-Target foreground`: F-setup, F1, F2, F3, F3v, F3p, F4, F5, F6, F-end. `-Target foreground -ForegroundApp moonlight`: M-setup, M1, M2a, M2, M3, M4, M5, M6, M7,
     M-cleanup, M-end. `setup` is the copy of the install and of the profile before step 1, `end` of the web scenario is step 8 of the list above, and `cleanup` is the
     `finally`. `F-setup` and `M-setup` are the preflight and the set-up of the scenario, `F-end` and `M-end` are its `end` step, and `M-cleanup` is the `finally`
-    of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE.
+    of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE (the exception is a missing file of check-netflix-dpad, below).
     The run prints one line `STEP <id> <result> [<reason>]` for each step (Write-OskSteps, Get-OskStepResults), before `Evidence:` and before the
     `VERDICT not applicable` line of a run that stops in its preflight. A step with a problem is FAIL (a problem that belongs to no step fails every step of the scenario).
     The step in which the run stopped takes the result and reason of `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit`,
@@ -189,7 +189,7 @@
     (`Write-UnfinishedSteps` of the module); a part that did not run is COULD-NOT-RUN with the reason `foreground-refused` when the system refused the foreground to a window the check opened (6c, F4, F5), else FAIL (ticket 6.23, AD-22). A run that a problem aborted leaves the steps after it FAIL. `setup`, `cleanup` and
     `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and has no problem of their own. Any other step is PASS.
     The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL.
-    The gate of `-ForegroundApp` with `-Target web` prints every step NOT-APPLICABLE `not-selected` before its `VERDICT` line, and a missing file of check-netflix-dpad
+    The gate of `-ForegroundApp` with `-Target web` stands after the `not-under-runner` refusal (see -Manual); it prints every step NOT-APPLICABLE `not-selected` before its `VERDICT` line, and a missing file of check-netflix-dpad
     prints every step FAIL before its `missing` line (DW-440, backlog-51). tools/coverage-map.json has an item for each step.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
@@ -203,7 +203,7 @@
     the reopened window of 4.0 and `reopen-open-back` (DW-298), the corner click of 4.6 (DW-275), the keyboard keys of 4.7d, 4.7e and 4.7f (DW-280), the
     samples after the close and the preview control of 7 (DW-276), and the shell after a Back (DW-291, DW-293); the key breakdown of a stray keydown in
     steps 1b and 3 (DW-302) has its cases in check-dpad-title-steps.ps1. The `osk-steps/` cases of check-run-entries.ps1 check the STEP lines (one for each
-    declared step) on fake facts and the wiring in the AST, and its `entry/` cases check the STEP lines of a real run that stops at its first preflight check.
+    declared step) on fake facts and the wiring in the AST, and its `entry/` cases check the STEP lines of its early exits (the first preflight check, the -ForegroundApp gate, the refusal and a missing borrowed file).
 
 .PARAMETER StrictKnownRed
     Ticket 11.17: a finding that the product is known not to meet yet (a DW entry owns it) is a KNOWN RED line of the run, a `known-red` record and the `knownRed`

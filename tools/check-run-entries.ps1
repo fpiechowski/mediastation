@@ -979,10 +979,10 @@ Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun'
 
 # Ticket 10.10 (E2E attempt 1): the entry of tools/check-osk-netflix.ps1 has to run, not only parse. A parameter named like a variable of the script ($App against
 # $app, PowerShell names ignore case) passes the AST parse and every case above, and stops the real run at its first assignment. With a MediaStation.exe path that does
-# not exist, each entry runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
+# not exist, the entry of each scenario runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
 # starts anything or writes anything (web: before the Edge preflight; foreground.ps1 and moonlight-ui.ps1: the first line of their preflight). Any other exit or text
 # (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
-# gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
+# gate of the script itself, which has to come before Wait-ForegroundLock and every action on the machine. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
 # Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are COULD-NOT-RUN no-build, because the run stops for the missing build, ticket 6.23; the others NOT-APPLICABLE not-selected, ticket 6.22),
 # so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
@@ -1060,7 +1060,7 @@ $entryCases = @(
     @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = ($exeGate + (Get-EntrySteps $mlSteps) + '] order=True') },
     @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = ('exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only] steps=[' + (Get-EntrySteps @()) + '] order=True') },
     @{ n = 'web-foregroundapp-gate-not-under-runner'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); noRunner = $true; expect = ('exit=2 first-line=[' + $refusal + '] steps=[' + $refusalSteps + '] order=True') },
-    @{ n = 'web-missing-helpers'; a =@('-Target', 'web'); missing = 'helpers.ps1'; expect = (Get-MissingFileExpect 'helpers.ps1') },
+    @{ n = 'web-missing-helpers'; a = @('-Target', 'web'); missing = 'helpers.ps1'; expect = (Get-MissingFileExpect 'helpers.ps1') },
     @{ n = 'web-missing-page-expressions'; a = @('-Target', 'web'); missing = 'page-expressions.ps1'; expect = (Get-MissingFileExpect 'page-expressions.ps1') }
 )
 # Without pwsh the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only: one SKIP line for each case that pwsh would run.

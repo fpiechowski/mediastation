@@ -3,14 +3,14 @@ title: 'Wczesne wyjścia check-osk-netflix drukują linie STEP'
 type: bugfix
 ticket: '51'
 created: '2026-12-23'
-status: in-progress
+status: in-review
 baseline_revision: '828cd76119c23f7d1c1a9b4a095d06ebb4f4c8f1'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -102,6 +102,32 @@ Dev, ALDER (płyta `B760 Pro RS/D4`), 2026-12-23. Baza builda: `828cd761`. Commi
 - 2026-12-23 (auto), Dev: `test-coverage-map.ps1` bez `-InventoryDir` daje exit 1 i tylko linie `no inventory for runner` (tak działa ten test poza bramką). Dowód `MAPTEST PASS` to drugi bieg z inwentarzem ostatniej bramki bazy.
 
 ## Review Triage Log
+
+### 2026-12-23 — Review pass
+
+Diff dla soczewek: `tools/` i `deferred-work.md` od `828cd761`, bez tego planu. Soczewki w kolejności: blind-hunter (1–8), edge-case-hunter (9–10), verification-gap (11–12), intent-alignment (13–18).
+
+- verdicts: 18 findings — high 0, medium 0, low 16, false 2, maybe-false 0
+- findings:
+  - `[low]` `[reject]` 1. Plik pomocniczy, który się nie parsuje albo rzuca przy ładowaniu, kończy check bez linii `STEP`. — Prawda (`. $borrowedPath` bez ochrony), ale tak było przed zmianą, a ticket nazywa tylko brak pliku (kształt DW-431). To zepsuty checkout; poprawka dodaje `try` i przypadek.
+  - `[low]` `[reject]` 2. Brak `check-osk-netflix/foreground.ps1` albo `moonlight-ui.ps1` dalej nie daje linii `STEP` i nie ma wpisu DW. — Prawda, sprzed zmiany, poza ticketem (plan, `Never`). To zepsuty checkout; poprawka dodaje strażników.
+  - `[low]` `[patch]` 3. Brak pliku dpad daje `FAIL` także krokom F i M, a pomoc mówi, że kroki scenariusza, który nie biegnie, są NOT-APPLICABLE. — Zachowanie jest wprost z BUG-02; zdanie pomocy dostało wyjątek.
+  - `[low]` `[patch]` 4. Komentarze o przypadkach `entry/` są nieaktualne. — Poprawione w obu plikach. Nazwa `Invoke-EntryWithMissingExe` zostaje: każde wywołanie dalej podaje brakujący plik exe.
+  - `[low]` `[reject]` 5. Żaden przypadek nie uruchamia bramki z `MS_FOREGROUND_LOCK_OWNER` bez `-Manual`. — Bramka nie czyta, jak check przeszedł odmowę, a regułę zmiennej sprawdzają przypadki `runner-refusal` modułu. Nowy przypadek to więcej niż prosta poprawka.
+  - `[low]` `[reject]` 6. Blok `Exit code` nie wymienia złej pary parametrów, odmowy i braku pliku. — Kody i teksty są bez zmian, a blok jest sprzed zmiany; exit 2 „not applicable” i exit 1 `FAIL` pasują, odmowę opisuje `.PARAMETER Manual`.
+  - `[low]` `[reject]` 7. Po limicie 120 s kopia drzewa może zostać w `%TEMP%`. — Tylko przy zawieszonym dziecku (przypadek jest wtedy czerwony); poprawka dodaje kod.
+  - `[low]` `[patch]` 8. Brak spacji `a =@(` w wierszu `web-missing-helpers`. — Dodana.
+  - `[low]` `[reject]` 9. Plik pomocniczy istnieje, ale nie ładuje się. — Jak wiersz 1.
+  - `[low]` `[reject]` 10. Brak `foreground.ps1` albo `moonlight-ui.ps1` w `-Target foreground`. — Jak wiersz 2.
+  - `[low]` `[reject]` 11. Brak plików `check-osk-netflix/` rzuca błąd bez linii `STEP`. — Jak wiersz 2.
+  - `[low]` `[patch]` 12. Komentarz, że bramka stoi przed każdą inną akcją, jest już nieprawdziwy. — Poprawiony.
+  - `[low]` `[patch]` 13. Poza skryptem biegu zła para parametrów daje odmowę zamiast `VERDICT` bramki, a zdanie pomocy nie ma tego warunku. — Zachowanie przyjęte decyzją (auto) z 2026-12-23 (AD-21, reguła R4); warunek dopisany w pomocy.
+  - `[low]` `[patch]` 14. Dwa wczesne wyjścia inaczej traktują scenariusze niewybrane. — Jak wiersz 3.
+  - `[low]` `[reject]` 15. Dozwolona ścieżka przez `MS_FOREGROUND_LOCK_OWNER` nie ma przypadku. — Jak wiersz 5.
+  - `[false]` `[reject]` 16. Wspólny helper przypadków `entry/` się zmienił (BUG-03). — Trzy inne przypadki mają ten sam oczekiwany tekst i są PASS w obu edycjach.
+  - `[low]` `[reject]` 17. Brak plików poza pętlą dot-source nie jest objęty. — Jak wiersz 2.
+  - `[false]` `[reject]` 18. DW-440 ma `done` przed bramką, a plan miał stary `Auto Run Result`. — Bramkę uruchamia Backlog Lead przed scaleniem, więc przy czerwonej bramce wpis nie trafia na `master`; `Auto Run Result` zastępuje Finalize.
+- patche: 4 wpisy `low` (wiersze 3 i 14; 4 i 12; 8; 13), zastosowane w tej sesji. Żadnego `defer`.
 
 ## Design Notes
 
