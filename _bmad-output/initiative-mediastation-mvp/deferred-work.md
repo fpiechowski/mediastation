@@ -6116,3 +6116,12 @@ severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
 owner: backlog
 status: open
+
+### DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid
+origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`.
+owner: backlog
+status: open

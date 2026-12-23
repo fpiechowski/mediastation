@@ -3,8 +3,8 @@ title: 'Wpis logu ma pid procesu, a check-supervise i check-update dzielą log n
 type: bugfix
 ticket: '52'
 created: '2026-12-23'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'f702d2bb902604fea21727e1a5021c91105d5454'
 route: full
 route_source: pinned
 risk: medium
@@ -18,7 +18,14 @@ context:
   - 'src/MediaStation.App/Supervise/SuperviseMode.cs'
   - 'tests/MediaStation.App.Tests/SupervisorStandIn.cs'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów i nie czyta pola pid koperty.
+    evidence: |-
+      Reguła wycinka kończy go na start innego pidu albo na pierwszym stop; przy dwóch supervisorach (AD-17) stop innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (Wait-ChildEntry); moduł i jego test są poza zakresem (decyzja 7).
+    location: >-
+      tools/MediaStation.Checks.psm1:156 (Get-RunEntries)
+    severity: low
 ---
 
 <intent-contract>

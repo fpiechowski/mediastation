@@ -25,7 +25,9 @@
          `updateAvailable {version: N+1}`. The probe of the home screen (DOM of the shell through CDP `Runtime.evaluate`, read only) finds the button `download` "Zaktualizuj" with the line "Nowa wersja N+1",
          no focus on the button and one focused tile (screenshot `A-offer.png`). The keys Up and Up (focus on the button, `A-focused.png`) and Enter go through the InputHub (`Send-ShellTileKey`; the
          Intent is never sent through CDP). The child of N logs `updateState` with the causes `UpdateAvailable`, `InstallUpdate`, `UpdateStaged`, the phases idle > downloading > applying, `updateDownload`,
-         `updateStaged`, `applyUpdate {version: N+1}` and `stop {exitCode: 15}`; the supervisor logs `superviseHandoff {fromVersion N, toVersion N+1, rollbackTo N}` and ends with 0. The test task
+         `updateStaged`, `applyUpdate {version: N+1}` and `stop {exitCode: 15}`; the supervisor logs `superviseHandoff {fromVersion N, toVersion N+1, rollbackTo N, breakaway}`. With
+         `breakaway: true` it ends with 0; with `false` (the job refused the breakaway, AD-17) it logged `superviseBreakawayRefused {win32Error: 5}` before, logs
+         `superviseHandoffWaiting {supervisorPid: S'}` after, is alive when S' is found and ends after S' with its code; the number of `--supervise` processes is then 2, else 1. The test task
          (registered, never started) then runs `<tmp>\install\N+1\MediaStation.exe --supervise`. S' (`--supervise --rollback-to N`) starts the child of N+1: its `start` entry has the version N+1
          (the source of the version of the home screen), `readySignaled`, every snapshot has `update.available` false and the probe finds no button (`A-after.png`). `ProductVersion` of the exe of N+1 is N+1; no
          `.partial-*` folder, no zip or `.sha256` left in `staging\`; the server saw `User-Agent: MediaStation/N` (and `/N+1` from the new child) and no `Authorization`. The window of N+1 is closed and S' ends with 0.
@@ -42,7 +44,7 @@
       G. Run G (only with -GitHub, best effort): no `MEDIASTATION_UPDATE_API`, the default `update.repo` (`fpiechowski/mediastation`): the exe makes one read-only `GET` of the public `releases/latest`.
          Within 60 s exactly one of `updateCheckNoRelease`, `updateCheckNoUpdate`, `updateAvailable` and `updateCheckFailed` is logged; which one goes to a REMARK. Nothing is downloaded.
       Warnings: in every run `warn`/`error` entries only from the list of the run (`appIconMissing` always; B adds `updateChecksumMismatch` and `commandFailed`; D and G add `updateCheckFailed`;
-      the child of N+1 in run A adds `mutexAbandoned`; the supervisors of run A log none).
+      the child of N+1 in run A adds `mutexAbandoned`; the supervisors of run A log none, except `superviseBreakawayRefused` of S on the path of a refused breakaway).
       The server never sees an `Authorization` header, a method other than GET, or a path other than `releases/latest` and `/download/<N+1 package>`.
       Z. `finally`: both variables are removed, the test task is unregistered, the server is stopped, the processes of `<tmp>` are killed and nothing else, the pids of the check's data root are taken from its log,
          `<tmp>` is removed; the user's log has no `start` entry of those pids, `config\` of the user has the hash of step 0 and `Programs\MediaStation` was not created.
@@ -301,10 +303,12 @@ function Get-GitHubRunProblems {
 
 function Split-UpdateSupervisorRuns {
     # The entries of the log (parsed, in order) as one object per supervisor run: S's own entries (its `start`, everything of src `supervise`, its `stop`) and one segment per child
-    # (from its `start`; its first `stop` is its own, a later one is the supervisor's). The log has no pid on lines other than `start`, so the order is the only link. A handoff starts
-    # the next supervisor (a `start` with `--supervise`, a run of its own) after the old one has written its last entries. Shaped like Split-SupervisorRuns of check-supervise.ps1.
+    # (from its `start`). Two supervisors write at once (AD-17: a handoff), and the envelope of an entry has the `pid` of its writer (ticket backlog-52), so an entry goes to the
+    # newest owner of that pid, and its first `stop` is the owner's `Stop`; an entry of a pid with no `start` goes to no run. An entry without `pid` (a log of an older build)
+    # keeps the order rule: the first `stop` after a child's `start` is the child's, a later one the supervisor's. Shaped like Split-SupervisorRuns of check-supervise.ps1.
     param([object[]]$Entries)
     $runs = New-Object System.Collections.Generic.List[object]
+    $owners = @{}
     $run = $null
     $child = $null
     foreach ($entry in @($Entries)) {
@@ -313,6 +317,7 @@ function Split-UpdateSupervisorRuns {
             $run.SEntries.Add($entry)
             $runs.Add($run)
             $child = $null
+            $owners[[int]$entry.data.pid] = [pscustomobject]@{ Run = $run; Child = $null }
             continue
         }
         if ($null -eq $run) { continue }
@@ -320,6 +325,20 @@ function Split-UpdateSupervisorRuns {
             $child = [pscustomobject]@{ Pid = [int]$entry.data.pid; Entries = (New-Object System.Collections.Generic.List[object]); Stop = $null }
             $child.Entries.Add($entry)
             $run.Children.Add($child)
+            $owners[[int]$entry.data.pid] = [pscustomobject]@{ Run = $run; Child = $child }
+            continue
+        }
+        if ($null -ne $entry.PSObject.Properties['pid']) {
+            $owner = $owners[[int]$entry.pid]
+            if ($null -eq $owner) { continue }
+            if ($null -ne $owner.Child) {
+                $owner.Child.Entries.Add($entry)
+                if ($entry.msg -ceq 'stop' -and $null -eq $owner.Child.Stop) { $owner.Child.Stop = $entry }
+            }
+            else {
+                $owner.Run.SEntries.Add($entry)
+                if ($entry.msg -ceq 'stop' -and $null -eq $owner.Run.Stop) { $owner.Run.Stop = $entry }
+            }
             continue
         }
         if ([string]$entry.src -ceq 'supervise') { $run.SEntries.Add($entry); continue }
@@ -339,11 +358,78 @@ function Split-UpdateSupervisorRuns {
     return $runs.ToArray()
 }
 
+function Get-UpdateChildEntries {
+    # The entries of the newest child of one pid, by the split. Get-RunEntries ends the slice of the child at a `stop` of another process, and the old supervisor writes
+    # its `stop` after the start of the child of N+1 (AD-17).
+    param([object[]]$Entries, [int]$ChildPid, [string]$Msg = '')
+    $child = @(foreach ($run in @(Split-UpdateSupervisorRuns -Entries $Entries)) { foreach ($c in @($run.Children)) { if ($c.Pid -eq $ChildPid) { $c } } }) | Select-Object -Last 1
+    if ($null -eq $child) { return @() }
+    return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg })
+}
+
+function Test-SwitchRefused {
+    # AD-17: `breakaway: false` on the switch entry says that the job refused the breakaway: the old supervisor waits for the new one.
+    param([object]$SwitchEntry)
+    return ($null -ne $SwitchEntry -and $SwitchEntry.data.breakaway -is [bool] -and -not $SwitchEntry.data.breakaway)
+}
+
+function Get-SwitchPathProblems {
+    # The rules of the old supervisor of one switch against the path that the `breakaway` field of the switch entry names (AD-17). With the breakaway the old supervisor
+    # ends by itself with 0 and logs nothing about a refusal. Without it: `superviseBreakawayRefused` (warn, win32Error 5) before the switch entry, `superviseHandoffWaiting`
+    # with the pid of the new supervisor after it, and the old supervisor ends only after the new one, with its code. The same rules as in check-supervise.ps1.
+    param([object]$OldRun, [object]$NewRun, [object]$SwitchEntry, [object]$OldStop, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $s = @($OldRun.SEntries)
+    if (-not ($SwitchEntry.data.breakaway -is [bool])) { $problems.Add("${Label}: $($SwitchEntry.msg) has no boolean breakaway field") }
+    if (-not (Test-SwitchRefused -SwitchEntry $SwitchEntry)) {
+        foreach ($name in @('superviseBreakawayRefused', 'superviseHandoffWaiting', 'superviseHandoffWaitFailed')) {
+            if (@($s | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("${Label}: a $name entry on the path with the breakaway") }
+        }
+        if ($null -eq $OldStop) { $problems.Add("${Label}: no stop entry of its own") }
+        elseif ([int]$OldStop.data.exitCode -ne 0) { $problems.Add("${Label}: stop exitCode $($OldStop.data.exitCode), expected 0 (an intended end)") }
+        return $problems.ToArray()
+    }
+    $switchAt = -1
+    for ($i = 0; $i -lt $s.Count; $i++) { if ($s[$i].msg -ceq $SwitchEntry.msg) { $switchAt = $i; break } }
+    foreach ($name in @('superviseBreakawayRefused', 'superviseHandoffWaiting')) {
+        $positions = @(for ($i = 0; $i -lt $s.Count; $i++) { if ($s[$i].msg -ceq $name) { $i } })
+        if ($positions.Count -ne 1) { $problems.Add("${Label}: $($positions.Count) $name entries, expected 1"); continue }
+        $entry = $s[$positions[0]]
+        if ($name -ceq 'superviseBreakawayRefused') {
+            if ([string]$entry.level -cne 'warn') { $problems.Add("${Label}: $name is level '$($entry.level)', expected warn") }
+            if ([int]$entry.data.win32Error -ne 5) { $problems.Add("${Label}: $name win32Error $($entry.data.win32Error), expected 5") }
+            if ($positions[0] -gt $switchAt) { $problems.Add("${Label}: $name is after $($SwitchEntry.msg)") }
+        }
+        else {
+            if ([int]$entry.data.supervisorPid -ne [int]$NewRun.Pid) { $problems.Add("${Label}: $name supervisorPid $($entry.data.supervisorPid), expected the new supervisor $($NewRun.Pid)") }
+            if ($positions[0] -lt $switchAt) { $problems.Add("${Label}: $name is before $($SwitchEntry.msg)") }
+        }
+    }
+    if (@($s | Where-Object { $_.msg -ceq 'superviseHandoffWaitFailed' }).Count -ne 0) { $problems.Add("${Label}: a superviseHandoffWaitFailed entry") }
+    if ($null -eq $NewRun.Stop) {
+        if ($null -ne $OldStop) { $problems.Add("${Label}: a stop entry although the new supervisor has none (it waits for the new one)") }
+    }
+    elseif ($null -eq $OldStop) { $problems.Add("${Label}: no stop entry of its own") }
+    else {
+        if ([int]$OldStop.data.exitCode -ne [int]$NewRun.Stop.data.exitCode) { $problems.Add("${Label}: stop exitCode $($OldStop.data.exitCode), expected the code $($NewRun.Stop.data.exitCode) of the new supervisor") }
+        if ((ConvertTo-UtcOffset $OldStop.ts) -lt (ConvertTo-UtcOffset $NewRun.Stop.ts)) { $problems.Add("${Label}: the stop entry is before the new one (the old supervisor did not wait)") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-SupervisorCountProblems {
+    # AD-17: a switch with a refused breakaway leaves the old supervisor waiting, so N refused switches leave N + 1 `--supervise` processes.
+    param([int]$Actual, [object[]]$Switches)
+    $expected = 1 + @(@($Switches) | Where-Object { Test-SwitchRefused -SwitchEntry $_ }).Count
+    if ($Actual -ne $expected) { return @("$Actual --supervise processes, expected $expected (one more for each switch with a refused breakaway)") }
+    return @()
+}
+
 function Get-OneOkRunProblems {
     # Run A, the one-OK flow (ticket 11.14, AD-17), as two supervisor runs from Split-UpdateSupervisorRuns. -Supervisor = S (`--supervise`, version N): one child of N that scores as run A
     # (the offer, `InstallUpdate`, `UpdateStaged`, the phases idle > downloading > applying), reports readiness, logs `applyUpdate {version N+1}` and ends with exit code 15; S logs
-    # `superviseHandoffRequested`, `superviseTaskRepointed` (the exe of N+1), `superviseHandoff {fromVersion N, toVersion N+1, rollbackTo N, supervisorPid = S'}` and ends with 0,
-    # it restarts nothing and logs no failure. -NewSupervisor = S' (`--supervise --rollback-to N`, version N+1): one ready child of N+1 (its `start` carries the version: the source of the
+    # `superviseHandoffRequested`, `superviseTaskRepointed` (the exe of N+1), `superviseHandoff {fromVersion N, toVersion N+1, rollbackTo N, supervisorPid = S', breakaway}` and
+    # ends as Get-SwitchPathProblems says; it restarts nothing and logs no failure. -NewSupervisor = S' (`--supervise --rollback-to N`, version N+1): one ready child of N+1 (its `start` carries the version: the source of the
     # version of the home screen after the switch) whose every snapshot has `update.available` false, closed with 0 and passed on by S' with 0.
     param([object]$Supervisor, [object]$NewSupervisor, [string]$Current, [string]$Next, [string]$Api, [DateTimeOffset]$NotBefore)
     $problems = New-Object System.Collections.Generic.List[string]
@@ -391,10 +477,12 @@ function Get-OneOkRunProblems {
         if ([string]$d.rollbackTo -cne $Current) { $problems.Add("supervisor: superviseHandoff rollbackTo '$($d.rollbackTo)', expected $Current") }
         if ($null -ne $NewSupervisor -and [int]$d.supervisorPid -ne [int]$NewSupervisor.Pid) { $problems.Add("supervisor: superviseHandoff supervisorPid $($d.supervisorPid), expected the new supervisor $($NewSupervisor.Pid)") }
     }
-    if ($null -eq $Supervisor.Stop) { $problems.Add('supervisor: no stop entry of its own') }
+    if ($handoff.Count -eq 1 -and $null -ne $NewSupervisor) { foreach ($problem in (Get-SwitchPathProblems -OldRun $Supervisor -NewRun $NewSupervisor -SwitchEntry $handoff[0] -OldStop $Supervisor.Stop -Label 'supervisor')) { $problems.Add($problem) } }
+    elseif ($null -eq $Supervisor.Stop) { $problems.Add('supervisor: no stop entry of its own') }
     elseif ([int]$Supervisor.Stop.data.exitCode -ne 0) { $problems.Add("supervisor: stop exitCode $($Supervisor.Stop.data.exitCode), expected 0 (an intended end)") }
     foreach ($entry in $s) {
-        if ($entry.level -ceq 'warn' -or $entry.level -ceq 'error') { $problems.Add("supervisor: $($entry.level) entry '$($entry.msg)'") }
+        # `superviseBreakawayRefused` is judged by the path of the switch.
+        if (($entry.level -ceq 'warn' -or $entry.level -ceq 'error') -and $entry.msg -cne 'superviseBreakawayRefused') { $problems.Add("supervisor: $($entry.level) entry '$($entry.msg)'") }
     }
 
     if ($null -eq $NewSupervisor) { $problems.Add('the log has no supervisor run of N+1 after the handoff'); return $problems.ToArray() }
@@ -647,6 +735,51 @@ function Invoke-SelfTest {
     Assert-One 'one OK with a handoff to another pid' (ScoreOneOk (MutateFirst $oneOk '"supervisorPid":7002' '"supervisorPid":7999')) 'superviseHandoff supervisorPid'
     Assert-One 'one OK with the task repointed to N' (ScoreOneOk (Mutate $oneOk '\\0.0.1-selftest\\MediaStation.exe' '\\0.0.0-selftest\\MediaStation.exe')) 'superviseTaskRepointed exe'
     Assert-Case 'one OK without the new supervisor' (@(Get-OneOkRunProblems -Supervisor $runs[0] -NewSupervisor $null -Current $current -Next $next -Api $api -NotBefore $before).Count -ge 1)
+
+    # Ticket backlog-52 (DW-402): the envelope of an entry has the pid of its writer, so the split takes the entry by pid. Run A of the fixture has the order of ticket 14.2.
+    function Test-At { param([object]$Entry, [string]$Ts) return ($null -ne $Entry -and (ConvertTo-UtcOffset $Entry.ts) -eq [DateTimeOffset]::Parse($Ts)) }
+    Assert-Case 'split by pid: superviseHandoff and the stop of the order of 14.2 are in the run of the old supervisor' (@($runs[0].SEntries | Where-Object { $_.msg -ceq 'superviseHandoff' }).Count -eq 1 -and (Test-At $runs[0].Stop '2026-11-26T12:00:26.500Z') -and @($runs[1].SEntries | Where-Object { $_.msg -ceq 'superviseHandoff' }).Count -eq 0 -and @($runs[1].Children[0].Entries | Where-Object { $_.msg -ceq 'stop' }).Count -eq 1 -and (Test-At $runs[1].Children[0].Stop '2026-11-26T12:00:33.000Z'))
+    $ofNewChild = @(Get-UpdateChildEntries -Entries (ConvertTo-Entries $oneOk) -ChildPid 7003 -Msg 'snapshotPublished')
+    Assert-Case 'split by pid: the entries of the child of N+1 reach past the stop of the old supervisor' ($ofNewChild.Count -eq 1) "got $($ofNewChild.Count)"
+    $noPid = @(Split-UpdateSupervisorRuns -Entries (ConvertTo-Entries @(
+        '{"ts":"2026-11-26T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":100,"args":["--supervise"]}}',
+        '{"ts":"2026-11-26T12:00:01.000Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":101,"args":[]}}',
+        '{"ts":"2026-11-26T12:00:02.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":15}}',
+        '{"ts":"2026-11-26T12:00:03.000Z","level":"info","src":"supervise","msg":"superviseHandoff","data":{"supervisorPid":102}}',
+        '{"ts":"2026-11-26T12:00:04.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}',
+        '{"ts":"2026-11-26T12:00:05.000Z","level":"info","src":"app","msg":"start","data":{"version":"w","pid":102,"args":["--supervise"]}}',
+        '{"ts":"2026-11-26T12:00:06.000Z","level":"info","src":"app","msg":"start","data":{"version":"w","pid":103,"args":[]}}',
+        '{"ts":"2026-11-26T12:00:07.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}}')))
+    Assert-Case 'split: a log without pid keeps the order rule' ($noPid.Count -eq 2 -and @($noPid[0].SEntries | Where-Object { $_.msg -ceq 'superviseHandoff' }).Count -eq 1 -and [int]$noPid[0].Stop.data.exitCode -eq 0 -and [int]$noPid[0].Children[0].Stop.data.exitCode -eq 15 -and [int]$noPid[1].Children[0].Stop.data.exitCode -eq 0 -and $null -eq $noPid[1].Stop)
+
+    # The path of a refused breakaway (AD-17): the slice of run A with the refusal and the wait added and the stop of the old supervisor after the one of the new.
+    $refused = New-Object System.Collections.Generic.List[string]
+    $oldStop = ''
+    foreach ($line in $oneOk) {
+        if ($line.Contains('"ts":"2026-11-26T12:00:26.500Z"')) { $oldStop = $line; continue }
+        if ($line.Contains('"pid":7002,"args"')) { $refused.Add('{"ts":"2026-11-26T12:00:21.500Z","level":"warn","src":"supervise","msg":"superviseBreakawayRefused","data":{"win32Error":5},"pid":7000}') }
+        $refused.Add($line.Replace('"breakaway":true', '"breakaway":false'))
+        if ($line.Contains('"msg":"superviseHandoff"')) { $refused.Add('{"ts":"2026-11-26T12:00:23.100Z","level":"info","src":"supervise","msg":"superviseHandoffWaiting","data":{"supervisorPid":7002},"pid":7000}') }
+    }
+    $refused.Add($oldStop.Replace('2026-11-26T12:00:26.500Z', '2026-11-26T12:00:35.500Z'))
+    $refused = [string[]]$refused.ToArray()
+    Assert-Case 'one OK refused: the path of a refused breakaway has no problems' (@(ScoreOneOk $refused).Count -eq 0) ((ScoreOneOk $refused) -join ' | ')
+    Assert-One 'one OK refused: the old supervisor ends with another code than the new one' (ScoreOneOk (MutateFirst $refused '"ts":"2026-11-26T12:00:35.500Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}' '"ts":"2026-11-26T12:00:35.500Z","level":"info","src":"app","msg":"stop","data":{"exitCode":9}')) 'stop exitCode 9, expected the code 0 of the new supervisor'
+    $newCode = ScoreOneOk (MutateFirst $refused '"ts":"2026-11-26T12:00:35.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0}' '"ts":"2026-11-26T12:00:35.000Z","level":"info","src":"app","msg":"stop","data":{"exitCode":3}')
+    Assert-Case 'one OK refused: only the code of the new supervisor changed' (@($newCode | Where-Object { $_ -clike '*expected the code 3 of the new supervisor*' }).Count -eq 1) ($newCode -join ' | ')
+    Assert-One 'one OK refused: no superviseHandoff' (ScoreOneOk (Without $refused '"msg":"superviseHandoff"')) 'superviseHandoff entries, expected 1'
+    Assert-One 'one OK refused: no superviseBreakawayRefused' (ScoreOneOk (Without $refused '"msg":"superviseBreakawayRefused"')) '0 superviseBreakawayRefused entries'
+    Assert-One 'one OK refused: no superviseHandoffWaiting' (ScoreOneOk (Without $refused '"msg":"superviseHandoffWaiting"')) '0 superviseHandoffWaiting entries'
+    Assert-One 'one OK refused: superviseHandoffWaiting names another supervisor' (ScoreOneOk (Mutate $refused '"data":{"supervisorPid":7002},"pid":7000' '"data":{"supervisorPid":7999},"pid":7000')) 'superviseHandoffWaiting supervisorPid 7999'
+    Assert-One 'one OK refused: the old supervisor ends before the new one' (ScoreOneOk (Mutate $refused '12:00:35.500Z' '12:00:34.500Z')) 'before the new one'
+    $stillRunning = ScoreOneOk (Without (Without $refused '12:00:35.500Z') '12:00:35.000Z')
+    Assert-Case 'one OK refused: while the new supervisor runs there is no end of the old one to judge' (@($stillRunning | Where-Object { $_ -clike 'supervisor: *' }).Count -eq 0) ($stillRunning -join ' | ')
+    Assert-One 'one OK refused: another warn of the old supervisor is still a problem' (ScoreOneOk (@($refused) + @('{"ts":"2026-11-26T12:00:35.600Z","level":"warn","src":"supervise","msg":"superviseCleanupFailed","data":{},"pid":7000}'))) "supervisor: warn entry 'superviseCleanupFailed'"
+    Assert-One 'one OK with a refused-breakaway warn on the path with the breakaway' (ScoreOneOk (@($oneOk) + @('{"ts":"2026-11-26T12:00:35.600Z","level":"warn","src":"supervise","msg":"superviseBreakawayRefused","data":{"win32Error":5},"pid":7000}'))) 'superviseBreakawayRefused'
+    Assert-One 'one OK without a breakaway field' (ScoreOneOk (Mutate $oneOk ',"breakaway":true' '')) 'no boolean breakaway field'
+    $switchRefused = @(ConvertTo-Entries $refused | Where-Object { $_.msg -ceq 'superviseHandoff' })
+    Assert-Case 'supervisor count: two after the refused switch of run A' (@(Get-SupervisorCountProblems -Actual 2 -Switches $switchRefused).Count -eq 0)
+    Assert-One 'supervisor count: one process after the refused switch of run A' @(Get-SupervisorCountProblems -Actual 1 -Switches $switchRefused) 'expected 2'
 
     # The probe of the home screen.
     function View {
@@ -1096,6 +1229,12 @@ function Wait-Entry {
     return (Wait-For -Seconds $Seconds -What "$Msg of pid $ProcessId" -Condition { @(Get-RunEntriesIfLogged -LogsDir $checkLogsDir -ProcessId $ProcessId -Msg $Msg | Where-Object -FilterScript $Where).Count -ge 1 })
 }
 
+function Wait-ChildEntry {
+    # Wait-Entry for a child that started while another supervisor still writes (the child of N+1 in run A): by the split, not by the order of the lines.
+    param([int]$ProcessId, [string]$Msg, [double]$Seconds = 30)
+    return (Wait-For -Seconds $Seconds -What "$Msg of pid $ProcessId" -Condition { @(Get-UpdateChildEntries -Entries (Read-CheckLog -Folder $checkLogsDir) -ChildPid $ProcessId -Msg $Msg).Count -ge 1 })
+}
+
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
@@ -1181,7 +1320,8 @@ try {
 
     # --- A. Good package, one OK, under a supervisor (ticket 11.14) ---
     # The exe of N is started with `--supervise` (ApplyUpdate is rejected without a supervisor): S starts the child of N, which shows the offer. The check presses Up, Up and Enter on the
-    # shell (the keys of the remote reach the InputHub), N downloads, unpacks and hands off to N+1: S starts S' (`--supervise --rollback-to N`) and ends, S' starts the child of N+1.
+    # shell (the keys of the remote reach the InputHub), N downloads, unpacks and hands off to N+1: S starts S' (`--supervise --rollback-to N`) and ends, or waits for S' when the
+    # job refused the breakaway (AD-17); S' starts the child of N+1.
     # The test task is registered by install.ps1 but never started: the handoff re-points only it. Both supervisors and both children inherit the two variables of this start.
     Add-StepBegin -Id 'A'
     $found = New-Found
@@ -1207,13 +1347,26 @@ try {
         Save-ShellShot -App $oldApp -Name 'A-focused'
         Send-ShellTileKey -App $oldApp -Vk 0x0D -Name 'OK on the update button'
         if (-not (Wait-Entry -ProcessId $oldChild -Msg 'stop' -Seconds 120)) { throw 'the child of N did not end within 120 s of the OK' }
-        if (-not (Wait-For -Seconds 60 -What 'the end of the supervisor of N' -Condition { $supervisor.Refresh(); $supervisor.HasExited })) { $found.Add('the supervisor of N did not end within 60 s of the handoff') }
+        # AD-17: the `breakaway` field of superviseHandoff says whether S ends by itself or waits for S'.
+        $script:handoffA = $null
+        if (-not (Wait-For -Seconds 60 -What 'superviseHandoff of the supervisor of N' -Condition { $script:handoffA = @(Split-UpdateSupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir) | Where-Object { $_.Pid -eq $supervisor.Id } | ForEach-Object { $_.SEntries } | Where-Object { $_.msg -ceq 'superviseHandoff' }) | Select-Object -First 1; $null -ne $script:handoffA })) { $found.Add('no superviseHandoff of the supervisor of N within 60 s of the end of its child') }
+        $refusedA = Test-SwitchRefused -SwitchEntry $script:handoffA
+        if (-not $refusedA -and -not (Wait-For -Seconds 60 -What 'the end of the supervisor of N' -Condition { $supervisor.Refresh(); $supervisor.HasExited })) { $found.Add('the supervisor of N did not end within 60 s of the handoff') }
         if (-not (Wait-For -Seconds 90 -What 'the new supervisor with its child under N+1' -Condition { $script:newPairA = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:newPairA.Supervisor -and $null -ne $script:newPairA.Child })) { throw 'no supervisor with a child under the folder of N+1 within 90 s of the OK' }
         $newChild = [int]$script:newPairA.Child.ProcessId
         $newApp = Get-Process -Id $newChild
         Note "run A: S' pid $($script:newPairA.Supervisor.ProcessId), the child of N+1 pid $newChild"
-        if (-not (Wait-Entry -ProcessId $newChild -Msg 'snapshotPublished' -Seconds 60)) { $found.Add('no snapshotPublished of the child of N+1 within 60 s') }
-        if (-not (Wait-Entry -ProcessId $newChild -Msg 'readySignaled' -Seconds 30)) { $found.Add('no readySignaled of the child of N+1 within 30 s') }
+        if ($refusedA) {
+            $supervisor.Refresh()
+            if ($supervisor.HasExited) { $found.Add('the supervisor of N is gone when the new one is found (after a refused breakaway it waits for the new one)') }
+        }
+        if (-not (Wait-ChildEntry -ProcessId $newChild -Msg 'snapshotPublished' -Seconds 60)) { $found.Add('no snapshotPublished of the child of N+1 within 60 s') }
+        if (-not (Wait-ChildEntry -ProcessId $newChild -Msg 'readySignaled' -Seconds 30)) { $found.Add('no readySignaled of the child of N+1 within 30 s') }
+        if ($null -ne $script:handoffA) {
+            $supervisorCount = @(Get-MediaStationProcessesUnder -Folder $tmp | Where-Object { ([string]$_.CommandLine) -match '--supervise' }).Count
+            Note "run A: $supervisorCount --supervise processes after the child of N+1 is ready"
+            foreach ($problem in (Get-SupervisorCountProblems -Actual $supervisorCount -Switches @($script:handoffA))) { $found.Add($problem) }
+        }
         if (-not (Wait-For -Seconds 20 -What 'the shell page of N+1 as a CDP target' -Condition { $null -ne (Get-ShellPage -CdpPort $cdpPortA) })) { $found.Add('the shell page of N+1 is not a CDP target within 20 s') }
         [void](Test-ShellView -CdpPort $cdpPortA -Expect 'hidden' -Version $next -Found $found -Label 'A the home screen of N+1')
         Save-ShellShot -App $newApp -Name 'A-after'
@@ -1222,6 +1375,7 @@ try {
         $newApp.Refresh()
         [void]$newApp.CloseMainWindow()
         if (-not (Wait-For -Seconds 60 -What "the end of S'" -Condition { $null -eq (Get-Process -Id ([int]$script:newPairA.Supervisor.ProcessId) -ErrorAction SilentlyContinue) })) { $found.Add("the new supervisor did not end within 60 s of closing the window of N+1") }
+        if ($refusedA -and -not (Wait-For -Seconds 60 -What 'the end of the supervisor of N' -Condition { $supervisor.Refresh(); $supervisor.HasExited })) { $found.Add('the supervisor of N did not end within 60 s of the end of the new supervisor') }
     }
     catch { $found.Add("run A aborted: $($_.Exception.Message)") }
     finally {
