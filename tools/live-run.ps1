@@ -86,6 +86,10 @@
       and holds the path of the dump relative to %LOCALAPPDATA%. A page after the end of the session is `could-not-run no-session` (DW-553). The item is there also after a stop of the run (`busy`, `locked`, `prepare-failed`,
       `user-returned`). The key `allowLocked` of tools/drift-probe.config.json (of the SHA of the run; only a JSON `true`) lets the probe run on a locked screen when `notification:locked` is the only busy signal; any other signal still stops it.
       The script never sets `live_run` and never registers a task (ticket 7.8).
+      After the report (ticket 7.11, DW-554) the run calls `node tools/drift-probe-summary.mjs summary --config <tree>\tools\drift-probe.config.json --runs <the folder of the runs> --out <drift-probe beside it>` once, through a seam of its
+      own (-ProbeSummary, probe.ps1), after the lock is released and after the event `end`. It writes the event `summary` (`result`, `alert`, `toast`, or the error) and one line `SUMMARY ...` before `RESULT`; it never changes the verdict or
+      the exit code, and the last line stays `LIVE-RUN <verdict> <path>`. It does not run for another trigger, after a refusal of the start, or when the script itself failed. A real run never sets MS_DRIFT_PROBE_TOAST_FILE, so its
+      toast is a real one; -SelfTest sets that variable to a temp file for the whole run, so no test shows a toast or writes to %LOCALAPPDATA%\MediaStation\drift-probe.
 
     The measurement of the screens (ticket 7.9, AD-21, AD-22, AD-23 "Pomiar ekranow", R11, R4; the functions are in tools/live-run/measure.ps1): `tools/live-run.ps1 -Trigger measure` (no scope) is the same real run with ONE item, `measure`
       (`mapStatus` measure), and no map. Inside the item ONE Node tool runs, `node tools/drift-probe-capture.mjs --measure`: it browses like the probe and reads the devices page of the account (the path and the markers are in
@@ -97,7 +101,7 @@
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and cases compile the type of the input hook and compare its offsets and bits with the Win32 structures, without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence, input-stop and measure-done it also turns the rule wrong
+    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence, input-stop, measure-done and summary-call it also turns the rule wrong
     and runs the group of cases of that rule in this process (backlog-45): the case of the rule must be red. Only gate-mutex-release runs as a child with -BreakRule (the wrong rule leaves the mutex taken by a thread of the process, and the child proves the command line path): it must give exit 1.
 
 .PARAMETER SelfTest
@@ -140,7 +144,7 @@
     no-map-item (a class that ran with no item in the map is not reported), theory-row (only the first row of each test counts in the TRX), gate-mutex (the pipeline says the gate mutex is held and takes none) or
     gate-mutex-release (the pipeline does not give the gate mutex back), live-run-key (the reader of the switch reads another key of the file and not `live_run`), worktree-check (a linked worktree is the main checkout),
     build-stop (a build step that fails does not stop the build), prepare-failed (a failed preparation of the tree gives `no-build` again), call-limit (the time limit of a call is ignored), call-limit-evidence (the evidence of a step with no
-    STEP line does not name the limit of the call) or input-stop (real input does not stop the process of a call) or measure-done (a measurement that finds the marker of an earlier one removes it and runs again). -TestPipeline and -TestStart refuse it.
+    STEP line does not name the limit of the call) or input-stop (real input does not stop the process of a call) or measure-done (a measurement that finds the marker of an earlier one removes it and runs again) or summary-call (a probe run does not call `summary` after the report). -TestPipeline and -TestStart refuse it.
 
 .PARAMETER TestStart
     Test only (ticket 6.17): run Invoke-LiveRunStart, the real start, on the spec file of -StartSpecPath: a temp git repository, fake build steps and the fake seams of the idle check. It first asks
@@ -183,7 +187,7 @@ param(
     [switch]$TestPipeline,
     [switch]$TestStart,
     [switch]$ProbeAssessCases,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release', 'live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop', 'prepare-failed', 'call-limit-evidence', 'measure-done')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release', 'live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop', 'prepare-failed', 'call-limit-evidence', 'measure-done', 'summary-call')][string]$BreakRule = '',
     [string]$StartSpecPath = '',
     [string]$IdleFakePath = '',
     [string]$MutexName = '',
@@ -1673,13 +1677,39 @@ function Add-IdleCase {
     Add-LiveRunCase $Name ($problems.Count -eq 0) ($problems -join '; ')
 }
 
+function New-FakeProbeSummary {
+    # Test only (ticket 7.11): the seam -ProbeSummary on a fake answer. -Answer is a process ({ Lines; ExitCode; TimedOut; Stopped; Error }), a script block (param($Arguments), returns a process) or a string (the seam throws it);
+    # the default answer is a healthy one (`done`, 7 nights, no alert, no toast). Each call adds { Arguments; ReportExists; LockExists } to $script:FakeSummaryCalls: whether the one run folder of -ReportRoot had its report.json,
+    # and whether the file of the fake lock, -LockPath, was there at that moment. The list is made new by each call of this function.
+    param([string]$ReportRoot, [string]$LockPath, $Answer = $null)
+    $script:FakeSummaryCalls = New-Object System.Collections.ArrayList
+    $script:FakeSummaryAnswer = $Answer
+    $script:FakeSummaryReportRoot = $ReportRoot
+    $script:FakeSummaryLockPath = $LockPath
+    return {
+        param([string[]]$Arguments)
+        $reportExists = $false
+        $dirs = @(Get-ChildItem -LiteralPath $script:FakeSummaryReportRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -cmatch $script:LiveRunIdPattern })
+        if ($dirs.Count -eq 1) { $reportExists = (Test-Path -LiteralPath (Join-Path $dirs[0].FullName 'report.json') -PathType Leaf) }
+        [void]$script:FakeSummaryCalls.Add([pscustomobject]@{ Arguments = @($Arguments); ReportExists = $reportExists; LockExists = (Test-Path -LiteralPath $script:FakeSummaryLockPath) })
+        $answer = $script:FakeSummaryAnswer
+        if ($answer -is [scriptblock]) { return (& $answer $Arguments) }
+        if ($answer -is [string]) { throw $answer }
+        if ($null -ne $answer) { return $answer }
+        $out = $(if (@($Arguments).Count -gt 0) { [string]@($Arguments)[-1] } else { '' })
+        return (New-FakeProbeProcess -Json ([ordered]@{ result = 'done'; nights = 7; alert = 'none'; toast = 'none'; summaryPath = (Join-Path $out 'summary.json'); unreadable = @() }))
+    }
+}
+
 function Invoke-FakePipeline {
     # Invoke-LiveRunPipeline in this process on the fake seams of -Spec (a hashtable, see New-LiveRunFakeSeams), a fake clock that steps 1 s, a fake invoker that counts its calls and prints
     # -Lines (by file name of the script; default `STEP 1 PASS`), and a fake lock (a file and a log in -Temp). -Drop names the seams that are left out. Returns Code, Lines, Err, Events, Report,
     # ById (item id -> `result reason`), Calls (the file names of the scripts that were started), LockLog, LockExists and RunDir.
     # -OnL5Call (ticket 6.16): a script block, param($Invocation), that runs at the start of each L5 call of the fake seam, before the seam itself (the cases of the gate mutex look at the mutex from a second process there).
+    # Ticket 7.11: a probe run gets the seam of the summary, -ProbeSummary, or by default New-FakeProbeSummary on this run (-SummaryAnswer is its answer); -SummaryOut is the folder `--out`. The result has SummaryCalls
+    # (the calls of that seam, see New-FakeProbeSummary).
     param([string]$Temp, [string]$Name, [object[]]$Items, $Spec = @{}, [hashtable]$Lines = @{}, [scriptblock]$Invoker = $null, [string[]]$Drop = @(), [scriptblock]$Clock = $null, [scriptblock]$OnL5Call = $null,
-        [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$Root = '', [scriptblock]$ProbeRunner = $null, [switch]$AllowLocked)
+        [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$Root = '', [scriptblock]$ProbeRunner = $null, [switch]$AllowLocked, [scriptblock]$ProbeSummary = $null, [string]$SummaryOut = '', $SummaryAnswer = $null)
     $reportRoot = Join-Path $Temp "reports-$Name"
     $lockPath = Join-Path $Temp "$Name-fake.lock"
     $lockLog = Join-Path $Temp "$Name-lock-log.txt"
@@ -1715,6 +1745,11 @@ function Invoke-FakePipeline {
     $probeArguments = @{}
     if ($null -ne $ProbeRunner) { $probeArguments['ProbeRunner'] = $ProbeRunner }
     if ($AllowLocked) { $probeArguments['AllowLocked'] = $true }
+    # Ticket 7.11: the seam of the summary after a probe run. Another trigger gets none unless the call gives one (it must stay unused), and the calls of an earlier run are not this run's.
+    if ($null -ne $ProbeSummary) { $probeArguments['ProbeSummary'] = $ProbeSummary }
+    elseif ($Trigger -ceq 'probe') { $probeArguments['ProbeSummary'] = New-FakeProbeSummary -ReportRoot $reportRoot -LockPath $lockPath -Answer $SummaryAnswer }
+    else { $script:FakeSummaryCalls = New-Object System.Collections.ArrayList }
+    if ($SummaryOut.Length -gt 0) { $probeArguments['SummaryOut'] = $SummaryOut }
     $treeRoot = $(if ($Root.Length -gt 0) { $Root } else { $Temp })
     $script:FakeNow = [datetime]::new(2026, 12, 13, 10, 15, 0, [System.DateTimeKind]::Utc)
     $clock = $Clock
@@ -1740,7 +1775,7 @@ function Invoke-FakePipeline {
     $byId = @{}
     if ($null -ne $report) { foreach ($item in @($report.items)) { $byId[[string]$item.id] = ("$($item.result) $($item.reason)").Trim() } }
     return [pscustomobject]@{
-        Code = $(if ($codes.Count -eq 1) { $codes[0] } else { -1 }); Lines = $outLines; Err = $caught.ToString(); Events = $events; Report = $report; ById = $byId; Calls = @($script:FakeCalls)
+        Code = $(if ($codes.Count -eq 1) { $codes[0] } else { -1 }); Lines = $outLines; Err = $caught.ToString(); Events = $events; Report = $report; ById = $byId; Calls = @($script:FakeCalls); SummaryCalls = @($script:FakeSummaryCalls)
         LockLog = $(if (Test-Path -LiteralPath $lockLog) { @(Get-Content -LiteralPath $lockLog) } else { @() }); LockExists = (Test-Path -LiteralPath $lockPath); RunDir = $runDir
     }
 }
@@ -3321,7 +3356,8 @@ exit 0
     # -ProbeAssessResult (`pass` or `drift`): the three tools of the drift probe as fake `node` scripts in the repository, so the tree of a run has them (the real seam of the probe runs them).
     if ($ProbeAssessResult.Length -gt 0) {
         $dumpJson = (Join-Path $Folder 'dump').Replace('\', '\\')
-        $files['tools/drift-probe-summary.mjs'] = "console.log(JSON.stringify({ result: 'done', ranTonight: false, runId: null }));`n"
+        # Ticket 7.11: `summary` writes its arguments to <out>\argv.json (so a case can read what the run gave it) and answers like the real tool; `tonight` answers as before.
+        $files['tools/drift-probe-summary.mjs'] = "import { mkdirSync, writeFileSync } from 'node:fs';`nconst a = process.argv.slice(2);`nif (a[0] === 'summary') {`n  const out = a[a.indexOf('--out') + 1];`n  mkdirSync(out, { recursive: true });`n  writeFileSync(out + '/argv.json', JSON.stringify(a));`n  console.log(JSON.stringify({ result: 'done', nights: 4, alert: 'none', toast: 'none', summaryPath: out + '/summary.json', unreadable: [] }));`n} else {`n  console.log(JSON.stringify({ result: 'done', ranTonight: false, runId: null }));`n}`n"
         $files['tools/drift-probe-capture.mjs'] = "console.log(JSON.stringify({ result: 'captured', reason: null, detail: null, browseCaptured: true, dumpDir: '$dumpJson' }));`n"
         $files['tools/drift-probe-assess.mjs'] = "console.log(JSON.stringify({ result: '$ProbeAssessResult', reason: null, detail: null, findings: [{ kind: 'l3-red', file: 'browse.html' }], executed: {} }));`n"
     }
@@ -4315,9 +4351,10 @@ function New-ProbeCaptureAnswer {
 
 function Invoke-ProbeRun {
     # Test only: Invoke-FakePipeline with -Trigger probe and the fake seam of the tools. Returns Run (the result of Invoke-FakePipeline) and Calls (the calls of the seam, `<tool> <arguments>`).
-    param([string]$Temp, [string]$Name, [hashtable]$Answers, [hashtable]$Spec = @{}, [switch]$AllowLocked, [object[]]$Items = @(), [string]$Trigger = 'probe', [string]$Scope = '', [scriptblock]$Runner = $null, [scriptblock]$Clock = $null)
+    param([string]$Temp, [string]$Name, [hashtable]$Answers, [hashtable]$Spec = @{}, [switch]$AllowLocked, [object[]]$Items = @(), [string]$Trigger = 'probe', [string]$Scope = '', [scriptblock]$Runner = $null, [scriptblock]$Clock = $null,
+        $SummaryAnswer = $null, [string]$SummaryOut = '', [scriptblock]$ProbeSummary = $null)
     $seam = $(if ($null -ne $Runner) { $Runner } else { New-FakeProbeRunner -Answers $Answers })
-    $run = Invoke-FakePipeline -Temp $Temp -Name $Name -Items $Items -Spec $Spec -Trigger $Trigger -Scope $Scope -ProbeRunner $seam -AllowLocked:$AllowLocked -Clock $Clock
+    $run = Invoke-FakePipeline -Temp $Temp -Name $Name -Items $Items -Spec $Spec -Trigger $Trigger -Scope $Scope -ProbeRunner $seam -AllowLocked:$AllowLocked -Clock $Clock -SummaryAnswer $SummaryAnswer -SummaryOut $SummaryOut -ProbeSummary $ProbeSummary
     return [pscustomobject]@{ Run = $run; Calls = @($script:FakeProbeCalls | ForEach-Object { [string]$_ }) }
 }
 
@@ -4772,6 +4809,19 @@ function Invoke-ProbeCases {
             $run = Invoke-StartRun -Fixture $fixture -Seams (New-StartSeams -Fixture $fixture) -Trigger 'probe' -Scope ''
             $evidence = $(if ($null -ne $run.Report -and @($run.Report.items).Count -eq 1) { [string]$run.Report.items[0].evidence } else { '' })
             if ($run.Code -ne $case.Code -or $run.ById['drift-probe'] -cne $case.Result -or -not $evidence.StartsWith($case.Evidence, [StringComparison]::Ordinal)) { $p.Add("$($case.Name): exit $($run.Code), result [$($run.ById['drift-probe'])], evidence [$evidence], err [$($run.Err)]") }
+            # Ticket 7.11: the real runner of the summary ran the fake `summary` tool of the commit once, with the arguments of the run, and the event says `done`; the verdict above is the same as without it.
+            $summaryEvents = @($run.Events | Where-Object { $_.event -ceq 'summary' })
+            if ($summaryEvents.Count -ne 1 -or $summaryEvents[0].result -cne 'done' -or $summaryEvents[0].nights -ne 4) { $p.Add("$($case.Name): the summary events: $($summaryEvents.Count) [$(@($summaryEvents | ForEach-Object { "$($_.result) $($_.error)" }) -join ' | ')]") }
+            $argvPath = Join-Path (Join-Path $fixture.Base 'drift-probe') 'argv.json'
+            if (-not (Test-Path -LiteralPath $argvPath -PathType Leaf)) { $p.Add("$($case.Name): the summary tool did not write $argvPath") }
+            else {
+                # Windows PowerShell 5.1 gives the array of the JSON as one object when it is piped: the `foreach` statement walks it.
+                $argv = @()
+                foreach ($argument in (ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($argvPath)))) { $argv += [string]$argument }
+                $expectedArgv = 'summary --config ' + (Join-Path $fixture.Tree 'tools\drift-probe.config.json') + ' --runs ' + $fixture.ReportRoot + ' --out ' + (Join-Path $fixture.Base 'drift-probe')
+                if (($argv -join ' ') -ine $expectedArgv) { $p.Add("$($case.Name): the summary arguments [$($argv -join ' ')], expected [$expectedArgv]") }
+            }
+            if (@($run.Lines | Where-Object { $_ -clike 'SUMMARY done *' }).Count -ne 1) { $p.Add("$($case.Name): no line SUMMARY done") }
         }
         $p.ToArray()
     }
@@ -5345,6 +5395,303 @@ function Invoke-ProbeAssessCases {
     return 0
 }
 
+# --- The summary after a probe run (ticket 7.11, DW-554, AD-21, AD-22, AD-23, R4, R6): cases of Invoke-LiveRunProbeSummary and of the call of `summary` in the pipeline and in the start. The seam of the summary is a fake one,
+# except in two cases: the real tool on a temp tree (it gets MS_DRIFT_PROBE_TOAST_FILE, so no toast is shown) and the real runner with Invoke-LiveRunProcess replaced (no process starts). No case writes to
+# %LOCALAPPDATA%\MediaStation or starts Edge or the app. ---
+
+function Get-SummaryCallProblems {
+    # Test only (ticket 7.11): the problems of the one call of the summary seam in a probe run -Run (the result of Invoke-FakePipeline made with -Temp and -Name -RunName): called once (the text of the problem names the run and
+    # the count); at the call report.json was there and the file of the fake lock was not; the arguments are `summary --config <Temp>\tools\drift-probe.config.json --runs <report folder> --out <Temp>\drift-probe`; in run.jsonl the
+    # event `end` and, when the lock was taken (-LockTaken), its `lock` event with `action` release come before the one event `summary` (which says `done`); with no lock taken there is no `lock` event; on stdout the line
+    # `SUMMARY done ` comes before `RESULT `, and the last line is the only one that starts with `LIVE-RUN `.
+    param([string]$Label, $Run, [string]$Temp, [string]$RunName, [bool]$LockTaken)
+    $p = New-Object System.Collections.Generic.List[string]
+    $calls = @($Run.SummaryCalls)
+    if ($calls.Count -ne 1) { $p.Add("${Label}: the summary seam was called $($calls.Count) times, expected 1"); return $p.ToArray() }
+    if (-not $calls[0].ReportExists) { $p.Add("${Label}: report.json was not there when the summary seam was called") }
+    if ($calls[0].LockExists) { $p.Add("${Label}: the lock file was still there when the summary seam was called") }
+    $expected = (@('summary', '--config', (Join-Path $Temp 'tools\drift-probe.config.json'), '--runs', (Join-Path $Temp "reports-$RunName"), '--out', (Join-Path $Temp 'drift-probe')) -join ' ')
+    if ((@($calls[0].Arguments) -join ' ') -ine $expected) { $p.Add("${Label}: the arguments [$(@($calls[0].Arguments) -join ' ')], expected [$expected]") }
+    $events = @($Run.Events)
+    $summaryAt = New-Object System.Collections.Generic.List[int]
+    $endAt = -1
+    $releaseAt = -1
+    $lockEvents = 0
+    for ($i = 0; $i -lt $events.Count; $i++) {
+        $kind = [string]$events[$i].event
+        if ($kind -ceq 'summary') { $summaryAt.Add($i) }
+        elseif ($kind -ceq 'end') { $endAt = $i }
+        elseif ($kind -ceq 'lock') { $lockEvents++; if ([string]$events[$i].action -ceq 'release') { $releaseAt = $i } }
+    }
+    if ($summaryAt.Count -ne 1) { $p.Add("${Label}: $($summaryAt.Count) summary events in run.jsonl, expected 1"); return $p.ToArray() }
+    if ($endAt -lt 0 -or $endAt -gt $summaryAt[0]) { $p.Add("${Label}: the event end is not before the event summary") }
+    if ($LockTaken) {
+        if ($releaseAt -lt 0) { $p.Add("${Label}: no lock event with the action release") }
+        elseif ($releaseAt -gt $summaryAt[0]) { $p.Add("${Label}: the lock was released after the event summary") }
+    }
+    elseif ($lockEvents -ne 0) { $p.Add("${Label}: $lockEvents lock events in a run that stopped before the lock") }
+    $summaryEvent = $events[$summaryAt[0]]
+    if ($summaryEvent.result -cne 'done' -or $summaryEvent.alert -cne 'none' -or $summaryEvent.toast -cne 'none' -or $summaryEvent.nights -ne 7 -or -not [string]::IsNullOrEmpty([string]$summaryEvent.error)) { $p.Add("${Label}: the event summary [$($summaryEvent | ConvertTo-Json -Compress)]") }
+    $lines = @($Run.Lines)
+    $summaryLine = -1
+    $resultLine = -1
+    $liveRunLines = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -clike 'SUMMARY *' -and $summaryLine -lt 0) { $summaryLine = $i }
+        if ($lines[$i] -clike 'RESULT *') { $resultLine = $i }
+        if ($lines[$i] -clike 'LIVE-RUN *') { $liveRunLines++ }
+    }
+    if ($summaryLine -lt 0 -or $lines[$summaryLine] -cnotlike 'SUMMARY done *') { $p.Add("${Label}: no line SUMMARY done before the end [$($lines -join ' | ')]") }
+    elseif ($resultLine -lt 0 -or $summaryLine -gt $resultLine) { $p.Add("${Label}: the line SUMMARY is not before the line RESULT") }
+    if ($liveRunLines -ne 1 -or $lines.Count -eq 0 -or $lines[-1] -cnotlike 'LIVE-RUN *') { $p.Add("${Label}: $liveRunLines lines start with LIVE-RUN, and the last line is [$(if ($lines.Count -gt 0) { $lines[-1] })]") }
+    return $p.ToArray()
+}
+
+function Invoke-ProbeSummaryCases {
+    # The cases of the summary after a probe run (rows R4-S1 ... R6-S7 of the matrix of ticket 7.11). Each has a negative case. No parameter: the group makes its own temp folder, so -BreakRule summary-call can run it in this
+    # process (Invoke-BreakRuleCases); with another rule it does not run.
+    if ($BreakRule -ne '' -and $BreakRule -cne 'summary-call') { return }
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-summary-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    try {
+        # R4-S1, R4-S2, R4-S3: one call after the report and after the release of the lock, for each way a probe run can end. Negative: -BreakRule summary-call leaves the call out (break-rule-summary-call-is-red).
+        Add-IdleCase 'probe-summary-called-once-after-the-lock' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $withLock = @{ lock = @{ real = $true } }
+            $drift = New-FakeProbeProcess -Json ([ordered]@{ result = 'drift'; findings = @([ordered]@{ kind = 'l3-red'; file = 'browse.html' }) }) -ExitCode 1
+            $scenarios = @(
+                @{ Run = 'summary-pass'; Answers = (New-ProbeAnswers); Spec = $withLock; Code = 0; Verdict = 'green'; Result = 'pass'; Reason = ''; Evidence = 'pass: '; Lock = $true }
+                @{ Run = 'summary-drift'; Answers = (New-ProbeAnswers -Assess $drift); Spec = $withLock; Code = 1; Verdict = 'red'; Result = 'fail'; Reason = 'drift'; Evidence = 'drift: '; Lock = $true }
+                @{ Run = 'summary-limit'; Answers = (New-ProbeAnswers -Capture (New-ProbeCaptureAnswer -Result 'could-not-run' -Reason 'limit')); Spec = $withLock; Code = 2; Verdict = 'could-not-run'; Result = 'could-not-run'; Reason = 'limit'; Evidence = 'could-not-run: capture limit'; Lock = $true }
+                @{ Run = 'summary-busy'; Answers = (New-ProbeAnswers); Spec = @{ lock = @{ real = $true }; decisions = @(@{ DisplayRequired = $true }) }; Code = 2; Verdict = 'could-not-run'; Result = 'could-not-run'; Reason = 'busy'; Evidence = 'could-not-run: '; Lock = $false }
+                @{ Run = 'summary-locked'; Answers = (New-ProbeAnswers); Spec = @{ lock = @{ real = $true }; decisions = @(@{ NotificationState = 1 }) }; Code = 2; Verdict = 'could-not-run'; Result = 'could-not-run'; Reason = 'locked'; Evidence = 'could-not-run: '; Lock = $false }
+                @{ Run = 'summary-user-returned'; Answers = (New-ProbeAnswers); Spec = @{ lock = @{ real = $true }; input = @(, @(@{ kind = 'keyboard'; flags = 0 })) }; Code = 2; Verdict = 'could-not-run'; Result = 'could-not-run'; Reason = 'user-returned'; Evidence = 'could-not-run: '; Lock = $true }
+            )
+            foreach ($scenario in $scenarios) {
+                $r = Invoke-ProbeRun -Temp $temp -Name $scenario.Run -Answers $scenario.Answers -Spec $scenario.Spec
+                foreach ($problem in @(Get-ProbeItemProblems -Run $r.Run -Code $scenario.Code -Verdict $scenario.Verdict -Result $scenario.Result -Reason $scenario.Reason -Evidence $scenario.Evidence)) { $p.Add("$($scenario.Run): $problem") }
+                foreach ($problem in @(Get-SummaryCallProblems -Label $scenario.Run -Run $r.Run -Temp $temp -RunName $scenario.Run -LockTaken $scenario.Lock)) { $p.Add($problem) }
+            }
+            $p.ToArray()
+        }
+
+        # R4-S4: no call for another trigger, and none when the start is refused or the switch of the call is wrong. Negative: the probe run of the first case calls it.
+        Add-IdleCase 'probe-summary-not-called-for-other-triggers' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $items = @((New-FakeItem 'check-fake-a#1' -Run 'tools/check-fake-a.ps1'))
+            foreach ($case in @(@{ Trigger = 'epic'; Scope = 'epic-fake' }, @{ Trigger = 'backlog'; Scope = 'backlog' }, @{ Trigger = 'measure'; Scope = '' })) {
+                $runName = "summary-other-$($case.Trigger)"
+                $seam = New-FakeProbeSummary -ReportRoot (Join-Path $temp "reports-$runName") -LockPath (Join-Path $temp "$runName-fake.lock")
+                $isMeasure = ($case.Trigger -ceq 'measure')
+                $runner = $(if ($isMeasure) { New-FakeProbeRunner -Answers @{ capture = (New-MeasureCaptureAnswer) } } else { $null })
+                $r = Invoke-FakePipeline -Temp $temp -Name $runName -Items $(if ($isMeasure) { @() } else { $items }) -Trigger $case.Trigger -Scope $case.Scope -ProbeRunner $runner -ProbeSummary $seam
+                if ($r.Code -ne 0 -or $null -eq $r.Report) { $p.Add("$($case.Trigger): exit $($r.Code) [$($r.Err)]") }
+                if (@($script:FakeSummaryCalls).Count -ne 0) { $p.Add("$($case.Trigger): the summary seam was called $(@($script:FakeSummaryCalls).Count) times, expected 0") }
+                if (@($r.Events | Where-Object { $_.event -ceq 'summary' }).Count -ne 0) { $p.Add("$($case.Trigger): an event summary is in run.jsonl") }
+                if (@($r.Lines | Where-Object { $_ -clike 'SUMMARY *' }).Count -ne 0) { $p.Add("$($case.Trigger): a line SUMMARY was printed") }
+            }
+            # A start with live_run false is refused: nothing starts, the seam of the summary is not called.
+            $off = New-StartFixture -Temp $temp -Name 'summary-off' -Toml "[workflow]`nroute = 1`n" -NoGit
+            $seams = New-StartSeams -Fixture $off
+            $seams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+            $seams['ProbeSummary'] = New-FakeProbeSummary -ReportRoot $off.ReportRoot -LockPath $off.LockPath
+            $refused = Invoke-StartRun -Fixture $off -Seams $seams -Trigger 'probe' -Scope ''
+            foreach ($problem in @(Get-RefusalProblems -Lines $refused.Lines -Code $refused.Code -Reason 'live-run-off')) { $p.Add("live_run false: $problem") }
+            foreach ($problem in @(Get-StartNothingProblems -Fixture $off -Run $refused)) { $p.Add("live_run false: $problem") }
+            if (@($script:FakeSummaryCalls).Count -ne 0 -or @($refused.Lines | Where-Object { $_ -clike 'SUMMARY *' }).Count -ne 0) { $p.Add('live_run false: the summary was called') }
+            # `-AllowLocked` with a probe is an error of the call (exit 2, nothing starts).
+            $allow = New-StartFixture -Temp $temp -Name 'summary-allow-locked' -NoGit
+            $seams2 = New-StartSeams -Fixture $allow
+            $seams2['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+            $seams2['ProbeSummary'] = New-FakeProbeSummary -ReportRoot $allow.ReportRoot -LockPath $allow.LockPath
+            $wrong = Invoke-StartRun -Fixture $allow -Seams $seams2 -Trigger 'probe' -Scope '' -AllowLocked
+            if ($wrong.Code -ne 2 -or $wrong.Err -cnotlike '*-AllowLocked is only for -Trigger measure*') { $p.Add("probe with -AllowLocked: exit $($wrong.Code), err [$($wrong.Err)]") }
+            if (@($script:FakeSummaryCalls).Count -ne 0 -or @($wrong.Lines | Where-Object { $_ -clike 'SUMMARY *' }).Count -ne 0) { $p.Add('probe with -AllowLocked: the summary was called') }
+            foreach ($problem in @(Get-StartNothingProblems -Fixture $allow -Run $wrong)) { $p.Add("probe with -AllowLocked: $problem") }
+            $p.ToArray()
+        }
+
+        # R6-S5: an error of `summary` (exit 1 with JSON, no JSON, the limit, an exception, a refusal) gives the event and the line, never another verdict or exit code. Negative: a healthy answer gives `done`.
+        Add-IdleCase 'probe-summary-error-keeps-verdict-and-last-line' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $failures = [ordered]@{
+                'json-error' = @{ Answer = (New-FakeProbeProcess -Json ([ordered]@{ result = 'error'; reason = 'bad-config'; detail = 'the config cannot be read' }) -ExitCode 1); Text = "summary said 'error' bad-config" }
+                'no-json' = @{ Answer = (New-FakeProbeProcess -Lines @('crash') -ExitCode 1); Text = 'summary gave no JSON result' }
+                'timed-out' = @{ Answer = (New-FakeProbeProcess -Lines @('live-run: the call passed its limit') -ExitCode -1 -TimedOut $true); Text = 'the summary call passed its time limit of 1 min' }
+                'throws' = @{ Answer = 'the seam broke'; Text = 'the summary seam threw: the seam broke' }
+                'refused' = @{ Answer = (New-FakeProbeProcess -Json ([ordered]@{ result = 'refused'; reason = 'no-window' }) -ExitCode 2); Text = 'summary refused (no-window)' }
+            }
+            foreach ($key in $failures.Keys) {
+                $failure = $failures[$key]
+                $r = Invoke-ProbeRun -Temp $temp -Name "summary-error-$key" -Answers (New-ProbeAnswers) -SummaryAnswer $failure.Answer
+                foreach ($problem in @(Get-ProbeItemProblems -Run $r.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ')) { $p.Add("${key}: $problem") }
+                if (@($r.Run.SummaryCalls).Count -ne 1) { $p.Add("${key}: the summary seam was called $(@($r.Run.SummaryCalls).Count) times") }
+                $summaryEvents = @($r.Run.Events | Where-Object { $_.event -ceq 'summary' })
+                if ($summaryEvents.Count -ne 1 -or $summaryEvents[0].result -cne 'error' -or [string]::IsNullOrEmpty([string]$summaryEvents[0].error) -or ([string]$summaryEvents[0].error).IndexOf($failure.Text, [StringComparison]::Ordinal) -lt 0) {
+                    $p.Add("${key}: the summary events: $($summaryEvents.Count) [$(@($summaryEvents | ForEach-Object { "$($_.result) $($_.error)" }) -join ' | ')], expected an error with [$($failure.Text)]")
+                }
+                $summaryLines = @($r.Run.Lines | Where-Object { $_ -clike 'SUMMARY *' })
+                if ($summaryLines.Count -ne 1 -or $summaryLines[0] -cnotlike 'SUMMARY error *' -or $summaryLines[0].IndexOf($failure.Text, [StringComparison]::Ordinal) -lt 0) { $p.Add("${key}: the SUMMARY lines [$($summaryLines -join ' | ')]") }
+                if ($r.Run.Report.verdict -cne 'green') { $p.Add("${key}: the verdict of the report is $($r.Run.Report.verdict)") }
+            }
+            # A drift with an error of `summary` stays red with exit 1.
+            $drift = New-FakeProbeProcess -Json ([ordered]@{ result = 'drift'; findings = @([ordered]@{ kind = 'l3-red'; file = 'browse.html' }) }) -ExitCode 1
+            $red = Invoke-ProbeRun -Temp $temp -Name 'summary-error-drift' -Answers (New-ProbeAnswers -Assess $drift) -SummaryAnswer 'the seam broke'
+            foreach ($problem in @(Get-ProbeItemProblems -Run $red.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'drift' -Evidence 'drift: ')) { $p.Add("drift: $problem") }
+            # The text of the event and of the line has no name of the Windows account (DW-547).
+            if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+                $account = Invoke-ProbeRun -Temp $temp -Name 'summary-error-account' -Answers (New-ProbeAnswers) -SummaryAnswer "failed at $env:LOCALAPPDATA\MediaStation\x"
+                $shown = (@($account.Run.Events | Where-Object { $_.event -ceq 'summary' } | ForEach-Object { [string]$_.error }) + @($account.Run.Lines | Where-Object { $_ -clike 'SUMMARY *' })) -join ' | '
+                if ($shown.IndexOf($env:LOCALAPPDATA, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or -not $shown.Contains('%LOCALAPPDATA%\MediaStation\x')) { $p.Add("the event or the line has the folder of the account [$shown]") }
+            }
+            # Negative: a healthy answer is `done` and the line says so.
+            $healthy = Invoke-ProbeRun -Temp $temp -Name 'summary-error-healthy' -Answers (New-ProbeAnswers)
+            $doneEvents = @($healthy.Run.Events | Where-Object { $_.event -ceq 'summary' })
+            if ($doneEvents.Count -ne 1 -or $doneEvents[0].result -cne 'done' -or @($healthy.Run.Lines | Where-Object { $_ -clike 'SUMMARY done alert=none toast=none nights=7' }).Count -ne 1) { $p.Add('a healthy summary is not done') }
+            $p.ToArray()
+        }
+
+        # R6-S6: the real `drift-probe-summary.mjs` (a copy in a temp tree) on a folder of runs with a `drift` report of the last night and nights with no report: the night with no report is `missed`, last-alert.txt names
+        # the drift and the run, and the alert goes to the file of MS_DRIFT_PROBE_TOAST_FILE (toast `file`), never to a real toast. The window of the config is [now - 2 h, now - 1 h]: a change of the clock inside that hour could
+        # move the night, and this case does not try to cover it. Negative: the second call has the same alert (`same`, toast `none`) and adds no line to the file.
+        Add-IdleCase 'probe-summary-real-tool-writes-missed-and-alert' {
+            $p = New-Object System.Collections.Generic.List[string]
+            if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real summary tool cannot be tried') }
+            $culture = [System.Globalization.CultureInfo]::InvariantCulture
+            $savedToast = [Environment]::GetEnvironmentVariable('MS_DRIFT_PROBE_TOAST_FILE')
+            if ([string]::IsNullOrWhiteSpace($savedToast)) { $p.Add('the self-test did not set MS_DRIFT_PROBE_TOAST_FILE: a real summary could show a toast') }
+            $tree = Join-Path $temp 's6-tree'
+            $tools = Join-Path $tree 'tools'
+            [void](New-Item -ItemType Directory -Path $tools -Force)
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'drift-probe-summary.mjs') -Destination (Join-Path $tools 'drift-probe-summary.mjs')
+            $now = Get-Date
+            [System.IO.File]::WriteAllText((Join-Path $tools 'drift-probe.config.json'), ('{ "windowStart": "' + $now.AddHours(-2).ToString('HH:mm', $culture) + '", "windowEnd": "' + $now.AddHours(-1).ToString('HH:mm', $culture) + '", "nights": 3 }'))
+            $runs = Join-Path $temp 's6-runs'
+            $started = $now.AddMinutes(-90).ToUniversalTime()
+            $runId = $started.ToString("yyyyMMdd'T'HHmmss'Z'", $culture) + '-a1b2c3'
+            [void](New-Item -ItemType Directory -Path (Join-Path $runs $runId) -Force)
+            [System.IO.File]::WriteAllText((Join-Path (Join-Path $runs $runId) 'report.json'), ('{ "schemaVersion": 1, "runId": "' + $runId + '", "trigger": "probe", "scope": null, "startedAt": "' + $started.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", $culture) + '", "verdict": "red", "items": [ { "id": "drift-probe", "mapStatus": "probe", "result": "fail", "reason": "drift", "evidence": "drift: l3-red browse.html" } ] }'))
+            $out = Join-Path $temp 's6-out'
+            $toastFile = Join-Path $temp 's6-toast.jsonl'
+            $toastLines = { if (Test-Path -LiteralPath $toastFile) { @([System.IO.File]::ReadAllLines($toastFile) | Where-Object { $_.Length -gt 0 }) } else { @() } }
+            try {
+                [Environment]::SetEnvironmentVariable('MS_DRIFT_PROBE_TOAST_FILE', $toastFile)
+                $runner = New-LiveRunProbeSummaryRunner -Tree $tree
+                $first = Invoke-LiveRunProbeSummary -Run $runner -Tree $tree -ReportRoot $runs -OutDir $out
+                if ($first.Result -cne 'done' -or $first.Alert -cne 'new' -or $first.Toast -cne 'file' -or $first.Nights -ne 3 -or $first.Line -cne 'SUMMARY done alert=new toast=file nights=3') { $p.Add("first call: [$($first.Result)] alert [$($first.Alert)] toast [$($first.Toast)] nights [$($first.Nights)] line [$($first.Line)] error [$($first.Error)]") }
+                $summaryPath = Join-Path $out 'summary.json'
+                if (-not (Test-Path -LiteralPath $summaryPath -PathType Leaf)) { $p.Add('summary.json was not written') }
+                else {
+                    $summary = [System.IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json
+                    $nights = @($summary.nights)
+                    if ($nights.Count -ne 3) { $p.Add("$($nights.Count) nights in summary.json, expected 3") }
+                    else {
+                        if ($nights[2].outcome -cne 'drift' -or $nights[2].runId -cne $runId) { $p.Add("the last night [$($nights[2].outcome)] run [$($nights[2].runId)]") }
+                        foreach ($index in @(0, 1)) { if ($nights[$index].outcome -cne 'missed' -or $null -ne $nights[$index].runId) { $p.Add("night $index is [$($nights[$index].outcome)], expected missed") } }
+                    }
+                }
+                $alertPath = Join-Path $out 'last-alert.txt'
+                if (-not (Test-Path -LiteralPath $alertPath -PathType Leaf) -or -not ([System.IO.File]::ReadAllText($alertPath)).Contains("drift in run $runId")) { $p.Add('last-alert.txt does not name the drift and the run') }
+                $written = @(& $toastLines)
+                if ($written.Count -ne 1) { $p.Add("the toast file has $($written.Count) lines, expected 1") }
+                else {
+                    $alert = $written[0] | ConvertFrom-Json
+                    if ($alert.outcome -cne 'drift' -or $alert.runId -cne $runId) { $p.Add("the toast file says [$($alert.outcome)] [$($alert.runId)]") }
+                }
+                # Negative: the same alert again.
+                $second = Invoke-LiveRunProbeSummary -Run $runner -Tree $tree -ReportRoot $runs -OutDir $out
+                if ($second.Result -cne 'done' -or $second.Alert -cne 'same' -or $second.Toast -cne 'none') { $p.Add("second call: [$($second.Result)] alert [$($second.Alert)] toast [$($second.Toast)] error [$($second.Error)]") }
+                if (@(& $toastLines).Count -ne 1) { $p.Add('the second call added a line to the toast file') }
+            }
+            finally { [Environment]::SetEnvironmentVariable('MS_DRIFT_PROBE_TOAST_FILE', $savedToast) }
+            $p.ToArray()
+        }
+
+        # R4-S8: the real runner starts `node <tree>\tools\drift-probe-summary.mjs` in the tree, with the limit of 1 minute and no stop at input (Invoke-LiveRunProcess is replaced in this scope, so no process starts); a tree with
+        # no tool starts nothing and gives an error in the event. Negative: the missing tool.
+        Add-IdleCase 'probe-summary-real-runner-wiring' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $node) { return @('node is not installed: the real runner cannot be tried') }
+            # The pipeline with the real runner on a tree that has no tool: no process, an error event, the verdict as it was.
+            $bare = Join-Path $temp 'wiring-bare'
+            [void](New-Item -ItemType Directory -Path $bare -Force)
+            $r = Invoke-ProbeRun -Temp $temp -Name 'summary-no-tool' -Answers (New-ProbeAnswers) -ProbeSummary (New-LiveRunProbeSummaryRunner -Tree $bare)
+            foreach ($problem in @(Get-ProbeItemProblems -Run $r.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ')) { $p.Add("no tool: $problem") }
+            $noTool = @($r.Run.Events | Where-Object { $_.event -ceq 'summary' })
+            if ($noTool.Count -ne 1 -or $noTool[0].result -cne 'error' -or -not ([string]$noTool[0].error).Contains('the summary tool is not in the tree of the run')) { $p.Add("no tool: the summary events [$(@($noTool | ForEach-Object { "$($_.result) $($_.error)" }) -join ' | ')]") }
+            function Invoke-LiveRunProcess {
+                param([string]$Path, [string[]]$Arguments = @(), [string]$WorkingDirectory = '', [double]$TimeoutMinutes = 30, [scriptblock]$StopWhen = $null)
+                $script:SummaryWiring = [pscustomobject]@{ Path = $Path; Arguments = @($Arguments); WorkingDirectory = $WorkingDirectory; TimeoutMinutes = $TimeoutMinutes; StopWhen = $StopWhen }
+                return [pscustomobject]@{ Lines = @('{"result":"done","nights":2,"alert":"none","toast":"none"}'); ExitCode = 0; TimedOut = $false; Stopped = $false; Error = '' }
+            }
+            $tree = Join-Path $temp 'wiring-tree'
+            [void](New-Item -ItemType Directory -Path (Join-Path $tree 'tools') -Force)
+            [System.IO.File]::WriteAllText((Join-Path (Join-Path $tree 'tools') 'drift-probe-summary.mjs'), "// fake`n")
+            $script:SummaryWiring = $null
+            $answer = & (New-LiveRunProbeSummaryRunner -Tree $tree) @('summary', '--x', 'y')
+            $seen = $script:SummaryWiring
+            if ($null -eq $seen) { $p.Add('the runner did not call Invoke-LiveRunProcess'); return $p.ToArray() }
+            if ($seen.Path -cne [string]$node.Source) { $p.Add("path [$($seen.Path)]") }
+            if ((@($seen.Arguments) -join ' ') -cne ((Join-Path (Join-Path $tree 'tools') 'drift-probe-summary.mjs') + ' summary --x y')) { $p.Add("arguments [$(@($seen.Arguments) -join ' ')]") }
+            if ($seen.WorkingDirectory -cne $tree -or $seen.TimeoutMinutes -ne 1) { $p.Add("folder [$($seen.WorkingDirectory)] limit [$($seen.TimeoutMinutes)]") }
+            if ($null -ne $seen.StopWhen) { $p.Add('the call of the summary has a stop at input') }
+            if ($answer.ExitCode -ne 0) { $p.Add("the answer of the runner has the exit code $($answer.ExitCode)") }
+            # Negative: a tree with no tool starts no process and says why.
+            $script:SummaryWiring = $null
+            $missing = & (New-LiveRunProbeSummaryRunner -Tree $bare) @('summary')
+            if ($null -ne $script:SummaryWiring) { $p.Add('Invoke-LiveRunProcess was called for a tree with no tool') }
+            if ($missing.ExitCode -ne -1 -or @($missing.Lines).Count -ne 1 -or ([string]@($missing.Lines)[0]) -cnotlike 'live-run: the summary tool is not in the tree of the run: *') { $p.Add("no tool: exit $($missing.ExitCode) lines [$(@($missing.Lines) -join ' | ')]") }
+            $p.ToArray()
+        }
+
+        # The folder `--out`: `drift-probe` beside the folder of the runs (`%LOCALAPPDATA%\MediaStation\drift-probe` for the real one), and the start passes the arguments of the run. Negative: -SummaryOut of the call wins.
+        Add-IdleCase 'probe-summary-out-defaults-next-to-the-runs' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $realOut = Get-LiveRunSummaryOut -ReportRoot (Get-LiveRunRealPaths -LocalAppData 'C:\L').ReportRoot
+            if ($realOut -cne 'C:\L\MediaStation\drift-probe') { $p.Add("the default out of a real run is [$realOut]") }
+            $fixture = New-StartFixture -Temp $temp -Name 'summary-out'
+            $seams = New-StartSeams -Fixture $fixture
+            $seams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+            $seams['ProbeSummary'] = New-FakeProbeSummary -ReportRoot $fixture.ReportRoot -LockPath $fixture.LockPath
+            $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Trigger 'probe' -Scope ''
+            $calls = @($script:FakeSummaryCalls)
+            if ($run.Code -ne 0 -or $calls.Count -ne 1) { $p.Add("start: exit $($run.Code), $($calls.Count) calls [$($run.Err)]") }
+            else {
+                $expected = 'summary --config ' + (Join-Path $fixture.Tree 'tools\drift-probe.config.json') + ' --runs ' + $fixture.ReportRoot + ' --out ' + (Join-Path $fixture.Base 'drift-probe')
+                if ((@($calls[0].Arguments) -join ' ') -ine $expected) { $p.Add("start: the arguments [$(@($calls[0].Arguments) -join ' ')], expected [$expected]") }
+                if (-not $calls[0].ReportExists -or $calls[0].LockExists) { $p.Add('start: the report was not there or the lock was still there at the call') }
+            }
+            $custom = Join-Path $temp 'custom-out'
+            $given = Invoke-ProbeRun -Temp $temp -Name 'summary-custom-out' -Answers (New-ProbeAnswers) -SummaryOut $custom
+            $givenCalls = @($given.Run.SummaryCalls)
+            if ($givenCalls.Count -ne 1 -or [string]@($givenCalls[0].Arguments)[-1] -cne $custom) { $p.Add("-SummaryOut of the call did not win [$(if ($givenCalls.Count -gt 0) { @($givenCalls[0].Arguments) -join ' ' })]") }
+            $p.ToArray()
+        }
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-WithToastFileGuard {
+    # Ticket 7.11: runs -Body with MS_DRIFT_PROBE_TOAST_FILE set to a file in the temp folder when the variable is empty, and puts it back (and removes the file) afterwards. A real `summary` that the self-test starts
+    # then writes its alert to that file and shows no toast (the seam of tools/drift-probe-summary.mjs). Returns what the body returns.
+    param([scriptblock]$Body)
+    $variable = 'MS_DRIFT_PROBE_TOAST_FILE'
+    $saved = [Environment]::GetEnvironmentVariable($variable)
+    $file = ''
+    if ([string]::IsNullOrWhiteSpace($saved)) {
+        $file = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-toast-' + [Guid]::NewGuid().ToString('N') + '.jsonl')
+        Set-Item -LiteralPath "Env:\$variable" -Value $file
+    }
+    try { return (@(& $Body) | Select-Object -Last 1) }
+    finally {
+        if ($file.Length -gt 0) {
+            if ($null -eq $saved) { Remove-Item -LiteralPath "Env:\$variable" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:\$variable" -Value $saved }
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Invoke-BreakRuleCases {
     # The negative case of each rule (backlog-45): the rule is turned wrong in this process and only the group of cases of that rule runs, in capture mode (Add-LiveRunCase keeps the cases); the case of the rule
     # ($expected) must be among them and must have failed. $script:LiveRunBrokenRule (the rule of the files of tools/live-run) and $script:BreakRule (the parameter, read by the groups) are put back afterwards. Only
@@ -5358,7 +5705,7 @@ function Invoke-BreakRuleCases {
         'gate-mutex' = 'gate-mutex-held-during-l5-call'; 'gate-mutex-release' = 'gate-mutex-released-after-exception'
         'live-run-key' = 'start-live-checks-does-not-switch-on'; 'worktree-check' = 'start-refuses-linked-worktree'; 'build-stop' = 'start-build-step-fails-stops'; 'call-limit' = 'process-runner-call-limit'; 'input-stop' = 'process-runner-input-stop'
         'prepare-failed' = 'start-build-step-fails-stops'; 'call-limit-evidence' = 'no-step-line-names-the-call-limit'
-        'measure-done' = 'measure-second-run-is-busy-and-keeps-the-marker' }
+        'measure-done' = 'measure-second-run-is-busy-and-keeps-the-marker'; 'summary-call' = 'probe-summary-called-once-after-the-lock' }
     # The group of cases that holds the case of each rule (the order of Invoke-LiveRunSelfTest).
     $groupOf = @{ 'no-reason' = 'Invoke-RuleCases'; 'worst-of-list' = 'Invoke-RuleCases'; 'not-selected' = 'Invoke-RuleCases'; 'excluded' = 'Invoke-RuleCases'; 'verdict' = 'Invoke-RuleCases'; 'verdict-excluded' = 'Invoke-RuleCases'
         'retention' = 'Invoke-RuleCases'; 'report' = 'Invoke-RuleCases'; 'call-limit-evidence' = 'Invoke-RuleCases'
@@ -5367,7 +5714,7 @@ function Invoke-BreakRuleCases {
         'no-test' = 'Invoke-L5Cases'; 'no-map-item' = 'Invoke-L5Cases'; 'theory-row' = 'Invoke-L5Cases'
         'gate-mutex' = 'Invoke-GateMutexCases'
         'live-run-key' = 'Invoke-StartCases'; 'worktree-check' = 'Invoke-StartCases'; 'build-stop' = 'Invoke-StartCases'; 'prepare-failed' = 'Invoke-StartCases'; 'call-limit' = 'Invoke-StartCases'; 'input-stop' = 'Invoke-StartCases'
-        'measure-done' = 'Invoke-MeasureCases' }
+        'measure-done' = 'Invoke-MeasureCases'; 'summary-call' = 'Invoke-ProbeSummaryCases' }
     foreach ($rule in $expected.Keys) {
         if ($rule -ceq 'gate-mutex-release') {
             $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
@@ -5412,6 +5759,8 @@ function Invoke-LiveRunSelfTest {
     Invoke-StartCases
     # The cases of the measurement need no temp folder of this function (they make their own), so the rule `measure-done` of `-SelfTest -BreakRule measure-done` reaches them.
     Invoke-MeasureCases
+    # Ticket 7.11: the cases of the summary after a probe run make their own temp folder, so the rule `summary-call` of `-SelfTest -BreakRule summary-call` reaches them.
+    Invoke-ProbeSummaryCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
@@ -5430,9 +5779,9 @@ function Invoke-LiveRunSelfTest {
     return 0
 }
 
-if ($SelfTest) { exit (Invoke-LiveRunSelfTest) }
+if ($SelfTest) { exit (Invoke-WithToastFileGuard { Invoke-LiveRunSelfTest }) }
 # Ticket 7.7 (R6-P14): the real assessment of the drift probe on the fixtures of the repository, in-process with fake tonight and capture. It is a test switch: it never reaches the real run below.
-if ($ProbeAssessCases) { exit (Invoke-ProbeAssessCases) }
+if ($ProbeAssessCases) { exit (Invoke-WithToastFileGuard { Invoke-ProbeAssessCases }) }
 if ($TestPipeline) {
     # Test only (ticket 6.8): the whole pipeline on the map, the config, the root and the report folder that the call gives. The guard comes first: this call starts the checks of the map.
     # Each stop before the pipeline (a refusal, a bad map, an error of this block) writes a `live-run: ...` message to the error stream, the last line `LIVE-RUN could-not-run none`

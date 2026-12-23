@@ -13,16 +13,19 @@ import { fileURLToPath } from 'node:url';
 import {
   CONFIG_PATH,
   NETWORK_PATTERNS,
+  TOAST_FILE_ENV,
   TOAST_SCRIPT,
   WindowError,
   alertText,
   alreadyRanTonight,
+  fileSink,
   findNetworkCalls,
   main,
   nightAt,
   parseWindow,
   probeOutcome,
   readProbeReports,
+  sinkFromEnv,
   summarize,
   toastSink,
   tonightReport,
@@ -326,6 +329,82 @@ test('R6-A4: the default sink: the text goes in the environment, not in the comm
   const before = calls.length;
   assert.equal(toastSink(alert, { platform: 'linux', spawn: fake(0) }), 'no-desktop');
   assert.equal(calls.length, before);
+});
+
+// ---- The toast seam of a test (ticket 7.11) ------------------------------------------------------------------------------------------
+const driftNow = at(22, 5);
+const driftReports = () => [report(at(22, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' })];
+
+test('R6-A5: with MS_DRIFT_PROBE_TOAST_FILE the alert goes to the file, toast is file and the toast sink does not run', () => {
+  const reports = driftReports();
+  const probe = reports[0];
+  sandbox(({ argv, dir, out }) => {
+    const toastFile = join(dir, 'toast.jsonl');
+    // `main` with the variable and no `sink`: the file sink is the default, so `toastSink` (a real powershell.exe) never starts.
+    const run = main({ argv: argv('summary'), env: { [TOAST_FILE_ENV]: toastFile }, now: driftNow });
+    assert.equal(run.code, 0);
+    assert.deepEqual([run.output.alert, run.output.toast], ['new', 'file']);
+    const lines = readFileSync(toastFile, 'utf8').split('\n').filter(Boolean);
+    assert.equal(lines.length, 1);
+    const alert = JSON.parse(lines[0]);
+    assert.deepEqual([alert.outcome, alert.runId, alert.date], ['drift', probe.runId, '2026-12-22']);
+    assert.match(readFileSync(join(out, 'last-alert.txt'), 'utf8'), /drift in run/);
+    // The same alert a second time: no new line (alert same, toast none).
+    const second = main({ argv: argv('summary'), env: { [TOAST_FILE_ENV]: toastFile }, now: at(22, 6) });
+    assert.deepEqual([second.output.alert, second.output.toast], ['same', 'none']);
+    assert.equal(readFileSync(toastFile, 'utf8').split('\n').filter(Boolean).length, 1);
+    // `fileSink` as a function: one JSON line each call, the value `file`, and no process (the file is the only effect).
+    const direct = join(dir, 'direct.jsonl');
+    assert.equal(fileSink(direct)({ outcome: 'error', runId: 'r1', date: '2026-12-22', text: 't' }), 'file');
+    assert.equal(fileSink(direct)({ outcome: 'error', runId: 'r2', date: '2026-12-22', text: 't' }), 'file');
+    assert.deepEqual(readFileSync(direct, 'utf8').trim().split('\n').map((line) => JSON.parse(line).runId), ['r1', 'r2']);
+    // The text of the file sink has no network call (C1): the text of the tool is checked again in C1-N1.
+    assert.deepEqual(findNetworkCalls(readFileSync(direct, 'utf8')), []);
+  }, { reports });
+});
+
+test('R6-A5: the CLI as a process with MS_DRIFT_PROBE_TOAST_FILE writes the alert to the file and prints toast file', () => {
+  sandbox(({ config, runs, dir, out }) => {
+    const toastFile = join(dir, 'toast.jsonl');
+    // The window of the config holds the night of the report; the instant is the real time of the process, so the report is built
+    // for the night that has just ended: its start is 90 minutes ago and the window covers the last two hours.
+    const now = new Date();
+    const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const start = new Date(now.getTime() - 2 * 3_600_000);
+    const end = new Date(now.getTime() - 3_600_000);
+    // A change of the clock inside this one hour could move the night: the plan records it as the known limit of this case.
+    writeFileSync(config, JSON.stringify({ windowStart: hhmm(start), windowEnd: hhmm(end), nights: 3 }));
+    const probe = report(new Date(now.getTime() - 90 * 60_000), { result: 'fail', reason: 'drift', verdict: 'red' });
+    writeRuns(runs, [probe]);
+    const run = spawnSync(process.execPath, [TOOL, 'summary', '--config', config, '--runs', runs, '--out', out], {
+      encoding: 'utf8',
+      env: { ...process.env, [TOAST_FILE_ENV]: toastFile },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const output = JSON.parse(run.stdout.trim().split('\n').at(-1));
+    assert.deepEqual([output.result, output.alert, output.toast], ['done', 'new', 'file']);
+    assert.equal(JSON.parse(readFileSync(toastFile, 'utf8').trim()).runId, probe.runId);
+  });
+});
+
+test('R6-A5: an explicit sink wins over MS_DRIFT_PROBE_TOAST_FILE; no variable or an empty one gives toastSink (negative)', () => {
+  sandbox(({ argv, dir }) => {
+    const toastFile = join(dir, 'toast.jsonl');
+    const calls = [];
+    const run = main({ argv: argv('summary'), env: { [TOAST_FILE_ENV]: toastFile }, now: driftNow, sink: (alert) => calls.push(alert) });
+    assert.deepEqual([run.output.alert, run.output.toast], ['new', 'shown']);
+    assert.equal(calls.length, 1);
+    assert.equal(existsSync(toastFile), false);
+  }, { reports: driftReports() });
+  for (const env of [{}, { [TOAST_FILE_ENV]: '' }, { [TOAST_FILE_ENV]: '   ' }, { [TOAST_FILE_ENV]: undefined }]) {
+    assert.equal(sinkFromEnv(env), toastSink, JSON.stringify(env));
+  }
+  assert.equal(sinkFromEnv({ [TOAST_FILE_ENV]: 'x.jsonl' }) === toastSink, false);
+  // A file that cannot be written is toast failed (the sink throws), the summary is still written.
+  sandbox(({ argv, dir }) => {
+    const run = main({ argv: argv('summary'), env: { [TOAST_FILE_ENV]: join(dir, 'no-such-folder', 'toast.jsonl') }, now: driftNow });
+    assert.deepEqual([run.code, run.output.alert, run.output.toast], [0, 'new', 'failed']);
+  }, { reports: driftReports() });
 });
 
 // ---- The files -----------------------------------------------------------------------------------------------------------------------

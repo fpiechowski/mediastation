@@ -14,14 +14,18 @@
 //   readProbeReports(runsDir)                   the probe reports of the folder of the runs, and the folders it could not read
 //   writeSummary(out, summary, { sink })        `summary.json`, then `last-alert.txt`, then the sink (once per new alert)
 //   toastSink(alert, deps)                      the default sink: a Windows toast from Windows PowerShell 5.1
+//   fileSink(path)                              the test sink: appends the alert as one JSON line to a file and shows no toast (ticket 7.11)
+//   sinkFromEnv(env)                            `fileSink` of the file in `MS_DRIFT_PROBE_TOAST_FILE` when it is set and not empty, else `toastSink`
 //   main({ argv, env, now, sink })              the CLI: `summary` and `tonight`; returns `{ code, output }`
 //
 //   node tools/drift-probe-summary.mjs summary [--config <file>] [--runs <dir>] [--out <dir>]
 //   node tools/drift-probe-summary.mjs tonight [--config <file>] [--runs <dir>]
 // Prints one JSON object on stdout. Exit code: 0 `done`, 2 `refused` (`no-window`), 1 `error` (a bad argument, `bad-window`, `bad-config`, ...).
 // Times in `summary.json` are UTC (`toISOString()`). The window is local time of the machine, `HH:mm`, like the trigger of Task Scheduler.
+// The seam of the toast (ticket 7.11): with `MS_DRIFT_PROBE_TOAST_FILE` set to a file, the CLI writes the alert to that file and starts no
+// toast process (`toast: file`). A real run never sets it; the self-test of tools/live-run.ps1 does, so that no test shows a real toast.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +33,7 @@ export const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), 'drift-
 export const DEFAULT_NIGHTS = 7;
 export const MAX_NIGHTS = 90;
 export const PROBE_ITEM_ID = 'drift-probe';
+export const TOAST_FILE_ENV = 'MS_DRIFT_PROBE_TOAST_FILE';
 
 const CODES = { done: 0, error: 1, refused: 2 };
 const RUN_ID = /^\d{8}T\d{6}Z-[0-9a-f]{6}$/;
@@ -262,7 +267,7 @@ export function readProbeReports(runsDir) {
 /**
  * Writes `summary.json` (a temp file, then a rename), then `last-alert.txt` and calls `sink` once for a new alert of the last night.
  * `alert`: `new`, `same` (the same text is already in `last-alert.txt`) or `none`. `toast`: what the sink returned (`shown`, `no-desktop`,
- * `failed`), `failed` when it threw, `none` with no call. A sink that returns nothing counts as `shown`.
+ * `failed`, `file`), `failed` when it threw, `none` with no call. A sink that returns nothing counts as `shown`.
  */
 export function writeSummary(outDir, summary, { sink = toastSink } = {}) {
   mkdirSync(outDir, { recursive: true });
@@ -290,7 +295,7 @@ export function writeSummary(outDir, summary, { sink = toastSink } = {}) {
   result.alert = 'new';
   try {
     const shown = sink({ outcome: last.outcome, runId: last.runId, date: last.date, text });
-    result.toast = ['shown', 'no-desktop', 'failed'].includes(shown) ? shown : 'shown';
+    result.toast = ['shown', 'no-desktop', 'failed', 'file'].includes(shown) ? shown : 'shown';
   } catch {
     result.toast = 'failed';
   }
@@ -330,6 +335,23 @@ export function toastSink(alert, { spawn = spawnSync, platform = process.platfor
   if (run.error || run.status === null) return 'failed';
   if (run.status === 0) return 'shown';
   return run.status === NO_DESKTOP_CODE ? 'no-desktop' : 'failed';
+}
+
+/**
+ * The sink of a test (ticket 7.11): appends `JSON.stringify(alert)` and a line break to the file `path` and returns `file`. It starts no process,
+ * so `toastSink` does not run. A write that fails throws; `writeSummary` then reports `toast: failed`.
+ */
+export function fileSink(path) {
+  return (alert) => {
+    appendFileSync(path, `${JSON.stringify(alert)}\n`, 'utf8');
+    return 'file';
+  };
+}
+
+/** The default sink of the CLI: `fileSink` of `env.MS_DRIFT_PROBE_TOAST_FILE` when it has a value that is not empty after `trim()`, else `toastSink`. */
+export function sinkFromEnv(env = process.env) {
+  const path = env?.[TOAST_FILE_ENV];
+  return typeof path === 'string' && path.trim() !== '' ? fileSink(path.trim()) : toastSink;
 }
 
 // ---- The CLI ------------------------------------------------------------------------------------------------------------------------
@@ -409,9 +431,9 @@ function run({ command, config, runs, out }, env, now, sink) {
 }
 
 /** The CLI as a function: `{ code, output }`, where `output` is the object the CLI prints as JSON. */
-export function main({ argv, env = process.env, now = new Date(), sink = toastSink } = {}) {
+export function main({ argv, env = process.env, now = new Date(), sink } = {}) {
   try {
-    return run(parseArgs(argv ?? []), env, now, sink);
+    return run(parseArgs(argv ?? []), env, now, sink ?? sinkFromEnv(env));
   } catch (error) {
     if (error instanceof WindowError && error.reason === 'no-window') return { code: CODES.refused, output: { result: 'refused', reason: 'no-window' } };
     if (error instanceof ToolError) return { code: CODES.error, output: { result: 'error', reason: error.reason, detail: error.detail === null ? null : error.detail.slice(0, DETAIL_MAX) } };

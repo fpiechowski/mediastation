@@ -110,7 +110,7 @@ export interface Alert {
   text: string;
 }
 
-export type ToastResult = 'shown' | 'no-desktop' | 'failed';
+export type ToastResult = 'shown' | 'no-desktop' | 'failed' | 'file';
 export type Sink = (alert: Alert) => ToastResult | void;
 
 export interface SummaryFile {
@@ -139,6 +139,15 @@ export interface ToastDeps {
 
 /** The default sink: a Windows toast. */
 export function toastSink(alert: Alert, deps?: ToastDeps): ToastResult;
+
+/** The environment variable of the toast seam of a test (ticket 7.11): a file that gets the alert instead of a toast. */
+export const TOAST_FILE_ENV: 'MS_DRIFT_PROBE_TOAST_FILE';
+
+/** The sink of a test: appends the alert as one JSON line to `path`, starts no process and returns `file`. */
+export function fileSink(path: string): Sink;
+
+/** `fileSink` of the file in `env.MS_DRIFT_PROBE_TOAST_FILE` when it is not empty, else `toastSink`. */
+export function sinkFromEnv(env?: Record<string, string | undefined>): Sink;
 
 export interface MainResult {
   code: 0 | 1 | 2;
