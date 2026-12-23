@@ -772,6 +772,23 @@ function Invoke-SelfTest {
     Assert-One 'one OK refused: no superviseHandoffWaiting' (ScoreOneOk (Without $refused '"msg":"superviseHandoffWaiting"')) '0 superviseHandoffWaiting entries'
     Assert-One 'one OK refused: superviseHandoffWaiting names another supervisor' (ScoreOneOk (Mutate $refused '"data":{"supervisorPid":7002},"pid":7000' '"data":{"supervisorPid":7999},"pid":7000')) 'superviseHandoffWaiting supervisorPid 7999'
     Assert-One 'one OK refused: the old supervisor ends before the new one' (ScoreOneOk (Mutate $refused '12:00:35.500Z' '12:00:34.500Z')) 'before the new one'
+    Assert-One 'one OK refused: superviseBreakawayRefused not on warn' (ScoreOneOk (Mutate $refused '"level":"warn","src":"supervise","msg":"superviseBreakawayRefused"' '"level":"info","src":"supervise","msg":"superviseBreakawayRefused"')) 'superviseBreakawayRefused is level'
+    Assert-One 'one OK refused: superviseBreakawayRefused with another Win32 error' (ScoreOneOk (Mutate $refused '"win32Error":5' '"win32Error":87')) 'win32Error 87, expected 5'
+    $refusal = [string]@($refused | Where-Object { $_.Contains('"msg":"superviseBreakawayRefused"') })[0]
+    $waiting = [string]@($refused | Where-Object { $_.Contains('"msg":"superviseHandoffWaiting"') })[0]
+    Assert-One 'one OK refused: superviseBreakawayRefused after the handoff' (ScoreOneOk (@(Without $refused '"msg":"superviseBreakawayRefused"') + @($refusal))) 'superviseBreakawayRefused is after superviseHandoff'
+    Assert-One 'one OK refused: superviseHandoffWaiting before the handoff' (ScoreOneOk (@($refused[0..($refused.IndexOf($refusal))]) + @($waiting) + @(Without @($refused[($refused.IndexOf($refusal) + 1)..($refused.Count - 1)]) '"msg":"superviseHandoffWaiting"'))) 'superviseHandoffWaiting is before superviseHandoff'
+    $waitFailed = ScoreOneOk (@($refused) + @('{"ts":"2026-11-26T12:00:35.600Z","level":"error","src":"supervise","msg":"superviseHandoffWaitFailed","data":{"supervisorPid":7002},"pid":7000}'))
+    Assert-Case 'one OK refused: superviseHandoffWaitFailed' (@($waitFailed | Where-Object { $_ -ceq 'supervisor: a superviseHandoffWaitFailed entry' }).Count -eq 1) ($waitFailed -join ' | ')
+    $oldOnly = ScoreOneOk (Without $refused '12:00:35.000Z')
+    Assert-Case 'one OK refused: the old supervisor ended but the new one did not' (@($oldOnly | Where-Object { $_ -clike 'supervisor: a stop entry although the new supervisor has none*' }).Count -eq 1) ($oldOnly -join ' | ')
+    $reused = @(Get-UpdateChildEntries -Entries (ConvertTo-Entries @(
+        '{"ts":"2026-11-26T14:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":100,"args":["--supervise"]},"pid":100}',
+        '{"ts":"2026-11-26T14:00:01.000Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":101,"args":[]},"pid":101}',
+        '{"ts":"2026-11-26T14:00:02.000Z","level":"info","src":"app","msg":"snapshotPublished","data":{},"pid":101}',
+        '{"ts":"2026-11-26T14:00:03.000Z","level":"info","src":"app","msg":"start","data":{"version":"w","pid":102,"args":["--supervise"]},"pid":102}',
+        '{"ts":"2026-11-26T14:00:04.000Z","level":"info","src":"app","msg":"start","data":{"version":"w","pid":101,"args":[]},"pid":101}')) -ChildPid 101 -Msg 'snapshotPublished')
+    Assert-Case 'split by pid: the entries of a reused child pid are those of the newest child' ($reused.Count -eq 0) "got $($reused.Count)"
     $stillRunning = ScoreOneOk (Without (Without $refused '12:00:35.500Z') '12:00:35.000Z')
     Assert-Case 'one OK refused: while the new supervisor runs there is no end of the old one to judge' (@($stillRunning | Where-Object { $_ -clike 'supervisor: *' }).Count -eq 0) ($stillRunning -join ' | ')
     Assert-One 'one OK refused: another warn of the old supervisor is still a problem' (ScoreOneOk (@($refused) + @('{"ts":"2026-11-26T12:00:35.600Z","level":"warn","src":"supervise","msg":"superviseCleanupFailed","data":{},"pid":7000}'))) "supervisor: warn entry 'superviseCleanupFailed'"

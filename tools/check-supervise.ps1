@@ -1858,6 +1858,9 @@ function Invoke-SelfTest {
     Assert-One 'H refused: the old supervisor ends before the new one' (Score-HR (MutateLine $lines '13:30:40.150Z' '13:30:40.150Z' '13:30:40.090Z')) 'before the new one'
     Assert-Has 'H refused: the old supervisor ended but the new one did not' (Score-HR (Drop $lines '13:30:40.100Z')) 'a stop entry although the new supervisor has none'
     Assert-One 'H refused: superviseHandoffWaitFailed' (Score-HR (InsertAfter $lines '13:30:16.310Z' '{"ts":"2026-11-25T13:30:16.320Z","level":"error","src":"supervise","msg":"superviseHandoffWaitFailed","data":{"supervisorPid":25100},"pid":25000}')) 'superviseHandoffWaitFailed'
+    Assert-One 'H refused: superviseBreakawayRefused with another Win32 error' (Score-HR (MutateLine $lines '13:30:15.750Z' '"win32Error":5' '"win32Error":87')) 'win32Error 87, expected 5'
+    Assert-One 'H refused: superviseBreakawayRefused after the handoff' (Score-HR (InsertAfter (Drop $lines '13:30:15.750Z') '13:30:16.310Z' '{"ts":"2026-11-25T13:30:16.315Z","level":"warn","src":"supervise","msg":"superviseBreakawayRefused","data":{"win32Error":5},"pid":25000}')) 'superviseBreakawayRefused is after superviseHandoff'
+    Assert-One 'H refused: superviseHandoffWaiting before the handoff' (Score-HR (InsertAfter (Drop $lines '13:30:16.310Z') '13:30:15.750Z' '{"ts":"2026-11-25T13:30:15.760Z","level":"info","src":"supervise","msg":"superviseHandoffWaiting","data":{"supervisorPid":25100},"pid":25000}')) 'superviseHandoffWaiting is before superviseHandoff'
     $stillRunning = Get-OldHR (Drop (Drop $lines '13:30:40.100Z') '13:30:40.150Z')
     Assert-Case 'H refused: while the new supervisor runs there is no end of the old one to judge' ($stillRunning.Count -eq 0) ($stillRunning -join ' | ')
 
@@ -1879,6 +1882,7 @@ function Invoke-SelfTest {
     Assert-Case 'H sampling refused: the old supervisor waits beside the new one' (@(Get-HandoffSamplingProblems -Samples $waitingHandoff -Breakaway $false).Count -eq 0) ((Get-HandoffSamplingProblems -Samples $waitingHandoff -Breakaway $false) -join ' | ')
     Assert-One 'H sampling refused: the old supervisor vanished while the new one lives' @(Get-HandoffSamplingProblems -Samples ($waitingHandoff + @((Sample $false 1))) -Breakaway $false) 'the old supervisor is not alive'
     Assert-One 'H sampling refused: no sample has the new supervisor' @(Get-HandoffSamplingProblems -Samples @((Sample $true 0), (Sample $true 0)) -Breakaway $false) 'no sample with the new supervisor'
+    Assert-One 'H sampling refused: the new supervisor vanished while the old one waits' @(Get-HandoffSamplingProblems -Samples ($waitingHandoff + @((Sample $true 0))) -Breakaway $false) 'not exactly one new supervisor'
     Assert-One 'H sampling: two supervisors after the old one ended' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @((Sample $false 2))) -Breakaway $true) 'new supervisor was not the only'
     Assert-Case 'H new supervisor refused: the old one alive passes' (@(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100 -Breakaway $false).Count -eq 0) ((Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100 -Breakaway $false) -join ' | ')
     Assert-One 'H new supervisor refused: the old one is gone' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100 -Breakaway $false) 'the old supervisor is gone'
@@ -3002,10 +3006,6 @@ try {
                 $refusedH = $false
                 $deadlineH = [DateTimeOffset]::UtcNow.AddSeconds(120)
                 while ([DateTimeOffset]::UtcNow -lt $deadlineH) {
-                    if ($null -eq $handoffH) {
-                        $handoffH = @(Get-SEntries -SupervisorPid $sPidH -Msg 'superviseHandoff') | Select-Object -First 1
-                        if ($null -ne $handoffH) { $seenAt = [DateTimeOffset]::UtcNow; $refusedH = Test-SwitchRefused -SwitchEntry $handoffH; Note "run H: superviseHandoff, breakaway $($handoffH.data.breakaway)" }
-                    }
                     $all = @(Get-CimInstance Win32_Process)
                     $mediaStationH = @(Get-ProcessesUnder -Folder $tmp -Processes $all | Where-Object { [string]$_.Name -ieq 'MediaStation.exe' })
                     $oldAlive = (@($all | Where-Object { [int]$_.ProcessId -eq $sPidH }).Count -eq 1)
@@ -3017,6 +3017,10 @@ try {
                         OldAlive = $oldAlive
                         NewSupervisors = @($mediaStationH | Where-Object { [int]$_.ProcessId -ne $sPidH -and ([string]$_.CommandLine) -match '--supervise' }).Count
                     })
+                    if ($null -eq $handoffH -and $handoffSamples[$handoffSamples.Count - 1].NewSupervisors -ge 1) {
+                        $handoffH = @(Get-SEntries -SupervisorPid $sPidH -Msg 'superviseHandoff') | Select-Object -First 1
+                        if ($null -ne $handoffH) { $seenAt = [DateTimeOffset]::UtcNow; $refusedH = Test-SwitchRefused -SwitchEntry $handoffH; Note "run H: superviseHandoff, breakaway $($handoffH.data.breakaway)" }
+                    }
                     if (Test-HandoffSamplingDone -Refused $refusedH -OldEndedAt $oldEndedAt -SeenAt $seenAt -Now ([DateTimeOffset]::UtcNow)) { break }
                     Start-Sleep -Milliseconds 250
                 }
@@ -3142,6 +3146,7 @@ try {
                         else {
                             foreach ($problem in (Get-HandoffOldRunProblems -Run $runA -VersionFrom $versionNext -VersionTo $version -NewRun $runB -NotBefore $notBefore -ExpectedRejected 0)) { $found.Add($problem) }
                             foreach ($problem in (Get-RunStartProblems -Run $runB -Version $version -NotBefore $notBefore -ExpectedArgs @('--supervise', '--rollback-to', $versionNext))) { $found.Add("new supervisor: $problem") }
+                            foreach ($problem in (Get-ClosingProblems -Run $runB -ExitCode 0)) { $found.Add("new supervisor: $problem") }
                             foreach ($problem in (Get-LevelProblems -Run $runA -Allowed $AllowedH)) { $found.Add("supervisor of N+1: $problem") }
                             foreach ($problem in (Get-LevelProblems -Run $runB -Allowed $AllowedH)) { $found.Add("new supervisor of N: $problem") }
                         }

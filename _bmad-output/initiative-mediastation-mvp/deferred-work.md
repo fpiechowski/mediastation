@@ -6122,6 +6122,24 @@ origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on A
 location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
 severity: low
-reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`.
+reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`. Przy tej zmianie przenieś do modułu też `Test-SwitchRefused`, `Get-SwitchPathProblems` i `Get-SupervisorCountProblems`, dziś skopiowane w `check-supervise.ps1` i `check-update.ps1`.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-52-2: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/coverage-map.json` (pozycje `check-supervise#13` i `check-supervise#15`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Powód pozycji #13 mówi o nowym supervisorze poza jobem zadania, a #15 o usuniętych folderach wersji. AD-17 („Kontrole i odbiór”) dla zadania testowego oczekuje drogi odmowy: stary supervisor czeka, a po rollbacku folder N+2 zostaje. Naprawa: popraw oba powody tak, żeby obejmowały obie drogi.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-52-3: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:770` (AD-13 „Logi”) i `:954` (AD-17 „Kontrole i odbiór”)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Od backlog-52 koperta wpisu ma `pid`, a `check-supervise.ps1` i `check-update.ps1` dzielą log po tym polu i znają drogę odmowy. Tekst AD-13 mówi dalej o „Kierunku” i o starej kopercie, a AD-17 o kontrolach, które „jeszcze tego nie znają”. Naprawa: `bmad-agent-architect` (Winston) zapisuje stan zbudowany.
 owner: backlog
 status: open
