@@ -5920,7 +5920,7 @@ reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 6
 owner: backlog
 status: open
 
-### DW-NEW-7.8-1: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
+### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/register-drift-probe-task.ps1` (`New-DriftProbeRealScheduler`, `Invoke-DriftProbeTaskCommand`, gałęzie Register i Unregister)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
@@ -5930,7 +5930,7 @@ reason: odczytu po rejestracji nie da się sprawdzić bez rejestracji, a jak pla
 owner: ticket 7.9 (krok użytkownika) albo Epic Lead
 status: open
 
-### DW-NEW-7.8-2: akcja `powershell.exe` zadania z `LogonType Interactive` otwiera okno konsoli na pulpicie użytkownika
+### DW-558: akcja `powershell.exe` zadania z `LogonType Interactive` otwiera okno konsoli na pulpicie użytkownika
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`, `New-DriftProbeTaskDefinition`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
@@ -5940,7 +5940,7 @@ reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i j
 owner: Epic Lead (zmiana akcji ponad treść ticketu 7.8) albo pierwszy żywy bieg sondy
 status: open
 
-### DW-NEW-7.8-3: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
+### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/register-drift-probe-task.ps1` (`New-ScheduledTaskSettingsSet -ExecutionTimeLimit`), `tools/live-run.ps1` (pozycja `-Trigger probe`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)

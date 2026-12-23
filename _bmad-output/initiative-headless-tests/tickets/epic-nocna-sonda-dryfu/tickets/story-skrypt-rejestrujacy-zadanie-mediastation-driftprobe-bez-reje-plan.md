@@ -16,7 +16,7 @@ followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: [DW-NEW-7.8-1, DW-NEW-7.8-2, DW-NEW-7.8-3]
+deferred: [DW-557, DW-558, DW-559]
 ---
 
 <intent-contract>
@@ -266,9 +266,9 @@ Przegląd niezależny 7.8, próba 1, `bmad-review` (sesja „Review 7.8”), ran
 | E10 | pusty plik configu: 5.1 `bad-config`, 7 `no-window` | patch | pusty plik to `bad-config: the config file is empty` w obu edycjach; przypadki `r4-t4-config-empty-file`, `-blank-file` |
 | E11 | wyjątek z `Write-CaseResult` w `catch` self-testu kończy proces bez linii `SELFTEST` | patch | drugi `try` w `catch`, wtedy `CASE FAIL selftest-did-not-crash` przez `Write-Host` |
 | E13 (claim) | nagłówek nie wymienia `ERROR build` | patch | nagłówek: `ERROR build`, `no-live-run`, folder `\`, źródło configu, kod 1 także dla nieudanego odczytu listy zadań |
-| A3, A14, E8 | `-Force` nadpisuje bez śladu, brak odczytu po rejestracji, `-Unregister` nie widzi biegnącej instancji | defer | DW-NEW-7.8-1: zapis planisty widać dopiero po prawdziwym `-Register` (krok użytkownika 7.9) |
-| A8 | konsola `powershell.exe` przy `LogonType Interactive` na pulpicie (TV) | defer | DW-NEW-7.8-2: akcję ustala treść ticketu („nic więcej”); zmiana to decyzja Epic Leada albo wynik pierwszego żywego biegu |
-| A15, E9 | `ExecutionTimeLimit` kończy tylko `powershell.exe` | defer | DW-NEW-7.8-3: wymaga pomiaru z zadaniem testowym (krok człowieka) albo limitu w `live-run.ps1` |
+| A3, A14, E8 | `-Force` nadpisuje bez śladu, brak odczytu po rejestracji, `-Unregister` nie widzi biegnącej instancji | defer | DW-557: zapis planisty widać dopiero po prawdziwym `-Register` (krok użytkownika 7.9) |
+| A8 | konsola `powershell.exe` przy `LogonType Interactive` na pulpicie (TV) | defer | DW-558: akcję ustala treść ticketu („nic więcej”); zmiana to decyzja Epic Leada albo wynik pierwszego żywego biegu |
+| A15, E9 | `ExecutionTimeLimit` kończy tylko `powershell.exe` | defer | DW-559: wymaga pomiaru z zadaniem testowym (krok człowieka) albo limitu w `live-run.ps1` |
 | A4 | brak `SupportsShouldProcess` / potwierdzenia przed `-Register` | reject | ticket: `-Register` to wyraźne polecenie człowieka, tryb bez przełącznika to próba na sucho; zakaz dla agentów jest w AGENTS.md i briefach; potwierdzenie interaktywne nic nie daje przy `-NonInteractive` |
 | A7 | limit czasu nie jest porównany z długością okna | reject | ticket: limit z configu (seed 2 h), okno wyznacza start (AD-23); koniec okna sprawdza narzędzie `tonight` żywego biegu |
 | A9 | `powershell.exe` bez pełnej ścieżki | reject | treść ticketu; `System32` jest pierwszy w systemowym PATH, przed PATH użytkownika |
@@ -290,4 +290,4 @@ Czerwone testy: brak. Plik skryptu: CRLF, ASCII, 0 błędów parsera. Verify 1-4
 
 **Live (not-applicable: live checks off):** prawdziwe `-Register` i `-Unregister` na ALDER, odczyt zadania w Task Schedulerze i nocny bieg zadania -- not-applicable: live checks off; `live_run = false`; krok użytkownika po oknie z pomiaru (7.9).
 
-**Przegląd uzupełniający:** `followup_review_recommended: true` zostaje (tekst planu: 3 wpisy `medium` naprawione w przebiegu dev). Ten przegląd zmienił seam i reguły AST; niezweryfikowane ryzyko: zachowanie prawdziwego Task Schedulera przy `-Register` (DW-NEW-7.8-1).
+**Przegląd uzupełniający:** `followup_review_recommended: true` zostaje (tekst planu: 3 wpisy `medium` naprawione w przebiegu dev). Ten przegląd zmienił seam i reguły AST; niezweryfikowane ryzyko: zachowanie prawdziwego Task Schedulera przy `-Register` (DW-557).
