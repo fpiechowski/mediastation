@@ -2940,7 +2940,7 @@ try {
         $s1Process = $null
         $env:MEDIASTATION_DEBUG_CRASH = $crashSwitch
         try { $s1Process = Start-Process -FilePath $exePathNext -ArgumentList @('--supervise') -WorkingDirectory $versionDirNext -PassThru }
-        finally { Invoke-RunCleanup -Actions @({ Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }) }
+        finally { Invoke-RunCleanup -Actions @({ Remove-Item Env:\MEDIASTATION_DEBUG_CRASH -ErrorAction SilentlyContinue }) -OnProblem { param($Message) $found.Add($Message) } }
         $sS1 = [int]$s1Process.Id
         Note "run X: S1 (supervisor of N+1) pid $sS1, MEDIASTATION_DEBUG_CRASH=$crashSwitch for this start only"
         $pairX = $null

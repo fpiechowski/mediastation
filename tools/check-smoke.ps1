@@ -582,7 +582,7 @@ function Test-ErrorCode {
             {
                 Remove-CheckProfile
             }
-        )
+        ) -OnProblem { param($Message) $cleanupFound = New-Found; $cleanupFound.Add($Message); Complete-SmokeStep -Name $name -Found $cleanupFound }
     }
 }
 

@@ -2281,12 +2281,13 @@ function Get-StepPartResult {
 function Invoke-RunCleanup {
     # The cleanup of a run, for the `finally` of a check: each action in -Actions runs in order, each in its own try, so an action that throws does not skip the next ones. A thrown
     # action gives the problem 'cleanup: <text>' at once to -OnProblem (it gets the text as $Message), else to the list of problems of the record, so a later action (the end of a step) sees it.
-    # A handler that throws too does not stop the frame: the problem then goes to the record. With neither a record nor a handler that works, the frame throws after all actions ran.
+    # A handler that throws too does not stop the frame: the problem then goes to the record. With neither a record nor a handler that works (nor a list of the record that takes it), the frame throws after all actions ran.
     # It calls no `exit` and returns nothing. The action runs in a child scope: it keeps a value for the code after it in a table or a list of the check, not in a variable it assigns.
     param([Parameter(Mandatory)][AllowEmptyCollection()][scriptblock[]]$Actions, [scriptblock]$OnProblem = $null)
     $unreported = New-Object System.Collections.Generic.List[string]
     foreach ($action in $Actions) {
-        try { $null = & $action }
+        # The loop of one pass: a break or a continue in the action that is not in a loop of its own ends only this action (PowerShell looks for the loop up the call stack).
+        try { do { $null = & $action } while ($false) }
         catch {
             $message = "cleanup: $($_.Exception.Message)"
             try {
@@ -2295,7 +2296,7 @@ function Invoke-RunCleanup {
                 else { $unreported.Add($message) }
             }
             catch {
-                if ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) } else { $unreported.Add($message) }
+                if ($null -ne $script:StepRecord) { try { $script:StepRecord.Problems.Add($message) } catch { $unreported.Add($message) } } else { $unreported.Add($message) }
             }
         }
     }

@@ -204,10 +204,10 @@
     It does not run in the build and not in the gate, because it opens a window and takes a screenshot; the build checks only the refusals (in a child) and the rules on the AST.
 
     Ticket backlog-47 (DW-452, AD-22): the step record and the cleanup frame of the module (New-StepRecord, Add-StepBegin, Start-StepPart, Complete-StepPart, Add-StepFailure, Save-StepResult, Get-StepPartResult, Invoke-RunCleanup).
-    The cases step-record, step-begin, step-part, step-failure, save-step-result (the order of the result rules), step-part-result, step-record-missing, run-cleanup, run-cleanup-on-problem, run-cleanup-handler-throws, run-cleanup-step-part and run-cleanup-scope run the functions on their own.
+    The cases step-record, step-begin, step-part, step-failure, save-step-result (the order of the result rules), step-part-result, step-record-missing, run-cleanup, run-cleanup-on-problem, run-cleanup-handler-throws, run-cleanup-step-part, run-cleanup-scope, run-cleanup-break and run-cleanup-fixed-list run the functions on their own.
     run-cleanup-exit and run-cleanup-throw run a child of the same edition whose try leaves with exit 2 or with a throw: the finally cleans up through the frame and the exit code stays. step-seam-copies is a rule on the AST of every check:
     no local copy of the seam, no counter rule, no write to the data of a step outside the module, no Invoke-RunCleanup outside a finally and no finally that cleans up outside the frame. step-seam-copies-rule mutates
-    check-netflix-screens.ps1 eleven times (C1-C11) and demands that the rule finds each one, with a control text that it must not flag. step-part-ids is a rule on the AST: a Get-StepPartResult -Id with a literal id needs a Start-StepPart or Add-StepBegin with that id and a place in $Steps; step-part-ids-rule mutates check-browserhost-reload.ps1 three times (I1-I3).
+    check-netflix-screens.ps1 thirteen times (C1-C13) and demands that the rule finds each one, with a control text that it must not flag. step-part-ids is a rule on the AST: a Get-StepPartResult -Id with a literal id needs a Start-StepPart or Add-StepBegin with that id and a place in $Steps, and is the id of the step whose result it gives; step-part-ids-rule mutates check-browserhost-reload.ps1 four times (I1-I4).
 
     Exit code 0 only when every case passes, else 1.
 
@@ -4813,6 +4813,17 @@ function Test-RunCleanupScope {
 }
 $stepScope = Test-RunCleanupScope
 Report -Name 'run-cleanup-scope' -Ok ($stepScope -ceq 'saw L / after / cleanup: x with L / local write kept: False') -Detail "got [$stepScope]"
+# A break or a continue in an action with no loop of its own ends only that action: the next actions and the loop of the caller go on (review of backlog-47).
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepRan = New-Object System.Collections.Generic.List[string]
+foreach ($stepLoop in 1..2) { Invoke-RunCleanup -Actions @({ $stepRan.Add('one'); break }, { $stepRan.Add('two'); continue }, { $stepRan.Add('three') }); $stepRan.Add("loop $stepLoop") }
+Report -Name 'run-cleanup-break' -Ok (($stepRan -join ',') -ceq 'one,two,three,loop 1,one,two,three,loop 2' -and $stepProblems.Count -eq 0) -Detail "ran [$($stepRan -join ',')], problems [$($stepProblems -join '|')]"
+# A list of the record that refuses Add (a fixed array): the next actions run, and the frame throws with the problem after them (review of backlog-47).
+$stepRecord = New-StepRecord -Problems @()
+$stepRan = New-Object System.Collections.Generic.List[string]
+$stepFixed = & $stepThrown { Invoke-RunCleanup -Actions @({ throw 'x' }, { $stepRan.Add('two') }) }
+Report -Name 'run-cleanup-fixed-list' -Ok (($stepRan -join ',') -ceq 'two' -and $stepFixed -ceq 'Invoke-RunCleanup: cleanup: x') -Detail "ran [$($stepRan -join ',')], thrown [$stepFixed]"
 
 # The frame calls no `exit` and keeps none from the run: a child of this edition runs a `try` that leaves with `exit 2` or with a throw, and its `finally` cleans up through the frame.
 $stepChildTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-cleanup-' + [Guid]::NewGuid().ToString('N'))
@@ -4894,6 +4905,7 @@ function Get-StepSeamCopies {
         $left = $assign.Left
         if ($left -is [System.Management.Automation.Language.IndexExpressionAst] -and $tableNames -ccontains (& $strip $left.Target.Extent.Text)) { & $add $assign "$($left.Target.Extent.Text)[...] = writes the data of a step outside the module" }
         elseif ($left -is [System.Management.Automation.Language.VariableExpressionAst] -and @('script:stepOpen', 'script:partAt') -ccontains $left.VariablePath.UserPath) { & $add $assign "`$$($left.VariablePath.UserPath) = writes the open step outside the module" }
+        elseif ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and @('$stepRecord.Open', '$stepRecord.At') -ccontains (& $strip $left.Extent.Text)) { & $add $assign "$($left.Extent.Text) = writes the open step outside the module" }
     }
     # K4: Invoke-RunCleanup outside a finally block.
     foreach ($call in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-RunCleanup' }, $true))) {
@@ -4905,7 +4917,8 @@ function Get-StepSeamCopies {
     }
     # K5: a finally block that cleans up outside the actions of Invoke-RunCleanup (a hit inside an inner try or finally belongs to that one).
     $removers = @('Stop-Process', 'Stop-Profile', 'Stop-ProcessesUnder', 'Remove-TestProfile', 'Remove-Item', 'Move-Item', 'Unregister-ScheduledTask', 'Stop-FetchInterceptor',
-        'Stop-Run', 'Stop-MediaStation', 'Stop-RunClients', 'Restore-AppsJson', 'Restore-Position', 'Remove-CheckProfile', 'Close-LeftoverMoonlight')
+        'Stop-Run', 'Stop-MediaStation', 'Stop-RunClients', 'Restore-AppsJson', 'Restore-Position', 'Remove-CheckProfile', 'Close-LeftoverMoonlight',
+        'Restore-Runtime', 'Restore-NetflixPosition', 'Close-Client', 'Stop-InstallProcesses', 'Stop-RestoreProcesses', 'Stop-Main', 'Close-CheckedApp', 'Stop-StandInServer', 'Remove-StandInQuitLogs')
     $methods = @('CloseMainWindow', 'Kill')
     $inAction = {
         param($Node)
@@ -4959,7 +4972,9 @@ $seamMutations = @(
     @{ Name = 'C8 a write to a set of the step data'; Old = 'function Write-RunSteps {'; New = "function Mark-Late { [void]`$stepsBegun.Add('1') }`nfunction Write-RunSteps {"; Count = 1 },
     @{ Name = 'C9 a write to a table of the record'; Old = 'function Write-RunSteps {'; New = "function Set-Late { `$stepRecord.Results['1'] = 'PASS' }`nfunction Write-RunSteps {"; Count = 1 },
     @{ Name = 'C10 the open step set outside the module'; Old = 'function Write-RunSteps {'; New = "function Open-Late { `$script:stepOpen = '1' }`nfunction Write-RunSteps {"; Count = 1 },
-    @{ Name = 'C11 the counter rule on a list of found'; Old = 'function Write-RunSteps {'; New = "function Get-FoundWhy { if (`$found.Count -gt 0) { 'FAIL' } else { 'PASS' } }`nfunction Write-RunSteps {"; Count = 1 }
+    @{ Name = 'C11 the counter rule on a list of found'; Old = 'function Write-RunSteps {'; New = "function Get-FoundWhy { if (`$found.Count -gt 0) { 'FAIL' } else { 'PASS' } }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C12 the open step of the record closed outside the module'; Old = 'function Write-RunSteps {'; New = "function Close-Late { `$stepRecord.Open = '' }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C13 a finally with a cleanup helper of a check'; Old = 'function Write-RunSteps {'; New = "function Clear-Runtime { try { } finally { Restore-Runtime } }`nfunction Write-RunSteps {"; Count = 1 }
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $seamMutations -Rule { param($Ast) Get-StepSeamCopies -Ast $Ast -Label 'check-netflix-screens.ps1' })
 # The control: a finally that goes through the frame, a read of the step data and a counter rule with another result are no problem.
@@ -4971,7 +4986,7 @@ if ($seamControl.Count -gt 0) { $wrong += "the control text gave $($seamControl.
 Report -Name 'step-seam-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 # The ids of the steps (backlog-47): a `Get-StepPartResult -Id '<id>'` with a literal id needs a `Start-StepPart` or `Add-StepBegin` with the same id in the script (else it throws in the live run, where no self-test
-# reaches it), and the id is one of the `$Steps` of the script. An id that is not a literal (`"restore-$target"`) is not read.
+# reaches it), the id is one of the `$Steps` of the script, and it is the literal -Id of the command around it (`Write-StepResult -Id '<id>'`). An id that is not a literal (`"restore-$target"`) is not read.
 function Get-StepPartIdProblems {
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
     $problems = New-Object System.Collections.Generic.List[string]
@@ -4994,6 +5009,12 @@ function Get-StepPartIdProblems {
         if ($null -eq $id) { continue }
         if ($begun -cnotcontains $id) { $problems.Add(('{0}:{1} Get-StepPartResult -Id ''{2}'' has no Start-StepPart or Add-StepBegin with that id' -f $Label, $command.Extent.StartLineNumber, $id)) }
         if ($steps.Count -gt 0 -and $steps -cnotcontains $id) { $problems.Add(('{0}:{1} Get-StepPartResult -Id ''{2}'' is not one of the $Steps of the script' -f $Label, $command.Extent.StartLineNumber, $id)) }
+        for ($up = $command.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up -isnot [System.Management.Automation.Language.CommandAst]) { continue }
+            $outerId = & $literalId $up
+            if ($null -ne $outerId -and $outerId -cne $id) { $problems.Add(('{0}:{1} Get-StepPartResult -Id ''{2}'' gives the result of the step ''{3}''' -f $Label, $command.Extent.StartLineNumber, $id, $outerId)) }
+            break
+        }
     }
     return $problems.ToArray()
 }
@@ -5004,7 +5025,8 @@ Report -Name 'step-part-ids' -Ok ($partIdProblems.Count -eq 0) -Detail ($partIdP
 $partIdMutations = @(
     @{ Name = 'I1 a result for a step that never began'; Old = "Get-StepPartResult -Id '2' -Result"; New = "Get-StepPartResult -Id '9' -Result"; Count = 1 },
     @{ Name = 'I2 a begin with another id'; Old = "    Start-StepPart -Id '3'"; New = "    Start-StepPart -Id '4'"; Count = 1 },
-    @{ Name = 'I3 a begin with a typo'; Old = "Start-StepPart -Id 'log'"; New = "Start-StepPart -Id 'logs'"; Count = 1 }
+    @{ Name = 'I3 a begin with a typo'; Old = "Start-StepPart -Id 'log'"; New = "Start-StepPart -Id 'logs'"; Count = 1 },
+    @{ Name = 'I4 the result of another step that began'; Old = "Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '1')"; New = "Write-StepResult -Id '1' -Result (Get-StepPartResult -Id '3')"; Count = 1 }
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-browserhost-reload.ps1' -Mutations $partIdMutations -Rule { param($Ast) Get-StepPartIdProblems -Ast $Ast -Label 'check-browserhost-reload.ps1' })
 Report -Name 'step-part-ids-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))

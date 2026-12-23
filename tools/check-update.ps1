@@ -1040,7 +1040,7 @@ function Start-CheckedApp {
             {
                 if ($null -eq $savedArgs) { Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue } else { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $savedArgs }
             }
-        )
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
 }
 
@@ -1086,7 +1086,7 @@ function Invoke-Run {
             {
                 Save-RunLog -EvidenceDir $evidenceDir -Name $Name -ProcessId $process.Id
             }
-        )
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
     return [pscustomobject]$result
 }
@@ -1234,7 +1234,7 @@ try {
                 [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'run-A.jsonl'), [string[]]$linesA, $utf8)
                 $script:entriesA = @(ConvertTo-Entries $linesA)
             }
-        )
+        ) -OnProblem { param($Message) $found.Add($Message) }
     }
     $runsA = @(Split-UpdateSupervisorRuns -Entries $entriesA)
     $oldRun = @($runsA | Where-Object { $_.Pid -eq $supervisor.Id }) | Select-Object -First 1
@@ -1314,7 +1314,7 @@ try {
             Start-Sleep -Seconds 5
         }
     }
-    finally { Invoke-RunCleanup -Actions @({ Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }) }
+    finally { Invoke-RunCleanup -Actions @({ Remove-Item -LiteralPath $rejectedPath -Force -ErrorAction SilentlyContinue }) -OnProblem { param($Message) $found.Add($Message) } }
     $entries = @(Get-RunEntries -ProcessId $run.Pid -ThroughOtherStarts)
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'R' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
