@@ -47,7 +47,7 @@ import tomllib
 SKILLS = ".agents/skills/"
 TOMLS = ("_bmad/custom/fp-lead-core.toml", ".agents/skills/fp-lead-core/customize.toml")
 # Not true/false, but switches the user owns (AGENTS.md, "Decisions"; max_concurrency, removed 2026-12-02).
-USER_KEYS = {"doc_only_review", "max_concurrency", "routing_mode", "routing_modes"}
+USER_KEYS = {"doc_only_review", "max_concurrency", "routing_mode", "routing_mode_until", "routing_modes"}
 CLASSES = ("skill", "script", "tools", "override", "agents", "docs", "other")
 # The Process Lead sends instructions-changed and is not one of its readers.
 LEAD_SKILL = re.compile(r"^\.agents/skills/(?!fp-process-lead/)(fp-[a-z-]+-lead|fp-lead-core)/(SKILL\.md|references/.+)$")

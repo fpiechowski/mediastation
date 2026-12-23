@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-47 (2026-12-01 to 2026-12-22, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 48
+# Backlog counter; standalone tickets here have no entries, except 25-60 (2026-12-01 to 2026-12-23, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 61
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -288,3 +288,149 @@ hitl = false
 refine = true
 risk = "low"
 references = ["tools/check-netflix-dpad.ps1", "tools/coverage-map.json", "tools/coverage-map.schema.md", "_bmad-output/backlog/story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-503"]
+
+# Fala 1 biegu 2 (2026-12-23, Sofia): 49-60 z otwartych wpisów deferred-work.md, w kolejności budowy.
+
+[[entry]]
+id = 49
+type = "bug"
+title = "Problem sprzątania po ostatniej linii STEP daje krok FAIL w checkach browserhosta i moonlight-host"
+description = "Priorytet wysoki (P1), 2026-12-23 (auto). Zamyka DW-562, DW-433. Skrypt biegu ocenia pozycję tylko po liniach `STEP`. Siedem checków dodaje problem `cleanup: ...` po ostatnim kroku, więc bieg jest zielony, choć `apps.json` użytkownika mógł zostać zmieniony. Po zmianie problem sprzątania daje linię `STEP ... FAIL`."
+verify = "Na bieżącej maszynie nowe przypadki i reguła są czerwone na starej logice i zielone po zmianie; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/test-coverage-map.ps1` zielony; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["tools/check-browserhost-action.ps1", "tools/check-browserhost-reload.ps1", "tools/check-browserhost-reconnect.ps1", "tools/check-browserhost-restart.ps1", "tools/check-browserhost-tracer.ps1", "tools/check-browserhost-errors.ps1", "tools/check-moonlight-host.ps1", "tools/check-checks-module.ps1", "tools/coverage-map.json", "tools/check-browserhost-adopt.ps1 (krok `10`), tools/check-netflix-pause.ps1 (krok `cleanup`): wzory", "tools/coverage-map.schema.md", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22 „Protokół kroków”", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-562, DW-433"]
+refine = true
+
+[[entry]]
+id = 50
+type = "bug"
+title = "Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i ponowny zapis kroku nie gubią faktów"
+description = "Priorytet wysoki (P1), 2026-12-23 (auto). Zamyka DW-497, DW-564, DW-565. Trzy luki zapisu kroków w module. `Write-StepResult` rzuca przy złym powodzie i urywa linie `STEP`; rama sprzątania omija funkcję `Problem`; drugi zapis kroku zostawia stary powód."
+verify = "Na bieżącej maszynie nowe przypadki modułu są czerwone na starej logice i zielone po zmianie, w PowerShell 5.1 i 7; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [49]
+hitl = false
+risk = "medium"
+references = ["tools/MediaStation.Checks.psm1", "tools/check-checks-module.ps1", "tools/check-audio-tiles.ps1", "tools/check-moonlight-host.ps1", "tools/check-moonlight-return.ps1", "tools/check-browserhost-cdp-reset.ps1", "tools/check-netflix-pause.ps1", "tools/check-netflix-playback.ps1", "tools/check-netflix-screens.ps1", "tools/check-netflix-dpad.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22 „Powód obowiązkowy”", "_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md (backlog-47, źródło ram)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-497, DW-564, DW-565"]
+refine = true
+
+[[entry]]
+id = 51
+type = "bug"
+title = "Wczesne wyjścia check-osk-netflix drukują linie STEP"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-440. Bramka `-ForegroundApp` (kod 2) i brak pliku `check-netflix-dpad` (kod 1) kończą check bez linii `STEP`. Po zmianie każde z tych wyjść drukuje jedną linię na krok."
+verify = "Na bieżącej maszynie przypadek bramki i przypadek brakującego pliku są czerwone na starej logice i zielone po zmianie; `pwsh -NoProfile -File tools/check-osk-netflix.ps1 -SelfTest` zielony w PowerShell 5.1 i 7; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/check-osk-netflix.ps1", "tools/check-run-entries.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22 „Protokół kroków”", "_bmad-output/backlog/story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c.md (backlog-42, wzór)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-440"]
+refine = true
+
+[[entry]]
+id = 52
+type = "bug"
+title = "Wpis logu ma pid procesu, a check-supervise i check-update dzielą log na przebiegi po tym polu"
+description = "Priorytet wysoki (P1), 2026-12-23 (auto). Zamyka DW-402, DW-488. Od 14.2 `superviseHandoff` starego supervisora przychodzi po `start` nowego, a checki dzielą log po kolejności wpisów. Koperta wpisu dostaje pole `pid` (AD-13), a checki przypisują wpisy po nim i znają drogę odmowy breakaway (AD-17)."
+verify = "Na bieżącej maszynie `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` zielony; nowe testy i przypadki fikstur są czerwone na starej logice; `check-supervise.ps1 -SelfTest` i `check-update.ps1 -SelfTest` zielone w PowerShell 5.1 i 7; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["src/MediaStation.Core/Logging/JsonLinesLog.cs", "tests/MediaStation.Core.Tests/JsonLinesLogTests.cs", "tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs", "tools/check-supervise.ps1", "tools/check-update.ps1", "tools/fixtures/check-supervise.fixture.jsonl", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-13 „Logi” i AD-17 „Łańcuch czekających supervisorów”", "src/MediaStation.App/Supervise/SuperviseMode.cs", "tests/MediaStation.App.Tests/SupervisorStandIn.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-402, DW-488"]
+refine = true
+
+[[entry]]
+id = 53
+type = "story"
+title = "Self-test check-home-s10 prowadzi prawdziwe -Restore do końca"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-444. Żaden test nie prowadzi `Invoke-RestoreRun` do końca: bieg rzuca, gdy na maszynie działa MediaStation. Po zmianie self-test dochodzi do linii `STEP` drogi bez hosta Moonlight, także obok działającej aplikacji."
+verify = "Na bieżącej maszynie `pwsh -NoProfile -File tools/check-home-s10.ps1 -SelfTest` zielony w PowerShell 5.1 i 7; plan ma mutację `Skipped` z czerwonym wynikiem; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/check-home-s10.ps1", "tools/adr-live-checks-have-no-io-seam.md", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22 „Bez szwu `-Io` w żywych checkach”", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-444"]
+refine = true
+
+[[entry]]
+id = 54
+type = "story"
+title = "Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, pause, action i reload"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-500. Powód kroku wynika z dopasowania wolnego tekstu, a testy używają tekstów pisanych ręcznie. Jedno zmienione słowo robi z konta bez treści fałszywy `FAIL`. Testy biorą teksty z kodu producentów."
+verify = "Na bieżącej maszynie mutacje z REQ-03 i REQ-04 są w planie z czerwonym wynikiem; `pwsh -NoProfile -File tools/check-dpad-verdict.ps1` i `tools/check-netflix-pause.ps1 -SelfTest` zielone; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [50]
+hitl = false
+risk = "low"
+references = ["tools/check-dpad-verdict.ps1", "tools/check-watch-keys-prompt.ps1", "tools/check-netflix-pause.ps1", "tools/check-checks-module.ps1", "tools/check-netflix-dpad/verdict.ps1", "tools/check-netflix-dpad/steps-14-watch-keys.ps1", "tools/check-netflix-dpad/steps-15-episode-prompts.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-22 „Powód obowiązkowy”", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-498 (poza ticketem)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-500"]
+refine = true
+
+[[entry]]
+id = 55
+type = "story"
+title = "Test xUnit buduje plan żywego biegu z prawdziwej mapy"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-542. Żaden test nie buduje planu biegu z mapy repo, więc `run`, którego parser nie zna, pokaże dopiero pierwszy żywy bieg. Test xUnit uruchamia `-ShowPlan` na mapie repo. Bez nowego kroku bramki."
+verify = "Na bieżącej maszynie `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` zielony z nowym testem; plan ma czerwony wynik na złej mapie; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs (nowy)", "tools/live-run.ps1 (`-ShowPlan`), tools/live-run/plan.ps1 (`Get-LiveRunPlan`)", "tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs (wzór testu skryptu)", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-21", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-542"]
+refine = true
+
+[[entry]]
+id = 56
+type = "bug"
+title = "Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez skryptu biegu"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-545, DW-516, DW-475. Zabita sonda zostawia w `%TEMP%` kopię profilu z sesją Netflixa. `openServiceProfile` sprząta stare, nieużywane kopie. Sonda OSK dostaje odmowę AD-21 i wspólny wybór celu strony, a reguła `__COMPAT_LAYER` ma jedną funkcję w Node."
+verify = "Na bieżącej maszynie nowe testy Node są czerwone na starej logice i zielone po zmianie, tylko na katalogach tymczasowych i fałszywych launcherach; `node --test tools/cdp.test.mjs` zielony; `npm run test:edge` w `web/` zielony (po `npm run contracts` i `npm run build:shell`); `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["tools/cdp.mjs", "tools/cdp.d.mts", "tools/cdp.test.mjs", "tools/osk-overlay-probe/run.mjs", "web/page/edge/harness.ts", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19 i AD-21", "tools/netflix-probe-common.mjs (`runnerRefusal`)", "tools/service-profile.mjs, tools/drift-probe-capture.mjs (wywołujący)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-545, DW-516, DW-475"]
+refine = true
+
+[[entry]]
+id = 57
+type = "story"
+title = "Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-492, DW-566. `cdp timeout: Page.navigate` i `cdp closed` nie mówią, co się stało. Harness L3 podaje etap nawigacji oraz stan procesu Edge i gniazda. Bez ponawiania i bez dłuższych limitów."
+verify = "Na bieżącej maszynie nowe testy komunikatów są czerwone na starej logice; w `web/` po `npm run contracts` i `npm run build:shell` zielone `npm test` i `npm run test:edge`; `node --test tools/cdp.test.mjs` zielony; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [56]
+hitl = false
+risk = "low"
+references = ["web/page/edge/harness.ts", "tools/cdp.mjs", "tools/cdp.test.mjs", "testy harnessu w web/page/edge/", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19", "_bmad-output/backlog/bug-testy-l3-edge-login-html-sa-czerwone-na-runnerze-ci-plan.md (Design Notes, „Przyczyna 2”)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-492, DW-566"]
+refine = true
+
+[[entry]]
+id = 58
+type = "bug"
+title = "Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-558, DW-571, DW-568. Zadanie sondy otwiera okno konsoli na TV, alarm bez pokazanego toastu nie wraca, a config z BOM zużywa jedyny pomiar. Ticket naprawia te trzy sprawy przed pierwszą nocą sondy."
+verify = "Na bieżącej maszynie nowe testy są czerwone na starej logice; `node --test tools/drift-probe-summary.test.mjs tools/drift-probe-capture.test.mjs` zielony; `tools/register-drift-probe-task.ps1 -SelfTest` zielony w PowerShell 5.1 i 7, bez rejestracji zadania; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/register-drift-probe-task.ps1", "tools/drift-probe-summary.mjs", "tools/drift-probe-summary.test.mjs", "tools/drift-probe-capture.mjs", "tools/drift-probe-capture.test.mjs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-23 (zadanie sondy, „Czytelnik raportu”)", "_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-558, DW-571, DW-568"]
+refine = true
+
+[[entry]]
+id = 59
+type = "bug"
+title = "Checki PowerShell wybierają cel strony CDP jedną regułą modułu"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-468. Stary filtr `type=page` bez `devtools://` liczy okno `edge://` jako stronę i daje fałszywą czerwień na Edge 158 i nowszym. Checki i `Start-CheckBrowser` przechodzą na regułę modułu, a reguła AST pilnuje, że filtr nie wróci."
+verify = "Na bieżącej maszynie nowe przypadki i reguła są czerwone na starej logice; plan ma spis miejsc przed i po; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = [52, 54, 56]
+hitl = false
+risk = "medium"
+references = ["tools/MediaStation.Checks.psm1", "tools/check-checks-module.ps1", "tools/check-browserhost-action.ps1", "tools/check-browserhost-adopt.ps1", "tools/check-browserhost-cdp-reset.ps1", "tools/check-browserhost-reconnect.ps1", "tools/check-browserhost-reload.ps1", "tools/check-netflix-dpad/helpers.ps1", "tools/check-netflix-pause.ps1", "tools/check-netflix-playback.ps1", "tools/check-netflix-screens.ps1", "tools/check-supervise.ps1", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19 „CDP w PowerShell”", "tools/fixtures/cdp-targets.json", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-468"]
+refine = true
+
+[[entry]]
+id = 60
+type = "bug"
+title = "Testy hosta ze sztucznym zegarem nie padają na obciążonej maszynie"
+description = "Priorytet średni (P2), 2026-12-23 (auto). Zamyka DW-485, DW-494, DW-531, DW-541. `TestWaitTests` ma granicę 2 s zegara ściennego i czerwieni bramkę pod obciążeniem. Cztery testy `DocumentReload` przesuwają zegar przed odpowiedzią na `Page.reload`. Ticket usuwa oba wyścigi."
+verify = "Na bieżącej maszynie test z opóźnioną odpowiedzią jest czerwony na starej logice; `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` zielony; plan ma wynik co najmniej 20 biegów pod obciążeniem; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz, w tle, z limitem co najmniej 45 min, `GATE PASS`. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tests/MediaStation.Core.Tests/TestWait.cs", "tests/MediaStation.Core.Tests/TestWaitTests.cs", "tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs", "tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md", "testy, które wołają `AdvanceUntil` (gdy zmieni się jego podpis)", "tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs i BrowserHostTests.Support.cs (`DelayMethod`, wzór z backlog-44)", "_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md (tabela BUG-04)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-485, DW-494, DW-531, DW-541"]
+refine = true
