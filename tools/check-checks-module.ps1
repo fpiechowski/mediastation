@@ -203,6 +203,12 @@
     -NoDesktop). The refusal ends before the whole module is loaded and before any window. This run is the source of the result of the map items `desktop:check-checks-module#<case>` in the live run of an epic (L5).
     It does not run in the build and not in the gate, because it opens a window and takes a screenshot; the build checks only the refusals (in a child) and the rules on the AST.
 
+    Ticket backlog-47 (DW-452, AD-22): the step record and the cleanup frame of the module (New-StepRecord, Add-StepBegin, Start-StepPart, Complete-StepPart, Add-StepFailure, Save-StepResult, Get-StepPartResult, Invoke-RunCleanup).
+    The cases step-record, step-begin, step-part, step-failure, save-step-result (the order of the result rules), step-part-result, step-record-missing, run-cleanup and run-cleanup-on-problem run the functions on their own.
+    run-cleanup-exit and run-cleanup-throw run a child of the same edition whose try leaves with exit 2 or with a throw: the finally cleans up through the frame and the exit code stays. step-seam-copies is a rule on the AST of every check:
+    no local copy of the seam, no counter rule, no write to the data of a step outside the module, no Invoke-RunCleanup outside a finally and no finally that cleans up outside the frame. step-seam-copies-rule mutates
+    check-netflix-screens.ps1 five times (C1-C5) and demands that the rule finds each one.
+
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
@@ -4648,6 +4654,283 @@ $stopMutations = @(
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $stopMutations -Rule { param($Ast) Get-StopRuleCopies -Ast $Ast -Label 'check-netflix-screens.ps1' -Prefixes $stopPrefixes })
 Report -Name 'stop-reason-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+# --- Ticket backlog-47 (DW-452, AD-22): the step record and the cleanup frame of the module, and the rule that no check keeps a copy of them. ---
+# The module keeps one record of the steps of a run (New-StepRecord) and one frame for the cleanup of a run (Invoke-RunCleanup). The cases below run the functions on their own
+# (no window, no app, no Edge, no Netflix): the order of the result rules, the throw of a missing record, and, in a child of this edition, the exit code and the cleanup of a `finally`.
+$stepList = { , (New-Object System.Collections.Generic.List[string]) }
+$stepThrown = { param([scriptblock]$Block) try { $null = & $Block; return '' } catch { return $_.Exception.Message } }
+$stepModule = Get-Module MediaStation.Checks
+
+$stepProblems = & $stepList
+$stepRecordA = New-StepRecord -Problems $stepProblems
+$stepRecordB = New-StepRecord -Problems $stepProblems
+$stepOrdinalOk = $true
+foreach ($set in @($stepRecordB.Begun, $stepRecordB.Done, $stepRecordB.Failed)) { [void]$set.Add('a'); [void]$set.Add('A'); if ($set.Count -ne 2) { $stepOrdinalOk = $false } }
+foreach ($table in @($stepRecordB.Results, $stepRecordB.Reasons)) { $table['a'] = '1'; $table['A'] = '2'; if ($table.Count -ne 2) { $stepOrdinalOk = $false } }
+$stepFieldsOk = (@($stepRecordB.PSObject.Properties.Name) -join ',') -ceq 'Problems,Results,Reasons,Begun,Done,Failed,Marks,Open,At' -and [object]::ReferenceEquals($stepRecordB.Problems, $stepProblems) -and $stepRecordB.Open -ceq '' -and $stepRecordB.At -eq 0 -and $stepRecordB.Marks -is [System.Collections.Specialized.OrderedDictionary] -and $stepRecordB.Marks.Count -eq 0
+Report -Name 'step-record' -Ok ($stepFieldsOk -and $stepOrdinalOk -and -not [object]::ReferenceEquals($stepRecordA, $stepRecordB)) -Detail "fields $stepFieldsOk, ordinal sets and tables $stepOrdinalOk, a second call gives its own record $(-not [object]::ReferenceEquals($stepRecordA, $stepRecordB))"
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepProblems.Add('a'); $stepProblems.Add('b')
+Add-StepBegin -Id '1'
+$stepProblems.Add('c')
+Add-StepBegin -Id '1'
+Add-StepBegin -Id '2'
+$stepBeginOk = $stepRecord.Begun.Contains('1') -and $stepRecord.Begun.Contains('2') -and $stepRecord.Marks['1'] -eq 2 -and $stepRecord.Marks['2'] -eq 3 -and (@($stepRecord.Marks.Keys) -join ',') -ceq '1,2' -and $stepRecord.Open -ceq '' -and $stepRecord.At -eq 0
+Report -Name 'step-begin' -Ok $stepBeginOk -Detail "begun [$(@($stepRecord.Begun) -join ',')], marks [$(@($stepRecord.Marks.Keys | ForEach-Object { "$_=$($stepRecord.Marks[$_])" }) -join ',')], open '$($stepRecord.Open)' at $($stepRecord.At)"
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepProblems.Add('a')
+Start-StepPart -Id 'p'
+$stepOpened = $stepRecord.Open -ceq 'p' -and $stepRecord.At -eq 1 -and $stepRecord.Marks['p'] -eq 1 -and $stepRecord.Begun.Contains('p')
+Complete-StepPart -Id 'p'
+$stepQuiet = $stepRecord.Done.Contains('p') -and -not $stepRecord.Failed.Contains('p') -and $stepRecord.Open -ceq ''
+Start-StepPart -Id 'q'
+$stepProblems.Add('b')
+Complete-StepPart -Id 'q'
+$stepGrown = $stepRecord.Done.Contains('q') -and $stepRecord.Failed.Contains('q') -and $stepRecord.Open -ceq ''
+Start-StepPart -Id 'r'
+$stepProblems.Add('c')
+Complete-StepPart -Id 'r' -Since 3
+$stepSinceAbove = $stepRecord.Done.Contains('r') -and -not $stepRecord.Failed.Contains('r')
+Start-StepPart -Id 's'
+Complete-StepPart -Id 's' -Since 0
+$stepSinceBelow = $stepRecord.Failed.Contains('s')
+Complete-StepPart -Id 'never-opened'
+$stepNotOpen = $stepRecord.Done.Contains('never-opened') -and -not $stepRecord.Failed.Contains('never-opened')
+Start-StepPart -Id 't'
+Start-StepPart -Id 'u'
+$stepStillOpen = $stepRecord.Open -ceq 'u'
+Report -Name 'step-part' -Ok ($stepOpened -and $stepQuiet -and $stepGrown -and $stepSinceAbove -and $stepSinceBelow -and $stepNotOpen -and $stepStillOpen) -Detail "opened $stepOpened, quiet $stepQuiet, grown $stepGrown, -Since above $stepSinceAbove, -Since below $stepSinceBelow, not open $stepNotOpen, the last start is the open one $stepStillOpen"
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepProblems.Add('a')
+Add-StepFailure -Id ''
+Add-StepFailure -Id 'x'
+Add-StepFailure -Id 'y' -Since 1
+Add-StepFailure -Id 'z' -Since 0
+$stepFailureOk = $stepRecord.Failed.Contains('x') -and -not $stepRecord.Failed.Contains('y') -and $stepRecord.Failed.Contains('z') -and $stepRecord.Failed.Count -eq 2
+Report -Name 'step-failure' -Ok $stepFailureOk -Detail "failed [$(@($stepRecord.Failed) -join ',')], expected [x,z]"
+
+# The order of the rules of Save-StepResult: 1 -Since and growth: FAIL; 2 the step is in Failed: FAIL; 3 a -Result that is not empty, as it is (-Reason with it when not empty);
+# 4 -Found with an item: FAIL; 5 PASS. The rows are the calls of the checks: install (-Found), supervise (-Found and -Result), audio-tiles (-Since, -Result, -Reason), moonlight and the pass parts.
+$stepRows = @(
+    @{ Name = 'plain'; Args = @{}; Want = 'PASS'; Reason = $null },
+    @{ Name = 'empty found'; Args = @{ Found = (& $stepList) }; Want = 'PASS'; Reason = $null },
+    @{ Name = 'found with an item'; Args = @{ Found = 'x' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'since below the count'; Args = @{ Since = 1 }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'since at the count'; Args = @{ Since = 2 }; Want = 'PASS'; Reason = $null },
+    @{ Name = 'since beats result and reason'; Args = @{ Since = 1; Result = 'NOT-APPLICABLE'; Reason = 'not-selected' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'result and reason'; Args = @{ Result = 'NOT-APPLICABLE'; Reason = 'no-content' }; Want = 'NOT-APPLICABLE'; Reason = 'no-content' },
+    @{ Name = 'result and no reason'; Args = @{ Result = 'COULD-NOT-RUN' }; Want = 'COULD-NOT-RUN'; Reason = $null },
+    @{ Name = 'result with a result of a part'; Args = @{ Result = 'NOT-APPLICABLE:no-content' }; Want = 'NOT-APPLICABLE:no-content'; Reason = $null },
+    @{ Name = 'result beats found (supervise)'; Args = @{ Found = 'x'; Result = 'NOT-APPLICABLE'; Reason = 'not-selected' }; Want = 'NOT-APPLICABLE'; Reason = 'not-selected' },
+    @{ Name = 'result FAIL with found (supervise)'; Args = @{ Found = 'x'; Result = 'FAIL' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'since below with found and result'; Args = @{ Found = 'x'; Since = 0; Result = 'PASS' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'since at the count with a result (audio-tiles)'; Args = @{ Since = 2; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-host' }; Want = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-host' },
+    @{ Name = 'failed beats result'; Args = @{ Result = 'NOT-APPLICABLE'; Reason = 'r'; Failed = $true }; Want = 'FAIL'; Reason = $null }
+)
+$stepRowProblems = New-Object System.Collections.Generic.List[string]
+foreach ($row in $stepRows) {
+    $stepProblems = & $stepList
+    $stepRecord = New-StepRecord -Problems $stepProblems
+    $stepProblems.Add('a'); $stepProblems.Add('b')
+    $saveArgs = @{} + $row.Args
+    if ($saveArgs.ContainsKey('Failed')) { Add-StepFailure -Id 'row'; $saveArgs.Remove('Failed') }
+    Save-StepResult -Id 'row' @saveArgs
+    $gotResult = $stepRecord.Results['row']
+    $gotReason = if ($stepRecord.Reasons.ContainsKey('row')) { $stepRecord.Reasons['row'] } else { $null }
+    if ($gotResult -cne $row.Want -or $gotReason -cne $row.Reason) { $stepRowProblems.Add("$($row.Name): result [$gotResult] reason [$gotReason], expected [$($row.Want)] [$($row.Reason)]") }
+}
+Report -Name 'save-step-result' -Ok ($stepRowProblems.Count -eq 0) -Detail ($stepRowProblems -join '; ')
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepProblems.Add('a')
+Start-StepPart -Id 'o'
+$stepQuietOpen = Get-StepPartResult -Id 'o'
+$stepResultOpen = Get-StepPartResult -Id 'o' -Result 'NOT-APPLICABLE:no-content'
+$stepProblems.Add('b')
+$stepGrownOpen = Get-StepPartResult -Id 'o' -Result 'NOT-APPLICABLE:no-content'
+Add-StepBegin -Id 'm'
+$stepQuietMark = Get-StepPartResult -Id 'm'
+$stepProblems.Add('c')
+$stepGrownMark = Get-StepPartResult -Id 'm'
+$stepUnknown = & $stepThrown { Get-StepPartResult -Id 'nope' }
+Report -Name 'step-part-result' -Ok ($stepQuietOpen -ceq 'PASS' -and $stepResultOpen -ceq 'NOT-APPLICABLE:no-content' -and $stepGrownOpen -ceq 'FAIL' -and $stepQuietMark -ceq 'PASS' -and $stepGrownMark -ceq 'FAIL' -and $stepUnknown.StartsWith('Get-StepPartResult:')) -Detail "open [$stepQuietOpen] [$stepResultOpen] [$stepGrownOpen], mark [$stepQuietMark] [$stepGrownMark], unknown [$stepUnknown]"
+
+# No record: every function that needs it throws with its own name (the record is the state of the module, so the case clears it inside the module).
+& $stepModule { $script:StepRecord = $null }
+$stepMissing = New-Object System.Collections.Generic.List[string]
+foreach ($call in @(
+        @{ Name = 'Add-StepBegin'; Block = { Add-StepBegin -Id 'x' } }, @{ Name = 'Start-StepPart'; Block = { Start-StepPart -Id 'x' } }, @{ Name = 'Complete-StepPart'; Block = { Complete-StepPart -Id 'x' } },
+        @{ Name = 'Add-StepFailure'; Block = { Add-StepFailure -Id 'x' } }, @{ Name = 'Save-StepResult'; Block = { Save-StepResult -Id 'x' } }, @{ Name = 'Get-StepPartResult'; Block = { Get-StepPartResult -Id 'x' } })) {
+    $text = & $stepThrown $call.Block
+    if ($text -cne "$($call.Name): no step record; call New-StepRecord first") { $stepMissing.Add("$($call.Name): [$text]") }
+}
+$stepRan = New-Object System.Collections.Generic.List[string]
+$stepMissingCleanup = & $stepThrown { Invoke-RunCleanup -Actions @({ $stepRan.Add('first'); throw 'boom' }, { $stepRan.Add('second') }) }
+if ($stepMissingCleanup -cne 'Invoke-RunCleanup: cleanup: boom' -or ($stepRan -join ',') -cne 'first,second') { $stepMissing.Add("Invoke-RunCleanup: [$stepMissingCleanup] ran [$($stepRan -join ',')]") }
+Report -Name 'step-record-missing' -Ok ($stepMissing.Count -eq 0) -Detail ($stepMissing -join '; ')
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepRan = New-Object System.Collections.Generic.List[string]
+$stepReturned = Invoke-RunCleanup -Actions @({ $stepRan.Add('one'); 'output that must not come back' }, { $stepRan.Add('two'); throw 'first problem' }, { $stepRan.Add('three') }, { $stepRan.Add('four'); throw 'second problem' })
+$stepEmpty = & $stepThrown { Invoke-RunCleanup -Actions @() }
+Report -Name 'run-cleanup' -Ok (($stepRan -join ',') -ceq 'one,two,three,four' -and $null -eq $stepReturned -and $stepEmpty -ceq '' -and ($stepProblems -join '|') -ceq 'cleanup: first problem|cleanup: second problem') -Detail "ran [$($stepRan -join ',')], returned [$stepReturned], empty list [$stepEmpty], problems [$($stepProblems -join '|')]"
+
+$stepProblems = & $stepList
+$stepRecord = New-StepRecord -Problems $stepProblems
+$stepCaught = New-Object System.Collections.Generic.List[string]
+$stepLocal = 'seen'
+Invoke-RunCleanup -Actions @({ $stepCaught.Add("action sees $stepLocal") }, { throw 'one' }, { throw 'two' }) -OnProblem { param($Message) $stepCaught.Add("$Message / $stepLocal") }
+Report -Name 'run-cleanup-on-problem' -Ok (($stepCaught -join '|') -ceq 'action sees seen|cleanup: one / seen|cleanup: two / seen' -and $stepProblems.Count -eq 0) -Detail "got [$($stepCaught -join '|')], problems of the record [$($stepProblems -join '|')]"
+
+# The frame calls no `exit` and keeps none from the run: a child of this edition runs a `try` that leaves with `exit 2` or with a throw, and its `finally` cleans up through the frame.
+$stepChildTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-cleanup-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $stepChildTemp -Force)
+try {
+    foreach ($childCase in @(@{ Name = 'run-cleanup-exit'; Body = 'exit 2'; Code = 2 }, @{ Name = 'run-cleanup-throw'; Body = "throw 'run stopped'"; Code = 1 })) {
+        $marker = Join-Path $stepChildTemp "$($childCase.Name).marker"
+        $childScript = Join-Path $stepChildTemp "$($childCase.Name).ps1"
+        $childLines = @(
+            '$ErrorActionPreference = ''Stop''',
+            "Import-Module '$modulePath' -Force -DisableNameChecking",
+            '$list = New-Object System.Collections.Generic.List[string]',
+            '$null = New-StepRecord -Problems $list',
+            "`$marker = '$marker'",
+            'try {',
+            "    $($childCase.Body)",
+            '}',
+            'finally {',
+            '    Invoke-RunCleanup -Actions @({ Set-Content -LiteralPath $marker -Value ''cleaned'' }, { throw ''an action failed'' }, { Add-Content -LiteralPath $marker -Value ''after the throw'' })',
+            '}'
+        )
+        [System.IO.File]::WriteAllLines($childScript, $childLines, (New-Object System.Text.UTF8Encoding $false))
+        $savedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $null = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $childScript 2>&1 } finally { $ErrorActionPreference = $savedPreference }
+        $childCode = $LASTEXITCODE
+        $markerText = if (Test-Path -LiteralPath $marker) { @(Get-Content -LiteralPath $marker) -join ',' } else { '' }
+        Report -Name $childCase.Name -Ok ($childCode -eq $childCase.Code -and $markerText -ceq 'cleaned,after the throw') -Detail "exit code $childCode (expected $($childCase.Code)), marker [$markerText]"
+    }
+}
+finally { Remove-Item -LiteralPath $stepChildTemp -Recurse -Force -ErrorAction SilentlyContinue }
+
+# The rule of the seam: no check keeps a copy of the step record or of the cleanup frame (DW-452, backlog-47). It reads the scripts of the stop rule above ($stopScopeFiles), outside their
+# `Invoke-SelfTest` and `if ($SelfTest)` blocks, which build artificial facts. Kinds: K1 a local function with a name of the module (or of a copy that the module replaced), K2 the counter rule
+# `if (<list>.Count -gt <x>) { 'FAIL' } else { 'PASS' }`, K3 a write of the data of a step outside the module ($stepsBegun.Add, $stepResults[...] =, $script:stepOpen =), K4 `Invoke-RunCleanup` outside a
+# `finally` block, K5 a `finally` block that cleans up (Stop-Process, Remove-Item, Move-Item, CloseMainWindow, ...) outside the actions of `Invoke-RunCleanup`.
+function Get-StepSeamCopies {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$SelfTestFunctions = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    $inSelfTest = {
+        param($Node)
+        for ($up = $Node.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst] -and (@('Invoke-SelfTest') + $SelfTestFunctions) -ccontains $up.Name) { return $true }
+            if ($up -is [System.Management.Automation.Language.IfStatementAst] -and $up.Clauses[0].Item1.Extent.Text -ceq '$SelfTest') {
+                $body = $up.Clauses[0].Item2
+                if ($Node.Extent.StartOffset -ge $body.Extent.StartOffset -and $Node.Extent.EndOffset -le $body.Extent.EndOffset) { return $true }
+            }
+        }
+        return $false
+    }
+    $add = { param($Node, [string]$What) if (-not (& $inSelfTest $Node)) { $problems.Add(('{0}:{1} {2}' -f $Label, $Node.Extent.StartLineNumber, $What)) } }
+    # K1: the names of the module and of the copies that the module replaced.
+    $copyNames = @('New-StepRecord', 'Add-StepBegin', 'Start-StepPart', 'Complete-StepPart', 'Add-StepFailure', 'Save-StepResult', 'Get-StepPartResult', 'Invoke-RunCleanup', 'Start-PassPart', 'Complete-PassPart', 'Update-StepFailure')
+    foreach ($fn in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $copyNames -ccontains $n.Name }, $true)) {
+        & $add $fn "the function $($fn.Name) is a local copy of the step seam of the module"
+    }
+    # K2: a copy of the counter rule.
+    $constOf = {
+        param($Block)
+        if ($null -eq $Block -or @($Block.Statements).Count -ne 1) { return '' }
+        $statement = $Block.Statements[0]
+        if ($statement -is [System.Management.Automation.Language.PipelineAst] -and $statement.PipelineElements.Count -eq 1 -and $statement.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst] -and $statement.PipelineElements[0].Expression -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$statement.PipelineElements[0].Expression.Value }
+        return ''
+    }
+    foreach ($if in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $null -ne $n.ElseClause -and $n.Clauses.Count -eq 1 }, $true)) {
+        $condition = $if.Clauses[0].Item1.Extent.Text
+        if ($condition -notmatch '^\$(problems|failures|found)\.Count\s+-gt\s+\S+$') { continue }
+        $branches = @((& $constOf $if.Clauses[0].Item2), (& $constOf $if.ElseClause))
+        if (($branches -ccontains 'FAIL') -and ($branches -ccontains 'PASS')) { & $add $if "an if on $($Matches[0].Split(' ')[0]) with the constants FAIL and PASS is a copy of the counter rule of the step record" }
+    }
+    # K3: the data of a step written outside the module.
+    $setNames = @('$stepsBegun', '$stepBegun', '$stepsDone', '$stepsEnded', '$stepEnded', '$stepsFailed', '$enteredSteps')
+    foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and $setNames -ccontains $n.Expression.Extent.Text }, $true)) {
+        & $add $call "$($call.Expression.Extent.Text).Add writes the data of a step outside the module"
+    }
+    $tableNames = @('$stepResults', '$stepReasons', '$stepMarks')
+    foreach ($assign in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+        $left = $assign.Left
+        if ($left -is [System.Management.Automation.Language.IndexExpressionAst] -and $tableNames -ccontains $left.Target.Extent.Text) { & $add $assign "$($left.Target.Extent.Text)[...] = writes the data of a step outside the module" }
+        elseif ($left -is [System.Management.Automation.Language.VariableExpressionAst] -and @('script:stepOpen', 'script:partAt') -ccontains $left.VariablePath.UserPath) { & $add $assign "`$$($left.VariablePath.UserPath) = writes the open step outside the module" }
+    }
+    # K4: Invoke-RunCleanup outside a finally block.
+    foreach ($call in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-RunCleanup' }, $true))) {
+        $inFinally = $false
+        for ($up = $call.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up.Parent -is [System.Management.Automation.Language.TryStatementAst] -and [object]::ReferenceEquals($up.Parent.Finally, $up)) { $inFinally = $true; break }
+        }
+        if (-not $inFinally) { & $add $call 'Invoke-RunCleanup is called outside a finally block' }
+    }
+    # K5: a finally block that cleans up outside the actions of Invoke-RunCleanup (a hit inside an inner try or finally belongs to that one).
+    $removers = @('Stop-Process', 'Stop-Profile', 'Stop-ProcessesUnder', 'Remove-TestProfile', 'Remove-Item', 'Move-Item', 'Unregister-ScheduledTask', 'Stop-FetchInterceptor')
+    $methods = @('CloseMainWindow', 'Kill')
+    $inAction = {
+        param($Node)
+        for ($up = $Node.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up -isnot [System.Management.Automation.Language.ScriptBlockExpressionAst]) { continue }
+            for ($owner = $up.Parent; $null -ne $owner; $owner = $owner.Parent) {
+                if ($owner -is [System.Management.Automation.Language.CommandAst]) { if ($owner.GetCommandName() -ceq 'Invoke-RunCleanup') { return $true }; break }
+            }
+        }
+        return $false
+    }
+    $nearestFinally = {
+        param($Node)
+        for ($up = $Node.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up.Parent -is [System.Management.Automation.Language.TryStatementAst] -and [object]::ReferenceEquals($up.Parent.Finally, $up)) { return $up }
+        }
+        return $null
+    }
+    foreach ($try in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $null -ne $n.Finally }, $true)) {
+        $hits = $try.Finally.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst] -and $removers -ccontains $n.GetCommandName()) -or ($n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $methods -ccontains $n.Member.Extent.Text) }, $true)
+        foreach ($hit in $hits) {
+            if (-not [object]::ReferenceEquals((& $nearestFinally $hit), $try.Finally)) { continue }
+            if (& $inAction $hit) { continue }
+            $name = if ($hit -is [System.Management.Automation.Language.CommandAst]) { $hit.GetCommandName() } else { $hit.Member.Extent.Text }
+            & $add $hit "a finally block cleans up with $name outside Invoke-RunCleanup (finally at line $($try.Finally.Extent.StartLineNumber))"
+        }
+    }
+    return $problems.ToArray()
+}
+$seamCopies = @(foreach ($scoped in $stopScopeFiles) { Get-StepSeamCopies -Ast $scoped.Ast -Label $scoped.Label })
+# The scope is not empty: the rule reads the files, the calls of the seam and the frames that the tree has now (the numbers of backlog-47; a later change may raise them).
+$seamCommands = @(foreach ($scoped in $stopScopeFiles) { $scoped.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) })
+$seamBegins = @($seamCommands | Where-Object { @('Start-StepPart', 'Add-StepBegin') -ccontains $_.GetCommandName() }).Count
+$seamCleanupFiles = @($stopScopeFiles | Where-Object { @($_.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-RunCleanup' }, $true)).Count -gt 0 }).Count
+$seamRecordFiles = @($stopScopeFiles | Where-Object { @($_.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'New-StepRecord' }, $true)).Count -gt 0 }).Count
+if ($stopScopeFiles.Count -lt 43) { $seamCopies += "the rule read $($stopScopeFiles.Count) files, expected 43 or more" }
+if ($seamBegins -lt 188) { $seamCopies += "the files have $seamBegins calls of Start-StepPart or Add-StepBegin, expected 188 or more" }
+if ($seamCleanupFiles -lt 28) { $seamCopies += "$seamCleanupFiles files call Invoke-RunCleanup, expected 28 or more" }
+if ($seamRecordFiles -lt 26) { $seamCopies += "$seamRecordFiles files call New-StepRecord, expected 26 or more" }
+Report -Name 'step-seam-copies' -Ok ($seamCopies.Count -eq 0) -Detail ($seamCopies -join '; ')
+# Each mutation puts a function in front of Write-RunSteps of check-netflix-screens.ps1 that the rule must find. The texts are built from parts, like those of the stop rule.
+$seamIf = 'if ($problems.Count -gt 0) { ''FA' + 'IL'' } else { ''PA' + 'SS'' }'
+$seamMutations = @(
+    @{ Name = 'C1 a local function of the module'; Old = 'function Write-RunSteps {'; New = "function Start-StepPart { param([string]`$Id) }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C2 the counter rule'; Old = 'function Write-RunSteps {'; New = "function Get-PartWhy { $seamIf }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C3 a write of the data of a step'; Old = 'function Write-RunSteps {'; New = "function Set-PartWhy { `$stepResults['1'] = 'PASS' }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C4 a finally that cleans up by itself'; Old = 'function Write-RunSteps {'; New = "function Clear-Late { try { } finally { Remove-Item -LiteralPath `$installRoot -Recurse -Force } }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'C5 the frame outside a finally'; Old = 'function Write-RunSteps {'; New = "function Clear-Early { Invoke-RunCleanup -Actions @({ }) }`nfunction Write-RunSteps {"; Count = 1 }
+)
+$wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $seamMutations -Rule { param($Ast) Get-StepSeamCopies -Ast $Ast -Label 'check-netflix-screens.ps1' })
+Report -Name 'step-seam-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
