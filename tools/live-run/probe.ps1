@@ -30,6 +30,7 @@ $script:LiveRunProbeHomePath = '^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?
 $script:LiveRunProbeTools = @{ tonight = 'drift-probe-summary.mjs'; capture = 'drift-probe-capture.mjs'; assess = 'drift-probe-assess.mjs' }
 # Ticket 7.11: the real call of `summary` reads at most 90 days of run folders and the toast has a limit of 30 s of its own, so one minute is room enough.
 $script:LiveRunProbeSummaryTimeoutMinutes = 1
+$script:LiveRunProbeSummaryTool = 'drift-probe-summary.mjs'
 $script:LiveRunProbeSummaryText = 300
 
 function Read-LiveRunProbeConfig {
@@ -323,7 +324,11 @@ function Get-LiveRunSummaryOut {
     # Pure. The default folder `--out` of the summary after a probe run (ticket 7.11): `drift-probe` beside the folder of the runs. With the real -ReportRoot (`%LOCALAPPDATA%\MediaStation\live-runs`) it is
     # `%LOCALAPPDATA%\MediaStation\drift-probe`, the folder of the CLI default; it never lies in the folder of the runs (the CLI refuses that).
     param([string]$ReportRoot)
-    return (Join-Path (Split-Path -Parent ($ReportRoot.TrimEnd('\', '/'))) 'drift-probe')
+    $trimmed = $ReportRoot.TrimEnd('\', '/')
+    $parent = Split-Path -Parent $trimmed
+    # A folder of the runs with no parent (a drive) gives a folder inside it; the CLI refuses that with an error, which the run shows in the line SUMMARY, and Join-Path does not throw.
+    if ([string]::IsNullOrEmpty($parent)) { $parent = $trimmed }
+    return (Join-Path $parent 'drift-probe')
 }
 
 function New-LiveRunProbeSummaryError {
@@ -350,8 +355,11 @@ function Get-LiveRunProbeSummaryOutcome {
     $reason = Get-LiveRunProbeField -Object $json -Name 'reason'
     $detail = Get-LiveRunProbeField -Object $json -Name 'detail'
     if ($result -ceq 'done' -and $exitCode -eq 0) {
-        $alert = Get-LiveRunProbeField -Object $json -Name 'alert'
-        $toast = Get-LiveRunProbeField -Object $json -Name 'toast'
+        # The two words are shown in the line and kept in the event: anything that is not a word of the closed lists of the tool (a letter, a digit, a dash) is a question mark, so a line never breaks.
+        $alert = (Get-LiveRunProbeField -Object $json -Name 'alert') -replace '[^A-Za-z0-9_-]', '?'
+        $toast = (Get-LiveRunProbeField -Object $json -Name 'toast') -replace '[^A-Za-z0-9_-]', '?'
+        if ($alert.Length -gt 20) { $alert = $alert.Substring(0, 20) }
+        if ($toast.Length -gt 20) { $toast = $toast.Substring(0, 20) }
         $nightsText = Get-LiveRunProbeField -Object $json -Name 'nights'
         $nights = $null
         $parsedNights = 0
@@ -408,7 +416,7 @@ function Invoke-LiveRunProbeSummaryCall {
     if ($null -eq $node) {
         return [pscustomobject]@{ Lines = @('live-run: node is not installed or is not on the path'); ExitCode = -1; TimedOut = $false; Stopped = $false; Error = 'node was not found' }
     }
-    $script = Join-Path (Join-Path $state.Tree 'tools') $script:LiveRunProbeTools['tonight']
+    $script = Join-Path (Join-Path $state.Tree 'tools') $script:LiveRunProbeSummaryTool
     # The tree of a run that stopped before the build has no tool: no process starts and the answer says why.
     if (-not (Test-Path -LiteralPath $script -PathType Leaf)) {
         $text = "live-run: the summary tool is not in the tree of the run: $script"

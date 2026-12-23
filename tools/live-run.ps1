@@ -5683,7 +5683,12 @@ function Invoke-WithToastFileGuard {
         $file = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-toast-' + [Guid]::NewGuid().ToString('N') + '.jsonl')
         Set-Item -LiteralPath "Env:\$variable" -Value $file
     }
-    try { return (@(& $Body) | Select-Object -Last 1) }
+    try {
+        # Never green by silence: a body that returns no whole number is a failure of the self-test, exit code 1.
+        $result = @(& $Body) | Select-Object -Last 1
+        if ($result -isnot [int]) { return 1 }
+        return $result
+    }
     finally {
         if ($file.Length -gt 0) {
             if ($null -eq $saved) { Remove-Item -LiteralPath "Env:\$variable" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:\$variable" -Value $saved }

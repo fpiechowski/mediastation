@@ -310,7 +310,6 @@ function Invoke-LiveRunPipeline {
         $runId = New-LiveRunId -Now $startedAt
         # A relative -ReportRoot is resolved against the location of PowerShell, so the LIVE-RUN line always has a full path.
         $ReportRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportRoot)
-        if ([string]::IsNullOrEmpty($SummaryOut)) { $SummaryOut = Get-LiveRunSummaryOut -ReportRoot $ReportRoot }
         $runDir = Join-Path $ReportRoot $runId
         if (Test-Path -LiteralPath $runDir) { throw "live-run: the folder of the run exists already: $runDir" }
         [void][System.IO.Directory]::CreateDirectory($runDir)
@@ -634,7 +633,8 @@ function Invoke-LiveRunPipeline {
         if ($Trigger -ceq 'probe' -and $script:LiveRunBrokenRule -cne 'summary-call') {
             try {
                 $summaryStarted = & $Clock
-                $summary = Invoke-LiveRunProbeSummary -Run $ProbeSummary -Tree $Root -ReportRoot $ReportRoot -OutDir $SummaryOut
+                $outDir = $(if ([string]::IsNullOrEmpty($SummaryOut)) { Get-LiveRunSummaryOut -ReportRoot $ReportRoot } else { $SummaryOut })
+                $summary = Invoke-LiveRunProbeSummary -Run $ProbeSummary -Tree $Root -ReportRoot $ReportRoot -OutDir $outDir
                 try {
                     & $emit 'summary' ([ordered]@{
                         result = $summary.Result; alert = $summary.Alert; toast = $summary.Toast; nights = $summary.Nights
@@ -645,7 +645,7 @@ function Invoke-LiveRunPipeline {
                 catch { }
                 Write-Host $summary.Line
             }
-            catch { try { Write-Host "SUMMARY error $($_.Exception.Message)" } catch { } }
+            catch { try { Write-Host (New-LiveRunProbeSummaryError -Text $_.Exception.Message).Line } catch { } }
         }
         $count = { param([string]$Name) return @($results | Where-Object { $_.Result -ceq $Name }).Count }
         Write-Host ('RESULT pass={0} fail={1} could-not-run={2} not-applicable={3} excluded={4}' -f (& $count 'pass'), (& $count 'fail'), (& $count 'could-not-run'), (& $count 'not-applicable'), (& $count 'excluded'))

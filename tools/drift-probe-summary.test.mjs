@@ -358,8 +358,8 @@ test('R6-A5: with MS_DRIFT_PROBE_TOAST_FILE the alert goes to the file, toast is
     assert.equal(fileSink(direct)({ outcome: 'error', runId: 'r1', date: '2026-12-22', text: 't' }), 'file');
     assert.equal(fileSink(direct)({ outcome: 'error', runId: 'r2', date: '2026-12-22', text: 't' }), 'file');
     assert.deepEqual(readFileSync(direct, 'utf8').trim().split('\n').map((line) => JSON.parse(line).runId), ['r1', 'r2']);
-    // The text of the file sink has no network call (C1): the text of the tool is checked again in C1-N1.
-    assert.deepEqual(findNetworkCalls(readFileSync(direct, 'utf8')), []);
+    // The code of the file sink has no network call (C1); the whole text of the tool is checked again in C1-N1.
+    assert.deepEqual(findNetworkCalls(`${fileSink}\n${sinkFromEnv}`), []);
   }, { reports });
 });
 

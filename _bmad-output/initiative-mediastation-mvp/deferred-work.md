@@ -6072,3 +6072,13 @@ evidence: 4 czytniki `tools/drift-probe.config.json` z różnymi regułami BOM i
 reason: porządek bez zmiany zachowania; każda nowa pozycja skryptu biegu dodaje ok. 500-700 linii self-testu do jednego pliku. Naprawa: wspólny czytnik configu, reguła synchronizacji okna (albo jedno źródło), podział self-testu na pliki części, mniejsza funkcja potoku. Powiązany z DW-524 (to samo dla epiki 6).
 owner: backlog
 status: open
+
+### DW-NEW-7.11-1: alarm nocy z toastem, który się nie pokazał, nie jest ponawiany
+origin: Dev 7.11, przegląd (Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-summary.mjs` (`writeSummary`: `last-alert.txt` jest zapisany przed wywołaniem sinka)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-noc-sondy-konczy-sie-podsumowaniem-summary-po-biegu-trigger-plan.md` (`## Review Triage Log`)
+severity: medium
+evidence: `writeSummary` zapisuje tekst alarmu do `last-alert.txt`, a dopiero potem woła sink. Gdy toast daje `failed` albo `no-desktop` (brak sesji pulpitu, limit 30 s), następne wywołanie `summary` widzi ten sam tekst i daje `alert: same`, `toast: none`. Test `R6-A4` z 7.6 opisuje to jako decyzję planu 7.6. Po 7.11 wywołanie biegnie po każdym biegu sondy, więc skutek jest widoczny: linia `SUMMARY done alert=new toast=failed ...` w logu zadania jest jedynym śladem, a alarm nie wraca.
+reason: noc z `drift` albo `error` może skończyć się bez powiadomienia, jeśli w chwili biegu nie było pulpitu; człowiek zobaczy ją dopiero w `summary.json` albo `last-alert.txt`. Naprawa do wyboru: zapisać `last-alert.txt` dopiero po toaście `shown` (albo `file`), albo ponowić toast przy `alert: same`, gdy poprzedni wynik toastu był `failed` lub `no-desktop` (wymaga zapisu wyniku toastu w pliku). Zmienia decyzję planu 7.6 i test `R6-A4`.
+owner: backlog
+status: open
