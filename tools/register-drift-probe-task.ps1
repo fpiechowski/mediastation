@@ -6,7 +6,7 @@
 .DESCRIPTION
     The task has one trigger and one action, nothing more:
       - Principal: the current user, LogonType Interactive ("only when the user is logged on"), RunLevel Limited.
-      - Trigger: one daily trigger at the hour of `windowStart` of tools/drift-probe.config.json, as local time with no zone (a UTC `Z` time would drift one hour at a change of the clock).
+      - Trigger: one daily trigger at the hour of `windowStart` of tools/drift-probe.config.json in the commit refs/heads/master of the main checkout, as local time with no zone (a UTC `Z` time would drift one hour at a change of the clock).
       - Action: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<main checkout>\tools\live-run.ps1" -Trigger probe`, working folder = the main checkout.
         The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`, so a run from a linked worktree still names it (the live run refuses to start in a worktree).
       - Settings: WakeToRun false, StartWhenAvailable false, ExecutionTimeLimit = `taskTimeLimitMinutes` of the config (1 to 1440; default 120), RestartCount 0, MultipleInstances IgnoreNew.
@@ -18,14 +18,21 @@
       (none)       Builds the definition in memory (`New-ScheduledTask*`), checks every setting (Get-DriftProbeTaskProblems), prints it and ends. Nothing is registered or changed.
       -Register    The only mode that registers. It is a step of a person. An agent never runs it: the task waits for the decision of the user about the settings of the night.
                    It registers only a definition that passes the same checks as -SelfTest, with the name `MediaStation-DriftProbe` in the root folder `\` and -Force,
-                   and only when `<main checkout>\tools\live-run.ps1` exists. The window comes from `<main checkout>\tools\drift-probe.config.json`, the config that the live run reads.
+                   and only when `<main checkout>\tools\live-run.ps1` exists.
       -Unregister  Removes the task `MediaStation-DriftProbe` of the root folder `\` (the exact name, no wildcard, no other folder) and nothing else. No window is needed.
       -SelfTest    Builds the definition in memory, checks every setting and every refusal through a fake task scheduler, and ends. It calls no cmdlet that registers or removes a task.
                    Its two child processes run this script in the print mode (never with -Register or -Unregister); the self-test reads the state of the task before and after them, read only.
 
-    -ConfigPath names another config file; it is allowed only with the print mode (a person or a test looks at another window).
+    The source of the window (ticket 7.12, R4): with no -ConfigPath the window and the other keys of the task come from `tools/drift-probe.config.json` in the commit `refs/heads/master` of the main checkout
+    (`git show <sha>:tools/drift-probe.config.json`), the config that the live run reads (the live run is built from that commit; the working file is not the source). When the working file of the
+    main checkout differs from that text in a key that the task or its run reads (windowStart, windowEnd, taskTimeLimitMinutes, allowLocked, nights; the values after parsing, so layout and key order
+    do not count; a missing file counts as a file with no keys), the script refuses with `config-not-committed` and registers nothing: commit the change to master, or restore the file. Other keys
+    (devicesPath, devicesMarkers) are not compared.
 
-    Output lines: `REFUSED <reason>: <detail>` (reasons: no-window, bad-window, bad-config, no-repo, no-live-run, bad-switches, bad-definition), `TASK`, `TRIGGER`, `ACTION`, `PRINCIPAL`, `SETTINGS`,
+    -ConfigPath names another config file; it is allowed only with the print mode (a person or a test looks at another window). It reads that file alone: no commit, no comparison, no CONFIG line.
+
+    Output lines: `REFUSED <reason>: <detail>` (reasons: no-window, bad-window, bad-config, no-repo, no-master, no-committed-config, config-not-committed, no-live-run, bad-switches, bad-definition),
+    `CONFIG refs/heads/master <sha>: tools/drift-probe.config.json` (with no -ConfigPath: the commit that gave the window), `TASK`, `TRIGGER`, `ACTION`, `PRINCIPAL`, `SETTINGS`,
     then `NOT-REGISTERED (use -Register)` (print), `REGISTERED MediaStation-DriftProbe` (-Register), `UNREGISTERED MediaStation-DriftProbe` or `NOT-REGISTERED MediaStation-DriftProbe` (-Unregister),
     `ERROR build: ...` (New-ScheduledTask* failed), `ERROR register: ...` or `ERROR unregister: ...`. -SelfTest prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL (<n> cases)`.
     Exit codes: 0 = printed, registered, removed, no task to remove, or SELFTEST PASS; 1 = an error of the task scheduler (also a failed read of the task list), a failed build, or SELFTEST FAIL; 2 = a refusal.
@@ -66,6 +73,14 @@ $script:DriftProbeDescription = 'MediaStation drift probe (AD-23): one live run 
 $script:DriftProbeDefaultLimitMinutes = 120
 $script:DriftProbeTimePattern = '^([01][0-9]|2[0-3]):([0-5][0-9])\z'
 $script:DriftProbeInvariant = [System.Globalization.CultureInfo]::InvariantCulture
+# The commit that the live run reads (ticket 7.12): the same value as $script:LiveRunMasterRef in tools/live-run/start.ps1 (a copy; the case r12-ref-is-the-ref-of-the-live-run finds a drift).
+$script:DriftProbeMasterRef = 'refs/heads/master'
+$script:DriftProbeConfigRelative = 'tools/drift-probe.config.json'
+# The keys of the config that the task or the run of the task reads (ticket 7.12, plan key list (b)); a working file that differs from the commit in one of them is refused (`config-not-committed`):
+#   windowStart, windowEnd: the trigger of the task (this script) and `tonight` (tools/live-run/probe.ps1, tools/drift-probe-summary.mjs); taskTimeLimitMinutes: the time limit of the task (this script);
+#   allowLocked: the start of `-Trigger probe` (tools/live-run/start.ps1); nights: `summary` (tools/drift-probe-summary.mjs), which the run of the task calls.
+# Not on the list: devicesPath and devicesMarkers (only `-Trigger measure` reads them) and every other key.
+$script:DriftProbeCommittedKeys = @('windowStart', 'windowEnd', 'taskTimeLimitMinutes', 'allowLocked', 'nights')
 
 # --- The switches ---
 
@@ -136,20 +151,55 @@ function Get-DriftProbeTaskSettings {
     return [pscustomobject]@{ Ok = $true; Reason = ''; Detail = ''; Start = ('{0:00}:{1:00}' -f $start.Hour, $start.Minute); Hour = $start.Hour; Minute = $start.Minute; LimitMinutes = $limit }
 }
 
+function ConvertFrom-DriftProbeConfigText {
+    # Pure. The text of a config (a file or a commit) as a parsed object: { Ok; Reason; Detail; Config }. A text that is empty, is not JSON or is not a JSON object is `bad-config`;
+    # the detail names -Label (what the text is) and -Source (where it comes from). A BOM before the text does not count.
+    param([string]$Text, [string]$Label, [string]$Source)
+    $refuse = { param([string]$Detail) return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = $Detail; Config = $null } }
+    $body = ([string]$Text).TrimStart([char]0xFEFF)
+    # An empty text: ConvertFrom-Json throws in 5.1 and gives $null in 7, so both editions refuse it here with the same reason.
+    if ([string]::IsNullOrWhiteSpace($body)) { return (& $refuse "the $Label is empty: $Source") }
+    $config = $null
+    try { $config = ConvertFrom-Json -InputObject $body -ErrorAction Stop }
+    catch { return (& $refuse "the $Label is not valid JSON: $Source") }
+    if ($config -isnot [System.Management.Automation.PSCustomObject]) { return (& $refuse "the $Label is not a JSON object: $Source") }
+    return [pscustomobject]@{ Ok = $true; Reason = ''; Detail = ''; Config = $config }
+}
+
 function Read-DriftProbeTaskConfig {
     # Reads the config file and gives Get-DriftProbeTaskSettings of it. A file that is missing or is not JSON is `bad-config`.
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file does not exist: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
-    $config = $null
     $text = ''
     # A relative path is read from the location of PowerShell, which is not always the current folder of the process (.NET).
     try { $text = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $Path).ProviderPath) }
     catch { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file cannot be read: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
-    # An empty file: ConvertFrom-Json throws in 5.1 and gives $null in 7, so both editions refuse it here with the same reason.
-    if ([string]::IsNullOrWhiteSpace($text)) { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file is empty: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
-    try { $config = ConvertFrom-Json -InputObject $text -ErrorAction Stop }
-    catch { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file is not valid JSON: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
-    return (Get-DriftProbeTaskSettings -Config $config)
+    $parsed = ConvertFrom-DriftProbeConfigText -Text $text -Label 'config file' -Source $Path
+    if (-not $parsed.Ok) { return [pscustomobject]@{ Ok = $false; Reason = $parsed.Reason; Detail = $parsed.Detail; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
+    return (Get-DriftProbeTaskSettings -Config $parsed.Config)
+}
+
+function Get-DriftProbeKeyJson {
+    # Pure. The value of the key -Name of a parsed config as compact JSON (so only the parsed value counts, not the layout of the text), or the text `(missing)` (it is no JSON text) when the key is not there.
+    # The name is compared with its exact case, as Get-DriftProbeConfigValue does.
+    param($Config, [string]$Name)
+    if ($null -eq $Config -or $Config -isnot [System.Management.Automation.PSCustomObject]) { return '(missing)' }
+    $property = @($Config.PSObject.Properties | Where-Object { $_.Name -ceq $Name }) | Select-Object -First 1
+    if ($null -eq $property) { return '(missing)' }
+    return (ConvertTo-Json -InputObject $property.Value -Compress -Depth 5)
+}
+
+function Get-DriftProbeConfigDifferences {
+    # Pure. The keys of $script:DriftProbeCommittedKeys (in the order of that list) in which -Working differs from -Committed (both parsed configs). -Working is $null for a file that is not there:
+    # it has no key, so each key that the commit has is a difference.
+    param($Committed, $Working)
+    $keys = New-Object System.Collections.Generic.List[string]
+    foreach ($key in $script:DriftProbeCommittedKeys) {
+        $inCommit = Get-DriftProbeKeyJson -Config $Committed -Name $key
+        $inWorking = Get-DriftProbeKeyJson -Config $Working -Name $key
+        if (-not [string]::Equals($inCommit, $inWorking, [System.StringComparison]::Ordinal)) { $keys.Add($key) }
+    }
+    return $keys.ToArray()
 }
 
 # --- The main checkout ---
@@ -201,6 +251,26 @@ function Get-DriftProbeRepoRoot {
     $arguments = @('-C', $Start, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     if ($null -eq $Git) { $answer = Invoke-DriftProbeGit -Arguments $arguments } else { $answer = & $Git $arguments }
     return (Get-DriftProbeRepoRootFromGit -ExitCode ([int]$answer.ExitCode) -Lines @($answer.Lines))
+}
+
+function Get-DriftProbeCommittedConfig {
+    # The config of the commit `refs/heads/master` of the main checkout -RepoRoot, as the live run reads it (tools/live-run/start.ps1: `rev-parse --verify <ref>^{commit}`, then `git show <sha>:<path>`):
+    # { Ok; Reason; Detail; Sha; Text }. Reasons: no-master (no such ref or no 40 character SHA), no-committed-config (the commit has no such file). -Git is the seam of Get-DriftProbeRepoRoot.
+    # The lines of git are joined with `\n` and a BOM is dropped. The working file is never read here.
+    param([string]$RepoRoot, [scriptblock]$Git = $null)
+    $ref = $script:DriftProbeMasterRef
+    $relative = $script:DriftProbeConfigRelative
+    $refuse = { param([string]$Reason, [string]$Detail, [string]$Sha) return [pscustomobject]@{ Ok = $false; Reason = $Reason; Detail = $Detail; Sha = $Sha; Text = '' } }
+    $arguments = @('-C', $RepoRoot, 'rev-parse', '--verify', '--quiet', "${ref}^{commit}")
+    if ($null -eq $Git) { $answer = Invoke-DriftProbeGit -Arguments $arguments } else { $answer = & $Git $arguments }
+    $sha = ''
+    if ([int]$answer.ExitCode -eq 0 -and @($answer.Lines).Count -gt 0) { $sha = ([string]@($answer.Lines)[0]).Trim() }
+    if ($sha -cnotmatch '^[0-9a-f]{40}\z') { return (& $refuse 'no-master' "git finds no commit $ref in $RepoRoot (the window comes from that commit, as in the live run)" '') }
+    $arguments = @('-C', $RepoRoot, 'show', "${sha}:${relative}")
+    if ($null -eq $Git) { $answer = Invoke-DriftProbeGit -Arguments $arguments } else { $answer = & $Git $arguments }
+    if ([int]$answer.ExitCode -ne 0) { return (& $refuse 'no-committed-config' "the commit $ref $sha has no $relative (commit the config to master first)" $sha) }
+    $text = ((@($answer.Lines) -join "`n").TrimStart([char]0xFEFF))
+    return [pscustomobject]@{ Ok = $true; Reason = ''; Detail = ''; Sha = $sha; Text = $text }
 }
 
 # --- The definition ---
@@ -341,7 +411,7 @@ function Get-DriftProbeShortMessage {
 }
 
 function Invoke-DriftProbeTaskCommand {
-    # One run of the script without -SelfTest. -Mode is Print, Register or Unregister. Returns { Code; Lines }.
+    # One run of the script without -SelfTest. -Mode is Print, Register or Unregister. Returns { Code; Lines }. With no -Path the window is the one of the commit refs/heads/master (see the help); -Path is the print mode only.
     # Test seams: -Scheduler (a hashtable of Get, Register, Unregister script blocks), -RepoRoot (the main checkout), -Git (see Get-DriftProbeRepoRoot), -DefinitionBuilder ({ param($Window, $RepoRoot) } returning a task).
     param([string]$Mode, [string]$Path = '', $Scheduler, [string]$RepoRoot = '', [scriptblock]$Git = $null, [scriptblock]$DefinitionBuilder = $null)
     $name = $script:DriftProbeTaskName
@@ -361,12 +431,43 @@ function Invoke-DriftProbeTaskCommand {
         catch { return (New-DriftProbeResult 1 @('ERROR unregister: ' + (Get-DriftProbeShortMessage $_))) }
     }
 
+    # -Register reads the commit of master only: a file named by -Path would be a window that the live run never reads (also refused at the switches; ticket 7.12).
+    if ($Mode -ceq 'Register' -and $Path -ne '') { return (New-DriftProbeResult 2 @('REFUSED bad-switches: -ConfigPath is only for the print mode (no other switch)')) }
     if ($RepoRoot -eq '') { $RepoRoot = Get-DriftProbeRepoRoot -Start $script:DriftProbeScriptRoot -Git $Git }
     if ($RepoRoot -eq '') { return (New-DriftProbeResult 2 @("REFUSED no-repo: git gave no main checkout for $($script:DriftProbeScriptRoot)")) }
-    # The window comes from the config of the main checkout, the one that the live run of the task reads (also when this script runs from a linked worktree).
-    if ($Path -eq '') { $Path = Join-Path $RepoRoot.TrimEnd('\', '/') 'tools\drift-probe.config.json' }
-    $window = Read-DriftProbeTaskConfig -Path $Path
-    if (-not $window.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($window.Reason): $($window.Detail)")) }
+    $configLine = ''
+    if ($Path -ne '') {
+        # -ConfigPath (print mode): another config file, read as it is. No commit, no comparison.
+        $window = Read-DriftProbeTaskConfig -Path $Path
+        if (-not $window.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($window.Reason): $($window.Detail)")) }
+    }
+    else {
+        # The window comes from the commit refs/heads/master of the main checkout, the config that the live run reads (also when this script runs from a linked worktree), never from the working file (ticket 7.12, R4).
+        # The order: no-master, no-committed-config, bad-config (commit, then working file), config-not-committed, then the window and the limit of the commit.
+        $committed = Get-DriftProbeCommittedConfig -RepoRoot $RepoRoot -Git $Git
+        if (-not $committed.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($committed.Reason): $($committed.Detail)")) }
+        $source = "$($script:DriftProbeMasterRef) $($committed.Sha)"
+        $parsed = ConvertFrom-DriftProbeConfigText -Text $committed.Text -Label 'committed config' -Source $source
+        if (-not $parsed.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($parsed.Reason): $($parsed.Detail)")) }
+        $workingPath = Join-Path $RepoRoot.TrimEnd('\', '/') 'tools\drift-probe.config.json'
+        $working = $null
+        if (Test-Path -LiteralPath $workingPath -PathType Leaf) {
+            $workingText = ''
+            try { $workingText = [System.IO.File]::ReadAllText($workingPath) }
+            catch { return (New-DriftProbeResult 2 @("REFUSED bad-config: the working file cannot be read: $workingPath")) }
+            $workingParsed = ConvertFrom-DriftProbeConfigText -Text $workingText -Label 'working file' -Source $workingPath
+            if (-not $workingParsed.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($workingParsed.Reason): $($workingParsed.Detail)")) }
+            $working = $workingParsed.Config
+        }
+        $differences = @(Get-DriftProbeConfigDifferences -Committed $parsed.Config -Working $working)
+        if ($differences.Count -gt 0) {
+            $where = $(if ($null -eq $working) { "the working file $workingPath does not exist" } else { "the working file $workingPath differs" })
+            return (New-DriftProbeResult 2 @("REFUSED config-not-committed: $($differences -join ', ') ($where; the commit is $source; commit the change to master, or restore the file)"))
+        }
+        $window = Get-DriftProbeTaskSettings -Config $parsed.Config
+        if (-not $window.Ok) { return (New-DriftProbeResult 2 @("REFUSED $($window.Reason): $($window.Detail)")) }
+        $configLine = "CONFIG ${source}: $($script:DriftProbeConfigRelative)"
+    }
 
     try {
         if ($null -eq $DefinitionBuilder) { $task = New-DriftProbeTaskDefinition -Window $window -RepoRoot $RepoRoot } else { $task = & $DefinitionBuilder $window $RepoRoot }
@@ -375,6 +476,7 @@ function Invoke-DriftProbeTaskCommand {
     $problems = @(Get-DriftProbeTaskProblems -Task $task -Window $window -RepoRoot $RepoRoot)
     if ($problems.Count -gt 0) { return (New-DriftProbeResult 2 @('REFUSED bad-definition: ' + ($problems -join '; '))) }
 
+    if ($configLine -ne '') { $lines.Add($configLine) }
     foreach ($line in @(Format-DriftProbeTaskDefinition -Task $task)) { $lines.Add($line) }
     if ($Mode -ceq 'Register') {
         # The action names this file; a task without it fails each night and nothing reports it.
@@ -408,7 +510,7 @@ function Invoke-DriftProbeShimSeamCases {
     # The blocks of New-DriftProbeRealScheduler run on functions of this scope with the names Get-ScheduledTask, Register-ScheduledTask and Unregister-ScheduledTask (shims), which keep their parameters
     # and reach no task scheduler. A function comes before a cmdlet of the same name, and the blocks see this scope (the scope of a call is a child of its caller). Before any call, each name must resolve
     # to a function of this file: when one does not, the case fails and calls nothing. The caller runs this only when the seam rule is clean (bare names, so no module name skips a shim).
-    param([string]$WindowConfig, $Window, [string]$RepoRoot)
+    param($Window, [string]$RepoRoot)
     $record = New-Object System.Collections.Generic.List[object]
     $shim = [pscustomobject]@{ Get = 'found' }
     function Get-ScheduledTask {
@@ -441,7 +543,7 @@ function Invoke-DriftProbeShimSeamCases {
 
     # -Register: one Register-ScheduledTask with the exact name, the root folder, -Force and the checked definition.
     $record.Clear()
-    $run = Invoke-DriftProbeTaskCommand -Mode Register -Path $WindowConfig -Scheduler (New-DriftProbeRealScheduler) -RepoRoot $RepoRoot
+    $run = Invoke-DriftProbeTaskCommand -Mode Register -Path '' -Scheduler (New-DriftProbeRealScheduler) -RepoRoot $RepoRoot
     $registered = @($record | Where-Object { $_.Verb -ceq 'Register' })
     $ok = $run.Code -eq 0 -and $record.Count -eq 1 -and $registered.Count -eq 1 -and $registered[0].TaskName -ceq $name -and $registered[0].TaskPath -ceq '\' -and $registered[0].Force -and
         @(Get-DriftProbeTaskProblems -Task $registered[0].InputObject -Window $Window -RepoRoot $RepoRoot).Count -eq 0
@@ -631,6 +733,154 @@ function Test-DriftProbeSamePath {
     return ([System.IO.Path]::GetFullPath($A).TrimEnd('\', '/') -ieq [System.IO.Path]::GetFullPath($B).TrimEnd('\', '/'))
 }
 
+function New-DriftProbeTestRepo {
+    # A git repository in -Temp\-Name for the cases that read the commit of master (ticket 7.12): the branch -Branch and one commit that holds tools\drift-probe.config.json with the text -CommittedText (no such file
+    # when it is $null) and, with -LiveRun, tools\live-run.ps1. After the commit the working file gets -WorkingText ($null: the file is removed). No hook and no template of the user's git config runs. { Dir; Ok }.
+    param([string]$Temp, [string]$Name, [string]$Branch = 'master', $CommittedText = $null, $WorkingText = $null, [switch]$LiveRun)
+    $dir = Join-Path $Temp $Name
+    $noHooks = Join-Path $Temp 'no-hooks'
+    [void](New-Item -ItemType Directory -Path $noHooks -Force)
+    $tools = Join-Path $dir 'tools'
+    $file = Join-Path $tools 'drift-probe.config.json'
+    $identity = @('-c', "core.hooksPath=$noHooks", '-c', 'user.name=drift-probe-test', '-c', 'user.email=drift-probe-test@example.invalid', '-c', 'commit.gpgsign=false')
+    $ok = (Invoke-DriftProbeGit -Arguments @('-c', "init.templateDir=$noHooks", 'init', '-q', "--initial-branch=$Branch", $dir)).ExitCode -eq 0
+    if ($ok) {
+        [void](New-Item -ItemType Directory -Path $tools -Force)
+        if ($null -ne $CommittedText) { [System.IO.File]::WriteAllText($file, [string]$CommittedText) }
+        if ($LiveRun) { [System.IO.File]::WriteAllText((Join-Path $tools 'live-run.ps1'), "exit 0`r`n") }
+        $ok = (Invoke-DriftProbeGit -Arguments (@('-C', $dir) + $identity + @('add', '--all'))).ExitCode -eq 0
+    }
+    if ($ok) { $ok = (Invoke-DriftProbeGit -Arguments (@('-C', $dir) + $identity + @('commit', '--allow-empty', '-q', '-m', 'init'))).ExitCode -eq 0 }
+    if ($null -ne $WorkingText) { [System.IO.File]::WriteAllText($file, [string]$WorkingText) }
+    elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    return [pscustomobject]@{ Dir = $dir; Ok = $ok }
+}
+
+function Get-DriftProbeFullConfigJson {
+    # A config text with the five keys of the list (windowStart 01:00, windowEnd 04:00, taskTimeLimitMinutes 90, allowLocked false, nights 7); -Override replaces the JSON text of a key, -Extra is added after the last key.
+    param([hashtable]$Override = @{}, [string]$Extra = '')
+    $values = [ordered]@{ windowStart = '"01:00"'; windowEnd = '"04:00"'; taskTimeLimitMinutes = '90'; allowLocked = 'false'; nights = '7' }
+    foreach ($key in @($Override.Keys)) { $values[$key] = $Override[$key] }
+    return ('{ ' + ((@($values.Keys | ForEach-Object { '"{0}": {1}' -f $_, $values[$_] })) -join ', ') + $Extra + ' }')
+}
+
+function Test-DriftProbeRefused {
+    # True when -Run is a refusal (exit 2) whose first line starts with -Prefix and that printed no TASK line.
+    param($Run, [string]$Prefix)
+    return ($Run.Code -eq 2 -and @($Run.Lines).Count -gt 0 -and ([string]$Run.Lines[0]).StartsWith($Prefix, [System.StringComparison]::Ordinal) -and @($Run.Lines | Where-Object { $_ -like 'TASK *' }).Count -eq 0)
+}
+
+function Invoke-DriftProbeCommitSourceCases {
+    # The cases r12-*: with no -ConfigPath the window comes from the commit refs/heads/master of the main checkout (ticket 7.12, R4-C1 to R4-C11 of the plan). Each repository is a temporary git repository.
+    param([string]$Temp, [string]$WindowConfig)
+    $name = $script:DriftProbeTaskName
+    $windowText = Get-DriftProbeWindowJson
+    $fullText = Get-DriftProbeFullConfigJson
+
+    # R4-C1: the commit has no window and the working file has one. The print and -Register both refuse; -Register calls no scheduler.
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c1' -CommittedText (Get-DriftProbeWindowJson -StartJson '""' -EndJson '""') -WorkingText $windowText -LiveRun
+    $print = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    $fake = New-DriftProbeFakeScheduler
+    $register = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $repo.Dir
+    $prefix = 'REFUSED config-not-committed: windowStart, windowEnd ('
+    Add-DriftProbeCase -Name 'r12-commit-without-window-working-with-window-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $print $prefix) -and (Test-DriftProbeRefused $register $prefix) -and $fake.State.Calls.Count -eq 0) -Detail "expected exit 2 and $prefix...; got print exit $($print.Code), lines [$($print.Lines -join ' | ')]; register exit $($register.Code), lines [$($register.Lines -join ' | ')], calls [$($fake.State.Calls -join ',')]"
+
+    # R4-C2: the commit and the working file have the same values in another layout and order (and a BOM): the window of the commit is printed.
+    $layout = [string][char]0xFEFF + "{`r`n  `"allowLocked`": false,`r`n  `"nights`": 7,`r`n  `"windowEnd`": `"05:00`",`r`n  `"windowStart`": `"02:00`"`r`n}`r`n"
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c2' -CommittedText (Get-DriftProbeWindowJson -StartJson '"02:00"' -EndJson '"05:00"') -WorkingText $layout
+    $sha = [string]@((Invoke-DriftProbeGit -Arguments @('-C', $repo.Dir, 'rev-parse', $script:DriftProbeMasterRef)).Lines)[0]
+    $fake = New-DriftProbeFakeScheduler
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler $fake -RepoRoot $repo.Dir
+    $text = $run.Lines -join "`n"
+    Add-DriftProbeCase -Name 'r12-commit-equals-working-prints-the-commit-window' -Ok ($repo.Ok -and $sha.Length -eq 40 -and $run.Code -eq 0 -and $run.Lines -ccontains "CONFIG refs/heads/master ${sha}: tools/drift-probe.config.json" -and $text -match '(?m)^TRIGGER daily at=02:00 ' -and $run.Lines[-1] -ceq 'NOT-REGISTERED (use -Register)' -and $fake.State.Calls.Count -eq 0) -Detail "sha '$sha', exit $($run.Code), lines [$($run.Lines -join ' | ')]"
+
+    # R4-C3: a difference outside the list is not refused. Its negative: R4-C4.
+    $outside = [ordered]@{ 'devicesPath' = @(', "devicesPath": "a.json"', ', "devicesPath": "b.json"'); 'devicesMarkers' = @(', "devicesMarkers": ["a"]', ', "devicesMarkers": ["b", "c"]') }
+    foreach ($key in $outside.Keys) {
+        $repo = New-DriftProbeTestRepo -Temp $Temp -Name "r12-c3-$key" -CommittedText (Get-DriftProbeFullConfigJson -Extra $outside[$key][0]) -WorkingText (Get-DriftProbeFullConfigJson -Extra $outside[$key][1])
+        $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+        Add-DriftProbeCase -Name "r12-difference-outside-the-list-is-not-refused-$key" -Ok ($repo.Ok -and $run.Code -eq 0 -and $run.Lines[-1] -ceq 'NOT-REGISTERED (use -Register)' -and (($run.Lines -join "`n") -match '(?m)^TRIGGER daily at=01:00 ')) -Detail (Get-DriftProbeRunDetail $run)
+    }
+
+    # R4-C4: a difference in one key of the list: the refusal names that key and no other.
+    $inList = [ordered]@{ 'windowStart' = '"02:00"'; 'windowEnd' = '"05:00"'; 'taskTimeLimitMinutes' = '60'; 'allowLocked' = 'true'; 'nights' = '5' }
+    foreach ($key in $inList.Keys) {
+        $repo = New-DriftProbeTestRepo -Temp $Temp -Name "r12-c4-$key" -CommittedText $fullText -WorkingText (Get-DriftProbeFullConfigJson -Override @{ $key = $inList[$key] })
+        $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+        Add-DriftProbeCase -Name "r12-difference-in-$key-is-refused" -Ok ($repo.Ok -and (Test-DriftProbeRefused $run "REFUSED config-not-committed: $key (")) -Detail "expected exit 2 and REFUSED config-not-committed: $key (...); got $(Get-DriftProbeRunDetail $run)"
+    }
+
+    # R4-C5: no master. The working file has a window and is not a source.
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c5' -Branch 'other' -CommittedText $windowText -WorkingText $windowText -LiveRun
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-no-master-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED no-master: ')) -Detail (Get-DriftProbeRunDetail $run)
+
+    # R4-C6: master has no config file.
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c6' -CommittedText $null -WorkingText $windowText -LiveRun
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-no-committed-config-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED no-committed-config: ')) -Detail (Get-DriftProbeRunDetail $run)
+
+    # R4-C7: the text of the commit is no JSON. R4-C8: the working file is no JSON. R4-C9: no working file.
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c7' -CommittedText 'not json' -WorkingText $windowText
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-committed-config-not-json-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED bad-config: ') -and $run.Lines[0].Contains('refs/heads/master')) -Detail (Get-DriftProbeRunDetail $run)
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c8' -CommittedText $windowText -WorkingText 'not json'
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-working-config-not-json-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED bad-config: ') -and $run.Lines[0].Contains('working file')) -Detail (Get-DriftProbeRunDetail $run)
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c9' -CommittedText $fullText -WorkingText $null
+    $run = Invoke-DriftProbeTestRun -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-missing-working-file-is-refused' -Ok ($repo.Ok -and (Test-DriftProbeRefused $run 'REFUSED config-not-committed: windowStart, windowEnd, taskTimeLimitMinutes, allowLocked, nights (')) -Detail (Get-DriftProbeRunDetail $run)
+
+    # R4-C10: -Register reads the commit: one Register call with the window of the commit.
+    $repo = New-DriftProbeTestRepo -Temp $Temp -Name 'r12-c10' -CommittedText $windowText -WorkingText $windowText -LiveRun
+    $fake = New-DriftProbeFakeScheduler
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $repo.Dir
+    $window = Get-DriftProbeTaskSettings -Config (ConvertFrom-Json -InputObject $windowText)
+    $recorded = $fake.State.Registered.ToArray()
+    $clean = $recorded.Count -eq 1 -and @(Get-DriftProbeTaskProblems -Task $recorded[0] -Window $window -RepoRoot $repo.Dir).Count -eq 0
+    Add-DriftProbeCase -Name 'r12-register-reads-the-commit' -Ok ($repo.Ok -and $run.Code -eq 0 -and (Get-DriftProbeCallCount $fake 'Register') -eq 1 -and $clean -and (($run.Lines -join "`n") -match '(?m)^TRIGGER daily at=01:00 ') -and $run.Lines[-1] -ceq "REGISTERED $name") -Detail "exit $($run.Code), calls [$($fake.State.Calls -join ',')], lines [$($run.Lines -join ' | ')]"
+
+    # R4-C11: -Register with a path is refused in the command itself (the switches refuse it too, r4-t9). No scheduler call.
+    $fake = New-DriftProbeFakeScheduler
+    $run = Invoke-DriftProbeTaskCommand -Mode Register -Path $WindowConfig -Scheduler $fake -RepoRoot $repo.Dir
+    Add-DriftProbeCase -Name 'r12-register-with-config-path-is-refused' -Ok ($run.Code -eq 2 -and $run.Lines[0].StartsWith('REFUSED bad-switches: ') -and $fake.State.Calls.Count -eq 0) -Detail (Get-DriftProbeRunDetail $run)
+
+    # The ref is the ref of the live run (a copy, so a drift is found here), and the key list is the list of the plan. Each has its negative on a short sample.
+    $startPath = Join-Path $script:DriftProbeScriptRoot 'live-run\start.ps1'
+    $startText = ''
+    if (Test-Path -LiteralPath $startPath -PathType Leaf) { $startText = [System.IO.File]::ReadAllText($startPath) }
+    $refPattern = '(?m)^\s*\$script:LiveRunMasterRef\s*=\s*''refs/heads/master''\s*$'
+    $sampleOther = '$script:LiveRunMasterRef = ''refs/heads/main'''
+    Add-DriftProbeCase -Name 'r12-ref-is-the-ref-of-the-live-run' -Ok ($script:DriftProbeMasterRef -ceq 'refs/heads/master' -and [regex]::IsMatch($startText, $refPattern) -and -not [regex]::IsMatch($sampleOther, $refPattern)) -Detail "tools/live-run/start.ps1 has no line `$script:LiveRunMasterRef = 'refs/heads/master' (read $($startText.Length) characters), or the ref of this script is '$($script:DriftProbeMasterRef)'"
+    $expectedKeys = 'windowStart,windowEnd,taskTimeLimitMinutes,allowLocked,nights'
+    Add-DriftProbeCase -Name 'r12-key-list-is-the-list-of-the-plan' -Ok (@($script:DriftProbeCommittedKeys).Count -eq 5 -and ($script:DriftProbeCommittedKeys -join ',') -ceq $expectedKeys -and -not (('windowEnd,windowStart,taskTimeLimitMinutes,allowLocked,nights') -ceq $expectedKeys)) -Detail ('the list is: ' + ($script:DriftProbeCommittedKeys -join ','))
+
+    # The rule of the differences on short inputs in memory.
+    $base = '{ "windowStart": "01:00", "windowEnd": "04:00", "nights": 7 }'
+    $short = [ordered]@{
+        'equal'               = @($base, '{ "nights": 7, "windowEnd": "04:00",   "windowStart": "01:00" }', '')
+        'key-case'            = @($base, '{ "WindowStart": "01:00", "windowEnd": "04:00", "nights": 7 }', 'windowStart')
+        'key-only-in-working' = @($base, '{ "windowStart": "01:00", "windowEnd": "04:00", "nights": 7, "allowLocked": false }', 'allowLocked')
+        'key-only-in-commit'  = @($base, '{ "windowStart": "01:00", "windowEnd": "04:00" }', 'nights')
+        'type-of-value'       = @($base, '{ "windowStart": "01:00", "windowEnd": "04:00", "nights": "7" }', 'nights')
+        'outside-the-list'    = @($base, '{ "windowStart": "01:00", "windowEnd": "04:00", "nights": 7, "devicesPath": "x" }', '')
+        'no-working-file'     = @($base, $null, 'windowStart,windowEnd,nights')
+    }
+    $misjudged = New-Object System.Collections.Generic.List[string]
+    foreach ($form in $short.Keys) {
+        $working = $null
+        if ($null -ne $short[$form][1]) { $working = ConvertFrom-Json -InputObject $short[$form][1] }
+        $found = (@(Get-DriftProbeConfigDifferences -Committed (ConvertFrom-Json -InputObject $short[$form][0]) -Working $working) -join ',')
+        if ($found -cne $short[$form][2]) { $misjudged.Add("$form gave '$found', expected '$($short[$form][2])'") }
+    }
+    Add-DriftProbeCase -Name 'r12-differences-rule-judges-short-inputs' -Ok ($misjudged.Count -eq 0) -Detail ('misjudged: ' + ($misjudged -join ' | '))
+}
+
+function Get-DriftProbeRunDetail {
+    param($Run)
+    return "exit $($Run.Code), lines [$($Run.Lines -join ' | ')]"
+}
+
 function Invoke-DriftProbeTaskSelfTestCases {
     param([string]$Temp)
     $windowJson = Get-DriftProbeWindowJson
@@ -639,10 +889,9 @@ function Invoke-DriftProbeTaskSelfTestCases {
     $name = $script:DriftProbeTaskName
     $window = Get-DriftProbeTaskSettings -Config (ConvertFrom-Json -InputObject $windowJson)
     $good = New-DriftProbeTaskDefinition -Window $window -RepoRoot 'C:\r'
-    # A main checkout on disk with tools\live-run.ps1, for the -Register runs (C:\r has no such file: -Register refuses there with no-live-run).
-    $fakeRepo = Join-Path $Temp 'repo'
-    [void](New-Item -ItemType Directory -Path (Join-Path $fakeRepo 'tools') -Force)
-    [System.IO.File]::WriteAllText((Join-Path $fakeRepo 'tools\live-run.ps1'), "exit 0`r`n")
+    # A main checkout on disk, a git repository whose master commit holds the window and tools\live-run.ps1, for the -Register runs and the runs with no -ConfigPath (C:\r has no repository and no such file).
+    $fakeRepo = (New-DriftProbeTestRepo -Temp $Temp -Name 'repo' -Branch 'master' -CommittedText $windowJson -WorkingText $windowJson -LiveRun).Dir
+    $noLiveRunRepo = (New-DriftProbeTestRepo -Temp $Temp -Name 'repo-no-live-run' -Branch 'master' -CommittedText $windowJson -WorkingText $windowJson).Dir
 
     # R4-T1: the print of the definition. Its negative is R4-T2 (no window).
     $fake = New-DriftProbeFakeScheduler
@@ -669,7 +918,8 @@ function Invoke-DriftProbeTaskSelfTestCases {
         Add-DriftProbeCase -Name "r4-t2-no-window-$form" -Ok ($run.Code -eq 2 -and $run.Lines[0] -like 'REFUSED no-window: *' -and @($run.Lines | Where-Object { $_ -like 'TASK *' }).Count -eq 0) -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
     }
     $fake = New-DriftProbeFakeScheduler
-    $run = Invoke-DriftProbeTestRun -Mode Register -Path $noWindowConfig -Scheduler $fake
+    $noWindowRepo = (New-DriftProbeTestRepo -Temp $Temp -Name 'repo-no-window' -Branch 'master' -CommittedText '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }' -WorkingText '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }' -LiveRun).Dir
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $noWindowRepo
     Add-DriftProbeCase -Name 'r4-t2-no-window-register-registers-nothing' -Ok ($run.Code -eq 2 -and $run.Lines[0] -like 'REFUSED no-window: *' -and $fake.State.Calls.Count -eq 0) -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')], calls [$($fake.State.Calls -join ',')]"
 
     # R4-T3: a wrong window. Its negative: an overnight window is right.
@@ -713,12 +963,8 @@ function Invoke-DriftProbeTaskSelfTestCases {
         $run = Invoke-DriftProbeTestRun -Mode Print -Path $path -Scheduler (New-DriftProbeFakeScheduler)
         Add-DriftProbeCase -Name "r4-t4-config-$($form[0])-file" -Ok ($run.Code -eq 2 -and $run.Lines[0] -like 'REFUSED bad-config: the config file is empty*') -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
     }
-    # With no -ConfigPath the window comes from <main checkout>\tools\drift-probe.config.json. Its negative: a main checkout with no config file is bad-config that names that file.
-    [void](Write-DriftProbeTestConfig -Dir (Join-Path $fakeRepo 'tools') -Name 'drift-probe.config.json' -Json (Get-DriftProbeWindowJson -StartJson '"02:00"' -EndJson '"05:00"'))
-    $run = Invoke-DriftProbeTaskCommand -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot $fakeRepo
-    Add-DriftProbeCase -Name 'r4-t4-default-config-is-the-main-checkout-one' -Ok ($run.Code -eq 0 -and (($run.Lines -join "`n") -match '(?m)^TRIGGER daily at=02:00 ')) -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
-    $run = Invoke-DriftProbeTaskCommand -Mode Print -Path '' -Scheduler (New-DriftProbeFakeScheduler) -RepoRoot 'C:\r'
-    Add-DriftProbeCase -Name 'r4-t4-default-config-missing-in-the-main-checkout' -Ok ($run.Code -eq 2 -and $run.Lines[0] -clike 'REFUSED bad-config: *C:\r\tools\drift-probe.config.json') -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
+    # With no -ConfigPath the window comes from the commit refs/heads/master of the main checkout, not from the working file (ticket 7.12): the cases r12-* below replace the two r4-t4-default-config-* cases of ticket 7.8.
+    Invoke-DriftProbeCommitSourceCases -Temp $Temp -WindowConfig $windowConfig
 
     # R4-T5: the checks of the definition. The right one has no problem; each change below gives a problem that names the setting.
     $baseProblems = @(Get-DriftProbeTaskProblems -Task $good -Window $window -RepoRoot 'C:\r')
@@ -765,21 +1011,21 @@ function Invoke-DriftProbeTaskSelfTestCases {
 
     # R4-T6: -Register. Its negatives: a definition with a problem, a main checkout with no live-run.ps1 and a scheduler that throws.
     $fake = New-DriftProbeFakeScheduler
-    $run = Invoke-DriftProbeTestRun -Mode Register -Path $windowConfig -Scheduler $fake -RepoRoot $fakeRepo
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $fakeRepo
     $recorded = $fake.State.Registered.ToArray()
     $recordedClean = $recorded.Count -eq 1 -and @(Get-DriftProbeTaskProblems -Task $recorded[0] -Window $window -RepoRoot $fakeRepo).Count -eq 0
     Add-DriftProbeCase -Name 'r4-t6-register-calls-the-scheduler-once' -Ok ($run.Code -eq 0 -and (Get-DriftProbeCallCount $fake 'Register') -eq 1 -and $fake.State.Calls -ccontains "Register $name" -and ($fake.State.Paths -join ',') -ceq '\' -and $recordedClean -and $run.Lines[-1] -ceq "REGISTERED $name") -Detail "exit $($run.Code), calls [$($fake.State.Calls -join ',')], paths [$($fake.State.Paths -join ',')], lines [$($run.Lines -join ' | ')]"
     $fake = New-DriftProbeFakeScheduler
     $builder = { param($w, $r) $t = New-DriftProbeTaskDefinition -Window $w -RepoRoot $r; $t.Settings.WakeToRun = $true; return $t }
-    $run = Invoke-DriftProbeTestRun -Mode Register -Path $windowConfig -Scheduler $fake -DefinitionBuilder $builder -RepoRoot $fakeRepo
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -DefinitionBuilder $builder -RepoRoot $fakeRepo
     Add-DriftProbeCase -Name 'r4-t6-register-refuses-a-bad-definition' -Ok ($run.Code -eq 2 -and $run.Lines[0] -like 'REFUSED bad-definition: *WakeToRun*' -and (Get-DriftProbeCallCount $fake 'Register') -eq 0) -Detail "exit $($run.Code), calls [$($fake.State.Calls -join ',')], lines [$($run.Lines -join ' | ')]"
     $fake = New-DriftProbeFakeScheduler
-    $run = Invoke-DriftProbeTestRun -Mode Register -Path $windowConfig -Scheduler $fake
-    Add-DriftProbeCase -Name 'r4-t6-register-without-live-run-is-refused' -Ok ($run.Code -eq 2 -and $run.Lines[-1] -clike 'REFUSED no-live-run: *C:\r\tools\live-run.ps1' -and $fake.State.Calls.Count -eq 0) -Detail "exit $($run.Code), calls [$($fake.State.Calls -join ',')], lines [$($run.Lines -join ' | ')]"
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $noLiveRunRepo
+    Add-DriftProbeCase -Name 'r4-t6-register-without-live-run-is-refused' -Ok ($run.Code -eq 2 -and $run.Lines[-1].StartsWith('REFUSED no-live-run: ') -and $run.Lines[-1].EndsWith($noLiveRunRepo.TrimEnd('\', '/') + '\tools\live-run.ps1') -and $fake.State.Calls.Count -eq 0) -Detail "exit $($run.Code), calls [$($fake.State.Calls -join ',')], lines [$($run.Lines -join ' | ')]"
     $run = Invoke-DriftProbeTestRun -Mode Print -Path $windowConfig -Scheduler (New-DriftProbeFakeScheduler)
     Add-DriftProbeCase -Name 'r4-t6-print-without-live-run-still-prints' -Ok ($run.Code -eq 0 -and $run.Lines[-1] -ceq 'NOT-REGISTERED (use -Register)') -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
     $fake = New-DriftProbeFakeScheduler -RegisterThrows $true
-    $run = Invoke-DriftProbeTestRun -Mode Register -Path $windowConfig -Scheduler $fake -RepoRoot $fakeRepo
+    $run = Invoke-DriftProbeTestRun -Mode Register -Path '' -Scheduler $fake -RepoRoot $fakeRepo
     Add-DriftProbeCase -Name 'r4-t6-register-failure-is-an-error' -Ok ($run.Code -eq 1 -and $run.Lines[-1] -like 'ERROR register: *' -and @($run.Lines | Where-Object { $_ -like 'REGISTERED *' }).Count -eq 0) -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:DriftProbeSelf, [ref]$null, [ref]$null)
     $seamProblems = @(Get-DriftProbeSeamProblems -Ast $ast)
@@ -813,13 +1059,13 @@ function Invoke-DriftProbeTaskSelfTestCases {
     $factory = { $factoryState.Count++; $factoryState.Fake = New-DriftProbeFakeScheduler -Existing $true; return $factoryState.Fake }
     $mainUnregister = Invoke-DriftProbeMain -IsRegister $false -IsUnregister $true -Path '' -SchedulerFactory $factory -RepoRoot $fakeRepo
     $unregisterCalls = @($factoryState.Fake.State.Calls) -join ','
-    $mainRegister = Invoke-DriftProbeMain -IsRegister $true -IsUnregister $false -Path $windowConfig -SchedulerFactory $factory -RepoRoot $fakeRepo
+    $mainRegister = Invoke-DriftProbeMain -IsRegister $true -IsUnregister $false -Path '' -SchedulerFactory $factory -RepoRoot $fakeRepo
     $registerCalls = @($factoryState.Fake.State.Calls) -join ','
     $countBeforePrint = $factoryState.Count
     $mainPrint = Invoke-DriftProbeMain -IsRegister $false -IsUnregister $false -Path $windowConfig -SchedulerFactory $factory -RepoRoot $fakeRepo
     Add-DriftProbeCase -Name 'r4-t6-main-wires-the-switches' -Ok ($mainUnregister.Code -eq 0 -and $unregisterCalls -ceq "Get $name,Unregister $name" -and $mainRegister.Code -eq 0 -and $registerCalls -ceq "Register $name" -and $countBeforePrint -eq 2 -and $mainPrint.Code -eq 0 -and $factoryState.Count -eq 2 -and $mainPrint.Lines[-1] -ceq 'NOT-REGISTERED (use -Register)') -Detail "unregister [$unregisterCalls] exit $($mainUnregister.Code), register [$registerCalls] exit $($mainRegister.Code), factory calls $($factoryState.Count), print exit $($mainPrint.Code)"
     # The real scheduler blocks on functions of the same names as the ScheduledTasks cmdlets (shims): only when the seam rule above is clean, so the seam calls the bare names that the shims take.
-    if ($seamProblems.Count -eq 0) { Invoke-DriftProbeShimSeamCases -WindowConfig $windowConfig -Window $window -RepoRoot $fakeRepo }
+    if ($seamProblems.Count -eq 0) { Invoke-DriftProbeShimSeamCases -Window $window -RepoRoot $fakeRepo }
     else { Add-DriftProbeCase -Name 'r4-t6-real-seam-runs-on-shims' -Ok $false -Detail 'not run: the seam rule has problems (a shim may not take the call)' }
 
     # R4-T7: -Unregister. Its negative: no other name and no other folder reach the scheduler, and no task means no removal.
