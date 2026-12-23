@@ -279,6 +279,8 @@ The `before` runs used `git archive d7e7a160 tools` in a temp folder outside the
 
 The red cases of the first PowerShell runs were mine and were fixed in the same stage (date coercion of PowerShell 7, the variable `$allowLocked`, the test helper); no red came from outside the code, so no DW entry for an outside red. No `run-gates` process ran at the start of each series; at the last two self-test runs a gate of another worktree (`hazy-condor`, `backlog-47`) was running or ended just before, which only moves the times. The test logs of the full runs of `dotnet test` and `npm test` are not made: neither ran. The full gate `tools/run-gates.ps1` was not run (the Epic Lead runs it at the merge).
 
+**After the merge of master (Ticket Lead rule of 2026-12-23; merge commit `f74dfa2d`, master at 91a03d9e or later; the only conflict was `deferred-work.md`, both blocks kept; no `src/` change, so no `dotnet build` again).** Gate mutex free and no `run-gates` process before the series. `node --test` capture 45/45 and screens+summary 55/55 (exit 0); `live-run.ps1 -SelfTest` pwsh `SELFTEST PASS: 283 cases` (175 s), Windows PowerShell 5.1 `SELFTEST PASS: 283 cases` (184 s); `-ProbeAssessCases` exit 0 (`SELFTEST PASS: 2 cases`, 146 s); `npm run contracts` and `npm run typecheck` exit 0. The times above are the clean ones (no gate beside them).
+
 The older text of this section (commands of the plan stage):
 
 **Commands** (dev, ALDER, jedna seria bez innego testu obok; przed serią sprawdzić, że nie biegnie proces `run-gates`; pełne biegi testów do `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\7.9-dev-test-<k>.log`; w planie: komenda, kod wyjścia, commit, nazwy czerwonych testów):
