@@ -5773,7 +5773,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-544. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
 reason: decyzja o znaczeniu retencji należy do właściciela AD-23. Opcje: liczyć tylko katalogi z co najmniej jednym plikiem ekranu albo usuwać pusty katalog nieudanego biegu na końcu biegu; pole w wyniku (np. `pruneFailed`), gdy usuwanie się nie udało.
-owner: Epic Lead (decyzja o AD-23)
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 Update 2026-12-22 (auto), 7.7: 7.7 nie zmienia retencji (`tools/drift-probe-capture.mjs` jest poza jego zakresem), a skrypt biegu jej nie liczy. Właściciel: Epic Lead, decyzja AD-23.
 
@@ -5922,7 +5922,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: 7.6 daje polecenie `summary` (plik `summary.json`, `last-alert.txt`, toast dla `drift` i `error`), a 7.7 woła tylko `tonight` przed przechwytywaniem. Po biegu `-Trigger probe` raport ma wynik pozycji, ale nic nie liczy podsumowania nocy ani nie pokazuje alarmu. Noc bez biegu (`missed`) też nie ma kto zgłosić.
 reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` albo `error`. Wywołanie po biegu zmienia kolejność AD-21 (po zwolnieniu locka, z `finally`) i dotyka toastu na pulpicie, a decyzja o tym należy do właściciela zadania zaplanowanego (7.8), bo to on wyzwala bieg. Naprawa: 7.8 woła `node tools/drift-probe-summary.mjs summary` po skrypcie biegu (osobne zadanie albo drugi krok akcji zadania), albo Epic Lead dodaje je do końca skryptu biegu po zwolnieniu locka.
-owner: Epic Lead
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Ticket 7.8 oddał wpis Epic Leadowi (plan 7.8, linie 46 i 135), a ticket 7.9 ma go poza zakresem (plan 7.9, linia 67). Decyzja o wywołaniu `summary` należy do Epic Leada. Właściciel: `Epic Lead`. Status bez zmiany.
 
@@ -5933,7 +5933,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: krok `selftests` bramki ma limit 25 min, a w bramce 7.5 zajął 1392,8 s (DW-535). Prawdziwa ocena (L3 w Edge bez okna, ok. 150 s na edycję) zmieściłaby się w tym limicie tylko z ryzykiem, więc biegnie w osobnym przełączniku `-ProbeAssessCases`, którego bramka nie woła. Styk pozycji z oceną (argumenty `--dump`, `--work`, `--repo`, `--browse-captured` i czytanie JSON) w bramce sprawdza tylko fałszywy JSON oceny, a samą ocenę sprawdzają jej testy `node` (7.1).
 reason: zmiana CLI oceny, której nie złapią jej testy `node`, może zepsuć pozycję bez czerwieni w bramce. Naprawa: osobny krok bramki z własnym limitem albo zwiększenie limitu kroku `selftests` (DW-535), gdy bramka dostanie czas na dwa przebiegi L3.
-owner: Epic Lead (decyzja o czasie bramki, DW-535)
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 
 ### DW-556: każde z trzech narzędzi sondy ma pełny limit wywołania (30 min), także `tonight`
@@ -5943,7 +5943,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: runner sondy daje każdemu narzędziu limit `-CallTimeoutMinutes` (30 min). `tonight` czyta pliki i kończy się w ok. 1 s, przechwycenie trwa ok. 6 min (DW-545), ocena ok. 150 s. Zawieszone narzędzie trzyma lock i maszynę do 30 min, a pozycja w najgorszym razie do 90 min. Stop przy realnym wejściu dalej działa, więc człowiek nie czeka.
 reason: zawieszony `tonight` albo ocena zużywa okno nocy i trzyma lock dłużej, niż trzeba. Naprawa: limit na narzędzie w `$script:LiveRunProbeTools` (na przykład `tonight` 2 min, przechwycenie 15 min, ocena 25 min), przekazany do `Invoke-LiveRunProcess`; liczby po pomiarze z pierwszych żywych biegów.
-owner: ticket z pierwszego żywego biegu sondy albo Epic Lead
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open`. Właściciel bez zmiany (decyzja Epic Leada).
 
@@ -6016,7 +6016,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: ticket 7.8 ustala akcję `powershell.exe -NoProfile -File tools/live-run.ps1 -Trigger probe` (`nic więcej`). Zadanie biegnie `tylko gdy użytkownik jest zalogowany`, więc Task Scheduler otwiera okno konsoli na pulpicie (na UM760 na ekranie TV) tuż przed decyzjami sondy o bezczynności i pierwszym planie. Nie zmierzono, czy to okno bierze pierwszy plan i czy zmienia wynik sondy (żywe checki wyłączone).
 reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i jest widoczne na TV. Naprawa po decyzji: `-WindowStyle Hidden` (krótki błysk) albo ukryty starter (`conhost --headless`), wpisany w `Get-DriftProbeActionArguments` i w sprawdzenie definicji; decyzja należy do treści ticketu (akcja) i pierwszego żywego biegu sondy.
-owner: Epic Lead (zmiana akcji ponad treść ticketu 7.8) albo pierwszy żywy bieg sondy
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 
 ### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
@@ -6026,7 +6026,7 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: po limicie czasu (`taskTimeLimitMinutes`, domyślnie 2 h) Task Scheduler kończy proces akcji. Dzieci żywego biegu (Node, Edge, aplikacja) nie są w obiekcie zadania (job), którym steruje skrypt. Nie zmierzono, czy zostają (żywe checki wyłączone; rejestracja zabroniona).
 reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix, a lock jest wolny (pid martwy). Naprawa: pomiar z zadaniem testowym z limitem 1 min bez żywego biegu (krok człowieka) albo własny limit `live-run.ps1` krótszy niż `taskTimeLimitMinutes`, który kończy własne drzewo procesów.
-owner: Epic Lead albo pierwszy żywy bieg sondy
+owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 
 ### DW-566: test L3 Edge `netflix-errors.edge.test.ts` („reloads once on a page of a title…”) padł raz w bramce backlog-47 z `Error: cdp closed`, a osobno przechodzi.
