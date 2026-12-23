@@ -427,6 +427,8 @@ function Invoke-LiveRunStart {
     # The real run (AD-21), in the order of the header: the pair -Trigger and -Scope, the refusal, the SHA of `master`, the map and the config of that SHA, then Invoke-LiveRunPipeline with -Root = the worktree -Tree,
     # -Sha, the real check invoker and -Prepare. -Seams is the hashtable of the seams (IdleFacts, InputWatch, Lock, L5Invoker, GateMutexName, GateMutexWaitMinutes and, when it has it, IdleConfig; the self-test gives the
     # fake ones, New-LiveRunRealSeams the real ones); without IdleConfig it is the section of this machine in the config of the SHA. -StepRunner is the seam of the steps of the build (see Invoke-LiveRunPrepare).
+    # -Trigger probe (ticket 7.7): the same order, but the one item is the drift probe (tools/live-run/probe.ps1); the map is read but not planned, `allowLocked` comes from tools/drift-probe.config.json of the SHA, and the seam
+    # -Seams.ProbeRunner (default: New-LiveRunProbeRunner) runs its three tools with the limit of a call for each.
     # -CallTimeoutMinutes is the limit of a check; -StepTimeoutMinutes the limit of a step of the build (both 30). Returns the exit code: 0, 1 or 2; a failure of the script itself is a message on stderr,
     # the last line `LIVE-RUN could-not-run none` and 2, never an exception.
     param([string]$Trigger, [string]$Scope = '', [string]$RepoRoot, [string]$Tree, [string]$ReportRoot, [hashtable]$Seams, [scriptblock]$StepRunner = $null,
@@ -448,7 +450,7 @@ function Invoke-LiveRunStart {
         $items = @(Read-LiveRunMap -Text $mapText)
         $extra = $(if ($null -ne $configText) { @(Read-LiveRunConfig -Text $configText) } else { @() })
         $arguments = @{}
-        foreach ($name in @('IdleFacts', 'InputWatch', 'Lock', 'L5Invoker', 'GateMutexName', 'GateMutexWaitMinutes')) { if ($Seams.ContainsKey($name)) { $arguments[$name] = $Seams[$name] } }
+        foreach ($name in @('IdleFacts', 'InputWatch', 'Lock', 'L5Invoker', 'GateMutexName', 'GateMutexWaitMinutes', 'ProbeRunner')) { if ($Seams.ContainsKey($name)) { $arguments[$name] = $Seams[$name] } }
         if ($Seams.ContainsKey('IdleConfig')) { $arguments['IdleConfig'] = $Seams['IdleConfig'] }
         else {
             $arguments['IdleConfig'] = $null
@@ -458,11 +460,18 @@ function Invoke-LiveRunStart {
                 try { $arguments['IdleConfig'] = Read-IdleMachineConfig -Path $temp } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
             }
         }
+        # Ticket 7.7: a probe reads `allowLocked` from tools/drift-probe.config.json of the same commit (AD-21; no file or no `true` is false) and, without a seam of its own (the self-test gives a fake one), gets the real
+        # runner of its three Node tools in the tree of the run.
+        $allowLocked = $false
+        if ($Trigger -ceq 'probe') {
+            $allowLocked = [bool](Read-LiveRunProbeConfig -Text (Get-LiveRunShownText -RepoRoot $RepoRoot -Sha $sha -RelativePath 'tools/drift-probe.config.json')).AllowLocked
+            if (-not $arguments.ContainsKey('ProbeRunner')) { $arguments['ProbeRunner'] = New-LiveRunProbeRunner -Tree $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch'] }
+        }
         $invoker = New-LiveRunCheckInvoker -WorkingDirectory $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch']
         $prepareId = [Guid]::NewGuid().ToString('N')
         $script:LiveRunPrepareStates[$prepareId] = @{ RepoRoot = $RepoRoot; Tree = $Tree; Sha = $sha; StepRunner = $StepRunner; StepTimeoutMinutes = $StepTimeoutMinutes }
         $prepare = [scriptblock]::Create("Invoke-LiveRunPrepareFromState -Id '$prepareId'")
-        $code = @(Invoke-LiveRunPipeline -Items $items -ExtraArguments $extra -Root $Tree -ReportRoot $ReportRoot -Trigger $Trigger -Scope $Scope -Invoker $invoker -Clock $Clock -Sha $sha -Prepare $prepare @arguments) | Select-Object -Last 1
+        $code = @(Invoke-LiveRunPipeline -Items $items -ExtraArguments $extra -Root $Tree -ReportRoot $ReportRoot -Trigger $Trigger -Scope $Scope -Invoker $invoker -Clock $Clock -Sha $sha -Prepare $prepare -AllowLocked:$allowLocked @arguments) | Select-Object -Last 1
         if (@(0, 1, 2) -notcontains $code -or $code -isnot [int]) { return 2 }
         return [int]$code
     }

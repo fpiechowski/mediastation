@@ -1,1 +1,1 @@
-{ "windowStart": "", "windowEnd": "", "nights": 7 }
+{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }

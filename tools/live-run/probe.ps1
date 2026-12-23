@@ -1,0 +1,333 @@
+if ($MyInvocation.InvocationName -ne '.') { throw 'probe.ps1 is dot-sourced by tools/live-run.ps1; run that script.' }
+
+# The drift probe part of tools/live-run.ps1 (ticket 7.7, AD-21, AD-22, AD-23, "Done when" of epic-nocna-sonda-dryfu): the one item `drift-probe` of a run started with `-Trigger probe`. The plan of such a run is
+# one invocation of the kind `probe`, with no map (New-LiveRunProbePlan). The invocation goes through the same idle decision, lock, build of the tree and watch of the input as a check; inside it, three Node tools
+# of the tree of the run run in turn (Invoke-LiveRunProbe): `tonight` (tools/drift-probe-summary.mjs tonight, ticket 7.6), the capture (tools/drift-probe-capture.mjs, ticket 7.5) and the assessment
+# (tools/drift-probe-assess.mjs, ticket 7.1). The JSON of each tool becomes the result of the item. The script that dot-sources this file has already dot-sourced plan.ps1, report.ps1, idle.ps1 and start.ps1
+# (Invoke-LiveRunProcess, New-LiveRunPeekStop); this file keeps no copy of their rules.
+#
+# The rules, from AD-23 and the decision of the epic of 2026-12-12:
+#   - The result of the item is read from the field `result` of the JSON of a tool, never from its exit code (DW-547). A tool with no JSON object, or with a `result` that this file does not know, gives
+#     `fail error`, never `pass`.
+#   - `pass` is `pass`; `drift` is `fail` with the reason `drift`; `error` is `fail` with the reason `error`; `could-not-run` keeps its reason. The `evidence` starts with the word of AD-23 (`pass`, `drift`,
+#     `could-not-run` or `error`), then `: ` and a description of at most 500 characters in all. With a dump, the description ends with `; dump <path of the folder raw>` (the path, never its content), and the
+#     path starts with `%LOCALAPPDATA%` so that the name of the Windows account is not in the report.
+#   - A second run in one night is `could-not-run busy` (`tonight` says `ranTonight`); a refusal of `tonight` (`no-window`) is `fail error`.
+#   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page or of the login page) is `could-not-run no-session` (DW-NEW-7.7-1).
+#   - The item is always there: after a stop of the run it is `could-not-run` with the reason of the stop, and after an exception of a seam it is `fail error`.
+#   - `allowLocked` (the file tools/drift-probe.config.json of the SHA of the run, read by Read-LiveRunProbeConfig) is true only for a bare JSON `true`; the rule of the decision is in idle.ps1.
+
+$script:LiveRunProbeStates = @{}
+$script:LiveRunProbeItemId = 'drift-probe'
+$script:LiveRunProbeEvidenceMax = 500
+$script:LiveRunProbeCaptureReasons = @('limit', 'no-session', 'no-profile', 'busy', 'lock', 'locked', 'user-returned', 'not-under-runner')
+# A home page or the login page, with an optional language prefix (`pl`, `pl-en`, `es-419`); independent review of 7.7: the usual target of an ended session is `/login` (DW-NEW-7.7-1 stays: the pattern is not seen live).
+$script:LiveRunProbeHomePath = '^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z'
+$script:LiveRunProbeTools = @{ tonight = 'drift-probe-summary.mjs'; capture = 'drift-probe-capture.mjs'; assess = 'drift-probe-assess.mjs' }
+
+function Read-LiveRunProbeConfig {
+    # Pure. The part of tools/drift-probe.config.json that the run reads: { AllowLocked }. -Text is the text of the file (from `git show <sha>:<path>`). A missing text, text that is not JSON, no key or a value
+    # that is not the JSON `true` (a string, 1, null) gives $false: only a person who writes `true` lets the probe run on a locked screen (AD-21).
+    param([string]$Text = $null)
+    $allow = $false
+    if (-not [string]::IsNullOrWhiteSpace($Text)) {
+        try {
+            $config = $Text.TrimStart([char]0xFEFF) | ConvertFrom-Json -ErrorAction Stop
+            if ($config -is [System.Management.Automation.PSCustomObject]) {
+                # The name is compared with case (independent review of 7.7): PSObject.Properties[...] ignores case, and `AllowLocked` is not the key.
+                $property = @($config.PSObject.Properties | Where-Object { $_.Name -ceq 'allowLocked' }) | Select-Object -First 1
+                if ($null -ne $property -and $property.Value -is [bool] -and $property.Value -eq $true) { $allow = $true }
+            }
+        }
+        catch { $allow = $false }
+    }
+    return @{ AllowLocked = $allow }
+}
+
+function New-LiveRunProbePlan {
+    # Pure. The plan of a run with -Trigger probe: one invocation, the item `drift-probe` (Kind `probe`), in the shape of the invocations of Get-LiveRunPlan. The map is not planned.
+    $ids = New-Object System.Collections.Generic.List[string]
+    $ids.Add($script:LiveRunProbeItemId)
+    $entry = [pscustomobject]@{
+        Key = $script:LiveRunProbeItemId; Kind = 'probe'; Slot = $script:LiveRunProbeItemId; L5Kind = ''; Script = ''; Tokens = @(); Arguments = @(); Problem = ''
+        ItemIds = $ids; Persons = 0; Others = 1; Runs = $true; SkipReason = ''
+    }
+    return [pscustomobject]@{ Invocations = @($entry); Count = 1; Run = 1; Skip = 0; Bad = 0; L5 = 0 }
+}
+
+function ConvertFrom-LiveRunProbeOutput {
+    # Pure. The JSON object of the output of a Node tool: the last line that is a JSON object (a line `{...}`) with a field `result`; with none, the last JSON object; $null when no line is one. A tool prints one such
+    # line; a line of stderr or the line `live-run: ...` of a stopped call is never one, and a stderr object with no `result` does not hide the answer of the tool (review of 7.7).
+    param([string[]]$Lines = @())
+    $all = @($Lines | Where-Object { $null -ne $_ })
+    $fallback = $null
+    for ($index = $all.Count - 1; $index -ge 0; $index--) {
+        $text = ([string]$all[$index]).Trim()
+        if (-not $text.StartsWith('{', [StringComparison]::Ordinal) -or -not $text.EndsWith('}', [StringComparison]::Ordinal)) { continue }
+        try {
+            $parsed = $text | ConvertFrom-Json -ErrorAction Stop
+            if ($parsed -isnot [System.Management.Automation.PSCustomObject]) { continue }
+            if ($null -ne $parsed.PSObject.Properties['result']) { return $parsed }
+            if ($null -eq $fallback) { $fallback = $parsed }
+        }
+        catch { continue }
+    }
+    return $fallback
+}
+
+function Format-LiveRunProbePath {
+    # Pure. A path for the evidence: a path under %LOCALAPPDATA% starts with the text `%LOCALAPPDATA%` and one under the profile with `%USERPROFILE%` (no name of the Windows account); another path is `...\` and its last two parts.
+    param([string]$Path, [string]$LocalAppData = $env:LOCALAPPDATA, [string]$UserProfile = $env:USERPROFILE)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return '' }
+    $full = $Path
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { $full = $Path }
+    $full = $full.TrimEnd('\', '/')
+    if (-not [string]::IsNullOrWhiteSpace($LocalAppData)) {
+        $base = $LocalAppData.TrimEnd('\', '/')
+        if ($full.Length -gt $base.Length -and $full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { return '%LOCALAPPDATA%' + $full.Substring($base.Length) }
+        if ($full -ieq $base) { return '%LOCALAPPDATA%' }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($UserProfile)) {
+        $profileBase = $UserProfile.TrimEnd('\', '/')
+        if ($full.Length -gt $profileBase.Length -and $full.StartsWith($profileBase + '\', [StringComparison]::OrdinalIgnoreCase)) { return '%USERPROFILE%' + $full.Substring($profileBase.Length) }
+        if ($full -ieq $profileBase) { return '%USERPROFILE%' }
+    }
+    $parts = @($full -split '[\\/]' | Where-Object { $_.Length -gt 0 })
+    $last = @($parts | Select-Object -Last 2)
+    return '...\' + ($last -join '\')
+}
+
+function Protect-LiveRunProbeText {
+    # Pure. The text of the evidence without the name of the Windows account: the folder of %LOCALAPPDATA% and then the folder of the profile are named by their variable (DW-547). Review of 7.7: a text of an exception
+    # or of a stop can hold a path of the profile.
+    param([string]$Text, [string]$LocalAppData = $env:LOCALAPPDATA, [string]$UserProfile = $env:USERPROFILE)
+    $clean = [string]$Text
+    foreach ($pair in @(@($LocalAppData, '%LOCALAPPDATA%'), @($UserProfile, '%USERPROFILE%'))) {
+        if ([string]::IsNullOrWhiteSpace($pair[0])) { continue }
+        # The form with `\` and the form with `/` (a Node path or a URL `file:///C:/Users/...`; independent review of 7.7).
+        $base = $pair[0].TrimEnd('\', '/')
+        foreach ($form in @($base, $base.Replace('\', '/'))) {
+            $clean = [regex]::Replace($clean, [regex]::Escape($form), $pair[1].Replace('$', '$$'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        }
+    }
+    return $clean
+}
+
+function New-LiveRunProbeOutcome {
+    # Pure. { Result; Reason; Evidence; DumpDir } for the item: the evidence is `<word>: <text>` with `; dump <path>` when -DumpDir is given, at most 500 characters (the text is cut, never the path).
+    # -Word is the word of AD-23. White space in the text is one space, so one report line never has a line break.
+    param([string]$Result, [string]$Reason = '', [string]$Word, [string]$Text = '', [string]$DumpDir = '')
+    $clean = ([regex]::Replace((Protect-LiveRunProbeText -Text $Text), '\s+', ' ')).Trim()
+    $suffix = ''
+    if (-not [string]::IsNullOrWhiteSpace($DumpDir)) { $suffix = '; dump ' + (Format-LiveRunProbePath -Path $DumpDir) }
+    $head = "${Word}: "
+    $room = $script:LiveRunProbeEvidenceMax - $head.Length - $suffix.Length
+    if ($room -lt 0) { $room = 0 }
+    if ($clean.Length -gt $room) { $clean = $clean.Substring(0, $room).TrimEnd() }
+    $evidence = $head + $clean + $suffix
+    if ($evidence.Length -gt $script:LiveRunProbeEvidenceMax) { $evidence = $evidence.Substring(0, $script:LiveRunProbeEvidenceMax) }
+    return [pscustomobject]@{ Result = $Result; Reason = $Reason; Evidence = $evidence; DumpDir = $DumpDir }
+}
+
+function Get-LiveRunProbeField {
+    # Pure. The text of a field of a JSON object of a tool, '' when it is missing or null.
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return '' }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property -or $null -eq $property.Value) { return '' }
+    return [string]$property.Value
+}
+
+function Get-LiveRunProbeProcessText {
+    # Pure. A short text of what a process of a tool did, for an error: its exit code and the note of a stop or a limit.
+    param($Process)
+    if ($null -eq $Process) { return 'no result of the process' }
+    $text = "exit code $($Process.ExitCode)"
+    if ($true -eq [bool]$Process.TimedOut) { $text += ', the call passed its time limit' }
+    if ($true -eq [bool]$Process.Stopped) { $text += ', the call was stopped for real input' }
+    if (-not [string]::IsNullOrEmpty([string]$Process.Error)) { $text += ", $($Process.Error)" }
+    return $text
+}
+
+function Get-LiveRunProbeNightOutcome {
+    # Pure. The answer of `tonight` for the item: { Continue = $true } when the probe has not run tonight, else the outcome that ends the item. -Process is { Lines; ExitCode; TimedOut; Stopped; Error }.
+    param($Process)
+    $json = ConvertFrom-LiveRunProbeOutput -Lines @($Process.Lines)
+    if ($null -eq $json) { return [pscustomobject]@{ Continue = $false; Outcome = (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "tonight gave no JSON result ($(Get-LiveRunProbeProcessText -Process $Process))") } }
+    $result = Get-LiveRunProbeField -Object $json -Name 'result'
+    if ($result -ceq 'done') {
+        $ran = $json.PSObject.Properties['ranTonight']
+        if ($null -ne $ran -and $ran.Value -is [bool]) {
+            if ($ran.Value -eq $false) { return [pscustomobject]@{ Continue = $true; Outcome = $null } }
+            return [pscustomobject]@{ Continue = $false; Outcome = (New-LiveRunProbeOutcome -Result 'could-not-run' -Reason 'busy' -Word 'could-not-run' -Text "a probe report of this night exists already (run $(Get-LiveRunProbeField -Object $json -Name 'runId'))") }
+        }
+        return [pscustomobject]@{ Continue = $false; Outcome = (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text 'tonight said done with no ranTonight') }
+    }
+    if ($result -ceq 'refused') {
+        return [pscustomobject]@{ Continue = $false; Outcome = (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "the night check refused ($(Get-LiveRunProbeField -Object $json -Name 'reason'))") }
+    }
+    $why = "tonight said '$result' $(Get-LiveRunProbeField -Object $json -Name 'reason') $(Get-LiveRunProbeField -Object $json -Name 'detail')"
+    return [pscustomobject]@{ Continue = $false; Outcome = (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text $why.Trim()) }
+}
+
+function Get-LiveRunProbeCaptureOutcome {
+    # Pure. The answer of the capture for the item: { Continue = $true; DumpDir; BrowseCaptured } for a capture that gave a dump, else the outcome that ends the item. -Process is the result of the process.
+    # The result is read from the field `result` (DW-547); the exit code is only a note in the text of an error.
+    param($Process)
+    $fail = { param([string]$Text, [string]$DumpDir = '') return [pscustomobject]@{ Continue = $false; DumpDir = ''; BrowseCaptured = $false; Outcome = (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text $Text -DumpDir $DumpDir) } }
+    $json = ConvertFrom-LiveRunProbeOutput -Lines @($Process.Lines)
+    if ($null -eq $json) { return (& $fail "capture gave no JSON result ($(Get-LiveRunProbeProcessText -Process $Process))") }
+    $result = Get-LiveRunProbeField -Object $json -Name 'result'
+    $reason = Get-LiveRunProbeField -Object $json -Name 'reason'
+    $detail = Get-LiveRunProbeField -Object $json -Name 'detail'
+    $dump = Get-LiveRunProbeField -Object $json -Name 'dumpDir'
+    switch -CaseSensitive ($result) {
+        'captured' {
+            if ([string]::IsNullOrWhiteSpace($dump)) { return (& $fail 'capture said captured with no dump folder') }
+            $browse = $json.PSObject.Properties['browseCaptured']
+            return [pscustomobject]@{ Continue = $true; DumpDir = $dump; BrowseCaptured = ($null -ne $browse -and $browse.Value -is [bool] -and $browse.Value -eq $true); Outcome = $null }
+        }
+        'could-not-run' {
+            if ($script:LiveRunProbeCaptureReasons -ccontains $reason) {
+                return [pscustomobject]@{ Continue = $false; DumpDir = ''; BrowseCaptured = $false; Outcome = (New-LiveRunProbeOutcome -Result 'could-not-run' -Reason $reason -Word 'could-not-run' -Text "capture $($reason): $detail" -DumpDir $dump) }
+            }
+            return (& $fail "capture could-not-run with the reason '$reason': $detail" $dump)
+        }
+        'error' {
+            # The page after the end of the session (AD-23, "Zakres"): the capture says only the path of the page it left to, so a home page is a missing session (DW-NEW-7.7-1).
+            if ($reason -ceq 'left-allowed-paths') {
+                $index = $detail.LastIndexOf(': ', [StringComparison]::Ordinal)
+                $path = $(if ($index -ge 0) { $detail.Substring($index + 2).Trim() } else { '' })
+                if ($path -imatch $script:LiveRunProbeHomePath) {
+                    return [pscustomobject]@{ Continue = $false; DumpDir = ''; BrowseCaptured = $false; Outcome = (New-LiveRunProbeOutcome -Result 'could-not-run' -Reason 'no-session' -Word 'could-not-run' -Text "the profile has no session: the page went to $path" -DumpDir $dump) }
+                }
+            }
+            return (& $fail "capture $($reason): $detail" $dump)
+        }
+        default { $said = "capture said '$result' $reason $detail"; return (& $fail $said.Trim() $dump) }
+    }
+}
+
+function Get-LiveRunProbeAssessOutcome {
+    # Pure. The outcome of the item from the answer of the assessment: `pass`, `fail drift` (with up to 5 findings as `<kind> <file>`) or `fail error`. A process with no JSON object, or a `result` that is not one of
+    # the three, is `fail error`, never `pass` (DW-547). -DumpDir is the folder of the capture (it goes to the evidence).
+    param($Process, [string]$DumpDir = '')
+    $json = ConvertFrom-LiveRunProbeOutput -Lines @($Process.Lines)
+    if ($null -eq $json) { return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "assess gave no JSON result ($(Get-LiveRunProbeProcessText -Process $Process))" -DumpDir $DumpDir) }
+    $result = Get-LiveRunProbeField -Object $json -Name 'result'
+    $reason = Get-LiveRunProbeField -Object $json -Name 'reason'
+    $detail = Get-LiveRunProbeField -Object $json -Name 'detail'
+    switch -CaseSensitive ($result) {
+        'pass' { return (New-LiveRunProbeOutcome -Result 'pass' -Word 'pass' -Text 'the screens of the capture have no drift from the fixtures' -DumpDir $DumpDir) }
+        'drift' {
+            $names = New-Object System.Collections.Generic.List[string]
+            $findings = $json.PSObject.Properties['findings']
+            if ($null -ne $findings -and $null -ne $findings.Value) {
+                foreach ($finding in @($findings.Value | Select-Object -First 5)) {
+                    $kind = Get-LiveRunProbeField -Object $finding -Name 'kind'
+                    $file = Get-LiveRunProbeField -Object $finding -Name 'file'
+                    if ($file.Length -eq 0) { $file = Get-LiveRunProbeField -Object $finding -Name 'screen' }
+                    # A finding with no kind and no file (a string, an empty object) adds no empty name (independent review of 7.7).
+                    $name = ("$kind $file").Trim()
+                    if ($name.Length -gt 0) { $names.Add($name) }
+                }
+            }
+            $text = $(if ($names.Count -gt 0) { $names -join '; ' } else { 'the capture differs from the fixtures' })
+            return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'drift' -Word 'drift' -Text $text -DumpDir $DumpDir)
+        }
+        'error' { return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "assess $($reason): $detail" -DumpDir $DumpDir) }
+        default { $said = "assess said '$result' $reason $detail"; return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text $said.Trim() -DumpDir $DumpDir) }
+    }
+}
+
+function Invoke-LiveRunProbe {
+    # The item `drift-probe`: the three tools in turn through -Run (a script block, param([string]$Tool, [string[]]$Arguments), returns { Lines; ExitCode; TimedOut; Stopped; Error }; $Tool is `tonight`, `capture`
+    # or `assess`). (a) `tonight`: a report of this night ends the item as `could-not-run busy`; (b) `capture`; (c) `assess` on its dump. -Tree is the tree of the run (the config of `tonight` and the repository of
+    # `assess`), -ReportRoot the folder of the runs, -RunDir the folder of this run (the work folder of the assessment, `probe-work`, is in it and must not exist). An exception of a seam is `fail error`, never a throw.
+    # Returns { Result; Reason; Evidence; Lines; Calls }: the lines of every call (each starts with `<tool>: `) and for every call { tool; exitCode; timedOut; stopped }.
+    param([scriptblock]$Run, [string]$Tree, [string]$ReportRoot, [string]$RunDir)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $calls = New-Object System.Collections.Generic.List[object]
+    $call = {
+        param([string]$Tool, [string[]]$Arguments)
+        $process = & $Run $Tool $Arguments
+        $calls.Add([ordered]@{ tool = $Tool; exitCode = $(if ($null -ne $process) { $process.ExitCode } else { $null }); timedOut = ($null -ne $process -and $true -eq [bool]$process.TimedOut); stopped = ($null -ne $process -and $true -eq [bool]$process.Stopped) })
+        if ($null -ne $process) { foreach ($line in @($process.Lines)) { $lines.Add("${Tool}: $line") } }
+        return $process
+    }
+    # Independent review of 7.7: a call of `tonight` or of the capture that was stopped for real input or passed its limit ends the item, even with a JSON line in its output, so that the next tool (Edge, L3) does not start.
+    $cut = {
+        param([string]$Tool, $Process)
+        if ($null -eq $Process) { return $null }
+        if ($true -eq [bool]$Process.Stopped) { return (New-LiveRunProbeOutcome -Result 'could-not-run' -Reason 'user-returned' -Word 'could-not-run' -Text "the $Tool call was stopped for real input") }
+        if ($true -eq [bool]$Process.TimedOut) { return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "the $Tool call passed its time limit") }
+        return $null
+    }
+    $outcome = $null
+    try {
+        $nightProcess = & $call 'tonight' @('tonight', '--config', (Join-Path $Tree 'tools\drift-probe.config.json'), '--runs', $ReportRoot)
+        $night = $(if ($null -ne ($ended = & $cut 'tonight' $nightProcess)) { [pscustomobject]@{ Continue = $false; Outcome = $ended } } else { Get-LiveRunProbeNightOutcome -Process $nightProcess })
+        if (-not $night.Continue) { $outcome = $night.Outcome }
+        else {
+            $captureProcess = & $call 'capture' @()
+            $capture = $(if ($null -ne ($ended = & $cut 'capture' $captureProcess)) { [pscustomobject]@{ Continue = $false; Outcome = $ended } } else { Get-LiveRunProbeCaptureOutcome -Process $captureProcess })
+            if (-not $capture.Continue) { $outcome = $capture.Outcome }
+            else {
+                $browse = $(if ($capture.BrowseCaptured) { 'yes' } else { 'no' })
+                $assessed = & $call 'assess' @('--dump', $capture.DumpDir, '--work', (Join-Path $RunDir 'probe-work'), '--repo', $Tree, '--browse-captured', $browse)
+                $outcome = Get-LiveRunProbeAssessOutcome -Process $assessed -DumpDir $capture.DumpDir
+            }
+        }
+    }
+    catch { $outcome = New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "the probe stopped with an exception: $($_.Exception.Message)" }
+    return [pscustomobject]@{ Result = $outcome.Result; Reason = $outcome.Reason; Evidence = $outcome.Evidence; DumpDir = [string]$outcome.DumpDir; Lines = $lines.ToArray(); Calls = $calls.ToArray() }
+}
+
+function Get-LiveRunProbeItemResult {
+    # Pure. The one result row of a run with -Trigger probe, in the shape of Get-LiveRunItemResults: Id `drift-probe`, MapStatus `probe`. -Stopped is the stop record of the pipeline ({ Reason; Ran; Cause; Gate },
+    # or $null): the item is then `could-not-run` with the reason of the stop (`busy`, `locked`, `prepare-failed`, `user-returned`), whatever the tools said. Else -Outcome is the result of Invoke-LiveRunProbe; with
+    # none the item is `fail error`, never silent.
+    param($Outcome = $null, $Stopped = $null)
+    $row = { param([string]$Result, [string]$Reason, [string]$Evidence) return [pscustomobject]@{ Id = $script:LiveRunProbeItemId; MapStatus = 'probe'; Result = $Result; Reason = $Reason; Evidence = $Evidence } }
+    if ($null -ne $Stopped) {
+        $verdict = New-LiveRunStoppedVerdict -Key $script:LiveRunProbeItemId -Stop $Stopped
+        # Independent review of 7.7: when the tools ran before the stop, what they said and the path of their dump stay in the evidence (a drift masked by a person is not lost, and the dump has an owner).
+        $text = [string]$verdict.Evidence
+        $dumpDir = ''
+        if ($null -ne $Outcome -and -not [string]::IsNullOrEmpty([string]$Outcome.Result)) {
+            $said = [string]$Outcome.Evidence
+            $dumpDir = [string]$Outcome.DumpDir
+            if ($dumpDir.Length -gt 0) {
+                $suffix = '; dump ' + (Format-LiveRunProbePath -Path $dumpDir)
+                if ($said.EndsWith($suffix, [StringComparison]::Ordinal)) { $said = $said.Substring(0, $said.Length - $suffix.Length) }
+            }
+            $text += "; the tools said $said"
+        }
+        $shown = New-LiveRunProbeOutcome -Result 'could-not-run' -Reason ([string]$verdict.Reason) -Word 'could-not-run' -Text $text -DumpDir $dumpDir
+        return (& $row 'could-not-run' $verdict.Reason $shown.Evidence)
+    }
+    if ($null -eq $Outcome) { return (& $row 'fail' 'error' 'error: the probe gave no result') }
+    return (& $row ([string]$Outcome.Result) ([string]$Outcome.Reason) ([string]$Outcome.Evidence))
+}
+
+function Invoke-LiveRunProbeCall {
+    param([string]$Id, [string]$Tool, [string[]]$Arguments)
+    $state = $script:LiveRunProbeStates[$Id]
+    if (-not $script:LiveRunProbeTools.ContainsKey($Tool)) { throw "live-run: the probe has no tool '$Tool'" }
+    $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $node) {
+        return [pscustomobject]@{ Lines = @('live-run: node is not installed or is not on the path'); ExitCode = -1; TimedOut = $false; Stopped = $false; Error = 'node was not found' }
+    }
+    $script = Join-Path (Join-Path $state.Tree 'tools') $script:LiveRunProbeTools[$Tool]
+    return (Invoke-LiveRunProcess -Path ([string]$node.Source) -Arguments (@($script) + @($Arguments | Where-Object { $null -ne $_ })) -WorkingDirectory $state.Tree -TimeoutMinutes $state.TimeoutMinutes -StopWhen (New-LiveRunPeekStop -InputWatch $state.InputWatch))
+}
+
+function New-LiveRunProbeRunner {
+    # The seam -ProbeRunner of Invoke-LiveRunPipeline for the real run: a tool is `node <Tree>\tools\<tool>.mjs <arguments>` in a child process with -Tree as its folder, a time limit (-TimeoutMinutes) for each tool and the
+    # stop at real input (-InputWatch), through Invoke-LiveRunProcess like a check. The children see MS_FOREGROUND_LOCK_OWNER of the pipeline (they inherit it). It returns the whole result of the process: the field
+    # `result` of the JSON judges the item, never the exit code.
+    param([string]$Tree, [double]$TimeoutMinutes = 30, $InputWatch = $null)
+    $id = [Guid]::NewGuid().ToString('N')
+    $script:LiveRunProbeStates[$id] = @{ Tree = $Tree; TimeoutMinutes = $TimeoutMinutes; InputWatch = $InputWatch }
+    return [scriptblock]::Create("param([string]`$Tool, [string[]]`$Arguments) Invoke-LiveRunProbeCall -Id '$id' -Tool `$Tool -Arguments `$Arguments")
+}

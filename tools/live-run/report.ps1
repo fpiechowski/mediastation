@@ -262,10 +262,16 @@ function Invoke-LiveRunPipeline {
     # -Prepare (ticket 6.17, AD-21 step 3; optional script block, returns { Ok; Sha; Tree; Steps; Error }): the worktree of the run and its build, called once, after the lock and before the first invocation. The `build` event has
     # `ok`, `sha`, `tree`, `steps` (`name`, `exitCode`, `seconds`, `timedOut`, `error` of each), `error`, `startedAt` and `endedAt`. A build that fails stops the run with the reason `prepare-failed` (the `stop` event has `phase` = `build`),
     # and a machine that is not idle after it stops the run like a decision between invocations. Without -Prepare nothing changes.
+    # The drift probe (ticket 7.7, AD-21, AD-22, AD-23; the functions are in tools/live-run/probe.ps1): with -Trigger probe the plan is one invocation of the kind `probe` (the item `drift-probe`, `mapStatus` probe) and the map
+    # is not planned, so -Items is not read. The invocation goes through the same decisions, lock, -Prepare and watch of the input as a check; inside it -ProbeRunner (required for a probe, no default: param([string]$Tool,
+    # [string[]]$Arguments) -> { Lines; ExitCode; TimedOut; Stopped; Error }; the real one is New-LiveRunProbeRunner, given by Invoke-LiveRunStart) runs the three tools of the probe, and the report has exactly one item. The
+    # event `invocation` of the probe has `key`, `kind`, `calls` (the tool and the exit code of each), `lines`, `startedAt` and `endedAt`. A stop of the run gives the item `could-not-run` with the reason of the stop.
+    # -AllowLocked (used only with a probe; the decision is in idle.ps1) lets the probe run on a locked screen when that is the only busy signal.
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
         [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null,
-        [string]$GateMutexName = '', [ValidateRange(0, 1440)][double]$GateMutexWaitMinutes = 60, [scriptblock]$Prepare = $null)
+        [string]$GateMutexName = '', [ValidateRange(0, 1440)][double]$GateMutexWaitMinutes = 60, [scriptblock]$Prepare = $null,
+        [scriptblock]$ProbeRunner = $null, [switch]$AllowLocked)
     $eventsPath = ''
     $runId = ''
     try {
@@ -277,6 +283,8 @@ function Invoke-LiveRunPipeline {
         # Ticket 6.15: the seam of the two L5 calls (param($Invocation, $OutDir), returns the lines of the call). No default here: the real one (Get-LiveRunDefaultL5Invoker) is given by Invoke-LiveRunStart, so that nothing starts a
         # real `dotnet test` or a window by silence.
         if ($null -eq $L5Invoker) { throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run' }
+        # Ticket 7.7: the seam of the three tools of the drift probe has no default either: nothing starts a real `node` by silence.
+        if ($Trigger -ceq 'probe' -and $null -eq $ProbeRunner) { throw 'live-run: the pipeline needs -ProbeRunner, the seam of the drift probe' }
         # Ticket 6.16: the name of the gate mutex has no default here either: the real name is $script:LiveRunGateMutexName (mutex.ps1), given by Invoke-LiveRunStart, and the fake seams give a name of a test, so that a
         # test never waits for the gate that runs it.
         if ([string]::IsNullOrEmpty($GateMutexName)) { throw 'live-run: the pipeline needs -GateMutexName, the name of the gate mutex' }
@@ -300,7 +308,7 @@ function Invoke-LiveRunPipeline {
         $retention = Invoke-LiveRunRetention -ReportRoot $ReportRoot -Now $startedAt -Days $script:LiveRunRetentionDays
         & $emit 'retention' ([ordered]@{ days = $script:LiveRunRetentionDays; deleted = @($retention.Deleted); errors = @($retention.Errors) })
 
-        $plan = Get-LiveRunPlan -Items $Items -ExtraArguments $ExtraArguments
+        $plan = $(if ($Trigger -ceq 'probe') { New-LiveRunProbePlan } else { Get-LiveRunPlan -Items $Items -ExtraArguments $ExtraArguments })
         & $emit 'plan' ([ordered]@{ invocations = $plan.Count; run = $plan.Run; skip = $plan.Skip; bad = $plan.Bad })
 
         $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
@@ -316,6 +324,10 @@ function Invoke-LiveRunPipeline {
         $stopCause = ''
         $stopGate = ''
         $previousEnded = $null
+        # Ticket 7.7: the locked screen is let through only for the drift probe (AD-21).
+        $allowLockedHere = ($AllowLocked -and $Trigger -ceq 'probe')
+        # The outcome of the probe tools (Invoke-LiveRunProbe), $null when the probe did not run or threw.
+        $probeOutcome = $null
         # Ticket 6.16: the gate mutex of the L5 block. The L5 calls that the mutex did not let run (`busy`, not a stop of the run): slot -> { Reason; Ran; Cause; Gate }. $gate holds the state: the handle
         # of Enter-LiveRunGateMutex, whether the first L5 call tried it, whether it failed (and the text of the cause), and whether the release was done (it is done once).
         $gateSkipped = New-Object 'System.Collections.Specialized.OrderedDictionary'
@@ -332,7 +344,7 @@ function Invoke-LiveRunPipeline {
                 $invocation = $runnable[$index]
                 # The Slot is the key of the dictionaries of the stops and of the lines: the text of a check, `l5:<text>` for an L5 call.
                 $slot = $invocation.Slot
-                $isL5 = ($invocation.Kind -cne 'check')
+                $isL5 = $invocation.Kind.StartsWith('l5-', [StringComparison]::Ordinal)
                 # The mutex covers the L5 block only: the first check, or any invocation after a stop, finds it given back (the event comes before the `invocation` event of the check).
                 if (-not $isL5 -or $stopReason.Length -gt 0) { & $releaseGate }
                 if ($stopReason.Length -gt 0) { $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause; Gate = $stopGate }; continue }
@@ -341,7 +353,7 @@ function Invoke-LiveRunPipeline {
 
                 if ($index -eq 0) {
                     # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
-                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'before-first-item' -Next $invocation.Key -Index 0
+                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'before-first-item' -Next $invocation.Key -Index 0 -AllowLocked:$allowLockedHere
                     & $emit 'idleVerdict' $decision.Data
                     # -BreakRule idle-before-first: the decision before the first invocation is ignored.
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-before-first') {
@@ -383,7 +395,7 @@ function Invoke-LiveRunPipeline {
                             $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = ''; Gate = $stopGate }
                             continue
                         }
-                        $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $buildStarted -Next $invocation.Key -Index $index -After 'build'
+                        $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $buildStarted -Next $invocation.Key -Index $index -After 'build' -AllowLocked:$allowLockedHere
                         $decision.Data['after'] = 'build'
                         & $emit 'idleVerdict' $decision.Data
                         if (-not $decision.Idle) {
@@ -396,7 +408,7 @@ function Invoke-LiveRunPipeline {
                 }
                 else {
                     # AD-21 step 5: the decision between invocations, with no `lock` signal and the threshold since the end of the invocation before.
-                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $previousEnded -Next $invocation.Key -Index $index
+                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $previousEnded -Next $invocation.Key -Index $index -AllowLocked:$allowLockedHere
                     & $emit 'idleVerdict' $decision.Data
                     # -BreakRule idle-between: the decision between invocations is ignored.
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-between') {
@@ -424,7 +436,7 @@ function Invoke-LiveRunPipeline {
                         continue
                     }
                     if ($taken.Waited) {
-                        $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $waitStarted -Next $invocation.Key -Index $index -AfterWait
+                        $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $waitStarted -Next $invocation.Key -Index $index -AfterWait -AllowLocked:$allowLockedHere
                         $decision.Data['after'] = 'gate-mutex-wait'
                         & $emit 'idleVerdict' $decision.Data
                         if (-not $decision.Idle) {
@@ -459,6 +471,14 @@ function Invoke-LiveRunPipeline {
                     try { $lines = @(& $Invoker $scriptPath $arguments | ForEach-Object { [string]$_ }) }
                     catch { $problem = $_.Exception.Message; $lines = @() }
                 }
+                elseif ($invocation.Kind -ceq 'probe') {
+                    # The drift probe (ticket 7.7): the three tools of probe.ps1 in turn, in the tree of the run. Invoke-LiveRunProbe never throws; a throw here is still `fail error` of the item.
+                    try {
+                        $probeOutcome = Invoke-LiveRunProbe -Run $ProbeRunner -Tree $Root -ReportRoot $ReportRoot -RunDir $runDir
+                        $lines = @($probeOutcome.Lines)
+                    }
+                    catch { $problem = $_.Exception.Message; $lines = @(); $probeOutcome = $null }
+                }
                 else {
                     # An L5 call (ticket 6.15): the folder of its files is <runDir>\l5\<dotnet|cases>; the seam gets the call, with its command, and the folder, and returns the lines. It never reads a STEP line and
                     # the exit code of the command is not returned. A seam that throws gives no line and no TRX: its items are `could-not-run no-test`.
@@ -481,6 +501,9 @@ function Invoke-LiveRunPipeline {
                 $output[$slot] = $lines
                 if ($invocation.Kind -ceq 'check') {
                     $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
+                }
+                elseif ($invocation.Kind -ceq 'probe') {
+                    $data = [ordered]@{ key = $invocation.Key; kind = $invocation.Kind; calls = @(if ($null -ne $probeOutcome) { @($probeOutcome.Calls) }); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
                 }
                 else {
                     # The event of an L5 call: `kind`, the command as text, the lines, and for the `dotnet` call the TRX files that were found.
@@ -532,11 +555,17 @@ function Invoke-LiveRunPipeline {
         $judged = New-Object 'System.Collections.Specialized.OrderedDictionary'
         foreach ($key in @($stopped.Keys)) { $judged[$key] = $stopped[$key] }
         foreach ($key in @($gateSkipped.Keys)) { $judged[$key] = $gateSkipped[$key] }
-        $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $judged)
-        $caseKey = 'l5:' + $script:LiveRunL5CasesRun
-        $caseLines = if ($output.Contains($caseKey)) { @($output[$caseKey]) } else { $null }
-        $desktopResults = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $l5Trx -CaseLines $caseLines -Stopped $judged)
-        $results = @(Join-LiveRunResults -Items $Items -Checks $checkResults -Desktop $desktopResults)
+        if ($Trigger -ceq 'probe') {
+            # Ticket 7.7: a probe has exactly one item, `drift-probe`: a stop of the run decides it, else the outcome of the tools.
+            $results = @(Get-LiveRunProbeItemResult -Outcome $probeOutcome -Stopped $(if ($judged.Contains($script:LiveRunProbeItemId)) { $judged[$script:LiveRunProbeItemId] } else { $null }))
+        }
+        else {
+            $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $judged)
+            $caseKey = 'l5:' + $script:LiveRunL5CasesRun
+            $caseLines = if ($output.Contains($caseKey)) { @($output[$caseKey]) } else { $null }
+            $desktopResults = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $l5Trx -CaseLines $caseLines -Stopped $judged)
+            $results = @(Join-LiveRunResults -Items $Items -Checks $checkResults -Desktop $desktopResults)
+        }
         foreach ($result in $results) {
             & $emit 'item' ([ordered]@{ id = $result.Id; mapStatus = $result.MapStatus; result = $result.Result; reason = $(if ([string]::IsNullOrEmpty($result.Reason)) { $null } else { $result.Reason }); evidence = $result.Evidence })
         }
