@@ -1,9 +1,9 @@
 ---
 name: MediaStation — hosty Moonlight i ustawienia
 description: Delta wizualna do DESIGN.md z MVP. Dodaje ustawienia, kreator, kafelki komputerów, okładki gier i pole tekstowe. Paleta, font i fokus zostają z MVP.
-status: draft
+status: final
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 extends: ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
 sources:
   - ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
@@ -211,6 +211,11 @@ components:
     counterTypography: '{typography.tile-mark}'
     bodyTypography: '{typography.body}'
     bodyColor: '{colors.text-2}'
+  page-status:
+    typography: '{typography.body}'
+    textColor: '{colors.text-2}'
+    top: 116px
+    left: '{spacing.gutter}'
   save-status:
     extends: '{components.update-status}'
   config-error-actions:
@@ -249,7 +254,7 @@ Nowe pary kolorów z MVP:
 
 | Rola | Token | Użycie |
 |---|---|---|
-| Nazwa komputera | `{typography.host-mark}` | Kafelek komputera. Nazwa Windows ma do 15 znaków i mieści się w jednej linii |
+| Nazwa komputera | `{typography.host-mark}` | Kafelek komputera. Jedna linia; dłuższa nazwa kończy się wielokropkiem |
 | Etykieta wiersza | `{typography.row-label}` | Ustawienia, kreator, pasek sesji |
 | Podpis i wartość wiersza | `{typography.row-sub}` | Druga linia i prawa strona wiersza, nazwa pod okładką |
 
@@ -265,8 +270,8 @@ Scena ma 1920×1080 jednostek i skaluje się do okna (`EXPERIENCE.md` → [Found
 | Ustawienia i kreator | Lewa kolumna `{spacing.section-list-width}` od `{spacing.gutter}`; panel `{spacing.pane-width}` od `{spacing.pane-left}`; góra obu na `{spacing.tabs-top}` |
 | Podstrona | Jeden panel `{spacing.page-width}` od `{spacing.gutter}` |
 | Wiersze | `{spacing.row-height}` co `{spacing.row-gap}`. W panelu mieści się 8 wierszy, a z etykietami grup 6 albo 7. Lista przewija się tak, żeby wiersz z fokusem był cały w title-safe |
-| Ekran komputera | Pasek `{spacing.slot-height}` na `{spacing.tabs-top}`, siatka okładek od `{spacing.apps-top}`, 6 kolumn. Drugi rząd wystaje i mówi, że jest dalej |
-| Pole z klawiaturą | Górna krawędź OSK z rzędem znaków stoi na 610. Trzy wiersze formularza mieszczą się nad nią |
+| Ekran komputera | Pasek `{spacing.slot-height}` na `{spacing.tabs-top}`, siatka okładek od `{spacing.apps-top}`, 6 kolumn. Drugi rząd widać bez nazw gier, więc widać, że lista idzie dalej. Rząd z fokusem i jego nazwy są zawsze całe w title-safe; pasek odjeżdża razem z siatką |
+| Pole z klawiaturą | Górna krawędź OSK z rzędem znaków stoi na 610. Trzy wiersze formularza mieszczą się nad nią. Dalszy wiersz przewija się nad klawiaturę z odstępem `{spacing.row-gap}` |
 
 Pasek sesji i podpowiedź o przypinaniu zajmują to samo miejsce (`{spacing.slot-height}`). Siatka okładek nie przesuwa się, gdy gra się zaczyna albo kończy.
 
@@ -298,6 +303,7 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle” |
 | **Krok nauki** (`learn-prompt`) | Środek ekranu: ikona pilota, „Naciśnij na pilocie”, nazwa funkcji, linia pomocy | Bez elementu z fokusem. [Makieta](mockups/key-settings-remote.html), ekrany 2 i 3 |
 | **Próba** (`trial-countdown`) | Tytuł, instrukcja, liczba sekund, [Cofnij], [Zostaw] | Liczba zmienia się co sekundę, bez animacji. [Makieta](mockups/key-settings-remote.html), ekran 4 |
+| **Linia stanu ekranu** (`page-status`) | Tekst pod tytułem ekranu komputera, z lewej | „Włączony · gry i aplikacje: 12”, „Odświeżam listę…” |
 | **Linia zapisu** (`save-status`) | Tekst w miejscu `update-status` | „Zapisano” przez 3 s albo komunikat błędu |
 | **Akcje błędu konfiguracji** (`config-error-actions`) | Dwa przyciski pod tekstem ekranu `config-error` z MVP | Fokus: `{components.focus-pill}` |
 
@@ -310,10 +316,10 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | Komputer w grze | `chip-game-running` „W grze” | „Działa: <gra>” |
 | Komputer wyłączony | `chip-host-off` „Wyłączony” | „Nie odpowiada w sieci domowej” |
 | Komputer niesparowany | `chip-host-unpaired` „Niesparowany” | „Sparuj w oknie Moonlight” |
-| Stream MediaStation w tle | `chip-background-muted` z MVP | `state-dot` i „W tle · <gra>” |
+| Gra z MediaStation w tle | `chip-background-muted` z MVP | Komputer: `state-dot` i „W tle · <gra>”. Przypięta gra: linia z MVP „W tle · wyciszony” |
 | Czegoś brakuje w systemie | `chip-unavailable` z MVP | „Nie ma tego programu” / „Nie ma tego komputera w Moonlight” / „Zainstaluj Moonlight” / „Zainstaluj Microsoft Edge” |
 
-Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).
+Zerwane połączenie i nieudany start przypiętej gry używają `chip-failed` z MVP. Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).
 
 ## Do's and Don'ts
 
@@ -323,5 +329,5 @@ Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).
 | Jeden biały element na ekranie: wiersz, przycisk, klawisz albo kafelek | Biały obrys pola tekstowego obok białego klawisza |
 | Okładki i ikony w rozmiarze co najmniej 2× jednostek sceny, gdy źródło je ma | Rozciągać małą okładkę do rozmycia; wtedy lepszy jest tytuł na gradiencie |
 | Nazwa programu albo strony jako znak na kafelku, gdy nie ma ikony | Pobierać z sieci logo serwisów bez zgody autora |
-| Kursor widoczny na kafelku strony WWW i po ruchu myszy | Elementy, które działają tylko po najechaniu kursorem |
+| Kursor widoczny na stronie WWW i przez 3 s po ruchu na ekranach MediaStation | Elementy, które działają tylko po najechaniu kursorem |
 | Instalator ze standardowymi kontrolkami Windows | Ciemny motyw TV i własne przyciski w instalatorze |

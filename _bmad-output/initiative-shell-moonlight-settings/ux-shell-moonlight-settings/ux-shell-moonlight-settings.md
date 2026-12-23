@@ -2,9 +2,9 @@
 title: "UX: hosty Moonlight i ustawienia"
 template: ux-system
 version: 1.0.0
-status: draft
+status: final
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 companions: [DESIGN.md, EXPERIENCE.md]
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -66,14 +66,14 @@ Ekran główny dostaje przycisk „Ustawienia” i kafelki komputerów na zakła
 
 | Przepływ | Kto | Spec |
 |---|---|---|
-| [J6 — Gra na dowolnym komputerze](EXPERIENCE.md#key-flows) | Autor | CAP-2, OKR-2 |
-| J7 — Nowa aplikacja z kanapy | Autor | CAP-1, OKR-1 |
-| J8 — Pierwszy wieczór | Nina, obca osoba z Moonlight | CAP-3, CAP-4, OKR-3, OKR-4 |
-| J9 — Only Netflix | Tom, po angielsku, bez Moonlight | CAP-4, CAP-5, INV-3 |
-| J10 — Zły przycisk | Autor | CAP-1 |
-| J11 — Po aktualizacji | Eliza | OKR-5, INV-5 |
-| J12 — Strona na telewizorze | Autor | CAP-1 |
-| J13 — Oddaję komputer | Nina | CAP-3 |
+| [J6 — Gra na dowolnym komputerze](EXPERIENCE.md#j6--gra-na-dowolnym-komputerze) | Autor | CAP-2, OKR-2 |
+| [J7 — Nowa aplikacja z kanapy](EXPERIENCE.md#j7--nowa-aplikacja-z-kanapy) | Autor | CAP-1, OKR-1 |
+| [J8 — Pierwszy wieczór](EXPERIENCE.md#j8--pierwszy-wieczór) | Nina, obca osoba z Moonlight | CAP-3, CAP-4, OKR-3, OKR-4 |
+| [J9 — Tylko Netflix](EXPERIENCE.md#j9--tylko-netflix) | Tom, po angielsku, bez Moonlight | CAP-4, CAP-5, INV-3 |
+| [J10 — Zły przycisk](EXPERIENCE.md#j10--zły-przycisk) | Autor | CAP-1 |
+| [J11 — Po aktualizacji](EXPERIENCE.md#j11--po-aktualizacji) | Eliza | OKR-5, INV-5 |
+| [J12 — Strona na telewizorze](EXPERIENCE.md#j12--strona-na-telewizorze) | Autor | CAP-1 |
+| [J13 — Oddaję komputer](EXPERIENCE.md#j13--oddaję-komputer) | Nina | CAP-3 |
 
 ## Artifacts and handoffs
 
@@ -88,8 +88,8 @@ Każda makieta ma ekrany 1920×1080 jeden pod drugim. Klawisz `L` przełącza j�
 | [key-wizard.html](mockups/key-wizard.html) | Powitanie, kroki, koniec |
 | [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie |
 
-- **Winston:** 15 potrzeb H-1–H-15 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury).
-- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-18 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Spec i scope trzeba zgrać z briefem w sprawie Vibepollo: brief obiecuje je jako komputer z grami. Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
+- **Winston:** 19 potrzeb H-1–H-19 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury).
+- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-18 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
 - **Bez makiety**, opisane tekstem i istniejącymi komponentami: „Dodaj kafelek” z listą programów, sekcje Moonlight i Wersja, dialogi wyboru, ekran błędu konfiguracji. Makietę robi epika, gdy jej potrzebuje.
 
 ## Open questions
