@@ -5753,6 +5753,7 @@ reason: jedna noc fałszywego `error` zasłania prawdziwy sygnał dryfu. Co rozs
 owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga żywego `/ProfilesGate` i billboardu, a `live_run` jest `false`, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
+Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, D5), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): trzecie założenie bez sprawdzenia na prawdziwych stronach: przedrostki języka mają trzy reguły. `tools/cdp.mjs` (ok. :86) porównuje dokładną ścieżkę z `allowedPaths`; `tools/drift-probe-screens.mjs` (ok. :38, :50) i `tools/drift-probe-capture.mjs` (ok. :45, :51) zdejmują przedrostek; `tools/live-run/probe.ps1` (ok. :25) przyjmuje `/pl/` i `/pl/login`. Przekierowanie kroku na `/pl/browse` albo `/pl-en/title/…` da `error left-allowed-paths`, czyli `fail error`, a nie `drift` ani `no-session` (unverified: prawdziwe przekierowania pokaże pierwszy żywy bieg). Naprawa razem z tym wpisem: jedna reguła przedrostka dla klienta, planu, przechwycenia i pozycji. Właściciel i status bez zmiany.
 
 ### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5922,9 +5923,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: medium
 evidence: 7.6 daje polecenie `summary` (plik `summary.json`, `last-alert.txt`, toast dla `drift` i `error`), a 7.7 woła tylko `tonight` przed przechwytywaniem. Po biegu `-Trigger probe` raport ma wynik pozycji, ale nic nie liczy podsumowania nocy ani nie pokazuje alarmu. Noc bez biegu (`missed`) też nie ma kto zgłosić.
 reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` albo `error`. Wywołanie po biegu zmienia kolejność AD-21 (po zwolnieniu locka, z `finally`) i dotyka toastu na pulpicie, a decyzja o tym należy do właściciela zadania zaplanowanego (7.8), bo to on wyzwala bieg. Naprawa: 7.8 woła `node tools/drift-probe-summary.mjs summary` po skrypcie biegu (osobne zadanie albo drugi krok akcji zadania), albo Epic Lead dodaje je do końca skryptu biegu po zwolnieniu locka.
-owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
+owner: ticket 7.11 (epic-nocna-sonda-dryfu, MED-162)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Ticket 7.8 oddał wpis Epic Leadowi (plan 7.8, linie 46 i 135), a ticket 7.9 ma go poza zakresem (plan 7.9, linia 67). Decyzja o wywołaniu `summary` należy do Epic Leada. Właściciel: `Epic Lead`. Status bez zmiany.
+Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, R1, S1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket 7.11 (MED-162). Retro ocenia brak wywołania jako blokujący (werdykt maszyny `rejected`), więc Epic Lead zlecił remediację w tej epice; to zmienia decyzję (auto) Epic Leada z 2026-12-23 („backlog po epice”). Miejsce wywołania: koniec skryptu biegu po zwolnieniu locka, nie drugi krok akcji zadania (Decision we wpisie 7.11). Status bez zmiany: zamknie go 7.11.
 
 ### DW-555: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6028,6 +6030,7 @@ evidence: po limicie czasu (`taskTimeLimitMinutes`, domyślnie 2 h) Task Schedul
 reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix, a lock jest wolny (pid martwy). Naprawa: pomiar z zadaniem testowym z limitem 1 min bez żywego biegu (krok człowieka) albo własny limit `live-run.ps1` krótszy niż `taskTimeLimitMinutes`, który kończy własne drzewo procesów.
 owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
+Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, D6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): limit zadania jest krótszy niż najgorszy bieg. Domyślny `taskTimeLimitMinutes` to 120 min (`tools/register-drift-probe-task.ps1` ok. :66). W biegu kroki buildu mają po 30 min (`tools/live-run/start.ps1` ok. :351, :438), a trzy narzędzia sondy po 30 min (DW-556). Gdy każdy limit się wyczerpie, bieg trwa dłużej niż 120 min: Task Scheduler zabija wtedy `powershell.exe`, raportu nie ma, noc liczy się jak `missed`, a kopia profilu może zostać (DW-545). Typowy bieg jest dużo krótszy (przechwycenie ok. 6 min, ocena ok. 150 s). Naprawa razem z tym wpisem: własny limit skryptu biegu krótszy niż `taskTimeLimitMinutes` albo limit zadania z sumy limitów kroków. Właściciel i status bez zmiany.
 
 ### DW-566: test L3 Edge `netflix-errors.edge.test.ts` („reloads once on a page of a title…”) padł raz w bramce backlog-47 z `Error: cdp closed`, a osobno przechodzi.
 origin: bramka backlog-47 (Backlog Lead), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6036,5 +6039,35 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 evidence: krok `npm-test-edge` bramki `-Ref backlog-47` (05:37-06:10, `%TEMP%\mediastation-briefs\gate47.log`, `backlog-47-gate\npm-test-edge.log`): 111 z 112 testów zielonych, jeden czerwony z `Error: cdp closed`; `coverage-map` padł na tym samym teście (`check-netflix-screens#7`). Gałąź zmienia tylko `tools/`, moduł checków, plan i `deferred-work.md` (nic w `src/`, `tests/`, `web/`). Ten sam test osobno: 9 z 9 biegów `npx vitest run --config vitest.edge.config.ts page/edge/netflix-errors.edge.test.ts` w worktree backlog-47, exit 0, 8 testów zielonych w każdym (Edge 159.0.4402.78). Bramka backlog-45 miała Edge 159.0.4402.72 i ten test zielony.
 reason: gniazdo CDP headless Edge zamknęło się w trakcie testu; przyczyna nie jest w kodzie ticketu (nie dotyka stron ani harnessu L3). Podejrzenia bez dowodu (unverified): ruszona w tle aktualizacja Edge (`.72` do `.78` między bramkami) albo inna sesja, która zakończyła procesy `msedge.exe` obok bramki. Naprawa, gdy wróci: log Edge i lista procesów w chwili czerwieni; harness L3 może ponowić test po `cdp closed` dokładnie raz albo `launchEdge` nazwać błąd z powodem zamknięcia. Verify: ten test zielony w 3 kolejnych bramkach.
+owner: backlog
+status: open
+
+### DW-NEW-retro-7-1: `readMeasureConfig` nie zdejmuje BOM, a config z BOM zużywa jedyny pomiar
+origin: retro epic-nocna-sonda-dryfu (D3, A6), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`readMeasureConfig`, ok. :157-159), `tools/live-run/report.ps1` (znacznik `measure.done`, ok. :616)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, D3, A6; `### Nowe wpisy deferred-work.md`)
+severity: low
+evidence: `readMeasureConfig` robi `JSON.parse(readFileSync(path, 'utf8'))` bez zdjęcia BOM. Trzy inne czytniki tego configu BOM zdejmują (`tools/drift-probe-summary.mjs` ok. :227, :356; `tools/live-run/probe.ps1` ok. :35; `ReadAllText` w `tools/register-drift-probe-task.ps1`). Config zapisany przez Windows PowerShell 5.1 `Set-Content -Encoding UTF8` ma BOM: pomiar daje `fail error`. `measure.done` powstaje przy każdym wyniku innym niż `could-not-run`, także przy `bad-config` (zamierzone i testowane, `tools/live-run.ps1` ok. :4975-5021), więc jedyny pomiar jest zużyty. Brak testu BOM.
+reason: krok użytkownika 4 (pomiar) biegnie raz; config z BOM po ręcznej zmianie kluczy strony urządzeń (DW-567) zużyje go bez wyniku. Naprawa: zdjąć BOM jak `drift-probe-summary.mjs` (ok. :227), z testem na pliku z BOM; ewentualnie znacznik tylko przy wyniku z blokiem `measure`. Przed krokiem użytkownika 4.
+owner: backlog (przed krokiem użytkownika 4)
+status: open
+
+### DW-NEW-retro-7-2: uśpione styki sondy: ekran wyrzucony z planu liczy się w ocenie jako brak, a styk z przechwyceniem sprawdza tylko fałszywy JSON
+origin: retro epic-nocna-sonda-dryfu (D4, D8), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs` (`buildProbePlan`, ok. :85-88), `tools/drift-probe-assess.mjs` (ok. :231, :285), `tools/live-run/probe.ps1` (ok. :23, :279), `tools/drift-probe-capture.mjs` (ok. :27), `tools/live-run.ps1` (self-test, ok. :4305, :4313)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, D4, D8; `### Nowe wpisy deferred-work.md`)
+severity: low
+evidence: (1) `buildProbePlan` wyrzuca wpis `probe: true` bez trasy adresem (`no-address-route`), a ocena oczekuje każdego wpisu `probe: true`; lista `dropped` przechwycenia nie idzie do oceny. Dziś każdy z 5 ekranów ma trasę, więc defekt jest uśpiony; nowy ekran bez trasy da co noc fałszywe `drift: missing <plik>`. (2) `tonight` i ocena mają w self-teście skryptu biegu przypadek z prawdziwym narzędziem, a przechwycenie nie ma. Lista powodów w `probe.ps1` (ok. :23) to ręczna kopia listy z `drift-probe-capture.mjs` (ok. :27), bez reguły synchronizacji: zmiana nazwy powodu w przechwyceniu nie da czerwieni w bramce.
+reason: oba styki dają fałszywy wynik dopiero po zmianie, której dzisiejsze testy nie złapią. Naprawa: `--dropped` dla oceny albo jeden wspólny plan; przypadek z prawdziwym narzędziem przechwycenia (na fałszywym CDP) i reguła synchronizacji listy powodów.
+owner: backlog
+status: open
+
+### DW-NEW-retro-7-3: duplikaty i rozrost wokół sondy
+origin: retro epic-nocna-sonda-dryfu (A2, A4, D9), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-summary.mjs` (ok. :86-103, :387, :394), `tools/register-drift-probe-task.ps1` (ok. :118-137), `tools/drift-probe-screens.mjs` (ok. :38-47, :62, :92), `tools/drift-probe-capture.mjs` (ok. :45-47, :140-141, :179, :373), `tools/service-profile.mjs` (ok. :9), `tools/live-run.ps1`, `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, ok. :257-638)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, A2, A4, D9; `### Nowe wpisy deferred-work.md`)
+severity: low
+evidence: 4 czytniki `tools/drift-probe.config.json` z różnymi regułami BOM i walidacji; reguły okna godzin w `drift-probe-summary.mjs` i ich kopia w PowerShell w `register-drift-probe-task.ps1` bez reguły synchronizacji; stałe HTML (`INERT`, `TAG`, `LANGUAGE_PREFIX`, `WATCH_PATH`, `LOGIN_PATH`) skopiowane z `drift-probe-screens.mjs` do `drift-probe-capture.mjs`; krok `browse` szukany na trzy sposoby; ścieżki `%LOCALAPPDATA%\MediaStation\live-runs` i `\drift-probe` budowane w trzech miejscach. Self-test `tools/live-run.ps1` urósł w epice o ok. 1144 linie (5534 linie na `master`), a `Invoke-LiveRunPipeline` ma ok. 8 gałęzi po triggerze (`probe`, `measure`, `epic`).
+reason: porządek bez zmiany zachowania; każda nowa pozycja skryptu biegu dodaje ok. 500-700 linii self-testu do jednego pliku. Naprawa: wspólny czytnik configu, reguła synchronizacji okna (albo jedno źródło), podział self-testu na pliki części, mniejsza funkcja potoku. Powiązany z DW-524 (to samo dla epiki 6).
 owner: backlog
 status: open
