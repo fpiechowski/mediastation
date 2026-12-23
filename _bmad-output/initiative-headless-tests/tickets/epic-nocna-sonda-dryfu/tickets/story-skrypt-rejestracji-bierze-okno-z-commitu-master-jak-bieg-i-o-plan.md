@@ -3,7 +3,7 @@ title: 'Skrypt rejestracji bierze okno z commitu master, jak bieg, i odmawia prz
 type: bugfix
 ticket: '12'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '524723341d6881c5ca0b323ed30d43d8a12a8ee0'
 route: full
 route_source: pinned
