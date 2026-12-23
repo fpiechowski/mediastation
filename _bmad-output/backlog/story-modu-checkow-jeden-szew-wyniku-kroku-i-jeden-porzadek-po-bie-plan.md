@@ -3,7 +3,7 @@ title: 'Moduł checków: jeden szew wyniku kroku i jeden porządek po biegu w mi
 type: refactor
 ticket: '47'
 created: '2026-12-22'
-status: in-review
+status: built
 baseline_revision: '81b628560b39c8c513ee713fd04a306a0b723408'
 route: full
 route_source: pinned
@@ -275,6 +275,31 @@ Maszyna planu: ALDER. Dev identyfikuje maszynę poleceniem z AGENTS.md i przy ka
 7. `dotnet test --filter "Category!=Desktop"` -- nie w tym buildzie: zmiana nie dotyka `src/` ani `tests/`. Gdy jednak dotknie: raz, pełne wyjście do `%TEMP%\mediastation-briefs\backlog-47-plan-test-<k>.log`, ścieżka i czerwone testy w planie.
 8. Pełna bramka `tools/run-gates.ps1 -Ref backlog-47`: gate not run: lead queues it.
 
+**Rekord uruchomień (Dev backlog-47, ALDER `B760 Pro RS/D4`, 2026-12-23; pełne wyjścia w `%TEMP%\mediastation-briefs\`):**
+
+| # | Komenda | Commit | Exit | Wynik |
+|---|---|---|---|---|
+| 0 | `dotnet build MediaStation.slnx`; w `web/` `npm ci`, `npm run contracts` | `5b4de14c` (baza) | 0, 0, 0 | przygotowanie |
+| 1 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir ...\backlog-47-before` | `5b4de14c` | 0 | `SELFTESTS PASS: 26 checks x 2 editions + node --test (9 files), 1438.2 s (0 failed runs)` |
+| 1 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (baza) | `5b4de14c` | 0 | 396 linii `CASE`, `All module cases passed.` |
+| 2 | `check-checks-module.ps1 -NoDesktop`, `pwsh` i `powershell -NoProfile -ExecutionPolicy Bypass` | `4f247715` | 0, 0 | 409 `CASE`, `All module cases passed.` |
+| 3 | `run-all-check-selftests.ps1 -OutputDir ...\backlog-47-after` | `4f247715` | 0 | `SELFTESTS PASS ... 1426.4 s (0 failed runs)`; log `backlog-47-dev-test-2.log` |
+| 4 | po review: `check-checks-module.ps1 -NoDesktop` w `pwsh` i `powershell` | `33bfc149` | 0, 0 | 414 `CASE`, `All module cases passed.` |
+| 5 | po review: `run-all-check-selftests.ps1 -OutputDir ...\backlog-47-after2` | `33bfc149` | 0 | `SELFTESTS PASS: 26 checks x 2 editions + node --test (9 files), 1345.7 s (0 failed runs)`; log `backlog-47-dev-test-4.log` |
+| 6 | `check-checks-module.ps1 -NoDesktop` do `...\backlog-47-after2\module.out.txt` | `33bfc149` | 0 | 414 `CASE` |
+| 7 | porównanie (`%TEMP%\mediastation-briefs\b47\compare-all.ps1`) `backlog-47-before` z `backlog-47-after2` | `33bfc149` | 0 | 106 plików wyjścia (`.out`/`.err`), 0 różnic w liniach `STEP`, `CASE`, `PASS|FAIL`; moduł 396 → 414: 0 przypadków bazy zmienionych, 18 nowych |
+| 8 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | `33bfc149` | 0 (5.1), 0 (7) | `SELFTEST PASS (55 cases)` w obu edycjach (5.1 w oknie, w którym zaczynała biec bramka `7.8-merge` innego Epic Leada; wynik zielony); log `backlog-47-dev-test-5.log`; wcześniejszy bieg na `4f247715`: obie edycje exit 0, `SELFTEST PASS (55 cases)` (`backlog-47-dev-test-3.log`) |
+| 9 | `git diff --stat 81b628560b39c8c513ee713fd04a306a0b723408 -- tools/live-run.ps1 tools/live-run tools/coverage-map.json AGENTS.md _bmad/custom` | `33bfc149` | 0 | pusto; `tools/check-netflix-dpad.ps1` 564 linie (≤ 600), ASCII bez BOM |
+| 10 | `dotnet test --filter "Category!=Desktop"` | — | — | nie biegło: zmiana nie dotyka `src/` ani `tests/` |
+| 11 | pełna bramka `tools/run-gates.ps1 -Ref backlog-47` | — | — | gate not run: lead queues it |
+
+Liczba linii `STEP`+`CASE`+`PASS|FAIL` na plik, taka sama przed i po, w każdej z dwóch edycji: audio-tiles 147, browserhost-adopt 84, -cdp-reset 15, -e2e 71, -errors 8, -reconnect 6, -restart 6, -tracer 6, foreground-report 27, home-s10 126, hotfix-driver 52, install 54, moonlight-host 172, moonlight-return 99, native-tracer 46, netflix-dpad 540, -pause 312, -preflight 10, -screens 38, osk-netflix 322, release-package 36, shell-long-title 18, smoke 62, supervise 330, update 95, live-run 239. `check-browserhost-action`, `-reload` i `check-netflix-playback` nie mają self-testu (brak baz); sprawdzone parsowaniem, regułami `step-seam-copies` i `step-part-ids` oraz przeglądem diffu.
+
+Uwaga o bramce: gdy poprawiałem po review sześć checków, odpaliłem ich self-testy (`browserhost-errors`, `moonlight-host`, `home-s10`, `smoke`, `browserhost-e2e`, `netflix-pause`) ok. 6 minut, gdy w innym worktree biegła bramka `7.7-merge` (sprawdziłem proces dopiero po starcie). Wyniki moje są zielone; jeśli bramka `7.7-merge` miała czerwień w tym oknie (02:27-03:00), może to być powód.
+
+**Spis z reguły (REQ-01).** `Get-StepSeamCopies` na drzewie bazy dała 420 problemów w 29 z 43 plików zakresu (K1 16, K2 64, K3 181, K4 0, K5 159); po zmianie 0 (przypadek `step-seam-copies`). 29 plików to dokładnie skrypty ze spisu (tabele S1-S5, S7 i P1-P3 w Design Notes: 27 `tools/check-*.ps1` + 2 skrypty `check-osk-netflix/`); `check-netflix-preflight.ps1` (S6) i pliki bez kopii mają 0 na bazie. Różnica względem tabel: tabele opisują wzory i miejsca (wzór na check), reguła liczy każde wystąpienie, więc liczby się nie porównują jeden do jednego; K4 jest 0 na bazie, bo `Invoke-RunCleanup` jeszcze nie istniał. Spis wzorów: 7 szwu (DW-452 liczył 6; siódmy to licznik `$problemsBefore` w S7) i 3 porządku.
+
+**Punkty żywe:** każdy check pod `tools/live-run.ps1`, wyjątek w akcji sprzątania w prawdziwym biegu i brak procesów po żywym biegu: `not-applicable`, powód `live checks off`.
 **Live (not-applicable: live checks off):**
 - Każdy check ze spisu pod `tools/live-run.ps1` (`live_run = true`): linie `STEP` i kody wyjścia takie jak przed ticketem -- `not-applicable`, powód `live checks off`.
 - Wyjątek w akcji sprzątania w prawdziwym biegu (np. zablokowany profil Edge): problem `cleanup: ...`, kolejne akcje biegną, linie `STEP` są -- `not-applicable`, powód `live checks off`.
@@ -282,6 +307,18 @@ Maszyna planu: ALDER. Dev identyfikuje maszynę poleceniem z AGENTS.md i przy ka
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (bmad-build-auto, route `full`, zatrzymanie po planie), 2026-12-22 (auto), ran on ALDER (`B760 Pro RS/D4`), baza `81b628560b39c8c513ee713fd04a306a0b723408`. Bez zmiany kodu i bez biegu testów. Spis z drzewa: 7 wzorów szwu (DW-452: 6; nowy S7, licznik `$problemsBefore` w checkach browserhost, `release-package` i `shell-long-title`) i 3 wzory porządku (jak DW-452). Ryzyko podniesione z `medium` do `high` (29 skryptów checków, 3 bez self-testu). Decyzje (auto) są w Design Notes. Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, powód `live checks off`.
+Dev (bmad-build-auto, route `full`, review `thorough`), 2026-12-23 (auto), ran on ALDER (`B760 Pro RS/D4`), baza `81b628560b39c8c513ee713fd04a306a0b723408`, commit kodu `33bfc149`.
+
+**Zmiana.** Moduł `tools/MediaStation.Checks.psm1` ma jeden zapis kroku (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`) i jedną ramę sprzątania `Invoke-RunCleanup` (każda akcja w swoim `try`, problem `cleanup: <tekst>` doręczany od razu do `-OnProblem` albo do listy zapisu, wyjątek procedury nie wychodzi z ramy, bez `exit`). 29 skryptów checków (27 `tools/check-*.ps1`, 2 skrypty `check-osk-netflix/`) używa ich zamiast lokalnych kopii; `finally`, które sprzątają, idą przez ramę. Nowe przypadki w `tools/check-checks-module.ps1` (18): `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result`, `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-handler-throws`, `run-cleanup-step-part`, `run-cleanup-scope`, `run-cleanup-exit`, `run-cleanup-throw`, `step-seam-copies`, `step-seam-copies-rule` (C1-C11 i tekst kontrolny), `step-part-ids`, `step-part-ids-rule` (I1-I3). Przypadki `step-wiring`, `audio-tiles-wiring`, `result-string-wiring` i self-testy pinujące stary tekst są przepięte bez zmiany nazwy i wyniku.
+
+**Pliki.** `tools/MediaStation.Checks.psm1`; `tools/check-{audio-tiles,browserhost-action,browserhost-adopt,browserhost-cdp-reset,browserhost-e2e,browserhost-errors,browserhost-reconnect,browserhost-reload,browserhost-restart,browserhost-tracer,foreground-report,home-s10,hotfix-driver,install,moonlight-host,moonlight-return,native-tracer,netflix-dpad,netflix-pause,netflix-playback,netflix-screens,osk-netflix,release-package,shell-long-title,smoke,supervise,update}.ps1`; `tools/check-osk-netflix/{foreground,moonlight-ui}.ps1`; `tools/check-dpad-verdict.ps1`, `tools/check-run-entries.ps1`; `tools/check-checks-module.ps1`; `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-452 `status: done 2026-12-23 (backlog-47)`, nowe `DW-NEW-backlog-47-1` i `-2`, oba `severity: low`, `owner: backlog`); ten plan.
+
+**Review (thorough, 4 soczewki, 32 wyniki):** patche zastosowane: 9 `medium` (K5 widział tylko listę komend, a 3+3+1+1+1 `finally` zostało poza ramą; pause krok 10; wyjątek `-OnProblem`; doręczanie problemu po wszystkich akcjach; brak reguły dla id kroków) i 8 `low` (mutacje i kontrola reguły, K3, przypadek zakresu, e2e, smoke `user-data`); odrzucone: 6 `false` i 9 `low` z powodami w `## Review Triage Log`. Odroczone: 0 (lista `deferred` jest pusta, bo nowe wpisy DW są `low`, nie `medium` ani `high`). Wpisy `DW-NEW-backlog-47-1` i `-2` (kopie drukowania i oceny, kopie ciał akcji sprzątania) zostały w `deferred-work.md` jako zakres poza ticketem.
+
+**Follow-up review recommended: true.** Patchowano więcej niż dwa wpisy `medium`. Nieweryfikowane ryzyko: ścieżki wyjątku w `finally` i skrypty bez self-testu (`check-browserhost-action`, `-reload`, `check-netflix-playback`) sprawdza tylko reguła AST (`step-seam-copies`, `step-part-ids`) i przegląd diffu, a nie żywy bieg; zmiany po review (owinięcie 9 dalszych `finally`, doręczanie problemów od razu) przeszły self-testy i porównanie REQ-05, ale żaden self-test nie biegnie ich ścieżek błędu.
+
+**Weryfikacja.** `SELFTESTS PASS` przed i po (106 plików wyjścia, 0 różnic w liniach `STEP`/`CASE`/`PASS|FAIL`); `check-checks-module.ps1 -NoDesktop` 396 → 414 przypadków, w `pwsh` i `powershell`, exit 0, 0 przypadków bazy zmienionych; `run-gates.ps1 -SelfTest` exit 0 w obu edycjach (`SELFTEST PASS (55 cases)`); `git diff` po plikach zakazanych pusty; `check-netflix-dpad.ps1` 564 linie. Bramka: gate not run: lead queues it. `dotnet test`: nie biegło (brak zmian w `src/` i `tests/`). Punkty żywe: `not-applicable`, powód `live checks off`. Szczegóły w `## Verification`.
+
+**Ryzyka resztkowe.** Zmiana zachowania (wyjątek akcji sprzątania daje problem `cleanup:` zamiast przerwania biegu) nie ma żywego dowodu; K5 rozpoznaje sprzątanie po liście nazw (nowe pomocniki sprzątania wymagają dopisania nazwy); minima reguły to wartości z drzewa po zmianie (43 pliki, 188 begin/start, 28 plików z ramą, 26 z `New-StepRecord`, 20 `Get-StepPartResult`).
