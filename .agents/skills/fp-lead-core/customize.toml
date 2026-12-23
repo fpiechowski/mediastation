@@ -10,6 +10,9 @@
 
 [workflow]
 
+# "optimal": the routes as written. "max": each model one tier up, effort unchanged.
+routing_mode = "optimal"
+
 # Instructions run before activation continues.
 activation_steps_prepend = []
 
@@ -76,6 +79,15 @@ stage = 2
 # build's stage by its stage key, any other session by the skill it runs; no key uses `default`.
 # Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
 # Overrides merge key by key.
+# Routing mode: which table of `workflow.routing_modes` changes the model of a route just before a launch
+# (references/sessions.md, "Launching"). The user's switch.
+[workflow.routing_modes.optimal]
+
+[workflow.routing_modes.max]
+"claude-code:haiku" = "claude-code:sonnet"
+"claude-code:sonnet" = "claude-code:opus"
+"claude-code:opus" = "claude-code:fable"
+
 [workflow.routes]
 default = { model = "claude-code:opus", effort = "medium" }
 # The Leads only launch sessions, read handoffs and decide; the Epic and Backlog Leads also merge each ticket.

@@ -42,10 +42,13 @@ from pathlib import Path
 
 STAGES = ("ticket", "plan", "dev", "build", "verification", "e2e", "review", "gap", "hitl")
 
-# USD per million tokens, Anthropic first-party API list prices (cached 2026-11-03).
+# USD per million tokens, Anthropic first-party API list prices (cached 2026-12-10).
 # Cache writes: 1.25x input for the 5-minute TTL, 2x for the 1-hour TTL.
 # The subscription is not billed per token: this is an API-equivalent figure for comparison.
 PRICES = {
+    "claude-fable-5-2": {"input": 8.00, "output": 40.00, "cache_read": 0.20},
+    "claude-opus-5-6": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+    "claude-sonnet-5-6": {"input": 2.00, "output": 10.00, "cache_read": 0.10},
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
     "claude-sonnet-5-5": {"input": 2.00, "output": 10.00, "cache_read": 0.10},
     "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01},

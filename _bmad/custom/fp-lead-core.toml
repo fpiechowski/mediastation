@@ -20,6 +20,12 @@ persistent_facts = [
 # Set it to true to bring the stage back.
 verification_stage = false
 
+# Routing mode of every new session (the user's switch, 2026-12-23): "optimal" runs `[workflow.routes]`
+# as written; "max" runs each model one tier up (Haiku -> Sonnet, Sonnet -> Opus, Opus -> Fable), effort
+# unchanged. Read just before each launch, so a change applies to the next session with no restart.
+# "max" since 2026-12-23: the user wants to use up the spare usage limit within one day.
+routing_mode = "max"
+
 # The live run (AD-21): `tools/live-run.ps1` runs the live checks and the `Category=Desktop` tests,
 # and it refuses (prints `REFUSED live-run-off: <detail>` and `LIVE-RUN could-not-run none`, exit 2) while this is false. Only the user sets it (AGENTS.md,
 # "Still the user's"); false until they decide. No ticket build runs a live check with either value.
@@ -48,9 +54,9 @@ merge_checks = [
   "The self-test of the gate, once in each edition: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (Windows PowerShell 5.1) and `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (pwsh 7), each exit 0 and the last line `SELFTEST PASS (<n> cases)`; each run takes about 1.5 min. It uses stand-in steps and starts no dotnet, no web tool, no app, no browser and no Netflix account. The gate code has workarounds for 5.1, so both editions run. On a red run, name each case from its `FAIL selftest <case>` lines.",
 ]
 
-# Ticket builds run in stage sessions (fp-ticket-lead, since 2026-11-14): the plan on Opus 5.5 high,
-# the implementation on Sonnet 5.5 high, the verification stage (the E2E stage before 2026-11-28; off
-# since 2026-11-29, `verification_stage` above) on Sonnet 5.5 medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
+# Ticket builds run in stage sessions (fp-ticket-lead, since 2026-11-14): the plan on Opus high,
+# the implementation on Sonnet high, the verification stage (the E2E stage before 2026-11-28; off
+# since 2026-11-29, `verification_stage` above) on Sonnet medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet high
 # session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
 # Watchdog hours shortened on 2026-11-30 (the user's decision): every session reports with send_prompt
 # under `reporting: "none"`, so the watchdog is the only sign of a session that stopped without a report.
@@ -72,5 +78,5 @@ build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }
 bmad-build = { model = "claude-code:sonnet", effort = "high" }
-# Sofia (Product Owner) on Sonnet 5.5 medium (2026-11-15, user's decision).
+# Sofia (Product Owner) on Sonnet medium (2026-11-15, user's decision).
 bmad-agent-po = { model = "claude-code:sonnet", effort = "medium" }

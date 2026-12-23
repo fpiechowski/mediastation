@@ -31,7 +31,7 @@ Each request goes to the skill that owns the change:
 
 An upstream skill (its `bmod.toml` `source` is `bmad-code-org`) is not edited, because the next update replaces it: change its behavior through an override or a project file it reads.
 
-A change to an on/off switch of `_bmad/custom/fp-lead-core.toml` or to `workflow.routes` (model and effort are cost) is the user's, before any delegate runs: a request the user gave here, ask them here; one from the tree, `[status] needs-user` to your parent (as top Lead, `notify_user`).
+A change to an on/off switch of `_bmad/custom/fp-lead-core.toml` or to `workflow.routes`, `workflow.routing_mode` or `workflow.routing_modes` (model and effort are cost) is the user's, before any delegate runs: a request the user gave here, ask them here; one from the tree, `[status] needs-user` to your parent (as top Lead, `notify_user`).
 
 Every other decision is yours, `(auto)`.
 
