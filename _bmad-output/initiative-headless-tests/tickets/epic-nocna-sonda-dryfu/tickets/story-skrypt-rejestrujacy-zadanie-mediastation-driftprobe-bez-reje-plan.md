@@ -8,15 +8,15 @@ baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
 route: full
 route_source: pinned
 risk: medium
-review: thorough
+review: independent
 review_source: pinned
-lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment, adversarial]
 review_loop_iteration: 0
 followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred: [DW-NEW-7.8-1, DW-NEW-7.8-2, DW-NEW-7.8-3]
 ---
 
 <intent-contract>
@@ -241,3 +241,53 @@ Dev 7.8, `bmad-build-auto` route `full` (pinned), przegląd `thorough`; ran on A
 **Weryfikacja:** zob. `## Verification`, `Run record`: oba `-SelfTest` zielone (5.1: 4,8 s, 7: 5,1 s), `check-checks-module -NoDesktop` zielony w obu edycjach, pełny bieg `run-all-check-selftests.ps1` zielony za drugim razem (1072,0 s; pierwszy czerwony przez DW-550 i DW-551), `dotnet test` dla `CheckInventoryTests` zielony z `--project`. Zadanie `MediaStation-DriftProbe` nie jest zarejestrowane na ALDER (wiersz 13).
 
 **Ryzyka resztkowe:** brak pomiaru zachowania Task Schedulera przy `windowStart` w luce zmiany czasu (E7); zadanie ruszy dopiero po `-Register` użytkownika i po ustawieniu `live_run` (inaczej `REFUSED live-run-off`); brak wywołania `drift-probe-summary.mjs summary` i toastu (`DW-NEW-7.7-2` / DW-554, Epic Lead).
+
+## Independent review
+
+Przegląd niezależny 7.8, próba 1, `bmad-review` (sesja „Review 7.8”), ran on ALDER (`B760 Pro RS/D4`), 2026-12-23. Diff `d7e7a160..3b5fe45e` bez `_bmad-output` (nowy `tools/register-drift-probe-task.ps1`, zmiany w `tools/run-all-check-selftests.ps1` i `tools/check-checks-module.ps1`). Soczewki: adversarial (18 ustaleń), edge-case-hunter (16, z tego 4 `claim`), verification-gap (3); każda w osobnym subagencie. Tej sekcji nie wpływały `## Review Triage Log` ani `## Auto Run Result`. Nakładanie się soczewek jest zapisane w wierszach (np. A1 = E1).
+
+**Triage (37 ustaleń: patch 24, w tym A10 i A12 częściowo odrzucone; defer 6 w 3 wpisach DW; reject 7).** Kod poprawek: commit `de230728`.
+
+| ID | Ustalenie | Decyzja | Co zrobiono / powód |
+|----|-----------|---------|---------------------|
+| A1, E1, E15 | `Get`/`Unregister-ScheduledTask` bez `-TaskPath` widzą zadanie o tej nazwie w każdym folderze; „usuwa tylko to zadanie” nieprawdziwe | patch | stała `$script:DriftProbeTaskPath = '\'`; `-TaskPath` w Get, Register, Unregister i `Export-ScheduledTask`; reguła AST wymaga `-TaskPath $Path`; fałszywy planista zapisuje folder, `r4-t6`/`r4-t7` sprawdzają `\` |
+| A2, E7 | `Get-ScheduledTask -ErrorAction SilentlyContinue`: każdy błąd zapytania to „brak zadania” (`-Unregister` exit 0, R4-T8 ślepe) | patch | `Get-DriftProbeRootTask`: `$null` tylko dla `ObjectNotFound` / `CmdletizationQuery_NotFound*` (sprawdzone na ALDER w 5.1 i 7, tylko odczyt), inny błąd rzuca; `-Unregister` daje `ERROR unregister` i exit 1; `Get-DriftProbeTaskState` tak samo; przypadki `r4-t6-real-seam-runs-on-shims-not-found` i `-query-error` |
+| A5, E2, E14 | `-Register` z worktree bierze okno z configu worktree, a akcja wskazuje główny checkout | patch | bez `-ConfigPath` config to `<główny checkout>\tools\drift-probe.config.json`; główny checkout ustalany przed configiem; przypadki `r4-t4-default-config-*` |
+| A6, E3 | brak sprawdzenia, że `<główny checkout>\tools\live-run.ps1` istnieje | patch | `-Register` odmawia `REFUSED no-live-run` (kod 2, zero wywołań planisty); druk dalej drukuje; przypadki `r4-t6-register-without-live-run-is-refused`, `r4-t6-print-without-live-run-still-prints` |
+| A10 (część) | sprawdzenie definicji nie widzi wyłączonego wyzwalacza, opóźnienia, powtarzania, końca, wyłączonego zadania, `RunOnlyIfIdle` | patch | nowe problemy `Trigger.Enabled`, `Trigger.RandomDelay`, `Trigger.EndBoundary`, `Trigger.Repetition`, `Settings.Enabled`, `Settings.RunOnlyIfIdle`, każdy z mutacją ujemną w R4-T5 |
+| A10 (część) | domyślne ustawienia baterii | reject | cel to mini PC na zasilaczu (UM760), ALDER to desktop; ticket nie wymaga tych ustawień |
+| A11, V1, E4, E6 | reguła AST sprawdza tylko obecność `-Force`/`-Confirm` (nie wartość), `-TaskName` po `-ceq` (inna wielkość liter daje fałszywy problem), nie zabrania `-Xml`/`-User`/`-Password` | patch | reguła przepisana: `-TaskName $Name`, `-TaskPath $Path`, `-InputObject $Definition`, `-Force` bez wartości albo `:$true`, `-Confirm:$false`, zakaz `-Xml`, `-User`, `-Password`, `-Principal`, `-Trigger`, `-Action`, `-Settings`, nazwy parametrów bez wielkości liter, nazwa cmdletu bez modułu; tabela krótkich źródeł: 18 wpisów (w tym `-Confirm`, `-Confirm:$true`, `-Force:$false`, `ScheduledTasks\Register-ScheduledTask`) |
+| A12 (część), E5 | reguła rejestracji nie widzi `ScheduledTasks\...`, pełnej ścieżki `schtasks.exe` ani `Stop/Enable/Disable-ScheduledTask`, CIM | patch | `Get-DriftProbeBareCommandName` (bez modułu i folderu), lista rozszerzona o `Stop-`, `Enable-`, `Disable-ScheduledTask`, `Invoke-CimMethod`, `New-`, `Set-`, `Remove-CimInstance`; przypadek `r4-t7-registration-rule-finds-a-call-outside-the-seam` ma 5 wywołań |
+| A12 (część) | wywołania dynamiczne (`& $cmd`) i COM `Schedule.Service` | reject | `& $get` / `& $add` to sam seam; reguła na każde dynamiczne wywołanie czerwieniłaby poprawny kod; COM nie ma w pliku, a ticket nie wymaga takiej reguły |
+| V2 | żaden test nie uruchamia bloków prawdziwego planisty (kolejność parametrów, przekazana definicja) | patch | `Invoke-DriftProbeShimSeamCases`: bloki `New-DriftProbeRealScheduler` biegną na funkcjach o nazwach `Get-`, `Register-`, `Unregister-ScheduledTask` z tego pliku (funkcja ma pierwszeństwo przed cmdletem); przed wywołaniem każda nazwa musi wskazywać funkcję tego pliku, inaczej przypadek pada i nic nie woła; biegnie tylko, gdy reguła AST seamu jest czysta (nazwy bez modułu). Cztery przypadki `r4-t6-real-seam-runs-on-shims-*`. Zadanie po obu biegach: `found=False` |
+| V3 | połączenie przełączników z trybem w ciele skryptu bez testu | patch | `Invoke-DriftProbeMain` z `-SchedulerFactory`; ciało skryptu to jedno wywołanie; przypadek `r4-t6-main-wires-the-switches` (`-Unregister` → Get, Unregister; `-Register` → jeden Register; druk nie tworzy planisty) |
+| A17 | tymczasowe repo self-testu uruchamia hooki i szablony z globalnej konfiguracji git | patch | `-c init.templateDir=<pusty folder>` przy `init`, `-c core.hooksPath=<pusty folder>` przy `commit` i `worktree add` |
+| A18 | klucz configu bez wielkości liter (`WindowStart`), a `parseWindow` czyta dokładny klucz | patch | `Get-DriftProbeConfigValue` porównuje `-ceq`; przypadek `r4-t2-no-window-key-case` |
+| E10 | pusty plik configu: 5.1 `bad-config`, 7 `no-window` | patch | pusty plik to `bad-config: the config file is empty` w obu edycjach; przypadki `r4-t4-config-empty-file`, `-blank-file` |
+| E11 | wyjątek z `Write-CaseResult` w `catch` self-testu kończy proces bez linii `SELFTEST` | patch | drugi `try` w `catch`, wtedy `CASE FAIL selftest-did-not-crash` przez `Write-Host` |
+| E13 (claim) | nagłówek nie wymienia `ERROR build` | patch | nagłówek: `ERROR build`, `no-live-run`, folder `\`, źródło configu, kod 1 także dla nieudanego odczytu listy zadań |
+| A3, A14, E8 | `-Force` nadpisuje bez śladu, brak odczytu po rejestracji, `-Unregister` nie widzi biegnącej instancji | defer | DW-NEW-7.8-1: zapis planisty widać dopiero po prawdziwym `-Register` (krok użytkownika 7.9) |
+| A8 | konsola `powershell.exe` przy `LogonType Interactive` na pulpicie (TV) | defer | DW-NEW-7.8-2: akcję ustala treść ticketu („nic więcej”); zmiana to decyzja Epic Leada albo wynik pierwszego żywego biegu |
+| A15, E9 | `ExecutionTimeLimit` kończy tylko `powershell.exe` | defer | DW-NEW-7.8-3: wymaga pomiaru z zadaniem testowym (krok człowieka) albo limitu w `live-run.ps1` |
+| A4 | brak `SupportsShouldProcess` / potwierdzenia przed `-Register` | reject | ticket: `-Register` to wyraźne polecenie człowieka, tryb bez przełącznika to próba na sucho; zakaz dla agentów jest w AGENTS.md i briefach; potwierdzenie interaktywne nic nie daje przy `-NonInteractive` |
+| A7 | limit czasu nie jest porównany z długością okna | reject | ticket: limit z configu (seed 2 h), okno wyznacza start (AD-23); koniec okna sprawdza narzędzie `tonight` żywego biegu |
+| A9 | `powershell.exe` bez pełnej ścieżki | reject | treść ticketu; `System32` jest pierwszy w systemowym PATH, przed PATH użytkownika |
+| A13 | `-Register` nie czyta `live_run` | reject | AD-21: `live_run` czyta tylko `tools/live-run.ps1`; nocna odmowa `REFUSED live-run-off` przy wyłączonym przełączniku jest zamierzona |
+| A16, E12 | przypadek `selftest-runner-named-register-no-switch` sprawdza brak `FAIL live-run` tylko dla `-List` | reject | `-List` i bieg biorą problemy z tej samej funkcji `Get-SelfTestProblems`, więc sprawdzenie `-List` pokrywa bieg |
+| E16 (claim) | D5 mówi `$env:USERDOMAIN\$env:USERNAME`, kod `WindowsIdentity.GetCurrent().Name` | reject | w zwykłym biegu to ta sama nazwa, a tożsamość procesu jest pewniejsza niż zmienne środowiska; zachowanie kodu jest właściwe |
+
+**Weryfikacja (ALDER, 2026-12-23, drzewo kodu = `de230728`).** Przed każdym biegiem: brak procesu bramki `run-gates.ps1` (był tylko `run-gates.ps1 -SelfTest` z innego worktree, z własnym mutexem); biegi self-testu trzymały mutex `Local\MediaStation.Gate`. Bramki nie uruchamiano (brief). `tools/run-all-check-selftests.ps1` i `tools/check-checks-module.ps1` nie zmieniły się w tym przeglądzie, więc ich biegów nie powtarzano (wiersze 6, 7 i 10 `Run record` dev dalej obowiązują). C# bez zmian, więc bez `dotnet test`.
+
+| # | Komenda | Kod | Czas | Wynik |
+|---|---------|-----|------|-------|
+| R1 | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` | 0 | 6,5 s | `SELFTEST PASS (106 cases)`; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\7.8-review-test-1-5.1.log` |
+| R2 | `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/register-drift-probe-task.ps1 -SelfTest` | 0 | 8,3 s | `SELFTEST PASS (106 cases)`; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\7.8-review-test-1-7.log` |
+| R3 | `pwsh -NoProfile -File tools/register-drift-probe-task.ps1` i to samo w 5.1 (config głównego checkoutu) | 2, 2 | <1 s | `REFUSED no-window: windowStart or windowEnd is not set (the window comes from the measurement)` |
+| R4 | `Select-String -LiteralPath tools/register-drift-probe-task.ps1 -Pattern 'install\.ps1\|PauseMeasure'` | 0 | <1 s | brak trafień (verify 3) |
+| R5 | `$t = Get-ScheduledTask -TaskName 'MediaStation-DriftProbe' -ErrorAction SilentlyContinue; "found=" + [bool]$t` (przed R1 i po R2) oraz `@(Get-ScheduledTask \| ? TaskName -like 'MediaStation-*').Count` | 0 | <1 s | `found=False` przed i po; zadań `MediaStation-*`: 0 (verify 2 i 4: zadanie nie jest zarejestrowane na ALDER) |
+
+Czerwone testy: brak. Plik skryptu: CRLF, ASCII, 0 błędów parsera. Verify 1-4: R1-R5. Verify 5 (wspólny `verify` epiki): każdy nowy przypadek ma przypadek ujemny (tabela powyżej).
+
+**Live (not-applicable: live checks off):** prawdziwe `-Register` i `-Unregister` na ALDER, odczyt zadania w Task Schedulerze i nocny bieg zadania -- not-applicable: live checks off; `live_run = false`; krok użytkownika po oknie z pomiaru (7.9).
+
+**Przegląd uzupełniający:** `followup_review_recommended: true` zostaje (tekst planu: 3 wpisy `medium` naprawione w przebiegu dev). Ten przegląd zmienił seam i reguły AST; niezweryfikowane ryzyko: zachowanie prawdziwego Task Schedulera przy `-Register` (DW-NEW-7.8-1).
