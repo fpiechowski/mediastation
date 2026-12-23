@@ -26,7 +26,7 @@
     `warn`/`error` except the allowed one and no `processExited` in the whole run), then `cleanup` (the end of the run (the final `finally` block): a problem that the block adds gives this step FAIL and changes no other step). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN`
     line for each step, before the `VERDICT`, `FAIL (<n> problems)` or `PASS:` line and before the `Evidence:` line. A run that ends early
     prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while
-    foreground.lock is held). tools/coverage-map.json has an item for each step.
+    foreground.lock is held). `cleanup` has its own result when the run reached the final `finally` block. tools/coverage-map.json has an item for each step.
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must

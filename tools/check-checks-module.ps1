@@ -219,8 +219,8 @@
     no local copy of the seam, no counter rule, no write to the data of a step outside the module, no Invoke-RunCleanup outside a finally and no finally that cleans up outside the frame. step-seam-copies-rule mutates
     check-netflix-screens.ps1 thirteen times (C1-C13) and demands that the rule finds each one, with a control text that it must not flag. step-part-ids is a rule on the AST: a Get-StepPartResult -Id with a literal id needs a Start-StepPart or Add-StepBegin with that id and a place in $Steps, and is the id of the step whose result it gives; step-part-ids-rule mutates check-browserhost-reload.ps1 four times (I1-I4).
 
-    Ticket backlog-49 (DW-562, DW-433, AD-22): cleanup-frame-in-step is a rule on the AST of every check: the end frame of the cleanup (Invoke-RunCleanup in the finally of a top-level try, outside every function) is inside the window of a step, so a problem of the cleanup gives a STEP FAIL line.
-    cleanup-frame-in-step-rule mutates check-browserhost-reload.ps1, check-moonlight-host.ps1 and check-browserhost-e2e.ps1 (F1-F5), with a control text that it must not flag.
+    Ticket backlog-49 (DW-562, DW-433, AD-22): cleanup-frame-in-step is a rule on the AST of every check: the end frame of the cleanup (Invoke-RunCleanup in the finally of a top-level try, outside every function) is inside the window of a step, so a problem of the cleanup gives a STEP FAIL line. In the mark shape, a Write-MissingSteps between the frame and the line of that step passes -Except with its id.
+    cleanup-frame-in-step-rule mutates check-browserhost-reload.ps1, check-moonlight-host.ps1, check-browserhost-e2e.ps1 and check-browserhost-tracer.ps1 (F1-F6), with a control text that it must not flag.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -5330,7 +5330,8 @@ Report -Name 'step-part-ids-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: 
 # position in the run path):
 #   counter: after it, Save-StepResult or Add-StepFailure with -Since $v, and the last assignment of $v before that call is before the frame;
 #   list:    after it, Save-StepResult -Found $f, and $f is in the -OnProblem block of the frame;
-#   mark:    after it, Get-StepPartResult -Id '<id>', and Add-StepBegin or Start-StepPart with that id is before the frame;
+#   mark:    after it, Get-StepPartResult -Id '<id>', and Add-StepBegin or Start-StepPart with that id is before the frame; a Write-MissingSteps between the frame
+#            and that call passes -Except '<id>', else the step gets a second line;
 #   facts:   after it, a call of a function of the script that calls Write-StepResult, with an argument that reads a list of the problems
 #            (a variable of the -OnProblem block, or the -Problems list of New-StepRecord).
 function Test-RunPathNode {
@@ -5411,7 +5412,15 @@ function Get-CleanupFrameProblems {
             }
             elseif ($name -ceq 'Get-StepPartResult') {
                 $id = & $argOf $call 'Id'
-                if ($id -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $begun -ccontains [string]$id.Value) { $inWindow = $true }
+                if ($id -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $begun -ccontains [string]$id.Value) {
+                    $inWindow = $true
+                    foreach ($missing in @($commands | Where-Object { $_.GetCommandName() -ceq 'Write-MissingSteps' -and $_.Extent.StartOffset -ge $frame.Extent.EndOffset -and $_.Extent.StartOffset -lt $call.Extent.StartOffset })) {
+                        $except = & $argOf $missing 'Except'
+                        if ($except -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or [string]$except.Value -cne [string]$id.Value) {
+                            $problems.Add(('{0}:{1} the step ''{2}'' gets a second line: the call does not pass -Except ''{2}''' -f $Label, $missing.Extent.StartLineNumber, $id.Value))
+                        }
+                    }
+                }
             }
             elseif ($writers -contains $name) {
                 foreach ($element in @($call.CommandElements | Select-Object -Skip 1)) {
@@ -5427,8 +5436,8 @@ $frameProblems = @(foreach ($scoped in $stopScopeFiles) { Get-CleanupFrameProble
 $frameFiles = @($stopScopeFiles | Where-Object { @(Get-EndCleanupFrames -Ast $_.Ast).Count -gt 0 }).Count
 if ($frameFiles -lt 20) { $frameProblems += "the rule found an end frame in $frameFiles files, expected 20 or more" }
 Report -Name 'cleanup-frame-in-step' -Ok ($frameProblems.Count -eq 0) -Detail ($frameProblems -join '; ')
-# Each mutation puts one check back to a shape with the frame outside every window: the mark after the frame or not read (reload), the counter after the frame or not
-# given (moonlight-host), the fact of the cleanup not given to the writer of the lines (e2e). The texts are built from parts, like those of the rules above.
+# Each mutation breaks the shape of one check: the mark after the frame or not read (reload), the counter after the frame or not given (moonlight-host), the fact of
+# the cleanup not given to the writer of the lines (e2e), the step of the frame not left out of the missing lines (tracer). The texts are built from parts, like those of the rules above.
 $frameStep = 'clean' + 'up'
 $frameBegin = "Add-StepBegin -Id '$frameStep'"
 $frameAfter = "Write-MissingSteps -InProgress `$stepRecord.Open -Except '$frameStep'"
@@ -5447,6 +5456,10 @@ $frameMutations = @(
     },
     @{ Script = 'check-browserhost-e2e.ps1'; Mutations = @(
             @{ Name = 'F5 the lines of the suite without the problems of the cleanup'; Old = " -CleanupProblems `$${frameStep}Problems"; New = ''; Count = 1 }
+        )
+    },
+    @{ Script = 'check-browserhost-tracer.ps1'; Mutations = @(
+            @{ Name = 'F6 the missing lines include the step of the frame'; Old = $frameAfter; New = 'Write-MissingSteps -InProgress $stepRecord.Open'; Count = 1 }
         )
     }
 )

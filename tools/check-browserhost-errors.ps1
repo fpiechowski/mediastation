@@ -30,7 +30,7 @@
     Steps (AD-22): `$Steps` is `A`, `A2`, `B`, `C`, `D` and `E` (the scenarios above; each scenario checks its own log, so there is no `log` step), then `cleanup` (the end of the run (the final `finally` block): a problem that the block adds gives this step FAIL and changes no other step).
     The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `FAIL (<n> problems)` or
     `PASS:` line. The problem "Edge did not write Last Version" belongs to `A2`. A run that ends early prints the lines it lacks: the step at
-    work gets FAIL (after `run aborted`), and so does each other step (no reason is known). A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). tools/coverage-map.json has an item for each step.
+    work gets FAIL (after `run aborted`), and so does each other step (no reason is known), except `cleanup` when the run reached the final `finally` block (it then has its own result). A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). tools/coverage-map.json has an item for each step.
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must

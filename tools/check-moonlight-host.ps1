@@ -71,7 +71,7 @@
     Before it starts anything it waits up to -LockWaitMinutes (default 240) for foreground.lock of the pause measurement.
     It never uses `taskkill`: the only close it makes is the product's own (`WM_CLOSE` to the attached window, then the host's tree kill); a Moonlight left behind by an aborted phase is closed by its window, then stopped, in `finally`.
 
-    Steps (AD-22): `$Steps` is M1 to M12, `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no other step) and `config` (the check of the two configuration files after the run), and a live run prints one
+    Steps (AD-22): `$Steps` is M1 to M12, `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no earlier step; `config` runs after it and can fail from the same fault) and `config` (the check of the two configuration files after the run), and a live run prints one
     `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the check of the configuration files, before the blank line and `Evidence:`).
     The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS (`Save-StepResult`). M1 and M10 are NOT-APPLICABLE with the
     reason `no-hardware:moonlight-host` when the host does not answer. A step that began and has no result (the run stopped in it, `run aborted`, or for M4 the stand-in did not

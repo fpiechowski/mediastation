@@ -50,7 +50,7 @@
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (also a missing MediaStation.exe, DW-258).
 
     Steps (AD-22): `$Steps` is `start` (OK on the tile and the one `appWindowAttached` of the stream window), `home`, `ok` and `back` (the three parts of the cycle,
-    each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`), `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no other step) and `end` (the checks after the run: the configuration files, the Moonlight
+    each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`), `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no earlier step; `end` runs after it and can fail from the same fault) and `end` (the checks after the run: the configuration files, the Moonlight
     client log and the audio sessions). A live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of `end`,
     before the `FAIL:` and `OK:` lines). The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS. `home`, `ok` and `back` get
     their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A cycle step begins in its own part of the cycle, so a

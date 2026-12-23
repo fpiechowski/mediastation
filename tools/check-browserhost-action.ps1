@@ -42,7 +42,7 @@
     Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above), `log` (the allowed warn/error entries of the whole run) and `cleanup` (the end of the run (the final `finally` block): a problem that the block adds gives this step FAIL and changes no other step). The run prints
     one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
     FAIL (no reason of the list fits; ticket 6.23) when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks
-    (Write-UnfinishedSteps of the module): the step at work gets FAIL (after `run aborted`), and so does each other step. A run
+    (Write-UnfinishedSteps of the module): the step at work gets FAIL (after `run aborted`), and so does each other step, except `cleanup` when the run reached the final `finally` block (it then has its own result). A run
     that could not run prints a line for each step before the `VERDICT could not run` line: COULD-NOT-RUN with the reason `lock` while foreground.lock is held, or `busy` when MediaStation or the port is in use,
     and FAIL for a missing file or program (exit 2, as before). The check has no `-SelfTest` (it is on the
     LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an item for each step.

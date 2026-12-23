@@ -54,7 +54,7 @@
     Exit code 0 only when every phase passes, every row passes and the isolation checks hold.
 
     Steps (AD-22): `$Steps` is the five phases (`tracer`, `reconnect`, `errors`, `adopt`, `restart`), `requirements` (the requirement matrix),
-    `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no other step) and
+    `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no earlier step; `isolation` runs after it and also fails when the block did not remove the test profile or the install copy) and
     `isolation` (the isolation checks). The preflight is not a step. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>|NOT-APPLICABLE <reason>` line for
     each step (Write-SuiteSteps, from the facts of the run), after `report.jsonl` is written and before the empty line of the summary. A phase is
     PASS when its record says `pass`, and FAIL when it says `fail` or when the run ended in it; a phase that -Phases did not select is

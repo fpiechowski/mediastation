@@ -39,7 +39,7 @@
     Steps (AD-22): `$Steps` is `P1` to `P7` (the phases above), `log` (only the allowed warn/error entries in the whole run) and `cleanup` (the end of the run (the final `finally` block): a problem that the block adds gives this step FAIL and changes no other step). The run prints
     one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `FAIL (<n> problems)` or `PASS:` line. A run
     that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason
-    `lock` while foreground.lock is held). A run that could not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line.
+    `lock` while foreground.lock is held). `cleanup` has its own result when the run reached the final `finally` block. A run that could not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line.
     tools/coverage-map.json has an item for each step.
 
 .PARAMETER Service
