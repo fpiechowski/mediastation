@@ -18,7 +18,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-45-1: skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified).
+      DW-552: skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified).
     evidence: |-
       Trzy lensy przeglądu wskazały mniejszy margines niż przed ticketem (limit 15 s i 9 s, trzymania 8 s i 6 s). Bieg `-SelfTest` na ALDER przeszedł 3 razy w każdej edycji, ale bramka z kilkoma ticketami naraz nie była mierzona. Rozstrzygnięcie: kolejne bramki z `live-run [5.1]` i `[7]`; przy pierwszym `CASE FAIL` jednego z tych przypadków podnieść limit do 0.15 min i trzymania o 2-4 s.
     location: >-
@@ -135,7 +135,7 @@ Dev, ALDER (B760 Pro RS/D4), 2026-12-23 (auto), baza `21a39e51`. Kod: commity `9
   - `[low]` `[reject]` BH: DW-525 `done` przed bramką — brief każe zamknąć wpis z czasami `-SelfTest`; czasy bramki dopisze Backlog Lead (REQ-06 w linii `Update`).
   - `[low]` `[reject]` BH: AD-20/W1 bez zmiany — poza zakresem ticketu (tekst AD-20); idzie pod `Open` handoffu dla Winstona.
   - `[low]` `[reject]` BH: różne bazy (554,6 / 625,0 / 734,0 s) — linia `Update` podaje oba pomiary i ich warunki; próg REQ-01 liczy Backlog Lead z kroków bramki.
-  - `[maybe-false]` `[defer]` BH: skrócone limity i trzymania, mały margines pod obciążeniem — czego brakuje: bramki z kilkoma ticketami naraz; grupa z EC1, EC3, VG1 → DW-NEW-backlog-45-1 (medium, unverified).
+  - `[maybe-false]` `[defer]` BH: skrócone limity i trzymania, mały margines pod obciążeniem — czego brakuje: bramki z kilkoma ticketami naraz; grupa z EC1, EC3, VG1 → DW-552 (medium, unverified).
   - `[low]` `[reject]` BH: słabsze asercje (`thresholdS` 5→3, brak górnej granicy czasu) — próg 3 s nadal jest większy niż `InputIdleS` 2 s, czyli rozróżnia wariant „od końca czekania"; brak pliku końca łapie każdy stop przed końcem checku, ostrzej niż stare 25 s i 19 s.
   - `[low]` `[reject]` BH: ścieżka CLI `-BreakRule` tylko dla jednej reguły — wymaga tego plan i REQ-03 (jedno dziecko); `ValidateSet` pilnuje nazw, bo `$script:BreakRule = $rule` waliduje atrybut.
   - `[low]` `[reject]` BH: brak własnych testów trybu przechwytu i mapy `$groupOf`, obejście `Write-CaseResult` — 26 przypadków `break-rule-*` ćwiczy tryb; brak grupy daje wyjątek, a po poprawce EC7 przypadek jest czerwony; jedyny wywołujący `Write-CaseResult` to `Add-LiveRunCase` (grep).
@@ -144,9 +144,9 @@ Dev, ALDER (B760 Pro RS/D4), 2026-12-23 (auto), baza `21a39e51`. Kod: commity `9
   - `[low]` `[reject]` BH: „czerwony" nie sprawdza przyczyny — tak samo robiło dziecko przed ticketem (nazwa przypadku z `CASE FAIL`); zmiana nie pogarsza.
   - `[low]` `[reject]` BH: dokumentacja `-BreakRule` w części — `.DESCRIPTION` zaktualizowany; `.PARAMETER BreakRule` opisuje reguły, nie sposób biegu.
   - `[low]` `[reject]` BH: język wpisu DW — nowy tekst po angielsku (dokumentacja po angielsku od 2026-11-07); wpis jest długi, ale spójny z sąsiednimi liniami `Update`.
-  - `[maybe-false]` `[defer]` EC: trzymania 4-5 s zamiast 8 s, pipeline musi czekać w ok. 2 s — DW-NEW-backlog-45-1 (grupa z BH4).
+  - `[maybe-false]` `[defer]` EC: trzymania 4-5 s zamiast 8 s, pipeline musi czekać w ok. 2 s — DW-552 (grupa z BH4).
   - `[low]` `[patch]` EC: `Test-ProcessGone` 3 s zamiast 8 s — podniesiony do 5 s (`a475a6f1`).
-  - `[maybe-false]` `[defer]` EC: limit wywołania 6 s i `STEP 1 PASS` przed nim — DW-NEW-backlog-45-1.
+  - `[maybe-false]` `[defer]` EC: limit wywołania 6 s i `STEP 1 PASS` przed nim — DW-552.
   - `[low]` `[reject]` EC: późny stop (przed końcem checku) przechodzi — dowód to „nie doszedł do końca"; poprzedni próg 25 s też nie łapał stopu o 15 s.
   - `[low]` `[reject]` EC: `WaitOne()` bez limitu w wątku — nazwy z GUID, nikt inny nie trzyma; ten sam wniosek co w BH8.
   - `[low]` `[patch]` EC: `Error` wątku nigdy nie czytany — jak BH8 (`a475a6f1`).
@@ -155,7 +155,7 @@ Dev, ALDER (B760 Pro RS/D4), 2026-12-23 (auto), baza `21a39e51`. Kod: commity `9
   - `[low]` `[patch]` EC: brak komentarza przy `pipeline-gate-mutex-held` (zadanie planu) — dodany (`a475a6f1`).
   - `[low]` `[patch]` EC: stałe w kodzie różnią się od planu — zapisane w Implementation Notes i Plan Change Log; kod bez zmian.
   - `[low]` `[reject]` EC: DW `done` przed bramką — jak BH1.
-  - `[maybe-false]` `[defer]` VG (Other): mniejszy margines trzymań i limitów — DW-NEW-backlog-45-1.
+  - `[maybe-false]` `[defer]` VG (Other): mniejszy margines trzymań i limitów — DW-552.
   - `[low]` `[reject]` VG (Other): CLI `-BreakRule` tylko dla `gate-mutex-release` — jak BH6.
   - `[low]` `[reject]` IA: raport opisowy (3 bazy czasu, szwy mniej agresywne, asercje czasowe zastąpione plikiem końca, brak dowodów bramki w diffie) — nic poza już wpisanymi wierszami; dowód bramki dopisze Backlog Lead.
 
@@ -240,9 +240,9 @@ Etap: dev (bmad-build-auto, route `full`), ran on ALDER (B760 Pro RS/D4), 2026-1
 
 Zmiana: self-test `tools/live-run.ps1` w procesie: 25 z 26 mutacji reguł biegnie w tym samym procesie (tryb przechwytu), `gate-mutex-release` w dziecku; fałszywy check śpi 8-10 s z krótszymi limitami; trzymacze mutexu to wątki (poza `pipeline-gate-mutex-held`, drugi proces). Wynik: `-SelfTest` 734,0 s → 342,5 s (pwsh 7 361,9 → 170,0 s, 5.1 372,1 → 172,5 s), 241 `CASE` w obu edycjach, ta sama lista, 26 mutacji czerwonych.
 
-Pliki: `tools/live-run.ps1` (self-test, pomoc); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-525 `done`, DW-NEW-backlog-45-1); plan.
+Pliki: `tools/live-run.ps1` (self-test, pomoc); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-525 `done`, DW-552); plan.
 
-Przegląd: 26 wpisów, patche 6 (low), odroczone 1 (DW-NEW-backlog-45-1, medium unverified), odrzucone 16 z powodami w `## Review Triage Log`. Follow-up review recommended: false (patche: 0 high, 0 medium).
+Przegląd: 26 wpisów, patche 6 (low), odroczone 1 (DW-552, medium unverified), odrzucone 16 z powodami w `## Review Triage Log`. Follow-up review recommended: false (patche: 0 high, 0 medium).
 
-Ryzyka: margines czasowy skróconych przypadków pod obciążeniem bramki (DW-NEW-backlog-45-1); ostateczny dowód REQ-01 to czasy `live-run [5.1]` + `[7]` z bramki Backlog Leada (≤ 354,6 s); REQ-05 (suma kroków i czas wall bramki) uzupełnia Backlog Lead.
+Ryzyka: margines czasowy skróconych przypadków pod obciążeniem bramki (DW-552); ostateczny dowód REQ-01 to czasy `live-run [5.1]` + `[7]` z bramki Backlog Leada (≤ 354,6 s); REQ-05 (suma kroków i czas wall bramki) uzupełnia Backlog Lead.
 Etap: plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4), 2026-12-23. Baza `21a39e51e2aa9ff3730a496aac93ebfbc7893e89`. Pomiar przed zmianą: `-SelfTest` pwsh 7 352,2 s i 5.1 329,8 s (241 `CASE` w każdej, jeden znany `CASE FAIL l5-dotnet-real-command-runs-under-mtp` bez zbudowanych projektów testów); bramka integracji: `live-run [5.1]` 313,9 s, `[7]` 311,1 s. Bez zmian kodu w tym etapie.

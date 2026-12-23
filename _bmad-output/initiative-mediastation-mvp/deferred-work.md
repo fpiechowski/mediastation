@@ -5866,7 +5866,7 @@ reason: przyczyna leży poza zmianą: `web/node_modules` nie istnieje w świeży
 owner: backlog
 status: open
 
-### DW-NEW-backlog-45-1: Skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified)
+### DW-552: Skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified)
 origin: Dev backlog-45 (bmad-build-auto), przegląd (lensy blind-hunter, edge-case-hunter, verification-gap), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run.ps1`: `start-call-limit-names-the-limit-in-evidence` (limit 0.1 min = 6 s, `STEP 1 PASS` przed limitem), `process-runner-call-limit` (limit 0.1 min), `gate-mutex-wait-then-taken`, `gate-mutex-user-returned-during-wait`, `gate-mutex-abandoned-while-waiting` (trzymanie 4 s), `gate-mutex-input-during-wait-stops-l5` (trzymanie 5 s, próg `thresholdS -lt 3`)
 source_spec: `_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md` (REQ-01, REQ-03), plan Design Notes D3
