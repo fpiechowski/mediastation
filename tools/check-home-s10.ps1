@@ -132,9 +132,11 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 $Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top', 'restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-# The steps that began and the steps that ended (for the STEP lines): a step that began and did not end is the one in which the run stopped.
-$stepBegun = New-Object 'System.Collections.Generic.List[string]'
-$stepEnded = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+# The steps that began and the steps that ended (for the STEP lines): a step that began and did not end is the one in which the run stopped. They are in the step record of the module;
+# its list of problems is a dummy, because this check keeps one list of problems for each run function (Invoke-RestoreRun and the script), and no step here is judged by its count.
+$stepRecord = New-StepRecord -Problems (New-Object 'System.Collections.Generic.List[string]')
+$stepBegun = $stepRecord.Begun
+$stepEnded = $stepRecord.Done
 
 $script:TargetsBound = $PSBoundParameters.ContainsKey('Targets')
 
@@ -1181,21 +1183,21 @@ function Invoke-SelfTest {
     }
 
     # Each step begins and ends in the places of the plan, and nowhere else.
-    $addCalls = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and @('$stepBegun', '$stepEnded') -ccontains $n.Expression.Extent.Text }, $true))
+    $addCalls = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Add-StepBegin', 'Complete-StepPart') -ccontains $n.GetCommandName() }, $true))
     $loops = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] -and $n.Variable.VariablePath.UserPath -ceq 'target' }, $true))
     $pass1Ok = 0; $restoreOk = 0
     foreach ($loop in $loops) {
         $body = @($loop.Body.Statements)
         $place = & $placeOf $loop
         if ($place -ceq 'script' -and $loop.Condition.Extent.Text -ceq '$Targets') {
-            if ($body.Count -ge 3 -and $body[0].Extent.Text -ceq '[void]$stepBegun.Add("s10-$target")' -and $body[$body.Count - 2].Extent.Text -ceq "Note ('  {0}: done' -f `$target)" -and $body[$body.Count - 1].Extent.Text -ceq '[void]$stepEnded.Add("s10-$target")') { $pass1Ok++ }
+            if ($body.Count -ge 3 -and $body[0].Extent.Text -ceq 'Add-StepBegin -Id "s10-$target"' -and $body[$body.Count - 2].Extent.Text -ceq "Note ('  {0}: done' -f `$target)" -and $body[$body.Count - 1].Extent.Text -ceq 'Complete-StepPart -Id "s10-$target"') { $pass1Ok++ }
         }
         elseif ($place -ceq 'Invoke-RestoreRun' -and $loop.Condition.Extent.Text -ceq '$restoreTargets') {
-            if ($body.Count -eq 3 -and $body[0].Extent.Text -ceq '[void]$stepBegun.Add("restore-$target")' -and $body[1].Extent.Text -ceq '$summary += Invoke-RestoreTarget -Target $target' -and $body[2].Extent.Text -ceq '[void]$stepEnded.Add("restore-$target")') { $restoreOk++ }
+            if ($body.Count -eq 3 -and $body[0].Extent.Text -ceq 'Add-StepBegin -Id "restore-$target"' -and $body[1].Extent.Text -ceq '$summary += Invoke-RestoreTarget -Target $target' -and $body[2].Extent.Text -ceq 'Complete-StepPart -Id "restore-$target"') { $restoreOk++ }
         }
     }
-    $topBegin = "[void]`$stepBegun.Add('s10-shell-top')"
-    $topEnd = "[void]`$stepEnded.Add('s10-shell-top')"
+    $topBegin = "Add-StepBegin -Id 's10-shell-top'"
+    $topEnd = "Complete-StepPart -Id 's10-shell-top'"
     $topOk = 0
     foreach ($ifAst in @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '-not $SkipShellTopPass' }, $true))) {
         $body = @($ifAst.Clauses[0].Item2.Statements)
@@ -1205,8 +1207,8 @@ function Invoke-SelfTest {
 
     # The facts of each Write-HomeSteps: the three calls (Stop-CouldNotRun, the end of the S10 run and Invoke-RestoreRun) and the two calls of Stop-CouldNotRun.
     $factsStop = '@{ Restore = [bool]$Restore; Targets = @($injectPlan.Targets); AllTargets = ($Restore -and -not $script:TargetsBound); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; CouldNotRun = $true; Reason = $StepReason }'
-    $factsRun = '@{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded) }'
-    $factsRestore = '@{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets }'
+    $factsRun = '@{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = @($stepBegun); Ended = @($stepEnded) }'
+    $factsRestore = '@{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = @($stepBegun); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets }'
     $homeParts = New-Object System.Collections.Generic.List[string]
     $homeCalls = & $callsOf 'Write-HomeSteps'
     foreach ($call in $homeCalls) {
@@ -1871,22 +1873,31 @@ function Invoke-RestoreTarget {
         Note ('  {0}: ABORTED {1}' -f $Target, $_.Exception.Message)
     }
     finally {
-        Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
-        if ($null -ne $app) {
-            try {
-                [void]$app.CloseMainWindow()
-                if (-not $app.WaitForExit(8000)) {
-                    Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-                    [void]$app.WaitForExit(5000)
+        Invoke-RunCleanup -Actions @(
+            {
+                Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
+            },
+            {
+                if ($null -ne $app) {
+                    try {
+                        [void]$app.CloseMainWindow()
+                        if (-not $app.WaitForExit(8000)) {
+                            Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+                            [void]$app.WaitForExit(5000)
+                        }
+                    }
+                    catch {
+                        Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+                    }
                 }
+            },
+            {
+                Stop-RestoreProcesses -RootPids @($rootPid)
+            },
+            {
+                [void](Restore-AppsJson)
             }
-            catch {
-                Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-            }
-        }
-
-        Stop-RestoreProcesses -RootPids @($rootPid)
-        [void](Restore-AppsJson)
+        ) -OnProblem { param($Message) $result.Problems += $Message }
     }
 
     return $result
@@ -1913,9 +1924,9 @@ function Invoke-RestoreRun {
         }
 
         foreach ($target in $restoreTargets) {
-            [void]$stepBegun.Add("restore-$target")
+            Add-StepBegin -Id "restore-$target"
             $summary += Invoke-RestoreTarget -Target $target
-            [void]$stepEnded.Add("restore-$target")
+            Complete-StepPart -Id "restore-$target"
         }
     }
     catch {
@@ -1947,7 +1958,7 @@ function Invoke-RestoreRun {
         }
     }
 
-    Write-HomeSteps -Facts @{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets } -Ledger $stepLedger
+    Write-HomeSteps -Facts @{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = @($stepBegun); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets } -Ledger $stepLedger
 
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "FAIL: $_" }
@@ -2065,7 +2076,7 @@ try {
     Note ('hang entry: {0}s, expires {1}' -f $hangSeconds, $hangExpires.ToString('HH:mm:ss.fff'))
     Note 'pass 1: every press must end before the hang expires, otherwise it fails with "hang expired"'
     foreach ($target in $Targets) {
-        [void]$stepBegun.Add("s10-$target")
+        Add-StepBegin -Id "s10-$target"
         for ($index = 1; $index -le $Presses; $index++) {
             $handle = TargetWindow -Target $target -ProcessId $app.Id
             $result = Measure-Press -Target $target -Index $index -Handle $handle -HangExpires $hangExpires -RequiresHung $true
@@ -2079,7 +2090,7 @@ try {
         }
 
         Note ('  {0}: done' -f $target)
-        [void]$stepEnded.Add("s10-$target")
+        Complete-StepPart -Id "s10-$target"
     }
 
     # A hung shell does not process WM_CLOSE, so the instance is force-stopped after the pass.
@@ -2090,7 +2101,7 @@ try {
 
     # ---- Pass 2: shell on top, not hung ---------------------------------------------------
     if (-not $SkipShellTopPass) {
-        [void]$stepBegun.Add('s10-shell-top')
+        Add-StepBegin -Id 's10-shell-top'
         Remove-Item Env:\MEDIASTATION_DEBUG_HANG_UI -ErrorAction SilentlyContinue
         $app = Start-Process -FilePath $MediaStation -PassThru
         $script:AppProcessId = $app.Id
@@ -2140,21 +2151,27 @@ try {
         }
 
         $app = $null
-        [void]$stepEnded.Add('s10-shell-top')
+        Complete-StepPart -Id 's10-shell-top'
     }
 }
 catch {
     $problems.Add(('run aborted: {0}' -f $_.Exception.Message))
 }
 finally {
-    Remove-Item Env:\MEDIASTATION_DEBUG_HANG_UI -ErrorAction SilentlyContinue
-    if ($null -ne $app) {
-        Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-        $app = $null
-    }
+    Invoke-RunCleanup -Actions @(
+        {
+            Remove-Item Env:\MEDIASTATION_DEBUG_HANG_UI -ErrorAction SilentlyContinue
+        },
+        {
+            if ($null -ne $app) {
+                Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+                $app = $null
+            }
+        }
+    ) -OnProblem { param($Message) $problems.Add($Message) }
 }
 
-Write-HomeSteps -Facts @{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded) } -Ledger $stepLedger
+Write-HomeSteps -Facts @{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = @($stepBegun); Ended = @($stepEnded) } -Ledger $stepLedger
 
 Note ''
 Note ('shell hung: {0}/{1}' -f $passed, $expectedTotal)
