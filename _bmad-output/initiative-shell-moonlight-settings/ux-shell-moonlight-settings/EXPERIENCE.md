@@ -1,0 +1,695 @@
+---
+name: MediaStation — hosty Moonlight i ustawienia
+status: final
+created: 2026-12-23
+updated: 2026-12-24
+extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
+sources:
+  - ../initiative-shell-moonlight-settings.md
+  - ../scope-shell-moonlight-settings.md
+  - ../brief-shell-moonlight-settings/brief-shell-moonlight-settings.md
+  - ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
+  - ../../research-shell-moonlight-settings/research-shell-moonlight-settings.md
+---
+
+# MediaStation — zachowanie: hosty Moonlight i ustawienia
+
+Ten plik jest deltą do [EXPERIENCE.md z MVP](../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md). Reguła, której nie ma tutaj, pochodzi z MVP. Reguły MVP, które ten plik zmienia, zbiera sekcja [Zmiany reguł z MVP](#zmiany-reguł-z-mvp). Wygląd opisuje [DESIGN.md](DESIGN.md).
+
+Makiety są ilustracją. **Gdy makieta różni się od `DESIGN.md` albo `EXPERIENCE.md`, obowiązują te dwa pliki.** Nazwy komputerów, gier i programów w makietach są zmyślone.
+
+Identyfikatory `CAP-n`, `INV-n`, `OKR-n` i `Dn` pochodzą ze [specu](../initiative-shell-moonlight-settings.md). `UX-n` to decyzje z sekcji [Decyzje](#decyzje), a `H-n` to potrzeby z sekcji [Handoff do architektury](#handoff-do-architektury).
+
+## Foundation
+
+| Aspekt | Decyzja |
+|---|---|
+| Użytkownicy | Autor (zmienia ustawienia z kanapy), obca osoba z GitHuba (instaluje sama), domownicy autora (nic nie zmieniają) |
+| Miejsce użycia | Telewizor, ok. 3 m od kanapy. Instalator: ten sam telewizor, z myszą i klawiaturą |
+| Wejście | Pad, klawiatura albo pilot, który Windows widzi jako klawiaturę. Każdy ekran MediaStation działa samymi strzałkami, OK i Wstecz. Wyjątki: strona WWW, okno Moonlight, instalator |
+| Moonlight | Klient 6.2.0 albo nowszy (D13). Obiecujemy komputery z Sunshine i Vibepollo (D12). Inne mogą działać, bez obietnicy |
+| Kursor | Lewy klik na ekranie MediaStation działa jak OK na wskazanym elemencie (UX-13). Najechanie nic nie zmienia. Kursor pojawia się po ruchu i znika po 3 s bez ruchu |
+| UI system | Shell w React z tokenami z MVP, bez biblioteki komponentów. Instalator: standardowe okno Windows |
+| Język | Polski i angielski. Domyślnie według języka Windows: polski Windows daje polski, każdy inny daje angielski. Starsza instalacja zostaje po polsku także po aktualizacji |
+
+**Co znaczy „działa na telewizorze 4K” (UX-1, D20).**
+
+- Obiecujemy: ekrany MediaStation i klawiatura ekranowa wypełniają telewizor 1080p i 4K przy każdej skali Windows od 100% do 300%. Proporcje i czytelność z kanapy są takie same. Tekst i ikony są rysowane w fizycznych pikselach, więc na 4K są ostre.
+- Obiecujemy: scena ma zawsze 1920×1080 jednostek i jeden układ. Nie ma breakpointów. Na ekranie o innych proporcjach scena jest wyśrodkowana, a reszta ma kolor tła.
+- Nie obiecujemy: zmiany trybu, odświeżania ani HDR telewizora; Netflixa w 4K; rozdzielczości streamu. Rozdzielczość streamu ustawia się w Moonlight. Non-goal z MVP „HDR, Atmos, 4K i przełączanie trybów obrazu na TV” dotyczy tych rzeczy i zostaje.
+
+## Information Architecture
+
+| Powierzchnia | Wejście | Zawartość | CAP | Makieta |
+|---|---|---|---|---|
+| **Home, nagłówek** | — | Nowy przycisk „Ustawienia”, zawsze widoczny | CAP-1 | [key-settings-tiles.html](mockups/key-settings-tiles.html), ekran 1 |
+| **Ustawienia** | Przycisk „Ustawienia” | Sekcje Kafelki, Moonlight, Pilot, Ogólne, Wersja i pozycja „Ekran główny” | CAP-1 | [key-settings-tiles.html](mockups/key-settings-tiles.html), ekrany 2 i 3 |
+| Ustawienia → **strona kafelka** | OK na kafelku w sekcji Kafelki | Widoczność, nazwa, zakładka, kolejność, program albo adres, usunięcie | CAP-1 | [key-settings-tiles.html](mockups/key-settings-tiles.html), ekrany 4 i 5 |
+| Ustawienia → **Dodaj kafelek** | Pierwszy wiersz sekcji Kafelki | Program Windows, strona WWW, gra z Moonlight | CAP-1, CAP-2 | [key-text-entry.html](mockups/key-text-entry.html) (strona WWW) |
+| Ustawienia → **Nauka pilota** | Sekcja Pilot; ekran powitania kreatora | Pytania o 8 przycisków, próba | CAP-1 | [key-settings-remote.html](mockups/key-settings-remote.html) |
+| **Home → Game** | Zakładka | Kafelki komputerów, cała aplikacja Moonlight, przypięte gry | CAP-2 | [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 1 i 2 |
+| **Ekran komputera** | OK na kafelku komputera | Pasek sesji, okładki gier i aplikacji | CAP-2 | [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3–6 |
+| **Strona WWW** (Edge) | OK na kafelku strony | Strona bez zmian, sterowana kursorem | CAP-1 | bez makiety: cudza strona |
+| **Kreator** | Pierwsze uruchomienie bez konfiguracji | Powitanie, 4 kroki, koniec | CAP-4 | [key-wizard.html](mockups/key-wizard.html) |
+| **Instalator i odinstalowanie** (okno Windows) | Pobrany plik; „Aplikacje” w ustawieniach Windows | Sprawdzenie komputera, instalacja, usunięcie | CAP-3 | [key-installer.html](mockups/key-installer.html) |
+| **Ekran błędu konfiguracji** | Nieczytelna konfiguracja przy starcie | Komunikat z MVP i dwa przyciski | CAP-1 | bez makiety: ekran z MVP i `config-error-actions` |
+
+Głębokość: ekran główny → ustawienia → podstrona → jedna nakładka (dialog albo klawiatura ekranowa). „Dodaj kafelek” ma do trzech podstron: rodzaj, komputer albo program, gra. Dwie nakładki nigdy nie są otwarte naraz.
+
+CAP-5 dotyczy każdej powierzchni z tabeli. CAP-6 (dokumentacja) i CAP-7 (repo) nie mają własnych ekranów; dają tylko teksty i linki w sekcji Wersja i w instalatorze.
+
+## Home
+
+- Prawa grupa nagłówka: [Zaktualizuj] [Ustawienia] [zegar]. Przycisk aktualizacji jest widoczny tylko przy nowszej wersji.
+- Góra z zakładek stawia fokus zawsze na „Ustawienia”. Lewo przechodzi na „Zaktualizuj”. Dół wraca na aktywną zakładkę (UX-2).
+- Gdy oferta aktualizacji znika, a fokus jest na niej, fokus przechodzi na „Ustawienia”.
+- Aplikacja w tle działa dalej, gdy użytkownik jest w ustawieniach.
+- Powitanie bez imienia to sama pora dnia, bez avatara: „Dobry wieczór” (UX-5). Z imieniem wygląda jak dziś.
+- Gdy nie ma żadnego widocznego kafelka, fokus startowy stoi na „Ustawienia”, a pod zakładkami jest zdanie z [Voice and Tone](#voice-and-tone).
+- Zegar używa formatu godziny z Windows.
+
+## Ustawienia
+
+Ustawienia zajmują cały ekran. Z lewej jest lista sekcji, z prawej panel. Układ dwóch paneli poleca Android TV dla treści z hierarchią ([źródła](#inspiration--anti-patterns)).
+
+- Ustawienia otwierają się zawsze na sekcji Kafelki, z fokusem na liście sekcji.
+- Sekcja pokazuje treść od razu, gdy dostaje fokus. Prawo albo OK wchodzi do panelu. Lewo albo Wstecz wraca na listę.
+- Wstecz z listy sekcji zamyka ustawienia. Fokus staje na przycisku „Ustawienia”.
+- Pozycja „Ekran główny” na końcu listy robi to samo, co Wstecz. Z podstrony osoba bez przycisku Wstecz wychodzi przez Home.
+- Home zamyka ustawienia z każdego miejsca i pokazuje ekran główny. Niezapisany formularz znika.
+- Panel pamięta wiersz z fokusem do zamknięcia ustawień.
+- Na podstronie cofa tylko Wstecz. Lewo nie cofa.
+
+### Zapis i zastosowanie zmian
+
+- Zmiana zapisuje się od razu po OK. Nie ma przycisku „Zapisz”. Wyjątkiem jest formularz nowego kafelka: zapisuje go „Dodaj kafelek”.
+- Po zapisie w nagłówku stoi „Zapisano” przez 3 s.
+- Język i przyciski pilota zmieniają się od razu. Kafelki i imię zmieniają się najpóźniej wtedy, gdy pojawia się ekran główny.
+- Restart ekranu MediaStation jest dozwolony (INV-1). Gdy jest potrzebny, dzieje się najwyżej raz, po wyjściu z ustawień albo z kreatora. Po restarcie użytkownik widzi ekran główny z fokusem tam, gdzie stałby bez restartu. Cel: do 5 s. W tym czasie widać ostatni obraz albo tło MediaStation, nigdy pulpit. Naciśnięcia są wtedy ignorowane, a po 1 s stoi „Chwilka…”.
+- Nieudany zapis: wartość wraca do poprzedniej, a w miejscu „Zapisano” stoi „Nie udało się zapisać. Spróbuj jeszcze raz.”
+- MediaStation zapisuje tylko zmienioną wartość. Pola techniczne wpisane ręcznie w pliku zostają (INV-7). Gdy plik zmienił się w tym czasie poza MediaStation, zapis bierze nową treść pliku.
+
+### Kafelki
+
+Sekcja pokazuje wiersz „Dodaj kafelek”, a potem kafelki w grupach Video, Audio i Game, w kolejności z ekranu głównego. Wiersz ma nazwę, rodzaj i stan „Widoczny” albo „Ukryty”. Słowa „Włączony” i „Wyłączony” są zarezerwowane dla komputera.
+
+OK otwiera stronę kafelka:
+
+| Wiersz | Działanie | Które kafelki |
+|---|---|---|
+| Pokazuj na ekranie głównym | Przełącznik. Gdy aplikacja działa w tle, dialog mówi, że ukrycie ją zamknie. Komputer i przypięta gra: ukrycie tylko rozłącza grę | wszystkie |
+| Nazwa | Pole tekstowe. Pusta nazwa przywraca domyślną | wszystkie oprócz komputerów |
+| Zakładka | Wybór Video, Audio albo Game | własne programy i strony WWW |
+| Zmień kolejność | Tryb przesuwania | wszystkie |
+| Program / Adres strony | Wybór programu albo pole adresu | własne programy i strony WWW |
+| Odepnij | Usuwa kafelek gry. Gra, która działa w tle, zostaje rozłączona i działa dalej na komputerze | przypięte gry |
+| Usuń kafelek | Dialog z fokusem na „Anuluj”. Usunięcie zamyka działającą aplikację. Przy stronie WWW dialog mówi, że zniknie też zalogowanie na tej stronie | własne programy i strony WWW |
+
+**Zmiana kolejności.** Wiersz jest podniesiony. Góra i Dół przesuwają go w obrębie zakładki, OK odkłada, a fokus zostaje na przesuniętym wierszu. Wstecz przywraca stare miejsce. Home też przywraca stare miejsce i pokazuje ekran główny. Ilustracja: [key-settings-tiles.html](mockups/key-settings-tiles.html), ekran 5.
+
+Nowy kafelek staje zawsze na końcu zakładki. Domownicy znajdują stare kafelki tam, gdzie były (INV-5). Po usunięciu kafelka fokus staje na sąsiednim wierszu.
+
+### Dodawanie kafelka
+
+„Dodaj kafelek” otwiera podstronę z trzema wierszami. Po dodaniu każdego kafelka otwiera się jego strona z linią „Zapisano”. Wstecz z niej wraca do sekcji Kafelki, na wiersz nowego kafelka.
+
+**Program Windows.**
+1. Lista zainstalowanych programów w kolejności alfabetycznej, z ikoną. Prawo i Lewo skaczą do następnej i poprzedniej litery.
+2. OK na programie dodaje kafelek. Zakładka domyślna to Video.
+3. Program, który ma już kafelek, ma podpis „Jest już na ekranie głównym”. OK otwiera stronę tego kafelka.
+4. Ostatni wiersz mówi, co zrobić, gdy programu nie ma: „Nie widzisz programu? Dodaj go do menu Start w Windows.”
+
+**Strona WWW.** Ilustracja: [key-text-entry.html](mockups/key-text-entry.html).
+1. Podstrona otwiera się z gotowym polem adresu i klawiaturą ekranową.
+2. „Gotowe” przyjmuje adres. MediaStation dopisuje `https://`, gdy adres nie zaczyna się od `http://` albo `https://`, i proponuje nazwę z adresu. Fokus staje na „Dodaj kafelek”.
+3. Pod formularzem stoi zdanie, że strona wymaga kursora.
+4. Adres serwisu, który ma własny sterownik (dziś Netflix), daje dialog: wbudowany kafelek działa ze strzałkami. Fokus stoi na „Pokaż wbudowany kafelek”: ustawia „Widoczny” i otwiera stronę tego kafelka. Druga odpowiedź to „Dodaj stronę mimo to”.
+
+**Gra z Moonlight.** Wybór komputera, potem gry z listy. OK przypina grę. To druga droga obok przytrzymania OK na okładce. Bez Moonlight albo bez komputerów wiersz jest nieaktywny i podaje powód.
+
+### Sekcja Moonlight
+
+| Wiersz | Stan i działanie |
+|---|---|
+| Program Moonlight | „Znaleziony” z wersją. OK pozwala wskazać inny program z listy zainstalowanych. Gdy programu nie ma na liście, użytkownik dodaje go do menu Start w Windows. Inny program daje „To nie jest Moonlight. Wybierz inny program.”, a poprzedni wybór zostaje |
+| Komputery | Lista komputerów ze stanem. OK otwiera stronę kafelka komputera |
+| Dodaj komputer | Podstrona z trzema krokami i przyciskiem „Otwórz Moonlight” |
+| Odśwież listę | Czyta komputery od nowa. Dzieje się to też samo po powrocie z Moonlight |
+
+Bez Moonlight sekcja wygląda jak w kroku 4 kreatora ([key-wizard.html](mockups/key-wizard.html), ekran 4): informacja, „Otwórz stronę Moonlight”, „Wskaż program Moonlight”. Wersja starsza niż 6.2.0 ma wiersz „Moonlight wymaga aktualizacji” z podpisem „Potrzebna wersja 6.2.0 albo nowsza” i ten sam link (UX-18).
+
+**Dodaj komputer.** MediaStation nie paruje komputerów sama. Podstrona mówi: 1. W Moonlight wybierz komputer albo dodaj go plusem. 2. Moonlight pokaże PIN. 3. Wpisz PIN na tamtym komputerze. „Otwórz Moonlight” otwiera jego okno. Home albo zamknięcie Moonlight wraca na tę podstronę, a nowy komputer jest już na liście.
+
+### Sekcja Pilot
+
+- „Naucz pilota” uruchamia [naukę](#nauka-pilota) wszystkich przycisków.
+- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu.
+- Lista 8 funkcji pokazuje „Standardowy” albo „Nauczony”. OK uczy jednej funkcji.
+- Pad nie ma tu ustawień. Działa zawsze ze swoją standardową mapą.
+
+### Sekcja Ogólne
+
+| Wiersz | Wartości |
+|---|---|
+| Język | Jak w Windows (z nazwą w nawiasie), Polski, English. Zmiana działa od razu, bez zamykania ustawień |
+| Imię w powitaniu | Pole tekstowe, do 20 znaków. Puste pole znaczy „Bez imienia” |
+| Uruchamiaj razem z Windows | Przełącznik. Domyślnie włączony |
+
+### Sekcja Wersja
+
+| Wiersz | Zachowanie |
+|---|---|
+| Wersja MediaStation | Numer i „Masz najnowszą wersję”, „Dostępna wersja <wersja>” albo „Nie udało się sprawdzić. Spróbuj jeszcze raz.”. W trakcie stoi „Sprawdzam…”. OK sprawdza albo aktualizuje, z copy przycisku aktualizacji z MVP |
+| Aktualizacje | „Stabilne” albo „Testowe”. Oba widzi każdy użytkownik (UX-17). Wybór ostrzega: „Wersje testowe wychodzą wcześniej i mogą mieć błędy. Powrót do stabilnych nie cofa wersji.” Po powrocie do stabilnych stoi: „Zostaje obecna wersja. Następna stabilna przyjdzie, gdy będzie nowsza.” |
+| Pomoc i zgłoszenia | Kod QR i adres publicznego repo, w którym są dokumentacja i zgłoszenia. Kod zawiera tylko adres |
+| Licencje | Tekst licencji i lista użytych bibliotek. Góra i Dół przewijają |
+
+Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny i podaje powód.
+
+## Nauka pilota
+
+MediaStation pyta po kolei o 8 funkcji: OK, Wstecz, Home, Klawiatura, Góra, Dół, Lewo, Prawo. Ilustracja: [key-settings-remote.html](mockups/key-settings-remote.html).
+
+**Krok.** Ekran mówi „Naciśnij na pilocie” i nazwę funkcji. Użytkownik ma 10 s.
+
+| Co się dzieje | Reakcja |
+|---|---|
+| Nowy przycisk | Funkcja jest nauczona. Następny krok |
+| Przycisk, który ma już tę funkcję | „Ten już działa”. Następny krok |
+| Przycisk innej funkcji | „Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny.” Czas liczy się od nowa |
+| Przycisk systemowy (głośność, zasilanie) | „Tego przycisku używa Windows. Naciśnij inny.” Czas liczy się od nowa |
+| Brak naciśnięcia przez 10 s | Funkcja zostaje bez zmiany. Następny krok |
+| Trzy kroki z rzędu bez naciśnięcia | Nauka się kończy i zachowuje to, co już wie |
+| Przytrzymane Wstecz (także Esc i B na padzie) | Nauka się kończy bez zmian. Ekran kroku mówi o tym wyjściu |
+
+To jedyne miejsce, w którym krótkie Wstecz i Home nie wychodzą z ekranu: są odpowiedzią na pytanie.
+
+**Próba.** Po nauce nowe przyciski działają na próbę przez 20 s. Fokus stoi na „Cofnij”. „Zostaw” wymaga strzałki i OK, więc samo zatwierdzenie dowodzi, że strzałki i OK działają. Bez zatwierdzenia wracają poprzednie przyciski. Wstecz, Home i Klawiatura niczego wtedy nie zamykają: ekran pokazuje „Działa: <funkcja>”, a czas biegnie dalej. Gdy nauka nic nie zmieniła, próby nie ma, a linia mówi „Przyciski bez zmian”.
+
+**Pięć zabezpieczeń (UX-7).** Użytkownik nie może odciąć sobie sterowania:
+1. Standardowe klawisze (strzałki, Enter, Esc, Home) i cały pad działają zawsze. Nauka tylko dodaje przyciski i nie może ich odebrać.
+2. Próba cofa się sama.
+3. Sekcja Pilot pokazuje, co jest nauczone, i umie to usunąć.
+4. Z każdego ekranu wyprowadza Home, a z listy sekcji także pozycja „Ekran główny”. Pilot musi więc mieć przycisk, który działa jako Home. Mówi o tym krok 2 kreatora i dokumentacja.
+5. Nauka drugiego pilota dodaje jego przyciski i nie usuwa przycisków pierwszego.
+
+## Wpisywanie tekstu
+
+Decyzja UX-6: MediaStation używa tej samej klawiatury ekranowej, co w Netfliksie. Tekst trafia do pola MediaStation. Ilustracja: [key-text-entry.html](mockups/key-text-entry.html).
+
+- Większość ustawień nie wymaga pisania. Pola to: imię, nazwa kafelka i adres strony.
+- OK na wierszu tekstowym zmienia wiersz w pole i otwiera klawiaturę. Jedyny biały element to klawisz. Karetka stoi na końcu tekstu.
+- **„Gotowe” przyjmuje tekst. Wstecz przywraca poprzedni.** Obie drogi zamykają klawiaturę, a fokus wraca na wiersz.
+- Klawisz „Klawiatura” na pilocie działa jak Wstecz, a Home jak Wstecz i powrót na ekran główny.
+- Klawiatura z MVP ma tylko małe litery, cyfry i `@ . _ -`. W polach MediaStation dochodzi rząd nad literami.
+  - Pole adresu: `.` `/` `-` `:` `?` `=` `&` `.pl` `.com`. Po angielsku ostatnie dwa to `.com` i `.net`.
+  - Pole imienia i nazwy: `Aa` `-` `.` `'`. `Aa` zmienia następną literę na wielką. Na początku pola i po spacji `Aa` włącza się samo.
+- Fizyczna klawiatura pisze prosto do pola. Po pierwszej literze fokus staje na „Gotowe”, więc Enter kończy, a Esc cofa.
+- Ekran przewija się tak, żeby edytowany wiersz stał cały nad klawiaturą.
+- Błąd zostawia tekst w polu i klawiaturę na ekranie. Treść błędu stoi w miejscu nazwy pola.
+- Imię ma do 20 znaków, a nazwa kafelka do 40. Dłuższej nazwy nie da się wpisać. Nazwa, która nie mieści się na kafelku, kończy się wielokropkiem.
+
+## Moonlight
+
+W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają się w żadnym języku.
+
+### Zakładka Game
+
+- Przy pierwszym uruchomieniu kolejność to komputery, a potem kafelek całej aplikacji Moonlight. Przypięte gry i nowe komputery stają na końcu.
+- Komputer dodany w oknie Moonlight pojawia się sam. Komputer usunięty w Moonlight znika sam.
+- Stan komputera jest nie starszy niż 30 s, gdy zakładka Game jest widoczna. Kafelek pojawia się od razu z zapamiętaną nazwą i linią „Sprawdzam…”.
+- **OK na kafelku komputera zawsze otwiera ekran komputera**, także gdy gra działa (UX-9). Fokus stoi wtedy na „Wróć do gry”, więc drugie OK wraca do gry.
+- OK na przypiętej grze uruchamia ją od razu.
+- Przytrzymanie OK na kafelku komputera nic nie robi. Na przypiętej grze otwiera menu z tabeli niżej.
+- Kafelek całej aplikacji Moonlight działa jak dziś. U autora zostaje jego obecny kafelek, z tą samą nazwą i na tym samym miejscu (INV-5).
+
+| Przypięta gra | OK | Menu (przytrzymane OK) |
+|---|---|---|
+| Nie działa | Uruchamia grę | „Odepnij” |
+| Działa na komputerze, ale nie w MediaStation. Chip „W grze” | Wraca do gry | „Zakończ grę”, „Odepnij” |
+| W tle | Wraca do gry | „Rozłącz”, „Zakończ grę”, „Odepnij” |
+| Failed | Otwiera menu, jak w MVP | „Uruchom ponownie” (fokus), „Odepnij” |
+| Komputer wyłączony albo niesparowany. Chip i linia jak na kafelku komputera | Otwiera ekran komputera z komunikatem. Nie uruchamia gry | „Odepnij” |
+| Niedostępna | Nic | „Odepnij” |
+
+„Rozłącz” zamyka obraz gry w MediaStation. Gra działa dalej na komputerze. Nieudane zakończenie gry stoi w linii pod kafelkiem.
+
+### Ekran komputera
+
+Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3–6.
+
+- Nagłówek ma nazwę komputera, a pod nią stan i liczbę gier.
+- Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Bez działającej gry stoi tam podpowiedź o przypinaniu.
+- Siatka pokazuje okładki w kolejności z Moonlight. Pozycje ukryte w Moonlight są ukryte także tutaj.
+- Fokus startowy: „Wróć do gry”, gdy gra działa; inaczej ostatnio wybrana gra; inaczej pierwsza okładka.
+- Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
+- Wstecz wraca na zakładkę Game, na kafelek tego komputera.
+- Z okna Moonlight albo ze strony, które otworzył ten ekran, Home i zamknięcie okna wracają na ten ekran.
+
+### Uruchomienie, powrót i koniec gry
+
+| Sytuacja | Zachowanie |
+|---|---|
+| OK na grze, nic nie działa | Chip „Uruchamiam…” na okładce, potem gra na pełnym ekranie |
+| OK na grze, na tym komputerze działa inna | Dialog: „Wróć do działającej gry” (fokus), „Zakończ i uruchom nową”, „Anuluj” |
+| OK na grze, która już działa | Powrót do gry, bez dialogu |
+| Home w trakcie gry | Ekran główny z fokusem na kafelku, z którego gra ruszyła. Gra działa dalej i jest wyciszona, jak w MVP |
+| Gra się skończyła | Powrót na ekran, z którego gra ruszyła, z fokusem na tej grze. Bez komunikatu |
+| Użytkownik rozłączył się w Moonlight | Powrót na ten sam ekran. Pasek mówi „Działa: <gra>”, fokus stoi na „Wróć do gry” |
+| Połączenie zerwane w trakcie gry | Powrót na ekran, z którego gra ruszyła. W pasku stoi „Połączenie z grą zostało przerwane” i [Wróć do gry] z fokusem. Przypięta gra używa stanu Failed |
+| Koniec albo zerwanie, gdy gra jest w tle | Zmienia się tylko kafelek i pasek. Fokus zostaje |
+| Gra się nie uruchomiła | Powrót na ten sam ekran. W pasku stoi „Nie udało się połączyć z grą” i [Spróbuj ponownie] z fokusem. Przypięta gra używa stanu Failed z MVP |
+| Zakończ grę | Dialog z fokusem na „Anuluj” mówi o niezapisanym postępie. Potem „Zamykam…” w pasku |
+| Zakończenie się nie udało | „Nie udało się zakończyć gry. Zakończ ją na komputerze <nazwa>.” |
+| Gra na innym komputerze | MediaStation rozłącza poprzednią grę bez pytania. Tamta gra działa dalej na swoim komputerze i można do niej wrócić |
+| Otwarcie okna Moonlight, gdy gra z MediaStation jest w tle | MediaStation rozłącza tę grę bez pytania. Gra działa dalej na swoim komputerze |
+| Gra z MediaStation, gdy okno Moonlight jest w tle | MediaStation zamyka okno Moonlight i łączy się z grą |
+
+## Strona WWW
+
+- Strona działa w osobnym oknie Edge na pełnym ekranie, z własnym zalogowaniem. Zalogowanie zostaje po zamknięciu.
+- Stroną steruje kursor: pilot z kursorem albo mysz. Kursor jest widoczny. MediaStation nie rysuje na stronie swojego fokusu (D7).
+- Strzałki, OK i litery idą do strony bez zmian. Strona może się nimi przewijać, ale MediaStation tego nie obiecuje. Pad nie steruje stroną.
+- Nowe okno strony, np. logowania, otwiera się na pełnym ekranie. Wstecz na jego pierwszej stronie je zamyka. Pytania o uprawnienia pokazuje Edge.
+- Home zawsze wraca na ekran główny. Wstecz cofa stronę, a na pierwszej stronie wraca na ekran główny.
+- Klawiatura ekranowa otwiera się sama na polu tekstowym i przyciskiem „Klawiatura”.
+- W tle strona jest wyciszona, z chipem „Wyciszony”. MediaStation nie obiecuje pauzy.
+- Osoba bez kursora czyta o kursorze przed dodaniem kafelka.
+
+## Kreator pierwszego uruchomienia
+
+Kreator startuje, gdy MediaStation nie ma konfiguracji albo gdy poprzedni kreator nie doszedł do ekranu Koniec. Zakres kroków to UX-4. Ilustracja: [key-wizard.html](mockups/key-wizard.html).
+
+**Zasada.** Panel w kreatorze to ten sam panel, co w ustawieniach (INV-2). Różni się tylko lewa kolumna: zamiast listy sekcji ma numer kroku, dwa zdania, [Dalej] i [Wstecz].
+
+| Ekran | Treść | Domyślnie |
+|---|---|---|
+| Powitanie | Który przycisk nacisnąć: OK na pilocie, A na padzie, Enter na klawiaturze | — |
+| 1 z 4: Ogólne | Język, imię, start z Windows | Język Windows, bez imienia, start z Windows tak, jak w instalatorze |
+| 2 z 4: Pilot | Sekcja Pilot. Tekst mówi: „Strzałki i OK działają? Przejdź dalej.” | Standardowe przyciski |
+| 3 z 4: Kafelki | Sekcja Kafelki | Netflix widoczny |
+| 4 z 4: Moonlight | Sekcja Moonlight | Moonlight wykryty sam, komputery z jego listy |
+| Koniec | Trzy zdania: logowanie, Home, miejsce ustawień; [Pokaż ekran główny] | — |
+
+- Fokus na każdym kroku stoi na „Dalej”. Osoba, której pasują wartości domyślne, przechodzi kreator samym OK, sześć razy.
+- Prawo wchodzi do panelu. Lewo albo Wstecz z panelu wraca na „Dalej”. Wstecz z lewej kolumny wraca do poprzedniego kroku.
+- Kreator nie prowadzi logowania do serwisów (UX-4). Logowanie dzieje się przy pierwszym otwarciu kafelka i mówi o tym ekran końcowy. Powód: ekran logowania należy do serwisu, a kreator nie umie sprawdzić wyniku.
+- Bez Moonlight krok 4 mówi „Przejdź dalej”, a „Dalej” działa jak zawsze (INV-3).
+- **Nieznany pilot.** Trzy naciśnięcia nieznanych przycisków na powitaniu uruchamiają naukę same, ze zdaniem „Nie znam tych przycisków. Nauczmy się ich.”
+- Home w kreatorze wraca na „Dalej” bieżącego kroku i nie zamyka kreatora. Z okna Moonlight albo przeglądarki, które otworzył kreator, Home wraca do kreatora.
+- Przerwany kreator wraca do kroku, na którym stanął. Wybory z poprzednich kroków zostają.
+- Instalacja, która ma konfigurację ze starszej wersji, nigdy nie pokazuje kreatora sama z siebie (INV-5). Otwiera go tylko „Zacznij od nowa” na ekranie błędu konfiguracji.
+
+## Instalator
+
+Instalator to zwykłe okno Windows, bo obca osoba ufa temu, co zna. Ilustracja: [key-installer.html](mockups/key-installer.html). Obsługuje się go myszą albo klawiaturą; pilota ani pada nie obiecujemy. Język jest językiem Windows, bez pytania.
+
+| Strona | Treść |
+|---|---|
+| Licencja | Tekst licencji od autora (`Open question` w specie). Strony nie ma, dopóki nie ma tekstu |
+| Zainstaluj | Co i dla kogo instaluje, sprawdzenie komputera, pole „Uruchamiaj MediaStation razem z Windows” (zaznaczone), [Zainstaluj] |
+| Postęp | Pasek i nazwa kroku |
+| Koniec | „Uruchom MediaStation” zaznaczone, [Zakończ] |
+
+| Sprawdzenie | Wynik |
+|---|---|
+| Windows starszy niż 11 albo nie x64 | Instalacja jest zablokowana, z powodem |
+| Brak Microsoft Edge | Ostrzeżenie i link. Instalacja idzie dalej; Netflix i strony WWW nie zadziałają |
+| Brak Moonlight | Informacja i link do moonlight-stream.org. Instalacja idzie dalej |
+| Moonlight starszy niż 6.2.0 | Informacja „Zaktualizuj Moonlight, żeby widzieć gry w MediaStation” i ten sam link. Instalacja idzie dalej |
+| MediaStation jest już zainstalowana | Tytuł „Napraw albo zaktualizuj MediaStation”. Ustawienia i zalogowania zostają |
+| Zainstalowana wersja jest nowsza niż instalator | Instalator mówi to i nic nie zmienia |
+| MediaStation działa | Instalator zamyka ją sam i mówi o tym |
+| Brak miejsca, przerwanie, błąd | Komunikat z przyczyną. Komputer wraca do stanu sprzed instalacji |
+
+Instalator instaluje MediaStation tylko dla bieżącego konta Windows, bez praw administratora. Pole „Uruchamiaj MediaStation razem z Windows” jest zaznaczone i można je odznaczyć (UX-16). Przy naprawie pole pokazuje obecną wartość. Krok 1 kreatora i ustawienia pokazują tę samą wartość. Ostrzeżenie Windows o nieznanym wydawcy pojawia się przed instalatorem, więc opisuje je dokumentacja (CAP-6).
+
+## Odinstalowanie
+
+Decyzja UX-3: **odinstalowanie pyta o dane i domyślnie je zostawia.** Ilustracja: [key-installer.html](mockups/key-installer.html), ekran 3.
+
+- Jedno pytanie: „Odinstalować MediaStation?” z jednym polem „Usuń też moje ustawienia i zalogowania”. Pole jest puste.
+- Podpis pola mówi, kiedy je zaznaczyć: gdy ktoś oddaje albo sprzedaje komputer. Tego nie można cofnąć.
+- Zawsze znikają: program, start z Windows, dzienniki i pliki tymczasowe.
+- Z zaznaczonym polem znikają też konfiguracja, zapamiętane komputery i gry oraz profile przeglądarki z zalogowaniem.
+- Moonlight i jego lista komputerów nie zmieniają się nigdy.
+- Bez zaznaczenia ostatnia strona podaje folder, w którym zostały dane. Ponowna instalacja znajduje je i pokazuje od razu ekran główny, bez kreatora.
+- Gdy pliku nie da się usunąć, ostatnia strona podaje jego folder.
+- Odinstalowanie dotyczy tylko bieżącego konta Windows i zamyka działającą MediaStation.
+
+Powód: zalogowania i ustawienia trudno odtworzyć, a ich usunięcia nie da się cofnąć. Kto chce je usunąć, ma jedno jasne pole.
+
+## Voice and Tone
+
+Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwszej osobie („Nie znam tych przycisków”), ale tylko w zdaniach, nie w etykietach. Unika form z rodzajem: „Język pochodzi z Windows”, a nie „Język wziąłem”.
+
+- Komunikat mówi, co się stało i co zrobić. Nie podaje kodów, nazw plików ani nazw procesów. Wyjątek: ekran błędu konfiguracji.
+- Nazw własnych nie odmieniamy: „Działa: Nocny Rajd”, „na komputerze SALON-PC”, „gry i aplikacje: 12”. Ten zapis działa w obu językach.
+- Każdy tekst ma wersję polską i angielską. Brak jednej z nich to błąd budowania, a nie pusty napis.
+- Tekst z MVP albo z tego pliku, którego nie ma w tabeli, dostaje angielski odpowiednik w bilecie, który go buduje. Gdy tekst jest tylko w makiecie, obowiązuje makieta.
+
+| Miejsce | PL | EN |
+|---|---|---|
+| Nagłówek | Ustawienia · Zaktualizuj | Settings · Update |
+| Sekcje | Kafelki · Moonlight · Pilot · Ogólne · Wersja · Ekran główny | Tiles · Moonlight · Remote · General · Version · Home screen |
+| Zakładki | Video · Audio · Game | Video · Audio · Game |
+| Powitanie | Dzień dobry (5:00–17:59) · Dobry wieczór | Good morning (5:00–11:59) · Good afternoon (12:00–17:59) · Good evening |
+| Zapis | Zapisano · Nie udało się zapisać. Spróbuj jeszcze raz. | Saved · Could not save. Try again. |
+| Widoczność kafelka | Widoczny · Ukryty | Shown · Hidden |
+| Przełącznik | Włączone · Wyłączone | On · Off |
+| Dodawanie | Dodaj kafelek · Program Windows · Strona WWW · Gra z Moonlight | Add a tile · Windows app · Website · Game from Moonlight |
+| Kolejność | Góra i Dół przesuwają. OK odkłada. Wstecz cofa. | Up and Down move the tile. OK puts it down. Back cancels. |
+| Ukrycie działającej aplikacji | Ukryć kafelek? <Nazwa> działa w tle. Ukrycie ją zamknie. | Hide the tile? <Name> runs in the background. Hiding the tile closes it. |
+| Ukrycie komputera albo gry | Ukryć kafelek? Gra zostanie rozłączona i będzie działać dalej na komputerze. | Hide the tile? The game is disconnected and keeps running on its computer. |
+| Usunięcie | Usunąć kafelek? Zniknie też zalogowanie na tej stronie. | Remove the tile? You will also be signed out of this website. |
+| Kursor | Stronę obsługujesz kursorem: pilotem z kursorem albo myszą. Strzałki mogą ją tylko przewijać, a pad jej nie steruje. Home i Wstecz działają zawsze. | You control the website with a cursor: an air remote or a mouse. Arrow keys can only scroll it, and a gamepad does not control it. Home and Back always work. |
+| Błąd adresu | To nie wygląda na adres. Przykład: przyklad.pl | This does not look like an address. Example: example.com |
+| Nauka | Naciśnij na pilocie · Nie masz takiego przycisku? Poczekaj, zostawię go bez zmiany. | Press on the remote · No such button? Wait, and it stays as it is. |
+| Nauka, przerwanie | Przytrzymaj Wstecz, żeby przerwać. | Hold Back to stop. |
+| Nauka, odpowiedzi | Ten już działa. · Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny. · Tego przycisku używa Windows. Naciśnij inny. · Przyciski bez zmian | This one already works. · This button already has a function: <function>. Press another one. · Windows uses this button. Press another one. · Buttons not changed |
+| Nieznany pilot | Nie znam tych przycisków. Nauczmy się ich. | I do not know these buttons. Let us learn them. |
+| Próba | Wypróbuj nowe przyciski · Cofnij · Zostaw · Wróciły poprzednie przyciski | Try the new buttons · Undo · Keep · The previous buttons are back |
+| Stan komputera | Sprawdzam… · Włączony · W grze · Wyłączony · Niesparowany | Checking… · On · In game · Off · Not paired |
+| Linia komputera | Działa: <gra> · Nie odpowiada w sieci domowej · Sparuj w oknie Moonlight | Running: <game> · Not answering on the home network · Pair it in the Moonlight window |
+| Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane | Back to the game · Disconnect · End the game · The connection to the game was lost |
+| Podpowiedź | Przytrzymaj OK na grze, żeby ją przypiąć na zakładce Game. | Hold OK on a game to pin it to the Game tab. |
+| Koniec gry | Zakończyć grę? Niezapisany postęp przepadnie. | End the game? Unsaved progress will be lost. |
+| Inna gra działa | Na tym komputerze działa <gra>. · Wróć do działającej gry · Zakończ i uruchom nową | <Game> is running on this computer. · Back to the running game · End it and start the new one |
+| Lista gier | Czytam listę gier z komputera. To może potrwać do pół minuty. · Odświeżam listę… · Nie udało się wczytać gier · Ten komputer nie udostępnia żadnej gry. | Reading the list of games. This can take half a minute. · Refreshing the list… · Could not load the games · This computer shares no games. |
+| Błędy gry | Nie udało się połączyć z grą · Nie udało się zakończyć gry. Zakończ ją na komputerze <nazwa>. | Could not connect to the game · Could not end the game. End it on <name>. |
+| Menu gry | Uruchom · Przypnij do zakładki Game · Odepnij · Rozłącz | Start · Pin to the Game tab · Unpin · Disconnect |
+| Czegoś brakuje | Nie ma tego programu · Nie ma tego komputera w Moonlight · Zainstaluj Moonlight · Zainstaluj Microsoft Edge | This app is not installed · This computer is not in Moonlight · Install Moonlight · Install Microsoft Edge |
+| Komputer nie odpowiada | Ten komputer nie odpowiada. Włącz go i sprawdź ponownie. | This computer is not answering. Turn it on and check again. |
+| Lista komputerów nieczytelna | Nie widzę listy komputerów. Wybierz grę w Moonlight. | I cannot read the list of computers. Choose a game in Moonlight. |
+| Stary Moonlight | Zaktualizuj Moonlight, żeby zobaczyć gry. Potrzebna wersja 6.2.0 albo nowsza. | Update Moonlight to see the games. You need version 6.2.0 or newer. |
+| Brak Moonlight | Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama. | Moonlight is not installed here. Install it and MediaStation finds it by itself. |
+| Pusta zakładka Audio | Tu jeszcze cisza. Dodaj aplikację w ustawieniach. | Quiet here for now. Add an app in Settings. |
+| Pusta zakładka Video i Game | Tu jeszcze nic nie ma. Dodaj kafelek w ustawieniach. | Nothing here yet. Add a tile in Settings. |
+| Powitanie kreatora | Cześć. Tu MediaStation. Cztery krótkie kroki i masz ekran główny. | Hi. This is MediaStation. Four short steps and your home screen is ready. |
+| Koniec kreatora | Gotowe. Możesz zaczynać. | All set. You can start. |
+| Błąd konfiguracji | Coś nie gra w konfiguracji · Przywróć poprzednie ustawienia · Spróbuj jeszcze raz | Something is off in the configuration · Restore the previous settings · Try again |
+| Kanał | Stabilne · Testowe | Stable · Test |
+| Kanał testowy | Wersje testowe wychodzą wcześniej i mogą mieć błędy. Powrót do stabilnych nie cofa wersji. | Test versions come out earlier and can have errors. Going back to stable keeps the version you have. |
+| Instalator | Uruchamiaj MediaStation razem z Windows | Start MediaStation with Windows |
+| Odinstalowanie | Usuń też moje ustawienia i zalogowania | Also remove my settings and sign-ins |
+| Stany kafelka z MVP | Uruchamiam… · Chwilka… · Wstrzymane · Wyciszony · Zamykam… · Nie odpowiada · Coś się zacięło. Wciśnij OK · Niedostępne | Starting… · Just a moment… · Paused · Muted · Closing… · Not responding · Something got stuck. Press OK · Unavailable |
+
+## Component Patterns
+
+Wygląd: [DESIGN.md](DESIGN.md#components). Nazwy komponentów są te same.
+
+| Komponent | Zachowanie |
+|---|---|
+| `setting-row` | OK otwiera, przełącza albo zaczyna edycję. Strzałka z prawej znaczy: otworzy się następny ekran. Nieaktywny wiersz dostaje fokus i podaje powód; OK nic nie robi |
+| `switch` | OK zmienia stan od razu. Lewo i Prawo go nie zmieniają, bo Lewo wraca na listę sekcji |
+| Wybór z listy (język, zakładka, aktualizacje) | `dialog` z opcjami jedna pod drugą. Fokus stoi na obecnej wartości, która ma znak `check`. OK wybiera i zamyka, Wstecz zamyka bez zmiany |
+| `dialog` | Otwiera się tylko, gdy skutku nie można łatwo cofnąć albo gdy MediaStation potrzebuje wyboru. Fokus stoi na bezpiecznej odpowiedzi. Wstecz znaczy „Anuluj” |
+| `text-field` | Patrz [Wpisywanie tekstu](#wpisywanie-tekstu) |
+| `host-tile` | OK otwiera ekran komputera w każdym stanie oprócz „Niedostępne”. Chip i linia tylko informują |
+| `pinned-tile` | Cykl życia kafelka z MVP. OK uruchamia albo wraca |
+| `cover-tile` | OK uruchamia grę. Długa nazwa kończy się wielokropkiem |
+| `session-bar` | Lewo i Prawo między przyciskami, Dół do siatki. Góra z pierwszego rzędu siatki wraca na pasek |
+| `save-status`, `page-status` | Tylko informacja, bez fokusu |
+| Menu gry (okładka, przypięta gra) | `appmenu` z MVP z innymi pozycjami |
+| `settings-button` · `settings-frame`, `section-item` · `wizard-frame` | Patrz [Home](#home) · [Ustawienia](#ustawienia) · [Kreator](#kreator-pierwszego-uruchomienia) |
+| `learn-prompt`, `trial-countdown` · `osk-extra-row` · `config-error-actions` | Patrz [Nauka pilota](#nauka-pilota) · [Wpisywanie tekstu](#wpisywanie-tekstu) · [Pozostałe stany](#pozostałe-stany) |
+
+## State Patterns
+
+### Stany kafelka komputera
+
+Gdy pasuje więcej niż jeden stan, obowiązuje pierwszy z listy.
+
+| Stan | Kiedy | Co widać na ekranie komputera po OK |
+|---|---|---|
+| W tle | Gra z MediaStation działa w tle | Pasek sesji, fokus na „Wróć do gry” |
+| Niesparowany | Moonlight zna komputer, ale nie ma pary | Instrukcja i „Otwórz Moonlight” |
+| Wyłączony | Komputer nie odpowiada | Komunikat, „Sprawdź ponownie”, „Otwórz Moonlight” |
+| W grze | Na tym komputerze działa gra. Nie ma znaczenia, z jakiego urządzenia ktoś ją uruchomił | Pasek sesji, fokus na „Wróć do gry” |
+| Włączony | Komputer odpowiada | Siatka gier |
+| Sprawdzam | Jeszcze nie ma odpowiedzi | Zapamiętana siatka gier |
+
+Na zakładce Game zmiana stanu nigdy nie przesuwa fokusu i nie zmienia kolejności kafelków.
+
+Otwarty ekran komputera nie zamienia siatki na komunikat. Gdy komputer przestaje odpowiadać, zmienia się tylko linia pod nazwą, a komunikat pojawia się przy następnym wejściu. W drugą stronę ekran zmienia się sam: gdy komputer odpowie, komunikat ustępuje siatce z fokusem na pierwszej okładce. Po „Sprawdź ponownie” linia mówi „Sprawdzam…”, a przyciski zostają.
+
+### Stany komputera z grami
+
+| Stan listy gier | Zachowanie |
+|---|---|
+| Pierwsze wczytanie | „Czytam listę gier z komputera. To może potrwać do pół minuty.” Ekran nie ma wtedy fokusu, a Wstecz i Home działają. Po wczytaniu fokus staje na pierwszej okładce |
+| Lista zapamiętana | Siatka od razu, a pod nazwą komputera „Odświeżam listę…”. OK na grze działa od razu |
+| Odświeżona | Nowe gry dochodzą, usunięte znikają. Fokus zostaje na tej samej grze. Gdy zniknęła, fokus staje na sąsiedniej |
+| Błąd odczytu | Bez zapamiętanej listy: „Nie udało się wczytać gier”, [Spróbuj ponownie], [Otwórz Moonlight]. Z zapamiętaną listą: siatka zostaje, a błąd stoi w linii pod nazwą |
+| Pusta | „Ten komputer nie udostępnia żadnej gry. Dodaj ją na tamtym komputerze, w Sunshine albo Vibepollo.” |
+| Bez okładki | Tytuł na gradiencie. Okładka pojawia się później bez ruchu siatki |
+
+**Fokus, gdy jego element znika.** Po końcu gry fokus staje na jej okładce, a bez niej na pierwszej. Na liście staje na sąsiednim wierszu, a przy komunikacie na jego pierwszym przycisku. Przez 500 ms po takiej zmianie OK nic nie robi, więc nikt nie uruchomi gry przez przypadek.
+
+### Pozostałe stany
+
+| Stan | Powierzchnia | Zachowanie |
+|---|---|---|
+| Lista komputerów nieczytelna (INV-4) | Game | Zostają zapamiętane komputery i przypięte gry. Kafelek Moonlight jest widoczny także wtedy, gdy użytkownik go ukrył. Bez zapamiętanych komputerów pod kafelkami stoi zdanie z Voice and Tone |
+| Brak Moonlight | Game | Nie ma kafelków komputerów ani kafelka Moonlight. Gdy zakładka jest pusta, stoi zdanie pustej zakładki. Gdy Moonlight był i zniknął, kafelki mają chip „Niedostępne” |
+| Moonlight starszy niż 6.2.0 | Game, ekran komputera | Kafelki komputerów i przypięte gry zostają i działają. Ekran komputera zamiast siatki pokazuje „Zaktualizuj Moonlight, żeby zobaczyć gry”, [Otwórz stronę Moonlight] (fokus) i [Otwórz Moonlight] |
+| Program usunięty z Windows | Kafelek programu | Chip „Niedostępne”, linia „Nie ma tego programu”. Strona kafelka pozwala wskazać inny albo usunąć kafelek |
+| Komputer przypiętej gry zniknął z Moonlight | Przypięta gra | Chip „Niedostępne”, linia „Nie ma tego komputera w Moonlight”. Menu ma „Odepnij” |
+| Brak Edge | Netflix, strona WWW | Chip „Niedostępne”, linia „Zainstaluj Microsoft Edge” |
+| Brak sieci | Strona WWW, Netflix | Strona błędu Edge albo serwisu. Home działa |
+| Lista programów się wczytuje | Dodaj kafelek | „Szukam programów…”. Wstecz działa od razu |
+| Konfiguracja nieczytelna | Shell | Tekst z MVP i dwa przyciski. „Przywróć poprzednie ustawienia” (fokus) wczytuje ostatnią dobrą kopię. Gdy kopii nie ma, przycisk mówi „Zacznij od nowa” i otwiera kreator. Zepsuty plik zostaje obok z inną nazwą |
+| Restart ekranu po zmianie | Home | Patrz [Zapis i zastosowanie zmian](#zapis-i-zastosowanie-zmian) |
+| Aktualizacja starszej instalacji (INV-5) | Home | Te same kafelki, kolejność, nazwy, powitanie z imieniem i język polski, także na angielskim Windows. Nowe są tylko przycisk ustawień i komputery na końcu zakładki Game |
+
+**„Niedostępne” (inaczej niż w MVP).** W stanach z tej tabeli chip widać od razu, bez OK. Znika sam, gdy zniknie przyczyna, bez restartu MediaStation. OK na takim kafelku nic nie robi, także na kafelku komputera.
+
+## Interaction Primitives
+
+| Funkcja | Pilot | Pad | Klawiatura | Mysz |
+|---|---|---|---|---|
+| Ruch | Strzałki | Krzyżak, lewa gałka | Strzałki | — |
+| OK | OK | A | Enter | Lewy klik na elemencie |
+| Menu gry, kafelka | Przytrzymane OK | Przytrzymane A | Przytrzymany Enter | — |
+| Wstecz | Wstecz | B | Esc | — |
+| Home | Home | View i Menu razem | Home | — |
+| Klawiatura ekranowa | Klawiatura | Y | F2 | — |
+
+- Przytrzymane OK jest zawsze skrótem. Każda nowa akcja z menu ma drugą drogę: przypinanie przez „Dodaj kafelek”, odpinanie przez stronę kafelka, rozłączenie i koniec gry przez ekran komputera.
+- Wstecz idzie zawsze o jeden poziom wyżej i nigdy nie pyta „Czy na pewno?”.
+- Na krawędzi listy fokus staje. Nie przeskakuje na drugi koniec.
+- Fokus trzyma się klucza elementu, a nie jego miejsca na liście.
+- Mysz jest dodatkiem. Element, który działa tylko z myszą, jest błędem. Wyjątki: strona WWW, okno Moonlight i instalator.
+
+## Accessibility Floor
+
+Podłoga z MVP obowiązuje na nowych ekranach. Dochodzi:
+
+- Każdy stan ma słowo. Przełącznik, chip i błąd nie polegają na kolorze ani na samej ikonie.
+- Tekst ma co najmniej 24 jednostki sceny i kontrast co najmniej 5.5:1. Zmierzone pary: [DESIGN.md](DESIGN.md#colors).
+- Limit czasu istnieje w dwóch miejscach: krok nauki (10 s) i próba (20 s). W obu brak reakcji wybiera bezpieczny wynik.
+- Gdy Windows ma wyłączone efekty animacji, fokus zmienia się bez przejścia.
+- Instalator działa z klawiatury, używa kontrolek, które czyta Narrator, i szanuje skalę oraz wysoki kontrast Windows.
+
+## Key Flows
+
+Numeracja idzie dalej od J1–J5 z MVP.
+
+### J6 — Gra na dowolnym komputerze
+
+*Autor, kanapa, pilot; OKR-2*
+
+1. Autor jest na ekranie głównym. Góra do zakładek, Prawo, Prawo: zakładka Game.
+2. Dół: kafelek SALON-PC, „Włączony”. OK.
+3. Ekran komputera pokazuje zapamiętane okładki od razu.
+4. Strzałkami wybiera grę. OK.
+5. **Kulminacja:** po chwili gra jest na całym ekranie. Autor nie zobaczył okna Moonlight z listą komputerów.
+6. Home: ekran główny, kafelek SALON-PC z linią „W tle · Nocny Rajd”. OK, OK: powrót do gry.
+
+Porażka: komputer jest wyłączony. Kafelek mówi to, zanim autor go wybierze. Autor włącza komputer, wybiera „Sprawdź ponownie” i widzi siatkę.
+
+### J7 — Nowa aplikacja z kanapy
+
+*Autor, pilot; OKR-1*
+
+1. Góra do zakładek i jeszcze raz Góra: „Ustawienia”. OK. Fokus stoi na sekcji Kafelki.
+2. Prawo: „Dodaj kafelek”. OK, „Program Windows”, OK.
+3. Prawo skacze po literach do „P”. OK na programie.
+4. Otwiera się strona nowego kafelka z linią „Zapisano”. Autor zmienia zakładkę na Audio.
+5. Home. **Kulminacja:** kafelek stoi na zakładce Audio. Nikt nie otworzył pliku.
+
+Porażka: programu nie ma na liście. Ostatni wiersz mówi, żeby dodać go do menu Start.
+
+### J8 — Pierwszy wieczór
+
+*Nina, Polska, komputer pod telewizorem, pad; OKR-3, OKR-4*
+
+1. Nina pobiera plik z GitHuba. Dokumentacja prowadzi ją przez ostrzeżenie Windows.
+2. Instalator potwierdza Windows i Edge, i mówi, że Moonlight jest. [Zainstaluj], [Zakończ].
+3. MediaStation otwiera się na całym ekranie: „Cześć. Tu MediaStation.” Nina naciska A.
+4. Krok 1, 2 i 3: naciska A, bo wartości domyślne jej pasują.
+5. Krok 4: Moonlight jest wykryty, a jej komputer jest na liście. A.
+6. Ekran końcowy mówi o logowaniu, o Home i o ustawieniach. „Pokaż ekran główny”.
+7. **Kulminacja:** ekran główny z Netfliksem i z jej komputerem na zakładce Game. Nina nie edytowała pliku i nikogo o nic nie pytała.
+
+Porażka: komputer jest „Niesparowany”. Krok 4 ma „Dodaj komputer” z trzema krokami. Nina paruje go w oknie Moonlight, a Home wraca do kreatora.
+
+### J9 — Tylko Netflix
+
+*Tom, angielski Windows, klawiatura, bez Moonlight; INV-3*
+
+1. Instalator jest po angielsku, bo Windows Toma jest po angielsku. Mówi, że nie ma Moonlight, i idzie dalej.
+2. Kreator jest po angielsku. Tom naciska Enter na kolejnych krokach.
+3. Krok 4: „Moonlight plays games from another computer. Not for you? Go on.” Enter.
+4. **Kulminacja:** ekran główny z kafelkiem Netflix. Zakładka Game ma jedno zdanie, a nie błąd.
+5. Tom otwiera Netflix i loguje się na jego stronie klawiaturą.
+
+Porażka: Tom nie ma Edge. Instalator ostrzegł o tym, a kafelek Netflix mówi „Install Microsoft Edge”.
+
+### J10 — Zły przycisk
+
+*Autor, nowy pilot*
+
+1. Ustawienia → Pilot → „Naucz pilota”.
+2. Autor myli się i pod „Prawo” naciska inny przycisk, niż chciał.
+3. Próba: fokus stoi na „Cofnij”. Prawo nie działa tak, jak autor oczekuje.
+4. Autor nic nie robi. **Kulminacja:** po 20 s wracają poprzednie przyciski, a linia mówi „Wróciły poprzednie przyciski”.
+
+Porażka: autor zatwierdził złą naukę. Strzałki klawiatury i pad działają dalej, a sekcja Pilot ma „Przywróć standardowe przyciski”.
+
+### J11 — Po aktualizacji
+
+*Eliza, wieczór; OKR-5*
+
+1. Eliza włącza telewizor po aktualizacji. Ekran mówi „Dobry wieczór, Eliza”.
+2. Fokus stoi na kafelku Netflix, w tym samym miejscu.
+3. OK. **Kulminacja:** Netflix jest zalogowany i pyta o profil jak zawsze.
+
+Porażka: Eliza wchodzi przypadkiem w „Ustawienia”. Wstecz albo Home wraca, a samo przejście przez sekcje niczego nie zmienia.
+
+### J12 — Strona na telewizorze
+
+*Autor, pilot z kursorem*
+
+1. Ustawienia → Kafelki → Dodaj kafelek → Strona WWW. Klawiatura jest już otwarta.
+2. Autor wpisuje „przyklad” i klawisz „.pl”. „Gotowe”, „Dodaj kafelek”.
+3. Na ekranie głównym otwiera kafelek i steruje stroną kursorem.
+4. **Kulminacja:** klika pole szukania, a klawiatura ekranowa otwiera się sama.
+5. Home wraca na ekran główny.
+
+Porażka: adres jest zły. Tekst zostaje w polu, a błąd mówi, jak wygląda adres.
+
+### J13 — Oddaję komputer
+
+*Nina*
+
+1. Nina otwiera „Aplikacje” w ustawieniach Windows i wybiera odinstalowanie MediaStation.
+2. Czyta podpis pola i zaznacza „Usuń też moje ustawienia i zalogowania”.
+3. **Kulminacja:** ostatnia strona potwierdza, że ustawienia i zalogowania zniknęły, a Moonlight został.
+
+Porażka: jednego pliku nie da się usunąć. Ostatnia strona podaje jego folder.
+
+## Inspiration & Anti-patterns
+
+| Źródło (odczyt 2026-12-23) | Co bierzemy |
+|---|---|
+| [Microsoft: Designing for Xbox and TV](https://learn.microsoft.com/en-us/windows/apps/design/devices/designing-for-tv) | Wiersz listy ma co najmniej 64px wysokości na 1080p (nasz: 96). Przyciski i klawisze zostają przy 48–56px z MVP, bo mają duży odstęp i wyraźny fokus. Tekst główny ma co najmniej 30px, a drugorzędny 24px. Do celu najwyżej 6 ruchów |
+| [Android TV: Layouts](https://developer.android.com/design/ui/tv/guides/styles/layouts) | Dwa panele dla treści z hierarchią, nie więcej |
+| [Android TV: Navigation](https://developer.android.com/design/ui/tv/guides/foundations/navigation-on-tv) | Wstecz wraca do poprzedniego miejsca i nie pyta o wyjście. „Anuluj” tylko przy akcjach, których nie można cofnąć |
+| [Apple: Creating a Great Text Input Experience](https://developer.apple.com/library/archive/documentation/General/Conceptual/AppleTV_PG/CreatingaGreatTextInputExperience.html) (znane tylko z opisu w wyszukiwarce) | Mało pisania na telewizorze |
+| [Raymond Chen: dane użytkownika przy odinstalowaniu](https://devblogs.microsoft.com/oldnewthing/20070917-00/?p=25103) (znane tylko z opisu w wyszukiwarce) | Nie usuwać danych użytkownika bez pytania |
+
+Odrzucone:
+
+- **Ustawienia jako wysuwany panel nad ekranem głównym.** Za wąsko na nazwę, podpis i wartość z 3 m.
+- **Osobne ekrany kreatora.** Łamią INV-2 i dają dwa miejsca do utrzymania.
+- **Przycisk „Zapisz”.** Łatwo go pominąć z pilotem.
+- **Potwierdzanie telefonem i kod QR do pisania.** Wymaga sieci i drugiej aplikacji. Patrz [Deferred](#deferred).
+- **Osobna lista komputerów w MediaStation.** Decyzja D8 mówi, że lista pochodzi z Moonlight.
+
+## Zmiany reguł z MVP
+
+Pliki UX z MVP zostają bez zmian. Dla nowych biletów obowiązuje ta tabela.
+
+| Reguła MVP | Teraz |
+|---|---|
+| Góra z zakładek → przycisk aktualizacji | Góra → „Ustawienia”, Lewo → „Zaktualizuj” |
+| Przycisk aktualizacji to jedyny element nagłówka z fokusem | Są dwa |
+| Stały viewport 1920×1080, weryfikacja tylko w tej rozdzielczości | Stała scena 1920×1080, skalowana. Weryfikacja też na 4K |
+| Bez myszy, kursor ukryty | Klik działa jak OK. Na stronie WWW kursor jest widoczny |
+| Zakładka Game: jeden kafelek Moonlight | Komputery, Moonlight, przypięte gry |
+| Pusta Audio: „Muzyka dojdzie wkrótce.” | „Dodaj aplikację w ustawieniach.” |
+| Klawiatura nad ekranem Shella nie ma pola | Ma pole, gdy użytkownik edytuje tekst. Inaczej zostaje wskazówka z MVP |
+| Klawiatura bez wielkich liter | W polach MediaStation ma klawisz `Aa` i rząd znaków |
+| „Niedostępne” pojawia się po OK i trwa do restartu | W nowych stanach widać je od razu i znika z przyczyną |
+| Każdy koniec streamu Moonlight to „Nie odpowiada” | Zwykły koniec gry to cichy powrót. Zerwanie ma komunikat |
+| Menu działa tylko na uruchomionym albo zepsutym kafelku | Na przypiętej grze działa zawsze. Na kafelku komputera nie ma menu |
+| OK na kafelku w tle przywraca aplikację | Kafelek komputera otwiera ekran komputera z fokusem na „Wróć do gry” |
+| Strona typu `web` w tle jest wstrzymana | Dowolna strona WWW jest tylko wyciszona. Netflix bez zmian |
+| Wstecz zamyka klawiaturę i zostawia tekst | W polach MediaStation Wstecz przywraca poprzedni tekst |
+| Home zawsze pokazuje ekran główny | Z okna otwartego w ustawieniach, kreatorze albo na ekranie komputera wraca do tego miejsca. W kreatorze zostaje w kreatorze, a w nauce pilota jest odpowiedzią |
+| Ekran błędu konfiguracji nie ma akcji | Ma dwa przyciski |
+| Powitanie z imieniem „Eliza” na stałe | Imię z ustawień albo brak imienia |
+| UI po polsku | Polski i angielski |
+
+## Handoff do architektury
+
+AD zmienia tylko Winston. Tabela mówi, czego UX potrzebuje, a nie jak to zbudować.
+
+| ID | Potrzeba | Dotyczy |
+|---|---|---|
+| H-1 | Zapis jednej wartości bez utraty pól technicznych i ręcznych zmian; ostatnia dobra kopia konfiguracji | AD-11, AD-NEW-recon-1, -2 |
+| H-2 | Zastosowanie zmiany bez widoku pulpitu; restart najwyżej raz, po wyjściu z ustawień albo z kreatora; cel do 5 s | AD-16, AD-10 |
+| H-3 | Start bez konfiguracji, stan kreatora z pamięcią kroku, rozpoznanie istniejącej instalacji | AD-11, AD-16 |
+| H-4 | Klawiatura ekranowa z celem „pole MediaStation”: „Gotowe” przyjmuje, Wstecz cofa, rząd znaków i `Aa`, tekst poza logiem | AD-9 |
+| H-5 | Nauka: surowy przycisk do ekranu nauki, lista przycisków systemowych, mapa bazowa nie do nadpisania, krótkie i przytrzymane Wstecz, próba, która cofa się także po awarii ekranu | AD-8, AD-11 |
+| H-6 | Lewy klik jako OK na ekranach Shella | AD-8 |
+| H-7 | Lista komputerów, stan (włączony, para, działająca gra) nie starszy niż 30 s, pamięć list i okładek, wynik zakończenia gry | AD-5, AD-NEW-recon-3 |
+| H-8 | Kafelki komputera i przypiętej gry w rejestrze aplikacji; jedno okno Moonlight naraz; powrót na ekran, z którego gra ruszyła; odróżnienie zwykłego końca od zerwania i od nieudanego startu | AD-5, AD-10, AD-11 |
+| H-9 | Kafelek strony WWW bez sterownika: kursor, Wstecz, klawiatura na polu, własny profil; pytania strony o uprawnienia i nowe okna | AD-6, AD-8 |
+| H-10 | Powrót przez Home do ustawień, kreatora albo ekranu komputera z okna, które one otworzyły | AD-15, AD-16 |
+| H-11 | Lista zainstalowanych programów z ikonami; stan „program zniknął” | AD-11 |
+| H-12 | Teksty w dwóch językach z jednego źródła dla Shella, klawiatury i instalatora; zmiana języka bez restartu przez użytkownika | AD-16, AD-9 |
+| H-13 | Aktualizacja w domu autora zachowuje imię „Eliza”, język polski, kafelki, kolejność i profile. Nowa instalacja nie ma tego imienia | AD-11, AD-17 |
+| H-14 | Instalator: sprawdzenia, naprawa, odmowa przy nowszej wersji, brak resztek po błędzie, odinstalowanie z wyborem danych, zamknięcie działającej aplikacji | AD-17 |
+| H-15 | Ostrość na 4K przy skali Windows 100–300% w Shellu i w klawiaturze ekranowej; dowód zrzutem ekranu | AD-16, AD-9 |
+| H-16 | Pilot, pad i klawiatura działają na ekranie błędu konfiguracji, choć konfiguracja jest nieczytelna | AD-8, AD-11 |
+| H-17 | Zmiana kanału i ręczne sprawdzenie wersji działają bez restartu przez użytkownika | AD-17 |
+| H-18 | Odczyt wersji Moonlight w instalatorze i w aplikacji; rozpoznanie, że wskazany program to Moonlight | AD-5, AD-17 |
+| H-19 | Jedna wartość „start z Windows” dla instalatora, kreatora i ustawień | AD-17, AD-11 |
+
+Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literach, zapamiętana lista gier, drugi pilot. Bez nich ekrany działają dalej. Nie wolno ciąć próby po nauce, kopii konfiguracji ani drugiej drogi do nowych akcji z menu.
+
+## Decyzje
+
+Wszystkie z 2026-12-23. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+
+| ID | Status | Decyzja | Powód |
+|---|---|---|---|
+| UX-1 | (user, D20) | „Działa na 4K” znaczy: ekrany MediaStation działają i są ostre. Filmy w 4K, HDR i Atmos są poza zakresem | Zgodne z briefem i z Non-goal z MVP. Obietnicę da się sprawdzić zrzutem ekranu |
+| UX-2 | (auto) | Góra z zakładek idzie na „Ustawienia”, nie na „Zaktualizuj” | Cel tego samego ruchu nie może zależeć od tego, czy jest aktualizacja. Góra i OK nie mogą zacząć aktualizacji przez pomyłkę |
+| UX-3 | (user, D17) | Odinstalowanie zostawia dane i daje jedno puste pole do ich usunięcia | Usunięcia nie da się cofnąć, a ponowna instalacja jest częsta |
+| UX-4 | (user, D14) | Kreator pyta o język, imię, pilota, kafelki i Moonlight. Moonlight można pominąć. Do Netflixa użytkownik loguje się przy pierwszym otwarciu kafelka | Ekran logowania należy do serwisu. Każdy dodatkowy krok to ryzyko dla OKR-4 |
+| UX-5 | (user, D15) | Powitanie bez imienia to pora dnia, bez avatara | Zdanie jest kompletne, a pusty avatar wygląda jak błąd |
+| UX-6 | (auto) | Tekst wpisuje się klawiaturą ekranową z Netfliksa: „Gotowe” przyjmuje, Wstecz cofa | Jedna klawiatura do nauczenia i do utrzymania |
+| UX-7 | (auto) | Nauka pilota tylko dodaje przyciski, a zmiana wymaga potwierdzenia nowymi przyciskami w 20 s | Wzorzec znany ze zmiany rozdzielczości w Windows. Brak reakcji jest bezpieczny |
+| UX-8 | (auto) | Zmiany zapisują się od razu, bez „Zapisz” | D6 i INV-1 |
+| UX-9 | (auto) | OK na kafelku komputera zawsze otwiera ekran komputera | Ten sam kafelek robi zawsze to samo. Podwójne OK i tak wraca do gry |
+| UX-10 | (auto) | W UI jest „komputer”, a nie „host” | Obca osoba nie zna słowa „host” |
+| UX-11 | (auto) | Kafelki są „Widoczne” albo „Ukryte” | „Wyłączony” znaczy stan komputera |
+| UX-12 | (auto) | Nowe kafelki stają na końcu zakładki | Domownicy pamiętają miejsca (INV-5) |
+| UX-13 | (auto) | Klik myszy działa jak OK na ekranach MediaStation | Po instalacji użytkownik trzyma mysz, a pilot z kursorem wysyła klik |
+| UX-14 | (auto) | Ekran błędu konfiguracji ma dwie akcje | Obca osoba nie naprawi pliku. Bez akcji zostaje z martwym ekranem |
+| UX-15 | (auto) | Gdy lista komputerów jest nieczytelna, zostają zapamiętane komputery | Aktualizacja Moonlight nie może zabrać domownikom kafelków |
+| UX-16 | (user, D16) | Instalacja jest tylko dla bieżącego konta Windows, bez praw administratora. Start z Windows jest domyślnie włączony i można go odznaczyć w instalatorze | Mniej pytań i ostrzeżeń w instalatorze. Komputer pod telewizorem ma od razu pokazać MediaStation |
+| UX-17 | (user, D18) | Kanał testowy widzi każdy. Ostrzeżenie mówi, że wersja testowa może mieć błędy, a powrót na stabilny kanał nie cofa wersji | Jeden ekran dla wszystkich. Ostrzeżenie stoi przed wyborem |
+| UX-18 | (user, D13) | Najstarsza obsługiwana wersja Moonlight to 6.2.0 | Dopiero ona pyta komputer o gry na żywo (research, rozdział 2) |
+
+## Deferred
+
+- Wpisywanie tekstu telefonem i wklejanie.
+- Blokada ustawień kodem albo profil dziecka.
+- Własna ikona albo okładka kafelka, wybrana przez użytkownika.
+- Budzenie wyłączonego komputera z MediaStation. Dziś robi to okno Moonlight.
+- Szukanie w liście gier.
+- Kopia ustawień na inny komputer.

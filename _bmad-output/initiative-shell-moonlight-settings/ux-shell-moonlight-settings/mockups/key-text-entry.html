@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>MediaStation · Wpisywanie tekstu: nowa strona WWW</title>
+<style>
+  /*
+    Governs: EXPERIENCE.md → Wpisywanie tekstu, Dodawanie kafelka; DESIGN.md → text-field, osk-extra-row.
+    Mock only: DESIGN.md and EXPERIENCE.md win on any conflict. Tokens: MVP DESIGN.md plus the delta in this folder.
+    Names of computers, games and programs are invented. No service logos, no game art, no network, local fonts only.
+    Viewport: 1920x1080 per screen. PL/EN switch: the button at the top or the L key.
+  */
+  :root {
+    --ground:#0F1012; --surface-dim:#1A1C20; --surface:#1E2024; --surface-2:#26292E; --line:#33363C;
+    --text:#FFFFFF; --text-2:#C4C7CC; --text-3:#9AA0A6; --accent:#8AB4F8; --accent-halo:#8AB4F82E;
+    --focus:#FFFFFF; --focus-ink:#0F1012; --focus-ink-2:#45494F; --tile-mark:#E6E8EB; --tile-gradient-top:#2A2D33;
+    --scrim:#0F1012B8; --avatar-from:#E8A87C; --avatar-to:#C77D9B; --avatar-ink:#1A1214;
+    --gutter:112px; --pane-left:556px; --pane-width:1252px;
+    --lift:0 28px 56px rgba(0,0,0,.6), 0 10px 20px rgba(0,0,0,.45);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { width:1920px; background:#000; }
+  body { color:var(--text); font-family:"Roboto Flex",Roboto,"Segoe UI",system-ui,sans-serif; font-variation-settings:"opsz" 32; -webkit-font-smoothing:antialiased; }
+  html[lang="pl"] .en, html[lang="en"] .pl { display:none !important; }
+  .ic { width:28px; height:28px; display:block; flex:none; }
+  /* Mock chrome, not a part of the product */
+  .doc { height:72px; padding:0 112px; display:flex; align-items:center; gap:24px; font-size:24px; color:var(--text-2); }
+  .doc b { color:var(--text); font-weight:600; } .doc a { color:var(--accent); }
+  .doc button { font:inherit; padding:6px 18px; border-radius:8px; border:1px solid var(--text-3); background:none; color:var(--text-2); cursor:pointer; }
+  .cap { min-height:64px; padding:14px 112px; font-size:24px; line-height:1.4; color:var(--text-3); background:#000; }
+  .cap b { color:var(--text-2); font-weight:600; }
+
+  .screen { position:relative; width:1920px; height:1080px; overflow:hidden; background:var(--ground); }
+  .screen::before { content:""; position:absolute; inset:0 0 auto 0; height:520px; background:radial-gradient(1200px 520px at 30% -10%, #8AB4F812, transparent 70%); }
+  /* header */
+  .bar { position:absolute; top:56px; left:var(--gutter); right:var(--gutter); height:48px; display:flex; align-items:center; }
+  .brand { display:flex; align-items:center; gap:18px; } .brand svg { width:48px; height:48px; }
+  .brand b { font-size:32px; font-weight:600; letter-spacing:-.01em; }
+  .sep { width:2px; height:48px; margin:0 56px; background:var(--line); }
+  .avatar { width:48px; height:48px; border-radius:999px; display:grid; place-items:center; margin-right:16px; background:linear-gradient(140deg,var(--avatar-from),var(--avatar-to)); color:var(--avatar-ink); font-size:24px; font-weight:650; }
+  .greet { font-size:28px; color:var(--text-2); }
+  .right { margin-left:auto; display:flex; align-items:center; }
+  .clock { margin-left:36px; font-size:32px; font-weight:500; font-variant-numeric:tabular-nums; color:var(--text-2); }
+  .hbtn { height:48px; padding:0 24px 0 20px; margin-left:16px; border-radius:999px; display:flex; align-items:center; gap:10px; font-size:26px; font-weight:500; background:var(--surface-2); white-space:nowrap; }
+  .hbtn .ic { width:24px; height:24px; }
+  .status { position:absolute; top:116px; right:var(--gutter); font-size:26px; line-height:1.3; color:var(--text-2); white-space:nowrap; }
+  .title { font-size:36px; font-weight:600; letter-spacing:-.005em; }
+  .f, .f.hbtn, .f.sec, .f.btn, .f.tab, .f.key { background:var(--focus) !important; color:var(--focus-ink) !important; }
+  /* tabs, tiles */
+  .tabs { position:absolute; top:172px; left:var(--gutter); display:flex; gap:12px; }
+  .tab { height:64px; padding:0 68px; border-radius:999px; display:flex; align-items:center; font-size:30px; font-weight:500; color:var(--text-3); position:relative; }
+  .tab.on { background:var(--surface-2); color:var(--text); }
+  .tdot { position:absolute; right:28px; top:50%; transform:translateY(-50%); width:12px; height:12px; border-radius:99px; background:var(--accent); box-shadow:0 0 0 4px var(--accent-halo); }
+  .tiles { position:absolute; top:292px; left:var(--gutter); display:flex; gap:48px; }
+  .tile { width:544px; flex:none; }
+  .card { position:relative; height:306px; border-radius:22px; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:linear-gradient(160deg,var(--tile-gradient-top) 0%,var(--surface) 60%); box-shadow:0 2px 6px rgba(0,0,0,.35); }
+  .mark { font-size:64px; font-weight:650; letter-spacing:-.02em; color:var(--tile-mark); }
+  .hmark { max-width:496px; font-size:44px; font-weight:650; letter-spacing:-.01em; color:var(--tile-mark); }
+  .card .glyph { width:64px; height:64px; color:var(--text-2); }
+  .tile.off .hmark, .tile.off .glyph { color:var(--text-3); } .tile.off .card { background:var(--surface-dim); }
+  .tile .meta { margin-top:30px; } .tile .name { font-size:30px; font-weight:500; color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile .line { margin-top:6px; min-height:34px; display:flex; align-items:center; gap:12px; font-size:26px; line-height:1.3; color:var(--text-2); }
+  .tile.foc .card, .cover.foc .art { transform:scale(1.08); outline:5px solid var(--focus); box-shadow:var(--lift); }
+  .tile.foc .meta { margin-top:44px; } .tile.foc .name { font-weight:600; color:var(--text); }
+  .sdot { width:10px; height:10px; border-radius:99px; background:var(--accent); flex:none; }
+  .chip { position:absolute; left:24px; bottom:24px; height:44px; padding:0 18px 0 14px; display:flex; align-items:center; gap:8px; border-radius:999px; background:var(--scrim); font-size:24px; color:var(--text); white-space:nowrap; }
+  .chip .ic { width:22px; height:22px; }
+  .pinned { flex-direction:row; justify-content:flex-start; gap:32px; } .pinned .art { width:230px; height:306px; border-radius:0; flex:none; }
+  .pinned .ptitle { padding-right:24px; font-size:34px; font-weight:600; line-height:1.15; color:var(--tile-mark); }
+  /* settings / wizard frame */
+  .secs { position:absolute; top:172px; left:var(--gutter); width:380px; display:flex; flex-direction:column; gap:12px; }
+  .sec { height:72px; padding:0 28px; border-radius:999px; display:flex; align-items:center; gap:18px; font-size:30px; font-weight:500; color:var(--text-3); white-space:nowrap; }
+  .sec.on { background:var(--surface-2); color:var(--text); }
+  .pane { position:absolute; top:172px; left:var(--pane-left); width:var(--pane-width); bottom:54px; overflow:hidden; display:flex; flex-direction:column; gap:12px; }
+  .pane.wide { left:var(--gutter); width:1696px; }
+  .grp { height:44px; padding:0 32px; display:flex; align-items:flex-end; font-size:26px; line-height:34px; color:var(--text-3); flex:none; }
+  .rowx { height:96px; flex:none; padding:0 32px; border-radius:20px; background:var(--surface); display:flex; align-items:center; gap:24px; }
+  .rowx > div.t { min-width:0; flex:1; } .rowx .l { font-size:30px; font-weight:500; line-height:36px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowx .s { font-size:26px; line-height:34px; color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowx .v { font-size:26px; color:var(--text-2); white-space:nowrap; }
+  .rowx.f .l { color:var(--focus-ink); } .rowx.f .s, .rowx.f .v { color:var(--focus-ink-2); }
+  .rowx.dis .l { color:var(--text-3); }
+  .rowx.move { background:var(--focus); color:var(--focus-ink); box-shadow:var(--lift); margin-left:24px; } .rowx.move .s,.rowx.move .v { color:var(--focus-ink-2); }
+  .sw { width:72px; height:40px; border-radius:99px; border:3px solid var(--text-3); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:5px; left:5px; width:24px; height:24px; border-radius:99px; background:var(--text-3); }
+  .sw.on { background:var(--text); border-color:var(--text); } .sw.on::after { left:auto; right:5px; background:var(--ground); }
+  .f .sw { border-color:var(--focus-ink-2); } .f .sw::after { background:var(--focus-ink-2); }
+  .f .sw.on { background:var(--focus-ink); border-color:var(--focus-ink); } .f .sw.on::after { background:var(--focus); }
+  .note { padding:0 32px; font-size:26px; line-height:1.3; color:var(--text-2); max-width:1180px; flex:none; }
+  .side { position:absolute; top:172px; left:var(--gutter); width:380px; }
+  .side .step { font-size:26px; color:var(--text-3); } .side h2 { margin-top:12px; font-size:36px; font-weight:600; line-height:1.2; }
+  .side p { margin-top:16px; font-size:26px; line-height:1.35; color:var(--text-2); }
+  .side .btns { margin-top:36px; display:flex; flex-direction:column; gap:12px; }
+  .btn { height:56px; padding:0 28px; border-radius:999px; display:inline-flex; align-items:center; gap:12px; font-size:26px; font-weight:500; background:var(--surface-2); color:var(--text); white-space:nowrap; }
+  .btn .ic { width:24px; height:24px; } .btn.ghost { color:var(--text-2); }
+  .side .btn { width:100%; }
+  .hint { font-size:26px; line-height:1.3; color:var(--text-2); }
+  /* dialog */
+  .scrim { position:absolute; inset:0; background:var(--scrim); }
+  .dialog { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:880px; padding:48px; border-radius:22px; background:var(--surface); box-shadow:var(--lift); }
+  .dialog h2 { font-size:34px; font-weight:600; line-height:1.15; } .dialog p { margin-top:16px; font-size:26px; line-height:1.35; color:var(--text-2); }
+  .dialog .btns { margin-top:36px; display:flex; flex-direction:column; gap:12px; }
+  /* host screen */
+  .slot { position:absolute; top:172px; left:var(--gutter); right:var(--gutter); height:96px; display:flex; align-items:center; gap:16px; }
+  .slot.sess { padding:0 32px; border-radius:20px; background:var(--surface); } .slot .now { flex:1; font-size:30px; font-weight:500; display:flex; align-items:center; gap:16px; }
+  .grid { position:absolute; top:292px; left:var(--gutter); display:grid; grid-template-columns:repeat(6,240px); column-gap:48px; row-gap:40px; }
+  .art { position:relative; width:240px; height:320px; border-radius:14px; overflow:hidden; padding:20px; display:flex; align-items:flex-start; background:linear-gradient(160deg,var(--tile-gradient-top),var(--surface) 70%); font-size:30px; font-weight:600; line-height:1.15; color:var(--tile-mark); }
+  .art.b { background:linear-gradient(200deg,var(--line),var(--surface-dim) 75%); } .art .chip { left:14px; bottom:14px; }
+  .cname { margin-top:14px; width:240px; font-size:26px; line-height:34px; color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cover.foc .cname { transform:translateY(12px); color:var(--text); font-weight:500; }
+  .center { position:absolute; top:360px; left:var(--gutter); width:1100px; } .center h2 { font-size:36px; font-weight:600; } .center p { margin-top:16px; font-size:26px; line-height:1.35; color:var(--text-2); }
+  .center .btns { margin-top:36px; display:flex; gap:16px; }
+  /* osk */
+  .osk { position:absolute; left:var(--gutter); right:var(--gutter); bottom:54px; background:var(--surface); border-radius:22px; padding:36px; display:flex; flex-direction:column; gap:12px; box-shadow:0 -12px 40px rgba(0,0,0,.45); }
+  .kr { display:flex; justify-content:center; gap:12px; } .key { width:128px; height:56px; border-radius:999px; background:var(--surface-2); display:flex; align-items:center; justify-content:center; gap:12px; font-size:30px; font-weight:500; }
+  .key.w { width:200px; font-size:26px; } .key.sp { width:904px; font-size:26px; color:var(--text-2); } .key.d { width:260px; font-size:26px; }
+  .kr.addr { padding-bottom:14px; border-bottom:2px solid var(--line); }
+  .field { background:var(--ground); outline:2px solid var(--text-2); outline-offset:-2px; } .field.err .s { color:var(--text-2); } .caret { display:inline-block; width:3px; height:32px; margin-left:3px; background:var(--text); vertical-align:-5px; }
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="logo" viewBox="0 0 48 48"><rect x="2" y="8" width="44" height="32" rx="9" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M20 17.5v13l11-6.5z" fill="currentColor"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.60 12.00L21.20 12.00M16.67 16.67L18.51 18.51M12.00 18.60L12.00 21.20M7.33 16.67L5.49 18.51M5.40 12.00L2.80 12.00M7.33 7.33L5.49 5.49M12.00 5.40L12.00 2.80M16.67 7.33L18.51 5.49" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:3"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5l4.5 4.5 4.5-4.5M5.5 19.5h13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="progress" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="tiles" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="13.5" y="5" width="7" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="3.5" y="13.5" width="7.5" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="13.5" y="13.5" width="7" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="computer" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="remote" viewBox="0 0 24 24"><rect x="7.5" y="2.8" width="9" height="18.4" rx="3.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="8.4" r="1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.6 14h.01M13.4 14h.01M10.6 17h.01M13.4 17h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="7" r="1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="12" r="1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="17" r="1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 11v5.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="7.8" r="1.3" fill="currentColor"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.6 4.6L19.5 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="power" viewBox="0 0 24 24"><path d="M12 3.6v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 6.6a7.6 7.6 0 1 0 10 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="volume_off" viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.6V5.4L7.2 9.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.6v5.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="16.3" r="1.4" fill="currentColor"/></symbol>
+<symbol id="link_off" viewBox="0 0 24 24"><path d="M9 15H7.5a3 3 0 0 1 0-6H9M15 9h1.5a3 3 0 0 1 0 6H15M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="gamepad" viewBox="0 0 24 24"><path d="M7.5 7h9a5 5 0 0 1 4.9 6l-.6 3a2.3 2.3 0 0 1-4 1l-1.6-2H8.8l-1.6 2a2.3 2.3 0 0 1-4-1l-.6-3a5 5 0 0 1 4.9-6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 9.8v3M7 11.3h3M15.5 11.3h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12h16.8M12 3.4c3 3 3 14.200 0 17.200M12 3.4c-3 3-3 14.200 0 17.200" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="window" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 9h18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M8 19V5M4.500 8.500L8 5l3.500 3.500M16 5v14M12.500 15.500L16 19l3.500-3.500" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="keyboard" viewBox="0 0 24 24"><rect x="2.6" y="6" width="18.800" height="12" rx="2.200" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.500 10h.01M10 10h.01M13.500 10h.01M17 10h.01M8 14.200h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="backspace" viewBox="0 0 24 24"><path d="M8.500 5.500H20a1.500 1.500 0 0 1 1.500 1.500v10a1.500 1.500 0 0 1-1.500 1.500H8.500L2.500 12z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.500 9.500l5 5M16.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M9 4h6l-.8 6 2.800 3H7l2.800-3zM12 13v7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M20 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<div class="doc"><b>Wpisywanie tekstu: nowa strona WWW</b><span>1920×1080</span><button type="button" onclick="flip()">PL / EN (L)</button></div>
+<p class="cap"><b>1.</b> „Strona WWW” otwiera od razu pole adresu z klawiaturą. Jedyny fokus stoi na klawiszu; pole ma kursor i obrys text-2.</p>
+<section class="screen"><header class="bar"><span class="title"><span class="pl">Nowa strona WWW</span><span class="en">New website</span></span><div class="right"><span class="clock">21:47</span></div></header><div class="pane wide"><div class="rowx field"><div class="t"><div class="l">przyklad<span class="caret"></span></div><div class="s"><span class="pl">Adres strony</span><span class="en">Website address</span></div></div></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Nazwa</span><span class="en">Name</span></div></div><span class="v">—</span></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Zakładka</span><span class="en">Tab</span></div></div><span class="v">Video</span><svg class="ic " aria-hidden="true"><use href="#chevron"/></svg></div></div><div class="osk"><div class="kr addr"><span class="pl" style="display:contents"><span class="key ">.</span><span class="key ">/</span><span class="key ">-</span><span class="key ">:</span><span class="key ">?</span><span class="key ">=</span><span class="key ">&amp;</span><span class="key f">.pl</span><span class="key ">.com</span></span><span class="en" style="display:contents"><span class="key ">.</span><span class="key ">/</span><span class="key ">-</span><span class="key ">:</span><span class="key ">?</span><span class="key ">=</span><span class="key ">&amp;</span><span class="key ">.com</span><span class="key ">.net</span></span></div>
+<div class="kr"><span class="key ">q</span><span class="key ">w</span><span class="key ">e</span><span class="key ">r</span><span class="key ">t</span><span class="key ">y</span><span class="key ">u</span><span class="key ">i</span><span class="key ">o</span><span class="key ">p</span></div><div class="kr"><span class="key ">a</span><span class="key ">s</span><span class="key ">d</span><span class="key ">f</span><span class="key ">g</span><span class="key ">h</span><span class="key ">j</span><span class="key ">k</span><span class="key ">l</span></div><div class="kr"><span class="key ">z</span><span class="key ">x</span><span class="key ">c</span><span class="key ">v</span><span class="key ">b</span><span class="key ">n</span><span class="key ">m</span><span class="key w"><svg class="ic " aria-hidden="true"><use href="#backspace"/></svg><span class="pl">Usuń</span><span class="en">Delete</span></span></div><div class="kr"><span class="key w">123</span><span class="key sp"><span class="pl">Spacja</span><span class="en">Space</span></span><span class="key d"><svg class="ic " aria-hidden="true"><use href="#check"/></svg><span class="pl">Gotowe</span><span class="en">Done</span></span></div></div></section>
+<p class="cap"><b>2.</b> Gotowe przyjmuje adres i podpowiada nazwę. Fokus staje na „Dodaj kafelek”.</p>
+<section class="screen"><header class="bar"><span class="title"><span class="pl">Nowa strona WWW</span><span class="en">New website</span></span><div class="right"><span class="clock">21:47</span></div></header><div class="pane wide"><div class="rowx "><div class="t"><div class="l"><span class="pl">Adres strony</span><span class="en">Website address</span></div></div><span class="v">https://przyklad.pl</span><svg class="ic " aria-hidden="true"><use href="#chevron"/></svg></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Nazwa</span><span class="en">Name</span></div></div><span class="v">przyklad.pl</span><svg class="ic " aria-hidden="true"><use href="#chevron"/></svg></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Zakładka</span><span class="en">Tab</span></div></div><span class="v">Video</span><svg class="ic " aria-hidden="true"><use href="#chevron"/></svg></div><p class="note"><span class="pl">Stronę obsługujesz kursorem: pilotem z kursorem albo myszą. Strzałki mogą ją tylko przewijać, a pad jej nie steruje. Home i Wstecz działają zawsze.</span><span class="en">You control the website with a cursor: an air remote or a mouse. Arrow keys can only scroll it, and a gamepad does not control it. Home and Back always work.</span></p><div style="padding-top:12px"><span class="btn f"><svg class="ic " aria-hidden="true"><use href="#add"/></svg><span class="pl">Dodaj kafelek</span><span class="en">Add the tile</span></span></div></div></section>
+<p class="cap"><b>3.</b> Błąd adresu: tekst zostaje w polu, błąd stoi w miejscu etykiety, klawiatura zostaje otwarta.</p>
+<section class="screen"><header class="bar"><span class="title"><span class="pl">Nowa strona WWW</span><span class="en">New website</span></span><div class="right"><span class="clock">21:47</span></div></header><div class="pane wide"><div class="rowx field err"><svg class="ic " aria-hidden="true"><use href="#error"/></svg><div class="t"><div class="l">przyklad pl<span class="caret"></span></div><div class="s"><span class="pl">To nie wygląda na adres. Przykład: przyklad.pl</span><span class="en">This does not look like an address. Example: example.com</span></div></div></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Nazwa</span><span class="en">Name</span></div></div><span class="v">—</span></div><div class="rowx "><div class="t"><div class="l"><span class="pl">Zakładka</span><span class="en">Tab</span></div></div><span class="v">Video</span><svg class="ic " aria-hidden="true"><use href="#chevron"/></svg></div></div><div class="osk"><div class="kr addr"><span class="pl" style="display:contents"><span class="key f">.</span><span class="key ">/</span><span class="key ">-</span><span class="key ">:</span><span class="key ">?</span><span class="key ">=</span><span class="key ">&amp;</span><span class="key ">.pl</span><span class="key ">.com</span></span><span class="en" style="display:contents"><span class="key f">.</span><span class="key ">/</span><span class="key ">-</span><span class="key ">:</span><span class="key ">?</span><span class="key ">=</span><span class="key ">&amp;</span><span class="key ">.com</span><span class="key ">.net</span></span></div>
+<div class="kr"><span class="key ">q</span><span class="key ">w</span><span class="key ">e</span><span class="key ">r</span><span class="key ">t</span><span class="key ">y</span><span class="key ">u</span><span class="key ">i</span><span class="key ">o</span><span class="key ">p</span></div><div class="kr"><span class="key ">a</span><span class="key ">s</span><span class="key ">d</span><span class="key ">f</span><span class="key ">g</span><span class="key ">h</span><span class="key ">j</span><span class="key ">k</span><span class="key ">l</span></div><div class="kr"><span class="key ">z</span><span class="key ">x</span><span class="key ">c</span><span class="key ">v</span><span class="key ">b</span><span class="key ">n</span><span class="key ">m</span><span class="key w"><svg class="ic " aria-hidden="true"><use href="#backspace"/></svg><span class="pl">Usuń</span><span class="en">Delete</span></span></div><div class="kr"><span class="key w">123</span><span class="key sp"><span class="pl">Spacja</span><span class="en">Space</span></span><span class="key d"><svg class="ic " aria-hidden="true"><use href="#check"/></svg><span class="pl">Gotowe</span><span class="en">Done</span></span></div></div></section>
+<script>
+  function flip() { var h = document.documentElement; h.lang = h.lang === 'pl' ? 'en' : 'pl'; }
+  addEventListener('keydown', function (e) { if (e.key.toLowerCase() === 'l') flip(); });
+  if (location.hash === '#en') flip();
+</script>
+</body>
+</html>
