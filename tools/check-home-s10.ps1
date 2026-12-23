@@ -67,7 +67,8 @@
 .PARAMETER SeamProcessName
     For -SelfTest only: the one seam of this check (DW-444, tools/adr-live-checks-have-no-io-seam.md), for its cases `entry:`. It is the process name that -Restore looks
     for when it refuses to run beside a running application (default `MediaStation`). A run that passes this parameter never starts the application: a target that would
-    start it stops with `run aborted: the seam -SeamProcessName starts no application`. A live run and a person do not pass it.
+    start it stops with `run aborted: the seam -SeamProcessName starts no application`, and without -Restore the check stops with that text before its first action.
+    A live run and a person do not pass it.
 
 .NOTES
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
@@ -148,6 +149,8 @@ $stepEnded = $stepRecord.Done
 $script:TargetsBound = $PSBoundParameters.ContainsKey('Targets')
 # The only seam of this check (DW-444, .PARAMETER SeamProcessName): a run that passes it starts no application.
 $script:SeamBound = $PSBoundParameters.ContainsKey('SeamProcessName')
+# The S10 pass does not read the seam and has no guard of its own, so it does not run with it.
+if ($script:SeamBound -and -not $Restore -and -not $SelfTest) { throw 'the seam -SeamProcessName starts no application' }
 
 if ([string]::IsNullOrWhiteSpace($Fixture)) {
     $Fixture = Join-Path $PSScriptRoot 'fixtures\check-home-s10.fixture.jsonl'
@@ -1248,8 +1251,8 @@ function Invoke-SelfTest {
     $stopSorted = [string[]]$stopParts.ToArray(); [Array]::Sort($stopSorted, [System.StringComparer]::Ordinal)
     & $expect 'wiring: the facts of each Write-HomeSteps' ('write={0} | stop={1}' -f ($homeSorted -join ','), ($stopSorted -join ';')) ("write=Invoke-RestoreRun=True,Stop-CouldNotRun=True,script=True | stop='lock'@`$lockReason;'needs-person'@`$null -ne `$injectPlan.Refusal;'no-build'@-not (Test-Path -LiteralPath `$MediaStation)")
 
-    # The seam of the refusal (DW-444): its default, its place in Invoke-RestoreRun, no other use of it, and the guard that stops a run with the seam before it
-    # touches the processes, the config or the application.
+    # The seam of the refusal (DW-444): its default, its place in Invoke-RestoreRun, no other use of it, the guard of a restore target (before it stops processes, writes
+    # the test apps.json or starts the application) and the guard of the S10 pass.
     $seamDefault = @($selfAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'SeamProcessName' } | ForEach-Object { $_.DefaultValue.Extent.Text }) -join ','
     $functionOf = { param([string]$FunctionName) return @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $FunctionName }, $true))[0] }
     $runTry = @((& $functionOf 'Invoke-RestoreRun').Body.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })
@@ -1271,7 +1274,8 @@ function Invoke-SelfTest {
         }
     }
     $boundOk = @($selfAst.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq '$script:SeamBound = $PSBoundParameters.ContainsKey(''SeamProcessName'')' }).Count -eq 1
-    & $expect 'wiring: the seam of the running-application refusal' ('default={0} refusal={1} uses={2} guard={3} bound={4}' -f $seamDefault, $refusalOk, ($seamUses -join ','), $guardOk, $boundOk) "default='MediaStation' refusal=True uses=Invoke-RestoreRun:CommandAst,script:ParameterAst guard=True bound=True"
+    $s10GuardOk = @($selfAst.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq 'if ($script:SeamBound -and -not $Restore -and -not $SelfTest) { throw ''the seam -SeamProcessName starts no application'' }' }).Count -eq 1
+    & $expect 'wiring: the seam of the running-application refusal' ('default={0} refusal={1} uses={2} guard={3} bound={4} s10={5}' -f $seamDefault, $refusalOk, ($seamUses -join ','), $guardOk, $boundOk, $s10GuardOk) "default='MediaStation' refusal=True uses=Invoke-RestoreRun:CommandAst,script:ParameterAst guard=True bound=True s10=True"
 
     # --- entry: a real run of this check, without MediaStation.exe or with stand-ins ---
     $readConfig = {
