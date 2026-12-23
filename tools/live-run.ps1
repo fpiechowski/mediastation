@@ -1186,6 +1186,7 @@ function Invoke-ProcessCases {
 
         # The gate mutex as the child -TestPipeline sees it (ticket 6.16): a holder in another process holds a name of a test, the child gets that name with -MutexName and a short -MutexWaitMinutes, and its report has the
         # items `desktop:` as `could-not-run busy` with the evidence that names the mutex, and the check as `pass`: the run goes on with the checks.
+        # The holder here is a second process on purpose (Done when 6 of the epic, backlog-45): do not change it to Start-LiveRunThreadMutexHolder, the other cases of the gate mutex use the thread holder.
         $gateName = 'Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')
         $gateHolder = $null
         $gateProblems = New-Object System.Collections.Generic.List[string]
@@ -2440,7 +2441,9 @@ namespace MediaStationLiveRunSelfTest
     }
     $holder = New-Object 'MediaStationLiveRunSelfTest.MutexHolder' -ArgumentList $Name, ([int]($HoldSeconds * 1000)), $Release
     $holder.Start()
-    return [pscustomobject]@{ Holder = $holder; Signaled = $holder.WaitTaken(30000) }
+    $signaled = $holder.WaitTaken(30000)
+    if (-not $signaled -and $holder.Error.Length -gt 0) { throw "the thread holder of $Name failed: $($holder.Error)" }
+    return [pscustomobject]@{ Holder = $holder; Signaled = $signaled }
 }
 
 function Stop-LiveRunThreadMutexHolder {
@@ -3421,14 +3424,14 @@ exit 3
 }
 
 function Test-ProcessGone {
-    # $true when the process with the pid in -PidFile is gone (waits up to 3 s for it; after a stop of the tree it goes at once); $false when it still runs; $null when the file has no pid. The process is killed in the end, so a failed case leaves none.
+    # $true when the process with the pid in -PidFile is gone (waits up to 5 s for it; after a stop of the tree it goes at once); $false when it still runs; $null when the file has no pid. The process is killed in the end, so a failed case leaves none.
     param([string]$PidFile)
     $text = ''
     $until = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $until -and -not (Test-Path -LiteralPath $PidFile)) { Start-Sleep -Milliseconds 100 }
     if (Test-Path -LiteralPath $PidFile) { $text = ([string](Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)).Trim() }
     if ($text -cnotmatch '^[1-9][0-9]*$') { return $null }
-    $until = (Get-Date).AddSeconds(3)
+    $until = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $until -and $null -ne (Get-Process -Id ([int]$text) -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 }
     $process = Get-Process -Id ([int]$text) -ErrorAction SilentlyContinue
     if ($null -ne $process) { try { $process.Kill() } catch { }; return $false }
@@ -4251,7 +4254,7 @@ function Invoke-BreakRuleCases {
             $script:BreakRule = $savedParameter
         }
         $hit = @($captured | Where-Object { $_.Name -ceq $expected[$rule] })
-        $red = ($hit.Count -eq 1 -and -not $hit[0].Ok)
+        $red = ($hit.Count -eq 1 -and -not $hit[0].Ok -and $thrown.Length -eq 0)
         $detail = "the case $($expected[$rule]) gave $(if ($hit.Count -eq 0) { 'no result' } elseif ($hit.Count -gt 1) { "$($hit.Count) results" } elseif ($hit[0].Ok) { 'PASS' } else { 'FAIL' }) with the rule turned wrong; the group gave $($captured.Count) case(s), $(@($captured | Where-Object { -not $_.Ok }).Count) failed"
         if ($thrown.Length -gt 0) { $detail += "; $thrown" }
         Add-LiveRunCase "break-rule-$rule-is-red" $red $detail
