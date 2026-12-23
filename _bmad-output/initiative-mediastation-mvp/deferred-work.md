@@ -6073,7 +6073,7 @@ reason: porządek bez zmiany zachowania; każda nowa pozycja skryptu biegu dodaj
 owner: backlog
 status: open
 
-### DW-NEW-7.11-1: alarm nocy z toastem, który się nie pokazał, nie jest ponawiany
+### DW-571: alarm nocy z toastem, który się nie pokazał, nie jest ponawiany
 origin: Dev 7.11, przegląd (Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-summary.mjs` (`writeSummary`: `last-alert.txt` jest zapisany przed wywołaniem sinka)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-noc-sondy-konczy-sie-podsumowaniem-summary-po-biegu-trigger-plan.md` (`## Review Triage Log`)

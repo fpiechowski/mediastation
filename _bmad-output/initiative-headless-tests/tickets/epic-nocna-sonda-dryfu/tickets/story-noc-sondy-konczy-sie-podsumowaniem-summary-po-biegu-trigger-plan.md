@@ -19,7 +19,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-7.11-1: alarm nocy z toastem, który się nie pokazał (`failed` albo `no-desktop`), nie jest ponawiany, bo `writeSummary` zapisuje `last-alert.txt` przed sinkiem.
+      DW-571: alarm nocy z toastem, który się nie pokazał (`failed` albo `no-desktop`), nie jest ponawiany, bo `writeSummary` zapisuje `last-alert.txt` przed sinkiem.
     evidence: |-
       `tools/drift-probe-summary.mjs` `writeSummary` zapisuje tekst alarmu, potem woła sink; następne wywołanie widzi ten sam tekst (`alert: same`, `toast: none`). To decyzja planu 7.6 (test `R6-A4`), ale po 7.11 wywołanie biegnie po każdym biegu, więc skutek jest widoczny: ślad zostaje tylko w linii `SUMMARY ...` i w `summary.json`.
     location: >-
@@ -110,7 +110,7 @@ Stage dev (`bmad-build-auto 7.11 full`), 2026-12-23, ran on ALDER (`B760 Pro RS/
 - Pułapki PowerShell 5.1, które kosztowały dwa biegi self-testu: `@($pustaListaGeneryczna)` rzuca `Argument types do not match` (użyto `ArrayList`); `ConvertFrom-Json` oddaje tablicę jako jeden obiekt (użyto `foreach` po `-InputObject`).
 - Pierwszy czerwony przypadek `l5-dotnet-real-command-runs-under-mtp` miał przyczynę poza kodem: w worktree nie było zbudowanych projektów testowych. `dotnet build MediaStation.slnx` (exit 0), potem zielony. Wpis DW nie był potrzebny (stan worktree, nie błąd narzędzia).
 - Znane ograniczenie: dwa przypadki z prawdziwym narzędziem liczą okno nocy z zegara (`teraz-2h .. teraz-1h`); zmiana czasu w tych dwóch godzinach (dwa razy w roku) może dać inny wynik.
-- Nowe odroczenie: `DW-NEW-7.11-1` (medium): alarm z toastem `failed` albo `no-desktop` nie jest ponawiany, bo `writeSummary` zapisuje `last-alert.txt` przed sinkiem.
+- Nowe odroczenie: `DW-571` (medium): alarm z toastem `failed` albo `no-desktop` nie jest ponawiany, bo `writeSummary` zapisuje `last-alert.txt` przed sinkiem.
 
 ## Plan Change Log
 
@@ -123,7 +123,7 @@ Stage dev (`bmad-build-auto 7.11 full`), 2026-12-23, ran on ALDER (`B760 Pro RS/
   - `[low]` `[reject]` BH: zmienna `MS_DRIFT_PROBE_TOAST_FILE` nie jest kontrolowana (własny plik osoby; prawdziwy bieg dziedziczy zmienną) — to szew testu, a osoba, która go ustawia, robi to świadomie; linia `SUMMARY ... toast=file` pokazuje skutek, a czyszczenie zmiennej w prawdziwym runnerze zepsułoby przypadek `probe-summary-real-tool-writes-missed-and-alert`; poprawka dodałaby gałąź bez realnego użytkownika.
   - `[low]` `[patch]` BH: `Get-LiveRunSummaryOut` rzuca dla `-ReportRoot` bez katalogu nadrzędnego (dysk) i biegnie przy każdym triggerze — prawdziwe (`Join-Path` z pustym `Path`); poprawka: domyślny `--out` liczy się tylko przy `probe`, w chronionym bloku, a dla dysku daje katalog w nim (CLI go odrzuci, błąd stoi w linii `SUMMARY`).
   - `[low]` `[patch]` BH: awaryjna linia `SUMMARY error` w `catch` bloku nie przechodzi przez `Protect-LiveRunProbeText` (DW-547) — prawdziwe; poprawka: linia z `New-LiveRunProbeSummaryError`.
-  - `[medium]` `[defer]` BH: toast `failed` albo `no-desktop` nie jest ponawiany, bo `last-alert.txt` jest zapisany przed sinkiem — prawdziwe, ale to decyzja planu 7.6 (test `R6-A4`), nie ta zmiana; wpis DW-NEW-7.11-1.
+  - `[medium]` `[defer]` BH: toast `failed` albo `no-desktop` nie jest ponawiany, bo `last-alert.txt` jest zapisany przed sinkiem — prawdziwe, ale to decyzja planu 7.6 (test `R6-A4`), nie ta zmiana; wpis DW-571.
   - `[low]` `[reject]` BH: lista `unreadable` z `summary` nie trafia do linii `SUMMARY` — lista stoi w `summary.json`, a linia jest śladem w logu; poprawka dodałaby pole do zdarzenia i linii bez użytkownika, który by to zauważył.
   - `[low]` `[patch]` BH: asercja `findNetworkCalls` w pierwszym teście `R6-A5` sprawdza plik wyniku, nie kod sinka — prawdziwe (nie może zawieść); poprawka: sprawdza tekst funkcji `fileSink` i `sinkFromEnv`.
   - `[low]` `[reject]` BH: dwa przypadki zależą od zegara (okno `teraz-2h .. teraz-1h`) — znane ograniczenie, opisane w komentarzu przypadku i w planie; zawodzi tylko przy zmianie czasu w ostatnich dwóch godzinach (dwa razy w roku), a wstrzyknięty zegar wymagałby parametru `now` w CLI.
