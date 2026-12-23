@@ -60,6 +60,7 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - **INV-6 — Aktualizacje po zmianie repo:** IF wydania przechodzą do nowego publicznego repo, THEN zainstalowane aplikacje shall nadal dostawać aktualizacje.
 - **INV-7 — Wartości techniczne:** MediaStation shall nadal czytać wartości techniczne edytowane ręcznie w plikach.
 - **INV-8 — Reszta kontraktu MVP:** Każde dziecko tej inicjatywy shall spełniać linie Constraints specu MVP, których ta inicjatywa nie zmienia.
+- **INV-9 — Kolejność rozdzielenia repo:** IF Winston nie opisał przejścia albo wydanie z nowego źródła nie działa na zainstalowanych aplikacjach, THEN obecne repo shall zostać publiczne.
 
 ## Done when
 
@@ -80,6 +81,7 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Non-goal: Open source, podpis kodu, Microsoft Store i winget.
 - Non-goal: Vibepollo.
 - Non-goal: Samo publiczne wydanie; to osobna decyzja autora.
+- Non-goal: Zmiana widoczności obecnego repo i utworzenie repo z wydaniami przez sesję agenta; robi to sam użytkownik (INV-9 mówi kiedy).
 - Touch point: Klient Moonlight na PC i hosty w sieci domowej — lista hostów i aplikacji, stream, wznowienie, zakończenie; owner: CAP-2.
 - Touch point: GitHub (prywatne repo z kodem, publiczne repo z wydaniami i zgłoszeniami, Actions) — budowa, wydania, aktualizacja; owner: CAP-7.
 - Touch point: Microsoft Edge — przeglądarka serwisów i kafelków WWW; instalator sprawdza, czy jest; owner: CAP-3.
@@ -106,9 +108,8 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Do rozstrzygnięcia w setupie: ta inicjatywa zmienia spec MVP (`spec-mediastation`, od 2026-12-21 złożony w `initiative-mediastation-mvp/initiative-mediastation-mvp.md`). Dotyczy to linii „Non-goal” w jego Boundaries („Kafelki Moonlight per host i per gra”, „Wydanie open source (licencja, społeczność, wsparcie)”) i linii Constraints „Konfiguracja to ręcznie edytowany JSON, bez UI ustawień”. Instalacja przez inne osoby otwiera też podpis kodu, licencję, wsparcie i dokumentację dla użytkownika oraz zmianę AD-17 (katalog instalacji, data root, aktualizacje z rollbackiem). Rozstrzygnięcia: decyzje D1–D11 niżej (2026-12-23) i [scope](scope-shell-moonlight-settings.md), sekcja „Zmiany specu MVP”.
 - Decision (2026-12-23, decyzja użytkownika): setup zaczyna się teraz, przed akceptacją initiative-headless-tests. Ścieżka setupu: brief z Mary (coached). Idea: tytuł inicjatywy i pomysły zapisane wyżej. Użytkownik wybrał tę opcję pytaniem Program Leada („Teraz, brief z Mary”).
 - Decision (2026-12-23, (user), D1): odbiorcy to obce osoby z GitHuba. Aplikacja idzie do publicznego wydania.
-- Decision (2026-12-23, (user), D2): aplikacja jest darmowa, a kod zamknięty. Zarabianie w przyszłości nie jest wykluczone.
-- Decision (2026-12-23, (user), D3): kod przechodzi do prywatnego repo. Osobne publiczne repo ma tylko wydania.
-- Decision (2026-12-23, (user), D4): na start bez podpisu kodu, żeby uniknąć kosztów. Ryzyko przyjęte.
+- Decision (2026-12-23, (user), D2–D4): kod przechodzi do prywatnego repo; osobne publiczne repo ma tylko wydania; aplikacja jest darmowa, kod zamknięty; bez podpisu kodu na start (unikanie kosztów, ryzyko przyjęte). Zarabianie w przyszłości nie jest wykluczone.
+- Decision (2026-12-23, Program Lead) (auto): rozdzielenie repo zostaje w tej inicjatywie. Obecne repo zostaje publiczne, dopóki Winston nie opisze przejścia i wydanie z nowego źródła nie działa na zainstalowanych aplikacjach. Zmianę widoczności repo i utworzenie repo z wydaniami robi sam użytkownik; żadna sesja tego nie robi.
 - Decision (2026-12-23, (user), D5): UI, instalator i dokumentacja są po polsku i po angielsku, według języka Windows.
 - Decision (2026-12-23, (user), D6): ustawienia w UI to kafelki (włączenie, wyłączenie, kolejność), własna aplikacja Windows, dowolna strona WWW, nauka pilota, język, imię w powitaniu, położenie Moonlight, start z Windows i kanał aktualizacji. Wejście to przycisk w prawym górnym rogu ekranu głównego. Zmiana działa od razu; krótki automatyczny restart ekranu MediaStation jest dozwolony.
 - Decision (2026-12-23, (user), D7): dowolną stronę WWW obsługuje kursor pilota albo mysz i klawiatura ekranowa. Strzałki po stronie są poza zakresem.
@@ -134,7 +135,6 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Open question: Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
 - Open question: Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
 - Open question: Jak odczytać listę hostów z Moonlight? Trzeba to sprawdzić na prawdziwym kliencie. Właściciel: Winston (architektura), potem pierwszy bilet Moonlight. Termin: przed cięciem epiki Moonlight.
-- Open question: Kiedy rozdzielić repo? Dotyczy też innych inicjatyw. Właściciel: Program Lead. Termin: nie ustalony.
 - Open question: Czy odinstalowanie zostawia, czy usuwa dane użytkownika (config, profile przeglądarek z logowaniem)? Właściciel: Sally (UX). Termin: przed cięciem epiki instalatora.
 - Open question: Które hosty obiecujemy (Sunshine, Apollo, GeForce Experience)? Właściciel: Winston (architektura), decyzję produktową potwierdza Initiative Lead. Termin: przed cięciem epiki Moonlight.
 - Open question: Czy kreator prowadzi logowanie do serwisów i co pokazuje powitanie bez imienia? Właściciel: Sally (UX). Termin: przed cięciem epiki kreatora.

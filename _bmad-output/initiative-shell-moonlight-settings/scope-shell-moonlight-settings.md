@@ -44,7 +44,8 @@ Obiecujemy działanie na Windows 11 x64, z telewizorem 1080p albo 4K, z padem, k
 - Aplikacja jest darmowa, kod zamknięty w prywatnym repo.
 - Osobne publiczne repo zawiera tylko wydania, z których korzysta aktualizacja w aplikacji, i zgłoszenia błędów. Autor nie obiecuje terminu odpowiedzi.
 - Zainstalowane aplikacje nie tracą aktualizacji przy przejściu na nowe repo. Ukrycie obecnego repo bez nowego źródła wydań zatrzymałoby je.
-- Termin rozdzielenia ustala Program Lead. Do tego dnia kod jest publiczny.
+- Rozdzielenie repo należy do tej inicjatywy (Program Lead, 2026-12-23). Kolejność: Winston opisuje przejście, potem wydanie z nowego źródła działa na zainstalowanych aplikacjach, a dopiero potem obecne repo przestaje być publiczne (INV-9).
+- Zmianę widoczności repo i utworzenie repo z wydaniami robi sam użytkownik; żadna sesja tego nie robi.
 - Pierwsze wydania nie mają podpisu kodu.
 
 ## Zmiany specu MVP
