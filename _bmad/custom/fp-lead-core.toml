@@ -23,8 +23,10 @@ verification_stage = false
 # Routing mode of every new session (the user's switch, 2026-12-23): "optimal" runs `[workflow.routes]`
 # as written; "max" runs each model one tier up (Haiku -> Sonnet, Sonnet -> Opus, Opus -> Fable), effort
 # unchanged. Read just before each launch, so a change applies to the next session with no restart.
-# "max" since 2026-12-23: the user wants to use up the spare usage limit within one day.
+# "max" since 2026-12-23 (the user's decision): Anthropic doubles the usage limits until 2027-01-03 16:00 PT.
+# After `routing_mode_until` every launch uses "optimal" again, with no edit here.
 routing_mode = "max"
+routing_mode_until = "2027-01-04T01:00:00+01:00"
 
 # The live run (AD-21): `tools/live-run.ps1` runs the live checks and the `Category=Desktop` tests,
 # and it refuses (prints `REFUSED live-run-off: <detail>` and `LIVE-RUN could-not-run none`, exit 2) while this is false. Only the user sets it (AGENTS.md,
