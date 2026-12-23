@@ -4123,9 +4123,9 @@ function New-ProbeCaptureAnswer {
 
 function Invoke-ProbeRun {
     # Test only: Invoke-FakePipeline with -Trigger probe and the fake seam of the tools. Returns Run (the result of Invoke-FakePipeline) and Calls (the calls of the seam, `<tool> <arguments>`).
-    param([string]$Temp, [string]$Name, [hashtable]$Answers, [hashtable]$Spec = @{}, [switch]$AllowLocked, [object[]]$Items = @(), [string]$Trigger = 'probe', [string]$Scope = '', [scriptblock]$Runner = $null)
+    param([string]$Temp, [string]$Name, [hashtable]$Answers, [hashtable]$Spec = @{}, [switch]$AllowLocked, [object[]]$Items = @(), [string]$Trigger = 'probe', [string]$Scope = '', [scriptblock]$Runner = $null, [scriptblock]$Clock = $null)
     $seam = $(if ($null -ne $Runner) { $Runner } else { New-FakeProbeRunner -Answers $Answers })
-    $run = Invoke-FakePipeline -Temp $Temp -Name $Name -Items $Items -Spec $Spec -Trigger $Trigger -Scope $Scope -ProbeRunner $seam -AllowLocked:$AllowLocked
+    $run = Invoke-FakePipeline -Temp $Temp -Name $Name -Items $Items -Spec $Spec -Trigger $Trigger -Scope $Scope -ProbeRunner $seam -AllowLocked:$AllowLocked -Clock $Clock
     return [pscustomobject]@{ Run = $run; Calls = @($script:FakeProbeCalls | ForEach-Object { [string]$_ }) }
 }
 
@@ -4219,6 +4219,10 @@ function Invoke-ProbeCases {
         $protected = Protect-LiveRunProbeText -Text "boom at $local\x and $profile\y" -LocalAppData $local -UserProfile $profile
         if ($protected -cne 'boom at %LOCALAPPDATA%\x and %USERPROFILE%\y') { $p.Add("a text keeps the account name [$protected]") }
         if ((Protect-LiveRunProbeText -Text 'C:\Users\other\y and nothing' -LocalAppData $local -UserProfile $profile) -cne 'C:\Users\other\y and nothing') { $p.Add('another account was changed') }
+        # Independent review of 7.7: the form with `/` (a Node path, a URL file:///) and the profile itself have no account name either.
+        $slashed = Protect-LiveRunProbeText -Text 'at file:///C:/Users/someone/AppData/Local/x.mjs:1 and C:/Users/someone/y' -LocalAppData $local -UserProfile $profile
+        if ($slashed -cne 'at file:///%LOCALAPPDATA%/x.mjs:1 and %USERPROFILE%/y') { $p.Add("a text with / keeps the account name [$slashed]") }
+        if ((Format-LiveRunProbePath -Path $profile -LocalAppData $local -UserProfile $profile) -cne '%USERPROFILE%') { $p.Add('the profile folder itself keeps the account name') }
         $line = New-LiveRunProbeOutcome -Result 'pass' -Word 'pass' -Text "one`r`ntwo   three"
         if ($line.Evidence -cne 'pass: one two three') { $p.Add("white space [$($line.Evidence)]") }
         # The evidence of a stopped item is cut and has one line, as the evidence of a tool (review of 7.7).
@@ -4232,7 +4236,7 @@ function Invoke-ProbeCases {
         if (-not (Read-LiveRunProbeConfig -Text '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": true }').AllowLocked) { $p.Add('a JSON true is not read') }
         if (-not (Read-LiveRunProbeConfig -Text ([string][char]0xFEFF + '{"allowLocked":true}')).AllowLocked) { $p.Add('a JSON true after a BOM is not read') }
         # Negative: no key, false, a string, a number, null, a list, a broken file, no file, a key of another case: all false.
-        foreach ($text in @('{ "nights": 7 }', '{ "allowLocked": false }', '{ "allowLocked": "true" }', '{ "allowLocked": 1 }', '{ "allowLocked": null }', '{ "allowLocked": [true] }', '[true]', '{ "allowLocked": true', '', $null)) {
+        foreach ($text in @('{ "nights": 7 }', '{ "allowLocked": false }', '{ "allowLocked": "true" }', '{ "allowLocked": 1 }', '{ "allowLocked": null }', '{ "allowLocked": [true] }', '{ "AllowLocked": true }', '{ "ALLOWLOCKED": true }', '[true]', '{ "allowLocked": true', '', $null)) {
             if ((Read-LiveRunProbeConfig -Text $text).AllowLocked) { $p.Add("[$text] gave true") }
         }
         # The file of the repository: a person sets it to true after the measurement (ticket 7.9), never an agent.
@@ -4281,6 +4285,9 @@ function Invoke-ProbeCases {
         # Negative: the same run with a pass answer is green (P1), and a drift with no findings still says drift.
         $none = New-FakeProbeProcess -Json ([ordered]@{ result = 'drift'; findings = @() }) -ExitCode 1
         foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-p2-none' -Answers (New-ProbeAnswers -Assess $none) -Code 1 -Verdict 'red' -Result 'fail' -Reason 'drift' -Evidence 'drift: ' -Calls 'tonight,capture,assess')) { $p.Add($problem) }
+        # Independent review of 7.7: a finding with no kind and no file adds no empty name.
+        $blank = New-FakeProbeProcess -Json ([ordered]@{ result = 'drift'; findings = @('just text', [ordered]@{ screen = $null }, [ordered]@{ kind = 'l3-red'; file = 'a.html' }) }) -ExitCode 1
+        foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-p2-blank' -Answers (New-ProbeAnswers -Assess $blank) -Code 1 -Verdict 'red' -Result 'fail' -Reason 'drift' -Evidence "drift: l3-red a.html; dump $dumpShown" -Calls 'tonight,capture,assess')) { $p.Add($problem) }
         $p.ToArray()
     }
 
@@ -4317,12 +4324,12 @@ function Invoke-ProbeCases {
     Add-IdleCase 'probe-logged-out-page-is-no-session' {
         $p = New-Object System.Collections.Generic.List[string]
         $number = 0
-        foreach ($path in @('/', '/pl/', '/pl', '/pl-en', '/EN/', '/en-GB')) {
+        foreach ($path in @('/', '/pl/', '/pl', '/pl-en', '/EN/', '/en-GB', '/login', '/pl/login', '/PL/Login/', '/es-419/', '/es-419/login')) {
             $number++
             $answers = New-ProbeAnswers -Capture (New-ProbeCaptureAnswer -Result 'error' -Reason 'left-allowed-paths' -Detail "the page left its allowed paths: $path" -ExitCode 2)
             foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name "probe-p5-ok$number" -Answers $answers -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'no-session' -Evidence 'could-not-run: ' -Calls 'tonight,capture')) { $p.Add("[$path] $problem") }
         }
-        foreach ($path in @('/watch/80100172', '/browse', '/title/80100172', '/pl/watch/1', '/plx/', '/p/', '/pl/x')) {
+        foreach ($path in @('/watch/80100172', '/browse', '/title/80100172', '/pl/watch/1', '/plx/', '/p/', '/pl/x', '/pllogin', '/login/x', '/loginhelp', '/pl/browse')) {
             $number++
             $answers = New-ProbeAnswers -Capture (New-ProbeCaptureAnswer -Result 'error' -Reason 'left-allowed-paths' -Detail "the page left its allowed paths: $path" -ExitCode 2)
             foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name "probe-p5-bad$number" -Answers $answers -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: capture left-allowed-paths: ' -Calls 'tonight,capture')) { $p.Add("[$path] $problem") }
@@ -4407,6 +4414,15 @@ function Invoke-ProbeCases {
                 foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-p9-epic' -Answers $answers -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ' -Calls 'tonight,capture,assess')) { $p.Add($problem) }
             }
         }
+        # Independent review of 7.7: the report that the pipeline itself writes for a probe run (not a text of the test) is a probe report of this night for the real tool, so the next run is `busy`.
+        $written = Invoke-ProbeRun -Temp $temp -Name 'probe-p9-written' -Answers (New-ProbeAnswers) -Clock { [datetime]::UtcNow }
+        if ($written.Run.Code -ne 0 -or $null -eq $written.Run.Report) { $p.Add("the written probe run: exit $($written.Run.Code) [$($written.Run.Err)]") }
+        else {
+            $script:ProbeP9 = @{ Config = $config; Runs = (Join-Path $temp 'reports-probe-p9-written'); Dir = $temp }
+            $answers = New-ProbeAnswers
+            $answers['tonight'] = $real
+            foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-p9-after-written' -Answers $answers -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'busy' -Evidence "could-not-run: a probe report of this night exists already (run $($written.Run.Report.runId))" -Calls 'tonight')) { $p.Add("written report: $problem") }
+        }
         $p.ToArray()
     }
 
@@ -4443,6 +4459,9 @@ function Invoke-ProbeCases {
         $r = Invoke-ProbeRun -Temp $temp -Name 'probe-p11' -Answers (New-ProbeAnswers -Assess $drift) -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0 })) }
         foreach ($problem in @(Get-ProbeItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'user-returned' -Evidence 'could-not-run: drift-probe: real input during the invocation (user-returned)')) { $p.Add($problem) }
         if ($r.Calls.Count -ne 3) { $p.Add("$($r.Calls.Count) calls, expected the 3 tools to run before the stop is decided") }
+        # Independent review of 7.7: what the tools said and the dump stay in the evidence of the stop.
+        $stopEvidence = $(if ($null -ne $r.Run.Report -and @($r.Run.Report.items).Count -eq 1) { [string]$r.Run.Report.items[0].evidence } else { '' })
+        if (-not $stopEvidence.Contains('; the tools said drift: l3-red browse.html') -or (-not $stopEvidence.EndsWith("; dump $dumpShown", [StringComparison]::Ordinal) -and $env:LOCALAPPDATA)) { $p.Add("the evidence of the stop lost the tools [$stopEvidence]") }
         # Negative: injected input (flag 0x10) is not a person; the drift stays.
         $injected = Invoke-ProbeRun -Temp $temp -Name 'probe-p11-injected' -Answers (New-ProbeAnswers -Assess $drift) -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0x10 })) }
         foreach ($problem in @(Get-ProbeItemProblems -Run $injected.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'drift' -Evidence 'drift: ')) { $p.Add("injected input: $problem") }
@@ -4479,6 +4498,51 @@ function Invoke-ProbeCases {
         $thrown = Invoke-FakePipeline -Temp $temp -Name 'probe-p12-throw' -Items $mapItems -Spec @{ lock = @{ real = $true } } -Trigger 'probe' -Scope '' -ProbeRunner $throwing -Root $tree
         foreach ($problem in @(Get-ProbeItemProblems -Run $thrown -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the probe stopped with an exception: the seam broke')) { $p.Add("a seam that throws: $problem") }
         if ($thrown.LockExists -or [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER') -cne $savedOwner) { $p.Add('a seam that throws left the lock or the variable') }
+        $p.ToArray()
+    }
+
+    # Independent review of 7.7: a call of `tonight` or of the capture that was stopped for real input or passed its limit ends the item, even when it printed a JSON answer; the next tool does not start.
+    Add-IdleCase 'probe-stopped-tool-ends-the-item' {
+        $p = New-Object System.Collections.Generic.List[string]
+        $ok = New-ProbeAnswers
+        $stoppedCapture = New-FakeProbeProcess -Lines @($ok['capture'].Lines) -ExitCode -1 -Stopped $true
+        foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-stop-capture' -Answers (New-ProbeAnswers -Capture $stoppedCapture) -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'user-returned' -Evidence 'could-not-run: the capture call was stopped for real input' -Calls 'tonight,capture')) { $p.Add($problem) }
+        $lateCapture = New-FakeProbeProcess -Lines @($ok['capture'].Lines) -ExitCode -1 -TimedOut $true
+        foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-late-capture' -Answers (New-ProbeAnswers -Capture $lateCapture) -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the capture call passed its time limit' -Calls 'tonight,capture')) { $p.Add($problem) }
+        $stoppedNight = New-FakeProbeProcess -Lines @($ok['tonight'].Lines) -ExitCode -1 -Stopped $true
+        foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-stop-tonight' -Answers (New-ProbeAnswers -Tonight $stoppedNight) -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'user-returned' -Evidence 'could-not-run: the tonight call was stopped for real input' -Calls 'tonight')) { $p.Add($problem) }
+        # Negative: the same answers from calls that were not stopped run all three tools (P1).
+        foreach ($problem in @(Test-ProbeOutcome -Temp $temp -Name 'probe-stop-none' -Answers (New-ProbeAnswers) -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ' -Calls 'tonight,capture,assess')) { $p.Add($problem) }
+        $p.ToArray()
+    }
+
+    # Independent review of 7.7: the real runner gives each tool the stop at real input of its watch, its tree as the folder, its limit and `node <tree>\tools\<tool>`. Invoke-LiveRunProcess is replaced in this
+    # scope (PowerShell finds the nearest function of the calling scopes), so no process starts.
+    Add-IdleCase 'probe-real-runner-wires-the-input-stop' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real runner cannot be tried') }
+        function Invoke-LiveRunProcess {
+            param([string]$Path, [string[]]$Arguments = @(), [string]$WorkingDirectory = '', [double]$TimeoutMinutes = 30, [scriptblock]$StopWhen = $null)
+            $script:ProbeWiring = [pscustomobject]@{ Path = $Path; Arguments = @($Arguments); WorkingDirectory = $WorkingDirectory; TimeoutMinutes = $TimeoutMinutes; StopWhen = $StopWhen }
+            return [pscustomobject]@{ Lines = @(); ExitCode = 0; TimedOut = $false; Stopped = $false; Error = '' }
+        }
+        $tree = Join-Path $temp 'wiring-tree'
+        $person = @{ Start = {}; Stop = { @() }; Peek = { param($Unused) [pscustomobject]@{ Kind = 'keyboard'; Flags = 0; Injected = $false } } }
+        $runner = New-LiveRunProbeRunner -Tree $tree -TimeoutMinutes 7 -InputWatch $person
+        [void](& $runner 'capture' @('--x', 'y'))
+        $seen = $script:ProbeWiring
+        if ($null -eq $seen) { $p.Add('the runner did not call Invoke-LiveRunProcess'); return $p.ToArray() }
+        if ($seen.WorkingDirectory -cne $tree -or $seen.TimeoutMinutes -ne 7) { $p.Add("folder [$($seen.WorkingDirectory)] limit [$($seen.TimeoutMinutes)]") }
+        if ((@($seen.Arguments) -join ' ') -cne ((Join-Path (Join-Path $tree 'tools') 'drift-probe-capture.mjs') + ' --x y')) { $p.Add("arguments [$(@($seen.Arguments) -join ' ')]") }
+        if ($null -eq $seen.StopWhen -or -not (& $seen.StopWhen)) { $p.Add('the stop at real input is not given to the tool, or it does not see the person') }
+        # Negative: injected input does not stop the tool, and a watch with no Peek gives no stop.
+        $script:ProbeWiring = $null
+        $injectedWatch = @{ Start = {}; Stop = { @() }; Peek = { param($Unused) [pscustomobject]@{ Kind = 'keyboard'; Flags = 0x10; Injected = $true } } }
+        [void](& (New-LiveRunProbeRunner -Tree $tree -TimeoutMinutes 7 -InputWatch $injectedWatch) 'assess' @())
+        if ($null -eq $script:ProbeWiring.StopWhen -or (& $script:ProbeWiring.StopWhen)) { $p.Add('injected input stopped the tool') }
+        $script:ProbeWiring = $null
+        [void](& (New-LiveRunProbeRunner -Tree $tree -TimeoutMinutes 7 -InputWatch @{ Start = {}; Stop = { @() } }) 'tonight' @())
+        if ($null -ne $script:ProbeWiring.StopWhen) { $p.Add('a watch with no Peek gave a stop') }
         $p.ToArray()
     }
 

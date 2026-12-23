@@ -31,6 +31,13 @@ deferred:
     location: >-
       tools/live-run.ps1 (-Trigger probe), tools/drift-probe-summary.mjs
     severity: medium
+  - summary: >-
+      Każde z trzech narzędzi sondy ma pełny limit wywołania 30 min, także `tonight` (DW-NEW-7.7-4, niezależny przegląd).
+    evidence: |-
+      Zawieszone narzędzie trzyma lock do 30 min, pozycja do 90 min; stop przy realnym wejściu działa dalej.
+    location: >-
+      tools/live-run/probe.ps1 (New-LiveRunProbeRunner), tools/live-run/start.ps1 (Invoke-LiveRunStart)
+    severity: low
 ---
 
 <intent-contract>

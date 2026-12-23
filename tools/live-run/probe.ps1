@@ -13,7 +13,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'probe.ps1 is dot-sourced by t
 #     `could-not-run` or `error`), then `: ` and a description of at most 500 characters in all. With a dump, the description ends with `; dump <path of the folder raw>` (the path, never its content), and the
 #     path starts with `%LOCALAPPDATA%` so that the name of the Windows account is not in the report.
 #   - A second run in one night is `could-not-run busy` (`tonight` says `ranTonight`); a refusal of `tonight` (`no-window`) is `fail error`.
-#   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page) is `could-not-run no-session` (DW-NEW-7.7-1).
+#   - A page after the end of the session (capture `error` with the reason `left-allowed-paths` and a path of a home page or of the login page) is `could-not-run no-session` (DW-NEW-7.7-1).
 #   - The item is always there: after a stop of the run it is `could-not-run` with the reason of the stop, and after an exception of a seam it is `fail error`.
 #   - `allowLocked` (the file tools/drift-probe.config.json of the SHA of the run, read by Read-LiveRunProbeConfig) is true only for a bare JSON `true`; the rule of the decision is in idle.ps1.
 
@@ -21,7 +21,8 @@ $script:LiveRunProbeStates = @{}
 $script:LiveRunProbeItemId = 'drift-probe'
 $script:LiveRunProbeEvidenceMax = 500
 $script:LiveRunProbeCaptureReasons = @('limit', 'no-session', 'no-profile', 'busy', 'lock', 'locked', 'user-returned', 'not-under-runner')
-$script:LiveRunProbeHomePath = '^/([a-z]{2}(-[a-z]{2})?/?)?\z'
+# A home page or the login page, with an optional language prefix (`pl`, `pl-en`, `es-419`); independent review of 7.7: the usual target of an ended session is `/login` (DW-NEW-7.7-1 stays: the pattern is not seen live).
+$script:LiveRunProbeHomePath = '^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z'
 $script:LiveRunProbeTools = @{ tonight = 'drift-probe-summary.mjs'; capture = 'drift-probe-capture.mjs'; assess = 'drift-probe-assess.mjs' }
 
 function Read-LiveRunProbeConfig {
@@ -33,7 +34,8 @@ function Read-LiveRunProbeConfig {
         try {
             $config = $Text.TrimStart([char]0xFEFF) | ConvertFrom-Json -ErrorAction Stop
             if ($config -is [System.Management.Automation.PSCustomObject]) {
-                $property = $config.PSObject.Properties['allowLocked']
+                # The name is compared with case (independent review of 7.7): PSObject.Properties[...] ignores case, and `AllowLocked` is not the key.
+                $property = @($config.PSObject.Properties | Where-Object { $_.Name -ceq 'allowLocked' }) | Select-Object -First 1
                 if ($null -ne $property -and $property.Value -is [bool] -and $property.Value -eq $true) { $allow = $true }
             }
         }
@@ -88,6 +90,7 @@ function Format-LiveRunProbePath {
     if (-not [string]::IsNullOrWhiteSpace($UserProfile)) {
         $profileBase = $UserProfile.TrimEnd('\', '/')
         if ($full.Length -gt $profileBase.Length -and $full.StartsWith($profileBase + '\', [StringComparison]::OrdinalIgnoreCase)) { return '%USERPROFILE%' + $full.Substring($profileBase.Length) }
+        if ($full -ieq $profileBase) { return '%USERPROFILE%' }
     }
     $parts = @($full -split '[\\/]' | Where-Object { $_.Length -gt 0 })
     $last = @($parts | Select-Object -Last 2)
@@ -101,7 +104,11 @@ function Protect-LiveRunProbeText {
     $clean = [string]$Text
     foreach ($pair in @(@($LocalAppData, '%LOCALAPPDATA%'), @($UserProfile, '%USERPROFILE%'))) {
         if ([string]::IsNullOrWhiteSpace($pair[0])) { continue }
-        $clean = [regex]::Replace($clean, [regex]::Escape($pair[0].TrimEnd('\', '/')), $pair[1].Replace('$', '$$'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        # The form with `\` and the form with `/` (a Node path or a URL `file:///C:/Users/...`; independent review of 7.7).
+        $base = $pair[0].TrimEnd('\', '/')
+        foreach ($form in @($base, $base.Replace('\', '/'))) {
+            $clean = [regex]::Replace($clean, [regex]::Escape($form), $pair[1].Replace('$', '$$'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        }
     }
     return $clean
 }
@@ -220,7 +227,9 @@ function Get-LiveRunProbeAssessOutcome {
                     $kind = Get-LiveRunProbeField -Object $finding -Name 'kind'
                     $file = Get-LiveRunProbeField -Object $finding -Name 'file'
                     if ($file.Length -eq 0) { $file = Get-LiveRunProbeField -Object $finding -Name 'screen' }
-                    $names.Add(("$kind $file").Trim())
+                    # A finding with no kind and no file (a string, an empty object) adds no empty name (independent review of 7.7).
+                    $name = ("$kind $file").Trim()
+                    if ($name.Length -gt 0) { $names.Add($name) }
                 }
             }
             $text = $(if ($names.Count -gt 0) { $names -join '; ' } else { 'the capture differs from the fixtures' })
@@ -246,12 +255,22 @@ function Invoke-LiveRunProbe {
         if ($null -ne $process) { foreach ($line in @($process.Lines)) { $lines.Add("${Tool}: $line") } }
         return $process
     }
+    # Independent review of 7.7: a call of `tonight` or of the capture that was stopped for real input or passed its limit ends the item, even with a JSON line in its output, so that the next tool (Edge, L3) does not start.
+    $cut = {
+        param([string]$Tool, $Process)
+        if ($null -eq $Process) { return $null }
+        if ($true -eq [bool]$Process.Stopped) { return (New-LiveRunProbeOutcome -Result 'could-not-run' -Reason 'user-returned' -Word 'could-not-run' -Text "the $Tool call was stopped for real input") }
+        if ($true -eq [bool]$Process.TimedOut) { return (New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "the $Tool call passed its time limit") }
+        return $null
+    }
     $outcome = $null
     try {
-        $night = Get-LiveRunProbeNightOutcome -Process (& $call 'tonight' @('tonight', '--config', (Join-Path $Tree 'tools\drift-probe.config.json'), '--runs', $ReportRoot))
+        $nightProcess = & $call 'tonight' @('tonight', '--config', (Join-Path $Tree 'tools\drift-probe.config.json'), '--runs', $ReportRoot)
+        $night = $(if ($null -ne ($ended = & $cut 'tonight' $nightProcess)) { [pscustomobject]@{ Continue = $false; Outcome = $ended } } else { Get-LiveRunProbeNightOutcome -Process $nightProcess })
         if (-not $night.Continue) { $outcome = $night.Outcome }
         else {
-            $capture = Get-LiveRunProbeCaptureOutcome -Process (& $call 'capture' @())
+            $captureProcess = & $call 'capture' @()
+            $capture = $(if ($null -ne ($ended = & $cut 'capture' $captureProcess)) { [pscustomobject]@{ Continue = $false; Outcome = $ended } } else { Get-LiveRunProbeCaptureOutcome -Process $captureProcess })
             if (-not $capture.Continue) { $outcome = $capture.Outcome }
             else {
                 $browse = $(if ($capture.BrowseCaptured) { 'yes' } else { 'no' })
@@ -261,7 +280,7 @@ function Invoke-LiveRunProbe {
         }
     }
     catch { $outcome = New-LiveRunProbeOutcome -Result 'fail' -Reason 'error' -Word 'error' -Text "the probe stopped with an exception: $($_.Exception.Message)" }
-    return [pscustomobject]@{ Result = $outcome.Result; Reason = $outcome.Reason; Evidence = $outcome.Evidence; Lines = $lines.ToArray(); Calls = $calls.ToArray() }
+    return [pscustomobject]@{ Result = $outcome.Result; Reason = $outcome.Reason; Evidence = $outcome.Evidence; DumpDir = [string]$outcome.DumpDir; Lines = $lines.ToArray(); Calls = $calls.ToArray() }
 }
 
 function Get-LiveRunProbeItemResult {
@@ -272,7 +291,19 @@ function Get-LiveRunProbeItemResult {
     $row = { param([string]$Result, [string]$Reason, [string]$Evidence) return [pscustomobject]@{ Id = $script:LiveRunProbeItemId; MapStatus = 'probe'; Result = $Result; Reason = $Reason; Evidence = $Evidence } }
     if ($null -ne $Stopped) {
         $verdict = New-LiveRunStoppedVerdict -Key $script:LiveRunProbeItemId -Stop $Stopped
-        $shown = New-LiveRunProbeOutcome -Result 'could-not-run' -Reason ([string]$verdict.Reason) -Word 'could-not-run' -Text ([string]$verdict.Evidence)
+        # Independent review of 7.7: when the tools ran before the stop, what they said and the path of their dump stay in the evidence (a drift masked by a person is not lost, and the dump has an owner).
+        $text = [string]$verdict.Evidence
+        $dumpDir = ''
+        if ($null -ne $Outcome -and -not [string]::IsNullOrEmpty([string]$Outcome.Result)) {
+            $said = [string]$Outcome.Evidence
+            $dumpDir = [string]$Outcome.DumpDir
+            if ($dumpDir.Length -gt 0) {
+                $suffix = '; dump ' + (Format-LiveRunProbePath -Path $dumpDir)
+                if ($said.EndsWith($suffix, [StringComparison]::Ordinal)) { $said = $said.Substring(0, $said.Length - $suffix.Length) }
+            }
+            $text += "; the tools said $said"
+        }
+        $shown = New-LiveRunProbeOutcome -Result 'could-not-run' -Reason ([string]$verdict.Reason) -Word 'could-not-run' -Text $text -DumpDir $dumpDir
         return (& $row 'could-not-run' $verdict.Reason $shown.Evidence)
     }
     if ($null -eq $Outcome) { return (& $row 'fail' 'error' 'error: the probe gave no result') }

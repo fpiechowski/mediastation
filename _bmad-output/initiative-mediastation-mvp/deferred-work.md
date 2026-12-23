@@ -5845,6 +5845,7 @@ evidence: AD-23 („Zakres”) każe dać `could-not-run` z powodem, gdy profil 
 reason: gdy wzorzec jest za wąski, noc bez sesji daje `fail error` zamiast `could-not-run no-session` i otwiera ticket naprawczy, którego produkt nie może wykonać; gdy jest za szeroki, prawdziwy dryf, który odsyła na stronę startową, wygląda jak brak sesji. Przegląd 7.7 dodał dwa przypadki: wzorzec nie zna przedrostków języka dłuższych niż dwie litery (na przykład `es-419`), a strona poza Netflixem o ścieżce `/` (przekierowanie, strona logowania do sieci) wygląda tak samo jak strona startowa Netflixa, bo `detail` nie ma originu. Naprawa: rozpoznanie braku sesji w `violationVerdict` przechwytywania (z originem i ścieżką zapisanymi w wyniku), a w skrypcie biegu zostaje czytanie pola `reason` `no-session`.
 owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
 status: open
+Update 2026-12-23 (auto), niezależny przegląd 7.7 (ALDER): wzorzec rozszerzony do `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`: zna teraz stronę `/login` (zwykły cel po końcu sesji, z prefiksem języka lub bez) i prefiks `es-419`. Wpis zostaje otwarty: wzorzec dalej nie jest sprawdzony na żywym Netflixie, a `detail` dalej nie ma originu.
 
 ### DW-NEW-7.7-2: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5864,4 +5865,14 @@ severity: low
 evidence: krok `selftests` bramki ma limit 25 min, a w bramce 7.5 zajął 1392,8 s (DW-535). Prawdziwa ocena (L3 w Edge bez okna, ok. 150 s na edycję) zmieściłaby się w tym limicie tylko z ryzykiem, więc biegnie w osobnym przełączniku `-ProbeAssessCases`, którego bramka nie woła. Styk pozycji z oceną (argumenty `--dump`, `--work`, `--repo`, `--browse-captured` i czytanie JSON) w bramce sprawdza tylko fałszywy JSON oceny, a samą ocenę sprawdzają jej testy `node` (7.1).
 reason: zmiana CLI oceny, której nie złapią jej testy `node`, może zepsuć pozycję bez czerwieni w bramce. Naprawa: osobny krok bramki z własnym limitem albo zwiększenie limitu kroku `selftests` (DW-535), gdy bramka dostanie czas na dwa przebiegi L3.
 owner: Epic Lead (decyzja o czasie bramki, DW-535)
+status: open
+
+### DW-NEW-7.7-4: każde z trzech narzędzi sondy ma pełny limit wywołania (30 min), także `tonight`
+origin: niezależny przegląd 7.7 (`bmad-review`, soczewka adversarial), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/probe.ps1` (`New-LiveRunProbeRunner`, `Invoke-LiveRunProbeCall`), `tools/live-run/start.ps1` (`Invoke-LiveRunStart`, `-TimeoutMinutes $CallTimeoutMinutes`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (`## Independent review`)
+severity: low
+evidence: runner sondy daje każdemu narzędziu limit `-CallTimeoutMinutes` (30 min). `tonight` czyta pliki i kończy się w ok. 1 s, przechwycenie trwa ok. 6 min (DW-545), ocena ok. 150 s. Zawieszone narzędzie trzyma lock i maszynę do 30 min, a pozycja w najgorszym razie do 90 min. Stop przy realnym wejściu dalej działa, więc człowiek nie czeka.
+reason: zawieszony `tonight` albo ocena zużywa okno nocy i trzyma lock dłużej, niż trzeba. Naprawa: limit na narzędzie w `$script:LiveRunProbeTools` (na przykład `tonight` 2 min, przechwycenie 15 min, ocena 25 min), przekazany do `Invoke-LiveRunProcess`; liczby po pomiarze z pierwszych żywych biegów.
+owner: ticket z pierwszego żywego biegu sondy albo Epic Lead
 status: open
