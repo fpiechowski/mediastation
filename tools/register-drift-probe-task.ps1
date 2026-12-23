@@ -20,7 +20,7 @@
                    It registers only a definition that passes the same checks as -SelfTest, with the name `MediaStation-DriftProbe` and -Force.
       -Unregister  Removes the task `MediaStation-DriftProbe` (the exact name, no wildcard) and nothing else. No window is needed.
       -SelfTest    Builds the definition in memory, checks every setting and every refusal through a fake task scheduler, and ends. It calls no cmdlet that registers or removes a task.
-                   Its one child process runs this script in the print mode; it reads the state of the task before and after, read only.
+                   Its two child processes run this script in the print mode (never with -Register or -Unregister); the self-test reads the state of the task before and after them, read only.
 
     -ConfigPath names another config file; it is allowed only with the print mode (a person or a test looks at another window).
 
@@ -73,6 +73,14 @@ function Get-DriftProbeSwitchProblem {
     if ($modes -gt 1) { return '-Register, -Unregister and -SelfTest exclude each other' }
     if ($Path -ne '' -and $modes -gt 0) { return '-ConfigPath is only for the print mode (no other switch)' }
     return ''
+}
+
+function Resolve-DriftProbeMode {
+    # The mode of a run from the switches: Register, Unregister or Print (no switch). The switches that exclude each other are refused before (Get-DriftProbeSwitchProblem).
+    param([bool]$IsRegister, [bool]$IsUnregister)
+    if ($IsRegister) { return 'Register' }
+    if ($IsUnregister) { return 'Unregister' }
+    return 'Print'
 }
 
 # --- The config: the window and the time limit (the rules of parseWindow in tools/drift-probe-summary.mjs) ---
@@ -129,7 +137,8 @@ function Read-DriftProbeTaskConfig {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file does not exist: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
     $config = $null
-    try { $config = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($Path)) -ErrorAction Stop }
+    # A relative path is read from the location of PowerShell, which is not always the current folder of the process (.NET).
+    try { $config = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $Path).ProviderPath)) -ErrorAction Stop }
     catch { return [pscustomobject]@{ Ok = $false; Reason = 'bad-config'; Detail = "the config file is not valid JSON: $Path"; Start = ''; Hour = 0; Minute = 0; LimitMinutes = 0 } }
     return (Get-DriftProbeTaskSettings -Config $config)
 }
@@ -144,10 +153,13 @@ function Invoke-DriftProbeGit {
         if ([string]$entry.Key -like 'GIT_*') { $saved[[string]$entry.Key] = [string]$entry.Value }
     }
     $savedPreference = $ErrorActionPreference
+    $savedEncoding = $null
     $lines = New-Object System.Collections.Generic.List[string]
     $code = -1
     try {
         foreach ($name in @($saved.Keys)) { Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue }
+        # The path of a folder is UTF-8 in the output of git; the console of Windows PowerShell 5.1 may read another code page.
+        try { $savedEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = (New-Object System.Text.UTF8Encoding $false) } catch { $savedEncoding = $null }
         $ErrorActionPreference = 'Continue'
         try {
             foreach ($item in @(& git @Arguments 2>$null)) { $lines.Add(([string]$item).TrimEnd("`r")) }
@@ -157,6 +169,7 @@ function Invoke-DriftProbeGit {
     }
     finally {
         $ErrorActionPreference = $savedPreference
+        if ($null -ne $savedEncoding) { try { [Console]::OutputEncoding = $savedEncoding } catch { } }
         foreach ($name in @($saved.Keys)) { [Environment]::SetEnvironmentVariable([string]$name, [string]$saved[$name]) }
     }
     return [pscustomobject]@{ ExitCode = $code; Lines = $lines.ToArray() }
@@ -215,10 +228,8 @@ function Get-DriftProbeTaskProblems {
     if ($null -eq $Task) { return @('Task: there is no definition') }
     $root = $RepoRoot.TrimEnd('\', '/')
 
+    # The fixed text has no account data (a case of the self-test checks that), so an exact comparison also keeps an at sign and a user name out.
     if ([string]$Task.Description -cne $script:DriftProbeDescription) { $problems.Add('Description: it is not the fixed text') }
-    if (([string]$Task.Description).Contains('@')) { $problems.Add('Description: it has an at sign (account data)') }
-    $user = [string]$env:USERNAME
-    if ($user.Length -gt 2 -and ([string]$Task.Description).IndexOf($user, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems.Add('Description: it holds the user name') }
 
     $triggers = @($Task.Triggers)
     if ($triggers.Count -ne 1) { $problems.Add("Triggers: $($triggers.Count) triggers, expected 1") }
@@ -411,14 +422,22 @@ function Get-DriftProbeRegistrationCommands {
 }
 
 function Get-DriftProbeSeamProblems {
-    # The calls of Register-ScheduledTask without -Force and of Unregister-ScheduledTask without -Confirm, and any call that is not named by -TaskName.
+    # The calls of Register-ScheduledTask without -Force and of Unregister-ScheduledTask without -Confirm, and any call whose -TaskName is not the variable $Name (so no wildcard and no other name).
     param([System.Management.Automation.Language.Ast]$Ast)
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($command in @($Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))) {
         $commandName = [string]$command.GetCommandName()
         if ($commandName -cne 'Register-ScheduledTask' -and $commandName -cne 'Unregister-ScheduledTask') { continue }
-        $parameters = @($command.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+        $elements = @($command.CommandElements)
+        $parameters = @($elements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
         if ($parameters -notcontains 'TaskName') { $problems.Add("$commandName has no -TaskName") }
+        else {
+            $index = 0
+            while ($index -lt $elements.Count -and -not ($elements[$index] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$index].ParameterName -ceq 'TaskName')) { $index++ }
+            $value = $elements[$index].Argument
+            if ($null -eq $value -and $index + 1 -lt $elements.Count) { $value = $elements[$index + 1] }
+            if ($value -isnot [System.Management.Automation.Language.VariableExpressionAst] -or $value.VariablePath.UserPath -cne 'Name') { $problems.Add("$commandName has a -TaskName that is not `$Name") }
+        }
         if ($commandName -ceq 'Register-ScheduledTask' -and $parameters -notcontains 'Force') { $problems.Add("$commandName has no -Force") }
         if ($commandName -ceq 'Unregister-ScheduledTask' -and $parameters -notcontains 'Confirm') { $problems.Add("$commandName has no -Confirm:`$false") }
     }
@@ -470,7 +489,7 @@ function Invoke-DriftProbeTaskSelfTestCases {
     param([string]$Temp)
     $windowJson = Get-DriftProbeWindowJson
     $windowConfig = Write-DriftProbeTestConfig -Dir $Temp -Name 'window.json' -Json $windowJson
-    $noWindowConfig = Write-DriftProbeTestConfig -Dir $Temp -Name 'repo.json' -Json '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }'
+    $noWindowConfig = Write-DriftProbeTestConfig -Dir $Temp -Name 'empty-window.json' -Json '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false }'
     $name = $script:DriftProbeTaskName
     $window = Get-DriftProbeTaskSettings -Config (ConvertFrom-Json -InputObject $windowJson)
     $good = New-DriftProbeTaskDefinition -Window $window -RepoRoot 'C:\r'
@@ -592,8 +611,20 @@ function Invoke-DriftProbeTaskSelfTestCases {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:DriftProbeSelf, [ref]$null, [ref]$null)
     $seamProblems = @(Get-DriftProbeSeamProblems -Ast $ast)
     Add-DriftProbeCase -Name 'r4-t6-real-seam-names-the-task-and-forces' -Ok ($seamProblems.Count -eq 0) -Detail ("problems: " + ($seamProblems -join ' | '))
-    $badSeam = [System.Management.Automation.Language.Parser]::ParseInput('Register-ScheduledTask -InputObject $x; Unregister-ScheduledTask -TaskName "x*"', [ref]$null, [ref]$null)
-    Add-DriftProbeCase -Name 'r4-t6-seam-rule-finds-a-call-without-force' -Ok (@(Get-DriftProbeSeamProblems -Ast $badSeam).Count -eq 3) -Detail ("problems: " + (@(Get-DriftProbeSeamProblems -Ast $badSeam) -join ' | '))
+    # The rule on short sources: the two right calls have no problem; a missing -Force, -Confirm or -TaskName, a name with a wildcard and any name that is not $Name each have one (the call with no parameters of the kind has two).
+    $seamSources = [ordered]@{
+        'Register-ScheduledTask -TaskName $Name -InputObject $d -Force' = 0
+        'Unregister-ScheduledTask -TaskName $Name -Confirm:$false' = 0
+        'Register-ScheduledTask -InputObject $x' = 2
+        'Register-ScheduledTask -TaskName $Name -InputObject $d' = 1
+        'Unregister-ScheduledTask -TaskName $Name' = 1
+        'Unregister-ScheduledTask -TaskName ($Name + "*") -Confirm:$false' = 1
+        'Unregister-ScheduledTask -TaskName "*" -Confirm:$false' = 1
+        'Unregister-ScheduledTask -TaskName MediaStation-DriftProbe -Confirm:$false' = 1
+    }
+    $wrongSeam = @($seamSources.Keys | Where-Object { @(Get-DriftProbeSeamProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_, [ref]$null, [ref]$null))).Count -ne $seamSources[$_] })
+    Add-DriftProbeCase -Name 'r4-t6-seam-rule-judges-short-sources' -Ok ($wrongSeam.Count -eq 0) -Detail ("misjudged: " + ($wrongSeam -join ' | '))
+    Add-DriftProbeCase -Name 'r4-t6-mode-follows-the-switch' -Ok ((Resolve-DriftProbeMode -IsRegister $true -IsUnregister $false) -ceq 'Register' -and (Resolve-DriftProbeMode -IsRegister $false -IsUnregister $true) -ceq 'Unregister' -and (Resolve-DriftProbeMode -IsRegister $false -IsUnregister $false) -ceq 'Print') -Detail 'the mode of a run does not follow its switch (no switch must be Print)'
 
     # R4-T7: -Unregister. Its negative: no other name reaches the scheduler, and no task means no removal.
     $fake = New-DriftProbeFakeScheduler -Existing $true
@@ -648,8 +679,9 @@ function Invoke-DriftProbeTaskSelfTestCases {
     }
     $run = Invoke-DriftProbeTaskCommand -Mode Print -Path $windowConfig -Scheduler (New-DriftProbeFakeScheduler) -Git $badAnswers['git-failed']
     Add-DriftProbeCase -Name 'r4-t10-no-repo-is-refused' -Ok ($run.Code -eq 2 -and $run.Lines[0] -like 'REFUSED no-repo: *' -and @($run.Lines | Where-Object { $_ -like 'TASK *' }).Count -eq 0) -Detail "exit $($run.Code), lines [$($run.Lines -join ' | ')]"
-    $repo = Join-Path $Temp 'main'
-    $worktree = Join-Path $Temp 'linked'
+    # The folders have letters that are not ASCII (given as codes, so this file stays ASCII): the path from git must come back whole in both editions.
+    $repo = Join-Path $Temp ('main-' + [char]0x0105 + [char]0x017C)
+    $worktree = Join-Path $Temp ('linked-' + [char]0x0119)
     $made = (Invoke-DriftProbeGit -Arguments @('init', '-q', $repo)).ExitCode -eq 0
     if ($made) { $made = (Invoke-DriftProbeGit -Arguments @('-C', $repo, '-c', 'user.name=drift-probe-test', '-c', 'user.email=drift-probe-test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-q', '-m', 'init')).ExitCode -eq 0 }
     if ($made) { $made = (Invoke-DriftProbeGit -Arguments @('-C', $repo, 'worktree', 'add', '-q', $worktree, '-b', 'drift-probe-test-branch')).ExitCode -eq 0 }
@@ -696,8 +728,7 @@ if ($SelfTest) {
     Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
     exit (Invoke-DriftProbeTaskSelfTest)
 }
-$mode = 'Print'
-if ($Register) { $mode = 'Register' } elseif ($Unregister) { $mode = 'Unregister' }
+$mode = Resolve-DriftProbeMode -IsRegister ([bool]$Register) -IsUnregister ([bool]$Unregister)
 $scheduler = $null
 if ($mode -cne 'Print') { $scheduler = New-DriftProbeRealScheduler }
 $result = Invoke-DriftProbeTaskCommand -Mode $mode -Path $ConfigPath -Scheduler $scheduler
