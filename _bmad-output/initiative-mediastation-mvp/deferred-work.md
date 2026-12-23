@@ -6042,7 +6042,7 @@ reason: gniazdo CDP headless Edge zamknęło się w trakcie testu; przyczyna nie
 owner: backlog
 status: open
 
-### DW-NEW-retro-7-1: `readMeasureConfig` nie zdejmuje BOM, a config z BOM zużywa jedyny pomiar
+### DW-568: `readMeasureConfig` nie zdejmuje BOM, a config z BOM zużywa jedyny pomiar
 origin: retro epic-nocna-sonda-dryfu (D3, A6), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`readMeasureConfig`, ok. :157-159), `tools/live-run/report.ps1` (znacznik `measure.done`, ok. :616)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, D3, A6; `### Nowe wpisy deferred-work.md`)
@@ -6052,7 +6052,7 @@ reason: krok użytkownika 4 (pomiar) biegnie raz; config z BOM po ręcznej zmian
 owner: backlog (przed krokiem użytkownika 4)
 status: open
 
-### DW-NEW-retro-7-2: uśpione styki sondy: ekran wyrzucony z planu liczy się w ocenie jako brak, a styk z przechwyceniem sprawdza tylko fałszywy JSON
+### DW-569: uśpione styki sondy: ekran wyrzucony z planu liczy się w ocenie jako brak, a styk z przechwyceniem sprawdza tylko fałszywy JSON
 origin: retro epic-nocna-sonda-dryfu (D4, D8), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-screens.mjs` (`buildProbePlan`, ok. :85-88), `tools/drift-probe-assess.mjs` (ok. :231, :285), `tools/live-run/probe.ps1` (ok. :23, :279), `tools/drift-probe-capture.mjs` (ok. :27), `tools/live-run.ps1` (self-test, ok. :4305, :4313)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, D4, D8; `### Nowe wpisy deferred-work.md`)
@@ -6062,7 +6062,7 @@ reason: oba styki dają fałszywy wynik dopiero po zmianie, której dzisiejsze t
 owner: backlog
 status: open
 
-### DW-NEW-retro-7-3: duplikaty i rozrost wokół sondy
+### DW-570: duplikaty i rozrost wokół sondy
 origin: retro epic-nocna-sonda-dryfu (A2, A4, D9), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-summary.mjs` (ok. :86-103, :387, :394), `tools/register-drift-probe-task.ps1` (ok. :118-137), `tools/drift-probe-screens.mjs` (ok. :38-47, :62, :92), `tools/drift-probe-capture.mjs` (ok. :45-47, :140-141, :179, :373), `tools/service-profile.mjs` (ok. :9), `tools/live-run.ps1`, `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, ok. :257-638)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-retrospective.md` (`## Findings`, A2, A4, D9; `### Nowe wpisy deferred-work.md`)
