@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNT_READ_COMMANDS, openServiceProfile } from './cdp.mjs';
-import { LIMITS_MS, RETENTION, STAMP, capture, captureOrder, checkPlan, entryRefusal, main, pruneDumps, readFacts, stepVerdict } from './drift-probe-capture.mjs';
+import { LIMITS_MS, RETENTION, STAMP, billboardVideo, buildMeasurePlan, capture, captureOrder, checkMeasureConfig, checkPlan, devicesFacts, entryRefusal, main, occupiesScreen, pruneDumps, readFacts, readMeasureConfig, stepVerdict } from './drift-probe-capture.mjs';
 import { SCREENS_JSON, buildProbePlan, classifyPage, loadProbePlan, screenMarkers } from './drift-probe-screens.mjs';
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
@@ -866,4 +866,185 @@ test('the limits are positive integers and STAMP matches the name of a dump fold
   for (const value of Object.values(LIMITS_MS)) assert.ok(Number.isInteger(value) && value > 0);
   assert.equal(STAMP.test('20261222T020000Z'), true);
   assert.equal(STAMP.test('20261222-020000'), false);
+});
+
+// ── Ticket 7.9: the measurement of the screens (R11, AD-23 "Pomiar ekranów") ─────────────────────────────────────────────────────────────────────────────────
+
+const MEASURE_CONFIG = { devicesPath: '/accountaccess', devicesMarkers: { item: 'device-item', current: 'current-device', active: 'device-streaming' } };
+const MARKERS = MEASURE_CONFIG.devicesMarkers;
+// The fake devices page: a row per device, with the name of the device in its text (the result must never hold it).
+const devicesPage = (rows, extra = '') => `<html><body><a data-uia="nav-home" href="/browse">Home</a><ul>${rows.map((row) => `<li data-uia="device-item${row.current ? ' current-device' : ''}"><span>${row.name}</span>${row.active ? '<span data-uia="device-streaming">now</span>' : ''}</li>`).join('')}</ul>${extra}</body></html>`;
+const TWO_ROWS = [{ name: 'Jan TV', current: true, active: true }, { name: 'Salon Sypialnia', current: false, active: false }];
+const measureHtml = (rows = TWO_ROWS, browse = fixture('browse.html')) => (url) => (new URL(url).pathname === MEASURE_CONFIG.devicesPath ? devicesPage(rows) : new URL(url).pathname === '/browse' && !jbv(url) ? browse : healthyHtml(url));
+const goMeasure = (go, overrides = {}) => go({ config: MEASURE_CONFIG, ...overrides }, ['--measure']);
+
+test('R11-N1: the measure plan has the devices step right after browse and its path in allowedPaths; the probe plan has neither; a probe run does not visit the path', async () => {
+  const probe = loadProbePlan();
+  const plan = buildMeasurePlan(probe, MEASURE_CONFIG);
+  assert.deepEqual(plan.steps.map((step) => step.screen), ['browse', 'devices', 'modal', 'profiles', 'search', 'title']);
+  assert.deepEqual(plan.steps[1], { screen: 'devices', path: '/accountaccess', file: 'devices.html' });
+  assert.ok(plan.allowedPaths.includes('/accountaccess'));
+  assert.equal(checkPlan(plan), null);
+  // The plan of the probe is not changed and has no devices path.
+  assert.ok(!probe.steps.some((step) => step.screen === 'devices' || step.path === '/accountaccess'));
+  assert.ok(!probe.allowedPaths.includes('/accountaccess'));
+  assert.ok(!loadProbePlan().allowedPaths.includes('/accountaccess'));
+  // Negative: the run of the probe on a fake server that has the page does not navigate to it.
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = measureHtml();
+    const { code, result } = await go();
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.ok(server.navigations().every((address) => address.pathname !== '/accountaccess'));
+    assert.equal('measure' in result, false, 'no block measure without --measure');
+  });
+});
+
+test('R11-N2: --measure reads the devices page only with the commands of the list (no Runtime, no Input), one navigation to it, numbers in the block and no name in the output', async () => {
+  await withRun(async ({ server, root, launcher, tempRoot, go, outputs }) => {
+    const browse = fixture('browse.html').replace('</body>', '<video src="x"></video></body>');
+    server.state.htmlFor = measureHtml(TWO_ROWS, browse);
+    const { code, result } = await goMeasure(go);
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.equal(result.result, 'captured');
+    assert.deepEqual(result.measure, { devicesPath: '/accountaccess', devicesKnown: true, devices: 2, activeDevices: 1, currentRows: 1, occupiesScreen: 'yes', billboardVideo: true, domOk: true });
+    assert.deepEqual(result.counts, { planned: 6, captured: 5 });
+    assert.deepEqual(result.screens.map((screen) => screen.screen), ['browse', 'modal', 'search', 'title', 'profiles']);
+    assert.deepEqual(rawOf(result), ['browse.html', 'devices.html', 'modal.html', 'profiles.html', 'search.html', 'title.html']);
+    assert.equal(readFileSync(join(result.dumpDir, 'devices.html'), 'utf8'), devicesPage(TWO_ROWS));
+    assert.ok(server.methods().every((method) => ACCOUNT_READ_COMMANDS.includes(method)), server.methods().join());
+    assert.ok(server.methods().every((method) => !method.startsWith('Runtime.') && !method.startsWith('Input.')));
+    assert.equal(server.navigations().filter((address) => address.pathname === '/accountaccess').length, 1);
+    assert.equal(server.navigations().findIndex((address) => address.pathname === '/accountaccess'), 1, 'right after browse');
+    // R11: no name of a device in anything the tool prints.
+    assert.equal(outputs.length, 1);
+    assert.ok(!/Jan TV|Salon|Sypialnia/.test(outputs[0]), outputs[0]);
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.ok(existsSync(root));
+  });
+  // Negative: a devices page of the limit is could-not-run limit, saved as stop-devices.html, and the steps after it are not visited.
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/accountaccess' ? fixture('limit.html') : healthyHtml(url));
+    const { code, result } = await goMeasure(go);
+    assert.equal(code, 2);
+    assert.equal(result.reason, 'limit');
+    assert.deepEqual(rawOf(result), ['browse.html', 'stop-devices.html']);
+    assert.equal(server.navigations().length, 2);
+    assert.equal(result.measure.devicesKnown, false);
+    assert.equal(result.measure.occupiesScreen, 'unknown');
+    assert.equal(result.measure.domOk, false);
+  });
+});
+
+test('R11-N3: occupiesScreen is yes only for the row of this session that is active, no only with proof, unknown otherwise (a row that is not active and no row that is gives unknown, not no)', () => {
+  const rows = (...specs) => devicesPage(specs.map((spec, index) => ({ name: `d${index}`, current: spec.includes('c'), active: spec.includes('a') })));
+  const occupies = (html) => occupiesScreen(devicesFacts(html, MARKERS));
+  assert.equal(occupies(rows('ca', '')), 'yes');
+  assert.equal(occupies(rows('ca')), 'yes');
+  assert.equal(occupies(rows('c', 'a')), 'no');
+  assert.equal(occupies(rows('c', 'a', 'a')), 'no');
+  // unknown: no current row, two current rows, no row at all.
+  assert.equal(occupies(rows('a', 'a')), 'unknown');
+  assert.equal(occupies(rows('ca', 'ca')), 'unknown');
+  assert.equal(occupies(rows('c', 'c', 'a')), 'unknown');
+  assert.equal(occupies('<html><body><p>x</p></body></html>'), 'unknown');
+  // Negative: a current row with no activity and no row with activity is unknown, never no.
+  assert.equal(occupies(rows('c')), 'unknown');
+  assert.equal(occupies(rows('c', '')), 'unknown');
+  // A long row is read to its end: the marker of activity far in the row still counts (no cut, so no false no).
+  const longRow = devicesPage([{ name: 'd0', current: true, active: false }]).replace('</li>', `<div>${'x'.repeat(30000)}</div><span data-uia="device-streaming"></span></li>`);
+  assert.equal(occupies(longRow), 'yes');
+  assert.deepEqual(devicesFacts(rows('ca', 'a', ''), MARKERS), { known: true, devices: 3, activeDevices: 2, currentRows: 1, currentActive: true });
+  assert.deepEqual(devicesFacts('<html></html>', MARKERS), { known: false, devices: 0, activeDevices: 0, currentRows: 0, currentActive: false });
+  // A marker in a comment, a script or a template is not on the page.
+  const inert = '<html><body><!-- <li data-uia="device-item"> --><script>var a = \'<li data-uia="device-item">\';</script><template><li data-uia="device-item"></li></template></body></html>';
+  assert.equal(devicesFacts(inert, MARKERS).known, false);
+  // The rows do not need the text of the page: the facts have only numbers and booleans.
+  assert.ok(Object.values(devicesFacts(rows('ca', ''), MARKERS)).every((value) => typeof value === 'number' || typeof value === 'boolean'));
+});
+
+test('R11-N4: a devices page with no row is error devices-page-unknown, saved as unexpected-devices.html, with the other screens captured', async () => {
+  await withRun(async ({ server, go }) => {
+    const unknown = '<html><body><a data-uia="nav-home" href="/browse">Home</a><h1>Account</h1><p>Jan Kowalski, plan Premium</p></body></html>';
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/accountaccess' ? unknown : healthyHtml(url));
+    const { code, result, outputs } = await goMeasure(go);
+    assert.equal(code, 1, JSON.stringify(result));
+    assert.equal(result.result, 'error');
+    assert.equal(result.reason, 'devices-page-unknown');
+    assert.deepEqual(rawOf(result), ['browse.html', 'modal.html', 'profiles.html', 'search.html', 'title.html', 'unexpected-devices.html']);
+    assert.equal(readFileSync(join(result.dumpDir, 'unexpected-devices.html'), 'utf8'), unknown);
+    assert.equal(result.measure.devicesKnown, false);
+    assert.equal(result.measure.occupiesScreen, 'unknown');
+    assert.equal(result.measure.domOk, true);
+    assert.ok(!/Kowalski|Premium/.test(outputs[0]));
+  });
+  // Negative: a step that ends the run early keeps its own reason (the profile gate is not the expected page).
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/accountaccess' ? '<html><body></body></html>' : new URL(url).pathname === '/ProfilesGate' ? fixture('browse.html') : healthyHtml(url));
+    const { result } = await goMeasure(go);
+    assert.equal(result.reason, 'unexpected-screen');
+  });
+});
+
+test('R11-N5: billboardVideo is true for a video element on /browse and false for none, or for one only in a comment, a script or a template', () => {
+  assert.equal(billboardVideo('<html><body><div><VIDEO src="a"></VIDEO></div></body></html>'), true);
+  assert.equal(billboardVideo('<html><body><video></video></body></html>'), true);
+  assert.equal(billboardVideo(fixture('browse.html')), false);
+  assert.equal(billboardVideo('<html><body><!-- <video src="a"> --></body></html>'), false);
+  assert.equal(billboardVideo('<html><body><script>var v = "<video src=a>";</script></body></html>'), false);
+  assert.equal(billboardVideo('<html><body><template><video></video></template></body></html>'), false);
+  assert.equal(billboardVideo('<html><body><videos-x></videos-x></body></html>'), false);
+});
+
+test('R11-N6: a config that is not valid is error bad-config before Edge starts; the config of the repo is valid', async () => {
+  assert.equal(checkMeasureConfig(readMeasureConfig()), null);
+  const repoConfig = readMeasureConfig();
+  assert.equal(repoConfig.devicesPath, '/accountaccess');
+  assert.equal(repoConfig.allowLocked, false);
+  const bad = [
+    { devicesMarkers: MARKERS },
+    { ...MEASURE_CONFIG, devicesPath: '/account*' },
+    { ...MEASURE_CONFIG, devicesPath: '/watch' },
+    { ...MEASURE_CONFIG, devicesPath: '/watch/80100172' },
+    { ...MEASURE_CONFIG, devicesPath: 'accountaccess' },
+    { ...MEASURE_CONFIG, devicesPath: '/a?b=1' },
+    { ...MEASURE_CONFIG, devicesPath: 7 },
+    { devicesPath: '/accountaccess' },
+    { ...MEASURE_CONFIG, devicesMarkers: { ...MARKERS, item: '' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { ...MARKERS, current: 'cur"rent' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { ...MARKERS, active: 'two words' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { item: 'device-item', current: 'current-device' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { item: 'device-item', current: 'current-device', active: 'device-item' } },
+    { ...MEASURE_CONFIG, devicesMarkers: { item: 'same', current: 'same', active: 'same' } },
+    null,
+    [],
+  ];
+  for (const config of bad) {
+    assert.notEqual(checkMeasureConfig(config), null, JSON.stringify(config));
+    await withRun(async ({ launcher, root, go }) => {
+      const { code, result } = await goMeasure(go, { config });
+      assert.equal(code, 1);
+      assert.equal(result.result, 'error');
+      assert.equal(result.reason, 'bad-config');
+      assert.equal(launcher.calls.spawn.length, 0, 'Edge did not start');
+      assert.equal(existsSync(root), false, 'no dump folder');
+    });
+  }
+  assert.equal(checkMeasureConfig({ ...MEASURE_CONFIG, devicesPath: '/pl/accountaccess' }), null);
+});
+
+test('R11-N7: --measure outside the live-run script is code 2 not-under-runner (the argument is accepted); --measure with another argument is bad-arguments, code 1', async () => {
+  const env = { ...process.env };
+  delete env.MS_FOREGROUND_LOCK_OWNER;
+  const run = spawnSync(process.execPath, [join(TOOLS, 'drift-probe-capture.mjs'), '--measure'], { env, encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 2, run.stderr);
+  const result = JSON.parse(run.stdout.trim());
+  assert.equal(result.result, 'could-not-run');
+  assert.equal(result.reason, 'not-under-runner');
+  assert.equal(spawnSync(process.execPath, [join(TOOLS, 'drift-probe-capture.mjs'), '--measure', '--foo'], { env, encoding: 'utf8', windowsHide: true }).status, 1);
+  await withRun(async ({ go }) => {
+    const { code, result: bad } = await go({ config: MEASURE_CONFIG }, ['--measure', '--foo']);
+    assert.equal(code, 1);
+    assert.equal(bad.reason, 'bad-arguments');
+  });
 });

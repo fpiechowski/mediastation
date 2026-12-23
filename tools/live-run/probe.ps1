@@ -45,11 +45,13 @@ function Read-LiveRunProbeConfig {
 }
 
 function New-LiveRunProbePlan {
-    # Pure. The plan of a run with -Trigger probe: one invocation, the item `drift-probe` (Kind `probe`), in the shape of the invocations of Get-LiveRunPlan. The map is not planned.
+    # Pure. The plan of a run with -Trigger probe: one invocation, the item `drift-probe` (Kind `probe`), in the shape of the invocations of Get-LiveRunPlan. The map is not planned. Ticket 7.9: the run with
+    # -Trigger measure has the same plan with -Id `measure` and -Kind `measure` (the item of the measurement of the screens, tools/live-run/measure.ps1).
+    param([string]$Id = $script:LiveRunProbeItemId, [string]$Kind = 'probe')
     $ids = New-Object System.Collections.Generic.List[string]
-    $ids.Add($script:LiveRunProbeItemId)
+    $ids.Add($Id)
     $entry = [pscustomobject]@{
-        Key = $script:LiveRunProbeItemId; Kind = 'probe'; Slot = $script:LiveRunProbeItemId; L5Kind = ''; Script = ''; Tokens = @(); Arguments = @(); Problem = ''
+        Key = $Id; Kind = $Kind; Slot = $Id; L5Kind = ''; Script = ''; Tokens = @(); Arguments = @(); Problem = ''
         ItemIds = $ids; Persons = 0; Others = 1; Runs = $true; SkipReason = ''
     }
     return [pscustomobject]@{ Invocations = @($entry); Count = 1; Run = 1; Skip = 0; Bad = 0; L5 = 0 }
@@ -286,11 +288,11 @@ function Invoke-LiveRunProbe {
 function Get-LiveRunProbeItemResult {
     # Pure. The one result row of a run with -Trigger probe, in the shape of Get-LiveRunItemResults: Id `drift-probe`, MapStatus `probe`. -Stopped is the stop record of the pipeline ({ Reason; Ran; Cause; Gate },
     # or $null): the item is then `could-not-run` with the reason of the stop (`busy`, `locked`, `prepare-failed`, `user-returned`), whatever the tools said. Else -Outcome is the result of Invoke-LiveRunProbe; with
-    # none the item is `fail error`, never silent.
-    param($Outcome = $null, $Stopped = $null)
-    $row = { param([string]$Result, [string]$Reason, [string]$Evidence) return [pscustomobject]@{ Id = $script:LiveRunProbeItemId; MapStatus = 'probe'; Result = $Result; Reason = $Reason; Evidence = $Evidence } }
+    # none the item is `fail error`, never silent. Ticket 7.9: -Id and -MapStatus (default `drift-probe` and `probe`) give the row of the item `measure` (`mapStatus` measure) of a run with -Trigger measure.
+    param($Outcome = $null, $Stopped = $null, [string]$Id = $script:LiveRunProbeItemId, [string]$MapStatus = 'probe')
+    $row = { param([string]$Result, [string]$Reason, [string]$Evidence) return [pscustomobject]@{ Id = $Id; MapStatus = $MapStatus; Result = $Result; Reason = $Reason; Evidence = $Evidence } }
     if ($null -ne $Stopped) {
-        $verdict = New-LiveRunStoppedVerdict -Key $script:LiveRunProbeItemId -Stop $Stopped
+        $verdict = New-LiveRunStoppedVerdict -Key $Id -Stop $Stopped
         # Independent review of 7.7: when the tools ran before the stop, what they said and the path of their dump stay in the evidence (a drift masked by a person is not lost, and the dump has an owner).
         $text = [string]$verdict.Evidence
         $dumpDir = ''

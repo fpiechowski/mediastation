@@ -87,9 +87,17 @@
       `user-returned`). The key `allowLocked` of tools/drift-probe.config.json (of the SHA of the run; only a JSON `true`) lets the probe run on a locked screen when `notification:locked` is the only busy signal; any other signal still stops it.
       The script never sets `live_run` and never registers a task (ticket 7.8).
 
+    The measurement of the screens (ticket 7.9, AD-21, AD-22, AD-23 "Pomiar ekranow", R11, R4; the functions are in tools/live-run/measure.ps1): `tools/live-run.ps1 -Trigger measure` (no scope) is the same real run with ONE item, `measure`
+      (`mapStatus` measure), and no map. Inside the item ONE Node tool runs, `node tools/drift-probe-capture.mjs --measure`: it browses like the probe and reads the devices page of the account (the path and the markers are in
+      tools/drift-probe.config.json), and says only numbers and words of a closed list: the evidence is `pass: devices <n>; activeDevices <k>; occupiesScreen yes|no|unknown; billboardVideo yes|no; capturedWhileLocked true|false;
+      screenshotOrDomOk true|false; allowLockedAdvice set-true|keep-false|not-measured; dump <path>`, never a name. The measurement runs ONCE (R4): after the report, an item that is not `could-not-run` writes the marker
+      %LOCALAPPDATA%\MediaStation\live-runs\measure.done (the line `MEASURE marker ...`); no code removes or overwrites it. A run that finds it ends `could-not-run busy` before the idle check (the line `MEASURE done-already ...`),
+      with no decision, lock, build or child; a repeat is the decision of the user (delete the marker). `-AllowLocked` (only a person gives it) lets the measurement run on a locked screen when that is the only busy signal; with any other
+      trigger it is an error of the call (`live-run: -AllowLocked is only for -Trigger measure`, exit 2, nothing starts), and the key `allowLocked` of the config has no effect on a measurement. The switch `live_run` refuses it like any run.
+
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and cases compile the type of the input hook and compare its offsets and bits with the Win32 structures, without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence and input-stop it also turns the rule wrong
+    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, prepare-failed, call-limit, call-limit-evidence, input-stop and measure-done it also turns the rule wrong
     and runs the group of cases of that rule in this process (backlog-45): the case of the rule must be red. Only gate-mutex-release runs as a child with -BreakRule (the wrong rule leaves the mutex taken by a thread of the process, and the child proves the command line path): it must give exit 1.
 
 .PARAMETER SelfTest
@@ -106,6 +114,10 @@
     tools\live-run.ps1, tools\coverage-map.json or .git (another checkout or copy), an empty -ReportRoot, a -ReportRoot under the MediaStation folder of %LOCALAPPDATA%,
     of the known local application data folder or of AppData\Local in the real user profile, and -BreakRule. Exit code 0, 1 or 2 as the verdict; the last line of stdout is `LIVE-RUN <verdict> <path>`.
 
+.PARAMETER AllowLocked
+    Only with a real run of `-Trigger measure` (ticket 7.9): the measurement may run when the only busy signal is a locked screen (`notification:locked`); any other signal still stops it. With another trigger it is an error of the call (exit 2).
+    Only a person gives it; the config of the repository cannot (AD-21).
+
 .PARAMETER ProbeAssessCases
     Test only (ticket 7.7, R6-P14): runs the real assessment of the drift probe (`node tools/drift-probe-assess.mjs`, L3 in headless Edge on fixtures) in the pipeline of a probe run, in this process, with a fake `tonight` and a fake
     capture that gives a copy of the fixtures of the repository as the dump. Two cases: a clean dump (`LIVE-RUN green`, exit 0) and a dump with `nav-home` renamed in browse.html (`LIVE-RUN red`, `fail drift`). It needs `npm ci` and
@@ -115,7 +127,7 @@
     The folder of the runs (-TestPipeline): the run writes `<ReportRoot>\<runId>\run.jsonl` and `report.json`, and the retention works in it. There is no default here.
 
 .PARAMETER Trigger
-    -TestPipeline: `epic`, `backlog`, `probe` or `measure` (a real run: `epic`, `backlog` or `probe`; `probe` has its own plan and no scope). Allowed pairs with -Scope: epic and epic-<slug>, backlog and backlog, measure with no scope. `-TestPipeline -Trigger probe` is refused with `needs -ProbeRunner` (exit 2): the probe has its own seam, so its cases run in -SelfTest and -ProbeAssessCases.
+    -TestPipeline: `epic`, `backlog`, `probe` or `measure` (a real run: `epic`, `backlog`, `probe` or `measure`; `probe` and `measure` have their own plan and no scope). Allowed pairs with -Scope: epic and epic-<slug>, backlog and backlog, measure with no scope. `-TestPipeline -Trigger probe` and `-Trigger measure` are refused with `needs -ProbeRunner` (exit 2): they have their own seam, so their cases run in -SelfTest and -ProbeAssessCases.
 
 .PARAMETER Scope
     -TestPipeline: `epic-<slug>` or `backlog`; empty for `probe` and `measure`.
@@ -128,7 +140,7 @@
     no-map-item (a class that ran with no item in the map is not reported), theory-row (only the first row of each test counts in the TRX), gate-mutex (the pipeline says the gate mutex is held and takes none) or
     gate-mutex-release (the pipeline does not give the gate mutex back), live-run-key (the reader of the switch reads another key of the file and not `live_run`), worktree-check (a linked worktree is the main checkout),
     build-stop (a build step that fails does not stop the build), prepare-failed (a failed preparation of the tree gives `no-build` again), call-limit (the time limit of a call is ignored), call-limit-evidence (the evidence of a step with no
-    STEP line does not name the limit of the call) or input-stop (real input does not stop the process of a call). -TestPipeline and -TestStart refuse it.
+    STEP line does not name the limit of the call) or input-stop (real input does not stop the process of a call) or measure-done (a measurement that finds the marker of an earlier one removes it and runs again). -TestPipeline and -TestStart refuse it.
 
 .PARAMETER TestStart
     Test only (ticket 6.17): run Invoke-LiveRunStart, the real start, on the spec file of -StartSpecPath: a temp git repository, fake build steps and the fake seams of the idle check. It first asks
@@ -171,7 +183,7 @@ param(
     [switch]$TestPipeline,
     [switch]$TestStart,
     [switch]$ProbeAssessCases,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release', 'live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop', 'prepare-failed', 'call-limit-evidence')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release', 'live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop', 'prepare-failed', 'call-limit-evidence', 'measure-done')][string]$BreakRule = '',
     [string]$StartSpecPath = '',
     [string]$IdleFakePath = '',
     [string]$MutexName = '',
@@ -182,7 +194,9 @@ param(
     [string]$ReportRoot = '',
     # No ValidateSet: a bad trigger must stop with `LIVE-RUN could-not-run none` and exit 2 (Test-LiveRunTriggerScope), not with a binding error and exit 1.
     [string]$Trigger = '',
-    [string]$Scope = ''
+    [string]$Scope = '',
+    # Ticket 7.9: only with -Trigger measure (a real run); any other trigger is refused by Invoke-LiveRunStart. Only a person gives it (AD-21).
+    [switch]$AllowLocked
 )
 
 $ErrorActionPreference = 'Stop'
@@ -195,6 +209,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 . (Join-Path $PSScriptRoot 'live-run\mutex.ps1')
 . (Join-Path $PSScriptRoot 'live-run\start.ps1')
 . (Join-Path $PSScriptRoot 'live-run\probe.ps1')
+. (Join-Path $PSScriptRoot 'live-run\measure.ps1')
 # The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
 . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
@@ -1255,6 +1270,8 @@ function Invoke-ProcessCases {
                 [System.IO.File]::WriteAllText((Join-Path (Join-Path $retentionRoot $folderName) 'inside.txt'), 'x')
             }
             [System.IO.File]::WriteAllText((Join-Path $retentionRoot $oldFileName), 'x')
+            # Ticket 7.9: the marker of the one measurement is a file of the report folder; the retention never touches it.
+            [System.IO.File]::WriteAllText((Join-Path $retentionRoot 'measure.done'), '{"runId":"20261201T020000Z-abc123","date":"2026-12-01T02:00:00.000Z","result":"pass"}')
             $held = [System.IO.File]::Open((Join-Path (Join-Path $retentionRoot $lockedName) 'inside.txt'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
             # An old folder that is a link (a junction) is not deleted: Remove-Item -Recurse on a link could reach the files of its target. It is an entry of `errors`.
             $linkTarget = Join-Path $Temp 'link-target'
@@ -1268,7 +1285,7 @@ function Invoke-ProcessCases {
             $held = $null
             foreach ($problem in @(Get-PipelineProblems -Run $retentionRun -Verdict 'green' -Results @{ 'check-fake-b#1' = 'pass' })) { $retentionProblems.Add($problem) }
             if (Test-Path -LiteralPath (Join-Path $retentionRoot $oldName)) { $retentionProblems.Add("the folder of $oldName (91 days) is still there") }
-            foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName, $linkName, $lockedName)) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
+            foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName, $linkName, $lockedName, 'measure.done')) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
             if (-not (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt'))) { $retentionProblems.Add('the file in the target of the link is gone') }
             if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $retentionRoot 'tree') 'inside.txt'))) { $retentionProblems.Add('the content of tree is gone') }
             $known = @($oldName, $youngName, $badDateName, $linkName, $lockedName)
@@ -1459,7 +1476,7 @@ function Invoke-ProcessCases {
         $savedConsoleError = [Console]::Error
         $caughtError = New-Object System.IO.StringWriter
         [Console]::SetError($caughtError)
-        try { $lateOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $lateRoot -Trigger 'measure' -Invoker $lateInvoker -Machine $seamMachine -Sha $null @defaultSeams 6>&1) }
+        try { $lateOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $lateRoot -Trigger 'epic' -Scope 'epic-fake' -Invoker $lateInvoker -Machine $seamMachine -Sha $null @defaultSeams 6>&1) }
         finally { [Console]::SetError($savedConsoleError) }
         $lateCode = @($lateOut | Where-Object { $_ -is [int] } | Select-Object -Last 1)
         $lateLines = @($lateOut | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
@@ -3254,7 +3271,7 @@ function New-LiveRunTestRepo {
     # and two items `desktop:`), the config and the two fake checks. A fake check prints what it sees: its folder, its working folder, MS_FOREGROUND_LOCK_OWNER, the record and the state of the lock, and __COMPAT_LAYER,
     # and says `STEP 1 PASS` only when the run is right (a folder of the worktree with a `.git`, the variable is the pid of the record, the lock is `own`, no __COMPAT_LAYER); the red one says `STEP 1 FAIL`.
     # -NoGit makes the folder with the files and no repository. The module and the lock reach the checks as LIVE_RUN_FAKE_MODULE and LIVE_RUN_FAKE_LOCK (Invoke-StartRun sets them).
-    param([string]$Folder, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '')
+    param([string]$Folder, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '', [switch]$MeasureCapture)
     $map = '{ "schemaVersion": 1, "items": [' +
         '{ "id": "check-fake-green#1", "status": "live-only", "run": "tools/check-fake-green.ps1" },' +
         '{ "id": "check-fake-red#1", "status": "live-only", "run": "tools/check-fake-red.ps1" },' +
@@ -3308,6 +3325,12 @@ exit 0
         $files['tools/drift-probe-capture.mjs'] = "console.log(JSON.stringify({ result: 'captured', reason: null, detail: null, browseCaptured: true, dumpDir: '$dumpJson' }));`n"
         $files['tools/drift-probe-assess.mjs'] = "console.log(JSON.stringify({ result: '$ProbeAssessResult', reason: null, detail: null, findings: [{ kind: 'l3-red', file: 'browse.html' }], executed: {} }));`n"
     }
+    # -MeasureCapture (ticket 7.9): the capture of the measurement as a fake `node` script in the repository: it says its arguments and the lock owner it sees, so the real seam of the measurement can be tried.
+    if ($MeasureCapture) {
+        $dumpJson = (Join-Path $Folder 'dump').Replace('\', '\\')
+        $block = "{ devicesPath: '/accountaccess', devicesKnown: true, devices: 2, activeDevices: 1, currentRows: 1, occupiesScreen: 'yes', billboardVideo: true, domOk: true }"
+        $files['tools/drift-probe-capture.mjs'] = "console.log(JSON.stringify({ result: 'captured', reason: null, detail: null, browseCaptured: true, dumpDir: '$dumpJson', measure: $block, args: process.argv.slice(2), owner: process.env.MS_FOREGROUND_LOCK_OWNER ?? '' }));`n"
+    }
     foreach ($name in $files.Keys) {
         $path = Join-Path $Folder ($name -replace '/', '\')
         [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $path))
@@ -3323,10 +3346,10 @@ exit 0
 
 function New-StartFixture {
     # The folders of one case: <Temp>\<Name>\repo (the test repository), \live-runs (the report folder) with \live-runs\tree (the worktree of the run, as in a real run), foreground.lock and build.log.
-    param([string]$Temp, [string]$Name, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '')
+    param([string]$Temp, [string]$Name, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '', [string]$ProbeConfigJson = '', [string]$ProbeAssessResult = '', [switch]$MeasureCapture)
     $base = Join-Path $Temp $Name
     $repo = Join-Path $base 'repo'
-    [void](New-LiveRunTestRepo -Folder $repo -Toml $Toml -NoGit:$NoGit -ConfigJson $ConfigJson -ProbeConfigJson $ProbeConfigJson -ProbeAssessResult $ProbeAssessResult)
+    [void](New-LiveRunTestRepo -Folder $repo -Toml $Toml -NoGit:$NoGit -ConfigJson $ConfigJson -ProbeConfigJson $ProbeConfigJson -ProbeAssessResult $ProbeAssessResult -MeasureCapture:$MeasureCapture)
     $reportRoot = Join-Path $base 'live-runs'
     return [pscustomobject]@{ Base = $base; Repo = $repo; ReportRoot = $reportRoot; Tree = (Join-Path $reportRoot 'tree'); LockPath = (Join-Path $base 'foreground.lock'); BuildLog = (Join-Path $base 'build.log'); Name = $Name }
 }
@@ -3344,7 +3367,7 @@ function Invoke-StartRun {
     # the checks. The messages of the error stream are caught. Returns Code, Lines (stdout), Err, Events and Report of the run folder (the folder `tree` is not a run), ById (item id -> `result reason`), RunDirs,
     # Build (the names of the steps that were called) and L5Calls.
     param($Fixture, [hashtable]$Seams = $null, [scriptblock]$StepRunner = $null, [scriptblock]$Clock = $null, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$RepoRoot = '',
-        [double]$CallTimeoutMinutes = 5, [scriptblock]$OnL5Call = $null)
+        [double]$CallTimeoutMinutes = 5, [scriptblock]$OnL5Call = $null, [switch]$AllowLocked)
     if ($RepoRoot -eq '') { $RepoRoot = $Fixture.Repo }
     if ($null -eq $Seams) { $Seams = New-StartSeams -Fixture $Fixture }
     if ($null -eq $StepRunner) { $StepRunner = New-LiveRunFakeStepRunner -Spec @{ 'dotnet-publish' = @{ exit = 0; exe = $true } } -Log $Fixture.BuildLog }
@@ -3371,7 +3394,7 @@ function Invoke-StartRun {
     $savedConsoleError = [Console]::Error
     $caught = New-Object System.IO.StringWriter
     [Console]::SetError($caught)
-    try { $out = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot $RepoRoot -Tree $Fixture.Tree -ReportRoot $Fixture.ReportRoot -Seams $Seams -StepRunner $StepRunner -Clock $Clock -CallTimeoutMinutes $CallTimeoutMinutes 6>&1) }
+    try { $out = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot $RepoRoot -Tree $Fixture.Tree -ReportRoot $Fixture.ReportRoot -Seams $Seams -StepRunner $StepRunner -Clock $Clock -CallTimeoutMinutes $CallTimeoutMinutes -AllowLocked:$AllowLocked 6>&1) }
     finally {
         [Console]::SetError($savedConsoleError)
         $env:LIVE_RUN_FAKE_MODULE = $savedModule
@@ -4814,6 +4837,464 @@ function Invoke-ProbeCases {
     }
 }
 
+# --- The measurement of the screens (ticket 7.9, AD-21, AD-22, AD-23 "Pomiar ekranow", R11, R4): cases of tools/live-run/measure.ps1 and of the item `measure` in the pipeline and in the start. The one tool of the
+# item, `capture --measure`, is a fake seam, except in R4-M12 (real `node` on a fake tool in a temp commit: the argument and the lock owner). No case starts Edge, the app or a real run; every folder is a temp one,
+# so no `measure.done` of the real report folder is ever read or written. ---
+
+function New-MeasureBlock {
+    # Test only: the block `measure` of a healthy capture (two devices, one active, the session of the measurement is the active one); -Override replaces fields.
+    param([hashtable]$Override = @{})
+    $block = [ordered]@{ devicesPath = '/accountaccess'; devicesKnown = $true; devices = 2; activeDevices = 1; currentRows = 1; occupiesScreen = 'yes'; billboardVideo = $true; domOk = $true }
+    foreach ($key in $Override.Keys) { $block[$key] = $Override[$key] }
+    return $block
+}
+
+function New-MeasureCaptureAnswer {
+    # Test only: the answer of `capture --measure` as a process: a result with a reason and a detail, the block `measure` (unless -NoBlock) and the dump (unless -NoDump).
+    param([string]$Result = 'captured', $Reason = $null, $Detail = $null, $Block = $null, [switch]$NoBlock, [switch]$NoDump, [int]$ExitCode = 0)
+    $json = [ordered]@{ result = $Result; reason = $Reason; detail = $Detail; browseCaptured = $true; dumpDir = $(if ($NoDump) { $null } else { Get-ProbeDumpDir }); screens = @(); counts = [ordered]@{ planned = 6; captured = 5 }; dropped = @() }
+    if (-not $NoBlock) { $json['measure'] = $(if ($null -ne $Block) { $Block } else { New-MeasureBlock }) }
+    return (New-FakeProbeProcess -Json $json -ExitCode $ExitCode)
+}
+
+function Invoke-MeasureRun {
+    # Test only: Invoke-FakePipeline with -Trigger measure and the fake seam of the one tool. -MarkerText puts a `measure.done` with that text in the report folder before the run. Returns Run, Calls (`<tool> <arguments>`),
+    # ReportRoot, MarkerPath, MarkerExists and MarkerBytes ($null when there is no marker).
+    param([string]$Temp, [string]$Name, $Capture = $null, $Spec = @{}, [switch]$AllowLocked, $MarkerText = $null, [scriptblock]$Runner = $null)
+    $reportRoot = Join-Path $Temp "reports-$Name"
+    $markerPath = Join-Path $reportRoot 'measure.done'
+    if ($null -ne $MarkerText) {
+        [void](New-Item -ItemType Directory -Path $reportRoot -Force)
+        [System.IO.File]::WriteAllText($markerPath, [string]$MarkerText)
+    }
+    $seam = $(if ($null -ne $Runner) { $Runner } else { New-FakeProbeRunner -Answers @{ capture = $(if ($null -ne $Capture) { $Capture } else { New-MeasureCaptureAnswer }) } })
+    $run = Invoke-FakePipeline -Temp $Temp -Name $Name -Items @() -Spec $Spec -Trigger 'measure' -Scope '' -ProbeRunner $seam -AllowLocked:$AllowLocked
+    $exists = (Test-Path -LiteralPath $markerPath -PathType Leaf)
+    return [pscustomobject]@{ Run = $run; Calls = @($script:FakeProbeCalls | ForEach-Object { [string]$_ }); ReportRoot = $reportRoot; MarkerPath = $markerPath; MarkerExists = $exists; MarkerBytes = $(if ($exists) { [System.IO.File]::ReadAllBytes($markerPath) } else { $null }) }
+}
+
+function Get-MeasureItemProblems {
+    # Test only: the problems of a measurement run: the exit code, the last line, and the report (`trigger` measure, no scope, ONE item `measure` with `mapStatus` measure, the result, the reason and the start of the evidence).
+    param($Run, [int]$Code, [string]$Verdict, [string]$Result, [string]$Reason = '', [string]$Evidence = '')
+    $p = New-Object System.Collections.Generic.List[string]
+    if ($Run.Code -ne $Code) { $p.Add("exit $($Run.Code), expected $Code") }
+    $expectedLast = "LIVE-RUN $Verdict $($Run.RunDir)\report.json"
+    if ($Run.Lines.Count -eq 0 -or $Run.Lines[-1] -cne $expectedLast) { $p.Add("last line [$(if ($Run.Lines.Count -gt 0) { $Run.Lines[-1] })], expected [$expectedLast]") }
+    if ($null -eq $Run.Report) { $p.Add("no report [$($Run.Err)]"); return $p.ToArray() }
+    if ($Run.Report.trigger -cne 'measure' -or $null -ne $Run.Report.scope) { $p.Add("trigger [$($Run.Report.trigger)] scope [$($Run.Report.scope)]") }
+    $items = @($Run.Report.items)
+    if ($items.Count -ne 1) { $p.Add("$($items.Count) items, expected 1"); return $p.ToArray() }
+    $item = $items[0]
+    if ($item.id -cne 'measure' -or $item.mapStatus -cne 'measure') { $p.Add("id [$($item.id)] mapStatus [$($item.mapStatus)]") }
+    if ($item.result -cne $Result -or [string]$item.reason -cne $Reason) { $p.Add("result [$($item.result) $($item.reason)], expected [$Result $Reason]") }
+    if (-not ([string]$item.evidence).StartsWith($Evidence, [StringComparison]::Ordinal)) { $p.Add("evidence [$($item.evidence)] does not start with [$Evidence]") }
+    if (([string]$item.evidence).Length -gt 500) { $p.Add("evidence has $(([string]$item.evidence).Length) characters") }
+    return $p.ToArray()
+}
+
+function Get-MeasureMarkerProblems {
+    # Test only: the problems of the marker after a run: it is there (or not), with the run id of the report, a date and the result of the item; one line, no BOM.
+    param($Result, [bool]$Expected, [string]$ItemResult = 'pass')
+    $p = New-Object System.Collections.Generic.List[string]
+    if (-not $Expected) { if ($Result.MarkerExists) { $p.Add('measure.done was written') }; return $p.ToArray() }
+    if (-not $Result.MarkerExists) { $p.Add('measure.done was not written'); return $p.ToArray() }
+    $bytes = $Result.MarkerBytes
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $p.Add('measure.done has a BOM') }
+    $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+    if (@($text.TrimEnd("`n") -split "`n").Count -ne 1) { $p.Add("measure.done has more than one line [$text]") }
+    try { $marker = $text | ConvertFrom-Json } catch { $p.Add("measure.done is not JSON [$text]"); return $p.ToArray() }
+    if ($null -eq $Result.Run.Report -or [string]$marker.runId -cne [string]$Result.Run.Report.runId) { $p.Add("measure.done runId [$($marker.runId)] is not the run id of the report") }
+    # The raw text: PowerShell 7 turns a date string of ConvertFrom-Json into a DateTime.
+    $dateHit = [regex]::Match($text, '"date"\s*:\s*"([^"]*)"')
+    if (-not $dateHit.Success -or $dateHit.Groups[1].Value -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\z') { $p.Add("measure.done date [$($dateHit.Groups[1].Value)]") }
+    if ([string]$marker.result -cne $ItemResult) { $p.Add("measure.done result [$($marker.result)], expected [$ItemResult]") }
+    $line = @($Result.Run.Lines | Where-Object { $_ -clike 'MEASURE marker *' })
+    if ($line.Count -ne 1 -or -not $line[0].EndsWith(" run $($Result.Run.Report.runId)", [StringComparison]::Ordinal) -or [array]::IndexOf(@($Result.Run.Lines), $line[0]) -ge ($Result.Run.Lines.Count - 1)) { $p.Add("MEASURE marker lines [$($line -join ' | ')]") }
+    return $p.ToArray()
+}
+
+function Invoke-MeasureCases {
+    # The cases of the measurement of the screens in the pipeline (rows R11-M1 ... R4-M10 of the matrix of ticket 7.9). Each has a negative case. No parameter: the group makes its own temp folder, so -BreakRule measure-done
+    # can run it in this process (Invoke-BreakRuleCases).
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-measure-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    $dumpShown = Format-LiveRunProbePath -Path (Get-ProbeDumpDir)
+    $healthy = "pass: devices 2; activeDevices 1; occupiesScreen yes; billboardVideo yes; capturedWhileLocked false; screenshotOrDomOk true; allowLockedAdvice not-measured; dump $dumpShown"
+    $locked = @{ decisions = @(@{ NotificationState = 1 }) }
+    $savedOwner = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    try {
+        Add-IdleCase 'measure-plan-is-one-invocation' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $plan = New-LiveRunProbePlan -Id 'measure' -Kind 'measure'
+            $one = $plan.Invocations[0]
+            if ($plan.Count -ne 1 -or $plan.Run -ne 1 -or $plan.L5 -ne 0 -or $one.Key -cne 'measure' -or $one.Slot -cne 'measure' -or $one.Kind -cne 'measure' -or -not $one.Runs) { $p.Add("plan $($plan.Count)/$($plan.Run)/$($plan.L5) $($one.Key) $($one.Slot) $($one.Kind)") }
+            # Negative: the plan of the probe is the same function with its own defaults, and the pairs of the trigger and the scope allow `measure` with no scope only.
+            $probe = (New-LiveRunProbePlan).Invocations[0]
+            if ($probe.Key -cne 'drift-probe' -or $probe.Kind -cne 'probe') { $p.Add("the plan of the probe changed: $($probe.Key) $($probe.Kind)") }
+            if (-not (Test-LiveRunTriggerScope -Trigger 'measure' -Scope '') -or (Test-LiveRunTriggerScope -Trigger 'measure' -Scope 'epic-x')) { $p.Add('the trigger measure takes a scope or refuses none') }
+            $row = Get-LiveRunProbeItemResult -Outcome $null -Stopped $null -Id 'measure' -MapStatus 'measure'
+            $probeRow = Get-LiveRunProbeItemResult -Outcome $null -Stopped $null
+            if ($row.Id -cne 'measure' -or $row.MapStatus -cne 'measure' -or $probeRow.Id -cne 'drift-probe' -or $probeRow.MapStatus -cne 'probe') { $p.Add('the rows of the item have the wrong id or mapStatus') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'measure-block-needs-numbers-and-words' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $valid = { param($Block) Test-LiveRunMeasureBlock -Json ([pscustomobject]@{ measure = ([pscustomobject]$Block) }) }
+            if (-not (& $valid (New-MeasureBlock))) { $p.Add('a healthy block is not valid') }
+            foreach ($bad in @(@{ devices = '2' }, @{ devices = -1 }, @{ devices = 2.5 }, @{ activeDevices = $null }, @{ occupiesScreen = 'maybe' }, @{ occupiesScreen = 'Yes' }, @{ occupiesScreen = $true }, @{ devicesKnown = 'true' }, @{ domOk = 1 }, @{ billboardVideo = 'yes' })) {
+                $block = New-MeasureBlock -Override $bad
+                if (& $valid $block) { $p.Add("the block with $(@($bad.Keys)[0]) = [$(@($bad.Values)[0])] is valid") }
+            }
+            $missing = New-MeasureBlock
+            $missing.Remove('currentRows')
+            if (& $valid $missing) { $p.Add('a block with no currentRows is valid') }
+            if ((Test-LiveRunMeasureBlock -Json ([pscustomobject]@{ measure = 'text' })) -or (Test-LiveRunMeasureBlock -Json ([pscustomobject]@{ other = 1 })) -or (Test-LiveRunMeasureBlock -Json $null)) { $p.Add('a value that is not a block is valid') }
+            $p.ToArray()
+        }
+
+        # R11-M1: a healthy measurement is `pass`, with the numbers and no name; one call (`capture --measure`); the marker is written. Negative: a block with a text field and a number in a string is `fail error` and shows no name.
+        Add-IdleCase 'measure-healthy-run-is-pass-and-writes-the-marker' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm1'
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence $healthy)) { $p.Add($problem) }
+            if (([string]$r.Run.Report.items[0].evidence) -cne $healthy) { $p.Add("evidence [$($r.Run.Report.items[0].evidence)]") }
+            if ($r.Calls.Count -ne 1 -or $r.Calls[0] -cne 'capture --measure') { $p.Add("calls [$($r.Calls -join ' | ')]") }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $r -Expected $true)) { $p.Add($problem) }
+            if (($r.Run.LockLog -join ',') -cne 'acquire,release' -or $r.Run.LockExists) { $p.Add("lock log [$($r.Run.LockLog -join ',')]") }
+            $invocation = @(Get-FakeEvents $r.Run 'invocation')
+            if ($invocation.Count -ne 1 -or $invocation[0].key -cne 'measure' -or $invocation[0].kind -cne 'measure' -or @($invocation[0].calls).Count -ne 1) { $p.Add("invocation events $($invocation.Count)") }
+            $plan = @(Get-FakeEvents $r.Run 'plan')
+            if ($plan.Count -ne 1 -or $plan[0].invocations -ne 1) { $p.Add('the plan event does not have one invocation') }
+            # Negative: a block with the name of a device and a count that is a text is not a pass, and the name is not in the report.
+            $dirty = New-MeasureBlock -Override @{ name = 'Jan TV'; devices = '2' }
+            $r2 = Invoke-MeasureRun -Temp $temp -Name 'm1-dirty' -Capture (New-MeasureCaptureAnswer -Block $dirty)
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r2.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the measure block is not valid')) { $p.Add("dirty block: $problem") }
+            $reportText = [System.IO.File]::ReadAllText((Join-Path $r2.Run.RunDir 'report.json'))
+            if ($reportText.Contains('Jan TV')) { $p.Add('the report holds the name of a device') }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $r2 -Expected $true -ItemResult 'fail')) { $p.Add("dirty block: $problem") }
+            # A `captured` with no block at all, and one with no dump, are errors too.
+            $none = Invoke-MeasureRun -Temp $temp -Name 'm1-noblock' -Capture (New-MeasureCaptureAnswer -NoBlock)
+            foreach ($problem in @(Get-MeasureItemProblems -Run $none.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the measure block is not valid')) { $p.Add("no block: $problem") }
+            $noDump = Invoke-MeasureRun -Temp $temp -Name 'm1-nodump' -Capture (New-MeasureCaptureAnswer -NoDump)
+            foreach ($problem in @(Get-MeasureItemProblems -Run $noDump.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: capture said captured with no dump folder')) { $p.Add("no dump: $problem") }
+            $p.ToArray()
+        }
+
+        # R11-M2: a devices page that nobody knows is `fail error` with the words of the matrix and `occupiesScreen unknown`; the marker is written.
+        Add-IdleCase 'measure-unknown-devices-page-is-fail-error' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $block = New-MeasureBlock -Override @{ devicesKnown = $false; devices = 0; activeDevices = 0; currentRows = 0; occupiesScreen = 'unknown' }
+            $answer = New-MeasureCaptureAnswer -Result 'error' -Reason 'devices-page-unknown' -Detail 'the devices page is unknown (no device row); the page is saved as unexpected-devices.html' -Block $block -ExitCode 1
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm2' -Capture $answer
+            $expected = 'error: devices page unknown (strona urz' + [char]0x0105 + 'dze' + [char]0x0144 + ' nieznana); devices 0; activeDevices 0; occupiesScreen unknown; '
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence $expected)) { $p.Add($problem) }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $r -Expected $true -ItemResult 'fail')) { $p.Add($problem) }
+            # Negative: the same reason with no valid block is the plain error of the capture, not the words of the matrix.
+            $plain = Invoke-MeasureRun -Temp $temp -Name 'm2-plain' -Capture (New-MeasureCaptureAnswer -Result 'error' -Reason 'devices-page-unknown' -Detail 'the devices page is unknown' -NoBlock -ExitCode 1)
+            foreach ($problem in @(Get-MeasureItemProblems -Run $plain.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: capture devices-page-unknown: the devices page is unknown')) { $p.Add("no block: $problem") }
+            $p.ToArray()
+        }
+
+        # R11-M3: a limit is `could-not-run limit` and writes no marker. Negative: M1 writes it.
+        Add-IdleCase 'measure-limit-is-could-not-run-and-writes-no-marker' {
+            $p = New-Object System.Collections.Generic.List[string]
+            foreach ($reason in @('limit', 'no-session', 'no-profile', 'busy', 'lock', 'user-returned', 'not-under-runner')) {
+                $answer = New-MeasureCaptureAnswer -Result 'could-not-run' -Reason $reason -Detail 'the reason of the capture' -NoBlock -NoDump -ExitCode 2
+                $r = Invoke-MeasureRun -Temp $temp -Name "m3-$reason" -Capture $answer
+                foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason $reason -Evidence "could-not-run: capture ${reason}: the reason of the capture; capturedWhileLocked false")) { $p.Add("[$reason] $problem") }
+                foreach ($problem in @(Get-MeasureMarkerProblems -Result $r -Expected $false)) { $p.Add("[$reason] $problem") }
+            }
+            $p.ToArray()
+        }
+
+        # R11-M4: an error of the tool is `fail error` and writes the marker (the result is not `could-not-run`); a page after the end of the session is `could-not-run no-session` with no marker.
+        Add-IdleCase 'measure-tool-error-is-fail-error-and-writes-the-marker' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $left = New-MeasureCaptureAnswer -Result 'error' -Reason 'left-allowed-paths' -Detail 'the page left its allowed paths: /watch/<id>' -NoBlock -ExitCode 1
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm4-left' -Capture $left
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: capture left-allowed-paths: the page left its allowed paths: /watch/<id>; capturedWhileLocked false')) { $p.Add($problem) }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $r -Expected $true -ItemResult 'fail')) { $p.Add($problem) }
+            $lines = New-FakeProbeProcess -Lines @('Unhandled exception', 'at node:internal') -ExitCode 1
+            $noJson = Invoke-MeasureRun -Temp $temp -Name 'm4-nojson' -Capture $lines
+            foreach ($problem in @(Get-MeasureItemProblems -Run $noJson.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: capture gave no JSON result')) { $p.Add("no JSON: $problem") }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $noJson -Expected $true -ItemResult 'fail')) { $p.Add("no JSON: $problem") }
+            # Negative: the login page after the end of the session is a missing session, and no marker.
+            $login = New-MeasureCaptureAnswer -Result 'error' -Reason 'left-allowed-paths' -Detail 'the page left its allowed paths: /login' -NoBlock -ExitCode 1
+            $out = Invoke-MeasureRun -Temp $temp -Name 'm4-login' -Capture $login
+            foreach ($problem in @(Get-MeasureItemProblems -Run $out.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'no-session' -Evidence 'could-not-run: the profile has no session: the page went to /login')) { $p.Add("login: $problem") }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $out -Expected $false)) { $p.Add("login: $problem") }
+            $p.ToArray()
+        }
+
+        # R4-M5 (the case of -BreakRule measure-done): a second run finds the marker and ends `could-not-run busy` before the idle check: no call, no decision, no lock; the marker is not changed.
+        Add-IdleCase 'measure-second-run-is-busy-and-keeps-the-marker' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $text = '{"runId":"20261201T020000Z-abc123","date":"2026-12-01T02:00:00.000Z","result":"pass"}' + "`n"
+            $before = [System.Text.Encoding]::UTF8.GetBytes($text)
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm5' -MarkerText $text
+            $evidence = 'could-not-run: the measurement ran already (run 20261201T020000Z-abc123, 2026-12-01T02:00:00.000Z); a repeat is the user''s decision: delete '
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'busy' -Evidence $evidence)) { $p.Add($problem) }
+            if ($null -ne $r.Run.Report -and -not ([string]$r.Run.Report.items[0].evidence).EndsWith('measure.done', [StringComparison]::Ordinal)) { $p.Add('the evidence does not name the file to delete') }
+            if ($r.Calls.Count -ne 0) { $p.Add("the seam was called: $($r.Calls -join ' | ')") }
+            if (@(Get-FakeEvents $r.Run 'idleVerdict').Count -ne 0 -or $r.Run.LockLog.Count -ne 0 -or $r.Run.LockExists -or @(Get-FakeEvents $r.Run 'lock').Count -ne 0 -or @(Get-FakeEvents $r.Run 'invocation').Count -ne 0) { $p.Add('an idle decision, a lock or an invocation was made') }
+            $done = @($r.Run.Lines | Where-Object { $_ -clike 'MEASURE done-already *' })
+            $line = 'MEASURE done-already run 20261201T020000Z-abc123 2026-12-01T02:00:00.000Z: a repeat is the user''s decision (delete the marker)'
+            if ($done.Count -ne 1 -or $done[0] -cne $line -or [array]::IndexOf(@($r.Run.Lines), $done[0]) -ge ($r.Run.Lines.Count - 1)) { $p.Add("MEASURE lines [$($done -join ' | ')]") }
+            if (@(Get-FakeEvents $r.Run 'measureDone').Count -ne 1) { $p.Add('no measureDone event') }
+            if (-not $r.MarkerExists -or [System.Convert]::ToBase64String($r.MarkerBytes) -cne [System.Convert]::ToBase64String($before)) { $p.Add('the marker is gone or changed') }
+            if (@($r.Run.Lines | Where-Object { $_ -clike 'MEASURE marker *' }).Count -ne 0) { $p.Add('a marker was written again') }
+            # Negative: the same run with no marker calls the tool and passes.
+            $fresh = Invoke-MeasureRun -Temp $temp -Name 'm5-fresh'
+            if ($fresh.Run.Code -ne 0 -or $fresh.Calls.Count -ne 1) { $p.Add("no marker: exit $($fresh.Run.Code), calls $($fresh.Calls.Count)") }
+            $p.ToArray()
+        }
+
+        # R4-M6: a marker that cannot be read is `busy` too, and says so; nothing from the file reaches the evidence.
+        Add-IdleCase 'measure-unreadable-marker-is-busy' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $number = 0
+            foreach ($text in @('not json at all', '{"runId":"Jan TV!","date":"x y"}', '[1,2]', '{"runId":5,"date":"2026-12-01T02:00:00Z"}', '')) {
+                $number++
+                $r = Invoke-MeasureRun -Temp $temp -Name "m6-$number" -MarkerText $text
+                foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'busy' -Evidence 'could-not-run: the measurement ran already (run unreadable); a repeat is the user''s decision: delete ')) { $p.Add("[$text] $problem") }
+                if ($r.Calls.Count -ne 0 -or -not $r.MarkerExists) { $p.Add("[$text] the seam was called or the file is gone") }
+                if ($null -ne $r.Run.Report -and ([string]$r.Run.Report.items[0].evidence).Contains('Jan TV')) { $p.Add("[$text] the text of the file reached the evidence") }
+            }
+            $none = Get-LiveRunMeasureMarker -ReportRoot (Join-Path $temp 'no-such-folder')
+            if ($none.Exists) { $p.Add('a missing folder has a marker') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'measure-marker-is-never-overwritten' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $folder = Join-Path $temp 'marker-write'
+            [void](New-Item -ItemType Directory -Path $folder -Force)
+            $first = Write-LiveRunMeasureMarker -ReportRoot $folder -RunId 'run-a' -Date '2026-12-23T02:00:00Z' -Result 'pass'
+            $second = Write-LiveRunMeasureMarker -ReportRoot $folder -RunId 'run-b' -Date '2026-12-24T02:00:00Z' -Result 'fail'
+            $text = [System.IO.File]::ReadAllText((Join-Path $folder 'measure.done'))
+            if (-not $first.Written -or $second.Written -or $second.Error.Length -eq 0) { $p.Add("written $($first.Written)/$($second.Written)") }
+            if (-not $text.Contains('run-a') -or $text.Contains('run-b')) { $p.Add("the first marker was overwritten [$text]") }
+            $read = Get-LiveRunMeasureMarker -ReportRoot $folder
+            if (-not $read.Exists -or -not $read.Readable -or $read.RunId -cne 'run-a' -or $read.Date -cne '2026-12-23T02:00:00Z') { $p.Add('the marker is not read back') }
+            # Negative: a folder that does not exist is a failed write with a text, never an exception.
+            $lost = Write-LiveRunMeasureMarker -ReportRoot (Join-Path $temp 'no-such-folder') -RunId 'x' -Date 'y' -Result 'pass'
+            if ($lost.Written -or $lost.Error.Length -eq 0) { $p.Add('a write to a missing folder did not fail with a text') }
+            $p.ToArray()
+        }
+
+        # R4-M7: a locked session stops the measurement unless the call has -AllowLocked; with it the item runs and says so; a second signal still stops it.
+        Add-IdleCase 'measure-locked-session-needs-the-switch' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $stopped = Invoke-MeasureRun -Temp $temp -Name 'm7-off' -Spec $locked
+            foreach ($problem in @(Get-MeasureItemProblems -Run $stopped.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'locked' -Evidence 'could-not-run: measure: not run, the run stopped (locked)')) { $p.Add("no switch: $problem") }
+            if ($stopped.Calls.Count -ne 0 -or $stopped.Run.LockLog.Count -ne 0) { $p.Add('no switch: the seam was called or the lock was taken') }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $stopped -Expected $false)) { $p.Add("no switch: $problem") }
+            $ran = Invoke-MeasureRun -Temp $temp -Name 'm7-on' -Spec $locked -AllowLocked
+            $advice = "pass: devices 2; activeDevices 1; occupiesScreen yes; billboardVideo yes; capturedWhileLocked true; screenshotOrDomOk true; allowLockedAdvice set-true; dump $dumpShown"
+            foreach ($problem in @(Get-MeasureItemProblems -Run $ran.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence $advice)) { $p.Add("switch: $problem") }
+            $decision = @(Get-FakeEvents $ran.Run 'idleVerdict' | Where-Object { $_.phase -ceq 'before-first-item' })
+            if ($decision.Count -ne 1 -or $decision[0].allowLocked -ne $true -or @($decision[0].reasons) -cnotcontains 'notification:locked') { $p.Add('switch: the idleVerdict event does not say allowLocked') }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $ran -Expected $true)) { $p.Add("switch: $problem") }
+            # The DOM was not read on a locked screen: keep-false.
+            $noDom = Invoke-MeasureRun -Temp $temp -Name 'm7-nodom' -Spec $locked -AllowLocked -Capture (New-MeasureCaptureAnswer -Block (New-MeasureBlock -Override @{ domOk = $false }))
+            foreach ($problem in @(Get-MeasureItemProblems -Run $noDom.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: devices 2; activeDevices 1; occupiesScreen yes; billboardVideo yes; capturedWhileLocked true; screenshotOrDomOk false; allowLockedAdvice keep-false; dump ')) { $p.Add("no DOM: $problem") }
+            # A second signal beside the lock stays busy, with the switch.
+            $both = Invoke-MeasureRun -Temp $temp -Name 'm7-both' -Spec @{ decisions = @(@{ NotificationState = 1; DisplayRequired = $true }) } -AllowLocked
+            foreach ($problem in @(Get-MeasureItemProblems -Run $both.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'busy' -Evidence 'could-not-run: ')) { $p.Add("second signal: $problem") }
+            if ($both.Calls.Count -ne 0 -or $both.MarkerExists) { $p.Add('second signal: the seam was called or a marker was written') }
+            # Negative: the switch with an unlocked screen (state 5) measures `capturedWhileLocked false` and `not-measured`.
+            $open = Invoke-MeasureRun -Temp $temp -Name 'm7-open' -Spec @{ decisions = @(@{ NotificationState = 5 }) } -AllowLocked
+            foreach ($problem in @(Get-MeasureItemProblems -Run $open.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence $healthy)) { $p.Add("unlocked: $problem") }
+            $p.ToArray()
+        }
+
+        # R4-M10: real input during the call is `could-not-run user-returned` and no marker; injected input is not a person.
+        Add-IdleCase 'measure-real-input-is-user-returned' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm10' -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0 })) }
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'user-returned' -Evidence 'could-not-run: measure: real input during the invocation (user-returned)')) { $p.Add($problem) }
+            foreach ($problem in @(Get-MeasureMarkerProblems -Result $r -Expected $false)) { $p.Add($problem) }
+            $injected = Invoke-MeasureRun -Temp $temp -Name 'm10-injected' -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0x10 })) }
+            foreach ($problem in @(Get-MeasureItemProblems -Run $injected.Run -Code 0 -Verdict 'green' -Result 'pass' -Evidence 'pass: ')) { $p.Add("injected: $problem") }
+            $p.ToArray()
+        }
+
+        # A call that was stopped for real input or passed its limit ends the item whatever it printed; a seam that throws is `fail error`, and the lock goes back.
+        Add-IdleCase 'measure-stopped-call-and-throwing-seam' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $good = New-MeasureCaptureAnswer
+            $stoppedCall = New-FakeProbeProcess -Lines @($good.Lines) -ExitCode -1 -Stopped $true
+            $r = Invoke-MeasureRun -Temp $temp -Name 'm-stopped' -Capture $stoppedCall
+            foreach ($problem in @(Get-MeasureItemProblems -Run $r.Run -Code 2 -Verdict 'could-not-run' -Result 'could-not-run' -Reason 'user-returned' -Evidence 'could-not-run: the capture call was stopped for real input')) { $p.Add("stopped: $problem") }
+            if ($r.MarkerExists) { $p.Add('stopped: a marker was written') }
+            $late = New-FakeProbeProcess -Lines @($good.Lines) -ExitCode -1 -TimedOut $true
+            $l = Invoke-MeasureRun -Temp $temp -Name 'm-late' -Capture $late
+            foreach ($problem in @(Get-MeasureItemProblems -Run $l.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the capture call passed its time limit')) { $p.Add("late: $problem") }
+            $throwing = { param([string]$Tool, [string[]]$Arguments) throw 'the seam broke' }
+            $t = Invoke-MeasureRun -Temp $temp -Name 'm-throws' -Runner $throwing
+            foreach ($problem in @(Get-MeasureItemProblems -Run $t.Run -Code 1 -Verdict 'red' -Result 'fail' -Reason 'error' -Evidence 'error: the measurement stopped with an exception: the seam broke')) { $p.Add("throws: $problem") }
+            if ($t.Run.LockExists -or [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER') -cne $savedOwner) { $p.Add('throws: the lock or the variable was left') }
+            # Negative: the same answer from a call that was not stopped is a pass.
+            $ok = Invoke-MeasureRun -Temp $temp -Name 'm-notstopped' -Capture $good
+            if ($ok.Run.Code -ne 0) { $p.Add("not stopped: exit $($ok.Run.Code)") }
+            $p.ToArray()
+        }
+
+        # The pipeline of a measurement has no default seam: nothing starts a real `node` by silence.
+        Add-IdleCase 'measure-pipeline-needs-the-runner' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $r = Invoke-FakePipeline -Temp $temp -Name 'm-noseam' -Items @() -Trigger 'measure' -Scope ''
+            if ($r.Code -ne 2 -or $r.Lines.Count -eq 0 -or $r.Lines[-1] -cne 'LIVE-RUN could-not-run none' -or $r.Err -cnotmatch 'needs -ProbeRunner') { $p.Add("exit $($r.Code), last [$(if ($r.Lines.Count -gt 0) { $r.Lines[-1] })], err [$($r.Err.Trim())]") }
+            $p.ToArray()
+        }
+
+        # The shipped config: the seed of the devices page of the measurement, and `allowLocked` false (a person sets it after the measurement).
+        Add-IdleCase 'measure-config-seed-is-in-the-repo-file' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $text = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\drift-probe.config.json'))
+            $config = $text | ConvertFrom-Json
+            if ([string]$config.devicesPath -cne '/accountaccess') { $p.Add("devicesPath [$($config.devicesPath)]") }
+            foreach ($name in @('item', 'current', 'active')) {
+                $value = $(if ($null -ne $config.devicesMarkers) { [string]$config.devicesMarkers.$name } else { '' })
+                if ($value -cnotmatch '^[A-Za-z0-9_-]+\z') { $p.Add("devicesMarkers.$name [$value]") }
+            }
+            if ($text -cnotmatch '"allowLocked"\s*:\s*false') { $p.Add('allowLocked is not false') }
+            # Negative: a config with the key missing has no seed.
+            if ($null -ne ('{ "allowLocked": false }' | ConvertFrom-Json).devicesPath) { $p.Add('a config with no key has a devicesPath') }
+            $p.ToArray()
+        }
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-MeasureStartCases {
+    # The cases of the start of a measurement (rows R4-M8, R4-M9, R4-M11 and R4-M12 of the matrix of ticket 7.9): Invoke-LiveRunStart on a temp git repository. -Temp is the temp folder of the process cases of the self-test.
+    param([string]$Temp)
+    $temp = Join-Path $Temp 'measure-start'
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    $lockedSpec = @{ decisions = @(@{ NotificationState = 1 }) }
+    $allowConfig = '{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": true }'
+
+    # R4-M8: the config of the commit gives `allowLocked` to the probe, never to the measurement; the switch of the call does.
+    Add-IdleCase 'measure-start-config-does-not-give-allow-locked' {
+        $p = New-Object System.Collections.Generic.List[string]
+        $fixture = New-StartFixture -Temp $temp -Name 'm8-config' -ProbeConfigJson $allowConfig
+        $seams = New-StartSeams -Fixture $fixture -Extra $lockedSpec
+        $seams['ProbeRunner'] = New-FakeProbeRunner -Answers @{ capture = (New-MeasureCaptureAnswer) }
+        $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Trigger 'measure' -Scope ''
+        if ($run.Code -ne 2 -or $run.ById['measure'] -cne 'could-not-run locked' -or $script:FakeProbeCalls.Count -ne 0) { $p.Add("config true, no switch: exit $($run.Code), result [$($run.ById['measure'])], calls $($script:FakeProbeCalls.Count)") }
+        if ($null -eq $run.Report -or $run.Report.trigger -cne 'measure' -or @($run.Report.items).Count -ne 1) { $p.Add('config true, no switch: the report is not one item of a measurement') }
+        $allowed = @(Get-StartEvents $run 'idleVerdict' | Where-Object { $_.phase -ceq 'before-first-item' })
+        if ($allowed.Count -ne 1 -or $null -ne $allowed[0].allowLocked) { $p.Add('the decision of the start used allowLocked of the config') }
+        # Negative: the same start with the switch runs the item.
+        $fixture2 = New-StartFixture -Temp $temp -Name 'm8-switch' -ProbeConfigJson $allowConfig
+        $seams2 = New-StartSeams -Fixture $fixture2 -Extra $lockedSpec
+        $seams2['ProbeRunner'] = New-FakeProbeRunner -Answers @{ capture = (New-MeasureCaptureAnswer) }
+        $run2 = Invoke-StartRun -Fixture $fixture2 -Seams $seams2 -Trigger 'measure' -Scope '' -AllowLocked
+        $event = @(Get-StartEvents $run2 'idleVerdict' | Where-Object { $_.phase -ceq 'before-first-item' })
+        if ($run2.Code -ne 0 -or $run2.ById['measure'] -cne 'pass' -or $script:FakeProbeCalls.Count -ne 1 -or $event.Count -ne 1 -or $event[0].allowLocked -ne $true) { $p.Add("switch: exit $($run2.Code), result [$($run2.ById['measure'])], calls $($script:FakeProbeCalls.Count)") }
+        # A repository with no config file and a switch: the same.
+        $fixture3 = New-StartFixture -Temp $temp -Name 'm8-noconfig'
+        $seams3 = New-StartSeams -Fixture $fixture3 -Extra $lockedSpec
+        $seams3['ProbeRunner'] = New-FakeProbeRunner -Answers @{ capture = (New-MeasureCaptureAnswer) }
+        $run3 = Invoke-StartRun -Fixture $fixture3 -Seams $seams3 -Trigger 'measure' -Scope '' -AllowLocked
+        if ($run3.Code -ne 0 -or $run3.ById['measure'] -cne 'pass') { $p.Add("no config, switch: exit $($run3.Code), result [$($run3.ById['measure'])]") }
+        $p.ToArray()
+    }
+
+    # R4-M9: -AllowLocked with another trigger is an error of the call, before anything starts.
+    Add-IdleCase 'measure-start-allow-locked-is-only-for-measure' {
+        $p = New-Object System.Collections.Generic.List[string]
+        foreach ($case in @(@{ Trigger = 'probe'; Scope = '' }, @{ Trigger = 'epic'; Scope = 'epic-fake' }, @{ Trigger = 'backlog'; Scope = 'backlog' })) {
+            $fixture = New-StartFixture -Temp $temp -Name "m9-$($case.Trigger)"
+            $seams = New-StartSeams -Fixture $fixture
+            $seams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+            $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Trigger $case.Trigger -Scope $case.Scope -AllowLocked
+            if ($run.Code -ne 2 -or @($run.Lines).Count -eq 0 -or [string]@($run.Lines)[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("[$($case.Trigger)] exit $($run.Code), lines [$($run.Lines -join ' | ')]") }
+            if ($run.Err -cnotmatch '(?m)^live-run: -AllowLocked is only for -Trigger measure\s*$') { $p.Add("[$($case.Trigger)] message [$($run.Err.Trim())]") }
+            foreach ($problem in @(Get-StartNothingProblems -Fixture $fixture -Run $run)) { $p.Add("[$($case.Trigger)] $problem") }
+            if ($script:FakeProbeCalls.Count -ne 0) { $p.Add("[$($case.Trigger)] the seam was called") }
+        }
+        # Negative: the same start with no switch runs (the probe with a healthy night).
+        $fixture = New-StartFixture -Temp $temp -Name 'm9-plain'
+        $seams = New-StartSeams -Fixture $fixture
+        $seams['ProbeRunner'] = New-FakeProbeRunner -Answers (New-ProbeAnswers)
+        $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Trigger 'probe' -Scope ''
+        if ($run.Code -ne 0) { $p.Add("no switch: exit $($run.Code)") }
+        $p.ToArray()
+    }
+
+    # R4-M11: a start with -Trigger measure is refused while live_run is not true: no tree, no lock, no call, no marker.
+    Add-IdleCase 'measure-start-refused-while-live-run-is-off' {
+        $p = New-Object System.Collections.Generic.List[string]
+        $fixture = New-StartFixture -Temp $temp -Name 'm11-off' -Toml "[workflow]`nroute = 1`n" -NoGit
+        $seams = New-StartSeams -Fixture $fixture
+        $seams['ProbeRunner'] = New-FakeProbeRunner -Answers @{ capture = (New-MeasureCaptureAnswer) }
+        $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Trigger 'measure' -Scope '' -AllowLocked
+        foreach ($problem in @(Get-RefusalProblems -Lines $run.Lines -Code $run.Code -Reason 'live-run-off')) { $p.Add($problem) }
+        foreach ($problem in @(Get-StartNothingProblems -Fixture $fixture -Run $run)) { $p.Add($problem) }
+        if ($script:FakeProbeCalls.Count -ne 0) { $p.Add('the seam was called') }
+        if (Test-Path -LiteralPath (Join-Path $fixture.ReportRoot 'measure.done')) { $p.Add('a marker was written') }
+        $p.ToArray()
+    }
+
+    # R4-M12: the real runner: `node <tree>\tools\drift-probe-capture.mjs --measure` with the lock owner of this script; the lock is gone after the run; the marker is written, and a second start is `busy` before the build.
+    Add-IdleCase 'measure-start-builds-the-real-runner' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real runner cannot be tried') }
+        $fixture = New-StartFixture -Temp $temp -Name 'm12-real' -MeasureCapture
+        $run = Invoke-StartRun -Fixture $fixture -Seams (New-StartSeams -Fixture $fixture) -Trigger 'measure' -Scope ''
+        $evidence = $(if ($null -ne $run.Report -and @($run.Report.items).Count -eq 1) { [string]$run.Report.items[0].evidence } else { '' })
+        if ($run.Code -ne 0 -or $run.ById['measure'] -cne 'pass' -or -not $evidence.StartsWith('pass: devices 2; ', [StringComparison]::Ordinal)) { $p.Add("exit $($run.Code), result [$($run.ById['measure'])], evidence [$evidence], err [$($run.Err)]") }
+        $invocation = @(Get-StartEvents $run 'invocation')
+        $said = $(if ($invocation.Count -eq 1) { [string](@($invocation[0].lines) -join "`n") } else { '' })
+        if ($invocation.Count -ne 1 -or $invocation[0].kind -cne 'measure' -or @($invocation[0].calls).Count -ne 1) { $p.Add("invocation events $($invocation.Count)") }
+        if (-not $said.Contains('"args":["--measure"]')) { $p.Add("the tool did not get exactly --measure [$said]") }
+        if (-not $said.Contains('"owner":"' + $PID + '"')) { $p.Add("the tool did not see the lock owner [$said]") }
+        if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is there after the run') }
+        if (-not (Test-Path -LiteralPath (Join-Path $fixture.ReportRoot 'measure.done') -PathType Leaf)) { $p.Add('the marker was not written') }
+        # Negative: a second start in the same report folder is `busy` before the build, and the tool is not called.
+        $second = Invoke-StartRun -Fixture $fixture -Seams (New-StartSeams -Fixture $fixture) -Trigger 'measure' -Scope ''
+        if ($second.Code -ne 2 -or $second.ById['measure'] -cne 'could-not-run busy' -or @(Get-StartEvents $second 'invocation').Count -ne 0 -or @($second.Build).Count -ne @($run.Build).Count) { $p.Add("second start: exit $($second.Code), result [$($second.ById['measure'])], build steps $(@($second.Build).Count)/$(@($run.Build).Count)") }
+        $p.ToArray()
+    }
+
+    # R4-M8 and R4-M9 on the command line: the switch of the script reaches Invoke-LiveRunStart through its own parameter block (-TestStart). With the switch a locked screen is measured; without it the item is `locked`;
+    # with another trigger the call is an error (exit 2, the message, nothing started).
+    Add-IdleCase 'measure-start-child-passes-the-switch' {
+        $p = New-Object System.Collections.Generic.List[string]
+        if ($null -eq (Get-Command node -CommandType Application -ErrorAction SilentlyContinue)) { return @('node is not installed: the real runner cannot be tried') }
+        $savedModule = $env:LIVE_RUN_FAKE_MODULE
+        $env:LIVE_RUN_FAKE_MODULE = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+        try {
+            $startChild = {
+                param([string]$Name, [string[]]$Arguments)
+                $fixture = New-StartFixture -Temp $temp -Name $Name -MeasureCapture
+                $spec = [ordered]@{ repoRoot = $fixture.Repo; tree = $fixture.Tree; reportRoot = $fixture.ReportRoot; lockPath = $fixture.LockPath; buildLog = $fixture.BuildLog; callTimeoutMinutes = 5
+                    idle = [ordered]@{ lock = [ordered]@{ real = $true; path = $fixture.LockPath }; decisions = @([ordered]@{ NotificationState = 1 }) }; build = [ordered]@{ 'dotnet-publish' = [ordered]@{ exit = 0; exe = $true } } }
+                $specPath = Join-Path $fixture.Base 'spec.json'
+                [System.IO.File]::WriteAllText($specPath, ($spec | ConvertTo-Json -Depth 8))
+                return [pscustomobject]@{ Fixture = $fixture; Child = (Invoke-LiveRunChild -Arguments (@('-TestStart', '-StartSpecPath', $specPath) + $Arguments)) }
+            }
+            $on = & $startChild 'm8-child-on' @('-Trigger', 'measure', '-AllowLocked')
+            $onLast = $(if (@($on.Child.Lines).Count -gt 0) { [string]@($on.Child.Lines)[-1] } else { '' })
+            if ($on.Child.Code -ne 0 -or -not $onLast.StartsWith('LIVE-RUN green ', [StringComparison]::Ordinal) -or -not (Test-Path -LiteralPath (Join-Path $on.Fixture.ReportRoot 'measure.done') -PathType Leaf)) { $p.Add("switch: exit $($on.Child.Code), last [$onLast]") }
+            # Negative: the same call with no switch stops on the locked screen and writes no marker.
+            $off = & $startChild 'm8-child-off' @('-Trigger', 'measure')
+            $offLast = $(if (@($off.Child.Lines).Count -gt 0) { [string]@($off.Child.Lines)[-1] } else { '' })
+            if ($off.Child.Code -ne 2 -or -not $offLast.StartsWith('LIVE-RUN could-not-run ', [StringComparison]::Ordinal) -or (Test-Path -LiteralPath (Join-Path $off.Fixture.ReportRoot 'measure.done'))) { $p.Add("no switch: exit $($off.Child.Code), last [$offLast]") }
+            # The switch with another trigger is an error of the call.
+            $other = & $startChild 'm9-child-probe' @('-Trigger', 'probe', '-AllowLocked')
+            $otherText = @($other.Child.Lines) -join "`n"
+            $otherLast = $(if (@($other.Child.Lines).Count -gt 0) { [string]@($other.Child.Lines)[-1] } else { '' })
+            if ($other.Child.Code -ne 2 -or $otherLast -cne 'LIVE-RUN could-not-run none' -or $otherText -cnotmatch '(?m)^live-run: -AllowLocked is only for -Trigger measure\s*$') { $p.Add("probe with the switch: exit $($other.Child.Code), last [$otherLast]") }
+        }
+        finally { $env:LIVE_RUN_FAKE_MODULE = $savedModule }
+        $p.ToArray()
+    }
+}
+
 function Invoke-ProbeAssessCases {
     # R6-P14 (-ProbeAssessCases): the real assessment (`node tools/drift-probe-assess.mjs`, L3 in headless Edge on fixtures, AD-18 and AD-19) in the pipeline of a probe run, in this process. The `tonight` and the capture are fake: the
     # capture gives a copy of the five fixtures of the repository with `probe: true` as the dump. It needs `npm ci` and `npm run contracts` in web/ and takes minutes, so the gate does not run it. Prints `CASE PASS|FAIL <case>`
@@ -4876,7 +5357,8 @@ function Invoke-BreakRuleCases {
         'no-test' = 'l5-class-missing-is-could-not-run'; 'no-map-item' = 'l5-class-without-map-item-is-fail'; 'theory-row' = 'l5-theory-one-failed-row-is-fail'
         'gate-mutex' = 'gate-mutex-held-during-l5-call'; 'gate-mutex-release' = 'gate-mutex-released-after-exception'
         'live-run-key' = 'start-live-checks-does-not-switch-on'; 'worktree-check' = 'start-refuses-linked-worktree'; 'build-stop' = 'start-build-step-fails-stops'; 'call-limit' = 'process-runner-call-limit'; 'input-stop' = 'process-runner-input-stop'
-        'prepare-failed' = 'start-build-step-fails-stops'; 'call-limit-evidence' = 'no-step-line-names-the-call-limit' }
+        'prepare-failed' = 'start-build-step-fails-stops'; 'call-limit-evidence' = 'no-step-line-names-the-call-limit'
+        'measure-done' = 'measure-second-run-is-busy-and-keeps-the-marker' }
     # The group of cases that holds the case of each rule (the order of Invoke-LiveRunSelfTest).
     $groupOf = @{ 'no-reason' = 'Invoke-RuleCases'; 'worst-of-list' = 'Invoke-RuleCases'; 'not-selected' = 'Invoke-RuleCases'; 'excluded' = 'Invoke-RuleCases'; 'verdict' = 'Invoke-RuleCases'; 'verdict-excluded' = 'Invoke-RuleCases'
         'retention' = 'Invoke-RuleCases'; 'report' = 'Invoke-RuleCases'; 'call-limit-evidence' = 'Invoke-RuleCases'
@@ -4884,7 +5366,8 @@ function Invoke-BreakRuleCases {
         'lock-owner-env' = 'Invoke-LockSeamCases'; 'lock-release' = 'Invoke-LockSeamCases'
         'no-test' = 'Invoke-L5Cases'; 'no-map-item' = 'Invoke-L5Cases'; 'theory-row' = 'Invoke-L5Cases'
         'gate-mutex' = 'Invoke-GateMutexCases'
-        'live-run-key' = 'Invoke-StartCases'; 'worktree-check' = 'Invoke-StartCases'; 'build-stop' = 'Invoke-StartCases'; 'prepare-failed' = 'Invoke-StartCases'; 'call-limit' = 'Invoke-StartCases'; 'input-stop' = 'Invoke-StartCases' }
+        'live-run-key' = 'Invoke-StartCases'; 'worktree-check' = 'Invoke-StartCases'; 'build-stop' = 'Invoke-StartCases'; 'prepare-failed' = 'Invoke-StartCases'; 'call-limit' = 'Invoke-StartCases'; 'input-stop' = 'Invoke-StartCases'
+        'measure-done' = 'Invoke-MeasureCases' }
     foreach ($rule in $expected.Keys) {
         if ($rule -ceq 'gate-mutex-release') {
             $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
@@ -4927,6 +5410,8 @@ function Invoke-LiveRunSelfTest {
     Invoke-LockSeamCases
     Invoke-GateMutexCases
     Invoke-StartCases
+    # The cases of the measurement need no temp folder of this function (they make their own), so the rule `measure-done` of `-SelfTest -BreakRule measure-done` reaches them.
+    Invoke-MeasureCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
@@ -4935,6 +5420,7 @@ function Invoke-LiveRunSelfTest {
             Invoke-ProcessCases -Temp $temp
             Invoke-StartChildCases -Temp $temp
             Invoke-ProbeCases -Temp $temp
+            Invoke-MeasureStartCases -Temp $temp
             Invoke-BreakRuleCases
         }
         finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
@@ -5014,7 +5500,7 @@ if ($TestStart) {
         if ($PSBoundParameters.ContainsKey('MutexWaitMinutes')) { $startSeams['GateMutexWaitMinutes'] = $MutexWaitMinutes }
         $startRunner = New-LiveRunFakeStepRunner -Spec (Get-LiveRunPropertyValue -Object $startSpec -Name 'build') -Log ([string](Get-LiveRunPropertyValue -Object $startSpec -Name 'buildLog'))
         $startTimeout = Get-LiveRunPropertyValue -Object $startSpec -Name 'callTimeoutMinutes'
-        $startArguments = @{ Trigger = $Trigger; Scope = $Scope; RepoRoot = [string]$startSpec.repoRoot; Tree = [string]$startSpec.tree; ReportRoot = [string]$startSpec.reportRoot; Seams = $startSeams; StepRunner = $startRunner }
+        $startArguments = @{ Trigger = $Trigger; Scope = $Scope; AllowLocked = [bool]$AllowLocked; RepoRoot = [string]$startSpec.repoRoot; Tree = [string]$startSpec.tree; ReportRoot = [string]$startSpec.reportRoot; Seams = $startSeams; StepRunner = $startRunner }
         if ($null -ne $startTimeout) { $startArguments['CallTimeoutMinutes'] = [double]$startTimeout }
         $startCode = @(Invoke-LiveRunStart @startArguments) | Select-Object -Last 1
     }
@@ -5037,7 +5523,7 @@ try {
     $realPaths = Get-LiveRunRealPaths -LocalAppData $env:LOCALAPPDATA
     $realLockPath = [string](& (Get-Module MediaStation.Checks) { $script:Context.LockPath })
     $realSeams = New-LiveRunRealSeams -Tree $realPaths.Tree -LockPath $realLockPath
-    $realCode = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot (Split-Path -Parent $PSScriptRoot) -Tree $realPaths.Tree -ReportRoot $realPaths.ReportRoot -Seams $realSeams) | Select-Object -Last 1
+    $realCode = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot (Split-Path -Parent $PSScriptRoot) -Tree $realPaths.Tree -ReportRoot $realPaths.ReportRoot -Seams $realSeams -AllowLocked:$AllowLocked) | Select-Object -Last 1
 }
 catch {
     [Console]::Error.WriteLine("live-run: $($_.Exception.Message)")

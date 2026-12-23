@@ -5976,6 +5976,16 @@ reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 6
 owner: backlog
 status: open
 
+### DW-NEW-7.9-1: seed ścieżki i znaczników strony urządzeń oraz reguła `occupiesScreen` niesprawdzone na żywym Netflixie (unverified)
+origin: Dev 7.9 (bmad-build-auto), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe.config.json` (`devicesPath`, `devicesMarkers`), `tools/drift-probe-capture.mjs` (`devicesFacts`, `occupiesScreen`, `buildMeasurePlan`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu.md` ("Done when" 1, R11), AD-23 ("Pomiar ekranów"), plan 7.9 (Design Notes, "Tryb pomiaru przechwycenia")
+severity: medium (unverified)
+evidence: kod i testy używają seeda `/accountaccess` i znaczników `device-item`, `current-device`, `device-streaming` (atrybut `data-uia`), wybranych bez żywego dostępu do konta (`live checks off`, brak fixture strony urządzeń). Plik `drift-probe-capture.mjs` czyta stronę urządzeń po wyjściu z `/browse`, więc zwiastun na `/browse` już nie gra; ścieżka z prefiksem języka (`/pl/accountaccess`) jest dla klienta `account-read` naruszeniem (`left-allowed-paths`). Testy Node (`R11-N1`…`R11-N7`) sprawdzają tylko własną, fałszywą stronę urządzeń.
+reason: zły seed daje `error devices-page-unknown` (strona zapisana jako `unexpected-devices.html`), `left-allowed-paths` albo `occupiesScreen unknown` i zużywa jedyny bieg pomiaru (znacznik `measure.done`). Reguła `occupiesScreen` daje `no` tylko z dowodem (wiersz `current` bez `active` i inny wiersz z `active`), więc błąd seeda nie daje fałszywego `no`, ale pomiar może nic nie rozstrzygnąć. Poprawka: krok użytkownika po pierwszym pomiarze (obejrzeć `devices.html` albo `unexpected-devices.html` w `raw\`, poprawić klucze configu, usunąć `measure.done`), potem ticket naprawczy albo 7.10.
+owner: user (pierwszy pomiar), potem 7.10 albo ticket naprawczy
+status: open
+
 ### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/register-drift-probe-task.ps1` (`New-DriftProbeRealScheduler`, `Invoke-DriftProbeTaskCommand`, gałęzie Register i Unregister)
