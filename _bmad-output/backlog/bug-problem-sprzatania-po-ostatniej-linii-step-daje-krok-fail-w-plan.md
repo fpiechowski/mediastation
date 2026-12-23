@@ -3,13 +3,13 @@ title: 'Problem sprzątania po ostatniej linii STEP daje krok FAIL w checkach br
 type: bugfix
 ticket: '49'
 created: '2026-12-23'
-status: ready-for-dev
-baseline_revision: 'ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6'
+status: in-review
+baseline_revision: 'fe10742c13ea6a1e2ec09dcf916fb426fa81969d'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
+review: 'thorough'
+review_source: 'pinned'
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -102,15 +102,15 @@ Reguły:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- dodaj funkcję reguły `Get-CleanupFrameProblems -Ast -Label` i przypadki `cleanup-frame-in-step` (każdy plik `$stopScopeFiles`; próg: co najmniej 20 plików z końcową ramą) oraz `cleanup-frame-in-step-rule` (mutacje i tekst kontrolny z Design Notes, przez `Get-WiringRuleProblems`); dopisz oba przypadki do opisu w nagłówku -- najpierw reguła, żeby była czerwona na starym kształcie (BUG-03). Zapisz w `## Implementation Notes` wynik reguły na tekście każdego z 9 checków z `ae2d4244` (`git show ae2d4244:tools/<check>.ps1`, parsowanie w pamięci): liczba problemów i pierwszy tekst.
-- [ ] `tools/check-browserhost-action.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-restart.ps1`, `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-errors.ps1` -- dodaj `'cleanup'` na końcu `$Steps`; daj `Write-MissingSteps` parametr `-Except` jak w adopt; `Add-StepBegin -Id 'cleanup'` jako pierwsza instrukcja końcowego `finally`; po `try`: `Write-MissingSteps -InProgress $stepRecord.Open -Except 'cleanup'`, potem `Write-StepResult -Id 'cleanup' -Result (Get-StepPartResult -Id 'cleanup') -Ledger $stepLedger`; popraw opis `Steps (AD-22)` w nagłówku -- okno kroku obejmuje ramę (BUG-01, BUG-02).
-- [ ] `tools/check-moonlight-host.ps1` -- dodaj `'cleanup'` do `$Steps` przed `'config'`; w `finally`: `Add-StepBegin -Id 'cleanup'`, `$cleanupAt = $problems.Count`, rama, `Save-StepResult -Id 'cleanup' -Since $cleanupAt`; `Write-RunSteps` drukuje `cleanup` między `M12` a `config`; w `-SelfTest` popraw przypadki, które wyliczają kroki, i dodaj przypadek „steps: a problem of the cleanup” (`cleanup` `FAIL`, reszta `PASS`); popraw nagłówek -- BUG-01, BUG-02.
-- [ ] `tools/check-moonlight-return.ps1` -- to samo co w moonlight-host: `'cleanup'` w `$Steps` przed `'end'`, okno w `finally`, linia w `Write-RunSteps` między `log` a `end`, przypadek self-testu, nagłówek -- ósmy check z tą samą wadą.
-- [ ] `tools/check-browserhost-e2e.ps1` -- dodaj `'cleanup'` do `$Steps` przed `'isolation'`; `-OnProblem` ramy dopisuje problem także do osobnej listy problemów sprzątania (tekst `$runError` zostaje jak dziś); `Write-SuiteSteps` dostaje ten fakt w nowym parametrze i drukuje `cleanup`: `FAIL`, gdy lista ma pozycję, inaczej `PASS`; po nieudanym preflighcie wynik jak inne kroki; popraw `-SelfTest` (linie fixture z `STEP cleanup PASS`, nowy przypadek z problemem sprzątania) i nagłówek; gdy self-test wymaga zmiany `tools/fixtures/check-browserhost-e2e.fixture.jsonl`, zmień tylko to, co konieczne -- dziewiąty check z tą samą wadą.
-- [ ] `tools/coverage-map.json` -- dodaj 9 pozycji `<check>#cleanup` (`status: live-only`, `reason` o prawdziwym sprzątaniu procesów i plików użytkownika, `run` taki sam jak w innych pozycjach tego checku), każdą po ostatniej pozycji swojego checku -- BUG-04.
-- [ ] `tools/check-checks-module.ps1` -- sprawdź przypadki, które czytają zmienione checki stałymi tekstami albo liczbami (`step-part-ids-rule`, `early-exit-step-lines-rule`, `*-could-not-run`, progi `step-seam-copies`); popraw tylko te, które zmiana złamała -- zmiana `$Steps` i nowych wywołań nie może zostawić czerwonego przypadku.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-562 i DW-433: `status: done 2026-12-23`, linia `Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ...` z dowodem (krok `cleanup` w 9 checkach, reguła `cleanup-frame-in-step`, commit) i odnośnikiem do backlog-49; w DW-433 zapisz też, że lista wpisu nie znała `tracer`, `reconnect`, `moonlight-host`, `moonlight-return` i `e2e` -- BUG-05.
-- [ ] `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` -- zapisz każdą komendę z `## Verification` tak, jak biegła, z kodem wyjścia i commitem; pozycję bramki zapisz jako „gate not run: lead queues it”.
+- [x] `tools/check-checks-module.ps1` -- dodaj funkcję reguły `Get-CleanupFrameProblems -Ast -Label` i przypadki `cleanup-frame-in-step` (każdy plik `$stopScopeFiles`; próg: co najmniej 20 plików z końcową ramą) oraz `cleanup-frame-in-step-rule` (mutacje i tekst kontrolny z Design Notes, przez `Get-WiringRuleProblems`); dopisz oba przypadki do opisu w nagłówku -- najpierw reguła, żeby była czerwona na starym kształcie (BUG-03). Zapisz w `## Implementation Notes` wynik reguły na tekście każdego z 9 checków z `ae2d4244` (`git show ae2d4244:tools/<check>.ps1`, parsowanie w pamięci): liczba problemów i pierwszy tekst.
+- [x] `tools/check-browserhost-action.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-restart.ps1`, `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-errors.ps1` -- dodaj `'cleanup'` na końcu `$Steps`; daj `Write-MissingSteps` parametr `-Except` jak w adopt; `Add-StepBegin -Id 'cleanup'` jako pierwsza instrukcja końcowego `finally`; po `try`: `Write-MissingSteps -InProgress $stepRecord.Open -Except 'cleanup'`, potem `Write-StepResult -Id 'cleanup' -Result (Get-StepPartResult -Id 'cleanup') -Ledger $stepLedger`; popraw opis `Steps (AD-22)` w nagłówku -- okno kroku obejmuje ramę (BUG-01, BUG-02).
+- [x] `tools/check-moonlight-host.ps1` -- dodaj `'cleanup'` do `$Steps` przed `'config'`; w `finally`: `Add-StepBegin -Id 'cleanup'`, `$cleanupAt = $problems.Count`, rama, `Save-StepResult -Id 'cleanup' -Since $cleanupAt`; `Write-RunSteps` drukuje `cleanup` między `M12` a `config`; w `-SelfTest` popraw przypadki, które wyliczają kroki, i dodaj przypadek „steps: a problem of the cleanup” (`cleanup` `FAIL`, reszta `PASS`); popraw nagłówek -- BUG-01, BUG-02.
+- [x] `tools/check-moonlight-return.ps1` -- to samo co w moonlight-host: `'cleanup'` w `$Steps` przed `'end'`, okno w `finally`, linia w `Write-RunSteps` między `log` a `end`, przypadek self-testu, nagłówek -- ósmy check z tą samą wadą.
+- [x] `tools/check-browserhost-e2e.ps1` -- dodaj `'cleanup'` do `$Steps` przed `'isolation'`; `-OnProblem` ramy dopisuje problem także do osobnej listy problemów sprzątania (tekst `$runError` zostaje jak dziś); `Write-SuiteSteps` dostaje ten fakt w nowym parametrze i drukuje `cleanup`: `FAIL`, gdy lista ma pozycję, inaczej `PASS`; po nieudanym preflighcie wynik jak inne kroki; popraw `-SelfTest` (linie fixture z `STEP cleanup PASS`, nowy przypadek z problemem sprzątania) i nagłówek; gdy self-test wymaga zmiany `tools/fixtures/check-browserhost-e2e.fixture.jsonl`, zmień tylko to, co konieczne -- dziewiąty check z tą samą wadą.
+- [x] `tools/coverage-map.json` -- dodaj 9 pozycji `<check>#cleanup` (`status: live-only`, `reason` o prawdziwym sprzątaniu procesów i plików użytkownika, `run` taki sam jak w innych pozycjach tego checku), każdą po ostatniej pozycji swojego checku -- BUG-04.
+- [x] `tools/check-checks-module.ps1` -- sprawdź przypadki, które czytają zmienione checki stałymi tekstami albo liczbami (`step-part-ids-rule`, `early-exit-step-lines-rule`, `*-could-not-run`, progi `step-seam-copies`); popraw tylko te, które zmiana złamała -- zmiana `$Steps` i nowych wywołań nie może zostawić czerwonego przypadku.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-562 i DW-433: `status: done 2026-12-23`, linia `Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ...` z dowodem (krok `cleanup` w 9 checkach, reguła `cleanup-frame-in-step`, commit) i odnośnikiem do backlog-49; w DW-433 zapisz też, że lista wpisu nie znała `tracer`, `reconnect`, `moonlight-host`, `moonlight-return` i `e2e` -- BUG-05.
+- [x] `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` -- zapisz każdą komendę z `## Verification` tak, jak biegła, z kodem wyjścia i commitem; pozycję bramki zapisz jako „gate not run: lead queues it”.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN akcja końcowej ramy rzuca albo dodaje problem po ostatnim kroku scenariusza w jednym z 9 checków, the check shall wydrukować `STEP cleanup FAIL` i dokładnie jedną linię `STEP` dla każdego kroku z `$Steps`.
@@ -121,6 +121,24 @@ Reguły:
 - BUG-05: WHEN ticket się kończy, the file `deferred-work.md` shall mieć w DW-562 i DW-433 `status: done 2026-12-23` i linię `Update` z dowodem i odnośnikiem do backlog-49.
 
 ## Implementation Notes
+
+Dev (próba 2), ran on ALDER (`B760 Pro RS/D4`), 2026-12-23.
+
+Decyzje Ticket Leada po planie (2026-12-23 (auto)):
+- Szerszy zakres jest przyjęty: 9 checków, razem z `tools/check-moonlight-return.ps1` i `tools/check-browserhost-e2e.ps1` (oraz fixture e2e, gdy wymaga tego self-test). Powód: BUG-03 żąda zielonej reguły na każdym żywym checku z końcową ramą. Żaden trwający build nie zmienia tych plików.
+- Pośredni dowód BUG-01 (reguła AST, przypadki modułu, self-testy) jest przyjęty; żywy bieg to `not-applicable`.
+- `run-gates.ps1 -SelfTest` biegnie raz w każdej edycji (`powershell` i `pwsh`).
+- Baza różnic to `81880cc1db08e8bb06ae3d25aea2de2bf59442e3`, nie `ae2d4244`. Komenda `git diff --stat` z `## Verification` biegnie względem `81880cc1`. Stare teksty checków do dowodu reguły pochodzą nadal z `ae2d4244`. `baseline_revision` to `fe10742c` (HEAD po scaleniu `master`), żeby przegląd nie objął zmian z `master`.
+
+Implementacja (commit `fd224619`):
+- Reguła: funkcje `Test-RunPathNode`, `Get-EndCleanupFrames`, `Get-CleanupFrameProblems` w `tools/check-checks-module.ps1`; przypadki `cleanup-frame-in-step` i `cleanup-frame-in-step-rule`. Mutacje F1 i F3 przenoszą linię, więc `Get-WiringRuleProblems` dostał opcjonalne pole `Also` (druga podmiana na wyniku pierwszej). Ujście kształtu „fakty” to zmienne z bloku `-OnProblem` i lista z `New-StepRecord -Problems`.
+- Sześć checków browserhosta: kształt „znak”. Dwa checki Moonlight: kształt „licznik”, z `Save-StepResult` wewnątrz `finally`, po ramie. `check-browserhost-e2e`: kształt „fakty” (parametr `-CleanupProblems` funkcji `Write-SuiteSteps`).
+- Mapa: 9 pozycji `<check>#cleanup`, `live-only`, każda po ostatniej pozycji swojego checku.
+- Fixture `tools/fixtures/check-browserhost-e2e.fixture.jsonl` bez zmiany: nie ma linii `STEP`, a self-test dostaje fakt sprzątania przez parametr.
+- Przypadki czytające zmienione checki stałymi tekstami (`step-part-ids-rule`, `early-exit-step-lines-rule`) i progi `step-seam-copies` nie wymagały zmiany.
+- Inne pliki w drzewie nie czytają list kroków tych 9 checków (grep po nazwach w `*.ps1`, `*.psm1`, `*.cs`, `*.json`).
+
+Wynik reguły na tekście 9 checków z `ae2d4244` (`git show`, parsowanie w pamięci): każdy ma 1 końcową ramę i 1 problem `<check>:<linia> the end frame of the cleanup is outside the window of every step`. Linie: `action` 545, `reload` 517, `reconnect` 389, `restart` 644, `tracer` 408, `errors` 573, `e2e` 881, `moonlight-host` 1776, `moonlight-return` 1005. Na drzewie po zmianie: 25 plików z końcową ramą, 0 problemów.
 
 ## Plan Change Log
 
@@ -168,6 +186,22 @@ Maszyna: zapisz wynik komendy identyfikacji z `AGENTS.md` („Current machine”
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: 0 nieudanych, 0 pominiętych; cały wynik do `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-49-dev-test-<k>.log`.
 - `git diff --stat ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6` -- expected: tylko pliki z `## Tasks & Acceptance`; w plikach CRLF zmienione tylko linie zmiany.
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
+**Wyniki (dev próba 2, ran on ALDER, `B760 Pro RS/D4`, 2026-12-23/24, commit `fd224619`):**
+- `npm run contracts` w `web/` -- kod 0.
+- `dotnet build MediaStation.slnx` -- kod 0, 0 błędów, 11 ostrzeżeń.
+- Czerwone na starej logice: `pwsh -NoProfile -File <kopia>/tools/check-checks-module.ps1 -NoDesktop` na kopii `tools/` w `%TEMP%`, w której 9 checków ma tekst z `ae2d4244` -- kod 1; `CASE FAIL cleanup-frame-in-step` z nazwami 9 checków; `CASE FAIL cleanup-frame-in-step-rule`. Trzecia czerwień, `check-browser-arguments-match-source`, pochodzi z braku `src/` w kopii. Kopia zamiast kolejności „reguła przed checkami”, bo bramka Backlog Leada trzymała mutex w czasie edycji.
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` -- kod 0; `SELFTESTS PASS: 27 checks x 2 editions + node --test (9 files), 2136.2 s (0 failed runs)`; 0 linii `CASE FAIL` i `CASE SKIP`.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 125 s; `CASE PASS cleanup-frame-in-step`, `CASE PASS cleanup-frame-in-step-rule`, `All module cases passed.`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 167 s; te same trzy linie.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1` -- kod 1, 58 linii `FAIL`, wszystkie `no inventory for runner` (oczekiwane bez `-InventoryDir`); żadnej linii o `#cleanup` ani o bijekcji kroków; `MAP covered=33 live-only=263 gap=0`.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` -- kod 0, 28 s.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- kod 0, 389 s, `SELFTEST PASS (55 cases)`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- kod 0, 428 s, `SELFTEST PASS (55 cases)`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- kod 0; 6441 razem, 6441 udanych, 0 nieudanych, 0 pominiętych. Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-49-dev-2-test-1.log`. Czerwonych testów: brak.
+- `git diff --stat 81880cc1db08e8bb06ae3d25aea2de2bf59442e3` -- kod 0; tylko pliki z `## Tasks & Acceptance` (13 plików razem z planem i `deferred-work.md`).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+- Żywe punkty: `not-applicable`, powód `live checks off`.
 
 **Live (not-applicable: live checks off):**
 - `pwsh -NoProfile -File tools/live-run.ps1` z każdym z 9 checków: pełny bieg drukuje `STEP cleanup PASS` i te same wyniki kroków scenariusza co przed zmianą (BUG-02).
