@@ -282,3 +282,57 @@ Status: built
 **Ryzyka:** (1) krok `selftests` bramki ok. 1450 s przy limicie 1500 s; (2) wzorzec strony po wylogowaniu zgadnięty (DW-NEW-7.7-1); (3) brak toastu po biegu (DW-NEW-7.7-2); (4) prawdziwa ocena nie jest w bramce (DW-NEW-7.7-3).
 
 Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `7f0d33c6c630e3d23047ae56b00d7e8410e866b9`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie jest zmieniony. Decyzje (auto) planu są w `## Design Notes`.
+
+## Independent review
+
+Niezależny przegląd 7.7 (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; każda w osobnym podagencie), 2026-12-23, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Diff gałęzi `ticket/7.7-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu` do bazy `7f0d33c6`, ten plan jako `claims` (tylko edge-case-hunter). `## Review Triage Log` i `also_consider` z `## Auto Run Result` nie były wejściem przeglądu.
+
+**Wynik:** 24 ustalenia (adversarial 14, edge-case-hunter 8, verification-gap 2); po złączeniu powtórzeń: 9 łatek, 1 odroczone (DW-NEW-7.7-4), reszta odrzucona z powodem.
+
+**Łatki (patch):**
+- ADV4 (strona po wylogowaniu): wzorzec `$script:LiveRunProbeHomePath` zna teraz `/login` (z prefiksem języka lub bez) i prefiks `es-419`: `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`. DW-NEW-7.7-1 zostaje otwarty (linia `Update 2026-12-23`). Przypadek `probe-logged-out-page-is-no-session`: nowe wiersze dodatnie (`/login`, `/pl/login`, `/PL/Login/`, `/es-419/`, `/es-419/login`) i ujemne (`/pllogin`, `/login/x`, `/loginhelp`, `/pl/browse`).
+- ADV5, ECH1, ECH8 (nazwa konta w dowodzie): `Protect-LiveRunProbeText` zastępuje też formę z `/` (ścieżka Node, URL `file:///C:/Users/...`). Krótkie nazwy 8.3 odrzucone: Node ich nie wypisuje.
+- ECH2: `Format-LiveRunProbePath` dla ścieżki równej profilowi daje `%USERPROFILE%`. Przypadek `probe-path-and-evidence-format`.
+- ADV10, ECH3, ECH7 (`AllowLocked` innej wielkości liter włączał przełącznik): `Read-LiveRunProbeConfig` porównuje nazwę klucza z wielkością liter (`-ceq`). Przypadek `probe-config-allow-locked-needs-json-true`: `AllowLocked` i `ALLOWLOCKED` dają `false`.
+- ECH4 (zatrzymane wywołanie z linią JSON uruchamiało następne narzędzie): w `Invoke-LiveRunProbe` wywołanie `tonight` albo przechwycenia z `Stopped` kończy pozycję jako `could-not-run user-returned`, z `TimedOut` jako `fail error`. Nowy przypadek `probe-stopped-tool-ends-the-item`.
+- ECH5: znalezisko bez `kind` i `file` (tekst, pusty obiekt) nie dodaje pustej nazwy do dowodu `drift`. Przypadek `probe-drift-is-fail-drift` (wiersz `probe-p2-blank`).
+- ADV2 (stop biegu kasował to, co powiedziały narzędzia): przy stopie po wywołaniu dowód `could-not-run` ma dalej `; the tools said <dowód narzędzi>` i ścieżkę zrzutu (`Invoke-LiveRunProbe` zwraca `DumpDir`). Przypadek `probe-real-input-is-user-returned`.
+- VG1 (stop przy realnym wejściu prawdziwego runnera bez testu): nowy przypadek `probe-real-runner-wires-the-input-stop`: `Invoke-LiveRunProcess` zastąpiony w zakresie przypadku (bez procesu), sprawdza folder drzewa, limit, `node <tree>\tools\<narzędzie>` i `StopWhen`, który widzi człowieka; ujemne: wejście wstrzyknięte nie zatrzymuje, watch bez `Peek` nie daje stopu.
+- VG2 (prawdziwy `tonight` tylko na ręcznym `report.json`): przypadek `probe-real-tonight-tool` biegnie też na raporcie, który zapisał sam potok (`Invoke-ProbeRun -Clock { [datetime]::UtcNow }`): następny bieg to `could-not-run busy` z `runId` tego raportu.
+
+**Odroczone (defer):**
+- ADV7: limit 30 min dla każdego z trzech narzędzi (także `tonight`) → DW-NEW-7.7-4 (low; właściciel: ticket pierwszego żywego biegu albo Epic Lead).
+
+**Odrzucone (reject), z powodem:**
+- ADV1 (ocena przerwana przez realne wejście): decyzja R4-P11, `could-not-run user-returned` także przy dryfie; człowiek przy maszynie to nie jest noc bezczynna (AD-21). Ślad dryfu i zrzutu zostaje teraz w dowodzie (ADV2).
+- ADV3 (JSON z `result` na stderr wygrywa): żadne z trzech narzędzi nie pisze JSON na stderr (`console.error` w `tools/drift-probe-*.mjs` tylko w testach); przypadek bez realnego źródła.
+- ADV6 (surowe linie narzędzi w `run.jsonl` bez maskowania): tak samo jak linie każdego checku; reguła DW-547 dotyczy dowodu w `report.json`, a `run.jsonl` leży w `%LOCALAPPDATA%` tego samego konta.
+- ADV8 (`tonight` po locku i buildzie): decyzja (auto) planu w Design Notes („`tonight` biegnie wewnątrz pozycji, po locku i buildzie drzewa”).
+- ADV9 (Edge na zablokowanym ekranie może dać puste strony): `allowLocked` ustawia człowiek po pomiarze 7.9; to zakres 7.9.
+- ADV11, ADV13 (`probe-work` i częściowy zrzut zostają na dysku): retencja należy do DW-546 (Epic Lead, AD-23); 7.7 jej nie zmienia.
+- ADV12 (stany seamów nie są usuwane): ten sam wzór co `New-LiveRunCheckInvoker`; kilka wpisów na proces.
+- ADV14 (`-ProbeAssessCases` bez prawdziwego runnera): prawdziwy runner z narzędziami `node` sprawdzają `probe-start-builds-the-real-runner` i `probe-real-runner-children-see-the-lock-owner`, okablowanie `probe-real-runner-wires-the-input-stop`, a argumenty oceny prawdziwe narzędzie w `probe-assess-arguments-reach-the-real-tool`.
+- ECH6 (nieznany `Kind` idzie do gałęzi L5): plan daje tylko `check`, `l5-*` i `probe`; brak producenta innego rodzaju.
+
+**Weryfikacja** (ALDER, jeden proces w tle pod mutexem `Local\MediaStation.Gate`, bez innego testu obok; logi `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\7.7-review-test-<k>.log`):
+
+| k | Komenda | Kod | Czas | Wynik |
+|---|---|---|---|---|
+| 1 | `powershell ... tools/run-gates.ps1 -SelfTest` (5.1) | 0 | 306 s | `SELFTEST PASS (55 cases)` |
+| 2 | `pwsh ... tools/run-gates.ps1 -SelfTest` | 0 | 346 s | `SELFTEST PASS (55 cases)` |
+| 3 | `powershell ... tools/live-run.ps1 -SelfTest` (5.1) | 1 | 340 s | `SELFTEST FAIL: 1 of 261 cases`: `probe-real-runner-wires-the-input-stop` (`injected input stopped the tool`) |
+| 4 | `pwsh ... tools/live-run.ps1 -SelfTest` | 1 | 336 s | `SELFTEST FAIL: 1 of 261 cases`: ten sam przypadek |
+| 5 | `powershell ... tools/live-run.ps1 -ProbeAssessCases` (5.1) | 0 | 147 s | `SELFTEST PASS: 2 cases` |
+| 6 | `pwsh ... tools/live-run.ps1 -ProbeAssessCases` | 0 | 145 s | `SELFTEST PASS: 2 cases` |
+| 7 | `powershell ... tools/live-run.ps1 -SelfTest` (5.1), po poprawce testu | 0 | 339 s | `SELFTEST PASS: 261 cases` (czekanie na mutex 31 min: inna bramka) |
+| 8 | `pwsh ... tools/live-run.ps1 -SelfTest`, po poprawce testu | 0 | 344 s | `SELFTEST PASS: 261 cases` |
+
+Czerwień biegów 3 i 4 to błąd nowego testu, nie kodu: fałszywy `Peek` zwracał tablicę zagnieżdżoną (`, @(...)`), więc zdarzenie nie miało pola `Injected` i liczyło się jako realne. Poprawka: `Peek` zwraca zdarzenie wprost (jak prawdziwy watch); sprawdzona małym skryptem bez procesów potomnych w obu edycjach, potem biegi 7 i 8.
+
+Koszt czasu: przypadki ponad 259 to 2 nowe (`probe-stopped-tool-ends-the-item`, `probe-real-runner-wires-the-input-stop`) i kilka wierszy w istniejących; wszystko w procesie, jedno dodatkowe wywołanie `node` (`tonight` w `probe-real-tonight-tool`). Pomiar: 339 s (5.1) i 344 s (7) wobec 356 s i 332 s w dev (259 przypadków); różnica mieści się w szumie pomiaru (-17 s, +12 s), więc krok `selftests` bramki zostaje przy ok. 1450 s z 1500 s. Czerwone testy po poprawce: brak.
+
+Web i .NET: nie uruchomione, bo łatki nie dotykają kodu, który te testy obejmują (tylko `tools/live-run/probe.ps1` i self-test `tools/live-run.ps1`).
+
+`gate: not run in review, the Epic Lead's merge gate runs it (2026-12-23, (auto))`.
+
+**Live (not-applicable: live checks off):** każda pozycja żywa to `not-applicable`, powód `live checks off`.
