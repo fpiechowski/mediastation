@@ -3,20 +3,34 @@ title: 'Pozycja sondy dryfu w skrypcie żywego biegu: trigger probe, przechwycen
 type: feature
 ticket: '7'
 created: '2026-12-22'
-status: in-progress
+status: built
 baseline_revision: '7f0d33c6c630e3d23047ae56b00d7e8410e866b9'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Strona po wylogowaniu jest rozpoznana po ścieżce z `detail` przechwytywania (DW-NEW-7.7-1), bez originu i bez znanych adresów z żywego Netflixa.
+    evidence: |-
+      Wzorzec `^/([a-z]{2}(-[a-z]{2})?/?)?\z` jest zgadnięty. Nie zna przedrostków dłuższych niż dwie litery (`es-419`), a strona poza Netflixem o ścieżce `/` wygląda jak strona startowa. Rozstrzygnie to pierwszy żywy bieg albo zmiana `violationVerdict` przechwytywania.
+    location: >-
+      tools/live-run/probe.ps1 (Get-LiveRunProbeCaptureOutcome), tools/drift-probe-capture.mjs (violationVerdict)
+    severity: medium (unverified)
+  - summary: >-
+      Nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje (DW-NEW-7.7-2).
+    evidence: |-
+      Skrypt biegu zapisuje raport, ale po nim nie ma wywołania `summary`. Noc z `drift` albo z kilkoma `could-not-run` pod rząd nie daje alarmu. Właściciel: 7.8 albo Epic Lead.
+    location: >-
+      tools/live-run.ps1 (-Trigger probe), tools/drift-probe-summary.mjs
+    severity: medium
 ---
 
 <intent-contract>
@@ -97,14 +111,14 @@ Pozostałe miejsca:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/live-run/probe.ps1` -- nowy plik części (nagłówek jak inne części): `Read-LiveRunProbeConfig -Text` → `@{ AllowLocked }`; `New-LiveRunProbePlan` (jedno wywołanie `Key/Slot 'drift-probe'`, `Kind 'probe'`, `Runs $true`, w kształcie wywołań z `Get-LiveRunPlan`); `ConvertFrom-LiveRunProbeOutput` (ostatnia linia wyjścia, która jest obiektem JSON); `Format-LiveRunProbePath`; `Get-LiveRunProbeCaptureOutcome`; `Get-LiveRunProbeAssessOutcome`; `Invoke-LiveRunProbe -Run -Tree -ReportRoot -RunDir` (kroki a–c, wyjątek → `fail error`); `Get-LiveRunProbeItemResult -Outcome -Stopped`; `New-LiveRunProbeRunner -Tree -TimeoutMinutes -InputWatch` (prawdziwy seam: `node <Tree>\tools\<narzędzie>` przez `Invoke-LiveRunProcess` z `New-LiveRunPeekStop`, jak `New-LiveRunCheckInvoker`) -- reguły w Design Notes.
-- [ ] `tools/live-run/idle.ps1` -- `Invoke-LiveRunIdleDecision -AllowLocked` (reguła w Design Notes; `Verdict` bez zmiany, `Data` dostaje `allowLocked = $true` tylko przy użyciu reguły).
-- [ ] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: parametry `[scriptblock]$ProbeRunner`, `[switch]$AllowLocked`; przy `probe` brak seamu = wyjątek jak przy `-L5Invoker`; plan `New-LiveRunProbePlan` (mapa nie planowana); `$isL5` po przedrostku `l5-`; `-AllowLocked` w czterech decyzjach tylko przy `probe`; gałąź wywołania `probe` i zdarzenie `invocation` (`key`, `kind`, `lines`, `calls`, czasy); ocena jednej pozycji; komentarz nagłówka funkcji.
-- [ ] `tools/live-run/start.ps1` -- `Invoke-LiveRunStart`: `ProbeRunner` na liście seamów (`:451`); przy `probe` `Get-LiveRunShownText ... 'tools/drift-probe.config.json'` → `Read-LiveRunProbeConfig` → `-AllowLocked`; seam bez `ProbeRunner` przy `probe` → `New-LiveRunProbeRunner -Tree $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch']`. `New-LiveRunRealSeams` bez zmiany zachowania dla `epic` i `backlog`.
-- [ ] `tools/live-run.ps1` -- ładowanie `live-run\probe.ps1`; przełącznik `-ProbeAssessCases` (tylko przypadki R6-P14; w strażniku ścieżki prawdziwej jako przełącznik testu); `Invoke-FakePipeline` z parametrami `-Trigger`, `-Scope`, `-ProbeRunner`, `-AllowLocked`; nowa grupa `Invoke-ProbeCases` w `Invoke-LiveRunSelfTest` (wiersze R6-P1…R4-P13, w procesie, każdy z przypadkiem ujemnym; R4-P12 i R4-P9 jedyne z dziećmi `node`); nagłówek pliku (`probe`, `-ProbeAssessCases`).
-- [ ] `tools/drift-probe.config.json` -- klucz `"allowLocked": false` (UTF-8 bez BOM, `\n`, kolejność: okno, `nights`, `allowLocked`) -- AD-21; ustawia go człowiek po pomiarze (7.9), nigdy agent.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-547 `status: done 2026-12-22` z wynikiem (mapowanie po polu, `browseCaptured` → `--browse-captured`, ścieżka względem `%LOCALAPPDATA%`; przypadki R6-P1, R6-P6). DW-545 i DW-546: linia `Update 2026-12-22 (auto), 7.7` (DW-545: limit wywołania 30 min > ok. 6 min biegu przechwycenia; stop przy realnym wejściu zabija drzewo i też zostawia kopię; właściciel `backlog` dla `tools/cdp.mjs`; DW-546: 7.7 nie zmienia retencji, właściciel Epic Lead, decyzja AD-23). Nowe wpisy: DW-NEW-7.7-1, DW-NEW-7.7-2, DW-NEW-7.7-3 (Design Notes).
-- [ ] ten plan -- `## Implementation Notes`: przykład `report.json` z R6-P2, czasy self-testu `live-run` w obu edycjach przed i po zmianie, lista decyzji (auto) dev.
+- [x] `tools/live-run/probe.ps1` -- nowy plik części (nagłówek jak inne części): `Read-LiveRunProbeConfig -Text` → `@{ AllowLocked }`; `New-LiveRunProbePlan` (jedno wywołanie `Key/Slot 'drift-probe'`, `Kind 'probe'`, `Runs $true`, w kształcie wywołań z `Get-LiveRunPlan`); `ConvertFrom-LiveRunProbeOutput` (ostatnia linia wyjścia, która jest obiektem JSON); `Format-LiveRunProbePath`; `Get-LiveRunProbeCaptureOutcome`; `Get-LiveRunProbeAssessOutcome`; `Invoke-LiveRunProbe -Run -Tree -ReportRoot -RunDir` (kroki a–c, wyjątek → `fail error`); `Get-LiveRunProbeItemResult -Outcome -Stopped`; `New-LiveRunProbeRunner -Tree -TimeoutMinutes -InputWatch` (prawdziwy seam: `node <Tree>\tools\<narzędzie>` przez `Invoke-LiveRunProcess` z `New-LiveRunPeekStop`, jak `New-LiveRunCheckInvoker`) -- reguły w Design Notes.
+- [x] `tools/live-run/idle.ps1` -- `Invoke-LiveRunIdleDecision -AllowLocked` (reguła w Design Notes; `Verdict` bez zmiany, `Data` dostaje `allowLocked = $true` tylko przy użyciu reguły).
+- [x] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: parametry `[scriptblock]$ProbeRunner`, `[switch]$AllowLocked`; przy `probe` brak seamu = wyjątek jak przy `-L5Invoker`; plan `New-LiveRunProbePlan` (mapa nie planowana); `$isL5` po przedrostku `l5-`; `-AllowLocked` w czterech decyzjach tylko przy `probe`; gałąź wywołania `probe` i zdarzenie `invocation` (`key`, `kind`, `lines`, `calls`, czasy); ocena jednej pozycji; komentarz nagłówka funkcji.
+- [x] `tools/live-run/start.ps1` -- `Invoke-LiveRunStart`: `ProbeRunner` na liście seamów (`:451`); przy `probe` `Get-LiveRunShownText ... 'tools/drift-probe.config.json'` → `Read-LiveRunProbeConfig` → `-AllowLocked`; seam bez `ProbeRunner` przy `probe` → `New-LiveRunProbeRunner -Tree $Tree -TimeoutMinutes $CallTimeoutMinutes -InputWatch $Seams['InputWatch']`. `New-LiveRunRealSeams` bez zmiany zachowania dla `epic` i `backlog`.
+- [x] `tools/live-run.ps1` -- ładowanie `live-run\probe.ps1`; przełącznik `-ProbeAssessCases` (tylko przypadki R6-P14; w strażniku ścieżki prawdziwej jako przełącznik testu); `Invoke-FakePipeline` z parametrami `-Trigger`, `-Scope`, `-ProbeRunner`, `-AllowLocked`; nowa grupa `Invoke-ProbeCases` w `Invoke-LiveRunSelfTest` (wiersze R6-P1…R4-P13, w procesie, każdy z przypadkiem ujemnym; R4-P12 i R4-P9 jedyne z dziećmi `node`); nagłówek pliku (`probe`, `-ProbeAssessCases`).
+- [x] `tools/drift-probe.config.json` -- klucz `"allowLocked": false` (UTF-8 bez BOM, `\n`, kolejność: okno, `nights`, `allowLocked`) -- AD-21; ustawia go człowiek po pomiarze (7.9), nigdy agent.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-547 `status: done 2026-12-22` z wynikiem (mapowanie po polu, `browseCaptured` → `--browse-captured`, ścieżka względem `%LOCALAPPDATA%`; przypadki R6-P1, R6-P6). DW-545 i DW-546: linia `Update 2026-12-22 (auto), 7.7` (DW-545: limit wywołania 30 min > ok. 6 min biegu przechwycenia; stop przy realnym wejściu zabija drzewo i też zostawia kopię; właściciel `backlog` dla `tools/cdp.mjs`; DW-546: 7.7 nie zmienia retencji, właściciel Epic Lead, decyzja AD-23). Nowe wpisy: DW-NEW-7.7-1, DW-NEW-7.7-2, DW-NEW-7.7-3 (Design Notes).
+- [x] ten plan -- `## Implementation Notes`: przykład `report.json` z R6-P2, czasy self-testu `live-run` w obu edycjach przed i po zmianie, lista decyzji (auto) dev.
 
 **Acceptance Criteria:**
 - R6: WHEN `tools/live-run.ps1 -ProbeAssessCases` runs on the repo fixtures as the dump, the script shall print `LIVE-RUN green <ścieżka>` as the last line of the run and give code 0; WHEN `browse.html` of the dump has `nav-home` renamed, it shall give `LIVE-RUN red`, code 1, and the item `drift-probe` with `result: fail`, `reason: drift` and `evidence` that starts with `drift`.
@@ -117,11 +131,75 @@ Pozostałe miejsca:
 
 ## Implementation Notes
 
+Dev 7.7, `bmad-build-auto` route `full`, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Baza `7f0d33c6c630e3d23047ae56b00d7e8410e866b9`.
+
+**Przykład `report.json` (R6-P2, dryf; wynik `-ProbeAssessCases`, czerwony przypadek):** `trigger: "probe"`, `scope: null`, jedna pozycja:
+
+```json
+{ "id": "drift-probe", "mapStatus": "probe", "result": "fail", "reason": "drift",
+  "evidence": "drift: l3-red browse.html; kept-uia-missing browse.html; l3-red profiles.html; dump %LOCALAPPDATA%\\Temp\\live-run-probe-assess-<guid>\\dump-red\\raw" }
+```
+
+Ostatnia linia biegu: `LIVE-RUN red <ścieżka>\report.json`, kod 1.
+
+**Czasy self-testu `live-run.ps1 -SelfTest`** (ALDER, pod mutexem bramki, bez innego testu obok):
+
+| Edycja | Przed (`7f0d33c6`, 239 przypadków) | Po (`a763ea71`, 259 przypadków) | Różnica |
+|---|---|---|---|
+| pwsh 7 | 307 s | 332 s | +25 s |
+| Windows PowerShell 5.1 | 324 s | 356 s | +32 s |
+
+Pomiar „przed" ma jeden czerwony przypadek (`l5-dotnet-real-command-runs-under-mtp`: świeży worktree bez zbudowanych projektów testowych). Przypadek jest środowiskowy i nie zmienia czasu w istotny sposób. Krok `selftests` bramki biegnie obie edycje, więc rośnie o ok. 57 s: z 1392,8 s (bramka 7.5) do ok. 1450 s przy limicie 1500 s. Zapas jest mały (ok. 50 s). Zapisane w handoffie jako ryzyko; backlog-45 skraca ten self-test.
+
+**Decyzje dev (2026-12-22, (auto)):**
+- `Format-LiveRunProbePath`: ścieżka poza `%LOCALAPPDATA%` i poza profilem to `...\` i dwa ostatnie człony; ścieżka pod profilem to `%USERPROFILE%\...` (poprawka po przeglądzie).
+- `Protect-LiveRunProbeText`: każdy tekst dowodu (także tekst wyjątku seamu i tekst stopu) zastępuje `%LOCALAPPDATA%` i profil nazwami zmiennych; dowód stopu ma jedną linię i najwyżej 500 znaków.
+- `tonight` dostaje słowo komendy `tonight` jako pierwszy argument (CLI narzędzia; błąd znaleziony przez przypadek R4-P9).
+- `ConvertFrom-LiveRunProbeOutput` czyta ostatni obiekt JSON z polem `result`; bez takiego pola czyta ostatni obiekt.
+- Istniejący przypadek „late failure" używa teraz `-Trigger measure`, bo `probe` wymaga własnego seamu. `-TestPipeline -Trigger probe` kończy się komunikatem `needs -ProbeRunner` (kod 2); nagłówek skryptu to mówi.
+- Dodatkowe przypadki ponad macierz plan: `probe-start-builds-the-real-runner` (start bez seamu: prawdziwy `New-LiveRunProbeRunner` na fałszywych narzędziach `node` w commicie), `probe-assess-arguments-reach-the-real-tool` (prawdziwy `drift-probe-assess.mjs` na pustym zrzucie daje `drift`, nie `bad-arguments`) i decyzja po buildzie z `allowLocked` w `probe-start-reads-allow-locked-from-the-commit`.
+- Narzędzia 7.5, 7.1 i 7.6, moduł `MediaStation.Checks.psm1`, mapa pokrycia i architektura nie są zmienione.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
-## Design Notes
+### 2026-12-22 — Review pass
+- verdicts: 32 findings — high 0, medium 3, low 18, false 8, maybe-false 3
+- findings:
+  - `[false]` `[reject]` Blind: `captured` bez sprawdzenia `counts.captured` i `dropped` — `drift-probe-capture.mjs` daje `captured` tylko wtedy, gdy każdy krok planu skończył się `ok` (inny wynik kroku kończy bieg); `dropped` to ekrany wyrzucone z planu z założenia.
+  - `[false]` `[reject]` Blind: `pass` oceny bez sprawdzenia `executed` — `decide` w `drift-probe-assess.mjs` daje `pass` tylko przy `executed` różnym od `null` i bez `zero-cases`.
+  - `[false]` `[reject]` Blind: tymczasowe identyfikatory `DW-NEW-7.7-<k>` — nazwa jest wymagana przez brief; Epic Lead numeruje wpisy przy scaleniu.
+  - `[maybe-false]` `[defer]` Blind: wzorzec strony po wylogowaniu nie zna `es-419` — DW-NEW-7.7-1, medium (unverified); rozstrzygnie pierwszy żywy bieg; opis wpisu rozszerzony.
+  - `[low]` `[patch]` Blind: ścieżka poza `%LOCALAPPDATA%` może zawierać nazwę konta — dodane `%USERPROFILE%` w `Format-LiveRunProbePath` i `Protect-LiveRunProbeText` (przypadek `probe-path-and-evidence-format`).
+  - `[low]` `[reject]` Blind: `Substring(0,500)` może uciąć ścieżkę zrzutu — ścieżka zrzutu ma ok. 70 znaków, więc zapas `room` jest ujemny dopiero przy sufiksie ponad 490 znaków; poprawka dodałaby gałąź bez realnego przypadku.
+  - `[low]` `[reject]` Blind: zepsuta `coverage-map.json` zatrzymuje bieg `probe` — zepsuta mapa w commicie to zepsute repozytorium, a bramka ją sprawdza; poprawka dodałaby gałąź.
+  - `[low]` `[reject]` Blind: raport nocy z `could-not-run` zużywa noc — `alreadyRanTonight` 7.6 liczy raport „o każdym wyniku" z założenia, a decyzja planu to jeden bieg na noc (AD-23).
+  - `[low]` `[patch]` Blind: `-TestPipeline -Trigger probe` kończy się błędem, a opis go dopuszcza — opis `.PARAMETER Trigger` poprawiony (kod 2 z komunikatem `needs -ProbeRunner`).
+  - `[false]` `[reject]` Blind: przypadek `probe-real-tonight-tool` zależy od pory dnia — okno `teraz ±2 h` przeszło przez północ w biegu 00:35 i przypadek przeszedł; narzędzie 7.6 liczy okna przez północ.
+  - `[false]` `[reject]` Blind: P2–P5 bez straży `LOCALAPPDATA` — zmienna jest zawsze ustawiona w Windows; `Get-ProbeDumpDir` ma ścieżkę zastępczą spójną z `$dumpShown` tylko tam, gdzie zmienna jest.
+  - `[low]` `[patch]` Blind: czerwony `-ProbeAssessCases` sprawdza tylko przedrostek `drift` — dodane sprawdzenie, że `evidence` zawiera `browse.html`.
+  - `[false]` `[reject]` Blind: właściciel DW-NEW-7.7-2 niejasny — „7.8 albo Epic Lead" to decyzja planu; to nie jest błąd kodu.
+  - `[false]` `[reject]` Blind: stop `user-returned` zastępuje znaleziony dryf — wiersz R4-P11 wymaga `could-not-run user-returned` także przy `drift` oceny.
+  - `[maybe-false]` `[defer]` Edge: przekierowanie poza Netflix na ścieżkę `/` czytane jako `no-session` — DW-NEW-7.7-1 (przechwytywanie nie podaje originu); opis wpisu rozszerzony.
+  - `[low]` `[patch]` Edge: `-TestPipeline -Trigger probe` bez seamu — ten sam korzeń co wyżej; opis poprawiony.
+  - `[low]` `[reject]` Edge: tymczasowe `could-not-run` zużywa noc — jak wyżej, decyzja 7.6 i AD-23.
+  - `[low]` `[patch]` Edge: dowód stopu bez limitu 500 znaków i bez zwinięcia białych znaków — `Get-LiveRunProbeItemResult` przechodzi przez `New-LiveRunProbeOutcome` (przypadek `probe-path-and-evidence-format`).
+  - `[low]` `[patch]` Edge: tekst wyjątku seamu może mieć ścieżkę z nazwą konta — `Protect-LiveRunProbeText` w `New-LiveRunProbeOutcome` (ten sam przypadek).
+  - `[low]` `[patch]` Edge: obiekt JSON bez `result` na stderr po odpowiedzi ukrywa wynik — `ConvertFrom-LiveRunProbeOutput` wybiera ostatni obiekt z polem `result` (przypadek `probe-output-is-the-last-json-object`).
+  - `[maybe-false]` `[defer]` Edge: wzorzec nie zna dłuższych przedrostków języka — DW-NEW-7.7-1, jak wyżej.
+  - `[low]` `[reject]` Edge: `Substring(0,500)` tnie ścieżkę — jak wyżej.
+  - `[medium]` `[patch]` VG: decyzja po buildzie z `allowLocked` bez testu — dodane do `probe-start-reads-allow-locked-from-the-commit`: `afterBuild` zablokowane, `allowLocked` true daje `pass` i zdarzenie z `allowLocked`; `false` daje `could-not-run locked`.
+  - `[medium]` `[patch]` VG: domyślny seam `New-LiveRunProbeRunner` w `Invoke-LiveRunStart` bez testu — nowy przypadek `probe-start-builds-the-real-runner` (start bez seamu, prawdziwy runner na fałszywych narzędziach `node` w commicie; `pass` i `drift`).
+  - `[medium]` `[patch]` VG: styk argumentów oceny sprawdza tylko `-ProbeAssessCases` — nowy przypadek `probe-assess-arguments-reach-the-real-tool` (prawdziwy `drift-probe-assess.mjs` na pustym zrzucie daje `drift`; dodatkowa opcja daje `fail error`).
+  - `[low]` `[reject]` VG (inne): wyjątek w `Invoke-LiveRunProbe` gubi tekst w pozycji — `Invoke-LiveRunProbe` łapie wyjątki sam, więc gałąź prawie nieosiągalna.
+  - `[low]` `[reject]` Intent: `-ProbeAssessCases` kończy się `SELFTEST PASS`, a kryterium mówi o `LIVE-RUN green` i kodzie 1 — Design Notes planu rozstrzygają: dwa przypadki, linie `CASE`, `SELFTEST PASS|FAIL`; `LIVE-RUN` i kody sprawdza przełącznik w procesie. Różnica słów w kryterium jest w handoffie pod `Open`.
+  - `[low]` `[reject]` Intent: prawdziwy runner nigdy z prawdziwymi narzędziami razem — każdy kawałek ma prawdziwy przypadek osobno (P9, P12, P14), a pełny bieg to żywy bieg, który jest wyłączony.
+  - `[low]` `[reject]` Intent: przechwytywanie wywoływane bez argumentów i nigdy uruchomione — CLI przechwytywania nie ma argumentów; prawdziwe przechwytywanie to żywy bieg.
+  - `[false]` `[reject]` Intent: wejście skryptu prawdziwego biegu nie jest zmienione — start przez `Invoke-LiveRunStart` jest sprawdzony w procesie i przez `-TestStart` (R4-P13); wejście skryptu nie wymaga zmiany.
+  - `[low]` `[reject]` Intent: prawdziwy stop przy wejściu przerwie przechwytywanie w trakcie — wynik pozycji jest ten sam (`could-not-run user-returned`); różni się tylko liczba wywołań w teście.
+  - `[low]` `[patch]` Intent: `-TestPipeline -Trigger probe` i zmiana przypadku na `measure` — opis poprawiony; `measure` w tym przypadku planuje mapę, co jest zakresem 7.9 i nie jest zmieniane. Uwagi 3.7 (ścieżki poza `%LOCALAPPDATA%`, limit 500 znaków, dodatkowe powody, limit na narzędzie) i 3.8 (DW) są opisem bez wady.
+
 
 **Kroki pozycji** (`Invoke-LiveRunProbe`; `Run` = seam `param([string]$Tool, [string[]]$Arguments)` → wynik procesu; narzędzia: `tonight` = `tools\drift-probe-summary.mjs`, `capture` = `tools\drift-probe-capture.mjs`, `assess` = `tools\drift-probe-assess.mjs`; zwraca `{ Result; Reason; Evidence; Lines; Calls }`):
 1. (a) `tonight --config <Tree>\tools\drift-probe.config.json --runs <ReportRoot>`. `done` + `ranTonight:true` → `could-not-run busy`, `could-not-run: a probe report of this night exists already (run <runId>)`, koniec. `done` + `false` → dalej. `refused` → `fail error`, `error: the night check refused (<reason>)`. Inne → `fail error`.
@@ -150,15 +228,23 @@ Pozostałe miejsca:
 
 ## Verification
 
-**Commands:**
-- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` (wyjście do `%TEMP%\mediastation-briefs\7.7-dev-test-<k>.log`) -- expected: exit 0, `SELFTEST PASS`, każdy wiersz R6-P1…R4-P13 ma `CASE PASS`; czas zapisany.
-- `powershell -NoProfile -File tools/live-run.ps1 -SelfTest` (Windows PowerShell 5.1, osobny log) -- expected: jak wyżej.
-- `pwsh -NoProfile -File tools/live-run.ps1 -ProbeAssessCases` i to samo w `powershell` (po `npm ci` i `npm run contracts` w `web/`, gdy brak) -- expected: exit 0, dwa `CASE PASS` (zielony: kod 0 i `LIVE-RUN green`; czerwony: kod 1, `LIVE-RUN red`, `fail drift`).
-- `node --test tools/drift-probe-summary.test.mjs` -- expected: exit 0 (config z `allowLocked`).
-- `tools/run-all-check-selftests.ps1` nie osobno: biegnie w bramce.
-- `git status --short` po testach -- expected: tylko pliki tego ticketu; nic w `web/page/drivers/netflix/fixtures/`, brak katalogów w `%LOCALAPPDATA%\MediaStation\live-runs` z tego builda.
-- `tools/run-gates.ps1` w tle, limit ≥ 45 min, gdy mutex `Local\MediaStation.Gate` wolny albo wolny w ok. 1 h; obok bramki żaden test -- expected: `GATE PASS`, `MAP ... gap=0`, krok `selftests` poniżej 1500 s (czas zapisany), wiersze `live-run [5.1]` i `[7]` PASS. Bramka biegnie `dotnet test --filter "Category!=Desktop"` i `check-checks-module.ps1 -NoDesktop`.
+**Commands (uruchomione w stadium dev, ALDER, płyta `B760 Pro RS/D4`, pod mutexem `Local\MediaStation.Gate`, jedna seria bez innego testu obok; logi w `%TEMP%\mediastation-briefs\7.7-dev-test-<k>.log`):**
 
+| Komenda | Kod | Czas | Wynik | Log | Commit |
+|---|---|---|---|---|---|
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | 0 | 332 s | `SELFTEST PASS: 259 cases`, 20 przypadków `probe-*` `CASE PASS` | 9 | `a763ea71` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` (5.1) | 0 | 356 s | `SELFTEST PASS: 259 cases` | 10 | `a763ea71` |
+| `pwsh -NoProfile -File tools/live-run.ps1 -ProbeAssessCases` | 0 | 162 s | `SELFTEST PASS: 2 cases`; zielony: `exit 0`, `pass: ...`; czerwony (`nav-home` → `nav-home-renamed`): `exit 1`, `drift: l3-red browse.html; ...` | 11 | `a763ea71` |
+| `powershell ... -File tools/live-run.ps1 -ProbeAssessCases` (5.1) | 0 | 149 s | `SELFTEST PASS: 2 cases` | 12 | `a763ea71` |
+| `node --test tools/drift-probe-summary.test.mjs` | 0 | 1 s | 26 tests, 26 pass, 0 fail | 13 | `a763ea71` |
+| `npm run contracts` i `npm test` w `web/` | 0 | 22 s | 64 plików, 2477 testów, 0 czerwonych | 14 | `a763ea71` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 156 s | total 6441, failed 0, skipped 0 | 15 | `a763ea71` |
+| harness `Invoke-ProbeCases` (kopia skryptu, usunięta) w pwsh 7 i 5.1 | 0, 0 | 9 s, 9 s | `DEV PASS: 20` w obu | 7, 8 | `a763ea71` |
+| `git status --short` po testach | — | — | tylko pliki ticketu i plan; nic w `web/page/drivers/netflix/fixtures/`; brak katalogu `%LOCALAPPDATA%\MediaStation\live-runs` | — | — |
+
+Czerwone testy: brak. Pierwsze uruchomienie harnessu (kopia skryptu bez straży argumentów) wywołało dzieci skryptu, które uruchamiały przypadki same; zabiłem te procesy i naprawiłem harness (tylko ta kopia, nie repozytorium); wyniki tego przebiegu nie są liczone.
+
+`tools/run-gates.ps1`: `gate: not run in dev, the Epic Lead's merge gate runs it (2026-12-22, (auto))`. Powód: polecenie Ticket Leada 7.7 z 2026-12-22 (inna bramka trzymała mutex). Oczekiwane w bramce Epic Leada: `GATE PASS`, `MAP ... gap=0`, krok `selftests` ok. 1450 s przy limicie 1500 s (zapas ok. 50 s, patrz `## Implementation Notes`), wiersze `live-run [5.1]` i `[7]` PASS.
 **Live (not-applicable: live checks off):** każda pozycja to `not-applicable`, powód `live checks off`.
 - `tools/live-run.ps1 -Trigger probe` przy `live_run = true` na ALDER z zalogowanym profilem: bieg po bezczynności, lock, build, pozycja `drift-probe` `pass`, `LIVE-RUN green`, kod 0, `foreground.lock` usunięty po biegu. — not-applicable, live checks off
 - Drugi `-Trigger probe` tej samej nocy (okno ustawione po 7.9): `could-not-run busy`, Edge nie startuje. — not-applicable, live checks off
@@ -167,6 +253,25 @@ Pozostałe miejsca:
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
+
+**Zmiana:** `tools/live-run.ps1 -Trigger probe` ma pozycję `drift-probe` (jedno wywołanie rodzaju `probe`, bez mapy). W środku trzy narzędzia Node (`tonight`, przechwycenie, ocena) idą przez `Invoke-LiveRunProcess` na drzewie biegu; wynik pozycji pochodzi z pola `result` JSON, nie z kodu wyjścia (DW-547). Klucz `allowLocked` z `tools/drift-probe.config.json` (z SHA biegu) przepuszcza tylko sygnał `notification:locked` i tylko przy `probe`. Przełącznik testu `-ProbeAssessCases` uruchamia prawdziwą ocenę (R6-P14) poza bramką.
+
+**Pliki:**
+- `tools/live-run/probe.ps1` (nowy): konfiguracja, plan, mapowanie wyniku, dowód, runner.
+- `tools/live-run/idle.ps1`: `-AllowLocked` w `Invoke-LiveRunIdleDecision`.
+- `tools/live-run/report.ps1`: gałąź `probe` w `Invoke-LiveRunPipeline`, seam `-ProbeRunner`, `-AllowLocked`.
+- `tools/live-run/start.ps1`: odczyt `allowLocked` z SHA i domyślny runner sondy.
+- `tools/live-run.ps1`: ładowanie części, `-ProbeAssessCases`, `Invoke-ProbeCases` (20 przypadków), nagłówek.
+- `tools/drift-probe.config.json`: `"allowLocked": false`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-547 done, DW-545 i DW-546 z `Update`, nowe DW-NEW-7.7-1, -2, -3.
+
+**Przegląd (4 soczewki, `thorough`):** 32 ustalenia: 11 łatek zastosowanych (3 medium: testy decyzji po buildzie, domyślnego runnera i styku argumentów oceny; 8 low), 3 odroczone (`maybe-false`, wszystkie dotyczą DW-NEW-7.7-1), 18 odrzuconych z powodem w `## Review Triage Log` (8 `false`, 10 `low`).
+
+**Weryfikacja:** tabela w `## Verification`; wszystko zielone; bramka nie biegła w dev.
+
+**Follow-up review recommended: true.** Zastosowano 3 łatki `medium`, a nowe testy i zmiany `Protect-LiveRunProbeText` oraz `ConvertFrom-LiveRunProbeOutput` nie przeszły drugiego przeglądu.
+
+**Ryzyka:** (1) krok `selftests` bramki ok. 1450 s przy limicie 1500 s; (2) wzorzec strony po wylogowaniu zgadnięty (DW-NEW-7.7-1); (3) brak toastu po biegu (DW-NEW-7.7-2); (4) prawdziwa ocena nie jest w bramce (DW-NEW-7.7-3).
 
 Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (board `B760 Pro RS/D4`), baza `7f0d33c6c630e3d23047ae56b00d7e8410e866b9`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie jest zmieniony. Decyzje (auto) planu są w `## Design Notes`.
