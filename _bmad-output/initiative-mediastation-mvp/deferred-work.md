@@ -6006,7 +6006,7 @@ reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix,
 owner: Epic Lead albo pierwszy żywy bieg sondy
 status: open
 
-### DW-NEW-backlog-47-7: test L3 Edge `netflix-errors.edge.test.ts` („reloads once on a page of a title…”) padł raz w bramce backlog-47 z `Error: cdp closed`, a osobno przechodzi.
+### DW-566: test L3 Edge `netflix-errors.edge.test.ts` („reloads once on a page of a title…”) padł raz w bramce backlog-47 z `Error: cdp closed`, a osobno przechodzi.
 origin: bramka backlog-47 (Backlog Lead), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/netflix-errors.edge.test.ts` („L3 errors: error.html > reloads once on a page of a title: a new document with the same screen, the mark taken, the address unchanged”), `tools/cdp.mjs:197` (zamknięcie gniazda CDP kończy oczekujące wywołania błędem `cdp closed`)
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`
