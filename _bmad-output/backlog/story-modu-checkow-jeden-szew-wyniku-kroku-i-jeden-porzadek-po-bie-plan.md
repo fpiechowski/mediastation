@@ -22,42 +22,42 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-47-1: kopie drukowania i oceny wyniku kroku zostają w checkach (`Write-RunSteps`, `Stop-CouldNotRun`, `Stop-NotApplicable` i pokrewne); ticket zmienił zapis kroku, nie drukowanie.
+      DW-560: kopie drukowania i oceny wyniku kroku zostają w checkach (`Write-RunSteps`, `Stop-CouldNotRun`, `Stop-NotApplicable` i pokrewne); ticket zmienił zapis kroku, nie drukowanie.
     evidence: >-
       Pętla reguły `Write-RunSteps` jest identyczna w pause, playback i screens; `Stop-CouldNotRun` ma kopie w 24 checkach, `Stop-NotApplicable` w 5. Linie `STEP` nie mogły się zmienić (REQ-05).
     location: >-
       tools/check-netflix-pause.ps1:940-961, check-netflix-playback.ps1:185-206, check-netflix-screens.ps1:489-510 i `Write-*Steps` w innych checkach
     severity: low
   - summary: >-
-      DW-NEW-backlog-47-2: kopie ciał akcji sprzątania zostają w checkach (usunięcie profilu testowego, zamknięcie aplikacji, przywrócenie `apps.json`); `Invoke-RunCleanup` daje ramę, nie ciała.
+      DW-561: kopie ciał akcji sprzątania zostają w checkach (usunięcie profilu testowego, zamknięcie aplikacji, przywrócenie `apps.json`); `Invoke-RunCleanup` daje ramę, nie ciała.
     evidence: >-
       `Remove-TestProfile` w 6 checkach browserhost, zamknięcie aplikacji w 8, przywrócenie `apps.json` w 6, zabicie MediaStation pod folderem w 8. Ticket owinął ciała w ramę bez zmiany ich treści.
     location: >-
-      tools/check-browserhost-*.ps1 i inne checki (lista w DW-NEW-backlog-47-2)
+      tools/check-browserhost-*.ps1 i inne checki (lista w DW-561)
     severity: low
   - summary: >-
-      DW-NEW-backlog-47-3: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi (`tools/live-run.ps1` czyta tylko linie `STEP`).
+      DW-562: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi (`tools/live-run.ps1` czyta tylko linie `STEP`).
     evidence: >-
       Końcowe `finally` z `Invoke-RunCleanup` w browserhost action, reload, reconnect, restart, tracer i moonlight-host biegnie po wydrukowanych liniach `STEP`; rzucone sprzątanie daje `VERDICT FAIL` i exit 1, a każdy `STEP` zostaje `PASS`. Tak samo było przed ticketem; review (A3).
     location: >-
       tools/check-browserhost-{action,reload,reconnect,restart,tracer}.ps1, tools/check-moonlight-host.ps1
     severity: medium
   - summary: >-
-      DW-NEW-backlog-47-4: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą.
+      DW-563: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą.
     evidence: >-
       `finally` poza ramą: dpad `Restore-EpisodePosition`, `Send-KeyUp`, osk `mouse_event`, pause `SetEnvironmentVariable`, `Dispose`/`Close`/`Stop` na gniazdach. Pliki dpad są też w zakresie ticketu 48. Review (A6).
     location: >-
       tools/check-checks-module.ps1 (`Get-StepSeamCopies`, `$removers`, `$methods`) i `finally` w check-netflix-dpad/, check-osk-netflix.ps1, check-netflix-pause.ps1
     severity: low
   - summary: >-
-      DW-NEW-backlog-47-5: rama bez `-OnProblem` omija funkcję `Problem` checku (brak linii `PROBLEM:`); w dpad zapas wpisuje tekst do listy rekordów.
+      DW-564: rama bez `-OnProblem` omija funkcję `Problem` checku (brak linii `PROBLEM:`); w dpad zapas wpisuje tekst do listy rekordów.
     evidence: >-
       Bez handlera rama dodaje `cleanup: ...` wprost do listy zapisu; gdy handler dpad rzuci, zapas wpisuje zwykły tekst do listy rekordów `{step, message, abort}`. Żaden self-test nie biegnie tych ścieżek błędu. Review (A8, E7, E8).
     location: >-
       tools/MediaStation.Checks.psm1 (`Invoke-RunCleanup`), tools/check-netflix-dpad.ps1
     severity: low
   - summary: >-
-      DW-NEW-backlog-47-6: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu.
+      DW-565: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu.
     evidence: >-
       Przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary `Reasons[Id]`; AD-22 chce powodu należnego swojemu wynikowi. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami. Review (A13).
     location: >-
@@ -87,7 +87,7 @@ deferred:
 
 **Never:**
 - Zmiana `tools/live-run.ps1`, `tools/live-run/*`, `tools/coverage-map.json`, `$script:StepReasons`, `Get-StopReason`, `Write-UnfinishedSteps`, tekstu AD-22, AGENTS.md, `_bmad/custom/*`.
-- Zmiana reguły funkcji drukujących i oceniających (`Write-RunSteps`, `Write-DpadSteps`, `Write-OskSteps`, `Write-HomeSteps`, `Write-SuiteSteps`, `Write-PreflightSteps`, `Get-DpadStepResults`, `Get-OskStepResults`, `Get-HomeStepResults`, `Get-PassStepResult`, `Add-SmokeStepRecord`), kopii `Stop-CouldNotRun`/`Stop-NotApplicable` i ciał akcji sprzątania (tylko owinięcie w `Invoke-RunCleanup`): to wpisy DW-NEW-backlog-47-1 i DW-NEW-backlog-47-2.
+- Zmiana reguły funkcji drukujących i oceniających (`Write-RunSteps`, `Write-DpadSteps`, `Write-OskSteps`, `Write-HomeSteps`, `Write-SuiteSteps`, `Write-PreflightSteps`, `Get-DpadStepResults`, `Get-OskStepResults`, `Get-HomeStepResults`, `Get-PassStepResult`, `Add-SmokeStepRecord`), kopii `Stop-CouldNotRun`/`Stop-NotApplicable` i ciał akcji sprzątania (tylko owinięcie w `Invoke-RunCleanup`): to wpisy DW-560 i DW-561.
 - Podział modułu i duplikaty wokół skryptu biegu (DW-524); pliki ticketu 45 poza `tools/check-checks-module.ps1`, a w nim tylko reguły wymienione w Tasks.
 - Pełna bramka (`tools/run-gates.ps1 -Ref ...`) w tym buildzie: kolejkuje ją Backlog Lead. Żaden bieg testów, gdy biegnie prawdziwa bramka (proces `run-gates.ps1` bez `-SelfTest`, DW-494).
 
@@ -131,7 +131,7 @@ deferred:
 - [x] Self-testy z Code Map, które przypinają stary tekst -- przepiąć na nowe wywołania; nazwa i wynik `CASE` bez zmiany; `tools/check-dpad-verdict.ps1` i `tools/check-run-entries.ps1` tworzą zapis (`New-StepRecord`) przed wywołaniem wyciągniętego `Enter-Step` -- REQ-05.
 - [x] `tools/check-checks-module.ps1` -- `step-wiring`/W1 i `audio-tiles-wiring`/A1-A4 na nowe nazwy; nowa reguła `Get-StepSeamCopies` z przypadkami `step-seam-copies` i `step-seam-copies-rule` (Design Notes, „Reguła”); pomoc pliku wymienia nowe przypadki -- REQ-04.
 - [x] `tools/check-checks-module.ps1` -- przed zmianą checków puścić samą regułę na drzewie bazy i zapisać w planie jej listę problemów (spis z narzędzia; porównać z tabelami Design Notes, różnicę opisać) -- REQ-01.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-452: `status: done <data> (backlog-47)` i linia `Update` (wzór DW-451) z maszyną, commitem, nazwami nowych przypadków i odnośnikiem do `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`; nowe wpisy `### DW-NEW-backlog-47-1:` (kopie drukowania i oceny, Design Notes, „Poza ticketem”) i `### DW-NEW-backlog-47-2:` (kopie ciał akcji sprzątania), oba `severity: low`, `owner: backlog` -- REQ-06.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-452: `status: done <data> (backlog-47)` i linia `Update` (wzór DW-451) z maszyną, commitem, nazwami nowych przypadków i odnośnikiem do `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`; nowe wpisy `### DW-560:` (kopie drukowania i oceny, Design Notes, „Poza ticketem”) i `### DW-561:` (kopie ciał akcji sprzątania), oba `severity: low`, `owner: backlog` -- REQ-06.
 - [x] Ten plan -- rekord komend (komenda, exit code, commit, maszyna), wynik porównania REQ-05 (liczby `CASE` na plik przed i po), spis z reguły -- REQ-01, REQ-05.
 
 **Acceptance Criteria:**
@@ -280,7 +280,7 @@ Akcja `Invoke-RunCleanup` biegnie w zakresie potomnym (`&`): wartość dla dalsz
 | `-Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' })` (S7; trójgałęziowe kroki: `-Result $(if (<hit>) { 'PASS' } else { 'FAIL' })` jako `-Result` funkcji) | `-Result (Get-StepPartResult -Id '<id>')` |
 | osk `Entered = @($stepStarts | ForEach-Object { [string]$_.id })` (`:2941`, `foreground.ps1`, `moonlight-ui.ps1`) | `Entered = @($stepsBegun)` (`Enter-Step` woła `Start-StepPart` w tej samej chwili co `$stepStarts.Add`) |
 
-Zostają (decyzja (auto) 2026-12-22): oznaczanie problemu krokiem (`$script:currentStep` dpad/osk, `Add-ProblemRecord`, `Problem`) i czyste funkcje oceny S5 (jedna reguła na check, testowana przez wyciąganie z AST w `check-dpad-verdict.ps1`, `check-run-entries.ps1` i w self-testach); S6 (jeden check, tabela tekstów, brak zapisu w biegu); `$stepStarts` (dowody czasu). Nie są kopią jednej reguły; idą do DW-NEW-backlog-47-1 razem z kopiami drukowania.
+Zostają (decyzja (auto) 2026-12-22): oznaczanie problemu krokiem (`$script:currentStep` dpad/osk, `Add-ProblemRecord`, `Problem`) i czyste funkcje oceny S5 (jedna reguła na check, testowana przez wyciąganie z AST w `check-dpad-verdict.ps1`, `check-run-entries.ps1` i w self-testach); S6 (jeden check, tabela tekstów, brak zapisu w biegu); `$stepStarts` (dowody czasu). Nie są kopią jednej reguły; idą do DW-560 razem z kopiami drukowania.
 
 ### Reguła `step-seam-copies` (REQ-04)
 
@@ -296,8 +296,8 @@ Zostają (decyzja (auto) 2026-12-22): oznaczanie problemu krokiem (`$script:curr
 
 ### Poza ticketem (wpisy DW)
 
-- DW-NEW-backlog-47-1 (low): kopie drukowania i oceny: pętla reguły `Write-RunSteps` identyczna w pause `:940-961`, playback `:185-206`, screens `:489-510`; prawie identyczne `Write-RunSteps` install, hotfix-driver, update, supervise, moonlight-host, moonlight-return, foreground-report, native-tracer; `Stop-CouldNotRun` (24 checki) i `Stop-NotApplicable` (5); linia `$unfinishedReason` dpad `:307` = osk `:449`; oznaczanie problemu krokiem w dpad i osk. Powód: drukowanie nie jest szwem zapisu, a linie `STEP` nie mogą się zmienić w tym tickecie.
-- DW-NEW-backlog-47-2 (low): kopie ciał akcji sprzątania: `Remove-TestProfile` (action `:177`, adopt `:269`, errors `:169`, reload `:161`, restart `:183`, e2e `:662` z bool), zamknięcie aplikacji (`CloseMainWindow` + `WaitForExit(8000)` + `Stop-Process`, 8 checków), przywrócenie kopii `apps.json` (6), zabicie MediaStation pod folderem (8), usunięcie `$installRoot` przez `Wait-For`. Rama jest w module; ciała zostają w akcjach.
+- DW-560 (low): kopie drukowania i oceny: pętla reguły `Write-RunSteps` identyczna w pause `:940-961`, playback `:185-206`, screens `:489-510`; prawie identyczne `Write-RunSteps` install, hotfix-driver, update, supervise, moonlight-host, moonlight-return, foreground-report, native-tracer; `Stop-CouldNotRun` (24 checki) i `Stop-NotApplicable` (5); linia `$unfinishedReason` dpad `:307` = osk `:449`; oznaczanie problemu krokiem w dpad i osk. Powód: drukowanie nie jest szwem zapisu, a linie `STEP` nie mogą się zmienić w tym tickecie.
+- DW-561 (low): kopie ciał akcji sprzątania: `Remove-TestProfile` (action `:177`, adopt `:269`, errors `:169`, reload `:161`, restart `:183`, e2e `:662` z bool), zamknięcie aplikacji (`CloseMainWindow` + `WaitForExit(8000)` + `Stop-Process`, 8 checków), przywrócenie kopii `apps.json` (6), zabicie MediaStation pod folderem (8), usunięcie `$installRoot` przez `Wait-For`. Rama jest w module; ciała zostają w akcjach.
 
 ### Ryzyko
 
@@ -355,9 +355,9 @@ Dev (bmad-build-auto, route `full`, review `thorough`), 2026-12-23 (auto), ran o
 
 **Zmiana.** Moduł `tools/MediaStation.Checks.psm1` ma jeden zapis kroku (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`) i jedną ramę sprzątania `Invoke-RunCleanup` (każda akcja w swoim `try`, problem `cleanup: <tekst>` doręczany od razu do `-OnProblem` albo do listy zapisu, wyjątek procedury nie wychodzi z ramy, bez `exit`). 29 skryptów checków (27 `tools/check-*.ps1`, 2 skrypty `check-osk-netflix/`) używa ich zamiast lokalnych kopii; `finally`, które sprzątają, idą przez ramę. Nowe przypadki w `tools/check-checks-module.ps1` (18): `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result`, `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-handler-throws`, `run-cleanup-step-part`, `run-cleanup-scope`, `run-cleanup-exit`, `run-cleanup-throw`, `step-seam-copies`, `step-seam-copies-rule` (C1-C11 i tekst kontrolny), `step-part-ids`, `step-part-ids-rule` (I1-I3). Przypadki `step-wiring`, `audio-tiles-wiring`, `result-string-wiring` i self-testy pinujące stary tekst są przepięte bez zmiany nazwy i wyniku.
 
-**Pliki.** `tools/MediaStation.Checks.psm1`; `tools/check-{audio-tiles,browserhost-action,browserhost-adopt,browserhost-cdp-reset,browserhost-e2e,browserhost-errors,browserhost-reconnect,browserhost-reload,browserhost-restart,browserhost-tracer,foreground-report,home-s10,hotfix-driver,install,moonlight-host,moonlight-return,native-tracer,netflix-dpad,netflix-pause,netflix-playback,netflix-screens,osk-netflix,release-package,shell-long-title,smoke,supervise,update}.ps1`; `tools/check-osk-netflix/{foreground,moonlight-ui}.ps1`; `tools/check-dpad-verdict.ps1`, `tools/check-run-entries.ps1`; `tools/check-checks-module.ps1`; `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-452 `status: done 2026-12-23 (backlog-47)`, nowe `DW-NEW-backlog-47-1` i `-2`, oba `severity: low`, `owner: backlog`); ten plan.
+**Pliki.** `tools/MediaStation.Checks.psm1`; `tools/check-{audio-tiles,browserhost-action,browserhost-adopt,browserhost-cdp-reset,browserhost-e2e,browserhost-errors,browserhost-reconnect,browserhost-reload,browserhost-restart,browserhost-tracer,foreground-report,home-s10,hotfix-driver,install,moonlight-host,moonlight-return,native-tracer,netflix-dpad,netflix-pause,netflix-playback,netflix-screens,osk-netflix,release-package,shell-long-title,smoke,supervise,update}.ps1`; `tools/check-osk-netflix/{foreground,moonlight-ui}.ps1`; `tools/check-dpad-verdict.ps1`, `tools/check-run-entries.ps1`; `tools/check-checks-module.ps1`; `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-452 `status: done 2026-12-23 (backlog-47)`, nowe `DW-560` i `-2`, oba `severity: low`, `owner: backlog`); ten plan.
 
-**Review (thorough, 4 soczewki, 32 wyniki):** patche zastosowane: 9 `medium` (K5 widział tylko listę komend, a 3+3+1+1+1 `finally` zostało poza ramą; pause krok 10; wyjątek `-OnProblem`; doręczanie problemu po wszystkich akcjach; brak reguły dla id kroków) i 8 `low` (mutacje i kontrola reguły, K3, przypadek zakresu, e2e, smoke `user-data`); odrzucone: 6 `false` i 9 `low` z powodami w `## Review Triage Log`. Odroczone: 0 (lista `deferred` jest pusta, bo nowe wpisy DW są `low`, nie `medium` ani `high`). Wpisy `DW-NEW-backlog-47-1` i `-2` (kopie drukowania i oceny, kopie ciał akcji sprzątania) zostały w `deferred-work.md` jako zakres poza ticketem.
+**Review (thorough, 4 soczewki, 32 wyniki):** patche zastosowane: 9 `medium` (K5 widział tylko listę komend, a 3+3+1+1+1 `finally` zostało poza ramą; pause krok 10; wyjątek `-OnProblem`; doręczanie problemu po wszystkich akcjach; brak reguły dla id kroków) i 8 `low` (mutacje i kontrola reguły, K3, przypadek zakresu, e2e, smoke `user-data`); odrzucone: 6 `false` i 9 `low` z powodami w `## Review Triage Log`. Odroczone: 0 (lista `deferred` jest pusta, bo nowe wpisy DW są `low`, nie `medium` ani `high`). Wpisy `DW-560` i `-2` (kopie drukowania i oceny, kopie ciał akcji sprzątania) zostały w `deferred-work.md` jako zakres poza ticketem.
 
 **Follow-up review recommended: true.** Patchowano więcej niż dwa wpisy `medium`. Nieweryfikowane ryzyko: ścieżki wyjątku w `finally` i skrypty bez self-testu (`check-browserhost-action`, `-reload`, `check-netflix-playback`) sprawdza tylko reguła AST (`step-seam-copies`, `step-part-ids`) i przegląd diffu, a nie żywy bieg; zmiany po review (owinięcie 9 dalszych `finally`, doręczanie problemów od razu) przeszły self-testy i porównanie REQ-05, ale żaden self-test nie biegnie ich ścieżek błędu.
 
@@ -369,7 +369,7 @@ Dev (bmad-build-auto, route `full`, review `thorough`), 2026-12-23 (auto), ran o
 
 Review (bmad-review, pełny przegląd: soczewki adversarial, edge-case-hunter, verification-gap; plan jako `claims` tylko dla edge-case), 2026-12-23 (auto), ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), diff gałęzi `ticket/backlog-47-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie` od `81b628560b39c8c513ee713fd04a306a0b723408` do `13ba9948`. Wpisy `## Review Triage Log` i `## Auto Run Result` nie były brane na wiarę. Soczewki: adversarial 17 wyników (A1-A17), edge-case 12 (E1-E12, w tym 2 o `claims`), verification-gap 4 (V1-V4). Te same wady z kilku soczewek mają jeden wiersz.
 
-**Ważne ustalenie.** `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta, `live-run.ps1:12`). Problem sprzątania, który nie zmienia linii `STEP`, żywy bieg więc pomija. Stąd patche P2 i wpis DW-NEW-backlog-47-3.
+**Ważne ustalenie.** `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta, `live-run.ps1:12`). Problem sprzątania, który nie zmienia linii `STEP`, żywy bieg więc pomija. Stąd patche P2 i wpis DW-562.
 
 **Triage.**
 
@@ -383,15 +383,15 @@ Review (bmad-review, pełny przegląd: soczewki adversarial, edge-case-hunter, v
 | P6 | K5 nie zna pomocników sprzątania, które ticket owinął w ramę (`Restore-Runtime`, `Close-Client`, `Stop-Main`, `Close-CheckedApp`...) (V2, E9, A6 część) | patch | Lista `$removers` uzupełniona o 9 nazw; mutacja C13. Na drzewie: 0 problemów. |
 | P7 | K3 pilnuje `$script:stepOpen`, ale nie pól `$stepRecord.Open`/`.At` (V3) | patch | K3 łapie przypisanie do `$stepRecord.Open`/`.At`; mutacja C12. |
 | P8 | Linia `Update` DW-452 podaje stan z `4f247715` (11 przypadków, C1-C5) (A15) | patch | Nowa linia `Update` review przy DW-452 ze stanem końcowym; linia Dev zostaje. |
-| D1 | Problem sprzątania po ostatniej linii `STEP` (końcowe `finally` browserhost action/reload/reconnect/restart/tracer, moonlight-host) nie zmienia `STEP`, żywy bieg jest zielony (A3) | defer | DW-NEW-backlog-47-3 (medium). Nie regresja: na bazie linie `STEP` też były wydrukowane przed `finally`. |
-| D2 | K5 to zamknięta lista; `finally` poza ramą zostają (dpad `Restore-EpisodePosition`, `Send-KeyUp`, osk `mouse_event`, pause `SetEnvironmentVariable`, `Dispose`) (A6) | defer | DW-NEW-backlog-47-4 (low). Pliki dpad są też w zakresie ticketu 48. |
-| D3 | Rama bez `-OnProblem` omija `Problem` checku (brak linii `PROBLEM:`), a zapas w dpad wpisuje tekst do listy rekordów (A8, E7, E8) | defer | DW-NEW-backlog-47-5 (low). Problem jest w liczbie i w liście przy `VERDICT` (np. `check-install.ps1:736`). |
-| D4 | `Save-StepResult` zostawia starszy `Reasons[Id]` przy drugim zapisie bez powodu (A13) | defer | DW-NEW-backlog-47-6 (low). Stare kopie się różniły; porównanie REQ-05 równe. |
+| D1 | Problem sprzątania po ostatniej linii `STEP` (końcowe `finally` browserhost action/reload/reconnect/restart/tracer, moonlight-host) nie zmienia `STEP`, żywy bieg jest zielony (A3) | defer | DW-562 (medium). Nie regresja: na bazie linie `STEP` też były wydrukowane przed `finally`. |
+| D2 | K5 to zamknięta lista; `finally` poza ramą zostają (dpad `Restore-EpisodePosition`, `Send-KeyUp`, osk `mouse_event`, pause `SetEnvironmentVariable`, `Dispose`) (A6) | defer | DW-563 (low). Pliki dpad są też w zakresie ticketu 48. |
+| D3 | Rama bez `-OnProblem` omija `Problem` checku (brak linii `PROBLEM:`), a zapas w dpad wpisuje tekst do listy rekordów (A8, E7, E8) | defer | DW-564 (low). Problem jest w liczbie i w liście przy `VERDICT` (np. `check-install.ps1:736`). |
+| D4 | `Save-StepResult` zostawia starszy `Reasons[Id]` przy drugim zapisie bez powodu (A13) | defer | DW-565 (low). Stare kopie się różniły; porównanie REQ-05 równe. |
 | R1 | smoke `$userDataProblemsBefore` przed ramą: problem sprzątania liczy się w `user-data` (A4) | reject | Zmiana z review Dev (zamierzona): żywy bieg czyta tylko `STEP`, więc problem sprzątania musi dać FAIL jakiegoś kroku; okno `user-data` obejmuje ramę. Linie `STEP` na ścieżkach self-testów bez zmian. |
 | R2 | smoke: następne przypadki kroku 3 na nieusuniętym profilu (A5) | reject | Każdy przypadek zaczyna od `Remove-CheckProfile` w swoim `try` (`check-smoke.ps1:555`); po P2 krok 3 jest FAIL. |
 | R3 | e2e: przywrócenie `apps.json` nadal po `finally`, a plan mówi, że w akcji (A7) | reject | Ramka ma `-OnProblem`, które nie rzuca (łączenie tekstów), więc rama nie rzuca i linia `:905` biegnie po każdym błędzie akcji. Rozbieżność tekstu planu z kodem bez skutku. |
 | R4 | Rekord modułu wspólny (`$script:StepRecord`): rama bez handlera może pisać do starego zapisu (A9) | reject | Każdy bieg checku tworzy zapis przed swoimi ramami; `RunProcess` release-package biegnie po `New-StepRecord` biegu. Jeden zapis na proces z założenia (Design Notes, API). |
-| R5 | Jedna akcja z całą sekwencją (zamknięcie aplikacji + procesy + profil) (A11) | reject | Plan, Never: ciała akcji bez zmiany; kopie ciał to DW-NEW-backlog-47-2. |
+| R5 | Jedna akcja z całą sekwencją (zamknięcie aplikacji + procesy + profil) (A11) | reject | Plan, Never: ciała akcji bez zmiany; kopie ciał to DW-561. |
 | R6 | Stałe minima `step-seam-copies` (A16) | reject | Decyzja (auto) Dev zapisana w Implementation Notes (spadek zakresu widoczny od razu). |
 | R7 | dpad/osk: `$script:currentStep` i `$stepRecord.Open` mogą się różnić (A17) | reject | Nic w dpad ani osk nie czyta `$stepRecord.Open`; problem oznacza krokiem `$script:currentStep` jak przed zmianą. |
 | R8 | Ramy w środku biegu (playback `Restore-Position`, errors `Stop-Run`) już nie przerywają biegu (V4) | reject | Jedyna zmiana zachowania zapisana jako decyzja (auto) 2026-12-22 (Design Notes, API); problem trafia do listy, więc otwarty krok jest FAIL, a bieg `VERDICT FAIL`. |
@@ -399,7 +399,7 @@ Review (bmad-review, pełny przegląd: soczewki adversarial, edge-case-hunter, v
 | R10 | smoke `$script:checkStartPids` niezdefiniowane, gdy akcja rzuci (E4) | reject | `Get-UserLogStartProblems -Pids` nie jest obowiązkowy, `$null` nie rzuca; problem akcji i tak daje FAIL `user-data`. |
 | R11 | update `$entriesA` niezdefiniowane, gdy akcja rzuci (E5, A14 część 1) | reject | `$entriesA = @()` jest ustawione wcześniej (`check-update.ps1:1193`). |
 
-Odroczone: 4 (DW-NEW-backlog-47-3 medium, -4, -5, -6 low) w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Odrzucone: 11. Patche: 8.
+Odroczone: 4 (DW-562 medium, -4, -5, -6 low) w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Odrzucone: 11. Patche: 8.
 
 **Weryfikacja (ALDER, po patchach; pełne wyjścia w `%TEMP%\mediastation-briefs\`).** Przed każdym biegiem sprawdzone, że nie biegnie prawdziwa bramka; biegi czekały na koniec bramki `7.8-merge` innego Epic Leada.
 

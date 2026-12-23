@@ -4935,8 +4935,8 @@ Update 2026-12-13 (auto), Amelia (ticket 6.22), ran on ALDER (B760 Pro RS/D4, Wi
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część zrobiona w epice: `Get-StopReason` w miejsce siedmiu kopii (6.2, 6.3), `Write-UnfinishedSteps` w miejsce kopii `Write-MissingSteps` (6.22), wynik według powodu (6.23). Zostaje open z resztą: szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory). Reszta jest poza zakresem epiki (Notes 2026-12-11: „część”).
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: `backlog`. Powód: poza Boundaries epiki i bez wpływu na pierwszy żywy bieg (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel reszty (szew wyniku kroku, porządek po biegu): ticket backlog-47 (MED-160), priorytet średni (P2), po backlog-42 i backlog-46. Status bez zmiany: zamknie go backlog-47. Poprzedni właściciel jest w liniach `Update` wyżej.
-Update 2026-12-23 (auto), Dev (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-47 (`_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`), commit 4f247715. Moduł `tools/MediaStation.Checks.psm1` ma jeden zapis kroku (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`) i jedną ramę sprzątania (`Invoke-RunCleanup`: każda akcja w swoim `try`, wyjątek daje problem `cleanup: ...`, bez `exit`). 29 skryptów checków (siedem wzorów szwu S1-S7 i trzy wzory porządku P1-P3; DW-452 liczył sześć szwów, siódmy to licznik `$problemsBefore` w checkach browserhost, `release-package` i `shell-long-title`) woła moduł zamiast lokalnych kopii; linie `STEP`/`CASE` i kody wyjścia self-testów są takie same przed i po (porównanie w planie). Dowód: przypadki `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result`, `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-exit`, `run-cleanup-throw` oraz reguła AST `step-seam-copies` z `step-seam-copies-rule` (mutacje C1-C5) w `tools/check-checks-module.ps1`. Poza ticketem zostają kopie drukowania i oceny (DW-NEW-backlog-47-1) i kopie ciał akcji sprzątania (DW-NEW-backlog-47-2).
-Update 2026-12-23 (auto), Review (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): linia Dev wyżej podaje stan z commitu 4f247715. Stan końcowy: przypadki modułu także `run-cleanup-handler-throws`, `run-cleanup-step-part`, `run-cleanup-scope`, `run-cleanup-break`, `run-cleanup-fixed-list`, `step-part-ids` i `step-part-ids-rule` (I1-I4); `step-seam-copies-rule` ma mutacje C1-C13. Poprawki review Dev w `33bfc149`, poprawki niezależnego review w commicie gałęzi z `## Independent review` planu. Odroczone z review: DW-NEW-backlog-47-3 do DW-NEW-backlog-47-6. Status bez zmiany (`done`).
+Update 2026-12-23 (auto), Dev (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-47 (`_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md`), commit 4f247715. Moduł `tools/MediaStation.Checks.psm1` ma jeden zapis kroku (`New-StepRecord`, `Add-StepBegin`, `Start-StepPart`, `Complete-StepPart`, `Add-StepFailure`, `Save-StepResult`, `Get-StepPartResult`) i jedną ramę sprzątania (`Invoke-RunCleanup`: każda akcja w swoim `try`, wyjątek daje problem `cleanup: ...`, bez `exit`). 29 skryptów checków (siedem wzorów szwu S1-S7 i trzy wzory porządku P1-P3; DW-452 liczył sześć szwów, siódmy to licznik `$problemsBefore` w checkach browserhost, `release-package` i `shell-long-title`) woła moduł zamiast lokalnych kopii; linie `STEP`/`CASE` i kody wyjścia self-testów są takie same przed i po (porównanie w planie). Dowód: przypadki `step-record`, `step-begin`, `step-part`, `step-failure`, `save-step-result`, `step-part-result`, `step-record-missing`, `run-cleanup`, `run-cleanup-on-problem`, `run-cleanup-exit`, `run-cleanup-throw` oraz reguła AST `step-seam-copies` z `step-seam-copies-rule` (mutacje C1-C5) w `tools/check-checks-module.ps1`. Poza ticketem zostają kopie drukowania i oceny (DW-560) i kopie ciał akcji sprzątania (DW-561).
+Update 2026-12-23 (auto), Review (ticket backlog-47), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): linia Dev wyżej podaje stan z commitu 4f247715. Stan końcowy: przypadki modułu także `run-cleanup-handler-throws`, `run-cleanup-step-part`, `run-cleanup-scope`, `run-cleanup-break`, `run-cleanup-fixed-list`, `step-part-ids` i `step-part-ids-rule` (I1-I4); `step-seam-copies-rule` ma mutacje C1-C13. Poprawki review Dev w `33bfc149`, poprawki niezależnego review w commicie gałęzi z `## Independent review` planu. Odroczone z review: DW-562 do DW-565. Status bez zmiany (`done`).
 
 ### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5842,7 +5842,7 @@ reason: następny check, który doda przełącznik trybu albo nowy krok pod `-Cr
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-1: kopie drukowania i oceny wyniku kroku zostają w checkach (`Write-RunSteps` i pokrewne)
+### DW-560: kopie drukowania i oceny wyniku kroku zostają w checkach (`Write-RunSteps` i pokrewne)
 origin: Dev backlog-47, 2026-12-23 (auto), Amelia (zakres ticketu: szew zapisu, nie drukowanie); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-netflix-pause.ps1:940-961`, `tools/check-netflix-playback.ps1:185-206`, `tools/check-netflix-screens.ps1:489-510` (ta sama pętla reguły `Write-RunSteps`); `Write-RunSteps` w install, hotfix-driver, update, supervise, moonlight-host, moonlight-return, foreground-report, native-tracer; `Write-DpadSteps`, `Write-OskSteps`, `Write-HomeSteps`, `Write-SuiteSteps`, `Write-PreflightSteps`; `Get-DpadStepResults`, `Get-OskStepResults`, `Get-HomeStepResults`; `Add-SmokeStepRecord`; `Stop-CouldNotRun` (24 checki) i `Stop-NotApplicable` (5)
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (Design Notes, „Poza ticketem”)
@@ -5851,7 +5851,7 @@ reason: Zapis wyniku kroku jest w module, ale drukowanie linii `STEP` i ocena wy
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-2: kopie ciał akcji sprzątania w checkach (`Invoke-RunCleanup` ma ramę, ciała zostają)
+### DW-561: kopie ciał akcji sprzątania w checkach (`Invoke-RunCleanup` ma ramę, ciała zostają)
 origin: Dev backlog-47, 2026-12-23 (auto), Amelia (zakres ticketu: rama sprzątania, nie ciała akcji); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `Remove-TestProfile` w `tools/check-browserhost-action.ps1:177`, `-adopt.ps1:269`, `-errors.ps1:169`, `-reload.ps1:161`, `-restart.ps1:183`, `-e2e.ps1:662` (z bool); zamknięcie aplikacji (`CloseMainWindow` + `WaitForExit(8000)` + `Stop-Process`) w 8 checkach; przywrócenie kopii `apps.json` w 6; zabicie MediaStation pod folderem w 8; usunięcie `$installRoot` przez `Wait-For`
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (Design Notes, „Poza ticketem”)
@@ -5860,7 +5860,7 @@ reason: Rama `Invoke-RunCleanup` chroni kolejność i wyjątki, ale ciała akcji
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-3: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi
+### DW-562: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: końcowe `finally` z `Invoke-RunCleanup` w `tools/check-browserhost-action.ps1`, `-reload.ps1`, `-reconnect.ps1`, `-restart.ps1`, `-tracer.ps1` i `tools/check-moonlight-host.ps1` (linie `STEP` drukuje `try`, rama biegnie po nich)
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
@@ -5869,7 +5869,7 @@ reason: `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjś
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-4: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą
+### DW-563: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (`Get-StepSeamCopies`, `$removers`, `$methods`); `finally` poza ramą: `tools/check-netflix-dpad/steps-15-episode-prompts.ps1:238`, `:298` (`Restore-EpisodePosition`), `tools/check-netflix-dpad/steps-14-watch-keys.ps1:386` (`Send-KeyUp`), `tools/check-osk-netflix.ps1:791` (`mouse_event` LEFTUP), `tools/check-netflix-pause.ps1:3299` (`SetEnvironmentVariable`), metody `Dispose`, `Close`, `Stop` na gniazdach
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
@@ -5878,7 +5878,7 @@ reason: K5 widzi `finally`, który sprząta poza `Invoke-RunCleanup`, tylko gdy 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-5: rama bez `-OnProblem` omija funkcję `Problem` checku; w dpad zapas wpisuje tekst do listy rekordów
+### DW-564: rama bez `-OnProblem` omija funkcję `Problem` checku; w dpad zapas wpisuje tekst do listy rekordów
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Invoke-RunCleanup`, ścieżka bez handlera i zapas po wyjątku handlera); ramy bez `-OnProblem` w audio-tiles, moonlight-host, moonlight-return, browserhost-cdp-reset, netflix-pause, -playback, -screens; `tools/check-netflix-dpad.ps1` (handler `Add-ProblemRecord`, lista `List[object]` rekordów)
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
@@ -5887,7 +5887,7 @@ reason: Bez `-OnProblem` rama dodaje `cleanup: ...` wprost do listy zapisu, wię
 owner: backlog
 status: open
 
-### DW-NEW-backlog-47-6: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
+### DW-565: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Save-StepResult`: `Reasons[Id]` tylko przy regule 3 z niepustym `-Reason`)
 source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie-plan.md` (`## Independent review`)
