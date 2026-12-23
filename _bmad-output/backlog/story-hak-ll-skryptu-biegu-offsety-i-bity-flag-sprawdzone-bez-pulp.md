@@ -11,7 +11,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-156"
 remote: "nimbalyst://MED-156"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Hak LL skryptu biegu: offsety i bity flag sprawdzone bez pulpitu, wstrzyknięcie `SendInput` i `SetCursorPos` w przypadku pulpitu
@@ -87,3 +87,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) `pwsh -NoProfile -Fi
 - Decision: `after` 39: ten sam skrypt biegu, unikamy konfliktu scalania; ticket nie biegnie obok ticketu 7.7 (2026-12-22 (auto)).
 - Decision: priorytet wysoki (P1), ryzyko `medium`: zły offset albo bit daje fałszywe `user-returned` albo żywy bieg przy użytkowniku (2026-12-22 (auto)).
 - Decision: `hitl: false`; przypadek pulpitu i żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-23 (auto): zmergowany razem z backlog-43 i 48 pod jedną bramką integracyjną (`GATE PASS` na ALDER); merge na master `fb933e97`.

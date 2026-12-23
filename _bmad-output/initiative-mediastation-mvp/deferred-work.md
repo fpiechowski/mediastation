@@ -5503,6 +5503,7 @@ status: open
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wpis 21 przejmuje ten wpis od wpisu 14 (decyzja Epic Leada 2026-12-22 (auto), wpis 14 jest scalony). Pole `owner` zostaje bez zmiany (decyzja D4 planu 6.21). Wpis 14 dodał `-DesktopOnly`, ale żaden przypadek pulpitu nie uruchamia haka (`tools/live-run.ps1:1424`, `tools/live-run/idle.ps1:22`). Wpis 21 nie dodaje kodu. Pomiar wymaga pulpitu i człowieka: przypadek pulpitu w L5 żywego biegu albo odbiór na UM760. Zostaje open.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: przed `live_run = true` (ta epika albo remediacja). Powód: bez tej pracy pierwszy żywy bieg da fałszywe wyniki albo błąd, który nie jest regresją (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel części kodu: ticket backlog-43 (MED-156), priorytet wysoki (P1), przed `live_run = true`, po backlog-39. Ticket dodaje test offsetów i bitów bez pulpitu i przypadek pulpitu (`SendInput`, `SetCursorPos`) na liście `$desktopCases`; pomiar na pulpicie zostaje dla pierwszego żywego biegu (L5) albo odbioru na UM760. Status bez zmiany. Poprzedni właściciel jest w liniach `Update` wyżej.
+Update 2026-12-22 (auto), Dev (ticket backlog-43), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część kodu zrobiona (gałąź `ticket/backlog-43-hak-ll-skryptu-biegu-offsety-i-bity-flag`, commity `2d13bb36` i `39eb69bd` oraz commit poprawek niezależnego przeglądu; plan `_bmad-output/backlog/story-hak-ll-skryptu-biegu-offsety-i-bity-flag-sprawdzone-bez-pulp-plan.md`): przypadki self-testu bez pulpitu `input-hook-flags-offsets-match-win32` i `input-event-injected-bits-match-win32` (`tools/live-run.ps1 -SelfTest`); przypadki pulpitu `input-hook-sendinput-injected` i `input-hook-setcursorpos-injected` (L5, `check-checks-module.ps1 -DesktopOnly`). Zostaje: pomiar zdarzenia sprzętowego człowieka (`Injected = $false`) i flagi `SetCursorPos` w pierwszym żywym biegu (L5) albo w odbiorze na UM760; gdy `SetCursorPos` nie ma flagi, hak biegu zatrzymuje wywołanie L5 jako `user-returned` (pierwsze realne zdarzenie `mouse`). Status open.
 
 ### DW-516: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
 origin: Review 6.13, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.13 (edge-case-hunter 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5614,8 +5615,10 @@ severity: medium
 evidence: bramka `-Ref 6.21` trwała 1838,9 s (suma kroków), +639 s ponad bazę ok. 1200 s z AD-20. `live-run [5.1]` i `[7]` dają razem 554,6 s. Bieg pwsh 7 na ALDER (282,6 s, 227 przypadków): `Invoke-BreakRuleCases` 151 s (25 procesów potomnych; `break-rule-call-limit` i `break-rule-input-stop` po 32 s), `Invoke-GateMutexCases` 45,5 s, `Invoke-ProcessCases` 42 s, `Invoke-StartCases` 28 s.
 reason: szwy, które skracają bieg bez utraty dowodu: sen fałszywego checku 2-3 s i limit ok. 0,02 min; mutacje reguł w procesie (`$script:LiveRunBrokenRule`) zamiast procesu potomnego na regułę, poza tymi, które wymagają procesu; trzymania mutexu 1-2 s i trzymacz w wątku poza `pipeline-gate-mutex-held` (Done when 6 wymaga drugiego procesu); przypadki BreakRule w jednej edycji. Verify: liczba przypadków nie spada; każda mutacja `break-rule-*` dalej czerwona; `live-run [5.1]` + `[7]` co najmniej 200 s mniej niż 554,6 s; `GATE PASS`; nowa baza czasu w AD-20 albo Notes. Winston W1 (AD-20, budżet czasu bramki) czeka na ten wpis albo na nowy budżet.
 owner: backlog-45 (`_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md`, MED-159), P2
-status: open
+status: done
 Update 2026-12-22 (auto), Sofia (tickety backlogu z otwartych DW), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: ticket backlog-45 (MED-159), priorytet średni (P2), po backlog-39 i backlog-43. Decyzja: retro R2 i remediacja retro mówiły „wpis DW, nie ticket” dla epiki epic-zywy-bieg-raz-na-epike; wpis ma właściciela `backlog` i pełny verify, a decyzja użytkownika z 2026-12-22 (limit tygodniowy, Backlog Lead buduje gotowe tickety backlogu) daje mu ticket. Status bez zmiany: zamknie go backlog-45. Poprzedni właściciel jest w liniach `Update` wyżej.
+Update 2026-12-23 (auto), Dev backlog-45 (bmad-build-auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): done. Ticket backlog-45 (`_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md`, plan `_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas-plan.md`) changed only the self-test of `tools/live-run.ps1`: the rules run turned wrong in this process (only `gate-mutex-release` stays a child process), the fake check sleeps 8-10 s with shorter call limits, and the mutex holders are threads (except `pipeline-gate-mutex-held`, which keeps a second process). Time of `tools/live-run.ps1 -SelfTest` on the same machine, in one session, after `dotnet build`, before and after: pwsh 7 361,9 s to 170,0 s, Windows PowerShell 5.1 372,1 s to 172,5 s, sum 734,0 s to 342,5 s (391,5 s less; target at least 271 s). Both editions: 241 `CASE` lines before and after, the same names in the same order, 26 `break-rule-*-is-red` all PASS, no `CASE SKIP`. The new gate times of `live-run [5.1]` and `[7]`, the sum of the steps and the wall time are written by the Backlog Lead after the gate of the merge (base before: 313,9 s + 311,1 s = 625,0 s, gate of integration 43-48).
+Update 2026-12-23 (auto), Backlog Lead, bramka backlog-45 (ran on ALDER, B760 Pro RS/D4): `GATE PASS`. `live-run [5.1]` 168,6 s i `[7]` 161,0 s, razem 329,6 s (przed: 313,9 s + 311,1 s = 625,0 s, bramka integracji 43-48; spadek 295,4 s; próg ticketu 354,6 s spełniony). Suma kroków bramki 1891,7 s (krok `selftests` 1061,1 s), czas wall 2371,6 s (ok. 39,5 min). Nowa baza czasu dla AD-20 (Winston, W1) i dla czasu bramki w `AGENTS.md` (Process Lead): zob. plan backlog-45, `## Verification`.
 
 ### DW-531: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` ma twardy limit zegara ściennego 2 s i pada pod obciążeniem maszyny.
 origin: Dev 7.1 (bmad-build-auto), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5752,6 +5755,7 @@ evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces No
 reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
 owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo backlog dla `tools/cdp.mjs`
 status: open
+Update 2026-12-22 (auto), 7.7: limit wywołania sondy w skrypcie biegu to 30 min na każde z trzech narzędzi, czyli więcej niż ok. 6 min biegu przechwycenia, więc skrypt zabija je tylko przy zawieszeniu. Stop przy realnym wejściu człowieka zabija drzewo procesu (`taskkill /T`) i też zostawia kopię profilu. 7.7 nie zmienia `tools/cdp.mjs`; właściciel naprawy to `backlog`.
 
 ### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5760,8 +5764,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: każdy bieg po odmowach tworzy katalog `<stamp>` i ten katalog zajmuje jedno z 7 miejsc, także gdy bieg kończy się `open-failed`, `limit`, `no-session` albo `left-allowed-paths` i ma pusty albo prawie pusty `raw\`. Tydzień nieudanych nocy usuwa wszystkie dobre zrzuty, które są dowodem dla DW-529, DW-530 i DW-544. Błąd usuwania (EBUSY) jest połykany (decyzja best effort dev 7.5), więc katalogów może być więcej niż 7 i wynik tego nie mówi. Bilet (verify 3: „osiem katalogów daje siedem po biegu”) i AD-23 („7 ostatnich surowych zrzutów”) nie rozstrzygają, czy liczy się każdy bieg, czy tylko zrzut z plikami ekranów.
 reason: decyzja o znaczeniu retencji należy do właściciela AD-23. Opcje: liczyć tylko katalogi z co najmniej jednym plikiem ekranu albo usuwać pusty katalog nieudanego biegu na końcu biegu; pole w wyniku (np. `pruneFailed`), gdy usuwanie się nie udało.
-owner: ticket 7.7 (epic-nocna-sonda-dryfu) albo Epic Lead (decyzja o AD-23)
+owner: Epic Lead (decyzja o AD-23)
 status: open
+Update 2026-12-22 (auto), 7.7: 7.7 nie zmienia retencji (`tools/drift-probe-capture.mjs` jest poza jego zakresem), a skrypt biegu jej nie liczy. Właściciel: Epic Lead, decyzja AD-23.
 
 ### DW-547: kontrakt wyniku przechwytywania dla wpisu 7.7 (kody wyjścia, `browseCaptured`, `dumpDir`)
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5771,7 +5776,8 @@ severity: low
 evidence: (1) przechwytywanie ma kody 0 `captured`, 2 `could-not-run`, 1 `error` (tak każe bilet 7.5), a ocena 7.1 ma 1 `drift` i 2 `error`: te same liczby znaczą co innego w dwóch narzędziach jednej sondy. (2) AD-23 „Wynik” daje `drift`, „gdy część żywa weszła na `/browse`”; `browseCaptured` jest `true` tylko wtedy, gdy strona `/browse` była ekranem `browse` i trafiła pod jego nazwę; `/browse` z bramą profili albo z nieznaną stroną daje `false`. (3) `dumpDir` w JSON na stdout to pełna ścieżka z nazwą konta Windows, a `detail` maskuje ścieżki jako `<path>`.
 reason: 7.7 mapuje oba narzędzia na raport. Gdy zaufa samym kodom, `error` przechwytywania (1) może wyglądać jak `drift` oceny (1); gdy przepisze `dumpDir` do raportu, nazwa konta trafi do biletów i commitów. Naprawa w 7.7: mapowanie po polu `result` JSON, nie po kodzie; zapis, że `browseCaptured` jest sygnałem „część żywa weszła na `/browse`” (albo osobne pole); `dumpDir` względem `dataRoot` w raporcie.
 owner: ticket 7.7 (epic-nocna-sonda-dryfu)
-status: open
+status: done 2026-12-22
+result: Dev 7.7 (2026-12-22 (auto)): pozycja `drift-probe` mapuje wynik po polu `result` JSON każdego narzędzia, nigdy po kodzie wyjścia (`tools/live-run/probe.ps1`: `Get-LiveRunProbeCaptureOutcome`, `Get-LiveRunProbeAssessOutcome`); wyjście bez obiektu JSON albo z nieznanym `result` daje `fail error`. `browseCaptured` przechwycenia jest wartością `--browse-captured yes|no` oceny. Ścieżka zrzutu w `evidence` jest względna do `%LOCALAPPDATA%` (bez nazwy konta Windows). Self-test: przypadki `probe-result-field-beats-exit-code` (R6-P6) i `probe-healthy-dump-is-pass` (R6-P1).
 
 ### DW-548: krok `modal` i `title` przyjmuje zwykłą stronę `/browse`, a ocena strony ma jeden termin na ładowanie i ustalenie
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5888,4 +5894,114 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 reason: Stare kopie się różniły: supervise i audio pisały powód przy każdym zapisie (także pusty), pause i screens nie ruszały powodu przy `FAIL`. Moduł idzie za drugą: przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary powód, a AD-22 chce, by powód należał do swojego wyniku. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami (porównanie REQ-05 równe). Poprawka: usunąć `Reasons[Id]` przy każdym zapisie, który nie podaje powodu, po sprawdzeniu, że `Write-RunSteps` każdego checku daje te same linie `STEP`.
 owner: backlog
+status: open
+
+### DW-553: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/probe.ps1` (`Get-LiveRunProbeCaptureOutcome`, `$script:LiveRunProbeHomePath`), `tools/drift-probe-capture.mjs` (`violationVerdict`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Design Notes, decyzje (auto))
+severity: medium (unverified)
+evidence: AD-23 („Zakres”) każe dać `could-not-run` z powodem, gdy profil nie ma sesji. Przechwytywanie (7.5) rozpoznaje tylko stronę `/login` (z prefiksem języka) jako `no-session`. Gdy Netflix po końcu sesji odeśle na stronę startową (`/`, `/pl/`, `/pl-en`), przechwytywanie daje `error left-allowed-paths` z `detail` `the page left its allowed paths: <ścieżka>` (bez originu i bez zapytania). Pozycja `drift-probe` czyta tę ścieżkę z `detail` i dla wzorca `^/([a-z]{2}(-[a-z]{2})?/?)?$` (bez względu na wielkość liter) daje `could-not-run no-session`. Prawdziwy adres strony po wylogowaniu zna dopiero żywy bieg, więc wzorzec jest zgadnięty z fixture'ów i z reguł `violationVerdict`.
+reason: gdy wzorzec jest za wąski, noc bez sesji daje `fail error` zamiast `could-not-run no-session` i otwiera ticket naprawczy, którego produkt nie może wykonać; gdy jest za szeroki, prawdziwy dryf, który odsyła na stronę startową, wygląda jak brak sesji. Przegląd 7.7 dodał dwa przypadki: wzorzec nie zna przedrostków języka dłuższych niż dwie litery (na przykład `es-419`), a strona poza Netflixem o ścieżce `/` (przekierowanie, strona logowania do sieci) wygląda tak samo jak strona startowa Netflixa, bo `detail` nie ma originu. Naprawa: rozpoznanie braku sesji w `violationVerdict` przechwytywania (z originem i ścieżką zapisanymi w wyniku), a w skrypcie biegu zostaje czytanie pola `reason` `no-session`.
+owner: ticket 7.10 (epic-nocna-sonda-dryfu) albo ticket z pierwszego żywego biegu sondy
+status: open
+Update 2026-12-23 (auto), niezależny przegląd 7.7 (ALDER): wzorzec rozszerzony do `^/(([a-z]{2}(-[a-z0-9]{2,3})?)(/|\z))?(login/?)?\z`: zna teraz stronę `/login` (zwykły cel po końcu sesji, z prefiksem języka lub bez) i prefiks `es-419`. Wpis zostaje otwarty: wzorzec dalej nie jest sprawdzony na żywym Netflixie, a `detail` dalej nie ma originu.
+
+### DW-554: nikt nie woła `drift-probe-summary.mjs summary` po biegu, więc toast alarmu nie powstaje
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (`-Trigger probe`), `tools/drift-probe-summary.mjs` (`summary`, `writeSummary`, `toastSink`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries, `Never`)
+severity: medium
+evidence: 7.6 daje polecenie `summary` (plik `summary.json`, `last-alert.txt`, toast dla `drift` i `error`), a 7.7 woła tylko `tonight` przed przechwytywaniem. Po biegu `-Trigger probe` raport ma wynik pozycji, ale nic nie liczy podsumowania nocy ani nie pokazuje alarmu. Noc bez biegu (`missed`) też nie ma kto zgłosić.
+reason: bez wywołania `summary` człowiek nie zobaczy alarmu po nocy z `drift` albo `error`. Wywołanie po biegu zmienia kolejność AD-21 (po zwolnieniu locka, z `finally`) i dotyka toastu na pulpicie, a decyzja o tym należy do właściciela zadania zaplanowanego (7.8), bo to on wyzwala bieg. Naprawa: 7.8 woła `node tools/drift-probe-summary.mjs summary` po skrypcie biegu (osobne zadanie albo drugi krok akcji zadania), albo Epic Lead dodaje je do końca skryptu biegu po zwolnieniu locka.
+owner: ticket 7.8 (epic-nocna-sonda-dryfu) albo Epic Lead
+status: open
+
+### DW-555: prawdziwa ocena sondy nie biegnie w bramce, więc styk pozycji z oceną trzyma tylko fałszywy JSON
+origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1` (`Invoke-ProbeAssessCases`, przełącznik `-ProbeAssessCases`), `tools/run-gates.ps1` (krok `selftests`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (Boundaries; Design Notes, „Przełącznik `-ProbeAssessCases`”)
+severity: low
+evidence: krok `selftests` bramki ma limit 25 min, a w bramce 7.5 zajął 1392,8 s (DW-535). Prawdziwa ocena (L3 w Edge bez okna, ok. 150 s na edycję) zmieściłaby się w tym limicie tylko z ryzykiem, więc biegnie w osobnym przełączniku `-ProbeAssessCases`, którego bramka nie woła. Styk pozycji z oceną (argumenty `--dump`, `--work`, `--repo`, `--browse-captured` i czytanie JSON) w bramce sprawdza tylko fałszywy JSON oceny, a samą ocenę sprawdzają jej testy `node` (7.1).
+reason: zmiana CLI oceny, której nie złapią jej testy `node`, może zepsuć pozycję bez czerwieni w bramce. Naprawa: osobny krok bramki z własnym limitem albo zwiększenie limitu kroku `selftests` (DW-535), gdy bramka dostanie czas na dwa przebiegi L3.
+owner: Epic Lead (decyzja o czasie bramki, DW-535)
+status: open
+
+### DW-556: każde z trzech narzędzi sondy ma pełny limit wywołania (30 min), także `tonight`
+origin: niezależny przegląd 7.7 (`bmad-review`, soczewka adversarial), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/probe.ps1` (`New-LiveRunProbeRunner`, `Invoke-LiveRunProbeCall`), `tools/live-run/start.ps1` (`Invoke-LiveRunStart`, `-TimeoutMinutes $CallTimeoutMinutes`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-pozycja-sondy-dryfu-w-skrypcie-zywego-biegu-trigger-probe-pr-plan.md` (`## Independent review`)
+severity: low
+evidence: runner sondy daje każdemu narzędziu limit `-CallTimeoutMinutes` (30 min). `tonight` czyta pliki i kończy się w ok. 1 s, przechwycenie trwa ok. 6 min (DW-545), ocena ok. 150 s. Zawieszone narzędzie trzyma lock i maszynę do 30 min, a pozycja w najgorszym razie do 90 min. Stop przy realnym wejściu dalej działa, więc człowiek nie czeka.
+reason: zawieszony `tonight` albo ocena zużywa okno nocy i trzyma lock dłużej, niż trzeba. Naprawa: limit na narzędzie w `$script:LiveRunProbeTools` (na przykład `tonight` 2 min, przechwycenie 15 min, ocena 25 min), przekazany do `Invoke-LiveRunProcess`; liczby po pomiarze z pierwszych żywych biegów.
+owner: ticket z pierwszego żywego biegu sondy albo Epic Lead
+
+### DW-549: Gdy `SetCursorPos` nie ma flagi wstrzyknięcia, przypadek pulpitu `input-hook-setcursorpos-injected` zatrzymuje cały żywy bieg w L5, a jego linie `info:` i `CASE` zależą od czasu
+origin: Review backlog-43, 2026-12-22 (auto), niezależny przegląd gałęzi ticketu backlog-43 (adversarial 1 i 3, edge-case-hunter 1, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (`Invoke-DesktopCases`, przypadek `input-hook-setcursorpos-injected`); `tools/live-run/report.ps1:493-516` (stop po `user-returned`); `tools/live-run/start.ps1` (`Invoke-LiveRunProcess`, `Peek` co 250 ms)
+source_spec: `_bmad-output/backlog/story-hak-ll-skryptu-biegu-offsety-i-bity-flag-sprawdzone-bez-pulp-plan.md` (Design Notes D6 i D8, `## Independent review`)
+severity: medium
+evidence: Wywołanie L5 `l5-cases` biegnie pod hakiem biegu. Gdy ruch kursora z `SetCursorPos` nie ma `LLMHF_INJECTED`, hak biegu widzi realne zdarzenie `mouse`: bieg ocenia wtedy każdą pozycję tego wywołania (10 pozycji `desktop:check-checks-module#*`) jako `could-not-run user-returned` (`Get-LiveRunItemResults -Stopped`, `Get-LiveRunDesktopResults -Stopped`) i zatrzymuje się przed L7, w każdym z 3 ponowień Leada na jednym `sha`. Linie `CASE` innych przypadków są wydrukowane, ale bieg ich nie czyta. Przypadek sam kończy czekanie po pierwszym zdarzeniu (co 50 ms), a bieg zabija drzewo procesu po `Peek` (co 250 ms), więc linie `info:` i `CASE FAIL injected=0 of <n>` są w jednym biegu, a w innym ich brak. Bez tego przypadku bieg i tak zatrzymałby się na `check-netflix-dpad` (kroki 08-10, 11 i 15 wołają `SetCursorPos`), ale później, z wynikami checków przed nim.
+reason: Plan backlog-43 (D6) przyjmuje stop wywołania L5 jako pomiar; zmiana, która trzyma pomiar `SetCursorPos` poza obserwowanym wywołaniem L5 (np. klucz wyłączony z obserwacji albo przypadek tylko `-Manual`), zmienia AD-21 i `references/live-run.md` (Process Lead, Winston) i jest poza zakresem ticketu. Tak samo czytanie `user-returned` w L5 przy ponowieniach (D8 planu).
+owner: ticket naprawczy po pierwszym żywym biegu (Boundaries backlog-43) albo Process Lead przed `live_run = true`
+status: open
+
+### DW-550: Self-test `live-run` pada w świeżym worktree na przypadku `l5-dotnet-real-command-runs-under-mtp`, bo projekty testowe nie są zbudowane
+origin: Dev backlog-48, 2026-12-22 (auto), bieg `tools/run-all-check-selftests.ps1` na commicie 99bd7ad0; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1:3048` (przypadek `l5-dotnet-real-command-runs-under-mtp`), `tools/live-run/l5.ps1:18`, `tools/run-all-check-selftests.ps1` (nic nie buduje)
+source_spec: `tools/live-run/l5.ps1:18` (komunikat `no build: ... build the test projects first`); `AGENTS.md` ("Web tests" opisuje tylko kroki `npm`, nie budowę projektów .NET); brief Dev backlog-48
+severity: low
+evidence: log `%TEMP%\mediastation-briefs\backlog-48-dev-test-2.log`, linie 51-72 i 73-94: `FAIL live-run [5.1]` i `[7]`, `SELFTEST FAIL: 1 of 239 cases`. Osobny bieg `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` (`backlog-48-dev-liverun-selftest-diag.log`, linia 175): `CASE FAIL l5-dotnet-real-command-runs-under-mtp`, powód `no build: MediaStation.App.Tests.csproj has no bin\Debug\*\MediaStation.App.Tests.dll; build the test projects first`. Worktree ticketu nie ma katalogów `bin` projektów testowych. Zmiana ticketu dotyczy tylko bloku pomocy `tools/check-netflix-dpad.ps1`.
+reason: przyczyna leży poza zmianą: świeży worktree nie ma zbudowanych projektów testowych, a `run-all-check-selftests.ps1` ich nie buduje (bramka buduje je krokiem `dotnet-test`). Każdy ticket w świeżym worktree trafi na ten sam czerwony przypadek, jeśli nie zbuduje najpierw `MediaStation.slnx`. Poprawka: `AGENTS.md` ("Web tests") i `fp-lead-core` (`references/ticket-builds.md`) podają krok `dotnet build MediaStation.slnx` przed `run-all-check-selftests.ps1` (właściciel: Process Lead).
+owner: backlog
+status: open
+
+### DW-551: `node --test` w `run-all-check-selftests.ps1` pada w świeżym worktree, bo `web/node_modules` nie ma
+origin: Dev backlog-48, 2026-12-22 (auto), bieg `tools/run-all-check-selftests.ps1` na commicie 99bd7ad0; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/l3-mutation.test.mjs:50`, `tools/run-all-check-selftests.ps1` (krok `node --test`)
+source_spec: `AGENTS.md` ("Web tests": przed `node --test tools/l3-mutation.test.mjs` uruchom `npm ci` i `npm run contracts` w `web/`); brief Dev backlog-48
+severity: low
+evidence: log `%TEMP%\mediastation-briefs\backlog-48-dev-test-2.log`, linie 95-117: `FAIL node --test 16.3 s`, `AssertionError: vitest not found: ...\web\node_modules\vitest\vitest.mjs; run npm ci in web/`.
+reason: przyczyna leży poza zmianą: `web/node_modules` nie istnieje w świeżym worktree, a `AGENTS.md` każe uruchomić `npm ci` i `npm run contracts` przed tym krokiem. Bramka robi to sama (kroki `npm-ci`, `npm-contracts`), `run-all-check-selftests.ps1` nie. Poprawka: ten sam krok przygotowania co w DW-550.
+owner: backlog
+status: open
+
+### DW-552: Skrócone limity i trzymania w self-teście `tools/live-run.ps1` mają mały margines pod obciążeniem bramki (unverified)
+origin: Dev backlog-45 (bmad-build-auto), przegląd (lensy blind-hunter, edge-case-hunter, verification-gap), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run.ps1`: `start-call-limit-names-the-limit-in-evidence` (limit 0.1 min = 6 s, `STEP 1 PASS` przed limitem), `process-runner-call-limit` (limit 0.1 min), `gate-mutex-wait-then-taken`, `gate-mutex-user-returned-during-wait`, `gate-mutex-abandoned-while-waiting` (trzymanie 4 s), `gate-mutex-input-during-wait-stops-l5` (trzymanie 5 s, próg `thresholdS -lt 3`)
+source_spec: `_bmad-output/backlog/story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md` (REQ-01, REQ-03), plan Design Notes D3
+severity: medium (unverified)
+evidence: trzy lensy przeglądu wskazały, że margines między czasem startu `pwsh`/5.1 z wnukiem (albo startem pipeline'u w tym samym procesie) a limitem lub trzymaniem jest mniejszy niż przed ticketem (limit 15 s i 9 s, trzymania 8 s i 6 s). Bieg `-SelfTest` na ALDER z 9-12 innymi procesami PowerShell przeszedł 3 razy w każdej edycji (logi `%TEMP%\mediastation-briefs\backlog-45-dev-test-2.log`, `-3.log`, `-7.log`, `-8.log`), ale bramka z kilkoma ticketami naraz nie była mierzona.
+reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 60 osieroconych `pwsh` z `humming-spire` też je zniekształca). Rozstrzygnięcie: kolejne bramki z `live-run [5.1]` i `[7]` w raporcie; przy pierwszym `CASE FAIL` jednego z tych przypadków bez zmiany kodu podnieść limit do 0.15 min i trzymania o 2-4 s (koszt ok. 10-15 s na edycję).
+owner: backlog
+status: open
+
+### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`New-DriftProbeRealScheduler`, `Invoke-DriftProbeTaskCommand`, gałęzie Register i Unregister)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: low
+evidence: `Register-ScheduledTask -Force` zastępuje zadanie `MediaStation-DriftProbe` w folderze `\` bez wydruku starej definicji. Po rejestracji skrypt nie czyta zadania z Task Schedulera i nie sprawdza go przez `Get-DriftProbeTaskProblems`, więc normalizacja wartości przez planistę (np. `StartBoundary`, format limitu) nie jest widoczna. `-Unregister` usuwa zadanie także wtedy, gdy jego bieg trwa (bieg nie kończy się przez to). Prawdziwy planista nie biegnie w żadnym teście (rejestracja zabroniona); self-test sprawdza seam na shimach (`r4-t6-real-seam-runs-on-shims-*`).
+reason: odczytu po rejestracji nie da się sprawdzić bez rejestracji, a jak planista zapisuje wartości, wiadomo dopiero z prawdziwego `-Register`. Naprawa: przy kroku użytkownika (7.9) po `-Register` porównać `Export-ScheduledTask -TaskPath '\' -TaskName MediaStation-DriftProbe` z wydrukiem; potem dodać odczyt po rejestracji (exit 1 przy problemie), linię `REPLACING` przy istniejącym zadaniu i ostrzeżenie `State Running` przy `-Unregister`.
+owner: ticket 7.9 (krok użytkownika) albo Epic Lead
+status: open
+
+### DW-558: akcja `powershell.exe` zadania z `LogonType Interactive` otwiera okno konsoli na pulpicie użytkownika
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`, `New-DriftProbeTaskDefinition`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: medium
+evidence: ticket 7.8 ustala akcję `powershell.exe -NoProfile -File tools/live-run.ps1 -Trigger probe` (`nic więcej`). Zadanie biegnie `tylko gdy użytkownik jest zalogowany`, więc Task Scheduler otwiera okno konsoli na pulpicie (na UM760 na ekranie TV) tuż przed decyzjami sondy o bezczynności i pierwszym planie. Nie zmierzono, czy to okno bierze pierwszy plan i czy zmienia wynik sondy (żywe checki wyłączone).
+reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i jest widoczne na TV. Naprawa po decyzji: `-WindowStyle Hidden` (krótki błysk) albo ukryty starter (`conhost --headless`), wpisany w `Get-DriftProbeActionArguments` i w sprawdzenie definicji; decyzja należy do treści ticketu (akcja) i pierwszego żywego biegu sondy.
+owner: Epic Lead (zmiana akcji ponad treść ticketu 7.8) albo pierwszy żywy bieg sondy
+status: open
+
+### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
+origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`New-ScheduledTaskSettingsSet -ExecutionTimeLimit`), `tools/live-run.ps1` (pozycja `-Trigger probe`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/story-skrypt-rejestrujacy-zadanie-mediastation-driftprobe-bez-reje-plan.md` (`## Independent review`)
+severity: low
+evidence: po limicie czasu (`taskTimeLimitMinutes`, domyślnie 2 h) Task Scheduler kończy proces akcji. Dzieci żywego biegu (Node, Edge, aplikacja) nie są w obiekcie zadania (job), którym steruje skrypt. Nie zmierzono, czy zostają (żywe checki wyłączone; rejestracja zabroniona).
+reason: dzieci bez właściciela mogą dalej trzymać ekran albo sesję Netflix, a lock jest wolny (pid martwy). Naprawa: pomiar z zadaniem testowym z limitem 1 min bez żywego biegu (krok człowieka) albo własny limit `live-run.ps1` krótszy niż `taskTimeLimitMinutes`, który kończy własne drzewo procesów.
+owner: Epic Lead albo pierwszy żywy bieg sondy
 status: open

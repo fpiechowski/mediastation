@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-144"
 remote: "nimbalyst://MED-144"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Pomiar ekranów (R11): pozycja trigger measure, strona urządzeń tylko dla pomiaru, jeden bieg i test zablokowanej sesji

@@ -18,9 +18,10 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #   - Every decision is one `idleVerdict` event of run.jsonl (the fields are in Invoke-LiveRunIdleDecision and New-LiveRunDuringItemData).
 #   - Ticket 6.16: a wait for the gate mutex (tools/live-run/mutex.ps1) is a long gap with no watch of the input, so the pipeline decides again after it (-AfterWait of Invoke-LiveRunIdleDecision).
 #
-# The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
-# that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; no desktop case or desktop test runs it, DW-515): the self-test only compiles
-# its type and checks its members. Stopping the process of a check at real input is a job of Invoke-LiveRunProcess (tools/live-run/start.ps1), which asks the watch (Peek()) every 250 ms.
+# The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. Two tests look at the hook (DW-515, ticket backlog-43):
+# tools/live-run.ps1 -SelfTest compares its offsets of the field `flags` and the bits of ConvertTo-LiveRunInputEvent with the Win32 structures and values, with no desktop; the two desktop cases of
+# tools/check-checks-module.ps1 (-DesktopOnly, run by L5 of a live run, never by a build or the gate) start it and inject keys and mouse moves with SendInput and SetCursorPos. What stays open is the event of a
+# person (Injected = $false), measured in the first live run or at the acceptance on UM760. Stopping the process of a check at real input is a job of Invoke-LiveRunProcess (tools/live-run/start.ps1), which asks the watch (Peek()) every 250 ms.
 
 function Get-LiveRunPropertyValue {
     # Pure. The value of a property or of a key, $null when it is missing: facts come as a hashtable (tests) or as an object (Get-IdleFacts).
@@ -128,7 +129,10 @@ function Invoke-LiveRunIdleDecision {
     # -AfterWait (ticket 6.16): the decision after a wait for the gate mutex; the seam of the facts gets `AfterWait = $true` in its context (the phase is `between-items`, -PreviousEndedAt is the start of the wait).
     # -After (ticket 6.17): what the decision follows, `''` (nothing), `gate-mutex-wait` or `build` (the build of the tree of the run, which has no watch of the input either; the phase is `between-items`, -PreviousEndedAt
     # is the start of the build). The context of the facts has `After`; `AfterWait` stays and is $true for `gate-mutex-wait` (and for the switch -AfterWait).
-    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait, [ValidateSet('', 'gate-mutex-wait', 'build')][string]$After = '')
+    # -AllowLocked (ticket 7.7, AD-21, the drift probe only): a locked screen (the signal `notification:locked`) does not stop the run. When it is the only reason of the verdict the decision is `idle`; when another
+    # reason is there too, the decision is `busy` with the reason `busy` (not `locked`). The verdict of Get-IdleVerdict is not changed and the `reasons` of the event stay complete; the event has `allowLocked` = true, and
+    # its `idle`, `result` and `reason` are those of the decision. Without the switch, or when the verdict has no such reason, nothing changes.
+    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait, [ValidateSet('', 'gate-mutex-wait', 'build')][string]$After = '', [switch]$AllowLocked)
     if ($AfterWait -and $After.Length -eq 0) { $After = 'gate-mutex-wait' }
     $between = ($Phase -ceq 'between-items')
     $verdict = $null
@@ -157,9 +161,22 @@ function Invoke-LiveRunIdleDecision {
         $message = $_.Exception.Message
         $verdict = [pscustomobject]@{ idle = $false; result = 'busy'; reason = 'busy'; reasons = [string[]]@('idle-check:error'); inputIdleS = $null; notificationState = $null; xinput = $null; displayRequired = $null; processes = $null }
     }
+    # The rule of -AllowLocked: only the reason `notification:locked` is let through; any other reason keeps the run stopped.
+    $shown = $verdict
+    $allowed = $false
+    if ($AllowLocked -and $null -eq $message -and @($verdict.reasons) -ccontains 'notification:locked') {
+        $allowed = $true
+        $rest = @(@($verdict.reasons) | Where-Object { [string]$_ -cne 'notification:locked' })
+        $shown = [pscustomobject]@{
+            idle = ($rest.Count -eq 0); result = $(if ($rest.Count -eq 0) { 'idle' } else { 'busy' }); reason = $(if ($rest.Count -eq 0) { '' } else { 'busy' }); reasons = $verdict.reasons
+            inputIdleS = $verdict.inputIdleS; notificationState = $verdict.notificationState; xinput = $verdict.xinput; displayRequired = $verdict.displayRequired; processes = $verdict.processes
+        }
+    }
+    $data = New-LiveRunIdleEventData -Phase $Phase -Key $Next -Verdict $shown -ThresholdS $threshold -ErrorMessage $message
+    if ($allowed) { $data['allowLocked'] = $true }
     return [pscustomobject]@{
-        Idle = [bool]$verdict.idle; Result = [string]$verdict.result; Reason = [string]$verdict.reason; Verdict = $verdict
-        Data = (New-LiveRunIdleEventData -Phase $Phase -Key $Next -Verdict $verdict -ThresholdS $threshold -ErrorMessage $message)
+        Idle = [bool]$shown.idle; Result = [string]$shown.result; Reason = [string]$shown.reason; Verdict = $verdict
+        Data = $data
     }
 }
 
@@ -185,7 +202,7 @@ function New-LiveRunDuringItemData {
     return $data
 }
 
-# --- The thin layer: the only code that touches the machine. No test runs it without a desktop (see the header). ---
+# --- The thin layer: the only code that touches the machine. A live run starts the hook; the only tests that start it are the desktop cases of check-checks-module.ps1 (see the header). ---
 
 $script:LiveRunHookTypeName = 'MediaStationLiveRun.InputHook'
 $script:LiveRunHookSource = @'
@@ -212,6 +229,10 @@ namespace MediaStationLiveRun
         private const int WH_MOUSE_LL = 14;
         private const uint WM_QUIT = 0x12;
         private const int MaxRecords = 200000;
+        // The offset of the field `flags` in KBDLLHOOKSTRUCT (vkCode 0, scanCode 4, flags 8, time 12, dwExtraInfo) and in MSLLHOOKSTRUCT (pt 0, mouseData 8, flags 12, time 16, dwExtraInfo).
+        // tools/live-run.ps1 -SelfTest compares both with Marshal.OffsetOf of the Win32 layout (case input-hook-flags-offsets-match-win32), and reads `flags` only through them.
+        public const int KeyboardFlagsOffset = 8;
+        public const int MouseFlagsOffset = 12;
 
         private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -272,15 +293,15 @@ namespace MediaStationLiveRun
 
         private static IntPtr OnKeyboard(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // KBDLLHOOKSTRUCT: vkCode (offset 0), scanCode (4), flags (8), time (12), dwExtraInfo.
-            if (nCode >= 0) { try { Record("keyboard", (uint)Marshal.ReadInt32(lParam, 8)); } catch (Exception) { } }
+            // KBDLLHOOKSTRUCT: the field flags is at KeyboardFlagsOffset.
+            if (nCode >= 0) { try { Record("keyboard", (uint)Marshal.ReadInt32(lParam, KeyboardFlagsOffset)); } catch (Exception) { } }
             return CallNextHookEx(keyboardHook, nCode, wParam, lParam);
         }
 
         private static IntPtr OnMouse(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // MSLLHOOKSTRUCT: pt (offset 0, 8 bytes), mouseData (8), flags (12), time (16), dwExtraInfo.
-            if (nCode >= 0) { try { Record("mouse", (uint)Marshal.ReadInt32(lParam, 12)); } catch (Exception) { } }
+            // MSLLHOOKSTRUCT: the field flags is at MouseFlagsOffset.
+            if (nCode >= 0) { try { Record("mouse", (uint)Marshal.ReadInt32(lParam, MouseFlagsOffset)); } catch (Exception) { } }
             return CallNextHookEx(mouseHook, nCode, wParam, lParam);
         }
 

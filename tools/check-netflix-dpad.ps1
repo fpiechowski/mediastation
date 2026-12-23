@@ -65,8 +65,10 @@
     `excluded` fields of the items `check-netflix-dpad#<step>` of tools/coverage-map.json, the one owner of the list. The script reads them at
     the start (`Get-MapExclusions` of check-netflix-dpad/verdict.ps1): an entry is a whole numbered step (never `setup`, `cleanup` or `end`)
     with a `DW-<n>` entry, and the item's `id` is its name in the verdict. A wrong entry, or a map that cannot be read, prints a line
-    `map: ...` and ends the run with 1 before it starts. No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all
-    steps. To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item and name the entry in the ticket's plan; remove it when the DW is done. Each step header is an
+    `map: ...` and ends the run with 1 before it starts. The map, not this help, holds the list. On 2026-12-22 (backlog-40) one item
+    has the field: `check-netflix-dpad#17` with DW-540 (after the cookies of the copy are cleared, the service shows the profile gate,
+    DW-113). So a run counts every step but 17, and a problem of step 17 goes to the evidence but not into the exit code.
+    To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item and name the entry in the ticket's plan; remove it when the DW is done. Each step header is an
     `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
     in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. The pure `Find-StepExclusion` lets an
     exclusion `13` cover `13e` (`1` does not cover `13`), but the map holds whole numbered steps only (DW-439), and live a problem
@@ -85,8 +87,7 @@
     walk to the field (step 11), the probe of 11h, the arrows and the Back of 13c, Wait-OskSettled waits until `oskOpened` and `oskClosed` have not changed for 1 s,
     notes a keyboard that is open as `late autofocus` and closes it with Back (DW-238; the pure Get-OskSettleDecision has its cases in
     tools/check-dpad-title-steps.ps1). Every `Close-OskByBack` waits the budget of Get-ShellAfterBackBudgetMs of the module (1.5 s with the default
-    `foregroundSettleMs` of 300 ms, DW-293) and counts a `foregroundChanged owner=shell` of the show as a problem (DW-291). The map has no `excluded` field
-    for this check: DW-94 and DW-96 are done since 7.27, so a run counts all steps 1-17.
+    `foregroundSettleMs` of 300 ms, DW-293) and counts a `foregroundChanged owner=shell` of the show as a problem (DW-291).
     `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`,
     `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
 
