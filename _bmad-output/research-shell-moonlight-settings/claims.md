@@ -1,0 +1,85 @@
+---
+topic: shell moonlight settings
+type: technical
+decision: 'Setup of initiative-shell-moonlight-settings: Moonlight host and app list, in-app settings and first-run wizard, graphical installer and code signing, update-channel switch; epic split and questions for the user'
+preset: standard
+repository: .
+commit: 6437203cb3292ceef0aa5bc747233e7da7f1a075
+created: 2026-12-23T15:27
+---
+
+- (decision) Plan (headless, plan-and-proceed): two strands. Part A web, type technical, 6 dimensions A1-A6 (A3 has the select shape), breadth-first. Part B codebase, 9 questions at commit 6437203c. Preset standard (3 assistants, 8 sources per round, depth 2), validation normal, red team off, no workflow orchestration.
+- (assumption) Run folder is _bmad-output/research-shell-moonlight-settings as the launching brief says, not under research_output_path (active initiative is initiative-headless-tests).
+- (assumption) The mixed ask runs as one technical run with a codebase strand; each strand stays within the normal cap of 3 assistants at once.
+- (assumption) Installer requirements (hard gates and weights) come from AD-17 and AD-11 of the architecture and the initiative Notes, set by the lead; the web does not set them.
+- (assumption) Digests and brief.md stay in English (raw research material from English sources); the main document and its claims are in Polish per languages.toml.
+- (assumption) Path spike/ is left out of the codebase search: the architecture calls it a frozen reference that is not built.
+- (assumption) Web researchers may clone public upstream repositories into a new empty temp folder and read them; nothing from them is built or run. No project, user or machine name goes into a web query.
+- (assumption) Machine identified as ALDER (host ALDER, board B760 Pro RS/D4). No app, Moonlight, check or Edge window is run.
+- (assumption) Locators and verifiers run on a smaller model (sonnet) because their work is search and comparison; analyzers and web researchers use the harness default.
+- (event) Locator digests landed: locator-core.md, locator-app.md, locator-web-tools-docs.md (3 areas, 9 questions).
+- (decision) Plan change after the locators: codebase question 2 also covers apps.json. Analyzers take questions 1, 2, 3, 5 and 6. Questions 4, 7, 8 and 9 take no analyzer: their sections come from the locator digests and every claim used goes to a verifier.
+- (source) A3 round 1: 12 sources read (jrsoftware.org isdl/isorder/isinfo, wixtoolset GitHub releases, FireGiant blog 2026-02-06, nsis.sourceforge.io Download/Features, Velopack releases and docs, Microsoft Learn MSIX behind-the-scenes, MSI resiliency, winget manifest). Digest: digests/A3-installers-r1-1.md
+- (event) Run stopped at about 15:45 on the usage limit and resumed at 22:20 (ALDER). The launching session asked for less use of the limit: no new research round or extra subagent unless a question of the brief has no answer without it.
+- (event) Digests landed before the stop: A1-moonlight-client-r1-1.md, A3-installers-r1-1.md, analyzer-q1-config-load.md, analyzer-q2-config-keys.md, analyzer-q3-shell-page.md.
+- (decision) Plan change after the resume: assistants A2 (host API) and A4 (code signing) continue from their saved work with budgets of 6 and 10 tool calls, because questions 1 and 3 of the brief have no answer without them. Dimensions A5 (licence, support practice) and A6 (settings UI patterns) do not run and go to the open questions. No round 2 runs for A1 and A3.
+- (decision) Codebase questions 5 and 6 get no analyzer (both stopped on the limit and are not resumed): their sections come from the locator digests. The lead read the cited lines of the load-bearing code claims with git show at commit 6437203c, so the firewall was not in force for verification. No verifier subagent runs.
+- (assumption) Web claims get no independent-source spot-check in this run (limit): each ships with its single source and status unverified, and confidence as its digest gave it.
+- (assumption) The fresh-context citation check of finalize step 2 and the doc_standards pass (skill:bmad-review lenses=structure,prose) do not run as separate agents (limit); the lead runs the mechanical citations and anchors checks and one self-review pass for structure and prose.
+- (source) A1 round 1: 8 web sources and the upstream repository moonlight-qt at 552bc3b5 (2026-12-22) and tag v6.2.0 (2026-10-03), read with git. Digest: digests/A1-moonlight-client-r1-1.md
+- (source) Codebase strand: locator digests for 3 areas and analyzer digests for questions 1, 2 and 3, all at commit 6437203c. Digests: digests/locator-*.md, digests/analyzer-q*.md
+- (claim) ref=[1] status=unverified class=behaviour pub=2026-12 — The moonlight-qt command line has four actions (stream, quit, pair, list) and no action lists the known hosts.
+- (claim) ref=[2] status=unverified class=behaviour pub=2026-12 — moonlight list <host> --csv prints Name, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL; the format did not change from v4.2.0 to v6.2.0; exit codes are 0, 1 and -1; since v6.2.0 the list is asked from the host live.
+- (claim) ref=[4] status=unverified class=behaviour pub=2026-12 — moonlight stream and pair report failures only in an on-screen Qt dialog, not on stdout or in a distinct exit code.
+- (claim) ref=[5] status=unverified class=compat pub=2026-10 — The QSettings key names of hosts, apps and identity are the same at tags v5.0.1, v6.1.0 and v6.2.0, and the pairing state is not stored.
+- (claim) ref=[8] status=unverified class=behaviour pub=2026-10 — moonlight-qt keeps all persistent state in QSettings (organization Moonlight Game Streaming Project, application Moonlight); the registry path is derived from the Qt documentation, not read from a machine.
+- (claim) ref=[10] status=unverified class=compat pub=2026-12 — moonlight-qt master (commit b9dd054b, 2026-12-22) adds a serverid key per host and migrates stored hosts; it is in no release.
+- (claim) ref=[11] status=unverified class=version pub=2026-10 — The latest moonlight-qt release is v6.2.0 (2026-10-03); the release before it is v6.1.0 (2024-09-16).
+- (claim) ref=[12] status=unverified class=compat pub=2026-10 — Issue 2039: stream in 6.2.0 fails at times with Failed to connect after 30 s for a paired online host (one reporter, macOS client).
+- (claim) ref=[20] status=unverified class=licence pub=2026-12 — Inno Setup asks commercial users (revenue above USD 5000 a year, donations counted) to buy a licence and says the purchase is not strictly required; non-commercial users are not asked.
+- (claim) ref=[21] status=unverified class=behaviour pub=2026-12 — Inno Setup lists non administrative installations, a wizard, Pascal scripting, silent install and uninstall, and signed installs and uninstalls.
+- (claim) ref=[22] status=unverified class=version pub=2026-11 — Inno Setup stable is 7.1.1 (2026-10-28), with 7.2.0-preview-1 on 2026-11-23.
+- (claim) ref=[23] status=unverified class=version pub=2026-10 — WiX Toolset latest release is v7.0.1 (2026-10-26); binaries require adherence to the OSMF EULA.
+- (claim) ref=[24] status=unverified class=licence pub=2026-02 — WiX v7 uses Open Source Maintenance Fee v1.1 with a revenue threshold of USD 10000 a year before the fee applies.
+- (claim) ref=[25] status=unverified class=version pub=2026-09 — NSIS is at version 3.13, released 2026-09-27.
+- (claim) ref=[27] status=unverified class=behaviour pub=2026-12 — Velopack Setup.exe is a one-click installer with no wizard and owns its own folder layout and update flow.
+- (claim) ref=[29] status=unverified class=behaviour pub=2026-10 — MSIX package files are read-only under WindowsApps and Windows blocks launch if they are tampered with.
+- (claim) ref=[30] status=unverified class=behaviour pub=2025-03 — Windows Installer resiliency reinstalls a component that is missing or was replaced by an incompatible version.
+- (claim by lead) ref=[101] status=verified kind=code — The app reads the three config files once per process start. src/MediaStation.App/CompositionRoot.cs:201-234 (LoadConfig) @ 6437203c
+- (claim by lead) ref=[102] status=verified kind=code — Config deserialization rejects unknown fields and duplicate keys. src/MediaStation.Core/Config/ConfigValidation.cs:688-697 (CreateOptions) @ 6437203c
+- (claim by lead) ref=[103] status=verified kind=code — Production code validates in-memory config text before a write. src/MediaStation.Core/Input/KeyboardButtonMapping.cs:105-113 (ApplyCore) @ 6437203c
+- (claim by lead) ref=[104] status=verified kind=code — With a config error the Orchestrator does not start and the process lives. src/MediaStation.App/CompositionRoot.cs:351-355 (StartRun) @ 6437203c
+- (claim by lead) ref=[105] status=verified kind=code — The config error screen has no focus or actions and shows a fixed config path. web/shell/src/ConfigErrorScreen.tsx:5-15 (ConfigErrorScreen) @ 6437203c
+- (claim by lead) ref=[106] status=verified kind=code — install.ps1 creates the data root folders and writes no config file. tools/install.ps1:120-132 (3. Data root folders) @ 6437203c
+- (claim by lead) ref=[107] status=verified kind=code — update.channel is an enum with release and prerelease, default release. src/MediaStation.Core/Config/Settings.cs:44-58 (UpdateSettings) @ 6437203c
+- (claim by lead) ref=[108] status=verified kind=code — The Updater gets the channel once, at construction, from the config loaded at start. src/MediaStation.App/CompositionRoot.cs:525-529 (StartRun) @ 6437203c
+- (claim by lead) ref=[109] status=verified kind=code — The shell gate accepts five message types from the page and rejects all others. src/MediaStation.App/Shell/ShellMessageGate.cs:62-74 (Evaluate) @ 6437203c
+- (claim by lead) ref=[110] status=verified kind=code — The shell page has two screens, placeholder and configError. web/shell/src/App.tsx:43-53 (App) @ 6437203c
+- (claim by lead) ref=[111] status=verified kind=code — On the home screen the on-screen keyboard opens with target None. src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs:46-49 (OnAction) @ 6437203c
+- (claim by lead) ref=[112] status=verified kind=code — A moonlight stream starts with stream <host> <app> --display-mode borderless --mute-on-focus-loss. src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs:230-236 (BuildArguments) @ 6437203c
+- (claim by lead) ref=[113] status=verified kind=code — The only config write by the app uses a .tmp file, File.Replace and a .bak copy. src/MediaStation.App/Calibration/InputConfigFile.cs:26-35 (ReplaceText) @ 6437203c
+- (claim by lead) ref=[114] status=verified kind=code — The release workflow publishes two assets, the zip and its .sha256. .github/workflows/release.yml:117-126 (Publish the GitHub Release) @ 6437203c
+- (claim by lead) ref=[115] status=verified kind=code — The supervisor reads the latest write time of the config folder when the rejected list has a configErrors entry. src/MediaStation.Core/Supervise/SupervisorRun.cs:729-750 (ClearRejected) @ 6437203c
+- (claim by lead) ref=[116] status=verified kind=code — The update part of the shell snapshot has available, version and phase, and no channel. src/MediaStation.Core/Contracts/ShellSnapshot.cs:65-69 (UpdateSnapshot) @ 6437203c
+- (claim by lead) ref=[117] status=verified kind=code — No code reads ratingPendingDays outside its definition and validation. src/MediaStation.Core/Config/Settings.cs:11 (Settings) @ 6437203c
+- (claim by lead) ref=[118] status=verified kind=code — The install task runs as the current user with RunLevel Limited. tools/install.ps1:152-162 (5. The at logon task) @ 6437203c
+- (claim by lead) ref=[119] status=verified kind=code — The shell page depends at run time on react, react-dom and two font packages only. web/package.json:21-26 (dependencies) @ 6437203c
+- (claim by lead) ref=[120] status=verified kind=code — AtomicFile writes a .tmp file and moves it over, with no flush to disk. src/MediaStation.App/Supervise/AtomicFile.cs:13-18 (WriteAllText) @ 6437203c
+- (source) A2 round 1 batch (host API: Sunshine nvhttp.cpp and confighttp.cpp at 63ef8c9f, moonlight-common-c Pairing.c at b9260364, GitHub API repo metadata, Apollo at adc5c5a0, PCWorld 2022-12-19); digest digests/A2-host-api-r1-1.md
+- (source) A4 round 1 batch (Microsoft Learn smartscreen-reputation, code-signing-options, artifact-signing quickstart; Microsoft Support Smart App Control FAQ; Certum shop pages; SignPath Foundation terms; CA/Browser Forum code signing requirements v3.12.0; SSL.com; Azure artifact-signing-action); digest digests/A4-code-signing-r1-1.md
+- (claim) ref=[32] status=unverified class=protocol pub=2026-12 — Sunshine: plain HTTP on 47989 has only /serverinfo and /pair; every HTTPS endpoint on 47984 (/applist, /appasset, /launch, /resume, /cancel) needs a paired and enabled client certificate, and authorisation is by that certificate alone.
+- (claim) ref=[34] status=unverified class=ecosystem pub=2026-12 — moonlight-common-c gained a pairing state machine on 2026-12-09 with a recommendation to migrate for future pairing protocol changes; moonlight-qt master uses it and v6.2.0 does not.
+- (claim) ref=[37] status=unverified class=licence pub=2026-12 — No .NET or Python library for the GameStream HTTP layer and pairing was found; every client implementation found is GPL-3.0 or AGPL-3.0.
+- (claim) ref=[38] status=unverified class=protocol pub=2026-12 — The Sunshine configuration API is HTTPS on 47990 with HTTP Basic authentication of the one admin account, has unversioned paths and no route that starts a stream.
+- (claim) ref=[40] status=unverified class=compat pub=2026-09 — Since the merge of 2026-09-02, POST /api/pin of Sunshine needs a pairing_id from GET /api/pin; the change is in the latest stable release.
+- (claim) ref=[43] status=unverified class=version pub=2026-09 — The latest stable Sunshine release is v2026.914.233613 (2026-09-15); its notes name no protocol or API break.
+- (claim) ref=[45] status=unverified class=ecosystem pub=2026-12 — Apollo has its last tag on 2025-09-27 and its last push on 2026-05-21.
+- (claim) ref=[53] status=unverified class=behaviour pub=2026-08 — An unsigned file gets the SmartScreen warning in every version; a signed file with no reputation also gets a warning but shows the publisher; Smart App Control checks every executable file, not only downloaded ones.
+- (claim) ref=[54] status=unverified class=behaviour pub=2026-11 — An EV certificate no longer gives immediate SmartScreen reputation (removed in 2024); an MSIX package from the Microsoft Store is re-signed by Microsoft and shows no warning.
+- (claim) ref=[55] status=unverified class=behaviour pub=2026-12 — Smart App Control blocks an unsigned app when the cloud service has no confident prediction, with no bypass for one app (publication date unknown; the access date is used).
+- (claim) ref=[56] status=unverified class=eligibility pub=2026-11 — Azure Artifact Signing accepts organizations in the EU, and individual developers only in the United States and Canada.
+- (claim) ref=[57] status=unverified class=pricing pub=2026-12 — Certum lists Open Source Code Signing at EUR 49 (cloud), EUR 69 (card set) and EUR 25 (certificate for an existing card); validity not confirmed (publication date unknown; the access date is used).
+- (claim) ref=[59] status=unverified class=eligibility pub=2026-12 — SignPath Foundation signs for free for a project with an OSI-approved licence, is the named publisher, and needs manual approval of every release (publication date unknown; the access date is used).
+- (claim) ref=[60] status=unverified class=compat pub=2026-12 — A code signing certificate issued on or after 2026-03-01 is valid at most 460 days, and the private key must be in a hardware crypto module, a cloud key solution or a signing service.
+- (claim) ref=[62] status=unverified class=compat pub=2026-12 — The action azure/artifact-signing-action@v2 signs on Windows runners with OpenID Connect or a client secret and no hardware token (publication date unknown; the access date is used).
+- (event) Run closed 2026-12-23 on ALDER: main document complete (16 sections plus summary), citations check ok (63 rows), anchors check ok (48 code citations at 6437203c, 0 unparsed). Not run because of the usage limit: strands A5 (licence and support) and A6 (settings UI patterns), round 2, verifier subagents, the citation-judgment agent, the bmad-review doc_standards pass, red team (off by config).
