@@ -22,16 +22,21 @@
     the product. Evidence (`measurements.jsonl`) goes to `logs\browserhost-cdp-reset-evidence-<ts>`.
 
     Exit code: 0 = PASS, 1 = FAIL (printed as `VERDICT PASS` / `VERDICT FAIL`), 2 = could not run (no app, UAC declined,
-    more than one candidate connection).
+    other elevation error, more than one candidate connection).
 
     Steps (AD-22): `$Steps` is `1` to `6` (the numbered items above). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for
     each step, before the `VERDICT` line and the `FAIL: <problem>` lines. A step that does not run (steps 4 to 6 after a problem of
     step 3 or 4) and every step after a stop of the run get FAIL (no reason is known). tools/coverage-map.json has an item for each step.
+    Only a declined UAC prompt (a Win32Exception with code 1223 anywhere in the chain of exceptions) is `NOT-APPLICABLE needs-person` for steps 3 to 6
+    (exit 2, `VERDICT could not run: elevation refused (...)`); any other exception of the elevation (`VERDICT could not run: elevation failed (...)`)
+    gives FAIL for steps 3 to 6 (exit 2). Only a person can answer the prompt, so each live item of this check in the map has `needsPerson`.
 
 .PARAMETER SelfTest
     Runs without MediaStation: the MIB_TCPROW layout, the port and address byte order, and a loopback socket pair found
     in the TCP table. Not elevated, SetTcpEntry must refuse and the socket must survive. Elevated (`-Elevate`), the
-    reset must break the socket at once. Then one run of this script as a child on a free port (`steps: a run that could not start`):
+    reset must break the socket at once. Then the cases of step 3's UAC prompt (`step 3: ...`): a launcher that throws a declined prompt (Win32Exception 1223, alone or
+    wrapped) gives `NOT-APPLICABLE needs-person`, any other exception gives FAIL, and the real launcher keeps the Win32 code in the chain (a file that is not there,
+    verb `open`, no prompt). Then one run of this script as a child on a free port (`steps: a run that could not start`):
     it must end with exit 2, one `VERDICT could not run: expected one ` line and, before it, one `STEP <id> FAIL` line for each step. Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). Exit code 0 = PASS.
 
 .PARAMETER Elevate
@@ -95,6 +100,7 @@ namespace BrowserCdpReset {
 $MIB_TCP_STATE_DELETE_TCB = 12
 $ERROR_NOT_FOUND = 1168
 $ERROR_MR_MID_NOT_FOUND = 317
+$ERROR_CANCELLED = 1223
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 function ConvertTo-NetworkPort { param([int]$Value) return [uint32]((($Value -band 0xFF) -shl 8) -bor (($Value -shr 8) -band 0xFF)) }
@@ -118,16 +124,56 @@ function Test-Elevated {
 }
 
 function Start-Elevated {
-    # ShellExecute returns once the user answered; a declined or timed-out prompt throws Win32Exception 1223.
-    param([string[]]$Arguments)
-    $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath)) + $Arguments
-    return Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList ($list -join ' ') -PassThru -Wait
+    # ShellExecute returns once the user answered; a declined or timed-out prompt throws Win32Exception 1223 (inside a MethodInvocationException).
+    # Process.Start, not Start-Process: Start-Process drops the Win32Exception and keeps only its text (DW-504). -FilePath and -Verb are for the self-test.
+    param([string[]]$Arguments, [string]$FilePath = 'powershell.exe', [string]$Verb = 'runas')
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Verb = $Verb
+    $psi.UseShellExecute = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    $psi.Arguments = (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath)) + $Arguments) -join ' '
+    $process = [System.Diagnostics.Process]::Start($psi)
+    $process.WaitForExit()
+    return $process
 }
 
 function Get-OwnedConnections {
     param([int]$OwnerPid, [int]$RemotePort)
     return @(Get-NetTCPConnection -OwningProcess $OwnerPid -State Established -ErrorAction SilentlyContinue |
         Where-Object { $_.RemotePort -eq $RemotePort -and $_.RemoteAddress -eq '127.0.0.1' -and $_.LocalAddress -eq '127.0.0.1' })
+}
+
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module. With -StepReason (ticket 6.23)
+    # each step without a line gets the result that goes with it: COULD-NOT-RUN busy (two MediaStation processes), NOT-APPLICABLE needs-person (the UAC prompt was
+    # refused). With no reason each step without a line is FAIL. A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
+    param([string]$StepReason = '')
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -Reason $StepReason
+}
+
+function Stop-CouldNotRun { param([string]$Reason, [string]$StepReason = ''); Write-MissingSteps -StepReason $StepReason; Write-Host "VERDICT could not run: $Reason"; exit 2 }
+
+function Test-UacDeclined {
+    # True only for a declined or timed-out UAC prompt: a Win32Exception with NativeErrorCode 1223 (ERROR_CANCELLED) anywhere in the chain of exceptions,
+    # because the launcher wraps it (DW-504, backlog-46). Any other exception is not a refusal.
+    param([System.Exception]$Exception)
+    for ($current = $Exception; $null -ne $current; $current = $current.InnerException) {
+        if ($current -is [System.ComponentModel.Win32Exception] -and $current.NativeErrorCode -eq $ERROR_CANCELLED) { return $true }
+    }
+    return $false
+}
+
+function Invoke-ElevationStep {
+    # Step 3's UAC prompt (DW-504): only a declined prompt is needs-person; any other exception is a fact of the run with no known cause: FAIL.
+    param([scriptblock]$Elevate, [string[]]$Arguments)
+    try { [void](& $Elevate $Arguments) }
+    catch {
+        if (Test-UacDeclined -Exception $_.Exception) { Stop-CouldNotRun "elevation refused ($($_.Exception.Message))." -StepReason 'needs-person' }
+        Stop-CouldNotRun "elevation failed ($($_.Exception.Message))."
+    }
 }
 
 # --- The elevated child: deletes both ends of one loopback connection and writes what SetTcpEntry said. ---
@@ -206,6 +252,42 @@ if ($SelfTest) {
         $listener.Stop()
     }
 
+    # Step 3's UAC prompt (DW-504, backlog-46): the real Invoke-ElevationStep with a launcher that throws. Only a Win32Exception 1223 anywhere in the chain is
+    # a refusal (NOT-APPLICABLE needs-person); any other exception is FAIL. The case's own Stop-CouldNotRun prints what the real one prints and throws instead of exit.
+    $elevationCase = {
+        param([string]$Name, [System.Exception]$Thrown, [string]$Word, [string]$StepText)
+        $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        [void]$stepLedger.Add('1')
+        [void]$stepLedger.Add('2')
+        function Stop-CouldNotRun { param([string]$Reason, [string]$StepReason = ''); Write-MissingSteps -StepReason $StepReason; Write-Host "VERDICT could not run: $Reason"; throw 'elevation-case-stop' }
+        $fake = { param($Arguments) throw $Thrown }.GetNewClosure()
+        $out = New-Object System.Collections.Generic.List[string]
+        $errorText = ''
+        try { Invoke-ElevationStep -Elevate $fake -Arguments @() 6>&1 | ForEach-Object { $out.Add([string]$_) } }
+        catch { if ([string]$_.Exception.Message -cne 'elevation-case-stop') { $errorText = [string]$_ } }
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $verdictLines = @($out | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $expectedSteps = @('3', '4', '5', '6' | ForEach-Object { "STEP $_ $StepText" })
+        $expectedVerdict = "VERDICT could not run: elevation $Word ($($Thrown.Message))."
+        & $assert ($errorText.Length -eq 0 -and ($stepLines -join "`n") -ceq ($expectedSteps -join "`n") -and $verdictLines.Count -eq 1 -and $verdictLines[0] -ceq $expectedVerdict) $Name "output [$($out -join ' | ')], error [$errorText], expected [$($expectedSteps -join ' | ') | $expectedVerdict]"
+    }
+    $refused = 'NOT-APPLICABLE needs-person'
+    & $elevationCase 'step 3: a declined UAC prompt is needs-person' (New-Object System.ComponentModel.Win32Exception 1223) 'refused' $refused
+    $wrapped = New-Object System.InvalidOperationException 'the launcher failed', (New-Object System.ComponentModel.Win32Exception 1223)
+    & $elevationCase 'step 3: a wrapped declined UAC prompt is needs-person' $wrapped 'refused' $refused
+    $wrappedTwice = New-Object System.Management.Automation.MethodInvocationException 'the call failed', $wrapped
+    & $elevationCase 'step 3: a twice wrapped declined UAC prompt is needs-person' $wrappedTwice 'refused' $refused
+    & $elevationCase 'step 3: a Win32 error other than 1223 is FAIL' (New-Object System.ComponentModel.Win32Exception 2) 'failed' 'FAIL'
+    & $elevationCase 'step 3: an exception with no Win32 code is FAIL' (New-Object System.InvalidOperationException 'the launcher has no file to start') 'failed' 'FAIL'
+    & $elevationCase 'step 3: a missing file exception is FAIL' (New-Object System.IO.FileNotFoundException 'no such file') 'failed' 'FAIL'
+    & $elevationCase 'step 3: a wrapped Win32 error other than 1223 is FAIL' (New-Object System.InvalidOperationException 'the launcher failed', (New-Object System.ComponentModel.Win32Exception 5)) 'failed' 'FAIL'
+    # The real launcher keeps the Win32 code in the chain (Start-Process does not): a file that is not there with the verb `open` shows no prompt and no window.
+    $launchError = $null
+    try { [void](Start-Elevated -Arguments @() -FilePath (Join-Path $env:TEMP ('missing-' + [Guid]::NewGuid().ToString('N') + '.exe')) -Verb open) } catch { $launchError = $_.Exception }
+    $win32 = $null
+    for ($current = $launchError; $null -ne $current; $current = $current.InnerException) { if ($current -is [System.ComponentModel.Win32Exception]) { $win32 = $current; break } }
+    & $assert ($null -ne $win32 -and $win32.NativeErrorCode -eq 2 -and -not (Test-UacDeclined -Exception $launchError)) 'step 3: the launcher keeps the Win32 code in the exception chain' "launcher error [$launchError], win32 [$win32]"
+
     # AD-22: a run of this script as a child, in the live mode, on a port nothing uses. It ends before it does anything to the machine:
     # with no MediaStation process, or with no connection from one to the free port, it is "could not run" (exit 2) and prints
     # one STEP FAIL line for each step before the VERDICT line. It needs no elevation, starts no app and no browser.
@@ -233,18 +315,6 @@ if ($SelfTest) {
 }
 
 # --- The live check. ---
-$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
-
-function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module. With -StepReason (ticket 6.23)
-    # each step without a line gets the result that goes with it: COULD-NOT-RUN busy (two MediaStation processes), NOT-APPLICABLE needs-person (the UAC prompt was
-    # refused). With no reason each step without a line is FAIL. A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
-    param([string]$StepReason = '')
-    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -Reason $StepReason
-}
-
-function Stop-CouldNotRun { param([string]$Reason, [string]$StepReason = ''); Write-MissingSteps -StepReason $StepReason; Write-Host "VERDICT could not run: $Reason"; exit 2 }
-
 # An unexpected error says nothing about the host, so it is "could not run", not a failed check.
 trap { Stop-CouldNotRun $_.Exception.Message }
 $cdpBase = "http://127.0.0.1:$Port"
@@ -348,8 +418,7 @@ Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'F
 $problemsBefore = $problems.Count
 $resultPath = Join-Path $env:TEMP ('cdp-reset-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 Note 'asking for elevation (UAC) to reset the connection'
-try { [void](Start-Elevated -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath), '-Manual')) }
-catch { Stop-CouldNotRun "elevation refused ($($_.Exception.Message))." -StepReason 'needs-person' }
+Invoke-ElevationStep -Elevate ${function:Start-Elevated} -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath), '-Manual')
 # The window for the host's reaction starts just before the reset, once the UAC answer is in.
 $resetAt = [DateTimeOffset]::UtcNow.AddSeconds(-2)
 if (-not (Test-Path -LiteralPath $resultPath)) { Stop-CouldNotRun 'the elevated step wrote no result.' }

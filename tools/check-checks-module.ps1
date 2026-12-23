@@ -145,6 +145,14 @@
         `complete-step` (the record, the Note lines and the entry in -Failures for a pass, a fail and a forced status), `check-log-entries` and `check-log-no-folder` (the
         `mediastation-*.jsonl` files in order, a cut-off line and a blank line skipped, a file that a stream holds open for writing, no folder), `run-log-saved` (the lines of a run as
         run-<name>.jsonl without a BOM, written twice) and `start-test-task-missing` (the Note line names the task and a task that does not exist fails; no real task is started).
+      - `input-injector-type-compiles` (ticket backlog-43, DW-515; always runs, also with -NoDesktop): the type that injects input for the two input hook desktop cases (Get-InputInjectorType, `MediaStationChecksSelfTest.InputInjector`)
+        compiles in this edition (C# 5), has KeyDown, KeyUp, MouseMove, SetCursor and GetCursor, and the size of its INPUT structure is 40 in a 64-bit process and 28 in a 32-bit one; the hook of the live run (New-LiveRunInputHookWatch,
+        Get-LiveRunInputHookType of tools/live-run/idle.ps1, dot-sourced at the top) is defined and its type compiles. It calls no SendInput, no SetCursorPos and no Start of the hook.
+        The two desktop cases input-hook-sendinput-injected (F24 down and up and a mouse move of 4 px and back by SendInput: the hook must see at least one keyboard and one mouse event, all with Injected = $true) and
+        `input-hook-setcursorpos-injected` (the cursor moves 1 px by SetCursorPos: the line `info: SetCursorPos mouse events=<n> injected=<k>` names the measured flag, and the case fails with injected=<k> of <n> or
+        `no hook event for SetCursorPos in 2000 ms`) run in -DesktopOnly only.
+      - `input-hook-case-verdicts` (ticket backlog-43, review; always runs, also with -NoDesktop): the pass rules of the two desktop cases (Get-InputHookSendInputVerdict, Get-InputHookSetCursorVerdict) on fake events
+        of ConvertTo-LiveRunInputEvent: injected events pass; a real event, a missing kind, no event and an `overflow` event fail; the `info:` line and the detail name the counts.
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
       - BrowserHost scripts on the module (ticket backlog-21, criteria 1 and 3):
         `browserhost-copies`: no tools/check-browserhost-*.ps1 defines any of the 9 functions of the ticket (Wait-For, Stop-Profile, Set-Front, Send-Key, Save-Evidence, Note,
@@ -187,26 +195,26 @@
     call Invoke-EdgeHeadlessCases.
 
     -NoDesktop (ticket 2.6, split in two lists by ticket 3.21, the second one emptied by ticket 4.7; for tools/run-gates.ps1 and a machine with no desktop): leaves out the list $desktopCases, the
-    8 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
-    `-window`, `-window-gone`), `window-class-own-window` and `window-class-zero`. Each one prints `CASE SKIP <case>: -NoDesktop`. No window shows and no screenshot is taken. The 7 Edge headless cases (DW-409,
+    10 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
+    `-window`, `-window-gone`), `window-class-own-window`, `window-class-zero` and the two cases of the input hook of the live run (`input-hook-sendinput-injected` and `input-hook-setcursorpos-injected`, ticket backlog-43: the hook sees what SendInput and SetCursorPos inject). Each one prints `CASE SKIP <case>: -NoDesktop`. No window shows and no screenshot is taken. The 7 Edge headless cases (DW-409,
     `fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and `fetch-interceptor-body-file-is-an-optional-parameter`)
     run as the other cases do: none of them is skipped, and with no msedge.exe each is a `CASE FAIL` (tools/adr-gate-nodesktop-skips-headless-edge-cases.md). The list $deferredEdgeCases is the empty
     literal @(); the AST rule still reads it. The last two lines before the verdict are `NODESKTOP excluded=<n>` (n = the length of $desktopCases) and `DEFERRED excluded=<n>` (n = the length of
     $deferredEdgeCases, so 0). The gate fails the step of a run with -NoDesktop that lacks one of them, and one with `DEFERRED excluded` above 0. Without the switch the script runs as before and
     prints neither line. -DesktopOnly is the opposite of -NoDesktop: it runs only the cases that -NoDesktop leaves out.
 
-    -DesktopOnly (ticket 6.14, AD-22; the opposite of -NoDesktop): prints the `edition` line, loads the whole module and runs only the cases of $desktopCases (Invoke-DesktopCases: a WinForms window and a screenshot). Each
+    -DesktopOnly (ticket 6.14, AD-22; the opposite of -NoDesktop): prints the `edition` line, loads the whole module and runs only the cases of $desktopCases (Invoke-DesktopCases: a WinForms window, a screenshot, and the real input hook of the live run with SendInput and SetCursorPos). Each
     case that has a result gets its `CASE` line from Report (Write-CaseResult). No Edge case, no AST rule and no other case runs. The line `DESKTOPONLY cases=<n>` (n = the length of $desktopCases) comes before the verdict.
     The verdict is `All module cases passed.` and exit code 0, or `FAILED: <k> problem(s)` and exit code 1. An error that stops the cases gives one line `FAILED: the desktop cases stopped: <message>` and exit code 1, with no `DESKTOPONLY` line.
     The temp folder of the run is removed in every case. A case with no result (`save-evidence-physical-pixels` with no screenshot, or with no display mode from WMI) has no `CASE` line and no `CASE FAIL`: the script that reads
     the run judges the missing line (AD-22: `could-not-run`). -DesktopOnly with -NoDesktop or with -EdgeOnly is refused: one line with the reason, no `CASE` line, exit code 1 (with all three switches the line is the one of
     -NoDesktop). The refusal ends before the whole module is loaded and before any window. This run is the source of the result of the map items `desktop:check-checks-module#<case>` in the live run of an epic (L5).
-    It does not run in the build and not in the gate, because it opens a window and takes a screenshot; the build checks only the refusals (in a child) and the rules on the AST.
+    It does not run in the build and not in the gate, because it opens a window, takes a screenshot and injects keys and mouse moves; the build checks only the refusals (in a child) and the rules on the AST.
 
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
-    Leave out the 8 cases that need a desktop (see the description). Print `CASE SKIP <case>: -NoDesktop` for each, then `NODESKTOP excluded=<n>` and `DEFERRED excluded=0` at the end.
+    Leave out the 10 cases that need a desktop (see the description). Print `CASE SKIP <case>: -NoDesktop` for each, then `NODESKTOP excluded=<n>` and `DEFERRED excluded=0` at the end.
     The 7 Edge headless cases still run.
 
 .EXAMPLE
@@ -219,8 +227,8 @@
     Run only the 7 Edge headless cases (see the description). Cannot be used with -NoDesktop or -DesktopOnly.
 
 .PARAMETER DesktopOnly
-    Run only the cases of $desktopCases (a WinForms window, a screenshot), print `DESKTOPONLY cases=<n>` and the verdict (see the description). Cannot be used with -NoDesktop or -EdgeOnly.
-    Not for the build and not for the gate: it opens a window and takes a screenshot.
+    Run only the cases of $desktopCases (a WinForms window, a screenshot, the input hook with SendInput and SetCursorPos), print `DESKTOPONLY cases=<n>` and the verdict (see the description). Cannot be used with -NoDesktop or -EdgeOnly.
+    Not for the build and not for the gate: it opens a window, takes a screenshot and injects input.
 
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop
@@ -249,7 +257,8 @@ $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.S
 # tools/test-coverage-map.ps1 reads this list from the AST and wants an item `desktop:check-checks-module#<name>` in the map for each name.
 $desktopCases = @(
     'save-evidence-record', 'save-evidence-passthru', 'save-evidence-physical-pixels', 'save-evidence-on-problem', 'save-evidence-window',
-    'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone'
+    'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone',
+    'input-hook-sendinput-injected', 'input-hook-setcursorpos-injected'
 )
 # $deferredEdgeCases (ticket 3.21 gave it the 7 Edge names of DW-409; ticket 4.7 emptied it, DW-409 is closed): the cases that -NoDesktop would defer. It stays as the one literal @() on one line:
 # the AST rule (Get-NoDesktopBranchProblems) and the test of the gate text (RunGatesScriptTests) read this one assignment, and the line `DEFERRED excluded=<n>` counts it. The gate fails a
@@ -264,6 +273,137 @@ $edgeHeadlessCases = @(
 )
 # The origin of the slow start page of the checks (the interceptor cases and the Edge cases use it).
 $slowOrigin = 'https://slow-check.mediastation.invalid'
+
+# Ticket backlog-43 (DW-515): the two desktop cases `input-hook-sendinput-injected` and `input-hook-setcursorpos-injected` start the real low-level hook of the live run (New-LiveRunInputHookWatch of
+# tools/live-run/idle.ps1) and inject input into it. The file only defines functions and two script variables: nothing is compiled and no hook starts until a case calls Get-LiveRunInputHookType.
+. (Join-Path $PSScriptRoot 'live-run\idle.ps1')
+
+function Get-InputInjectorType {
+    # The type that injects one key or one mouse move with SendInput and moves the cursor with SetCursorPos (C# 5 syntax, compiled once per process; Add-Type installs nothing and sends nothing).
+    # Only Invoke-DesktopCases calls its methods. KeyDown and KeyUp send one key event of a virtual key and return the number of events that SendInput accepted; MouseMove sends one relative move
+    # (MOUSEEVENTF_MOVE) and returns the same number; SetCursor is SetCursorPos; GetCursor is GetCursorPos as @(x, y); InputSize is the size of the INPUT structure (40 in a 64-bit process, 28 in a 32-bit one).
+    if (-not ('MediaStationChecksSelfTest.InputInjector' -as [type])) {
+        Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace MediaStationChecksSelfTest
+{
+    public static class InputInjector
+    {
+        private const uint INPUT_MOUSE = 0;
+        private const uint INPUT_KEYBOARD = 1;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+        private const uint MOUSEEVENTF_MOVE = 0x0001;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int x; public int y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public UIntPtr dwExtraInfo; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public UIntPtr dwExtraInfo; }
+
+        [StructLayout(LayoutKind.Explicit)]
+        private struct INPUTUNION
+        {
+            [FieldOffset(0)] public MOUSEINPUT mi;
+            [FieldOffset(0)] public KEYBDINPUT ki;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct INPUT { public uint type; public INPUTUNION u; }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        public static int InputSize { get { return Marshal.SizeOf(typeof(INPUT)); } }
+
+        private static uint Send(INPUT input)
+        {
+            INPUT[] inputs = new INPUT[] { input };
+            return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        public static uint KeyDown(ushort virtualKey)
+        {
+            INPUT input = new INPUT();
+            input.type = INPUT_KEYBOARD;
+            input.u.ki.wVk = virtualKey;
+            return Send(input);
+        }
+
+        public static uint KeyUp(ushort virtualKey)
+        {
+            INPUT input = new INPUT();
+            input.type = INPUT_KEYBOARD;
+            input.u.ki.wVk = virtualKey;
+            input.u.ki.dwFlags = KEYEVENTF_KEYUP;
+            return Send(input);
+        }
+
+        public static uint MouseMove(int dx, int dy)
+        {
+            INPUT input = new INPUT();
+            input.type = INPUT_MOUSE;
+            input.u.mi.dx = dx;
+            input.u.mi.dy = dy;
+            input.u.mi.dwFlags = MOUSEEVENTF_MOVE;
+            return Send(input);
+        }
+
+        public static bool SetCursor(int x, int y) { return SetCursorPos(x, y); }
+
+        public static int[] GetCursor()
+        {
+            POINT point;
+            if (!GetCursorPos(out point)) { throw new InvalidOperationException("GetCursorPos failed, error " + Marshal.GetLastWin32Error()); }
+            return new int[] { point.x, point.y };
+        }
+    }
+}
+'@
+    }
+    return ('MediaStationChecksSelfTest.InputInjector' -as [type])
+}
+
+function Get-InputHookSendInputVerdict {
+    # Pure (ticket backlog-43, review). The rule of input-hook-sendinput-injected on the events of Stop (ConvertTo-LiveRunInputEvent): at least one keyboard and one mouse event, and every event
+    # injected (an `overflow` event is not injected). Returns @{ Ok; Detail }. The case input-hook-case-verdicts tests it with no desktop.
+    param([object[]]$Events = @())
+    $all = @($Events | Where-Object { $null -ne $_ })
+    $keyboard = @($all | Where-Object { $_.Kind -ceq 'keyboard' })
+    $mouse = @($all | Where-Object { $_.Kind -ceq 'mouse' })
+    $notInjected = @($all | Where-Object { $_.Injected -ne $true })
+    $flags = (@($all | ForEach-Object { '{0}:0x{1:X}' -f $_.Kind, $_.Flags })) -join ' '
+    return @{
+        Ok = ($keyboard.Count -ge 1 -and $mouse.Count -ge 1 -and $notInjected.Count -eq 0)
+        Detail = "keyboard events=$($keyboard.Count) mouse events=$($mouse.Count) not injected=$($notInjected.Count) events [$flags]"
+    }
+}
+
+function Get-InputHookSetCursorVerdict {
+    # Pure (ticket backlog-43, review). The rule of input-hook-setcursorpos-injected on the events of Stop: pass only when there is at least one `mouse` event, every `mouse` event is injected and the
+    # hook lost no event (`overflow`). Returns @{ Ok; Detail; Info }; Info is the line `info: SetCursorPos mouse events=<n> injected=<k>`. The case input-hook-case-verdicts tests it with no desktop.
+    param([object[]]$Events = @())
+    $all = @($Events | Where-Object { $null -ne $_ })
+    $mouse = @($all | Where-Object { $_.Kind -ceq 'mouse' })
+    $injected = @($mouse | Where-Object { $_.Injected -eq $true })
+    $overflow = @($all | Where-Object { $_.Kind -ceq 'overflow' })
+    $flags = (@($all | ForEach-Object { '{0}:0x{1:X}' -f $_.Kind, $_.Flags })) -join ' '
+    $info = 'info: SetCursorPos mouse events={0} injected={1}' -f $mouse.Count, $injected.Count
+    if ($overflow.Count -gt 0) { return @{ Ok = $false; Detail = "the hook lost events (overflow), injected=$($injected.Count) of $($mouse.Count), events [$flags]"; Info = $info } }
+    if ($mouse.Count -eq 0) { return @{ Ok = $false; Detail = 'no hook event for SetCursorPos in 2000 ms'; Info = $info } }
+    if ($injected.Count -ne $mouse.Count) { return @{ Ok = $false; Detail = "injected=$($injected.Count) of $($mouse.Count), events [$flags]"; Info = $info } }
+    return @{ Ok = $true; Detail = ''; Info = $info }
+}
 
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
@@ -740,6 +880,73 @@ function Invoke-DesktopCases {    # The cases of $desktopCases (ticket 6.14, AD-
     Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
     $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
     Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+
+    # Ticket backlog-43 (DW-515): the real low-level hook of the live run (New-LiveRunInputHookWatch of tools/live-run/idle.ps1, started and stopped as the live run does) sees what SendInput and SetCursorPos
+    # inject. Each case has its own hook session and its own CASE line; an exception of a session (the hook does not start, the type does not compile) is the FAIL of that case with the text of the exception.
+    # The first case moves the cursor 4 px and back and does not set it with SetCursorPos, so a SetCursorPos without the injected flag cannot end the call before its CASE line. SetCursorPos is the last case: when its move has no injected flag,
+    # the hook of the live run sees a real `mouse` event and stops the call of L5 (Peek every 250 ms), maybe before the `info:` and CASE lines of this case; the live run then judges every item of the call
+    # `could-not-run user-returned` and stops (D6 of the plan of backlog-43). The pass rules are the pure functions Get-InputHookSendInputVerdict and Get-InputHookSetCursorVerdict (case input-hook-case-verdicts).
+    # The cursor goes back to its place before the first case only after the last CASE line. The wait for the events is at most 2000 ms, polled by Peek every 50 ms.
+    $hookWatch = New-LiveRunInputHookWatch
+    $sendInputOk = $false
+    $sendInputDetail = ''
+    $sendOrigin = $null
+    try {
+        $sendInjector = Get-InputInjectorType
+        $sendOrigin = $sendInjector::GetCursor()
+        & $hookWatch.Start 'input-hook-sendinput-injected'
+        try {
+            # F24 (0x87) is a key that a keyboard rarely has, so an application rarely reacts to it (a tool that remaps keys may); the mouse moves 4 px and back (a relative move of 1 px can round to no move at all with pointer acceleration).
+            $sendResults = @($sendInjector::KeyDown(0x87), $sendInjector::KeyUp(0x87), $sendInjector::MouseMove(4, 0), $sendInjector::MouseMove(-4, 0))
+            for ($sendWaited = 0; $sendWaited -lt 2000; $sendWaited += 50) {
+                $sendSeen = @(& $hookWatch.Peek 'input-hook-sendinput-injected')
+                if (@($sendSeen | Where-Object { $_.Kind -ceq 'keyboard' }).Count -ge 2 -and @($sendSeen | Where-Object { $_.Kind -ceq 'mouse' }).Count -ge 2) { break }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+        finally { $sendEvents = @(& $hookWatch.Stop 'input-hook-sendinput-injected') }
+        $sendVerdict = Get-InputHookSendInputVerdict -Events $sendEvents
+        $sendInputOk = $sendVerdict.Ok
+        $sendInputDetail = "$($sendVerdict.Detail) SendInput accepted [$($sendResults -join ',')] size of INPUT $($sendInjector::InputSize)"
+    }
+    catch { $sendInputDetail = 'exception: ' + $_.Exception.Message }
+    Report -Name 'input-hook-sendinput-injected' -Ok $sendInputOk -Detail $sendInputDetail
+
+    $cursorOk = $false
+    $cursorDetail = ''
+    $cursorOrigin = $null
+    try {
+        $cursorInjector = Get-InputInjectorType
+        $cursorOrigin = $cursorInjector::GetCursor()
+        $cursorTargetX = $(if ($cursorOrigin[0] -gt 0) { $cursorOrigin[0] - 1 } else { $cursorOrigin[0] + 1 })
+        & $hookWatch.Start 'input-hook-setcursorpos-injected'
+        try {
+            $cursorMoved = $cursorInjector::SetCursor($cursorTargetX, $cursorOrigin[1])
+            for ($cursorWaited = 0; $cursorWaited -lt 2000; $cursorWaited += 50) {
+                $cursorSeen = @(& $hookWatch.Peek 'input-hook-setcursorpos-injected')
+                if (@($cursorSeen | Where-Object { $_.Kind -ceq 'mouse' }).Count -ge 1) { break }
+                Start-Sleep -Milliseconds 50
+            }
+        }
+        finally { $cursorEvents = @(& $hookWatch.Stop 'input-hook-setcursorpos-injected') }
+        $cursorVerdict = Get-InputHookSetCursorVerdict -Events $cursorEvents
+        Write-Host $cursorVerdict.Info
+        $cursorOk = $cursorVerdict.Ok
+        $cursorDetail = $cursorVerdict.Detail
+        if ($cursorDetail.StartsWith('no hook event')) { $cursorDetail += " (SetCursorPos returned $cursorMoved)" }
+    }
+    catch {
+        Write-Host 'info: SetCursorPos mouse events=unknown injected=unknown'
+        $cursorDetail = 'exception: ' + $_.Exception.Message
+    }
+    Report -Name 'input-hook-setcursorpos-injected' -Ok $cursorOk -Detail $cursorDetail
+    # After the last CASE line: the cursor goes back to its place before the first case (the relative moves of the first case can end a few px away with pointer acceleration).
+    $cursorHome = $(if ($null -ne $sendOrigin) { $sendOrigin } else { $cursorOrigin })
+    if ($null -ne $cursorHome) {
+        $cursorBack = $false
+        try { $cursorBack = (Get-InputInjectorType)::SetCursor($cursorHome[0], $cursorHome[1]) } catch { $cursorBack = $false }
+        if (-not $cursorBack) { Write-Host ('info: the cursor could not go back to {0},{1}' -f $cursorHome[0], $cursorHome[1]) }
+    }
 }
 function Get-OwnChildRun {
     # Ticket 6.14: this script, started as a child of this edition with $Switches (a refused call ends before any window); the exit code and the lines of its output (stdout and stderr, as text).
@@ -2239,6 +2446,60 @@ try {
     $found = New-Object System.Collections.Generic.List[string]
     Set-CheckContext -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -OnProblem { param($Message) $found.Add($Message) } -Foreground { [ordered]@{ hwnd = 0; pid = $PID } }
     if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -Found $found }
+
+    # --- The injector type of the two input hook cases (ticket backlog-43, DW-515). Runs with -NoDesktop too: it only compiles the type and reads its members. ---
+
+    # Not Invoke-DesktopCases: the type compiles in this edition (C# 5 in Windows PowerShell 5.1), the size of INPUT is the one of this process, and the hook of the live run is there to call. It calls no SendInput, no SetCursorPos
+    # and no Start of the hook: those three run only in the two desktop cases.
+    $injectorProblems = New-Object System.Collections.Generic.List[string]
+    try {
+        $injectorType = Get-InputInjectorType
+        $injectorMethods = @($injectorType.GetMethods() | ForEach-Object { $_.Name })
+        foreach ($injectorMethod in @('KeyDown', 'KeyUp', 'MouseMove', 'SetCursor', 'GetCursor')) { if ($injectorMethods -cnotcontains $injectorMethod) { $injectorProblems.Add("the injector type has no $injectorMethod") } }
+        $wantedInputSize = $(if ([IntPtr]::Size -eq 8) { 40 } else { 28 })
+        if ($injectorType::InputSize -ne $wantedInputSize) { $injectorProblems.Add("the size of INPUT is $($injectorType::InputSize), expected $wantedInputSize") }
+        foreach ($hookCommand in @('New-LiveRunInputHookWatch', 'Get-LiveRunInputHookType')) { if ($null -eq (Get-Command -Name $hookCommand -CommandType Function -ErrorAction SilentlyContinue)) { $injectorProblems.Add("$hookCommand is not defined") } }
+        if ($null -eq (Get-LiveRunInputHookType)) { $injectorProblems.Add('the type of the hook did not compile') }
+    }
+    catch { $injectorProblems.Add('exception: ' + $_.Exception.Message) }
+    Report -Name 'input-injector-type-compiles' -Ok ($injectorProblems.Count -eq 0) -Detail ($injectorProblems -join '; ')
+
+    # The pass rules of the two input hook desktop cases (Get-InputHookSendInputVerdict, Get-InputHookSetCursorVerdict; ticket backlog-43, review) on fake events of ConvertTo-LiveRunInputEvent,
+    # with no desktop: the desktop cases run only in L5, so a rule turned wrong would otherwise show first in a live run.
+    $verdictProblems = New-Object System.Collections.Generic.List[string]
+    try {
+        $ev = { param([string]$Kind, $Flags) ConvertTo-LiveRunInputEvent -Kind $Kind -Flags $Flags }
+        $sendRows = @(
+            @('kb and mouse injected', @((& $ev 'keyboard' 0x10), (& $ev 'mouse' 0x01)), $true),
+            @('no mouse event', @((& $ev 'keyboard' 0x10), (& $ev 'keyboard' 0x10)), $false),
+            @('no keyboard event', @((& $ev 'mouse' 0x01)), $false),
+            @('a real mouse event', @((& $ev 'keyboard' 0x10), (& $ev 'mouse' 0x01), (& $ev 'mouse' 0x00)), $false),
+            @('a real keyboard event', @((& $ev 'keyboard' 0x00), (& $ev 'mouse' 0x01)), $false),
+            @('overflow', @((& $ev 'keyboard' 0x10), (& $ev 'mouse' 0x01), (& $ev 'overflow' $null)), $false),
+            @('no event', @(), $false)
+        )
+        foreach ($row in $sendRows) {
+            $v = Get-InputHookSendInputVerdict -Events $row[1]
+            if ($v.Ok -isnot [bool] -or $v.Ok -ne $row[2]) { $verdictProblems.Add("sendinput [$($row[0])]: Ok [$($v.Ok)], expected $($row[2]) ($($v.Detail))") }
+        }
+        # Each row: name, events, Ok, a text the Detail must contain, the Info line.
+        $cursorRows = @(
+            @('one injected move', @((& $ev 'mouse' 0x01)), $true, '', 'info: SetCursorPos mouse events=1 injected=1'),
+            @('one real move', @((& $ev 'mouse' 0x00)), $false, 'injected=0 of 1', 'info: SetCursorPos mouse events=1 injected=0'),
+            @('mixed', @((& $ev 'mouse' 0x01), (& $ev 'mouse' 0x00)), $false, 'injected=1 of 2', 'info: SetCursorPos mouse events=2 injected=1'),
+            @('no event', @(), $false, 'no hook event for SetCursorPos', 'info: SetCursorPos mouse events=0 injected=0'),
+            @('keyboard only', @((& $ev 'keyboard' 0x10)), $false, 'no hook event for SetCursorPos', 'info: SetCursorPos mouse events=0 injected=0'),
+            @('overflow', @((& $ev 'mouse' 0x01), (& $ev 'overflow' $null)), $false, 'overflow', 'info: SetCursorPos mouse events=1 injected=1')
+        )
+        foreach ($row in $cursorRows) {
+            $v = Get-InputHookSetCursorVerdict -Events $row[1]
+            if ($v.Ok -isnot [bool] -or $v.Ok -ne $row[2]) { $verdictProblems.Add("setcursorpos [$($row[0])]: Ok [$($v.Ok)], expected $($row[2]) ($($v.Detail))") }
+            if ($row[3].Length -gt 0 -and -not ([string]$v.Detail).Contains($row[3])) { $verdictProblems.Add("setcursorpos [$($row[0])]: detail [$($v.Detail)] has no [$($row[3])]") }
+            if ($v.Info -cne $row[4]) { $verdictProblems.Add("setcursorpos [$($row[0])]: info [$($v.Info)], expected [$($row[4])]") }
+        }
+    }
+    catch { $verdictProblems.Add('exception: ' + $_.Exception.Message) }
+    Report -Name 'input-hook-case-verdicts' -Ok ($verdictProblems.Count -eq 0) -Detail ($verdictProblems -join '; ')
 
     # --- Get-MoonlightClientPath (ticket 10.3). ---
 

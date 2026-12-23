@@ -18,9 +18,10 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #   - Every decision is one `idleVerdict` event of run.jsonl (the fields are in Invoke-LiveRunIdleDecision and New-LiveRunDuringItemData).
 #   - Ticket 6.16: a wait for the gate mutex (tools/live-run/mutex.ps1) is a long gap with no watch of the input, so the pipeline decides again after it (-AfterWait of Invoke-LiveRunIdleDecision).
 #
-# The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
-# that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; no desktop case or desktop test runs it, DW-515): the self-test only compiles
-# its type and checks its members. Stopping the process of a check at real input is a job of Invoke-LiveRunProcess (tools/live-run/start.ps1), which asks the watch (Peek()) every 250 ms.
+# The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. Two tests look at the hook (DW-515, ticket backlog-43):
+# tools/live-run.ps1 -SelfTest compares its offsets of the field `flags` and the bits of ConvertTo-LiveRunInputEvent with the Win32 structures and values, with no desktop; the two desktop cases of
+# tools/check-checks-module.ps1 (-DesktopOnly, run by L5 of a live run, never by a build or the gate) start it and inject keys and mouse moves with SendInput and SetCursorPos. What stays open is the event of a
+# person (Injected = $false), measured in the first live run or at the acceptance on UM760. Stopping the process of a check at real input is a job of Invoke-LiveRunProcess (tools/live-run/start.ps1), which asks the watch (Peek()) every 250 ms.
 
 function Get-LiveRunPropertyValue {
     # Pure. The value of a property or of a key, $null when it is missing: facts come as a hashtable (tests) or as an object (Get-IdleFacts).
@@ -201,7 +202,7 @@ function New-LiveRunDuringItemData {
     return $data
 }
 
-# --- The thin layer: the only code that touches the machine. No test runs it without a desktop (see the header). ---
+# --- The thin layer: the only code that touches the machine. A live run starts the hook; the only tests that start it are the desktop cases of check-checks-module.ps1 (see the header). ---
 
 $script:LiveRunHookTypeName = 'MediaStationLiveRun.InputHook'
 $script:LiveRunHookSource = @'
@@ -228,6 +229,10 @@ namespace MediaStationLiveRun
         private const int WH_MOUSE_LL = 14;
         private const uint WM_QUIT = 0x12;
         private const int MaxRecords = 200000;
+        // The offset of the field `flags` in KBDLLHOOKSTRUCT (vkCode 0, scanCode 4, flags 8, time 12, dwExtraInfo) and in MSLLHOOKSTRUCT (pt 0, mouseData 8, flags 12, time 16, dwExtraInfo).
+        // tools/live-run.ps1 -SelfTest compares both with Marshal.OffsetOf of the Win32 layout (case input-hook-flags-offsets-match-win32), and reads `flags` only through them.
+        public const int KeyboardFlagsOffset = 8;
+        public const int MouseFlagsOffset = 12;
 
         private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -288,15 +293,15 @@ namespace MediaStationLiveRun
 
         private static IntPtr OnKeyboard(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // KBDLLHOOKSTRUCT: vkCode (offset 0), scanCode (4), flags (8), time (12), dwExtraInfo.
-            if (nCode >= 0) { try { Record("keyboard", (uint)Marshal.ReadInt32(lParam, 8)); } catch (Exception) { } }
+            // KBDLLHOOKSTRUCT: the field flags is at KeyboardFlagsOffset.
+            if (nCode >= 0) { try { Record("keyboard", (uint)Marshal.ReadInt32(lParam, KeyboardFlagsOffset)); } catch (Exception) { } }
             return CallNextHookEx(keyboardHook, nCode, wParam, lParam);
         }
 
         private static IntPtr OnMouse(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // MSLLHOOKSTRUCT: pt (offset 0, 8 bytes), mouseData (8), flags (12), time (16), dwExtraInfo.
-            if (nCode >= 0) { try { Record("mouse", (uint)Marshal.ReadInt32(lParam, 12)); } catch (Exception) { } }
+            // MSLLHOOKSTRUCT: the field flags is at MouseFlagsOffset.
+            if (nCode >= 0) { try { Record("mouse", (uint)Marshal.ReadInt32(lParam, MouseFlagsOffset)); } catch (Exception) { } }
             return CallNextHookEx(mouseHook, nCode, wParam, lParam);
         }
 

@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-158"
 remote: "nimbalyst://MED-158"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # `check-browserhost-cdp-reset`: tylko odmowa UAC daje `needs-person`, a kroki po odmowie zgadzają się z mapą
@@ -80,3 +80,4 @@ Verify: na bieżącej maszynie (zapisz jej nazwę w planie) self-test `check-bro
 - Decision: kierunek domyślny dla REQ-03: `needsPerson: true` dla każdej pozycji żywej tego wywołania, bo bez człowieka krok 3 nie przejdzie, a kroki 5 i 6 zależą od niego; wtedy skrypt biegu nie uruchamia wywołania, a bieg z człowiekiem należy do L8 (2026-12-22 (auto)).
 - Decision: priorytet niski (P3), ryzyko `low`: błąd daje fałszywe `not-applicable` dwóch pozycji albo bieg, który czeka na monit; produkt się nie zmienia (2026-12-22 (auto)).
 - Decision: `hitl: false`; monit UAC i żywe punkty `not-applicable`, powód `live checks off` (2026-12-22 (auto)).
+- 2026-12-22 (auto): zmergowany po osobnej bramce (pierwszy bieg 18:23 przerwany uśpieniem maszyny, drugi `GATE PASS` na ALDER); merge na master `fab46b02`.
