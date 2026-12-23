@@ -47,7 +47,8 @@
     order of 3.13) are covered before Add-Type.
     The self-test prints one line `CASE PASS <name>` (or `CASE FAIL <name>`) for each case (AD-20). It also covers the STEP lines (AD-22): the cases `steps:` run
     Write-HomeSteps on fake facts, the cases `wiring:` read the AST of this file (where the run begins and ends each step, and the facts of each call that prints
-    the lines), and the cases `entry:` run this check as a child of the same edition without MediaStation.exe.
+    the lines), and the cases `entry:` run this check as a child of the same edition: without MediaStation.exe, and with stand-ins of the executable, of the Moonlight client
+    and of the config folder through the real -Restore to its end (.PARAMETER SeamProcessName).
 
     Steps (AD-22): the run prints one line `STEP <id> <result> [<reason>]` for each of the 9 steps of $Steps, in its order (Write-HomeSteps, Get-HomeStepResults). The
     two modes share the list. A step of S10 is `s10-<target>`: all the presses of pass 1 over the target; `s10-shell-top` is the whole of pass 2. A step of -Restore is
@@ -62,6 +63,11 @@
 .PARAMETER Manual
     A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
     first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
+.PARAMETER SeamProcessName
+    For -SelfTest only: the one seam of this check (DW-444, tools/adr-live-checks-have-no-io-seam.md), for its cases `entry:`. It is the process name that -Restore looks
+    for when it refuses to run beside a running application (default `MediaStation`). A run that passes this parameter never starts the application: a target that would
+    start it stops with `run aborted: the seam -SeamProcessName starts no application`. A live run and a person do not pass it.
 
 .NOTES
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
@@ -120,7 +126,8 @@ param(
     [switch]$SelfTest,
     [string]$Fixture = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [switch]$Manual
+    [switch]$Manual,
+    [ValidateNotNullOrEmpty()][string]$SeamProcessName = 'MediaStation'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,6 +146,8 @@ $stepBegun = $stepRecord.Begun
 $stepEnded = $stepRecord.Done
 
 $script:TargetsBound = $PSBoundParameters.ContainsKey('Targets')
+# The only seam of this check (DW-444, .PARAMETER SeamProcessName): a run that passes it starts no application.
+$script:SeamBound = $PSBoundParameters.ContainsKey('SeamProcessName')
 
 if ([string]::IsNullOrWhiteSpace($Fixture)) {
     $Fixture = Join-Path $PSScriptRoot 'fixtures\check-home-s10.fixture.jsonl'
@@ -1064,7 +1073,8 @@ function Invoke-SelfTest {
     # Ticket 3.19 (AD-22): the STEP lines of this check, with its two modes and one `$Steps` of 9 steps.
     # steps: Write-HomeSteps on fake facts, the lines compared with the lists of this test (not with the list of the check) and with Get-StepLineProblems.
     # wiring: what the real run puts into the facts, read from the AST of this file; fake facts cannot reach it (DW-431 stays open).
-    # entry: this check as a child of the same edition, without MediaStation.exe: it stops at its first check, after the real calls of Write-HomeSteps.
+    # entry: this check as a child of the same edition. Without MediaStation.exe it stops at its first check, after the real calls of Write-HomeSteps. With stand-ins and
+    # -SeamProcessName the real -Restore runs to its end (DW-444): its exit code and STEP lines come from Invoke-RestoreRun, not from fake facts.
     # ---------------------------------------------------------------------------
     $s10Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top')
     $restoreSteps = @('restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop')
@@ -1238,23 +1248,69 @@ function Invoke-SelfTest {
     $stopSorted = [string[]]$stopParts.ToArray(); [Array]::Sort($stopSorted, [System.StringComparer]::Ordinal)
     & $expect 'wiring: the facts of each Write-HomeSteps' ('write={0} | stop={1}' -f ($homeSorted -join ','), ($stopSorted -join ';')) ("write=Invoke-RestoreRun=True,Stop-CouldNotRun=True,script=True | stop='lock'@`$lockReason;'needs-person'@`$null -ne `$injectPlan.Refusal;'no-build'@-not (Test-Path -LiteralPath `$MediaStation)")
 
-    # --- entry: a real run of this check, without MediaStation.exe ---
+    # The seam of the refusal (DW-444): its default, its place in Invoke-RestoreRun, no other use of it, and the guard that stops a run with the seam before it
+    # touches the processes, the config or the application.
+    $seamDefault = @($selfAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'SeamProcessName' } | ForEach-Object { $_.DefaultValue.Extent.Text }) -join ','
+    $functionOf = { param([string]$FunctionName) return @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $FunctionName }, $true))[0] }
+    $runTry = @((& $functionOf 'Invoke-RestoreRun').Body.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })
+    $first = if ($runTry.Count -eq 1) { $runTry[0].Body.Statements[0] } else { $null }
+    $refusalOk = $first -is [System.Management.Automation.Language.IfStatementAst] -and
+        $first.Clauses[0].Item1.Extent.Text -ceq '@(Get-Process -Name $SeamProcessName -ErrorAction SilentlyContinue).Count -gt 0' -and
+        $first.Clauses[0].Item2.Statements.Count -eq 1 -and
+        $first.Clauses[0].Item2.Statements[0].Extent.Text -ceq "throw 'A MediaStation instance is already running; close it and retry.'"
+    $seamUses = [string[]]@($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -match '(^|:)SeamProcessName$' }, $true) |
+            ForEach-Object { '{0}:{1}' -f (& $placeOf $_), $_.Parent.GetType().Name } | Where-Object { -not $_.StartsWith('Invoke-SelfTest:') })
+    [Array]::Sort($seamUses, [System.StringComparer]::Ordinal)
+    $targetBody = @((& $functionOf 'Invoke-RestoreTarget').Body.EndBlock.Statements)
+    $guardOk = $false
+    for ($k = 0; $k -lt $targetBody.Count - 1; $k++) {
+        if ($targetBody[$k + 1].Extent.Text -ceq '$appId = "restore-$Target"') {
+            $guardOk = $targetBody[$k] -is [System.Management.Automation.Language.IfStatementAst] -and
+                $targetBody[$k].Clauses[0].Item1.Extent.Text -ceq '$script:SeamBound' -and
+                $targetBody[$k].Clauses[0].Item2.Statements[0].Extent.Text -ceq "throw 'the seam -SeamProcessName starts no application'"
+        }
+    }
+    $boundOk = @($selfAst.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq '$script:SeamBound = $PSBoundParameters.ContainsKey(''SeamProcessName'')' }).Count -eq 1
+    & $expect 'wiring: the seam of the running-application refusal' ('default={0} refusal={1} uses={2} guard={3} bound={4}' -f $seamDefault, $refusalOk, ($seamUses -join ','), $guardOk, $boundOk) "default='MediaStation' refusal=True uses=Invoke-RestoreRun:CommandAst,script:ParameterAst guard=True bound=True"
+
+    # --- entry: a real run of this check, without MediaStation.exe or with stand-ins ---
+    $readConfig = {
+        # Each file of the config folder of a child, with its text; '' for no folder.
+        param([string]$ConfigDir)
+        return (@(Get-ChildItem -LiteralPath $ConfigDir -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { '{0}={1}' -f $_.FullName, [System.IO.File]::ReadAllText($_.FullName) }) -join '|')
+    }
+
     $runEntry = {
         # A child of this edition with LOCALAPPDATA in a temporary folder, so nothing real is read or changed; the folder is deleted. The output does not go to the console.
-        param([string[]]$ChildArgs)
+        # Without -StandIns the child finds no MediaStation.exe. With -StandIns the folder holds a file for MediaStation.exe and one for the Moonlight client (neither is a
+        # program), a settings.json that names that client and an apps.json with a control text. ConfigSame: the files of the config folder are the same after the child.
+        param([string[]]$ChildArgs, [bool]$StandIns)
         $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-home-s10-entry-' + [guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $dir -Force)
+        $configDir = Join-Path $dir 'MediaStation\config'
         $savedLocalAppData = $env:LOCALAPPDATA
         try {
+            $exe = Join-Path $dir 'missing\MediaStation.exe'
+            if ($StandIns) {
+                $exe = Join-Path $dir 'MediaStation.exe'
+                $client = Join-Path $dir 'Moonlight.exe'
+                [void](New-Item -ItemType Directory -Path $configDir -Force)
+                [System.IO.File]::WriteAllText($exe, 'stand-in')
+                [System.IO.File]::WriteAllText($client, 'stand-in')
+                [System.IO.File]::WriteAllText((Join-Path $configDir 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
+                [System.IO.File]::WriteAllText((Join-Path $configDir 'apps.json'), '{ "control": "check-home-s10" }')
+            }
+            $configBefore = & $readConfig $configDir
             $env:LOCALAPPDATA = $dir
-            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -Manual @ChildArgs -LogsDir $dir -Out (Join-Path $dir 'run.log') -MediaStation (Join-Path $dir 'missing\MediaStation.exe') 2>&1 | ForEach-Object { [string]$_ })
+            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -Manual @ChildArgs -LogsDir $dir -Out (Join-Path $dir 'run.log') -MediaStation $exe 2>&1 | ForEach-Object { [string]$_ })
             $code = $LASTEXITCODE
+            $configSame = ($configBefore -ceq (& $readConfig $configDir))
         }
         finally {
             $env:LOCALAPPDATA = $savedLocalAppData
             Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
         }
-        return [pscustomobject]@{ Code = $code; Lines = $out }
+        return [pscustomobject]@{ Code = $code; Lines = $out; ConfigSame = $configSame }
     }
 
     $stepString = {
@@ -1264,9 +1320,10 @@ function Invoke-SelfTest {
     }
 
     $entryCase = {
-        # The exit code, the STEP lines (`steps=`), the first line `FAIL: ` or `VERDICT could not run: ` (`tail=`, cut after -Tail) and whether every STEP line is before it.
-        param([string]$Name, [string[]]$ChildArgs, [int]$Code, [hashtable]$Map, [string]$Tail)
-        $child = & $runEntry $ChildArgs
+        # The exit code, the STEP lines (`steps=`), the first line `FAIL: ` or `VERDICT could not run: ` (`tail=`, cut after -Tail), whether every STEP line is before it
+        # (`order=`; with an empty -Tail: whether there is no such line) and whether the config folder stayed the same (`config=`).
+        param([string]$Name, [string[]]$ChildArgs, [int]$Code, [hashtable]$Map, [string]$Tail, [bool]$StandIns = $false)
+        $child = & $runEntry $ChildArgs $StandIns
         $lines = @($child.Lines)
         $stepParts = New-Object System.Collections.Generic.List[string]
         $lastStep = -1; $firstTail = -1
@@ -1275,11 +1332,12 @@ function Invoke-SelfTest {
             elseif ($firstTail -lt 0 -and ($lines[$k].StartsWith('FAIL: ', [System.StringComparison]::Ordinal) -or $lines[$k].StartsWith('VERDICT could not run: ', [System.StringComparison]::Ordinal))) { $firstTail = $k }
         }
         $tailText = ''
-        if ($firstTail -ge 0) { $tailText = $lines[$firstTail]; if ($tailText.StartsWith($Tail, [System.StringComparison]::Ordinal)) { $tailText = $Tail } }
+        if ($firstTail -ge 0) { $tailText = $lines[$firstTail]; if ($Tail.Length -gt 0 -and $tailText.StartsWith($Tail, [System.StringComparison]::Ordinal)) { $tailText = $Tail } }
         $lineProblems = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
-        $order = ($firstTail -ge 0 -and $lastStep -lt $firstTail)
-        $got = 'exit={0} steps=[{1}] tail=[{2}] order={3} line problems={4}' -f $child.Code, ($stepParts -join ' '), $tailText, $order, $lineProblems.Count
-        $want = 'exit={0} steps=[{1}] tail=[{2}] order=True line problems=0' -f $Code, (& $stepString $Map), $Tail
+        $order = if ($Tail.Length -gt 0) { $firstTail -ge 0 -and $lastStep -lt $firstTail } else { $firstTail -lt 0 }
+        $config = if ($child.ConfigSame) { 'same' } else { 'changed' }
+        $got = 'exit={0} steps=[{1}] tail=[{2}] order={3} line problems={4} config={5}' -f $child.Code, ($stepParts -join ' '), $tailText, $order, $lineProblems.Count, $config
+        $want = 'exit={0} steps=[{1}] tail=[{2}] order=True line problems=0 config=same' -f $Code, (& $stepString $Map), $Tail
         & $report $Name ($got -ceq $want) ("got: {0}`nexpected: {1}`noutput of the child:`n{2}" -f $got, $want, ($lines -join "`n"))
     }
 
@@ -1290,6 +1348,20 @@ function Invoke-SelfTest {
     & $entryCase 'entry: S10 injected over the default targets without MediaStation.exe' @('-InjectHome') 2 @{ 's10-shell-hung' = 'COULD-NOT-RUN:no-build'; 's10-shell-top' = 'COULD-NOT-RUN:no-build'; 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-moonlight' = 'NOT-APPLICABLE:needs-person'; 's10-desktop' = 'NOT-APPLICABLE:needs-person' } $exeTail
     & $entryCase 'entry: restore without MediaStation.exe' @('-Restore') 2 $restoreFailMap $exeTail
     & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-shell-top' = 'NOT-APPLICABLE:needs-person' } 'VERDICT could not run: -InjectHome over edge:'
+
+    # The real -Restore to its end (DW-444). The child asks for the process name of -SeamProcessName, so a running MediaStation does not change the result, and no
+    # process with that name is started. The port of Sunshine is a socket that is bound and does not listen: the connection is refused and no one else can take the port.
+    $deafSocket = New-Object System.Net.Sockets.Socket -ArgumentList ([System.Net.Sockets.AddressFamily]::InterNetwork), ([System.Net.Sockets.SocketType]::Stream), ([System.Net.Sockets.ProtocolType]::Tcp)
+    try {
+        $deafSocket.Bind((New-Object System.Net.IPEndPoint -ArgumentList ([System.Net.IPAddress]::Loopback), 0))
+        $restoreArgs = @('-Restore', '-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$deafSocket.LocalEndPoint.Port)
+        $noProcess = 'check-home-s10-no-process-' + [guid]::NewGuid().ToString('N')
+        $ownProcess = (Get-Process -Id $PID).ProcessName
+        & $entryCase 'entry: restore to its end without a Moonlight host' ($restoreArgs + @('-Targets', 'moonlight', '-SeamProcessName', $noProcess)) 0 @{ 'restore-moonlight' = 'NOT-APPLICABLE:no-hardware:moonlight-host' } '' $true
+        & $entryCase 'entry: restore refused while the application runs' ($restoreArgs + @('-Targets', 'moonlight', '-SeamProcessName', $ownProcess)) 1 @{ 'restore-moonlight' = 'FAIL' } 'FAIL: run aborted: A MediaStation instance is already running; close it and retry.' $true
+        & $entryCase 'entry: the seam starts no application' ($restoreArgs + @('-Targets', 'edge', '-SeamProcessName', $noProcess)) 1 @{ 'restore-edge' = 'FAIL' } 'FAIL: run aborted: the seam -SeamProcessName starts no application' $true
+    }
+    finally { $deafSocket.Dispose() }
 
     if ($failed.Count -gt 0) {
         Write-Host 'Self-test FAILED.'
@@ -1724,6 +1796,9 @@ function Invoke-RestoreTarget {
         }
     }
 
+    # A self-test child with the seam never reaches the stop of the processes, the start of the application or a key press.
+    if ($script:SeamBound) { throw 'the seam -SeamProcessName starts no application' }
+
     $appId = "restore-$Target"
     $configDir = Get-ConfigDirectory
     $appsPath = Join-Path $configDir 'apps.json'
@@ -1915,7 +1990,7 @@ function Invoke-RestoreRun {
     $problems = New-Object System.Collections.Generic.List[string]
     $summary = @()
     try {
-        if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) {
+        if (@(Get-Process -Name $SeamProcessName -ErrorAction SilentlyContinue).Count -gt 0) {
             throw 'A MediaStation instance is already running; close it and retry.'
         }
 
