@@ -3,7 +3,7 @@ title: 'Pomiar ekranów (R11): pozycja trigger measure, strona urządzeń tylko 
 type: feature
 ticket: '9'
 created: '2026-12-23'
-status: in-review
+status: built
 baseline_revision: 'd7e7a1603edfdef07b858f25b88861a092d6446b'
 route: full
 route_source: pinned
@@ -117,17 +117,17 @@ Pozostałe miejsca:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/drift-probe-capture.mjs` -- tryb pomiaru: `--measure` w `main` (obok `--manual`; inny argument dalej `bad-arguments`); `readMeasureConfig` (seam `config` w `deps`, domyślnie `drift-probe.config.json` obok modułu, czyli z drzewa biegu) i `checkMeasureConfig` → `error bad-config` przed otwarciem Edge; `buildMeasurePlan(plan, config)`; w `runSteps` krok `devices` z oceną `devicesVerdict` i `devicesFacts`; `occupiesScreen(facts)`; `billboardVideo` z HTML kroku `browse`; blok `measure` w wyniku tylko przy `--measure`; nagłówek pliku (tryb, blok, powód `devices-page-unknown`, `bad-config`) -- reguły w Design Notes.
-- [ ] `tools/drift-probe-capture.d.mts` -- typy: `MeasureConfig`, `DevicesFacts`, `MeasureBlock`, `CaptureResult.measure?`, `MainDeps.config?`, eksporty nowych funkcji.
-- [ ] `tools/drift-probe-capture.test.mjs` -- przypadki R11-N1…R11-N7 na fałszywym serwerze CDP (fałszywa strona urządzeń z nazwami urządzeń w tekście); strażnik źródła bez zmian list.
-- [ ] `tools/drift-probe.config.json` -- klucze `devicesPath` (`"/accountaccess"`) i `devicesMarkers` (`{ "item": "device-item", "current": "current-device", "active": "device-streaming" }`) po `allowLocked`; jedna linia, UTF-8 bez BOM, `\n`. Wartości to seed do potwierdzenia przy pierwszym pomiarze użytkownika (DW-NEW-7.9-1).
-- [ ] `tools/live-run/measure.ps1` -- nowa część (nagłówek jak inne części): `Get-LiveRunMeasureMarker -ReportRoot`, `Write-LiveRunMeasureMarker -ReportRoot -RunId -Date -Result` (tylko `CreateNew`), `Get-LiveRunMeasureOutcome -Process -CapturedWhileLocked`, `Invoke-LiveRunMeasure -Run -CapturedWhileLocked`, `Get-LiveRunMeasureDoneOutcome -Marker -ReportRoot`; reguła `-BreakRule measure-done` (Design Notes).
-- [ ] `tools/live-run/probe.ps1` -- `New-LiveRunProbePlan` i `Get-LiveRunProbeItemResult` z parametrami `-Id`/`-Kind`/`-MapStatus` (domyślnie `drift-probe`/`probe`), bez zmiany wyniku dla sondy.
-- [ ] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: `ProbeRunner` wymagany też przy `measure`; plan `measure` (jedno wywołanie, mapa nie planowana); znacznik przed pierwszą decyzją bezczynności (gałąź „done”: pozycja `could-not-run busy`, linia `MEASURE done-already`, raport, bez pętli); `$allowLockedHere` dla `probe` i `measure`; `capturedWhileLocked` z ostatniej decyzji przed wywołaniem; gałąź wywołania `measure`; ocena jednej pozycji `measure`; zapis znacznika po zapisie raportu, gdy wynik pozycji nie jest `could-not-run` (linia `MEASURE marker ...`); komentarz nagłówka funkcji.
-- [ ] `tools/live-run/start.ps1` -- `Invoke-LiveRunStart -AllowLocked`: przy innym wyzwalaczu niż `measure` błąd wywołania (`live-run: -AllowLocked is only for -Trigger measure`, kod 2, nic nie startuje, sprawdzenie obok `:437`); przy `measure` `allowLocked` = przełącznik (config nie czytany dla `allowLocked`) i domyślny `New-LiveRunProbeRunner` jak przy `probe`; komentarz nagłówka.
-- [ ] `tools/live-run.ps1` -- parametr `[switch]$AllowLocked` (ścieżka prawdziwa → `Invoke-LiveRunStart -AllowLocked`); ładowanie `live-run\measure.ps1`; `measure-done` w ValidateSet `-BreakRule`, w nagłówku `:92-93` i w mapach `Invoke-BreakRuleCases` (`measure-done` → `measure-second-run-is-busy-and-keeps-the-marker`, grupa `Invoke-MeasureCases`); `-TestPipeline -Trigger measure` bez `-ProbeRunner` → komunikat jak przy `probe`; przypadek `:1462` na `epic`; `pipeline-retention`: `measure.done` w katalogu raportów zostaje; nowe grupy `Invoke-MeasureCases` (bez parametrów, własny katalog tymczasowy w `try/finally`; R11-M1…M7, M10, w procesie) i `Invoke-MeasureStartCases -Temp` (R4-M8, M9, M11, M12; start z repo testowym) wołane w `Invoke-LiveRunSelfTest` po `Invoke-ProbeCases`; przypadek seedu configu (`devicesPath` `/accountaccess`, trzy znaczniki niepuste, `allowLocked` `false`); nagłówek (`.PARAMETER Trigger`: `measure` w prawdziwym biegu, `.PARAMETER AllowLocked`, `-TestPipeline -Trigger measure`).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-NEW-7.9-1: seed ścieżki i znaczników strony urządzeń oraz reguła occupiesScreen niesprawdzone na żywym Netflixie` (medium (unverified); location `tools/drift-probe.config.json`, `tools/drift-probe-capture.mjs` (`devicesFacts`, `occupiesScreen`); evidence: seed bez żywego dostępu, `/pl/accountaccess` daje `left-allowed-paths`, strona urządzeń czytana po wyjściu z `/browse`, więc zwiastun już nie gra; reason: zły seed daje `error devices-page-unknown` albo `unknown` i zużywa jedyny bieg; owner: krok użytkownika po pierwszym pomiarze, potem ticket naprawczy albo 7.10; status open). Ten sam placeholder w `deferred` planu.
-- [ ] ten plan -- `## Implementation Notes`: przykład `report.json` z R11-M1 i z R4-M5, czasy self-testu `live-run` w obu edycjach przed i po zmianie, lista decyzji (auto) dev.
+- [x] `tools/drift-probe-capture.mjs` -- tryb pomiaru: `--measure` w `main` (obok `--manual`; inny argument dalej `bad-arguments`); `readMeasureConfig` (seam `config` w `deps`, domyślnie `drift-probe.config.json` obok modułu, czyli z drzewa biegu) i `checkMeasureConfig` → `error bad-config` przed otwarciem Edge; `buildMeasurePlan(plan, config)`; w `runSteps` krok `devices` z oceną `devicesVerdict` i `devicesFacts`; `occupiesScreen(facts)`; `billboardVideo` z HTML kroku `browse`; blok `measure` w wyniku tylko przy `--measure`; nagłówek pliku (tryb, blok, powód `devices-page-unknown`, `bad-config`) -- reguły w Design Notes.
+- [x] `tools/drift-probe-capture.d.mts` -- typy: `MeasureConfig`, `DevicesFacts`, `MeasureBlock`, `CaptureResult.measure?`, `MainDeps.config?`, eksporty nowych funkcji.
+- [x] `tools/drift-probe-capture.test.mjs` -- przypadki R11-N1…R11-N7 na fałszywym serwerze CDP (fałszywa strona urządzeń z nazwami urządzeń w tekście); strażnik źródła bez zmian list.
+- [x] `tools/drift-probe.config.json` -- klucze `devicesPath` (`"/accountaccess"`) i `devicesMarkers` (`{ "item": "device-item", "current": "current-device", "active": "device-streaming" }`) po `allowLocked`; jedna linia, UTF-8 bez BOM, `\n`. Wartości to seed do potwierdzenia przy pierwszym pomiarze użytkownika (DW-NEW-7.9-1).
+- [x] `tools/live-run/measure.ps1` -- nowa część (nagłówek jak inne części): `Get-LiveRunMeasureMarker -ReportRoot`, `Write-LiveRunMeasureMarker -ReportRoot -RunId -Date -Result` (tylko `CreateNew`), `Get-LiveRunMeasureOutcome -Process -CapturedWhileLocked`, `Invoke-LiveRunMeasure -Run -CapturedWhileLocked`, `Get-LiveRunMeasureDoneOutcome -Marker -ReportRoot`; reguła `-BreakRule measure-done` (Design Notes).
+- [x] `tools/live-run/probe.ps1` -- `New-LiveRunProbePlan` i `Get-LiveRunProbeItemResult` z parametrami `-Id`/`-Kind`/`-MapStatus` (domyślnie `drift-probe`/`probe`), bez zmiany wyniku dla sondy.
+- [x] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: `ProbeRunner` wymagany też przy `measure`; plan `measure` (jedno wywołanie, mapa nie planowana); znacznik przed pierwszą decyzją bezczynności (gałąź „done”: pozycja `could-not-run busy`, linia `MEASURE done-already`, raport, bez pętli); `$allowLockedHere` dla `probe` i `measure`; `capturedWhileLocked` z ostatniej decyzji przed wywołaniem; gałąź wywołania `measure`; ocena jednej pozycji `measure`; zapis znacznika po zapisie raportu, gdy wynik pozycji nie jest `could-not-run` (linia `MEASURE marker ...`); komentarz nagłówka funkcji.
+- [x] `tools/live-run/start.ps1` -- `Invoke-LiveRunStart -AllowLocked`: przy innym wyzwalaczu niż `measure` błąd wywołania (`live-run: -AllowLocked is only for -Trigger measure`, kod 2, nic nie startuje, sprawdzenie obok `:437`); przy `measure` `allowLocked` = przełącznik (config nie czytany dla `allowLocked`) i domyślny `New-LiveRunProbeRunner` jak przy `probe`; komentarz nagłówka.
+- [x] `tools/live-run.ps1` -- parametr `[switch]$AllowLocked` (ścieżka prawdziwa → `Invoke-LiveRunStart -AllowLocked`); ładowanie `live-run\measure.ps1`; `measure-done` w ValidateSet `-BreakRule`, w nagłówku `:92-93` i w mapach `Invoke-BreakRuleCases` (`measure-done` → `measure-second-run-is-busy-and-keeps-the-marker`, grupa `Invoke-MeasureCases`); `-TestPipeline -Trigger measure` bez `-ProbeRunner` → komunikat jak przy `probe`; przypadek `:1462` na `epic`; `pipeline-retention`: `measure.done` w katalogu raportów zostaje; nowe grupy `Invoke-MeasureCases` (bez parametrów, własny katalog tymczasowy w `try/finally`; R11-M1…M7, M10, w procesie) i `Invoke-MeasureStartCases -Temp` (R4-M8, M9, M11, M12; start z repo testowym) wołane w `Invoke-LiveRunSelfTest` po `Invoke-ProbeCases`; przypadek seedu configu (`devicesPath` `/accountaccess`, trzy znaczniki niepuste, `allowLocked` `false`); nagłówek (`.PARAMETER Trigger`: `measure` w prawdziwym biegu, `.PARAMETER AllowLocked`, `-TestPipeline -Trigger measure`).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-NEW-7.9-1: seed ścieżki i znaczników strony urządzeń oraz reguła occupiesScreen niesprawdzone na żywym Netflixie` (medium (unverified); location `tools/drift-probe.config.json`, `tools/drift-probe-capture.mjs` (`devicesFacts`, `occupiesScreen`); evidence: seed bez żywego dostępu, `/pl/accountaccess` daje `left-allowed-paths`, strona urządzeń czytana po wyjściu z `/browse`, więc zwiastun już nie gra; reason: zły seed daje `error devices-page-unknown` albo `unknown` i zużywa jedyny bieg; owner: krok użytkownika po pierwszym pomiarze, potem ticket naprawczy albo 7.10; status open). Ten sam placeholder w `deferred` planu.
+- [x] ten plan -- `## Implementation Notes`: przykład `report.json` z R11-M1 i z R4-M5, czasy self-testu `live-run` w obu edycjach przed i po zmianie, lista decyzji (auto) dev.
 
 **Acceptance Criteria:**
 - R11: WHEN `tools/live-run.ps1` runs `-Trigger measure` on fake children and a fake devices page, the `report.json` shall have `trigger: measure`, `scope: null` and exactly one item, `measure` with `mapStatus: measure`, whose `evidence` holds the device count, `occupiesScreen` and `capturedWhileLocked` and no device, profile, account or title name.
@@ -144,6 +144,43 @@ Pozostałe miejsca:
 - Wspólny `verify` epiki: WHEN the gate runs on the branch, it shall end with `GATE PASS` and `MAP ... gap=<n>` with no higher `gap`; the new Node tests shall run in the `selftests` step; `git status` after the tests shall show only the files of this ticket; no file from the account or a user path shall be in the repo.
 
 ## Implementation Notes
+
+Dev stage ran on ALDER (`COMPUTERNAME` ALDER, board `B760 Pro RS/D4`), base `d7e7a1603edfdef07b858f25b88861a092d6446b`. Commits: `0cd1f797` (Node part), `222bb860` (PowerShell part, DW entry), `4a63f377` (review patches, triage log), and the commit of the finalization.
+
+**report.json, R11-M1 (healthy measurement; the shape of the fields of AD-22, one item):**
+```json
+{ "schemaVersion": 1, "runId": "20261223T020000Z-a1b2c3", "trigger": "measure", "scope": null,
+  "machine": { "computerName": "ALDER", "board": "B760 Pro RS/D4", "model": "..." }, "sha": "<40 hex>",
+  "startedAt": "2026-12-23T02:00:00.000Z", "endedAt": "2026-12-23T02:03:10.000Z", "verdict": "green",
+  "items": [ { "id": "measure", "mapStatus": "measure", "result": "pass", "reason": null,
+    "evidence": "pass: devices 2; activeDevices 1; occupiesScreen yes; billboardVideo yes; capturedWhileLocked false; screenshotOrDomOk true; allowLockedAdvice not-measured; dump %LOCALAPPDATA%\\MediaStation\\drift-probe\\20261223T020000Z\\raw" } ] }
+```
+**report.json, R4-M5 (second run, `measure.done` of run `20261201T020000Z-abc123`; exit 2, the stdout line `MEASURE done-already run 20261201T020000Z-abc123 2026-12-01T02:00:00.000Z: a repeat is the user's decision (delete the marker)` comes before `LIVE-RUN could-not-run <path>`):**
+```json
+{ "trigger": "measure", "scope": null, "verdict": "could-not-run",
+  "items": [ { "id": "measure", "mapStatus": "measure", "result": "could-not-run", "reason": "busy",
+    "evidence": "could-not-run: the measurement ran already (run 20261201T020000Z-abc123, 2026-12-01T02:00:00.000Z); a repeat is the user's decision: delete %LOCALAPPDATA%\\MediaStation\\live-runs\\measure.done" } ] }
+```
+(The cases check these fields and the evidence prefixes; the two blocks are written from the cases `measure-healthy-run-is-pass-and-writes-the-marker` and `measure-second-run-is-busy-and-keeps-the-marker`, with the stable fields only.)
+
+**Time of `tools/live-run.ps1 -SelfTest` (ALDER, seconds):**
+
+| Edition | Before (base `d7e7a160`, copy of `tools/`) | After (`4a63f377`) | Growth |
+|---|---|---|---|
+| pwsh 7 | 167 (263 cases) | 193 (283 cases; 174 s in an earlier clean run of 282 cases) | +26 (+7) |
+| Windows PowerShell 5.1 | 181 | 187 (180 s in the earlier clean run) | +6 (-1) |
+
+The `before` runs used `git archive d7e7a160 tools` in a temp folder outside the repo, so 3 cases that need files outside `tools/` were red there (`start-build-steps-and-real-paths`, `l5-dotnet-real-command-runs-under-mtp`, `probe-assess-arguments-reach-the-real-tool`); the time is still comparable. The last `after` run overlapped with the end of a gate of another worktree. The growth is under 60 s in both editions, so there is no DW entry for the time of the `selftests` step (limit 1500 s).
+
+**Decisions (2026-12-23 (auto), dev, ticket 7.9):**
+- The date of `measure.done` is read from the raw text of the file: `ConvertFrom-Json` of PowerShell 7 turns an ISO date string into a `DateTime`, and Windows PowerShell 5.1 keeps the string. The same rule is in the test helper.
+- In `Invoke-LiveRunStart` the local variable that carries the value for the pipeline is `$probeAllowLocked`: PowerShell names ignore case, so `$allowLocked` was the parameter `-AllowLocked` and a first assignment of `$false` wiped the switch (found by the case `measure-start-config-does-not-give-allow-locked`).
+- `tools/live-run/measure.ps1` is ASCII only: the Polish words of the evidence are built with `[char]0x0105` and `[char]0x0144`, so the file has no encoding trap in Windows PowerShell 5.1.
+- `Invoke-MeasureCases` runs outside the block of `$BreakRule -eq ''` of `Invoke-LiveRunSelfTest` (review): then `-SelfTest -BreakRule measure-done` on the command line ends red (exit 1, 3 `CASE FAIL` lines).
+- The fixture `New-LiveRunTestRepo -MeasureCapture` puts a fake `tools/drift-probe-capture.mjs` in the test commit; it prints its arguments and `MS_FOREGROUND_LOCK_OWNER` (R4-M12) and a healthy measure answer.
+- The device row window of `devicesFacts` has no length limit and the three markers of the config must differ (review patches; Design Notes updated).
+- The seed in `tools/drift-probe.config.json` stays as the plan gave it; the window hours stay empty and `allowLocked` stays false (user step).
+- The full gate `tools/run-gates.ps1` was not run in this stage (the brief leaves it to the Epic Lead at the merge); the targeted commands of `## Verification` ran instead.
 
 ## Plan Change Log
 
@@ -225,6 +262,25 @@ Pozostałe miejsca:
 
 ## Verification
 
+**Dev record (ALDER, 2026-12-23; the code of every row below is the tree of `4a63f377`, unless the row says otherwise):**
+
+| Command | Exit | Result | Commit |
+|---|---|---|---|
+| `node --test tools/drift-probe-capture.test.mjs` | 0 | 45 tests, 45 pass (R11-N1…N7 and the source guard R4-K15; also 45/45 at `0cd1f797` before the review patches) | `4a63f377` |
+| `node --test tools/drift-probe-screens.test.mjs tools/drift-probe-summary.test.mjs` | 0 | 55 pass, 0 fail | `4a63f377` |
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 283 cases`, with `break-rule-measure-done-is-red`, `measure-start-child-passes-the-switch`; 193 s | `4a63f377` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 283 cases`; 187 s | `4a63f377` |
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest -BreakRule measure-done` | 1 | 3 `CASE FAIL` of the group of the rule (expected red) | `4a63f377` |
+| `pwsh -NoProfile -File tools/live-run.ps1 -ProbeAssessCases` | 0 | `SELFTEST PASS: 2 cases`; 145 s | `4a63f377` |
+| `npm run contracts` in `web/` | 0 | generated | `222bb860` |
+| `npm run typecheck` in `web/` | 0 | `tsc` for both configs | `222bb860` |
+| `dotnet build MediaStation.slnx` | 0 | 0 errors (this ticket changes no .NET file; `dotnet test` was not run) | `222bb860` |
+| `git status --short` after the tests | 0 | clean; no `measure.done`, no `live-runs` folder from the tests | `4a63f377` |
+
+The red cases of the first PowerShell runs were mine and were fixed in the same stage (date coercion of PowerShell 7, the variable `$allowLocked`, the test helper); no red came from outside the code, so no DW entry for an outside red. No `run-gates` process ran at the start of each series; at the last two self-test runs a gate of another worktree (`hazy-condor`, `backlog-47`) was running or ended just before, which only moves the times. The test logs of the full runs of `dotnet test` and `npm test` are not made: neither ran. The full gate `tools/run-gates.ps1` was not run (the Epic Lead runs it at the merge).
+
+The older text of this section (commands of the plan stage):
+
 **Commands** (dev, ALDER, jedna seria bez innego testu obok; przed serią sprawdzić, że nie biegnie proces `run-gates`; pełne biegi testów do `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\7.9-dev-test-<k>.log`; w planie: komenda, kod wyjścia, commit, nazwy czerwonych testów):
 - `node --test tools/drift-probe-capture.test.mjs` -- expected: wszystkie testy `pass`, w tym R11-N1…N7 i strażnik źródła R4-K15.
 - `node --test tools/drift-probe-screens.test.mjs tools/drift-probe-summary.test.mjs` -- expected: `pass` (config z nowymi kluczami nie łamie podsumowania; plan sondy bez ścieżki urządzeń, `R4-P1`).
@@ -244,6 +300,29 @@ Pozostałe miejsca:
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan (`bmad-build-auto`, route `full`, `Halt after planning.`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), baza `d7e7a1603edfdef07b858f25b88861a092d6446b`. Plan spełnia standard READY FOR DEVELOPMENT; kod nie jest zmieniony. Decyzje (auto) planu są w `## Design Notes`. Testy nie biegły w tym etapie.
+Dev stage of ticket 7.9 (`bmad-build-auto`, route `full`, review `thorough`), ran on ALDER (`COMPUTERNAME` ALDER, board `B760 Pro RS/D4`), base `d7e7a1603edfdef07b858f25b88861a092d6446b`.
+
+**Summary.** `tools/live-run.ps1 -Trigger measure` is now a run of one item, `measure` (`mapStatus: measure`), through the same pipeline as the probe of 7.7 (idle decision, lock, build of the tree, input watch, `ProbeRunner` seam). It calls one tool, `drift-probe-capture.mjs --measure`, which adds a `devices` step after `browse` (read only with `DOM.getDocument` and `DOM.getOuterHTML`) and returns a `measure` block of numbers and words of closed lists. `measure.done` in the report folder (`CreateNew`, never removed by code) makes a second run `could-not-run busy` before the idle check. `-AllowLocked` is a switch of the call for `measure` only; with any other trigger it is an error of the call (exit 2). The seed of the devices path and markers is in `tools/drift-probe.config.json`.
+
+**Files changed.**
+- `tools/drift-probe-capture.mjs`, `.d.mts`, `.test.mjs` -- measure mode (`--measure`, `readMeasureConfig`, `checkMeasureConfig`, `buildMeasurePlan`, `devicesFacts`, `occupiesScreen`, `billboardVideo`, the `devices` step, the `measure` block); tests R11-N1…N7.
+- `tools/drift-probe.config.json` -- keys `devicesPath` and `devicesMarkers` (seed).
+- `tools/live-run/measure.ps1` (new) -- marker, block check, evidence, `Invoke-LiveRunMeasure`.
+- `tools/live-run/probe.ps1` -- `-Id`/`-Kind`/`-MapStatus` parameters with the 7.7 defaults.
+- `tools/live-run/report.ps1` -- the pipeline: plan and branch of `measure`, marker check and write, `capturedWhileLocked`.
+- `tools/live-run/start.ps1` -- `-AllowLocked` (measure only), the default real runner for `measure`.
+- `tools/live-run.ps1` -- the parameter `-AllowLocked`, the rule `-BreakRule measure-done`, the groups `Invoke-MeasureCases` and `Invoke-MeasureStartCases` (20 new cases with the break-rule case), the late-failure case moved to `-Trigger epic`, the retention case with `measure.done`, header text.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-NEW-7.9-1`.
+- this plan.
+
+**Review (thorough; blind-hunter, edge-case-hunter, verification-gap, intent-alignment; one pass).** 28 findings: high 0, medium 2, low 22, false 3, maybe-false 1. Patches applied: 4 (medium: the cut of a device row at 20000 characters gave a false `no`; medium: no test of the command-line switch -AllowLocked; low: three markers must differ; low: `-SelfTest -BreakRule measure-done` ended PASS). Deferred: 2 (`DW-NEW-7.9-1`, medium unverified, in `deferred-work.md`; the user steps in AGENTS.md and the live-run reference, low). Rejected: 22, each with its reason in `## Review Triage Log` (the main one: an error result also writes `measure.done`, by the acceptance criterion and the user's decision of 2026-11-28).
+- Follow-up review recommendation: `false` (no high patched, 2 medium patched, each with a test that fails without the fix).
+
+**Verification.** See `## Verification`: both Node suites green (45 and 55), `live-run.ps1 -SelfTest` `SELFTEST PASS: 283 cases` in pwsh 7 (193 s) and Windows PowerShell 5.1 (187 s), `-ProbeAssessCases` `SELFTEST PASS: 2 cases`, `npm run typecheck` exit 0. The full gate was not run (Epic Lead). Live items: `not-applicable`, live checks off.
+
+**Residual risks.**
+- The seed of the devices path and markers and the `occupiesScreen` rule are not checked on the real page (`DW-NEW-7.9-1`); a wrong seed spends the one run.
+- An error result (bad config, tool crash) also writes `measure.done`, so the user deletes the marker by hand to repeat; a kill between the capture and the marker write leaves no marker.
+- Open for Winston (AD-22/AD-23): the reason `busy` of a second `measure` run, `mapStatus: measure`, the fields of the evidence (`devices`, `activeDevices`, `occupiesScreen`, `billboardVideo`, `capturedWhileLocked`, `screenshotOrDomOk`, `allowLockedAdvice`), the switch `-AllowLocked` and the rule of `occupiesScreen`.
