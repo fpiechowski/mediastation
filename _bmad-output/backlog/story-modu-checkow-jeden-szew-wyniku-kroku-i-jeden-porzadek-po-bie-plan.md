@@ -20,7 +20,49 @@ followup_review_recommended: true
 context:
   - '_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-47-1: kopie drukowania i oceny wyniku kroku zostają w checkach (`Write-RunSteps`, `Stop-CouldNotRun`, `Stop-NotApplicable` i pokrewne); ticket zmienił zapis kroku, nie drukowanie.
+    evidence: >-
+      Pętla reguły `Write-RunSteps` jest identyczna w pause, playback i screens; `Stop-CouldNotRun` ma kopie w 24 checkach, `Stop-NotApplicable` w 5. Linie `STEP` nie mogły się zmienić (REQ-05).
+    location: >-
+      tools/check-netflix-pause.ps1:940-961, check-netflix-playback.ps1:185-206, check-netflix-screens.ps1:489-510 i `Write-*Steps` w innych checkach
+    severity: low
+  - summary: >-
+      DW-NEW-backlog-47-2: kopie ciał akcji sprzątania zostają w checkach (usunięcie profilu testowego, zamknięcie aplikacji, przywrócenie `apps.json`); `Invoke-RunCleanup` daje ramę, nie ciała.
+    evidence: >-
+      `Remove-TestProfile` w 6 checkach browserhost, zamknięcie aplikacji w 8, przywrócenie `apps.json` w 6, zabicie MediaStation pod folderem w 8. Ticket owinął ciała w ramę bez zmiany ich treści.
+    location: >-
+      tools/check-browserhost-*.ps1 i inne checki (lista w DW-NEW-backlog-47-2)
+    severity: low
+  - summary: >-
+      DW-NEW-backlog-47-3: problem sprzątania po ostatniej linii `STEP` nie daje kroku `FAIL`, więc żywy bieg go nie widzi (`tools/live-run.ps1` czyta tylko linie `STEP`).
+    evidence: >-
+      Końcowe `finally` z `Invoke-RunCleanup` w browserhost action, reload, reconnect, restart, tracer i moonlight-host biegnie po wydrukowanych liniach `STEP`; rzucone sprzątanie daje `VERDICT FAIL` i exit 1, a każdy `STEP` zostaje `PASS`. Tak samo było przed ticketem; review (A3).
+    location: >-
+      tools/check-browserhost-{action,reload,reconnect,restart,tracer}.ps1, tools/check-moonlight-host.ps1
+    severity: medium
+  - summary: >-
+      DW-NEW-backlog-47-4: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą.
+    evidence: >-
+      `finally` poza ramą: dpad `Restore-EpisodePosition`, `Send-KeyUp`, osk `mouse_event`, pause `SetEnvironmentVariable`, `Dispose`/`Close`/`Stop` na gniazdach. Pliki dpad są też w zakresie ticketu 48. Review (A6).
+    location: >-
+      tools/check-checks-module.ps1 (`Get-StepSeamCopies`, `$removers`, `$methods`) i `finally` w check-netflix-dpad/, check-osk-netflix.ps1, check-netflix-pause.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-backlog-47-5: rama bez `-OnProblem` omija funkcję `Problem` checku (brak linii `PROBLEM:`); w dpad zapas wpisuje tekst do listy rekordów.
+    evidence: >-
+      Bez handlera rama dodaje `cleanup: ...` wprost do listy zapisu; gdy handler dpad rzuci, zapas wpisuje zwykły tekst do listy rekordów `{step, message, abort}`. Żaden self-test nie biegnie tych ścieżek błędu. Review (A8, E7, E8).
+    location: >-
+      tools/MediaStation.Checks.psm1 (`Invoke-RunCleanup`), tools/check-netflix-dpad.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-backlog-47-6: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu.
+    evidence: >-
+      Przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary `Reasons[Id]`; AD-22 chce powodu należnego swojemu wynikowi. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami. Review (A13).
+    location: >-
+      tools/MediaStation.Checks.psm1 (`Save-StepResult`)
+    severity: low
 ---
 
 <intent-contract>
