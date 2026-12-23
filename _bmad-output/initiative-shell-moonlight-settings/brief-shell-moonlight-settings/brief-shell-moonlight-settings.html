@@ -149,7 +149,8 @@ td:first-child { color: var(--text); }
       </div>
       <div class="card">
         <h3>Droga obcej osoby</h3>
-        <p>Pobiera graficzny instalator, taki jak w popularnych aplikacjach. Po instalacji kreator pierwszego uruchomienia prowadzi ją do ekranu głównego. Kreator używa tych samych ekranów co ustawienia.</p>
+        <p>Pobiera graficzny instalator, taki jak w popularnych aplikacjach. Instalator działa bez praw administratora i instaluje aplikację tylko dla bieżącego użytkownika Windows.</p>
+        <p>Po instalacji kreator prowadzi ją przez kroki: język, imię, pilot, aplikacje, Moonlight. Krok Moonlight można pominąć. Kreator kończy się na ekranie głównym i nie prowadzi logowania do Netflixa. Do Netflixa użytkownik loguje się przy pierwszym otwarciu. Kreator używa tych samych ekranów co ustawienia.</p>
       </div>
     </div>
     <h3 class="gap">Dlaczego nie coś innego</h3>
@@ -169,7 +170,14 @@ td:first-child { color: var(--text); }
       <div class="card"><h3>Obca osoba z GitHuba</h3><p>Ma komputer z Windows 11 pod telewizorem. Chce grać przez Moonlight, oglądać Netflixa albo jedno i drugie. Zna popularne instalatory, ale nie zna plików config MediaStation. Chce mieć działający ekran główny bez pytania autora.</p></div>
       <div class="card"><h3>Domownicy autora</h3><p>Nie zajmują się ustawieniami. Po aktualizacji nic nie może się dla nich zepsuć.</p></div>
     </div>
-    <p class="gap"><strong>Co obiecujemy obcej osobie:</strong> działanie na Windows 11 x64, z telewizorem 1080p albo 4K, z padem, klawiaturą albo pilotem, który Windows widzi jako klawiaturę.</p>
+    <h3 class="gap">Co obiecujemy obcej osobie</h3>
+    <ul>
+      <li>Windows 11 x64</li>
+      <li>telewizor 1080p albo 4K; na 4K ekrany MediaStation działają i są ostre</li>
+      <li>pad, klawiatura albo pilot, który Windows widzi jako klawiaturę</li>
+      <li>klient Moonlight w wersji 6.2.0 albo nowszej</li>
+      <li>hosty Sunshine i Vibepollo. Autor używa Vibepollo. Inne hosty, np. Apollo, mogą działać, ale bez obietnicy.</li>
+    </ul>
   </section>
 
   <section id="sukces">
@@ -189,8 +197,8 @@ td:first-child { color: var(--text); }
     <ol class="plain stack">
       <li class="core"><span class="n">1</span><b>Ustawienia w aplikacji</b><span>Lista niżej</span></li>
       <li class="core"><span class="n">2</span><b>Hosty i aplikacje Moonlight</b><span>Hosty, aplikacje z okładkami, wznowienie i zakończenie sesji, przypięcie gry, kafelek całej aplikacji Moonlight</span></li>
-      <li><span class="n">3</span><b>Graficzny instalator</b><span>Instalacja i odinstalowanie bez PowerShell, sprawdzenie, czy są Edge i Moonlight</span></li>
-      <li><span class="n">4</span><b>Kreator pierwszego uruchomienia</b><span>Droga od instalacji do ekranu głównego, na ekranach ustawień</span></li>
+      <li><span class="n">3</span><b>Graficzny instalator</b><span>Instalacja i odinstalowanie bez PowerShell i bez praw administratora, tylko dla bieżącego użytkownika Windows; sprawdzenie, czy są Edge i Moonlight; pytanie przy odinstalowaniu, czy usunąć ustawienia i logowania (domyślnie zostają)</span></li>
+      <li><span class="n">4</span><b>Kreator pierwszego uruchomienia</b><span>Kroki: język, imię, pilot, aplikacje, Moonlight (do pominięcia); na ekranach ustawień; bez logowania do Netflixa</span></li>
       <li><span class="n">5</span><b>Wersja angielska</b><span>Aplikacja, instalator i dokumentacja po polsku i po angielsku, według języka Windows</span></li>
       <li><span class="n">6</span><b>Dokumentacja dla użytkownika</b><span>Instalacja, przejście przez ostrzeżenie Windows, pierwsze kroki, znane ograniczenia</span></li>
     </ol>
@@ -204,10 +212,10 @@ td:first-child { color: var(--text); }
           <li>własna aplikacja Windows (np. Plex, Kodi), wybrana z listy zainstalowanych programów</li>
           <li>kafelek z dowolną stroną WWW, obsługiwany kursorem pilota albo myszą i klawiaturą ekranową; Home i Back działają</li>
           <li>nauka przycisków pilota</li>
-          <li>język aplikacji i imię w powitaniu</li>
+          <li>język aplikacji i imię w powitaniu; puste imię oznacza powitanie bez imienia</li>
           <li>położenie programu Moonlight, gdy aplikacja sama go nie znajdzie</li>
-          <li>start MediaStation razem z Windows</li>
-          <li>kanał aktualizacji: stabilny albo testowy</li>
+          <li>start MediaStation razem z Windows; domyślnie włączony, można go odznaczyć już w instalatorze</li>
+          <li>kanał aktualizacji: stabilny albo testowy. Widzi go każdy, z ostrzeżeniem: wersja testowa może mieć błędy, a powrót na kanał stabilny nie cofa wersji.</li>
         </ul>
       </div>
       <div class="card">
@@ -216,6 +224,8 @@ td:first-child { color: var(--text); }
           <li>strzałki pilota na dowolnej stronie WWW; działają tylko w serwisach z własnym sterownikiem</li>
           <li>sterowniki HBO Max i Disney+ (osobna inicjatywa)</li>
           <li>własne parowanie hostów Moonlight w MediaStation</li>
+          <li>funkcje Vibepollo, których Moonlight nie pokazuje; MediaStation widzi Vibepollo tylko przez Moonlight, jak każdy inny host</li>
+          <li>filmy w 4K, HDR i Atmos</li>
           <li>instalowanie klienta Moonlight za użytkownika; instalator tylko go wykrywa i podaje link</li>
           <li>mapa przycisków pada, limity czasu i inne wartości techniczne w UI; zostają w plikach</li>
           <li>płatności i inne formy zarabiania na aplikacji</li>
@@ -226,7 +236,7 @@ td:first-child { color: var(--text); }
 
     <h3 class="gap">Warunki publicznego wydania</h3>
     <ul>
-      <li>Aplikacja jest darmowa, a kod zamknięty. Kod przechodzi do prywatnego repo. Osobne publiczne repo zawiera tylko wydania, z których korzysta aktualizacja w aplikacji.</li>
+      <li>Aplikacja jest darmowa, a kod zamknięty. Kod przechodzi do prywatnego repo. Osobne publiczne repo zawiera wydania, z których korzysta aktualizacja w aplikacji, i dokumentację dla użytkownika. Kodu w nim nie ma.</li>
       <li>Pierwsze wydania nie mają podpisu kodu, żeby uniknąć kosztów.</li>
       <li>Użytkownicy zgłaszają błędy w publicznym repo z wydaniami. Autor nie obiecuje terminu odpowiedzi.</li>
       <li>Inicjatywa kończy się, gdy aplikacja jest gotowa do publicznego wydania. Samo wydanie to osobna decyzja autora.</li>
@@ -238,32 +248,66 @@ td:first-child { color: var(--text); }
     <h2>Co się zmienia w <a href="../../initiative-mediastation-mvp/initiative-mediastation-mvp.md">specu MVP</a></h2>
     <div class="wrap"><table>
       <tr><th scope="col">Linia specu MVP</th><th scope="col">Zmiana</th></tr>
-      <tr><td>Non-goal „Kafelki Moonlight per host i per gra”</td><td>Wchodzi do zakresu. Grafika kafelków to okładki z Moonlight. Vibepollo zostaje poza zakresem.</td></tr>
+      <tr><td>Non-goal „Kafelki Moonlight per host i per gra”</td><td>Wchodzi do zakresu. Grafika kafelków to okładki z Moonlight. Vibepollo wchodzi do zakresu jako host: jego gry widać tak jak gry każdego hosta.</td></tr>
       <tr><td>Non-goal „Wydanie open source (licencja, społeczność, wsparcie)”</td><td>Open source zostaje poza zakresem. Wchodzi publiczne, darmowe wydanie z zamkniętym kodem. Repo z kodem przestaje być publiczne.</td></tr>
       <tr><td>Constraint „Konfiguracja to ręcznie edytowany JSON, bez UI ustawień”</td><td>Ustawienia zmienia się w aplikacji. Ręczna edycja zostaje dla wartości technicznych.</td></tr>
       <tr><td>Constraint „Jedna maszyna i jedna powierzchnia: UM760 […]”</td><td>Aplikacja działa też na komputerach i telewizorach innych osób.</td></tr>
       <tr><td>Constraint „UI jest po polsku […]”</td><td>UI jest po polsku i po angielsku.</td></tr>
       <tr><td>Constraint „D-pad wystarcza do każdej akcji […]”</td><td>Wyjątek: dowolna strona WWW wymaga kursora.</td></tr>
     </table></div>
+    <p class="gap">Non-goal specu MVP „HDR, Atmos, 4K i przełączanie trybów obrazu na TV” zostaje bez zmian. Obietnica dla telewizora 4K dotyczy tylko ekranów MediaStation.</p>
+
+    <h3 class="gap">Decyzje architektury, które ta inicjatywa zmienia</h3>
+    <p>Treść zmian ustala Winston w <a href="../../initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md">architekturze</a>.</p>
+    <div class="wrap"><table>
+      <tr><th scope="col">Decyzja</th><th scope="col">Dlaczego się zmienia</th></tr>
+      <tr><td>AD-6 (page bundle i ServiceDriver), AD-8 (wejście)</td><td>Kafelek z dowolną stroną WWW nie ma własnego sterownika i wymaga kursora.</td></tr>
+      <tr><td>AD-9 (klawiatura ekranowa), AD-16 (kontrakty Shell ↔ Core)</td><td>Ustawienia i kreator to nowe ekrany, także z polem tekstowym.</td></tr>
+      <tr><td>AD-11 (rejestr aplikacji i konfiguracja)</td><td>Konfigurację zapisuje też aplikacja. Kafelki powstają z hostów i gier.</td></tr>
+      <tr><td>AD-13 (envelope operacyjny), AD-17 (aktualizacja z GitHub Releases), AD-20 (bramka i CI)</td><td>Kod i wydania są w dwóch repo. Dochodzi graficzny instalator i odinstalowanie.</td></tr>
+    </table></div>
   </section>
 
   <section id="pytania">
     <h2>Otwarte pytania</h2>
+    <h3>Produkt i wydanie</h3>
     <div class="wrap"><table>
       <tr><th scope="col">Pytanie</th><th scope="col">Kto rozstrzyga</th><th scope="col">Kiedy</th></tr>
       <tr><td>Czy regulaminy Netflixa i innych serwisów oraz prawa do ich nazw i ikon pozwalają na publiczną, a kiedyś płatną aplikację? Nikt tego nie sprawdził.</td><td>autor</td><td>przed publicznym wydaniem</td></tr>
       <tr><td>Jaki tekst licencji użytkownika i jakie informacje o cudzych bibliotekach musi mieć aplikacja z zamkniętym kodem?</td><td>autor, na podstawie propozycji z epiki instalatora</td><td>przed publicznym wydaniem</td></tr>
       <tr><td>Kim są 3 osoby do próby instalacji?</td><td>autor</td><td>przed odbiorem instalatora</td></tr>
-      <tr><td>Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI?</td><td>Winston (architektura)</td><td>przed rozdzieleniem repo</td></tr>
-      <tr><td>Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji?</td><td>Winston (architektura)</td><td>przed rozdzieleniem repo</td></tr>
-      <tr><td>Jak odczytać listę hostów z Moonlight? Program nie ma do tego polecenia, a jego wewnętrzny zapis może się zmienić. Trzeba to sprawdzić na prawdziwym kliencie.</td><td>Winston (architektura), potem pierwszy bilet Moonlight</td><td>przed cięciem epiki Moonlight</td></tr>
     </table></div>
+
+    <h3 class="gap">Architektura (rozstrzyga Winston)</h3>
+    <div class="wrap"><table>
+      <tr><th scope="col">Pytanie</th><th scope="col">Kiedy</th></tr>
+      <tr><td>Która część aplikacji zapisuje konfigurację i jak zmiana zaczyna działać bez udziału użytkownika?</td><td>przed cięciem epiki ustawień</td></tr>
+      <tr><td>Co się dzieje z konfiguracją, gdy aktualizacja się nie uda i wraca starsza wersja? Dziś starsza wersja odrzuca plik z kluczem, którego nie zna.</td><td>przed cięciem epiki ustawień</td></tr>
+      <tr><td>Jak tekst z klawiatury ekranowej trafia do ekranów MediaStation, np. imię?</td><td>przed cięciem epiki ustawień</td></tr>
+      <tr><td>Jak działa pierwsze uruchomienie bez plików config i jak działają wtedy pilot i pad?</td><td>przed cięciem epiki kreatora</td></tr>
+      <tr><td>Jaką technologią zrobić instalator i co robi instalator, a co sama aplikacja?</td><td>przed cięciem epiki instalatora</td></tr>
+      <tr><td>Jak odczytać listę hostów z Moonlight? Trzeba to sprawdzić na prawdziwym kliencie, w pierwszym bilecie Moonlight.</td><td>przed cięciem epiki Moonlight</td></tr>
+      <tr><td>Jak sprawdzić obietnicę dla Sunshine, gdy autor ma w domu Vibepollo? Research nie badał Vibepollo.</td><td>przed cięciem epiki Moonlight</td></tr>
+      <tr><td>Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI?</td><td>przed rozdzieleniem repo</td></tr>
+      <tr><td>Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji?</td><td>przed rozdzieleniem repo</td></tr>
+    </table></div>
+
+    <h3 class="gap">Fakty z sieci, których nikt nie sprawdził niezależnie</h3>
+    <p>Pochodzą z <a href="../../research-shell-moonlight-settings/research-shell-moonlight-settings.md">researchu</a> z 2026-12-23. Wyjątkiem jest ostatni punkt. Traktujemy je jako założenia.</p>
+    <ul>
+      <li>Moonlight nie ma polecenia, które wypisuje hosty. Lista hostów jest tylko w jego wewnętrznym zapisie, który może się zmienić.</li>
+      <li>Moonlight pyta hosta o listę aplikacji na żywo dopiero od wersji 6.2.0. Stąd minimalna wersja.</li>
+      <li>Parowanie wymaga wpisania kodu PIN na hoście.</li>
+      <li>Windows ostrzega przy każdej wersji bez podpisu. Smart App Control może zablokować aplikację i jej aktualizacje.</li>
+      <li>Vibepollo to fork z rodziny Sunshine i Apollo (<a href="https://signpath.org/projects/vibepollo">SignPath</a>, <a href="https://github.com/Nonary/vibeshine">README Vibeshine</a>). To wynik krótkiego wyszukiwania, a nie researchu.</li>
+    </ul>
 
     <h2 class="gap">Ryzyka, które przyjmujemy</h2>
     <div class="two">
       <div class="card"><h3>Brak podpisu kodu</h3><p>Windows ostrzega przy instalacji, a na komputerach z włączonym Smart App Control aplikacja może się nie uruchomić. Wracamy do decyzji, gdy autor zaczyna zarabiać na aplikacji albo użytkownicy zgłaszają blokady.</p></div>
       <div class="card"><h3>Kod był publiczny od 2026-10-18</h3><p>Zmiana repo na prywatne nie cofa kopii, które ktoś już zrobił.</p></div>
       <div class="card"><h3>Lista hostów zależy od wewnętrznego zapisu Moonlight</h3><p>Gdy MediaStation nie umie go odczytać, kafelek całej aplikacji Moonlight nadal pozwala grać.</p></div>
+      <div class="card"><h3>Moonlight 6.2.0 może mieć błąd startu streamu</h3><p>Jeden użytkownik (macOS) zgłosił, że stream czasem kończy się błędem połączenia. Według researchu nowszego wydania jeszcze nie ma. Pierwszy bilet Moonlight sprawdza to na prawdziwym kliencie.</p></div>
       <div class="card"><h3>Netflix zmienia stronę</h3><p>Publiczna aplikacja psuje się wtedy u wszystkich naraz, a naprawia ją tylko autor.</p></div>
     </div>
   </section>
