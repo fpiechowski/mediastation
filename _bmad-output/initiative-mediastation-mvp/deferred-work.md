@@ -5976,7 +5976,7 @@ reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 6
 owner: backlog
 status: open
 
-### DW-NEW-7.9-1: seed ścieżki i znaczników strony urządzeń oraz reguła `occupiesScreen` niesprawdzone na żywym Netflixie (unverified)
+### DW-567: seed ścieżki i znaczników strony urządzeń oraz reguła `occupiesScreen` niesprawdzone na żywym Netflixie (unverified)
 origin: Dev 7.9 (bmad-build-auto), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe.config.json` (`devicesPath`, `devicesMarkers`), `tools/drift-probe-capture.mjs` (`devicesFacts`, `occupiesScreen`, `buildMeasurePlan`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu.md` ("Done when" 1, R11), AD-23 ("Pomiar ekranów"), plan 7.9 (Design Notes, "Tryb pomiaru przechwycenia")
