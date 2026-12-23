@@ -1060,7 +1060,7 @@ $entryCases = @(
     @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = ($exeGate + (Get-EntrySteps $mlSteps) + '] order=True') },
     @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = ('exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only] steps=[' + (Get-EntrySteps @()) + '] order=True') },
     @{ n = 'web-foregroundapp-gate-not-under-runner'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); noRunner = $true; expect = ('exit=2 first-line=[' + $refusal + '] steps=[' + $refusalSteps + '] order=True') },
-    @{ n = 'web-missing-helpers';a = @('-Target', 'web'); missing = 'helpers.ps1'; expect = (Get-MissingFileExpect 'helpers.ps1') },
+    @{ n = 'web-missing-helpers'; a =@('-Target', 'web'); missing = 'helpers.ps1'; expect = (Get-MissingFileExpect 'helpers.ps1') },
     @{ n = 'web-missing-page-expressions'; a = @('-Target', 'web'); missing = 'page-expressions.ps1'; expect = (Get-MissingFileExpect 'page-expressions.ps1') }
 )
 # Without pwsh the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only: one SKIP line for each case that pwsh would run.

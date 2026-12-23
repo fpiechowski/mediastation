@@ -74,10 +74,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-run-entries.ps1` -- zmienić oczekiwanie `web-foregroundapp-gate` na 38 kroków `NOT-APPLICABLE:not-selected` (`Get-EntrySteps @()`); dodać do `$entryCases` przypadki `web-missing-helpers` i `web-missing-page-expressions` na kopii `tools/` bez jednego pliku (Design Notes); poprawić komentarz w `:986-988` i pomoc w `:50-51` -- BUG-01, BUG-02, BUG-03.
-- [ ] ten plan -- uruchomić `check-run-entries.ps1` na starym checku, zanim check się zmieni; zapisać nazwy czerwonych `CASE FAIL` i ich `got=` -- dowód, że przypadki łapią błąd.
-- [ ] `tools/check-osk-netflix.ps1` -- przenieść bramkę za `$stepLedger` i wydrukować w niej kroki `not-selected`; w `:546` dodać `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` przed `Write-Host`; poprawić komentarz bramki i zdanie pomocy w `:191-192` -- BUG-01, BUG-02.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-440: `status: done <data> (backlog-51)` i na końcu wpisu linia `Update <data> (auto), Dev (ticket backlog-51), ran on <maszyna>: ...` z dowodem (commit, nazwy przypadków, czerwone na bazie) -- BUG-04.
+- [x] `tools/check-run-entries.ps1` -- zmienić oczekiwanie `web-foregroundapp-gate` na 38 kroków `NOT-APPLICABLE:not-selected` (`Get-EntrySteps @()`); dodać do `$entryCases` przypadki `web-missing-helpers` i `web-missing-page-expressions` na kopii `tools/` bez jednego pliku (Design Notes); poprawić komentarz w `:986-988` i pomoc w `:50-51` -- BUG-01, BUG-02, BUG-03.
+- [x] ten plan -- uruchomić `check-run-entries.ps1` na starym checku, zanim check się zmieni; zapisać nazwy czerwonych `CASE FAIL` i ich `got=` -- dowód, że przypadki łapią błąd.
+- [x] `tools/check-osk-netflix.ps1` -- przenieść bramkę za `$stepLedger` i wydrukować w niej kroki `not-selected`; w `:546` dodać `Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger` przed `Write-Host`; poprawić komentarz bramki i zdanie pomocy w `:191-192` -- BUG-01, BUG-02.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-440: `status: done <data> (backlog-51)` i na końcu wpisu linia `Update <data> (auto), Dev (ticket backlog-51), ran on <maszyna>: ...` z dowodem (commit, nazwy przypadków, czerwone na bazie) -- BUG-04.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `check-osk-netflix.ps1` gets `-Target web -ForegroundApp moonlight` and may run (`-Manual` or the live-run script), the check shall print one line `STEP <id> NOT-APPLICABLE not-selected` for each id of `$Steps`, in its order, before its `VERDICT` line, and exit with 2.
@@ -88,7 +88,18 @@ deferred: []
 
 ## Implementation Notes
 
+Dev, ALDER (płyta `B760 Pro RS/D4`), 2026-12-23. Baza builda: `828cd761`. Commit implementacji: `80915437`.
+
+- `tools/check-osk-netflix.ps1`: bramka `-ForegroundApp` stoi za `$stepLedger`, pętla dot-source woła `Write-UnfinishedSteps` przed `missing`. Poprawione zdanie pomocy o obu wyjściach.
+- `tools/check-run-entries.ps1`: `Invoke-EntryWithMissingExe` ma parametry `-MissingFile` i `-NoRunner`. Nowe przypadki: `web-missing-helpers`, `web-missing-page-expressions`, `web-foregroundapp-gate-not-under-runner`. Zmienione oczekiwanie: `web-foregroundapp-gate`.
+- `deferred-work.md`: DW-440 `done`, linia `Update`.
+- Architektura z `context:`: przeczytane AD-21 i AD-22, a nie cały plik (592 KB).
+- Czerwony bieg przed zmianą checku (stary check, `828cd761`, obie edycje): exit 1, 6 `CASE FAIL` (`-web-foregroundapp-gate`, `-web-missing-helpers`, `-web-missing-page-expressions`, każdy dla `powershell` i `pwsh`), każdy z `steps=[]`. Po dodaniu przypadku `-not-under-runner` drugi czerwony bieg na checku bazy: exit 1, 8 `CASE FAIL` (też `-web-foregroundapp-gate-not-under-runner`), każdy z `steps=[]`. Logi: `%TEMP%\mediastation-briefs\backlog-51-red-powershell.log`, `backlog-51-red-pwsh.log`.
+
 ## Plan Change Log
+
+- 2026-12-23 (auto), Dev: dodany przypadek `web-foregroundapp-gate-not-under-runner`. Powód: wiersz macierzy I/O „bramka poza skryptem biegu” nie miał przypadku. Skutek: self-test ma o 6 przypadków `entry/` więcej niż na bazie, a nie o 4.
+- 2026-12-23 (auto), Dev: `test-coverage-map.ps1` bez `-InventoryDir` daje exit 1 i tylko linie `no inventory for runner` (tak działa ten test poza bramką). Dowód `MAPTEST PASS` to drugi bieg z inwentarzem ostatniej bramki bazy.
 
 ## Review Triage Log
 
