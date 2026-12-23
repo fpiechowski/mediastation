@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-167"
 remote: "nimbalyst://MED-167"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Self-test check-home-s10 prowadzi prawdziwe -Restore do końca

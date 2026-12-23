@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-165"
 remote: "nimbalyst://MED-165"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Wczesne wyjścia check-osk-netflix drukują linie STEP
