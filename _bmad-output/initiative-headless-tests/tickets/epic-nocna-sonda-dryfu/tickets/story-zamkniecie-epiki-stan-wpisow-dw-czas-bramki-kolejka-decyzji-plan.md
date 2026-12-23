@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: stan wpisów DW, czas bramki, kolejka decyzji użytko
 type: chore
 ticket: '10'
 created: '2026-12-23'
-status: in-review
+status: built
 baseline_revision: '51385f4ff2486ca60612469d6b2baf0a2ca3efb5'
 route: full
 route_source: pinned
@@ -221,6 +221,14 @@ No test run, no build, no gate in this stage: the diff has only Markdown files (
 Live (not-applicable: live checks off): the four items above stay `not-applicable`, reason `live checks off`; none ran.
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Plan stage (bmad-build-auto, route full, pinned), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), base `51385f4ff2486ca60612469d6b2baf0a2ca3efb5`. Halt after planning. Read-only checks (d) and the gate sum (b) were run once in planning; their results are in `## Verification` and Design Notes, and the dev stage runs them again for the record. No code, no test, no gate run.
+Dev stage (bmad-build-auto, route full, review quick), attempt 1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), base `51385f4ff2486ca60612469d6b2baf0a2ca3efb5`. Documents only: no code, no `tools/`, no test, no gate (the Epic Lead runs the merge gate).
+
+- Summary of the change: the DW register agrees with table A (12 entries got a new `owner:` and an `Update 2026-12-23 (auto), 7.10` line; DW-535 and DW-556 got `status: open`; the orphaned owner/status pair after DW-548 is gone); the epic Notes hold the 8 user steps (live_run, night settings, Netflix profile on ALDER, the measurement run, the window to config and AD-23, the task registration, `allowLocked`, DW-558) and say that Done when 1 and 2 wait for the user, with no measurement result and no window hours; the BEL and FF characters of Notes line 58 are repaired; the state checks (d), the gate sum (b: 1924,8 s, +34,8 s over `AGENTS.md`, +7,8 s over AD-20, +85,8 s over epic 6) and table E (no new DW entry) are in this plan.
+- Files changed: `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (LF), `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu.md` (CRLF), this plan (LF). No other file.
+- Commits: `989348551c3a1b334c30a4ee67e3899610c77e04` (document edits), `9e1abb34` (plan record, triage log, two Notes patches); the final commit of this plan follows (see the handoff).
+- Review (quick, 1 subagent): 9 findings — high 0, medium 1, low 7, false 1. Patches applied: 5 (Table A row 490, Table A row 555 cell, one sentence in the Notes block that makes the list rule, step 2 of the Notes list names `-AllowLocked` for the measurement (medium), the `1924,8` wording). Items deferred: 0 (`deferred: []`; no new DW entry). Rejected: 4 — Auto Run Result stale before Finalize (written now); `Epic Lead` as owner of DW-546, 554, 555, 556, 558, 559 (the Epic Lead's decision, in the handoff Open); old text of DW-544 and DW-567 that names 7.10 (the ticket rule keeps old text, the Update gives the owner); the claim that the Dev record cannot cite a commit (the commit holds the document edits, not the plan).
+- Follow-up review recommendation: `false` (no `high` patched; one `medium` patched; patched counts: medium 1, low 4).
+- Verification performed: the commands of (d), (a), (b) and the end-of-line checks are in `## Verification`, "Dev record, attempt 1". After the review patches: epic file CR=70 LF=70, 0 control characters; `rg 'owner:.*nocna'` 3 lines; `rg '^owner:.*7\.10'` exit 1. Live items: `not-applicable`, reason `live checks off`.
+- Residual risks: (1) DW-546, 554, 555, 556, 558, 559 keep `Epic Lead` in the owner line: the Epic Lead decides them or gives them an owner at the merge. (2) The gate time and `MAP ... gap` of the merge of this ticket come from the Epic Lead's gate (verify 2). (3) Process line: `process: AGENTS.md gate time is 1890 s of steps but AD-20 says 1917 s; the measurement steps are not in AGENTS.md or live-run.md (plan 7.9 low item)`.
