@@ -66,6 +66,52 @@ export interface CapturedScreen {
   bytes: number;
 }
 
+/** The part of `drift-probe.config.json` that the measurement reads (ticket 7.9). */
+export interface MeasureConfig {
+  devicesPath: string;
+  devicesMarkers: { item: string; current: string; active: string };
+  [key: string]: unknown;
+}
+
+/** The facts of a devices page: numbers only, no text of the page. */
+export interface DevicesFacts {
+  known: boolean;
+  devices: number;
+  activeDevices: number;
+  currentRows: number;
+  currentActive: boolean;
+}
+
+/** The block `measure` of the result of `--measure`: numbers and words of a closed list, never a name. */
+export interface MeasureBlock {
+  devicesPath: string;
+  devicesKnown: boolean;
+  devices: number;
+  activeDevices: number;
+  currentRows: number;
+  occupiesScreen: 'yes' | 'no' | 'unknown';
+  billboardVideo: boolean;
+  domOk: boolean;
+}
+
+/** The config of the measurement: the file beside the module, or `path`. Throws when the file cannot be read or is not JSON. */
+export function readMeasureConfig(path?: string): unknown;
+
+/** Null when the config can run the measurement, else the text of the problem. */
+export function checkMeasureConfig(config: unknown): string | null;
+
+/** The plan of the probe with the step `devices` after `browse` and its path in `allowedPaths`; the input is not changed. */
+export function buildMeasurePlan(plan: ProbePlan, config: MeasureConfig): ProbePlan;
+
+/** The rows of a devices page and how many are active or the row of this session. */
+export function devicesFacts(html: string, markers: MeasureConfig['devicesMarkers']): DevicesFacts;
+
+/** `yes`, `no` (only with proof) or `unknown`. */
+export function occupiesScreen(facts: DevicesFacts): 'yes' | 'no' | 'unknown';
+
+/** Whether the HTML of `/browse` has a `video` element that the page shows. */
+export function billboardVideo(html: string): boolean;
+
 export interface CaptureResult {
   result: 'captured' | 'could-not-run' | 'error';
   reason: string | null;
@@ -76,10 +122,14 @@ export interface CaptureResult {
   screens: CapturedScreen[];
   counts: { planned: number; captured: number };
   dropped: ProbePlan['dropped'];
+  /** Only with `--measure`. */
+  measure?: MeasureBlock;
 }
 
 export interface CaptureOptions {
   plan?: ProbePlan;
+  /** The config of the measurement; with it the result has the block `measure`. */
+  measure?: MeasureConfig | null;
   source?: string;
   root?: string;
   open?: (options: Record<string, unknown>) => Promise<{ cdp: any; profileDir: string; port: number; close: () => Promise<boolean> }>;
@@ -93,8 +143,10 @@ export interface CaptureOptions {
 /** The capture of the plan on a copy of the profile. Never throws: an error is a result. */
 export function capture(options?: CaptureOptions): Promise<CaptureResult>;
 
-export interface MainDeps extends Omit<CaptureOptions, 'plan'> {
+export interface MainDeps extends Omit<CaptureOptions, 'plan' | 'measure'> {
   facts?: EntryFacts;
+  /** The config of `--measure` (default: the file beside the module). */
+  config?: unknown;
   plan?: ProbePlan;
   out?: (text: string) => void;
   env?: Record<string, string | undefined>;

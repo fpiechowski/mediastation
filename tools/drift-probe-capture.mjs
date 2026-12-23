@@ -1,9 +1,15 @@
 // Capture of the drift probe (AD-23, "Przeglądarka", "Zakres", "Wynik"; ticket 7.5; R6, R4): the live part of the probe. It opens Edge on a COPY of the
 // signed-in Netflix profile, visits each step of the probe plan (`loadProbePlan`, 7.4), reads the HTML of the page and writes it, raw, outside the repo.
 // The offline assessment of 7.1 (`drift-probe-assess.mjs`) takes the dump from there.
-//   node tools/drift-probe-capture.mjs [--manual]
+//   node tools/drift-probe-capture.mjs [--manual] [--measure]
 // Only under `tools/live-run.ps1` (AD-21): without `MS_FOREGROUND_LOCK_OWNER` it ends with `could-not-run` and the reason `not-under-runner`. A person passes
 // `--manual`; an agent never does.
+// `--measure` (ticket 7.9, AD-23 "Pomiar ekranów", R11) is the one measurement of the screens: the same run, with one more step, `devices`, after `browse`: the
+// devices page of the account (`devicesPath` and `devicesMarkers` of `tools/drift-probe.config.json`). The path is in `allowedPaths` of this plan only (`buildMeasurePlan`);
+// the plan of the probe has none. The page is read like every other page, only through `DOM.getDocument` and `DOM.getOuterHTML`. The result has one more field, `measure`
+// (`devicesPath`, `devicesKnown`, `devices`, `activeDevices`, `currentRows`, `occupiesScreen`, `billboardVideo`, `domOk`): numbers and the words `yes`, `no`, `unknown`,
+// `true`, `false`, never a name of a device, a profile or the account. A devices page with no device row is `error` with the reason `devices-page-unknown`; the page is
+// saved as `unexpected-devices.html`. A config that is not valid is `error` with the reason `bad-config`, before Edge starts.
 // What it does, in this order (the first refusal ends the run, no Edge, no folder):
 //   1. refusals: `not-under-runner`, `lock` (foreground.lock held), `busy` (MediaStation runs), `no-profile` (no `profiles\netflix`), `busy` (the profile is in use);
 //   2. the folder `<root>\<stamp>\raw\` (stamp = UTC time of the start), then the retention: at most 7 folders `<stamp>`, this run's folder among them;
@@ -20,8 +26,8 @@
 //     counts: { planned, captured }, dropped }
 // Exit code: 0 `captured`, 2 `could-not-run`, 1 `error`. `could-not-run` reasons are words of AD-22: `not-under-runner`, `lock`, `busy`, `no-profile`, `limit`, `no-session`.
 // The tool does not commit and writes no file of the repo.
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openServiceProfile } from './cdp.mjs';
 import { safeText } from './drift-probe-assess.mjs';
@@ -127,6 +133,117 @@ export function stepVerdict(step, classification, markers) {
   const expected = step.screen === 'profiles' ? markers.gate : markers.member && !markers.gate;
   if (expected) return { outcome: 'ok', reason: null, save: 'screen', detail: null };
   return { outcome: 'error', reason: 'unexpected-screen', save: 'unexpected', detail: `screen ${step.screen}: the page is ${markers.gate ? 'the profile gate' : 'not the expected screen'}` };
+}
+
+// ── The measurement of the screens (ticket 7.9, AD-23 "Pomiar ekranów", R11) ────────────────────────────────────────────────────────────────────────────────
+// A small copy of `INERT` of `drift-probe-screens.mjs`: comments, `script`, `style`, `noscript` and `template` are not on the page, so a marker inside them does not count.
+const INERT = /<!--[\s\S]*?-->|<(script|style|noscript|template)(?=[\s>/])[\s\S]*?<\/\1\s*>/gi;
+const TAG = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+const UIA = /\sdata-uia\s*=\s*(["'])(.*?)\1/gis;
+const DEVICES_PATH = /^\/[A-Za-z0-9/_-]+$/;
+const MARKER_WORD = /^[A-Za-z0-9_-]+$/;
+const ROW_TEXT_MAX = 20_000;
+const MEASURE_FILE = 'devices.html';
+
+const withoutInert = (html) => String(html).replace(INERT, ' ');
+
+// The words of the `data-uia` attributes of one tag.
+function uiaWords(tag) {
+  const words = [];
+  for (const match of tag.matchAll(UIA)) words.push(...match[2].split(/\s+/).filter(Boolean));
+  return words;
+}
+
+/** The part of `drift-probe.config.json` that the measurement reads, or throws. `path` is the file (default: the file beside this module, so the one of the tree of the run). */
+export function readMeasureConfig(path = join(dirname(fileURLToPath(import.meta.url)), 'drift-probe.config.json')) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+/** Null when the config can run the measurement, else the text of the problem. The path is a plain path, never a `/watch` path or a wildcard; each marker is one plain word. */
+export function checkMeasureConfig(config) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return 'the config is not an object';
+  if (typeof config.devicesPath !== 'string' || !DEVICES_PATH.test(config.devicesPath)) return 'devicesPath is missing or is not a plain path that starts with /';
+  if (isWatchPath(config.devicesPath)) return 'devicesPath is a /watch path (C1)';
+  const markers = config.devicesMarkers;
+  if (markers === null || typeof markers !== 'object' || Array.isArray(markers)) return 'devicesMarkers is missing';
+  for (const name of ['item', 'current', 'active']) {
+    if (typeof markers[name] !== 'string' || !MARKER_WORD.test(markers[name])) return `devicesMarkers.${name} is missing or is not one plain word`;
+  }
+  return null;
+}
+
+/** The plan of the measurement: the plan of the probe with the step `devices` after the step `browse` and its path in `allowedPaths`. The input is not changed. */
+export function buildMeasurePlan(plan, config) {
+  const step = { screen: 'devices', path: config.devicesPath, file: MEASURE_FILE };
+  const steps = [...plan.steps];
+  const browse = steps.findIndex((candidate) => candidate.screen === 'browse');
+  steps.splice(browse < 0 ? steps.length : browse + 1, 0, step);
+  const allowedPaths = plan.allowedPaths.includes(config.devicesPath) ? [...plan.allowedPaths] : [...plan.allowedPaths, config.devicesPath];
+  return { ...plan, steps, allowedPaths };
+}
+
+/**
+ * The facts of a devices page: the rows (a tag with `data-uia` that has the word `markers.item`), how many are active and how many are the row of this session. The text of the page is
+ * never kept.
+ * @returns {{ known: boolean, devices: number, activeDevices: number, currentRows: number, currentActive: boolean }}
+ */
+export function devicesFacts(html, markers) {
+  const source = withoutInert(html);
+  const starts = [];
+  for (const match of source.matchAll(TAG)) {
+    if (uiaWords(match[0]).includes(markers.item)) starts.push(match.index);
+  }
+  let activeDevices = 0;
+  let currentRows = 0;
+  let currentActive = false;
+  starts.forEach((start, index) => {
+    const content = source.slice(start, starts[index + 1] ?? source.length).slice(0, ROW_TEXT_MAX);
+    const words = (content.match(TAG) ?? []).flatMap(uiaWords);
+    const active = words.includes(markers.active);
+    if (active) activeDevices += 1;
+    if (words.includes(markers.current)) {
+      currentRows += 1;
+      currentActive = active;
+    }
+  });
+  return { known: starts.length >= 1, devices: starts.length, activeDevices, currentRows, currentActive };
+}
+
+/**
+ * Whether the session of the measurement holds a screen: `yes`, `no` or `unknown`. `no` needs proof: the row of this session is there, it is not active, and another row is (the
+ * marker of activity works on this page and this session does not have it). A page with no proof gives `unknown`, never `no`.
+ */
+export function occupiesScreen(facts) {
+  if (facts?.known !== true || facts.currentRows !== 1) return 'unknown';
+  if (facts.currentActive === true) return 'yes';
+  return facts.activeDevices >= 1 ? 'no' : 'unknown';
+}
+
+/** Whether the HTML of `/browse` has a `video` element that the page shows (the billboard trailer). */
+export const billboardVideo = (html) => /<video(?=[\s>/])/i.test(withoutInert(html));
+
+// The step `devices` of the measurement: what the page means for the run. `could-not-run` for a limit or a missing session (the page is saved as `stop-devices.html`); else the facts.
+function devicesVerdict(classification, facts) {
+  const { page } = classification;
+  if (page === 'limit' || page === 'account-in-use') return { outcome: 'could-not-run', reason: 'limit', save: 'stop', detail: 'screen devices: the account is at its limit or in use' };
+  if (page === 'no-session') return { outcome: 'could-not-run', reason: 'no-session', save: 'stop', detail: 'screen devices: the profile has no session' };
+  return { outcome: 'ok', reason: null, save: facts.known ? 'screen' : 'unexpected', detail: null };
+}
+
+// The block `measure` of the result: numbers and words of a closed list. `devices` is the facts of the step `devices` (null when the run ended before it).
+function measureBlock(state, config, plan) {
+  const facts = state.devices;
+  const expected = Array.isArray(plan?.steps) ? plan.steps.filter((step) => step.screen !== 'devices').length : 0;
+  return {
+    devicesPath: typeof config?.devicesPath === 'string' ? config.devicesPath : '',
+    devicesKnown: facts?.known === true,
+    devices: facts?.devices ?? 0,
+    activeDevices: facts?.activeDevices ?? 0,
+    currentRows: facts?.currentRows ?? 0,
+    occupiesScreen: facts === null ? 'unknown' : occupiesScreen(facts),
+    billboardVideo: state.browseHtml !== null && billboardVideo(state.browseHtml),
+    domOk: expected > 0 && state.screens.length === expected && state.browseHtml !== null,
+  };
 }
 
 /**
@@ -238,12 +355,29 @@ async function runSteps({ cdp, plan, state, limits, rawDir }) {
     assertInside(cdp);
 
     const classification = classifyPage({ url: page.url ?? url, html });
+    if (step.screen === 'devices' && state.markers !== null) {
+      // The measurement (ticket 7.9): the devices page is judged by its own rule. It is no screen of `screens.json`, so it is not in `screens` and it is not the `browse` page.
+      const facts = devicesFacts(html, state.markers);
+      const stop = devicesVerdict(classification, facts);
+      const savedAs = stop.save === 'screen' ? step.file : `${stop.save}-${step.file}`;
+      writeFileSync(join(rawDir, savedAs), html);
+      if (stop.outcome !== 'ok') return { result: stop.outcome, reason: stop.reason, detail: `${stop.detail}; the page is saved as ${savedAs}` };
+      state.devices = facts;
+      continue;
+    }
     const verdict = stepVerdict(step, classification, screenMarkers(html));
     const name = verdict.save === 'screen' ? step.file : `${verdict.save}-${step.file}`;
     writeFileSync(join(rawDir, name), html);
     if (verdict.outcome !== 'ok') return { result: verdict.outcome, reason: verdict.reason, detail: `${verdict.detail}; the page is saved as ${name}` };
     state.screens.push({ screen: step.screen, file: step.file, page: classification.page, settled, bytes: Buffer.byteLength(html) });
-    if (step.path === '/browse') browseHtml = html;
+    if (step.path === '/browse') {
+      browseHtml = html;
+      state.browseHtml = html;
+    }
+  }
+  // A devices page with no device row ends the run only after the other steps: the screens are captured and the page is saved for the user to look at.
+  if (state.markers !== null && state.devices !== null && !state.devices.known) {
+    return { result: 'error', reason: 'devices-page-unknown', detail: 'the devices page is unknown (no device row); the page is saved as unexpected-devices.html' };
   }
   return { result: 'captured', reason: null, detail: null };
 }
@@ -252,9 +386,10 @@ async function runSteps({ cdp, plan, state, limits, rawDir }) {
  * The capture of the plan on a copy of the profile. Never throws: an error is a result. The seams are for the tests: `open` (default `openServiceProfile`),
  * `launcher`, `edgePath` and `tempRoot` go to it unchanged; `source` is the profile to copy; `root` the dump root; `now` the clock; `limits` the times of `LIMITS_MS`.
  */
-export async function capture({ plan, source = sourceProfile, root = join(dataRoot, 'drift-probe'), open = openServiceProfile, launcher, edgePath, tempRoot, now = () => new Date(), limits = {} } = {}) {
+export async function capture({ plan, measure = null, source = sourceProfile, root = join(dataRoot, 'drift-probe'), open = openServiceProfile, launcher, edgePath, tempRoot, now = () => new Date(), limits = {} } = {}) {
   const lim = { ...LIMITS_MS, ...limits };
-  const state = { dumpDir: null, screens: [] };
+  // `measure` is the config of the measurement (`--measure`): with it the result has the block `measure`, and the step `devices` of the plan is judged.
+  const state = { dumpDir: null, screens: [], markers: measure === null ? null : measure.devicesMarkers, devices: null, browseHtml: null };
   const finish = (result, reason, detail) => ({
     result,
     reason,
@@ -264,6 +399,7 @@ export async function capture({ plan, source = sourceProfile, root = join(dataRo
     screens: state.screens,
     counts: { planned: Array.isArray(plan?.steps) ? plan.steps.length : 0, captured: state.screens.length },
     dropped: Array.isArray(plan?.dropped) ? plan.dropped : [],
+    ...(measure === null ? {} : { measure: measureBlock(state, measure, plan) }),
   });
 
   if (typeof source !== 'string' || !existsSync(source)) return finish('could-not-run', 'no-profile', 'no profile to copy');
@@ -351,15 +487,30 @@ function blank(result, reason, detail, planned = 0) {
   return { result, reason, detail: safeDetail(detail), browseCaptured: false, dumpDir: null, screens: [], counts: { planned, captured: 0 }, dropped: [] };
 }
 
+// The run of `--measure`: the config (the seam `config`, else the file beside this module), then the plan with the step `devices`. A config that is not valid is `bad-config`, before Edge.
+async function measureRun(plan, given, seams) {
+  let config;
+  try {
+    // A config that was given (also a null) is the one that is checked; only no config at all reads the file.
+    config = given === undefined ? readMeasureConfig() : given;
+  } catch (error) {
+    return blank('error', 'bad-config', `the config cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const problem = checkMeasureConfig(config);
+  if (problem !== null) return blank('error', 'bad-config', problem);
+  return capture({ plan: buildMeasurePlan(plan, config), measure: config, ...seams });
+}
+
 /**
  * Runs the CLI; prints one JSON object. The seams of `deps` are for the tests: `facts` (the facts of the refusals), `plan`, `out`, `env`, and those of `capture`.
  * @returns {Promise<{ code: 0|1|2, result: object }>}
  */
 export async function main(argv, deps = {}) {
-  const { out = console.log, env = process.env, facts, plan: given, ...seams } = deps;
+  const { out = console.log, env = process.env, facts, plan: given, config, ...seams } = deps;
   let result;
   try {
-    const unknown = argv.filter((argument) => argument !== '--manual');
+    const unknown = argv.filter((argument) => argument !== '--manual' && argument !== '--measure');
+    const measuring = argv.includes('--measure');
     if (unknown.length > 0) {
       result = blank('error', 'bad-arguments', `unknown arguments: ${unknown.join(' ')}`);
     } else {
@@ -374,6 +525,7 @@ export async function main(argv, deps = {}) {
       const refusal = entryRefusal(facts ?? readFacts({ argv, env }));
       if (refusal !== null) result = blank('could-not-run', refusal.reason, refusal.detail, planned);
       else if (planProblem !== null) result = blank('error', 'bad-plan', planProblem);
+      else if (measuring) result = await measureRun(plan, config, seams);
       else result = await capture({ plan, ...seams });
     }
   } catch (error) {
