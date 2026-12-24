@@ -8,7 +8,7 @@ invariants: [INV-5, INV-8]
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
-after: [1]
+after: [2]
 refined: true
 hitl: false
 risk: medium
@@ -46,6 +46,8 @@ Strona działa na telewizorze jak aplikacja: można na niej pisać, w tle milczy
 | E02-REQ-07 | przycisk „Klawiatura” | cel `foreground(hwnd)` strony | Orchestrator |
 | E02-REQ-08 | Home nad stroną | wyciszenie i minimalizacja, bez pauzy | Orchestrator z fałszywymi portami |
 | E02-REQ-09 | działający proces z profilem i portem | przejęty, zero poleceń nawigacji | host z fałszywym CDP |
+| E02-REQ-08 | strona w tle | chip „Wyciszony” | Orchestrator, reducer |
+| E02-REQ-09 | przejęta strona: fokus pola przed nawigacją, potem przycisk | klawiatura tylko po przycisku | host z fałszywym CDP |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: pole szukania na prawdziwej stronie w akceptacji epiki.
 

@@ -34,6 +34,8 @@ Nowy typ kafelka `website` otwiera dowolną stronę w Edge. Wpis pochodzi z `own
 - **E02-REQ-06 — Most:** IF strona typu `website` wyśle `trustedKey`, `playback` albo `action`, THEN most shall odrzucić komunikat.
 - **E02-REQ-06 — Typ web:** MediaStation shall zostawić listę metod CDP i reguły typu `web` bez zmian.
 - **E02-REQ-10 — Log:** MediaStation shall zapisywać w logu tylko `appId` strony, bez adresu i tytułu.
+- **E02-REQ-04 — Znak na kafelku:** Kafelek strony bez ikony shall pokazywać nazwę jako znak.
+- **E02-REQ-04 — Gotowość bez skryptu:** BrowserHost shall uznać stronę `website` za uruchomioną bez czekania na komunikat ze strony.
 
 ## Invariants & Boundaries
 
@@ -50,6 +52,8 @@ Nowy typ kafelka `website` otwiera dowolną stronę w Edge. Wpis pochodzi z `own
 | E02-REQ-05 | CDP milczy | Home po 500 ms | Orchestrator ze sztucznym czasem |
 | E02-REQ-06 | fixture wysyła `trustedKey`, `playback`, `action` | komunikaty odrzucone; lista metod `web` taka sama | L3, test obu list |
 | E02-REQ-10 | otwarcie strony z adresem i tytułem | log bez adresu i tytułu | test logu |
+| E02-REQ-04 | strzałki, OK i litera nad stroną; kursor | klawisze surowe do strony, bez Actions; kursor dozwolony | polityka wejścia |
+| E02-REQ-04 | wpis bez ikony | nazwa na kafelku | reducer, L3 |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwa strona i pilot z kursorem w akceptacji epiki.
 

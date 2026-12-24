@@ -106,3 +106,4 @@ Autor dodaje nową aplikację z kanapy, bez edycji pliku.
 - Decision (2026-12-24 (auto), Sofia): DW-386 i DW-390 zamyka ticket 5. DW-390 nie może zrobić błędu z konfiguracji, która dziś działa (INV-5, INV-7). DW-248 sprawdza ticket 6 best-effort i akceptacja epiki na UM760 (Done when 6).
 - Decision (2026-12-24 (auto), Sofia): AD, które bilet buduje tylko w części: bilet dopisuje `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły i poprawia stare AD, jak w epic-ustawienia-w-aplikacji.
 - Decision (2026-12-24 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.
+- Decision (2026-12-24 (auto), Sofia): tickety 1–6 to jedna linia kodu (Orchestrator, hosty, słowniki, stany kafelków), więc `after` ustawia je po kolei. Ticket 7 idzie po 6, a ticket 8 po 3.

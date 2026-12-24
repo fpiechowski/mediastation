@@ -9,7 +9,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
-after: [1, '1.5']
+after: [4, '1.5']
 refined: true
 hitl: false
 risk: medium

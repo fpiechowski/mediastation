@@ -10,7 +10,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
-after: [4, 5]
+after: [5]
 refined: true
 hitl: false
 risk: high
@@ -40,6 +40,11 @@ Użytkownik dodaje program Windows bez znajomości ścieżki: wybiera go z listy
 - **E02-REQ-20 — Pamięć:** WHILE `tiles.<appId>.elevated` jest `true`, strona kafelka `native` shall pokazywać ostrzeżenie, także po restarcie.
 - **E02-REQ-20 — Koniec ostrzeżenia:** WHEN program uruchomi się bez praw, użytkownik zmieni program albo usunie kafelek, MediaStation shall usunąć `elevated`.
 - **E02-REQ-22 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a ekrany i ikony shall być ostre przy skali 1, 1,5 i 3.
+- **E02-REQ-16 — Ikona na kafelku:** Kafelek własnego programu shall pokazywać ikonę programu z `data\images\`, a bez ikony nazwę.
+- **E02-REQ-16 — Powrót:** WHEN użytkownik naciśnie Wstecz na stronie nowego kafelka, Shell shall wrócić do sekcji Kafelki z fokusem na wierszu tego kafelka.
+- **E02-REQ-20 — Kolejne okno:** NativeAppHost shall zmieniać `elevated` w jednym uruchomieniu tylko z `false` na `true`.
+- **E02-REQ-20 — Stare okno:** WHILE działa okno programu sprzed zmiany programu, MediaStation shall nie ustawiać z niego `elevated`.
+- **E02-REQ-20 — Log:** WHEN `elevated` jest `true`, MediaStation shall zapisać `warn programElevated`.
 
 ## Invariants & Boundaries
 
@@ -56,6 +61,9 @@ Użytkownik dodaje program Windows bez znajomości ścieżki: wybiera go z listy
 | E02-REQ-12, -13 | zmiana programu i usunięcie własnego programu | nowy program od następnego startu; kafelek znika | Orchestrator |
 | E02-REQ-20 | token: `true`, odmowa, inny błąd; potem restart | ostrzeżenie, ostrzeżenie, bez zmiany; wartość zostaje | host ze szwem, Orchestrator |
 | E02-REQ-22 | lista i strona kafelka w `pl` i `en` | zrzuty w trzech skalach, ikony 2× | `npm run test:edge` |
+| E02-REQ-15 | wczytywanie i Wstecz; Prawo i Lewo; program z kafelkiem; koniec listy | „Szukam programów…” i wyjście; skok po literach; strona kafelka; zdanie o menu Start | reducer, L3 |
+| E02-REQ-16 | program z ikoną i bez; Wstecz po dodaniu | ikona albo nazwa; fokus na nowym wierszu | reducer, L3 |
+| E02-REQ-20 | drugie okno `false` potem `true` i odwrotnie; stare okno po `setProgram` | `true` zostaje; brak ostrzeżenia; wpis `warn programElevated` | host ze szwem, Orchestrator, test logu |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwa lista, program administratora i, gdy autor używa Plexa, pisanie klawiaturą w jego polu (DW-248) w akceptacji epiki.
 

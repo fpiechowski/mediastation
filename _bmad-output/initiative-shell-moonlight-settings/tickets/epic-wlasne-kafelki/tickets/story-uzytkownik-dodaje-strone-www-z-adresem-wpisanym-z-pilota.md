@@ -37,6 +37,9 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 - **E02-REQ-12 — Zmiana adresu:** WHEN użytkownik zmieni „Adres strony”, MediaStation shall użyć nowego adresu od następnego otwarcia.
 - **E02-REQ-10 — Prywatność:** MediaStation shall nie zapisywać w logu wartości pola adresu.
 - **E02-REQ-22 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a ekrany shall być ostre przy skali 1, 1,5 i 3.
+- **E02-REQ-01 — Rząd adresu:** WHERE pole to adres strony, klawiatura shall mieć rząd `.` `/` `-` `:` `?` `=` `&` z `.pl` i `.com` po polsku oraz `.com` i `.net` po angielsku.
+- **E02-REQ-01 — Zdanie o kursorze:** Shell shall pokazywać pod formularzem zdanie, że strona wymaga kursora, przed dodaniem kafelka.
+- **E02-REQ-01 — Powrót:** WHEN użytkownik naciśnie Wstecz na stronie nowego kafelka, Shell shall wrócić do sekcji Kafelki z fokusem na wierszu tego kafelka.
 
 ## Invariants & Boundaries
 
@@ -54,6 +57,10 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 | E02-REQ-01 | „Dodaj kafelek” | wpis na końcu Video, snapshot bez restartu | Orchestrator |
 | E02-REQ-03 | adres Netflixa | dialog; obie odpowiedzi robią swoje | Core, reducer |
 | E02-REQ-22 | formularz w `pl` i `en` | zrzuty w trzech skalach | `npm run test:edge` |
+| E02-REQ-01 | rząd adresu w `pl` i `en` | wszystkie klawisze rzędu; obraz panelu | test WPF na STA, bez pokazanego okna |
+| E02-REQ-01 | formularz; Wstecz po dodaniu | zdanie o kursorze; fokus na nowym wierszu | L3, reducer |
+| E02-REQ-12 | nowy „Adres strony” przy działającej stronie | nowy adres od następnego otwarcia | Orchestrator |
+| E02-REQ-10 | „Gotowe” z adresem | log bez wartości pola | test logu |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: pisanie adresu pilotem w akceptacji epiki.
 
