@@ -3,7 +3,7 @@ title: 'Sonda okien strony WWW i programu ze Sklepu, którą użytkownik urucham
 type: feature
 ticket: '3'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '8e7cc6cadfacfacb0f1926f800295bd10a440b52'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
@@ -126,6 +126,8 @@ Budowa 2026-12-24 (auto), ran on ALDER (B760 Pro RS/D4). Sesja budowała sama, b
 - Windows PowerShell 5.1 zapisuje pusty wynik potoku jako `{}` w JSON, więc `bounds.page` wybiera pętla.
 - Reguła AST znalazła własne próbki self-testu, więc próbki są składane z dwóch części.
 - Sonda zatrzymuje pid programu ze Sklepu tylko wtedy, gdy proces wystartował po aktywacji. Okno ukryte przez DWM (`cloaked`) liczy się jako program dopiero po 15 s bez innego okna.
+- Bramka 1 znalazła błąd w kodzie sondy: reguła `lock-callers` w `check-checks-module.ps1` chce, żeby wynik `Wait-ForegroundLock` zatrzymał bieg. Poprawka `c112013c` przypisuje powód i sprawdza go, jak `probe-moonlight.ps1`. Przyczyna jest w kodzie, więc wpis DW nie powstał.
+- Merge `master` do gałęzi: `cc8c02a4` (`master` `810a240c`, czyli `1d771fd8` i jeden commit z lustrem statusów). Jeden konflikt, w `.memlog.md`: oba wpisy zostają. `web/package-lock.json` się nie zmienił, więc `npm ci` nie był potrzebny.
 - Uchybienie w kolejności: pierwszy bieg `node --test tools/probe-tiles.test.mjs` (7 z 7, ok. 1 s) ruszył przed sprawdzeniem mutexu bramki. Późniejsze sprawdzenie pokazało, że mutex trzyma inna sesja, więc ten bieg mógł iść obok bramki (DW-494). Każdy następny bieg testów sprawdzał mutex przed startem.
 
 ## Plan Change Log
@@ -228,12 +230,26 @@ Raport (`%LOCALAPPDATA%\MediaStation\logs\tiles-probe-<data>\tiles-probe-report.
 - `uv run _bmad/method/scripts/tickets.py --project-root . status` -- expected: plik instrukcji w folderze epiki nie daje nowego wpisu w `problems`
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.3` -- expected: `GATE PASS`, w `selftests.log` linie `PASS probe-tiles [5.1]` i `[7]`; raz, w tle, limit 60 min. Bramka zawiera `dotnet test` z filtrem `Category!=Desktop` i `check-checks-module.ps1 -NoDesktop`, więc nie uruchamiaj ich osobno.
 
-**Wyniki po poprawkach z przeglądu (dev, 2026-12-24, ALDER), przed bramką:**
-- `pwsh -NoProfile -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`, 44 s na obciążonej maszynie, commit 53d7755c (drzewo przed commitem było takie samo)
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`, 13 s, commit 53d7755c (tak samo)
-- `node --test tools/probe-tiles.test.mjs` -- kod 0, 10 z 10, bez pominięć, commit 53d7755c (tak samo)
-- `uv run _bmad/method/scripts/tickets.py --project-root . status` -- kod 0, brak klucza `problems`, commit 53d7755c
-- Te biegi testów sondy ruszyły, gdy mutex bramki trzymała inna sesja: Ticket Lead o 09:06 wstrzymał bramki i pełne testy, a wąski self-test własnej sondy dopuścił.
+**Wyniki (dev, 2026-12-24, ran on ALDER):**
+
+Po poprawkach z przeglądu, przed merge (Ticket Lead wstrzymał wtedy bramki i pełne testy, a wąski self-test własnej sondy dopuścił; mutex bramki trzymała inna sesja):
+- `pwsh -NoProfile -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`, 44 s na obciążonej maszynie, drzewo commitu `53d7755c`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, 55 przypadków, 13 s, to samo drzewo
+- `node --test tools/probe-tiles.test.mjs` -- kod 0, 10 z 10, to samo drzewo
+
+Po merge, na `cc8c02a4`:
+- `node --test tools/probe-tiles.test.mjs tools/cdp.test.mjs` -- kod 0, 105 z 105, bez pominięć
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, 55 przypadków, 7 s
+- `pwsh -NoProfile -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, 55 przypadków, 8 s
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` -- kod 0, ostatnia linia `probe-tiles`
+- `uv run _bmad/method/scripts/tickets.py --project-root . status` -- kod 0, brak klucza `problems`
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.3` -- kod 1, ostatnia linia `GATE FAIL`, 2081 s. Czerwone: `check-checks-module [5.1]` i `[7]`, przypadek `lock-callers`. Wyjście: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\1.3-dev-gate-1.log`.
+
+Po poprawce, drzewo commitu `c112013c`:
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 129 s
+- self-test sondy w 5.1 (9 s) i w pwsh 7 (10 s) -- kod 0, po 55 przypadków
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.3` na `c112013c` -- kod 0, ostatnia linia `GATE PASS`, 2035 s. `failed=0` we wszystkich liniach `RUNNER`; `DOTNET passed=6537 failed=0 desktopExcluded=110`. W `selftests.log` (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\1.3-gate\selftests.log`): `PASS probe-tiles [5.1] 6.8 s` i `PASS probe-tiles [7] 6.7 s`. Wyjście: `...\mediastation-briefs\1.3-dev-gate-2.log`.
+- INV-8: `git diff --name-only 810a240c c112013c` nie ma plików z listy **Never**; `tools/cdp.mjs` ma tylko zmianę komentarza.
 
 **Live (not-applicable: live checks off):**
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -Manual` na UM760: 8 linii `STEP ... PASS`, kod 0, raport bez danych osobowych, po biegu nie ma okna sondy ani folderu `%TEMP%\probe-tiles-*`. Uruchamia tylko użytkownik.
@@ -243,12 +259,50 @@ Raport (`%LOCALAPPDATA%\MediaStation\logs\tiles-probe-<data>\tiles-probe-report.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Plan jest gotowy, ran on ALDER (B760 Pro RS/D4). Bieg zatrzymał się po planowaniu, zgodnie z poleceniem.
+Ticket 1.3 jest zbudowany i przechodzi bramkę, ran on ALDER (B760 Pro RS/D4).
 
-- Pytanie o AD-19 jest rozstrzygnięte: pasuje tryb `account-manual` (Design Notes, punkt 1).
-- Ryzyko podniesione z `low` na `medium` (Design Notes, punkt 2).
-- Testy: żaden pełny bieg w tym etapie. Etap planu nie zmienia kodu.
-- Ryzyko, które zostaje: żaden bieg agenta nie sprawdzi kolejności komend CDP na prawdziwym Edge z oknem. Dlatego błąd jednej komendy nie zatrzymuje sondy, tylko trafia do raportu.
-- `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+**Zmiana.** Sonda `tools/probe-tiles.ps1` zbiera na UM760 fakty o oknach strony WWW i programu ze Sklepu i zapisuje jeden raport JSON bez danych osobowych. Uruchamia ją tylko użytkownik.
+
+**Pliki:**
+- `tools/probe-tiles.ps1` -- sonda: warunki, 8 kroków, sprzątanie, raport, self-test (55 przypadków).
+- `tools/probe-tiles.mjs` -- pomocnik Node: jedna akcja CDP na uruchomienie.
+- `tools/probe-tiles.test.mjs` -- 10 testów pomocnika na fałszywym serwerze CDP.
+- `tools/fixtures/probe-tiles.html`, `tools/fixtures/probe-tiles.fixture.json` -- strona testowa i zmyślone dane self-testu.
+- `tools/run-all-check-selftests.ps1` -- `probe-tiles` na liście self-testów.
+- `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- test tego wpisu.
+- `tools/cdp.mjs` -- tylko komentarz o nowym użytkowniku trybu `account-manual`.
+- `.../epic-ustawienia-w-aplikacji/sonda-kafelkow-um760.md` -- instrukcja po polsku.
+- `architecture-mediastation.md` i `.memlog.md` -- AD-19, AD-20, AD-31 i drzewo źródeł.
+
+**Przegląd (4 soczewki, 31 znalezisk: 10 medium, 17 low, 4 false, 0 high).**
+
+Poprawki: 6 wpisów medium i 9 wpisów low.
+- medium: PASS bez pomiaru; fałszywe `coversMonitor`; brak śladu okna, którego nie da się rozpoznać; `back` tracił stronę testową; obca strona brana za nową kartę; brak testu na `--manual`.
+- low: powód braku odpowiedzi; czas `openMs`; pola pomocnika a fixture; instrukcja przerwania; przecinki; cztery luki w testach.
+
+Odroczone: nic.
+
+Odrzucone:
+- Blind 3, Kalkulator w tle zostaje -- mało prawdopodobne; sonda i instrukcja każą zamknąć go ręcznie.
+- Blind 5, wyjątek pomija dalsze pomiary -- tak mówi wiersz 6 macierzy.
+- Blind 6, DIP a piksele -- fakty AD-31 nie porównują tych liczb.
+- Blind 10, nazwa użytkownika równa słowu raportu -- mało prawdopodobne; wyjątki osłabiają ochronę.
+- Edge 5, dwie strony bez odpowiedzi -- statyczne strony z dysku.
+- Edge 6, okno powitalne bez AUMID -- okno UWP ma ramkę z AUMID.
+- Edge 7, zły `-OutDir` -- głośny błąd przed startem czegokolwiek.
+- Intencja 1, testy na atrapach -- punkty żywe należą do użytkownika.
+- Intencja 4, zatrzymanie programu ze Sklepu -- intent-contract tego chce.
+- Intencja 5, nowa karta i wpisy w architekturze -- plan ich wymaga.
+- Intencja 6, `window.open` wstrzyknięte -- biegnie w stronie z gestem użytkownika.
+
+**Zalecenie dalszego przeglądu: `true`.** Poprawki zmieniły reguły, które decydują o PASS (`noPage`, znacznik nowej strony, `back` tylko na `second`). Te reguły biegły tylko na atrapach. Nikt nie sprawdził ich na Edge z oknem, więc zły znacznik albo wolna nawigacja może dać FAIL przy działającej sondzie.
+
+**Weryfikacja:** sekcja `## Verification`. Bramka na `c112013c`: `GATE PASS`, 2035 s. Punkty żywe: not-applicable, live checks off.
+
+**Ryzyko, które zostaje:**
+- Kolejność komend CDP, Kalkulator i odczyty Win32 na prawdziwym pulpicie sprawdzi dopiero bieg użytkownika na UM760.
+- Pierwszy bieg testu Node mógł iść obok bramki innej sesji (DW-494); opis w Implementation Notes.
+
+`bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
