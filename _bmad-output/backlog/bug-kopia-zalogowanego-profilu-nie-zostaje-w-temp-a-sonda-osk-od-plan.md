@@ -3,7 +3,7 @@ title: 'Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez
 type: bugfix
 ticket: '56'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '2f64e16168ea04921439aa18ede569495389a898'
 route: full
 route_source: pinned
@@ -150,6 +150,22 @@ Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
 | `node --test --test-reporter=tap tools/l3-mutation.test.mjs` | 0 | `9df2bd2a` | 6 pass; `backlog-56-dev-l3-mutation.log` |
 | `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` | 0 | `9df2bd2a` | 29 pass, brak czerwonych; `backlog-56-dev-test-2.log` |
 
+Po poprawkach z przeglądu (commit `aa3293ca14e9bb0faa770c9ac96b21c7eb98c83e`) wszystkie polecenia biegły jeszcze raz:
+
+| Polecenie | Kod | Commit | Wynik, log |
+|---|---|---|---|
+| `node --check tools/osk-overlay-probe/run.mjs` | 0 | `aa3293ca` | — |
+| `node --test --test-reporter=tap tools/cdp.test.mjs` | 0 | `aa3293ca` | 92 pass, 0 skipped, 0 todo; `backlog-56-dev-green-2.log` |
+| `node --test --test-reporter=tap tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` | 0 | `aa3293ca` | 138 pass; `backlog-56-dev-node-probes-2.log` |
+| `npm run contracts` (`web/`) | 0 | `aa3293ca` | `backlog-56-dev-contracts-2.log` |
+| `npm run build:shell` (`web/`) | 0 | `aa3293ca` | `backlog-56-dev-build-shell-2.log` |
+| `npm run test:edge` (`web/`) | 0 | `aa3293ca` | 9 plików, 112 pass, brak czerwonych; `backlog-56-dev-test-3.log` |
+| `node --test --test-reporter=tap tools/l3-mutation.test.mjs` | 0 | `aa3293ca` | 6 pass; `backlog-56-dev-l3-mutation-2.log` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` | 0 | `aa3293ca` | 29 pass, brak czerwonych; `backlog-56-dev-test-4.log` |
+| `git diff --stat 2f64e161 HEAD` | 0 | `aa3293ca` | tylko pliki z listy zadań i ten plan |
+
+Mutex bramki był zajęty drugi raz od ok. 04:00 do 04:26; w tym czasie żaden test nie biegł.
+
 Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, live checks off.
 
 ## Plan Change Log
@@ -238,7 +254,32 @@ Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Przed biegiem 
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: plan (`bmad-build-auto`, `full`, zatrzymanie po planie), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `d4ef81ddc0f3a59efa87eeb3ec86dbf691a16957`.
-- Zmiany kodu: brak. Testy repo: nie uruchomione. Pomiary na katalogach zastępczych są w Code Map.
+Etap dev (`bmad-build-auto`, route `full`, przegląd `thorough`), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `2f64e16168ea04921439aa18ede569495389a898`.
+
+**Zmiana:** `openServiceProfile` usuwa stare kopie profilu po zabitych biegach, zanim zrobi nową i zanim wystartuje Edge. Sonda OSK odmawia `not-under-runner` przed kopią profilu. Node ma jedną funkcję środowiska Edge i jeden wybór celu strony w tych trzech miejscach.
+
+**Pliki:**
+- `tools/cdp.mjs`: `envWithoutCompatLayer`, sprzątanie starych kopii, pid w nazwie kopii, pole `staleCopies`.
+- `tools/cdp.d.mts`: typy obu nowości.
+- `tools/cdp.test.mjs`: 15 nowych testów (BUG-01 do BUG-06).
+- `tools/osk-overlay-probe/run.mjs`: odmowa AD-21, wspólne `lockHolder`, `refuse`, `selectPageTarget`, `envWithoutCompatLayer`.
+- `web/page/edge/harness.ts`: wspólna funkcja środowiska.
+- `deferred-work.md`: DW-545, DW-516, DW-475 `done`; linia `Update` w DW-468; nowe `DW-NEW-backlog-56-1` (medium) i `DW-NEW-backlog-56-2` (low).
+
+**Kryteria:** BUG-01 do BUG-07 spełnione na katalogach zastępczych i atrapach.
+
+**Przegląd:** 23 znaleziska z 4 soczewek; wiersze i powody odrzuceń są w `## Review Triage Log`.
+- Poprawki (4 wpisy): 1 `medium` (domyślny folder tymczasowy bez testu: jedno wiązanie `tempRoot`), 3 `low` (komentarz w `cdp.mjs`, limit czasu procesu pomocniczego w teście, kopia sondy OSK w `DW-NEW-backlog-56-1`).
+- Odłożone: `DW-NEW-backlog-56-1`, `DW-NEW-backlog-56-2`, nieaktualny tekst AD-19.
+- Odrzucone: kopia z trzymanym `lockfile` bez komunikatu; `mtime` po nieudanym usunięciu; ponownie użyty pid; sprzątanie po sprawdzeniu `edgePath` i `source`; duplikaty w sondzie OSK; BUG-06 sprawdzany tekstem źródła; liczba poza wynikiem sondy; kształt odmowy; przypadki „w razie wątpliwości zostaje”; bramka; plik planu.
+
+**Ponowny niezależny przegląd:** nie (`followup_review_recommended: false`): jedna poprawka `medium`, żadnej `high`.
+
+**Weryfikacja:** zapis w `## Implementation Notes`. Na `aa3293ca` wszystkie polecenia planu zielone. Nowe testy były czerwone na starym kodzie (15 z 15). Gate not run: lead queues it. Żywe punkty: `not-applicable`, live checks off.
+
+**Ryzyka:**
+- Gdy system da pid martwego właściciela innemu procesowi, kopia zostaje do końca tego procesu.
+- Sprzątanie biegnie tylko przy `openServiceProfile`, który dziś woła tylko sonda nocna.
+- Sonda OSK na prawdziwym Edge nie biegła po zmianie.
