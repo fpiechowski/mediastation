@@ -6238,7 +6238,7 @@ owner: epic-ustawienia-w-aplikacji
 status: done 2026-12-24
 resolution: ticket 1.1: `AtomicFile` zapisuje `.tmp` przez `FileStream` z `Flush(flushToDisk: true)` i dopiero potem go przenosi; test `The_atomic_write_flushes_to_disk_before_the_move`.
 
-### DW-NEW-1.1-1: Po nieudanym zapisie migracji późniejsza zmiana ustawienia gubi imię i język z migracji.
+### DW-590: Po nieudanym zapisie migracji późniejsza zmiana ustawienia gubi imię i język z migracji.
 origin: review ticketu 1.1 (blind-hunter), 2026-12-24 (auto), ran on ALDER
 location: src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
 severity: medium (unverified)
@@ -6246,7 +6246,7 @@ reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się 
 owner: ticket 1.5
 status: open
 
-### DW-NEW-1.1-2: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+### DW-591: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
 origin: niezależny przegląd ticketu 1.1 (adversarial, edge-case-hunter), 2026-12-24 (auto), ran on ALDER
 location: src/MediaStation.App/Config/PreferencesStore.cs (`Replace`), src/MediaStation.Core/Config/StartupPreferences.cs (`Resolve`)
 severity: medium (unverified)
@@ -6254,7 +6254,7 @@ reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć 
 owner: ticket 1.5
 status: open
 
-### DW-NEW-1.1-3: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+### DW-592: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
 origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
 location: src/MediaStation.Core/Supervise/SupervisorRun.cs (`WaitForChildAsync`)
 severity: low

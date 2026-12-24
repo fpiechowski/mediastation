@@ -19,7 +19,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-1.1-1: po nieudanym zapisie migracji pierwsza późniejsza zmiana ustawienia utworzyłaby `preferences.json` bez imienia i języka z migracji.
+      DW-590: po nieudanym zapisie migracji pierwsza późniejsza zmiana ustawienia utworzyłaby `preferences.json` bez imienia i języka z migracji.
     evidence: |-
       `Orchestrator.OnReadinessReported` wysyła wartości startu raz; `SettingsReducer.Apply` dopisze innej zmianie tylko `schemaVersion` i pola tej zmiany.
       Dziś nie ma innej zmiany niż `InitializePreferences`. Rozstrzygnie to sposób, w jaki ticket 1.5 doda pierwszą zmianę.
@@ -27,7 +27,7 @@ deferred:
       src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
     severity: medium (unverified)
   - summary: >-
-      DW-NEW-1.1-2: utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+      DW-591: utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
     evidence: |-
       `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany; `Recover` obsługuje tylko wyjątek w procesie.
       Od ticketu 1.5 taki start straciłby wybory użytkownika.
@@ -35,7 +35,7 @@ deferred:
       src/MediaStation.App/Config/PreferencesStore.cs
     severity: medium (unverified)
   - summary: >-
-      DW-NEW-1.1-3: dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+      DW-592: dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
     evidence: |-
       Wyścig sprzed ticketu 1.1; rollback może wtedy zastać zmieniony `config\`.
     location: >-
@@ -179,7 +179,7 @@ Commity: `5d8c9d6d` (wzorzec „przed”), `e7ba9666` (kod, testy, dokumenty), `
   - `[low]` `[reject]` BH: połówka pary surrogate w wartości może zablokować każdy zapis — plik z `\ud800` powstaje tylko ręcznie; ten bilet nie zapisuje istniejącego pliku; poprawka dodaje obsługę w reducerze
   - `[low]` `[patch]` BH: stempel configu nie widzi skasowania pliku technicznego i pomija błąd dostępu — skasowanie: dziś brak pliku jest nadal błędem, więc nie naprawia wersji (pytanie dla ticketu 1.4 w handoffie); błąd dostępu: komentarz obiecuje wyjątek, a `File.Exists` daje `false`; grupa G2; poprawka: komentarz `ConfigFolderStamp` opisuje plik, którego `File.Exists` nie widzi
   - `[low]` `[patch]` BH: nieaktualne komentarze (`IConfigStamp`, `CliArgs`, `ConfigCheckReport`, `TeardownSequence`) — cztery komentarze opisują regułę sprzed zmiany; grupa G3; poprawka: pięć komentarzy opisuje nową regułę
-  - `[maybe-false]` `[defer]` BH: po nieudanym zapisie migracji późniejsza zmiana ustawienia tworzy plik bez „Eliza” i `pl` — w tym bilecie nie ma innej zmiany niż `InitializePreferences`, więc nie da się tego dziś wywołać; rozstrzygnie to, jak ticket 1.5 doda pierwszą zmianę; severity medium (unverified), DW-NEW-1.1-1
+  - `[maybe-false]` `[defer]` BH: po nieudanym zapisie migracji późniejsza zmiana ustawienia tworzy plik bez „Eliza” i `pl` — w tym bilecie nie ma innej zmiany niż `InitializePreferences`, więc nie da się tego dziś wywołać; rozstrzygnie to, jak ticket 1.5 doda pierwszą zmianę; severity medium (unverified), DW-590
   - `[low]` `[reject]` BH: brak `preferences.json` pomija `.bak` i `last-good\` — tabela startu z intencji każe tak czytać brak pliku; odzyskiwanie z kopii to `configRecovery` w epic-pilot-wersja-i-naprawa
   - `[false]` `[reject]` BH: test rollbacku nie może nie przejść — nie przejdzie, gdy store zapisze przed `OpenWrites()` albo gdy `ConfigLoader` zmieni `config\`; taki kształt testu każe plan; bramkę w `CompositionRoot` sprawdza grupa G4
   - `[medium]` `[patch]` BH: bramka gotowości i flush mają tylko testy na tekście źródła — odwrócony warunek przechodzi przez test kolejności; flush na dysk nie ma obserwacji w zachowaniu; grupa G4; poprawka: test dopasowuje cały blok `if (readiness.Signal())` i ciało `afterReadiness`
@@ -275,7 +275,7 @@ Sesja „Dev 1.1 #2”, ran on ALDER (płyta `B760 Pro RS/D4`). Gałąź przed m
 
 - Merge commit: `4ce71a1c`.
 - Pliki z konfliktem (lista w `%TEMP%\mediastation-briefs\1.1-dev-2-conflicts.txt`): tylko `_bmad-output/initiative-mediastation-mvp/deferred-work.md`.
-- Rozwiązanie: jeden konflikt we wpisie `DW-494`. Zostały obie strony: najpierw wpis `Update` z `master` (backlog-60), potem dwa wpisy `Update` z gałęzi (Dev 1.1). Wpisy `master` są bez zmian. Wpisy gałęzi mają dalej numery `DW-NEW-1.1-1`, `DW-NEW-1.1-2` i `DW-NEW-1.1-3`.
+- Rozwiązanie: jeden konflikt we wpisie `DW-494`. Zostały obie strony: najpierw wpis `Update` z `master` (backlog-60), potem dwa wpisy `Update` z gałęzi (Dev 1.1). Wpisy `master` są bez zmian. Wpisy gałęzi mają dalej numery `DW-590`, `DW-591` i `DW-592`.
 - Przegląd: nie było go. Lista plików z konfliktem nie ma pliku poza `_bmad-output/`.
 - Bramki, jej self-testu i testów ta sesja nie uruchamiała: bramkę merge robi Epic Lead po handoffie.
 
@@ -310,7 +310,7 @@ Pliki:
 
 Przegląd (34 uwagi: high 0, medium 13, low 17, false 3, maybe-false 1; wiersze w Review Triage Log):
 - Poprawki: 15 grup, medium 8, low 7.
-- Odłożone: 1 (`DW-NEW-1.1-1`, medium (unverified), owner ticket 1.5).
+- Odłożone: 1 (`DW-590`, medium (unverified), owner ticket 1.5).
 - Odrzucone, z powodem:
   - stary `.bak` po błędzie zapisu (low): potrzebne ręczne skasowanie i błąd dysku naraz;
   - połówka pary surrogate w wartości i w nazwie pola (2 × low): tylko plik pisany ręcznie;
@@ -338,7 +338,7 @@ Verification:
 Ryzyka:
 - Aktualizacja domu autora na UM760 zostaje dla akceptacji epiki.
 - Ticket 1.4: skasowanie pliku technicznego nie zmienia stempla configu. Gdy brak pliku przestanie być błędem, taka naprawa nie wyczyści listy odrzuconych.
-- `DW-NEW-1.1-1` czeka na ticket 1.5.
+- `DW-590` czeka na ticket 1.5.
 
 ## Independent review
 
@@ -357,8 +357,8 @@ Ryzyka:
 | VG-4: linia `warning:` bez testu przy kodzie 6 | patch | Test `A_bad_choice_beside_an_error_is_a_warning_line_after_the_error` |
 | ADV-12: test flush nie sprawdza kolejności z nazwy | patch | Test dopasowuje zapis, flush, zwrot i przeniesienie |
 | ADV-3: wiersz „pusty” tabeli startu nie działa jeszcze w App, a test buduje zmianę ręcznie | patch | Znacznik w AD-24 mówi o tickecie 1.4. Test bierze zmianę z tabeli startu |
-| ECH-4, ADV-5: utrata zasilania w środku `File.Replace` | defer | `DW-NEW-1.1-2`, owner ticket 1.5. Naprawa zmienia regułę AD-24 |
-| ADV-10: gotowość między `IsSet` i `Kill()` supervisora | defer | `DW-NEW-1.1-3`, owner backlog. Wyścig sprzed ticketu; naprawa zmienia AD-17 |
+| ECH-4, ADV-5: utrata zasilania w środku `File.Replace` | defer | `DW-591`, owner ticket 1.5. Naprawa zmienia regułę AD-24 |
+| ADV-10: gotowość między `IsSet` i `Kill()` supervisora | defer | `DW-592`, owner backlog. Wyścig sprzed ticketu; naprawa zmienia AD-17 |
 | ECH-2: połówka pary surrogate w wartości blokuje zapis | reject | Taki plik powstaje tylko ręcznie. Zapis kończy się zgłoszonym błędem, a plik zostaje bez zmian |
 | ADV-1: naprawa `preferences.json` nie czyści listy odrzuconych | reject | Tak każą E01-REQ-04 i AD-24 |
 | ADV-2: nowy dom z plikami technicznymi dostaje „Eliza” | reject | Tak każą E01-REQ-02 i tabela startu. Pytanie o wydanie bez ticketu 1.4 jest w `Open` handoffu |
