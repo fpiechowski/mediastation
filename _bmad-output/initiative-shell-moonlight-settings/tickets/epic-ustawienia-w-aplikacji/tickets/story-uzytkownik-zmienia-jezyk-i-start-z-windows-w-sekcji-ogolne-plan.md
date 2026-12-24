@@ -125,37 +125,37 @@ deferred: []
 **Execution:**
 
 *A. Dowód sprzed zmiany*
-- [ ] `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs`, `tests/MediaStation.App.Tests/ScheduledTaskActionTests.cs` (nowy) -- dodaj wewnętrzne wejście ze sztuczną usługą, bez zmiany reguły `Repoint`; test przepięcia przy wyłączonym i włączonym wyzwalaczu, z trybem zapisu i kontem -- wiersz „Przepięcie”.
+- [x] `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs`, `tests/MediaStation.App.Tests/ScheduledTaskActionTests.cs` (nowy) -- dodaj wewnętrzne wejście ze sztuczną usługą, bez zmiany reguły `Repoint`; test przepięcia przy wyłączonym i włączonym wyzwalaczu, z trybem zapisu i kontem -- wiersz „Przepięcie”.
 
 *B. Kontrakty i słowniki*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes.
-- [ ] `src/MediaStation.Core/MediaStation.Core.csproj`, `src/MediaStation.Core/Strings/UiStrings.cs` (nowy) -- oba słowniki jako zasób osadzony; odczyt po języku i kluczu; stałe tylko dla kluczy, których używa C# -- AD-26 „Teksty”.
-- [ ] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `Messages.cs`, `OskCommands.cs`, `AutostartMessages.cs` (nowy), `MessageTypes.cs` -- kształty z Design Notes -- AD-25, AD-26.
-- [ ] `tests/MediaStation.Core.Tests/UiStringsTests.cs` (nowy), `CoreMessageContractTests.cs` -- każda stała ma tekst w obu językach; koperty; każdy rekord w rejestrze -- L0.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes.
+- [x] `src/MediaStation.Core/MediaStation.Core.csproj`, `src/MediaStation.Core/Strings/UiStrings.cs` (nowy) -- oba słowniki jako zasób osadzony; odczyt po języku i kluczu; stałe tylko dla kluczy, których używa C# -- AD-26 „Teksty”.
+- [x] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `Messages.cs`, `OskCommands.cs`, `AutostartMessages.cs` (nowy), `MessageTypes.cs` -- kształty z Design Notes -- AD-25, AD-26.
+- [x] `tests/MediaStation.Core.Tests/UiStringsTests.cs` (nowy), `CoreMessageContractTests.cs` -- każda stała ma tekst w obu językach; koperty; każdy rekord w rejestrze -- L0.
 
 *C. Core*
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- zmiana języka rusza tylko pole `language` -- AD-24.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Autostart.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Stop.cs`, `Orchestrator.Failures.cs` -- język, start z Windows i format zegara według Design Notes -- E01-REQ-11, E01-REQ-13, E01-REQ-18.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorGeneralSettingsTests.cs` (nowy), `SettingsOnDiskTests.cs` -- każdy wiersz matrycy, który dotyczy Orchestratora i zapisu; nieznane pola zostają w pliku -- L0.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- zmiana języka rusza tylko pole `language` -- AD-24.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Autostart.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Stop.cs`, `Orchestrator.Failures.cs` -- język, start z Windows i format zegara według Design Notes -- E01-REQ-11, E01-REQ-13, E01-REQ-18.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorGeneralSettingsTests.cs` (nowy), `SettingsOnDiskTests.cs` -- każdy wiersz matrycy, który dotyczy Orchestratora i zapisu; nieznane pola zostają w pliku -- L0.
 
 *D. App*
-- [ ] `src/MediaStation.App/Platform/System/ScheduledTaskTrigger.cs` (nowy) -- odczyt i zmiana wyzwalaczy typu 9 przez tę samą usługę COM co `ScheduledTaskAction`; wspólne otwarcie usługi w jednym miejscu -- AD-32.
-- [ ] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Platform/System/AutostartPort.cs` (nowy) -- `IAutostartPort`: jedna kolejka i jeden wątek; odczyt przed i po zmianie; wyjątek nie wychodzi z portu -- AD-4.
-- [ ] `src/MediaStation.App/Platform/System/WindowsClockFormat.cs`, `SystemEventsRegionSource.cs` (nowe) -- czysta reguła ze wzoru czasu; źródło z `UserPreferenceChanged` kategorii `Locale`, które przed odczytem czyści pamięć kultury -- E01-REQ-13.
-- [ ] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/CompositionRoot.cs` -- droga trzech nowych komend, format na starcie, źródło i port w `TeardownSequence`.
-- [ ] `src/MediaStation.App/Platform/Window/WindowOskPort.cs`, `WindowlessOskPort.cs`, `src/MediaStation.App/Shell/OskWindow.xaml`, `OskWindow.xaml.cs`, `tests/MediaStation.Core.Tests/LogOskPort.cs` -- `SetLanguage` w FIFO okna; napisy i wskazówka z `UiStrings`, zmieniane w miejscu -- AD-9.
-- [ ] `tests/MediaStation.App.Tests/ScheduledTaskTriggerTests.cs`, `AutostartPortTests.cs`, `WindowsClockFormatTests.cs`, `SystemEventsRegionSourceTests.cs` (nowe), `MediaStation.App.Tests.csproj` -- wiersze matrycy o zadaniu i zegarze, na sztucznej usłudze; linki do nowych plików App -- L1.
-- [ ] `tests/MediaStation.Core.Tests/WindowOskPortTests.cs`, `CommandRouterTests.cs`, `OskWindowSourceTests.cs`, `PolishLiteralGuardTests.cs`, `tests/MediaStation.App.Tests/OskPanelImageTests.cs` -- kolejność w FIFO; brak wyjątków dla tekstów klawiatury; obraz panelu po angielsku.
+- [x] `src/MediaStation.App/Platform/System/ScheduledTaskTrigger.cs` (nowy) -- odczyt i zmiana wyzwalaczy typu 9 przez tę samą usługę COM co `ScheduledTaskAction`; wspólne otwarcie usługi w jednym miejscu -- AD-32.
+- [x] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Platform/System/AutostartPort.cs` (nowy) -- `IAutostartPort`: jedna kolejka i jeden wątek; odczyt przed i po zmianie; wyjątek nie wychodzi z portu -- AD-4.
+- [x] `src/MediaStation.App/Platform/System/WindowsClockFormat.cs`, `SystemEventsRegionSource.cs` (nowe) -- czysta reguła ze wzoru czasu; źródło z `UserPreferenceChanged` kategorii `Locale`, które przed odczytem czyści pamięć kultury -- E01-REQ-13.
+- [x] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/CompositionRoot.cs` -- droga trzech nowych komend, format na starcie, źródło i port w `TeardownSequence`.
+- [x] `src/MediaStation.App/Platform/Window/WindowOskPort.cs`, `WindowlessOskPort.cs`, `src/MediaStation.App/Shell/OskWindow.xaml`, `OskWindow.xaml.cs`, `tests/MediaStation.Core.Tests/LogOskPort.cs` -- `SetLanguage` w FIFO okna; napisy i wskazówka z `UiStrings`, zmieniane w miejscu -- AD-9.
+- [x] `tests/MediaStation.App.Tests/ScheduledTaskTriggerTests.cs`, `AutostartPortTests.cs`, `WindowsClockFormatTests.cs`, `SystemEventsRegionSourceTests.cs` (nowe), `MediaStation.App.Tests.csproj` -- wiersze matrycy o zadaniu i zegarze, na sztucznej usłudze; linki do nowych plików App -- L1.
+- [x] `tests/MediaStation.Core.Tests/WindowOskPortTests.cs`, `CommandRouterTests.cs`, `OskWindowSourceTests.cs`, `PolishLiteralGuardTests.cs`, `tests/MediaStation.App.Tests/OskPanelImageTests.cs` -- kolejność w FIFO; brak wyjątków dla tekstów klawiatury; obraz panelu po angielsku.
 
 *E. Shell*
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts` -- trzy wiersze sekcji Ogólne; dialog o dwóch rodzajach; wartości, które czekają; cele kliku -- E01-REQ-11, E01-REQ-18.
-- [ ] `web/shell/src/Dialog.tsx`, `SettingRow.tsx`, `SettingsScreen.tsx`, `tokens.css` -- wspólna rama dialogu i lista opcji z `check`; wiersz nieaktywny według `setting-row-disabled`; nowe wiersze; indeks wiersza imienia -- DESIGN, INV-2.
-- [ ] `web/shell/src/headerInfo.ts`, `Header.tsx`, `Placeholder.tsx`, `App.tsx`, `bridge.ts` -- zegar z formatem; strażnicy nowych pól -- E01-REQ-13.
-- [ ] `web/shell/src/settingsNav.test.ts`, `focus.test.ts`, `SettingsScreen.test.tsx`, `headerInfo.test.ts`, `Header.test.tsx`, `bridge.test.ts` -- wiersze matrycy, które dotyczą Shella, w obu językach.
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- nowy kształt `settings`; strony `general`, `language` i `autostart-missing` w teście zrzutów; przypadki z kryteriów niżej -- L3.
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts` -- trzy wiersze sekcji Ogólne; dialog o dwóch rodzajach; wartości, które czekają; cele kliku -- E01-REQ-11, E01-REQ-18.
+- [x] `web/shell/src/Dialog.tsx`, `SettingRow.tsx`, `SettingsScreen.tsx`, `tokens.css` -- wspólna rama dialogu i lista opcji z `check`; wiersz nieaktywny według `setting-row-disabled`; nowe wiersze; indeks wiersza imienia -- DESIGN, INV-2.
+- [x] `web/shell/src/headerInfo.ts`, `Header.tsx`, `Placeholder.tsx`, `App.tsx`, `bridge.ts` -- zegar z formatem; strażnicy nowych pól -- E01-REQ-13.
+- [x] `web/shell/src/settingsNav.test.ts`, `focus.test.ts`, `SettingsScreen.test.tsx`, `headerInfo.test.ts`, `Header.test.tsx`, `bridge.test.ts` -- wiersze matrycy, które dotyczą Shella, w obu językach.
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- nowy kształt `settings`; strony `general`, `language` i `autostart-missing` w teście zrzutów; przypadki z kryteriów niżej -- L3.
 
 *F. Dokumenty*
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- znaczniki i poprawki z Design Notes; wpis `event` -- „Zmiana AD w budowie”.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- znaczniki i poprawki z Design Notes; wpis `event` -- „Zmiana AD w budowie”.
 
 **Acceptance Criteria:**
 - E01-REQ-11, E01-REQ-13, INV-8: WHEN test L3 przejdzie samymi Actions z pilota do opcji „English” i dostanie `settings` po angielsku, Shell shall pokazać tytuł, sekcje i wiersze po angielsku, z otwartymi ustawieniami i fokusem na wierszu „Language”.
@@ -178,6 +178,22 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
 - Tekst PL powodu `taskUnavailable` jest krótszy niż w pierwszej wersji Design Notes (bez „w Windows”): pełny nie mieścił się w drugiej linii przy 1280×720 (test L3 2026-12-25). Wysokość wiersza z DESIGN zostaje (2026-12-25, auto).
 - Audyt matrycy dodał dwie asercje w `OrchestratorGeneralSettingsTests`: zmiana nie daje innych komend, a udana próba usuwa powód.
 - Plik architektury ma w drzewie roboczym LF (`git ls-files --eol`: `i/lf w/-text`), więc skrypt, który zakłada CRLF, psuje tam cały plik.
+
+Weryfikacja etapu dev na ALDER, kod z commitu `36400173` (2026-12-25, auto):
+
+| Komenda | Wynik | Wyjście |
+| --- | --- | --- |
+| `git merge-base --is-ancestor c76c73c5 HEAD` | kod 0 | brak |
+| `dotnet build MediaStation.slnx` | kod 0, 18 ostrzeżeń, żadne z nowych plików ani linii | `1.8-dev-build.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | kod 0, 6866/6866 | `1.8-dev-test-12.log` |
+| `npm run contracts`, `typecheck`, `build:shell` (w `web/`) | kod 0 | `1.8-dev-test-9.log`, `1.8-dev-test-10.log` |
+| `npm test` | kod 0, 2619/2619 | `1.8-dev-test-10.log` |
+| `npm run test:edge` | kod 0, 143/143 | `1.8-dev-test-11.log` |
+| `git diff --exit-code c76c73c5 -- <fixtury i tools/install.ps1>` | kod 0 | brak |
+
+Logi leżą w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`. Czerwone po drodze, wszystkie naprawione: testy Core po zmianie numerów komend (logi 2 i 3), `A_missing_task_is_the_exception_of_the_scheduler` (log 5: błąd przygotowania testu), powód PL ucięty w wierszu (log 8), asercja odstępu bez skali ekranu (log 10).
+
+Zrzuty `general`, `language`, `autostart-missing` i `artifacts/osk-panel/name-row-en-1x.png` obejrzane: kolejność wierszy, `check` przy obecnym wyborze, jeden fokus, powód w drugiej linii, bez uciętych tekstów. Audyt matrycy: każdy wiersz ma test, który przeszedł.
 
 ## Plan Change Log
 
