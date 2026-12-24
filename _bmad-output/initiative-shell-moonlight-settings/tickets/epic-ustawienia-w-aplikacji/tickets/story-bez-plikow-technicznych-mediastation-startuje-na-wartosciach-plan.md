@@ -134,6 +134,17 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
 
 ## Implementation Notes
 
+- Dev, bieg bez człowieka, na ALDER (płyta `B760 Pro RS/D4`).
+- Zapis mapy sprzed zmiany powstał ze starego kodu: `git archive HEAD` (`db692579`) do folderu poza repo i tam jednorazowy test zapisujący. W gałęzi commit zapisu `77b045cb` stoi przed commitem `src` `baf00dad`.
+- Nowe pliki: `Core/Input/BaseInputMap.cs`, `Core/Config/BuiltInConfig.cs`; testy `EffectiveInputMapTests`, `BuiltInConfigTests`, `ConfigLoaderDefaultsTests`, `OrchestratorConfigErrorTests`, `ConfigErrorStartTests`; zapis `tests/fixtures/input-before-1.4/effective-map.json`.
+- `ConfigValidation.Validate(files, builtInForMissing)`: domyślnie ścisłe jak dotąd, więc kalibracja i `KeyboardButtonMapping` się nie zmieniają.
+- Brak podanego folderu w `--check-config` sprawdza App (`CheckConfigMode`), bo Core nie robi I/O; linię daje `ConfigCheck.FolderMissing`.
+- `InputPolicy` bierze mapę klawiszy z `BaseInputMap.Effective`; parser `0xNN` przeszedł tam z `InputPolicy`.
+- Test `InputPolicyTests.Unknown_vk_is_not_swallowed_and_gives_no_action` brał F2 jako klawisz bez funkcji. F2 jest w mapie bazowej, więc test bierze F1.
+- Test całego `App` w `ConfigErrorScreen.test.tsx` potrzebuje DOM (`jsdom` tylko w tym pliku). AD-13 mówi, że testy Shella sprawdzają czystą logikę bez DOM; plan każe sprawdzić cały `App`.
+- `dotnet build` daje 2 ostrzeżenia `NU1903` (`YamlDotNet` 18.1.0). Nie pochodzą z tego biletu, a plan oczekiwał zera.
+- `master` poszedł dalej po bazie (decyzje AD-24 i AD-27 w architekturze). Gałąź ich nie ma; scala Lead.
+
 ## Plan Change Log
 
 ## Review Triage Log
