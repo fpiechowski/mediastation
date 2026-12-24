@@ -1,0 +1,161 @@
+---
+title: 'Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez skryptu biegu'
+type: bugfix
+ticket: '56'
+created: '2026-12-24'
+status: draft
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** BUG-01, BUG-02, BUG-03, BUG-04, BUG-05, BUG-06, BUG-07
+
+**Problem:** Gdy skrypt biegu zabija sondę, `close()` z `openServiceProfile` nie biegnie i kopia profilu z ciasteczkami sesji zostaje w `%TEMP%\ms-service-profile-*` na zawsze (DW-545). Sonda `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix bez odmowy `not-under-runner` i ma stary filtr celu (DW-516), a reguła `__COMPAT_LAYER` ma w Node kopie, z których jedna rozróżnia wielkość liter (DW-475).
+
+**Approach:** `openServiceProfile` usuwa stare własne kopie, zanim zrobi nową i zanim wystartuje Edge. Nazwa kopii niesie pid właściciela, więc kopia w użyciu i kopia w trakcie tworzenia są rozpoznane bez okna czasowego. Sonda OSK bierze odmowę, regułę locka i wybór celu ze wspólnych modułów, a `cdp.mjs`, sonda OSK i harness L3 mają jedną funkcję środowiska.
+
+## Boundaries & Constraints
+
+**Always:**
+- Sprzątanie dotyka tylko prawdziwych katalogów o nazwie własnej kopii, bezpośrednio w `tempRoot ?? tmpdir()`. W razie wątpliwości kopia zostaje.
+- Sprzątanie nigdy nie rzuca wyjątku do wywołującego. Wynik i log mają tylko liczby: bez ścieżek, nazw kopii i danych z profilu.
+- Testy pracują na katalogach tymczasowych i atrapach. Każdy test podaje `tempRoot`; żaden nie czyta ani nie sprząta prawdziwego `%TEMP%`. Żaden test nie startuje Edge z oknem i nie kopiuje profilu Netflix.
+- Odmowa sondy OSK jest pierwszym warunkiem wejścia, także z `--skip-netflix`.
+
+**Never:**
+- Zmiana trybów, `ACCOUNT_READ_COMMANDS` albo reguły dozwolonych ścieżek (AD-19); obsługa sygnałów (decyzja ticketu); nowa opcja publiczna `openServiceProfile`.
+- Kopie reguły `__COMPAT_LAYER` w PowerShell; stary filtr celu w checkach PowerShell (backlog-59); limity skryptu biegu.
+- Zmiana `tools/netflix-probe-common.mjs`, `tools/netflix-dump-screens.mjs`, `tools/service-profile.mjs`, `tools/coverage-map.json`, plików innych buildów z briefu, architektury albo AGENTS.md.
+- Żywy check, `tools/live-run.ps1` bez `-SelfTest`/`-ShowPlan`, start sondy OSK bez atrapy procesów, konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| BUG-01 | kopia po zabitym biegu | `ms-service-profile-<martwy pid>-<6 znaków>` z plikami | katalogu nie ma w chwili wywołania `spawn`; `staleCopies` = `{ removed: 1, left: 0 }` | — |
+| BUG-01 | kopia ze starą nazwą | `ms-service-profile-<6 znaków>`, `mtime` sprzed 2 h | usunięta jak wyżej | — |
+| BUG-02 | żywy właściciel | nazwa z pid żywego procesu, bez `lockfile` | kopia i jej pliki bez zmian; nie liczy się do `left` | — |
+| BUG-02 | kopia w trakcie tworzenia | drugie `openServiceProfile` biegnie wewnątrz `launcher.copy` pierwszego | pierwsza kopia zostaje, oba otwarcia się udają | — |
+| BUG-02 | Edge trzyma kopię | martwy pid, `lockfile` otwarty przez inny proces bez współdzielenia zapisu | kopia bez zmian; nie liczy się do `left` | każdy błąd otwarcia inny niż `ENOENT` znaczy „w użyciu” |
+| BUG-02 | świeża kopia ze starą nazwą | `ms-service-profile-<6 znaków>`, `mtime` teraz | zostaje | — |
+| BUG-03 | obce wpisy | katalogi `ms-service-profile-old`, `ms-service-profile-1-abcdef-x`, `inne-ms-service-profile-abcdef`, `osk-overlay-probe-abcdef`; plik o nazwie własnej kopii; wszystkie z `mtime` sprzed 2 h | wszystkie zostają | — |
+| BUG-03 | dowiązanie | junction o nazwie własnej kopii (martwy pid) do katalogu z plikiem; druga junction wewnątrz starej kopii | pierwsze dowiązanie i oba cele zostają; stara kopia znika | — |
+| BUG-04 | system nie pozwala usunąć | stara kopia, której podkatalog jest katalogiem roboczym żywego procesu | sonda startuje; `staleCopies.left` = 1; jedna linia na stderr z liczbą | ponowienie: najwyżej 2 razy co 100 ms |
+| BUG-04 | brak listy katalogu | `readdir` zwraca błąd | sprzątanie kończy się z `{ removed: 0, left: 0 }` i linią na stderr; o dalszym losie decyduje `mkdtemp` | bez wyjątku ze sprzątania |
+| BUG-05 | sonda OSK bez skryptu biegu | brak `MS_FOREGROUND_LOCK_OWNER` i `--manual`; też z `--skip-netflix` | exit 2, stdout `{ "refused": true, "reason": "not-under-runner" }`, zero procesów, pusty katalog tymczasowy | — |
+| BUG-05 | sonda OSK pod skryptem biegu albo z `--manual` | zmienna = pid z `foreground.lock`; albo `--manual` bez locka | przechodzi odmowę i lock, dochodzi do pierwszego procesu (atrapa) | — |
+| BUG-06 | nazwa zmiennej w innej wielkości liter | `__COMPAT_LAYER`, `__Compat_Layer`, `__COMPAT_LAYER_X`, `X__COMPAT_LAYER` | dwie pierwsze znikają, dwie ostatnie zostają; wejście bez zmian | — |
+
+</intent-contract>
+
+## Code Map
+
+Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home), Node v24.22.0, kod na `d4ef81dd`.
+
+- `tools/cdp.mjs:376-476` -- `openServiceProfile`: walidacja (l. 377-380), `mkdtempSync(... 'ms-service-profile-')` (l. 384), `close()`/`shutdown` (l. 396-406), `delete env.__COMPAT_LAYER` (l. 412-413), wynik `{ cdp, profileDir, port, close }` (l. 471). Komentarz funkcji: l. 369-375; głowa modułu: l. 2 i 41-44.
+- `tools/cdp.d.mts:100-109` -- `ServiceProfile` i `openServiceProfile`.
+- `tools/cdp.test.mjs:1063-1098` -- `fakeLauncher`, `writePort`, `withFolders`, `readdirNames`, `withServer`: użyj ich. Wzór pełnego otwarcia: l. 1131-1171. Asercja `profileDir.startsWith(... 'ms-service-profile-')` (l. 1150) zostaje prawdziwa.
+- `tools/osk-overlay-probe/run.mjs` -- `lockPath` l. 45, `lockHolder` l. 286-302, `refuse` l. 304-307, `pageTarget` l. 321-325 (stary filtr), warunki wejścia l. 656-664, środowisko l. 771-773, pętla celu l. 776-780 (wyjątek z `pageTarget` to następna próba). Ma kod na najwyższym poziomie: nie importuj jej w teście. Własny `Cdp` (DW-213) i własne sprzątanie `osk-overlay-probe-*` (l. 670-686) zostają.
+- `tools/netflix-probe-common.mjs` (tylko odczyt) -- eksporty `runnerRefusal` (l. 237), `refuse` (l. 245, kształt `{ refused, reason }`, exit 2), `lockHolder` (l. 214, zna `MS_FOREGROUND_LOCK_OWNER`). Importuje `cdp.mjs`, więc `cdp.mjs` nie może importować jej.
+- `tools/netflix-probe-common.test.mjs:553-566`, `:687-707` (tylko odczyt) -- wzór testu odmowy przez proces potomny i wzór testu źródła (`OWN_PAGE_FILTER`).
+- `web/page/edge/harness.ts:31`, `:372-374` -- import z `tools/cdp.mjs` i własna kopia reguły.
+- `web/page/edge/harness.edge.test.ts:290` (tylko odczyt) -- istniejący test środowiska z `__Compat_Layer`; musi zostać zielony.
+- `tools/drift-probe-capture.mjs:432` (tylko odczyt) -- jedyny wywołujący; używa `session.cdp` i `session.close()`, więc nowe pole wyniku go nie zmienia. `tools/live-run/probe.ps1:69-70` pomija linie stderr przy odczycie JSON.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-468 (l. 5030), DW-475 (l. 5103), DW-516 (l. 5521), DW-545 (l. 5776). Wzór zamknięcia: `status: done RRRR-MM-DD` i linia `Update ...: zamknięte przez backlog-47 (...), commit <sha>` (l. 4942).
+
+Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źródła na katalog główny kopii (`mtime` zostaje „teraz”); `Dirent.isDirectory()` jest fałszem dla junction; `rmSync` z `recursive` usuwa junction w środku i zostawia jej cel; `process.kill(pid, 0)` daje `ESRCH` dla martwego i `EPERM` dla cudzego procesu; katalog roboczy żywego procesu daje `rmSync` błąd `EPERM`; `lockfile` otwarty przez `[IO.File]::Open(..., 'ReadWrite', 'Read')` daje `openSync(..., 'r+')` błąd `EBUSY`. W `%TEMP%` nie ma dziś żadnej kopii `ms-service-profile-*`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/cdp.test.mjs` -- najpierw dodaj testy wierszy BUG-01 do BUG-06 z matrycy i uruchom je na starym kodzie; zapisz czerwone nazwy w Implementation Notes. Każdy test BUG-02 i BUG-03 ma obok także martwą kopię, która musi zniknąć: bez niej byłby zielony bez sprzątania. Nową funkcję czytaj przez `import * as`, żeby brak eksportu dał czerwony test, a nie błąd ładowania pliku. -- dowód czerwieni i zieleni
+- [ ] `tools/cdp.test.mjs` -- test odmowy sondy OSK: proces potomny `node --import <moduł data: z atrapą> run.mjs`, z `LOCALAPPDATA`, `TEMP` i `TMP` w katalogu testu (Design Notes, „Atrapa procesów”). -- na starym kodzie i przy przyszłej regresji nic się nie uruchomi, także gdy prototyp jest zbudowany
+- [ ] `tools/cdp.test.mjs` -- test źródła `osk-overlay-probe/run.mjs` i `web/page/edge/harness.ts`: `run.mjs` woła `selectPageTarget(` i nie ma własnego filtru celu; oba wołają `envWithoutCompatLayer(` i poza komentarzami nie mają nazwy `__COMPAT_LAYER`. -- BUG-06
+- [ ] `tools/cdp.mjs` -- eksport `envWithoutCompatLayer(env = process.env)`: nowy obiekt bez zmiennej, porównanie całej nazwy bez wielkości liter; użyj jej w `openServiceProfile`. -- BUG-06, DW-475
+- [ ] `tools/cdp.mjs` -- pid w nazwie kopii i prywatna funkcja sprzątania, wywołana po walidacji, a przed `mkdtempSync`; pole wyniku `staleCopies: { removed, left }`; linia stderr. Popraw komentarze głowy (l. 2, 41-44) i funkcji. -- BUG-01 do BUG-04, DW-545
+- [ ] `tools/cdp.d.mts` -- typ `envWithoutCompatLayer` (`Record<string, string | undefined>`, bez typów Node) i `staleCopies` w `ServiceProfile`, z opisem. -- typy dla harnessu
+- [ ] `tools/osk-overlay-probe/run.mjs` -- import `lockHolder`, `refuse`, `runnerRefusal` z `../netflix-probe-common.mjs` oraz `envWithoutCompatLayer`, `selectPageTarget` z `../cdp.mjs`; usuń własne `lockHolder`, `refuse`, `lockPath` i filtr; odmowa `runnerRefusal` przed lockiem. Popraw komentarz głowy (odmowa, `--manual` w poleceniu). -- BUG-05, BUG-06, DW-516
+- [ ] `web/page/edge/harness.ts` -- zastąp l. 372-373 wywołaniem `envWithoutCompatLayer()`. -- BUG-06
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-545, DW-516, DW-475; do DW-468 dodaj tylko linię `Update` (sonda OSK zrobiona, wpis zostaje `open`, właściciel backlog-59). Dodaj `DW-NEW-backlog-56-1` i `DW-NEW-backlog-56-2` (Design Notes, „Nowe wpisy”), a pierwszy także do `deferred` w tym planie. -- BUG-07
+
+**Acceptance Criteria:**
+- BUG-01: WHEN `openServiceProfile` startuje, the system shall usunąć każdą nieużywaną własną kopię przed wywołaniem `spawn`.
+- BUG-02: WHILE właściciel kopii żyje albo Edge trzyma jej `lockfile`, the system shall zostawić tę kopię i jej pliki bez zmian.
+- BUG-03: WHEN sprzątanie biegnie, the system shall zostawić każdy wpis, który nie jest katalogiem o nazwie własnej kopii, i cel każdego dowiązania.
+- BUG-04: IF systemu nie da się skłonić do usunięcia kopii, THEN the system shall otworzyć sesję i podać liczbę takich kopii w `staleCopies.left` i na stderr, bez ścieżki i bez nazwy pliku.
+- BUG-05: IF sonda OSK startuje bez skryptu biegu i bez `--manual`, THEN the system shall zakończyć się z kodem 2 i powodem `not-under-runner`, zanim powstanie proces albo katalog.
+- BUG-06: The system shall mieć w `cdp.mjs`, `harness.ts` i sondzie OSK jedną funkcję środowiska Edge i jeden wybór celu `selectPageTarget`.
+- BUG-07: WHEN ticket się kończy, the system shall mieć w DW-545, DW-516 i DW-475 `status: done` z datą oraz linię `Update` z maszyną, dowodem (test i commit) i odnośnikiem do backlog-56.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Reguła „nieużywana” (2026-12-24 (auto)).** Nowa kopia ma nazwę `ms-service-profile-<pid>-<6 znaków>` (prefiks dla `mkdtempSync`), więc właściciel jest znany od chwili powstania katalogu. Plik znacznika miałby okno między `mkdtemp` a zapisem.
+
+```js
+const COPY_NAME = /^ms-service-profile-(?:([1-9]\d{0,9})-)?[A-Za-z0-9]{6}$/;
+// used = lockfile held || (pid known ? owner alive : mtime younger than 1 h)
+```
+
+- Właściciel jest martwy tylko przy `ESRCH`; każdy inny wynik `process.kill(pid, 0)` znaczy „żyje”.
+- Kopia bez pid pochodzi ze starego kodu, także z innego checkoutu, w którym bieg może trwać. Granica 1 h: skrypt biegu daje sondzie najwyżej 30 min, a w czasie pracy Edge chroni ją `lockfile`.
+- `lockfile` sprawdza też kopię, której właściciel zginął, a Edge żyje. Taka kopia zostaje do następnego startu.
+- Znane ograniczenie: gdy system da pid martwego właściciela innemu procesowi, kopia zostaje do końca tego procesu. Ten błąd jest po bezpiecznej stronie.
+- Mała kopia reguły `lockfile` w `cdp.mjs` jest świadoma: `profileHeld` leży w module, który importuje `cdp.mjs`, i dodatkowo woła PowerShell.
+
+**Raport.** `left` liczy tylko kopie, których usunięcie się nie udało, a katalog dalej istnieje; kopie w użyciu nie są błędem. Linia stderr jest tylko przy `left > 0` albo przy braku listy, np. `cdp: 1 old copy of the service profile could not be removed from the temp folder`. Linia jest potrzebna, bo jedyny wywołujący nie zapisuje pola wyniku, a skrypt biegu zapisuje wyjście narzędzia.
+
+**Odmowa sondy OSK (2026-12-24 (auto)).** Wspólne `refuse` daje kształt `{ refused, reason }` jak inne sondy; dawnego `notApplicable` w odmowie nikt nie czyta. Wspólny `lockHolder` jest konieczny: własna kopia nie zna `MS_FOREGROUND_LOCK_OWNER`, więc pod skryptem biegu sonda odmówiłaby na jego własnym locku.
+
+**Atrapa procesów.** Atrapa sprawdzona na starym kodzie: exit 99 przy pierwszym `powershell.exe`, katalogi testu puste.
+
+```js
+import cp from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+cp.spawn = cp.spawnSync = (command) => { process.stderr.write(`SPAWN ${command}\n`); process.exit(99); };
+syncBuiltinESMExports();
+```
+
+**Nowe wpisy (poza zakresem plików ticketu, właściciel `backlog`).**
+- `DW-NEW-backlog-56-1` (medium): sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu: `startSession` w `tools/netflix-probe-common.mjs:310` (`netflix-bar-`, `netflix-panel-`) i `tools/netflix-dump-screens.mjs:187` (`netflix-dump-`). Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie.
+- `DW-NEW-backlog-56-2` (low): `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w `tools/netflix-probe-common.mjs:314` i `tools/netflix-dump-screens.mjs:206`. Naprawa: `envWithoutCompatLayer()`.
+
+## Verification
+
+Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Przed biegiem sprawdź, że nie trwa bramka (mutex `Local\MediaStation.Gate`).
+
+**Commands:**
+- `node --check tools/osk-overlay-probe/run.mjs` -- expected: exit 0
+- `node --test tools/cdp.test.mjs` na nowych testach i starym kodzie -- expected: czerwone nowe testy BUG-01 do BUG-06, każdy na swojej asercji; stare testy zielone
+- `node --test tools/cdp.test.mjs` po zmianie -- expected: exit 0, bez `skipped` i `todo`
+- `node --test tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` -- expected: exit 0
+- `npm run contracts`, potem `npm run build:shell` w `web/` (zawiera `typecheck` obu projektów) -- expected: exit 0
+- `npm run test:edge` w `web/` (Edge `--headless=new` na fixture'ach) -- expected: exit 0
+- `node --test tools/l3-mutation.test.mjs` -- expected: exit 0 (używa harnessu)
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` -- expected: exit 0 (skan importów `tools/`)
+- `git diff --stat` -- expected: tylko pliki z listy zadań i ten plan
+
+**Bramka:** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
+**Live (not-applicable: live checks off):**
+- Bieg `tools/drift-probe-capture.mjs` pod skryptem biegu, zabity w środku; następny bieg usuwa kopię z `%TEMP%` przed startem Edge.
+- `node tools/osk-overlay-probe/run.mjs --manual` na prawdziwym Edge: cel strony wybrany przez `selectPageTarget`, exit 0.
