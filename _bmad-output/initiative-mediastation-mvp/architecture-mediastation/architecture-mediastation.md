@@ -118,7 +118,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - Rozszerzenie którejkolwiek części, także przeniesienie klawisza między nimi, to poprawka tego AD.
   - Zakazane: `Runtime.enable`, Playwright, `--enable-spatial-navigation`, flagi Playwrighta, `--remote-allow-origins`, nasłuch poza `127.0.0.1`. Zakaz Playwrighta i innych frameworków automatyzacji przeglądarki obejmuje całe repo, także testy i narzędzia (AD-19) [2026-12-02 (auto), Winston, initiative-headless-tests, ADR-A].
   - Plan awaryjny C (rozszerzenie) uruchamiamy, gdy przeglądarka zablokuje `--remote-debugging-port` dla niestandardowych profili albo serwis zacznie reagować na CDP. Przejście zmienia tylko most (AD-6).
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś lista metod jest jedna, a `Page.navigate` idzie tylko na `startUrl` manifestu. To dalej obowiązuje dla typu `web`. Od biletu, który buduje kafelek strony WWW, typ `website` ma pięć dodatkowych metod i `Page.navigate` na adres użytkownika (AD-NEW-arch-8, „Metody CDP tylko dla `website`”). Zaufanych klawiszy strona `website` nie dostaje.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś lista metod jest jedna, a `Page.navigate` idzie tylko na `startUrl` manifestu. To dalej obowiązuje dla typu `web`. Od biletu, który buduje kafelek strony WWW, typ `website` ma pięć dodatkowych metod i `Page.navigate` na adres użytkownika (AD-31, „Metody CDP tylko dla `website`”). Zaufanych klawiszy strona `website` nie dostaje.
 
 ### AD-2: Jeden proces aplikacji, .NET 10 + WebView2, dedykowane wątki
 
@@ -136,7 +136,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Named mutex wymusza jedną instancję, także dla `--smoke` (AD-13). Mutex obejmuje całą sesję Windows, także instancję z innym data rootem (AD-17, „Data root i katalog instalacji”) [2026-11-25 (auto)].
   - **App jest PerMonitorV2 [decyzja 2026-12-02 (auto), Winston, ticket backlog-27; zastępuje „App jest `SYSTEM_AWARE`, bez manifestu DPI” z decyzji 2026-11-14 (auto), DW-11].** Awareness ustawia wyłącznie manifest `src/MediaStation.App/app.manifest`: `<dpiAwareness>PerMonitorV2, PerMonitor</dpiAwareness>` i `<dpiAware>true/pm</dpiAware>`, podpięty przez `ApplicationManifest` w `MediaStation.App.csproj`. Kod nie woła `SetProcessDpiAwareness*` ani `SetProcessDpiAwarenessContext`. Tryby `--supervise`, `--smoke` i `--calibrate-input` to ten sam exe, więc mają ten sam manifest. Reguły każdego miejsca, które zależy od awareness (shell, okno OSK, `fitStage`, `Platform/Input`, odczyt monitora), stoją w AD-8, „Przestrzeń współrzędnych”. Zmiana awareness to poprawka tego AD i AD-8.
   - Zawieszony UI nie może blokować Home.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś exe ma tryb główny, `--supervise` i tryby narzędziowe. Od epiki instalatora dochodzą `--register`, `--unregister`, `--shutdown` i `--launch` (AD-NEW-arch-9). To krótkie procesy bez Orchestratora, hooka i WebView2. Nie biorą mutexu instancji. Pole tekstowe ustawień powstaje w HTML, więc wyjątek WPF dalej obejmuje tylko okno OSK.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś exe ma tryb główny, `--supervise` i tryby narzędziowe. Od epiki instalatora dochodzą `--register`, `--unregister`, `--shutdown` i `--launch` (AD-32). To krótkie procesy bez Orchestratora, hooka i WebView2. Nie biorą mutexu instancji. Pole tekstowe ustawień powstaje w HTML, więc wyjątek WPF dalej obejmuje tylko okno OSK.
 
 ### AD-3: Orchestrator jest jedynym właścicielem stanu sesji
 
@@ -152,7 +152,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Wszystko inne trafia do Orchestratora jako Event, Action albo Intent przez jego kolejkę, a z niego wychodzi jako Command.
   - Polityki (`RatingPolicy`, `BackPolicy`, wybór przy Home) to czyste funkcje w Core, bez I/O.
   - `MediaStation.Core` nie referuje Win32, WebView2, WPF ani systemu plików. Granicę egzekwują referencje projektów.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-NEW-arch-2) i stan nauki pilota (AD-NEW-arch-5), a od epiki Moonlight cel jedynej sesji Moonlight (AD-NEW-arch-7). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-25) i stan nauki pilota (AD-28), a od epiki Moonlight cel jedynej sesji Moonlight (AD-30). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki.
 
 ### AD-4: Wykonawcy wykonują i raportują fakty
 
@@ -206,7 +206,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Zamykanie:** `unmute` → `StopApp` bez `quit` (AD-10, „Moonlight w trybie aplikacji”).
     - **Tryb wyświetlania** należy do ustawień Moonlight, bo MediaStation nie podaje `--display-mode` ani `--mute-on-focus-loss`. Dźwięk w tle i tak wycisza reguła AudioRoutera. Gdy w ustawieniach Moonlight jest wyłączny pełny ekran, każde wejście i wyjście ze streamu przełącza tryb monitora i ekran gaśnie na 1–2 s (S11). Zalecane ustawienie Moonlight to okno bez ramek; MediaStation go nie zmienia.
     - **Odrzucone:** `--display-mode borderless` przy starcie bez `stream` (w CLI Moonlight te flagi należą do komendy `stream`, a zmiana pliku ustawień klienta to zapis w cudzej konfiguracji); osobna sekwencja przełączania dla trybu aplikacji (reguła ma jedną sekwencję dla `moonlight` i `native`).
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś kafelek w trybie strumieniowym i kafelek w trybie aplikacji mogą działać naraz jako dwa klienty Moonlight. Od biletu sesji Moonlight start jednego zamyka drugiego bez `quit` (AD-NEW-arch-7). Kolejność przełączania się nie zmienia. Typ `website` idzie sekwencją `native`, bez `pause` (AD-NEW-arch-8).
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś kafelek w trybie strumieniowym i kafelek w trybie aplikacji mogą działać naraz jako dwa klienty Moonlight. Od biletu sesji Moonlight start jednego zamyka drugiego bez `quit` (AD-30). Kolejność przełączania się nie zmienia. Typ `website` idzie sekwencją `native`, bez `pause` (AD-31).
 
 ### AD-6: Page bundle = PageRuntime + ServiceDriver, niezależny od transportu [ADOPTED hedge]
 
@@ -262,7 +262,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **`actionResult`.** Wartości z zamkniętej listy, bez nowego rodzaju celu (AD-7, „`actionResult` na pasku kontrolek `watch`”).
   - **Metadane `playback` [story 7.15, wpis 15].** Metadane podaje driver, a `state`, `position` i `duration` czyta PageRuntime z `<video>` (`web/page/runtime/playback.ts`), więc runtime nie zna Netflixa. `playbackInfo` zwraca `{ title, kind, videoId, seriesId, season, episode, lastInSeason, failed }` albo `null`, gdy nic nie gra albo metadanych nie ma, a `failed` to ekran błędu usługi, którego nie widać w `<video>`. Metoda jest opcjonalna jak `onTick`: driver bez niej nie ma obserwatora `playback` ani jego timera (tik ekranu runtime biegnie w każdej usłudze z driverem [ticket 8.12, zapis 2026-11-13 (auto)]), a wyjątek liczy się jak `null`. Netflix czyta nieudokumentowany model `window.netflix.appContext.state.playerApp.getState().videoPlayer.videoMetadata[<id tytułu sesji>]._metadataObject.video`, w głównym świecie, w `try/catch`, tylko na adresie `/watch/<id>`, więc podgląd na `/browse` i w modalu nie daje faktu. Id tytułu daje sesja odtwarzacza z tego samego modelu: `playerApp.getAPI().videoPlayer`, sesja o id zaczynającym się od `watch` (`getAllPlayerSessionIds()`), jej `getVideoPlayerBySessionId(<sesja>).getMovieId()` jako tekst [ticket 12.4, DW-135]. Id z adresu jest tylko bramką „to odtwarzanie”: `/watch` załadowany z adresu (`location.assign`, reload, adopcja, `page-error`, link) niesie id serialu, a model trzyma jedyny wpis pod id odcinka, który gra sesja `watch…`; z `/browse` adres, klucz, `currentEpisode` i `getMovieId()` są tym samym id (pomiar 2026-11-09, UM760, kontrola pauzy na `baseline_revision` 12.4). Bez zgadywania: brak `getAPI`, brak sesji `watch…` ze znanym tytułem, dwie sesje `watch…` z różnymi tytułami albo brak wpisu pod id sesji dają `null`; sesje innego rodzaju (podgląd) się nie liczą. `type: movie` to `film`, `type: show` to `episode`, a inny `type`, np. zwiastun, to `null`, bo `film` zgadnięty przy serialu dałby fałszywy klucz w `RatingPolicy`. Przy odcinku `title` to tytuł serialu (AD-12), `seriesId` to `video.id`, `videoId` to `currentEpisode`, a bez niego id tytułu sesji (przy filmie zawsze id sesji; id z adresu nie trafia do faktu), `season` i `episode` to `seq` sezonu i odcinka z `seasons`, a `lastInSeason` to największe `seq` w tym sezonie. Odcinek bez wpisu albo bez poprawnego `seq` daje te trzy pola `null`. Bez fallbacku z DOM: `[data-uia="video-title"]` jest tylko przy widocznych kontrolkach, a po 4 s gry i na pauzie bez ruchu myszy go nie ma (pomiar 2026-11-01, Edge 156, UM760). Znane ograniczenia: sezon w trakcie emisji daje `lastInSeason: true` przy ostatnim dostępnym odcinku, bo model nie mówi o niewyemitowanych, a zmiana któregokolwiek z dwóch używanych fragmentów tego API (`getState().videoPlayer.videoMetadata` albo `getAPI().videoPlayer` z `getAllPlayerSessionIds` i `getMovieId`) odcina wszystkie fakty po cichu, bo bez wpisu i `kind` nic nie idzie. Widzą to kontrole na żywo: `tools/check-netflix-playback.ps1` czyta model tą samą regułą sesji i zgłasza problem, gdy `<video>` gra, a typ wpisu jest znany z sesji albo z jedynego wpisu `videoMetadata` (bez API sesji), a faktu nie ma (trasa z adresu, DW-170); `tools/check-smoke.ps1` pada bez `pagePlayback playing` na trasie D-pada z `/browse`; `tools/check-netflix-pause.ps1` liczy fakty tylko w logu, bez wpływu na kod wyjścia.
   - Nowy serwis = katalog `web/page/drivers/<service>/` z `manifest.json` (`service`, dopasowanie URL-i, start URL, wersja drivera). Start URL istnieje tylko tutaj. **`startUrl` to bezwzględny adres `https`, bez wyjątków [decyzja 2026-11-25 (auto), Winston, ticket 11.5, ran on UM760]:** także nie `http` na `127.0.0.1`. Manifest to treść produktu czytana z dysku przy każdym starcie (hotfix, AD-13), a port loopbacka może zająć każdy proces maszyny, także innego użytkownika Windows albo usługa. Kto go zajmie, dostaje PageRuntime i most (`trustedKey`, fakty `playback` do „Do oceny”, `textFocus`), a `https` wiąże origin z certyfikatem. Wyjątek nie służyłby żadnemu driverowi, tylko kontrolom, a te robią wolną stronę startową we własnej przeglądarce (AD-13, „Własne CDP kontroli”). Dopasowanie URL-i (`matches`, składnia match pattern Chromium) obejmuje każdy origin, na którym serwis legalnie stoi, a `startUrl` pasuje do jednego z wzorców. Host czyta je tylko przy adopcji, żeby rozpoznać dokument spoza aplikacji (AD-10) [2026-11-09 (auto), DW-160]. Kod hosta się nie zmienia, ale driver trzeba dopisać do rejestru w `main.ts`, bo bez wpisu akcja kończy się `handled` i nic nie robi.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś każda strona w Edge ma usługę, manifest i sterownik. To dalej obowiązuje dla typu `web`. Od biletu kafelka strony WWW typ `website` nie ma sterownika ani manifestu i dostaje tylko mały skrypt z `hello` i `textFocus` (AD-NEW-arch-8).
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś każda strona w Edge ma usługę, manifest i sterownik. To dalej obowiązuje dla typu `web`. Od biletu kafelka strony WWW typ `website` nie ma sterownika ani manifestu i dostaje tylko mały skrypt z `hello` i `textFocus` (AD-31).
 
 ### AD-7: Protokół strony v1
 
@@ -535,11 +535,11 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Gamepad w Moonlight jest przepuszczany w całości: D-pad i OK nie dają Actions, a kombinacja Home z pada daje `home` w każdym trybie. Home z pada to konfigurowalna kombinacja.
   - Shell UI i OSK konsumują **wyłącznie** Actions z core. Jedyny wyjątek to wskaźnik nad oknem OSK (AD-9, „Wskaźnik”) [2026-11-13 (auto), DW-221].
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje, a do tego czasu obowiązuje reguła wyżej:
-    - klik: dziś kliknięcie w Shell nic nie robi. Od biletu ekranów ustawień lewy klik działa jak OK, a ruch dalej nie zmienia fokusu (AD-NEW-arch-3);
-    - mapa klawiatury: dziś pochodzi tylko z `input.json`. Od epiki ustawień pod nią stoi mapa bazowa w kodzie, a nad nią nauczone przyciski, i mapę da się podmienić w działającej App (AD-NEW-arch-5);
+    - klik: dziś kliknięcie w Shell nic nie robi. Od biletu ekranów ustawień lewy klik działa jak OK, a ruch dalej nie zmienia fokusu (AD-26);
+    - mapa klawiatury: dziś pochodzi tylko z `input.json`. Od epiki ustawień pod nią stoi mapa bazowa w kodzie, a nad nią nauczone przyciski, i mapę da się podmienić w działającej App (AD-28);
     - wyzwalacz `hid`: dziś tylko dla `Keyboard`. Od biletu nauki pilota dla każdej nauczonej funkcji, tylko z fazą `press`;
     - tryby wejścia: do `shell`, `app` i `osk` dochodzi `learning`. Przytrzymane Wstecz ma znaczenie tylko w nim;
-    - Home: Action `home` dostaje `fromAppId`. Dziś Home zawsze prowadzi na ekran główny. Od biletu ekranów ustawień Home z okna Moonlight i ze strony `openLink` wraca na ekran ustawień, kreatora albo komputera, który je otworzył. Home z gry i z każdej innej aplikacji dalej prowadzi na ekran główny (AD-NEW-arch-3).
+    - Home: Action `home` dostaje `fromAppId`. Dziś Home zawsze prowadzi na ekran główny. Od biletu ekranów ustawień Home z okna Moonlight i ze strony `openLink` wraca na ekran ustawień, kreatora albo komputera, który je otworzył. Home z gry i z każdej innej aplikacji dalej prowadzi na ekran główny (AD-26).
 
 **Notes — spike 3.11 (2026-10-24):**
 - `Source conflict:` S10 na UM760 dowiódł ścieżki G20S Pro HID Consumer `0x0223` → `VK_BROWSER_HOME` i 16/16 Home nad czterema celami, lecz przypisanie problemu zajętemu wątkowi UI było hipotezą. Na UM760 z wejściem syntetycznym rejestracja Raw Input klawiatury korelowała z brakiem callbacku LL przy własnym oknie na wierzchu; osobny wątek Raw Input, `MS_NO_GATE` i usunięcie WebView2 tego nie naprawiły. Wariant rejestrujący tylko HID Consumer pozostawił hook VK zdolny do jednej Action dla Home/Back/OK w trzech kolejnych przebiegach. Mechanizm Windows i zachowanie fizycznego G20S Pro na UM760 pozostają niepotwierdzone.
@@ -601,7 +601,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - **Zamknięcie i widoczność [ticket 8.8, 2026-11-14 (auto)],** ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). **Orchestrator:** `OskReasons.TextFocusLost` (AD-8, „Utrata pola”): `textFocus{active:false}` aplikacji `web` w `Foreground`, będącej celem otwartej OSK w trybie `osk`, daje `[HideOsk, SendPageOsk{false}, SetInputRouting]` jak „Gotowe” i `oskClosed textFocusLost`; fakt innej aplikacji, `false` przy zamkniętej OSK i `true` przy otwartej niczego nie zamykają. `PageSessionReady` aplikacji `web` w `Foreground`, nad którą OSK jest otwarta, dokłada `SendPageOsk{active:true}` z `adoptionPending` odczytanym po zdjęciu flagi (`false`); aplikacja w `Background` dostaje dalej tylko `SendPagePause`. Siatka wyjść z 8.3 i 8.4 zostaje bez zmiany, a każdy przypadek ma test kolejności (`HideOsk`, `SendPageOsk{false}`, dopiero potem komendy okienne i `SendPagePause`): Home, przełączenie z zewnątrz na shell i na inną aplikację zarządzaną, `CdpLost`, `ProcessExited`, `PageVersionRejected`, wznowienie i `Failed`. `CloseApp` i `RestartApp` biorą tylko aplikację w `Background` albo `Failed`, więc nad aplikacją z otwartą OSK (w `Foreground`) są ignorowane i OSK zostaje; zamknięcie procesu to `ProcessExited`. **PageRuntime:** `focusout` pola, które zostaje `document.activeElement` (okno straciło aktywację: Home, Alt+Tab, UAC), nie zmienia faktu ani stylu `input-active` (AD-7, „Utrata aktywacji okna nie jest faktem”); `blur()` pola daje `false`, także przy `document.hasFocus() === false`. **Port OSK:** `WindowOskPort` zapisuje synchronnie w wątku wołającego najwyższy zażądany `showId`; `Hide` bieżącego pokazania zapamiętuje `closedThrough` i przekazuje schowanie do WindowManagera od razu, zanim wątek okna wykona swoją kolejkę (`Show` zostaje w wątku okna, bo `Reposition` i `Present` muszą go poprzedzać). Wątek okna pomija `Show` z `showId <= closedThrough` (`info oskShowSkipped {showId}`; sprawdzenie i prośba do WindowManagera to jeden krok pod blokadą wobec `Hide`) i odrzuca dla takiego `showId` każdą Action, klik, znak i „Usuń” (`oskActionDropped reason: closed`), więc litera z kolejki portu nie dochodzi do `TextSink` po `HideOsk`. `OnHide` tylko zeruje panel; nieaktualny albo powtórzony `Hide` to `info oskHideIgnored {showId, current}`. **WindowManager:** komendy okienne i prośby o widoczność OSK stoją w jednej kolejce FIFO (`WindowManagerQueue`) i wykonują się w kolejności kolejkowania, więc `[HideOsk, ShowShell]` z jednego kroku nie kończy się schowaniem po `ShowShell`; `FailQueued` obejmuje oba rodzaje. Nieudane pokazanie (`WindowNotFound`, `Unexpected`, `notVisible`, port martwy albo niewystartowany) to zdarzenie `IOskWindowVisibility.OskShowFailed(showId)` z wątku WindowManagera; port loguje `warn oskShowFailed {showId, closed}`, uznaje pokazanie za nieużywalne (Action, klik i znaki dla niego są odrzucane jak po zamknięciu) i wysyła `OskCloseRequested(showId, Back)`, chyba że pokazanie jest już zamknięte. **BrowserHost:** `InsertText` i `DeleteBackward` mają termin 2 s (`CancellationTokenSource` na `TimeProvider` hosta, jedno na parę klawiszy „Usuń”); po terminie czekanie jest anulowane, a znak zapisany jako niepotwierdzony (`warn textInsertDropped {appId, reason: timeout}`; ramka CDP mogła już zostać zapisana), inne przerwania zostają `sendFailed`. Nowe wartości zamkniętych list: `reason` śladu `textFocusLost` (AD-8), powód porzucenia `closed` w `oskActionDropped` i powód `timeout` w `textInsertDropped`; nowe wpisy `oskShowSkipped` i `oskShowFailed`.
   - **Zmiana ekranu [zbudowane, ticket 14.7, DW-40, 2026-11-29 (auto); wpis logu: 2026-11-30 (auto), Winston, retro epic-daily-use D1]:** na każde zdarzenie zmiany ekranu (AD-15, punkt „Zmiana ekranu”) App daje portowi OSK pozycję w jego kolejce FIFO, bez Orchestratora (wyjątek od AD-3, opisany w AD-15). Wątek okna przelicza położenie tylko otwartego i używalnego pokazania, tak samo jak przy pokazaniu: na monitorze shella i w jego skali (`Reposition`). Po `HideOsk` i po nieudanym pokazaniu okna nie ma na ekranie, więc położenie da następne pokazanie. Przeliczenie zmienia tylko położenie, rozmiar i region okna OSK. Widoczność, Z-order i foreground zostają u WindowManagera (AD-15). Tę samą pozycję kolejki, z tym samym zakresem, daje zmiana DPI otwartego okna OSK (`OnDpiChanged`; AD-8, „Przestrzeń współrzędnych”) [2026-12-02 (auto), Winston, ticket backlog-27]. Każde przeliczenie daje wpis `info oskRepositioned {showId}` (`src: osk`). Wpis nie ma prostokąta ani `seq`, więc położenie OSK po zmianie ekranu odbiór sprawdza na ekranie (DW-40). Wyjątek z `Reposition` kończy tylko tę pozycję kolejki (`error oskCommandFailed`).
   - Fallback, jeśli nakładka nad pełnoekranowym Edge zawiedzie: dla webu OSK rysowana przez PageRuntime, z tym samym trybem `osk` i tymi samymi Actions. Dla aplikacji natywnych fallbacku nie ma: jeśli nakładka nie działa nad pełnoekranową aplikacją, rozwiązaniem jest jej tryb okna bez ramki z `apps.json`.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś OSK ma cele `web`, `foreground` i brak pola, a „Gotowe” i Wstecz zamykają ją tak samo. Tak zostaje dla tych celów. Od biletu pola tekstowego dochodzi cel `shell(field)`: „Gotowe” przyjmuje tekst, Wstecz cofa, a panel ma dodatkowy rząd (AD-NEW-arch-4). Tekst idzie do ShellBridge jako `TextSink` tego celu, więc wyjątek od reguły „wykonawca nie woła wykonawcy” zostaje jeden. Język panelu idzie z ustawień (AD-NEW-arch-3).
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś OSK ma cele `web`, `foreground` i brak pola, a „Gotowe” i Wstecz zamykają ją tak samo. Tak zostaje dla tych celów. Od biletu pola tekstowego dochodzi cel `shell(field)`: „Gotowe” przyjmuje tekst, Wstecz cofa, a panel ma dodatkowy rząd (AD-27). Tekst idzie do ShellBridge jako `TextSink` tego celu, więc wyjątek od reguły „wykonawca nie woła wykonawcy” zostaje jeden. Język panelu idzie z ustawień (AD-26).
 
 ### AD-10: Cykl życia aplikacji i odporność
 
@@ -682,9 +682,9 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
       - Tryby `--edge-kiosk-type` (`fullscreen`, `public-browsing`) działają w sesji InPrivate, więc gubią logowanie do Netflixa z profilu `--user-data-dir`. Ich lista blokowanych klawiszy nie obejmuje Home ani Back.
       - Polityka wraca z Deferred.
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** trzy zmiany, każda od swojego biletu:
-    - Moonlight: dziś każdy koniec procesu streamu daje `Failed`. Od biletu sesji Moonlight o wyniku decyduje tabela końca sesji, a `Failed` dają tylko `startFailed` i `lost` (AD-NEW-arch-7);
-    - `native`: dziś zwykłe zamknięcie programu daje `Failed`. Od biletu kafelka programu kod 0 po oknie daje `NotRunning` (AD-NEW-arch-8);
-    - `Unavailable`: dziś znaczy typ bez hosta. Dochodzą powody `programMissing`, `edgeMissing` (AD-NEW-arch-8), `moonlightMissing` i `hostMissing` (AD-NEW-arch-6).
+    - Moonlight: dziś każdy koniec procesu streamu daje `Failed`. Od biletu sesji Moonlight o wyniku decyduje tabela końca sesji, a `Failed` dają tylko `startFailed` i `lost` (AD-30);
+    - `native`: dziś zwykłe zamknięcie programu daje `Failed`. Od biletu kafelka programu kod 0 po oknie daje `NotRunning` (AD-31);
+    - `Unavailable`: dziś znaczy typ bez hosta. Dochodzą powody `programMissing`, `edgeMissing` (AD-31), `moonlightMissing` i `hostMissing` (AD-29).
 
 ### AD-11: Rejestr aplikacji i konfiguracja w danych
 
@@ -714,9 +714,9 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - `cdpPort` mieści się w zakresie 9220–9239 i jest unikalny.
   - Walidacja przy starcie. Błąd konfiguracji daje czytelny ekran błędu w shellu, a nie crash.
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś konfiguracja to trzy pliki, brak pliku jest błędem, a rejestr powstaje raz przy starcie. Trzy pliki techniczne zachowują schemat i ścisłą walidację także potem. Od pierwszego biletu epiki ustawień:
-    - wybory użytkownika są w czwartym pliku `preferences.json`, a brak pliku technicznego daje wartości wbudowane (AD-NEW-arch-1);
-    - rejestr zmienia się w działającej App i ma stałe wpisy wewnętrzne (AD-NEW-arch-2);
-    - typ `website` i programy z AUMID istnieją tylko w `preferences.json` (AD-NEW-arch-8).
+    - wybory użytkownika są w czwartym pliku `preferences.json`, a brak pliku technicznego daje wartości wbudowane (AD-24);
+    - rejestr zmienia się w działającej App i ma stałe wpisy wewnętrzne (AD-25);
+    - typ `website` i programy z AUMID istnieją tylko w `preferences.json` (AD-31).
     - Bilet spoza tej inicjatywy, który potrzebuje nowego klucza w pliku technicznym, dodaje go jak dziś. Starsza wersja odrzuca taki klucz, więc człowiek wpisuje go dopiero po aktualizacji.
 
 ### AD-12: Trwały stan „Do oceny”
@@ -815,7 +815,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - `Browser.getVersion` przy podpięciu potwierdza wersję odczytaną przed startem;
     - po `BrowserVersionChanged` albo `Failed` autor uruchamia smoke. Smoke zgłasza osobnymi kodami wyjścia `CdpUnavailable` (12, trigger planu C, AD-1) oraz `PortInUse` (13) / `ProfileInUse` (14). Smoke nie przechodzi, gdy `Browser.getVersion` różni się od wersji odczytanej przed startem [zbudowane, ticket 11.8, 2026-11-25 (auto): host porównuje raz (`BrowserVersion.Changed`) i wysyła Event `BrowserVersionConfirmed(appId, expected, actual, mismatch)` przed `CommandCompleted` startu; `mismatch` daje porażkę `browserVersionMismatch` z kodem 8, a nieznana wersja nie jest różnicą].
   - **Port CDP** tylko na loopbacku. Ryzyko przejęcia profilu przez lokalny proces jest zaakceptowane.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś pierwsza instalacja to `install.ps1` i zip. Od epiki instalatora jest też `MediaStation-Setup.exe`, a `install.ps1` woła `--register` (AD-NEW-arch-9). Dziś `release.yml` publikuje w repo z kodem. Od AD-NEW-arch-10 publikuje w repo z wydaniami. Reguła logów obejmuje też adresy stron, nazwy i adresy komputerów, nazwy gier, imię i klucz klienta Moonlight: log ma tylko `appId` i kody.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś pierwsza instalacja to `install.ps1` i zip. Od epiki instalatora jest też `MediaStation-Setup.exe`, a `install.ps1` woła `--register` (AD-32). Dziś `release.yml` publikuje w repo z kodem. Od AD-33 publikuje w repo z wydaniami. Reguła logów obejmuje też adresy stron, nazwy i adresy komputerów, nazwy gier, imię i klucz klienta Moonlight: log ma tylko `appId` i kody.
 
 ### AD-14: Przejścia, korelacja i czas w Core
 
@@ -898,7 +898,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Seria i odbiór:** jedno wyłączenie TV może dać kilka zdarzeń albo żadne (niezmierzone, DW-40). App ich nie wygładza. Seria to wpisy `displayChanged`, między którymi mija mniej niż 5 s. Odbiór czyta wpis serii z najwyższym `seq`. Ten wpis nie jest sam dowodem: może pokazać prostokąty sprzed zmiany rozmiaru okien (ryzyko przyjęte, DW-40, retro epic-daily-use B16), a po zmniejszeniu rozdzielczości stary, większy prostokąt daje `true`. Odbiór porównuje więc wpis z obrazem na ekranie, a `width` i `height` okna z monitorem.
     - **Porażki:** `warn displayChangeKeyboardFailed {error}` (port OSK rzucił), `warn displayChangeReportFailed {error}` (wątek UI nie przyjął odczytu) i `warn displayChangeHandlerFailed {error}` (subskrybent źródła rzucił), wszystkie z `src: window`, oraz `error displayChangeSourceFailed` (`src: app`), gdy źródło nie startuje. Po każdej z nich App działa dalej.
     - Odbiór na UM760 czyta te pola, więc nowe pole albo inne znaczenie pola to poprawka tego AD.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś okno należy do aplikacji przez drzewo procesów od `rootPid`. Tak zostaje. Od biletu kafelka programu okno programu ze Sklepu rozpoznaje też `AppUserModel.ID`, a od biletu strony WWW jedna aplikacja `website` może mieć kilka okien (AD-NEW-arch-8). Wpis `moonlight-session` używa reguł okien trybu strumieniowego (AD-NEW-arch-7).
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś okno należy do aplikacji przez drzewo procesów od `rootPid`. Tak zostaje. Od biletu kafelka programu okno programu ze Sklepu rozpoznaje też `AppUserModel.ID`, a od biletu strony WWW jedna aplikacja `website` może mieć kilka okien (AD-31). Wpis `moonlight-session` używa reguł okien trybu strumieniowego (AD-30).
 
 ### AD-16: Jedno źródło kontraktów Shell ↔ Core i page ↔ host
 
@@ -935,7 +935,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - UI jest właścicielem tylko efemerycznego stanu nawigacji (fokus, scroll, aktywna zakładka, pamięć fokusu per zakładka, otwarte AppMenu z jego `appId` i fokusem), kluczowanego stabilnymi id (`appId`, klucz „Do oceny”, `category`), nigdy indeksami. Ten stan nie wraca do Core; po restarcie UI zaczyna od `focusRequest`.
   - Snapshot niesie `focusRequest { target: default|<appId>, seq }`. UI stosuje każde nowe `seq` dokładnie raz, potem fokus znów należy do UI. `default` = zakładka Video, pierwszy kafelek, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48) (zimny start, restart, wybudzenie). `<appId>` = kafelek tej aplikacji (`Failed` z pierwszego planu, AD-10).
   - View-model niesie `category` każdej aplikacji, więc Shell sam grupuje kafelki w zakładki i liczy wskaźnik „działa w tle” per zakładka.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś most zna komunikaty z tabeli wyżej, a ekran błędu configu nie ma akcji. Od epiki ustawień dochodzą komunikaty z AD-NEW-arch-3, każdy z biletem, który go używa. `focusRequest.target` dostaje miejsce startu gry od biletu sesji Moonlight (AD-NEW-arch-7). CSP dopuszcza w `img-src` także `https://images.mediastation.example`. Teksty pochodzą ze słowników w Core, a nie z komponentów.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś most zna komunikaty z tabeli wyżej, a ekran błędu configu nie ma akcji. Od epiki ustawień dochodzą komunikaty z AD-26, każdy z biletem, który go używa. `focusRequest.target` dostaje miejsce startu gry od biletu sesji Moonlight (AD-30). CSP dopuszcza w `img-src` także `https://images.mediastation.example`. Teksty pochodzą ze słowników w Core, a nie z komponentów.
 
 ### AD-17: Aktualizacja z GitHub Releases
 
@@ -1037,11 +1037,11 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
       - Mutex per data root: dopuszcza dwie instancje naraz.
     - **Budowa:** wpis 11.1 zostaje cienki, z domyślnym data rootem i bez `install.json`. Jego kontrola czyta log użytkownika od znacznika czasu, jak inne kontrole, a pochodzenie dziecka bierze z `Win32_Process.ParentProcessId`, bez `parentPid` w logu. `install.json`, `-DataRoot`, `InstallInvalid` i izolację kontroli buduje wpis 11.2, bo to pierwsza kontrola, która potrzebuje własnego configu (kafelek stand-inu `native`) i zabija procesy pod supervisorem.
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje:
-    - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-NEW-arch-10);
-    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-NEW-arch-2);
-    - lista odrzuconych: dziś czyści ją każda zmiana w `config\`. Od pierwszego biletu epiki ustawień liczą się tylko trzy pliki techniczne (AD-NEW-arch-1);
-    - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-NEW-arch-1), oraz 20–23 trybów instalacji (AD-NEW-arch-9);
-    - po pierwszej gotowości nowej wersji App poprawia wpis „Aplikacje” i skrót (AD-NEW-arch-9).
+    - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-33);
+    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25);
+    - lista odrzuconych: dziś czyści ją każda zmiana w `config\`. Od pierwszego biletu epiki ustawień liczą się tylko trzy pliki techniczne (AD-24);
+    - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-24), oraz 20–23 trybów instalacji (AD-32);
+    - po pierwszej gotowości nowej wersji App poprawia wpis „Aplikacje” i skrót (AD-32).
 
 ### AD-18: Warstwy testów według zasobu i granica konta serwisu
 
@@ -1089,7 +1089,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     Warunki: test nie zmienia prawdziwych danych użytkownika (`%LOCALAPPDATA%\MediaStation`, `%LOCALAPPDATA%\Programs\MediaStation`) ani Task Scheduler, nie pokazuje okna (także okna konsoli) i nie zostawia procesów po swoim końcu. Test, który łamie warunek, ma wadę. Nie należy przez to do innej warstwy. Znane luki warunków: DW-487 (dzieci żyją do 10 min po awarii hosta testów; `cmd.exe` przez `ProcessBrowserLauncher` bez `CreateNoWindow`) i DW-482 (strażnik zaślepek nie widzi wywołania z nazwą modułu). Strażnik `InstallScriptTests` (ticket 5.10) porównuje całe drzewa prawdziwych korzeni przed biegiem `install.ps1` i po nim. Działająca aplikacja MediaStation, która w tym czasie pisze do `%LOCALAPPDATA%\MediaStation`, może więc dać czerwony test bez regresji `install.ps1`. Wtedy bramka biegnie jeszcze raz bez aplikacji.
   - **Słowa w AGENTS.md:** „live check” to L5, L6, L7 i pomiar ekranów. Zdanie „launches the app or Edge” znaczy aplikację, Edge z oknem albo Edge na profilu serwisu, a nie Edge headless L3 i L4. Poprawka tego zdania idzie przed pierwszym ticketem L3.
   - **`-SelfTest` to L4:** bieg checku z `-SelfTest` (sam albo przez `tools/run-all-check-selftests.ps1`), self-test skryptu bramki i self-test skryptu żywego biegu (`tools/live-run.ps1 -SelfTest`, w kroku `selftests`, `tools/run-all-check-selftests.ps1:84-93`) to L4, a nie żywy check, przy każdej wartości `live_run`, bo reguła self-testu (AD-20) zabrania pulpitu i konta. Plik z regułą granicy żywego checku mówi to jawnie zdaniem „A `-SelfTest` run is a self-test, not a live check.”. Stan 2026-12-22 (`master` `c538a80e`): AGENTS.md („Acceptance and verification”), `_bmad/custom/bmad-build.toml`, `_bmad/custom/bmad-build-auto.toml` i `.agents/skills/fp-verification/SKILL.md`; komentarz `live_checks` w `_bmad/custom/fp-lead-core.toml` zniknął razem z przełącznikiem (ticket 6.18). Dwa pliki `bmad-build*.toml` dostają też wyjątek Edge headless (L3, L4) przed pierwszym ticketem L3, jak AGENTS.md [2026-12-03 (auto), Winston, retro epic-bramka-i-ci D14; aktualizacja 2026-12-22 (auto), Winston, retro epic-zywy-bieg-raz-na-epike W4].
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś repo jest publiczne. Od kroku 9 przejścia (AD-NEW-arch-10) repo z kodem jest prywatne, więc powód braku self-hosted runnera znika. Runnera i tak nie dodajemy bez nowej decyzji. Próba instalatora na runnerze GitHub to L4 z jednym wyjątkiem od warunków L1: zmienia Task Scheduler i profil użytkownika runnera, dlatego skrypt odmawia poza `GITHUB_ACTIONS` (AD-NEW-arch-9).
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś repo jest publiczne. Od kroku 9 przejścia (AD-33) repo z kodem jest prywatne, więc powód braku self-hosted runnera znika. Runnera i tak nie dodajemy bez nowej decyzji. Próba instalatora na runnerze GitHub to L4 z jednym wyjątkiem od warunków L1: zmienia Task Scheduler i profil użytkownika runnera, dlatego skrypt odmawia poza `GITHUB_ACTIONS` (AD-32).
 
 ### AD-19: Kontrakt strony w headless Edge (L3) i jeden klient CDP narzędzi
 
@@ -1248,7 +1248,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - limit joba wynika z budżetu bramki („Czas bramki”): `timeout-minutes` w `ci.yml` to budżet plus 10 min, a w `release.yml` budżet plus czas paczki i publikacji plus 10 min. Zawieszony krok kończy się wtedy raportem bramki, a nie anulowaniem joba (DW-410). Testy workflowów czytają budżet ze skryptu i sprawdzają obie wartości. Workflowy dalej przekazują tylko `-Ref`. Do budżetu (DW-410) domyślny `-StepTimeoutMinutes` to najwyżej `timeout-minutes` minus 30. Ticket backlog-37 (MED-148) wprowadził tę regułę i limity kroków, a ticket backlog-38 (MED-150, merge `4d380927` i `ca31e2cb`) podniósł `timeout-minutes` obu workflowów z 60 na 90 min z decyzji użytkownika z 2026-12-13 (DW-410; `.github/workflows/ci.yml:17-19`, `.github/workflows/release.yml:18-19`). Zawieszony krok daje więc `FAIL <krok>` i raport z `GATE FAIL` przed limitem joba (punkt „Czas bramki”). Budżet całego biegu i `timeout-minutes` równy budżetowi plus 10 min zostają w DW-410; zmiana `timeout-minutes` to decyzja użytkownika albo Program Leada [2026-12-12 (auto), Winston; stan 2026-12-22 (auto), Winston, retro epic-zywy-bieg-raz-na-epike W1];
     - pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. Commit w środku pushu pokrywa bramka na wyniku scalenia. Bieg `push` i bieg `pull_request` jednego commita mają inny ref i inny SHA, więc grupa `concurrency` ich nie łączy: `ci.yml` dostaje `push` tylko na `master` plus `pull_request` (DW-417). `concurrency` ma grupę `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true` (DW-413): PR ma jedną grupę na ref, a push na `master` jedną grupę na SHA. Grupa na ref dla `master` nie wystarcza, bo GitHub w grupie usuwa bieg oczekujący, gdy przychodzi następny, także bez `cancel-in-progress`. Test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem;
     - artefakt (DW-416) [zmiana 2026-12-12 (auto), Winston, ticket backlog-37 (MED-148)]: krok z `if: failure() || cancelled()`, `path: ${{ runner.temp }}/mediastation-gate/<ref>` (domyślny `-LogDir` przy `-Ref` danego workflowu: `ci` w `ci.yml`, `release` w `release.yml`, punkt „Folder `-LogDir`”), `if-no-files-found: error` i `retention-days` najwyżej 7; `actions/upload-artifact` dochodzi wtedy do listy akcji obu workflowów. Test workflowu dopuszcza tylko te klucze i to wyrażenie. Warunek obejmuje anulowanie, także anulowanie joba na limicie `timeout-minutes`, bo krok z samym `failure()` po anulowaniu nie biegnie, a zawieszenie bez logu było przyczyną decyzji (bieg 48989339342, próba 1). Zielony bieg nie wysyła artefaktu (nie `always()`): nie potrzebuje diagnozy. Gdy GitHub nie uruchomi kroku po anulowaniu na limicie, gwarancją jest limit kroku (punkt wyżej): bramka kończy się sama przed limitem joba, a krok z `failure()` wysyła artefakt. Skrypt pisze log kroku w trakcie kroku, więc artefakt ma też częściowy log kroku, który jeszcze biegł. Decyzję „czy dodać” podjął Program Lead w briefie backlog-37 (`Notes` ticketu). Stan 2026-12-22: oba workflowy mają ten krok (`.github/workflows/ci.yml:62-71`, `.github/workflows/release.yml:91-100`). Runner nie ma konta, więc artefakt nie ma nic z profilu serwisu (ADR-B).
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś `ci.yml` biegnie przy każdym pushu, a `release.yml` powtarza całą bramkę. Od biletu CI dla prywatnego repo `ci.yml` ma `push` tylko na `master` i `release/**` z filtrem ścieżek, `release.yml` korzysta z zielonego biegu tego samego commita, a limit czasu wynika z pomiaru na 2 vCPU (AD-NEW-arch-10). Bramka lokalna się nie zmienia.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś `ci.yml` biegnie przy każdym pushu, a `release.yml` powtarza całą bramkę. Od biletu CI dla prywatnego repo `ci.yml` ma `push` tylko na `master` i `release/**` z filtrem ścieżek, `release.yml` korzysta z zielonego biegu tego samego commita, a limit czasu wynika z pomiaru na 2 vCPU (AD-33). Bramka lokalna się nie zmienia.
 
 ### AD-21: Skrypt żywego biegu, sprawdzenie bezczynności i `foreground.lock`
 
@@ -1482,7 +1482,7 @@ flowchart LR
 
 ### Reguły initiative-shell-moonlight-settings: jak czytać
 
-**Zasady czytania AD-NEW-arch-1 do AD-NEW-arch-10 [2026-12-24 (auto), Winston, initiative-shell-moonlight-settings]:**
+**Zasady czytania AD-24 do AD-33 [2026-12-24 (auto), Winston, initiative-shell-moonlight-settings]:**
 
 - Nic z tych AD nie jest zbudowane 2026-12-24. Do scalenia biletu, który buduje regułę, obowiązuje AD-1 do AD-23. Bilety backlogu i innych inicjatyw budują według AD-1 do AD-23.
 - Gdy nowa reguła zmienia starą, stare AD ma punkt „Zmiana w initiative-shell-moonlight-settings”. Punkt mówi „dziś” i „od” której zmiany.
@@ -1490,7 +1490,7 @@ flowchart LR
 - `[ZAŁOŻENIE: …]` to fakt bez pomiaru. Przy każdym stoi bilet albo spike, który go sprawdza.
 - Fakty o kodzie pochodzą z czytania kodu na ALDER, na commicie `67ac4e72`. Nikt nie uruchamiał aplikacji ani Moonlight. Strony z sieci czytano 2026-12-24.
 
-### AD-NEW-arch-1: Wybory użytkownika w `preferences.json`, pliki techniczne tylko do odczytu [do zbudowania]
+### AD-24: Wybory użytkownika w `preferences.json`, pliki techniczne tylko do odczytu [do zbudowania]
 
 - **Binds:** Config, Store, Orchestrator, InputHub, Shell UI, supervisor (`ClearRejected`), instalator
 - **Prevents:** starsza wersja po rollbacku, która odrzuca config z nieznanym kluczem; zgubione pola techniczne i ręczne zmiany; dwa miejsca zapisu jednego pliku; ustawienia ucięte przez utratę zasilania; ekran błędu bez pilota; kreator w domu, który już ma konfigurację
@@ -1512,15 +1512,15 @@ flowchart LR
     | `userName` | tekst do 20 znaków; pusty znaczy bez imienia | pusty |
     | `wizard` | `{ state: pending\|done, step: welcome\|1\|2\|3\|4\|end }` | tabela startu niżej |
     | `tiles` | mapa `appId` → `{ hidden?, title? }` dla każdego kafelka | widoczny, nazwa z rejestru |
-    | `ownApps` | lista `{ id, type: website\|native, category, title, icon, url }` albo z `program` zamiast `url` (AD-NEW-arch-8) | pusta |
+    | `ownApps` | lista `{ id, type: website\|native, category, title, icon, url }` albo z `program` zamiast `url` (AD-31) | pusta |
     | `order` | na zakładkę lista `appId` | kolejność z rejestru |
-    | `pinnedGames` | lista `{ id, hostId, gameId, title }` (AD-NEW-arch-6) | pusta |
+    | `pinnedGames` | lista `{ id, hostId, gameId, title }` (AD-29) | pusta |
     | `moonlight` | `{ program? }`, ścieżka wskazana przez użytkownika | wartość `settings.json`, potem wykrycie |
-    | `remote` | `{ learned: [{ function, source, code }] }` (AD-NEW-arch-5) | pusta |
+    | `remote` | `{ learned: [{ function, source, code }] }` (AD-28) | pusta |
     | `update` | `{ channel? }` | wartość `settings.json` |
     | `removedProfiles` | `appId` profili do usunięcia | pusta |
 
-    „Start z Windows” nie ma pola: jedyną wartością jest stan zadania (AD-NEW-arch-9).
+    „Start z Windows” nie ma pola: jedyną wartością jest stan zadania (AD-32).
   - **Identyfikatory własnych kafelków** są losowe i neutralne: `site-<8 hex>`, `program-<8 hex>`, `game-<8 hex>`. Nie powstają z adresu ani nazwy, bo `appId` trafia do logów. Identyfikator nigdy nie wraca do użycia, bo jest nazwą profilu.
   - **Zgodność pliku w przód:** nowa wersja tylko dodaje pola. Zmiana znaczenia pola to nowe pole. Wyższe `schemaVersion` nie jest błędem: wersja czyta to, co zna, a resztę zachowuje przy zapisie.
   - **Zapis:** `ApplyPreferenceChange{ cmdId, change }` idzie z Orchestratora do `PreferencesStore`. Store ma jedną kolejkę i robi kolejno: czyta plik z dysku, stosuje zmianę czystą funkcją `SettingsReducer` z Core, pisze plik tymczasowy z `Flush(true)`, podmienia plik przez `File.Replace` z kopią `.bak`. Wynik to Event `PreferencesChanged{ cmdId, preferences }` albo `CommandFailed{ PreferencesWriteFailed }`. Orchestrator zmienia swój stan dopiero po Evencie, więc nieudany zapis zostawia starą wartość, a ręczna zmiana pliku między zapisami zostaje.
@@ -1534,7 +1534,7 @@ flowchart LR
     | pusty | nowa instalacja: język z Windows, bez imienia, `wizard.state = pending`, krok `welcome` |
 
     Imię „Eliza” jest odtąd tylko w stałej tej migracji. Pilnuje tego test literału w `src` i `web/shell/src`.
-  - **Brak pliku technicznego nie jest błędem:** App bierze wartość wbudowaną i pisze `info configFileDefaulted {file}`. Wbudowany rejestr to Netflix i kafelek całej aplikacji Moonlight, wbudowane wejście to mapa bazowa (AD-NEW-arch-5), a wbudowane ustawienia to domyślne wartości rekordów. Wartości wbudowane są rekordami w Core, a test sprawdza, że przechodzą walidację plików.
+  - **Brak pliku technicznego nie jest błędem:** App bierze wartość wbudowaną i pisze `info configFileDefaulted {file}`. Wbudowany rejestr to Netflix i kafelek całej aplikacji Moonlight, wbudowane wejście to mapa bazowa (AD-28), a wbudowane ustawienia to domyślne wartości rekordów. Wartości wbudowane są rekordami w Core, a test sprawdza, że przechodzą walidację plików.
   - **Ostatnia dobra kopia:** po gotowości App kopiuje pliki techniczne, z których wystartowała, i `preferences.json` do `config\last-good\`. Po każdym udanym zapisie wyborów odświeża tam `preferences.json`. Kopia powstaje przez podmianę pliku, a jej błąd to `warn lastGoodCopyFailed {file}`.
   - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych, a gdy `preferences.json` jest czytelny, także z nauczonymi przyciskami i językiem (H-16). Żadna aplikacja nie startuje. Ekran ma dwa przyciski: pierwszy to `restore`, a bez ostatniej dobrej kopii `startOver`; drugi to `retry`. Akcję niesie jeden Intent `configRecovery{ action }`:
     - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca kopia z `last-good\`;
@@ -1542,21 +1542,21 @@ flowchart LR
     - `retry`: pliki zostają bez zmian.
 
     To jedyne miejsce, w którym App zmienia nazwę pliku technicznego. Treści nie zmienia nigdy.
-  - **Jedyny restart:** po `configRecovery` dziecko kończy się nowym kodem `RestartRequested` (19). Supervisor startuje je od razu, bez opóźnienia i bez liczenia nieudanego startu. W okresie próbnym ten kod nie powstaje. Pulpit jest wtedy widoczny ok. 3 s (pomiar startu z logów: ok. 2,7 s). Każda inna zmiana ustawień działa bez restartu (AD-NEW-arch-2).
+  - **Jedyny restart:** po `configRecovery` dziecko kończy się nowym kodem `RestartRequested` (19). Supervisor startuje je od razu, bez opóźnienia i bez liczenia nieudanego startu. W okresie próbnym ten kod nie powstaje. Pulpit jest wtedy widoczny ok. 3 s (pomiar startu z logów: ok. 2,7 s). Każda inna zmiana ustawień działa bez restartu (AD-25).
   - **`ClearRejected` (AD-17, DW-376)** bierze odtąd czas zapisu i czas utworzenia tylko trzech plików technicznych, bez czasu folderu (`ConfigFolderStamp`). Powód: `preferences.json` i jego plik tymczasowy zmieniają folder przy każdym ustawieniu, więc odrzucona wersja wracałaby po każdej zmianie. Plik przeniesiony do folderu bez zmiany obu czasów nie jest wtedy zauważony (ryzyko przyjęte, jak DW-399).
   - **`--check-config` i `--smoke`** czytają też `preferences.json`. Plik nie do sparsowania to błąd z kodem 6. Pominięta wartość to tylko linia ostrzeżenia.
   - **Dowód:** testy L0–L2 tabeli startu, reducera, zachowania nieznanych pól, zapisu przy błędzie dysku i migracji z configu `v0.3.0`. Test rollbacku ze sztucznym dzieckiem: po trzech nieudanych startach `config\` jest bajt w bajt taki sam.
   - **Odrzucone:** nowe klucze w plikach technicznych (starsza wersja ich nie przyjmie); osobna wersja configu na każdą wersję aplikacji (zmiana zrobiona po aktualizacji znika przy cofnięciu, a kopii przybywa); zapis przez zachowanie układu JSON w `apps.json` (dwóch autorów jednego pliku, INV-7); SQLite (nieczytelny dla człowieka, a danych jest kilka kilobajtów); proces zapisujący config poza App (AD-2).
   - **Ryzyka:** ręczne obniżenie wersji poniżej tej zmiany pokazuje kafelki z `apps.json`, a własne kafelki wracają dopiero z nową wersją. Dwie wartości jednego ustawienia (plik techniczny i wybór) mogą dziwić autora, dlatego jest wpis `settingOverridden`.
 
-### AD-NEW-arch-2: Zmiana ustawienia działa na żywo, bez restartu [do zbudowania]
+### AD-25: Zmiana ustawienia działa na żywo, bez restartu [do zbudowania]
 
 - **Binds:** Orchestrator, CommandRouter, AppHosts, InputHub, OSK, Updater, SystemEvents, ShellBridge
 - **Prevents:** restart ekranu po zmianie; pulpit widoczny przy zapisie; aplikacja bez kafelka, której nie da się zamknąć; dwa rejestry aplikacji o różnej treści; komenda do aplikacji, której host nie zna
 - **Rule:**
-  - **Rejestr aplikacji jest stanem Orchestratora** (AD-3). Skuteczny rejestr składa Core z warstw AD-NEW-arch-1. Hosty i CommandRouter nie budują własnego słownika z configu. Dostają `SetAppRegistry{ cmdId, entries }` tą samą kolejką co inne komendy, więc nowy wpis jest znany przed pierwszą komendą do niego. Komenda do nieznanego `appId` daje `CommandFailed{ AppNotRegistered }`.
+  - **Rejestr aplikacji jest stanem Orchestratora** (AD-3). Skuteczny rejestr składa Core z warstw AD-24. Hosty i CommandRouter nie budują własnego słownika z configu. Dostają `SetAppRegistry{ cmdId, entries }` tą samą kolejką co inne komendy, więc nowy wpis jest znany przed pierwszą komendą do niego. Komenda do nieznanego `appId` daje `CommandFailed{ AppNotRegistered }`.
   - **Wpisy wewnętrzne** są w rejestrze zawsze:
-    - `moonlight-session`: sesja gry (AD-NEW-arch-7). Ekran główny jej nie pokazuje;
+    - `moonlight-session`: sesja gry (AD-30). Ekran główny jej nie pokazuje;
     - `moonlight-app`: okno całej aplikacji Moonlight. Powstaje tylko wtedy, gdy `apps.json` nie ma wpisu w trybie aplikacji. Rejestr ma więc zawsze dokładnie jeden taki wpis. W nowej instalacji ma widoczny kafelek. Gdy `apps.json` istnieje, kafelek jest domyślnie ukryty, żeby aktualizacja nie dodała nic domownikom (INV-5). `openMoonlight` startuje go także wtedy, gdy jego kafelek jest ukryty;
     - `link`: strona z `openLink`, typ `website` z własnym profilem. Ekran główny jej nie pokazuje.
   - **Usunięcie i ukrycie:** najpierw `StopApp` i czekanie na `ProcessExited`, potem `SetAppRegistry` bez wpisu. Kafelek znika z ekranu od razu. Ukryty kafelek zostaje w rejestrze ze stanem `NotRunning` i nie przyjmuje `LaunchApp` z ekranu głównego. Gdy zamknięcie się nie uda, wpis zostaje w rejestrze, a sekcja Kafelki pokazuje błąd.
@@ -1570,7 +1570,7 @@ flowchart LR
     | imię, nazwa, kolejność, ukrycie, przypięcie | następny snapshot | od razu |
     | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
     | dodanie i usunięcie kafelka, zakładka, adres, program | `SetAppRegistry`, potem snapshot | od razu; działające okno od następnego startu |
-    | program Moonlight | MoonlightHost i katalog Moonlight (AD-NEW-arch-6) | następny start klienta |
+    | program Moonlight | MoonlightHost i katalog Moonlight (AD-29) | następny start klienta |
     | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu |
     | ręczne sprawdzenie wersji | Intent `checkForUpdate`; stan `checking`, `current`, `available` albo `failed` w komunikacie `settings` | od razu |
     | start z Windows | `SetAutostart` do SystemEvents, potem odczyt stanu zadania | od razu |
@@ -1580,7 +1580,7 @@ flowchart LR
   - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli; test, że żadna `change` nie prowadzi do końca procesu; test wątku Input na podmianę mapy przy wciśniętym klawiszu.
   - **Odrzucone:** restart dziecka z oknem zasłony (drugi proces z oknem wbrew AD-2, a pulpit widać, gdy zasłona zginie); restart raz po wyjściu z ustawień (UX go dopuszcza, ale nie jest potrzebny).
 
-### AD-NEW-arch-3: Ekrany ustawień i kreatora, komunikaty i teksty z jednego źródła [do zbudowania]
+### AD-26: Ekrany ustawień i kreatora, komunikaty i teksty z jednego źródła [do zbudowania]
 
 - **Binds:** Shell UI, ShellBridge, Core (kontrakty, teksty), OSK, instalator, `BuildWeb`
 - **Prevents:** osobne ekrany kreatora i ustawień; snapshot, który rośnie z każdą listą; tekst polski w wersji angielskiej; tekst wpisany w kod w dwóch miejscach; Home, które gubi miejsce w ustawieniach; rozmyty ekran na 4K
@@ -1591,16 +1591,16 @@ flowchart LR
     | Kierunek | `type` | Treść | Dostarczanie |
     | --- | --- | --- | --- |
     | Core → Shell | `settings` | skuteczne ustawienia, kafelki razem z ukrytymi, funkcje pilota, start z Windows, wersja i stan sprawdzenia, krok kreatora | cały stan z własnym `rev`, wygrywa najnowszy |
-    | Core → Shell | `moonlight` | komputery, gry, stan (AD-NEW-arch-6) | cały stan z własnym `rev` |
-    | Core → Shell | `programs` | lista programów (AD-NEW-arch-8) | odpowiedź na `requestPrograms` |
-    | Core → Shell | `learning` | krok, wynik i czas nauki (AD-NEW-arch-5) | cały stan z własnym `rev` |
+    | Core → Shell | `moonlight` | komputery, gry, stan (AD-29) | cały stan z własnym `rev` |
+    | Core → Shell | `programs` | lista programów (AD-31) | odpowiedź na `requestPrograms` |
+    | Core → Shell | `learning` | krok, wynik i czas nauki (AD-28) | cały stan z własnym `rev` |
     | Core → Shell | `settingResult` | `{ changeId, ok, errorCode?, args? }` | raz |
     | Core → Shell | `textResult` | `{ showId, ok, errorCode?, suggestedTitle?, knownService? }`: wynik `commitText` | raz |
     | Core → Shell | `gameResult` | `{ requestId, action: launch\|end\|disconnect, ok, errorCode?, conflict?: { gameId, title } }` | raz |
-    | Core → Shell | `textOpen`, `textInsert`, `textDelete`, `textFinish`, `textClose` | AD-NEW-arch-4 | po kolei, raz |
+    | Core → Shell | `textOpen`, `textInsert`, `textDelete`, `textFinish`, `textClose` | AD-27 | po kolei, raz |
     | Shell → Core | `changeSetting` | `{ changeId, change }` | Intent |
-    | Shell → Core | `openTextField`, `commitText`, `cancelText`, `textTyped` | `{ showId?, field, appId? }`, a `commitText` także `value` (AD-NEW-arch-4) | Intent |
-    | Shell → Core | `launchGame`, `endGame`, `disconnectGame` | `{ requestId, hostId, gameId?, replaceRunning? }` (AD-NEW-arch-7) | Intent |
+    | Shell → Core | `openTextField`, `commitText`, `cancelText`, `textTyped` | `{ showId?, field, appId? }`, a `commitText` także `value` (AD-27) | Intent |
+    | Shell → Core | `launchGame`, `endGame`, `disconnectGame` | `{ requestId, hostId, gameId?, replaceRunning? }` (AD-30) | Intent |
     | Shell → Core | `viewChanged` | `{ view, tab?, hostId? }` | Intent; Core używa go tylko do odświeżania list |
     | Shell → Core | `openMoonlight`, `openLink`, `requestPrograms`, `checkForUpdate`, `configRecovery`, `startLearning`, `decideLearning`, `refreshHosts` | opis w AD, które ich używa | Intent |
 
@@ -1610,10 +1610,10 @@ flowchart LR
     - gry: `pinGame{ hostId, gameId }`, `unpinGame{ appId }`;
     - reszta: `setLanguage`, `setUserName`, `setAutostart`, `setUpdateChannel`, `setMoonlightProgram{ programKey }`, `resetRemote`, `setWizardStep{ step }`, `finishWizard`.
 
-    `programKey` to klucz z komunikatu `programs`, więc Shell nigdy nie wysyła ścieżki. `openLink` niesie wartość z zamkniętej listy (`moonlightDownload`), nigdy adres. BrowserHost otwiera go jako wpis `link`: Edge na pełnym ekranie z kursorem, więc Home i Wstecz działają jak na stronie WWW (AD-NEW-arch-8).
+    `programKey` to klucz z komunikatu `programs`, więc Shell nigdy nie wysyła ścieżki. `openLink` niesie wartość z zamkniętej listy (`moonlightDownload`), nigdy adres. BrowserHost otwiera go jako wpis `link`: Edge na pełnym ekranie z kursorem, więc Home i Wstecz działają jak na stronie WWW (AD-31).
 
     Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
-  - **Home i powrót do miejsca startu (H-10):** `action` z `kind: home` dostaje pole `fromAppId`: aplikacja, którą Home opuściło, albo `null`. Dla wpisu całej aplikacji Moonlight i dla `link` Shell pamięta, który ekran je uruchomił. Gdy był to ekran ustawień, kreatora albo komputera, Home i koniec tej aplikacji wracają na niego. W każdym innym razie Home pokazuje ekran główny, także z gry uruchomionej na ekranie komputera: fokus stoi wtedy na kafelku tego komputera albo na przypiętej grze. Koniec gry opisuje AD-NEW-arch-7. Po awarii strony shella pamięć znika i Home prowadzi na ekran główny, a w kreatorze na bieżący krok z komunikatu `settings`.
+  - **Home i powrót do miejsca startu (H-10):** `action` z `kind: home` dostaje pole `fromAppId`: aplikacja, którą Home opuściło, albo `null`. Dla wpisu całej aplikacji Moonlight i dla `link` Shell pamięta, który ekran je uruchomił. Gdy był to ekran ustawień, kreatora albo komputera, Home i koniec tej aplikacji wracają na niego. W każdym innym razie Home pokazuje ekran główny, także z gry uruchomionej na ekranie komputera: fokus stoi wtedy na kafelku tego komputera albo na przypiętej grze. Koniec gry opisuje AD-30. Po awarii strony shella pamięć znika i Home prowadzi na ekran główny, a w kreatorze na bieżący krok z komunikatu `settings`.
   - **Klik jako OK (H-6):** lewy klik na elemencie ekranu MediaStation ustawia na nim fokus i robi to samo, co OK. Dzieje się to w reducerze fokusu Shella, więc Intent jest ten sam co z pilota. Sam ruch wskaźnika dalej nie zmienia fokusu. Kliku w czasie `shellOsk` Shell nie obsługuje poza polem tekstowym.
   - **Teksty (H-12):** jedynym źródłem są `src/MediaStation.Core/Strings/strings.pl.json` i `strings.en.json`: płaska mapa klucz → tekst z nazwanymi parametrami. Z nich build robi moduł TS dla Shella, zasób osadzony dla C# i plik `.isl` dla instalatora. Plików wygenerowanych nie ma w git.
     - Build kończy się błędem, gdy klucz jest tylko w jednym języku, gdy parametry się różnią albo gdy kod używa klucza, którego nie ma.
@@ -1626,7 +1626,7 @@ flowchart LR
   - **Dowód:** testy reducera nawigacji i mostu bez WebView2, testy L3 stron ustawień i kreatora na zapisanych komunikatach w obu językach.
   - **Odrzucone:** jeden Intent na każde ustawienie (kilkanaście typów o tym samym przebiegu); listy w snapshocie (każda zmiana fokusu gry wysyłałaby wszystko); biblioteka i18n (dwa języki i jeden słownik jej nie wymagają); `.resx` jako źródło (TS i Inno i tak potrzebują konwersji).
 
-### AD-NEW-arch-4: Pole tekstowe MediaStation z klawiaturą ekranową [do zbudowania]
+### AD-27: Pole tekstowe MediaStation z klawiaturą ekranową [do zbudowania]
 
 - **Binds:** OSK, TextSink, Orchestrator, ShellBridge, Shell UI, InputHub
 - **Prevents:** druga klawiatura w Shell; wpisywany tekst w kolejce Orchestratora albo w logu; tekst, który trafia do innego pola; zapis tekstu, który użytkownik cofnął
@@ -1648,7 +1648,7 @@ flowchart LR
   - **Dowód:** test kolejności `textInsert`, `textDelete`, `textInsert`; test, że wartość nie trafia do żadnego wpisu logu; test spóźnionego `showId`; L3 pola przy zmianie fokusu DOM.
   - **Odrzucone:** pole tekstowe w WPF nad shellem (drugie UI, wbrew AD-2); `SendInput` do własnego okna (zależy od foreground i układu klawiatury); tekst znak po znaku przez Orchestratora (AD-9).
 
-### AD-NEW-arch-5: Mapa bazowa i nauka pilota [do zbudowania]
+### AD-28: Mapa bazowa i nauka pilota [do zbudowania]
 
 - **Binds:** InputHub, Orchestrator, Config, Shell UI
 - **Prevents:** użytkownik bez sterowania po nauce; martwa klawiatura przy braku `input.json`; klawisz systemowy jako funkcja; kod klawisza w logu; próba, która zostaje po awarii; Home, które zależy od ekranu nauki
@@ -1674,7 +1674,7 @@ flowchart LR
   - **Dowód:** testy maszyny ze sztucznym czasem: wszystkie wiersze tabeli „Nauka pilota” z EXPERIENCE, awaria w próbie, utrata foreground. Fizycznego pilota sprawdza użytkownik na UM760.
   - **Odrzucone:** nauka przez zapis `input.json` (plik techniczny); limit czasu w Shell (zawieszona strona zostawia złą mapę); osobny proces `--calibrate-input` dla użytkownika (wymaga konsoli).
 
-### AD-NEW-arch-6: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
+### AD-29: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
 
 - **Binds:** MoonlightHost, `IMoonlightCatalog` (nowy port), Orchestrator, Shell UI, Config, dokumentacja użytkownika
 - **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu albo na dysku MediaStation; kod zbudowany na zgadniętym formacie
@@ -1704,8 +1704,8 @@ flowchart LR
     - Certyfikat serwera musi być równy `srvcert` z magazynu. Inny kończy połączenie.
     - Klucz jest w pamięci na czas połączenia. MediaStation nigdy go nie loguje, nie kopiuje do swoich plików i nie używa do `launch`, `resume`, `cancel` ani parowania.
     - [ZAŁOŻENIE: SChannel nie przyjmuje klucza tylko z pamięci, więc .NET może na czas połączenia użyć magazynu kluczy użytkownika; spike sprawdza to i sprzątanie po awarii.]
-    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia. Gdy spike pokaże, że się nie da, zostają wiersze `unknown` w AD-NEW-arch-7, a UX traci na Vibepollo „W grze” dla gry z innego urządzenia.
-  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-NEW-arch-9).
+    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia. Gdy spike pokaże, że się nie da, zostają wiersze `unknown` w AD-30, a UX traci na Vibepollo „W grze” dla gry z innego urządzenia.
+  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
   - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
   - **Pierwszy bilet: sonda, którą uruchamia użytkownik.** Sesje agentów nie uruchamiają Moonlight (`live_run`), więc:
@@ -1723,7 +1723,7 @@ flowchart LR
   - **Odrzucone:** własna lista komputerów w ustawieniach (decyzja użytkownika D8, R7); mDNS (nie mówi, z czym Moonlight jest sparowany); własny klient protokołu do startu i kończenia gry (druga implementacja Moonlight); czytanie okna Moonlight przez UI Automation (kruche, wymaga pulpitu).
   - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. Użycie klucza innego programu tego samego użytkownika jest odczytem lokalnym, ale użytkownik może tę drogę wyłączyć decyzją: zapas zostaje.
 
-### AD-NEW-arch-7: Jedna sesja Moonlight i rozpoznanie jej końca [do zbudowania]
+### AD-30: Jedna sesja Moonlight i rozpoznanie jej końca [do zbudowania]
 
 - **Binds:** Orchestrator, MoonlightHost, WindowManager, AudioRouter, Shell UI
 - **Prevents:** dwóch klientów Moonlight naraz; gra zakończona zamiast rozłączonej; „Nie odpowiada” po zwykłym końcu gry; okno Qt „connection terminated” zostawione na telewizorze; pytanie Qt, którego pilot nie obsłuży
@@ -1755,12 +1755,12 @@ flowchart LR
     | okno było, komputer odpowiada, stan gry to `unknown` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót; na Vibepollo bez HTTPS zerwanie i rozłączenie wyglądają wtedy jak koniec gry |
 
     Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome }` komunikatu `moonlight`, do następnego startu gry.
-  - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-NEW-arch-3). Koniec w tle nie zmienia fokusu.
-  - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-NEW-arch-2), także gdy jego kafelek jest ukryty. Powrót opisuje AD-NEW-arch-3.
+  - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-26). Koniec w tle nie zmienia fokusu.
+  - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-25), także gdy jego kafelek jest ukryty. Powrót opisuje AD-26.
   - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
   - **Odrzucone:** osobna aplikacja w rejestrze na każdą grę (dwa procesy klienta, osobne reguły dźwięku i okien); log Moonlight jako źródło przyczyny końca (nie znaleziono w nim stałego wzorca); `--quit-after` (zabiera możliwość powrotu do gry).
 
-### AD-NEW-arch-8: Dowolna strona WWW i program Windows jako kafelek [do zbudowania]
+### AD-31: Dowolna strona WWW i program Windows jako kafelek [do zbudowania]
 
 - **Binds:** BrowserHost, NativeAppHost, PageRuntime, Orchestrator, InputHub, WindowManager, Config, Shell UI
 - **Prevents:** obca strona z drogą do zaufanych klawiszy i stanu odtwarzania; reguły Netflixa osłabione dla dowolnej strony; strona, z której Wstecz nie wychodzi; kolizja portów CDP; kafelek programu, którego już nie ma; zwykłe zamknięcie programu pokazane jako awaria
@@ -1795,7 +1795,7 @@ flowchart LR
   - **Dowód:** L3 skryptu `website` na fixture'ach (fokus pola, Wstecz, odrzucone komunikaty), testy hosta z fałszywym CDP, testy listy programów na zapisanych danych. Prawdziwe strony, okna logowania i programy sprawdza użytkownik na UM760.
   - **Odrzucone:** `website` jako `web` bez sterownika w `apps.json` (rozluźnia AD-1 i AD-6 dla Netflixa, a starsza wersja odrzuca wpis); strona w WebView2 shella (origin i most, AD-16); lista programów z rejestru „Aplikacje” (nie mówi, co uruchomić, i nie zna programów ze Sklepu).
 
-### AD-NEW-arch-9: Instalator, rejestracja i odinstalowanie [do zbudowania]
+### AD-32: Instalator, rejestracja i odinstalowanie [do zbudowania]
 
 - **Binds:** instalator, `MediaStation.exe` (nowe tryby), supervisor, Updater, `tools/install.ps1`, `tools/package.ps1`, `release.yml`
 - **Prevents:** reguły instalacji w dwóch językach; instalacja, która po błędzie nie ma ani starej, ani nowej wersji; odinstalowanie, które zostawia zadanie albo usuwa cudzy folder; dwie wartości „start z Windows”; wpis w „Aplikacje” ze starą wersją po aktualizacji
@@ -1839,7 +1839,7 @@ flowchart LR
   - **Dowód:** testy L1 trybów na folderze tymczasowym i zaślepce zadania, jak `InstallScriptTests` (AD-18). Pełną próbę (instalacja, naprawa, błąd w środku, odinstalowanie z danymi i bez) robi skrypt tylko na runnerze GitHub, w `release.yml` przed publikacją. Skrypt odmawia poza `GITHUB_ACTIONS`, więc nie ruszy instalacji użytkownika. Czysty Windows 11 i trzy osoby to odbiór użytkownika.
   - **Odrzucone:** WiX i MSI (instalacja per użytkownik i jedno okno wymagają więcej pracy); MSIX (wymaga podpisu, a Task Scheduler, hook i profile działają inaczej); Velopack (własny updater zamiast AD-17); NSIS (brak przewagi, nie ma go na runnerze); instalator we własnym WPF (drugie UI do utrzymania); usunięcie całego data root jednym poleceniem (data root może wskazać `install.json`).
 
-### AD-NEW-arch-10: Prywatne repo z kodem, publiczne repo z wydaniami [do zbudowania]
+### AD-33: Prywatne repo z kodem, publiczne repo z wydaniami [do zbudowania]
 
 - **Binds:** Updater, `release.yml`, `ci.yml`, `tools/package.ps1`, dokumentacja, repozytoria GitHub
 - **Prevents:** zainstalowana aplikacja, która pyta zamknięte repo i nie dostaje aktualizacji; kod albo historia w publicznym repo; wydanie widoczne przed plikami; token z prawem do kodu; zatrzymane wydania po wyczerpaniu minut CI
@@ -1896,9 +1896,9 @@ flowchart LR
 | Pozycja mapy pokrycia | `id` stałe: `<check>#<krok>`, `desktop:<klasa>` albo `desktop:check-checks-module#<przypadek>`; nazwy testów `<runner>:<id>`; raport żywego biegu, `Notes` epiki, ticket naprawczy i sygnał stopu C5 cytują to `id` (AD-22) |
 | Linia kroku żywego checku | `STEP <id> PASS\|FAIL\|NOT-APPLICABLE\|COULD-NOT-RUN [<powód>]`; kroki w literale `$Steps`; `NOT-APPLICABLE` i `COULD-NOT-RUN` zawsze z powodem z zamkniętej listy modułu (AD-22) |
 | Tryb klienta CDP narzędzi | obowiązkowy argument: `fixture`, `account-read` albo `account-manual`; bez wartości domyślnej (AD-19) |
-| Wybór użytkownika i wartość techniczna | wybór z UI tylko w `preferences.json`, wartość techniczna tylko w `apps.json`, `input.json` i `settings.json` (AD-NEW-arch-1) [do zbudowania] |
-| Tekst dla użytkownika | klucz ze słownika w Core, w dwóch językach; Core i wykonawcy podają kod i parametry (AD-NEW-arch-3) [do zbudowania] |
-| Dane domowe w logu | adres strony, nazwa i adres komputera, nazwa gry, imię i klucz Moonlight nigdy nie trafiają do logu; log ma `appId` i kod (AD-13, AD-NEW-arch-6) |
+| Wybór użytkownika i wartość techniczna | wybór z UI tylko w `preferences.json`, wartość techniczna tylko w `apps.json`, `input.json` i `settings.json` (AD-24) [do zbudowania] |
+| Tekst dla użytkownika | klucz ze słownika w Core, w dwóch językach; Core i wykonawcy podają kod i parametry (AD-26) [do zbudowania] |
+| Dane domowe w logu | adres strony, nazwa i adres komputera, nazwa gry, imię i klucz Moonlight nigdy nie trafiają do logu; log ma `appId` i kod (AD-13, AD-29) |
 | Zmiana AD w budowie | Reguła pod tabelą [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5] |
 
 **Zmiana AD w budowie [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5/L2, F4.2]:**
@@ -1932,7 +1932,7 @@ flowchart LR
 | Windows PowerShell (checki i self-testy w 5.1) | 5.1.26100 (ALDER, 2026-12-02) |
 | PowerShell (checki i self-testy w 7, skrypt bramki w CI) | 7.7.0 (ALDER, 2026-12-02); w CI wersja z obrazu |
 | Moonlight-qt | 6.2.0; dla użytkowników 6.2.0 albo nowszy (D13) |
-| Inno Setup (instalator, AD-NEW-arch-9) [do zbudowania] | 7.1.1, przypięty z SHA-256 |
+| Inno Setup (instalator, AD-32) [do zbudowania] | 7.1.1, przypięty z SHA-256 |
 | Hosty z obietnicą (D12) | Sunshine i Vibepollo; commity fixture'ów przypina pierwszy bilet katalogu Moonlight |
 | Windows 11 | 26H2, build 26300 |
 
@@ -1948,7 +1948,7 @@ mediastation/
       Hosts/Browser|Moonlight|Native/
       Shell/                    # WPF + WebView2, most postMessage, okno OSK (WPF, AD-9)
       Store/  Config/  Logging/  Smoke/  Update/
-      Setup/                    # --register, --unregister, --shutdown, --launch (AD-NEW-arch-9) [do zbudowania]
+      Setup/                    # --register, --unregister, --shutdown, --launch (AD-32) [do zbudowania]
   web/
     contracts/                  # typy TS generowane z JSON Schema Core (nie edytować)
     shell/                      # React + Vite → zasoby Shell
@@ -1958,10 +1958,10 @@ mediastation/
   tests/MediaStation.Core.Tests/  # xunit Core + linkowane źródła App + eksport schematów (AD-16)
   tests/MediaStation.App.Tests/   # net10.0-windows: kod z WPF/Win32; klasy z pulpitem mają cechę Desktop (AD-20)
   tools/install.ps1
-  tools/installer/              # skrypt Inno Setup i inno.json z wersją i sumą (AD-NEW-arch-9) [do zbudowania]
-  tools/probe-moonlight.ps1     # sonda Moonlight dla użytkownika, tylko odczyt (AD-NEW-arch-6) [do zbudowania]
-  tools/probe-tiles.ps1         # sonda okien strony WWW i programu ze Sklepu, dla użytkownika (AD-NEW-arch-8) [do zbudowania]
-  docs/user/{pl,en}/            # dokumentacja użytkownika, kopiowana do repo z wydaniami (AD-NEW-arch-10) [do zbudowania]
+  tools/installer/              # skrypt Inno Setup i inno.json z wersją i sumą (AD-32) [do zbudowania]
+  tools/probe-moonlight.ps1     # sonda Moonlight dla użytkownika, tylko odczyt (AD-29) [do zbudowania]
+  tools/probe-tiles.ps1         # sonda okien strony WWW i programu ze Sklepu, dla użytkownika (AD-31) [do zbudowania]
+  docs/user/{pl,en}/            # dokumentacja użytkownika, kopiowana do repo z wydaniami (AD-33) [do zbudowania]
   tools/cdp.mjs                 # jedyny klient CDP w Node, tryby fixture / account-read / account-manual (AD-19)
   tools/run-gates.ps1           # jedyne wejście bramki L0–L4 (AD-20)
   tools/live-run.ps1            # skrypt żywego biegu: bezczynność, lock, worktree biegu (AD-21)
@@ -2027,46 +2027,45 @@ flowchart TB
 
 | Pozycja | Lives in | Governed by |
 | --- | --- | --- |
-| CAP-1: ustawienia w aplikacji | `PreferencesStore`, Orchestrator, Shell UI, InputHub, OSK | AD-NEW-arch-1, -2, -3, -4, -5, -8 |
-| CAP-2: komputery i gry Moonlight | `IMoonlightCatalog`, MoonlightHost, Orchestrator, Shell UI | AD-NEW-arch-6, -7 |
-| CAP-3: instalator | `tools/installer/`, `src/MediaStation.App/Setup`, `release.yml` | AD-NEW-arch-9 |
-| CAP-4: kreator | Shell UI, `preferences.json` (`wizard`) | AD-NEW-arch-1, -3, -5 |
-| CAP-5: dwa języki | słowniki w Core, Shell, OSK, instalator, `docs/user` | AD-NEW-arch-3, -9 |
-| CAP-6: dokumentacja użytkownika | `docs/user`, publiczne repo | AD-NEW-arch-10 |
-| CAP-7: repo, wydania, CI | `release.yml`, `ci.yml`, Updater | AD-NEW-arch-10 |
-| INV-1: zmiana działa od razu | Orchestrator, `SetAppRegistry`, `SetInputMap` | AD-NEW-arch-2 |
-| INV-2, INV-3: wspólne ekrany, kreator bez Moonlight | Shell UI | AD-NEW-arch-3 |
-| INV-4: granie bez listy komputerów | kafelek całej aplikacji Moonlight | AD-NEW-arch-6 |
-| INV-5, H-13: domownicy | tabela startu, pliki techniczne bez zmian | AD-NEW-arch-1 |
-| INV-6, INV-9: repo i aktualizacje | wydanie pomostowe, kroki 1–10 | AD-NEW-arch-10 |
-| INV-7: wartości techniczne | trzy pliki techniczne | AD-NEW-arch-1 |
+| CAP-1: ustawienia w aplikacji | `PreferencesStore`, Orchestrator, Shell UI, InputHub, OSK | AD-24, AD-25, AD-26, AD-27, AD-28, AD-31 |
+| CAP-2: komputery i gry Moonlight | `IMoonlightCatalog`, MoonlightHost, Orchestrator, Shell UI | AD-29, AD-30 |
+| CAP-3: instalator | `tools/installer/`, `src/MediaStation.App/Setup`, `release.yml` | AD-32 |
+| CAP-4: kreator | Shell UI, `preferences.json` (`wizard`) | AD-24, AD-26, AD-28 |
+| CAP-5: dwa języki | słowniki w Core, Shell, OSK, instalator, `docs/user` | AD-26, AD-32 |
+| CAP-6: dokumentacja użytkownika | `docs/user`, publiczne repo | AD-33 |
+| CAP-7: repo, wydania, CI | `release.yml`, `ci.yml`, Updater | AD-33 |
+| INV-1: zmiana działa od razu | Orchestrator, `SetAppRegistry`, `SetInputMap` | AD-25 |
+| INV-2, INV-3: wspólne ekrany, kreator bez Moonlight | Shell UI | AD-26 |
+| INV-4: granie bez listy komputerów | kafelek całej aplikacji Moonlight | AD-29 |
+| INV-5, H-13: domownicy | tabela startu, pliki techniczne bez zmian | AD-24 |
+| INV-6, INV-9: repo i aktualizacje | wydanie pomostowe, kroki 1–10 | AD-33 |
+| INV-7: wartości techniczne | trzy pliki techniczne | AD-24 |
 | INV-8: reszta kontraktu MVP | bez zmian | AD-1 do AD-23 |
 
 **Potrzeby UX (H) i propozycje badania (recon):**
 
 | Potrzeba | AD | Potrzeba | AD |
 | --- | --- | --- | --- |
-| H-1 zapis i kopia | -1 | H-11 lista programów | -8 |
-| H-2 bez pulpitu | -2; wyjątek: ekran błędu, -1 | H-12 dwa języki | -3 |
-| H-3 start bez configu | -1 | H-13 dom autora | -1 |
-| H-4 pole tekstowe | -4 | H-14 instalator | -9 |
-| H-5 nauka pilota | -5 | H-15 ostrość | -3 |
-| H-6 klik jako OK | -3 | H-16 ekran błędu | -1, -5 |
-| H-7 lista i stan | -6 | H-17 kanał i sprawdzenie | -2 |
-| H-8 kafelki gier, koniec gry | -7 | H-18 wersja Moonlight | -6, -9 |
-| H-9 strona WWW | -8 | H-19 start z Windows | -9 |
-| H-10 powrót przez Home | -3, -7 | | |
+| H-1 zapis i kopia | AD-24 | H-11 lista programów | AD-31 |
+| H-2 bez pulpitu | AD-25; wyjątek: ekran błędu, AD-24 | H-12 dwa języki | AD-26 |
+| H-3 start bez configu | AD-24 | H-13 dom autora | AD-24 |
+| H-4 pole tekstowe | AD-27 | H-14 instalator | AD-32 |
+| H-5 nauka pilota | AD-28 | H-15 ostrość | AD-26 |
+| H-6 klik jako OK | AD-26 | H-16 ekran błędu | AD-24, AD-28 |
+| H-7 lista i stan | AD-29 | H-17 kanał i sprawdzenie | AD-25 |
+| H-8 kafelki gier, koniec gry | AD-30 | H-18 wersja Moonlight | AD-29, AD-32 |
+| H-9 strona WWW | AD-31 | H-19 start z Windows | AD-32 |
+| H-10 powrót przez Home | AD-26, AD-30 | | |
 
-Numery w tabeli to AD-NEW-arch-<k>.
 
 | Propozycja | Wynik |
 | --- | --- |
-| AD-NEW-recon-1 (kto zapisuje config) | przyjęta ze zmianą w -1 i -2: App pisze tylko nowy plik, a restart dziecka nie jest potrzebny |
-| AD-NEW-recon-2 (nowe klucze a rollback) | przyjęta w -1: nowe klucze nie wchodzą do plików technicznych |
-| AD-NEW-recon-3 (lista hostów Moonlight) | przyjęta ze zmianą w -6: lista jest z Moonlight, a nie własna (D8 zamiast R7) |
-| AD-NEW-recon-4 (instalator) | przyjęta w -9 |
-| AD-NEW-recon-5 (pierwsze uruchomienie) | przyjęta w -1 |
-| AD-NEW-recon-6 (język) | przyjęta w -3 |
+| AD-NEW-recon-1 (kto zapisuje config) | przyjęta ze zmianą w AD-24 i AD-25: App pisze tylko nowy plik, a restart dziecka nie jest potrzebny |
+| AD-NEW-recon-2 (nowe klucze a rollback) | przyjęta w AD-24: nowe klucze nie wchodzą do plików technicznych |
+| AD-NEW-recon-3 (lista hostów Moonlight) | przyjęta ze zmianą w AD-29: lista jest z Moonlight, a nie własna (D8 zamiast R7) |
+| AD-NEW-recon-4 (instalator) | przyjęta w AD-32 |
+| AD-NEW-recon-5 (pierwsze uruchomienie) | przyjęta w AD-24 |
+| AD-NEW-recon-6 (język) | przyjęta w AD-26 |
 
 **Co sprawdza kto, gdy `live_run` jest wyłączony:**
 
@@ -2087,7 +2086,7 @@ Numery w tabeli to AD-NEW-arch-<k>.
 | HDR, Atmos, przełączanie trybów obrazu na TV | Wymaga testu na TV. Nie dotyka granic: ewentualny DisplayManager to nowy wykonawca |
 | D-pad w Plexie i aplikacjach natywnych | Kolejna inicjatywa. Routing per `appType` (AD-8) przyjmie nowy wiersz |
 | Przełącznik aplikacji pod przytrzymaniem Home | Od 2026-12-03 (auto) `home` `long` z hooka to klawisz Windows (AD-8, „Długi Home = klawisz Windows”, backlog-29). Przełącznik potrzebuje innego gestu albo przycisku; wraca z decyzją UX. Stan aplikacji już ma Orchestrator |
-| Widgety | Rozszerzenie `apps.json` i Shell. Kafelki Moonlight per host i gra wyszły z tej listy 2026-12-24: AD-NEW-arch-6 i -7 |
+| Widgety | Rozszerzenie `apps.json` i Shell. Kafelki Moonlight per host i gra wyszły z tej listy 2026-12-24: AD-29 i AD-30 |
 | Toast z QR nad playerem | Wykorzysta mechanizm nakładki z AD-9 i WindowManager (AD-15). Technika rysowania to poprawka AD-2, bo jego wyjątek obejmuje tylko panel OSK [2026-11-13 (auto), DW-221] |
 | Mapowanie przez Wikidata | Zmienia tylko cel URL karty. Wymaga `seriesId`, które rekordy zbierają przez dopasowanie (AD-12), ale które może zostać `null` |
 | Automatyczna obsługa awarii (popupy, wylogowanie, sieć) | MVP ręcznie. `screen{limit\|error}` daje już sygnał |
@@ -2108,20 +2107,20 @@ Numery w tabeli to AD-NEW-arch-<k>.
 | Bramka z wyborem kroków po zmienionych ścieżkach | Odrzucona dla R10 (AD-20). Wraca, gdy bramka na tickecie trwa dłużej niż ok. 30 min. Pomiar 2026-12-22: ok. 31 min na ALDER, 1838 s (AD-20, „Czas bramki”), więc próg jest osiągnięty. Decyzja [2026-12-22 (auto), Winston, retro epic-zywy-bieg-raz-na-epike W1]: wybór kroków dalej czeka, bo przyrost to self-test skryptu żywego biegu, a nie testy produktu; najpierw DW-525 (ok. 300 s mniej). Wraca, gdy bramka po DW-525 dalej trwa ponad ok. 30 min na ALDER. Na runnerze GitHub: suma kroków 2670,3 s na `1b431986` (bieg 49750872416). Stan 2026-12-23: po DW-525 (backlog-45) bramka trwa ok. 32 min na ALDER (1920 s, bramka 7.8; AD-20, „Czas bramki”), więc warunek powrotu jest spełniony. Decyzja [2026-12-23 (auto), Winston]: wybór kroków dalej czeka. Przyrost to znowu testy narzędzi (testy Node sondy dryfu, self-test `register-drift-probe-task`, przypadki self-testu skryptu żywego biegu z 7.7), a nie testy produktu, a 32 min mieści się w limicie 45 min, z którym Lead uruchamia bramkę. Wraca, gdy bramka trwa ponad ok. 35 min na ALDER albo gdy krok `selftests` przekroczy swój limit (DW-526) |
 | Testy bramki w konfiguracji `Release` | Bramka testuje Debug, wydanie publikuje `Release`, a jedyna różnica zachowania to źródło shella; bundle shella `Release` bramka buduje osobnym krokiem `npm-build-shell` (AD-20, „Konfiguracja”, „Bundle shella w bramce”). Wraca, gdy kod dostanie inną różnicę zachowania zależną od konfiguracji |
 | Granica łańcucha czekających supervisorów (DW-401, DW-392) | Łańcuch kończy koniec sesji Windows (AD-17, „Łańcuch czekających supervisorów”) [2026-11-30 (auto)]. Wraca po pomiarze na UM760, czy koniec procesu zadania kończy inne procesy joba. Gdy nie kończy, czekanie znika. Gdy kończy, korzeń przejmuje czekanie na następcę (najwyżej dwa supervisory), a zmiana działa w łańcuchu z wersjami sprzed niej: ogniwo starszej wersji czeka dalej. Wraca też, gdy log pokaże `breakaway: true` supervisora w jobie (pole z DW-401) |
-| Nauczone strzałki i OK w Moonlight, w programie Windows i na dowolnej stronie | Idą surowe, więc aplikacja może ich nie znać (AD-NEW-arch-5). Wraca, gdy użytkownik zgłosi pilota bez standardowych strzałek; wtedy InputHub zamienia je na zwykłe klawisze |
-| Pole tekstowe w ramce `iframe` strony WWW | `textFocus` działa w głównej ramce (AD-NEW-arch-8). Klawiaturę otwiera wtedy przycisk Klawiatura |
-| Self-hosted runner po zamknięciu repo | AD-NEW-arch-10. Wraca, gdy pula minut nie wystarcza dwa miesiące z rzędu, a użytkownik nie chce płacić |
+| Nauczone strzałki i OK w Moonlight, w programie Windows i na dowolnej stronie | Idą surowe, więc aplikacja może ich nie znać (AD-28). Wraca, gdy użytkownik zgłosi pilota bez standardowych strzałek; wtedy InputHub zamienia je na zwykłe klawisze |
+| Pole tekstowe w ramce `iframe` strony WWW | `textFocus` działa w głównej ramce (AD-31). Klawiaturę otwiera wtedy przycisk Klawiatura |
+| Self-hosted runner po zamknięciu repo | AD-33. Wraca, gdy pula minut nie wystarcza dwa miesiące z rzędu, a użytkownik nie chce płacić |
 | Podpis kodu i Microsoft Store | Decyzja użytkownika D4. Wraca, gdy ostrzeżenie Windows zatrzyma osoby z OKR-4 |
 
 **Otwarte pytania z miejscem rozstrzygnięcia:**
 - **Założenia initiative-shell-moonlight-settings [2026-12-24 (auto), Winston]:** każde ma bilet, który je sprawdza, przed kodem zależnym od wyniku:
-  - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-NEW-arch-6);
-  - działająca gra na Vibepollo przez HTTPS i los klucza w SChannel: spike w epice Moonlight, przed biletem sesji (AD-NEW-arch-6);
-  - nowe okna strony przy `--kiosk` i okna programów ze Sklepu: sonda kafelków; uruchamia ją użytkownik, najlepiej razem z sondą Moonlight (AD-NEW-arch-8);
-  - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-NEW-arch-9);
-  - czas bramki na 2 rdzeniach: bilet CI (AD-NEW-arch-10).
-- **Sunshine bez Sunshine w domu [2026-12-24 (auto), Winston]:** testy na fixture'ach to dowód częściowy. Pełny dowód daje użytkownik przy odbiorze epiki Moonlight albo osoba z OKR-4 (AD-NEW-arch-6). Właściciel: użytkownik przez Initiative Leada, przed publicznym wydaniem.
-- **Koszt CI i utworzenie repo z wydaniami [2026-12-24 (auto), Winston]:** decyzje użytkownika z AD-NEW-arch-10. Termin: przed krokiem 2 przejścia.
+  - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-29);
+  - działająca gra na Vibepollo przez HTTPS i los klucza w SChannel: spike w epice Moonlight, przed biletem sesji (AD-29);
+  - nowe okna strony przy `--kiosk` i okna programów ze Sklepu: sonda kafelków; uruchamia ją użytkownik, najlepiej razem z sondą Moonlight (AD-31);
+  - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-32);
+  - czas bramki na 2 rdzeniach: bilet CI (AD-33).
+- **Sunshine bez Sunshine w domu [2026-12-24 (auto), Winston]:** testy na fixture'ach to dowód częściowy. Pełny dowód daje użytkownik przy odbiorze epiki Moonlight albo osoba z OKR-4 (AD-29). Właściciel: użytkownik przez Initiative Leada, przed publicznym wydaniem.
+- **Koszt CI i utworzenie repo z wydaniami [2026-12-24 (auto), Winston]:** decyzje użytkownika z AD-33. Termin: przed krokiem 2 przejścia.
 - **Profil Netflixa na ALDER [z initiative-headless-tests]:** sonda, pomiar ekranów i pozycje z kontem biegną na maszynie agenta, dziś głównie ALDER. Bez zalogowanego profilu skrypt żywego biegu daje `could-not-run` z powodem `no-profile` (AD-23). Właściciel: użytkownik przez Initiative Leada, przed pierwszym żywym biegiem.
 - **Przełączenie `live_run` [2026-12-02 (auto)]:** wartość ustawia użytkownik (AD-21). Do tej decyzji żywe pozycje mają `not-applicable` z powodem `live run off`, a epiki idą do odbioru jak dziś. Właściciel: użytkownik przez Initiative Leada, po epice flow. Stan 2026-12-22: epika flow (epic-zywy-bieg-raz-na-epike) jest zbudowana, a zmiana kodu DW-521 (AD-22, „Wyniki i powody skryptu biegu”) jest na `master` (backlog-39, merge `33361e58`). Przed `live_run = true` zostają wpisy DW z właścicielem „przed `live_run = true`” w `deferred-work.md` (2026-12-22: DW-505, DW-514, DW-515).
 - **Ustawienia nocy na ALDER [2026-12-02 (auto)]:** sen, wygaszacz i blokada sesji decydują, czy sonda dryfu ma w nocy sesję (AD-21, AD-23). Zadanie nie budzi maszyny (`WakeToRun` nie). Właściciel: użytkownik przez Initiative Leada; pomiar zrzutu przy blokadzie robi epika sondy.

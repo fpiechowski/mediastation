@@ -2,7 +2,7 @@
 
 **Werdykt: do poprawy przed cięciem epik.** 11 znalezisk high, 9 medium, 5 low. Wszystkie 9 pytań Winstona ze specu ma odpowiedź albo termin. Wszystkie H-1..H-19 i recon 1–6 są w tabeli, ale część reguł ich nie pokrywa albo przeczy UX. Sprawdzone fakty „dziś …” o kodzie są prawdziwe. Jedno fałszywe założenie o testach to F20. Nie sprawdzałem faktów z sieci (cennik GitHub, źródła hostów, Inno).
 
-Skróty: ARCH to `architecture-mediastation.md` (numery linii), UX to `ux-shell-moonlight-settings/EXPERIENCE.md`, AD-N to AD-NEW-arch-N. Przegląd tylko czytał pliki. Nic nie było uruchomione.
+Skróty: ARCH to `architecture-mediastation.md` (numery linii), UX to `ux-shell-moonlight-settings/EXPERIENCE.md`, AD-N to robocze AD-NEW-arch-N; po scaleniu to AD-(23+N), czyli AD-24 do AD-33. Przegląd tylko czytał pliki. Nic nie było uruchomione.
 
 ## High
 
