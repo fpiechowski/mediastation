@@ -504,6 +504,15 @@ public class RunGatesScriptTests
     }
 
     [Fact]
+    public void The_step_selftests_has_a_time_limit_of_30_min()
+    {
+        // Backlog-61 (DW-535): on a loaded ALDER a green step was longer than 25 min, and the gate failed with no regression.
+        var row = Assert.Single(StepLines(), line => line.Contains("Name = 'selftests'", StringComparison.Ordinal));
+
+        Assert.Equal("30", Regex.Match(row, @"LimitMinutes = (\d+(?:\.\d+)?) \}").Groups[1].Value);
+    }
+
+    [Fact]
     public void A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
     {
         // The timeout of the job is read from both workflows (the smaller value; the other test pins it at 90 min, backlog-38).
@@ -516,12 +525,12 @@ public class RunGatesScriptTests
     [Fact]
     public void A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
     {
-        // DW-493, backlog-38: the two worst steps (selftests 1500 s limit, dotnet-test 1200 s limit) hang one after the other: 54 + 2206 + (1500 - 706.9 + 15) + (1200 - 558.3 + 15) = 3724.8 s, about 62.1 min.
+        // DW-493, backlog-38: the two worst steps (selftests 1800 s limit, dotnet-test 1200 s limit) hang one after the other: 54 + 2206 + (1800 - 706.9 + 15) + (1200 - 558.3 + 15) = 4024.8 s, about 67.1 min.
         // That is more than the 3600 s of the earlier job limit of 60 min and less than the 5400 s of 90 min. The test reads the limit of the job from both workflows.
         var worst = WorstGateSecondsOnTheRunner(2);
         var jobSeconds = JobTimeoutSeconds();
 
-        Assert.Equal(3725, Math.Round(worst));
+        Assert.Equal(4025, Math.Round(worst));
         Assert.True(worst < jobSeconds, $"two hung steps would end the gate after {worst:0} s on the runner; the job has {jobSeconds} s.");
     }
 

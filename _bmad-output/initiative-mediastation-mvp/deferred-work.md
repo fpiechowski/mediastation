@@ -6119,3 +6119,13 @@ severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
 owner: backlog
 status: open
+
+### DW-NEW-backlog-61-1: Komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+origin: dev backlog-61, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`
+source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
+severity: low
+evidence: po backlog-61 krok `selftests` ma limit 30 min, więc kroki mają limity od 5 do 30 min, a jeden zawieszony krok kończy bramkę na runnerze po ok. 56 min, dwa po ok. 67 min (`tools/run-gates.ps1`, komentarz nad `$stepTable`). Wymienione pliki podają dalej „5 to 25 min”, „25 min”, „about 51 minutes” i „about 62 minutes”.
+reason: To same komentarze i dokumentacja, żaden test ani skrypt ich nie czyta. Czytelnik dostaje jednak złą liczbę. Ticket backlog-61 nie zmienia tych plików (lista plików ticketu). Naprawa: podać 30 min, ok. 56 i 67 min. Ten sam tekst w AD-20 („Czas bramki”) należy do Winstona (`bmad-agent-architect`).
+owner: backlog
+status: open
