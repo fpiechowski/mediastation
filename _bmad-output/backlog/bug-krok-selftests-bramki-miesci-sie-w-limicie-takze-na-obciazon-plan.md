@@ -3,7 +3,7 @@ title: 'Krok `selftests` bramki mieści się w limicie także na obciążonej ma
 type: bugfix
 ticket: '61'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '2eb82e6c469f0672bcbc74e7ab339032c818d44a'
 route: full
 route_source: pinned
@@ -131,7 +131,7 @@ BUG-03 jest spełnione (143,2 s wobec celu 180 s), więc BUG-05 nie ma zastosowa
 
 W zmienionym przypadku asercje sprawdzają te same gałęzie: kod 1, `drift`, `l3-red` z niepustą listą nazw i `kept-uia-missing`. Zmienia się plik (`title.html`), ekran (`title`) i wartość (`play-button`).
 
-**Audyt macierzy (step-03).** BUG-01 „limit kroku”: `The_step_selftests_has_a_time_limit_of_30_min` i asercja wzoru `Math.Min` w `RunGatesScriptTests`; komunikat `timed out after N min` pokazuje przypadek `step-timeout` self-testu bramki (wspólny dla wszystkich kroków). „Jeden zawieszony krok” i „dwa zawieszone kroki”: testy `A_gate_with_one_hung_step_...` i `A_gate_with_two_hung_steps_...`. BUG-04 „zmieniony selektor”: przypadek `renamed`. Wszystkie te testy biegły i są zielone.
+**Audyt macierzy (step-03).** BUG-01 „limit kroku”: `The_step_selftests_has_a_time_limit_of_30_min` i asercja wzoru `Math.Min` w `RunGatesScriptTests`; komunikat `timed out after N min` pokazuje przypadek `step-timeout` self-testu bramki (wspólny dla wszystkich kroków). „Jeden zawieszony krok” i „dwa zawieszone kroki”: testy `A_gate_with_one_hung_step_...` i `A_gate_with_two_hung_steps_...`. BUG-04 „zmieniony selektor”: przypadek `renamed`. Po review: test jednego zawieszonego kroku żąda 3368 s, a nowy test limitu żąda też domyślnego `-StepTimeoutMinutes` 30. Wszystkie te testy biegły i są zielone.
 
 **BUG-06.** DW-535 ma `status: done 2026-12-24` i linię `Update` z dowodem. DW-526 ma `status: open` i linię `Update` z limitem 30 min.
 
@@ -229,6 +229,15 @@ Pełna bramka: `gate not run: lead queues it`.
 | `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `2a0a8487` | 6442 testy, 0 czerwonych, 0 pominiętych; `backlog-61-dev-test-6.log` |
 | `git diff --stat 605dc75c39c4636c56147f3d5cea9f9cec93208d` | 0 | `2a0a8487` + plan i `deferred-work.md` | tylko pliki z `## Tasks & Acceptance` i ten plan |
 
+**Zapis biegów po poprawkach z review (2026-12-24, ALDER).** Skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-2-rerun.ps1` trzymał mutex bramki (w kolejce od 06:45:00, mutex 07:14:47-07:19:41).
+
+| Komenda | Exit | Commit | Wynik |
+|---|---|---|---|
+| `node --test tools/drift-probe-assess.test.mjs` | 0 | `f4e057bb` | 48 z 48 zielonych, 0 pominiętych, 143,2 s; `backlog-61-dev-test-7.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `f4e057bb` | 6442 testy, 0 czerwonych, 0 pominiętych (w tym `RunGatesScriptTests`); `backlog-61-dev-test-8.log` |
+
+Self-testów bramki w obu edycjach nie powtórzono: `tools/run-gates.ps1` nie zmienił się od `fecb0458` (2026-12-24 (auto), dev).
+
 Pełna bramka: `gate not run: lead queues it`.
 
 **Live (not-applicable: live checks off):**
@@ -236,9 +245,34 @@ Pełna bramka: `gate not run: lead queues it`.
 
 ## Auto Run Result
 
-Status: blocked
-Blocking condition: implementation verification failed: gate mutex busy for 60 min (04:46-05:47); BUG-03 timing after the change and the full dotnet test not run
+Status: built
 
-Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`, commit z kodem `fecb0458`. Kod jest gotowy. `RunGatesScriptTests` i oba self-testy bramki są zielone. Żadna komenda nie pokazała wady; brakuje trzech biegów (`## Implementation Notes`, „Zostało do zrobienia”). Review nie ruszyło. DW-535 zostaje `open`. Pełna bramka: `gate not run: lead queues it`.
+Sesja dev, próba 2, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`. Commity: `fecb0458` (zmiana), `f4e057bb` (poprawki z review).
+
+**Zmiana.** Krok `selftests` bramki ma limit 30 min (było 25). Plik `tools/drift-probe-assess.test.mjs` trwa 143,2 s (cel 180 s; przed zmianą 233,3 s w tym samym przebiegu pomiarów), bo przypadek zmienionego selektora zmienia `play-button` w `title.html`.
+
+**Pliki.**
+- `tools/run-gates.ps1` -- `LimitMinutes = 30`, pomoc i komentarz reguły.
+- `tools/drift-probe-assess.test.mjs` -- nowy zmieniony selektor i komentarze.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- test limitu 30 min i domyślnej wartości parametru; liczby 3368 i 4025 s.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535 `done`, linia `Update` w DW-526, nowe `DW-NEW-backlog-61-1` (low) i `DW-NEW-backlog-61-2` (medium).
+
+**Review** (4 soczewki, 25 uwag). Załatane (wszystkie `low`, 7 grup): komentarz o zmianie `nav-home`; stary komentarz w przypadku `renamed`; komentarz `UNREAD_UIA`; asercja domyślnego `-StepTimeoutMinutes`; asercja 3368 s; komentarz testu o „zielonym kroku”; zdanie o warunku pomiaru w DW-535. Odłożone: dolny limit 45 min dla bramki w tle (`medium`, `DW-NEW-backlog-61-2`); stare liczby poza listą plików (`low`, `DW-NEW-backlog-61-1`). Odrzucone: brak osłony, że czerwone przypadki padają od razu (`low`, 2 uwagi: nowa osłona; wolny plik złapie limit kroku); odhaczone zadanie 1 (`low`: tylko plan); komentarz limitu trudny do czytania (`false`: oba zdania prawdziwe); liczby ze starszego biegu CI (`false`: bieg jest nazwany, z nowymi danymi dalej poniżej 5400 s); DW-535 bez czasu całego kroku (`false`, 2 uwagi: BUG-06 każe zamknąć, bramkę uruchamia Backlog Lead przed scaleniem); niepełny `Update` w DW-526 (`false`: linia powyżej mówi, na co wpis czeka); AD-20 bez drogi do właściciela (`false`: idzie pod `Open` w handoffie).
+
+**Niezależny review:** nie jest zalecany (`false`). Załatane: high 0, medium 0, low 7 grup.
+
+**Weryfikacja.** `dotnet test` 6442/0 i plik testów Node 48/48 na `f4e057bb`; `run-gates.ps1 -SelfTest` PASS (55 przypadków) w 5.1 i pwsh 7 na `fecb0458`; nowy test limitu czerwony na skrypcie sprzed zmiany (30 wobec 25). Pełna bramka: `gate not run: lead queues it`. Punkty żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka szczątkowe.**
+- Czas całego kroku `selftests` po zmianie nie jest zmierzony; zmierzy go bramka Backlog Leada.
+- Żaden pomiar BUG-03 „przed” i „po” z 06:30-06:37 nie był bez innego biegu testów (`## Implementation Notes`).
+- Utrata ekranu (`nav-home`) nie przechodzi już w bramce przez narzędzie oceny; pokrywa ją `l3-mutation.test.mjs` (bez oceny) i `tools/live-run.ps1 -ProbeAssessCases` (poza bramką).
 
 `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+## Earlier dev attempt 1
+
+Wynik próby 1: blocked.
+Powód: implementation verification failed: gate mutex busy for 60 min (04:46-05:47); BUG-03 timing after the change and the full dotnet test not run
+
+Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`, commit z kodem `fecb0458`. Kod jest gotowy. `RunGatesScriptTests` i oba self-testy bramki są zielone. Żadna komenda nie pokazała wady; brakowało trzech biegów (zrobione w próbie 2). Review wtedy nie ruszyło, a DW-535 został `open`. Pełna bramka: `gate not run: lead queues it`.
+
