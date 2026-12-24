@@ -211,7 +211,7 @@ const EXPECTED: Record<Language, { button: string; title: string; dialog: string
     place: 'Miejsce 2 z 2',
     general: ['Język', 'Imię w powitaniu', 'Uruchamiaj razem z Windows'],
     options: ['Jak w Windows (polski)', 'Polskicheck', 'English'],
-    reason: 'Zadania startowego w Windows nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie.',
+    reason: 'Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie.',
     tooLong: 'Tekst jest za długi. Usuń kilka znaków.',
   },
   en: {
@@ -300,6 +300,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'down', '.section--focused');
       await press(current, 'ok', '.setting-row--focused:nth-child(1)');
       expect(await textsOf(current, '.setting-row__label')).toEqual(expected.general);
+      // DESIGN.md → spacing.row-gap: 12 px between the rows of 96 px. The stage is scaled to the window, so the row is the unit.
+      expect(await evaluate(current, `(() => { const rows = [...document.querySelectorAll('.pane .setting-row')].map((row) => row.getBoundingClientRect()); return rows.slice(1).map((row, i) => Math.round((row.top - rows[i].bottom) * 96 / row.height)); })()`)).toEqual([12, 12]);
       await shoot(current, name('general'), size);
       await press(current, 'ok', '.dialog__button--focused');
       // The text of the current option ends with the ligature of its mark.

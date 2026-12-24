@@ -153,7 +153,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
             })}
           </ul>
           {nav.section === 'general' && values && (
-            <ul className="pane" style={shiftStyle}>
+            <ul className="pane pane--rows" style={shiftStyle}>
               <SettingRow
                 label={text(language, 'settings.general.language')}
                 value={languageName(language, shownLanguage(nav, values), values)}

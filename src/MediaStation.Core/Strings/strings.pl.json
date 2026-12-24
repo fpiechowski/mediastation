@@ -29,7 +29,7 @@
   "settings.switch.on": "Włączone",
   "settings.switch.off": "Wyłączone",
   "settings.switch.unknown": "Nieznane",
-  "settings.autostart.taskUnavailable": "Zadania startowego w Windows nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie.",
+  "settings.autostart.taskUnavailable": "Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie.",
   "settings.autostart.unreadable": "Nie udało się odczytać zadania startowego z Windows.",
   "settings.autostart.changeRefused": "Windows nie pozwala zmienić zadania startowego.",
   "settings.saved": "Zapisano",

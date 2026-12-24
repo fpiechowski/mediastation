@@ -746,7 +746,8 @@ body {
   list-style: none;
 }
 
-/* The move mode: the hint stays at the top, and the list of the tab moves under it. */
+/* The rows of a section stand with the row gap (`.pane--rows`). The move mode: the hint stays at the top, and the list of the tab moves under it. */
+.pane--rows,
 .pane--move {
   display: flex;
   flex-direction: column;

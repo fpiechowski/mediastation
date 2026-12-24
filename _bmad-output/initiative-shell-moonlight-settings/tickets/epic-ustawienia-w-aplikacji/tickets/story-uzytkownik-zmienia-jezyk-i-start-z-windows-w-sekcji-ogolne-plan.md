@@ -175,6 +175,7 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
 - Komendy ze startu (`SetLanguage`, `ReadAutostart`) mają `cmdId` 0: żadna odpowiedź nie jest do nich dopasowana, więc numery pozostałych komend się nie zmieniają.
 - Testy pętli i routera dostają `SilentAutostartPort`: bez portu start dawałby `commandWithoutPort`.
 - `SystemEventsRegionSourceTests` wywołuje zdarzenie `SystemEvents` przez refleksję (`WM_SETTINGCHANGE`, `intl`). Test nie otwiera okna; `DesktopTraitGuardTests` ma dla niego wyjątek z datą.
+- Tekst PL powodu `taskUnavailable` jest krótszy niż w pierwszej wersji Design Notes (bez „w Windows”): pełny nie mieścił się w drugiej linii przy 1280×720 (test L3 2026-12-25). Wysokość wiersza z DESIGN zostaje (2026-12-25, auto).
 - Audyt matrycy dodał dwie asercje w `OrchestratorGeneralSettingsTests`: zmiana nie daje innych komend, a udana próba usuwa powód.
 - Plik architektury ma w drzewie roboczym LF (`git ls-files --eol`: `i/lf w/-text`), więc skrypt, który zakłada CRLF, psuje tam cały plik.
 
@@ -242,7 +243,7 @@ ErrorCode     AutostartFailed        SettingErrorCode     autostartFailed
 | `settings.language.pl` | Polski | Polski |
 | `settings.language.en` | English | English |
 | `settings.switch.unknown` | Nieznane | Unknown |
-| `settings.autostart.taskUnavailable` | Zadania startowego w Windows nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie. | The startup task in Windows is missing or turned off. Install MediaStation again. |
+| `settings.autostart.taskUnavailable` | Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie. | The startup task in Windows is missing or turned off. Install MediaStation again. |
 | `settings.autostart.unreadable` | Nie udało się odczytać zadania startowego z Windows. | The startup task could not be read from Windows. |
 | `settings.autostart.changeRefused` | Windows nie pozwala zmienić zadania startowego. | Windows does not allow a change of the startup task. |
 | `osk.delete` | Usuń | Delete |
