@@ -3928,6 +3928,8 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     # Ticket backlog-59 (DW-468): the checks choose the page target with a function of the module, so the sync dialog of a fresh profile in Edge 158 (DW-409) is not a second page.
     # Select-PageTargets gives the list of the pages: the rule of Select-SinglePageTarget with no count, and `edge://newtab/` also with -IncludeNewTab (check-browserhost-adopt.ps1).
     $pagesSync = New-CdpTarget -Id 'sync' -Url 'edge://sync-confirmation-dialog/'
+    # A socket that is not ws://: a check that connects to the dialog fails in ConnectAsync, not in GetResult as on the closed port of the good page.
+    $pagesSync.webSocketDebuggerUrl = 'http://127.0.0.1:1/the-sync-dialog'
     $pagesNewTab = New-CdpTarget -Id 'newtab' -Url 'edge://newtab/'
     $pageRows = [ordered]@{
         'sync-dialog-and-blank' = @{ targets = @($pagesSync, $singleBlank); plain = 'blank'; newTab = 'blank' }

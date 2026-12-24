@@ -153,7 +153,7 @@ Dev backlog-59, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Im
 ### 2026-12-24 — Review pass
 - verdicts: 26 findings — high 0, medium 1, low 16, false 6, maybe-false 3
 - findings:
-  - `[low]` `[patch]` BH: linia `Update` z zamknięciem DW-468 stoi przed starszymi liniami, więc ostatnia linia wpisu mówi „zostaje `open`” — potwierdzone w pliku (linia backlog-56 kończy się „Wpis zostaje `open`”).
+  - `[low]` `[patch]` BH: linia `Update` z zamknięciem DW-468 stoi przed starszymi liniami, więc ostatnia linia wpisu mówi „zostaje `open`” — potwierdzone w pliku (linia backlog-56 kończy się „Wpis zostaje `open`”). Poprawka: linia przeniesiona na koniec wpisu DW-468.
   - `[low]` `[defer]` BH: AD-19 jest sprzeczne z kodem i nic tego nie zapisuje — tekst architektury jest nieaktualny, plik nie należy do ticketu; wpis w `deferred` i punkt `Open` w handoffie.
   - `[false]` `[reject]` BH: gotowość `Start-CheckBrowser` jest luźniejsza niż trzeba (`about:blank` i `edge://newtab/`) — to zamierzona reguła modułu (strona `edge://` nie jest zwykłą stroną, BUG-01); Edge kiosk startuje z `about:blank`, żadna ścieżka nie otwiera tam nowej karty przed gotowością.
   - `[maybe-false]` `[reject]` BH: check adopcji nie widzi innych stron `edge://` niż `edge://newtab/` — obserwacja w repo to `edge://newtab/` (komentarze checku, 2026-11-11); rozstrzygnąłby żywy bieg kroku 7 na innej wersji Edge. Gdyby prawda, to low: check kończy się głośnym błędem.
@@ -161,7 +161,7 @@ Dev backlog-59, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Im
   - `[low]` `[reject]` BH: reguła nie czyta here-stringów, podfolderów `check-*` i `tools/live-run` — dziś nie ma tam kopii (skrypt interceptora woła `Select-SinglePageTarget`, podfolderów brak); czytanie here-stringów to osobny parser.
   - `[low]` `[reject]` BH: straż nazwanych wyjątków jest słaba (`-eq $false`, filtr `foreach`/`if`) — są dwa wyjątki, oba z `Where-Object` i dodatnim `-match`; taki zapis jest mało prawdopodobny, a poprawka to nowe warunki.
   - `[low]` `[reject]` BH: komunikaty błędów nie mają już portu — port jest w parametrach checku, a komunikat podaje liczbę celów i stron; dopisanie portu to owijka w ośmiu miejscach.
-  - `[low]` `[patch]` BH: `page-target-site-supervise-evaluate-*` nie odróżnia wybranego celu (każdy socket na porcie 1) — potwierdzone; wybór okna synchronizacji też dałby `GetResult`.
+  - `[low]` `[patch]` BH: `page-target-site-supervise-evaluate-*` nie odróżnia wybranego celu (każdy socket na porcie 1) — potwierdzone; wybór okna synchronizacji też dałby `GetResult`. Poprawka: okno synchronizacji w listach ma `webSocketDebuggerUrl` `http://`, więc jego wybór kończy się błędem `ConnectAsync`.
   - `[low]` `[reject]` BH: BUG-03 ma przypadek tylko w dwóch miejscach — pętle w `check-supervise` i w adopcji nie zmieniły się i mają `try/catch`; test niezmienionych pętli to nowy kod.
   - `[maybe-false]` `[reject]` BH: `probe-tiles.ps1` kończy czekanie przy dowolnej stronie `page` — rozstrzygnąłby bieg sondy na świeżym profilu; gdyby prawda, to low: sonda dla człowieka, dalsze kroki szukają strony po znaczniku.
   - `[low]` `[reject]` BH: predykat strony jest zapisany trzy razy — plan zabrania zmiany ciał dwóch starych funkcji, a zgodność pilnuje przypadek `select-page-targets-agrees-with-single`. Komentarz o „obu funkcjach” mówi o `selectPageTarget` i `Select-CdpPageTarget` i jest poprawny.
