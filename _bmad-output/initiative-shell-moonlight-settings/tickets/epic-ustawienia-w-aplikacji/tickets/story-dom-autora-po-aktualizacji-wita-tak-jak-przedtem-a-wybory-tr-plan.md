@@ -1,0 +1,205 @@
+---
+title: 'Dom autora po aktualizacji wita tak jak przedtem, a wybory trafiają do preferences.json'
+type: 'feature'
+ticket: '1'
+created: '2026-12-24'
+status: ready-for-dev
+baseline_revision: ''
+route: 'full'
+route_source: 'pinned'
+risk: 'high'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-06, E01-REQ-07, E01-REQ-08; INV-5, INV-7, INV-8; OKR-5
+
+**Problem:** MediaStation nie ma miejsca na wybory użytkownika, a imię w powitaniu jest stałą w kodzie Shella. Każdy dom widzi więc imię autora, a następne bilety epiki nie mają gdzie zapisać ustawienia.
+
+**Approach:** App czyta i pisze czwarty plik `config\preferences.json` przez jednego autora, `PreferencesStore`, dopiero po pierwszej gotowości. Czysta tabela startu w Core rozpoznaje dom sprzed zmiany i nową instalację, a imię idzie do Shella w snapshocie.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-5: aktualizacja zachowuje kafelki, powitanie i logowanie do Netflixa. Profile przeglądarki zostają bez zmian.
+- INV-7: `apps.json`, `input.json` i `settings.json` zachowują schemat, ścisłą walidację i treść co do bajta.
+- INV-8: reszta kontraktu MVP zostaje bez zmian.
+- Core nie robi I/O (AD-3). Wykonawca nie rzuca wyjątku przez port (AD-4). Zapis pliku nie idzie na wątku UI ani na wątku Orchestratora.
+- Przed udaną gotowością App nie tworzy, nie zmienia i nie usuwa niczego w `config\`, także pliku `.tmp`.
+- Wartość wyboru nie trafia do logu. Log ma ścieżkę pola, nazwę pliku i kod.
+- Literał „Eliza” jest w `src` i `web/shell/src` tylko raz: w stałej migracji w Core.
+
+**Never:**
+- Wartości wbudowane przy braku pliku technicznego i `configFileDefaulted`: ticket 1.4. Do tego czasu pusty `config\` daje ekran błędu, jak dziś.
+- Pola `tiles`, `order` i komunikat `settings`: tickety 1.5 i 1.6. Zmiana imienia z UI: ticket 1.7. Użycie języka i start z Windows: ticket 1.8. Dla tej wersji pola spoza `schemaVersion`, `language`, `userName`, `wizard` są nieznane.
+- `configRecovery`, przyciski ekranu błędu i kod 19: epic-pilot-wersja-i-naprawa. Ekran kreatora: epic-kreator-pierwszego-uruchomienia.
+- Bez nowego klucza w plikach technicznych. Bez zmiany `--calibrate-input`: ten tryb nie czyta `preferences.json`.
+- Bez wpisu `settingOverridden`: żadne pole tego biletu nie zakrywa wartości technicznej.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E01-REQ-02, OKR-5, INV-5 | Dom sprzed zmiany | config z `v0.3.0`, brak `preferences.json` | W pamięci `pl`, „Eliza”, `wizard.state = done`. Po gotowości jeden zapis tych trzech wartości i `schemaVersion: 1`. Pliki techniczne bez zmian | Błąd zapisu: te same wartości w pamięci, następny start próbuje znowu |
+| E01-REQ-02 | Drugi start | `preferences.json` jest | Wartości z pliku, zero zapisów po gotowości | — |
+| E01-REQ-03 | Nowa instalacja | żadnego z czterech plików | `auto`, puste imię, `pending`, krok `welcome`. Po gotowości jeden zapis | — |
+| E01-REQ-03 | Ręczny `apps.json` po nowej instalacji | w `preferences.json` jest `pending` | Zostaje `pending`, bez imienia | — |
+| E01-REQ-03 | Puste imię | snapshot z `userName: ""` | „Dobry wieczór” bez przecinka, bez avatara | — |
+| E01-REQ-01 | Nieznane pola | `{ "schemaVersion": 2, "future": { "a": 1.50 }, "tiles": {} }` i zapis | `schemaVersion`, `future` i `tiles` zostają. Zmienia się tylko pole zmiany | — |
+| E01-REQ-01 | Zła wartość | `language: "de"`, `userName: 7`, imię z 21 znakami | Wartość domyślna pola, inne pola działają | `warn preferenceIgnored {path}`, np. `$.language`, bez wartości |
+| E01-REQ-04 | Zapis przed gotowością | `ApplyPreferenceChange` przed gotowością | Brak śladu na dysku | `CommandFailed{PreferencesWriteFailed}` |
+| E01-REQ-04 | Trzy nieudane starty | sztuczne dziecko czyta config, próbuje zapisu i kończy się kodem 1 | Rollback; nazwy, bajty i czasy plików w `config\` jak przed | — |
+| E01-REQ-04 | Sygnał gotowości nieudany | nadzorowane dziecko, event supervisora nie istnieje | Zapis zostaje zamknięty do końca procesu | `warn preferencesWritesHeld` |
+| E01-REQ-06 | Błąd dysku | plik docelowy zablokowany albo wyjątek przed podmianą | Plik ma starą treść, `.tmp` znika, stan Orchestratora i snapshot bez zmian | `CommandFailed{PreferencesWriteFailed}`, `warn preferencesWriteFailed` |
+| E01-REQ-06 | Ręczna zmiana pliku między zapisami | plik zmieniony po starcie | Zapis bierze nową treść z dysku i dodaje tylko swoją zmianę | Plik zepsuty w tym czasie: błąd zapisu, plik bez zmian |
+| E01-REQ-07 | Kopia po gotowości | trzy pliki techniczne i `preferences.json` | `config\last-good\` ma cztery pliki z tymi samymi bajtami | Błąd jednego pliku: `warn lastGoodCopyFailed {file}`, reszta się kopiuje |
+| E01-REQ-08 | Zepsuty plik | `preferences.json` = `{`, `[]`, `null`, zduplikowany klucz albo plik bez dostępu | Ekran błędu konfiguracji, żadna aplikacja, zero zapisów | `configError` w logu; `--check-config` i `--smoke` kończą się kodem 6 |
+
+</intent-contract>
+
+## Code Map
+
+**Core (`src/MediaStation.Core`)**
+- `Config/ConfigValidation.cs` -- `LoadedConfig` ma wzorzec opcjonalnej własności `init` (`MissingIcons`). `Validate(files)` sprawdza tylko trzy pliki techniczne i takie zostaje. `ConfigJson.Options` jest ścisłe: nie używać go do wyborów.
+- `Config/ConfigPreflight.cs` -- `ConfigFileState` (`Present`, `Missing`, `Unreadable`), `CheckFile` (powód i ścieżka błędu JSON), `RequiredFiles` (trzy nazwy; nie dodawać czwartej).
+- `Config/ShellSnapshotFactory.cs`, `Contracts/ShellSnapshot.cs`, `Orchestrator/Orchestrator.cs` (`Snapshot()`, konstruktor, `Handle`) -- jedyne trzy miejsca produkcji, które budują snapshot.
+- `Orchestrator/Orchestrator.Failures.cs` (`OnCommandFailed`) -- porażka spoza korelacji daje `None`, więc stan zostaje. `OrchestratorLoop` loguje każdy `CommandFailed` jako `commandFailed`.
+- `Orchestrator/Orchestrator.Update.cs` -- wzorzec komendy z odpowiedzią i `NextCmdId()`.
+- `Contracts/Messages.cs` (`ErrorCode`, Events), `Contracts/AppCommands.cs` (Commands), `Contracts/MessageTypes.cs` (każdy nowy rekord), `Ports/Ports.cs` (`IUpdaterPort` jako wzorzec).
+- `Contracts/ContractJson.cs` -- eksport schematów; unia polimorficzna jak `AppEntry`.
+- `Cli/ConfigCheck.cs` -- `Evaluate(directory, files)` daje linie i kod.
+- `Supervise/SupervisorRun.cs` (`ClearRejected`) -- bez zmian; zmienia się tylko adapter czasu.
+
+**App (`src/MediaStation.App`)**
+- `CompositionRoot.cs` -- `LoadConfig` (tryb główny, smoke, kalibracja), `StartRun` (`ReadinessSignal`, `ShellBridge`, `CommandRouter`, `TeardownSequence`).
+- `Config/ConfigFileReader.cs` (dziś zwraca tylko tekst), `Config/CheckConfigMode.cs`, `DataPaths.cs`.
+- `Supervise/AtomicFile.cs` -- zapis bez flush (DW-576). Wzorzec z flush: `Platform/Audio/AudioMuteJournalFile.cs`. Wzorzec `File.Replace` z `.bak`: `Calibration/InputConfigFile.cs`. Tych dwóch plików nie zmieniać.
+- `Supervise/VersionFolderStore.cs` -- `ConfigFolderStamp` liczy dziś wszystkie pliki i czas folderu.
+- `Supervise/ReadinessSignal.cs` -- `Signal()` nie mówi, czy event został ustawiony.
+- `Orchestrator/CommandRouter.cs` (opcjonalny port na końcu konstruktora, jak `updater`), `TeardownSequence.cs` (opcjonalne sloty).
+- `Shell/ShellBridge.cs` -- `onHomeScreen` działa raz, na wątku UI, po pierwszym snapshocie bez błędów, który dotarł do strony. Bez zmian.
+
+**Web i testy**
+- `web/shell/src/headerInfo.ts` (`USER_NAME`), `Header.tsx`, `Placeholder.tsx`, `App.tsx`, `bridge.ts` (`isSnapshot`).
+- Snapshoty w testach bez nowego pola: `bridge.test.ts`, `focus.test.ts`, `Placeholder.test.tsx`, `web/page/edge/shell-long-title.edge.test.ts`.
+- `web/vitest.config.ts` -- `server.fs.allow` wymienia foldery spoza `web/`.
+- `tests/MediaStation.Core.Tests/*.csproj` linkuje pliki App bez WPF; nowe pliki App dopisać tam. `SupervisorRunTests.cs` ma `FakeLauncher`, `Step`, `FakeHandoff`, `FakeRejected`.
+- Testy, które przypinają dzisiejszy stan i trzeba je zmienić razem z regułą: `VersionFolderStoreTests` (dwa testy czasu folderu i test „newest write”), `SuperviseModeSourceTests` (`readiness.Signal, readiness.SignalConfigBlocked`), `CompositionRootStartupOrderTests`, `CheckConfigModeTests`, `web/shell/src/Header.test.tsx` i `headerInfo.test.ts` (imię ze stałej).
+- `tools/samples/config/*.json` nie zmieniły się od `v0.3.0`. `check-supervise.ps1` (bieg X) liczy hash `config\` po pierwszej gotowości i porównuje nazwy i bajty, więc kopia z tą samą treścią go nie zmienia. Skryptów nie zmieniać.
+
+## Tasks & Acceptance
+
+**Execution:**
+
+- [ ] `tests/fixtures/config-v0.3.0/{apps,input,settings}.json`, `tests/fixtures/home-before-1.1/{snapshot.json,header.html}` -- skopiować przykład przez `git show v0.3.0:tools/samples/config/<plik>`. Na kodzie **sprzed zmiany** zapisać snapshot z `ShellSnapshotFactory` i HTML z `renderToStaticMarkup(<Header now={2026-10-26 21:07} />)`. Zrobić to przed każdą zmianą kodu i osobnym commitem -- wzorzec „przed” dla testu ryzyka high.
+- [ ] `src/MediaStation.App/Supervise/AtomicFile.cs` -- zapis `.tmp` przez `FileStream` z `Flush(flushToDisk: true)`, potem przeniesienie. Wydzielić wspólny zapis pliku tymczasowego z bajtów dla nowych klas -- DW-576.
+- [ ] `src/MediaStation.App/Supervise/VersionFolderStore.cs` -- `ConfigFolderStamp`: czas zapisu i utworzenia tylko `ConfigPreflight.RequiredFiles`, bez czasu folderu; `null`, gdy żadnego nie ma -- E01-REQ-04, DW-376.
+- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `StartupPreferences.cs`, `SettingsReducer.cs` -- rekord wyborów; odczyt tekstu na `(Preferences, ignorowane ścieżki)` albo `ConfigError`; tabela startu, która daje wartości startu i ewentualną `InitializePreferences`; czysta funkcja `Apply(JsonObject, PreferenceChange)`. `LoadedConfig` dostaje `Preferences` i `InitialPreferences` (`null`, gdy zapis nie jest potrzebny).
+- [ ] `src/MediaStation.Core/Contracts/*`, `Ports/Ports.cs` -- `ApplyPreferenceChange(cmdId, change)`, unia `PreferenceChange` z jednym rekordem `InitializePreferences`, Events `ReadinessReported` i `PreferencesChanged(cmdId, preferences)`, `ErrorCode.PreferencesWriteFailed` na końcu, `IPreferencesPort`, `ShellSnapshot.UserName` jako ostatnie pole. Wpisy w `MessageTypes`.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs`, `Orchestrator.cs`, `Config/ShellSnapshotFactory.cs` -- pierwszy `ReadinessReported` wysyła `InitialPreferences` jeden raz; `PreferencesChanged` podmienia stan i daje snapshot tylko przy zmianie imienia; `PreferencesWriteFailed` nie zmienia niczego.
+- [ ] `src/MediaStation.App/Config/ConfigFileReader.cs`, nowy `Config/ConfigLoader.cs` -- przenieść odczyt i logowanie z `CompositionRoot.LoadConfig` do klasy bez WPF. Zachować bajty wczytanych plików dla kopii. Dołączyć błąd `preferences.json` do listy błędów. Wariant kalibracji nie czyta wyborów -- jedna droga dla startu, smoke i testów.
+- [ ] `src/MediaStation.App/Config/PreferencesStore.cs`, `Config/LastGoodCopy.cs` -- `IPreferencesPort` z jedną kolejką i jednym wątkiem, zamknięty do `OpenWrites()`. Zachowanie opisują Design Notes.
+- [ ] `src/MediaStation.App/Supervise/ReadinessSignal.cs`, `CompositionRoot.cs`, `Orchestrator/CommandRouter.cs`, `TeardownSequence.cs` -- `Signal()` zwraca `true`, gdy event jest ustawiony albo nie ma supervisora. Kolejność po `onHomeScreen`: sygnał, `OpenWrites()`, kopia, `ReadinessReported`. Store zwalnia się po pętli i kończy zaczęty zapis z limitem czasu.
+- [ ] `src/MediaStation.Core/Cli/ConfigCheck.cs`, `src/MediaStation.App/Config/CheckConfigMode.cs` -- czytać też `preferences.json`: błąd parsowania to linia błędu i kod 6; zła wartość to linia `warning: preferences.json: <ścieżka>: <powód>` po pozostałych liniach i kod 0; brak pliku nic nie zmienia.
+- [ ] `web/shell/src/{headerInfo.ts,Header.tsx,Placeholder.tsx,App.tsx,bridge.ts}`, `web/vitest.config.ts` (dopisać `../tests/fixtures` do `fs.allow`) -- usunąć `USER_NAME`; `greeting(date, userName)`; imię z `snapshot.userName`; puste imię: sama pora dnia i brak elementu avatara; `isSnapshot` wymaga tekstu w `userName`.
+- [ ] `tests/MediaStation.Core.Tests`, `tests/MediaStation.App.Tests`, testy web -- każdy wiersz macierzy. W testach Shella użyć innego imienia niż „Eliza”. Osobno:
+  - test „przed i po”: snapshot z fixture równa się wzorcowi po usunięciu `userName`, a `userName` to „Eliza”; HTML nagłówka równa się `header.html`;
+  - test rollbacku: `SupervisorRun` z fałszywym launcherem, którego dziecko używa prawdziwych `ConfigLoader` i `PreferencesStore` na folderze tymczasowym;
+  - strażnik literału „Eliza” w plikach tekstowych `src` i `web/shell/src` (bez `bin`, `obj`, `node_modules`, `dist`) z jednym dozwolonym plikiem i jednym wystąpieniem, oraz test negatywny strażnika;
+  - test źródła: `AtomicFile` używa flush na dysk; test kolejności w `CompositionRoot`.
+- [ ] `architecture-mediastation.md`, `.memlog.md` (folder architektury), `deferred-work.md`, `docs/release.md` -- opis w Design Notes, „Dokumenty”.
+
+**Acceptance Criteria:**
+- E01-REQ-01: MediaStation shall zapisywać `config\preferences.json` tylko z `PreferencesStore` działającej App; `--check-config`, `--smoke`, `--calibrate-input` i supervisor shall nie pisać tego pliku ani `last-good\`.
+- E01-REQ-02 (OKR-5): WHEN dom z configiem `v0.3.0` startuje pierwszy raz po aktualizacji, ekran główny shall mieć te same kafelki, ich kolejność i to samo powitanie co przed zmianą.
+- E01-REQ-04: WHEN zmieni się tylko `preferences.json`, jego `.tmp`, `.bak` albo `last-good\`, supervisor shall zostawić listę odrzuconych wersji bez zmian.
+- E01-REQ-04: WHEN jeden z trzech plików technicznych dostanie nowy czas zapisu albo utworzenia, supervisor shall usunąć starsze wpisy `configErrors` przy następnej gotowości, jak dziś.
+- E01-REQ-06: WHEN zapis podmienia istniejący plik, MediaStation shall zostawić poprzednią treść w `preferences.json.bak`.
+- E01-REQ-07: WHEN zapis wyborów się uda, MediaStation shall odświeżyć `last-good\preferences.json`; błąd tej kopii shall nie zmieniać wyniku zapisu.
+- INV-7: WHEN przebieg testu obejmuje start, gotowość i zapis, trzy pliki techniczne shall mieć te same bajty co przed startem.
+- INV-8: Zestaw testów sprzed zmiany shall przechodzić; zmieniają się tylko testy, które Code Map wymienia jako przypięte do starej reguły, i dane testów z nowym polem snapshotu.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Kształt pliku po migracji** (UTF-8 bez BOM, wcięcia, polskie litery bez `\u`):
+
+```json
+{
+  "schemaVersion": 1,
+  "language": "pl",
+  "userName": "Eliza",
+  "wizard": { "state": "done" }
+}
+```
+
+Nowa instalacja zapisuje `auto`, `""` i `{ "state": "pending", "step": "welcome" }`.
+
+**Reguły odczytu:**
+- Korzeń musi być obiektem. Zduplikowany klucz to błąd parsowania, tak samo jak w plikach technicznych.
+- `userName` ma do 20 elementów tekstu (`StringInfo`); same spacje znaczą puste imię. `step` to tekst `welcome`, `1`–`4` albo `end`; zły krok przy `pending` daje `welcome`.
+- Brak albo zła wartość `wizard.state` przy istniejącym pliku: `done`, gdy jest plik techniczny, a inaczej `pending`. AD-24 odsyła tu do tabeli startu. Brak pola nie daje wpisu w logu.
+- Plik techniczny „jest”, gdy jego stan to nie `Missing`, także gdy jest niepoprawny.
+- `schemaVersion` nigdy nie blokuje odczytu. Reducer dopisuje `1` tylko wtedy, gdy pola nie ma.
+
+**Reducer** pracuje na `JsonObject`, więc nieznane pola i zapis liczb zostają. `InitializePreferences` dopisuje tylko brakujące pola: plik, który człowiek utworzył między startem i gotowością, wygrywa. Tickety 1.5–1.8 dodają do unii swoje rekordy. Ten bilet ich nie tworzy, bo nic by ich nie wysyłało.
+
+**`PreferencesStore`, jeden zapis:** odczyt z dysku → `SettingsReducer.Apply` → `preferences.json.tmp` z `Flush(true)` → `File.Replace(tmp, plik, .bak)`, a bez pliku docelowego `File.Move` → `PreferencesChanged` → odświeżenie `last-good\preferences.json`. Każdy wyjątek I/O daje `PreferencesWriteFailed` i usuwa `.tmp`. `File.Replace` może zawieść po przeniesieniu starego pliku do `.bak`; gdy wtedy nie ma pliku docelowego, store przywraca go z `.bak`. Szew testu to delegat przed podmianą, jak w `AudioMuteJournalFile`.
+
+**Bramka gotowości** jest w store, a nie u wywołującego, więc żaden późniejszy bilet nie zapisze niczego w okresie próbnym. Gdy supervisor nie dostał sygnału, i tak zrobi rollback po 120 s, dlatego nieudany `Signal()` nie otwiera zapisu.
+
+**Kopia `last-good\`** bierze bajty wczytane przy starcie, a nie ponowny odczyt: autor mógł zmienić plik techniczny po starcie, a tej treści nikt nie sprawdził. Pliki idą przez `AtomicFile`.
+
+**Pusty `config\` przed ticketem 1.4** kończy się ekranem błędu, więc App nie dochodzi do gotowości. Wiersze nowej instalacji sprawdza się na tabeli startu, Orchestratorze i store, bez okna.
+
+**Powtórzenia:** nowe klasy używają jednego zapisu pliku tymczasowego z `AtomicFile`. `AudioMuteJournalFile` i `InputConfigFile` zostają osobno: pierwszy ma już flush i swój szew, a drugi należy do `--calibrate-input`, którego bilet nie zmienia.
+
+**Ryzyko przyjęte:** wersja odrzucona z `configErrors` z powodu zepsutego `preferences.json` zostaje na liście do zmiany pliku technicznego. Tak każe AD-24 (`ClearRejected`).
+
+**Dokumenty** (znacznik `[zbudowane, ticket 1.1, <data> (auto)]`, reguła „Zmiana AD w budowie”):
+- AD-24: znacznik przy zbudowanych punktach: dwa rodzaje plików, zapis, bez zapisu przed gotowością, tabela startu, ostatnia dobra kopia, `ClearRejected`, `--check-config` i `--smoke`. Nagłówek zostaje `[do zbudowania]`.
+- AD-11: „Zmiana”: czwarty plik jest zbudowany; brak pliku technicznego buduje ticket 1.4.
+- AD-17: „Wpis listy znika (DW-376)” (a): czas zapisu i utworzenia trzech plików technicznych, bez folderu.
+- AD-16: `ShellSnapshot` ma na końcu wymagane `userName: string`; pusty tekst znaczy bez imienia.
+- `.memlog.md`: wpis `event`. `deferred-work.md`: DW-576 zamknięte przez ticket 1.1. `docs/release.md` (po angielsku): `--check-config` czyta cztery pliki, linia `warning:`.
+
+## Verification
+
+Maszyna: ALDER. Pełny wynik każdego biegu `dotnet test` i `npm test` idzie do `%TEMP%\mediastation-briefs\1.1-<etap>-test-<k>.log`; ścieżkę i nazwy czerwonych testów zapisać w planie.
+
+**Commands:**
+- `dotnet build MediaStation.slnx` -- expected: kod 0, bez nowych ostrzeżeń
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: kod 0; są w nim testy tabeli startu, reducera, store, rollbacku, `--check-config`, smoke, fixture `v0.3.0` i strażnika literału
+- `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` w `web/` -- expected: kod 0; nagłówek z imieniem, bez imienia i równy wzorcowi „przed”
+- `npm run build:shell`, potem `npm run test:edge` w `web/` (headless Edge na fixtures) -- expected: kod 0
+- `git diff --exit-code v0.3.0 -- tools/samples/config` -- expected: kod 0, przykładowy config bez zmian
+- `powershell -NoProfile -File tools/run-gates.ps1 -Ref 1.1` w tle, limit co najmniej 60 min -- expected: ostatnia linia `GATE PASS`
+
+**Live (not-applicable: live checks off):**
+- Start zainstalowanej App na kopii configu `v0.3.0`: ekran główny pokazuje „Dzień dobry, Eliza” albo „Dobry wieczór, Eliza”, a log ma `readySignaled` przed zapisem `preferences.json`.
+- `tools/check-supervise.ps1`, bieg X: rollback po trzech nieudanych startach, hash `config\` bez zmian.
+- Aktualizacja domu autora na UM760: best-effort w akceptacji epiki, którą robi użytkownik.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Etap: plan, ran on ALDER (płyta `B760 Pro RS/D4`), baza `78a917360cdf72d3077695bf1b4bcc02183191f1`. Kodu nie zmieniono i nie uruchomiono żadnego testu.
+- Droga: `full` (z wywołania). Zatrzymanie po planowaniu, zgodnie z wywołaniem.
