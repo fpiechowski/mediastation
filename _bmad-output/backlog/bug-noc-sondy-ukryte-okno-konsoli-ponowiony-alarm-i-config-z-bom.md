@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-170"
 remote: "nimbalyst://MED-170"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM
