@@ -3,7 +3,7 @@ title: 'Sonda Moonlight, którą użytkownik uruchamia na UM760'
 type: feature
 ticket: '2'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'c0b76f45e1517e93521f8a725c403da69f35044f'
 route: full
 route_source: pinned
@@ -92,13 +92,13 @@ Każdy wiersz to przypadek `-SelfTest`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/fixtures/probe-moonlight.fixture.json` -- dodaj drzewo magazynu, bajty odpowiedzi `list`, `serverinfo` Vibepollo i Sunshine, zasób wersji i 5 startów -- „zapisane dane” self-testu.
-- [ ] `tools/probe-moonlight.ps1` -- zbuduj cienki przebieg przez wszystkie warstwy: parametry, `$Steps`, odmowa, części raportu przez wymienne funkcje (magazyn, wersja, HTTP, proces, okna, pytania), zapis raportu, `-SelfTest` na fixture -- tracer bullet.
-- [ ] `tools/probe-moonlight.ps1` -- dodaj znaczniki, końcowe szukanie przecieków, parser CSV, 5 startów, warunki i sprzątanie, a dla każdego wiersza macierzy przypadek `CASE` -- wymagania ticketu.
-- [ ] `tools/run-all-check-selftests.ps1` -- dopisz `probe-moonlight` na końcu listy i popraw opis -- self-test wchodzi do bramki.
-- [ ] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- dodaj test, że `-List` zawiera `probe-moonlight` -- usunięcie wpisu daje czerwony test, a `tools/check-*` zostają bez zmian.
-- [ ] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md` -- napisz instrukcję według „Instrukcja” w Design Notes -- E01-REQ-16.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md` -- zapisz zbudowaną sondę: AD-29, „Pierwszy bilet”, punkt 1: znacznik `[zbudowane, ticket 1.2, <data> (auto)]`, 5 startów robi sonda komendą `stream`, raport ma też okna i czasy. AD-20 `:1185`: trzeci plik z nazwy. `:1962`: `[do zbudowania]` na `[zbudowane, ticket 1.2]`. Wpis `event` w `.memlog.md`. Znacznik w nagłówku AD-29 i `[ZAŁOŻENIE ...]` zostają -- decyzja epiki o AD budowanym w części.
+- [x] `tools/fixtures/probe-moonlight.fixture.json` -- dodaj drzewo magazynu, bajty odpowiedzi `list`, `serverinfo` Vibepollo i Sunshine, zasób wersji i 5 startów -- „zapisane dane” self-testu.
+- [x] `tools/probe-moonlight.ps1` -- zbuduj cienki przebieg przez wszystkie warstwy: parametry, `$Steps`, odmowa, części raportu przez wymienne funkcje (magazyn, wersja, HTTP, proces, okna, pytania), zapis raportu, `-SelfTest` na fixture -- tracer bullet.
+- [x] `tools/probe-moonlight.ps1` -- dodaj znaczniki, końcowe szukanie przecieków, parser CSV, 5 startów, warunki i sprzątanie, a dla każdego wiersza macierzy przypadek `CASE` -- wymagania ticketu.
+- [x] `tools/run-all-check-selftests.ps1` -- dopisz `probe-moonlight` na końcu listy i popraw opis -- self-test wchodzi do bramki.
+- [x] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- dodaj test, że `-List` zawiera `probe-moonlight` -- usunięcie wpisu daje czerwony test, a `tools/check-*` zostają bez zmian.
+- [x] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md` -- napisz instrukcję według „Instrukcja” w Design Notes -- E01-REQ-16.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md` -- zapisz zbudowaną sondę: AD-29, „Pierwszy bilet”, punkt 1: znacznik `[zbudowane, ticket 1.2, <data> (auto)]`, 5 startów robi sonda komendą `stream`, raport ma też okna i czasy. AD-20 `:1185`: trzeci plik z nazwy. `:1962`: `[do zbudowania]` na `[zbudowane, ticket 1.2]`. Wpis `event` w `.memlog.md`. Znacznik w nagłówku AD-29 i `[ZAŁOŻENIE ...]` zostają -- decyzja epiki o AD budowanym w części.
 
 **Acceptance Criteria:**
 - E01-REQ-16: WHEN `tools/run-all-check-selftests.ps1` biegnie, the skrypt shall wypisać `PASS probe-moonlight [5.1]` i `PASS probe-moonlight [7]`.
@@ -108,6 +108,12 @@ Każdy wiersz to przypadek `-SelfTest`.
 - INV-8: The gałąź shall nie zmieniać plików z listy **Never** (`git diff --stat <baseline>`).
 
 ## Implementation Notes
+
+- Ran on ALDER (B760 Pro RS/D4). Implementacja w tej sesji, bez subagenta implementacji. Agent nie uruchomił sondy, Moonlight, MediaStation ani Edge z oknem. Uruchomił tylko `-SelfTest` i bramkę.
+- Fixture ma klucz `(root)` zamiast pustej nazwy, bo `ConvertFrom-Json` nie przyjmuje pustej nazwy właściwości.
+- Ścieżki klienta łączy `[System.IO.Path]::Combine`, bo `Join-Path` żąda istniejącego dysku, a self-test ma klienta na dysku `X:`.
+- Po przeglądzie raport ma dodatkowo `steps`, `serverinfo.statusCode` i `error` (typ wyjątku i linia, tylko po błędzie).
+- Self-test ma 59 przypadków. Przypadki `live-*` uruchamiają prawdziwe funkcje na `wscript.exe` bez okna i na plikach w folderze tymczasowym.
 
 ## Plan Change Log
 
@@ -214,6 +220,48 @@ Czerwony `selftests` tylko z powodu limitu 25 min to DW-535. Poprawka (backlog-6
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Bieg skończył się po planowaniu, jak chciało wywołanie (`Halt after planning.`). Ran on ALDER (B760 Pro RS/D4). Etap planu nie uruchomił żadnego testu.
+**Zmiana:** `tools/probe-moonlight.ps1` zbiera na UM760 fakty o kliencie Moonlight i zapisuje jeden raport JSON bez danych osobowych. Self-test sprawdza przebieg na zapisanych danych. Instrukcja po polsku prowadzi użytkownika. Ran on ALDER (B760 Pro RS/D4). `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+**Pliki:**
+- `tools/probe-moonlight.ps1` — sonda i jej `-SelfTest` (nowy).
+- `tools/fixtures/probe-moonlight.fixture.json` — zmyślone dane magazynu, `list`, `serverinfo` i startów (nowy).
+- `tools/run-all-check-selftests.ps1` — `probe-moonlight` na liście self-testów.
+- `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` — test, że `-List` zawiera `probe-moonlight`.
+- `.../epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md` — instrukcja dla użytkownika (nowy).
+- `.../architecture-mediastation/architecture-mediastation.md` i `.memlog.md` — AD-20, AD-29 i drzewo plików: znaczniki `[zbudowane, ticket 1.2]`.
+
+**Przegląd** (`thorough`: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 43 findings. Poprawione 27 wierszy (medium 4, low 23). Cztery wiersze medium mają jedną przyczynę: żywy kod sondy nie miał testu. Odłożone: 0. Odrzucone 16:
+- fałszywy przeciek odrzuca cały raport (2 wiersze) — macierz żąda braku pliku;
+- jeden adres hosta — plan tak stanowi;
+- brak testu zgodności argumentów `stream` z produktem — sonda to jednorazowy pomiar;
+- host bez nazwy lub adresu, wpisany host z portem — skutkiem jest kod 2 bez zmian na maszynie;
+- MediaStation albo lock startują w czasie pytań — nie w normalnym użyciu;
+- odczyt `PSModulePath` w self-teście — wspólny moduł, bez danych Moonlight;
+- dowód „tylko czyta” przez AST i atrapę — tak żąda kryterium;
+- klient przenośny — raport niesie `portable: true`;
+- `false` (6): dowody dev w planie (zapisuje je Finalize), brak raportu przy warunkach lub przecieku (macierz), `starts` i `list-uuid` PASS (decyzja 2), jeden argument hosta (decyzja 9), przekształcony CSV w fixture (decyzja 5).
+
+**Follow-up review:** `false`. Jedna grupa `medium` poprawiona, żadna `high`.
+
+**Weryfikacja** (commit 37bd290a, po ostatniej zmianie kodu):
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-moonlight.ps1 -SelfTest` | 0 | `SELFTEST PASS (59 cases)`, 12 s |
+| `pwsh -NoProfile -File tools/probe-moonlight.ps1 -SelfTest` | 0 | `SELFTEST PASS (59 cases)`, 11 s |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` | 0 | ostatnia linia `probe-moonlight` |
+| `uv run _bmad/method/scripts/tickets.py --project-root . status` | 0 | brak `problems` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.2` | 0 | `GATE PASS` (pierwszy i jedyny bieg) |
+
+- Bramka: `dotnet` 3814/0, `vitest` 2476/0, `vitest-edge` 112/0, `node` 357/0, `selftest` 5364/0; `PASS probe-moonlight [5.1]` i `[7]`; krok `selftests` 1135 s.
+- Logi pełnych testów (kroki bramki), bez czerwonych testów: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\1.2-dev-test-1.log` (`dotnet test`), `...\1.2-dev-test-2.log` (`npm test`), `...\1.2-dev-test-3.log` (`npm run test:edge`). Log bramki: `...\1.2-dev-gate-1.log`, folder `...\1.2-gate`.
+- INV-8: `git diff --name-only 78a91736 HEAD` nie pokazuje plików z listy Never.
+- Instrukcja obok kodu: pytania skryptu i komenda są w obu takie same.
+- Live: `not-applicable` (live checks off). Sondę z `-Manual` na UM760 uruchamia tylko użytkownik.
+
+**Ryzyka:**
+- Sonda nie biegła z prawdziwym klientem Moonlight ani hostem. Żądanie HTTP `serverinfo` i blok główny z `-Manual` nie mają testu.
+- Sonda pyta tylko o adres lokalny hosta (ręczny, gdy lokalny pusty).
+- Ticket 1.3 też zmienia `$NamedSelfTestFiles`.
