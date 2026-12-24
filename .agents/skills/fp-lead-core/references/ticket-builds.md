@@ -34,7 +34,7 @@ No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many a
 - Run the full gate once in a dev stage (after its last code change) and once at the merge. A review stage runs the full gate only when it changed code, and only once, after its last change; a re-drive that changed nothing under `tools/`, `web/` or `src/` runs only the checks of its changed paths (epic 7 ran 24 gates for 10 tickets, 2026-12-23 (auto)). A review gate that waits on the mutex dies at the 2 h cap, as any gate does.
 - Do not run a test run beside a gate: it caused a DW-494 flake in 7.3.
 
-**Self-tests in a fresh worktree** (backlog-48, 2026-12-23): before `tools/run-all-check-selftests.ps1` in a fresh worktree, run `npm ci` and `npm run contracts` in `web/`, and `dotnet build MediaStation.slnx`; without them the self-tests fail on missing files, not on your code. Run the self-tests when no gate holds the mutex `Local\MediaStation.Gate`, as with any test run (see "The gate queue").
+**Self-tests in a fresh worktree** (backlog-48, 2026-12-23): before `tools/run-all-check-selftests.ps1` in a fresh worktree, run `npm ci` and `npm run contracts` in `web/`, and `dotnet build MediaStation.slnx`; without them the self-tests fail on missing files, not on your code. Hold the mutex `Local\MediaStation.Gate` while the self-tests run, as with any test run (`fp-ticket-lead`, "Tests beside a gate").
 
 ## The program queue
 
