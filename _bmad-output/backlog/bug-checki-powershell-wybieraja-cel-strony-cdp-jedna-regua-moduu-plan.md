@@ -3,7 +3,7 @@ title: 'Checki PowerShell wybierają cel strony CDP jedną regułą modułu'
 type: bugfix
 ticket: '59'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'd06a106d19d06a6903d12fb8c1ac3a0645d3f936'
 route: 'full'
 route_source: 'pinned'
@@ -134,7 +134,7 @@ Spis miejsc z biegu próbnej reguły AST na Base `406375c689fc5d6dedbfcfbb5420bf
 
 Dev backlog-59, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Implementacja w tej sesji, bez subagenta (route `full`).
 
-**Commity:** `08e876c958ac155c708f5c442b075dc8562ec279` (moduł, checki, przypadki i reguła), `e62a2b8b047e52b9854594da7046b223d077b5da` (tylko `check-checks-module.ps1`: asercja na tekst problemu z plikiem, linią i funkcją, z audytu macierzy BUG-04).
+**Commity:** `08e876c958ac155c708f5c442b075dc8562ec279` (moduł, checki, przypadki i reguła), `e62a2b8b047e52b9854594da7046b223d077b5da` (tylko `check-checks-module.ps1`: asercja na tekst problemu z plikiem, linią i funkcją, z audytu macierzy BUG-04), `2f631cd9c89df1f6885103445fc91f3b8eed2829` (poprawki z przeglądu: przypadek `supervise-evaluate` i kolejność linii w DW-468).
 
 **Spis filtrów po zmianie** (funkcja `Find-PageFilters` reguły, 51 plików, pwsh 7):
 - `tools/MediaStation.Checks.psm1:1471` `Select-CdpPageTarget`, `:1492` `Select-SinglePageTarget`, `:1505` `Select-PageTargets` (reguły modułu).
@@ -237,7 +237,11 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`). Przed biegiem testów sprawdź, że nie
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, `All module cases passed.`, 479 `CASE PASS`, na `e62a2b8b`.
 - `git diff --stat 406375c689fc5d6dedbfcfbb5420bf378e944147` -- tylko pliki ticketu i plan.
 - `tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
-- `e62a2b8b` po `08e876c9` zmienia tylko `tools/check-checks-module.ps1`, którego nie uruchamiają self-testy ani `run-gates -SelfTest`.
+- Po poprawkach z przeglądu, na `2f631cd9`: `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 479 `CASE PASS`, 0 `CASE FAIL`.
+- Po poprawkach, na `2f631cd9`: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 479 `CASE PASS`, 0 `CASE FAIL`.
+- Po poprawkach, na `2f631cd9`: `dotnet test --filter "Category!=Desktop"` -- kod 0, 6572 testy, 0 czerwonych; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-59-dev-test-2.log`.
+- Commity po `08e876c9` zmieniają w `tools/` tylko `check-checks-module.ps1`, którego nie uruchamiają self-testy checków ani `run-gates -SelfTest`, więc tych dwóch biegów nie powtórzono.
+- Przed biegami testów sprawdzano mutex `Local\MediaStation.Gate`; inne bramki wstrzymywały biegi kilka razy, żaden bieg nie szedł obok bramki w chwili startu.
 
 **Live (not-applicable: live checks off):**
 - `tools/check-browserhost-action.ps1`, `-adopt`, `-cdp-reset`, `-reconnect`, `-reload` na świeżym profilu Edge 158 lub nowszego: żaden bieg nie kończy się tekstem `expected one page target` ani `no single page target`, gdy przeglądarka ma okno `edge://sync-confirmation-dialog/`.
@@ -248,8 +252,31 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`). Przed biegiem testów sprawdź, że nie
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Bieg zatrzymał się po planie (`Halt after planning.`). Maszyna: ALDER (`B760 Pro RS/D4`), Base `406375c689fc5d6dedbfcfbb5420bf378e944147`.
-- Próba reguły AST i starego warunku `Start-CheckBrowser` na Base biegła w pwsh 7.7.1 i w Windows PowerShell 5.1, kod 0 w obu: 17 filtrów, a dla `edge://sync-confirmation-dialog/` i `about:blank` stary warunek daje `$false`.
-- Pełne biegi testów na etapie planu: brak. Kod checków bez zmian.
+**Zmiana.** `Start-CheckBrowser` i checki PowerShell biorą cel strony CDP funkcją modułu, więc okno `edge://sync-confirmation-dialog/` świeżego profilu nie jest drugą stroną. Nowa funkcja `Select-PageTargets [-IncludeNewTab]`. Reguła AST `own-page-filter` odrzuca nowy własny filtr. DW-468 ma `status: done 2026-12-24`. Maszyna: ALDER (`B760 Pro RS/D4`).
+
+**Pliki:**
+- `tools/MediaStation.Checks.psm1` -- `Select-PageTargets`, warunek gotowości `Start-CheckBrowser` przez `Select-SinglePageTarget`.
+- `tools/check-checks-module.ps1` -- przypadki `select-page-targets-*`, `check-browser-ready-*`, `page-target-site-*`, reguła `own-page-filter` i jej przypadek ujemny, opis w pomocy.
+- `tools/check-browserhost-action.ps1`, `-reload.ps1`, `check-netflix-dpad/helpers.ps1`, `check-netflix-pause.ps1`, `-playback.ps1`, `-screens.ps1`, `check-supervise.ps1` -- `Select-SinglePageTarget`.
+- `tools/check-browserhost-cdp-reset.ps1`, `-reconnect.ps1` -- `Select-PageTargets`.
+- `tools/check-browserhost-adopt.ps1` -- `Select-PageTargets -IncludeNewTab`.
+- `tools/check-shell-long-title.ps1` -- `Select-CdpPageTarget`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-468 zamknięty, `DW-NEW-backlog-59-1` (medium) i `DW-NEW-backlog-59-2` (low).
+
+**Przegląd** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 26 uwag, high 0, medium 1, low 16, false 6, maybe-false 3. Szczegóły i powody w `## Review Triage Log`.
+- Poprawione (2, low): kolejność linii `Update` w DW-468; przypadek `page-target-site-supervise-evaluate-*` odróżnia teraz wybór okna synchronizacji.
+- Odłożone (2): luka przypadku 9a adopcji (medium, błąd sprzed zmiany, `DW-NEW-backlog-59-1`); nieaktualny tekst AD-19 (low, `deferred`).
+- Odrzucone low (14): kształty filtru, których reguła nie widzi (`.Equals`, `switch`, zmienna; dwie uwagi i jedna z audytu) -- kopie w repo to `-eq`; here-stringi i pliki poza `check-*` -- dziś bez kopii; słaba straż wyjątków (dwie uwagi) -- dwa wyjątki z `Where-Object`; brak portu w komunikacie -- port jest w parametrach checku; niezmienione pętle czekania bez przypadku (dwie uwagi); potrójny zapis predykatu (dwie uwagi) -- plan zabrania zmiany starych funkcji, zgodność ma przypadek; tylko blok warunku `Start-CheckBrowser` -- cała funkcja startuje Edge z oknem; wywołujący, którzy liczą strony -- kod bez zmian.
+- Odrzucone maybe-false (3), gdyby prawda to low: inny adres nowej karty niż `edge://newtab/` (dwie uwagi); czekanie `probe-tiles.ps1` na dowolną stronę.
+- Odrzucone false (6): luźniejsza gotowość `Start-CheckBrowser` (reguła modułu); brak biegu na prawdziwym Edge (live checks off); `long-title` woli `about:blank` (decyzja planu); ignorowanie stron `edge://` (wymóg ticketu); brak pełnej bramki (brief); niescommitowane pliki (stan w środku biegu).
+
+**Ponowny przegląd:** nie jest zalecany (`false`): poprawiono tylko dwie uwagi low.
+
+**Weryfikacja** (polecenia, kody i commity w `## Verification`): czerwony bieg na starych checkach (43 problemy); po zmianie `check-checks-module.ps1 -NoDesktop` zielony w pwsh 7 i 5.1 (479 przypadków), `run-all-check-selftests.ps1` zielony (29 checków x 2 edycje i `node --test`), `run-gates.ps1 -SelfTest` zielony (55), `dotnet test --filter "Category!=Desktop"` zielony (6572). Pełna bramka: gate not run: lead queues it. Punkty żywe: `not-applicable` (live checks off).
+
+**Ryzyka:**
+- Żaden check nie biegł na żywym Edge 158; dowody to listy CDP z fałszywego serwera i funkcje wzięte z AST.
+- Przypadek 9a `check-browserhost-adopt.ps1` prawdopodobnie nadal pada na żywo (`DW-NEW-backlog-59-1`).
+- `bmad-build-auto` jest przestarzały; następca to `bmad-agent-dev` (Amelia) w trybie auto.
