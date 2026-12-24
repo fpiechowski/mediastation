@@ -7,8 +7,8 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-12-22'
-binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests]
+updated: '2026-12-24'
+binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests, initiative-shell-moonlight-settings]
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -24,6 +24,12 @@ sources:
   - ../../initiative-headless-tests/initiative-headless-tests.md
   - ../../initiative-headless-tests/brief-headless-tests/brief-headless-tests.md
   - ../../research-headless-tests-nightly-smoke/research-headless-tests-nightly-smoke.md
+  - ../../initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md
+  - ../../initiative-shell-moonlight-settings/scope-shell-moonlight-settings.md
+  - ../../initiative-shell-moonlight-settings/brief-shell-moonlight-settings/brief-shell-moonlight-settings.md
+  - ../../initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - ../../initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+  - ../../research-shell-moonlight-settings/research-shell-moonlight-settings.md
 companions: []
 ---
 
@@ -711,7 +717,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - wybory użytkownika są w czwartym pliku `preferences.json`, a brak pliku technicznego daje wartości wbudowane (AD-NEW-arch-1);
     - rejestr zmienia się w działającej App (AD-NEW-arch-2);
     - typ `website` i programy z AUMID istnieją tylko w `preferences.json` (AD-NEW-arch-8).
-    - Bilet, który potrzebuje nowego klucza w pliku technicznym, dodaje go jak dziś: starsza wersja go odrzuci, więc klucz ustawia się ręcznie dopiero po aktualizacji.
+    - Bilet spoza tej inicjatywy, który potrzebuje nowego klucza w pliku technicznym, dodaje go jak dziś. Starsza wersja odrzuca taki klucz, więc człowiek wpisuje go dopiero po aktualizacji.
 
 ### AD-12: Trwały stan „Do oceny”
 
@@ -1612,7 +1618,7 @@ flowchart LR
   - **Przebieg:**
     1. OK na wierszu tekstowym: Shell zmienia wiersz w `<input>`, daje mu fokus DOM i wysyła `openTextField{ field, appId? }`.
     2. Orchestrator wydaje `ShowOsk{ target: shell(field), showId }` i wysyła `textOpen{ showId, field }`. App daje fokus klawiatury oknu WebView2 shella.
-    3. Znak z panelu idzie z portu okna OSK prosto do ShellBridge jako `textInsert{ showId, text }`, a „Usuń” jako `textDelete{ showId }`. Shell zmienia nimi `<input>`. Ta droga omija kolejkę Orchestratora, jak `TextSink` w AD-9. Port sprawdza `showId` tak samo jak przy celu `web`.
+    3. Znak z panelu idzie z portu okna OSK do `TextSink` celu `shell`, który realizuje ShellBridge, jako `textInsert{ showId, text }`, a „Usuń” jako `textDelete{ showId }`. Shell zmienia nimi `<input>`. Ta droga omija kolejkę Orchestratora, jak `TextSink` w AD-9. Port sprawdza `showId` tak samo jak przy celu `web`.
     4. „Gotowe” zamyka się inaczej niż Wstecz: `OskCloseRequested{ key: done }` prowadzi do `textFinish{ showId }`, a Shell odpowiada `commitText{ showId, field, appId?, value }`.
     5. Core sprawdza wartość tą samą walidacją, której używa odczyt `preferences.json`. Poprawna wartość idzie dalej jak `changeSetting` i zamyka klawiaturę. Niepoprawna zostawia klawiaturę i tekst, a `settingResult` niesie kod błędu.
     6. Wstecz, Klawiatura i Home zamykają klawiaturę i wysyłają `textClose{ showId, reason: cancelled }`. Shell przywraca poprzedni tekst. Home idzie potem na ekran główny.
@@ -1680,7 +1686,7 @@ flowchart LR
     - Klucz jest w pamięci na czas połączenia. MediaStation nigdy go nie loguje, nie kopiuje do swoich plików i nie używa do `launch`, `resume`, `cancel` ani parowania.
     - [ZAŁOŻENIE: SChannel nie przyjmuje klucza tylko z pamięci, więc .NET może na czas połączenia użyć magazynu kluczy użytkownika; spike sprawdza to i sprzątanie po awarii.]
     - Bilet z tą drogą jest osobny i idzie jako ostatni w epice. Bez niego działa zapas z tabeli: na Vibepollo „W grze” widać wtedy tylko dla gry uruchomionej z tej MediaStation.
-  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: komputerów i gier nie ma, a kafelek całej aplikacji działa. Instalator używa tej samej funkcji przez `MediaStation.exe --probe-requirements` (AD-NEW-arch-9).
+  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: komputerów i gier nie ma, a kafelek całej aplikacji działa. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-NEW-arch-9).
   - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
   - **Pierwszy bilet: sonda, którą uruchamia użytkownik.** Sesje agentów nie uruchamiają Moonlight (`live_run`), więc:
     1. Bilet buduje `tools/probe-moonlight.ps1`. Skrypt tylko czyta: nazwy i typy wartości magazynu, wynik `list <host> --csv`, `serverinfo` po HTTP, zasób wersji pliku. Raport zastępuje nazwy, adresy, uuid i certyfikaty znacznikami. Bez `-Manual` skrypt kończy się jak każdy żywy check (AD-21).
@@ -1825,7 +1831,7 @@ flowchart LR
     | 9 | użytkownik | sprawdza, że każda znana instalacja ma co najmniej N, i zmienia repo z kodem na prywatne | strona repo bez logowania daje 404 |
     | 10 | użytkownik | taguje prerelease z prywatnego repo i aktualizuje instalację testową | wersja przyszła, a bieg zmieścił się w puli minut |
 
-    Do kroku 7 obecne repo zostaje publiczne. Droga powrotu po kroku 9 to ponowne ustawienie repo jako publiczne: adres się nie zmienił, więc starsze wersje znów widzą wydania. Tokeny, repo, tagi i widoczność zmienia tylko użytkownik.
+    Do końca kroku 7 obecne repo zostaje publiczne. Droga powrotu po kroku 9 to ponowne ustawienie repo jako publiczne: adres się nie zmienił, więc starsze wersje znów widzą wydania. Tokeny, repo, tagi i widoczność zmienia tylko użytkownik.
   - **Skutki kroku 9** (dokumentacja GitHub): znikają gwiazdki i obserwujący, publiczne forki odłączają się, a ochrona gałęzi nie działa w planie Free. 2026-12-24 repo ma 0 gwiazdek i 0 forków, a `master` nie ma ochrony. Kod był publiczny, więc istniejące kopie zostają u innych. Instalacja starsza niż N traci aktualizacje i potrzebuje instalatora.
   - **CI w prywatnym repo** (cennik GitHub, odczyt 2026-12-24):
     - Plan Free ma 12 USD puli na miesiąc, a minuta Windows kosztuje 0,010 USD, czyli ok. 1200 minut Windows. Runner prywatnego repo ma 2 vCPU zamiast 4.
@@ -1838,7 +1844,7 @@ flowchart LR
     - Bramka na ALDER zostaje warunkiem scalenia, więc brak minut nie zatrzymuje pracy. Zatrzymuje tylko wydanie. Zapas: użytkownik buduje paczkę lokalnie i publikuje ją tym samym skryptem, którego używa workflow.
   - **Decyzje użytkownika:** plan Pro (18 USD puli; ceny planu nie potwierdziliśmy), metoda płatności z limitem wydatków, ok. 0,45–0,90 USD za bieg ponad pulę. Domyślnie zostaje Free bez metody płatności: po wyczerpaniu puli biegi stoją do następnego miesiąca, a koszt jest zerowy.
   - **Dowód:** testy workflowu jako lista dozwolonych elementów (AD-20), test zamiany adresu na configu `v0.3.0`, test, że wydanie ze szkicu nie jest oferowane.
-  - **Odrzucone:** zmiana nazwy repo z kodem i nowe publiczne repo pod starą nazwą (GitHub ostrzega, że użycie starej nazwy kończy przekierowania, a stare klony wypchnęłyby kod do publicznego repo); przekierowanie bez wydania pomostowego (Updater odrzuca pliki spod innego adresu); token w aplikacji do prywatnego repo; self-hosted runner od razu (możliwy dopiero po kroku 9, ale to serwer do utrzymania i kod z PR na maszynie domowej); większy runner (płatny od pierwszej minuty).
+  - **Odrzucone:** zmiana nazwy repo z kodem i nowe publiczne repo pod starą nazwą (GitHub ostrzega, że użycie starej nazwy kończy przekierowania, a stare klony wypchnęłyby kod do publicznego repo); przekierowanie bez wydania pomostowego (Updater odrzuca pliki spod innego adresu); token w aplikacji do prywatnego repo; self-hosted runner od razu (możliwy dopiero po kroku 9, a maszyna domowa musiałaby stale działać i mieć dostęp do repo); większy runner (płatny od pierwszej minuty).
 
 ## Consistency Conventions
 
@@ -1857,6 +1863,9 @@ flowchart LR
 | Pozycja mapy pokrycia | `id` stałe: `<check>#<krok>`, `desktop:<klasa>` albo `desktop:check-checks-module#<przypadek>`; nazwy testów `<runner>:<id>`; raport żywego biegu, `Notes` epiki, ticket naprawczy i sygnał stopu C5 cytują to `id` (AD-22) |
 | Linia kroku żywego checku | `STEP <id> PASS\|FAIL\|NOT-APPLICABLE\|COULD-NOT-RUN [<powód>]`; kroki w literale `$Steps`; `NOT-APPLICABLE` i `COULD-NOT-RUN` zawsze z powodem z zamkniętej listy modułu (AD-22) |
 | Tryb klienta CDP narzędzi | obowiązkowy argument: `fixture`, `account-read` albo `account-manual`; bez wartości domyślnej (AD-19) |
+| Wybór użytkownika i wartość techniczna | wybór z UI tylko w `preferences.json`, wartość techniczna tylko w `apps.json`, `input.json` i `settings.json` (AD-NEW-arch-1) [do zbudowania] |
+| Tekst dla użytkownika | klucz ze słownika w Core, w dwóch językach; Core i wykonawcy podają kod i parametry (AD-NEW-arch-3) [do zbudowania] |
+| Dane domowe w logu | adres strony, nazwa i adres komputera, nazwa gry, imię i klucz Moonlight nigdy nie trafiają do logu; log ma `appId` i kod (AD-13, AD-NEW-arch-6) |
 | Zmiana AD w budowie | Reguła pod tabelą [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5] |
 
 **Zmiana AD w budowie [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5/L2, F4.2]:**
@@ -1889,7 +1898,9 @@ flowchart LR
 | Runner CI `windows-latest` (AD-20) | Windows Server 2025, obraz 20261124.341.2, Edge z obrazu (158.0.4370.33); wersje zmienia obraz |
 | Windows PowerShell (checki i self-testy w 5.1) | 5.1.26100 (ALDER, 2026-12-02) |
 | PowerShell (checki i self-testy w 7, skrypt bramki w CI) | 7.7.0 (ALDER, 2026-12-02); w CI wersja z obrazu |
-| Moonlight-qt | 6.2.0 |
+| Moonlight-qt | 6.2.0; dla użytkowników 6.2.0 albo nowszy (D13) |
+| Inno Setup (instalator, AD-NEW-arch-9) [do zbudowania] | 7.1.1, przypięty z SHA-256 |
+| Hosty z obietnicą (D12) | Sunshine i Vibepollo; commity fixture'ów przypina pierwszy bilet katalogu Moonlight |
 | Windows 11 | 26H2, build 26300 |
 
 ## Structural Seed
@@ -1904,6 +1915,7 @@ mediastation/
       Hosts/Browser|Moonlight|Native/
       Shell/                    # WPF + WebView2, most postMessage, okno OSK (WPF, AD-9)
       Store/  Config/  Logging/  Smoke/  Update/
+      Setup/                    # --register, --unregister, --shutdown, --launch (AD-NEW-arch-9) [do zbudowania]
   web/
     contracts/                  # typy TS generowane z JSON Schema Core (nie edytować)
     shell/                      # React + Vite → zasoby Shell
@@ -1913,6 +1925,9 @@ mediastation/
   tests/MediaStation.Core.Tests/  # xunit Core + linkowane źródła App + eksport schematów (AD-16)
   tests/MediaStation.App.Tests/   # net10.0-windows: kod z WPF/Win32; klasy z pulpitem mają cechę Desktop (AD-20)
   tools/install.ps1
+  tools/installer/              # skrypt Inno Setup i inno.json z wersją i sumą (AD-NEW-arch-9) [do zbudowania]
+  tools/probe-moonlight.ps1     # sonda Moonlight dla użytkownika, tylko odczyt (AD-NEW-arch-6) [do zbudowania]
+  docs/user/{pl,en}/            # dokumentacja użytkownika, kopiowana do repo z wydaniami (AD-NEW-arch-10) [do zbudowania]
   tools/cdp.mjs                 # jedyny klient CDP w Node, tryby fixture / account-read / account-manual (AD-19)
   tools/run-gates.ps1           # jedyne wejście bramki L0–L4 (AD-20)
   tools/live-run.ps1            # skrypt żywego biegu: bezczynność, lock, worktree biegu (AD-21)
@@ -1974,6 +1989,62 @@ flowchart TB
 | C5: sygnał stopu | wpisy żywych biegów w `Notes` epiki, `id` pozycji | AD-22 |
 | C6: żywe checki wyłączone do nowego flow | `live_run = false` do decyzji użytkownika (`_bmad/custom/fp-lead-core.toml:28`); skrypt odmawia (`REFUSED live-run-off`); bieg epiki w `Notes`: `not-applicable (live run off)` | AD-21, AD-22 |
 
+## Zakres initiative-shell-moonlight-settings → architektura
+
+| Pozycja | Lives in | Governed by |
+| --- | --- | --- |
+| CAP-1: ustawienia w aplikacji | `PreferencesStore`, Orchestrator, Shell UI, InputHub, OSK | AD-NEW-arch-1, -2, -3, -4, -5, -8 |
+| CAP-2: komputery i gry Moonlight | `IMoonlightCatalog`, MoonlightHost, Orchestrator, Shell UI | AD-NEW-arch-6, -7 |
+| CAP-3: instalator | `tools/installer/`, `src/MediaStation.App/Setup`, `release.yml` | AD-NEW-arch-9 |
+| CAP-4: kreator | Shell UI, `preferences.json` (`wizard`) | AD-NEW-arch-1, -3, -5 |
+| CAP-5: dwa języki | słowniki w Core, Shell, OSK, instalator, `docs/user` | AD-NEW-arch-3, -9 |
+| CAP-6: dokumentacja użytkownika | `docs/user`, publiczne repo | AD-NEW-arch-10 |
+| CAP-7: repo, wydania, CI | `release.yml`, `ci.yml`, Updater | AD-NEW-arch-10 |
+| INV-1: zmiana działa od razu | Orchestrator, `SetAppRegistry`, `SetInputMap` | AD-NEW-arch-2 |
+| INV-2, INV-3: wspólne ekrany, kreator bez Moonlight | Shell UI | AD-NEW-arch-3 |
+| INV-4: granie bez listy komputerów | kafelek całej aplikacji Moonlight | AD-NEW-arch-6 |
+| INV-5, H-13: domownicy | tabela startu, pliki techniczne bez zmian | AD-NEW-arch-1 |
+| INV-6, INV-9: repo i aktualizacje | wydanie pomostowe, kroki 1–10 | AD-NEW-arch-10 |
+| INV-7: wartości techniczne | trzy pliki techniczne | AD-NEW-arch-1 |
+| INV-8: reszta kontraktu MVP | bez zmian | AD-1 do AD-23 |
+
+**Potrzeby UX (H) i propozycje badania (recon):**
+
+| Potrzeba | AD | Potrzeba | AD |
+| --- | --- | --- | --- |
+| H-1 zapis i kopia | -1 | H-11 lista programów | -8 |
+| H-2 bez pulpitu | -2; wyjątek: ekran błędu, -1 | H-12 dwa języki | -3 |
+| H-3 start bez configu | -1 | H-13 dom autora | -1 |
+| H-4 pole tekstowe | -4 | H-14 instalator | -9 |
+| H-5 nauka pilota | -5 | H-15 ostrość | -3 |
+| H-6 klik jako OK | -3 | H-16 ekran błędu | -1, -5 |
+| H-7 lista i stan | -6 | H-17 kanał i sprawdzenie | -2 |
+| H-8 kafelki gier, koniec gry | -7 | H-18 wersja Moonlight | -6, -9 |
+| H-9 strona WWW | -8 | H-19 start z Windows | -9 |
+| H-10 powrót przez Home | -3, -7 | | |
+
+Numery w tabeli to AD-NEW-arch-<k>.
+
+| Propozycja | Wynik |
+| --- | --- |
+| AD-NEW-recon-1 (kto zapisuje config) | przyjęta ze zmianą w -1 i -2: App pisze tylko nowy plik, a restart dziecka nie jest potrzebny |
+| AD-NEW-recon-2 (nowe klucze a rollback) | przyjęta w -1: nowe klucze nie wchodzą do plików technicznych |
+| AD-NEW-recon-3 (lista hostów Moonlight) | przyjęta ze zmianą w -6: lista jest z Moonlight, a nie własna (D8 zamiast R7) |
+| AD-NEW-recon-4 (instalator) | przyjęta w -9 |
+| AD-NEW-recon-5 (pierwsze uruchomienie) | przyjęta w -1 |
+| AD-NEW-recon-6 (język) | przyjęta w -3 |
+
+**Co sprawdza kto, gdy `live_run` jest wyłączony:**
+
+| Obszar | Testy i symulatory (bramka) | Użytkownik na UM760 |
+| --- | --- | --- |
+| Ustawienia i kreator | Core, reducer, L3 stron w dwóch językach | ostrość na telewizorze, wygoda z pilotem |
+| Pilot | maszyna nauki ze sztucznym czasem | fizyczny pilot i dongle |
+| Moonlight | fixture'y dwóch hostów, zastępczy klient, fałszywy host | sonda na początku epiki, potem gra na Vibepollo |
+| Strony WWW i programy | L3 skryptu, fałszywy CDP, zapisana lista programów | okna logowania, programy ze Sklepu |
+| Instalator | tryby na folderze tymczasowym, pełna próba na runnerze | czysty Windows 11, trzy osoby |
+| Repo i wydania | testy workflowów i zamiany adresu | kroki 3–7, 9 i 10 |
+
 ## Deferred
 
 | Pozycja | Dlaczego może czekać / gdzie wraca |
@@ -1982,7 +2053,7 @@ flowchart TB
 | HDR, Atmos, przełączanie trybów obrazu na TV | Wymaga testu na TV. Nie dotyka granic: ewentualny DisplayManager to nowy wykonawca |
 | D-pad w Plexie i aplikacjach natywnych | Kolejna inicjatywa. Routing per `appType` (AD-8) przyjmie nowy wiersz |
 | Przełącznik aplikacji pod przytrzymaniem Home | Od 2026-12-03 (auto) `home` `long` z hooka to klawisz Windows (AD-8, „Długi Home = klawisz Windows”, backlog-29). Przełącznik potrzebuje innego gestu albo przycisku; wraca z decyzją UX. Stan aplikacji już ma Orchestrator |
-| Widgety, kafelki Moonlight per host i gra | Rozszerzenie `apps.json` i Shell |
+| Widgety | Rozszerzenie `apps.json` i Shell. Kafelki Moonlight per host i gra wyszły z tej listy 2026-12-24: AD-NEW-arch-6 i -7 |
 | Toast z QR nad playerem | Wykorzysta mechanizm nakładki z AD-9 i WindowManager (AD-15). Technika rysowania to poprawka AD-2, bo jego wyjątek obejmuje tylko panel OSK [2026-11-13 (auto), DW-221] |
 | Mapowanie przez Wikidata | Zmienia tylko cel URL karty. Wymaga `seriesId`, które rekordy zbierają przez dopasowanie (AD-12), ale które może zostać `null` |
 | Automatyczna obsługa awarii (popupy, wylogowanie, sieć) | MVP ręcznie. `screen{limit\|error}` daje już sygnał |
@@ -2003,8 +2074,21 @@ flowchart TB
 | Bramka z wyborem kroków po zmienionych ścieżkach | Odrzucona dla R10 (AD-20). Wraca, gdy bramka na tickecie trwa dłużej niż ok. 30 min. Pomiar 2026-12-22: ok. 31 min na ALDER, 1838 s (AD-20, „Czas bramki”), więc próg jest osiągnięty. Decyzja [2026-12-22 (auto), Winston, retro epic-zywy-bieg-raz-na-epike W1]: wybór kroków dalej czeka, bo przyrost to self-test skryptu żywego biegu, a nie testy produktu; najpierw DW-525 (ok. 300 s mniej). Wraca, gdy bramka po DW-525 dalej trwa ponad ok. 30 min na ALDER. Na runnerze GitHub: suma kroków 2670,3 s na `1b431986` (bieg 49750872416). Stan 2026-12-23: po DW-525 (backlog-45) bramka trwa ok. 32 min na ALDER (1920 s, bramka 7.8; AD-20, „Czas bramki”), więc warunek powrotu jest spełniony. Decyzja [2026-12-23 (auto), Winston]: wybór kroków dalej czeka. Przyrost to znowu testy narzędzi (testy Node sondy dryfu, self-test `register-drift-probe-task`, przypadki self-testu skryptu żywego biegu z 7.7), a nie testy produktu, a 32 min mieści się w limicie 45 min, z którym Lead uruchamia bramkę. Wraca, gdy bramka trwa ponad ok. 35 min na ALDER albo gdy krok `selftests` przekroczy swój limit (DW-526) |
 | Testy bramki w konfiguracji `Release` | Bramka testuje Debug, wydanie publikuje `Release`, a jedyna różnica zachowania to źródło shella; bundle shella `Release` bramka buduje osobnym krokiem `npm-build-shell` (AD-20, „Konfiguracja”, „Bundle shella w bramce”). Wraca, gdy kod dostanie inną różnicę zachowania zależną od konfiguracji |
 | Granica łańcucha czekających supervisorów (DW-401, DW-392) | Łańcuch kończy koniec sesji Windows (AD-17, „Łańcuch czekających supervisorów”) [2026-11-30 (auto)]. Wraca po pomiarze na UM760, czy koniec procesu zadania kończy inne procesy joba. Gdy nie kończy, czekanie znika. Gdy kończy, korzeń przejmuje czekanie na następcę (najwyżej dwa supervisory), a zmiana działa w łańcuchu z wersjami sprzed niej: ogniwo starszej wersji czeka dalej. Wraca też, gdy log pokaże `breakaway: true` supervisora w jobie (pole z DW-401) |
+| Nauczone strzałki i OK w Moonlight, w programie Windows i na dowolnej stronie | Idą surowe, więc aplikacja może ich nie znać (AD-NEW-arch-5). Wraca, gdy użytkownik zgłosi pilota bez standardowych strzałek; wtedy InputHub zamienia je na zwykłe klawisze |
+| Pole tekstowe w ramce `iframe` strony WWW | `textFocus` działa w głównej ramce (AD-NEW-arch-8). Klawiaturę otwiera wtedy przycisk Klawiatura |
+| Self-hosted runner po zamknięciu repo | AD-NEW-arch-10. Wraca, gdy pula minut nie wystarcza dwa miesiące z rzędu, a użytkownik nie chce płacić |
+| Podpis kodu i Microsoft Store | Decyzja użytkownika D4. Wraca, gdy ostrzeżenie Windows zatrzyma osoby z OKR-4 |
 
 **Otwarte pytania z miejscem rozstrzygnięcia:**
+- **Założenia initiative-shell-moonlight-settings [2026-12-24 (auto), Winston]:** każde ma bilet, który je sprawdza, przed kodem zależnym od wyniku:
+  - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-NEW-arch-6);
+  - działająca gra na Vibepollo przez HTTPS i los klucza w SChannel: spike w epice Moonlight, przed ostatnim biletem (AD-NEW-arch-6);
+  - nowe okna i historia strony przy `--kiosk`: spike L3 w epice ustawień (AD-NEW-arch-8);
+  - okna programów ze Sklepu: spike w epice ustawień (AD-NEW-arch-8);
+  - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-NEW-arch-9);
+  - czas bramki na 2 rdzeniach: bilet CI (AD-NEW-arch-10).
+- **Sunshine bez Sunshine w domu [2026-12-24 (auto), Winston]:** testy na fixture'ach to dowód częściowy. Pełny dowód daje użytkownik przy odbiorze epiki Moonlight albo osoba z OKR-4 (AD-NEW-arch-6). Właściciel: użytkownik przez Initiative Leada, przed publicznym wydaniem.
+- **Koszt CI i utworzenie repo z wydaniami [2026-12-24 (auto), Winston]:** decyzje użytkownika z AD-NEW-arch-10. Termin: przed krokiem 3 przejścia.
 - **Profil Netflixa na ALDER [z initiative-headless-tests]:** sonda, pomiar ekranów i pozycje z kontem biegną na maszynie agenta, dziś głównie ALDER. Bez zalogowanego profilu skrypt żywego biegu daje `could-not-run` z powodem `no-profile` (AD-23). Właściciel: użytkownik przez Initiative Leada, przed pierwszym żywym biegiem.
 - **Przełączenie `live_run` [2026-12-02 (auto)]:** wartość ustawia użytkownik (AD-21). Do tej decyzji żywe pozycje mają `not-applicable` z powodem `live run off`, a epiki idą do odbioru jak dziś. Właściciel: użytkownik przez Initiative Leada, po epice flow. Stan 2026-12-22: epika flow (epic-zywy-bieg-raz-na-epike) jest zbudowana, a zmiana kodu DW-521 (AD-22, „Wyniki i powody skryptu biegu”) jest na `master` (backlog-39, merge `33361e58`). Przed `live_run = true` zostają wpisy DW z właścicielem „przed `live_run = true`” w `deferred-work.md` (2026-12-22: DW-505, DW-514, DW-515).
 - **Ustawienia nocy na ALDER [2026-12-02 (auto)]:** sen, wygaszacz i blokada sesji decydują, czy sonda dryfu ma w nocy sesję (AD-21, AD-23). Zadanie nie budzi maszyny (`WakeToRun` nie). Właściciel: użytkownik przez Initiative Leada; pomiar zrzutu przy blokadzie robi epika sondy.
