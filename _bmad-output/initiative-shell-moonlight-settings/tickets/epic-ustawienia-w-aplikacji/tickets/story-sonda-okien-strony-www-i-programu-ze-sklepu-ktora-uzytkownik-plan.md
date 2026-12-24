@@ -257,6 +257,28 @@ Po poprawce, drzewo commitu `c112013c`:
 **Manual checks (if no CLI):**
 - Instrukcja: przeczytaj ją obok kodu. Każda komenda, linia skryptu i powód brzmi w obu tak samo.
 
+### Merge of master 2026-12-24
+
+Sesja dev 1.3 #2, ran on ALDER (B760 Pro RS/D4).
+
+- Commit merge: `04a161ef3cacc585abc85472ce7fff5ed70ceb29`. Rodzice: `b1a564a3` (gałąź ticketa) i `2b74f611` (`master`). Baza: `810a240c`.
+- Konflikt, jeden plik: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md`. Plik jest append-only. Zostały obie strony: najpierw wpis gałęzi (sonda kafelków), potem cztery wpisy `master`. Usunięte zostały tylko znaczniki konfliktu.
+- `architecture-mediastation.md` scalił się bez konfliktu. Linie zmienione przez gałąź (5 dodanych, 5 usuniętych) i przez `master` (45 dodanych, 11 usuniętych) są w wyniku bez zmian.
+- `deferred-work.md`: gałąź go nie zmieniła. Plik jest taki sam jak na `master`.
+- Przegląd `bmad-review` nie biegł: lista konfliktów nie ma pliku spoza `_bmad-output/`. Nie ma nowych wpisów `DW`.
+
+**Komendy:**
+- `git merge-base --is-ancestor ef014b77a39130d894826f1c9cc5c70b5fe988f0 HEAD` -- kod 0, na `b1a564a3`
+- `git merge --no-edit master` -- kod 1 (konflikt wyżej), na `b1a564a3`
+- `git diff --name-only --diff-filter=U` po rozwiązaniu, przed commitem merge -- brak linii
+- `git diff --check` i `git diff --cached --check`, przed commitem merge -- kod 0, brak linii
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)" -- <plik z konfliktem>`, przed commitem merge -- kod 1, brak trafień
+- `git commit --no-edit --cleanup=strip` -- kod 0, powstał `04a161ef`
+- `git merge-base --is-ancestor master HEAD` -- kod 0, na `04a161ef`
+- `git show --remerge-diff 04a161ef` -- kod 0, tylko 4 usunięte linie znaczników w `.memlog.md`
+
+**Bramka:** ta sesja nie uruchomiła bramki ani pełnych testów (polecenie Epic Leada). `04a161ef` nie ma wyniku bramki. Bramką jest wspólna bramka Epic Leada dla 1.3 i 1.4. Wyniki w tej sekcji wyżej dotyczą drzew sprzed tego merge.
+
 ## Auto Run Result
 
 Status: built
