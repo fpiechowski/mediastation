@@ -287,8 +287,7 @@ try {
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(20)
     while ($null -eq $target -and [DateTimeOffset]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 250
-        # Windows PowerShell hands a JSON array down the pipe as one object, so ForEach-Object unrolls it.
-        try { $target = Invoke-RestMethod -Uri "http://127.0.0.1:$cdpPort/json" -TimeoutSec 2 | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' } | Select-Object -First 1 } catch { $target = $null }
+        try { $target = Select-CdpPageTarget -Targets (Invoke-RestMethod -Uri "http://127.0.0.1:$cdpPort/json" -TimeoutSec 2) } catch { $target = $null }
     }
     if ($null -eq $target) { throw 'Edge gave no page target within 20 s' }
 

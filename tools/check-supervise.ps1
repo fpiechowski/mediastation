@@ -580,9 +580,7 @@ function Get-CheckPageUrl {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("http://127.0.0.1:$Port/json/list") } finally { $client.Dispose() }
-    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-    if ($pages.Count -ne 1) { throw "expected one page target on port $Port, found $($pages.Count)" }
-    return [string]$pages[0].url
+    return [string](Select-SinglePageTarget -Targets ($json | ConvertFrom-Json)).url
 }
 
 function Invoke-CheckPageEvaluate {
@@ -591,13 +589,12 @@ function Invoke-CheckPageEvaluate {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("http://127.0.0.1:$Port/json/list") } finally { $client.Dispose() }
-    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-    if ($pages.Count -ne 1) { throw "expected one page target on port $Port, found $($pages.Count)" }
+    $page = Select-SinglePageTarget -Targets ($json | ConvertFrom-Json)
     $cts = New-Object System.Threading.CancellationTokenSource 10000
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     $socket.Options.Proxy = $null
     try {
-        [void]$socket.ConnectAsync([Uri]([string]$pages[0].webSocketDebuggerUrl), $cts.Token).GetAwaiter().GetResult()
+        [void]$socket.ConnectAsync([Uri]([string]$page.webSocketDebuggerUrl), $cts.Token).GetAwaiter().GetResult()
         $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $Expression; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($request)
         [void]$socket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cts.Token).GetAwaiter().GetResult()

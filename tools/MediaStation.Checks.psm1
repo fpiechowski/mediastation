@@ -1495,6 +1495,19 @@ function Select-SinglePageTarget {
     return $pages[0]
 }
 
+function Select-PageTargets {
+    # Every page target of a CDP list (DW-468), for a check that needs the list or its own count: the rule of Select-SinglePageTarget with no count. Only a target whose `type` is `page`
+    # counts (the case counts) and whose `url` is a string that starts with neither `edge://` nor `devtools://` (Ordinal). With -IncludeNewTab `edge://newtab/` counts too: the adoption check
+    # waits for that page of the browser. It never throws; $null is an empty list and a $null item is no target. A list comes out item by item, so callers wrap the call in @().
+    param([object[]]$Targets, [switch]$IncludeNewTab)
+    # ForEach-Object { $_ } unrolls a list that Windows PowerShell 5.1 passes as one object.
+    return @($Targets | ForEach-Object { $_ } | Where-Object {
+            $null -ne $_ -and [string]$_.type -ceq 'page' -and $_.url -is [string] -and
+            (($IncludeNewTab -and $_.url -ceq 'edge://newtab/') -or
+                (-not $_.url.StartsWith('edge://', [StringComparison]::Ordinal) -and -not $_.url.StartsWith('devtools://', [StringComparison]::Ordinal)))
+        })
+}
+
 function Get-CheckChildEnvironment {
     # The environment that a browser of a check gets (DW-476): -Environment without __COMPAT_LAYER. With that variable msedge.exe starts itself again and the first process
     # ends with code 0. The name is compared as a whole and without the case (Ordinal ignore case): `__COMPAT_LAYER_X` and `X__COMPAT_LAYER` stay. Pure: it returns a new
@@ -1546,7 +1559,7 @@ function Start-CheckChildProcess {
 
 function Start-CheckBrowser {
     # The check's own Edge (AD-13 "Bez wyscigu"): started with Get-CheckBrowserArguments on a profile under -CheckFolder and a port of the check's own, up
-    # to one `page` target on `about:blank`. MediaStation, started afterwards, adopts it (ProbeExisting) like a browser that outlived a crash. Refuses (throws,
+    # to the one page of Select-SinglePageTarget on `about:blank` (the edge:// sync dialog of a fresh profile does not count, DW-468). MediaStation, started afterwards, adopts it (ProbeExisting) like a browser that outlived a crash. Refuses (throws,
     # starts nothing) when the profile is not under -CheckFolder, when -Port is the cdpPort of a tile of the user's apps.json (-UserConfigDir, read only) or
     # when the port listens. Returns @{ pid; rootPid }: the pid of the process it started and the one browser root on that profile. The browser starts through
     # Start-CheckChildProcess, with no __COMPAT_LAYER in its environment (DW-476).
@@ -1570,8 +1583,8 @@ function Start-CheckBrowser {
     $onBlank = Wait-For -Seconds 20 -Condition {
         try {
             [void](Get-CdpJson -Url "http://127.0.0.1:$Port/json/version")
-            $pages = @(Get-CdpJson -Url "http://127.0.0.1:$Port/json/list" | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-            $pages.Count -eq 1 -and [string]$pages[0].url -ceq 'about:blank'
+            $page = Select-SinglePageTarget -Targets (Get-CdpJson -Url "http://127.0.0.1:$Port/json/list")
+            [string]$page.url -ceq 'about:blank'
         }
         catch { $false }
     }
@@ -2444,4 +2457,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, New-StepRecord, Add-StepBegin, Start-StepPart, Complete-StepPart, Add-StepFailure, Save-StepResult, Get-StepPartResult, Invoke-RunCleanup, Get-RunnerRefusal, Test-UnderRunner, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Select-PageTargets, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, New-StepRecord, Add-StepBegin, Start-StepPart, Complete-StepPart, Add-StepFailure, Save-StepResult, Get-StepPartResult, Invoke-RunCleanup, Get-RunnerRefusal, Test-UnderRunner, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
