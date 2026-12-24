@@ -12,7 +12,7 @@ severity: P2
 risk: medium
 tracker_id: "MED-175"
 remote: "nimbalyst://MED-175"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Checki PowerShell wybierają cel strony CDP jedną regułą modułu
