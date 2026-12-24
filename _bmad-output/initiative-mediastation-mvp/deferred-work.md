@@ -5684,12 +5684,13 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dr
 severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
-owner: backlog
+owner: backlog-61 (`_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon.md`)
 status: open
 
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open` (stan z Update Sofii 2026-12-22 bez zmiany). Właściciel: `backlog`.
 Update 2026-12-23 (auto), Backlog Lead (bieg 2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zapas się skończył. Bramka bazowa na `master` `a62edf04` (`-Ref backlog-run2-base2`, 22:19-23:04, log `%TEMP%\mediastation-briefs\backlog-run2-base2-gate.log`) jest czerwona tylko w kroku `selftests`: `timed out after 25 min`. 27 checków w obu edycjach dało `PASS` i zajęło ok. 1257 s, więc `node --test` dostał ok. 243 s, a w przerwanym biegu z 15:24 na `6437203c` potrzebował 265,6 s (`selftests` 1228,2 s). Inne kroki też były wolniejsze: `check-checks-module` 220,3 s i 162,6 s wobec ok. 124 s i 99 s w bramce backlog-47. Podejrzenie (unverified): obciążenie maszyny przez cztery równoległe budowy; nie zmierzono, który proces je dał.
+Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet wysoki (P1), zgoda Program Leada 2026-12-23 23:32 (auto). Ticket backlog-61 (MED-176) zamyka wpis: `LimitMinutes` kroku `selftests` do 30 min i krótszy `tools/drift-probe-assess.test.mjs`.
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
 origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5701,6 +5702,7 @@ reason: wolny runner może zatrzymać zielony krok na limicie i dać `FAIL selft
 owner: backlog
 status: open
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
+Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket backlog-61 (MED-176, DW-535) podnosi limit kroku `selftests` do 30 min. Wpis zostaje otwarty, bo jego dowód to czas kroku w biegu `ci.yml` po pushu `master`.
 
 ### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
 origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
