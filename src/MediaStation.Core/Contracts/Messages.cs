@@ -49,8 +49,9 @@ public sealed record LaunchApp(string AppId) : Intent;
 public sealed record InstallUpdate : Intent;
 
 /// <summary>
-/// The user changed one value on a settings screen (AD-26). The Orchestrator answers with exactly one <see cref="SettingResult"/> of the same
-/// <see cref="ChangeId"/>, at once or after the close and the write. The values that the Shell shows come only from <see cref="ShellSettings"/>.
+/// The user changed one value on a settings screen (AD-26). The Orchestrator answers with one <see cref="SettingResult"/> of the same
+/// <see cref="ChangeId"/>, at once or after the close and the write. A request that a later one for the same tile replaces or cancels before the answer
+/// gets none. The values that the Shell shows come only from <see cref="ShellSettings"/>.
 /// </summary>
 public sealed record ChangeSetting(string ChangeId, SettingChange Change) : Intent;
 

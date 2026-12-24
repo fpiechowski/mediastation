@@ -1,4 +1,6 @@
+using System.Globalization;
 using MediaStation.App.Hosts;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Orchestrator;
 using Microsoft.Extensions.Time.Testing;
@@ -89,6 +91,27 @@ public class HostSelectionTests
 
         Assert.Equal(updateChecks, started.Commands.Contains(new CheckForUpdate(0)));
         Assert.Equal(updateChecks, started.Commands.OfType<ScheduleTimer>().Any(timer => timer.TimerId == UpdateCheckPolicy.TimerId));
+    }
+
+    /// <summary>AD-26: with the choice <c>auto</c>, the language of the settings comes from the display language of Windows.</summary>
+    [Theory]
+    [InlineData("pl-PL", SettingsLanguage.Pl)]
+    [InlineData("en-US", SettingsLanguage.En)]
+    public void The_production_orchestrator_passes_the_language_of_Windows_on(string windows, SettingsLanguage expected)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo(windows);
+        try
+        {
+            var config = WebMoonlightAndNative() with { Preferences = new Preferences(UiLanguage.Auto, "Ola", WizardPreference.Done) };
+            var orchestrator = HostSelection.CreateOrchestrator(config, new FakeTimeProvider(T0), foregroundLookup: null);
+
+            Assert.Equal(expected, orchestrator.Handle(new OrchestratorStarted()).Settings!.Language);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     /// <summary>Ticket 11.13 review: the release build is not a dev-server build, so the gate of the Updater can open (a swapped <c>#if</c> would switch it off for good).</summary>

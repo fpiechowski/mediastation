@@ -244,4 +244,11 @@ describe('tabs and tiles as before the settings (INV-5)', () => {
     expect(now.map((line) => line.replace(emptyText, ''))).toEqual(before.map((line) => line.replace(emptyText, '')));
     expect(now[1]).toContain('<p class="empty-state">Tu jeszcze cisza. Dodaj aplikację w ustawieniach.</p>');
   });
+
+  it('draws the text of an empty tab in the language of the settings', () => {
+    const html = renderToStaticMarkup(
+      <Placeholder userName={snapshot.userName} apps={snapshot.apps} focus={{ ...focus, activeTab: 'audio' }} shellOsk={false} language="en" />,
+    );
+    expect(html).toContain('<p class="empty-state">Quiet here for now. Add an app in Settings.</p>');
+  });
 });

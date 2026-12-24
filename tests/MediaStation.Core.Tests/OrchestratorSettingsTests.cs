@@ -197,6 +197,25 @@ public class OrchestratorSettingsTests
     }
 
     [Fact]
+    public void Hide_of_a_failed_app_stops_it_and_writes_after_the_exit()
+    {
+        var orchestrator = Start();
+        Background(orchestrator, "plex");
+        var first = Hide(orchestrator, "plex");
+        var timeout = first.Commands.OfType<ScheduleTimer>().Single(timer => timer.Owner == "plex");
+        orchestrator.Handle(new TimerElapsed(timeout.TimerId));
+
+        var again = Hide(orchestrator, "plex", "c2");
+
+        Assert.Single(again.Commands.OfType<StopApp>());
+        Assert.Empty(again.Commands.OfType<ApplyPreferenceChange>());
+        var exited = orchestrator.Handle(new ProcessExited("plex"));
+        var written = Written(orchestrator, exited, "plex");
+        AssertOk(written, "c2");
+        Assert.DoesNotContain("plex", Ids(written.Snapshot!));
+    }
+
+    [Fact]
     public void Hide_during_a_close_waits_for_the_same_stop()
     {
         var orchestrator = Start();

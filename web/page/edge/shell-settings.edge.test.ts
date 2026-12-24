@@ -258,20 +258,26 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change: { kind: 'setTileHidden', appId: 'netflix', hidden: true } } }]);
     expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone']);
 
-    // The answer of the host: the line "saved" comes and goes after 3 s.
-    await evaluate(current, `window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null })`);
+    // The answer of the host: the line "saved" comes and goes after 3 s. The page measures the time itself.
+    await evaluate(
+      current,
+      `window.__savedFor = new Promise((done) => {
+  const started = performance.now();
+  let seen = false;
+  new MutationObserver((_records, observer) => {
+    if (document.querySelector('.settings-status')) seen = true;
+    else if (seen) { observer.disconnect(); done(performance.now() - started); }
+  }).observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => done(-1), 8000);
+  window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null });
+}); void 0`,
+    );
     await settle(current, '.settings-status');
     expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
     expect(await evaluate(current, OUTSIDE)).toEqual([]);
-    const gone = await evaluate(
-      current,
-      `new Promise((done) => {
-  const started = Date.now();
-  const look = () => !document.querySelector('.settings-status') ? done(Date.now() - started) : Date.now() - started > 8000 ? done(-1) : setTimeout(look, 100);
-  look();
-})`,
-    );
-    expect(gone).toBeGreaterThan(1500);
+    const savedFor = await evaluate(current, 'window.__savedFor');
+    expect(savedFor).toBeGreaterThan(2900);
+    expect(savedFor).toBeLessThan(5000);
 
     // The pointer and the other buttons do nothing.
     for (const event of ['mousemove', 'mouseover', 'contextmenu', 'auxclick']) await evaluate(current, clickScript(switchRow, event));
@@ -290,6 +296,16 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(await evaluate(current, `!!document.querySelector('.settings')`)).toBe(false);
     expect(sent()).toHaveLength(1);
     await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(3))})`);
+
+    // The offer of an update does not move the settings button (E01-REQ-09).
+    const buttonAt = `Math.round(document.querySelector('.settings-button').getBoundingClientRect().left)`;
+    const withOffer = await evaluate(current, buttonAt);
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(4, { update: { available: false, version: null, phase: 'idle' } }))})`);
+    await settle(current, '.tile');
+    expect(await evaluate(current, `!!document.querySelector('.update-button')`)).toBe(false);
+    expect(await evaluate(current, buttonAt)).toBe(withOffer);
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(5))})`);
+    await settle(current, '.update-button');
 
     // The home screen: a tile, a tab, a failed tile and an item of its menu, the update button.
     await click(current, '.tile', '.tile--focused');

@@ -168,7 +168,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (action.kind !== 'ok' || !press || !tile || nav.pending[tile.appId] !== undefined) return { nav };
   if (tile.hidden) return send(nav, tile.appId, false);
   const background = apps.some((app) => app.appId === tile.appId && app.state === 'background');
-  return background ? { nav: { ...nav, dialog: { appId: tile.appId, button: 'cancel' }, notice: null } } : send(nav, tile.appId, true);
+  return background ? { nav: { ...nav, dialog: { appId: tile.appId, button: 'cancel' } } } : send(nav, tile.appId, true);
 }
 
 /** A click: the focus goes to the element, and then it is OK. An element under the dialog gets nothing. */

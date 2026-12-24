@@ -133,6 +133,16 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
     expect(step.nav.dialog).toEqual({ appId: 'netflix', button: 'cancel' });
   });
 
+  it('the dialog keeps the error line until the next change (E01-REQ-10)', () => {
+    const sent = act(tilePage(), 'ok');
+    const failed = applySettingResult(sent.nav, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    const dialog = act(failed, 'ok', background);
+    expect(dialog.nav.dialog).not.toBeNull();
+    expect(dialog.nav.notice).toEqual({ changeId: 's1', kind: 'saveFailed' });
+    expect(act(dialog.nav, 'back', background).nav.notice).toEqual(failed.notice);
+    expect(act(failed, 'ok').nav.notice).toBeNull();
+  });
+
   it('"Cancel" and Back change nothing', () => {
     const dialog = act(tilePage(), 'ok', background).nav;
     for (const kind of ['ok', 'back'] as const) {

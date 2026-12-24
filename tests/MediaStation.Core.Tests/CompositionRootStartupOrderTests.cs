@@ -44,6 +44,11 @@ public class CompositionRootStartupOrderTests
         Assert.True(loop < created && created < router, "the Updater comes after the loop (it posts to it) and before the router that takes it");
     }
 
+    /// <summary>AD-26: the loop gets both ways of the settings screens to the Shell. The parameters are optional, so a compiler does not see a lost one.</summary>
+    [Fact]
+    public void The_loop_publishes_the_settings_and_their_results_through_the_bridge() =>
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult\);", ReadCompositionRoot());
+
     [Fact]
     public void The_window_manager_posts_directly_to_the_loop()
     {

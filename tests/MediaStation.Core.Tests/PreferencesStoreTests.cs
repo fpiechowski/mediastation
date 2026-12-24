@@ -206,6 +206,25 @@ public sealed class PreferencesStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_change_with_the_start_values_writes_both_in_one_file_without_a_byte_order_mark()
+    {
+        HomeFromBefore();
+        var store = Store(Load());
+        store.OpenWrites();
+
+        store.Apply(new ApplyPreferenceChange(1, new TileHiddenPreference("netflix", true), Named));
+
+        Assert.IsType<PreferencesChanged>(Posted());
+        store.Dispose();
+        var bytes = File.ReadAllBytes(PreferencesPath);
+        Assert.Equal((byte)'{', bytes[0]);
+        var written = JsonNode.Parse(bytes)!;
+        Assert.Equal("Ola", written["userName"]!.GetValue<string>());
+        Assert.Equal("en", written["language"]!.GetValue<string>());
+        Assert.True(written["tiles"]!["netflix"]!["hidden"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void A_file_held_open_for_the_first_move_is_written_at_the_second()
     {
         HomeFromBefore();

@@ -3,14 +3,14 @@ title: 'Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafel
 type: feature
 ticket: '5'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '598b08a82c5695dc62d853f656dfd043c91701b8'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -200,9 +200,57 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: ALDER (płyta `B760 Pro RS/D4`).
+- Część A: `tests/fixtures/home-before-1.5/` zapisał stary kod w osobnym commicie `2ee53162`, przed pierwszą zmianą `src` i `web`.
+- `SettingResult` i `ShellSettings` to typy kopert, a nie `MessageTypes`. `ApplyPreferenceChange` ma opcjonalne `Preferences? Initial` (DW-590).
+- Czekające ukrycia rozstrzyga stan aplikacji po każdym kroku (`SettleHides`), więc obejmuje to każdą ścieżkę końca stopu.
+- `applyClick` ma parametr `shellOsk`. Shell przyjmuje `settings` z tym samym `rev` (jak snapshot), a odrzuca starsze.
+- Ikona `moonlightGame` to `push_pin`. Odstęp `header__update-slot` to `--space-3` z DESIGN. Test HTML nagłówka porównuje bez przycisku ustawień.
+- Pusta zakładka audio bierze tekst ze słownika, więc różni się od `tiles.html`; to celowe.
+- Błąd znaleziony przez testy: `Preferences.NewInstall.Tiles` było `null` przez kolejność pól statycznych; poprawka `d929ea2b`.
+- `.memlog.md` architektury ma starą linię konfliktu `||||||| 2b74f611`, sprzed tego ticketu; nie została zmieniona.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 34 findings — high 0, medium 4, low 25, false 5, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Zastąpiona albo anulowana prośba nie dostaje `settingResult`, a komentarz kontraktu obiecuje dokładnie jeden. Kod robi to, co każą Design Notes. Shell blokuje wiersz ze zmianą w toku, więc druga prośba powstaje tylko po przeładowaniu strony. Poprawiony komentarz w `Messages.cs`.
+  - `[low]` `[reject]` Ręczna edycja `preferences.json` może ukryć działającą aplikację bez zamknięcia. Potrzebuje edycji pliku w czasie pracy i potem zapisu innego kafelka z ekranu. W codziennym użyciu to się nie zdarza, a poprawka dodaje strażnik stanu.
+  - `[low]` `[reject]` Adopcja okna nie sprawdza ukrycia. Wpis ukryty przy starcie nie dostaje sondy (`Orchestrator.Startup.cs:36`), więc trzeba ukryć kafelek między sondą a jej odpowiedzią, a sonda odpowiada przed ekranem głównym. Poprawka dodaje strażnik stanu.
+  - `[low]` `[patch]` Doc `ProbationRead.Unreadable` mówi o trzech próbach, a bramka czyta raz. Jeden odczyt nakazuje AD-24. Poprawiony komentarz w `ProbationFile.cs`.
+  - `[low]` `[reject]` Bramka nie loguje powodu nieczytelnego pliku próby. Log jest zgodny z tabelą AD-24, a supervisor loguje powód i wyjątek dla tego samego pliku (`superviseProbationUnreadable`). Poprawka dodaje pola do decyzji.
+  - `[false]` `[reject]` Ukrycie zamyka aplikację przed zapisem, więc nieudany zapis zostawia kafelek bez działającej aplikacji. To zapisane zachowanie: Design Notes („kafelek zostaje w stanie `NotRunning`”) i AD-24 („Co widzi użytkownik”).
+  - `[low]` `[reject]` Ponawiane jest tylko przeniesienie, a nie odczyt i `.bak`. Tak każe AD-24 i zadanie o `PreferencesStore`. Zwykły czytnik nie blokuje odczytu, a błąd daje `settingResult` z błędem i stary plik.
+  - `[low]` `[reject]` Myszą nie da się zamknąć menu aplikacji bez wyboru pozycji. Spec mówi, że klik to OK na elemencie, i nie ma reguły kliku poza menu. Poprawka dodaje zachowanie; idzie do Open w handoffie.
+  - `[low]` `[reject]` Tekst pustej zakładki każe dodać aplikację w Ustawieniach, a ten ticket tego nie umie. Tekst jest z EXPERIENCE; dodawanie dochodzi później w epice.
+  - `[low]` `[reject]` Strażnik literałów nie widzi polskich tekstów bez polskich liter. Zadanie planu każe szukać literałów z polską literą; szerszy skan potrzebuje heurystyki języka.
+  - `[low]` `[reject]` Test „żadna `SettingChange` nie kończy procesu” sprawdza tylko kafelek bezczynny. Ścieżkę działającej aplikacji, gdzie `StopApp` jest wymagany, mają testy z dokładną listą komend (E01-REQ-10 „Zgoda”).
+  - `[low]` `[reject]` Otwarty dialog nie śledzi późniejszej zmiany stanu aplikacji. Zgoda po wyjściu aplikacji daje zwykły zapis, więc wynik jest dobry; stary jest tylko tekst dialogu.
+  - `[low]` `[reject]` Spóźniona sonda adoptuje ukryty kafelek. Ta sama przyczyna co wiersz 3: za mało prawdopodobne, a poprawka dodaje strażnik stanu.
+  - `[low]` `[reject]` Ręcznie wpisane `hidden: true` dla działającego kafelka. Ta sama przyczyna co wiersz 2.
+  - `[low]` `[patch]` Zastąpiony `changeId` nie dostaje odpowiedzi. Ta sama przyczyna i poprawka co wiersz 1.
+  - `[low]` `[reject]` Przeładowana strona dostaje `focusRequest` z ukrytym `appId` i nie ma fokusu (`focus.ts`, `applyFocusRequest`). Trzeba awarii strony po ukryciu aplikacji z ostatniego `focusRequest`, a każda strzałka przywraca fokus. Poprawka dodaje gałąź.
+  - `[low]` `[reject]` `.Distinct()` w strażniku przepuszcza drugie użycie literału z listy wyjątków. Lista podaje plik i literał, tak jak każe plan; liczenie wystąpień dodaje logikę.
+  - `[medium]` `[patch]` Żaden test nie sprawdzał, że prawdziwy Store stosuje `command.Initial`. Dodany test w `PreferencesStoreTests`.
+  - `[medium]` `[patch]` Żaden test nie sprawdzał przekazania języka Windows do Orchestratora. Dodany test `pl-PL` i `en-US` w `HostSelectionTests`.
+  - `[medium]` `[patch]` Żaden test nie sprawdzał `publishSettings` i `publishSettingResult` w composition root. Dodany test źródła w `CompositionRootStartupOrderTests`.
+  - `[low]` `[patch]` Brak testu ukrycia kafelka w stanie `Failed`. Dodany test w `OrchestratorSettingsTests`.
+  - `[low]` `[patch]` Brak testu zapisu bez BOM. Asercja pierwszego bajtu w nowym teście Store.
+  - `[low]` `[patch]` Tekst pustej zakładki po angielsku nie był rysowany w teście. Dodany test w `Placeholder.test.tsx`.
+  - `[low]` `[patch]` Czas napisu „Zapisano” był sprawdzany luźno (> 1,5 s). Test L3 mierzy go w stronie: 2,9–5 s.
+  - `[low]` `[patch]` Kontrakt „dokładnie jeden wynik” nie zgadza się z zastąpionymi prośbami. Ta sama przyczyna i poprawka co wiersz 1.
+  - `[low]` `[patch]` Otwarcie dialogu kasowało tekst błędu, a ma stać do następnej zmiany (E01-REQ-10). Usunięte `notice: null` w `settingsNav.ts` i dodany test.
+  - `[false]` `[reject]` INV-2: `TileList` jest prywatny, a strona kafelka jest w `SettingsScreen`. `TileList`, `SettingRow` i `Switch` nie czytają listy sekcji, więc wymóg jest spełniony. Kreator wyeksportuje to, czego użyje.
+  - `[medium]` `[patch]` Kontrakt Core–Shell był sprawdzany osobno po obu stronach, bez połączenia w composition root. Ta sama przyczyna i poprawka co przy teście źródła (wiersz 20).
+  - `[false]` `[reject]` Test kliku używa zdarzeń DOM. AD-19 odrzuca `Input.dispatchMouseEvent`; Design Notes zapisują to, a hook i okno są punktem żywym.
+  - `[low]` `[reject]` Dowód braku końca procesu jest wąski. Ta sama przyczyna co wiersz 11.
+  - `[low]` `[patch]` INV-5 i E01-REQ-09: fixture pochodzi ze starego kodu (osobny pierwszy commit `2ee53162`), a odstęp przycisku aktualizacji jest z DESIGN. Brakowało testu, że oferta nie przesuwa „Ustawień”; dodana asercja w L3.
+  - `[false]` `[reject]` Lens opisuje symulacje matrycy i nie podaje żadnej wady.
+  - `[false]` `[reject]` Diff nie ma dowodu bramki. Bramka idzie po review; `check-update` jest sprawdzony przez `-SelfTest`, bo live checks są wyłączone.
+  - `[low]` `[patch]` Komentarz w `Messages.cs` różni się od zachowania. Ta sama przyczyna i poprawka co wiersz 1.
 
 ## Design Notes
 
