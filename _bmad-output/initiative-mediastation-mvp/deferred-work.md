@@ -6122,7 +6122,7 @@ reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-49-1: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
+### DW-573: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
 origin: Dev backlog-49, przegląd (Blind Hunter, B1 i B2), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Stop-Profile`, ok. :249-263), `tools/check-browserhost-e2e.ps1` (`Stop-InstallProcesses`, ok. :675-682), `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1` (końcowa rama: `Note` o pozostawionej kopii instalacji)
 source_spec: `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` (`## Review Triage Log`)

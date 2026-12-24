@@ -20,7 +20,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-49-1: końcowa rama checków nie zgłasza części nieudanych zamknięć i usunięć jako problemu, więc krok `cleanup` może dać PASS, gdy proces albo plik został.
+      DW-573: końcowa rama checków nie zgłasza części nieudanych zamknięć i usunięć jako problemu, więc krok `cleanup` może dać PASS, gdy proces albo plik został.
     evidence: |-
       `Stop-Profile` odrzuca wynik `Wait-For`; `Stop-Process` ma `-ErrorAction SilentlyContinue`; `check-browserhost-action.ps1` i `check-browserhost-reload.ps1` piszą o pozostawionej kopii instalacji tylko `Note`. Zachowanie istniało przed tym ticketem (kod wyjścia 0).
     location: >-
@@ -165,8 +165,8 @@ Poprawki z przeglądu (commit `df85b588`):
 ### 2026-12-24 — Review pass
 - verdicts: 22 findings — high 0, medium 2, low 16, false 4, maybe-false 0
 - findings:
-  - `[medium]` `[defer]` (B1) Cichy błąd zamknięcia daje `cleanup PASS` -- `Stop-Profile` odrzuca wynik `Wait-For`, `Stop-Process` ma `SilentlyContinue`; zachowanie sprzed ticketu; DW-NEW-backlog-49-1.
-  - `[low]` `[defer]` (B2) Pozostawiona kopia instalacji w `action` i `reload` daje tylko `Note`, więc `PASS` -- ta sama przyczyna co B1, sprzed ticketu; DW-NEW-backlog-49-1.
+  - `[medium]` `[defer]` (B1) Cichy błąd zamknięcia daje `cleanup PASS` -- `Stop-Profile` odrzuca wynik `Wait-For`, `Stop-Process` ma `SilentlyContinue`; zachowanie sprzed ticketu; DW-573.
+  - `[low]` `[defer]` (B2) Pozostawiona kopia instalacji w `action` i `reload` daje tylko `Note`, więc `PASS` -- ta sama przyczyna co B1, sprzed ticketu; DW-573.
   - `[low]` `[patch]` (B3) Nagłówek e2e mówi „changes no other step”, a nieusunięty profil lub instalacja daje też `isolation FAIL` -- poprawiony tekst nagłówka w `e2e`; to samo dla `config` (moonlight-host) i `end` (moonlight-return).
   - `[false]` `[reject]` (B4) `cleanup` może mieć FAIL, choć blok sprzątania nie biegł -- intent żąda tego wprost: ścieżka „could not run” daje kroku `cleanup` ten sam wynik i powód co innym krokom.
   - `[low]` `[patch]` (B5) Zdania „A run ends early” w sześciu nagłówkach browserhosta nie znają wyjątku `cleanup` -- dopisany wyjątek w każdym nagłówku.
@@ -279,13 +279,13 @@ Etap dev (próba 2), ran on ALDER (`B760 Pro RS/D4`), 2026-12-23/24.
 - `tools/check-browserhost-e2e.ps1` -- krok `cleanup` z listy problemów ramy i przypadki self-testu.
 - `tools/check-checks-module.ps1` -- reguła `cleanup-frame-in-step` i jej mutacje F1-F6.
 - `tools/coverage-map.json` -- 9 pozycji `<check>#cleanup`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-562 i DW-433 zamknięte, nowy DW-NEW-backlog-49-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-562 i DW-433 zamknięte, nowy DW-573.
 
 **Commity.** `fd224619` (kod), `92814239` (weryfikacja i DW), `c2f901e4` (triage), `df85b588` (poprawki z przeglądu) i commit tego planu.
 
 **Przegląd (thorough, 4 soczewki).** 22 znaleziska: high 0, medium 2, low 16, false 4.
 - Poprawione: V1 (medium), B3 z I5 (low), B5 (low).
-- Odłożone: B1 z B2 (medium, DW-NEW-backlog-49-1), E3 (low, tylko pole `deferred`).
+- Odłożone: B1 z B2 (medium, DW-573), E3 (low, tylko pole `deferred`).
 - Odrzucone:
   - B4 (false): intent żąda, by ścieżka „could not run” drukowała `cleanup` jak inne kroki.
   - B6 (false): każdy przyjęty kształt nadal daje FAIL kroku.
@@ -307,5 +307,5 @@ Etap dev (próba 2), ran on ALDER (`B760 Pro RS/D4`), 2026-12-23/24.
 
 **Ryzyka.**
 - Żaden check nie biegł na żywo, więc BUG-01 ma dowód pośredni (reguła AST, przypadki modułu, self-testy).
-- Cichy błąd zamknięcia nadal daje `cleanup PASS` (DW-NEW-backlog-49-1).
+- Cichy błąd zamknięcia nadal daje `cleanup PASS` (DW-573).
 - `master` doszedł do `67ac4e72` po scaleniu w `fe10742c`; merge i pełna bramka należą do Leada.
