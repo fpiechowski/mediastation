@@ -1,0 +1,41 @@
+{
+  "rev": 0,
+  "screen": "placeholder",
+  "configErrors": [],
+  "apps": [
+    {
+      "appId": "netflix",
+      "category": "video",
+      "state": "notRunning",
+      "title": "Netflix",
+      "icon": "netflix.png",
+      "type": "web",
+      "contentTitle": null
+    },
+    {
+      "appId": "moonlight-pc",
+      "category": "game",
+      "state": "notRunning",
+      "title": "PC",
+      "icon": "pc.png",
+      "type": "moonlight",
+      "contentTitle": null
+    },
+    {
+      "appId": "plex",
+      "category": "video",
+      "state": "notRunning",
+      "title": "Plex",
+      "icon": "plex.png",
+      "type": "native",
+      "contentTitle": null
+    }
+  ],
+  "focusRequest": null,
+  "shellOsk": false,
+  "update": {
+    "available": false,
+    "version": null,
+    "phase": "idle"
+  }
+}
