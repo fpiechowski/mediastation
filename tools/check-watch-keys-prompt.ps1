@@ -92,6 +92,8 @@
       r5-next-in-ring-wait, r5-guard-gone-before-ok  a next-episode button or an unreadable guard during the 2 s ring wait: no OK.
       next-in-timeline-back, next-in-paused-wait, panel-stop-next  the next-episode button in the way back of the timeline, in the
                         5 s wait of c, and at a panel stop with the bar's ring standing: no further key, the exit is timed.
+      not-applicable-texts  backlog-54 (DW-500): every reason that the runs above left goes through `Get-PartialStepReason -Step '14'` of verdict.ps1
+                        (read from its AST) and gives `no-content`; no reason collected is a failure.
 
     Every case that leaves the player checks that `keydown` is 0 when /browse opens, because Open-Address reads the
     silence of the page first. Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
@@ -495,10 +497,13 @@ function Stop-IfBlocked { }
 # The keydown left on the page when /browse opens: Open-Address reads its silence, so it has to be 0 by then.
 function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:sim.browse.Add($Step); $script:sim.keydownAtBrowse = $script:sim.keydown }
 
+$notApplicableTexts = New-Object System.Collections.Generic.List[string]
 function Invoke-Step {
     # One run of step 14 over $script:sim: what it left behind, and the message of what it threw.
     $thrown = $null
     try { . $panelPath; . $levelsPath; . $stepPath } catch { $thrown = $_.Exception.Message }
+    # Every reason of a step 14 that did not run, for the case `not-applicable-texts` at the end (backlog-54).
+    if (-not [string]::IsNullOrEmpty($watchKeysNotApplicable)) { $notApplicableTexts.Add([string]$watchKeysNotApplicable) }
     return [pscustomobject]@{ ran = $watchKeysRan; notApplicable = $watchKeysNotApplicable; stopped = $watchKeysStopped; thrown = $thrown; watchKeys = $watchKeys }
 }
 
@@ -1237,8 +1242,23 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', stopped $
 $ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-open' -Problem 'watch-keys-panel-open: within 5 s no open panel*') -and "$($stopped[0].returnSkipped)" -like 'the bar still has the ring*' -and $stopped[0].leftAfterMs -eq 100 -and $sim.probePolls -eq 2 -and $sim.barClicks -eq 0 -and $sim.backs.Count -eq 0
 Report -Name 'panel-stop-next' -Ok $ok -Detail $why
 
+# Backlog-54 (DW-500): every reason that the runs above left goes through the real rule of the STEP line, Get-PartialStepReason of verdict.ps1 (read from its AST).
+$verdictAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1'), [ref]$null, [ref]$null)
+$ruleDefinitions = @($verdictAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-PartialStepReason' }, $true))
+$found = New-Object System.Collections.Generic.List[string]
+if ($ruleDefinitions.Count -ne 1) { $found.Add("$($ruleDefinitions.Count) definitions of Get-PartialStepReason in verdict.ps1, expected 1") }
+else {
+    . ([scriptblock]::Create($ruleDefinitions[0].Extent.Text))
+    $texts = @($notApplicableTexts | Select-Object -Unique)
+    if ($texts.Count -eq 0) { $found.Add('no reason was collected') }
+    foreach ($text in $texts) {
+        $reason = Get-PartialStepReason -Step '14' -WatchKeysNotApplicable $text
+        if ($reason -cne 'no-content') { $found.Add("'$text' gives the reason '$reason', expected no-content") }
+    }
+}
+Report -Name 'not-applicable-texts' -Ok ($found.Count -eq 0) -Detail ($found -join '; ')
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'bar-ring-stays-at-end', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek', 'memory-not-kept', 'memory-timeline-not-kept', 'memory-back-ring-stays', 'r5-pass', 'r5-key', 'r5-no-ring', 'r5-bar-ring', 'next-in-playing-wait', 'next-in-held', 'next-in-way-back', 'next-late', 'way-back-playing', 'paused-left-no-seek', 'r5-panel-open', 'r5-next-shown', 'next-in-held-back', 'next-guard-gone', 'paused-left-no-key', 'paused-left-played-on', 'paused-left-out-of-bounds', 'r5-late-arrow', 'r5-not-stopped', 'r5-ring-lost', 'r5-guard-gone-after-ok', 'r5-next-in-ring-wait', 'r5-guard-gone-before-ok', 'next-in-timeline-back', 'next-in-paused-wait', 'panel-stop-next'
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'bar-ring-stays-at-end', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek', 'memory-not-kept', 'memory-timeline-not-kept', 'memory-back-ring-stays', 'r5-pass', 'r5-key', 'r5-no-ring', 'r5-bar-ring', 'next-in-playing-wait', 'next-in-held', 'next-in-way-back', 'next-late', 'way-back-playing', 'paused-left-no-seek', 'r5-panel-open', 'r5-next-shown', 'next-in-held-back', 'next-guard-gone', 'paused-left-no-key', 'paused-left-played-on', 'paused-left-out-of-bounds', 'r5-late-arrow', 'r5-not-stopped', 'r5-ring-lost', 'r5-guard-gone-after-ok', 'r5-next-in-ring-wait', 'r5-guard-gone-before-ok', 'next-in-timeline-back', 'next-in-paused-wait', 'panel-stop-next', 'not-applicable-texts'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
