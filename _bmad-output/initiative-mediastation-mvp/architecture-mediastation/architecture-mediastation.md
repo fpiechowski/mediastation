@@ -152,7 +152,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Wszystko inne trafia do Orchestratora jako Event, Action albo Intent przez jego kolejkę, a z niego wychodzi jako Command.
   - Polityki (`RatingPolicy`, `BackPolicy`, wybór przy Home) to czyste funkcje w Core, bez I/O.
   - `MediaStation.Core` nie referuje Win32, WebView2, WPF ani systemu plików. Granicę egzekwują referencje projektów.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-25) i stan nauki pilota (AD-28), a od epiki Moonlight cel jedynej sesji Moonlight (AD-30). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki. Od ticketu 1.5 Orchestrator ma też ukryte kafelki z wyborów, ukrycie czekające na koniec stopu i `rev` komunikatu `settings` [zbudowane, ticket 1.5, 2026-12-24 (auto)].
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-25) i stan nauki pilota (AD-28), a od epiki Moonlight cel jedynej sesji Moonlight (AD-30). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki. Od ticketu 1.5 Orchestrator ma też ukryte kafelki z wyborów, ukrycie czekające na koniec stopu i `rev` komunikatu `settings` [zbudowane, ticket 1.5, 2026-12-24 (auto)]. Od ticketu 1.6 kolejność kafelków w snapshocie i w `settings` idzie z wyborów, a lista hostów i startu zostaje w kolejności rejestru [zbudowane, ticket 1.6, 2026-12-24 (auto)].
 
 ### AD-4: Wykonawcy wykonują i raportują fakty
 
@@ -716,6 +716,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś rejestr powstaje raz przy starcie. Trzy pliki techniczne zachowują schemat i ścisłą walidację także potem. Od pierwszego biletu epiki ustawień:
     - wybory użytkownika są w czwartym pliku `preferences.json` [zbudowane, ticket 1.1, 2026-12-24 (auto)], a brak pliku technicznego daje wartości wbudowane (AD-24) [zbudowane, ticket 1.4, 2026-12-24 (auto)];
     - rejestr zmienia się w działającej App i ma stałe wpisy wewnętrzne (AD-25);
+    - od ticketu 1.6 kolejność wpisów w `apps.json` jest tylko domyślna: w zakładce wygrywa `order` z `preferences.json` (AD-24) [zbudowane, ticket 1.6, 2026-12-24 (auto)];
     - typ `website` i programy z AUMID istnieją tylko w `preferences.json` (AD-31).
     - Bilet spoza tej inicjatywy, który potrzebuje nowego klucza w pliku technicznym, dodaje go jak dziś. Starsza wersja odrzuca taki klucz, więc człowiek wpisuje go dopiero po aktualizacji.
 
@@ -1505,7 +1506,7 @@ flowchart LR
     | `preferences.json` (wybory użytkownika) | tylko `PreferencesStore` w działającej App | przy starcie i przed każdym zapisem | zostaje w pliku i jest pomijane | wartość domyślna i wpis `warn preferenceIgnored {path}` |
 
     Pliki techniczne nie dostają w tej inicjatywie żadnego nowego klucza ani typu wpisu. UI nigdy nie zmienia ich treści. Powód: wersja sprzed tej inicjatywy odrzuca nieznane pole, a `preferences.json` pomija, bo czyta tylko trzy znane nazwy.
-  - **Wartość skuteczna** to trzy warstwy: wartość wbudowana, potem plik techniczny, potem `preferences.json`. Warstwę składa czysta funkcja w Core. Gdy wybór użytkownika zakrywa wartość z pliku technicznego, log ma `info settingOverridden {key}`, bez wartości. Wybór zakrywa tylko to pole, które użytkownik zmienił w UI. Nowy wpis dopisany ręcznie do `apps.json` pojawia się więc na końcu swojej zakładki.
+  - **Wartość skuteczna** to trzy warstwy: wartość wbudowana, potem plik techniczny, potem `preferences.json`. Warstwę składa czysta funkcja w Core. Gdy wybór użytkownika zakrywa wartość z pliku technicznego, log ma `info settingOverridden {key}`, bez wartości. Wybór zakrywa tylko to pole, które użytkownik zmienił w UI. Nowy wpis dopisany ręcznie do `apps.json` pojawia się więc na końcu swojej zakładki. Wpis `settingOverridden` dla `order` ma klucz `order.<zakładka>` i powstaje przy odczycie configu, gdy kolejność skuteczna zakładki różni się od kolejności z rejestru [zbudowane, ticket 1.6, 2026-12-24 (auto)].
   - **Pola `preferences.json`** (rekord `Preferences` w Core, `schemaVersion: 1`):
 
     | Pole | Treść | Bez pola |
@@ -1515,7 +1516,7 @@ flowchart LR
     | `wizard` | `{ state: pending\|done, step: welcome\|1\|2\|3\|4\|end }` | tabela startu niżej |
     | `tiles` | mapa `appId` → `{ hidden?, title? }` dla każdego kafelka; od epic-wlasne-kafelki także `elevated?`, czyli fakt z ostatniego uruchomienia programu, a nie wybór (AD-26, „Program administratora”) | widoczny, nazwa z rejestru, bez ostrzeżenia |
     | `ownApps` | lista `{ id, type: website\|native, category, title, icon, url }` albo z `program` zamiast `url` (AD-31) | pusta |
-    | `order` | na zakładkę lista `appId` | kolejność z rejestru |
+    | `order` | na zakładkę lista `appId` [zbudowane, ticket 1.6, 2026-12-24 (auto)] | kolejność z rejestru |
     | `pinnedGames` | lista `{ id, hostId, gameId, title }` (AD-29) | pusta |
     | `moonlight` | `{ program? }`, ścieżka wskazana przez użytkownika | wartość `settings.json`, potem wykrycie |
     | `remote` | `{ learned: [{ function, source, code }] }` (AD-28) | pusta |
@@ -1603,7 +1604,7 @@ flowchart LR
     | Zmiana | Kto stosuje | Kiedy |
     | --- | --- | --- |
     | język | Shell z komunikatu `settings`; OSK z `SetLanguage` | od razu |
-    | imię, nazwa, kolejność, ukrycie [zbudowane, ticket 1.5, 2026-12-24 (auto)], przypięcie | następny snapshot | od razu |
+    | imię, nazwa, kolejność [zbudowane, ticket 1.6, 2026-12-24 (auto)], ukrycie [zbudowane, ticket 1.5, 2026-12-24 (auto)], przypięcie | następny snapshot | od razu |
     | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
     | dodanie i usunięcie kafelka, zakładka, adres, program | `SetAppRegistry`, potem snapshot | od razu; działające okno od następnego startu |
     | program Moonlight | MoonlightHost i katalog Moonlight (AD-29) | następny start klienta |
@@ -1640,7 +1641,7 @@ flowchart LR
     | Shell → Core | `viewChanged` | `{ view, tab?, hostId? }` | Intent; Core używa go tylko do odświeżania list |
     | Shell → Core | `openMoonlight`, `openLink`, `requestPrograms`, `checkForUpdate`, `configRecovery`, `startLearning`, `decideLearning`, `refreshHosts` | opis w AD, które ich używa | Intent |
 
-    **Zbudowane** [zbudowane, ticket 1.5, 2026-12-24 (auto)]: `settings` z `rev`, językiem i kafelkami (także ukrytymi), `settingResult` i `changeSetting` z `setTileHidden`. Reszta tabeli i unii [do zbudowania].
+    **Zbudowane** [zbudowane, ticket 1.5, 2026-12-24 (auto)]: `settings` z `rev`, językiem i kafelkami (także ukrytymi), `settingResult` i `changeSetting` z `setTileHidden`. `changeSetting` z `setTileOrder`, a w `settings` kafelki w kolejności skutecznej [zbudowane, ticket 1.6, 2026-12-24 (auto)]. Reszta tabeli i unii [do zbudowania].
 
     `change` to zamknięta unia rekordów w Core:
     - kafelki: `setTileHidden{ appId, hidden }`, `setTileTitle{ appId, title }`, `setTileCategory{ appId, category }`, `setTileOrder{ category, appIds }`, `removeTile{ appId }`;
