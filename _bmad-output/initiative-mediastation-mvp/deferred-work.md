@@ -6184,3 +6184,11 @@ reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień 
 owner: epic-ustawienia-w-aplikacji
 status: done 2026-12-24
 resolution: ticket 1.1: `AtomicFile` zapisuje `.tmp` przez `FileStream` z `Flush(flushToDisk: true)` i dopiero potem go przenosi; test `The_atomic_write_flushes_to_disk_before_the_move`.
+
+### DW-NEW-1.1-1: Po nieudanym zapisie migracji późniejsza zmiana ustawienia gubi imię i język z migracji.
+origin: review ticketu 1.1 (blind-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
+severity: medium (unverified)
+reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się nie uda, zmiana z ticketu 1.5 albo późniejszego tworzy `preferences.json` bez „Eliza” i `pl`, a następny start czyta plik i pomija tabelę startu. Rozstrzygnie to test pierwszej zmiany po nieudanej migracji.
+owner: ticket 1.5
+status: open
