@@ -30,6 +30,13 @@ deferred:
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1119
     severity: low
+  - summary: >-
+      DW-NEW-backlog-59-2: tools/bug23-monitor.ps1 bierze pierwszy cel page i może wziąć okno edge://.
+    evidence: |-
+      Wait-CdpPage bierze pierwszy cel type równy page z webSocketDebuggerUrl (DW-409). Plik nie jest checkiem, więc reguła own-page-filter go nie czyta.
+    location: >-
+      tools/bug23-monitor.ps1 (Wait-CdpPage, ok. :1493)
+    severity: low
 ---
 
 <intent-contract>
