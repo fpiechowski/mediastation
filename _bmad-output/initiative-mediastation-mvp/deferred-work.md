@@ -5189,6 +5189,7 @@ severity: low (żaden z tych testów nie był czerwony w bramce; ten sam kształ
 reason: Ticket 5.2 zmienia tylko klasy z listy DW-434 i DW-463 w `MediaStation.Core.Tests` (`BrowserHostTests*`, `Moonlight*`, `NativeApp*`, `HostSessionRaceTests`). Wymienione miejsca mają własne pętle z limitem zegara ściany 5-10 s. Testy `MediaStation.App.Tests` czekają na okna systemowe; ślad `Category=Desktop` mają tylko `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (nie biegną w bramce), pozostałe pliki z listy go nie mają. Możliwa poprawka: wspólna stała `TestWait.HangGuard` (30 s) dla czekania na pracę wątków, w pierwszej kolejności dla `OrchestratorLoopTests.cs:2188`, `OrchestratorLoopAdoptionWindowTests.cs:21` i `SupervisorRunTests.cs:522` (bramka je uruchamia).
 owner: backlog
 status: open
+Update 2026-12-24 (auto), Dev backlog-55 #2 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam limit `Patience` (10 s) dał czerwony wynik w pełnym biegu `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `2fbdf852` (6446 z 6447): `SupervisorRunTests.On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(code: 6)`, `System.TimeoutException` na `tests/MediaStation.Core.Tests/SupervisorRunProbationTests.cs:173` (`run.WaitAsync(Patience)`), log `%TEMP%\mediastation-briefs\backlog-55-dev-test-3.log`. Na `e137b633` metoda testu osobno przeszła (4 z 4). Przyczyny przekroczenia limitu nie badano. Wyścig w pomocniku testu z DW-406 jest już naprawiony.
 
 ### DW-480: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5900,8 +5901,9 @@ severity: medium
 evidence: self-testy `tools/live-run.ps1` używają fałszywej mapy i configu (`-ShowPlan` w :1033-1048); żaden krok bramki ani test xUnit nie buduje planu z mapy repo. Test mapy (`tools/test-coverage-map.ps1`) sprawdza prefiks `run`, scenariusz OSK i regułę przełączników, ale nie parser wywołania z `plan.ps1`. Wynik `PLAN invocations=35 run=34 skip=1 bad=0 l5=2` w backlog-41 pochodzi z ręcznego biegu.
 reason: późniejsza zmiana mapy może dać `run`, który parser planu odrzuca (`bad-run`: lista, zmienna, cudzysłów ze spacją) albo który powtarza tekst wywołania. Bramka jej nie złapie, więc czerwień `fail bad-run` pokaże dopiero pierwszy żywy bieg z `live_run = true`. Naprawa: krok bramki albo test xUnit, który biegnie `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` na mapie repo (`-ShowPlan` nic nie uruchamia) i sprawdza exit 0, `bad=0` i brak powtórzonego tekstu `PLAN RUN`. `tools/live-run*` jest poza zakresem backlog-41 (backlog-39 je zmienia), więc praca idzie osobno.
 owner: backlog-55 (`_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-55, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-55 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Klasa testów `LiveRunPlanScriptTests` (commit `79b566ba`) buduje plan z mapy repo przez `tools/live-run.ps1 -ShowPlan` w pwsh 7 i w Windows PowerShell 5.1. Test jest czerwony, gdy skrypt kończy się kodem różnym od 0, nie drukuje jednej linii podsumowania, plan ma `bad` różne od 0, `run` równe 0, brak linii `PLAN RUN` albo powtórzoną linię `PLAN RUN`, albo gdy bieg tworzy folder `MediaStation` w `LOCALAPPDATA`. Na kopii mapy ze złym `run` ocena podaje `bad=1` i linię `PLAN BAD-RUN`. `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `79b566ba`: 6447 testów zielonych, 0 czerwonych. Krok `dotnet-test` bramki uruchamia ten test; pełna bramka nie biegła w etapie dev. Korekta pola evidence: przypadek `plan-real-map-has-no-bad-run-and-every-live-item-is-planned` self-testu `tools/live-run.ps1` sprawdza już `bad` = 0 na mapie repo. Nowe są: kontrola powtórzonych linii `PLAN RUN` i bieg `-ShowPlan` w obu edycjach PowerShell. Ticket: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy.md`.
 
 ### DW-543: strażnik przełączników to ręczna kopia reguł checków i uproszczenie wiązania PowerShell
 origin: Review backlog-41, 2026-12-22 (auto), niezależny review gałęzi ticketu backlog-41 (soczewki adversarial i edge-case-hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6249,5 +6251,15 @@ source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-
 severity: low
 evidence: kopia `{ ...process.env }` zachowuje zapis nazwy, więc `delete env.__COMPAT_LAYER` nie usuwa zmiennej w innej wielkości liter. `envWithoutCompatLayer()` z `tools/cdp.mjs` ją usuwa.
 reason: poza listą plików backlog-56. Windows ustawia nazwę wielkimi literami, więc dziś nie pada. Naprawa: `envWithoutCompatLayer()` w obu miejscach.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-55-1: `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+origin: Dev backlog-55, 2026-12-24 (auto), pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `53b68934` (log `%TEMP%\mediastation-briefs\backlog-55-dev-test-2.log`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs:183-197`
+source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md`
+severity: medium
+evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
+reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
 owner: backlog
 status: open
