@@ -11,7 +11,7 @@
 
 .DESCRIPTION
     The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a
-    child process with its whole output in `<LogDir>\<step>.log` and a time limit (the column LimitMinutes of the tables, 5 to 25 min, and never more than -StepTimeoutMinutes; past it the script stops the process tree of
+    child process with its whole output in `<LogDir>\<step>.log` and a time limit (the column LimitMinutes of the tables, 5 to 30 min, and never more than -StepTimeoutMinutes; past it the script stops the process tree of
     its own child and the step is a FAIL with its name and the reason). The output of a step is written to <LogDir>\<step>.out.tmp and <step>.err.tmp while the step runs, and joined into the log when it ends (also past the limit),
     so a job that is cancelled in the middle of a step leaves the partial output. Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
 
@@ -186,8 +186,8 @@ $logDirMarker = '.gate-logdir'
 # {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests. The pure checks ($pureCheckTable) run after the row selftests,
 # so the last row, coverage-map (ticket 3.3), is the last step of the gate.
 # Backlog-37 (AD-20, "Czas bramki"): LimitMinutes is the time limit of the step: about 2 times its time on the runner of the CI run 48989339342 (attempt 2: dotnet-test 558 s, npm-test-edge 302 s,
-# selftests 707 s, each other step under 125 s), at least 5 min and at most 30 min. The parameter -StepTimeoutMinutes (default 30) is the upper bound. One step that hangs then ends the gate in about 51 min on that runner and two such steps
-# (selftests and dotnet-test) in about 62 min (DW-493), both before the 90 min of the job (backlog-38, DW-410). The same column is in $pureCheckTable.
+# selftests 707 s, each other step under 125 s), at least 5 min and at most 30 min. selftests has the upper bound of 30 min (backlog-61, DW-535). The parameter -StepTimeoutMinutes (default 30) is the upper bound. One step that hangs then ends the gate in about 56 min on that runner and two such steps
+# (selftests and dotnet-test) in about 67 min (DW-493), both before the 90 min of the job (backlog-38, DW-410). The same column is in $pureCheckTable.
 $stepTable = @(
     [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module'; LimitMinutes = 20 }
     [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8'; LimitMinutes = 5 }
@@ -197,7 +197,7 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 12 }
-    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"'; LimitMinutes = 25 }
+    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"'; LimitMinutes = 30 }
     [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"'; LimitMinutes = 5 }
 )
 
