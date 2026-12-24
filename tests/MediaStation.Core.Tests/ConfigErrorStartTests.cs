@@ -50,9 +50,11 @@ public sealed class ConfigErrorStartTests : IDisposable
                 signals++;
                 return true;
             },
+            installedVersion: null,
+            static () => null,
             _log);
 
-        using (var store = new PreferencesStore(_config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log))
+        using (var store = new PreferencesStore(_config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log, new FakeTimeProvider()))
         {
             var bridge = new ShellBridge(
                 ShellSnapshotFactory.FromConfig(load.Result, rev: 0), _log, work => work(), static () => 100, _ => { }, gate.OnHomeScreen, () => blocked++);

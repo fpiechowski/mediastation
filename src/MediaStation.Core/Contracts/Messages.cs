@@ -49,6 +49,13 @@ public sealed record LaunchApp(string AppId) : Intent;
 public sealed record InstallUpdate : Intent;
 
 /// <summary>
+/// The user changed one value on a settings screen (AD-26). The Orchestrator answers with one <see cref="SettingResult"/> of the same
+/// <see cref="ChangeId"/>, at once or after the close and the write. A request that a later one for the same tile replaces or cancels before the answer
+/// gets none. The values that the Shell shows come only from <see cref="ShellSettings"/>.
+/// </summary>
+public sealed record ChangeSetting(string ChangeId, SettingChange Change) : Intent;
+
+/// <summary>
 /// Zamknięcie aplikacji z kafelka (AD-16): działa w <c>Background</c> i <c>Failed</c>, gdzie Orchestrator
 /// przechodzi w <c>Stopping</c> i wysyła <c>StopApp</c>, a dla <c>web</c> dopiero po wyniku <see cref="SendPagePrepareClose"/> (AD-14).
 /// </summary>

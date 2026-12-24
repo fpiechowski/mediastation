@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -61,7 +62,7 @@ internal static class HostSelection
     /// of <see cref="BuildHosts{T}"/>, so a type with a host is never <c>Unavailable</c> and a type without one always is (DW-282).
     /// </summary>
     public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null) =>
-        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors);
+        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors, CultureInfo.CurrentUICulture.Name);
 
     /// <summary>
     /// A host for every <see cref="AppType"/> by <see cref="For"/>; a factory that does not apply is not called, and

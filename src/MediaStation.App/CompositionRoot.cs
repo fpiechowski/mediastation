@@ -309,8 +309,8 @@ public static class CompositionRoot
         var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var readiness = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
 
-        // AD-24: the writes in config\ open only after the readiness signal.
-        var readinessGate = new ReadinessGate(readiness.Signal, log);
+        // AD-24: the writes in config\ open only after the readiness signal. After a failed signal the gate reads the probation file, and never writes it (AD-17).
+        var readinessGate = new ReadinessGate(readiness.Signal, _install?.CurrentVersion, new ProbationFileStore(Paths.Probation).Read, log);
 
         var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readinessGate.OnHomeScreen, readiness.SignalConfigBlocked);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
@@ -381,7 +381,9 @@ public static class CompositionRoot
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
-            log);
+            log,
+            bridge.PublishSettings,
+            bridge.PublishSettingResult);
         postsTo = loop;
 
         // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
@@ -510,7 +512,7 @@ public static class CompositionRoot
             };
         }
 
-        var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log);
+        var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log, time);
 
         router = new CommandRouter(
             appTypes,

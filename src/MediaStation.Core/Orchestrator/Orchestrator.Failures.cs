@@ -22,6 +22,11 @@ public sealed partial class Orchestrator
             return update;
         }
 
+        if (OnTileWriteFailed(failed) is { } tileWrite)
+        {
+            return tileWrite;
+        }
+
         if (_pendingStarts.Remove(failed.CmdId, out var appId)
             && _appsById.TryGetValue(appId, out var app)
             && app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background)

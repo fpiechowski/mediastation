@@ -24,6 +24,11 @@ public sealed partial class Orchestrator
             return Ignored(launch, "nieznany appId");
         }
 
+        if (IsHiddenOrHiding(app.AppId))
+        {
+            return Ignored(launch, "the tile is hidden");
+        }
+
         // A type with no host ends in Unavailable at once, no commands (AD-10); before the guard, so another active app does not matter.
         if (app.State == AppLifecycleState.Unavailable)
         {

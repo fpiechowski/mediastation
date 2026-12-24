@@ -170,9 +170,9 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
         var orchestrator = HostSelection.CreateOrchestrator(load.Result.Config!, new FakeTimeProvider(), foregroundLookup: null);
         var answers = new ConcurrentQueue<IOrchestratorMessage>();
 
-        using (var store = new PreferencesStore(Config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log))
+        using (var store = new PreferencesStore(Config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log, new FakeTimeProvider()))
         {
-            var gate = new ReadinessGate(static () => true, _log);
+            var gate = new ReadinessGate(static () => true, installedVersion: null, static () => null, _log);
             gate.Attach(store.OpenWrites, message =>
             {
                 foreach (var command in orchestrator.Handle(message).Commands)

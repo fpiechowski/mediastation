@@ -25,6 +25,8 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<IReadOnlyList<Command>> _dispatch;
     private readonly Action<ShellSnapshot> _publish;
     private readonly Action<Action> _publishAction;
+    private readonly Action<ShellSettings>? _publishSettings;
+    private readonly Action<SettingResult>? _publishSettingResult;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -39,7 +41,9 @@ public sealed class OrchestratorLoop : IDisposable
         Action<IReadOnlyList<Command>> dispatch,
         Action<ShellSnapshot> publish,
         Action<Action> publishAction,
-        ILog log)
+        ILog log,
+        Action<ShellSettings>? publishSettings = null,
+        Action<SettingResult>? publishSettingResult = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -51,6 +55,8 @@ public sealed class OrchestratorLoop : IDisposable
         _dispatch = dispatch;
         _publish = publish;
         _publishAction = publishAction;
+        _publishSettings = publishSettings;
+        _publishSettingResult = publishSettingResult;
         _log = log;
         _thread = new Thread(Run)
         {
@@ -508,6 +514,23 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.Snapshot is { } snapshot)
                 {
                     _publish(snapshot);
+                }
+
+                // The settings values come before the answer that depends on them (AD-26).
+                if (result.Settings is { } settings)
+                {
+                    _publishSettings?.Invoke(settings);
+                }
+
+                foreach (var answer in result.SettingResults)
+                {
+                    _log.Info(Src, "settingResult", new Dictionary<string, object?>
+                    {
+                        ["changeId"] = answer.ChangeId,
+                        ["ok"] = answer.Ok,
+                        ["errorCode"] = answer.ErrorCode is { } code ? JsonNamingPolicy.CamelCase.ConvertName(code.ToString()) : null,
+                    });
+                    _publishSettingResult?.Invoke(answer);
                 }
 
                 // Actions dla Shell po snapshocie tego samego kroku (AD-8): Shell ocenia je na stanie z kroku lub nowszym.

@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Tasks;
 using MediaStation.App.Supervise;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -13,15 +14,21 @@ namespace MediaStation.App.Config;
 
 /// <summary>
 /// The only writer of <c>config\preferences.json</c> (AD-24), with one queue and one thread. It is closed until <see cref="OpenWrites"/>: before the first
-/// readiness nothing in <c>config\</c> may change, because a rollback must find the config of the previous version (AD-17). A write reads the file from
-/// disk, applies the change with <see cref="SettingsReducer"/>, writes a temporary file with a flush to disk and replaces the file; the previous content
-/// stays in <c>.bak</c>. No value of a choice goes to the log.
+/// readiness nothing in <c>config\</c> may change, because a rollback must find the config of the previous version (AD-17). A write is these steps (AD-24,
+/// ticket 1.5): read the file from disk and apply the change with <see cref="SettingsReducer"/>; write <c>.tmp</c> with a flush to disk; write the bytes it
+/// just read to <c>.bak</c>; move <c>.tmp</c> over the file in one step. The name of the file is never gone, so a write that stops leaves the whole old
+/// content or the whole new content. No value of a choice goes to the log.
 /// </summary>
 internal sealed class PreferencesStore : IPreferencesPort, IDisposable
 {
     public const string Src = "config";
 
     private static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>The tries of the move over the file, and the pause between them: another program can hold the file open for a moment (AD-24).</summary>
+    private const int MoveTries = 3;
+
+    private static readonly TimeSpan MovePause = TimeSpan.FromMilliseconds(200);
 
     private readonly string _configDir;
     private readonly string _path;
@@ -30,25 +37,29 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     private readonly LastGoodCopy _lastGood;
     private readonly Action<IOrchestratorMessage> _post;
     private readonly ILog _log;
-    private readonly System.Action? _beforeReplace;
+    private readonly TimeProvider _time;
+    private readonly System.Action? _atStep;
     private readonly BlockingCollection<System.Action> _jobs = [];
     private readonly Thread _thread;
     private volatile bool _open;
 
     /// <param name="loaded">The files that this start read, as bytes: the last good copy takes them, not a second read.</param>
-    /// <param name="beforeReplace">Test seam: runs after the temporary file is complete and before it replaces the file.</param>
+    /// <param name="time">The clock of the pauses between the tries of the move.</param>
+    /// <param name="atStep">Test seam: runs before each step of a write and after the last one.</param>
     public PreferencesStore(
         string configDir,
         bool hasTechnicalFile,
         IReadOnlyList<(string File, byte[] Bytes)> loaded,
         Action<IOrchestratorMessage> post,
         ILog log,
-        System.Action? beforeReplace = null)
+        TimeProvider time,
+        System.Action? atStep = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(configDir);
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(post);
         ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(time);
 
         _configDir = configDir;
         _path = Path.Combine(configDir, Preferences.FileName);
@@ -57,7 +68,8 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         _lastGood = new LastGoodCopy(configDir, log);
         _post = post;
         _log = log;
-        _beforeReplace = beforeReplace;
+        _time = time;
+        _atStep = atStep;
         _thread = new Thread(Run) { IsBackground = true, Name = "preferences-store" };
         _thread.Start();
     }
@@ -137,16 +149,18 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     {
         try
         {
-            var file = ReadFile(out var error);
+            _atStep?.Invoke();
+            var file = ReadFile(out var previous, out var error);
             if (file is null)
             {
                 Fail(command.CmdId, error!);
                 return;
             }
 
-            var changed = SettingsReducer.Apply(file, command.Change);
+            var changed = SettingsReducer.Apply(file, command.Change, command.Initial);
             var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(SettingsReducer.Serialize(changed));
-            Replace(bytes);
+            Replace(bytes, previous);
+            _atStep?.Invoke();
 
             _post(new PreferencesChanged(command.CmdId, PreferencesReader.Read(changed, _hasTechnicalFile).Preferences!));
             _lastGood.Write(Preferences.FileName, bytes);
@@ -157,71 +171,78 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         }
     }
 
-    // The file as it is on disk now, so a change that a person made between two writes stays. A missing file is an empty object.
-    private JsonObject? ReadFile(out string? error)
+    // The file as it is on disk now, so a change that a person made between two writes stays. A missing file is an empty object, and then there are no previous bytes.
+    private JsonObject? ReadFile(out byte[]? previous, out string? error)
     {
-        string text;
         try
         {
-            text = File.ReadAllText(_path);
+            previous = File.ReadAllBytes(_path);
         }
-        catch (FileNotFoundException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            error = null;
-            return [];
-        }
-        catch (DirectoryNotFoundException)
-        {
+            previous = null;
             error = null;
             return [];
         }
 
-        var file = PreferencesReader.Parse(text, out var parseError);
+        using var text = new StreamReader(new MemoryStream(previous), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var file = PreferencesReader.Parse(text.ReadToEnd(), out var parseError);
         error = parseError?.Reason;
         return file;
     }
 
-    private void Replace(byte[] bytes)
+    private void Replace(byte[] bytes, byte[]? previous)
     {
         Directory.CreateDirectory(_configDir);
         var backup = _path + ".bak";
-        var existed = File.Exists(_path);
         try
         {
+            _atStep?.Invoke();
             var temporary = AtomicFile.WriteTemporary(_path, bytes);
-            _beforeReplace?.Invoke();
-            if (File.Exists(_path))
+            if (previous is not null)
             {
-                File.Replace(temporary, _path, backup);
+                _atStep?.Invoke();
+                AtomicFile.WriteAllBytes(backup, previous);
             }
-            else
-            {
-                File.Move(temporary, _path);
-            }
+
+            _atStep?.Invoke();
+            Move(temporary);
         }
         catch
         {
-            // File.Replace can fail after it moved the old file to the backup; the file comes back from there. Without a file before the write, the backup is an older one.
-            Recover(existed ? backup : null);
+            // The old file is still in place, because only the last step touches its name.
+            Delete(AtomicFile.TemporaryPath(_path));
+            Delete(AtomicFile.TemporaryPath(backup));
             throw;
         }
     }
 
-    private void Recover(string? backup)
+    // One move over the file (AD-24). Another program (an antivirus, an editor) can hold the file open, so the move has a few tries.
+    private void Move(string temporary)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, _path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < MoveTries && ex is IOException or UnauthorizedAccessException)
+            {
+                Task.Delay(MovePause, _time).GetAwaiter().GetResult();
+            }
+        }
+    }
+
+    private void Delete(string path)
     {
         try
         {
-            // The restore comes first: the handle that stopped the replace can also stop the delete of the temporary file.
-            if (backup is not null && !File.Exists(_path) && File.Exists(backup))
-            {
-                File.Copy(backup, _path);
-            }
-
-            File.Delete(AtomicFile.TemporaryPath(_path));
+            File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _log.Warn(Src, "preferencesRecoveryFailed", new Dictionary<string, object?> { ["reason"] = ex.GetType().Name });
+            _log.Warn(Src, "preferencesTemporaryLeft", new Dictionary<string, object?> { ["reason"] = ex.GetType().Name });
         }
     }
 

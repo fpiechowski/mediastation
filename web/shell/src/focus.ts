@@ -2,6 +2,17 @@
 // Fokus kluczujemy `appId`, nigdy indeksem; stan jest efemeryczny i nie wraca do hosta.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { ShellSettings } from '../../contracts/generated/shell-settings';
+import {
+  applySettingsAction,
+  applySettingsClick,
+  closeSettings,
+  initialSettingsNav,
+  openSettings,
+  type SettingIntent,
+  type SettingsNav,
+  type SettingsTarget,
+} from './settingsNav';
 import { NO_UPDATE, type UpdateSnapshot } from './updateButton';
 
 type AppTile = ShellSnapshot['apps'][number];
@@ -22,10 +33,13 @@ export function tabsWithBackground(apps: readonly AppTile[]): ReadonlySet<AppCat
 
 export interface FocusState {
   /**
-   * Where the focus stands: in the tab row, on the tiles of the active tab, or on the update button in the header (`update`).
-   * Only Up from `tabs` with an offer leads to `update`; an offer, a phase or a snapshot never moves the focus there by itself.
+   * Where the focus stands: in the tab row, on the tiles of the active tab, on the settings button in the header (`settings`, also while the
+   * settings are open) or on the update button left of it (`update`). Only Left from `settings` with an offer leads to `update`; an offer,
+   * a phase or a snapshot never moves the focus there by itself.
    */
-  zone: 'tabs' | 'tiles' | 'update';
+  zone: 'tabs' | 'tiles' | 'update' | 'settings';
+  /** The settings screens (AD-26); closed on the home screen. */
+  settings: SettingsNav;
   /** Aktywna zakładka (aktywuje się, gdy dostaje fokus). */
   activeTab: AppCategory;
   /** `appId` kafelka w fokusie; tylko w strefie `tiles`, w `tabs` (i do pierwszego `focusRequest`) `null`. */
@@ -49,6 +63,7 @@ export const MENU_ITEMS = [
 
 export const initialFocusState: FocusState = {
   zone: 'tiles',
+  settings: initialSettingsNav,
   activeTab: 'video',
   focusedAppId: null,
   memory: {},
@@ -73,7 +88,8 @@ function focusTile(state: FocusState, tile: AppTile): FocusState {
 /**
  * Stosuje `focusRequest` ze snapshotu raz na `seq`: `default` → pierwszy kafelek Video, a bez kafelków Video pierwszy
  * kafelek pierwszej niepustej zakładki (inaczej ekran nie ma fokusu i OK nic nie uruchamia), `<appId>` → ten kafelek
- * i jego zakładka. Nieznany `appId` zostawia fokus bez zmian (a `seq` i tak jest zużyty).
+ * i jego zakładka. Nieznany `appId` zostawia fokus bez zmian (a `seq` i tak jest zużyty). With no tile at all, `default`
+ * goes to the settings button. A new `seq` closes the menu and the settings.
  */
 export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): FocusState {
   const request = snapshot.focusRequest;
@@ -84,8 +100,16 @@ export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): F
       ? CATEGORIES.flatMap((category) => tilesOf(snapshot.apps, category))[0]
       : snapshot.apps.find((app) => app.appId === request.target);
 
-  // Nowy `seq` najpierw zamyka menu, potem stosuje fokus.
-  return { ...(target ? focusTile({ ...state, menu: null }, target) : { ...state, menu: null }), appliedSeq: request.seq };
+  const closed: FocusState = { ...state, menu: null, settings: closeSettings(state.settings) };
+  const noTiles: FocusState = request.target === DEFAULT_TARGET ? { ...closed, zone: 'settings', focusedAppId: null } : closed;
+  return { ...(target ? focusTile(closed, target) : noTiles), appliedSeq: request.seq };
+}
+
+/** The focused tile left the snapshot (it is hidden): the first tile of the tab, or the tab row when the tab is empty. */
+function reconcileTiles(state: FocusState, apps: readonly AppTile[]): FocusState {
+  if (state.zone !== 'tiles' || state.focusedAppId === null || apps.some((app) => app.appId === state.focusedAppId)) return state;
+  const first = tilesOf(apps, state.activeTab)[0];
+  return first ? focusTile(state, first) : { ...state, zone: 'tabs', focusedAppId: null };
 }
 
 /**
@@ -105,20 +129,21 @@ export function reconcileMenu(state: FocusState, apps: readonly AppTile[], shell
 }
 
 /**
- * Snapshot → fokus: najpierw samozamknięcie menu, potem `focusRequest`. Przy `shellOsk` stan fokusu (strefa, zakładka,
+ * Snapshot → fokus: najpierw samozamknięcie menu i znikający kafelek, potem `focusRequest`. Przy `shellOsk` stan fokusu (strefa, zakładka,
  * kafelek, pamięć) zostaje nietknięty: Shell tylko go nie rysuje, więc po zamknięciu klawiatury fokus stoi na tym samym elemencie.
  */
 export function applySnapshot(state: FocusState, snapshot: ShellSnapshot): FocusState {
-  return applyFocusRequest(reconcileUpdate(reconcileMenu(state, snapshot.apps, snapshot.shellOsk), snapshot.update), snapshot);
+  const reconciled = reconcileTiles(reconcileMenu(state, snapshot.apps, snapshot.shellOsk), snapshot.apps);
+  return applyFocusRequest(reconcileUpdate(reconciled, snapshot.update), snapshot);
 }
 
-/** The offer is gone (`available: false`) while the focus stood on the button: the focus goes back to the tab row (the active tab). */
+/** The offer is gone (`available: false`) while the focus stood on the button: the focus goes to the settings button. */
 export function reconcileUpdate(state: FocusState, update: UpdateSnapshot): FocusState {
-  return state.zone === 'update' && !update.available ? { ...state, zone: 'tabs' } : state;
+  return state.zone === 'update' && !update.available ? { ...state, zone: 'settings' } : state;
 }
 
 /** Intent do wysłania przez most. */
-export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' };
+export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | SettingIntent;
 
 export interface ActionResult {
   state: FocusState;
@@ -131,17 +156,24 @@ export interface ActionResult {
  * długie OK na `background`/`failed` też otwiera AppMenu (fokus na pozycji 0).
  * Strefa `tabs`: Left/Right zmieniają aktywną zakładkę (na krańcu zostaje), Down → zapamiętany kafelek
  * zakładki (pierwszy, gdy brak pamięci; nic, gdy zakładka pusta). Pozostałe Actions są bez skutku.
- * Update button (ticket 11.14): Up in `tabs` with an offer goes to the zone `update` (without an offer nothing happens); in `update`,
- * Down goes to `tabs` and OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`; everything else does nothing.
+ * Header: Up in `tabs` goes to the settings button. On it, OK (`press`) opens the settings, Down goes to `tabs` and Left goes to the
+ * update button when there is an offer. On the update button (ticket 11.14), Right goes to the settings button, Down goes to `tabs` and
+ * OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`. While the settings are open, `settingsNav` takes every Action.
  */
 export function applyAction(
   state: FocusState,
   apps: readonly AppTile[],
   action: Action,
   update: UpdateSnapshot = NO_UPDATE,
+  values: ShellSettings | null = null,
 ): ActionResult {
+  if (state.settings.open) {
+    const step = applySettingsAction(state.settings, action, values, [...apps]);
+    return { state: { ...state, settings: step.nav }, intent: step.intent };
+  }
   if (state.menu !== null) return applyMenuAction(state, state.menu, action);
   if (state.zone === 'update') return applyUpdateAction(state, action, update);
+  if (state.zone === 'settings') return applyHeaderAction(state, action, update);
   const tiles = tilesOf(apps, state.activeTab);
   switch (action.kind) {
     case 'left':
@@ -156,7 +188,7 @@ export function applyAction(
       return next ? { state: focusTile(state, next) } : { state };
     }
     case 'up': {
-      if (state.zone === 'tabs') return update.available ? { state: { ...state, zone: 'update' } } : { state };
+      if (state.zone === 'tabs') return { state: { ...state, zone: 'settings' } };
       if (state.zone !== 'tiles') return { state };
       return { state: { ...state, zone: 'tabs', focusedAppId: null } };
     }
@@ -185,15 +217,76 @@ export function applyAction(
   }
 }
 
+/** Focus on the settings button: see `applyAction`. */
+function applyHeaderAction(state: FocusState, action: Action, update: UpdateSnapshot): ActionResult {
+  switch (action.kind) {
+    case 'down':
+      return { state: { ...state, zone: 'tabs' } };
+    case 'left':
+      return { state: update.available ? { ...state, zone: 'update' } : state };
+    case 'ok':
+      return { state: action.phase === 'press' ? { ...state, settings: openSettings(state.settings) } : state };
+    default:
+      return { state };
+  }
+}
+
+/** An element that a click can hit, on the home screen or in the settings. */
+export type ClickTarget =
+  | { kind: 'settingsButton' }
+  | { kind: 'update' }
+  | { kind: 'tab'; category: AppCategory }
+  | { kind: 'tile'; appId: string }
+  | { kind: 'menuItem'; item: number }
+  | SettingsTarget;
+
+const PRESS: Action = { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 };
+
 /**
- * Focus on the update button: Down → `tabs` (the active tab), OK `press` in `idle` and `failed` → Intent `installUpdate`
- * (in `downloading` and `applying` OK is ignored, `long` does nothing). Left, Right, Back, Home and the rest: no change and no Intent.
- * An offer that went away is already `tabs` (`reconcileUpdate`), but without an offer OK sends nothing anyway.
+ * A left click (AD-26): the focus goes to the element, and then the same OK `press` as from the remote. An element under the menu or the
+ * dialog gets nothing. With the on-screen keyboard over the Shell nothing gets a click: the keyboard has the only focus.
+ */
+export function applyClick(
+  state: FocusState,
+  apps: readonly AppTile[],
+  target: ClickTarget,
+  update: UpdateSnapshot = NO_UPDATE,
+  values: ShellSettings | null = null,
+  shellOsk = false,
+): ActionResult {
+  if (shellOsk) return { state };
+  if (target.kind === 'section' || target.kind === 'row' || target.kind === 'switch' || target.kind === 'dialogButton') {
+    const step = applySettingsClick(state.settings, target, values, [...apps]);
+    return { state: { ...state, settings: step.nav }, intent: step.intent };
+  }
+  if (state.settings.open || (state.menu !== null) !== (target.kind === 'menuItem')) return { state };
+  switch (target.kind) {
+    case 'menuItem':
+      return applyAction({ ...state, menu: { ...state.menu!, item: target.item } }, apps, PRESS, update, values);
+    case 'settingsButton':
+      return applyAction({ ...state, zone: 'settings', focusedAppId: null }, apps, PRESS, update, values);
+    case 'update':
+      return update.available ? applyAction({ ...state, zone: 'update', focusedAppId: null }, apps, PRESS, update, values) : { state };
+    case 'tab':
+      return { state: { ...state, zone: 'tabs', activeTab: target.category, focusedAppId: null } };
+    case 'tile': {
+      const tile = apps.find((app) => app.appId === target.appId);
+      return tile ? applyAction(focusTile(state, tile), apps, PRESS, update, values) : { state };
+    }
+  }
+}
+
+/**
+ * Focus on the update button: Down → `tabs` (the active tab), Right → the settings button, OK `press` in `idle` and `failed` → Intent
+ * `installUpdate` (in `downloading` and `applying` OK is ignored, `long` does nothing). Left, Back, Home and the rest: no change and no Intent.
+ * An offer that went away is already `settings` (`reconcileUpdate`), but without an offer OK sends nothing anyway.
  */
 function applyUpdateAction(state: FocusState, action: Action, update: UpdateSnapshot): ActionResult {
   switch (action.kind) {
     case 'down':
       return { state: { ...state, zone: 'tabs' } };
+    case 'right':
+      return { state: { ...state, zone: 'settings' } };
     case 'ok':
       if (action.phase === 'press' && update.available && (update.phase === 'idle' || update.phase === 'failed')) {
         return { state, intent: { type: 'installUpdate' } };

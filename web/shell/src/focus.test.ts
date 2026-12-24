@@ -5,12 +5,14 @@ import type { UpdateSnapshot } from './updateButton';
 import {
   CATEGORIES,
   applyAction,
+  applyClick,
   applyFocusRequest,
   applySnapshot,
   initialFocusState,
   reconcileMenu,
   reconcileUpdate,
   tilesOf,
+  type ClickTarget,
   type FocusState,
 } from './focus';
 
@@ -183,9 +185,8 @@ describe('zakładki i category', () => {
     expect(press(tabsState('video', { video: 'gone' }), mixed, 'down').focusedAppId).toBe('netflix');
   });
 
-  it('Góra w tabs, Dół w tiles i OK w tabs są bez skutku', () => {
+  it('Dół w tiles i OK w tabs są bez skutku', () => {
     const tabs = tabsState('video', { video: 'netflix' });
-    expect(applyAction(tabs, mixed, action('up'))).toEqual({ state: tabs });
     expect(applyAction(tabs, mixed, action('ok'))).toEqual({ state: tabs });
     const tiles = focused('netflix');
     expect(applyAction(tiles, mixed, action('down'))).toEqual({ state: tiles });
@@ -254,7 +255,7 @@ describe('zakładki i category', () => {
 
   it('bez żadnych kafelków default zużywa seq i nie ustawia fokusu', () => {
     const state = applyFocusRequest(initialFocusState, snapshot([], { target: 'default', seq: 1 }));
-    expect(state).toEqual({ ...initialFocusState, appliedSeq: 1 });
+    expect(state).toEqual({ ...initialFocusState, zone: 'settings', appliedSeq: 1 });
     expect(applyAction(state, [], action('ok')).intent).toBeUndefined();
   });
 });
@@ -445,10 +446,11 @@ describe('update button (zone update)', () => {
     }
   });
 
-  it('Up from tabs with an offer moves the focus to the button, and without an offer does nothing', () => {
+  it('Up from tabs goes to the settings button, with or without an offer', () => {
     const tabs = tabsState('video', { video: 'netflix' });
-    expect(act(tabs, 'up', offer())).toEqual({ state: { ...tabs, zone: 'update' } });
-    expect(act(tabs, 'up', none)).toEqual({ state: tabs });
+    for (const update of [offer(), none]) {
+      expect(act(tabs, 'up', update)).toEqual({ state: { ...tabs, zone: 'settings' } });
+    }
   });
 
   it('Up from a tile goes to tabs, not to the button', () => {
@@ -461,8 +463,12 @@ describe('update button (zone update)', () => {
     expect(act(back, 'down', offer()).state).toMatchObject({ zone: 'tiles', focusedAppId: 'netflix' });
   });
 
-  it('Left, Right, Back and Home on the button change nothing and send no Intent', () => {
-    for (const kind of ['left', 'right', 'back', 'home'] as const) {
+  it('Right on the button goes to the settings button', () => {
+    expect(act(onButton(), 'right', offer())).toEqual({ state: { ...onButton(), zone: 'settings' } });
+  });
+
+  it('Left, Back and Home on the button change nothing and send no Intent', () => {
+    for (const kind of ['left', 'back', 'home'] as const) {
       expect(act(onButton(), kind, offer())).toEqual({ state: onButton() });
     }
   });
@@ -486,9 +492,9 @@ describe('update button (zone update)', () => {
     expect(act(onButton(), 'up', offer())).toEqual({ state: onButton() });
   });
 
-  it('an offer that goes away under the focus on the button returns the focus to the tab row', () => {
+  it('an offer that goes away under the focus on the button moves the focus to the settings button', () => {
     const state = applySnapshot(onButton(), snapshot(mixed, null, 2));
-    expect(state).toMatchObject({ zone: 'tabs', activeTab: 'video' });
+    expect(state).toMatchObject({ zone: 'settings', activeTab: 'video' });
     expect(reconcileUpdate(onButton(), offer())).toEqual(onButton());
     expect(reconcileUpdate(focused('netflix'), none)).toEqual(focused('netflix'));
   });
@@ -501,5 +507,75 @@ describe('update button (zone update)', () => {
   it('a snapshot with shellOsk does not touch the zone update', () => {
     const state = applySnapshot(onButton(), { ...snapshot(mixed, null, 2), update: offer(), shellOsk: true });
     expect(state.zone).toBe('update');
+  });
+});
+
+describe('the settings button and the settings (E01-REQ-09, E01-REQ-10)', () => {
+  const onSettings = (): FocusState => ({ ...tabsState('video', { video: 'netflix' }), zone: 'settings' });
+  const openState = (): FocusState => applyAction(onSettings(), mixed, action('ok')).state;
+
+  it('OK press opens the settings; Down goes to the tab row; Left does nothing without an offer', () => {
+    expect(openState().settings).toMatchObject({ open: true, view: 'list' });
+    expect(applyAction(onSettings(), mixed, action('ok', 'long')).state).toEqual(onSettings());
+    expect(applyAction(onSettings(), mixed, action('down')).state).toEqual({ ...onSettings(), zone: 'tabs' });
+    expect(applyAction(onSettings(), mixed, action('left')).state).toEqual(onSettings());
+    const offer: UpdateSnapshot = { available: true, version: '1.4.0', phase: 'idle' };
+    expect(applyAction(onSettings(), mixed, action('left'), offer).state).toEqual({ ...onSettings(), zone: 'update' });
+  });
+
+  it('after Back and after Home the focus is on the settings button again', () => {
+    for (const kind of ['back', 'home'] as const) {
+      const closed = applyAction(openState(), mixed, action(kind)).state;
+      expect(closed).toMatchObject({ zone: 'settings' });
+      expect(closed.settings.open).toBe(false);
+    }
+  });
+
+  it('a new focusRequest closes the settings', () => {
+    const state = applySnapshot(openState(), snapshot(mixed, { target: 'default', seq: 7 }, 2));
+    expect(state.settings.open).toBe(false);
+    expect(state.zone).toBe('tiles');
+  });
+
+  it('a focused tile that left the snapshot gives the first tile of the tab, else the tab row', () => {
+    const without = (...ids: string[]) => snapshot(mixed.filter((app) => !ids.includes(app.appId)), null, 2);
+    expect(applySnapshot(focused('netflix'), without('netflix'))).toMatchObject({ zone: 'tiles', focusedAppId: 'plex' });
+    const videos = mixed.filter((app) => app.category === 'video').map((app) => app.appId);
+    expect(applySnapshot(focused('netflix'), without(...videos))).toMatchObject({ zone: 'tabs', focusedAppId: null });
+  });
+});
+
+describe('a left click (E01-REQ-14)', () => {
+  const start = (): FocusState => focused('netflix');
+  const offer: UpdateSnapshot = { available: true, version: '1.4.0', phase: 'idle' };
+  const click = (state: FocusState, target: ClickTarget, shellOsk = false, apps = mixed) =>
+    applyClick(state, apps, target, offer, null, shellOsk);
+
+  it('on a tab, a tile, the settings button and the update button does what OK does there', () => {
+    expect(click(start(), { kind: 'tab', category: 'game' }).state).toMatchObject({ zone: 'tabs', activeTab: 'game', focusedAppId: null });
+    const tileClick = click(start(), { kind: 'tile', appId: 'plex' });
+    expect(tileClick).toEqual(applyAction(focused('plex'), mixed, action('ok')));
+    expect(tileClick.intent).toEqual({ type: 'launchApp', appId: 'plex' });
+    expect(click(start(), { kind: 'settingsButton' }).state).toMatchObject({ zone: 'settings', settings: { open: true } });
+    expect(click(start(), { kind: 'update' })).toMatchObject({ state: { zone: 'update' }, intent: { type: 'installUpdate' } });
+  });
+
+  it('on an item of the menu runs that item, and an element under the menu gets nothing', () => {
+    const failed = mixed.map((app) => (app.appId === 'netflix' ? { ...app, state: 'failed' as const } : app));
+    const menu = click(start(), { kind: 'tile', appId: 'netflix' }, false, failed).state;
+    expect(menu.menu).toEqual({ appId: 'netflix', item: 0 });
+    expect(click(menu, { kind: 'menuItem', item: 1 }, false, failed).intent).toEqual(
+      applyAction({ ...menu, menu: { appId: 'netflix', item: 1 } }, failed, action('ok')).intent,
+    );
+    for (const target of [{ kind: 'tile', appId: 'plex' }, { kind: 'settingsButton' }, { kind: 'tab', category: 'game' }] as const) {
+      expect(click(menu, target, false, failed)).toEqual({ state: menu });
+    }
+  });
+
+  it('does nothing with the on-screen keyboard, or on the home screen while the settings are open', () => {
+    const state = start();
+    expect(click(state, { kind: 'tile', appId: 'plex' }, true)).toEqual({ state });
+    const open = click(state, { kind: 'settingsButton' }).state;
+    expect(click(open, { kind: 'tile', appId: 'plex' })).toEqual({ state: open });
   });
 });

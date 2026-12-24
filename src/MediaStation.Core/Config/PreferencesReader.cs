@@ -81,7 +81,48 @@ public static class PreferencesReader
         var language = Language(file, ignored);
         var userName = UserName(file, ignored);
         var wizard = Wizard(file, hasTechnicalFile, ignored);
-        return new PreferencesRead(new Preferences(language, userName, wizard), ignored, null);
+        var tiles = Tiles(file, ignored);
+        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles }, ignored, null);
+    }
+
+    private static Dictionary<string, TilePreference> Tiles(JsonObject file, List<string> ignored)
+    {
+        var result = new Dictionary<string, TilePreference>(StringComparer.Ordinal);
+        if (!file.TryGetPropertyValue("tiles", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonObject tiles)
+        {
+            ignored.Add("$.tiles");
+            return result;
+        }
+
+        foreach (var (appId, value) in tiles)
+        {
+            if (value is not JsonObject entry)
+            {
+                ignored.Add($"$.tiles.{appId}");
+                continue;
+            }
+
+            if (!entry.TryGetPropertyValue("hidden", out var hidden))
+            {
+                continue;
+            }
+
+            if (hidden is JsonValue flag && flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+            {
+                result[appId] = new TilePreference(flag.GetValueKind() == JsonValueKind.True);
+            }
+            else
+            {
+                ignored.Add($"$.tiles.{appId}.hidden");
+            }
+        }
+
+        return result;
     }
 
     private static UiLanguage Language(JsonObject file, List<string> ignored)

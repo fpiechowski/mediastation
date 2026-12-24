@@ -48,6 +48,8 @@ for (const schema of schemas) {
 }
 
 // Typ rekordu usuniętego z Core nie może zostać w generated.
+// strings.ts comes from the next step (strings.mjs), not from a schema.
+outputs.add('strings.ts');
 for (const name of await readdir(outDir)) {
   if (name.endsWith('.ts') && !outputs.has(name)) {
     await rm(join(outDir, name));

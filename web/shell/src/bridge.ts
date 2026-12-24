@@ -1,8 +1,12 @@
 // Most WebView2 postMessage z kopertą { v, type, payload } (AD-16).
-// UI → host: `ready` po starcie oraz Intents (`launchApp` …). Host → UI: `snapshot` z pełnym stanem
-// (starszy `rev` jest odrzucany) i `action` (logiczny klawisz z pilota/klawiatury, tylko w trybie shell).
+// UI → host: `ready` po starcie oraz Intents (`launchApp` …, `changeSetting`). Host → UI: `snapshot` z pełnym stanem
+// (starszy `rev` jest odrzucany), `action` (logiczny klawisz z pilota/klawiatury, tylko w trybie shell), `settings` z wartościami
+// ustawień (starszy `rev` jest odrzucany) i `settingResult` (AD-26).
 // Guard sprawdza też `apps[]` i `focusRequest`, bo UI kluczuje fokus po `appId`, nie po indeksach.
 import type { Action } from '../../contracts/generated/action';
+import type { ChangeSetting } from '../../contracts/generated/change-setting';
+import type { SettingErrorCode, SettingResult } from '../../contracts/generated/setting-result';
+import type { SettingsLanguage, SettingsTileKind, ShellSettings } from '../../contracts/generated/shell-settings';
 import type { CloseApp } from '../../contracts/generated/close-app';
 import type { InstallUpdate } from '../../contracts/generated/install-update';
 import type { FocusIntent } from './focus';
@@ -118,7 +122,53 @@ function isAction(value: unknown): value is Action {
   );
 }
 
-type IntentPayloads = { launchApp: LaunchApp; restartApp: RestartApp; closeApp: CloseApp; installUpdate: InstallUpdate };
+const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
+const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true };
+const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true };
+
+function isSettingsTile(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const tile = value as Record<string, unknown>;
+  return (
+    typeof tile.appId === 'string' &&
+    typeof tile.category === 'string' &&
+    typeof tile.kind === 'string' &&
+    Object.hasOwn(TILE_KINDS, tile.kind) &&
+    typeof tile.title === 'string' &&
+    typeof tile.hidden === 'boolean'
+  );
+}
+
+function isSettings(value: unknown): value is ShellSettings {
+  if (typeof value !== 'object' || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return (
+    typeof s.rev === 'number' &&
+    typeof s.language === 'string' &&
+    Object.hasOwn(LANGUAGES, s.language) &&
+    Array.isArray(s.tiles) &&
+    s.tiles.every(isSettingsTile)
+  );
+}
+
+function isSettingResult(value: unknown): value is SettingResult {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    typeof r.changeId === 'string' &&
+    typeof r.ok === 'boolean' &&
+    (r.errorCode === null || (typeof r.errorCode === 'string' && Object.hasOwn(ERROR_CODES, r.errorCode))) &&
+    (r.args === null || typeof r.args === 'object')
+  );
+}
+
+type IntentPayloads = {
+  launchApp: LaunchApp;
+  restartApp: RestartApp;
+  closeApp: CloseApp;
+  installUpdate: InstallUpdate;
+  changeSetting: ChangeSetting;
+};
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
 export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payload: IntentPayloads[TType]): void {
@@ -131,19 +181,23 @@ export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payl
   webview.postMessage(envelope);
 }
 
-/** Sends the Intent of the focus model: `installUpdate` has an empty payload, the others carry the `appId`. */
+/** Sends the Intent of the focus model: `installUpdate` has an empty payload, `changeSetting` its change, the others the `appId`. */
 export function sendFocusIntent(intent: FocusIntent): void {
   if (intent.type === 'installUpdate') sendIntent('installUpdate', {});
+  else if (intent.type === 'changeSetting') sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
   else sendIntent(intent.type, { appId: intent.appId });
 }
 
 /**
- * Łączy się z hostem: wysyła `ready`, przekazuje kolejne snapshoty do `onSnapshot` i Actions do `onAction`.
+ * Łączy się z hostem: wysyła `ready`, przekazuje kolejne snapshoty do `onSnapshot`, Actions do `onAction`, wartości ustawień do
+ * `onSettings` i wyniki zmian do `onSettingResult`.
  * Zwraca funkcję rozłączającą (cleanup efektu Reacta).
  */
 export function connectBridge(
   onSnapshot: (snapshot: ShellSnapshot) => void,
   onAction: (action: Action) => void,
+  onSettings: (settings: ShellSettings) => void = () => {},
+  onSettingResult: (result: SettingResult) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -152,6 +206,7 @@ export function connectBridge(
   }
 
   let lastRev = Number.NEGATIVE_INFINITY;
+  let lastSettingsRev = Number.NEGATIVE_INFINITY;
 
   const listener: MessageListener = (event) => {
     const message = event.data;
@@ -165,6 +220,24 @@ export function connectBridge(
         return;
       }
       onAction(message.payload);
+      return;
+    }
+    if (message.type === 'settings') {
+      if (!isSettings(message.payload)) {
+        console.warn('bridge: niepoprawne settings', message.payload);
+        return;
+      }
+      if (message.payload.rev < lastSettingsRev) return;
+      lastSettingsRev = message.payload.rev;
+      onSettings(message.payload);
+      return;
+    }
+    if (message.type === 'settingResult') {
+      if (!isSettingResult(message.payload)) {
+        console.warn('bridge: niepoprawny settingResult', message.payload);
+        return;
+      }
+      onSettingResult(message.payload);
       return;
     }
     if (message.type !== 'snapshot') return;

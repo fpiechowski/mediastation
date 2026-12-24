@@ -1,0 +1,177 @@
+using System.Collections.Generic;
+using System.Linq;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+
+namespace MediaStation.Core.Orchestrator;
+
+// The settings screens (AD-26) and the change of a tile without a restart (AD-25). A hidden tile leaves the snapshot only after the
+// write is on disk, and a running application is closed first, on the same path as CloseApp.
+public sealed partial class Orchestrator
+{
+    private readonly string? _windowsLanguage;
+    private long _settingsRev;
+
+    // appId → changeId of a hide that waits for the end of the stop.
+    private readonly Dictionary<string, string> _hideWaits = [];
+
+    // cmdId → the tile write that runs.
+    private readonly Dictionary<long, TileWrite> _tileWrites = [];
+
+    // The entries that were hidden at the start: they got no probe, and get one when they are shown (AD-25).
+    private readonly HashSet<string> _notProbed = [];
+
+    private OrchestratorResult OnChangeSetting(ChangeSetting request)
+    {
+        if (_configErrors.Count > 0)
+        {
+            return Answer(request.ChangeId, SettingErrorCode.PreferencesWriteFailed);
+        }
+
+        return request.Change switch
+        {
+            SetTileHidden tile => OnSetTileHidden(request.ChangeId, tile),
+            _ => OrchestratorResult.None,
+        };
+    }
+
+    private OrchestratorResult OnSetTileHidden(string changeId, SetTileHidden change)
+    {
+        if (!_appsById.TryGetValue(change.AppId, out var app))
+        {
+            return Answer(changeId, SettingErrorCode.UnknownTile);
+        }
+
+        if (!change.Hidden)
+        {
+            // A show cancels the hide that waits; the close itself goes on.
+            _hideWaits.Remove(app.AppId);
+        }
+        else if (_hideWaits.ContainsKey(app.AppId))
+        {
+            _hideWaits[app.AppId] = changeId;
+            return OrchestratorResult.None;
+        }
+
+        // The same value is on its way to the disk: the new request takes its place, with no second write.
+        var last = LastTileWrite(app.AppId);
+        if (last is { } running && running.Write.Hidden == change.Hidden)
+        {
+            _tileWrites[running.CmdId] = running.Write with { ChangeId = changeId };
+            return OrchestratorResult.None;
+        }
+
+        if (change.Hidden == (last?.Write.Hidden ?? _preferences.IsHidden(app.AppId)))
+        {
+            return Answer(changeId, null);
+        }
+
+        if (!change.Hidden)
+        {
+            return new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: false)], null);
+        }
+
+        switch (app.State)
+        {
+            case AppLifecycleState.NotRunning or AppLifecycleState.Unavailable:
+                return new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: true)], null);
+            case AppLifecycleState.Background or AppLifecycleState.Failed when !AnotherAppIsActive(app):
+                _hideWaits.Add(app.AppId, changeId);
+                return OnStop(app.AppId, restart: false);
+            case AppLifecycleState.Stopping when FindPendingStop(app.AppId) is { } cmdId && !_pendingStops[cmdId].Restart:
+                _hideWaits.Add(app.AppId, changeId);
+                return OrchestratorResult.None;
+            default:
+                return Answer(changeId, SettingErrorCode.AppCloseFailed, app.Title);
+        }
+    }
+
+    /// <summary>
+    /// Runs after each step: a hide that waits for a stop goes on when the stop is confirmed, and fails when the application ends in any other state
+    /// (a stop timeout gives <c>Failed</c>). The state decides, so every path that ends a stop is covered.
+    /// </summary>
+    private OrchestratorResult SettleHides(OrchestratorResult result)
+    {
+        if (_hideWaits.Count == 0)
+        {
+            return result;
+        }
+
+        var commands = new List<Command>(result.Commands);
+        var answers = new List<SettingResult>(result.SettingResults);
+        foreach (var (appId, changeId) in _hideWaits.ToArray())
+        {
+            var app = _appsById[appId];
+            if (app.State == AppLifecycleState.Stopping)
+            {
+                continue;
+            }
+
+            _hideWaits.Remove(appId);
+            if (app.State == AppLifecycleState.NotRunning)
+            {
+                commands.Add(WriteTile(changeId, appId, hidden: true));
+            }
+            else
+            {
+                answers.Add(Failure(changeId, SettingErrorCode.AppCloseFailed, app.Title));
+            }
+        }
+
+        return result with { Commands = commands, SettingResults = answers };
+    }
+
+    private ApplyPreferenceChange WriteTile(string changeId, string appId, bool hidden)
+    {
+        // DW-590: while no write succeeded, each change takes the start values with it.
+        var write = new ApplyPreferenceChange(NextCmdId(), new TileHiddenPreference(appId, hidden), _initialPreferences?.Preferences);
+        _tileWrites.Add(write.CmdId, new TileWrite(changeId, appId, hidden));
+        return write;
+    }
+
+    private (long CmdId, TileWrite Write)? LastTileWrite(string appId)
+    {
+        (long CmdId, TileWrite Write)? last = null;
+        foreach (var (cmdId, write) in _tileWrites)
+        {
+            if (write.AppId == appId && (last is null || cmdId > last.Value.CmdId))
+            {
+                last = (cmdId, write);
+            }
+        }
+
+        return last;
+    }
+
+    // A tile is hidden, or its hide is on the way to the disk: a start now would leave an application without a tile.
+    private bool IsHiddenOrHiding(string appId) => _preferences.IsHidden(appId) || LastTileWrite(appId) is { Write.Hidden: true };
+
+    private OrchestratorResult? OnTileWriteFailed(CommandFailed failed) =>
+        _tileWrites.Remove(failed.CmdId, out var write)
+            ? Answer(write.ChangeId, SettingErrorCode.PreferencesWriteFailed)
+            : null;
+
+    private ShellSettings SettingsState() =>
+        new(
+            ++_settingsRev,
+            LanguageRule.Resolve(_preferences.Language, _windowsLanguage),
+            [.. _apps.Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), app.Title, _preferences.IsHidden(app.AppId)))]);
+
+    private static SettingsTileKind KindOf(AppState app) => app.Type switch
+    {
+        AppType.Web => SettingsTileKind.Service,
+        AppType.Native => SettingsTileKind.Program,
+        _ => app.MoonlightAppMode ? SettingsTileKind.MoonlightApp : SettingsTileKind.MoonlightGame,
+    };
+
+    private static OrchestratorResult Answer(string changeId, SettingErrorCode? error, string? title = null) =>
+        OrchestratorResult.None with
+        {
+            SettingResults = [error is { } code ? Failure(changeId, code, title) : new SettingResult(changeId, true, null, null)],
+        };
+
+    private static SettingResult Failure(string changeId, SettingErrorCode error, string? title) =>
+        new(changeId, false, error, title is null ? null : new Dictionary<string, string> { ["name"] = title });
+
+    private sealed record TileWrite(string ChangeId, string AppId, bool Hidden);
+}

@@ -18,7 +18,7 @@ public abstract record ShellMessage
 
 /// <summary>
 /// Walidacja wiadomości UI → host (AD-16), bez typów WebView2/WPF, żeby dała się testować. Przyjmuje wyłącznie
-/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c> i <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13), i to tylko z origin shella;
+/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13) i <c>changeSetting</c> (ticket 1.5), i to tylko z origin shella;
 /// <c>snapshot</c>, <c>action</c> i nieznane typy od Shell są odrzucane.
 /// </summary>
 public sealed class ShellMessageGate
@@ -70,11 +70,12 @@ public sealed class ShellMessageGate
             "restartApp" => ParseIntent<RestartApp>(envelope, static intent => intent.AppId),
             "closeApp" => ParseIntent<CloseApp>(envelope, static intent => intent.AppId),
             "installUpdate" => ParseIntent<InstallUpdate>(envelope, static _ => "-"),
+            "changeSetting" => ParseIntent<ChangeSetting>(envelope, static intent => intent.ChangeId, "empty changeId"),
             _ => new ShellMessage.Rejected(envelope.V, envelope.Type, "nieobsługiwany typ komunikatu od Shell"),
         };
     }
 
-    private static ShellMessage ParseIntent<TIntent>(Envelope<JsonElement?> envelope, Func<TIntent, string?> appId)
+    private static ShellMessage ParseIntent<TIntent>(Envelope<JsonElement?> envelope, Func<TIntent, string?> key, string emptyKey = "pusty appId")
         where TIntent : Intent
     {
         if (envelope.Payload is not { ValueKind: JsonValueKind.Object } payload)
@@ -87,14 +88,15 @@ public sealed class ShellMessageGate
         {
             intent = payload.Deserialize<TIntent>(ContractJson.ReadOptions);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
+            // NotSupportedException: a union member (`change`) without its `kind`.
             return new ShellMessage.Rejected(envelope.V, envelope.Type, $"niepoprawny payload: {ex.Message}");
         }
 
-        if (intent is null || string.IsNullOrEmpty(appId(intent)))
+        if (intent is null || string.IsNullOrEmpty(key(intent)))
         {
-            return new ShellMessage.Rejected(envelope.V, envelope.Type, "pusty appId");
+            return new ShellMessage.Rejected(envelope.V, envelope.Type, emptyKey);
         }
 
         return new ShellMessage.IntentAccepted(intent);
