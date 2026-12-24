@@ -3,13 +3,13 @@ title: 'Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM'
 type: bugfix
 ticket: '58'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: '2ff652194379e72c0cdc660046d2efd198ba112c'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
+review: 'thorough'
+review_source: 'pinned'
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -81,16 +81,16 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/register-drift-probe-task.ps1` -- w self-teście dodać trzy przypadki: `r4-t5-action-hides-the-console-window` (dokładny tekst argumentów `$good`, zapisany w całości), mutację `argument-no-window-style` (`.Replace(' -WindowStyle Hidden', '')`, wzorzec `Action\.Arguments`; nazwa `r4-t5-argument-no-window-style-is-a-problem`) i `r4-t5-help-names-the-action` (`$selfText` zawiera `powershell.exe ` + `Get-DriftProbeActionArguments -RepoRoot '<main checkout>'`, a te argumenty mają `-WindowStyle Hidden`) -- BUG-01, BUG-02.
-- [ ] `tools/drift-probe-summary.test.mjs` -- zmienić `R6-A4`: po `failed`, `no-desktop` i wyjątku następne wywołanie woła sink; dodać wiersze macierzy BUG-03, BUG-04, BUG-05 (też odczyt pliku w czasie sinka i plik sprzed zmiany). `R6-A3` ma dalej mówić o pokazanym alarmie: doprecyzować nazwę -- BUG-03, BUG-04, BUG-05.
-- [ ] `tools/drift-probe-capture.test.mjs` -- dodać test `R11-N6` dla pliku z BOM i ujemny ze złym JSON, w folderze tymczasowym -- BUG-06.
-- [ ] `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` -- uruchomić nowe testy na starej logice i zapisać nazwy czerwonych testów z powodem -- dowód z `Verification` ticketa.
-- [ ] `tools/register-drift-probe-task.ps1` -- dodać `-WindowStyle Hidden` w `Get-DriftProbeActionArguments` i w pomocy (`:10`), z jednym zdaniem o krótkim błysku okna przy starcie -- BUG-01, BUG-02.
-- [ ] `tools/drift-probe-summary.mjs` -- zmienić `writeSummary` według Design Notes i poprawić trzy komentarze -- BUG-03, BUG-04, BUG-05.
-- [ ] `tools/drift-probe-summary.d.mts` -- poprawić komentarz `writeSummary` (sink biegnie dla alarmu, którego toast się jeszcze nie pokazał) -- zgodność opisu z kodem.
-- [ ] `tools/drift-probe-capture.mjs` -- w `readMeasureConfig` dodać `.replace(/^\uFEFF/, '')` przed `JSON.parse` i zdanie w komentarzu -- BUG-06.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-558, DW-568 i DW-571 ustawić `status: done <data>` i dodać linię `Update <data> (auto), Dev (ticket backlog-58), ran on ALDER (...)` z commitem kodu, nazwami testów i ścieżką planu -- BUG-07.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodać na końcu `### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy`, `severity: medium`, `owner: backlog`, `status: open`, z dowodem z Design Notes; dodać tę samą pozycję z placeholderem do `deferred` w front matter planu -- granica reguły BUG-03.
+- [x] `tools/register-drift-probe-task.ps1` -- w self-teście dodać trzy przypadki: `r4-t5-action-hides-the-console-window` (dokładny tekst argumentów `$good`, zapisany w całości), mutację `argument-no-window-style` (`.Replace(' -WindowStyle Hidden', '')`, wzorzec `Action\.Arguments`; nazwa `r4-t5-argument-no-window-style-is-a-problem`) i `r4-t5-help-names-the-action` (`$selfText` zawiera `powershell.exe ` + `Get-DriftProbeActionArguments -RepoRoot '<main checkout>'`, a te argumenty mają `-WindowStyle Hidden`) -- BUG-01, BUG-02.
+- [x] `tools/drift-probe-summary.test.mjs` -- zmienić `R6-A4`: po `failed`, `no-desktop` i wyjątku następne wywołanie woła sink; dodać wiersze macierzy BUG-03, BUG-04, BUG-05 (też odczyt pliku w czasie sinka i plik sprzed zmiany). `R6-A3` ma dalej mówić o pokazanym alarmie: doprecyzować nazwę -- BUG-03, BUG-04, BUG-05.
+- [x] `tools/drift-probe-capture.test.mjs` -- dodać test `R11-N6` dla pliku z BOM i ujemny ze złym JSON, w folderze tymczasowym -- BUG-06.
+- [x] `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` -- uruchomić nowe testy na starej logice i zapisać nazwy czerwonych testów z powodem -- dowód z `Verification` ticketa.
+- [x] `tools/register-drift-probe-task.ps1` -- dodać `-WindowStyle Hidden` w `Get-DriftProbeActionArguments` i w pomocy (`:10`), z jednym zdaniem o krótkim błysku okna przy starcie -- BUG-01, BUG-02.
+- [x] `tools/drift-probe-summary.mjs` -- zmienić `writeSummary` według Design Notes i poprawić trzy komentarze -- BUG-03, BUG-04, BUG-05.
+- [x] `tools/drift-probe-summary.d.mts` -- poprawić komentarz `writeSummary` (sink biegnie dla alarmu, którego toast się jeszcze nie pokazał) -- zgodność opisu z kodem.
+- [x] `tools/drift-probe-capture.mjs` -- w `readMeasureConfig` dodać `.replace(/^\uFEFF/, '')` przed `JSON.parse` i zdanie w komentarzu -- BUG-06.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-558, DW-568 i DW-571 ustawić `status: done <data>` i dodać linię `Update <data> (auto), Dev (ticket backlog-58), ran on ALDER (...)` z commitem kodu, nazwami testów i ścieżką planu -- BUG-07.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodać na końcu `### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy`, `severity: medium`, `owner: backlog`, `status: open`, z dowodem z Design Notes; dodać tę samą pozycję z placeholderem do `deferred` w front matter planu -- granica reguły BUG-03.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `-SelfTest` reads the action of the definition, the script shall have `-WindowStyle Hidden` in the arguments, shall keep every other setting of the task, and its help shall give the same arguments.
@@ -104,6 +104,13 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
 - WHEN `tools/register-drift-probe-task.ps1 -SelfTest` runs after the change, it shall pass in Windows PowerShell 5.1 and in PowerShell 7 with three cases more than on the base, and `Get-ScheduledTask` shall find no task `MediaStation-DriftProbe`, as before.
 
 ## Implementation Notes
+
+- Sesja Dev, 2026-12-24, ALDER (`COMPUTERNAME` ALDER, płyta i model `B760 Pro RS/D4`). Commit kodu i testów: `aa16a686`.
+- Kod zgodny z Design Notes: stała `TOAST_PENDING`, stan przed toastem, sam tekst po `shown` albo `file`. W `readMeasureConfig` jedno `.replace(/^\uFEFF/, '')`.
+- `R6-A4` nie ma już starej asercji „następny bieg nie ponawia”. Odwrotną asercję mają testy `BUG-03` (dla `failed`, `no-desktop` i wyjątku), a nie sam `R6-A4`.
+- Test „proces ginie w czasie toastu” uruchamia proces potomny, którego sink woła `process.exit(7)`; po śmierci procesu plik ma tekst i linię stanu.
+- Czerwień testu BOM na starej logice to `SyntaxError` z `JSON.parse` w `readMeasureConfig` (sam defekt DW-568), nie błąd ładowania testu.
+- Bramka innej sesji trzymała mutex `Local\MediaStation.Gate` dwa razy; testy czekały (sprawdzenie co 2 min) i biegły po zwolnieniu.
 
 ## Plan Change Log
 
