@@ -3,8 +3,8 @@ title: 'Użytkownik zmienia język i start z Windows w sekcji Ogólne'
 type: feature
 ticket: '8'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'd149ef6a6645f767f7e00eff8e5a81fd8f5a81a0'
 route: full
 route_source: pinned
 risk: medium
