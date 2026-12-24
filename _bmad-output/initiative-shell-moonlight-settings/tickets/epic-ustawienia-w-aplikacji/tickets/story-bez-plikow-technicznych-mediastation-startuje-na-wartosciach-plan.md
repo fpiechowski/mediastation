@@ -228,6 +228,32 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `810a240c5897318dd
 - Start App z `apps.json` = `{`: ekran błędu, a Home z klawiatury daje wpis Action w logu -- `not-applicable`, powód `live checks off`.
 - Fizyczny pilot i pad bez `input.json` -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760.
 
+### Merge of master 2026-12-24
+
+Etap dev #2, maszyna ALDER (płyta `B760 Pro RS/D4`). Merge commit: `cc67b986` (rodzice: gałąź `eb1cc884`, `master` `2b74f611`). Ten merge załatwia zdanie o `master` w „Ryzykach” niżej.
+
+**Konflikty** (trzy pliki w `_bmad-output/initiative-mediastation-mvp/`):
+
+| Plik | Rozwiązanie |
+| --- | --- |
+| `architecture-mediastation/.memlog.md` | Zostały obie strony: najpierw wpis ticketu 1.4, potem wpisy z `master`. |
+| `architecture-mediastation/architecture-mediastation.md` | Zostały nowe reguły AD-24 z `master` („Nieudany sygnał gotowości”). Nagłówek „Tabela startu” ma znacznik z gałęzi, bez dopisku o ticketcie 1.4. |
+| `deferred-work.md` | Wpisy z `master` bez zmian (ostatni: DW-593). Za nimi stoi `DW-NEW-1.4-1`. |
+
+**Przegląd merge:** nie biegł. Konflikty dotyczą tylko plików w `_bmad-output/`.
+
+**Wpływ na ticket 1.4:** nowy tekst AD-24 i AD-27 z `master` nie zmienia zachowania, które buduje ten ticket. Nowe reguły należą do ticketów 1.5 i 1.7 oraz do epic-pilot-wersja-i-naprawa.
+
+**Komendy.** Pełne testy i bramka nie biegły (polecenie Epic Leada: bramka merge biegnie zaraz po tym etapie).
+
+| Komenda | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `git merge --no-edit master` | 1 | `eb1cc884` | trzy konflikty |
+| `git diff --name-only --diff-filter=U` | 0 | przed `cc67b986` | pusto |
+| `git diff --check` i `git diff --cached --check` | 0 | przed `cc67b986` | pusto |
+| `git grep -n -E "^(<<<<<<<\|=======\|>>>>>>>)( \|$)" -- <trzy pliki>` | 1 | przed `cc67b986` | pusto (brak znaczników) |
+| `dotnet build MediaStation.slnx` | 0 | `cc67b986` | 0 błędów, 18 ostrzeżeń; merge nie zmienia plików kodu |
+
 ## Auto Run Result
 
 Status: built
