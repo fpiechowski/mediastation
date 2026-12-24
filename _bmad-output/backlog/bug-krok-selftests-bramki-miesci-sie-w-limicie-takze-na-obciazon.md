@@ -12,7 +12,7 @@ severity: P1
 risk: low
 tracker_id: "MED-176"
 remote: "nimbalyst://MED-176"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Krok `selftests` bramki mieści się w limicie także na obciążonej maszynie
