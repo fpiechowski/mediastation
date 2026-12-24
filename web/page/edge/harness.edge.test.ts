@@ -778,7 +778,7 @@ describe('L3 harness: the diagnosis of a red test (backlog-57)', () => {
     await withStandIn({ stays: true }, async ({ launch, runs }) => {
       const current = await launch({ exitTimeoutMs: 200 });
       runs.length = 0;
-      expect(await failureOf(current.close())).toMatch(new RegExp(`^Edge cleanup failed: the Edge process 999999996 did not exit; socket code 1006;${STAND_IN_FACTS}, alive, ${AFTER}$`));
+      expect(await failureOf(current.close())).toMatch(new RegExp(`^Edge cleanup failed: the Edge process 999999996 did not exit; socket code 1006; ${STAND_IN_FACTS}, alive, ${AFTER}$`));
     });
   });
 
