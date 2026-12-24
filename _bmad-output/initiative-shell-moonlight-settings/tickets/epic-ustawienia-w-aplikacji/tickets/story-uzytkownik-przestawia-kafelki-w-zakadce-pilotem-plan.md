@@ -3,14 +3,14 @@ title: 'Użytkownik przestawia kafelki w zakładce pilotem'
 type: feature
 ticket: '6'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: 'acc00bec7ef93cf47237f46900576296729ec650'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -151,6 +151,36 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 26 findings — high 0, medium 1, low 15, false 10, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (BH1) Wiersz „Zmień kolejność” nie pokazuje, że czeka na zapis — zapis trwa milisekundy; styl nieaktywny wymaga nowego stanu i nowego tekstu z powodem; przełącznik z 1.5 działa tak samo.
+  - `[low]` `[reject]` (BH2) Panel obcina cień podniesionego wiersza — tak samo robi makieta (`.pane` ma `overflow:hidden`); sprawa tylko wyglądu.
+  - `[low]` `[reject]` (BH3) Myszą można podnieść wiersz, ale nie przesunąć — matryca, wiersz „Klik w trybie”, tak stanowi; klik na podniesionym wierszu odkłada go bez zmiany, więc wyjście istnieje.
+  - `[low]` `[reject]` (BH4) Tryb nie uzgadnia się z nową wiadomością `settings` (OK bez ruchu może nadpisać nowszą kolejność) — wymaga ręcznej edycji pliku i trwającego zapisu w czasie trybu; poprawka dodaje stan dla przypadku, którego nie pokazano. Kafelek nie może zniknąć z wiadomości, bo rejestr nie zmienia się w procesie.
+  - `[low]` `[reject]` (BH5) Nowa kolejność gubi miejsca `appId`, których nie ma dziś w rejestrze — plan zapisuje całą listę zakładki; zachowanie starych `appId` wymaga reguły scalania; skutek to kafelek na końcu zakładki.
+  - `[false]` `[reject]` (BH6) Rekordy zmian porównują listę przez referencję — żaden kod nie porównuje tych rekordów (przeszukane `src` i `tests`); równość ma tylko `Preferences`.
+  - `[low]` `[patch]` (BH7) Brak testu w obie strony dla `ApplyPreferenceChange(TileOrderPreference)` — dodany `Write_of_the_order_round_trips_as_a_preference_change`.
+  - `[low]` `[patch]` (BH8) Nazwy zakładek są mapowane w kilku miejscach — dodany test `The_reader_takes_back_the_list_that_a_change_writes_for_each_tab` po wszystkich wartościach `AppCategory`.
+  - `[false]` `[reject]` (BH9) Po odmowie `unknownTile` Shell ma stare dane — rejestr jest stały w procesie, a `settings` przychodzi przy starcie Shella; Shell nie może mieć innego zbioru.
+  - `[false]` `[reject]` (BH10) Liczby układu w CSS i TypeScript nie mają strażnika — `LIFTED_WHOLE` w teście L3 mierzy prawdziwy CSS na liście 14 kafelków, więc rozjazd daje czerwony test.
+  - `[low]` `[patch]` (BH11) Brak testów dwóch rodzajów zapisu naraz — dodany test Core `A_hide_and_a_new_order_that_wait_together_each_get_their_own_answer`; OK i Wstecz w trybie pokrywa test reducera.
+  - `[low]` `[reject]` (ECH1) Zmiana kolejności na dysku w czasie trybu, potem OK bez ruchu — to samo co BH4, ten sam powód.
+  - `[medium]` `[patch]` (VG1) Brak testu Shella, w którym kolejność i ukrycie czekają naraz — dodany przypadek w `settingsNav.test.ts`.
+  - `[low]` `[patch]` (VG2) Brak testu odczytu kolejności zakładki Audio — ten sam test po wszystkich zakładkach co przy BH8.
+  - `[low]` `[patch]` (VG3) Komentarz `applySettingResult` mówi o zmianie zastąpionej przez nowszą — poprawiony.
+  - `[low]` `[reject]` (IA1) Żaden test nie przechodzi przez obie strony granicy wiadomości — projekt testów L0–L3 tak dzieli; test wspólny wymaga nowego harnessu.
+  - `[low]` `[reject]` (IA2) Brak końca procesu i zmiany okna jest dowiedziony tylko na komendach Orchestratora — to samo co IA1; komendy są jedyną drogą do procesów i okien.
+  - `[false]` `[reject]` (IA3) Test restartu nie restartuje aplikacji — `ConfigLoader` i `ShellSnapshotFactory` to droga startu; live checks są wyłączone.
+  - `[false]` `[reject]` (IA4) Dowodu INV-5 z fixture nie ma w diffie — istniejący test `TilePreferencesTests` idzie teraz przez `TileOrder` i przeszedł.
+  - `[false]` `[reject]` (IA5) Bajty plików technicznych sprawdzone tylko po udanym zapisie — żaden kod tej zmiany nie pisze tych plików, także po błędzie.
+  - `[false]` `[reject]` (IA6) Przy klawiaturze ekranowej nie ma fokusu — tak stanowią Design Notes („najwyżej jeden fokus”).
+  - `[low]` `[reject]` (IA7) Sprawdzenie wiersza w panelu jest tylko pionowe i nie widzi cienia — to samo co BH2.
+  - `[false]` `[reject]` (IA8) Zrzuty nie są porównane ze wzorcem — kryterium żąda zapisu zrzutów; porównanie z makietą zrobione wzrokiem.
+  - `[low]` `[reject]` (IA9) Nieudany zapis sprawdzony tylko w reducerze i w Core — obie strony są pokryte; linia rysuje się jak w 1.5.
+  - `[false]` `[reject]` (IA10) Fokus po Home w trybie nie jest sprawdzony — `focus.test.ts` („after Back and after Home…”) pokrywa tę samą drogę.
+  - `[false]` `[reject]` (IA11) Zmiany, o które nie prosi kontrakt (`settingOverridden` tylko przy odczycie, klucz `changeId`, klucze słownika w enum, układ `.pane--wide`) — każda jest zadaniem planu albo jest potrzebna; dokument AD-24 mówi to samo co kod.
 
 ## Design Notes
 
