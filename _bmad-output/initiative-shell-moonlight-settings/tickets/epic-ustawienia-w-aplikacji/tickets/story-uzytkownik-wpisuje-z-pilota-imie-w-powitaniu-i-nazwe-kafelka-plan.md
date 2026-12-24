@@ -3,7 +3,7 @@ title: 'Użytkownik wpisuje z pilota imię w powitaniu i nazwę kafelka'
 type: feature
 ticket: '7'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 'fd430c16222c062af4f3ae2a8c01e28a03a74c72'
 route: full
 route_source: pinned
