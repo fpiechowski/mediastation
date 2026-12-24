@@ -34,9 +34,9 @@ function fakeSocket() {
     send: (text) => ws.sent.push(JSON.parse(text)),
     close: () => ws.shut(),
     emit: (message) => handlers.message.forEach((fn) => fn({ data: JSON.stringify(message) })),
-    shut: () => {
+    shut: (event = {}) => {
       ws.readyState = 3;
-      handlers.close.forEach((fn) => fn({}));
+      handlers.close.forEach((fn) => fn(event));
     },
   };
   return ws;
@@ -106,6 +106,40 @@ test('Cdp: a close rejects the calls in flight, settles `closed`, and a send aft
   await assert.rejects(inFlight, /cdp closed/);
   await cdp.closed;
   await assert.rejects(cdp.send('Page.enable'), /cdp closed/);
+});
+
+test('Cdp.closeCode: null before the close, the code of the close event after it, set before the calls in flight fail', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-manual');
+  assert.equal(cdp.closeCode, null);
+  let atFailure;
+  const inFlight = cdp.send('Page.enable');
+  // Read inside the rejection itself: a handler of the promise would run after the whole listener of `close`.
+  const [call] = cdp.pending.values();
+  const { fail } = call;
+  call.fail = (error) => {
+    atFailure = cdp.closeCode;
+    fail(error);
+  };
+  ws.shut({ code: 1006 });
+  await assert.rejects(inFlight, { message: 'cdp closed' });
+  assert.equal(atFailure, 1006);
+  assert.equal(cdp.closeCode, 1006);
+});
+
+// The probes read these two texts (backlog-57): they stay as they are, character for character, in every mode.
+test('Cdp.send: the text of a lost call is exactly `cdp closed` or `cdp timeout: <method>` in every mode', async () => {
+  for (const mode of CDP_MODES) {
+    const ws = fakeSocket();
+    const cdp = new Cdp(ws, mode, optionsOf(mode));
+    // The first command of each mode: the one that opens its gate.
+    const [method, params] = mode === 'fixture' ? ['Fetch.enable', GATE] : ['Page.enable', {}];
+    await assert.rejects(cdp.send(method, params, { timeoutMs: 20 }), { message: `cdp timeout: ${method}` }, mode);
+    const inFlight = cdp.send(method, params);
+    ws.shut({ code: 1006 });
+    await assert.rejects(inFlight, { message: 'cdp closed' }, mode);
+    await assert.rejects(cdp.send(method, params), { message: 'cdp closed' }, mode);
+  }
 });
 
 test('Cdp: a refused command is refused before the socket state, so it throws even on a closed socket', () => {
@@ -297,6 +331,10 @@ async function startServer() {
     emit(message) {
       for (const socket of live) socket.write(textFrame(JSON.stringify(message)));
     },
+    // Sends a close frame with `code` to the client.
+    shut(code) {
+      for (const socket of live) socket.write(Buffer.from([0x88, 0x02, code >> 8, code & 0xff]));
+    },
     onCommand(method, fn) {
       if (!reactions.has(method)) reactions.set(method, []);
       reactions.get(method).push(fn);
@@ -352,6 +390,16 @@ test('Cdp.open: a missing mode and a mode outside the list reject before a socke
     assert.equal(server.connections, 1);
     cdp.close();
     await cdp.closed;
+  });
+});
+
+test('Cdp.open: closeCode is the code of the close frame of the server', async () => {
+  await withServer(async (server) => {
+    const cdp = await Cdp.open(server.url, 'account-manual');
+    assert.equal(cdp.closeCode, null);
+    server.shut(4001);
+    await cdp.closed;
+    assert.equal(cdp.closeCode, 4001);
   });
 });
 
