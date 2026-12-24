@@ -280,7 +280,11 @@ function New-ProbeLiveIo {
             $version = [Environment]::OSVersion.Version
             @{ board = [string](Get-CimInstance Win32_BaseBoard).Product; windows = ('{0}.{1}.{2}' -f $version.Major, $version.Minor, $version.Build) }
         }
-        LockWait     = { return (Wait-ForegroundLock -LockWaitMinutes $script:LockWaitMinutes) }
+        LockWait     = {
+            $reason = Wait-ForegroundLock -LockWaitMinutes $script:LockWaitMinutes
+            if ($reason) { return $reason }
+            return ''
+        }
         Running      = { @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName }) }
         EdgePath     = { Get-CheckEdgeExe }
         FileVersion  = { param($Path) [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion }
