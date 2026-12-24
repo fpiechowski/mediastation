@@ -13,7 +13,7 @@ hitl: false
 risk: low
 tracker_id: "MED-188"
 remote: "nimbalyst://MED-188"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Sonda Moonlight, którą użytkownik uruchamia na UM760
