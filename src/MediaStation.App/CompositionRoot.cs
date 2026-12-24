@@ -43,7 +43,6 @@ public static class CompositionRoot
 {
     private const string Src = "app";
 
-
     private const string SystemSrc = "system";
 
     private static ILog? _log;
@@ -311,21 +310,10 @@ public static class CompositionRoot
         var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var readiness = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
 
-        // AD-24: the writes in config\ open only after the readiness signal. The bridge calls this on the UI thread after StartRun returned, so the steps are set by then.
-        System.Action? afterReadiness = null;
-        void OnHomeScreen()
-        {
-            if (readiness.Signal())
-            {
-                afterReadiness?.Invoke();
-            }
-            else
-            {
-                log.Warn(ConfigLoader.Src, "preferencesWritesHeld");
-            }
-        }
+        // AD-24: the writes in config\ open only after the readiness signal.
+        var readinessGate = new ReadinessGate(readiness.Signal, log);
 
-        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), OnHomeScreen, readiness.SignalConfigBlocked);
+        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readinessGate.OnHomeScreen, readiness.SignalConfigBlocked);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
@@ -522,11 +510,6 @@ public static class CompositionRoot
         }
 
         var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log);
-        afterReadiness = () =>
-        {
-            preferences.OpenWrites();
-            loop.Post(new ReadinessReported());
-        };
 
         router = new CommandRouter(
             appTypes,
@@ -550,6 +533,7 @@ public static class CompositionRoot
             preferences);
 
         loop.Start();
+        readinessGate.Attach(preferences.OpenWrites, loop.Post);
 
         // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
         if (_install is not null && supervisorPid is not null)

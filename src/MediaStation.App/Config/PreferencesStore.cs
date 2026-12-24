@@ -185,6 +185,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     {
         Directory.CreateDirectory(_configDir);
         var backup = _path + ".bak";
+        var existed = File.Exists(_path);
         try
         {
             var temporary = AtomicFile.WriteTemporary(_path, bytes);
@@ -200,18 +201,18 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         }
         catch
         {
-            // File.Replace can fail after it moved the old file to the backup; the file comes back from there.
-            Recover(backup);
+            // File.Replace can fail after it moved the old file to the backup; the file comes back from there. Without a file before the write, the backup is an older one.
+            Recover(existed ? backup : null);
             throw;
         }
     }
 
-    private void Recover(string backup)
+    private void Recover(string? backup)
     {
         try
         {
             // The restore comes first: the handle that stopped the replace can also stop the delete of the temporary file.
-            if (!File.Exists(_path) && File.Exists(backup))
+            if (backup is not null && !File.Exists(_path) && File.Exists(backup))
             {
                 File.Copy(backup, _path);
             }

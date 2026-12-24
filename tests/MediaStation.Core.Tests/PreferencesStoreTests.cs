@@ -168,6 +168,37 @@ public sealed class PreferencesStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_write_without_a_file_does_not_bring_an_older_backup_back()
+    {
+        HomeFromBefore();
+        const string Older = """{ "userName": "Ola" }""";
+        File.WriteAllText(PreferencesPath + ".bak", Older);
+        var store = Store(Load(), () => throw new IOException("disk"));
+        store.OpenWrites();
+
+        store.Apply(Initialize(Named));
+        Assert.IsType<CommandFailed>(Posted());
+        store.Dispose();
+
+        Assert.False(File.Exists(PreferencesPath));
+        Assert.False(File.Exists(PreferencesPath + ".tmp"));
+        Assert.Equal(Older, File.ReadAllText(PreferencesPath + ".bak"));
+    }
+
+    [Fact]
+    public void A_broken_technical_file_and_broken_choices_are_both_reported()
+    {
+        HomeFromBefore();
+        File.WriteAllText(Path.Combine(Config, "settings.json"), "{");
+        File.WriteAllText(PreferencesPath, "{");
+
+        Assert.Equal(["settings.json", Preferences.FileName], Load().Result.Errors.Select(error => error.File));
+        var report = ConfigCheck.Evaluate(Config, ConfigFileReader.ReadAll(Config, [.. Technical, Preferences.FileName]));
+        Assert.Equal(ExitCode.ConfigInvalid, report.Code);
+        Assert.Equal(["settings.json", Preferences.FileName], report.Lines.Select(line => line.Split(':')[0]));
+    }
+
+    [Fact]
     public void A_technical_file_with_a_byte_order_mark_loads()
     {
         HomeFromBefore();
@@ -220,7 +251,9 @@ public sealed class PreferencesStoreTests : IDisposable
         var store = Store(load);
         store.OpenWrites();
 
-        store.Apply(Initialize(Preferences.NewInstall));
+        // Until ticket 1.4 an empty folder gives no config, so the change comes from the startup table and not from the Orchestrator.
+        var start = StartupPreferences.Resolve(ConfigFileReader.Read(PreferencesPath), load.HasTechnicalFile);
+        store.Apply(new ApplyPreferenceChange(1, start.Initial!));
         Assert.Equal(Preferences.NewInstall, Assert.IsType<PreferencesChanged>(Posted()).Preferences);
         File.Copy(Fixture("config-v0.3.0", "apps.json"), Path.Combine(Config, "apps.json"));
 
@@ -358,6 +391,8 @@ public sealed class PreferencesStoreTests : IDisposable
     [InlineData("[]")]
     [InlineData("null")]
     [InlineData("""{ "userName": "a", "userName": "b" }""")]
+    [InlineData("""{ "\ud800": 1 }""")]
+    [InlineData("""{ "future": { "\ud800": 1 } }""")]
     public void A_broken_file_is_a_config_error_without_a_config_and_without_a_write(string text)
     {
         HomeFromBefore();

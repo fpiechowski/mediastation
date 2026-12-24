@@ -19,20 +19,23 @@ public class PreferencesSourceTests
     {
         var source = Source("src/MediaStation.App/Supervise/AtomicFile.cs");
 
-        Assert.Contains("stream.Flush(flushToDisk: true);", source, StringComparison.Ordinal);
+        // The temporary file is written, flushed and closed in one method, and the move takes its result.
+        Assert.Matches(@"stream\.Write\(bytes\);\s*stream\.Flush\(flushToDisk: true\);\s*return temporary;", source);
+        Assert.Contains("File.Move(WriteTemporary(path, bytes), path, overwrite: true)", source, StringComparison.Ordinal);
         Assert.DoesNotContain("File.WriteAll", source, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_writes_open_only_after_the_readiness_signal_and_before_the_readiness_event()
+    public void The_composition_root_gives_the_signal_and_the_steps_to_the_readiness_gate()
     {
         var source = Source("src/MediaStation.App/CompositionRoot.cs");
 
-        // The whole blocks, so a moved call or a turned condition fails.
-        Assert.Matches(@"if \(readiness\.Signal\(\)\)\s*\{\s*afterReadiness\?\.Invoke\(\);\s*\}\s*else\s*\{\s*log\.Warn\(ConfigLoader\.Src, ""preferencesWritesHeld""\);\s*\}", source);
-        Assert.Matches(@"afterReadiness = \(\) =>\s*\{\s*preferences\.OpenWrites\(\);\s*loop\.Post\(new ReadinessReported\(\)\);\s*\};", source);
-        Assert.Single(source.Split("OpenWrites()")[1..]);
-        Assert.Contains("OnHomeScreen, readiness.SignalConfigBlocked", source, StringComparison.Ordinal);
+        // ReadinessGateTests has the behavior; here only the arguments, and that nothing else opens the writes or reports the readiness.
+        Assert.Contains("new ReadinessGate(readiness.Signal, log)", source, StringComparison.Ordinal);
+        Assert.Contains("readinessGate.OnHomeScreen, readiness.SignalConfigBlocked", source, StringComparison.Ordinal);
+        Assert.Matches(@"loop\.Start\(\);\s*readinessGate\.Attach\(preferences\.OpenWrites, loop\.Post\);", source);
+        Assert.Single(source.Split("OpenWrites")[1..]);
+        Assert.DoesNotContain("ReadinessReported", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -43,6 +46,15 @@ public class PreferencesSourceTests
         Assert.DoesNotContain("PreferencesStore", check, StringComparison.Ordinal);
         Assert.DoesNotContain("LastGoodCopy", check, StringComparison.Ordinal);
         Assert.Contains("LoadConfig(log, readPreferences: false)", Source("src/MediaStation.App/CompositionRoot.cs"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_smoke_mode_reads_the_choices()
+    {
+        var source = Source("src/MediaStation.App/CompositionRoot.cs");
+
+        Assert.Contains("() => LoadConfig(log).Result,", source, StringComparison.Ordinal);
+        Assert.Contains("LoadConfig(ILog log, bool checkIcons = false, bool readPreferences = true)", source, StringComparison.Ordinal);
     }
 
     [Theory]

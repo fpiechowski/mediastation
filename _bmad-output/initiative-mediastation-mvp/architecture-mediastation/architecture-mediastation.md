@@ -1526,7 +1526,7 @@ flowchart LR
   - **Zgodność pliku w przód:** nowa wersja tylko dodaje pola. Zmiana znaczenia pola to nowe pole. Wyższe `schemaVersion` nie jest błędem: wersja czyta to, co zna, a resztę zachowuje przy zapisie.
   - **Zapis:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] `ApplyPreferenceChange{ cmdId, change }` idzie z Orchestratora do `PreferencesStore`. Store ma jedną kolejkę i robi kolejno: czyta plik z dysku, stosuje zmianę czystą funkcją `SettingsReducer` z Core, pisze plik tymczasowy z `Flush(true)`, podmienia plik przez `File.Replace` z kopią `.bak`. Wynik to Event `PreferencesChanged{ cmdId, preferences }` albo `CommandFailed{ PreferencesWriteFailed }`. Orchestrator zmienia swój stan dopiero po Evencie, więc nieudany zapis zostawia starą wartość, a ręczna zmiana pliku między zapisami zostaje.
   - **Bez zapisu przed pierwszą gotowością:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] nowa wersja nie pisze niczego w `config\`, dopóki nie zgłosi gotowości (AD-17). Rollback działa tylko przed pierwszą gotowością, więc zawsze zastaje config, który poprzednia wersja już czytała. Jedyny wyjątek to `configRecovery` niżej: działa po wyborze użytkownika i tylko poza okresem próbnym, bo w okresie próbnym ekran błędu kończy się rollbackiem (AD-17).
-  - **Tabela startu** [zbudowane, ticket 1.1, 2026-12-24 (auto)] (czysta funkcja, wejście: które pliki są i czy dają się przeczytać):
+  - **Tabela startu** [zbudowane, ticket 1.1, 2026-12-24 (auto); wiersz „pusty” działa w App dopiero od ticketu 1.4, bo do tego czasu brak pliku technicznego to błąd configu] (czysta funkcja, wejście: które pliki są i czy dają się przeczytać):
 
     | Stan `config\` | Zachowanie |
     | --- | --- |

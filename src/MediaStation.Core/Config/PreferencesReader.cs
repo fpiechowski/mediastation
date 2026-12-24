@@ -56,6 +56,12 @@ public static class PreferencesReader
             error = new ConfigError(Preferences.FileName, "$", ConfigValidation.DuplicateKeyReason);
             return null;
         }
+        catch (InvalidOperationException)
+        {
+            // A field name that holds half of a surrogate pair passes the preflight, but it is no text.
+            error = new ConfigError(Preferences.FileName, "$", UnparsableReason);
+            return null;
+        }
 
         if (node is JsonObject file)
         {
