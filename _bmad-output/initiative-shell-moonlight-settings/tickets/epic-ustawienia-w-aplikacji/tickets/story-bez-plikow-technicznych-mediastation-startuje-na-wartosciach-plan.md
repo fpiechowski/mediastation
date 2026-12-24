@@ -3,7 +3,7 @@ title: 'Bez plików technicznych MediaStation startuje na wartościach wbudowany
 type: 'feature'
 ticket: '4'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'db692579267ea0e543b2e4c9f3d65da61b58229a'
 route: 'full'
 route_source: 'pinned'
@@ -108,22 +108,22 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/fixtures/input-before-1.4/effective-map.json`, `tests/MediaStation.Core.Tests/EffectiveInputMapTests.cs` -- zapisz mapę skuteczną dzisiejszej `InputPolicy` i `GamepadPolicy` dla `tools/samples/config/input.json`: VK `0x01`–`0xFE`, 14 przycisków pada, `gamepadHome`. Zrób osobny commit przed każdą zmianą w `src` -- zapis sprzed zmiany nie może powstać z nowego kodu.
-- [ ] `src/MediaStation.Core/Input/BaseInputMap.cs` -- dodaj dziesięć klawiszy bazowych (`0x25` left, `0x26` up, `0x27` right, `0x28` down, `0x0D` ok, `0x1B` i `0xA6` back, `0x24` i `0xAC` home, `0x71` keyboard) i czystą funkcję mapy skutecznej -- jedno źródło klawiszy.
-- [ ] `src/MediaStation.Core/Input/InputPolicy.cs` -- weź mapę klawiszy z tej funkcji: najpierw urządzenia z configu, potem mapa bazowa -- E01-REQ-15.
-- [ ] `src/MediaStation.Core/Config/BuiltInConfig.cs` -- dodaj rekordy wbudowane `Apps`, `Input`, `Settings` i config ekranu błędu (Design Notes) -- E01-REQ-05.
-- [ ] `src/MediaStation.Core/Config/ConfigValidation.cs` -- dodaj tryb, który za stan `Missing` bierze rekord wbudowany i sprawdza go tymi samymi regułami. Dodaj do `ConfigResult` listę `Defaulted`, pełną także przy błędzie innego pliku -- jedna walidacja.
-- [ ] `src/MediaStation.Core/Config/Settings.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` -- popraw komentarze o brakującym pliku.
-- [ ] `src/MediaStation.Core/Cli/ConfigCheck.cs`, `src/MediaStation.App/Config/CheckConfigMode.cs` -- brak pliku daje linię `warning:` i kod 0; podany folder, którego nie ma, daje kod 6.
-- [ ] `src/MediaStation.App/Config/ConfigLoader.cs` -- start i `--smoke` biorą wartości wbudowane i piszą `info configFileDefaulted {file}`. Zamień parametr `readPreferences` na `calibration`: bez `preferences.json` i ze ścisłą walidacją.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Startup.cs` -- przyjmij listę `ConfigError`. Gdy nie jest pusta, każdy snapshot ma ekran `configError`, te błędy i puste `apps`, a start daje tylko routing `shell` i snapshot.
-- [ ] `src/MediaStation.App/Hosts/HostSelection.cs` -- przekaż listę błędów do Orchestratora.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- usuń `return` przy błędzie configu i idź dalej z configiem ekranu błędu. Nie wołaj wtedy `UpdaterSetup.Resolve` i nie startuj `ApplyVersionRequestWatcher`. Kalibracja woła `LoadConfig(log, calibration: true)`.
-- [ ] `tests/MediaStation.Core.Tests/` -- pokryj każdy wiersz macierzy: `BuiltInConfigTests` (rekordy zapisane do JSON przechodzą walidację plików), `EffectiveInputMapTests`, `ConfigLoaderDefaultsTests` (L1 na folderze tymczasowym), `OrchestratorConfigErrorTests`. Popraw testy wymienione w Code Map.
-- [ ] `tests/MediaStation.Core.Tests/ConfigErrorStartTests.cs` -- przepuść snapshoty Orchestratora z błędem przez prawdziwy `ShellBridge`, `ReadinessGate` i `PreferencesStore`: gotowość nie powstaje, `onConfigBlocked` idzie raz, `config\` jest bajt w bajt taki sam.
-- [ ] `web/shell/src/ConfigErrorScreen.test.tsx` -- dodaj test całego `App`: ekran błędu po każdej Action zostaje i nie wysyła Intent.
-- [ ] `docs/release.md` -- popraw tabelę kodów i opis `--check-config` (po angielsku).
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` obok niego -- oznacz zbudowane punkty i popraw stare AD (lista w Design Notes).
+- [x] `tests/fixtures/input-before-1.4/effective-map.json`, `tests/MediaStation.Core.Tests/EffectiveInputMapTests.cs` -- zapisz mapę skuteczną dzisiejszej `InputPolicy` i `GamepadPolicy` dla `tools/samples/config/input.json`: VK `0x01`–`0xFE`, 14 przycisków pada, `gamepadHome`. Zrób osobny commit przed każdą zmianą w `src` -- zapis sprzed zmiany nie może powstać z nowego kodu.
+- [x] `src/MediaStation.Core/Input/BaseInputMap.cs` -- dodaj dziesięć klawiszy bazowych (`0x25` left, `0x26` up, `0x27` right, `0x28` down, `0x0D` ok, `0x1B` i `0xA6` back, `0x24` i `0xAC` home, `0x71` keyboard) i czystą funkcję mapy skutecznej -- jedno źródło klawiszy.
+- [x] `src/MediaStation.Core/Input/InputPolicy.cs` -- weź mapę klawiszy z tej funkcji: najpierw urządzenia z configu, potem mapa bazowa -- E01-REQ-15.
+- [x] `src/MediaStation.Core/Config/BuiltInConfig.cs` -- dodaj rekordy wbudowane `Apps`, `Input`, `Settings` i config ekranu błędu (Design Notes) -- E01-REQ-05.
+- [x] `src/MediaStation.Core/Config/ConfigValidation.cs` -- dodaj tryb, który za stan `Missing` bierze rekord wbudowany i sprawdza go tymi samymi regułami. Dodaj do `ConfigResult` listę `Defaulted`, pełną także przy błędzie innego pliku -- jedna walidacja.
+- [x] `src/MediaStation.Core/Config/Settings.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` -- popraw komentarze o brakującym pliku.
+- [x] `src/MediaStation.Core/Cli/ConfigCheck.cs`, `src/MediaStation.App/Config/CheckConfigMode.cs` -- brak pliku daje linię `warning:` i kod 0; podany folder, którego nie ma, daje kod 6.
+- [x] `src/MediaStation.App/Config/ConfigLoader.cs` -- start i `--smoke` biorą wartości wbudowane i piszą `info configFileDefaulted {file}`. Zamień parametr `readPreferences` na `calibration`: bez `preferences.json` i ze ścisłą walidacją.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Startup.cs` -- przyjmij listę `ConfigError`. Gdy nie jest pusta, każdy snapshot ma ekran `configError`, te błędy i puste `apps`, a start daje tylko routing `shell` i snapshot.
+- [x] `src/MediaStation.App/Hosts/HostSelection.cs` -- przekaż listę błędów do Orchestratora.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- usuń `return` przy błędzie configu i idź dalej z configiem ekranu błędu. Nie wołaj wtedy `UpdaterSetup.Resolve` i nie startuj `ApplyVersionRequestWatcher`. Kalibracja woła `LoadConfig(log, calibration: true)`.
+- [x] `tests/MediaStation.Core.Tests/` -- pokryj każdy wiersz macierzy: `BuiltInConfigTests` (rekordy zapisane do JSON przechodzą walidację plików), `EffectiveInputMapTests`, `ConfigLoaderDefaultsTests` (L1 na folderze tymczasowym), `OrchestratorConfigErrorTests`. Popraw testy wymienione w Code Map.
+- [x] `tests/MediaStation.Core.Tests/ConfigErrorStartTests.cs` -- przepuść snapshoty Orchestratora z błędem przez prawdziwy `ShellBridge`, `ReadinessGate` i `PreferencesStore`: gotowość nie powstaje, `onConfigBlocked` idzie raz, `config\` jest bajt w bajt taki sam.
+- [x] `web/shell/src/ConfigErrorScreen.test.tsx` -- dodaj test całego `App`: ekran błędu po każdej Action zostaje i nie wysyła Intent.
+- [x] `docs/release.md` -- popraw tabelę kodów i opis `--check-config` (po angielsku).
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` obok niego -- oznacz zbudowane punkty i popraw stare AD (lista w Design Notes).
 
 **Acceptance Criteria:**
 - E01-REQ-05: WHEN MediaStation startuje z pustym `config\`, the system shall pokazać w pierwszym snapshocie Orchestratora ekran główny z dokładnie dwoma kafelkami: Netflix i Moonlight.
@@ -149,8 +149,8 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
 - Brak podanego folderu w `--check-config` sprawdza App (`CheckConfigMode`), bo Core nie robi I/O; linię daje `ConfigCheck.FolderMissing`.
 - `InputPolicy` bierze mapę klawiszy z `BaseInputMap.Effective`; parser `0xNN` przeszedł tam z `InputPolicy`.
 - Test `InputPolicyTests.Unknown_vk_is_not_swallowed_and_gives_no_action` brał F2 jako klawisz bez funkcji. F2 jest w mapie bazowej, więc test bierze F1.
-- Test całego `App` w `ConfigErrorScreen.test.tsx` potrzebuje DOM (`jsdom` tylko w tym pliku). AD-13 mówi, że testy Shella sprawdzają czystą logikę bez DOM; plan każe sprawdzić cały `App`.
-- `dotnet build` daje 2 ostrzeżenia `NU1903` (`YamlDotNet` 18.1.0). Nie pochodzą z tego biletu, a plan oczekiwał zera.
+- Zadanie planu mówiło o teście całego `App`. Wymagał DOM, a AD-13 i `web/vitest.config.ts` mówią, że Shell nie ma DOM. Po przeglądzie (BH-11) test działa bez DOM na `applySnapshot` i `applyAction`.
+- Pełne `dotnet build` daje 11 ostrzeżeń (`NU1903` `YamlDotNet` 18.1.0, `CA1416`, `xUnit1031`, `xUnit1051`, `xUnit2031`). Żadne nie jest w pliku tego biletu, a plan oczekiwał zera.
 - `master` poszedł dalej po bazie (decyzje AD-24 i AD-27 w architekturze). Gałąź ich nie ma; scala Lead.
 
 ## Plan Change Log
@@ -230,9 +230,49 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `810a240c5897318dd
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: plan, bieg bez człowieka, `Halt after planning`. Maszyna: ALDER.
-- Kod i testy: bez zmian. Etap planu nie uruchamiał budowania ani testów, więc nie ma logu testów ani czerwonych testów.
-- Decyzje `(auto)` są w Design Notes.
-- Otwarte dla Ticket Leada: usunięcie zepsutego pliku technicznego nie czyści listy odrzuconych wersji (ryzyko przyjęte w Design Notes).
+Etap: dev, bieg bez człowieka. Maszyna: ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
+
+**Zmiana.** Brak `apps.json`, `input.json` albo `settings.json` nie jest błędem: start i `--smoke` biorą wartość wbudowaną i piszą `configFileDefaulted`. Mapa bazowa leży pod `input.json`. Na ekranie błędu configu Orchestrator i wejście działają na wartościach wbudowanych, bez żadnej aplikacji. `--check-config` daje przy brakującym pliku linię `warning:` i kod 0, a przy brakującym podanym folderze kod 6. `--calibrate-input` działa jak przedtem.
+
+**Pliki.**
+- `src/MediaStation.Core/Input/BaseInputMap.cs` (nowy) — dziesięć klawiszy bazowych i mapa skuteczna.
+- `src/MediaStation.Core/Config/BuiltInConfig.cs` (nowy) — rekordy wbudowane i config ekranu błędu.
+- `src/MediaStation.Core/Config/ConfigValidation.cs` — wartość wbudowana za brakujący plik, lista `Defaulted`.
+- `src/MediaStation.Core/Config/Settings.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` — komentarze.
+- `src/MediaStation.Core/Input/InputPolicy.cs` — mapa klawiszy z `BaseInputMap.Effective`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Startup.cs` — ekran błędu w snapshotach, start bez sond.
+- `src/MediaStation.Core/Cli/ConfigCheck.cs`, `src/MediaStation.App/Config/CheckConfigMode.cs` — `warning:` i brak folderu.
+- `src/MediaStation.App/Config/ConfigLoader.cs` — parametr `calibration`, wpis `configFileDefaulted`.
+- `src/MediaStation.App/CompositionRoot.cs`, `src/MediaStation.App/Hosts/HostSelection.cs` — przy błędzie configu bieg idzie dalej, bez aktualizacji.
+- `tests/MediaStation.Core.Tests/` — nowe `BuiltInConfigTests`, `ConfigLoaderDefaultsTests`, `EffectiveInputMapTests`, `OrchestratorConfigErrorTests`, `ConfigErrorStartTests`; poprawione testy starej reguły; `tests/fixtures/input-before-1.4/effective-map.json`.
+- `web/shell/src/ConfigErrorScreen.test.tsx` — żadna Action nie daje Intent.
+- `docs/release.md` — kody i opis `--check-config`, zdanie w regule P7.
+- `architecture-mediastation.md`, `.memlog.md` — znaczniki zbudowanych punktów AD-8, AD-11, AD-24, AD-28.
+
+**Commity.** `77b045cb` (zapis mapy sprzed zmiany), `baf00dad` (zmiana), `49bc25a4` (test), `64f715df` (triage), `f5104cc3` (poprawki), `04f45b04` (log poprawek).
+
+**Przegląd** (`thorough`, cztery soczewki, 22 uwagi: medium 4, low 18).
+- Poprawki (wpisy): medium 1, low 3. Słaby test okablowania ekranu błędu (medium); zdanie o liniach `warning:` w `--check-config`, zdanie w regule P7, test Shella bez DOM (low).
+- Odroczone: 1 — lista odrzuconych wersji po usunięciu pliku (`DW-NEW-1.4-1`, medium).
+- Odrzucone: BH-4 („Eliza” przy ręcznym pliku: wiersz tabeli startu AD-24); BH-5, IA-4 (klawisza bazowego nie da się wyłączyć: E01-REQ-15); BH-6, IA-3 (klawiatura ekranowa na ekranie błędu: AD-8, zamyka ją Wstecz); BH-7, IA-1, IA-2 (bez sygnatury pilota i HID: AD-24, nauczone przyciski poza biletem); BH-8 (kalibracja wymaga plików: intencja wyłącza zmianę); BH-10 (cofnięcie wersji: rollback wraca do wersji z tym samym configiem); BH-13 (`--smoke`: pokrywają testy loadera i trybu); IA-5 (kafelki bez ikon: wiersz macierzy).
+- Ponowny przegląd: nie (`followup_review_recommended: false`).
+
+**Weryfikacja** (logi w `%TEMP%\mediastation-briefs\`).
+
+| Komenda | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `f5104cc3` | 0 błędów, 11 ostrzeżeń spoza biletu |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 2 | `77b045cb` + zmiany | `1.4-dev-test-1.log`: czerwony `InputPolicyTests.Unknown_vk_is_not_swallowed_and_gives_no_action` (brał F2); poprawiony w `49bc25a4` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `baf00dad` + poprawka testu | `1.4-dev-test-2.log`: 6571/6571 |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `f5104cc3` | `1.4-dev-test-3.log`: 6571/6571 |
+| `npm ci` (w `web/`) | 0 | `49bc25a4` | lockfile bez zmian |
+| `npm run contracts`, `npm run typecheck`, `npm test`, `npm run build:shell`, `npm run test:edge` | 0 | `f5104cc3` | 2482/2482 i 135/135 |
+| `git diff --exit-code v0.3.0 -- tools/samples/config` | 0 | `04f45b04` | przykładowy config bez zmian |
+| `git log --format=%H -- tests/fixtures/input-before-1.4` | 0 | `04f45b04` | tylko `77b045cb`, przed pierwszym commitem `src` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.4` | 0 | `04f45b04` | `GATE PASS` (`1.4-dev-gate-1.log`), `CHECKS runs=14 failed=0`, `MAP gap=0` |
+
+**Żywe punkty.** Start z pustym `config\`, ekran błędu z klawiatury oraz fizyczny pilot i pad: `not-applicable`, powód `live checks off`. Pilot i pad: best-effort w akceptacji epiki na UM760.
+
+**Ryzyka.** `DW-NEW-1.4-1`. Zachowanie `CompositionRoot` przy błędzie configu pilnuje test tekstu źródła, nie bieg aplikacji. `master` ma nowsze decyzje AD-24 i AD-27, których gałąź nie ma; scala Lead.
