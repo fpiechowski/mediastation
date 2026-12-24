@@ -36,9 +36,9 @@ function useNow(): Date {
  * aktualizacji i zegar na gutterze.
  * The update button (ticket 11.14) is in the slot only when `update.available`. It is a `<span>`, not a `<button>`: the focus is a state
  * of the reducer (`focused` = the zone `update`), and the DOM focus never lands on it. The rest of the header is decoration with no focus.
- * `now` pozwala testom podać stały czas.
+ * `userName` comes from the snapshot (AD-24); empty means no name and no avatar. `now` pozwala testom podać stały czas.
  */
-export function Header({ now, update = NO_UPDATE, focused = false }: { now?: Date; update?: UpdateSnapshot; focused?: boolean }) {
+export function Header({ userName, now, update = NO_UPDATE, focused = false }: { userName: string; now?: Date; update?: UpdateSnapshot; focused?: boolean }) {
   const live = useNow();
   const time = now ?? live;
   const view = updateButtonView(update);
@@ -47,10 +47,12 @@ export function Header({ now, update = NO_UPDATE, focused = false }: { now?: Dat
       <Brand />
       <span className="header__separator" aria-hidden="true" />
       <div className="header__welcome">
-        <span className="avatar" aria-hidden="true">
-          {initial()}
-        </span>
-        <span className="greeting">{greeting(time)}</span>
+        {userName !== '' && (
+          <span className="avatar" aria-hidden="true">
+            {initial(userName)}
+          </span>
+        )}
+        <span className="greeting">{greeting(time, userName)}</span>
       </div>
       <div className="header__right">
         <span className="header__update-slot">

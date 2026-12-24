@@ -42,7 +42,7 @@ export function App() {
 
   switch (snapshot.screen) {
     case 'placeholder':
-      return <Placeholder apps={snapshot.apps} focus={focus} shellOsk={snapshot.shellOsk} update={snapshot.update} />;
+      return <Placeholder userName={snapshot.userName} apps={snapshot.apps} focus={focus} shellOsk={snapshot.shellOsk} update={snapshot.update} />;
     case 'configError':
       return <ConfigErrorScreen errors={snapshot.configErrors} />;
     default: {

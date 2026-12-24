@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using MediaStation.Core.Config;
 
 namespace MediaStation.App.Config;
@@ -19,14 +20,20 @@ public static class ConfigFileReader
         return result;
     }
 
-    public static ConfigFileState Read(string path)
+    public static ConfigFileState Read(string path) => Read(path, out _);
+
+    /// <summary>As <see cref="Read(string)"/>, and gives the bytes of a file that was read.</summary>
+    public static ConfigFileState Read(string path, out byte[]? bytes)
     {
         try
         {
-            return new ConfigFileState.Present(File.ReadAllText(path));
+            bytes = File.ReadAllBytes(path);
+            using var text = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return new ConfigFileState.Present(text.ReadToEnd());
         }
         catch (Exception ex) when (ConfigFileState.FromReadError(ex) is { } state)
         {
+            bytes = null;
             return state;
         }
     }

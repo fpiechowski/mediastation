@@ -20,15 +20,41 @@ public partial class BrowserHostTests
     private sealed class TimerRecordingTime(DateTimeOffset start) : FakeTimeProvider(start)
     {
         private readonly ConcurrentDictionary<DateTimeOffset, byte> _due = new();
+        private readonly ConcurrentDictionary<RecordedTimer, DateTimeOffset> _active = new();
 
         public bool HasTimerDueAt(DateTimeOffset at) => _due.ContainsKey(at);
+
+        /// <summary>
+        /// A timer that was created with this due time is not disposed. A later <c>Change</c> is not tracked, and a timer that fired stays here until
+        /// its disposal. The host waits create one timer for each deadline and dispose it when the wait ends (DW-583).
+        /// </summary>
+        public bool HasActiveTimerDueAt(DateTimeOffset at) => _active.Any(timer => timer.Value == at);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             var due = GetUtcNow() + dueTime;
-            var timer = base.CreateTimer(callback, state, dueTime, period);
+            var timer = new RecordedTimer(this, base.CreateTimer(callback, state, dueTime, period));
+            _active[timer] = due;
             _due[due] = 0;
             return timer;
+        }
+
+        /// <summary>The timer of the fake clock; its disposal ends its entry in <see cref="HasActiveTimerDueAt"/>.</summary>
+        private sealed class RecordedTimer(TimerRecordingTime time, ITimer inner) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                time._active.TryRemove(this, out _);
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                await inner.DisposeAsync();
+                time._active.TryRemove(this, out _);
+            }
         }
     }
 

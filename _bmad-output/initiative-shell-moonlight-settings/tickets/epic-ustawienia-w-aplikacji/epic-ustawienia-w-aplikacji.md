@@ -110,3 +110,5 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Decision (2026-12-24 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.
 - Decision (2026-12-24 (auto), Sofia): po UX-23 i H-2 (merge 55e99239) żadna zmiana ustawienia w tej epice nie restartuje ekranu, choć INV-1 to dopuszcza (AD-25).
 - Bramka bazowa przed pierwszym merge (2026-12-24, ALDER): `master` `ae7ce439`, GATE PASS, suma kroków 1496.3 s (selftests 1114.6 s, dotnet-test 216.4 s), 6441/0/0, DOTNET-SDK 10.0.402, `__COMPAT_LAYER` pusty.
+- Decision (2026-12-24 (auto), Epic lead): nie wydawać 1.1 bez 1.4 (nowy dom z plikami technicznymi dostałby na stałe „Eliza”, `pl`, `done`); Initiative Lead się zgadza.
+- Decision (2026-12-24 (auto), Epic lead): 1.5 czeka na decyzje Winstona w AD-24 (blokada zapisu po nieudanym sygnale gotowości; DW-591), które prowadzi Initiative Lead.

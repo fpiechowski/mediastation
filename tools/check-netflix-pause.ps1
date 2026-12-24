@@ -1858,7 +1858,8 @@ function Stop-NotApplicable {
     throw "not applicable: $Reason"
 }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+# The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+function Problem { param([string]$Message) $problems.Add($Message); try { Note "  PROBLEM: $Message" } catch { Write-Host "  PROBLEM: $Message" } }
 
 function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if (-not [string]::IsNullOrEmpty($item)) { Problem $item } } }
 
@@ -3336,19 +3337,19 @@ finally {
                 try {
                     if ($null -ne $app -and -not $app.HasExited) {
                         [void]$app.CloseMainWindow()
-                        if (-not $app.WaitForExit(8000)) { $problems.Add('the app did not close within 8 s'); Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
-                        elseif ($app.ExitCode -ne 0) { $problems.Add("the app exited with code $($app.ExitCode)") }
+                        if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Problem 'the app did not close within 8 s' }
+                        elseif ($app.ExitCode -ne 0) { Problem "the app exited with code $($app.ExitCode)" }
                         else { Note 'the app exited with code 0' }
                     }
                 }
-                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                catch { Problem ('cleanup: ' + $_.Exception.Message) }
                 foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
                     $path = try { $process.Path } catch { $null }
                     if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
                 }
                 Remove-TestProfile
             }
-            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+            catch { Problem ('cleanup: ' + $_.Exception.Message) }
         },
         {
             if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }

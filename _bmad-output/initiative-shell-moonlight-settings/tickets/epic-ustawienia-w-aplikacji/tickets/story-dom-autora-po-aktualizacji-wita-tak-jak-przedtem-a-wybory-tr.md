@@ -15,7 +15,7 @@ hitl: false
 risk: high
 tracker_id: "MED-187"
 remote: "nimbalyst://MED-187"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Dom autora po aktualizacji wita tak jak przedtem, a wybory trafiają do preferences.json

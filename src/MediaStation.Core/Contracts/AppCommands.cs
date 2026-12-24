@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json.Serialization;
+using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Contracts;
 
@@ -185,3 +186,6 @@ public sealed record CheckForUpdate(long CmdId) : UpdateCommand(CmdId);
 /// or <see cref="ErrorCode.UpdateChecksumMismatch"/>. A wrong sum leaves no version folder.
 /// </summary>
 public sealed record DownloadUpdate(long CmdId, string Version) : UpdateCommand(CmdId);
+
+/// <summary><c>PreferencesStore</c> writes one change to <c>config\preferences.json</c> (AD-24). It answers <see cref="PreferencesChanged"/> or <see cref="CommandFailed"/> with <see cref="ErrorCode.PreferencesWriteFailed"/>.</summary>
+public sealed record ApplyPreferenceChange(long CmdId, PreferenceChange Change) : Command(CmdId);

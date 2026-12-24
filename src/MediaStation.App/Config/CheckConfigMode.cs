@@ -6,7 +6,7 @@ using MediaStation.Core.Install;
 namespace MediaStation.App.Config;
 
 /// <summary>
-/// <c>--check-config [&lt;folder&gt;]</c> (backlog-34, rule P7 of the release strategy): the I/O of the mode. It reads the three config files
+/// <c>--check-config [&lt;folder&gt;]</c> (backlog-34, rule P7 of the release strategy): the I/O of the mode. It reads the three config files and <c>preferences.json</c>
 /// with <see cref="ConfigFileReader"/>, lets <see cref="ConfigCheck"/> decide, and writes the lines to <paramref name="output"/>. It only reads:
 /// it holds no instance mutex, writes no log entry, writes nothing in the folder and opens no window, so it also runs while MediaStation runs.
 /// </summary>
@@ -47,6 +47,8 @@ internal static class CheckConfigMode
         return report.Code;
     }
 
+    private static readonly string[] FileNames = [.. ConfigPreflight.RequiredFiles, Preferences.FileName];
+
     private static ConfigCheckReport Check(string directory)
     {
         string full;
@@ -55,7 +57,7 @@ internal static class CheckConfigMode
         {
             // A relative folder is read from the current folder of the process; the confirmation line names the full path.
             full = Path.GetFullPath(directory);
-            files = ConfigFileReader.ReadAll(full, ConfigPreflight.RequiredFiles);
+            files = ConfigFileReader.ReadAll(full, FileNames);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

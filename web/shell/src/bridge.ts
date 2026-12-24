@@ -87,6 +87,7 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     s.apps.every(isAppSnapshot) &&
     (s.focusRequest === null || isFocusRequest(s.focusRequest)) &&
     typeof s.shellOsk === 'boolean' &&
+    typeof s.userName === 'string' &&
     isUpdateSnapshot(s.update)
   );
 }

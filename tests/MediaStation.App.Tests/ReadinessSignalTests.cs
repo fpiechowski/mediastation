@@ -19,10 +19,10 @@ public class ReadinessSignalTests
         var signal = new ReadinessSignal(pid, ReadinessSignal.OpenNamedEvent, log);
 
         Assert.False(supervisorEvent.WaitOne(0));
-        signal.Signal();
+        Assert.True(signal.Signal());
         Assert.True(supervisorEvent.WaitOne(0));
         supervisorEvent.Reset();
-        signal.Signal();
+        Assert.True(signal.Signal());
 
         Assert.False(supervisorEvent.WaitOne(0), "a second signal must do nothing");
         var entry = Assert.Single(log.Entries);
@@ -135,7 +135,7 @@ public class ReadinessSignalTests
             return null;
         }, log);
 
-        signal.Signal();
+        Assert.True(signal.Signal());
 
         Assert.Equal(0, opened);
         Assert.Empty(log.Entries);
@@ -154,8 +154,9 @@ public class ReadinessSignalTests
             return null;
         }, log);
 
-        signal.Signal();
-        signal.Signal();
+        // AD-24: the writes in config\\ stay closed without the signal, also on a later call.
+        Assert.False(signal.Signal());
+        Assert.False(signal.Signal());
 
         Assert.Equal(1, opened);
         var entry = Assert.Single(log.Entries);
@@ -171,7 +172,7 @@ public class ReadinessSignalTests
         var log = new RecordingLog();
         var signal = new ReadinessSignal(5, _ => throw new UnauthorizedAccessException("denied"), log);
 
-        signal.Signal();
+        Assert.False(signal.Signal());
 
         var entry = Assert.Single(log.Entries);
         Assert.Equal("readySignalFailed", entry.Msg);

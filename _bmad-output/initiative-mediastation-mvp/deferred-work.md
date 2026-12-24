@@ -5246,8 +5246,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic
 severity: low
 reason: Dokumentacja pomocnika mówi, że szybkość maszyny nie może dać czerwieni, a pomocnik przesuwa zegar o `FakeStep` (100 ms) co 2-5 ms także gdy host nie zarejestrował następnego terminu (bariera `HasTimerDueAt` jest tylko w `BrowserHostTests.Cdp.cs` i `.Restart.cs`). `HasTimerDueAt` nie zapomina starych terminów. `TestWaitTests` ma granice `watch.Elapsed < 2 s` i nie sprawdza, że strażnik czeka pełne `HangGuard`. Czekanie ujemne (100 ms, 150 ms, 5 s) w 5.1, 5.3 i 5.6 nie ma bariery dodatniej.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Czekania ujemne bez bariery dodatniej są teraz w DW-572. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Granice `watch.Elapsed < 2 s` są usunięte (testy liczą sprawdzenia warunku), nowe testy sprawdzają, że `Until` i `UntilAsync` czekają pełne `HangGuard` (stara logika z `HangGuard / 2`: 2 testy czerwone), a `TestWait` i ADR nazywają dokładną granicę `AdvanceUntil` i `AdvanceUntilAsync`. `HasTimerDueAt` zostaje bez zmian: każde wywołanie pyta o chwilę, której zegar jeszcze nie minął, i żaden znany czerwony bieg nie ma tej przyczyny. Czekania ujemne bez bariery dodatniej są w DW-572. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-486: Lint 5.7 w `check-checks-module.ps1` ma krawędzie bez pokrycia.
 origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), D6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5286,6 +5287,7 @@ reason: Bramka 2 miała te dwa czerwone testy, niezwiązane ze zmianą (5.10 zmi
 owner: backlog
 status: open
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` bierze backlog-60. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` jest wykonana w backlog-60 (commit `b2ae435d`): test nie ma już granicy 2 s zegara ściany. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
 
 ### DW-490: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
 origin: cięcie epic-nocna-sonda-dryfu, 2026-12-12 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5303,8 +5305,9 @@ source_spec: `_bmad-output/backlog/bug-testy-l3-edge-login-html-sa-czerwone-na-r
 severity: medium
 reason: W próbie 2 biegu CI 48968758560 (commit `b6d169c7`, Edge 158.0.4370.61) padł `page/edge/netflix-watch.edge.test.ts > L3 watch: watch-skip-intro.html > puts the ring on the prompt with no key, says none on up and clicks the prompt once on OK` z `Error: cdp timeout: Page.navigate` (`tools/cdp.mjs:302:45`). Edge nowego procesu nie odpowiedział na pierwsze `Page.navigate` w 15 000 ms zegara ściany; na ALDER cały `openFixture` trwa 46–81 ms. To 1 z ok. 222 nawigacji w dwóch próbach i nie powtórzyło się w próbie 1. Log bramki ma tylko podsumowanie, a CI nie zapisuje logu vitest-edge jako artefaktu (`gh api .../runs/48968758560/artifacts`: pusto), więc nie widać etapu (brak `Fetch.requestPaused` dokumentu, późny `Fetch.fulfillRequest`, późny commit nawigacji). Na ALDER nie da się go odtworzyć, więc ticket 36 go nie naprawia: dłuższy limit byłby dłuższym czekaniem bez przyczyny, a ponawianie jest zabronione. Naprawa: log vitest-edge jako artefakt CI (`.github/workflows/ci.yml`, `release.yml`) i komunikat limitu `Page.navigate`, który nazywa etap. Dopiero po tym da się wybrać poprawkę (limit, rozgrzanie Edge, osobna przyczyna).
 owner: backlog-57 (`_bmad-output/backlog/story-czerwony-test-l3-nazywa-etap-nawigacji-i-przyczyne-zamknieci.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Część z artefaktem jest zrobiona: `ci.yml` i `release.yml` zapisują logi bramki (`gate-logs-...`, backlog-37). Zostaje nazwa etapu w błędzie. Nowy właściciel: ticket backlog-57, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Diagnoza z backlog-57 (`_bmad-output/backlog/story-czerwony-test-l3-nazywa-etap-nawigacji-i-przyczyne-zamknieci.md`), commity `22193bf2` i `988e03d4`, testy w `web/page/edge/harness.edge.test.ts` („L3 harness: the diagnosis of a red test (backlog-57)”). Błąd limitu `Page.navigate` nazywa teraz etap nawigacji, czas od jej startu, pid, wersję i stan procesu Edge: testy „names the stage of a Page.navigate of openFixture that stops %s” (5 etapów) i „names the stage of a Page.navigate of openShell”, czerwone na starym harnessie. Ticket nie naprawia przyczyny. Nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
 
 ### DW-491: Samotest bramki `step-timeout` czyta plik wyjścia, który trzyma jeszcze proces kroku (`RunGatesSelfTestPart3Tests`).
 origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5342,9 +5345,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 reason: Spis AST 6.22 i reguła `stop-reason-copies` (po przeglądzie także dla COULD-NOT-RUN) łapią tylko stałe wyniki. Gdy wynik pochodzi ze słownika, a słownik powodów nie ma klucza, tryb ścisły rzuca wyjątek pod koniec biegu: linie STEP urwane, brak VERDICT, exit 1. Opis w module mówi „pisze FAIL”. Tylko `check-supervise.ps1` zamienia taki wynik na FAIL ręcznie. Naprawa: jedna funkcja modułu, która zamienia NA/CNR bez powodu na FAIL przed `Write-StepResult`, używana we wszystkich `Write-RunSteps`, albo `try/catch` z linią FAIL i komunikatem.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje otwarte. Para (powód → wynik) dodaje drugą ścieżkę wyjątku: dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN z powodem o innym wyniku też rzuca w trybie ścisłym. Spis AST (`NO-REASON`, `BAD-PAIR`) łapie tylko stałe wyniki; wyniki ze słowników łapią tylko self-testy checków (pause, supervise, home-s10 i inne zamieniają taki wynik na `FAIL` albo biorą go z `Get-StepReasonResult`).
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). `Write-StepResult` przy złym albo brakującym powodzie pisze `STEP <id> FAIL`, dopisuje problem do listy zapisu kroków i pisze linię `PROBLEM:` z krokiem, dawnym wynikiem i przyczyną; żaden `Write-RunSteps` się nie zmienił. Dowód: nowy przypadek `write-step-result-reason-fail` i zmienione `write-step-result-forms`, `-bad-reason`, `-reason-default-on`, `-require-reason`, `-require-reason-setting`, `-bad-reason-required`, `-not-selected` i `step-reason-pairs` w `tools/check-checks-module.ps1`: czerwone na starym module, zielone po zmianie, w PowerShell 7 i 5.1.
 
 ### DW-498: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5438,9 +5442,12 @@ severity: medium
 evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946`; 6438 z 6439 testów zielonych. Zmiana ticketu backlog-37 nie dotyka `TestWait*`. Test przechodzi w szybkiej pętli (168 testów, 0 czerwonych) i w drugim biegu bramki na tym samym kodzie (zob. status poniżej).
 reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-22 (auto), Review 7.3 (independent review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` bramki `-Ref 7.3-review-2` (log `%TEMP%\mediastation-briefs\7.3-review-gate.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.4961743`, `DOTNET passed=6440 failed=1 skipped=0`. Przyczyna: obciążenie ALDER, w tym samym czasie biegły bramki `backlog-39` i `backlog-40`; gałąź 7.3 nie zmienia kodu C# (`git diff --stat afd32233 -- src tests` puste). Bramka biegnie jeszcze raz na tym samym kodzie.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Asercje `watch.Elapsed < 2 s` są usunięte; `TestWaitTests` liczy sprawdzenia warunku i nie mierzy zegara ściany. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
+Update 2026-12-24 (auto), Dev 1.1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` pierwszego biegu bramki `-Ref 1.1` (log `%TEMP%\mediastation-briefs\1.1-dev-gate-1.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.6823876`, `DOTNET passed=6509 failed=1 skipped=0`. Ticket 1.1 nie zmienia `TestWait*`. Pozostałe kroki bramki były zielone.
+Update 2026-12-24 (auto), Dev 1.1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w biegu 3 bramki `-Ref 1.1` na kodzie po merge `master` (`59581cac`, log `%TEMP%\mediastation-briefs\1.1-dev-gate-3.log`), `took 00:00:02.1096690`, `DOTNET passed=6518 failed=1`. Ta bramka nie biegła obok innej. Pozostałe kroki były zielone.
 
 ### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5687,8 +5694,9 @@ severity: low
 evidence: bramka `tools/run-gates.ps1 -Ref 7.1`, krok `dotnet-test` (log `%TEMP%\mediastation-briefs\7.1-dev-gate.log`): `FAIL dotnet-test`, jedyny czerwony test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, asercja `Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")` z komunikatem `took 00:00:03.1282565`. Reszta: `DOTNET passed=6440 failed=1`. Gałąź 7.1 zmienia tylko `tools/drift-probe-assess.*` i pliki planu, więc kod .NET jest nietknięty. Test bramki czekał 30 min na mutex `Local\MediaStation.Gate` i biegł przy obciążonej maszynie (inne sesje, 14 procesów `pwsh`); krok `dotnet-test` trwał 145 s.
 reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny zegar nie czeka naprawdę; pod obciążeniem CPU 2 s to za mało, więc pada bez błędu w kodzie. Powiązany z DW-485 (bariera terminu hosta w `TestWait`). Naprawa: limit liczony z bazy zmierzonej w tym samym biegu albo zmierzenie liczby wywołań `Task.Delay` zamiast czasu.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Asercje `watch.Elapsed < 2 s` są usunięte; zamiast czasu test liczy sprawdzenia warunku (11 przy limicie 1 s czasu sztucznego). Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-532: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5730,12 +5738,13 @@ severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
 owner: backlog-61 (`_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon.md`)
-status: open
+status: done 2026-12-24
 
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open` (stan z Update Sofii 2026-12-22 bez zmiany). Właściciel: `backlog`.
 Update 2026-12-23 (auto), Backlog Lead (bieg 2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zapas się skończył. Bramka bazowa na `master` `a62edf04` (`-Ref backlog-run2-base2`, 22:19-23:04, log `%TEMP%\mediastation-briefs\backlog-run2-base2-gate.log`) jest czerwona tylko w kroku `selftests`: `timed out after 25 min`. 27 checków w obu edycjach dało `PASS` i zajęło ok. 1257 s, więc `node --test` dostał ok. 243 s, a w przerwanym biegu z 15:24 na `6437203c` potrzebował 265,6 s (`selftests` 1228,2 s). Inne kroki też były wolniejsze: `check-checks-module` 220,3 s i 162,6 s wobec ok. 124 s i 99 s w bramce backlog-47. Podejrzenie (unverified): obciążenie maszyny przez cztery równoległe budowy; nie zmierzono, który proces je dał.
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet wysoki (P1), zgoda Program Leada 2026-12-23 23:32 (auto). Ticket backlog-61 (MED-176) zamyka wpis: `LimitMinutes` kroku `selftests` do 30 min i krótszy `tools/drift-probe-assess.test.mjs`.
+Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-61 (`_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`), commit `fecb0458`. `LimitMinutes` kroku `selftests` to 30 min. `node --test tools/drift-probe-assess.test.mjs` na maszynie bez innego biegu testów, z mutexem bramki: przed zmianą 222,8 s, po zmianie 146,7 s, 48 z 48 testów zielonych w obu biegach (cel 180 s).
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
 origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5748,6 +5757,7 @@ owner: backlog
 status: open
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket backlog-61 (MED-176, DW-535) podnosi limit kroku `selftests` do 30 min. Wpis zostaje otwarty, bo jego dowód to czas kroku w biegu `ci.yml` po pushu `master`.
+Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `fecb0458` ustawia `LimitMinutes = 30` w kroku `selftests` (`tools/run-gates.ps1`). Jeden zawieszony krok kończy teraz bramkę na runnerze po ok. 56 min, dwa po ok. 67 min. Wpis zostaje otwarty.
 
 ### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
 origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5893,8 +5903,9 @@ severity: medium
 evidence: `ReconnectAndReload` czeka tylko na `Page.reload` w `Methods()` (wysłanie), a test od razu przesuwa sztuczny zegar do terminu 30 s. Gdy pętla odbioru hosta nie obsłużyła jeszcze odpowiedzi na `Page.reload`, termin anuluje wysyłkę i host daje `reloadFailed`, nie `helloTimeout` (ten sam wyścig co DW-520 dla `Page.navigate`). Test z `:870` sprawdza powód `cdpLost` (`helloTimeout`, `:889`), więc może paść w pełnej bramce; trzy pozostałe sprawdzają tylko fakt `CdpLost` (`:828` i `:924` także stan `Failed`; `:962` nie), więc przechodzą w obu wynikach.
 reason: backlog-44 zmienia tylko `BrowserHostTests.ForeignDocument.cs` i `BrowserHostTests.Support.cs` (brief Ticket Leada). Poprawka: `await h.WaitLog("pageReloaded")` (albo licznik wpisów `pageReloaded`) przed przesunięciem zegara, a test z `:870` dostaje opóźnienie odpowiedzi `Page.reload` przez `FakeTransport.DelayMethod` (dodane w backlog-44), jak ForeignDocument.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `ReconnectAndReload` czeka na `pageReloaded` albo `pageReloadFailed`, a cztery testy opóźniają odpowiedź `Page.reload` (`DelayMethod`) i sprawdzają powód `helloTimeout`. Bez czekania cztery testy (5 przypadków) są czerwone z `Actual: reloadFailed`. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-542: brak testu planu biegu na prawdziwej mapie (`tools/live-run.ps1 -ShowPlan`) w bramce
 origin: Dev backlog-41 (review pass, lens verification-gap), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5963,8 +5974,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 reason: Bez `-OnProblem` rama dodaje `cleanup: ...` wprost do listy zapisu, więc w logu dowodów nie ma linii `PROBLEM:`, którą daje funkcja `Problem` checku (problem jest w liczbie i w liście przy `VERDICT`). Gdy handler dpad rzuci, zapas wpisuje zwykły tekst do listy rekordów `{step, message, abort}`, a `Get-DpadVerdict` czyta z niej `.step` i `.message`. Obie ścieżki są ścieżkami błędu, których nie biegnie żaden self-test. Poprawka: `-OnProblem { param($Message) Problem $Message }` w tych checkach albo zapas przez `-OnProblem` z `Set-CheckContext`; w dpad zapas w kształcie rekordu.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). Bez `-OnProblem` rama sama pisze linię `PROBLEM:`, a do `List[object]` dopisuje rekord `{ step = 'cleanup'; message; abort }`; akcje pause, playback, screens i dpad, które łapią wyjątek same, wołają `Problem`; od `8d709628` (poprawka po przeglądzie) `Problem` nie rzuca, gdy logu nie można zapisać. `tools/check-browserhost-cdp-reset.ps1` nie ma ramy (brak `Invoke-RunCleanup` i końcowego `finally`), więc ten wpis mylił się co do niego; plik bez zmian. Ramy checków spoza listy ticketu: DW-588. Dowód: przypadki `run-cleanup-problem-line`, `run-cleanup-handler-added`, `run-cleanup-record-shape`, `cleanup-problem-wiring` i `cleanup-problem-wiring-rule`, czerwone na starym kodzie i zielone po zmianie, w PowerShell 7 i 5.1.
 
 ### DW-565: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5973,8 +5985,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 reason: Stare kopie się różniły: supervise i audio pisały powód przy każdym zapisie (także pusty), pause i screens nie ruszały powodu przy `FAIL`. Moduł idzie za drugą: przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary powód, a AD-22 chce, by powód należał do swojego wyniku. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami (porównanie REQ-05 równe). Poprawka: usunąć `Reasons[Id]` przy każdym zapisie, który nie podaje powodu, po sprawdzeniu, że `Write-RunSteps` każdego checku daje te same linie `STEP`.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). `Save-StepResult` usuwa powód kroku na początku każdego zapisu. Dowód: przypadek `save-step-result-again`, czerwony na starym module i zielony po zmianie; porównanie linii `STEP` i `CASE` self-testów sprzed i po zmianie jest w planie ticketu.
 
 ### DW-553: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6115,8 +6128,9 @@ severity: low
 evidence: krok `npm-test-edge` bramki `-Ref backlog-47` (05:37-06:10, `%TEMP%\mediastation-briefs\gate47.log`, `backlog-47-gate\npm-test-edge.log`): 111 z 112 testów zielonych, jeden czerwony z `Error: cdp closed`; `coverage-map` padł na tym samym teście (`check-netflix-screens#7`). Gałąź zmienia tylko `tools/`, moduł checków, plan i `deferred-work.md` (nic w `src/`, `tests/`, `web/`). Ten sam test osobno: 9 z 9 biegów `npx vitest run --config vitest.edge.config.ts page/edge/netflix-errors.edge.test.ts` w worktree backlog-47, exit 0, 8 testów zielonych w każdym (Edge 159.0.4402.78). Bramka backlog-45 miała Edge 159.0.4402.72 i ten test zielony.
 reason: gniazdo CDP headless Edge zamknęło się w trakcie testu; przyczyna nie jest w kodzie ticketu (nie dotyka stron ani harnessu L3). Podejrzenia bez dowodu (unverified): ruszona w tle aktualizacja Edge (`.72` do `.78` między bramkami) albo inna sesja, która zakończyła procesy `msedge.exe` obok bramki. Naprawa, gdy wróci: log Edge i lista procesów w chwili czerwieni; harness L3 może ponowić test po `cdp closed` dokładnie raz albo `launchEdge` nazwać błąd z powodem zamknięcia. Verify: ten test zielony w 3 kolejnych bramkach.
 owner: backlog-57 (`_bmad-output/backlog/story-czerwony-test-l3-nazywa-etap-nawigacji-i-przyczyne-zamknieci.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-57, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Diagnoza z backlog-57 (`_bmad-output/backlog/story-czerwony-test-l3-nazywa-etap-nawigacji-i-przyczyne-zamknieci.md`), commity `22193bf2` i `988e03d4`, testy w `web/page/edge/harness.edge.test.ts` („L3 harness: the diagnosis of a red test (backlog-57)”). Błąd `cdp closed` podaje teraz kod zamknięcia gniazda, pid, wersję i stan procesu Edge: testy „names the close code and the exit code of a process that ends after the close of its socket”, „says alive for a socket that closes while the process lives, …”, „names the exit code of a real Edge that is killed with a call in flight” i „says alive for a real Edge whose socket the client closes with a call in flight”, czerwone na starym harnessie. Ponowienie testu odpada (decyzja ticketu); warunek „3 kolejne bramki” zastępuje ta diagnoza. Ticket nie naprawia przyczyny. Nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
 
 ### DW-568: `readMeasureConfig` nie zdejmuje BOM, a config z BOM zużywa jedyny pomiar
 origin: retro epic-nocna-sonda-dryfu (D3, A6), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6171,6 +6185,26 @@ reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie 
 owner: backlog
 status: open
 
+### DW-586: Komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+origin: dev backlog-61, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`
+source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
+severity: low
+evidence: po backlog-61 krok `selftests` ma limit 30 min, więc kroki mają limity od 5 do 30 min, a jeden zawieszony krok kończy bramkę na runnerze po ok. 56 min, dwa po ok. 67 min (`tools/run-gates.ps1`, komentarz nad `$stepTable`). Wymienione pliki podają dalej „5 to 25 min”, „25 min”, „about 51 minutes” i „about 62 minutes”.
+reason: To same komentarze i dokumentacja, żaden test ani skrypt ich nie czyta. Czytelnik dostaje jednak złą liczbę. Ticket backlog-61 nie zmienia tych plików (lista plików ticketu). Naprawa: podać 30 min, ok. 56 i 67 min. Ten sam tekst w AD-20 („Czas bramki”) należy do Winstona (`bmad-agent-architect`).
+owner: backlog
+status: open
+
+### DW-587: Dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki z limitem `selftests` 30 min
+origin: Review backlog-61 (dev), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `AGENTS.md` („Acceptance and verification”, czas `tools/run-gates.ps1`: „45 min is the least”), `_bmad/custom/bmad-build-auto.toml` („45 min or more”)
+source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
+severity: medium
+evidence: w obciążonej bramce `backlog-run2-base2` (log `%TEMP%\mediastation-briefs\backlog-run2-base2-gate.log`) kroki poza `selftests` trwały 1202,7 s. Z zielonym krokiem `selftests` blisko nowego limitu 1800 s ta bramka trwałaby ok. 3003 s (ok. 50 min), czyli dłużej niż 45 min.
+reason: Sesja, która da bramce 45 min, może przerwać zieloną bramkę na obciążonej maszynie. Przed backlog-61 to samo groziło przy ok. 47 min (inne kroki + 1500 s). `AGENTS.md` zaleca 60 min lub więcej. Naprawa: podnieść dolny limit do 60 min w obu miejscach i w briefach Leadów. To pliki warstwy agentów (Process Lead).
+owner: backlog
+status: open
+
 ### DW-573: Ekran błędu konfiguracji pokazuje stałą ścieżkę `%LOCALAPPDATA%\MediaStation\config`, także gdy data root jest inny.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-1); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
 location: web/shell/src/ConfigErrorScreen.tsx
@@ -6201,6 +6235,31 @@ location: src/MediaStation.App/Supervise/AtomicFile.cs
 severity: medium (unverified)
 reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień ustala wzorzec z `Flush(true)` (AD-24), więc ta sama epika poprawia `AtomicFile`.
 owner: epic-ustawienia-w-aplikacji
+status: done 2026-12-24
+resolution: ticket 1.1: `AtomicFile` zapisuje `.tmp` przez `FileStream` z `Flush(flushToDisk: true)` i dopiero potem go przenosi; test `The_atomic_write_flushes_to_disk_before_the_move`.
+
+### DW-590: Po nieudanym zapisie migracji późniejsza zmiana ustawienia gubi imię i język z migracji.
+origin: review ticketu 1.1 (blind-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
+severity: medium (unverified)
+reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się nie uda, zmiana z ticketu 1.5 albo późniejszego tworzy `preferences.json` bez „Eliza” i `pl`, a następny start czyta plik i pomija tabelę startu. Rozstrzygnie to test pierwszej zmiany po nieudanej migracji.
+owner: ticket 1.5
+status: open
+
+### DW-591: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+origin: niezależny przegląd ticketu 1.1 (adversarial, edge-case-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.App/Config/PreferencesStore.cs (`Replace`), src/MediaStation.Core/Config/StartupPreferences.cs (`Resolve`)
+severity: medium (unverified)
+reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany. Wyjątek w procesie obsługuje `Recover`, ale koniec procesu albo zasilania nie. Następny start widzi brak `preferences.json` i po gotowości zapisuje „Eliza”, `pl` i `done`, a wybory zostają tylko w `.bak`. Dziś plik ma tylko wartości migracji, więc strata zaczyna się od pierwszego wyboru użytkownika (ticket 1.5). Naprawa zmienia regułę zapisu albo tabelę startu w AD-24: kopia do `.bak` i potem podmiana jednym przeniesieniem, albo odczyt `.bak`, gdy brakuje pliku.
+owner: ticket 1.5
+status: open
+
+### DW-592: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Supervise/SupervisorRun.cs (`WaitForChildAsync`)
+severity: low
+reason: Wyścig istniał przed ticketem 1.1. Supervisor sprawdza `readiness.IsSet`, a potem zabija dziecko i liczy nieudany start, także gdy gotowość przyszła w tym krótkim oknie. Od ticketu 1.1 dziecko może wtedy zacząć kopię `last-good\` albo zapis `preferences.json`, więc rollback zastaje zmieniony `config\`. Starsza wersja nie czyta tych plików. Naprawa: ponowne sprawdzenie `IsSet` po `Kill()` i test z dzieckiem, które zgłasza gotowość w czasie `Kill()`; to zmienia regułę AD-17.
+owner: backlog
 status: open
 
 ### DW-577: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
@@ -6267,8 +6326,9 @@ source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-p
 severity: medium
 evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
 reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
-owner: backlog
-status: open
+owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
+status: done 2026-12-24 (backlog-60)
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Test czeka, aż host zwolni timer 2 s wstawienia (`HasActiveTimerDueAt`), a odpowiedź przychodzi po 200 ms czasu rzeczywistego. Z `Task.Delay(100)` zamiast bariery test jest czerwony z `textInsertDropped`. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-584: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
 origin: Dev backlog-58, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6287,5 +6347,23 @@ source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-a
 severity: medium (unverified)
 evidence: zgłoszenie https://github.com/microsoft/terminal/issues/12464 jest otwarte: gdy domyślnym terminalem jest Windows Terminal, okno `powershell -WindowStyle Hidden` zostaje widoczne (zgłoszenia do 2026-01). Na ALDER domyślnym terminalem jest Windows Terminal (`HKCU:\Console\%%Startup`, `DelegationTerminal={E12CFF52-A866-4C77-9A90-F570A7AA2C6B}`). Nikt tego nie sprawdził dla zadania Task Scheduler na obecnej wersji; ustawienie UM760 nie jest znane.
 reason: okno z DW-558 może zostać na pulpicie (na UM760 na ekranie TV) przez cały bieg. Rozstrzyga jedna obserwacja biegu zadania po `-Register` (krok człowieka). Gdy okno zostaje, potrzebna jest nowa decyzja: ticket backlog-58 odrzucił `conhost --headless`, bo zmienia program akcji.
+owner: backlog
+status: open
+
+### DW-588: ramy checków spoza backlog-50 dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:`
+origin: Dev backlog-50, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: akcje albo handler `Invoke-RunCleanup` w `tools/check-browserhost-action.ps1`, `tools/check-browserhost-adopt.ps1`, `tools/check-browserhost-e2e.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-restart.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-home-s10.ps1`, `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`
+source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
+severity: low
+reason: Te checki są poza listą ticketu backlog-50. Ich akcje albo handlery ram dopisują problem wprost do listy (`$problems.Add`, w e2e `$cleanupProblems.Add`, w funkcji hosta w home-s10 `$result.Problems +=`), więc problem jest na liście, ale log dowodów nie ma linii `PROBLEM:`. Wyjątek, który dojdzie do ramy bez handlera, ma już linię z modułu. Spis: przejście AST po wszystkich `tools/**/*.ps1` (argumenty `Invoke-RunCleanup`, które dopisują do listy problemów), 2026-12-24; ramy hotfix-driver, install, supervise, update i smoke dopisują do listy kroku, a `Complete-Step` i `Complete-SmokeStep` piszą z niej linie `PROBLEM:`, więc nie należą do wpisu. Naprawa: w tych ramach zamienić dopisanie na funkcję, która pisze też linię, i dodać te checki do reguły `cleanup-problem-wiring`.
+owner: backlog
+status: open
+
+### DW-589: czysty `VERDICT` albo kod wyjścia 0 przy linii `STEP <id> FAIL` ze złego powodu w checkach, które liczą werdykt przed drukiem kroków
+origin: Dev backlog-50, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-netflix-dpad.ps1` (`Get-DpadVerdict` przed `Write-DpadSteps`), `tools/check-browserhost-e2e.ps1` (`Get-Verdict` przed `Write-SuiteSteps`, brak zapisu kroków), `tools/check-netflix-preflight.ps1` (`Write-PreflightSteps`, brak zapisu kroków), `tools/check-home-s10.ps1:145` (zapis kroków ma osobną listę, której `VERDICT` nie czyta); rekord `summary` w `measurements.jsonl` pause, playback i screens powstaje przed drukiem kroków
+source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
+severity: medium
+reason: Od backlog-50 `Write-StepResult` przy złym powodzie nie rzuca, tylko pisze `STEP <id> FAIL`, linię `PROBLEM:` i dopisuje problem do listy zapisu kroków. W tych checkach werdykt albo kod wyjścia nie czyta tej listy po druku, więc bieg mógłby skończyć się `VERDICT PASS` i kodem 0 przy czerwonej linii `STEP` (przed zmianą wyjątek dawał kod 1). Dziś ścieżka jest nieosiągalna: powody pochodzą ze stałych i z tabel modułu. Ticket backlog-50 zabrania zmiany checków dla DW-497. Naprawa: liczyć werdykt po druku kroków albo dodać linie `FAIL` do werdyktu.
 owner: backlog
 status: open

@@ -256,3 +256,12 @@ public interface IUpdaterPort
 
     void Download(DownloadUpdate command);
 }
+
+/// <summary>
+/// Port of <c>PreferencesStore</c> (AD-4, AD-24): the write answers <see cref="PreferencesChanged"/> or <see cref="CommandFailed"/>. Called from
+/// the loop thread: it queues the work, does not block and does not throw across the port.
+/// </summary>
+public interface IPreferencesPort
+{
+    void Apply(ApplyPreferenceChange command);
+}

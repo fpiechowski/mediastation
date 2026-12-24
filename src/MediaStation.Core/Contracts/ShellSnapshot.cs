@@ -71,7 +71,7 @@ public sealed record UpdateSnapshot(bool Available, string? Version, UpdatePhase
 /// <summary>
 /// Pełny snapshot widoku wysyłany z Core do Shell (AD-16). UI odrzuca snapshot ze starszym <see cref="Rev"/>.
 /// Kolejność pól jest kontraktem JSON i schematu. <see cref="ShellOsk"/> is <c>true</c> while the on-screen keyboard is open over the home screen
-/// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one. <see cref="Update"/> is the offer and the phase of the update (ticket 11.13).
+/// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one. <see cref="Update"/> is the offer and the phase of the update (ticket 11.13). <see cref="UserName"/> is the name of the greeting (AD-24); empty means no name.
 /// </summary>
 public sealed record ShellSnapshot(
     long Rev,
@@ -80,4 +80,5 @@ public sealed record ShellSnapshot(
     IReadOnlyList<AppSnapshot> Apps,
     FocusRequest? FocusRequest,
     bool ShellOsk,
-    UpdateSnapshot Update);
+    UpdateSnapshot Update,
+    string UserName);
