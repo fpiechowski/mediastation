@@ -20,21 +20,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-574: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów i nie czyta pola pid koperty.
+      DW-578: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów i nie czyta pola pid koperty.
     evidence: |-
       Reguła wycinka kończy go na start innego pidu albo na pierwszym stop; przy dwóch supervisorach (AD-17) stop innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (Wait-ChildEntry); moduł i jego test są poza zakresem (decyzja 7). Komentarz funkcji o braku pid w innych liniach jest od tego ticketu nieprawdziwy.
     location: >-
       tools/MediaStation.Checks.psm1:156 (Get-RunEntries)
     severity: low
   - summary: >-
-      DW-575: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway.
+      DW-579: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway.
     evidence: |-
       Powód check-supervise#13 mówi o nowym supervisorze poza jobem zadania, a #15 o usuniętych folderach wersji; AD-17 dla zadania testowego oczekuje drogi odmowy, w której folder N+2 zostaje. Plik należy do innego builda tej fali.
     location: >-
       tools/coverage-map.json (check-supervise#13, check-supervise#15)
     severity: low
   - summary: >-
-      DW-576: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2.
+      DW-580: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2.
     evidence: |-
       AD-13 „Logi” ma „Kierunek … buduje DW-402” i starą kopertę; AD-17 „Kontrole i odbiór” mówi, że check-supervise.ps1 i check-update.ps1 jeszcze tego nie znają. Oba są po backlog-52 nieprawdziwe. Tekst architektury jest poza ticketem.
     location: >-
@@ -134,7 +134,7 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 - [x] `tools/check-supervise.ps1` (kroki 13, 14, 15 i `.DESCRIPTION`) -- przepływ czeka według drogi z logu (Design Notes, „Przepływ na żywo”); krok 15 znajduje S3 po pidzie w `.All` wyniku `Find-SupervisorPair` -- bez tego droga odmowy daje fałszywy `FAIL`, choć reguły są dobre.
 - [x] `tools/fixtures/check-update.fixture.jsonl` -- bieg A (linie 1–35): `pid` w każdej linii, `"breakaway":true`, `superviseHandoff` po `start` S', `stop` S po `start` dziecka 7003. Linie 3–20 zostają na swoich miejscach, liczba linii biegu A zostaje 35. Plik jest poza prognozą ticketu -- potrzebny dla BUG-03.
 - [x] `tools/check-update.ps1` -- `-SelfTest`: przypadki BUG-03 do BUG-06 biegu A (droga odmowy zbudowana z wycinka przez dodanie i przesunięcie linii; krótki log bez `pid` dla starej reguły); najpierw czerwone na starej logice, wynik zapisany. Potem `Split-UpdateSupervisorRuns` po `pid`, reguła drogi w `Get-OneOkRunProblems` (`superviseBreakawayRefused` nie jest problemem poziomu; ocenia go reguła drogi), przepływ biegu A według drogi i czekanie biegu A na wpisy dziecka przez podział, nie przez `Get-RunEntries`; `.DESCRIPTION` biegu A.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-402 i DW-488: `status: done <data>`, linia `Update` z dowodem (commit, testy, przypadki `-SelfTest`, maszyna) i `backlog-52`. Dodaj wpis `### DW-574: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid` (`severity: low`, `owner: backlog`, treść w Design Notes) -- BUG-08.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-402 i DW-488: `status: done <data>`, linia `Update` z dowodem (commit, testy, przypadki `-SelfTest`, maszyna) i `backlog-52`. Dodaj wpis `### DW-578: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid` (`severity: low`, `owner: backlog`, treść w Design Notes) -- BUG-08.
 - [x] Ten plan -- zapisz komendy z `## Verification` tak, jak biegły (komenda, kod wyjścia, commit, ścieżka logu), i oznacz skończone zadania `- [x]`.
 
 **Acceptance Criteria:**
@@ -160,7 +160,7 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 - BUG-07, mutacje `SuperviseMode.cs`: `var supervisorPid = Environment.ProcessId + 0;` i `new ProcessChildLauncher(Environment.ProcessId),`. Każda: kod 2, czerwony `The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port`. Po cofnięciu `src/MediaStation.App` bez zmian.
 - Kod na żywo (kroki 13, 14, 15 i bieg A) nie biegł (`live checks off`). Parser PowerShell 5.1 i 7 nie zgłasza błędów.
 - Po przeglądzie (commit `b2b8e92e`): krok 14 sprawdza kod 0 nowego supervisora, krok 13 bierze próbkę przed odczytem logu, a oba `-SelfTest` mają nowe przypadki drogi odmowy. DW-402 i DW-488 zamknięte po pełnej weryfikacji.
-- (auto, 2026-12-24) `b2b8e92e` zmienił też jedną linię komentarza w `tools/MediaStation.Checks.psm1`, a ten plik jest na liście „Never”. Zmiana jest cofnięta: plik jest taki jak na bazie. Uwaga o komentarzu jest w DW-574.
+- (auto, 2026-12-24) `b2b8e92e` zmienił też jedną linię komentarza w `tools/MediaStation.Checks.psm1`, a ten plik jest na liście „Never”. Zmiana jest cofnięta: plik jest taki jak na bazie. Uwaga o komentarzu jest w DW-578.
 
 ## Plan Change Log
 
@@ -176,10 +176,10 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
   - `[low]` `[patch]` Blind: H2 słabszy na drodze odmowy (kod nowego supervisora niesprawdzony) — krok 14 woła `Get-ClosingProblems -Run $runB -ExitCode 0`.
   - `[false]` `[reject]` Blind: scorery pozostałych biegów są testowane tylko na logu bez `pid` — z `pid` wpis idzie do prawdziwego piszącego; reguła kolejności go tylko przybliżała, a scorery czytają te same struktury (`SEntries`, `Entries`, `Stop`).
   - `[low]` `[patch]` Blind: pętla próbek H czyta cały log przed próbką — próbka idzie pierwsza, a log jest czytany dopiero, gdy próbka ma nowego supervisora.
-  - `[low]` `[patch]` Blind: reguły drogi przełączenia są skopiowane w dwóch skryptach — decyzja 7 zostaje; przeniesienie dopisane do DW-574.
-  - `[low]` `[defer]` Blind: komentarz modułu „the log has no pid on other lines” jest fałszywy — plik jest na liście „Never”, więc poprawka komentarza z `b2b8e92e` jest cofnięta; komentarz i wycinek są w DW-574; wzorzec `"msg":"start".*"pid":` czyta teraz `pid` koperty, równy `data.pid` (decyzja 1).
-  - `[low]` `[defer]` Blind: `coverage-map.json` opisuje tylko drogę udaną — sprzed tego ticketu (od 14.2), plik należy do innego builda; DW-575.
-  - `[low]` `[defer]` Blind: tekst architektury (AD-13 „Logi”, AD-17 „Kontrole i odbiór”) mówi o kierunku i o DW-402 — poza ticketem („tekst architektury”); DW-576, skill `bmad-agent-architect`.
+  - `[low]` `[patch]` Blind: reguły drogi przełączenia są skopiowane w dwóch skryptach — decyzja 7 zostaje; przeniesienie dopisane do DW-578.
+  - `[low]` `[defer]` Blind: komentarz modułu „the log has no pid on other lines” jest fałszywy — plik jest na liście „Never”, więc poprawka komentarza z `b2b8e92e` jest cofnięta; komentarz i wycinek są w DW-578; wzorzec `"msg":"start".*"pid":` czyta teraz `pid` koperty, równy `data.pid` (decyzja 1).
+  - `[low]` `[defer]` Blind: `coverage-map.json` opisuje tylko drogę udaną — sprzed tego ticketu (od 14.2), plik należy do innego builda; DW-579.
+  - `[low]` `[defer]` Blind: tekst architektury (AD-13 „Logi”, AD-17 „Kontrole i odbiór”) mówi o kierunku i o DW-402 — poza ticketem („tekst architektury”); DW-580, skill `bmad-agent-architect`.
   - `[false]` `[reject]` Edge: S1 z odmową, S2 bez odmowy daje zły licznik procesów — S2 to dziecko S1 i dziedziczy jego job, więc job, który odmówił S1, odmawia też S2.
   - `[low]` `[patch]` Edge: H2 z odmową przepuszcza ten sam niezerowy kod obu — ta sama poprawka `Get-ClosingProblems` w kroku 14.
   - `[low]` `[patch]` Edge: odczyt logu przed próbką spowalnia próbkowanie — ta sama poprawka kolejności w kroku 13.
@@ -187,13 +187,13 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
   - `[low]` `[patch]` Gap: kopia w `check-update.ps1` bez trzech przypadków (poziom, `superviseHandoffWaitFailed`, `stop` starego bez `stop` nowego) — dodane.
   - `[low]` `[patch]` Gap: reguła „dokładnie jeden nowy supervisor” przy odmowie nie ma czerwonego przypadku — dodany.
   - `[low]` `[patch]` Gap: `Get-UpdateChildEntries` bez przypadku ponownie użytego pidu — dodany.
-  - `[low]` `[defer]` Gap (inne): komentarz modułu o braku `pid` — plik na liście „Never”; DW-574.
+  - `[low]` `[defer]` Gap (inne): komentarz modułu o braku `pid` — plik na liście „Never”; DW-578.
   - `[low]` `[reject]` Intent: części na żywo nie mają testu — `live checks off` z ticketu; decyzje przepływu są w czystych funkcjach z `-SelfTest`.
   - `[false]` `[reject]` Intent: licznik N + 1 nie jest w scorerach H i X — H sprawdza go próbkami, X i A funkcją licznika w przepływie, obie z `-SelfTest`.
   - `[false]` `[reject]` Intent: przy odmowie kod starego jest porównany z kodem nowego, nie z 0 — tak mówi AD-17 („jego kodem”).
   - `[low]` `[patch]` Intent: brak problemu, gdy żaden supervisor nie ma `stop` — H, X i A łapią to przez `Get-ClosingProblems` i regułę S2; w H2 naprawia to poprawka kroku 14.
   - `[false]` `[reject]` Intent: brak pola `breakaway` jest teraz problemem — decyzja 5; produkt pisze je od 14.2.
-  - `[low]` `[defer]` Intent: `Get-RunEntries` dalej dzieli po kolejności — plik na liście „Never”; DW-574.
+  - `[low]` `[defer]` Intent: `Get-RunEntries` dalej dzieli po kolejności — plik na liście „Never”; DW-578.
   - `[false]` `[reject]` Intent: `check-update.fixture.jsonl` poza listą plików — decyzja 6.
   - `[false]` `[reject]` Intent: H2 i bieg A mają drogę odmowy, choć BUG-04 i BUG-05 ich nie nazywają — tytuł ticketu obejmuje `check-supervise` i `check-update`.
   - `[low]` `[patch]` Intent: BUG-08 nie jest w diffie — ten sam krok zamknięcia DW-402 i DW-488.
@@ -241,7 +241,7 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 …"msg":"stop","data":{"exitCode":0},"pid":15000}
 ```
 
-**Wpis DW-574 (treść).** `Get-RunEntries` (`tools/MediaStation.Checks.psm1:156`) kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo „log nie ma pidu w innych liniach”. Od tego ticketu koperta ma `pid`, a przy dwóch supervisorach `stop` innego procesu może skrócić wycinek. Ten ticket omija to w biegu A lokalnie. Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`. `origin`: plan backlog-52; `location`: plik i linia jak wyżej; `severity: low`; `owner: backlog`; `status: open`.
+**Wpis DW-578 (treść).** `Get-RunEntries` (`tools/MediaStation.Checks.psm1:156`) kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo „log nie ma pidu w innych liniach”. Od tego ticketu koperta ma `pid`, a przy dwóch supervisorach `stop` innego procesu może skrócić wycinek. Ten ticket omija to w biegu A lokalnie. Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`. `origin`: plan backlog-52; `location`: plik i linia jak wyżej; `severity: low`; `owner: backlog`; `status: open`.
 
 ## Verification
 
@@ -300,11 +300,11 @@ Etap dev, 2026-12-23 i 24, ALDER (B760 Pro RS/D4, Windows 11 Home), baza planu `
 - `tools/check-supervise.ps1` -- podział po `pid`, reguły i przepływ obu dróg, przypadki `-SelfTest`.
 - `tools/check-update.ps1` -- to samo dla biegu A.
 - `tools/fixtures/check-supervise.fixture.jsonl`, `tools/fixtures/check-update.fixture.jsonl` -- kolejność z 14.2, `pid`, droga odmowy.
-- `deferred-work.md` -- DW-402 i DW-488 zamknięte; DW-574, -2 i -3 dodane.
+- `deferred-work.md` -- DW-402 i DW-488 zamknięte; DW-578, -2 i -3 dodane.
 
 **Przegląd** (thorough, 4 soczewki): 28 znalezisk, high 0, medium 0, low 20, false 8.
 - Poprawki (patch): 12, wszystkie `low` (opisy w Review Triage Log).
-- Odłożone (defer): 5, `low` -- `Get-RunEntries` i jego komentarz, 3 znaleziska (DW-574), `coverage-map.json` (DW-575), tekst architektury (DW-576).
+- Odłożone (defer): 5, `low` -- `Get-RunEntries` i jego komentarz, 3 znaleziska (DW-578), `coverage-map.json` (DW-579), tekst architektury (DW-580).
 - Odrzucone (reject): 11:
   - wpisy nieznanego pidu -- każdy proces produktu pisze najpierw `start`;
   - dziecko idzie do supervisora po kolejności -- tylko przy nieudanym handoffie, który i tak daje `FAIL`;
@@ -325,4 +325,4 @@ Etap dev, 2026-12-23 i 24, ALDER (B760 Pro RS/D4, Windows 11 Home), baza planu `
 **Ryzyka, które zostają:**
 - Przepływ na żywo kroków 13, 14, 15 i biegu A nie biegł. Zweryfikowane są tylko czyste funkcje i parser.
 - Droga odmowy X zakłada, że sprzątanie S3 pomija folder N+2; potwierdzi to dopiero bieg na żywo.
-- `Get-RunEntries` modułu dalej dzieli po kolejności (DW-574).
+- `Get-RunEntries` modułu dalej dzieli po kolejności (DW-578).
