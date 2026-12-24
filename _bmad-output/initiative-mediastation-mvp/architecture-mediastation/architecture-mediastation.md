@@ -1442,6 +1442,182 @@ flowchart LR
   REP --> NOTES["Notes epiki<br/>C5"]
 ```
 
+### Reguły initiative-shell-moonlight-settings: jak czytać
+
+**Zasady czytania AD-NEW-arch-1 do AD-NEW-arch-10 [2026-12-24 (auto), Winston, initiative-shell-moonlight-settings]:**
+
+- Nic z tych AD nie jest zbudowane 2026-12-24. Do scalenia biletu, który buduje regułę, obowiązuje AD-1 do AD-23. Bilety backlogu i innych inicjatyw budują według AD-1 do AD-23.
+- Gdy nowa reguła zmienia starą, stare AD ma punkt „Zmiana w initiative-shell-moonlight-settings”. Punkt mówi „dziś” i „od” której zmiany.
+- Bilet, który buduje regułę, zastępuje w niej znacznik `[do zbudowania]` znacznikiem `[zbudowane, ticket <ref>, <data> (auto)]` i poprawia stare AD (Consistency Conventions, „Zmiana AD w budowie”).
+- `[ZAŁOŻENIE: …]` to fakt bez pomiaru. Przy każdym stoi bilet albo spike, który go sprawdza.
+- Fakty o kodzie pochodzą z czytania kodu na ALDER, na commicie `67ac4e72`. Nikt nie uruchamiał aplikacji ani Moonlight. Strony z sieci czytano 2026-12-24.
+
+### AD-NEW-arch-1: Wybory użytkownika w `preferences.json`, pliki techniczne tylko do odczytu [do zbudowania]
+
+- **Binds:** Config, Store, Orchestrator, InputHub, Shell UI, supervisor (`ClearRejected`), instalator
+- **Prevents:** starsza wersja po rollbacku, która odrzuca config z nieznanym kluczem; zgubione pola techniczne i ręczne zmiany; dwa miejsca zapisu jednego pliku; ustawienia ucięte przez utratę zasilania; ekran błędu bez pilota; kreator w domu, który już ma konfigurację
+- **Rule:**
+  - **Dwa rodzaje plików:**
+
+    | Plik w `config\` | Kto pisze | Czytanie | Nieznane pole | Zła wartość |
+    | --- | --- | --- | --- | --- |
+    | `apps.json`, `input.json`, `settings.json` (pliki techniczne, INV-7) | człowiek; `--calibrate-input` pisze `input.json` jak dziś | raz, przy starcie | błąd configu, jak dziś | błąd configu, jak dziś |
+    | `preferences.json` (wybory użytkownika) | tylko `PreferencesStore` w działającej App | przy starcie i przed każdym zapisem | zostaje w pliku i jest pomijane | wartość domyślna i wpis `warn preferenceIgnored {path}` |
+
+    Pliki techniczne nie dostają w tej inicjatywie żadnego nowego klucza ani typu wpisu. UI nigdy nie zmienia ich treści. Powód: wersja sprzed tej inicjatywy odrzuca nieznane pole, a `preferences.json` pomija, bo czyta tylko trzy znane nazwy.
+  - **Wartość skuteczna** to trzy warstwy: wartość wbudowana, potem plik techniczny, potem `preferences.json`. Warstwę składa czysta funkcja w Core. Gdy wybór użytkownika zakrywa wartość z pliku technicznego, log ma `info settingOverridden {key}`, bez wartości. Wybór zakrywa tylko to pole, które użytkownik zmienił w UI. Nowy wpis dopisany ręcznie do `apps.json` pojawia się więc na końcu swojej zakładki.
+  - **Pola `preferences.json`** (rekord `Preferences` w Core, `schemaVersion: 1`):
+
+    | Pole | Treść | Bez pola |
+    | --- | --- | --- |
+    | `language` | `auto`, `pl` albo `en` | `auto` |
+    | `userName` | tekst do 20 znaków; pusty znaczy bez imienia | pusty |
+    | `wizard` | `{ state: pending\|done, step: 1..4 }` | tabela startu niżej |
+    | `tiles` | mapa `appId` → `{ hidden?, title? }` dla każdego kafelka | widoczny, nazwa z rejestru |
+    | `ownApps` | lista `{ id, type: website\|native, category, title, icon, url }` albo z `program` zamiast `url` (AD-NEW-arch-8) | pusta |
+    | `order` | na zakładkę lista `appId` | kolejność z rejestru |
+    | `pinnedGames` | lista `{ id, hostId, gameId, title }` (AD-NEW-arch-6) | pusta |
+    | `moonlight` | `{ program? }`, ścieżka wskazana przez użytkownika | wartość `settings.json`, potem wykrycie |
+    | `remote` | `{ learned: [{ function, source, code }] }` (AD-NEW-arch-5) | pusta |
+    | `update` | `{ channel? }` | wartość `settings.json` |
+    | `removedProfiles` | `appId` profili do usunięcia | pusta |
+
+    „Start z Windows” nie ma pola: jedyną wartością jest stan zadania (AD-NEW-arch-9).
+  - **Identyfikatory własnych kafelków** są losowe i neutralne: `site-<8 hex>`, `program-<8 hex>`, `game-<8 hex>`. Nie powstają z adresu ani nazwy, bo `appId` trafia do logów. Identyfikator nigdy nie wraca do użycia, bo jest nazwą profilu.
+  - **Zgodność pliku w przód:** nowa wersja tylko dodaje pola. Zmiana znaczenia pola to nowe pole. Wyższe `schemaVersion` nie jest błędem: wersja czyta to, co zna, a resztę zachowuje przy zapisie.
+  - **Zapis:** `ApplyPreferenceChange{ cmdId, change }` idzie z Orchestratora do `PreferencesStore`. Store ma jedną kolejkę i robi kolejno: czyta plik z dysku, stosuje zmianę czystą funkcją `SettingsReducer` z Core, pisze plik tymczasowy z `Flush(true)`, podmienia plik przez `File.Replace` z kopią `.bak`. Wynik to Event `PreferencesChanged{ cmdId, preferences }` albo `CommandFailed{ PreferencesWriteFailed }`. Orchestrator zmienia swój stan dopiero po Evencie, więc nieudany zapis zostawia starą wartość, a ręczna zmiana pliku między zapisami zostaje.
+  - **Bez zapisu przed pierwszą gotowością:** nowa wersja nie pisze niczego w `config\`, dopóki nie zgłosi gotowości (AD-17). Rollback działa tylko przed pierwszą gotowością, więc zawsze zastaje config, który poprzednia wersja już czytała.
+  - **Tabela startu** (czysta funkcja, wejście: które pliki są i czy dają się przeczytać):
+
+    | Stan `config\` | Zachowanie |
+    | --- | --- |
+    | jest `preferences.json` | `wizard.state` decyduje o kreatorze: `pending` otwiera krok `step` |
+    | brak `preferences.json`, jest co najmniej jeden plik techniczny | instalacja sprzed zmiany: język `pl`, imię „Eliza”, kreator zakończony. Te trzy wartości App zapisuje raz, zaraz po pierwszej gotowości |
+    | pusty | nowa instalacja: język z Windows, bez imienia, `wizard.state = pending`, krok 1 |
+
+    Imię „Eliza” jest odtąd tylko w stałej tej migracji. Pilnuje tego test literału w `src` i `web/shell/src`.
+  - **Brak pliku technicznego nie jest błędem:** App bierze wartość wbudowaną i pisze `info configFileDefaulted {file}`. Wbudowany rejestr to Netflix i kafelek całej aplikacji Moonlight, wbudowane wejście to mapa bazowa (AD-NEW-arch-5), a wbudowane ustawienia to domyślne wartości rekordów. Wartości wbudowane są rekordami w Core, a test sprawdza, że przechodzą walidację plików.
+  - **Ostatnia dobra kopia:** po gotowości App kopiuje pliki techniczne, z których wystartowała, i `preferences.json` do `config\last-good\`. Po każdym udanym zapisie wyborów odświeża tam `preferences.json`. Kopia powstaje przez podmianę pliku, a jej błąd to `warn lastGoodCopyFailed {file}`.
+  - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych, więc mapa bazowa i pad sterują ekranem (H-16). Żadna aplikacja nie startuje. Akcje niesie jeden Intent `configRecovery{ action }`:
+    - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca kopia z `last-good\`. Bez kopii przycisk jest nieaktywny i podaje powód;
+    - `startOver`: wszystkie cztery pliki dostają taką nazwę i startuje kreator. Profile i `data\` zostają;
+    - `retry`: pliki zostają bez zmian.
+
+    To jedyne miejsce, w którym App zmienia nazwę pliku technicznego. Treści nie zmienia nigdy.
+  - **Jedyny restart:** po `configRecovery` dziecko kończy się nowym kodem `RestartRequested` (19). Supervisor startuje je od razu, bez opóźnienia i bez liczenia nieudanego startu, także w okresie próbnym. Pulpit jest wtedy widoczny ok. 3 s (pomiar startu z logów: ok. 2,7 s). Każda inna zmiana ustawień działa bez restartu (AD-NEW-arch-2).
+  - **`ClearRejected` (AD-17, DW-376)** porównuje odtąd tylko czasy zapisu trzech plików technicznych. Powód: `preferences.json` zmienia się przy każdym ustawieniu, więc odrzucona wersja wracałaby po każdej zmianie.
+  - **`--check-config` i `--smoke`** czytają też `preferences.json`. Plik nie do sparsowania to błąd z kodem 6. Pominięta wartość to tylko linia ostrzeżenia.
+  - **Dowód:** testy L0–L2 tabeli startu, reducera, zachowania nieznanych pól, zapisu przy błędzie dysku i migracji z configu `v0.3.0`. Test rollbacku ze sztucznym dzieckiem: po trzech nieudanych startach `config\` jest bajt w bajt taki sam.
+  - **Odrzucone:** nowe klucze w plikach technicznych (starsza wersja ich nie przyjmie); osobna wersja configu na każdą wersję aplikacji (zmiana zrobiona po aktualizacji znika przy cofnięciu, a kopii przybywa); zapis przez zachowanie układu JSON w `apps.json` (dwóch autorów jednego pliku, INV-7); SQLite (nieczytelny dla człowieka, a danych jest kilka kilobajtów); proces zapisujący config poza App (AD-2).
+  - **Ryzyka:** ręczne obniżenie wersji poniżej tej zmiany pokazuje kafelki z `apps.json`, a własne kafelki wracają dopiero z nową wersją. Dwie wartości jednego ustawienia (plik techniczny i wybór) mogą dziwić autora, dlatego jest wpis `settingOverridden`.
+
+### AD-NEW-arch-2: Zmiana ustawienia działa na żywo, bez restartu [do zbudowania]
+
+- **Binds:** Orchestrator, CommandRouter, AppHosts, InputHub, OSK, Updater, SystemEvents, ShellBridge
+- **Prevents:** restart ekranu po zmianie; pulpit widoczny przy zapisie; aplikacja bez kafelka, której nie da się zamknąć; dwa rejestry aplikacji o różnej treści; komenda do aplikacji, której host nie zna
+- **Rule:**
+  - **Rejestr aplikacji jest stanem Orchestratora** (AD-3). Skuteczny rejestr składa Core z warstw AD-NEW-arch-1. Hosty i CommandRouter nie budują własnego słownika z configu. Dostają `SetAppRegistry{ cmdId, entries }` tą samą kolejką co inne komendy, więc nowy wpis jest znany przed pierwszą komendą do niego. Komenda do nieznanego `appId` daje `CommandFailed{ AppNotRegistered }`.
+  - **Usunięcie i ukrycie:** najpierw `StopApp` i czekanie na `ProcessExited`, potem `SetAppRegistry` bez wpisu. Kafelek znika z ekranu od razu. Ukryty kafelek zostaje w rejestrze ze stanem `NotRunning` i nie przyjmuje `LaunchApp`. Gdy zamknięcie się nie uda, wpis zostaje w rejestrze, a sekcja Kafelki pokazuje błąd.
+  - **Profil usuniętej strony:** `appId` trafia do `removedProfiles` w tym samym zapisie, który usuwa kafelek. Store usuwa katalog `profiles\<appId>` po końcu procesów z tym profilem. Nieudane usunięcie ponawia przy następnym starcie, po gotowości. Usuwa tylko katalogi z tej listy i tylko nazwy `site-<8 hex>`, więc profil Netflixa jest poza zasięgiem.
+  - **Zmiana wpisu działającej aplikacji** (adres, program) działa od następnego startu. Bieżące okno działa dalej.
+  - **Skutek każdej zmiany:**
+
+    | Zmiana | Kto stosuje | Kiedy |
+    | --- | --- | --- |
+    | język | Shell z komunikatu `settings`; OSK z `SetLanguage` | od razu |
+    | imię, nazwa, kolejność, ukrycie, przypięcie | następny snapshot | od razu |
+    | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
+    | program Moonlight | MoonlightHost i katalog Moonlight (AD-NEW-arch-6) | następny start klienta |
+    | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu |
+    | ręczne sprawdzenie wersji | Intent `checkForUpdate`; stan `checking`, `current`, `available` albo `failed` w komunikacie `settings` | od razu |
+    | start z Windows | `SetAutostart` do SystemEvents, potem odczyt stanu zadania | od razu |
+
+    Oferta wersji znaleziona na starym kanale znika przy zmianie kanału.
+  - **Wartości plików technicznych** działają od następnego startu MediaStation, jak dziś. UI ich nie zmienia.
+  - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli; test, że żadna `change` nie prowadzi do końca procesu; test wątku Input na podmianę mapy przy wciśniętym klawiszu.
+  - **Odrzucone:** restart dziecka z oknem zasłony (drugi proces z oknem wbrew AD-2, a pulpit widać, gdy zasłona zginie); restart raz po wyjściu z ustawień (UX go dopuszcza, ale nie jest potrzebny).
+
+### AD-NEW-arch-3: Ekrany ustawień i kreatora, komunikaty i teksty z jednego źródła [do zbudowania]
+
+- **Binds:** Shell UI, ShellBridge, Core (kontrakty, teksty), OSK, instalator, `BuildWeb`
+- **Prevents:** osobne ekrany kreatora i ustawień; snapshot, który rośnie z każdą listą; tekst polski w wersji angielskiej; tekst wpisany w kod w dwóch miejscach; Home, które gubi miejsce w ustawieniach; rozmyty ekran na 4K
+- **Rule:**
+  - **Granica:** Shell ma nawigację między ekranami, fokus i stronę ustawień. Core ma wartości, wynik zapisu, krok kreatora i stan nauki. Kreator i ustawienia używają tych samych komponentów paneli (INV-2). Różni je tylko lewa kolumna.
+  - **Komunikaty** (rozszerzenie tabeli AD-16; każdy rekord w Core, schemat i typ TS z eksportu):
+
+    | Kierunek | `type` | Treść | Dostarczanie |
+    | --- | --- | --- | --- |
+    | Core → Shell | `settings` | skuteczne ustawienia, kafelki razem z ukrytymi, funkcje pilota, start z Windows, wersja i stan sprawdzenia, krok kreatora | cały stan z własnym `rev`, wygrywa najnowszy |
+    | Core → Shell | `moonlight` | komputery, gry, stan (AD-NEW-arch-6) | cały stan z własnym `rev` |
+    | Core → Shell | `programs` | lista programów (AD-NEW-arch-8) | odpowiedź na `requestPrograms` |
+    | Core → Shell | `learning` | krok, wynik i czas nauki (AD-NEW-arch-5) | cały stan z własnym `rev` |
+    | Core → Shell | `settingResult` | `{ changeId, ok, errorCode }` | raz |
+    | Core → Shell | `textOpen`, `textInsert`, `textDelete`, `textFinish`, `textClose` | AD-NEW-arch-4 | po kolei, raz |
+    | Shell → Core | `changeSetting` | `{ changeId, change }` | Intent |
+    | Shell → Core | `viewChanged` | `{ view, tab?, hostId? }` | Intent; Core używa go tylko do odświeżania list |
+    | Shell → Core | `openMoonlight`, `openLink`, `requestPrograms`, `checkForUpdate`, `configRecovery`, `openTextField`, `commitText`, `cancelText`, `startLearning`, `decideLearning`, `launchGame`, `disconnectGame`, `endGame`, `refreshHosts` | opis w AD, które ich używa | Intent |
+
+    `change` to zamknięta unia rekordów w Core: jeden rekord na jedną zmianę z tabeli AD-NEW-arch-2. `openLink` niesie wartość z zamkniętej listy (`moonlightDownload`), nigdy adres. Snapshot AD-16 zostaje dla ekranu głównego i nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
+  - **Home i powrót do miejsca startu (H-10):** `action` z `kind: home` dostaje pole `fromAppId`: aplikacja, którą Home opuściło, albo `null`. Shell pamięta, który ekran uruchomił to `appId`. Gdy był to ekran ustawień, kreatora albo komputera, Shell zostaje na nim. W każdym innym razie pokazuje ekran główny. Koniec aplikacji działa tak samo. Po awarii strony shella pamięć znika i Home prowadzi na ekran główny, a w kreatorze na bieżący krok z komunikatu `settings`.
+  - **Klik jako OK (H-6):** lewy klik na elemencie ekranu MediaStation ustawia na nim fokus i robi to samo, co OK. Dzieje się to w reducerze fokusu Shella, więc Intent jest ten sam co z pilota. Sam ruch wskaźnika dalej nie zmienia fokusu. Kliku w czasie `shellOsk` Shell nie obsługuje poza polem tekstowym.
+  - **Teksty (H-12):** jedynym źródłem są `src/MediaStation.Core/Strings/strings.pl.json` i `strings.en.json`: płaska mapa klucz → tekst z nazwanymi parametrami. Z nich build robi moduł TS dla Shella, zasób osadzony dla C# i plik `.isl` dla instalatora. Plików wygenerowanych nie ma w git.
+    - Build kończy się błędem, gdy klucz jest tylko w jednym języku, gdy parametry się różnią albo gdy kod używa klucza, którego nie ma.
+    - Test L0 odrzuca literał z polską literą w `web/shell/src` i w kodzie okna OSK, z listą wyjątków dla nazw własnych.
+    - Odmiana liczby (`gra`, `gry`, `gier`) idzie przez `Intl.PluralRules` w Shell. C# nie odmienia liczb.
+    - Core i wykonawcy podają kod i parametry, a nie zdanie. `ConfigError` dostaje pola `code` i `args`, a obecny tekst `Reason` zostaje w logu.
+  - **Język** `auto` bierze język interfejsu Windows: polski daje `pl`, każdy inny `en`. Zegar 12 albo 24 godziny bierze ustawienie Windows, niezależnie od języka.
+  - **Obrazki spoza `config\icons\`:** okładki gier i ikony programów leżą w `data\images\`, a Shell czyta je przez trzeci virtual host `images.mediastation.example` z `DenyCors`. CSP dopuszcza go tylko w `img-src`. Nazwę pliku nadaje App (skrót SHA-256 treści albo klucza), nigdy strona ani Moonlight.
+  - **Ostrość (H-15):** okładki i ikony mają w źródle co najmniej dwa razy tyle pikseli, co na scenie 1920×1080. Dowód to zrzuty L3 stron shella przy `deviceScaleFactor` 1, 1,5 i 3 oraz obraz panelu OSK z `RenderTargetBitmap` przy tych samych skalach. Prawdziwy telewizor sprawdza użytkownik na UM760.
+  - **Dowód:** testy reducera nawigacji i mostu bez WebView2, testy L3 stron ustawień i kreatora na zapisanych komunikatach w obu językach.
+  - **Odrzucone:** jeden Intent na każde ustawienie (kilkanaście typów o tym samym przebiegu); listy w snapshocie (każda zmiana fokusu gry wysyłałaby wszystko); biblioteka i18n (dwa języki i jeden słownik jej nie wymagają); `.resx` jako źródło (TS i Inno i tak potrzebują konwersji).
+
+### AD-NEW-arch-4: Pole tekstowe MediaStation z klawiaturą ekranową [do zbudowania]
+
+- **Binds:** OSK, TextSink, Orchestrator, ShellBridge, Shell UI, InputHub
+- **Prevents:** druga klawiatura w Shell; wpisywany tekst w kolejce Orchestratora albo w logu; tekst, który trafia do innego pola; zapis tekstu, który użytkownik cofnął
+- **Rule:**
+  - **Nowy cel OSK:** `OskTarget{ kind: shell, field }`, gdzie `field` to `userName`, `tileTitle` albo `siteAddress`. Klawiatura jest tą samą co w AD-9, więc działa ten sam tryb `osk`, ten sam panel i to samo `showId`.
+  - **Przebieg:**
+    1. OK na wierszu tekstowym: Shell zmienia wiersz w `<input>`, daje mu fokus DOM i wysyła `openTextField{ field, appId? }`.
+    2. Orchestrator wydaje `ShowOsk{ target: shell(field), showId }` i wysyła `textOpen{ showId, field }`. App daje fokus klawiatury oknu WebView2 shella.
+    3. Znak z panelu idzie z portu okna OSK prosto do ShellBridge jako `textInsert{ showId, text }`, a „Usuń” jako `textDelete{ showId }`. Shell zmienia nimi `<input>`. Ta droga omija kolejkę Orchestratora, jak `TextSink` w AD-9. Port sprawdza `showId` tak samo jak przy celu `web`.
+    4. „Gotowe” zamyka się inaczej niż Wstecz: `OskCloseRequested{ key: done }` prowadzi do `textFinish{ showId }`, a Shell odpowiada `commitText{ showId, field, appId?, value }`.
+    5. Core sprawdza wartość tą samą walidacją, której używa odczyt `preferences.json`. Poprawna wartość idzie dalej jak `changeSetting` i zamyka klawiaturę. Niepoprawna zostawia klawiaturę i tekst, a `settingResult` niesie kod błędu.
+    6. Wstecz, Klawiatura i Home zamykają klawiaturę i wysyłają `textClose{ showId, reason: cancelled }`. Shell przywraca poprzedni tekst. Home idzie potem na ekran główny.
+  - **Formularz nowego kafelka** używa tych samych kroków, ale `commitText` tylko sprawdza adres i zwraca proponowaną nazwę. Zapis robi dopiero `changeSetting` z „Dodaj kafelek”.
+  - **Termin:** gdy Shell nie odpowie na `textFinish` w 1 s, Orchestrator zamyka klawiaturę jak przy Wstecz. Starsze `showId` jest pomijane po obu stronach.
+  - **Prywatność (AD-9, AD-13):** `value` jest w jednym Intencie, raz, po „Gotowe”. Most i Orchestrator logują tylko `{ field, length, outcome }`. Test refleksji z AD-16 dostaje wyjątek dla pola `commitText.value` i sprawdza, że serializacja do logu je pomija.
+  - **Dodatkowy rząd:** `OskPanelModel` dostaje parametr `extraRow: none | address | name`. Zawartość rzędu i `Aa` opisuje EXPERIENCE inicjatywy. `Aa` jest stanem panelu, a panel wysyła gotowy znak. Cele `web` i `foreground` mają `extraRow: none`, więc klawiatura nad Netflixem się nie zmienia.
+  - **Fizyczna klawiatura** pisze wprost do `<input>`, bo hook przepuszcza litery w trybie `osk`. Po pierwszym takim znaku Shell wysyła `textTyped{ showId }` bez treści, a panel ustawia fokus na „Gotowe”.
+  - **Długość:** Shell ogranicza liczbę znaków, a Core sprawdza ją jeszcze raz.
+  - **Dowód:** test kolejności `textInsert`, `textDelete`, `textInsert`; test, że wartość nie trafia do żadnego wpisu logu; test spóźnionego `showId`; L3 pola przy zmianie fokusu DOM.
+  - **Odrzucone:** pole tekstowe w WPF nad shellem (drugie UI, wbrew AD-2); `SendInput` do własnego okna (zależy od foreground i układu klawiatury); tekst znak po znaku przez Orchestratora (AD-9).
+
+### AD-NEW-arch-5: Mapa bazowa i nauka pilota [do zbudowania]
+
+- **Binds:** InputHub, Orchestrator, Config, Shell UI
+- **Prevents:** użytkownik bez sterowania po nauce; martwa klawiatura przy braku `input.json`; klawisz systemowy jako funkcja; kod klawisza w logu; próba, która zostaje po awarii; Home, które zależy od ekranu nauki
+- **Rule:**
+  - **Trzy warstwy mapy:** mapa bazowa w kodzie (strzałki, Enter, Esc, Home i F2 oraz dzisiejsza mapa pada), potem `input.json`, potem `remote.learned`.
+    - Mapa bazowa działa zawsze. `input.json` dalej może zmienić jej klawisz, jak dziś (INV-7).
+    - Nauczony przycisk tylko dodaje kod. Kod, który ma już funkcję z niższej warstwy, nie może dostać innej.
+    - Wpis `learned` obowiązuje dla każdego urządzenia, więc drugi pilot tylko dodaje przyciski.
+  - **Nauka to stan Core,** nie Shella: czysta maszyna `RemoteLearning` z `TimeProvider`. Ma kroki dla 8 funkcji, 10 s na krok, koniec po trzech pustych krokach i próbę 20 s. Shell tylko pokazuje komunikat `learning`.
+  - **Tryb `learning` w InputHub:**
+    - włącza go `SetInputRouting` tylko wtedy, gdy shell jest na pierwszym planie. Utrata foreground kończy naukę bez zmian;
+    - InputHub wysyła Event `RawButtonObserved{ learnId, source: key|hid, code, knownFunction, press }` i nie tworzy Action. Zdarzenie przychodzi przy zwolnieniu klawisza, a dla przytrzymanego Wstecz po 600 ms;
+    - klawisze z zamkniętej listy systemowej idą do Windows bez zmian, a Event niesie wtedy `system: true` bez kodu;
+    - każdy inny klawisz jest połknięty.
+  - **Lista, której nie da się nauczyć:** głośność i wyciszenie, zasilanie i uśpienie, klawisze Windows, Ctrl, Shift, Alt, Tab, Backspace, Delete, spacja, litery, cyfry i znaki. Powód: Windows albo pole tekstowe ich potrzebuje.
+  - **Przycisk HID bez klawisza** (usage Consumer Page) można nauczyć jako każdą funkcję. Daje tylko fazę `press`, bez powtarzania i bez przytrzymania. AD-8 dopuszcza dziś taki wyzwalacz tylko dla `Keyboard`.
+  - **Przytrzymane Wstecz** kończy naukę. To znaczenie istnieje tylko w trybie `learning`. Poza nim Wstecz nie ma przytrzymania, jak dziś.
+  - **Próba:** po nauce `SetInputMap` stosuje nową mapę w pamięci. Zapis do `preferences.json` robi dopiero „Zostaw” (`decideLearning{ keep: true }`). Cofnięcie robi Orchestrator po 20 s swoim timerem, także gdy strona shella nie odpowiada. Po awarii App startuje z pliku, w którym próby nie ma. W próbie Wstecz, Home i Klawiatura dają tylko potwierdzenie w komunikacie `learning`.
+  - **Nieznany pilot w kreatorze:** na powitaniu InputHub liczy naciśnięcia klawiszy bez funkcji i wysyła `UnmappedButtonPressed` bez kodu. Trzy takie zdarzenia zaczynają naukę. Poza powitaniem Event nie powstaje.
+  - **Logi:** `learningStep{ function, outcome }` i `learningFinished{ added, kept }`, bez VK i usage. Kody są tylko w `preferences.json`. `--calibrate-input` zostaje bez zmian.
+  - **Pilot w aplikacjach:** nauczone Home, Wstecz i Klawiatura działają nad każdą aplikacją, jak dzisiejsze. Nauczone strzałki i OK działają na ekranach MediaStation, w klawiaturze ekranowej i w serwisie ze sterownikiem. W Moonlight, w programie Windows i na dowolnej stronie WWW idą surowe, więc aplikacja może ich nie znać (Deferred).
+  - **Dowód:** testy maszyny ze sztucznym czasem: wszystkie wiersze tabeli „Nauka pilota” z EXPERIENCE, awaria w próbie, utrata foreground. Fizycznego pilota sprawdza użytkownik na UM760.
+  - **Odrzucone:** nauka przez zapis `input.json` (plik techniczny); limit czasu w Shell (zawieszona strona zostawia złą mapę); osobny proces `--calibrate-input` dla użytkownika (wymaga konsoli).
+
 ## Consistency Conventions
 
 | Concern | Convention |
