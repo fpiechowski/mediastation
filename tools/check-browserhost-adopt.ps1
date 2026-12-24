@@ -317,7 +317,8 @@ function Get-PageTarget {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("http://127.0.0.1:$CdpPort/json/list") } finally { $client.Dispose() }
-    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    # Not Select-SinglePageTarget: step 7 and case 9a wait for the new tab page, which is edge://newtab/ in /json/list.
+    $pages = @(Select-PageTargets -Targets ($json | ConvertFrom-Json) -IncludeNewTab)
     if ($pages.Count -ne 1) { throw "expected one page target on port $CdpPort, found $($pages.Count)" }
     return $pages[0]
 }

@@ -268,9 +268,7 @@ function Get-PageWebSocket {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("http://127.0.0.1:$CdpPort/json/list") } finally { $client.Dispose() }
-    $pages = @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-    if ($pages.Count -ne 1) { throw "expected one page target on port $CdpPort, found $($pages.Count)" }
-    return [string]$pages[0].webSocketDebuggerUrl
+    return [string](Select-SinglePageTarget -Targets ($json | ConvertFrom-Json)).webSocketDebuggerUrl
 }
 
 function Open-CdpSocket {

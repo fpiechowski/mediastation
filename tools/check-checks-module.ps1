@@ -130,6 +130,14 @@
         `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
         /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target` in under 9 s (a dropped -TargetWaitSeconds gives 10 s or more), the third passes the choice and fails at the WebSocket of a closed port, the fourth gets two
         pages and then one and does the same; no process of the interceptor stays.
+      - One rule of the page target in the checks (ticket backlog-59, DW-468; no Edge starts): `select-page-targets-<name>` (Select-PageTargets on a table of lists, without and with -IncludeNewTab) and
+        `select-page-targets-agrees-with-single` (on each row of the table of Select-SinglePageTarget one page of the list is its choice, and another count is its error). `check-browser-ready-<name>`: the
+        -Condition block of the one Wait-For of Start-CheckBrowser, from the AST, with a stand-in Get-CdpJson (a sync dialog and `about:blank` is ready; `waits-for-the-page`: an empty list first, then the
+        page). `page-target-site-<site>-<list>`: the function of each check that chooses the page, from the AST of the file, on a fake /json/list (the sync dialog and a page, two pages, only the dialog,
+        for check-browserhost-adopt also the new tab); `page-target-site-shell-long-title`: the loop of check-shell-long-title.ps1. `own-page-filter`: the AST rule that no tools/check-*.ps1, no *.ps1 of a
+        tools/check-*/ folder and not the module has its own filter of the page target (a `type` field against `page`), other than the three functions of the module and the named exceptions
+        check-update.ps1 Get-ShellPage and check-netflix-pause.ps1 Read-ShellTile, which have a positive -match of `.url` on $ShellHost; each exception has exactly one filter. `own-page-filter-rule`:
+        the old filter put back into two real scripts, short sources and the exceptions.
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
@@ -263,7 +271,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly, [switch]$DesktopOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Get-ForegroundLockEnvOwner', 'Set-ForegroundLockEnvOwner', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'New-StepRecord', 'Add-StepBegin', 'Start-StepPart', 'Complete-StepPart', 'Add-StepFailure', 'Save-StepResult', 'Get-StepPartResult', 'Invoke-RunCleanup', 'Get-RunnerRefusal', 'Test-UnderRunner', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Get-ForegroundLockEnvOwner', 'Set-ForegroundLockEnvOwner', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Select-PageTargets', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'New-StepRecord', 'Add-StepBegin', 'Start-StepPart', 'Complete-StepPart', 'Add-StepFailure', 'Save-StepResult', 'Get-StepPartResult', 'Invoke-RunCleanup', 'Get-RunnerRefusal', 'Test-UnderRunner', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -3916,6 +3924,195 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     # The list of a browser that is starting changes: the first answer has two pages, the next one has one. The interceptor reads the list again and takes the one page, so it passes the choice.
     $settleRun = Invoke-ListInterceptor -ListTexts @($blankAndService, $onePage)
     Report -Name 'fetch-interceptor-waits-for-the-list-to-settle' -Ok ($settleRun.Thrown -like '*not ready*' -and $settleRun.Thrown -like '*ConnectAsync*' -and $settleRun.Thrown -notlike '*no single page target*' -and $settleRun.Left -eq 0) -Detail "thrown '$($settleRun.Thrown)', processes left $($settleRun.Left)"
+
+    # Ticket backlog-59 (DW-468): the checks choose the page target with a function of the module, so the sync dialog of a fresh profile in Edge 158 (DW-409) is not a second page.
+    # Select-PageTargets gives the list of the pages: the rule of Select-SinglePageTarget with no count, and `edge://newtab/` also with -IncludeNewTab (check-browserhost-adopt.ps1).
+    $pagesSync = New-CdpTarget -Id 'sync' -Url 'edge://sync-confirmation-dialog/'
+    $pagesNewTab = New-CdpTarget -Id 'newtab' -Url 'edge://newtab/'
+    $pageRows = [ordered]@{
+        'sync-dialog-and-blank' = @{ targets = @($pagesSync, $singleBlank); plain = 'blank'; newTab = 'blank' }
+        'sync-dialog-only' = @{ targets = @($pagesSync); plain = ''; newTab = '' }
+        'sync-dialog-and-two-pages' = @{ targets = @($pagesSync, $singleBlank, $singleService); plain = 'blank,service'; newTab = 'blank,service' }
+        'sync-dialog-and-new-tab' = @{ targets = @($pagesSync, $pagesNewTab); plain = ''; newTab = 'newtab' }
+        'new-tab-and-a-service-page' = @{ targets = @($pagesNewTab, $singleService); plain = 'service'; newTab = 'newtab,service' }
+        'other-edge-and-devtools-pages' = @{ targets = @((New-CdpTarget -Id 'settings' -Url 'edge://settings/'), (New-CdpTarget -Id 'tools' -Url 'devtools://devtools/bundled/inspector.html')); plain = ''; newTab = '' }
+        'targets-that-do-not-count' = @{ targets = $singleRows['pages-that-do-not-count'].targets; plain = 'blank'; newTab = 'blank' }
+        'empty-list' = @{ targets = @(); plain = ''; newTab = '' }
+        'null-list' = @{ targets = $null; plain = ''; newTab = '' }
+        'from-json' = @{ targets = ($listText | ConvertFrom-Json); plain = 'blank'; newTab = 'blank' }
+    }
+    foreach ($name in $pageRows.Keys) {
+        $row = $pageRows[$name]
+        $plain = '<not read>'
+        $newTab = '<not read>'
+        $pageError = ''
+        try {
+            $plain = (@(Select-PageTargets -Targets $row.targets) | ForEach-Object { $_.id }) -join ','
+            $newTab = (@(Select-PageTargets -Targets $row.targets -IncludeNewTab) | ForEach-Object { $_.id }) -join ','
+        }
+        catch { $pageError = $_.Exception.Message }
+        Report -Name "select-page-targets-$name" -Ok ($pageError -eq '' -and $plain -ceq $row.plain -and $newTab -ceq $row.newTab) -Detail "got [$plain], with -IncludeNewTab [$newTab], expected [$($row.plain)] and [$($row.newTab)], error '$pageError'"
+    }
+    # The list and the single page follow one rule: on each row of $singleRows one page of the list is the choice of Select-SinglePageTarget, and another count is its error.
+    $agreeProblems = @()
+    foreach ($name in $singleRows.Keys) {
+        $row = $singleRows[$name]
+        $single = $null
+        $singleError = ''
+        try { $single = Select-SinglePageTarget -Targets $row.targets } catch { $singleError = $_.Exception.Message }
+        try { $list = @(Select-PageTargets -Targets $row.targets) } catch { $agreeProblems += "${name}: $($_.Exception.Message)"; continue }
+        if ($null -ne $single) { if ($list.Count -ne 1 -or $list[0].id -cne $single.id) { $agreeProblems += "${name}: the list has [$(($list | ForEach-Object { $_.id }) -join ',')], the choice is $($single.id)" } }
+        elseif ($list.Count -eq 1 -or -not $singleError.Contains("($($list.Count) pages")) { $agreeProblems += "${name}: the list has $($list.Count) pages, the error is '$singleError'" }
+    }
+    Report -Name 'select-page-targets-agrees-with-single' -Ok ($agreeProblems.Count -eq 0) -Detail ($agreeProblems -join '; ')
+
+    # The readiness of Start-CheckBrowser: the -Condition block of its one Wait-For, taken from the AST and run with a stand-in Get-CdpJson, which gives the k-th list to the k-th read.
+    function Get-ListText {
+        param([object[]]$Targets)
+        return (ConvertTo-Json -InputObject @($Targets) -Compress -Depth 3)
+    }
+    function Invoke-ReadyCondition {
+        param([scriptblock]$Condition, [string[]]$ListTexts, [switch]$Wait)
+        $reads = @{ count = 0 }
+        function Get-CdpJson {
+            param([string]$Url)
+            if ($Url -like '*/json/version') { return [pscustomobject]@{ Browser = 'stand-in' } }
+            $text = $ListTexts[[Math]::Min($reads.count, $ListTexts.Count - 1)]
+            $reads.count++
+            $parsed = $text | ConvertFrom-Json
+            return $parsed
+        }
+        $Port = 1
+        # The literal block is bound to this script, so the stand-in is found also when Wait-For of the module runs it.
+        if ($Wait) { return (Wait-For -Seconds 5 -Condition { & $Condition }) }
+        return (& $Condition)
+    }
+    $readyRows = [ordered]@{
+        'sync-dialog-and-blank' = @{ lists = @((Get-ListText -Targets @($pagesSync, $singleBlank))); ready = $true }
+        'one-blank-page' = @{ lists = @((Get-ListText -Targets @($singleBlank))); ready = $true }
+        'blank-and-a-service-page' = @{ lists = @((Get-ListText -Targets @($singleBlank, $singleService))); ready = $false }
+        'one-service-page' = @{ lists = @((Get-ListText -Targets @($singleService))); ready = $false }
+        'sync-dialog-only' = @{ lists = @((Get-ListText -Targets @($pagesSync))); ready = $false }
+        'empty-list' = @{ lists = @('[]'); ready = $false }
+        'waits-for-the-page' = @{ lists = @('[]', (Get-ListText -Targets @($pagesSync, $singleBlank))); ready = $true; wait = $true }
+    }
+    foreach ($name in $readyRows.Keys) {
+        $row = $readyRows[$name]
+        $ready = $null
+        $readyError = ''
+        try {
+            $startBrowser = $moduleAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Start-CheckBrowser' }, $true)
+            $waits = @($startBrowser.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Wait-For' }, $true))
+            if ($waits.Count -ne 1) { throw "Start-CheckBrowser calls Wait-For $($waits.Count) times, expected 1" }
+            $conditionAst = @($waits[0].CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.ScriptBlockExpressionAst] })[0]
+            $condition = [scriptblock]::Create($conditionAst.ScriptBlock.EndBlock.Extent.Text)
+            $ready = Invoke-ReadyCondition -Condition $condition -ListTexts $row.lists -Wait:([bool]$row.wait)
+        }
+        catch { $readyError = $_.Exception.Message }
+        Report -Name "check-browser-ready-$name" -Ok ($readyError -eq '' -and $ready -is [bool] -and $ready -eq $row.ready) -Detail "ready '$ready', expected '$($row.ready)', error '$readyError'"
+    }
+
+    # The page choice of each check: its function, taken from the AST of the file and run on a stand-in /json/list.
+    function Invoke-CheckSite {
+        param([string]$File, [string[]]$Functions, [scriptblock]$Call, [string]$ListText)
+        $value = ''
+        $thrown = ''
+        $server = $null
+        try {
+            $siteAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $File), [ref]$null, [ref]$null)
+            $definitions = foreach ($functionName in $Functions) {
+                $found = $siteAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $functionName }, $true)
+                if ($null -eq $found) { throw "the function $functionName is not in $File" }
+                $found.Extent.Text
+            }
+            $server = Start-FakeTargetList -ListTexts @($ListText)
+            $value = (@(& {
+                        $CdpPort = $server.Port
+                        $cdpBase = "http://127.0.0.1:$CdpPort"
+                        . ([scriptblock]::Create($definitions -join "`n"))
+                        & $Call
+                    })) -join ','
+        }
+        catch { $thrown = $_.Exception.Message }
+        finally { if ($null -ne $server) { Stop-FakeTargetList -Server $server } }
+        return [pscustomobject]@{ Value = $value; Thrown = $thrown }
+    }
+    $siteLists = @{
+        'sync-dialog-and-a-page' = Get-ListText -Targets @($pagesSync, $singleService)
+        'sync-dialog-and-two-pages' = Get-ListText -Targets @($pagesSync, $singleBlank, $singleService)
+        'sync-dialog-only' = Get-ListText -Targets @($pagesSync)
+        'sync-dialog-and-new-tab' = Get-ListText -Targets @($pagesSync, $pagesNewTab)
+        'new-tab-and-a-page' = Get-ListText -Targets @($pagesNewTab, $singleService)
+    }
+    $pageError = '*page target*'
+    $oneSocket = [ordered]@{
+        'sync-dialog-and-a-page' = @{ value = $singleService.webSocketDebuggerUrl }
+        'sync-dialog-and-two-pages' = @{ error = $pageError }
+        'sync-dialog-only' = @{ error = $pageError }
+    }
+    $pageList = [ordered]@{
+        'sync-dialog-and-a-page' = @{ value = $singleService.url }
+        'sync-dialog-and-two-pages' = @{ value = "$($singleBlank.url),$($singleService.url)" }
+        'sync-dialog-only' = @{ value = '' }
+    }
+    $sites = @(
+        @{ name = 'browserhost-action'; file = 'check-browserhost-action.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'browserhost-adopt'; file = 'check-browserhost-adopt.ps1'; functions = @('Get-PageTarget'); call = { (Get-PageTarget).url }; rows = [ordered]@{
+                'sync-dialog-and-a-page' = @{ value = $singleService.url }
+                'sync-dialog-and-two-pages' = @{ error = '*expected one page target*found 2*' }
+                'sync-dialog-only' = @{ error = '*expected one page target*found 0*' }
+                'sync-dialog-and-new-tab' = @{ value = $pagesNewTab.url }
+                'new-tab-and-a-page' = @{ error = '*expected one page target*found 2*' }
+            }
+        },
+        @{ name = 'browserhost-cdp-reset'; file = 'check-browserhost-cdp-reset.ps1'; functions = @('Get-PageTargets'); call = { Get-PageTargets | ForEach-Object { $_.url } }; rows = $pageList },
+        @{ name = 'browserhost-reconnect'; file = 'check-browserhost-reconnect.ps1'; functions = @('New-CdpClient', 'Get-PageTargets'); call = { Get-PageTargets | ForEach-Object { $_.url } }; rows = $pageList },
+        @{ name = 'browserhost-reload'; file = 'check-browserhost-reload.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'netflix-dpad'; file = 'check-netflix-dpad/helpers.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'netflix-pause'; file = 'check-netflix-pause.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'netflix-playback'; file = 'check-netflix-playback.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'netflix-screens'; file = 'check-netflix-screens.ps1'; functions = @('Get-PageWebSocket'); call = { Get-PageWebSocket }; rows = $oneSocket },
+        @{ name = 'supervise-url'; file = 'check-supervise.ps1'; functions = @('Get-CheckPageUrl'); call = { Get-CheckPageUrl -Port $CdpPort }; rows = [ordered]@{
+                'sync-dialog-and-a-page' = @{ value = $singleService.url }
+                'sync-dialog-and-two-pages' = @{ error = $pageError }
+                'sync-dialog-only' = @{ error = $pageError }
+            }
+        },
+        # The webSocketDebuggerUrl of the list points to a closed port: a good choice ends with the error of the connection (GetResult), not with the error of the rule.
+        @{ name = 'supervise-evaluate'; file = 'check-supervise.ps1'; functions = @('Invoke-CheckPageEvaluate'); call = { Invoke-CheckPageEvaluate -Port $CdpPort -Expression '1' }; rows = [ordered]@{
+                'sync-dialog-and-a-page' = @{ error = '*GetResult*' }
+                'sync-dialog-and-two-pages' = @{ error = $pageError }
+                'sync-dialog-only' = @{ error = $pageError }
+            }
+        }
+    )
+    foreach ($site in $sites) {
+        foreach ($name in $site.rows.Keys) {
+            $expected = $site.rows[$name]
+            $run = Invoke-CheckSite -File $site.file -Functions $site.functions -Call $site.call -ListText $siteLists[$name]
+            $ok = if ($expected.ContainsKey('value')) { $run.Thrown -eq '' -and $run.Value -ceq $expected.value } else { $run.Thrown -like $expected.error }
+            Report -Name "page-target-site-$($site.name)-$name" -Ok $ok -Detail "value '$($run.Value)', thrown '$($run.Thrown)', expected $(if ($expected.ContainsKey('value')) { "value '$($expected.value)'" } else { "an error like '$($expected.error)'" })"
+        }
+    }
+    # check-shell-long-title has its choice in a loop of the script: the loop of the AST, with an empty list first and then the sync dialog ahead of `about:blank`.
+    $titleServer = $null
+    $titleTarget = $null
+    $titleError = ''
+    try {
+        $titleLoop = $longTitleAst.Find({ param($n) $n -is [System.Management.Automation.Language.WhileStatementAst] -and $n.Condition.Extent.Text -match '\$target\b' }, $true)
+        if ($null -eq $titleLoop) { throw 'no loop on $target in check-shell-long-title.ps1' }
+        $titleServer = Start-FakeTargetList -ListTexts @('[]', (Get-ListText -Targets @($pagesSync, $singleBlank)))
+        $titleTarget = & {
+            $cdpPort = $titleServer.Port
+            $target = $null
+            $deadline = [DateTimeOffset]::UtcNow.AddSeconds(5)
+            . ([scriptblock]::Create($titleLoop.Extent.Text))
+            $target
+        }
+    }
+    catch { $titleError = $_.Exception.Message }
+    finally { if ($null -ne $titleServer) { Stop-FakeTargetList -Server $titleServer } }
+    Report -Name 'page-target-site-shell-long-title' -Ok ($titleError -eq '' -and $null -ne $titleTarget -and $titleTarget.id -ceq 'blank') -Detail "target '$($titleTarget.url)', error '$titleError'"
     # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). It runs in every run, with -NoDesktop too (ticket 4.7).
     Invoke-EdgeHeadlessCases
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
@@ -5781,6 +5978,121 @@ $wrong += @(Get-WiringRuleProblems -Script 'check-netflix-dpad.ps1' -Mutations @
         @{ Name = 'D1 the handler adds a record'; Old = '-OnProblem { param($Message) Problem $Message }'; New = '-OnProblem { param($Message) Add-ProblemRecord -Message $Message }'; Count = 1 }
     ) -Rule { param($Ast) (Get-CleanupProblemWiring -Ast $Ast -Label 'check-netflix-dpad.ps1').Problems })
 Report -Name 'cleanup-problem-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# Ticket backlog-59 (DW-468): no check and no helper has its own filter of the page target of a CDP list: the rule is in three functions of the module. A filter is a comparison (not -and, -or,
+# -xor) with a field `type` on one side and the text `page` on the other, or `Where-Object type -eq page`. Allowed: the three functions of the module, and the named exceptions, which work only with
+# a positive -match of `.url` on $ShellHost in the same script block (that filter names its address, so an edge:// page cannot pass).
+$pageRuleModuleFunctions = @('Select-CdpPageTarget', 'Select-SinglePageTarget', 'Select-PageTargets')
+$pageRuleExceptions = [ordered]@{
+    'check-update.ps1|Get-ShellPage' = 'the filter names the Shell address ($ShellHost)'
+    'check-netflix-pause.ps1|Read-ShellTile' = 'the filter names the Shell address ($ShellHost)'
+}
+function Find-PageFilters {
+    # The nodes of $Ast that filter targets on the type `page`.
+    param([System.Management.Automation.Language.Ast]$Ast)
+    $hasType = { param($Side) @($Side.FindAll({ param($n) $n -is [System.Management.Automation.Language.MemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ieq 'type' }, $true)).Count -gt 0 }
+    $isPageText = { param($Node) $Node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $Node.Value.TrimStart('^').TrimEnd('$') -ieq 'page' }
+    $hasPage = { param($Side) @($Side.FindAll({ param($n) (& $isPageText $n) -and -not ($n.Parent -is [System.Management.Automation.Language.MemberExpressionAst] -and [object]::ReferenceEquals($n.Parent.Member, $n)) }, $true)).Count -gt 0 }
+    return @($Ast.FindAll({
+                param($n)
+                if ($n -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+                    if ([string]$n.Operator -in 'And', 'Or', 'Xor') { return $false }
+                    return (((& $hasType $n.Left) -and (& $hasPage $n.Right)) -or ((& $hasType $n.Right) -and (& $hasPage $n.Left)))
+                }
+                if ($n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Where-Object', 'where', '?') {
+                    $words = @($n.CommandElements | Select-Object -Skip 1 | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] })
+                    return (@($words | Where-Object { $_.Value -ieq 'type' }).Count -gt 0 -and @($words | Where-Object { & $isPageText $_ }).Count -gt 0)
+                }
+                return $false
+            }, $true))
+}
+function Test-ShellAddressCondition {
+    # True when the script block of $Node has a -match of `.url` on $ShellHost that no -not, -or or -xor turns around.
+    param([System.Management.Automation.Language.Ast]$Node)
+    $block = $Node.Parent
+    while ($null -ne $block -and $block -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $block = $block.Parent }
+    if ($null -eq $block) { return $false }
+    $matching = @($block.FindAll({
+                param($n)
+                $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and [string]$n.Operator -in 'Imatch', 'Cmatch' -and
+                @($n.Left.FindAll({ param($m) $m -is [System.Management.Automation.Language.MemberExpressionAst] -and $m.Member.Extent.Text -ieq 'url' }, $true)).Count -gt 0 -and
+                @($n.Right.FindAll({ param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] -and $m.VariablePath.UserPath -ieq 'ShellHost' }, $true)).Count -gt 0
+            }, $true))
+    foreach ($match in $matching) {
+        $turned = $false
+        for ($parent = $match.Parent; $null -ne $parent -and -not [object]::ReferenceEquals($parent, $block); $parent = $parent.Parent) {
+            if ($parent -is [System.Management.Automation.Language.UnaryExpressionAst] -and [string]$parent.TokenKind -in 'Not', 'Exclaim') { $turned = $true }
+            if ($parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and [string]$parent.Operator -in 'Or', 'Xor') { $turned = $true }
+        }
+        if (-not $turned) { return $true }
+    }
+    return $false
+}
+function Get-OwnPageFilterProblems {
+    # The problems of one file: each filter outside the three functions of the module and the named exceptions, with the file, the line and the function. -Used counts the filters of each exception.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [hashtable]$Used = @{})
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($filter in @(Find-PageFilters -Ast $Ast)) {
+        $owner = $filter.Parent
+        while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
+        $functionName = if ($null -ne $owner) { $owner.Name } else { '<script>' }
+        if ($Label -ceq 'MediaStation.Checks.psm1' -and $pageRuleModuleFunctions -ccontains $functionName) { continue }
+        $key = "$Label|$functionName"
+        $where = '{0}:{1} {2}' -f $Label, $filter.Extent.StartLineNumber, $functionName
+        if (-not $pageRuleExceptions.Contains($key)) { $problems.Add("$where has its own filter of the page target; call a function of the module") }
+        elseif (-not (Test-ShellAddressCondition -Node $filter)) { $problems.Add("$where is a named exception with no positive -match of .url on `$ShellHost in its filter block") }
+        else { $Used[$key] = 1 + [int]$Used[$key] }
+    }
+    return $problems.ToArray()
+}
+function Get-PageExceptionProblems {
+    # Each named exception has exactly one filter; else it is stale or it hides a second one.
+    param([hashtable]$Used)
+    return @(foreach ($key in $pageRuleExceptions.Keys) { if ([int]$Used[$key] -ne 1) { "the exception $key has $([int]$Used[$key]) filters, expected 1" } })
+}
+$pageRuleFiles = New-Object System.Collections.Generic.List[object]
+foreach ($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1')) { $pageRuleFiles.Add(@{ Label = $file.Name; Path = $file.FullName }) }
+foreach ($folder in @(Get-ChildItem -LiteralPath $PSScriptRoot -Directory -Filter 'check-*')) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder.FullName -Filter '*.ps1')) { $pageRuleFiles.Add(@{ Label = "$($folder.Name)/$($file.Name)"; Path = $file.FullName }) }
+}
+$pageRuleFiles.Add(@{ Label = 'MediaStation.Checks.psm1'; Path = $modulePath })
+$pageRuleUsed = @{}
+$pageRuleProblems = @(foreach ($file in $pageRuleFiles) { Get-OwnPageFilterProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($file.Path, [ref]$null, [ref]$null)) -Label $file.Label -Used $pageRuleUsed })
+$pageRuleProblems += @(Get-PageExceptionProblems -Used $pageRuleUsed)
+if ($pageRuleFiles.Count -lt 45) { $pageRuleProblems += "the rule read $($pageRuleFiles.Count) files, expected 45 or more" }
+Report -Name 'own-page-filter' -Ok ($pageRuleProblems.Count -eq 0) -Detail ($pageRuleProblems -join '; ')
+# The negative cases: the old filter put back into a check and into a helper file, short sources with each shape of a filter, and the exceptions.
+$oldPageFilter = "function Get-OwnPages { param(`$Json) @((`$Json | ConvertFrom-Json) | Where-Object { `$_.type -eq 'page' -and -not ([string]`$_.url).StartsWith('devtools://') }) }`nfunction Get-PageWebSocket {"
+$wrong = @(foreach ($pageRuleScript in 'check-browserhost-action.ps1', 'check-netflix-dpad/helpers.ps1') {
+        Get-WiringRuleProblems -Script $pageRuleScript -Mutations @(@{ Name = "the old filter in $pageRuleScript"; Old = 'function Get-PageWebSocket {'; New = $oldPageFilter; Count = 1 }) -Rule { param($Ast) Get-OwnPageFilterProblems -Ast $Ast -Label $pageRuleScript }
+    })
+$shellMatch = "([string]`$_.url) -match ('^https?://' + [regex]::Escape(`$ShellHost) + '(/|`$)')"
+$pageRuleProbes = @(
+    @{ source = 'function F { $x | Where-Object type -eq page }'; expect = 1 },
+    @{ source = 'function F { $x | where type -eq ''page'' }'; expect = 1 },
+    @{ source = 'function F { @($x | Where-Object { ''page'' -ceq [string]$_.type }) }'; expect = 1 },
+    @{ source = 'function F { $x | Where-Object { $_.type -in @(''page'') } }'; expect = 1 },
+    @{ source = 'function F { $x | Where-Object { $_.type -match ''^page$'' } }'; expect = 1 },
+    @{ source = 'foreach ($t in $x) { if ($t.type -ceq ''page'') { $t } }'; expect = 1 },
+    @{ source = 'function Get-OtherPages { $x | Where-Object { $_.type -eq ''page'' } }'; label = 'MediaStation.Checks.psm1'; expect = 1 },
+    @{ source = 'function Select-PageTargets { $x | Where-Object { [string]$_.type -ceq ''page'' } }'; label = 'MediaStation.Checks.psm1'; expect = 0 },
+    @{ source = "function Get-ShellPage { `$x | Where-Object { `$_.type -eq 'page' -and $shellMatch } }"; label = 'check-update.ps1'; expect = 0 },
+    @{ source = 'function Get-ShellPage { $x | Where-Object { $_.type -eq ''page'' } }'; label = 'check-update.ps1'; expect = 1 },
+    @{ source = 'function Get-ShellPage { $x | Where-Object { $_.type -eq ''page'' -and $_.url -notmatch $ShellHost } }'; label = 'check-update.ps1'; expect = 1 },
+    @{ source = "function Get-ShellPage { `$x | Where-Object { `$_.type -eq 'page' -and -not ($shellMatch) } }"; label = 'check-update.ps1'; expect = 1 },
+    @{ source = "function Get-ShellPage { `$x | Where-Object { `$_.type -eq 'page' -or $shellMatch } }"; label = 'check-update.ps1'; expect = 1 },
+    @{ source = "function Get-OtherPage { `$x | Where-Object { `$_.type -eq 'page' -and $shellMatch } }"; label = 'check-update.ps1'; expect = 1 },
+    @{ source = '$x | Where-Object { $_.data.type -eq ''ShowShell'' }'; expect = 0 },
+    @{ source = 'if ($x.type -eq ''native'' -and $y -eq ''page'') { }'; expect = 0 }
+)
+foreach ($probe in $pageRuleProbes) {
+    $probeLabel = if ($probe.ContainsKey('label')) { $probe.label } else { 'check-probe.ps1' }
+    $found = @(Get-OwnPageFilterProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput($probe.source, [ref]$null, [ref]$null)) -Label $probeLabel)
+    if ($found.Count -ne $probe.expect) { $wrong += "$($probe.source) ($probeLabel): $($found.Count) problems, expected $($probe.expect)" }
+}
+if (@(Get-PageExceptionProblems -Used @{}).Count -ne 2) { $wrong += 'exceptions with no filter gave no 2 problems' }
+if (@(Get-PageExceptionProblems -Used @{ 'check-update.ps1|Get-ShellPage' = 2; 'check-netflix-pause.ps1|Read-ShellTile' = 1 }).Count -ne 1) { $wrong += 'an exception with 2 filters gave no problem' }
+Report -Name 'own-page-filter-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
