@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-180"
+remote: "nimbalyst://MED-180"
+tracker_status: backlog
 title: "Użytkownik uczy pilota, zmienia kanał i naprawia konfigurację bez plików"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-1]

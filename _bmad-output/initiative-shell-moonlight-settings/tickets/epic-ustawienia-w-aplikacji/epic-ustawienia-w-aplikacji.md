@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-178"
+remote: "nimbalyst://MED-178"
+tracker_status: backlog
 title: "Kafelki i ogólne ustawienia zmienia się w aplikacji"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-1]

@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-181"
+remote: "nimbalyst://MED-181"
+tracker_status: backlog
 title: "Aktualizacje przychodzą z publicznego repo, a kod jest prywatny"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-7]

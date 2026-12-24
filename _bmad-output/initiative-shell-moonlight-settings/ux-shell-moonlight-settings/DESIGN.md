@@ -216,11 +216,17 @@ components:
     textColor: '{colors.text-2}'
     top: 116px
     left: '{spacing.gutter}'
+  pane-note:
+    typography: '{typography.body}'
+    textColor: '{colors.text-2}'
+    padding: 0 32px
   save-status:
     extends: '{components.update-status}'
   config-error-actions:
     button: '{components.button}'
     gap: '{spacing.3}'
+    restartTypography: '{typography.body}'
+    restartColor: '{colors.text-2}'
 ---
 
 ## Brand & Style
@@ -300,19 +306,20 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | **Kafelek komputera** (`host-tile`) | Kafelek 544×306, ikona komputera, nazwa | Włączony: bez chipa. W grze, wyłączony, niesparowany: chip i linia. Wyłączony: ciemniejsze tło i szary znak. [Makieta](mockups/key-moonlight-game.html), ekrany 1 i 2 |
 | **Przypięta gra** (`pinned-tile`) | Kafelek 544×306: okładka po lewej, tytuł po prawej | Stany cyklu życia jak kafelek aplikacji z MVP. [Makieta](mockups/key-moonlight-game.html), ekran 2 |
 | **Okładka** (`cover-tile`) | 240×320, nazwa pod spodem w jednej linii z wielokropkiem | Bez okładki: gradient i tytuł gry na nim. Fokus: ring z MVP. [Makieta](mockups/key-moonlight-game.html), ekrany 3 i 4 |
-| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle” |
+| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle”. Nieudany start: ikona `error`, tekst błędu, [Spróbuj ponownie], [Otwórz Moonlight] |
 | **Krok nauki** (`learn-prompt`) | Środek ekranu: ikona pilota, „Naciśnij na pilocie”, nazwa funkcji, linia pomocy | Bez elementu z fokusem. [Makieta](mockups/key-settings-remote.html), ekrany 2 i 3 |
 | **Próba** (`trial-countdown`) | Tytuł, instrukcja, liczba sekund, [Cofnij], [Zostaw] | Liczba zmienia się co sekundę, bez animacji. [Makieta](mockups/key-settings-remote.html), ekran 4 |
-| **Linia stanu ekranu** (`page-status`) | Tekst pod tytułem ekranu komputera, z lewej | „Włączony · gry i aplikacje: 12”, „Odświeżam listę…” |
+| **Linia stanu ekranu** (`page-status`) | Tekst pod tytułem ekranu komputera, z lewej | „Włączony · gry i aplikacje: 12”, „Odświeżam listę…”. To samo miejsce na podstronie „Program Windows” ma ostrzeżenie o programie administratora |
+| **Zdanie pod wierszami** (`pane-note`) | Jedno albo dwa zdania w panelu, pod ostatnim wierszem | Kursor w formularzu strony WWW ([makieta](mockups/key-text-entry.html), ekran 2). Program administratora na stronie kafelka |
 | **Linia zapisu** (`save-status`) | Tekst w miejscu `update-status` | „Zapisano” przez 3 s albo komunikat błędu |
-| **Akcje błędu konfiguracji** (`config-error-actions`) | Dwa przyciski pod tekstem ekranu `config-error` z MVP | Fokus: `{components.focus-pill}` |
+| **Akcje błędu konfiguracji** (`config-error-actions`) | Dwa przyciski pod tekstem ekranu `config-error` z MVP | Fokus: `{components.focus-pill}`. Po OK zdanie o restarcie zastępuje oba przyciski, a reszta ekranu zostaje |
 
 ### Chipy i linie nowych kafelków
 
 | Stan | Chip | Linia pod nazwą |
 |---|---|---|
 | Komputer: sprawdzam | — | „Sprawdzam…” |
-| Komputer włączony | — | „Włączony” |
+| Komputer włączony, także z nieznanym stanem gry | — | „Włączony” |
 | Komputer w grze | `chip-game-running` „W grze” | „Działa: <gra>” |
 | Komputer wyłączony | `chip-host-off` „Wyłączony” | „Nie odpowiada w sieci domowej” |
 | Komputer niesparowany | `chip-host-unpaired` „Niesparowany” | „Sparuj w oknie Moonlight” |

@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-183"
+remote: "nimbalyst://MED-183"
+tracker_status: backlog
 title: "Zakładka Game pokazuje hosty Moonlight i ich gry"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-2]

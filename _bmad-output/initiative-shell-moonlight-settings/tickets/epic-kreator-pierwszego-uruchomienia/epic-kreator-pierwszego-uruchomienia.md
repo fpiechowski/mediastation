@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-184"
+remote: "nimbalyst://MED-184"
+tracker_status: backlog
 title: "Kreator prowadzi nową osobę do działającego ekranu głównego"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-4]
