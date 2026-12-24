@@ -51,7 +51,7 @@ Obiecujemy:
 
 - Aplikacja jest darmowa, kod zamknięty w prywatnym repo.
 - Osobne publiczne repo zawiera wydania, z których korzysta aktualizacja w aplikacji, zgłoszenia błędów i dokumentację dla użytkownika. Kodu w nim nie ma. Autor nie obiecuje terminu odpowiedzi.
-- Zainstalowane aplikacje nie tracą aktualizacji przy przejściu na nowe repo. Ukrycie obecnego repo bez nowego źródła wydań zatrzymałoby je.
+- Zainstalowane aplikacje nie tracą aktualizacji przy przejściu na nowe repo. Ukrycie obecnego repo bez nowego źródła wydań zatrzymałoby je. Wyjątek: instalacja starsza niż wydanie pomostowe, która nie zaktualizuje się przed zmianą widoczności, potrzebuje instalatora (INV-6, AD-33).
 - Rozdzielenie repo należy do tej inicjatywy (Program Lead, 2026-12-23). Kolejność: Winston opisuje przejście, potem wydanie z nowego źródła działa na zainstalowanych aplikacjach, a dopiero potem obecne repo przestaje być publiczne (INV-9).
 - Zmianę widoczności repo i utworzenie repo z wydaniami robi sam użytkownik; żadna sesja tego nie robi.
 - Pierwsze wydania nie mają podpisu kodu.
@@ -83,8 +83,8 @@ Touch point MVP „GitHub Releases i Actions repo `fpiechowski/mediastation` (pu
 
 AD zmienia tylko Winston. Źródło: [research](../research-shell-moonlight-settings/research-shell-moonlight-settings.md), rozdziały 4 i 11 (kod na commicie `6437203c`).
 
-- Potrzebne decyzje `AD-NEW-recon-1` do `-6`. Przed cięciem epik najpilniejsze: pisarz configu i zastosowanie zmian (`-1`) oraz zgodność configu z rollbackiem (`-2`), bo starsza wersja odrzuca nieznane pole.
+- Winston rozstrzygnął propozycje `AD-NEW-recon-1` do `-6` w AD-24 do AD-33 (2026-12-24). Punkty niżej pokazują stan sprzed tych decyzji.
 - Dowolna strona WWW: dziś wpis `web` wymaga `service` z manifestem i sterownikiem (AD-6, AD-11), a kursor jest dla `web` domyślnie zablokowany (AD-8).
 - Kafelki per host i gra oraz przypięcie zmieniają rejestr aplikacji (AD-11). Instalator, nowe repo i kanał dotyczą AD-17, AD-13 i AD-20. Nowe ekrany i intencje dotyczą AD-16, a tekst w ekranach ustawień AD-9.
 - Kreator potrzebuje w hoście: startu bez configu, wejścia bez configu i drogi tekstu do strony.
-- Research nie badał wzorców UI ustawień na ekran TV ani licencji, ani Vibepollo. Pytania dla Winstona są w `Open question` inicjatywy.
+- Research nie badał wzorców UI ustawień na ekran TV ani licencji, ani Vibepollo. Odpowiedzi Winstona są w `Notes` inicjatywy.

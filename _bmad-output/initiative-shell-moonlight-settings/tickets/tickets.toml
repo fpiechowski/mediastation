@@ -1,0 +1,105 @@
+# Hosty Moonlight i ustawienia w aplikacji — epiki w kolejności budowy. tickets.py reads it.
+# Kolejność tabel = kolejność budowy; `id` nie jest kolejnością.
+# Cięcie: 2026-12-24 (auto), Sofia. Kolejność cięcia z D9: ustawienia i Moonlight, instalator, kreator, angielski, dokumentacja.
+
+[[epic]]
+id = 1
+slug = "epic-ustawienia-w-aplikacji"
+title = "Kafelki i ogólne ustawienia zmienia się w aplikacji"
+description = "Z przycisku „Ustawienia” użytkownik pilotem ukrywa, przestawia i nazywa kafelki oraz ustawia imię, język i start z Windows, a zmiana działa od razu."
+covers = ["CAP-1"]
+okrs = ["OKR-1", "OKR-5"]
+
+[[epic]]
+id = 2
+slug = "epic-wlasne-kafelki"
+title = "Użytkownik dodaje własną stronę i program jako kafelek"
+description = "Z ustawień użytkownik dodaje kafelek dowolnej strony WWW albo programu Windows, uruchamia go i usuwa."
+covers = ["CAP-1"]
+okrs = ["OKR-1"]
+after = [
+  { epic = 1, needs = "`preferences.json`, rejestr aplikacji na żywo, ekrany ustawień i pole tekstowe (AD-24 do AD-27)" },
+]
+
+[[epic]]
+id = 3
+slug = "epic-hosty-moonlight"
+title = "Zakładka Game pokazuje hosty Moonlight i ich gry"
+description = "Użytkownik z ekranu głównego pilotem wybiera komputer i grę, gra, wraca do gry albo ją kończy, i przypina ulubione gry na zakładce Game."
+covers = ["CAP-2"]
+okrs = ["OKR-1", "OKR-2"]
+after = [
+  { epic = 1, needs = "rejestr aplikacji na żywo, ekrany i komunikaty Shella, `preferences.json` (AD-24 do AD-26)" },
+  { epic = 2, needs = "typ `website` dla linku `openLink` do pobrania Moonlight (AD-26, AD-31)" },
+]
+
+[[epic]]
+id = 4
+slug = "epic-pilot-wersja-i-naprawa"
+title = "Użytkownik uczy pilota, zmienia kanał i naprawia konfigurację bez plików"
+description = "W ustawieniach użytkownik uczy przyciski pilota, zmienia kanał aktualizacji i sprawdza wersję, a ekran błędu konfiguracji ma działające akcje."
+covers = ["CAP-1"]
+okrs = ["OKR-1"]
+after = [
+  { epic = 1, needs = "`preferences.json`, mapa bazowa, ekrany ustawień i komunikaty (AD-24 do AD-28)" },
+]
+
+[[epic]]
+id = 5
+slug = "epic-osobne-repo-wydan"
+title = "Aktualizacje przychodzą z publicznego repo, a kod jest prywatny"
+description = "Zainstalowana aplikacja dostaje aktualizacje z nowego publicznego repo z wydaniami, a repo z kodem może stać się prywatne."
+covers = ["CAP-7"]
+okrs = ["OKR-5"]
+
+[[epic]]
+id = 6
+slug = "epic-instalator"
+title = "MediaStation instaluje się i odinstalowuje graficznym instalatorem"
+description = "Obca osoba instaluje MediaStation graficznym instalatorem bez praw administratora i odinstalowuje ją bez PowerShell."
+covers = ["CAP-3"]
+okrs = ["OKR-3", "OKR-4"]
+after = [
+  { epic = 1, needs = "tabela startu, `preferences.json`, wartości wbudowane dla pustego `config\\` i start z Windows (AD-24, AD-32)" },
+]
+
+[[epic]]
+id = 7
+slug = "epic-kreator-pierwszego-uruchomienia"
+title = "Kreator prowadzi nową osobę do działającego ekranu głównego"
+description = "Po instalacji kreator prowadzi przez język, imię, pilota, kafelki i Moonlight i kończy się na działającym ekranie głównym."
+covers = ["CAP-4"]
+okrs = ["OKR-3", "OKR-4"]
+after = [
+  { epic = 1, needs = "panel Ogólne, `wizard` w `preferences.json` i tabela startu" },
+  { epic = 2, needs = "panel Kafelki z „Dodaj kafelek”" },
+  { epic = 3, needs = "panel Moonlight" },
+  { epic = 4, needs = "panel Pilot i maszyna nauki" },
+  { epic = 6, needs = "instalator, z którym odbiera się drogę na czystym Windows (OKR-3)" },
+]
+
+[[epic]]
+id = 8
+slug = "epic-wersja-angielska"
+title = "MediaStation mówi po angielsku na angielskim Windows"
+description = "Na angielskim Windows każdy ekran MediaStation i klawiatura ekranowa są po angielsku."
+covers = ["CAP-5"]
+okrs = ["OKR-4"]
+after = [
+  { epic = 7, needs = "wszystkie ekrany tej inicjatywy istnieją, także kreator" },
+]
+
+[[epic]]
+id = 9
+slug = "epic-dokumentacja-uzytkownika"
+title = "Obca osoba instaluje MediaStation tylko z dokumentacją"
+description = "Publiczne repo ma dokumentację po polsku i po angielsku: instalacja, ostrzeżenie Windows, pierwsze kroki i znane ograniczenia."
+covers = ["CAP-6"]
+okrs = ["OKR-4"]
+after = [
+  { epic = 4, needs = "sekcja Wersja" },
+  { epic = 5, needs = "publiczne repo i publikacja `docs/user/**`" },
+  { epic = 6, needs = "gotowy instalator, który dokumentacja opisuje" },
+  { epic = 7, needs = "gotowy kreator, który dokumentacja opisuje" },
+  { epic = 8, needs = "angielskie nazwy ekranów i przycisków" },
+]
