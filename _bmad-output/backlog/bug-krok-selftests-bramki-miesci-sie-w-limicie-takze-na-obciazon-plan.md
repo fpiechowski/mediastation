@@ -83,7 +83,7 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [x] Ten plan -- przed zmianą plików zmierz `tools/drift-probe-assess.test.mjs` bez innego biegu testów (`## Verification`, „Pomiar BUG-03”) i zapisz czas ściany oraz liczbę testów w `## Implementation Notes` -- BUG-03. (Zrobione z odstępstwem: czas „przed” zmierzony po zmianie, na kopii pliku z `605dc75c`, pod obciążeniem; zob. `## Implementation Notes`.)
+- [x] Ten plan -- przed zmianą plików zmierz `tools/drift-probe-assess.test.mjs` bez innego biegu testów (`## Verification`, „Pomiar BUG-03”) i zapisz czas ściany oraz liczbę testów w `## Implementation Notes` -- BUG-03. (Zrobione z odstępstwem: czas „przed” zmierzony po zmianie, na kopii pliku z `605dc75c`; para bez innego biegu testów jest z 08:00-08:06; zob. `## Implementation Notes`.)
 - [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- dodaj `[Fact]`, który z wiersza `selftests` ze `StepLines()` czyta `LimitMinutes` i żąda 30. Uruchom go na skrypcie sprzed zmiany i zapisz czerwoną asercję w planie. Potem popraw komentarz `:519` (1800 s, wynik 4024.8 s, ok. 67.1 min) i `Assert.Equal(4025, ...)` -- BUG-02, BUG-01.
 - [x] `tools/run-gates.ps1` -- `LimitMinutes = 30` w wierszu `selftests`; pomoc `:14` „5 to 30 min”; komentarz `:188-190`: `selftests` ma górną granicę 30 min (backlog-61, DW-535), jeden zawieszony krok ok. 56 min, dwa ok. 67 min -- BUG-01.
 - [x] `tools/drift-probe-assess.test.mjs` -- `SELECTOR` to `data-uia="play-button"`, `MUTATED` to `data-uia="play-button-renamed"`; przypadek `renamed` zmienia `title.html` (nazwa kończy się „for title.html”) i żąda: kod 1, `drift`, `l3-red` dla `title.html` ze `screen` `title` i niepustą listą nazw, `kept-uia-missing` dla `title.html` z `play-button`. Komentarz przy stałych podaje powód wyboru (czerwień na asercji ringu; zmiana `nav-home` czeka 15 s w każdym przypadku i ma test w `l3-mutation.test.mjs`) -- BUG-03, BUG-04.
@@ -117,15 +117,18 @@ Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, potwierdzone). Commit z ko
 
 **BUG-03, czas pliku `tools/drift-probe-assess.test.mjs`:**
 
-| Pomiar | Czas ściany | Testy | Log |
-|---|---|---|---|
-| Przed zmianą (kopia pliku z `605dc75c`, 06:33:16-06:37:09) | 233,3 s | 48, 48 zielonych, 0 pominiętych | `backlog-61-dev-test-5.log` |
-| Po zmianie (06:30:52-06:33:16) | 143,2 s | 48, 48 zielonych, 0 pominiętych | `backlog-61-dev-test-4.log` |
+| Pomiar | Czas ściany | Testy | Inne biegi testów | Log |
+|---|---|---|---|---|
+| Przed zmianą (kopia pliku z `605dc75c`, 08:00:22-08:04:05) | 222,8 s | 48, 48 zielonych, 0 pominiętych | brak | `backlog-61-dev-test-9-1.log` |
+| Po zmianie (08:04:05-08:06:32) | 146,7 s | 48, 48 zielonych, 0 pominiętych | brak | `backlog-61-dev-test-10-1.log` |
+| Przed zmianą (06:33:16-06:37:09) | 233,3 s | 48, 48 zielonych | pod obciążeniem | `backlog-61-dev-test-5.log` |
+| Po zmianie (06:30:52-06:33:16) | 143,2 s | 48, 48 zielonych | pod obciążeniem | `backlog-61-dev-test-4.log` |
 
-BUG-03 jest spełnione (143,2 s wobec celu 180 s), więc BUG-05 nie ma zastosowania.
+BUG-03 jest spełnione: 146,7 s na maszynie bez innego biegu testów, cel 180 s. BUG-05 nie ma zastosowania.
 
-**Ograniczenie pomiaru.** Żaden z dwóch biegów nie był „bez innego biegu testów”. Skrypt trzymał mutex bramki, więc żadna bramka nie ruszyła. Obok biegły jednak testy innej sesji (na starcie każdego pomiaru `otherRuns=1`). O 06:29 był to self-test bramki z worktree `integration-49-53` (`run-gates.ps1 -SelfTest`, start 06:25:50), który nie bierze mutexu. Skrypt czekał na niego 5 min i potem mierzył. Obciążenie tylko wydłuża czas, więc wynik do 180 s spełnia BUG-03 (`## Verification`, „Pomiar BUG-03”). Pomiaru nie powtórzono: brief ogranicza liczbę biegów (2026-12-24 (auto), dev). Czas „przed” jest przez to zawyżony albo przybliżony; inne biegi pliku sprzed zmiany to 308,6 s (plan) i 338,3 s (próba 1), też pod obciążeniem.
+**Para pod obciążeniem.** Od 06:25:50 do 06:36:20 obok biegów `dev-test-4` i `dev-test-5` działały `run-gates.ps1 -SelfTest` Backlog Leada (5.1, potem 7; worktree `integration-49-53`). Nie biorą mutexu `Local\MediaStation.Gate` (fakt i decyzja Backlog Leada, 2026-12-24 06:37 (auto)). Te dwa czasy nie spełniają warunku „bez innego biegu testów”. Ich wynik (zielony) jest ważny.
 
+**Para czysta.** `verify` żąda czasu bez innego biegu testów, więc parę powtórzono raz (2026-12-24 (auto), dev). Skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-2-clean-pair.ps1` trzymał mutex bramki i co 3 s szukał procesów testów spoza swojego drzewa, także `-SelfTest`. Nie zobaczył żadnego. Dwie wcześniejsze próby nie dały czasu: o 07:26:23 skrypt przerwał bieg, bo inna sesja uruchomiła `dotnet test`, a o 07:53 proces skryptu zniknął w czasie czekania, bez błędu (przyczyna nieznana). Log: `backlog-61-dev-2-clean-pair-2.log`.
 **BUG-04, nazwy przypadków przed i po.** Porównanie obu logów: po 56 wierszy wyników (48 testów i 8 grup). Różni się jeden. Przypadki bloku (d) na Edge:
 
 | Przypadek przed | Przypadek po | Czas przed / po |
@@ -168,7 +171,7 @@ W zmienionym przypadku asercje sprawdzają te same gałęzie: kod 1, `drift`, `l
   - `[low]` `[patch]` Verification gap 1: brak asercji, że raport utraty ekranu jest klasyfikowany jako `drift` -- jak Blind 1: poprawiony komentarz; luka zostaje jako ryzyko szczątkowe (przypadek `-ProbeAssessCases` ją pokrywa poza bramką).
   - `[low]` `[patch]` Verification gap 2: komentarz końcowy przypadku `renamed` nic nie opisuje -- usunięty.
   - `[false]` `[reject]` Intent 1: DW-535 `done` bez czasu całego kroku -- jak Blind 10.
-  - `[low]` `[patch]` Intent 2: pomiary nie spełniły warunku „bez innego biegu testów” -- DW-535 mówi to wprost; wynik do 180 s pod obciążeniem spełnia BUG-03 (`## Verification`).
+  - `[low]` `[patch]` Intent 2: pomiary nie spełniły warunku „bez innego biegu testów” -- DW-535 mówi to wprost; wynik do 180 s pod obciążeniem spełnia BUG-03 (`## Verification`). Później para czysta z 08:00-08:06 spełniła ten warunek.
   - `[low]` `[reject]` Intent 3: zadanie 1 odhaczone mimo odstępstwa -- dotyczy tylko planu; odstępstwo zapisane przy zadaniu.
   - `[low]` `[patch]` Intent 4: utrata ekranu nie idzie już przez narzędzie oceny -- jak Blind 1.
   - `[low]` `[patch]` Intent 5: stary komentarz w przypadku `renamed` -- usunięty.
@@ -245,6 +248,13 @@ Pełna bramka: `gate not run: lead queues it`.
 
 Self-testów bramki w obu edycjach nie powtórzono: `tools/run-gates.ps1` nie zmienił się od `fecb0458` (2026-12-24 (auto), dev).
 
+**Zapis biegów pary czystej (2026-12-24, ALDER), bez innego biegu testów, z mutexem bramki.** `adf8d17e` ma ten sam kod co `f4e057bb` (różni je tylko plan).
+
+| Komenda | Exit | Commit | Wynik |
+|---|---|---|---|
+| `node --test tools/backlog61-before.test.mjs` (tymczasowa kopia pliku z `605dc75c`, usunięta po biegu) | 0 | `adf8d17e` | 48 z 48 zielonych, 222,8 s; `backlog-61-dev-test-9-1.log` |
+| `node --test tools/drift-probe-assess.test.mjs` | 0 | `adf8d17e` | 48 z 48 zielonych, 146,7 s; `backlog-61-dev-test-10-1.log` |
+
 Pełna bramka: `gate not run: lead queues it`.
 
 **Live (not-applicable: live checks off):**
@@ -256,7 +266,7 @@ Status: built
 
 Sesja dev, próba 2, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`. Commity: `fecb0458` (zmiana), `f4e057bb` (poprawki z review).
 
-**Zmiana.** Krok `selftests` bramki ma limit 30 min (było 25). Plik `tools/drift-probe-assess.test.mjs` trwa 143,2 s (cel 180 s; przed zmianą 233,3 s w tym samym przebiegu pomiarów), bo przypadek zmienionego selektora zmienia `play-button` w `title.html`.
+**Zmiana.** Krok `selftests` bramki ma limit 30 min (było 25). Plik `tools/drift-probe-assess.test.mjs` trwa 146,7 s (cel 180 s; przed zmianą 222,8 s; oba czasy bez innego biegu testów), bo przypadek zmienionego selektora zmienia `play-button` w `title.html`.
 
 **Pliki.**
 - `tools/run-gates.ps1` -- `LimitMinutes = 30`, pomoc i komentarz reguły.
@@ -272,7 +282,7 @@ Sesja dev, próba 2, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c
 
 **Ryzyka szczątkowe.**
 - Czas całego kroku `selftests` po zmianie nie jest zmierzony; zmierzy go bramka Backlog Leada.
-- Żaden pomiar BUG-03 „przed” i „po” z 06:30-06:37 nie był bez innego biegu testów (`## Implementation Notes`).
+- Para czasów z 06:30-06:37 była pod obciążeniem; wynikiem BUG-03 jest para czysta z 08:00-08:06 (`## Implementation Notes`).
 - Utrata ekranu (`nav-home`) nie przechodzi już w bramce przez narzędzie oceny; pokrywa ją `l3-mutation.test.mjs` (bez oceny) i `tools/live-run.ps1 -ProbeAssessCases` (poza bramką).
 
 `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
