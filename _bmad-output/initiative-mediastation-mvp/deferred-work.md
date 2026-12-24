@@ -6134,7 +6134,7 @@ reason: pozostawiony proces albo plik nie zatrzymuje żywego biegu; skutek może
 owner: backlog
 status: open
 
-### DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid
+### DW-574: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid
 origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
@@ -6143,7 +6143,7 @@ reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszy
 owner: backlog
 status: open
 
-### DW-NEW-backlog-52-2: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway
+### DW-575: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway
 origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/coverage-map.json` (pozycje `check-supervise#13` i `check-supervise#15`)
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
@@ -6152,7 +6152,7 @@ reason: Powód pozycji #13 mówi o nowym supervisorze poza jobem zadania, a #15 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-52-3: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2
+### DW-576: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2
 origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:770` (AD-13 „Logi”) i `:954` (AD-17 „Kontrole i odbiór”)
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
