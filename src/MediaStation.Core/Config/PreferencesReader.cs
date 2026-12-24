@@ -82,7 +82,63 @@ public static class PreferencesReader
         var userName = UserName(file, ignored);
         var wizard = Wizard(file, hasTechnicalFile, ignored);
         var tiles = Tiles(file, ignored);
-        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles }, ignored, null);
+        var order = Order(file, ignored);
+        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles, Order = order }, ignored, null);
+    }
+
+    // A tab that this version does not know is skipped without an entry: a newer version may have it.
+    private static Dictionary<AppCategory, IReadOnlyList<string>> Order(JsonObject file, List<string> ignored)
+    {
+        var result = new Dictionary<AppCategory, IReadOnlyList<string>>();
+        if (!file.TryGetPropertyValue("order", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonObject order)
+        {
+            ignored.Add("$.order");
+            return result;
+        }
+
+        foreach (var (name, value) in order)
+        {
+            AppCategory? category = name switch
+            {
+                "video" => AppCategory.Video,
+                "audio" => AppCategory.Audio,
+                "game" => AppCategory.Game,
+                _ => null,
+            };
+            if (category is not { } tab)
+            {
+                continue;
+            }
+
+            if (value is not JsonArray list)
+            {
+                ignored.Add($"$.order.{name}");
+                continue;
+            }
+
+            var appIds = new List<string>(list.Count);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < list.Count; index++)
+            {
+                if (Text(list[index]) is { } appId && seen.Add(appId))
+                {
+                    appIds.Add(appId);
+                }
+                else
+                {
+                    ignored.Add($"$.order.{name}[{index}]");
+                }
+            }
+
+            result[tab] = appIds;
+        }
+
+        return result;
     }
 
     private static Dictionary<string, TilePreference> Tiles(JsonObject file, List<string> ignored)

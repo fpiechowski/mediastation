@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MediaStation.Core.Config;
@@ -5,8 +6,8 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Orchestrator;
 
-// The settings screens (AD-26) and the change of a tile without a restart (AD-25). A hidden tile leaves the snapshot only after the
-// write is on disk, and a running application is closed first, on the same path as CloseApp.
+// The settings screens (AD-26) and the change of a tile without a restart (AD-25). A hidden tile leaves the snapshot, and a new order
+// reaches it, only after the write is on disk; a running application is closed before it is hidden, on the same path as CloseApp.
 public sealed partial class Orchestrator
 {
     private readonly string? _windowsLanguage;
@@ -15,8 +16,8 @@ public sealed partial class Orchestrator
     // appId → changeId of a hide that waits for the end of the stop.
     private readonly Dictionary<string, string> _hideWaits = [];
 
-    // cmdId → the tile write that runs.
-    private readonly Dictionary<long, TileWrite> _tileWrites = [];
+    // cmdId → the write of a setting that runs.
+    private readonly Dictionary<long, SettingWrite> _settingWrites = [];
 
     // The entries that were hidden at the start: they got no probe, and get one when they are shown (AD-25).
     private readonly HashSet<string> _notProbed = [];
@@ -31,6 +32,7 @@ public sealed partial class Orchestrator
         return request.Change switch
         {
             SetTileHidden tile => OnSetTileHidden(request.ChangeId, tile),
+            SetTileOrder order => OnSetTileOrder(request.ChangeId, order),
             _ => OrchestratorResult.None,
         };
     }
@@ -55,13 +57,13 @@ public sealed partial class Orchestrator
 
         // The same value is on its way to the disk: the new request takes its place, with no second write.
         var last = LastTileWrite(app.AppId);
-        if (last is { } running && running.Write.Hidden == change.Hidden)
+        if (last is { } running && running.Hidden == change.Hidden)
         {
-            _tileWrites[running.CmdId] = running.Write with { ChangeId = changeId };
+            _settingWrites[running.CmdId] = _settingWrites[running.CmdId] with { ChangeId = changeId };
             return OrchestratorResult.None;
         }
 
-        if (change.Hidden == (last?.Write.Hidden ?? _preferences.IsHidden(app.AppId)))
+        if (change.Hidden == (last?.Hidden ?? _preferences.IsHidden(app.AppId)))
         {
             return Answer(changeId, null);
         }
@@ -85,6 +87,29 @@ public sealed partial class Orchestrator
                 return Answer(changeId, SettingErrorCode.AppCloseFailed, app.Title);
         }
     }
+
+    // The list must be the whole tab, hidden tiles too, each once: a list from before a change of the registry does not lose a tile.
+    private OrchestratorResult OnSetTileOrder(string changeId, SetTileOrder change)
+    {
+        var current = TabIds(_preferences, change.Category).ToArray();
+        var missing = current.ToHashSet(StringComparer.Ordinal);
+        if (change.AppIds.Count != current.Length || !change.AppIds.All(missing.Remove))
+        {
+            return Answer(changeId, SettingErrorCode.UnknownTile);
+        }
+
+        // While a write of this tab runs, the value on disk is not yet known, so the request writes; the store has one queue and the last wins.
+        var writing = _settingWrites.Values.Any(write => write.Change is TileOrderPreference order && order.Category == change.Category);
+        return !writing && change.AppIds.SequenceEqual(current, StringComparer.Ordinal)
+            ? Answer(changeId, null)
+            : new OrchestratorResult([Write(changeId, new TileOrderPreference(change.Category, [.. change.AppIds]))], null);
+    }
+
+    private IEnumerable<AppState> Ordered(Preferences preferences) =>
+        TileOrder.Apply(_apps, app => app.AppId, app => app.Category, preferences.Order);
+
+    private IEnumerable<string> TabIds(Preferences preferences, AppCategory tab) =>
+        Ordered(preferences).Where(app => app.Category == tab).Select(app => app.AppId);
 
     /// <summary>
     /// Runs after each step: a hide that waits for a stop goes on when the stop is confirmed, and fails when the application ends in any other state
@@ -121,22 +146,26 @@ public sealed partial class Orchestrator
         return result with { Commands = commands, SettingResults = answers };
     }
 
-    private ApplyPreferenceChange WriteTile(string changeId, string appId, bool hidden)
+    private ApplyPreferenceChange WriteTile(string changeId, string appId, bool hidden) =>
+        Write(changeId, new TileHiddenPreference(appId, hidden));
+
+    private ApplyPreferenceChange Write(string changeId, PreferenceChange change)
     {
         // DW-590: while no write succeeded, each change takes the start values with it.
-        var write = new ApplyPreferenceChange(NextCmdId(), new TileHiddenPreference(appId, hidden), _initialPreferences?.Preferences);
-        _tileWrites.Add(write.CmdId, new TileWrite(changeId, appId, hidden));
+        var write = new ApplyPreferenceChange(NextCmdId(), change, _initialPreferences?.Preferences);
+        _settingWrites.Add(write.CmdId, new SettingWrite(changeId, change));
         return write;
     }
 
-    private (long CmdId, TileWrite Write)? LastTileWrite(string appId)
+    // The newest write of the hidden value of the tile that runs, or null.
+    private (long CmdId, bool Hidden)? LastTileWrite(string appId)
     {
-        (long CmdId, TileWrite Write)? last = null;
-        foreach (var (cmdId, write) in _tileWrites)
+        (long CmdId, bool Hidden)? last = null;
+        foreach (var (cmdId, write) in _settingWrites)
         {
-            if (write.AppId == appId && (last is null || cmdId > last.Value.CmdId))
+            if (write.Change is TileHiddenPreference tile && tile.AppId == appId && (last is null || cmdId > last.Value.CmdId))
             {
-                last = (cmdId, write);
+                last = (cmdId, tile.Hidden);
             }
         }
 
@@ -144,10 +173,10 @@ public sealed partial class Orchestrator
     }
 
     // A tile is hidden, or its hide is on the way to the disk: a start now would leave an application without a tile.
-    private bool IsHiddenOrHiding(string appId) => _preferences.IsHidden(appId) || LastTileWrite(appId) is { Write.Hidden: true };
+    private bool IsHiddenOrHiding(string appId) => _preferences.IsHidden(appId) || LastTileWrite(appId) is { Hidden: true };
 
-    private OrchestratorResult? OnTileWriteFailed(CommandFailed failed) =>
-        _tileWrites.Remove(failed.CmdId, out var write)
+    private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed) =>
+        _settingWrites.Remove(failed.CmdId, out var write)
             ? Answer(write.ChangeId, SettingErrorCode.PreferencesWriteFailed)
             : null;
 
@@ -155,7 +184,7 @@ public sealed partial class Orchestrator
         new(
             ++_settingsRev,
             LanguageRule.Resolve(_preferences.Language, _windowsLanguage),
-            [.. _apps.Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), app.Title, _preferences.IsHidden(app.AppId)))]);
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), app.Title, _preferences.IsHidden(app.AppId)))]);
 
     private static SettingsTileKind KindOf(AppState app) => app.Type switch
     {
@@ -173,5 +202,5 @@ public sealed partial class Orchestrator
     private static SettingResult Failure(string changeId, SettingErrorCode error, string? title) =>
         new(changeId, false, error, title is null ? null : new Dictionary<string, string> { ["name"] = title });
 
-    private sealed record TileWrite(string ChangeId, string AppId, bool Hidden);
+    private sealed record SettingWrite(string ChangeId, PreferenceChange Change);
 }

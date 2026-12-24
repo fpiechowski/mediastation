@@ -43,13 +43,14 @@ internal sealed class StrictEnumConverter<T> : JsonConverter<T>
         throw new JsonException();
     }
 
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
-    {
-        if (!_names.TryGetValue(value, out var name))
-        {
-            throw new JsonException($"Wartość {value} spoza enuma {typeof(T).Name}.");
-        }
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteStringValue(NameOf(value));
 
-        writer.WriteStringValue(name);
-    }
+    // A key of a dictionary, as in `order`: the same exact names.
+    public override T ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        _byName.TryGetValue(reader.GetString()!, out var value) ? value : throw new JsonException();
+
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WritePropertyName(NameOf(value));
+
+    private string NameOf(T value) =>
+        _names.TryGetValue(value, out var name) ? name : throw new JsonException($"Wartość {value} spoza enuma {typeof(T).Name}.");
 }

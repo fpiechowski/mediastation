@@ -3,8 +3,8 @@ title: 'Użytkownik przestawia kafelki w zakładce pilotem'
 type: feature
 ticket: '6'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'acc00bec7ef93cf47237f46900576296729ec650'
 route: full
 route_source: pinned
 risk: low

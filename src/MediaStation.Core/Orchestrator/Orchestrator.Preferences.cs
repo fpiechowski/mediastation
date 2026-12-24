@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MediaStation.Core.Config;
@@ -26,10 +27,12 @@ public sealed partial class Orchestrator
         _initialPreferences = null;
 
         var answers = new List<SettingResult>();
-        if (_tileWrites.Remove(changed.CmdId, out var write))
+        if (_settingWrites.Remove(changed.CmdId, out var write))
         {
             answers.Add(new SettingResult(write.ChangeId, true, null, null));
-            if (write.Hidden && _appsById.TryGetValue(write.AppId, out var hidden) && hidden.State == AppLifecycleState.Unavailable)
+            if (write.Change is TileHiddenPreference { Hidden: true } tile
+                && _appsById.TryGetValue(tile.AppId, out var hidden)
+                && hidden.State == AppLifecycleState.Unavailable)
             {
                 hidden.State = AppLifecycleState.NotRunning;
             }
@@ -45,10 +48,12 @@ public sealed partial class Orchestrator
         }
 
         var tilesChanged = _apps.Any(app => previous.IsHidden(app.AppId) != _preferences.IsHidden(app.AppId));
+        // The effective order, not the field: an edit of the file by hand counts too.
+        var orderChanged = Enum.GetValues<AppCategory>().Any(tab => !TabIds(previous, tab).SequenceEqual(TabIds(_preferences, tab), StringComparer.Ordinal));
         var languageChanged = LanguageRule.Resolve(previous.Language, _windowsLanguage) != LanguageRule.Resolve(_preferences.Language, _windowsLanguage);
-        return new OrchestratorResult(commands, previous.UserName != _preferences.UserName || tilesChanged ? Snapshot() : null)
+        return new OrchestratorResult(commands, previous.UserName != _preferences.UserName || tilesChanged || orderChanged ? Snapshot() : null)
         {
-            Settings = _configErrors.Count == 0 && (tilesChanged || languageChanged) ? SettingsState() : null,
+            Settings = _configErrors.Count == 0 && (tilesChanged || orderChanged || languageChanged) ? SettingsState() : null,
             SettingResults = answers,
         };
     }
