@@ -4429,8 +4429,9 @@ source_spec: epic-daily-use, ticket 14.2; AD-17, punkt „Łańcuch czekających
 severity: medium (wniosek z kodu, nie uruchomione; kontrole na żywo są wyłączone, więc rozjazd jest ukryty do `live_checks = true`)
 reason: Od 14.2 stary supervisor pisze `superviseHandoff` dopiero po dowodzie życia nowego, czyli po wpisie `start` nowego. Wpis trafia więc do przebiegu nowego supervisora. Supervisor z zadania testowego `MediaStation-Check-*` jest w jobie zadania, więc po odmowie breakaway stary czeka, a jego `stop` przychodzi po końcu nowego. Bieg H i X dadzą więc prawdopodobnie problemy „0 superviseHandoff entries” i „no stop entry of its own”. Fikstura ma kolejność sprzed 14.2, więc `-SelfTest` zostaje zielony. Naprawa: (1) koperta wpisu logu dostaje pole `pid` procesu, który pisze (kierunek w AD-13, „Logi”); (2) kontrole przypisują wpisy do procesu po tym polu; (3) bieg H i X przyjmują drogę odmowy (`superviseBreakawayRefused`, `superviseHandoff {breakaway: false}`, `superviseHandoffWaiting`, stary supervisor bez `stop`, dopóki żyje nowy, i N + 1 procesów `--supervise`); (4) fikstury dostają kolejność z 14.2 i obie gałęzie breakaway. Musi być zrobione przed następnym biegiem tych kontroli (bramki G2 i G3 odbioru) i przed pomiarem DW-401 z zadania testowego.
 owner: backlog-52 (`_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: koperta nie ma `pid`, a oba podziały idą po kolejności wpisów. Nowy właściciel: ticket backlog-52, który zamknie wpis. Poprzedni właściciel: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP); przed pierwszym biegiem `check-supervise.ps1` albo `check-update.ps1` po `live_checks = true`.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Naprawione w backlog-52, commity `d001891e` i `b2b8e92e`. Koperta wpisu ma `pid`. `Split-SupervisorRuns` i `Split-UpdateSupervisorRuns` dzielą log po tym polu, a log bez pola po kolejności. Reguły i przepływ biegów H, H2, X i A znają drogę udaną i drogę odmowy. `check-supervise.ps1 -SelfTest` (383 przypadki) i `check-update.ps1 -SelfTest` (119) są zielone w PowerShell 5.1 i 7; na starej logice nowe przypadki były czerwone (93 z 379 i 25 z 112, przed przypadkami z przeglądu). `dotnet test` bez Desktop: 6443 zielone, 0 czerwonych. Przepływ na żywo nie biegł (`live checks off`).
 
 ### DW-403: `SupervisorRun.cs` ma 1166 linii i jeden przepływ start, obserwacja, handoff, rollback, okres próbny i lista odrzuconych, więc następna zmiana AD-17 trafia do klasy, której żadna sesja nie widziała w całości.
 origin: retro epic-daily-use, A1 i D8 (Sofia, backlog); wpis Sofia przy zamknięciu inicjatywy, 2026-11-30 (auto); ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4753,11 +4754,12 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
 owner: backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`)
-status: open
+status: done 2026-12-23
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez testu i bez poprawki. Test ścieżki finally wymaga działającej aplikacji (action i reload nie mają -SelfTest, errors i restart mają tylko bieg could not run), a poprawka zmienia wynik kroku (problem z finally dałby FAIL kroku zamiast PASS): kryterium PASS, Boundaries epic-mapa-pokrycia. Decyzja o poprawce: Epic Lead.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): `finally` z problemami nadal jest w action, errors, reload i restart. Poprawka zmienia wynik kroku.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Ta sama wada co DW-562. Nowy właściciel: ticket backlog-49, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj).
+Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`), commit `fd224619`. `action`, `errors`, `reload` i `restart` mają krok `cleanup`, którego okno obejmuje końcową ramę, więc problem z `finally` daje `STEP cleanup FAIL`, a kroki scenariusza zostają bez zmiany. Ta sama wada była też w `tracer`, `reconnect`, `moonlight-host`, `moonlight-return` i `e2e`, których lista wpisu nie znała; one też dostały krok `cleanup`. Dowód: reguła `cleanup-frame-in-step` w `tools/check-checks-module.ps1` jest czerwona na tekście 9 checków z `ae2d4244` i zielona po zmianie w obu edycjach; `tools/run-all-check-selftests.ps1` zielony. Żywy bieg: `not-applicable`, powód `live checks off`.
 
 ### DW-435: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
 origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4820,11 +4822,12 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesienie importu zmienia kolejność instrukcji checku; brak pliku pomocnika to zepsuty checkout. Oba wyjścia nie są biegiem, ale AD-22 chce linii `STEP` w każdym wyjściu żywego checku. Ten sam kształt co wyjątki przed `try` (DW-431, DW-435).
 owner: backlog-51 (`_bmad-output/backlog/bug-wczesne-wyjscia-check-osk-netflix-drukuja-linie-step.md`)
-status: open
+status: done 2026-12-23 (backlog-51)
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki, z tego samego powodu co DW-435 (zmiana kodu wyjścia albo wyjścia bramki -ForegroundApp, Boundaries epic-mapa-pokrycia). Kształt bramki -ForegroundApp (steps=[]) przypina już przypadek osk-entry-<powłoka>-web-foregroundapp-gate.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): bramka `-ForegroundApp` (`tools/check-osk-netflix.ps1:254-256`, exit 2 bez `STEP`) i brak pliku dpad nadal bez linii `STEP`. AD-22: `could-not-run no-step-line`.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: oba wyjścia dalej bez linii `STEP`. Nowy właściciel: ticket backlog-51, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj).
+Update 2026-12-23 (auto), Dev (ticket backlog-51), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-51 (commit `80915437`). Bramka `-ForegroundApp` z `-Target web` stoi teraz za `Test-UnderRunner` i drukuje `STEP <id> NOT-APPLICABLE not-selected` dla każdego z 38 kroków przed linią `VERDICT` (exit 2 bez zmian). Brak pliku z pętli dot-source drukuje `STEP <id> FAIL` dla każdego kroku przez `Write-UnfinishedSteps` przed linią `missing <ścieżka>` (exit 1 bez zmian). Poza skryptem biegu i bez `-Manual` zła para parametrów daje teraz odmowę `not-under-runner` (exit 2). Dowód: przypadki `entry/osk-entry-<powłoka>-web-foregroundapp-gate`, `-web-foregroundapp-gate-not-under-runner`, `-web-missing-helpers` i `-web-missing-page-expressions` w `tools/check-run-entries.ps1`. Na bazie każdy jest czerwony z `steps=[]`, po zmianie zielony w Windows PowerShell 5.1 i w pwsh.
 
 ### DW-441: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
 origin: 3.19 (kroki i mapa: check-home-s10), 2026-12-05 (auto), Plan 3.19; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4854,10 +4857,12 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: medium
 reason: przypadek dziecka `-Restore -Targets moonlight` z atrapą `-MediaStation` i `LOCALAPPDATA` w folderze tymczasowym dochodzi do `NoHost`, ale bieg przerywa się, gdy na maszynie działa proces `MediaStation` (UM760 w bramce); zmiana nazwy pola `Skipped` pokazałaby `restore-moonlight PASS` bez hosta Moonlight. Obejście wymaga szwu w checku (jak DW-431), a ten ticket nie zmienia `check-home-s10.ps1`.
 owner: backlog-53 (`_bmad-output/backlog/story-self-test-check-home-s10-prowadzi-prawdziwe-restore-do-konca.md`)
-status: open
+status: done 2026-12-23
+resolution: backlog-53
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): poprawka to szew w `check-home-s10.ps1`, czyli zmiana tego, co check robi.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-53, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj).
+Update 2026-12-23 (auto), Dev (ticket backlog-53), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w commitach `dc4b6c68` i `512ae3a3` (poprawka z review: bieg ze szwem bez `-Restore` kończy się przed pierwszą akcją). Check ma jeden szew, `-SeamProcessName` (nazwa procesu w odmowie działającej aplikacji; z nim check nie startuje aplikacji). Self-test prowadzi prawdziwe `-Restore` do końca w procesie potomnym: przypadki `entry: restore to its end without a Moonlight host`, `entry: restore refused while the application runs`, `entry: the seam starts no application` i `wiring: the seam of the running-application refusal`. Self-test jest zielony w Windows PowerShell 5.1 i w PowerShell 7. Mutacja pola `Skipped` (w zapisie, w `Get-RestoreSkipTargets`, w podsumowaniu) daje kod 1 i czerwony przypadek końca `-Restore`.
 
 ### DW-443: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.
 origin: ticket backlog-35, Dev, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5069,6 +5074,7 @@ owner: backlog-59 (`_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-str
 status: open
 Update 2026-12-22 (auto), ticket 7.3 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): sondy Node zmigrowane, commit kodu `7eaadb82392665873e011a96c61aa57cc2a632f6`. Oba miejsca (`startSession` w `tools/netflix-probe-common.mjs` i skrypt `tools/netflix-dump-screens.mjs`) biorą cel strony przez nową funkcję `waitForPageTarget` (`netflix-probe-common.mjs`), która woła `selectPageTarget` z `tools/cdp.mjs`; `cdp.mjs` i `tools/fixtures/cdp-targets.json` bez zmian. Test L4 w `tools/netflix-probe-common.test.mjs` czyta tę tabelę (trzeci czytelnik, obok `cdp.test.mjs` i `check-checks-module.ps1`): po jednym teście na wiersz (17), plus przypadki R6-c i R6-d i testy źródła obu miejsc. Powrót starego filtru w którymkolwiek z trzech miejsc (`startSession`, `netflix-dump-screens.mjs`, ciało `waitForPageTarget`) daje czerwień. Zostaje: pięć `tools/check-browserhost-*.ps1` i `Start-CheckBrowser` w `tools/MediaStation.Checks.psm1` (migracja DW-404, epika 6, wpis 6.9; owner zmieniony na „checki z migracją DW-404”). Też zostaje `tools/osk-overlay-probe/run.mjs:323`: ma ten sam stary filtr, ale własnego klienta CDP (DW-213, DW-225) i leży poza zakresem tego ticketu. Żywy bieg sondy na Edge 158: `not-applicable` (live checks off). Wpis zostaje `open`.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: stary filtr jest też poza listą wpisu, w `check-netflix-dpad/helpers.ps1`, `check-netflix-pause.ps1`, `-playback.ps1`, `-screens.ps1` i `check-supervise.ps1`. `tools/osk-overlay-probe/run.mjs` bierze backlog-56. Nowy właściciel: ticket backlog-59, który zamknie wpis. Poprzedni właściciel: checki z migracją DW-404.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/osk-overlay-probe/run.mjs` bierze cel strony przez `selectPageTarget` i nie ma własnego filtru (backlog-56, commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`, test `BUG-06` w `tools/cdp.test.mjs`). Zostają miejsca w PowerShell (backlog-59). Wpis zostaje `open`.
 
 ### DW-469: Tryb `account-read` to lista zakazów z wykryciem po nawigacji; część poleceń CDP przechodzi, a `fetch()` bez nawigacji nie jest wykryty.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5139,9 +5145,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: low
 reason: `const env = { ...process.env }; delete env.__COMPAT_LAYER` nie usuwa nazwy w innej wielkości liter, a kopia zachowuje zapis nazwy (Windows ustawia ją wielkimi literami, więc dziś nie pada). Harness L3 i moduł checków mają własne kopie reguły bez względu na wielkość liter. Propozycja: jedna funkcja `envWithoutCompatLayer()` w `tools/cdp.mjs` dla `cdp.mjs` i harnessu. Ticket 4.25 wyłączył `tools/cdp.mjs` ze zmian.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): moduł checków ma czwartą kopię reguły: `Get-CheckChildEnvironment` w `tools/MediaStation.Checks.psm1` (ticket 6.9), z porównaniem nazwy bez względu na wielkość liter (`OrdinalIgnoreCase`, cała nazwa). Kopie reguły: `tools/cdp.mjs`, `web/page/edge/harness.ts`, `Start-HeadlessEdgeProcess` (`tools/check-checks-module.ps1`) i ta. Status bez zmian: `open`; ticket 6.9 nie zmienia pierwszych trzech.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/cdp.mjs` eksportuje `envWithoutCompatLayer()` (cała nazwa, bez względu na wielkość liter); biorą ją `openServiceProfile`, `web/page/edge/harness.ts` i sonda OSK. Testy `BUG-06` w `tools/cdp.test.mjs`; `npm run test:edge` 112 z 112 zielone. Kopie w PowerShell są poza ticketem; pozostałe kopie w Node ma `DW-NEW-backlog-56-2`.
 
 ### DW-476: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
 origin: ticket 4.25, niezależny przegląd (bmad-review: adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5182,6 +5189,7 @@ severity: low (żaden z tych testów nie był czerwony w bramce; ten sam kształ
 reason: Ticket 5.2 zmienia tylko klasy z listy DW-434 i DW-463 w `MediaStation.Core.Tests` (`BrowserHostTests*`, `Moonlight*`, `NativeApp*`, `HostSessionRaceTests`). Wymienione miejsca mają własne pętle z limitem zegara ściany 5-10 s. Testy `MediaStation.App.Tests` czekają na okna systemowe; ślad `Category=Desktop` mają tylko `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (nie biegną w bramce), pozostałe pliki z listy go nie mają. Możliwa poprawka: wspólna stała `TestWait.HangGuard` (30 s) dla czekania na pracę wątków, w pierwszej kolejności dla `OrchestratorLoopTests.cs:2188`, `OrchestratorLoopAdoptionWindowTests.cs:21` i `SupervisorRunTests.cs:522` (bramka je uruchamia).
 owner: backlog
 status: open
+Update 2026-12-24 (auto), Dev backlog-55 #2 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam limit `Patience` (10 s) dał czerwony wynik w pełnym biegu `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `2fbdf852` (6446 z 6447): `SupervisorRunTests.On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(code: 6)`, `System.TimeoutException` na `tests/MediaStation.Core.Tests/SupervisorRunProbationTests.cs:173` (`run.WaitAsync(Patience)`), log `%TEMP%\mediastation-briefs\backlog-55-dev-test-3.log`. Na `e137b633` metoda testu osobno przeszła (4 z 4). Przyczyny przekroczenia limitu nie badano. Wyścig w pomocniku testu z DW-406 jest już naprawiony.
 
 ### DW-480: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5263,8 +5271,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tick
 severity: medium
 reason: `SupervisorStandIn` buduje własne `SupervisorPorts` i woła `new SuperviseMode.ProcessChildLauncher(supervisorPid)`; `SuperviseMode.Start` nie biegnie w teście. Zmiana w `Start` (opakowanie launchera, np. kill-on-close job, albo inny pid) zostawia test zielony; tylko zmiana wewnątrz `ProcessChildLauncher` albo `CreateStartInfo` go czerwieni (mutacja M2 tego ticketu). `SuperviseModeSourceTests` czyta `SuperviseMode.cs` jako tekst, ale nie sprawdza pierwszego portu. Naprawa: test źródłowy, że wywołanie `new SupervisorPorts(` zaczyna się od `new ProcessChildLauncher(supervisorPid),` i że jest `var supervisorPid = Environment.ProcessId;`.
 owner: backlog-52 (`_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-52, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Naprawione w backlog-52, commit `d001891e`. Test `The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port` (`SuperviseModeSourceTests`) wymaga `var supervisorPid = Environment.ProcessId;` i `new ProcessChildLauncher(supervisorPid)` jako pierwszego portu. Mutacja każdej z tych dwóch linii dała czerwony test.
 ### DW-489: Dwa niestabilne czerwone testy w jednej bramce (ticket 5.10, bramka 2), zielone przy powtórzeniu.
 origin: ticket 5.10 (Ticket Lead, z handoffu Dev), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...`; `tools/check-checks-module.ps1` przypadek `[7] fetch-interceptor-live-body-file-answers`
@@ -5558,8 +5567,9 @@ severity: medium
 evidence: sonda scenariusza Netflix (`--skip-netflix` ją pomija) kopiuje `profiles\netflix`, uruchamia Edge z CDP i otwiera `/search?q=a` na koncie. Nie importuje `netflix-probe-common.mjs`, więc `runnerRefusal` (ticket 6.13) jej nie obejmuje: agent może ją uruchomić poza skryptem biegu bez `--manual`. Plan 6.13 zostawił ją bez zmiany (spike 8.1, poza każdym biegiem, ta sama decyzja co 6.12). Mechanizm biletu (odpowiednik w `netflix-probe-common.mjs`) jej nie dosięga.
 reason: objęcie jej to osobna decyzja o kształcie odmowy (jej `refuse` drukuje `notApplicable`, nie `reason`) i o tym, czy spike 8.1 w ogóle ma jeszcze żyć. Naprawa: `import { runnerRefusal }` z `../netflix-probe-common.mjs` i `refuse(why)` przed pętlą locka, albo usunięcie sondy, gdy epic OSK jej już nie potrzebuje.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/osk-overlay-probe/run.mjs` bierze `runnerRefusal`, `refuse` i `lockHolder` z `netflix-probe-common.mjs`: bez skryptu biegu i bez `--manual` kończy się kodem 2 i `not-under-runner`, przed kopią profilu i przed startem Edge. Cel strony wybiera `selectPageTarget`. Testy `BUG-05` i `BUG-06` w `tools/cdp.test.mjs` (atrapa `spawn`, katalogi zastępcze). Sonda na prawdziwym Edge: `not-applicable` (live checks off).
 
 ### DW-517: Kształt prawdziwego TRX biegu Category=Desktop nie jest zmierzony
 origin: 6.15 (skrypt biegu: wynik L5 z TRX i z linii CASE), 2026-12-14 (auto), Plan 6.15, Dev 6.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5813,10 +5823,11 @@ severity: medium
 evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces Node po swoim limicie czasu (taskkill, Ctrl+C), `finally` nie biegnie i kopia profilu z ciasteczkami sesji Netflixa zostaje w `%TEMP%`. Gdy `close()` zwraca `false`, wynik to `error copy-left`, ale nic potem tej kopii nie usuwa, a następny bieg jej nie szuka. Plan 7.5 ma pozycję żywą „Edge i kopia profilu znikają ... po zatrzymaniu przez limit skryptu biegu” jako `not-applicable`, bez ścieżki kodu, która by to robiła.
 reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-22 (auto), 7.7: limit wywołania sondy w skrypcie biegu to 30 min na każde z trzech narzędzi, czyli więcej niż ok. 6 min biegu przechwycenia, więc skrypt zabija je tylko przy zawieszeniu. Stop przy realnym wejściu człowieka zabija drzewo procesu (`taskkill /T`) i też zostawia kopię profilu. 7.7 nie zmienia `tools/cdp.mjs`; właściciel naprawy to `backlog`.
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Update 7.7 już mówi, że naprawa to `backlog` (7.7 nie zmienia `tools/cdp.mjs`). Właściciel: `backlog` (`tools/cdp.mjs`). Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: backlog (`tools/cdp.mjs`).
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `openServiceProfile` usuwa stare własne kopie `ms-service-profile-*` przed nową kopią i przed startem Edge; nazwa kopii niesie pid właściciela, a kopia z żywym właścicielem albo trzymanym `lockfile` zostaje. Testy `BUG-01` do `BUG-04` w `tools/cdp.test.mjs` (tylko katalogi zastępcze i atrapy; 92 z 92 zielone, przed zmianą nowe testy czerwone). Bieg z prawdziwym Edge i skryptem biegu: `not-applicable` (live checks off).
 
 ### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5890,8 +5901,9 @@ severity: medium
 evidence: self-testy `tools/live-run.ps1` używają fałszywej mapy i configu (`-ShowPlan` w :1033-1048); żaden krok bramki ani test xUnit nie buduje planu z mapy repo. Test mapy (`tools/test-coverage-map.ps1`) sprawdza prefiks `run`, scenariusz OSK i regułę przełączników, ale nie parser wywołania z `plan.ps1`. Wynik `PLAN invocations=35 run=34 skip=1 bad=0 l5=2` w backlog-41 pochodzi z ręcznego biegu.
 reason: późniejsza zmiana mapy może dać `run`, który parser planu odrzuca (`bad-run`: lista, zmienna, cudzysłów ze spacją) albo który powtarza tekst wywołania. Bramka jej nie złapie, więc czerwień `fail bad-run` pokaże dopiero pierwszy żywy bieg z `live_run = true`. Naprawa: krok bramki albo test xUnit, który biegnie `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` na mapie repo (`-ShowPlan` nic nie uruchamia) i sprawdza exit 0, `bad=0` i brak powtórzonego tekstu `PLAN RUN`. `tools/live-run*` jest poza zakresem backlog-41 (backlog-39 je zmienia), więc praca idzie osobno.
 owner: backlog-55 (`_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-55, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-55 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Klasa testów `LiveRunPlanScriptTests` (commit `79b566ba`) buduje plan z mapy repo przez `tools/live-run.ps1 -ShowPlan` w pwsh 7 i w Windows PowerShell 5.1. Test jest czerwony, gdy skrypt kończy się kodem różnym od 0, nie drukuje jednej linii podsumowania, plan ma `bad` różne od 0, `run` równe 0, brak linii `PLAN RUN` albo powtórzoną linię `PLAN RUN`, albo gdy bieg tworzy folder `MediaStation` w `LOCALAPPDATA`. Na kopii mapy ze złym `run` ocena podaje `bad=1` i linię `PLAN BAD-RUN`. `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `79b566ba`: 6447 testów zielonych, 0 czerwonych. Krok `dotnet-test` bramki uruchamia ten test; pełna bramka nie biegła w etapie dev. Korekta pola evidence: przypadek `plan-real-map-has-no-bad-run-and-every-live-item-is-planned` self-testu `tools/live-run.ps1` sprawdza już `bad` = 0 na mapie repo. Nowe są: kontrola powtórzonych linii `PLAN RUN` i bieg `-ShowPlan` w obu edycjach PowerShell. Ticket: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy.md`.
 
 ### DW-543: strażnik przełączników to ręczna kopia reguł checków i uproszczenie wiązania PowerShell
 origin: Review backlog-41, 2026-12-22 (auto), niezależny review gałęzi ticketu backlog-41 (soczewki adversarial i edge-case-hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5928,8 +5940,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: medium
 reason: `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta). Gdy akcja sprzątania po ostatniej linii `STEP` rzuca (np. `Move-Item` kopii `apps.json`), check daje problem `cleanup: ...`, `VERDICT FAIL` i exit 1, ale każda linia `STEP` jest `PASS`, więc żywy bieg jest zielony, a `apps.json` użytkownika może zostać zmieniony. Tak samo było przed backlog-47 (wyjątek z `finally` po wydrukowanych liniach `STEP`), więc to nie regresja ticketu. Poprawka: krok sprzątania, którego okno obejmuje ramę (jak `10` w adopt albo `cleanup` w pause), albo linie `STEP` po ramie; reguła, że każdy check z ramą ma taki krok.
 owner: backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`)
-status: open
+status: done 2026-12-23
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: w sześciu checkach browserhosta (też `errors`, krok `E`) ostatni krok jest zapisany przed ramą, a w `check-moonlight-host.ps1` rama stoi między oknami `M7` i `config`. Nowy właściciel: ticket backlog-49, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`), commit `fd224619`. 9 checków (6 browserhosta, `e2e`, `moonlight-host`, `moonlight-return`) ma krok `cleanup`, którego okno obejmuje końcową ramę, więc problem sprzątania daje `STEP cleanup FAIL`. Dowód: reguła AST `cleanup-frame-in-step` i przypadek ujemny `cleanup-frame-in-step-rule` w `tools/check-checks-module.ps1` (czerwona na starym kształcie 9 checków, zielona po zmianie na 25 plikach z końcową ramą), nowe przypadki `steps: a problem of the cleanup` w self-testach trzech checków, 9 pozycji `<check>#cleanup` w `tools/coverage-map.json`. Żywy bieg: `not-applicable`, powód `live checks off`.
 
 ### DW-563: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6076,8 +6089,9 @@ severity: medium
 evidence: ticket 7.8 ustala akcję `powershell.exe -NoProfile -File tools/live-run.ps1 -Trigger probe` (`nic więcej`). Zadanie biegnie `tylko gdy użytkownik jest zalogowany`, więc Task Scheduler otwiera okno konsoli na pulpicie (na UM760 na ekranie TV) tuż przed decyzjami sondy o bezczynności i pierwszym planie. Nie zmierzono, czy to okno bierze pierwszy plan i czy zmienia wynik sondy (żywe checki wyłączone).
 reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i jest widoczne na TV. Naprawa po decyzji: `-WindowStyle Hidden` (krótki błysk) albo ukryty starter (`conhost --headless`), wpisany w `Get-DriftProbeActionArguments` i w sprawdzenie definicji; decyzja należy do treści ticketu (akcja) i pierwszego żywego biegu sondy.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. Akcja zadania i pomoc skryptu mają `-WindowStyle Hidden`; krótki błysk okna przy starcie zostaje. Przypadki self-testu `r4-t5-action-hides-the-console-window`, `r4-t5-argument-no-window-style-is-a-problem`, `r4-t5-help-names-the-action` były czerwone na starej logice i są zielone w PowerShell 5.1 i 7 (`SELFTEST PASS (131 cases)`). Zadanie nie jest zarejestrowane; widok okna sprawdzi pierwszy bieg po `-Register` (krok użytkownika, `live checks off`). Przy Windows Terminal jako domyślnym terminalu okno może jednak zostać: DW-NEW-backlog-58-2. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6109,8 +6123,9 @@ severity: low
 evidence: `readMeasureConfig` robi `JSON.parse(readFileSync(path, 'utf8'))` bez zdjęcia BOM. Trzy inne czytniki tego configu BOM zdejmują (`tools/drift-probe-summary.mjs` ok. :227, :356; `tools/live-run/probe.ps1` ok. :35; `ReadAllText` w `tools/register-drift-probe-task.ps1`). Config zapisany przez Windows PowerShell 5.1 `Set-Content -Encoding UTF8` ma BOM: pomiar daje `fail error`. `measure.done` powstaje przy każdym wyniku innym niż `could-not-run`, także przy `bad-config` (zamierzone i testowane, `tools/live-run.ps1` ok. :4975-5021), więc jedyny pomiar jest zużyty. Brak testu BOM.
 reason: krok użytkownika 4 (pomiar) biegnie raz; config z BOM po ręcznej zmianie kluczy strony urządzeń (DW-567) zużyje go bez wyniku. Naprawa: zdjąć BOM jak `drift-probe-summary.mjs` (ok. :227), z testem na pliku z BOM; ewentualnie znacznik tylko przy wyniku z blokiem `measure`. Przed krokiem użytkownika 4.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog (przed krokiem użytkownika 4).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `readMeasureConfig` zdejmuje BOM przed `JSON.parse`. Test `R11-N6 (BUG-06): a valid config with a UTF-8 BOM reads as the same value as without the BOM` był czerwony na starej logice i jest zielony (`node --test`, 81 testów, 0 fail); test ujemny ze złym JSON z BOM dalej rzuca. Reguła znacznika `measure.done` bez zmiany (poza ticketem). Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-569: uśpione styki sondy: ekran wyrzucony z planu liczy się w ocenie jako brak, a styk z przechwyceniem sprawdza tylko fałszywy JSON
 origin: retro epic-nocna-sonda-dryfu (D4, D8), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6140,8 +6155,9 @@ severity: medium
 evidence: `writeSummary` zapisuje tekst alarmu do `last-alert.txt`, a dopiero potem woła sink. Gdy toast daje `failed` albo `no-desktop` (brak sesji pulpitu, limit 30 s), następne wywołanie `summary` widzi ten sam tekst i daje `alert: same`, `toast: none`. Test `R6-A4` z 7.6 opisuje to jako decyzję planu 7.6. Po 7.11 wywołanie biegnie po każdym biegu sondy, więc skutek jest widoczny: linia `SUMMARY done alert=new toast=failed ...` w logu zadania jest jedynym śladem, a alarm nie wraca.
 reason: noc z `drift` albo `error` może skończyć się bez powiadomienia, jeśli w chwili biegu nie było pulpitu; człowiek zobaczy ją dopiero w `summary.json` albo `last-alert.txt`. Naprawa do wyboru: zapisać `last-alert.txt` dopiero po toaście `shown` (albo `file`), albo ponowić toast przy `alert: same`, gdy poprzedni wynik toastu był `failed` lub `no-desktop` (wymaga zapisu wyniku toastu w pliku). Zmienia decyzję planu 7.6 i test `R6-A4`.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `last-alert.txt` ma drugą linię, dopóki toast nie da `shown` albo `file`, więc następne wywołanie dla tej samej nocy znów woła sink. Testy `BUG-03, BUG-05: after failed, no-desktop or an exception ...`, `BUG-03: when the next run shows the toast ...` i `BUG-03: a process that ends during the toast ...` były czerwone na starej logice i są zielone; `BUG-04` (`shown`, `file`, plik sprzed zmiany) jest zielony. Granicę „ta sama noc” opisuje DW-NEW-backlog-58-1. Zdanie AD-23 o braku ponowienia i opis dwóch linii `last-alert.txt` poprawi Winston po scaleniu. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-572: Czekania ujemne w testach hosta (`Task.Delay` 100 ms, 150 ms, 5 s) nie mają bariery dodatniej.
 origin: DW-485 (retro epic-luki-mapy, D4), wydzielone 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6182,4 +6198,91 @@ location: src/MediaStation.App/Supervise/AtomicFile.cs
 severity: medium (unverified)
 reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień ustala wzorzec z `Flush(true)` (AD-24), więc ta sama epika poprawia `AtomicFile`.
 owner: epic-ustawienia-w-aplikacji
+status: open
+
+### DW-577: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
+origin: Dev backlog-49, przegląd (Blind Hunter, B1 i B2), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Stop-Profile`, ok. :249-263), `tools/check-browserhost-e2e.ps1` (`Stop-InstallProcesses`, ok. :675-682), `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1` (końcowa rama: `Note` o pozostawionej kopii instalacji)
+source_spec: `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` (`## Review Triage Log`)
+severity: medium
+evidence: `Stop-Profile` odrzuca wynik `Wait-For`, więc proces Edge, który został po 10 s, nie jest problemem. `Stop-Process` ma `-ErrorAction SilentlyContinue`. Kopia instalacji, której nie można usunąć, daje tylko `Note`. Zachowanie istniało przed backlog-49; backlog-49 dał ramie własną linię `STEP cleanup`, która w tych przypadkach pokazuje PASS.
+reason: pozostawiony proces albo plik nie zatrzymuje żywego biegu; skutek może wyjść dopiero w następnym checku (zajęty port albo profil). Naprawa: czekanie po zamknięciu i usunięcie, które się nie udały, dodają problem `cleanup: <tekst>` przez `Invoke-RunCleanup`.
+owner: backlog
+status: open
+
+### DW-578: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid
+origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Komentarz w tej funkcji mówi dalej, że log nie ma pidu w innych liniach; od backlog-52 to nieprawda. Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`; popraw ten komentarz. Przy tej zmianie przenieś do modułu też `Test-SwitchRefused`, `Get-SwitchPathProblems` i `Get-SupervisorCountProblems`, dziś skopiowane w `check-supervise.ps1` i `check-update.ps1`.
+owner: backlog
+status: open
+
+### DW-579: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/coverage-map.json` (pozycje `check-supervise#13` i `check-supervise#15`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Powód pozycji #13 mówi o nowym supervisorze poza jobem zadania, a #15 o usuniętych folderach wersji. AD-17 („Kontrole i odbiór”) dla zadania testowego oczekuje drogi odmowy: stary supervisor czeka, a po rollbacku folder N+2 zostaje. Naprawa: popraw oba powody tak, żeby obejmowały obie drogi.
+owner: backlog
+status: open
+
+### DW-580: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:770` (AD-13 „Logi”) i `:954` (AD-17 „Kontrole i odbiór”)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Od backlog-52 koperta wpisu ma `pid`, a `check-supervise.ps1` i `check-update.ps1` dzielą log po tym polu i znają drogę odmowy. Tekst AD-13 mówi dalej o „Kierunku” i o starej kopercie, a AD-17 o kontrolach, które „jeszcze tego nie znają”. Naprawa: `bmad-agent-architect` (Winston) zapisuje stan zbudowany.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-56-1: sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu
+origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs:310` (`startSession`, kopie `netflix-bar-*`, `netflix-panel-*`), `tools/netflix-dump-screens.mjs:187` (kopie `netflix-dump-*`)
+source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
+severity: medium
+evidence: obie funkcje robią kopię `profiles\netflix` w `%TEMP%` i usuwają ją tylko na końcu biegu (`stopSession` i `finally`). Gdy skrypt biegu albo człowiek zabije proces, kopia z ciasteczkami sesji zostaje, a nic jej potem nie usuwa. Sprzątanie z backlog-56 dotyczy tylko `ms-service-profile-*`. Kopię `osk-overlay-probe-*` po zabiciu usuwa tylko następny bieg sondy OSK (`tools/osk-overlay-probe/run.mjs`, sprzątanie z DW-225), a spike 8.1 jest skończony.
+reason: poza listą plików backlog-56. Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie dla tych prefiksów.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-56-2: `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w dwóch sondach Node
+origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs:314`, `tools/netflix-dump-screens.mjs:206`
+source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
+severity: low
+evidence: kopia `{ ...process.env }` zachowuje zapis nazwy, więc `delete env.__COMPAT_LAYER` nie usuwa zmiennej w innej wielkości liter. `envWithoutCompatLayer()` z `tools/cdp.mjs` ją usuwa.
+reason: poza listą plików backlog-56. Windows ustawia nazwę wielkimi literami, więc dziś nie pada. Naprawa: `envWithoutCompatLayer()` w obu miejscach.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-55-1: `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+origin: Dev backlog-55, 2026-12-24 (auto), pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `53b68934` (log `%TEMP%\mediastation-briefs\backlog-55-dev-test-2.log`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs:183-197`
+source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md`
+severity: medium
+evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
+reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
+origin: Dev backlog-58, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-summary.mjs` (`writeSummary`: czyta tylko ostatnią noc listy)
+source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Design Notes`)
+severity: medium
+evidence: backlog-58 ponawia toast tylko dla tej samej nocy. Skrypt biegu woła `summary` raz po każdym biegu sondy, a zadanie `MediaStation-DriftProbe` biegnie raz na noc. Następne wywołanie z zadania widzi zwykle już następną noc jako ostatnią, a `writeSummary` czyta tylko ostatnią noc. Gdy ta noc jest `pass` albo `missed`, `last-alert.txt` z linią stanu zostaje bez ponowienia. Gdy ta noc ma alarm, nowy tekst ją nadpisuje.
+reason: noc z `drift` albo `error` może dalej skończyć się bez powiadomienia, gdy w chwili biegu nie było pulpitu. Ponowienie działa przy drugim biegu albo ręcznym `summary` przed następną nocą. Naprawa do decyzji: ponowić także alarm z linią stanu w `last-alert.txt`, gdy ostatnia noc jest inna.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-58-2: przy Windows Terminal jako domyślnym terminalu `-WindowStyle Hidden` może nie ukryć okna zadania sondy
+origin: Dev backlog-58, przegląd (Blind Hunter, Edge Case Hunter, Intent Alignment), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`)
+source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Review Triage Log`)
+severity: medium (unverified)
+evidence: zgłoszenie https://github.com/microsoft/terminal/issues/12464 jest otwarte: gdy domyślnym terminalem jest Windows Terminal, okno `powershell -WindowStyle Hidden` zostaje widoczne (zgłoszenia do 2026-01). Na ALDER domyślnym terminalem jest Windows Terminal (`HKCU:\Console\%%Startup`, `DelegationTerminal={E12CFF52-A866-4C77-9A90-F570A7AA2C6B}`). Nikt tego nie sprawdził dla zadania Task Scheduler na obecnej wersji; ustawienie UM760 nie jest znane.
+reason: okno z DW-558 może zostać na pulpicie (na UM760 na ekranie TV) przez cały bieg. Rozstrzyga jedna obserwacja biegu zadania po `-Register` (krok człowieka). Gdy okno zostaje, potrzebna jest nowa decyzja: ticket backlog-58 odrzucił `conhost --headless`, bo zmienia program akcji.
+owner: backlog
 status: open

@@ -9,13 +9,14 @@ namespace MediaStation.Core.Logging;
 
 /// <summary>
 /// <see cref="ILog"/> w formacie JSON Lines (AD-13): jedna linia = jeden kompaktowy obiekt
-/// <c>{ ts, level, src, msg, data?, err? }</c>, <c>ts</c> w UTC ISO-8601 z <c>Z</c>. Czas tylko z <see cref="TimeProvider"/> (AD-14).
+/// <c>{ ts, level, src, msg, data?, err?, pid }</c>, <c>ts</c> w UTC ISO-8601 z <c>Z</c>, <c>pid</c> to proces, który pisze. Czas tylko z <see cref="TimeProvider"/> (AD-14).
 /// Rotacja dzienna = inna nazwa pliku (<see cref="LogFileName"/>) między kolejnymi zapisami. Zapis synchroniczny pod lockiem,
 /// więc kolejność linii odpowiada kolejności <c>ts</c>, także na granicy dób.
 /// </summary>
 public sealed class JsonLinesLog : ILog
 {
     private static readonly JsonSerializerOptions Options = CreateOptions();
+    private static readonly int Pid = Environment.ProcessId;
 
     private readonly TimeProvider _time;
     private readonly ILogLineSink _sink;
@@ -44,13 +45,13 @@ public sealed class JsonLinesLog : ILog
         var err = error is null ? null : FormatError(error);
         try
         {
-            return JsonSerializer.Serialize(new LogLine(ts, level, src, msg, data, err), Options);
+            return JsonSerializer.Serialize(new LogLine(ts, level, src, msg, data, err, Pid), Options);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Nieserializowalne `data` (cykl, NaN, nieobsługiwany typ, rzucający getter) nie może zgubić wpisu ani przerwać aplikacji.
             var fallback = new Dictionary<string, object?> { ["serializationError"] = ex.Message };
-            return JsonSerializer.Serialize(new LogLine(ts, level, src, msg, fallback, err), Options);
+            return JsonSerializer.Serialize(new LogLine(ts, level, src, msg, fallback, err, Pid), Options);
         }
     }
 
@@ -105,7 +106,8 @@ public sealed class JsonLinesLog : ILog
         string Src,
         string Msg,
         IReadOnlyDictionary<string, object?>? Data,
-        LogError? Err);
+        LogError? Err,
+        int Pid);
 
     /// <summary><c>stack</c> to pełne <see cref="Exception.ToString"/>, więc niesie też wyjątki wewnętrzne.</summary>
     private sealed record LogError(string Type, string Message, string Stack);

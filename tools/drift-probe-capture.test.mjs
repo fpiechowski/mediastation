@@ -1033,6 +1033,32 @@ test('R11-N6: a config that is not valid is error bad-config before Edge starts;
   assert.equal(checkMeasureConfig({ ...MEASURE_CONFIG, devicesPath: '/pl/accountaccess' }), null);
 });
 
+test('R11-N6 (BUG-06): a valid config with a UTF-8 BOM reads as the same value as without the BOM', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'drift-probe-bom-'));
+  try {
+    const plain = join(dir, 'plain.json');
+    const bom = join(dir, 'bom.json');
+    writeFileSync(plain, JSON.stringify(MEASURE_CONFIG), 'utf8');
+    writeFileSync(bom, `\uFEFF${JSON.stringify(MEASURE_CONFIG)}`, 'utf8');
+    assert.deepEqual([...readFileSync(bom).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+    assert.deepEqual(readMeasureConfig(bom), readMeasureConfig(plain));
+    assert.equal(checkMeasureConfig(readMeasureConfig(bom)), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('R11-N6 (BUG-06): a config with a BOM and text that is not JSON still throws (negative)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'drift-probe-bom-'));
+  try {
+    const bom = join(dir, 'bom.json');
+    writeFileSync(bom, '\uFEFF{ not json', 'utf8');
+    assert.throws(() => readMeasureConfig(bom), SyntaxError);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('R11-N7: --measure outside the live-run script is code 2 not-under-runner (the argument is accepted); --measure with another argument is bad-arguments, code 1', async () => {
   const env = { ...process.env };
   delete env.MS_FOREGROUND_LOCK_OWNER;
