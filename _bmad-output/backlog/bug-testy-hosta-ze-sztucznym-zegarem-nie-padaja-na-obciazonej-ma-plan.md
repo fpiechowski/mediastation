@@ -3,20 +3,27 @@ title: 'backlog-60: testy hosta ze sztucznym zegarem nie padają na obciążonej
 type: bugfix
 ticket: 60
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: '2107ba1cdde6af445289b03475a7a16f7cd98155'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Linia o regule czekań w architecture-mediastation.md nadal nazywa pętle czasu sztucznego bez bariery terminu hosta (DW-485) znaną luką, a DW-485 jest zamknięty.
+    evidence: |-
+      DW-485 ma status done od backlog-60; decyzja: pomocnik bez bariery, a TestWait i ADR nazywają jego granicę. Zmiana architektury należy do bmad-agent-architect.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1180
+    severity: low
 ---
 
 <intent-contract>
@@ -172,6 +179,30 @@ Audyt matrycy: każdy wiersz ma test, który biegł i jest zielony. Wiersze BUG-
 
 ## Review Triage Log
 
+### 2026-12-24 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 13, false 8, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (Blind 1) Komentarz klasy `TestWaitTests` obiecuje za dużo: liczba sprawdzeń nie mierzy długości prawdziwej pauzy. — Prawda; BUG-01 dopuszcza liczbę kroków, więc poprawiony jest tylko komentarz.
+  - `[low]` `[reject]` (Blind 2) Brak testu krawędzi `HangGuard` dla `AdvanceUntilLimit` i dla `now == deadline`. — BUG-02 nazywa tylko `Until` i `UntilAsync`, a strażnik `AdvanceUntilLimit` jest bez zmian; nowy test to więcej niż prosta poprawka.
+  - `[low]` `[patch]` (Blind 3) „2 ms / 5 ms czasu rzeczywistego” nie jest dokładne: `Task.Delay` i `Thread.Sleep` dają minimum. — Prawda; `TestWait` i ADR nazywają teraz pauzę zamówioną.
+  - `[false]` `[reject]` (Blind 4) Testy spóźnionej rejestracji nie sprawdzają porażki po `limit / FakeStep` pauzach. — `AdvanceUntil_fails_after_its_fake_time_limit...` i forma async sprawdzają, że pętla pada po 10 krokach (11 sprawdzeń) przy limicie 1 s.
+  - `[low]` `[patch]` (Blind 5) Rada o barierze wskazuje `HasTimerDueAt`, które ma tylko zegar `BrowserHostTests`. — Prawda; `TestWait` i ADR nazywają teraz to miejsce.
+  - `[low]` `[patch]` (Blind 6) Opis `HasActiveTimerDueAt` nie mówi o `Change` ani o timerze, który już zadziałał. — Prawda dla opisu; host nie przestawia timerów (w `src/.../Hosts` są tylko `new CancellationTokenSource(span, time)` i `WaitAsync`), więc poprawiony jest opis, bez nowego kodu.
+  - `[low]` `[patch]` (Blind 7) Nowy polski tekst w komentarzu `ReconnectAndReload`. — Prawda; plan i `AGENTS.md` wymagają angielskiego. Cały `<summary>` jest teraz po angielsku.
+  - `[low]` `[defer]` (Blind 8) Linia 1180 architektury dalej nazywa DW-485 znaną luką. — Prawda; brief wyłącza architekturę, więc idzie do `bmad-agent-architect`.
+  - `[low]` `[patch]` (Blind 9) DW-489 nie ma linii o wykonanej części `TestWaitTests`. — Prawda; dodana linia `Update`, wpis zostaje otwarty.
+  - `[low]` `[patch]` (Blind 10) DW-583 ma `owner: backlog`, a plik ticketu dalej wymienia cztery wpisy. — `owner` poprawiony. Pliku ticketu etap dev nie zmienia; decyzja o DW-583 jest w Design Notes z datą.
+  - `[false]` `[reject]` (Blind 11) Wpisy DW są zamknięte przed bramką. — Brief każe zamknąć wpisy na dowodach tego etapu, a linie `Update` wymieniają tylko te dowody; Design Notes mówią, kiedy wpis wraca.
+  - `[false]` `[reject]` (Blind 12) `() => ++checks < 0` jest trudne do czytania. — Wyrażenie jest poprawne i nie ma nazwanej szkody.
+  - `[low]` `[patch]` (Edge 1) `RecordedTimer.Change` nie zmienia zapisanego terminu. — Ta sama przyczyna co Blind 6; żaden obecny wywołujący nie woła `Change`; opis nazywa tę granicę.
+  - `[low]` `[patch]` (Verification gap, inne 1) To samo o `Change`. — Ta sama przyczyna i poprawka co Blind 6.
+  - `[low]` `[patch]` (Verification gap, inne 2) DW-583 ma `owner: backlog`. — Ta sama poprawka co Blind 10.
+  - `[false]` `[reject]` (Intent a) BUG-03 zmienia tylko tekst, nie zachowanie. — BUG-03 dopuszcza tę drogę, a Design Notes podają wybór i powód.
+  - `[false]` `[reject]` (Intent b) Biegi pod obciążeniem nie obejmują innych wywołań `ReconnectAndReload`. — BUG-05 mówi o zmienionych testach. Nowe czekanie jest dodatnie ze strażnikiem 30 s, a pełny bieg 6454 testów jest zielony.
+  - `[low]` `[patch]` (Intent c) Regresja długości pauzy przejdzie teraz na zielono. — BUG-01 dopuszcza tę zamianę; komentarz klasy mówi to teraz wprost (jak Blind 1).
+  - `[false]` `[reject]` (Intent d) Test Osk obserwuje zwolnienie timera. — To opis bez wady; stara logika daje czerwony test.
+  - `[false]` `[reject]` (Intent e) Pliki poza listą ticketu. — Brief i Design Notes je dopuszczają.
+  - `[false]` `[reject]` (Intent f) Dowody nie są w diffie, wpisy zamknięte przed bramką. — Dowody są w planie z commitem; bramkę uruchamia Lead (jak Blind 11).
 ## Design Notes
 
 **BUG-03: dokumentacja zamiast bariery w pomocniku (2026-12-24 (auto)).** Pomocnik dostaje dowolny `FakeTimeProvider` i warunek. Nie wie, czy host ma teraz zarejestrować termin. Bariera przy każdym kroku zawiesiłaby do `HangGuard` te pętle, w których host poprawnie nie ma terminu na następny krok. Znane czerwone biegi pochodzą z granic 2 s, a nie z testów, które wołają `AdvanceUntil`. Dokładna granica do zapisania w `TestWait` i ADR:
