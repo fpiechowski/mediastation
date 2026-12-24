@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MediaStation.App.Shell;
+using MediaStation.Core.Contracts;
 using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
@@ -65,7 +66,7 @@ public class OskPanelImageTests
             var surface = pixels[(20 * width) + (width / 2)];
             // The window is never shown, so its own template draws nothing: the keys are read from the row in the content.
             var host = (Border)window.FindName("ExtraRowHost");
-            Assert.True(host.IsVisible || host.Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Visible, host.Visibility);
             var keys = ((StackPanel)host.Child).Children.Cast<FrameworkElement>().ToArray();
             Assert.Equal(4, keys.Length);
             foreach (var drawn in keys)
@@ -84,5 +85,67 @@ public class OskPanelImageTests
             using var file = File.Create(path);
             encoder.Save(file);
         });
+    }
+
+    [Fact]
+    public void The_labels_follow_Aa_and_the_variants_row_over_a_field_does_not_make_the_panel_taller()
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            var model = new OskPanelModel();
+            model.Reset(OskExtraRow.Name, length: 0, limit: 20);
+            var content = (FrameworkElement)window.Content;
+
+            IReadOnlyList<string> Draw()
+            {
+                window.Present(model.View);
+                content.Measure(new Size(PanelWidth, double.PositiveInfinity));
+                content.Arrange(new Rect(content.DesiredSize));
+                content.UpdateLayout();
+                Assert.Equal(PanelHeight, (int)content.DesiredSize.Height);
+                return [.. Labels(content)];
+            }
+
+            Assert.Contains("Q", Draw());
+
+            // One letter is typed: Aa goes off.
+            model.Apply(Press(ActionPhase.Press));
+            var lower = Draw();
+            Assert.Contains("q", lower);
+            Assert.DoesNotContain("Q", lower);
+
+            // The variants of "a" over the field.
+            model.Apply(new Action(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 1));
+            model.Apply(Press(ActionPhase.Long));
+            Assert.True(model.View.VariantsOpen);
+            Assert.Contains("ą", Draw());
+            Assert.Equal(Visibility.Collapsed, ((Border)window.FindName("ExtraRowHost")).Visibility);
+        });
+    }
+
+    private static Action Press(ActionPhase phase) => new(ActionKind.Ok, phase, ActionSource.Remote, 1);
+
+    private static IEnumerable<string> Labels(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            // The window is never shown, so IsVisible says nothing: a collapsed or hidden element is skipped by its own property.
+            if (child is UIElement { Visibility: not Visibility.Visible })
+            {
+                continue;
+            }
+
+            if (child is TextBlock text)
+            {
+                yield return text.Text;
+            }
+
+            foreach (var label in Labels(child))
+            {
+                yield return label;
+            }
+        }
     }
 }

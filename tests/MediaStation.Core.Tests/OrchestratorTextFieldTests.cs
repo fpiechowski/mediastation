@@ -22,10 +22,10 @@ public class OrchestratorTextFieldTests
         public long OskHwnd => OskHandle;
     }
 
-    private static LoadedConfig Config(Preferences? preferences = null) => new(
+    private static LoadedConfig Config(Preferences? preferences = null, string plexTitle = "Plex") => new(
         new AppsConfig([
             new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
-            new NativeApp("plex", AppCategory.Video, "Plex", "plex.png", "C:\\Plex\\Plex.exe"),
+            new NativeApp("plex", AppCategory.Video, plexTitle, "plex.png", "C:\\Plex\\Plex.exe"),
         ]),
         new InputConfig([], []),
         new Settings())
@@ -228,6 +228,20 @@ public class OrchestratorTextFieldTests
     }
 
     [Theory]
+    [InlineData(" Plex ")]
+    [InlineData("A name of the registry that is past the limit")]
+    public void A_name_of_the_registry_that_is_not_changed_is_accepted_as_it_is(string title)
+    {
+        var (orchestrator, showId) = Opened(OskTextField.TileTitle, "plex", Config(plexTitle: title));
+
+        var result = Finish(orchestrator, showId, title, OskTextField.TileTitle, "plex");
+
+        Assert.Empty(result.Commands.OfType<ApplyPreferenceChange>());
+        Assert.Equal(TextCommitOutcome.Unchanged, result.TextCommit!.Outcome);
+        AssertClosed(result, showId, TextCloseReason.Accepted);
+    }
+
+    [Theory]
     [InlineData(OskTextField.UserName, null, "")]
     [InlineData(OskTextField.UserName, null, "   ")]
     public void A_name_of_spaces_writes_an_empty_name(OskTextField field, string? appId, string value)
@@ -377,27 +391,50 @@ public class OrchestratorTextFieldTests
         Assert.Equal(TextCommitOutcome.Stale, late.TextCommit!.Outcome);
     }
 
-    [Fact]
-    public void Back_while_the_write_runs_leaves_one_settingResult_and_no_textResult()
+    private static IOrchestratorMessage Leave(bool home, long showId) =>
+        home ? Press(ActionKind.Home) : new OskCloseRequested(showId, OskCloseKey.Back);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Back_or_Home_while_the_write_runs_leaves_one_settingResult_and_no_textResult(bool home)
     {
         var (orchestrator, showId) = Opened();
         var saving = Finish(orchestrator, showId, Marker);
 
-        var back = orchestrator.Handle(new OskCloseRequested(showId, OskCloseKey.Back));
+        var left = orchestrator.Handle(Leave(home, showId));
         var written = Written(orchestrator, saving, Named with { UserName = Marker });
 
-        AssertClosed(back, showId, TextCloseReason.Cancelled);
+        AssertClosed(left, showId, TextCloseReason.Cancelled);
         Assert.Equal([new SettingResult("s1", true, null, null)], written.SettingResults);
         Assert.Equal(Marker, written.Settings!.UserName);
+        Assert.Equal(Marker, written.Snapshot!.UserName);
         Assert.Empty(written.TextMessages);
     }
 
     [Fact]
-    public void Back_while_a_write_that_fails_runs_leaves_one_failed_settingResult()
+    public void A_name_of_a_tile_written_after_Back_reaches_the_snapshot_and_a_write_that_runs_is_not_taken_for_the_value()
+    {
+        var (orchestrator, first) = Opened(OskTextField.TileTitle, "plex");
+        var saving = Finish(orchestrator, first, "Kino", OskTextField.TileTitle, "plex");
+        orchestrator.Handle(new OskCloseRequested(first, OskCloseKey.Back));
+        var second = Assert.Single(orchestrator.Handle(new OpenTextField(OskTextField.TileTitle, "plex")).Commands.OfType<ShowOsk>()).ShowId;
+
+        var again = Finish(orchestrator, second, "Plex", OskTextField.TileTitle, "plex", "s2");
+        var written = Written(orchestrator, saving, Named with { Tiles = new Dictionary<string, TilePreference> { ["plex"] = new(false, "Kino") } });
+
+        Assert.Single(again.Commands.OfType<ApplyPreferenceChange>());
+        Assert.Equal("Kino", written.Snapshot!.Apps.Single(app => app.AppId == "plex").Title);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Back_or_Home_while_a_write_that_fails_runs_leaves_one_failed_settingResult(bool home)
     {
         var (orchestrator, showId) = Opened();
         var saving = Finish(orchestrator, showId, Marker);
-        orchestrator.Handle(new OskCloseRequested(showId, OskCloseKey.Back));
+        orchestrator.Handle(Leave(home, showId));
 
         var failed = WriteFailed(orchestrator, saving);
 
@@ -425,6 +462,20 @@ public class OrchestratorTextFieldTests
         Assert.Equal([new TextResult(second, true, null), new TextClose(second, TextCloseReason.Accepted)], secondWritten.TextMessages);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void A_cancel_of_another_show_leaves_the_keyboard(long offset)
+    {
+        var (orchestrator, showId) = Opened();
+
+        var result = orchestrator.Handle(new CancelText(showId + offset));
+
+        Assert.Empty(result.Commands);
+        Assert.Empty(result.TextMessages);
+        Assert.Equal([new TextFinish(showId)], Done(orchestrator, showId).TextMessages);
+    }
+
     [Fact]
     public void A_physical_keyboard_moves_the_focus_of_the_panel_once_for_the_open_show()
     {
@@ -447,6 +498,20 @@ public class OrchestratorTextFieldTests
             new UserNamePreference(Marker),
             new TileTitlePreference("plex", Marker),
             new ApplyPreferenceChange(1, new UserNamePreference(Marker), null),
+        ];
+
+        // The values of the app as a whole: the preferences, the settings and the snapshot, and their parts.
+        var config = Config(Named with { UserName = Marker }, plexTitle: Marker);
+        var started = new CoreOrchestrator(config, new FakeTimeProvider(T0), new Lookup(), windowsLanguage: "pl-PL").Handle(new OrchestratorStarted());
+        records =
+        [
+            .. records,
+            config.Preferences,
+            new TilePreference(false, Marker),
+            started.Settings!,
+            started.Settings!.Tiles.Single(tile => tile.AppId == "plex"),
+            started.Snapshot!,
+            started.Snapshot!.Apps.Single(app => app.AppId == "plex"),
         ];
 
         Assert.All(records, record => Assert.DoesNotContain(Marker, record.ToString(), StringComparison.Ordinal));

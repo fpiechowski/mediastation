@@ -256,6 +256,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
 
         // The second value cannot be written: the file is held, so the move onto it fails.
         var second = Finish("""{"v":1,"type":"openTextField","payload":{"field":"tileTitle","appId":"plex"}}""", 2);
+        var written = File.ReadAllBytes(Path.Combine(_config, Preferences.FileName));
         using (new FileStream(Path.Combine(_config, Preferences.FileName), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             FromShell($$$"""{"v":1,"type":"commitText","payload":{"showId":{{{second}}},"changeId":"s2","field":"tileTitle","appId":"plex","value":"{{{Marker}}}"}}""");
@@ -263,6 +264,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         }
 
         Assert.False((bool)Last("textResult")["ok"]!);
+        Assert.Equal(written, File.ReadAllBytes(Path.Combine(_config, Preferences.FileName)));
         FromShell($$$"""{"v":1,"type":"cancelText","payload":{"showId":{{{second}}}}}""");
         WaitFor(() => Count("textClose") == 2);
 

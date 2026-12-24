@@ -170,6 +170,38 @@ public class OskPanelTests
     }
 
     [Fact]
+    public void A_click_types_a_capital_toggles_Aa_and_a_click_on_delete_to_an_empty_field_turns_it_on()
+    {
+        var model = Named();
+        var q = OskPanelModel.Rows[0][0];
+        var aa = OskPanelModel.ExtraRowOf(OskExtraRow.Name, OskLayer.Letters)[0];
+        var delete = OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete);
+
+        Assert.Equal("Q", model.Click(q).Text);
+        Assert.False(model.View.Caps);
+        model.Click(aa);
+        Assert.True(model.View.Caps);
+        model.Click(aa);
+        Assert.True(model.Click(delete).Delete);
+        Assert.True(model.View.Caps);
+
+        var held = Named(length: 1);
+        Assert.True(held.LongClick(delete).Delete);
+        Assert.True(held.View.Caps);
+    }
+
+    [Fact]
+    public void The_count_stops_at_the_limit_of_the_field_so_one_delete_empties_a_full_field()
+    {
+        var model = Named(length: 1, limit: 1);
+        model.Click(OskPanelModel.Rows[0][0]);
+
+        model.Click(OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete));
+
+        Assert.True(model.View.Caps);
+    }
+
+    [Fact]
     public void A_physical_keyboard_puts_the_focus_on_done_and_the_panel_stops_counting()
     {
         var model = Named(length: 1);

@@ -132,6 +132,13 @@ public sealed partial class Orchestrator
             commands.Add(cancel);
         }
 
+        // The text that the field opened with is no change, as it is or without its outer spaces, also when the registry has a longer name.
+        if ((IsCurrentValue(commit.Field, text.TileId, commit.Value) || IsCurrentValue(commit.Field, text.TileId, value))
+            && !IsWriting(commit.Field, text.TileId))
+        {
+            return Accept(osk, commit.Field, commands) with { TextCommit = Trace(TextCommitOutcome.Unchanged) };
+        }
+
         if (TextFieldRules.Accept(commit.Field, value) is not { } accepted)
         {
             _osk = osk with { Text = text with { Stage = TextStage.Typing } };
@@ -141,11 +148,6 @@ public sealed partial class Orchestrator
                 TextMessages = [new TextResult(osk.ShowId, false, SettingErrorCode.TextTooLong)],
                 TextResultTrace = new TextResultTrace(commit.Field, osk.ShowId, false, SettingErrorCode.TextTooLong),
             };
-        }
-
-        if (IsCurrentValue(commit.Field, text.TileId, accepted) && !IsWriting(commit.Field, text.TileId))
-        {
-            return Accept(osk, commit.Field, commands) with { TextCommit = Trace(TextCommitOutcome.Unchanged) };
         }
 
         PreferenceChange change = commit.Field == OskTextField.UserName

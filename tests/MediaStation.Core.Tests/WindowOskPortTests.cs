@@ -336,6 +336,8 @@ public class WindowOskPortTests
 
         rig.RunWindowThread();
 
+        // The field has text already, so the panel opens in lower case.
+        Assert.False(rig.Surface.Views[0].Caps);
         Assert.Contains("serase:4", rig.Order);
         Assert.DoesNotContain(rig.Order, call => call.StartsWith("delete:", StringComparison.Ordinal) || call.StartsWith("ferase:", StringComparison.Ordinal));
     }
