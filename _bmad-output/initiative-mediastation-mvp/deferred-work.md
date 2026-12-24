@@ -6377,7 +6377,7 @@ reason: `File.Replace` może zostawić folder bez `input.json`, z treścią tylk
 owner: backlog
 status: open
 
-### DW-NEW-1.4-1: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
+### DW-594: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
 origin: Dev 1.4, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderStamp`), `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `src/MediaStation.Core/Supervise/SupervisorRun.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`

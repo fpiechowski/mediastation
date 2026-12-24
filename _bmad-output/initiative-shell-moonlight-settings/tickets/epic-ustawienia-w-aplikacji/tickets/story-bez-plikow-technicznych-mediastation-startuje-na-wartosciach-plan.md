@@ -18,7 +18,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      Usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji (DW-NEW-1.4-1).
+      Usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji (DW-594).
     evidence: |-
       `ConfigFolderStamp` (`VersionFolderStore.cs`) liczy tylko czasy istniejących plików. Przed tym biletem usunięcie pliku
       nie naprawiało configu, więc skutek pojawia się razem z E01-REQ-05. Zmiana reguły to decyzja o AD-17 i AD-24 (INV-8).
@@ -169,7 +169,7 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
   - `[low]` `[reject]` BH-6: F2 albo Y na ekranie błędu otwiera klawiaturę ekranową bez pola — tak samo jak na ekranie głównym (AD-8 „Klawiatura bez pola”, wiersz macierzy „Ekran błędu”). Wstecz, Home i Klawiatura ją zamykają (`OnOskAction`). Ignorowanie to nowy warunek dla rzadkiego ekranu.
   - `[low]` `[reject]` BH-7: wbudowane wejście nie ma sygnatury pilota ani HID, a ekran błędu pomija poprawny `input.json` — AD-24 mówi, że ekran błędu i brak pliku biorą wartości wbudowane, a HID nie jest w mapie bazowej E01-REQ-15. Przyciski nauczone są poza biletem. Przed zmianą ekran błędu nie miał żadnego sterowania.
   - `[low]` `[reject]` BH-8: `--calibrate-input` wymaga trzech plików — intencja wyłącza to z biletu („Must not change: `--calibrate-input`”).
-  - `[medium]` `[defer]` BH-9: usunięcie zepsutego pliku nie czyści listy odrzuconych wersji — prawda (`ConfigFolderStamp`). Zmiana reguły to AD-17 i AD-24, a intencja wiąże resztę kontraktu MVP (INV-8). `DW-NEW-1.4-1`.
+  - `[medium]` `[defer]` BH-9: usunięcie zepsutego pliku nie czyści listy odrzuconych wersji — prawda (`ConfigFolderStamp`). Zmiana reguły to AD-17 i AD-24, a intencja wiąże resztę kontraktu MVP (INV-8). `DW-594`.
   - `[low]` `[reject]` BH-10: brak ryzyka cofnięcia wersji w AD-24 — rollback supervisora wraca tylko do wersji, która startowała z tym samym configiem. Zostaje ręczne cofnięcie przez `install.ps1` po usunięciu pliku; rzadkie, a ekran błędu nazywa brakujący plik.
   - `[low]` `[patch]` BH-11: test całego `App` w jsdom łamie AD-13 („Shell dalej nie ma DOM”; to samo mówi `web/vitest.config.ts`) — poprawka: test bez DOM na `applySnapshot` i `applyAction` z `focus.ts` (żadna Action nie daje Intent; ekran bierze się tylko ze snapshotu). Zadanie planu mówiło o całym `App`; obserwowalny wynik wiersza macierzy zostaje.
   - `[medium]` `[patch]` BH-12: asercja o braku wczesnego `return` niczego nie pilnuje — poprawka w teście okablowania (razem z VG-1).
@@ -238,7 +238,7 @@ Etap dev #2, maszyna ALDER (płyta `B760 Pro RS/D4`). Merge commit: `cc67b986` (
 | --- | --- |
 | `architecture-mediastation/.memlog.md` | Zostały obie strony: najpierw wpis ticketu 1.4, potem wpisy z `master`. |
 | `architecture-mediastation/architecture-mediastation.md` | Zostały nowe reguły AD-24 z `master` („Nieudany sygnał gotowości”). Nagłówek „Tabela startu” ma znacznik z gałęzi, bez dopisku o ticketcie 1.4. |
-| `deferred-work.md` | Wpisy z `master` bez zmian (ostatni: DW-593). Za nimi stoi `DW-NEW-1.4-1`. |
+| `deferred-work.md` | Wpisy z `master` bez zmian (ostatni: DW-593). Za nimi stoi `DW-594`. |
 
 **Przegląd merge:** nie biegł. Konflikty dotyczą tylko plików w `_bmad-output/`.
 
@@ -281,7 +281,7 @@ Etap: dev, bieg bez człowieka. Maszyna: ALDER (płyta `B760 Pro RS/D4`, Windows
 
 **Przegląd** (`thorough`, cztery soczewki, 22 uwagi: medium 4, low 18).
 - Poprawki (wpisy): medium 1, low 3. Słaby test okablowania ekranu błędu (medium); zdanie o liniach `warning:` w `--check-config`, zdanie w regule P7, test Shella bez DOM (low).
-- Odroczone: 1 — lista odrzuconych wersji po usunięciu pliku (`DW-NEW-1.4-1`, medium).
+- Odroczone: 1 — lista odrzuconych wersji po usunięciu pliku (`DW-594`, medium).
 - Odrzucone: BH-4 („Eliza” przy ręcznym pliku: wiersz tabeli startu AD-24); BH-5, IA-4 (klawisza bazowego nie da się wyłączyć: E01-REQ-15); BH-6, IA-3 (klawiatura ekranowa na ekranie błędu: AD-8, zamyka ją Wstecz); BH-7, IA-1, IA-2 (bez sygnatury pilota i HID: AD-24, nauczone przyciski poza biletem); BH-8 (kalibracja wymaga plików: intencja wyłącza zmianę); BH-10 (cofnięcie wersji: rollback wraca do wersji z tym samym configiem); BH-13 (`--smoke`: pokrywają testy loadera i trybu); IA-5 (kafelki bez ikon: wiersz macierzy).
 - Ponowny przegląd: nie (`followup_review_recommended: false`).
 
@@ -301,4 +301,4 @@ Etap: dev, bieg bez człowieka. Maszyna: ALDER (płyta `B760 Pro RS/D4`, Windows
 
 **Żywe punkty.** Start z pustym `config\`, ekran błędu z klawiatury oraz fizyczny pilot i pad: `not-applicable`, powód `live checks off`. Pilot i pad: best-effort w akceptacji epiki na UM760.
 
-**Ryzyka.** `DW-NEW-1.4-1`. Zachowanie `CompositionRoot` przy błędzie configu pilnuje test tekstu źródła, nie bieg aplikacji. `master` ma nowsze decyzje AD-24 i AD-27, których gałąź nie ma; scala Lead.
+**Ryzyka.** `DW-594`. Zachowanie `CompositionRoot` przy błędzie configu pilnuje test tekstu źródła, nie bieg aplikacji. `master` ma nowsze decyzje AD-24 i AD-27, których gałąź nie ma; scala Lead.
