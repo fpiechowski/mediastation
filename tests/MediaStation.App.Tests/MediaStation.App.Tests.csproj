@@ -115,8 +115,7 @@
 
   <!--
     The real keyboard window for the hit-test harness (ticket 8.6): its XAML, its token dictionary and the sources it draws from, linked under the same
-    Shell\ path so that Source="OskResources.xaml" resolves. The font of the dictionary is a pack URI of the application and is missing here, so WPF
-    falls back to another family; the layout the hit test needs does not depend on it.
+    Shell\ path so that Source="OskResources.xaml" resolves. The font of the dictionary is a pack URI of the application; its files are linked below.
   -->
   <ItemGroup>
     <Compile Include="..\..\src\MediaStation.App\Shell\ActionAge.cs" Link="App\ActionAge.cs" />
@@ -127,6 +126,9 @@
     <Compile Include="..\..\src\MediaStation.App\Shell\OskWindow.xaml.cs" Link="Shell\OskWindow.xaml.cs" />
     <Page Include="..\..\src\MediaStation.App\Shell\OskResources.xaml" Link="Shell\OskResources.xaml" />
     <Page Include="..\..\src\MediaStation.App\Shell\OskWindow.xaml" Link="Shell\OskWindow.xaml" />
+    <!-- Ticket 1.7: the fonts of the panel, under the same pack path, so that the images of the panel are drawn with Roboto Flex. -->
+    <Resource Include="..\..\src\MediaStation.App\Resources\Fonts\RobotoFlex-Medium.ttf" Link="Resources\Fonts\%(Filename)%(Extension)" />
+    <Resource Include="..\..\src\MediaStation.App\Resources\Fonts\RobotoFlex-Regular.ttf" Link="Resources\Fonts\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
