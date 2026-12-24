@@ -149,6 +149,8 @@ Commity: `5d8c9d6d` (wzorzec „przed”), `e7ba9666` (kod, testy, dokumenty), `
 - `ReadinessSignal.Signal()` zwraca `bool`. Przy `false` App pisze w logu `preferencesWritesHeld` i nie otwiera zapisu.
 - Przypięte testy, które zmieniły się razem z kontraktem: rejestr komunikatów, schematy i kody błędów, `ShellSnapshot`, kolejność w `CompositionRoot` i `SuperviseMode`, `focus.test.ts`.
 - Pierwszy pełny bieg `dotnet test` miał też czerwony `RunGatesSelfTestPart3Tests` (przypadek `step-timeout`, znany DW-491). Bilet nie zmienia `tools/`.
+- Bramka `-Ref 1.1`, bieg 1 na `daa220b5`: czerwony tylko test czasowy z `DW-494`.
+- Bramka `-Ref 1.1`, bieg 2 (start 05:46) na `bfb0d841`: zatrzymany bez wyniku. Polecenie Ticket Leada z 05:52: muteks ma najpierw Backlog Lead. To nie jest czerwony wynik. Następny bieg po wiadomości „master wolny”.
 
 ## Plan Change Log
 
