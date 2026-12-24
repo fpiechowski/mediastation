@@ -25,6 +25,10 @@ public sealed class ConfigErrorStartTests : IDisposable
         public void PostWebMessageAsJson(string json)
         {
         }
+
+        public void Focus()
+        {
+        }
     }
 
     [Theory]

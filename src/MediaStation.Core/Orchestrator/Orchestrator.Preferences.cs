@@ -27,9 +27,19 @@ public sealed partial class Orchestrator
         _initialPreferences = null;
 
         var answers = new List<SettingResult>();
+        OskSession? accepted = null;
         if (_settingWrites.Remove(changed.CmdId, out var write))
         {
-            answers.Add(new SettingResult(write.ChangeId, true, null, null));
+            // The keyboard of the value is still open: the result is its TextResult, and no SettingResult follows (E01-REQ-18).
+            if (_osk is { Text: not null } osk && osk.ShowId == write.ShowId)
+            {
+                accepted = osk;
+            }
+            else
+            {
+                answers.Add(new SettingResult(write.ChangeId, true, null, null));
+            }
+
             if (write.Change is TileHiddenPreference { Hidden: true } tile
                 && _appsById.TryGetValue(tile.AppId, out var hidden)
                 && hidden.State == AppLifecycleState.Unavailable)
@@ -51,10 +61,20 @@ public sealed partial class Orchestrator
         // The effective order, not the field: an edit of the file by hand counts too.
         var orderChanged = Enum.GetValues<AppCategory>().Any(tab => !TabIds(previous, tab).SequenceEqual(TabIds(_preferences, tab), StringComparer.Ordinal));
         var languageChanged = LanguageRule.Resolve(previous.Language, _windowsLanguage) != LanguageRule.Resolve(_preferences.Language, _windowsLanguage);
-        return new OrchestratorResult(commands, previous.UserName != _preferences.UserName || tilesChanged || orderChanged ? Snapshot() : null)
+        var nameChanged = previous.UserName != _preferences.UserName;
+        var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app));
+        var changedSnapshot = nameChanged || titlesChanged || tilesChanged || orderChanged;
+        var settings = _configErrors.Count == 0 && (nameChanged || titlesChanged || tilesChanged || orderChanged || languageChanged) ? SettingsState() : null;
+
+        // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`.
+        var closed = accepted is null ? OrchestratorResult.None : Accept(accepted, accepted.Text!.Field, []);
+        return new OrchestratorResult([.. commands, .. closed.Commands], accepted is not null || changedSnapshot ? Snapshot() : null)
         {
-            Settings = _configErrors.Count == 0 && (tilesChanged || orderChanged || languageChanged) ? SettingsState() : null,
+            Settings = settings,
             SettingResults = answers,
+            TextMessages = closed.TextMessages,
+            TextResultTrace = closed.TextResultTrace,
+            Osk = closed.Osk,
         };
     }
 }

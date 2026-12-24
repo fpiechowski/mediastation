@@ -46,6 +46,20 @@ public static class SettingsReducer
                 var tab = JsonSerializer.SerializeToNode(order.Category, FileOptions)!.GetValue<string>();
                 Object(result, "order")[tab] = new JsonArray([.. order.AppIds.Select(appId => (JsonNode)JsonValue.Create(appId))]);
                 break;
+            case UserNamePreference name:
+                result["userName"] = name.Value;
+                break;
+            case TileTitlePreference { Value.Length: 0 } cleared:
+                // Only the title goes; an entry that is not there stays away.
+                if (result["tiles"] is JsonObject tiles && tiles[cleared.AppId] is JsonObject entry)
+                {
+                    entry.Remove("title");
+                }
+
+                break;
+            case TileTitlePreference titled:
+                Object(Object(result, "tiles"), titled.AppId)["title"] = titled.Value;
+                break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
         }

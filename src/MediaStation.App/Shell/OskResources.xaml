@@ -64,6 +64,12 @@
   <Thickness x:Key="OskVariantsMargin">0,0,0,16</Thickness>
   <Thickness x:Key="OskSeparatorThickness">0,0,0,2</Thickness>
 
+  <!-- the row above the letters of a field of MediaStation (osk-extra-row, key-text-entry.html .kr.addr): a key row, 14 of padding, a 2 separator in line and the
+       12 gap of the rows; the window grows by its height, and the variants row opens in its place with the same height -->
+  <sys:Double x:Key="OskExtraRowHeight">84</sys:Double>
+  <Thickness x:Key="OskExtraRowPadding">0,0,0,14</Thickness>
+  <Thickness x:Key="OskExtraRowMargin">0,0,0,12</Thickness>
+
   <!-- the variants mark (mockup .key.var::after): a dot in the top right corner -->
   <sys:Double x:Key="OskVariantMarkSize">7</sys:Double>
   <Thickness x:Key="OskVariantMarkMargin">0,10,18,0</Thickness>
@@ -124,6 +130,10 @@
   </Style>
   <Style x:Key="OskKeySourceStyle" TargetType="Border" BasedOn="{StaticResource OskKeyStyle}">
     <Setter Property="Background" Value="{StaticResource OskLine}" />
+  </Style>
+  <!-- "Aa" that is on (osk-extra-row caseKeyOn): text-2 fill, focus-ink text -->
+  <Style x:Key="OskKeyOnStyle" TargetType="Border" BasedOn="{StaticResource OskKeyStyle}">
+    <Setter Property="Background" Value="{StaticResource OskText2}" />
   </Style>
 
   <Style x:Key="OskLabelStyle" TargetType="TextBlock">

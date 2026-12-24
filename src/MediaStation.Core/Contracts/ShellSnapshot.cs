@@ -37,7 +37,11 @@ public sealed record AppSnapshot(
     string Title,
     string? Icon,
     AppType Type,
-    string? ContentTitle);
+    string? ContentTitle)
+{
+    // A name the user typed is in no ToString() (E01-REQ-12).
+    public override string ToString() => $"AppSnapshot {{ AppId = {AppId}, Category = {Category}, State = {State}, TitleLength = {Title.Length}, Type = {Type} }}";
+}
 
 /// <summary>
 /// Żądanie fokusu dla UI (AD-16). <see cref="Target"/> to <see cref="DefaultTarget"/> albo <c>appId</c>;
@@ -81,4 +85,9 @@ public sealed record ShellSnapshot(
     FocusRequest? FocusRequest,
     bool ShellOsk,
     UpdateSnapshot Update,
-    string UserName);
+    string UserName)
+{
+    // The typed texts are in no ToString() (E01-REQ-12).
+    public override string ToString() =>
+        $"ShellSnapshot {{ Rev = {Rev}, Screen = {Screen}, Apps = {Apps.Count}, ShellOsk = {ShellOsk}, UserNameLength = {UserName.Length} }}";
+}

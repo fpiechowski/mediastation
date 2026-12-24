@@ -148,6 +148,15 @@ public sealed partial class Orchestrator
             }
         }
 
-        return new OrchestratorResult(commands, Snapshot());
+        // The keyboard of a field closes with the wake (AD-27, step 6). The keyboard without a field over the home screen stays, as before.
+        OskTrace? trace = null;
+        if (_osk is { Text: not null })
+        {
+            var closed = CloseOsk(OskReasons.Exit, restoreRouting: true, withSnapshot: false);
+            commands.AddRange(closed.Commands);
+            trace = closed.Osk;
+        }
+
+        return new OrchestratorResult(commands, Snapshot()) { Osk = trace };
     }
 }

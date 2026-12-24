@@ -77,6 +77,14 @@ public sealed class LogOskPort : IOskPort
         _log.Info(Src, "oskCommand", Entry(command, command.ShowId));
     }
 
+    /// <inheritdoc />
+    public void FocusDone(FocusOskDone command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        _log.Info(Src, "oskCommand", Entry(command, command.ShowId));
+    }
+
     private static Dictionary<string, object?> Entry(Command command, long showId) => new()
     {
         ["type"] = command.GetType().Name,

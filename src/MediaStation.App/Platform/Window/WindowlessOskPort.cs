@@ -71,5 +71,10 @@ internal sealed class WindowlessOskPort : IOskPort, IDisposable
     }
 
     /// <inheritdoc />
+    public void FocusDone(FocusOskDone command)
+    {
+    }
+
+    /// <inheritdoc />
     public void Dispose() => _disposed = true;
 }

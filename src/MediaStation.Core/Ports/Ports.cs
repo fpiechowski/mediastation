@@ -101,6 +101,19 @@ public interface IForegroundTextSink
 }
 
 /// <summary>
+/// Text sink of a <c>shell</c> target of the on-screen keyboard (AD-27): a typed character and "Usuń" go to the field of the Shell as <c>textInsert</c> and
+/// <c>textDelete</c>, bypassing the Orchestrator queue. Fire-and-forget: it never throws, never blocks the caller and never logs the text (AD-9, AD-13).
+/// </summary>
+public interface IShellTextSink
+{
+    /// <summary>Inserts <paramref name="text"/> at the caret of the field of the show <paramref name="showId"/>, in the order of calls.</summary>
+    void InsertShellText(long showId, string text);
+
+    /// <summary>Deletes the character before the caret of the field of the show <paramref name="showId"/>, in the order of calls.</summary>
+    void EraseShellText(long showId);
+}
+
+/// <summary>
 /// Port WindowManagera (AD-15): jedyny kod zmieniający widoczność, Z-order i foreground okien.
 /// Wykonawca nie przepuszcza wyjątku przez granicę portu (AD-4).
 /// </summary>
@@ -167,6 +180,9 @@ public interface IOskPort
 
     /// <summary>Delivers one Action of the <c>osk</c> mode to the panel, in command order; an Action of another <c>showId</c> is dropped.</summary>
     void Deliver(SendOskAction command);
+
+    /// <summary>Moves the focus of the panel to "Gotowe", in command order; a stale or closed <c>showId</c> is dropped (AD-27, the physical keyboard).</summary>
+    void FocusDone(FocusOskDone command);
 }
 
 /// <summary>

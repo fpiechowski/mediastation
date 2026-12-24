@@ -747,6 +747,8 @@ public class CommandRouterTests
         public void SetTarget(SetOskTarget command) => Executed.Add(command);
 
         public void Deliver(SendOskAction command) => Executed.Add(command);
+
+        public void FocusDone(FocusOskDone command) => Executed.Add(command);
     }
 
     private sealed class FakeTimerPort : ITimerPort

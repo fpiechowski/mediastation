@@ -383,7 +383,8 @@ public static class CompositionRoot
             bridge.PublishAction,
             log,
             bridge.PublishSettings,
-            bridge.PublishSettingResult);
+            bridge.PublishSettingResult,
+            bridge.PublishText);
         postsTo = loop;
 
         // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
@@ -461,7 +462,10 @@ public static class CompositionRoot
                 windowOwner: Win32ForegroundTarget.OwnerOf,
 
                 // The same GA_ROOT check the sink makes, asked before every character (ticket 11.7, DW-250): a foreign window in front closes the keyboard with targetLost.
-                isForeground: Win32ForegroundTarget.IsForeground);
+                isForeground: Win32ForegroundTarget.IsForeground,
+
+                // The field of the Shell gets its characters over the bridge (AD-27).
+                shellSink: bridge);
         }
 
         // A change of the screen (a TV turned off and on, another resolution; DW-40): an open keyboard is put again on the monitor of the shell through the queue of its

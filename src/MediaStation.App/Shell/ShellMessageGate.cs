@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using MediaStation.Core.Contracts;
 
@@ -18,7 +19,7 @@ public abstract record ShellMessage
 
 /// <summary>
 /// Walidacja wiadomości UI → host (AD-16), bez typów WebView2/WPF, żeby dała się testować. Przyjmuje wyłącznie
-/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13) i <c>changeSetting</c> (ticket 1.5), i to tylko z origin shella;
+/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13) i <c>changeSetting</c> (ticket 1.5) oraz <c>openTextField</c>, <c>commitText</c>, <c>cancelText</c> i <c>textTyped</c> (ticket 1.7), i to tylko z origin shella;
 /// <c>snapshot</c>, <c>action</c> i nieznane typy od Shell są odrzucane.
 /// </summary>
 public sealed class ShellMessageGate
@@ -71,11 +72,16 @@ public sealed class ShellMessageGate
             "closeApp" => ParseIntent<CloseApp>(envelope, static intent => intent.AppId),
             "installUpdate" => ParseIntent<InstallUpdate>(envelope, static _ => "-"),
             "changeSetting" => ParseIntent<ChangeSetting>(envelope, static intent => intent.ChangeId, "empty changeId"),
+            "openTextField" => ParseIntent<OpenTextField>(envelope, static intent => intent.Field.ToString()),
+            "commitText" => ParseIntent<CommitText>(envelope, static intent => intent.ChangeId, "empty changeId", quiet: true),
+            "cancelText" => ParseIntent<CancelText>(envelope, static intent => intent.ShowId.ToString(CultureInfo.InvariantCulture)),
+            "textTyped" => ParseIntent<TextTyped>(envelope, static intent => intent.ShowId.ToString(CultureInfo.InvariantCulture)),
             _ => new ShellMessage.Rejected(envelope.V, envelope.Type, "nieobsługiwany typ komunikatu od Shell"),
         };
     }
 
-    private static ShellMessage ParseIntent<TIntent>(Envelope<JsonElement?> envelope, Func<TIntent, string?> key, string emptyKey = "pusty appId")
+    // quiet: the payload carries the typed text, so the reason of a rejection is a constant without the message of the exception (E01-REQ-12).
+    private static ShellMessage ParseIntent<TIntent>(Envelope<JsonElement?> envelope, Func<TIntent, string?> key, string emptyKey = "pusty appId", bool quiet = false)
         where TIntent : Intent
     {
         if (envelope.Payload is not { ValueKind: JsonValueKind.Object } payload)
@@ -88,10 +94,10 @@ public sealed class ShellMessageGate
         {
             intent = payload.Deserialize<TIntent>(ContractJson.ReadOptions);
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            // NotSupportedException: a union member (`change`) without its `kind`.
-            return new ShellMessage.Rejected(envelope.V, envelope.Type, $"niepoprawny payload: {ex.Message}");
+            // NotSupportedException: a union member (`change`) without its `kind`. InvalidOperationException: half of a surrogate pair in a string.
+            return new ShellMessage.Rejected(envelope.V, envelope.Type, quiet ? "invalid payload" : $"niepoprawny payload: {ex.Message}");
         }
 
         if (intent is null || string.IsNullOrEmpty(key(intent)))

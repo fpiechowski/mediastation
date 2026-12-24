@@ -94,6 +94,7 @@ internal static class ConfigLoader
         }
 
         LogOverriddenOrder(config.Apps.Apps, startup.Preferences!, log);
+        LogOverriddenTitles(config.Apps.Apps, startup.Preferences!, log);
         return result with { Config = config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial } };
     }
 
@@ -106,6 +107,17 @@ internal static class ConfigLoader
             if (!effective.Where(app => app.Category == tab).SequenceEqual(registry.Where(app => app.Category == tab), ReferenceEqualityComparer.Instance))
             {
                 log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = "order." + JsonNamingPolicy.CamelCase.ConvertName(tab.ToString()) });
+            }
+        }
+    }
+
+    private static void LogOverriddenTitles(IReadOnlyList<AppEntry> registry, Preferences preferences, ILog log)
+    {
+        foreach (var app in registry)
+        {
+            if (preferences.TitleOf(app.Id, app.Title) != app.Title)
+            {
+                log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = $"tiles.{app.Id}.title" });
             }
         }
     }

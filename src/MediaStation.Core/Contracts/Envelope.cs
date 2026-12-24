@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+
 namespace MediaStation.Core.Contracts;
 
 /// <summary>
@@ -28,4 +32,19 @@ public static class Envelope
     public static Envelope<ShellSettings> Settings(ShellSettings settings) => new(Version, SettingsType, settings);
 
     public static Envelope<SettingResult> SettingResult(SettingResult result) => new(Version, SettingResultType, result);
+
+    /// <summary>host → UI: the messages of a text field (AD-27), each under the camelCase name of its record.</summary>
+    public static IReadOnlyList<Type> TextFieldTypes { get; } =
+        [typeof(TextOpen), typeof(TextInsert), typeof(TextDelete), typeof(TextFinish), typeof(TextResult), typeof(TextClose)];
+
+    /// <summary>The envelope <c>type</c> of a message of a text field.</summary>
+    public static string TextFieldTypeOf(TextFieldMessage message) => JsonNamingPolicy.CamelCase.ConvertName(message.GetType().Name);
+
+    /// <summary>The envelope of a message of a text field, with the payload of its own record.</summary>
+    public static Envelope<JsonElement> TextField(TextFieldMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return new(Version, TextFieldTypeOf(message), JsonSerializer.SerializeToElement(message, message.GetType(), ContractJson.Options));
+    }
 }
