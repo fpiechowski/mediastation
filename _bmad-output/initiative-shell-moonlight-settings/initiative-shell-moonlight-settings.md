@@ -12,7 +12,8 @@ companions:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
   - _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md
-after: [initiative-headless-tests]
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 risk: high
 ---
 
@@ -30,11 +31,11 @@ Autor i obca osoba z komputerem z Windows 11 pod telewizorem instalują, ustawia
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Children |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | Bez plików | Każda zmiana ustawień to edycja pliku | 0 otwarć pliku config przez 2 tygodnie codziennego używania | nie określono | nie określono | Relacja autora po 2 tygodniach | CAP-1, CAP-2 |
-| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | CAP-2 |
-| OKR-3 | Czysty komputer | Po instalacji ekran „Coś nie gra w konfiguracji” | Na czystym Windows 11 instalator i kreator dają działający ekran główny, bez edycji pliku i bez PowerShell; ostrzeżenie o nieznanym wydawcy jest dozwolone | nie określono | nie określono | Próba na czystej instalacji | CAP-3, CAP-4 |
-| OKR-4 | Obce osoby | Obca osoba nie uruchomi MediaStation bez pomocy | 3 osoby, które nie znają MediaStation, instalują ją same, tylko z dokumentacją, bez pytania do autora | nie określono | nie określono | 3 próby instalacji | CAP-3, CAP-4, CAP-5, CAP-6 |
-| OKR-5 | Domownicy | Kafelki i logowanie do Netflixa działają | Po aktualizacji w domu autora kafelki i logowanie do Netflixa zostają bez zmian | nie określono | nie określono | Próba aktualizacji w domu autora | CAP-1, CAP-7 |
+| OKR-1 | Bez plików | Każda zmiana ustawień to edycja pliku | 0 otwarć pliku config przez 2 tygodnie codziennego używania | nie określono | nie określono | Relacja autora po 2 tygodniach | epic-ustawienia-w-aplikacji, epic-wlasne-kafelki, epic-hosty-moonlight, epic-pilot-wersja-i-naprawa |
+| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | epic-hosty-moonlight |
+| OKR-3 | Czysty komputer | Po instalacji ekran „Coś nie gra w konfiguracji” | Na czystym Windows 11 instalator i kreator dają działający ekran główny, bez edycji pliku i bez PowerShell; ostrzeżenie o nieznanym wydawcy jest dozwolone | nie określono | nie określono | Próba na czystej instalacji | epic-instalator, epic-kreator-pierwszego-uruchomienia |
+| OKR-4 | Obce osoby | Obca osoba nie uruchomi MediaStation bez pomocy | 3 osoby, które nie znają MediaStation, instalują ją same, tylko z dokumentacją, bez pytania do autora | nie określono | nie określono | 3 próby instalacji | epic-instalator, epic-kreator-pierwszego-uruchomienia, epic-wersja-angielska, epic-dokumentacja-uzytkownika |
+| OKR-5 | Domownicy | Kafelki i logowanie do Netflixa działają | Po aktualizacji w domu autora kafelki i logowanie do Netflixa zostają bez zmian | nie określono | nie określono | Próba aktualizacji w domu autora | epic-ustawienia-w-aplikacji, epic-osobne-repo-wydan |
 
 ## Capabilities
 
@@ -42,13 +43,13 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 
 | ID | Capability / Workstream | Owning Children | OKRs Moved |
 | --- | --- | --- | --- |
-| CAP-1 | Ustawienia w aplikacji, obsługiwane pilotem, działające od razu | — (przed podziałem) | OKR-1, OKR-5 |
-| CAP-2 | Hosty i aplikacje Moonlight na zakładce Game | — | OKR-1, OKR-2 |
-| CAP-3 | Graficzny instalator: instalacja bez praw administratora dla bieżącego użytkownika Windows i odinstalowanie, bez PowerShell; sprawdzenie Edge i Moonlight | — | OKR-3, OKR-4 |
-| CAP-4 | Kreator pierwszego uruchomienia na ekranach ustawień: język, imię, pilot, aplikacje, Moonlight (do pominięcia) | — | OKR-3, OKR-4 |
-| CAP-5 | Wersja angielska obok polskiej: aplikacja, instalator i dokumentacja, według języka Windows | — | OKR-4 |
-| CAP-6 | Dokumentacja dla użytkownika: instalacja, ostrzeżenie Windows, pierwsze kroki, znane ograniczenia | — | OKR-4 |
-| CAP-7 | Warunki publicznego wydania: prywatne repo z kodem, publiczne repo z wydaniami, zgłoszeniami i dokumentacją, aktualizacja bez przerwy | — | OKR-5 |
+| CAP-1 | Ustawienia w aplikacji, obsługiwane pilotem, działające od razu | epic-ustawienia-w-aplikacji, epic-wlasne-kafelki, epic-pilot-wersja-i-naprawa | OKR-1, OKR-5 |
+| CAP-2 | Hosty i aplikacje Moonlight na zakładce Game | epic-hosty-moonlight | OKR-1, OKR-2 |
+| CAP-3 | Graficzny instalator: instalacja bez praw administratora dla bieżącego użytkownika Windows i odinstalowanie, bez PowerShell; sprawdzenie Edge i Moonlight | epic-instalator | OKR-3, OKR-4 |
+| CAP-4 | Kreator pierwszego uruchomienia na ekranach ustawień: język, imię, pilot, aplikacje, Moonlight (do pominięcia) | epic-kreator-pierwszego-uruchomienia | OKR-3, OKR-4 |
+| CAP-5 | Wersja angielska obok polskiej: aplikacja, instalator i dokumentacja, według języka Windows | epic-wersja-angielska | OKR-4 |
+| CAP-6 | Dokumentacja dla użytkownika: instalacja, ostrzeżenie Windows, pierwsze kroki, znane ograniczenia | epic-dokumentacja-uzytkownika | OKR-4 |
+| CAP-7 | Warunki publicznego wydania: prywatne repo z kodem, publiczne repo z wydaniami, zgłoszeniami i dokumentacją, aktualizacja bez przerwy | epic-osobne-repo-wydan | OKR-5 |
 
 ## Invariants
 
@@ -57,7 +58,7 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - **INV-3 — Kreator bez Moonlight:** IF użytkownik nie używa Moonlight, THEN kreator shall doprowadzić go do działającego ekranu głównego.
 - **INV-4 — Granie bez listy hostów:** IF MediaStation nie umie odczytać hostów z Moonlight, THEN kafelek całej aplikacji Moonlight shall nadal pozwalać grać.
 - **INV-5 — Domownicy:** IF aplikacja się aktualizuje, THEN MediaStation shall zachować kafelki i logowanie do Netflixa bez zmian.
-- **INV-6 — Aktualizacje po zmianie repo:** IF wydania przechodzą do nowego publicznego repo, THEN zainstalowane aplikacje shall nadal dostawać aktualizacje.
+- **INV-6 — Aktualizacje po zmianie repo:** IF wydania przechodzą do nowego publicznego repo, THEN instalacje z wydaniem pomostowym albo nowszym, a także starsze instalacje zaktualizowane przed zmianą widoczności obecnego repo, shall nadal dostawać aktualizacje. Instalacja starsza niż wydanie pomostowe, która nie zaktualizuje się przed tą zmianą, potrzebuje instalatora.
 - **INV-7 — Wartości techniczne:** MediaStation shall nadal czytać wartości techniczne edytowane ręcznie w plikach.
 - **INV-8 — Reszta kontraktu MVP:** Każde dziecko tej inicjatywy shall spełniać linie Constraints specu MVP, których ta inicjatywa nie zmienia.
 - **INV-9 — Kolejność rozdzielenia repo:** IF Winston nie opisał przejścia albo wydanie z nowego źródła nie działa na zainstalowanych aplikacjach, THEN obecne repo shall zostać publiczne.
@@ -132,24 +133,29 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Decision (2026-12-23 (auto), Sofia): gdy decyzja użytkownika różni się od researchu, obowiązuje decyzja użytkownika. Dotyczy R7 (lista hostów i aplikacji jest z Moonlight i na zakładce Game, a nie własna lista w MediaStation), R10 (SignPath i Certum Open Source odpadają przy zamkniętym kodzie) i pytania 11 (kafelki WWW z dowolnym adresem i aplikacje Windows w UI).
 - Decision (2026-12-23 (auto), Sofia): 16 otwartych wpisów `deferred-work.md` MVP z właścicielem `initiative-shell-moonlight-settings` (DW-193–DW-195, DW-215, DW-248, DW-304, DW-305, DW-307, DW-308, DW-320, DW-385–DW-387, DW-389–DW-391) i propozycje `DW-NEW-recon-1` do `-6` przydziela sesja, która tnie na epiki.
 - Note (2026-12-23 (auto), Sofia): pierwszy bilet Moonlight sprawdza na prawdziwym kliencie 6.2.0: odczyt listy hostów, `list <host> --csv` z hostem Vibepollo i zgłoszenie #2039 (brief, research rozdział 2.5).
-- Waits on initiative-headless-tests because: `after` tej inicjatywy; setup idzie wcześniej (decyzja z 2026-12-23 wyżej).
+- Decision (2026-12-24, decyzja użytkownika, słowa „2x tak”): „Done when” potwierdzone; pięć kryteriów OKR-1–OKR-5 zostaje bez zmian.
+- Decision (2026-12-24, decyzja użytkownika, słowa „2x tak”): budowa może ruszyć przed akceptacją initiative-headless-tests.
+- Decision (2026-12-24 (auto), Sofia, za zgodą Program Leada): usunięte pole frontmattera. Stara wartość: `after: [initiative-headless-tests]`. Powód: druga decyzja użytkownika wyżej. Pole `after` w initiative-streaming-hbo-disney zostaje.
+- Decision (2026-12-24 (auto), Sofia): 9 epik w `tickets/tickets.toml`. Jedna capability to jedna epika, z wyjątkiem CAP-1, która ma trzy: epic-ustawienia-w-aplikacji, epic-wlasne-kafelki, epic-pilot-wersja-i-naprawa. Propozycja Winstona (6 epik) rozdziela się tak, bo jej łączenia CAP-4 z CAP-5 i CAP-6 z CAP-7 dawałyby akceptację dwóch rzeczy naraz.
+- Decision (2026-12-24 (auto), Sofia): kolejność budowy. Własne kafelki przed Moonlight, bo Moonlight potrzebuje typu `website`, a użytkownik ma wtedy czas na sondy. Repo przed instalatorem, bo obie epiki zmieniają `release.yml`, a użytkownik musi wydać N i N+1.
+- Decision (2026-12-24 (auto), Sofia): wpisy deferred work. Do epic-hosty-moonlight: DW-304, DW-305, DW-307, DW-308, DW-320, DW-385, DW-387, DW-389, DW-391. Do epic-wlasne-kafelki: DW-248, DW-386, DW-390. Do `backlog`: DW-193, DW-194, DW-195, DW-215 (diagnostyka dźwięku, bez związku z żadną CAP). Nowe: DW-NEW-slicing-1 (z recon-1, epic-pilot-wersja-i-naprawa), DW-NEW-slicing-2 i -3 (z recon-2 i -4, `backlog`), DW-NEW-slicing-4 (z recon-5, epic-ustawienia-w-aplikacji). Odrzucone: recon-3 (imię w kodzie) to praca CAP-1, którą opisuje AD-24; recon-6 (brak drogi usunięcia) to cała CAP-3 i AD-32.
 - Assumption: klient Moonlight nie ma polecenia, które wypisuje hosty; `moonlight list <host> --csv` daje aplikacje hosta (research, sieć, niezweryfikowane).
 - Assumption: hosty są tylko w wewnętrznym, nieudokumentowanym magazynie ustawień klienta, który może się zmienić (research, sieć, niezweryfikowane).
 - Assumption: `list` pyta hosta na żywo dopiero od klienta 6.2.0 (research, sieć, niezweryfikowane); minimalna wersja z D13 wynika z tego założenia.
 - Assumption: parowanie wymaga wpisania PIN-u po stronie hosta (research, sieć, niezweryfikowane).
 - Assumption: Windows ostrzega przy pliku bez podpisu w każdej wersji, a Smart App Control może zablokować aplikację i jej aktualizacje (research, sieć, niezweryfikowane).
 - Assumption: Inno Setup 7 nadaje się na instalator per użytkownik bez praw administratora (research R8, sieć, niezweryfikowane; wybór należy do architektury).
-- Assumption: Vibepollo to fork z rodziny Sunshine i Apollo; zgodność jego listy aplikacji, okładek i kończenia sesji jest nieznana (krótkie wyszukiwanie, research tego nie badał).
+- Assumption: Vibepollo mówi tym samym protokołem co Sunshine, ale ma uprawnienia per klient i nie podaje działającej gry po HTTP, tylko po HTTPS (kod źródłowy, AD-29, odczyt 2026-12-24, bez uruchomienia). Sprawdzają to sonda i epic-hosty-moonlight.
 - Assumption: Moonlight 6.2.0 może mieć błąd startu streamu (zgłoszenie #2039, jeden użytkownik macOS; sieć, niezweryfikowane).
 - Open question: Czy regulaminy Netflixa i innych serwisów oraz prawa do ich nazw i ikon pozwalają na publiczną, a kiedyś płatną aplikację? Właściciel: autor. Termin: przed publicznym wydaniem.
 - Open question: Jaki tekst licencji użytkownika i jakie informacje o cudzych bibliotekach musi mieć aplikacja z zamkniętym kodem? Właściciel: autor, na podstawie propozycji z epiki instalatora. Termin: przed publicznym wydaniem.
 - Open question: Kim są 3 osoby do próby instalacji? Właściciel: autor. Termin: przed odbiorem instalatora.
-- Open question: Ile darmowych minut GitHub Actions ma prywatne repo i czy to wystarcza na obecną bramkę CI? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
-- Open question: Jak zainstalowane aplikacje przechodzą na nowe repo z wydaniami, żeby nie stracić aktualizacji? Właściciel: Winston (architektura). Termin: przed rozdzieleniem repo.
-- Open question: Jak odczytać listę hostów z Moonlight? Trzeba to sprawdzić na prawdziwym kliencie. Właściciel: Winston (architektura), potem pierwszy bilet Moonlight. Termin: przed cięciem epiki Moonlight.
-- Open question: Która część aplikacji zapisuje konfigurację i jak zmiana zaczyna działać bez udziału użytkownika? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
-- Open question: Co się dzieje z konfiguracją, gdy aktualizacja się nie uda i wraca starsza wersja, która odrzuca nieznany klucz? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
-- Open question: Jak tekst z klawiatury ekranowej trafia do ekranów MediaStation, np. imię? Właściciel: Winston (architektura). Termin: przed cięciem epiki ustawień.
-- Open question: Jak działa pierwsze uruchomienie bez plików config i jak działają wtedy pilot i pad? Właściciel: Winston (architektura). Termin: przed cięciem epiki kreatora.
-- Open question: Jaką technologią zrobić instalator i co robi instalator, a co sama aplikacja? Właściciel: Winston (architektura). Termin: przed cięciem epiki instalatora.
-- Open question: Jak sprawdzić obietnicę dla Sunshine, gdy autor ma w domu Vibepollo? Właściciel: Winston (architektura). Termin: przed cięciem epiki Moonlight.
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, ile darmowych minut Actions ma prywatne repo: plan Free ma ok. 1200 minut Windows na miesiąc, a po zmianach CI praca to szacunkowo 420–780 minut (AD-33). Pomiar na 2 rdzeniach robi epic-osobne-repo-wydan.
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, przejście na nowe repo: nowe publiczne repo i wydanie pomostowe, kroki 1–10 (AD-33).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, lista hostów: tylko odczyt magazynu Moonlight i `list --csv` za jednym portem (AD-29). Format to założenie; sprawdza je sonda, którą uruchamia użytkownik.
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, zapis konfiguracji: tylko `PreferencesStore` pisze nowy `preferences.json` (AD-24), a zmiana działa na żywo bez restartu (AD-25).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, konfiguracja po rollbacku: pliki techniczne nie dostają nowych kluczy i nic nie jest zapisywane przed pierwszą gotowością (AD-24).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, tekst na ekranach MediaStation: ta sama klawiatura z celem `shell(field)` (AD-27).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, pierwsze uruchomienie: tabela startu i wartości wbudowane (AD-24), mapa bazowa (AD-28).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, instalator: cienki Inno Setup 7.1.1, a reguły w trybach `MediaStation.exe` (AD-32).
+- Decision (2026-12-24 (auto), Winston): zamknięte pytanie, dowód dla Sunshine: fixture'y ze źródeł obu hostów, opcjonalny Sunshine przy odbiorze i jedna z 3 osób z Sunshine (AD-29).
