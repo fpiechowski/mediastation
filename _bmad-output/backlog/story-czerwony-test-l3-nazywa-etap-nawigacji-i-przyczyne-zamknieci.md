@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-173"
 remote: "nimbalyst://MED-173"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP
