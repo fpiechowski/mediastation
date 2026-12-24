@@ -342,7 +342,7 @@ Logi są w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`.
 | `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`1.7-dev-test-5.log`) | 0 | `2acfd180` | 6792/6792; trzy obrazy w `artifacts/osk-panel/` |
 | w `web/`: `npm test` (`1.7-dev-test-6.log`) | 0 | `2acfd180` | 2593/2593 |
 | `git diff --exit-code 87520b71 -- tests/fixtures/home-before-1.5 tests/fixtures/config-v0.3.0 tools/samples/config` | 0 | `2acfd180` | |
-| `tools/run-gates.ps1 -Ref 1.7` (`1.7-dev-gate-1.log`) | 0 | `4f8251d9` | `GATE PASS`; .NET 6792, vitest 2592, vitest-edge 142, node 394, selftest 5572, check 1938; 0 czerwonych; `npm-test-edge` zielony |
+| `tools/run-gates.ps1 -Ref 1.7` (`1.7-dev-gate-1.log`) | 0 | `4f8251d9` | `GATE PASS`; .NET 6792, vitest 2592, vitest-edge 142, node 394, selftest 5572, check 1938; 0 czerwonych; `npm-test-edge` zielony; ostatnia linia `GATE PASS`; 2108 s (suma kroków z logu) |
 
 Testy celowane w trakcie budowy (`dotnet test ... -p:SkipWebBuild=true`, filtr z `Category!=Desktop`; `npx vitest run` na zmienionych plikach): przed commitami części A–E biegi Core (ostatnie 830 z 1 czerwonym przed powstaniem fixtury), `OskPanelBeforeTests` 1/1 na bazie `fd430c16` i w drzewie, `TextFieldPrivacy` 1/1, `ShellTextFieldBridge` 7/7, `OskPanelImage` 3/3; vitest 282/282 na `af85ade1`; po review Core 353/353, `CompositionRootStartupOrderTests` 22/22, `OskPanelImageTests` 4/4.
 
