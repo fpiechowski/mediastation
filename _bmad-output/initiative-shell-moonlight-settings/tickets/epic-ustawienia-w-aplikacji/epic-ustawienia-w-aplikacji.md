@@ -50,7 +50,7 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - **E01-REQ-01 — Jeden autor wyborów:** MediaStation shall zapisywać wybory użytkownika tylko do `config\preferences.json`, zachowując nieznane pola i przyjmując wartość domyślną w miejsce złej.
 - **E01-REQ-02 (OKR-5) — Dom sprzed zmiany:** WHEN `config\` ma plik techniczny i nie ma `preferences.json`, MediaStation shall przyjąć język `pl`, imię „Eliza” i zakończony kreator oraz zapisać je raz po pierwszej gotowości.
 - **E01-REQ-03 — Nowa instalacja:** WHEN `config\` jest pusty, MediaStation shall przyjąć język z Windows i powitanie bez imienia.
-- **E01-REQ-04 — Rollback:** IF nowa wersja nie zgłosi gotowości, THEN MediaStation shall zostawić `config\` bez zmian.
+- **E01-REQ-04 — Rollback:** IF nowa wersja w okresie próbnym nie zgłosi gotowości, THEN MediaStation shall zostawić `config\` bez zmian.
 - **E01-REQ-05 — Pliki techniczne:** MediaStation shall nigdy nie zmieniać treści `apps.json`, `input.json` i `settings.json` z UI, a brak któregoś z nich shall zastąpić wartością wbudowaną.
 - **E01-REQ-06 — Trwały zapis:** IF zapis wyboru się nie uda albo zabraknie zasilania, THEN MediaStation shall zachować poprzednią wartość.
 - **E01-REQ-07 — Ostatnia dobra kopia:** WHEN MediaStation zgłosi gotowość albo zapisze wybór, MediaStation shall odświeżyć kopię w `config\last-good\`.
@@ -112,3 +112,4 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Bramka bazowa przed pierwszym merge (2026-12-24, ALDER): `master` `ae7ce439`, GATE PASS, suma kroków 1496.3 s (selftests 1114.6 s, dotnet-test 216.4 s), 6441/0/0, DOTNET-SDK 10.0.402, `__COMPAT_LAYER` pusty.
 - Decision (2026-12-24 (auto), Epic lead): nie wydawać 1.1 bez 1.4 (nowy dom z plikami technicznymi dostałby na stałe „Eliza”, `pl`, `done`); Initiative Lead się zgadza.
 - Decision (2026-12-24 (auto), Epic lead): 1.5 czeka na decyzje Winstona w AD-24 (blokada zapisu po nieudanym sygnale gotowości; DW-591), które prowadzi Initiative Lead.
+- Decision (2026-12-24 (auto), Sofia): po AD-24 i AD-27 (merge 0e62a39e) „nowa wersja” w E01-REQ-04 to wersja w okresie próbnym; ticket 5 buduje obie reguły zapisu z AD-24 i zamyka DW-590 i DW-591, a ticket 7 ma wynik zapisu według AD-27, krok 5.

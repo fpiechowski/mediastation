@@ -3,7 +3,7 @@ id: 5
 type: story
 title: "Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafelek"
 parent: epic-ustawienia-w-aplikacji
-covers: [E01-REQ-05, E01-REQ-09, E01-REQ-10, E01-REQ-13, E01-REQ-14, E01-REQ-17, E01-REQ-18]
+covers: [E01-REQ-04, E01-REQ-05, E01-REQ-06, E01-REQ-09, E01-REQ-10, E01-REQ-13, E01-REQ-14, E01-REQ-17, E01-REQ-18]
 okrs: [OKR-1]
 invariants: [INV-1, INV-2, INV-5, INV-7, INV-8]
 context:
@@ -28,6 +28,7 @@ Użytkownik wchodzi z ekranu głównego w „Ustawienia” i samym pilotem ukryw
 
 - **Ekrany:** przycisk w nagłówku, rama ustawień, sekcja Kafelki, strona kafelka z przełącznikiem.
 - **Na żywo:** rejestr aplikacji jest stanem Orchestratora (AD-25).
+- **Trwały zapis:** pierwszy zapis wyboru użytkownika, więc bilet buduje też podmianę jednym przeniesieniem i regułę po nieudanym sygnale gotowości (AD-24).
 - **Teksty i klik:** słowniki `strings.pl.json` i `strings.en.json`, lewy klik jako OK.
 
 ## Requirements
@@ -48,6 +49,12 @@ Użytkownik wchodzi z ekranu głównego w „Ustawienia” i samym pilotem ukryw
 - **E01-REQ-14 — Klik:** WHEN użytkownik kliknie lewym przyciskiem element ekranu Shella, Shell shall ustawić na nim fokus i wysłać ten sam Intent co po OK.
 - **E01-REQ-14 — Wskaźnik:** WHILE wskaźnik tylko się porusza, Shell shall nie zmieniać fokusu.
 - **E01-REQ-18 — Zapisano:** WHEN zapis się uda, Shell shall pokazać „Zapisano” przez 3 s; IF się nie uda, shall przywrócić wartość i pokazać komunikat błędu.
+- **E01-REQ-06 — Jedno przeniesienie (DW-591):** WHEN `PreferencesStore` zapisuje `preferences.json`, MediaStation shall zrobić kolejno: `.tmp` z flush na dysk; `.bak` z przeczytanych bajtów, gdy plik był; jedno `File.Move` z nadpisaniem. Store shall nie wołać `File.Replace`, a start shall czytać tylko `preferences.json`, nigdy `.bak` ani `.tmp`.
+- **E01-REQ-06 — Zajęty plik:** IF przeniesienie się nie uda, THEN MediaStation shall próbować do trzech razy co 200 ms (wstrzyknięty zegar).
+- **E01-REQ-06 — Nieudany zapis:** IF którykolwiek krok zapisu się nie uda, także `.bak`, THEN MediaStation shall zostawić stary plik, usunąć `.tmp` i wydać `PreferencesWriteFailed`.
+- **E01-REQ-04 — Sygnał nieudany poza próbą:** IF sygnał gotowości się nie uda i brakuje `install.json` (wtedy pliku próby nie czyta się) albo pliku próby, albo plik próby jest innej wersji, THEN MediaStation shall otworzyć zapis od razu, w tej samej kolejności co po sygnale, i zapisać w logu `preferencesWritesOpenedWithoutSignal`.
+- **E01-REQ-04 — Sygnał nieudany w próbie:** IF sygnał gotowości się nie uda, `install.json` jest, a plik próby jest tej wersji, nieczytelny albo niepoprawny, THEN MediaStation shall zamknąć zapis do końca procesu i zapisać w logu `preferencesWritesHeld` z powodem `probation` albo `probationUnreadable`.
+- **E01-REQ-06 — Migracja i pierwsza zmiana (DW-590):** WHILE nie przyszedł pierwszy `PreferencesChanged`, Orchestrator shall trzymać wartości startu i dołączać je do pierwszej zmiany, w jednym zapisie.
 - **E01-REQ-17 — Ostrość:** Testy L3 shall zapisać zrzuty ekranów ustawień przy `deviceScaleFactor` 1, 1,5 i 3.
 - **E01-REQ-10 — Bez restartu:** WHEN użytkownik zatwierdzi zmianę ukrycia albo pokazania kafelka, MediaStation shall zastosować zmianę bez restartu MediaStation i bez widoku pulpitu (AD-25).
 
@@ -66,6 +73,14 @@ Użytkownik wchodzi z ekranu głównego w „Ustawienia” i samym pilotem ukryw
 | E01-REQ-10 | ukrycie działającej aplikacji, „Anuluj” i zgoda | nic; potem `StopApp`, `ProcessExited`, ukrycie | Orchestrator |
 | E01-REQ-13 | klucz usunięty z `en` | build z błędem | test builda słowników |
 | E01-REQ-18 | `PreferencesWriteFailed` | przełącznik wraca, komunikat błędu | reducer, most |
+| E01-REQ-06 | dom z `preferences.json`; szew zatrzymuje Store przed każdym krokiem i po ostatnim; start na kopii `config\` | cała stara albo cała nowa treść, `InitialPreferences` = `null` | L1 bez App |
+| E01-REQ-06 | folder z `.bak` i `.tmp`, bez `preferences.json` i bez plików technicznych | start nie czyta `.bak` ani `.tmp` (nowa instalacja) | L1 |
+| E01-REQ-06 | krok `.bak` się nie udaje; udany zapis przy istniejącym pliku | `PreferencesWriteFailed`, stary plik, bez `.tmp`; `.bak` ma bajty przeczytane z dysku | L1 |
+| E01-REQ-06 | plik otwarty w pierwszej próbie; plik otwarty przez trzy próby | zapis udany; zapis nieudany, stara treść zostaje, bez `.tmp` | L1 |
+| E01-REQ-06 | źródło `PreferencesStore` | brak `File.Replace` | test źródła |
+| E01-REQ-04 | każdy wiersz tabeli z AD-24 „Nieudany sygnał gotowości” | otwarty: migracja i `last-good\` na dysku; zamknięty: `config\` bajt w bajt taki sam | L1, `ReadinessGateTests` |
+| E01-REQ-04 | `SupervisorRun`, sztuczne dziecko i czas, nieudany sygnał | w próbie: trzy starty, rollback, `config\` bez zmian; poza próbą: dziecko żyje ponad 120 s, zapis się udaje | L1 |
+| E01-REQ-06 | nieudany zapis migracji, potem pierwsza zmiana ustawienia | jeden zapis z wartościami startu i zmianą | Orchestrator z fałszywymi portami |
 | E01-REQ-09, -17 | strony ustawień w `pl` i `en` | zrzuty w trzech skalach | `npm run test:edge` |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów w trzech skalach. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: ostrość na telewizorze i wygoda z pilotem w akceptacji epiki.
@@ -79,11 +94,13 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; 
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#voice-and-tone
 - design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components
 - mockup — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-settings-tiles.html (ekrany 1–4)
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-25, AD-26, AD-16, AD-3)
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-24 „Podmiana jednym przeniesieniem” i „Nieudany sygnał gotowości”, AD-17, AD-25, AD-26, AD-16, AD-3)
 
 ## Notes
 
 - Decision (2026-12-24 (auto), Sofia): test literału ma listę wyjątków dla starych plików z polskim tekstem; opróżnia ją epic-wersja-angielska. To doprecyzowanie AD-26.
 - Decision (2026-12-24 (auto), Sofia): bilet znaczy zbudowane punkty AD-25 i AD-26 i poprawia „Zmiany” w AD-3, AD-8 (klik) i AD-16. Komunikaty i `change` tylko te, których używa.
+- Decision (2026-12-24 (auto), Sofia): po AD-24 (merge 0e62a39e) bilet buduje obie reguły `[do zbudowania, ticket 1.5]` i zmienia testy przypięte do starej: `ReadinessGateTests.A_failed_signal_holds_the_writes_with_a_warning`, `ReadinessGateTests.The_migration_reaches_the_disk_only_through_a_gate_that_opened` i `PreferencesStoreTests.A_replace_that_moved_the_old_file_away_puts_it_back`. Zamyka DW-590 i DW-591.
+- Decision (2026-12-24 (auto), Sofia): DW-590 rozstrzyga kierunek Winstona: wartości startu idą z pierwszą zmianą w jednym zapisie.
 - Klik jako OK można odciąć, gdy bilet musi zmaleć (EXPERIENCE, „Handoff do architektury”).
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że przy pustych wyborach snapshot ekranu głównego jest taki jak przed biletem.
