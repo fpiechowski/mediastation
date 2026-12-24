@@ -77,6 +77,53 @@ public sealed class SettingsOnDiskTests : IDisposable
     }
 
     [Fact]
+    public void A_new_name_and_tile_name_are_in_the_first_snapshot_of_the_next_start_and_keep_the_technical_files()
+    {
+        foreach (var file in Technical)
+        {
+            File.Copy(Fixture(file), Path.Combine(_config, file));
+        }
+
+        var before = Technical.ToDictionary(file => file, file => File.ReadAllBytes(Path.Combine(_config, file)));
+        var load = ConfigLoader.Load(_config, _log);
+        var orchestrator = HostSelection.CreateOrchestrator(load.Result.Config!, new FakeTimeProvider(), foregroundLookup: null);
+        using var store = new PreferencesStore(_config, load.HasTechnicalFile, load.Loaded, _posted.Add, _log, new FakeTimeProvider());
+        orchestrator.Handle(new OrchestratorStarted());
+        store.OpenWrites();
+
+        OrchestratorResult Run(OrchestratorResult step)
+        {
+            store.Apply(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()));
+            return orchestrator.Handle(Posted());
+        }
+
+        OrchestratorResult Type(OskTextField field, string? appId, string value, string changeId)
+        {
+            var showId = Assert.Single(orchestrator.Handle(new OpenTextField(field, appId)).Commands.OfType<ShowOsk>()).ShowId;
+            orchestrator.Handle(new OskCloseRequested(showId, OskCloseKey.Done));
+            return Run(orchestrator.Handle(new CommitText(showId, changeId, field, value, appId)));
+        }
+
+        Run(orchestrator.Handle(new ReadinessReported()));
+        var titled = Type(OskTextField.TileTitle, "plex", "Kino", "c1");
+        var named = Type(OskTextField.UserName, null, "   ", "c2");
+
+        Assert.Equal("Kino", titled.Snapshot!.Apps.Single(app => app.AppId == "plex").Title);
+        Assert.Equal(string.Empty, named.Snapshot!.UserName);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""
+                { "schemaVersion": 1, "language": "pl", "userName": "", "wizard": { "state": "done" }, "tiles": { "plex": { "title": "Kino" } } }
+                """),
+            JsonNode.Parse(File.ReadAllText(Path.Combine(_config, Preferences.FileName)))));
+
+        var next = ShellSnapshotFactory.FromConfig(ConfigLoader.Load(_config, _log).Result, rev: 0);
+
+        Assert.Equal("Kino", next.Apps.Single(app => app.AppId == "plex").Title);
+        Assert.Equal(string.Empty, next.UserName);
+        Assert.All(Technical, file => Assert.Equal(before[file], File.ReadAllBytes(Path.Combine(_config, file))));
+    }
+
+    [Fact]
     public void Hide_and_show_write_only_the_choices_and_keep_the_technical_files()
     {
         foreach (var file in Technical)
