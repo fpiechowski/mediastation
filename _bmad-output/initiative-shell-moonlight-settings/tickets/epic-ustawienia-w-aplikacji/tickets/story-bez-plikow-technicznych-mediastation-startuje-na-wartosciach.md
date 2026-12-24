@@ -11,6 +11,9 @@ after: [1]
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-190"
+remote: "nimbalyst://MED-190"
+tracker_status: backlog
 ---
 
 # Bez plików technicznych MediaStation startuje na wartościach wbudowanych

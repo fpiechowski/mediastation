@@ -15,6 +15,9 @@ after: [6]
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-193"
+remote: "nimbalyst://MED-193"
+tracker_status: backlog
 ---
 
 # Użytkownik wpisuje z pilota imię w powitaniu i nazwę kafelka

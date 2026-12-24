@@ -15,6 +15,9 @@ after: [5]
 refined: true
 hitl: false
 risk: low
+tracker_id: "MED-192"
+remote: "nimbalyst://MED-192"
+tracker_status: backlog
 ---
 
 # Użytkownik przestawia kafelki w zakładce pilotem

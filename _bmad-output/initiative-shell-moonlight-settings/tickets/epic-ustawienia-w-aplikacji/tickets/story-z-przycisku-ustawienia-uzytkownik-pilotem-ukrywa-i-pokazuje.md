@@ -15,6 +15,9 @@ after: [1, 4]
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-191"
+remote: "nimbalyst://MED-191"
+tracker_status: backlog
 ---
 
 # Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafelek
