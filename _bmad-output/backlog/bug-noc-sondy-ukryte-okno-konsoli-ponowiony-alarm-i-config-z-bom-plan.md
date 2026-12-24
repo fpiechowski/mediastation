@@ -10,12 +10,40 @@ route_source: pinned
 risk: low
 review: 'thorough'
 review_source: 'pinned'
-lenses_ran: []
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy.
+    evidence: |-
+      writeSummary czyta tylko ostatnią noc listy, a zadanie sondy biegnie raz na noc.
+    location: >-
+      tools/drift-probe-summary.mjs (writeSummary)
+    severity: medium
+  - summary: >-
+      DW-NEW-backlog-58-2: przy Windows Terminal jako domyślnym terminalu -WindowStyle Hidden może nie ukryć okna zadania sondy.
+    evidence: |-
+      Otwarte zgłoszenie microsoft/terminal#12464; na ALDER domyślnym terminalem jest Windows Terminal. Rozstrzyga obserwacja biegu zadania po -Register.
+    location: >-
+      tools/register-drift-probe-task.ps1 (Get-DriftProbeActionArguments)
+    severity: medium (unverified)
+  - summary: >-
+      Skrypt rejestrujący nie porównuje zarejestrowanego zadania z definicją, więc starej akcji bez -WindowStyle Hidden sam nie zgłosi (już DW-557).
+    evidence: |-
+      Get-DriftProbeTaskProblems sprawdza tylko obiekt zbudowany w pamięci.
+    location: >-
+      tools/register-drift-probe-task.ps1
+    severity: low
+  - summary: >-
+      Plan odbioru epic-nocna-sonda-dryfu nadal mówi, że niepokazany toast nie wraca (linie 29 i 240).
+    evidence: |-
+      Po backlog-58 toast wraca przy następnym summary dla tej samej nocy; plan odbioru nie jest plikiem tego ticketu.
+    location: >-
+      _bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/epic-nocna-sonda-dryfu-alder-acceptance.md:29
+    severity: low
 ---
 
 <intent-contract>
@@ -115,6 +143,32 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 22 findings — high 0, medium 2, low 12, false 6, maybe-false 2
+- findings:
+  - `[maybe-false]` `[defer]` BH: `-WindowStyle Hidden` może nie ukryć okna, a DW-558 jest `done` — zgłoszenie microsoft/terminal#12464 otwarte, ALDER deleguje do Windows Terminal; rozstrzyga obserwacja biegu zadania po `-Register`. Waga „gdyby prawda”: medium. DW-NEW-backlog-58-2.
+  - `[medium]` `[defer]` BH: ponowienie nie działa między nocami, a komentarz `:15` obiecuje więcej — `writeSummary` czyta tylko ostatnią noc; ticket ogranicza BUG-03 do tej samej nocy. DW-NEW-backlog-58-1; komentarz `:15` zawężony przy poprawkach.
+  - `[low]` `[defer]` BH: linia stanu zostaje na stałe i brak testu między nocami — ta sama przyczyna co wyżej (tylko ostatnia noc); linia jest prawdziwa (toast się nie pokazał). DW-NEW-backlog-58-1.
+  - `[low]` `[reject]` BH: drugi zapis `last-alert.txt` nie jest atomowy i nie ma testu błędu — ubicie procesu między obcięciem a zapisem jest mało realne, a pusty plik daje ponowienie i przywraca tekst; błąd zapisu daje `error internal` i jeden drugi toast. Naprawa (plik tymczasowy, `try`) to więcej niż prosta korekta.
+  - `[low]` `[reject]` BH: zapisy planu nie zgadzają się z diffem — dotyczy tylko pliku planu, bez wady kodu; zapisy uzupełnia ta sesja (`deferred`, `## Verification`, Auto Run Result).
+  - `[low]` `[patch]` BH: poprawka BOM obejmuje tylko UTF-8, a komentarz mówi ogólnie „Windows PowerShell 5.1 writes one” — UTF-16 jest poza BUG-06 (UTF-8 z BOM) i mało realny dla pliku w repo; komentarz doprecyzowany (`-Encoding UTF8`).
+  - `[low]` `[defer]` BH: inne dokumenty opisują stare zachowanie (plan odbioru epiki, opis formatu w AD-23) — plan odbioru nie jest plikiem ticketu; AD-23 poprawia Winston (dopisane w linii `Update` DW-571).
+  - `[false]` `[reject]` BH: nieznana wartość z sinka wyłącza ponowienie — żaden sink w kodzie nie zwraca innej wartości (`toastSink`: `shown`, `no-desktop`, `failed`; `fileSink`: `file`), a reguła `undefined` to `shown` jest sprzed zmiany i zostaje.
+  - `[low]` `[patch]` ECH: pomoc skryptu twierdzi, że flaga ukrywa okno — zdanie przepisane: flaga prosi o ukrycie, a z Windows Terminal okno może zostać.
+  - `[low]` `[reject]` ECH: błąd drugiego zapisu po pokazanym toaście daje `error internal` i drugi toast — rzadkie (blokada pliku), skutek to jeden toast więcej; naprawa dodaje gałąź.
+  - `[low]` `[reject]` ECH: równoległe drugie `summary` w czasie toastu pokaże drugi toast — okno 30 s, biegi żywe wyklucza lock; naprawa wymaga śledzenia pid.
+  - `[low]` `[reject]` ECH: config w UTF-16 dalej daje `bad-config` — poza BUG-06, mało realny dla pliku w repo; naprawa dodaje gałąź.
+  - `[medium]` `[defer]` IA-a: DW-571 zamknięty na poziomie funkcji, a w harmonogramie nocnym alarm może zginąć — jak wyżej; DW-NEW-backlog-58-1.
+  - `[maybe-false]` `[defer]` IA-b: test sprawdza tekst, nie okno — jak BH o Windows Terminal; DW-NEW-backlog-58-2.
+  - `[low]` `[defer]` IA-c: stara zarejestrowana definicja nie jest zgłaszana przez skrypt — porównanie zarejestrowanego zadania to DW-557; zadanie nie jest zarejestrowane na ALDER.
+  - `[low]` `[reject]` IA-d1: plik sprzed zmiany liczy się jak pokazany — zadanie nie było rejestrowane, więc takich plików z produkcji nie ma; naprawa wymaga dodatkowego stanu.
+  - `[low]` `[reject]` IA-d2: proces ginie po pokazaniu toastu, a przed drugim zapisem, więc alarm wraca — wąskie okno, skutek to jeden toast więcej; kolejność „stan przed toastem” chroni ważniejszy przypadek.
+  - `[false]` `[reject]` IA-d3: ponowiony alarm ma `alert: new` — ticket wymaga `same` tylko dla pokazanego alarmu; `new` znaczy „sink był wołany” i tak mówi opis.
+  - `[false]` `[reject]` IA-e1: `drift-probe-summary.d.mts` poza listą plików — zmiana tylko komentarza, który inaczej byłby nieprawdziwy.
+  - `[false]` `[reject]` IA-e2: nowy wpis DW nie był w intencji — to wymagany zapis odłożonej pracy, nie zmiana zachowania.
+  - `[false]` `[reject]` IA-e3: AD-23 nadal mówi o braku ponowienia — intencja wyklucza tekst architektury.
+  - `[false]` `[reject]` IA-f: brak zapisu pełnej bramki — brief każe nie biec bramki w sesji Dev; kolejkuje ją Lead.
 
 ## Design Notes
 
