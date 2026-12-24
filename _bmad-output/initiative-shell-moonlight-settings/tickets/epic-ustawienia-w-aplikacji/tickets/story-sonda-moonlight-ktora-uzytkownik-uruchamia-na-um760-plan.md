@@ -253,7 +253,7 @@ Status: built
 | `pwsh -NoProfile -File tools/probe-moonlight.ps1 -SelfTest` | 0 | `SELFTEST PASS (59 cases)`, 11 s |
 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` | 0 | ostatnia linia `probe-moonlight` |
 | `uv run _bmad/method/scripts/tickets.py --project-root . status` | 0 | brak `problems` |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.2` | 0 | `GATE PASS` (pierwszy i jedyny bieg) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.2` | 0 | `GATE PASS` (pierwszy i jedyny bieg), 2010 s wg czasów pliku logu |
 
 - Bramka: `dotnet` 3814/0, `vitest` 2476/0, `vitest-edge` 112/0, `node` 357/0, `selftest` 5364/0; `PASS probe-moonlight [5.1]` i `[7]`; krok `selftests` 1135 s.
 - Logi pełnych testów (kroki bramki), bez czerwonych testów: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\1.2-dev-test-1.log` (`dotnet test`), `...\1.2-dev-test-2.log` (`npm test`), `...\1.2-dev-test-3.log` (`npm run test:edge`). Log bramki: `...\1.2-dev-gate-1.log`, folder `...\1.2-gate`.
