@@ -21,6 +21,12 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>Actions dla Shell, w kolejności dostarczenia; domyślnie puste.</summary>
     public IReadOnlyList<ActionMessage> Actions { get; init; } = Array.Empty<ActionMessage>();
 
+    /// <summary>The new values of the settings screens (AD-26) or <c>null</c>; the loop publishes it after the snapshot.</summary>
+    public ShellSettings? Settings { get; init; }
+
+    /// <summary>The answers to <see cref="ChangeSetting"/>; the loop publishes them after <see cref="Settings"/>.</summary>
+    public IReadOnlyList<SettingResult> SettingResults { get; init; } = Array.Empty<SettingResult>();
+
     /// <summary>Odrzucony Intent (nazwa, <c>appId</c>, powód) albo <c>null</c>.</summary>
     public IgnoredIntent? IgnoredIntent { get; init; }
 
@@ -207,7 +213,8 @@ public sealed partial class Orchestrator
     /// <param name="configErrors">
     /// The errors of the config, or <c>null</c> when it has none. With errors, <paramref name="config"/> is <see cref="BuiltInConfig.ErrorScreen"/>.
     /// </param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null)
+    /// <param name="windowsLanguage">The culture name of the Windows user interface, for the language <c>auto</c> (AD-26).</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -216,6 +223,7 @@ public sealed partial class Orchestrator
         _foreground = foreground;
         _hostedTypes = hostedTypes;
         _updateChecks = updateChecks;
+        _windowsLanguage = windowsLanguage;
         _configErrors = configErrors ?? [];
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
@@ -263,6 +271,7 @@ public sealed partial class Orchestrator
             ReadinessReported => OnReadinessReported(),
             PreferencesChanged changed => OnPreferencesChanged(changed),
             InstallUpdate => OnInstallUpdate(),
+            ChangeSetting change => OnChangeSetting(change),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),
@@ -307,7 +316,7 @@ public sealed partial class Orchestrator
             }
         }
 
-        result = ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult);
+        result = SettleHides(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult));
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
@@ -331,12 +340,14 @@ public sealed partial class Orchestrator
         _rev++;
 
         var onErrorScreen = _configErrors.Count > 0;
-        var apps = new AppSnapshot[onErrorScreen ? 0 : _apps.Count];
-        for (var i = 0; i < apps.Length; i++)
-        {
-            var app = _apps[i];
-            apps[i] = new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle);
-        }
+        AppSnapshot[] apps = onErrorScreen
+            ? []
+            :
+            [
+                .. Ordered(_preferences)
+                    .Where(app => !_preferences.IsHidden(app.AppId))
+                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle)),
+            ];
 
         return new ShellSnapshot(
             _rev,

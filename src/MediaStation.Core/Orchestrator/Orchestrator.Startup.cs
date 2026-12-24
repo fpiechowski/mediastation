@@ -30,7 +30,15 @@ public sealed partial class Orchestrator
 
         foreach (var app in _apps)
         {
-            commands.Add(new ProbeExisting(NextCmdId(), app.AppId));
+            // An adopted application would have no tile (AD-25).
+            if (_preferences.IsHidden(app.AppId))
+            {
+                _notProbed.Add(app.AppId);
+            }
+            else
+            {
+                commands.Add(new ProbeExisting(NextCmdId(), app.AppId));
+            }
         }
 
         // Once per process: a second start (never in the app, only in tests) does not plan a second cleanup.
@@ -42,7 +50,7 @@ public sealed partial class Orchestrator
 
         AddUpdateStart(commands);
 
-        return OnDefaultFocus(commands);
+        return OnDefaultFocus(commands) with { Settings = SettingsState() };
     }
 
     private ScheduleTimer ScheduleStaleMuteCheck(TimeSpan after) =>

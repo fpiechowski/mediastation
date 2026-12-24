@@ -8,7 +8,7 @@
   },
   "scripts": {
     "contracts:export": "dotnet test --project ../tests/MediaStation.Core.Tests --filter Category=SchemaExport",
-    "contracts:generate": "node scripts/contracts.mjs",
+    "contracts:generate": "node scripts/contracts.mjs && node scripts/strings.mjs",
     "contracts": "npm run contracts:export && npm run contracts:generate",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.edge.json",
     "test": "vitest run",

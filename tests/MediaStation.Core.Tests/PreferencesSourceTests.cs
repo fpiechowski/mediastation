@@ -31,11 +31,22 @@ public class PreferencesSourceTests
         var source = Source("src/MediaStation.App/CompositionRoot.cs");
 
         // ReadinessGateTests has the behavior; here only the arguments, and that nothing else opens the writes or reports the readiness.
-        Assert.Contains("new ReadinessGate(readiness.Signal, log)", source, StringComparison.Ordinal);
+        // The gate reads the probation file of the installed version and never writes it (AD-17, AD-24).
+        Assert.Contains("new ReadinessGate(readiness.Signal, _install?.CurrentVersion, new ProbationFileStore(Paths.Probation).Read, log)", source, StringComparison.Ordinal);
         Assert.Contains("readinessGate.OnHomeScreen, readiness.SignalConfigBlocked", source, StringComparison.Ordinal);
         Assert.Matches(@"loop\.Start\(\);\s*readinessGate\.Attach\(preferences\.OpenWrites, loop\.Post\);", source);
         Assert.Single(source.Split("OpenWrites")[1..]);
         Assert.DoesNotContain("ReadinessReported", source, StringComparison.Ordinal);
+    }
+
+    // Ticket 1.5 (DW-591): File.Replace first moves the old file away, so for a moment there is no preferences.json.
+    [Fact]
+    public void The_store_never_calls_File_Replace()
+    {
+        var source = Source("src/MediaStation.App/Config/PreferencesStore.cs");
+
+        Assert.DoesNotContain("File.Replace", source, StringComparison.Ordinal);
+        Assert.Contains("File.Move(temporary, _path, overwrite: true)", source, StringComparison.Ordinal);
     }
 
     [Fact]

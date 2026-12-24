@@ -89,7 +89,7 @@ public abstract record ProbationRead
     /// <summary>There is no file.</summary>
     public sealed record None : ProbationRead;
 
-    /// <summary>The file could not be read in three tries (<c>readFailed</c>, with the last exception) or is wrong (the reason of <see cref="ProbationFile.Parse"/>).</summary>
+    /// <summary>The file could not be read (<c>readFailed</c>, with the last exception; the supervisor tries three times, the readiness gate once) or is wrong (the reason of <see cref="ProbationFile.Parse"/>).</summary>
     public sealed record Unreadable(string Reason, Exception? Exception = null) : ProbationRead;
 
     public sealed record Parsed(ProbationRecord Record) : ProbationRead;

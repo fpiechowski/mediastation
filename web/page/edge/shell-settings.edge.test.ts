@@ -1,0 +1,423 @@
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5 and 1.6, AD-19, AD-26): the bundle of `web/shell/dist` (`npm run build:shell`)
+// in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
+// and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
+//
+// The first case saves a screenshot of each settings page in `pl` and `en` at three scales to `artifacts/l3-settings/` (E01-REQ-17): a TV
+// of 1080p at 100%, and a TV of 4K at 150% and 300% of Windows. The clicks of the second case are DOM events on the element that
+// `elementFromPoint` gives (E01-REQ-14): the client of this mode refuses `Input.dispatchMouseEvent` (AD-19), so what Windows does with a
+// real mouse is not checked here.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BINDING_NAME, SHELL_DIR, launchEdge, type EdgeRun } from './harness';
+
+const SHOTS_DIR = fileURLToPath(new URL('../../../artifacts/l3-settings/', import.meta.url));
+/** The upper limit, in the page, for the fonts and the animations. */
+const SETTLE_LIMIT_MS = 15_000;
+
+/** The window in CSS pixels and its scale: the two last ones are a 4K screen at 150% and at 300%. */
+const SCALES = [
+  { width: 1920, height: 1080, scale: 1 },
+  { width: 2560, height: 1440, scale: 1.5 },
+  { width: 1280, height: 720, scale: 3 },
+] as const;
+
+let run: EdgeRun | null = null;
+const roots: string[] = [];
+
+afterEach(async () => {
+  const current = run;
+  run = null;
+  try {
+    if (current !== null) await current.close();
+  } finally {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// --- the state of the Shell -----------------------------------------------------------------------------------------------------------------
+
+type Language = 'pl' | 'en';
+
+const app = (appId: string, category: string, state: string, type: string, title: string) => ({
+  appId,
+  category,
+  state,
+  title,
+  icon: null,
+  type,
+  contentTitle: null,
+});
+
+const APPS = [
+  app('netflix', 'video', 'background', 'web', 'Netflix'),
+  app('plex', 'video', 'notRunning', 'native', 'Plex'),
+  app('moonlight', 'game', 'failed', 'moonlight', 'Moonlight'),
+];
+
+const snapshot = (rev: number, extra: object = {}) => ({
+  rev,
+  screen: 'placeholder',
+  configErrors: [],
+  focusRequest: { target: 'default', seq: 1 },
+  shellOsk: false,
+  update: { available: true, version: '1.4.0', phase: 'idle' },
+  userName: 'Ola',
+  apps: APPS,
+  ...extra,
+});
+
+const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden });
+
+const TILES = [
+  tile('netflix', 'video', 'service', 'Netflix'),
+  tile('plex', 'video', 'program', 'Plex'),
+  tile('radio', 'audio', 'program', 'Radio', true),
+  tile('moonlight', 'game', 'moonlightApp', 'Moonlight'),
+  tile('pc', 'game', 'moonlightGame', 'SALON-PC'),
+];
+
+const settings = (rev: number, language: Language, tiles: object[] = TILES) => ({ rev, language, tiles });
+
+/** The fake `window.chrome.webview`: `ready` gets the snapshot and the settings; `window.__host` sends one more message of the host. */
+function bridgeScript(language: Language, tiles?: object[]): string {
+  return `(() => {
+  const listeners = [];
+  window.__host = (type, payload) => listeners.forEach((listener) => listener({ data: { v: 1, type, payload } }));
+  window.chrome = { webview: {
+    addEventListener: (_type, listener) => listeners.push(listener),
+    removeEventListener: () => {},
+    postMessage: (message) => {
+      window.${BINDING_NAME}(JSON.stringify(message));
+      if (message.type !== 'ready') return;
+      setTimeout(() => {
+        window.__host('snapshot', ${JSON.stringify(snapshot(1))});
+        window.__host('settings', ${JSON.stringify(settings(1, language, tiles))});
+      }, 0);
+    },
+  } };
+})();`;
+}
+
+// --- the page -------------------------------------------------------------------------------------------------------------------------------
+
+async function evaluate<T = any>(current: EdgeRun, expression: string): Promise<T> {
+  const reply = await current.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { timeoutMs: SETTLE_LIMIT_MS + 10_000 });
+  if (reply.exceptionDetails) throw new Error(`Runtime.evaluate threw in the page: ${reply.exceptionDetails.exception?.description?.slice(0, 300) ?? reply.exceptionDetails.text}`);
+  return reply.result.value as T;
+}
+
+/** Waits until the selector gives an element, the fonts are `loaded` and no animation runs (the transitions of the focus and of the list). */
+async function settle(current: EdgeRun, selector: string): Promise<void> {
+  const state = await evaluate(
+    current,
+    `(async () => {
+  const deadline = Date.now() + ${SETTLE_LIMIT_MS};
+  const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+  const read = () => ({ found: !!document.querySelector(${JSON.stringify(selector)}), fonts: document.fonts.status, animations: document.getAnimations().filter((a) => a.playState !== 'finished').length });
+  while (Date.now() < deadline) {
+    await frame();
+    await frame();
+    if (!read().found) continue;
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    await frame();
+    const now = read();
+    if (now.found && now.fonts === 'loaded' && now.animations === 0) return { ok: true, now };
+  }
+  return { ok: false, now: read() };
+})()`,
+  );
+  if (!state.ok) throw new Error(`the page did not settle on ${selector}: ${JSON.stringify(state.now)}`);
+}
+
+async function open(language: Language, tiles?: object[]): Promise<EdgeRun> {
+  const root = mkdtempSync(join(tmpdir(), 'ms-l3-settings-'));
+  roots.push(root);
+  const current = await launchEdge({ tempRoot: root });
+  run = current;
+  await current.openShell({ dir: SHELL_DIR, bridge: bridgeScript(language, tiles) });
+  await current.waitMessage((message) => message.type === 'ready');
+  await settle(current, '.tile--focused');
+  return current;
+}
+
+/** One Action of the remote, then the state that must follow. */
+async function press(current: EdgeRun, kind: string, expected: string): Promise<void> {
+  await evaluate(current, `window.__host('action', { kind: ${JSON.stringify(kind)}, phase: 'press', source: 'keyboard', tsMono: 1 })`);
+  await settle(current, expected);
+}
+
+/** A left click at the centre of the element: a DOM event on the element that is on top at that point. */
+function clickScript(selector: string, event = 'click'): string {
+  return `(() => {
+  const found = document.querySelector(${JSON.stringify(selector)});
+  if (!found) return null;
+  const box = found.getBoundingClientRect();
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  top.dispatchEvent(new MouseEvent(${JSON.stringify(event)}, { bubbles: true, cancelable: true, button: ${event === 'click' ? 0 : 2} }));
+  return { onElement: found.contains(top), top: top.className };
+})()`;
+}
+
+async function click(current: EdgeRun, selector: string, expected: string): Promise<void> {
+  expect(await evaluate(current, clickScript(selector)), selector).toMatchObject({ onElement: true });
+  await settle(current, expected);
+}
+
+/** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
+const OUTSIDE = `[...document.querySelectorAll('.header, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .dialog, .settings-status')]
+  .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
+  .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
+
+/** Saves the screenshot of the page and checks its size: the window times the scale. */
+async function shoot(current: EdgeRun, name: string, size: (typeof SCALES)[number]): Promise<void> {
+  expect(await evaluate(current, OUTSIDE), name).toEqual([]);
+  const reply = await current.cdp.send('Page.captureScreenshot', { format: 'png' }, { timeoutMs: SETTLE_LIMIT_MS });
+  const png = Buffer.from(reply.data as string, 'base64');
+  writeFileSync(join(SHOTS_DIR, `${name}.png`), png);
+  // The header chunk of a PNG: the width and the height are at bytes 16 and 20.
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([size.width * size.scale, size.height * size.scale]);
+}
+
+const textsOf = (current: EdgeRun, selector: string) =>
+  evaluate<string[]>(current, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((element) => element.textContent)`);
+
+// --- the cases -----------------------------------------------------------------------------------------------------------------------------
+
+const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string }> = {
+  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?', place: 'Miejsce 2 z 2' },
+  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?', place: 'Position 2 of 2' },
+};
+
+/** The move mode: the lifted row stands whole in the list under the hint. */
+const LIFTED_WHOLE = `(() => {
+  const row = document.querySelector('.setting-row--moving').getBoundingClientRect();
+  const view = document.querySelector('.pane__view').getBoundingClientRect();
+  return row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5;
+})()`;
+
+describe('L3 Shell: the settings screens in the built Shell', () => {
+  it.each(['pl', 'en'] as const)('draws each page in %s at the three scales (E01-REQ-17)', async (language) => {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    const current = await open(language);
+    const expected = EXPECTED[language];
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+
+    for (const size of SCALES) {
+      await current.cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: false });
+      const name = (page: string) => `${language}-${page}-${size.scale}`;
+      await settle(current, '.settings-button--focused');
+      expect(await evaluate(current, '[innerWidth, innerHeight, devicePixelRatio]')).toEqual([size.width, size.height, size.scale]);
+      expect(await textsOf(current, '.settings-button__label')).toEqual([expected.button]);
+      await shoot(current, name('header'), size);
+
+      await press(current, 'ok', '.section--focused');
+      expect(await textsOf(current, '.settings__title')).toEqual([expected.title]);
+      await shoot(current, name('sections'), size);
+
+      await press(current, 'ok', '.setting-row--focused');
+      await shoot(current, name('pane'), size);
+
+      await press(current, 'ok', '.pane--wide .setting-row--focused');
+      await shoot(current, name('tile'), size);
+
+      // Netflix runs in the background, so the switch asks first.
+      await press(current, 'ok', '.dialog__button--focused');
+      expect(await textsOf(current, '.dialog__title')).toEqual([expected.dialog]);
+      await shoot(current, name('dialog'), size);
+
+      await press(current, 'back', '.pane--wide .setting-row--focused');
+
+      // The second row of the page lifts the tile; one step down, for the picture of the mockup.
+      await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+      await press(current, 'ok', '.setting-row--moving');
+      await press(current, 'down', '.setting-row--moving');
+      expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([expected.place]);
+      expect(await evaluate(current, LIFTED_WHOLE)).toBe(true);
+      // The ligature is one glyph, not the word "swap_vert".
+      expect(await evaluate(current, `document.querySelector('.setting-row--moving .material-symbols').getBoundingClientRect().width`)).toBeLessThan(48);
+      await shoot(current, name('move'), size);
+      await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
+      await press(current, 'back', '.section--focused');
+      await press(current, 'back', '.settings-button--focused');
+    }
+
+    expect(current.messages.filter((message) => message.type !== 'ready')).toEqual([]);
+    expect(current.requests.filter((request) => request.decision === 'fail' && ['Document', 'Script', 'Stylesheet', 'Font'].includes(request.resourceType))).toEqual([]);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('a left click does what OK does, and nothing under the dialog or with the on-screen keyboard (E01-REQ-14, E01-REQ-18)', async () => {
+    const current = await open('pl');
+    const sent = () => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+    const netflixRow = '.pane:not(.pane--wide) .setting-row';
+    const switchRow = '.pane--wide .setting-row';
+
+    await click(current, '.settings-button', '.section--focused');
+    await click(current, '.section', '.setting-row--focused');
+    await click(current, netflixRow, '.pane--wide');
+    await click(current, switchRow, '.dialog');
+
+    // Under the dialog the scrim is on top: the click there changes nothing.
+    expect(await evaluate(current, clickScript(switchRow))).toMatchObject({ onElement: false, top: 'scrim' });
+    await settle(current, '.dialog__button--focused');
+    expect(sent()).toEqual([]);
+
+    await click(current, '.dialog__button', '.setting-row--focused');
+    expect(await evaluate(current, `!!document.querySelector('.dialog')`)).toBe(false);
+    await click(current, switchRow, '.dialog');
+    await click(current, '.dialog__button:last-child', '.setting-row--focused');
+    await current.waitMessage((message) => message.type === 'changeSetting');
+    expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change: { kind: 'setTileHidden', appId: 'netflix', hidden: true } } }]);
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone', '1 z 2 w zakładce Video']);
+
+    // The answer of the host: the line "saved" comes and goes after 3 s. The page measures the time itself.
+    await evaluate(
+      current,
+      `window.__savedFor = new Promise((done) => {
+  const started = performance.now();
+  let seen = false;
+  new MutationObserver((_records, observer) => {
+    if (document.querySelector('.settings-status')) seen = true;
+    else if (seen) { observer.disconnect(); done(performance.now() - started); }
+  }).observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => done(-1), 8000);
+  window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null });
+}); void 0`,
+    );
+    await settle(current, '.settings-status');
+    expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
+    expect(await evaluate(current, OUTSIDE)).toEqual([]);
+    const savedFor = await evaluate(current, 'window.__savedFor');
+    expect(savedFor).toBeGreaterThan(2900);
+    expect(savedFor).toBeLessThan(5000);
+
+    // The pointer and the other buttons do nothing.
+    for (const event of ['mousemove', 'mouseover', 'contextmenu', 'auxclick']) await evaluate(current, clickScript(switchRow, event));
+    await settle(current, switchRow);
+    expect(await evaluate(current, `!!document.querySelector('.dialog')`)).toBe(false);
+    expect(sent()).toHaveLength(1);
+
+    await press(current, 'home', '.settings-button--focused');
+
+    // With the on-screen keyboard over the Shell a click does nothing.
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(2, { shellOsk: true }))})`);
+    await settle(current, '.tile');
+    await evaluate(current, clickScript('.tile'));
+    await evaluate(current, clickScript('.settings-button'));
+    await settle(current, '.tile');
+    expect(await evaluate(current, `!!document.querySelector('.settings')`)).toBe(false);
+    expect(sent()).toHaveLength(1);
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(3))})`);
+
+    // The offer of an update does not move the settings button (E01-REQ-09).
+    const buttonAt = `Math.round(document.querySelector('.settings-button').getBoundingClientRect().left)`;
+    const withOffer = await evaluate(current, buttonAt);
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(4, { update: { available: false, version: null, phase: 'idle' } }))})`);
+    await settle(current, '.tile');
+    expect(await evaluate(current, `!!document.querySelector('.update-button')`)).toBe(false);
+    expect(await evaluate(current, buttonAt)).toBe(withOffer);
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(5))})`);
+    await settle(current, '.update-button');
+
+    // The home screen: a tile, a tab, a failed tile and an item of its menu, the update button.
+    await click(current, '.tile', '.tile--focused');
+    await current.waitMessage((message) => message.type === 'launchApp');
+    await click(current, '.tab:nth-child(3)', '.tab--focused');
+    await click(current, '.tile', '.appmenu');
+    await click(current, '.appmenu__item:last-child', '.tile--focused');
+    await current.waitMessage((message) => message.type === 'closeApp');
+    await click(current, '.update-button', '.update-button--focused');
+    await current.waitMessage((message) => message.type === 'installUpdate');
+    expect(sent().slice(1)).toEqual([
+      { type: 'launchApp', payload: { appId: 'netflix' } },
+      { type: 'closeApp', payload: { appId: 'moonlight' } },
+      { type: 'installUpdate', payload: {} },
+    ]);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('a move of a tile: OK sends the order of the tab, and after the answer the home screen has it (E01-REQ-10)', async () => {
+    const current = await open('pl');
+    const sent = () => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+    const rows = '.pane .setting-row__label';
+    const videoNames = '.tile__name';
+
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Włączone', '1 z 2 w zakładce Video']);
+
+    // A click on the row of the page lifts the tile; then only the lifted row takes a click.
+    await click(current, '.pane--wide .setting-row:nth-child(2)', '.setting-row--moving');
+    expect(await textsOf(current, '.pane-note')).toEqual(['Góra i Dół przesuwają. OK odkłada. Wstecz cofa.']);
+    await press(current, 'down', '.setting-row--moving');
+    expect(await textsOf(current, rows)).toEqual(['Plex', 'Netflix']);
+    await evaluate(current, clickScript('.setting-row:not(.setting-row--moving)'));
+    await evaluate(current, clickScript('.section'));
+    await settle(current, '.setting-row--moving');
+    expect(sent()).toEqual([]);
+
+    await click(current, '.setting-row--moving', '.pane:not(.pane--move) .setting-row--focused');
+    await current.waitMessage((message) => message.type === 'changeSetting');
+    const change = { kind: 'setTileOrder', category: 'video', appIds: ['plex', 'netflix'] };
+    expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change } }]);
+    // The new order waits in the list, with the focus on the moved tile.
+    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Netflix']);
+
+    // The host answers as the Orchestrator loop does: the snapshot, the settings, then the result.
+    const ordered = [APPS[1]!, APPS[0]!, APPS[2]!];
+    const orderedTiles = [TILES[1]!, TILES[0]!, ...TILES.slice(2)];
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(2, { apps: ordered }))})`);
+    await evaluate(current, `window.__host('settings', ${JSON.stringify(settings(2, 'pl', orderedTiles))})`);
+    await evaluate(current, `window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null })`);
+    await settle(current, '.settings-status');
+    expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
+    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+
+    await press(current, 'home', '.settings-button--focused');
+    expect(await textsOf(current, videoNames)).toEqual(['Plex', 'Netflix']);
+    expect(sent()).toHaveLength(1);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('keeps the focused row in the pane in a long list', async () => {
+    const tiles = Array.from({ length: 14 }, (_, index) => tile(`app${index}`, 'video', 'program', `App ${index + 1}`));
+    const current = await open('en', tiles);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    const whole = `(() => {
+  const row = document.querySelector('.setting-row--focused').getBoundingClientRect();
+  const pane = document.querySelector('.pane').getBoundingClientRect();
+  return row.top >= pane.top - 0.5 && row.bottom <= pane.bottom + 0.5;
+})()`;
+    for (const kind of ['down', 'up']) {
+      for (let step = 0; step < 13; step++) {
+        await press(current, kind, '.setting-row--focused');
+        expect(await evaluate(current, whole), `${kind} ${step}`).toBe(true);
+      }
+    }
+
+    // The same list in the move mode: the lifted row goes to the last place and back, whole under the hint all the way.
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+    await press(current, 'ok', '.setting-row--moving');
+    for (const kind of ['down', 'up']) {
+      for (let step = 0; step < 13; step++) {
+        await press(current, kind, '.setting-row--moving');
+        expect(await evaluate(current, LIFTED_WHOLE), `move ${kind} ${step}`).toBe(true);
+      }
+      expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([`Position ${kind === 'down' ? 14 : 1} of 14`]);
+    }
+    expect(current.errors).toEqual([]);
+  });
+});

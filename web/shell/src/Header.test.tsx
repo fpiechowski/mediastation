@@ -31,11 +31,14 @@ describe('Header without a name (AD-24)', () => {
 
 describe('Header of the home from before the change (E01-REQ-02, OKR-5)', () => {
   // The fixture was captured on the code before the change. The test of the migration (ConfigLoader) checks that the name in it is the migrated name.
-  it('is the same HTML when the name comes as a property', () => {
+  // Ticket 1.5 adds the settings button; the rest of the header stays as it was.
+  it('is the same HTML, but for the settings button, when the name comes as a property', () => {
     const userName = /Dobry wieczór, ([^<]+)</.exec(before)?.[1] ?? '';
     expect(userName).not.toBe('');
     const html = renderToStaticMarkup(<Header userName={userName} now={new Date(2026, 9, 26, 21, 7)} />);
-    expect(html).toBe(before.trim());
+    const button = /<span class="settings-button">.*<\/span><\/span>(?=<time)/;
+    expect(html).toMatch(button);
+    expect(html.replace(button, '')).toBe(before.trim());
   });
 });
 

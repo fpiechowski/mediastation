@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -19,30 +20,58 @@ public static class SettingsReducer
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <param name="initial">The start values that are not on disk yet (DW-590); they go in before the change, in the same write.</param>
     /// <returns>A new object; <paramref name="file"/> does not change.</returns>
-    public static JsonObject Apply(JsonObject file, PreferenceChange change)
+    public static JsonObject Apply(JsonObject file, PreferenceChange change, Preferences? initial = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(change);
 
         var result = (JsonObject)file.DeepClone();
         AddIfAbsent(result, "schemaVersion", () => Preferences.SchemaVersion);
+        if (initial is not null)
+        {
+            Initialize(result, initial);
+        }
 
         switch (change)
         {
             case InitializePreferences initialize:
-                var start = initialize.Preferences;
-
-                // A file that a person made between the start and the readiness wins.
-                AddIfAbsent(result, "language", () => JsonSerializer.SerializeToNode(start.Language, FileOptions));
-                AddIfAbsent(result, "userName", () => start.UserName);
-                AddIfAbsent(result, "wizard", () => Wizard(start.Wizard));
+                Initialize(result, initialize.Preferences);
+                break;
+            case TileHiddenPreference tile:
+                Object(Object(result, "tiles"), tile.AppId)["hidden"] = tile.Hidden;
+                break;
+            case TileOrderPreference order:
+                var tab = JsonSerializer.SerializeToNode(order.Category, FileOptions)!.GetValue<string>();
+                Object(result, "order")[tab] = new JsonArray([.. order.AppIds.Select(appId => (JsonNode)JsonValue.Create(appId))]);
                 break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
         }
 
         return result;
+    }
+
+    // A file that a person made between the start and the readiness wins.
+    private static void Initialize(JsonObject target, Preferences start)
+    {
+        AddIfAbsent(target, "language", () => JsonSerializer.SerializeToNode(start.Language, FileOptions));
+        AddIfAbsent(target, "userName", () => start.UserName);
+        AddIfAbsent(target, "wizard", () => Wizard(start.Wizard));
+    }
+
+    // The object under the name. A missing or bad value gets a new object; only that value is replaced.
+    private static JsonObject Object(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonObject existing)
+        {
+            return existing;
+        }
+
+        var created = new JsonObject();
+        parent[name] = created;
+        return created;
     }
 
     /// <summary>The text of the file.</summary>

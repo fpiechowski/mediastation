@@ -187,5 +187,8 @@ public sealed record CheckForUpdate(long CmdId) : UpdateCommand(CmdId);
 /// </summary>
 public sealed record DownloadUpdate(long CmdId, string Version) : UpdateCommand(CmdId);
 
-/// <summary><c>PreferencesStore</c> writes one change to <c>config\preferences.json</c> (AD-24). It answers <see cref="PreferencesChanged"/> or <see cref="CommandFailed"/> with <see cref="ErrorCode.PreferencesWriteFailed"/>.</summary>
-public sealed record ApplyPreferenceChange(long CmdId, PreferenceChange Change) : Command(CmdId);
+/// <summary>
+/// <c>PreferencesStore</c> writes one change to <c>config\preferences.json</c> (AD-24). It answers <see cref="PreferencesChanged"/> or <see cref="CommandFailed"/> with
+/// <see cref="ErrorCode.PreferencesWriteFailed"/>. <see cref="Initial"/> holds the start values that are not on disk yet (DW-590): the same write adds them before the change.
+/// </summary>
+public sealed record ApplyPreferenceChange(long CmdId, PreferenceChange Change, Preferences? Initial = null) : Command(CmdId);

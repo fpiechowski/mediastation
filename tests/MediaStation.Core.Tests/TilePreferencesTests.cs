@@ -1,0 +1,142 @@
+using System.Text.Json.Nodes;
+using MediaStation.App.Config;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Orchestrator;
+using Microsoft.Extensions.Time.Testing;
+using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>The tile choices in <c>preferences.json</c> and the home screen with them (ticket 1.5; AD-24, AD-25).</summary>
+public class TilePreferencesTests
+{
+    private static JsonObject Json(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static void AssertJson(string expected, JsonObject actual) =>
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), actual), actual.ToJsonString());
+
+    [Fact]
+    public void The_reader_takes_hidden_and_ignores_bad_entries_with_their_path()
+    {
+        var read = PreferencesReader.Read(
+            Json("""{ "tiles": { "a": { "hidden": true }, "b": { "hidden": false, "order": 2 }, "c": { "order": 1 }, "d": 5, "e": { "hidden": "yes" } } }"""),
+            hasTechnicalFile: true);
+
+        Assert.True(read.Preferences!.IsHidden("a"));
+        Assert.False(read.Preferences!.IsHidden("b"));
+        Assert.False(read.Preferences!.IsHidden("c"));
+        Assert.Equal(["a", "b"], read.Preferences!.Tiles.Keys.Order());
+        Assert.Equal(["$.tiles.d", "$.tiles.e.hidden"], read.Ignored);
+    }
+
+    [Fact]
+    public void Tiles_that_are_not_an_object_are_ignored()
+    {
+        var read = PreferencesReader.Read(Json("""{ "tiles": [] }"""), hasTechnicalFile: true);
+
+        Assert.Empty(read.Preferences!.Tiles);
+        Assert.Equal(["$.tiles"], read.Ignored);
+    }
+
+    [Fact]
+    public void Preferences_with_the_same_tiles_are_equal()
+    {
+        var file = Json("""{ "tiles": { "a": { "hidden": true } } }""");
+
+        var first = PreferencesReader.Read(file, true).Preferences!;
+        var second = PreferencesReader.Read(file, true).Preferences!;
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.NotEqual(first, first with { Tiles = new Dictionary<string, TilePreference> { ["a"] = new(false) } });
+    }
+
+    [Fact]
+    public void A_tile_change_writes_only_hidden_and_keeps_the_other_fields()
+    {
+        var file = Json("""{ "schemaVersion": 1, "extra": 1, "tiles": { "a": { "hidden": false, "order": 3 }, "b": { "hidden": true } } }""");
+
+        var changed = SettingsReducer.Apply(file, new TileHiddenPreference("a", true));
+
+        AssertJson("""{ "schemaVersion": 1, "extra": 1, "tiles": { "a": { "hidden": true, "order": 3 }, "b": { "hidden": true } } }""", changed);
+    }
+
+    [Theory]
+    [InlineData("""{ "schemaVersion": 1 }""")]
+    [InlineData("""{ "schemaVersion": 1, "tiles": 5 }""")]
+    [InlineData("""{ "schemaVersion": 1, "tiles": { "a": null } }""")]
+    public void A_tile_change_makes_the_missing_objects(string file)
+    {
+        var changed = SettingsReducer.Apply(Json(file), new TileHiddenPreference("a", false));
+
+        AssertJson("""{ "schemaVersion": 1, "tiles": { "a": { "hidden": false } } }""", changed);
+    }
+
+    [Fact]
+    public void The_start_values_go_in_before_the_change_and_do_not_cover_the_file()
+    {
+        var start = new Preferences(UiLanguage.Pl, "Eliza", new WizardPreference(WizardState.Done, null));
+
+        var changed = SettingsReducer.Apply(Json("""{ "userName": "Ola" }"""), new TileHiddenPreference("a", true), start);
+
+        AssertJson("""{ "schemaVersion": 1, "language": "pl", "userName": "Ola", "wizard": { "state": "done" }, "tiles": { "a": { "hidden": true } } }""", changed);
+    }
+
+    // ── The home screen ───────────────────────────────────────────────────────
+
+    private static string Fixture(params string[] parts)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MediaStation.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine([directory!.FullName, "tests", "fixtures", .. parts]);
+    }
+
+    private static LoadedConfig LoadV030()
+    {
+        var config = Directory.CreateTempSubdirectory("ms-tiles-").FullName;
+        try
+        {
+            foreach (var file in Directory.GetFiles(Fixture("config-v0.3.0")))
+            {
+                File.Copy(file, Path.Combine(config, Path.GetFileName(file)));
+            }
+
+            return ConfigLoader.Load(config, new RecordingLog()).Result.Config!;
+        }
+        finally
+        {
+            Directory.Delete(config, recursive: true);
+        }
+    }
+
+    /// <summary>AD-25, "Proof": with no tile hidden the home screen is the one of v0.3.0.</summary>
+    [Fact]
+    public void Without_a_hidden_tile_the_first_snapshot_is_the_one_from_before_the_change()
+    {
+        var snapshot = ShellSnapshotFactory.FromConfig(new ConfigResult(LoadV030(), []), rev: 0);
+
+        var expected = JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.5", "snapshot.json")))!;
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ContractJson.Serialize(snapshot))), ContractJson.Serialize(snapshot));
+    }
+
+    [Fact]
+    public void A_hidden_tile_is_in_no_snapshot_from_the_first_one()
+    {
+        var loaded = LoadV030();
+        var config = loaded with
+        {
+            Preferences = loaded.Preferences with { Tiles = new Dictionary<string, TilePreference> { ["netflix"] = new(true) } },
+        };
+
+        var first = ShellSnapshotFactory.FromConfig(new ConfigResult(config, []), rev: 0);
+        var started = new CoreOrchestrator(config, new FakeTimeProvider()).Handle(new OrchestratorStarted()).Snapshot!;
+
+        Assert.Equal(["moonlight-pc", "plex"], first.Apps.Select(app => app.AppId));
+        Assert.Equal(["moonlight-pc", "plex"], started.Apps.Select(app => app.AppId));
+    }
+}

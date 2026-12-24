@@ -122,6 +122,24 @@ public sealed class ShellBridge
         }
     }
 
+    /// <summary>Keeps the latest settings values (AD-26) and plans one flush; never waits for the UI.</summary>
+    public void PublishSettings(ShellSettings settings)
+    {
+        if (_outbox.PublishSettings(settings))
+        {
+            ScheduleFlush();
+        }
+    }
+
+    /// <summary>Adds the answer to one <c>changeSetting</c> and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
+    public void PublishSettingResult(SettingResult result)
+    {
+        if (_outbox.PublishSettingResult(result))
+        {
+            ScheduleFlush();
+        }
+    }
+
     private void ScheduleFlush() => _scheduleOnUi(Flush);
 
     /// <summary>
@@ -159,6 +177,11 @@ public sealed class ShellBridge
                     LogSnapshotPublished(latest);
                 }
 
+                if (_outbox.LatestSettings is { } settings)
+                {
+                    TrySend(ContractJson.Serialize(Envelope.Settings(settings)), Envelope.SettingsType, settings.Rev, null);
+                }
+
                 break;
             case ShellMessage.IntentAccepted accepted:
                 _postIntent(accepted.Intent);
@@ -169,7 +192,7 @@ public sealed class ShellBridge
         }
     }
 
-    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem) przed Actions; wyjątek wysyłki nie przerywa reszty.</summary>
+    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem), <c>settings</c>, <c>settingResult</c> i Actions; wyjątek wysyłki nie przerywa reszty.</summary>
     private void Flush()
     {
         foreach (var delivery in _outbox.Drain())
@@ -182,6 +205,19 @@ public sealed class ShellBridge
                         LogSnapshotPublished(pending);
                     }
 
+                    break;
+                case ShellDelivery.SettingsDelivery { Settings: var values }:
+                    TrySend(ContractJson.Serialize(Envelope.Settings(values)), Envelope.SettingsType, values.Rev, null);
+                    break;
+                case ShellDelivery.SettingResultDelivery { Result: var answer }:
+                    TrySend(ContractJson.Serialize(Envelope.SettingResult(answer)), Envelope.SettingResultType, null, null);
+                    break;
+                case ShellDelivery.DroppedSettingResult { Result: var lost }:
+                    _log.Warn(Src, "shellSettingResultDropped", new Dictionary<string, object?>
+                    {
+                        ["changeId"] = lost.ChangeId,
+                        ["reason"] = ShellOutbox.NotReady,
+                    });
                     break;
                 case ShellDelivery.ActionDelivery { Action: var action }:
                     TrySend(ContractJson.SerializeEnvelope(action), "action", null, action.Kind);

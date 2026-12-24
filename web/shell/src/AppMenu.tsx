@@ -8,10 +8,11 @@ interface AppMenuProps {
   index: number;
   /** Pozycja menu w fokusie (pigułka); `-1`, gdy fokus ma klawiatura ekranowa (`shellOsk`), więc żadna pozycja go nie ma. */
   item: number;
+  onItemClick?: (item: number) => void;
 }
 
 /** AppMenu (DESIGN.md → appmenu): scrim na cały ekran i panel nad kafelkiem; jedyny fokus to pozycja menu (focus-pill). */
-export function AppMenu({ title, index, item }: AppMenuProps) {
+export function AppMenu({ title, index, item, onItemClick }: AppMenuProps) {
   return (
     <>
       <div className="scrim" aria-hidden="true" />
@@ -22,7 +23,7 @@ export function AppMenu({ title, index, item }: AppMenuProps) {
         style={{ '--appmenu-index': index } as CSSProperties}
       >
         {MENU_ITEMS.map((entry, i) => (
-          <li key={entry.intent} className={i === item ? 'appmenu__item appmenu__item--focus' : 'appmenu__item'} role="menuitem">
+          <li key={entry.intent} className={i === item ? 'appmenu__item appmenu__item--focus' : 'appmenu__item'} role="menuitem" onClick={() => onItemClick?.(i)}>
             <span className="material-symbols" aria-hidden="true">
               {entry.icon}
             </span>

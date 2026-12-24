@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
@@ -821,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1230,6 +1231,73 @@ public class CoreMessageContractTests
         Assert.All(MessageTypes.All, t => Assert.True(t.IsSealed && !t.IsAbstract, t.Name));
     }
 
+    // ── Settings messages (ticket 1.5, AD-26) ──────────────────────────────────
+
+    [Fact]
+    public void Change_setting_envelope_round_trips_with_the_kind_first_in_the_change()
+    {
+        var intent = new ChangeSetting("c1", new SetTileHidden("netflix", true));
+
+        var json = ContractJson.SerializeEnvelope<Intent>(intent);
+
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setTileHidden","appId":"netflix","hidden":true}}}""", json);
+        Assert.Equal(intent, ContractJson.DeserializeEnvelope<Intent>(json));
+    }
+
+    [Fact]
+    public void Change_of_the_order_round_trips_with_the_tab_as_a_name()
+    {
+        var json = ContractJson.SerializeEnvelope<Intent>(new ChangeSetting("c1", new SetTileOrder(AppCategory.Video, ["plex", "netflix"])));
+
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setTileOrder","category":"video","appIds":["plex","netflix"]}}}""", json);
+        var change = Assert.IsType<SetTileOrder>(Assert.IsType<ChangeSetting>(ContractJson.DeserializeEnvelope<Intent>(json)).Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(["plex", "netflix"], change.AppIds);
+    }
+
+    [Fact]
+    public void Preference_order_round_trips_with_the_tab_as_the_key()
+    {
+        var preferences = Preferences.NewInstall with
+        {
+            Order = new Dictionary<AppCategory, IReadOnlyList<string>> { [AppCategory.Video] = ["plex", "netflix"] },
+        };
+        var command = new ApplyPreferenceChange(7, new InitializePreferences(preferences));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"order\":{\"video\":[\"plex\",\"netflix\"]}", json, StringComparison.Ordinal);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Write_of_the_order_round_trips_as_a_preference_change()
+    {
+        var command = new ApplyPreferenceChange(7, new TileOrderPreference(AppCategory.Video, ["plex", "netflix"]));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"change\":{\"kind\":\"setTileOrder\",\"category\":\"video\",\"appIds\":[\"plex\",\"netflix\"]}", json, StringComparison.Ordinal);
+        var read = Assert.IsType<ApplyPreferenceChange>(ContractJson.DeserializeEnvelope<Command>(json));
+        var change = Assert.IsType<TileOrderPreference>(read.Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(["plex", "netflix"], change.AppIds);
+    }
+
+    [Fact]
+    public void Settings_and_setting_result_have_their_own_envelope_types()
+    {
+        var settings = new ShellSettings(3, SettingsLanguage.Pl, [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)]);
+        var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
+
+        Assert.Equal(
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"pl","tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false}]}}""",
+            ContractJson.Serialize(Envelope.Settings(settings)));
+        Assert.Equal(
+            """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",
+            ContractJson.Serialize(Envelope.SettingResult(failed)));
+    }
+
     // ── Schematy ──────────────────────────────────────────────────────────────
 
     [Fact]
@@ -1249,6 +1317,7 @@ public class CoreMessageContractTests
                 "browser-version-confirmed.schema.json",
                 "cancel-timer.schema.json",
                 "cdp-lost.schema.json",
+                "change-setting.schema.json",
                 "check-for-update.schema.json",
                 "clear-stale-audio-mutes.schema.json",
                 "close-app.schema.json",
@@ -1308,7 +1377,9 @@ public class CoreMessageContractTests
                 "set-input-routing.schema.json",
                 "set-managed-windows.schema.json",
                 "set-osk-target.schema.json",
+                "setting-result.schema.json",
                 "settings.schema.json",
+                "shell-settings.schema.json",
                 "shell-snapshot.schema.json",
                 "show-osk.schema.json",
                 "show-shell.schema.json",

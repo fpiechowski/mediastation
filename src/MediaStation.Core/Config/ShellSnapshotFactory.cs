@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Config;
@@ -34,13 +35,12 @@ public static class ShellSnapshotFactory
             return [];
         }
 
-        var apps = new AppSnapshot[config.Apps.Apps.Count];
-        for (var i = 0; i < apps.Length; i++)
-        {
-            var app = config.Apps.Apps[i];
-            apps[i] = new AppSnapshot(app.Id, app.Category, AppLifecycleState.NotRunning, app.Title, config.IconOf(app), AppEntry.AppTypeOf(app), null);
-        }
-
-        return apps;
+        // A hidden tile is not in the first snapshot either, so it never shows for a moment at the start; the order of the user is there too.
+        return
+        [
+            .. TileOrder.Apply(config.Apps.Apps, app => app.Id, app => app.Category, config.Preferences.Order)
+                .Where(app => !config.Preferences.IsHidden(app.Id))
+                .Select(app => new AppSnapshot(app.Id, app.Category, AppLifecycleState.NotRunning, app.Title, config.IconOf(app), AppEntry.AppTypeOf(app), null)),
+        ];
     }
 }

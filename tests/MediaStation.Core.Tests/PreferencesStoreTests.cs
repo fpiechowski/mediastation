@@ -68,11 +68,37 @@ public sealed class PreferencesStoreTests : IDisposable
 
     private ConfigLoad Load() => ConfigLoader.Load(Config, _log);
 
-    private PreferencesStore Store(ConfigLoad load, System.Action? beforeReplace = null)
+    private PreferencesStore Store(ConfigLoad load, System.Action? atStep = null, TimeProvider? time = null)
     {
-        var store = new PreferencesStore(Config, load.HasTechnicalFile, load.Loaded, _posted.Add, _log, beforeReplace);
+        var store = new PreferencesStore(Config, load.HasTechnicalFile, load.Loaded, _posted.Add, _log, time ?? new FakeTimeProvider(), atStep);
         _stores.Add(store);
         return store;
+    }
+
+    // The top files of config\, which are all the files that a start reads.
+    private string CopyOfConfig(int index)
+    {
+        var copy = Path.Combine(_root, $"copy-{index}");
+        Directory.CreateDirectory(copy);
+        foreach (var file in Directory.GetFiles(Config))
+        {
+            File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+        }
+
+        return copy;
+    }
+
+    /// <summary>A clock that records each pause and ends it at once; the hook runs before the pause ends.</summary>
+    private sealed class PausingTimeProvider(System.Action<int>? beforeEnd = null) : TimeProvider
+    {
+        public List<TimeSpan> Pauses { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Pauses.Add(dueTime);
+            beforeEnd?.Invoke(Pauses.Count);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private IOrchestratorMessage Posted() =>
@@ -141,30 +167,126 @@ public sealed class PreferencesStoreTests : IDisposable
         Assert.False(File.Exists(PreferencesPath + ".bak"));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_replace_that_moved_the_old_file_away_puts_it_back(bool temporaryHeld)
+    // Ticket 1.5 (DW-591): a stop before any step, or after the last one, leaves the whole old or the whole new content under the name of the file.
+    [Fact]
+    public void A_write_that_stops_before_any_step_leaves_the_whole_old_or_the_whole_new_content()
+    {
+        HomeFromBefore();
+        File.WriteAllText(PreferencesPath, """{ "language": "en" }""");
+        var old = Load().Result.Config!.Preferences;
+        var copies = new List<string>();
+        var store = Store(Load(), () => copies.Add(CopyOfConfig(copies.Count)));
+        store.OpenWrites();
+
+        // The change adds the name and the wizard, so the old and the new content differ.
+        store.Apply(Initialize(Named));
+        Assert.IsType<PreferencesChanged>(Posted());
+        store.Dispose();
+
+        // Before the read, the temporary file, the backup and the move, and after the move.
+        Assert.Equal(5, copies.Count);
+        var written = Load().Result.Config!.Preferences;
+        Assert.NotEqual(old, written);
+        var read = copies.Select(copy => ConfigLoader.Load(copy, _log).Result.Config!).ToArray();
+        Assert.All(read, config => Assert.Null(config.InitialPreferences));
+        Assert.Equal([old, old, old, old, written], read.Select(config => config.Preferences));
+    }
+
+    [Fact]
+    public void A_folder_with_only_the_backup_and_the_temporary_file_is_a_new_install()
+    {
+        Directory.CreateDirectory(Config);
+        File.WriteAllText(PreferencesPath + ".bak", """{ "userName": "Ola" }""");
+        File.WriteAllText(PreferencesPath + ".tmp", """{ "userName": "Ada" }""");
+
+        var load = Load();
+
+        Assert.False(load.HasTechnicalFile);
+        Assert.Equal(new InitializePreferences(Preferences.NewInstall), load.Result.Config!.InitialPreferences);
+    }
+
+    [Fact]
+    public void A_change_with_the_start_values_writes_both_in_one_file_without_a_byte_order_mark()
+    {
+        HomeFromBefore();
+        var store = Store(Load());
+        store.OpenWrites();
+
+        store.Apply(new ApplyPreferenceChange(1, new TileHiddenPreference("netflix", true), Named));
+
+        Assert.IsType<PreferencesChanged>(Posted());
+        store.Dispose();
+        var bytes = File.ReadAllBytes(PreferencesPath);
+        Assert.Equal((byte)'{', bytes[0]);
+        var written = JsonNode.Parse(bytes)!;
+        Assert.Equal("Ola", written["userName"]!.GetValue<string>());
+        Assert.Equal("en", written["language"]!.GetValue<string>());
+        Assert.True(written["tiles"]!["netflix"]!["hidden"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void A_file_held_open_for_the_first_move_is_written_at_the_second()
     {
         HomeFromBefore();
         const string Old = """{ "userName": "Ola" }""";
         File.WriteAllText(PreferencesPath, Old);
+        var load = Load();
         FileStream? held = null;
-        var store = Store(Load(), () =>
+        var time = new PausingTimeProvider(_ => held!.Dispose());
+        var store = Store(load, time: time);
+        store.OpenWrites();
+        held = new FileStream(PreferencesPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        store.Apply(Initialize(Named));
+
+        Assert.IsType<PreferencesChanged>(Posted());
+        store.Dispose();
+        Assert.Equal([TimeSpan.FromMilliseconds(200)], time.Pauses);
+        Assert.Equal("Ola", JsonNode.Parse(File.ReadAllText(PreferencesPath))!["userName"]!.GetValue<string>());
+        Assert.Equal("en", JsonNode.Parse(File.ReadAllText(PreferencesPath))!["language"]!.GetValue<string>());
+        Assert.Equal(Old, File.ReadAllText(PreferencesPath + ".bak"));
+        Assert.False(File.Exists(PreferencesPath + ".tmp"));
+    }
+
+    [Fact]
+    public void A_file_held_open_for_all_three_moves_is_a_failed_write_that_keeps_the_old_content()
+    {
+        HomeFromBefore();
+        const string Old = """{ "userName": "Ola" }""";
+        File.WriteAllText(PreferencesPath, Old);
+        var time = new PausingTimeProvider();
+        var store = Store(Load(), time: time);
+        store.OpenWrites();
+
+        using (new FileStream(PreferencesPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            File.Move(PreferencesPath, PreferencesPath + ".bak");
-            held = temporaryHeld ? new FileStream(PreferencesPath + ".tmp", FileMode.Open, FileAccess.Read, FileShare.None) : null;
-            throw new IOException("disk");
-        });
+            store.Apply(Initialize(Named));
+            Assert.Equal(ErrorCode.PreferencesWriteFailed, Assert.IsType<CommandFailed>(Posted()).ErrorCode);
+        }
+
+        store.Dispose();
+        Assert.Equal([TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200)], time.Pauses);
+        Assert.Equal(Old, File.ReadAllText(PreferencesPath));
+        Assert.False(File.Exists(PreferencesPath + ".tmp"));
+    }
+
+    [Fact]
+    public void A_backup_that_cannot_be_written_is_a_failed_write_that_keeps_the_old_content()
+    {
+        HomeFromBefore();
+        const string Old = """{ "userName": "Ola" }""";
+        File.WriteAllText(PreferencesPath, Old);
+        Directory.CreateDirectory(PreferencesPath + ".bak");
+        var store = Store(Load());
         store.OpenWrites();
 
         store.Apply(Initialize(Named));
+
         Assert.IsType<CommandFailed>(Posted());
         store.Dispose();
-        held?.Dispose();
-
         Assert.Equal(Old, File.ReadAllText(PreferencesPath));
-        Assert.Equal(temporaryHeld, File.Exists(PreferencesPath + ".tmp"));
+        Assert.False(File.Exists(PreferencesPath + ".tmp"));
+        Assert.False(File.Exists(PreferencesPath + ".bak.tmp"));
     }
 
     [Fact]
@@ -173,7 +295,14 @@ public sealed class PreferencesStoreTests : IDisposable
         HomeFromBefore();
         const string Older = """{ "userName": "Ola" }""";
         File.WriteAllText(PreferencesPath + ".bak", Older);
-        var store = Store(Load(), () => throw new IOException("disk"));
+        var steps = 0;
+        var store = Store(Load(), () =>
+        {
+            if (++steps == 3)
+            {
+                throw new IOException("disk");
+            }
+        });
         store.OpenWrites();
 
         store.Apply(Initialize(Named));
@@ -288,7 +417,8 @@ public sealed class PreferencesStoreTests : IDisposable
         var load = Load();
         var orchestrator = new CoreOrchestrator(load.Result.Config!, new FakeTimeProvider());
         var rev = ((ShellSnapshot)orchestrator.Handle(new OrchestratorStarted()).Snapshot!).Rev;
-        var store = Store(load, locked ? null : () => throw new IOException("disk"));
+        var time = new PausingTimeProvider();
+        var store = Store(load, locked ? null : () => throw new IOException("disk"), time);
         store.OpenWrites();
 
         using (locked ? new FileStream(PreferencesPath, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
@@ -302,6 +432,7 @@ public sealed class PreferencesStoreTests : IDisposable
         }
 
         store.Dispose();
+        Assert.Equal(locked ? 2 : 0, time.Pauses.Count);
         Assert.Equal(Old, File.ReadAllText(PreferencesPath));
         Assert.False(File.Exists(PreferencesPath + ".tmp"));
         var warn = _log.Entries.Single(entry => entry.Msg == "preferencesWriteFailed");

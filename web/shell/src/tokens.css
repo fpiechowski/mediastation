@@ -21,6 +21,7 @@
   --avatar-ink: #1a1214;
   --focus: #ffffff;
   --focus-ink: #0f1012;
+  --focus-ink-2: #45494f;
 
   /* typography */
   --font-family: 'Roboto Flex Variable', 'Roboto Flex', Roboto, 'Segoe UI', system-ui, sans-serif;
@@ -46,9 +47,17 @@
   --chip-weight: 400;
   --button-size: 26px;
   --button-weight: 500;
+  --section-title-size: 36px;
+  --section-title-weight: 600;
+  --row-label-size: 30px;
+  --row-label-weight: 500;
+  --row-label-line: 36px;
+  --row-sub-size: 26px;
+  --row-sub-line: 34px;
 
   /* spacing */
   --space-2: 12px;
+  --space-3: 16px;
   --space-4: 24px;
   --space-5: 36px;
   --space-6: 48px;
@@ -79,6 +88,17 @@
   --tab-padding-left: 68px;
   --tab-padding-right: 68px;
   --tab-gap: 12px;
+
+  /* components.settings-frame, setting-row, dialog */
+  --pane-left: 556px;
+  --pane-width: 1252px;
+  --page-width: 1696px;
+  --section-list-width: 380px;
+  --row-height: 96px;
+  --row-gap: 12px;
+  --row-radius: 20px;
+  --icon-size: 28px;
+  --dialog-width: 880px;
 
   /* components.logo */
   --logo-size: 48px;
@@ -231,7 +251,7 @@ body {
 }
 
 .header__update-slot:not(:empty) {
-  margin-right: var(--space-5);
+  margin-right: var(--space-3);
 }
 
 /* components.update-button: a 48px pill, a 24px icon + a label; focus = focus-pill (as in AppMenu). Static icons, no error colour. */
@@ -611,6 +631,310 @@ body {
 
 /* focus-pill: pozycja w fokusie = odwrócona pigułka. */
 .appmenu__item--focus {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+/* components.settings-button: the pill of the update button, always in the header, 36px before the clock. */
+.settings-button {
+  height: var(--update-button-height);
+  margin-right: var(--space-5);
+  padding: var(--update-button-padding);
+  display: flex;
+  align-items: center;
+  gap: var(--update-button-icon-gap);
+  border-radius: 9999px;
+  font-size: var(--button-size);
+  font-weight: var(--button-weight);
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.settings-button .material-symbols {
+  font-size: var(--update-button-icon-size);
+}
+
+.settings-button--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+/* components.settings-frame: the title on bar-top, the section list and the pane from tabs-top to the title-safe edge. */
+.settings__title {
+  font-size: var(--section-title-size);
+  font-weight: var(--section-title-weight);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  margin-right: var(--space-6);
+}
+
+.sections {
+  position: absolute;
+  top: var(--tabs-top);
+  left: var(--gutter);
+  width: var(--section-list-width);
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+  list-style: none;
+}
+
+.section {
+  height: 72px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-radius: 9999px;
+  font-size: var(--tab-size);
+  font-weight: var(--tab-weight);
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.section .material-symbols,
+.setting-row .material-symbols {
+  font-size: var(--icon-size);
+}
+
+.section--active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.section--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+.pane {
+  position: absolute;
+  top: var(--tabs-top);
+  bottom: var(--title-safe-y);
+  left: var(--pane-left);
+  width: var(--pane-width);
+  overflow: hidden;
+  list-style: none;
+}
+
+.pane--wide {
+  left: var(--gutter);
+  width: var(--page-width);
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+}
+
+.pane__list {
+  position: relative;
+  top: var(--list-offset, 0px);
+  transition: top var(--focus-duration) ease-out;
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+  list-style: none;
+}
+
+/* The move mode: the hint stays at the top, and the list of the tab moves under it. */
+.pane--move {
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+}
+
+.pane-note {
+  height: 44px;
+  flex: none;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-2);
+}
+
+.pane__view {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* components.setting-group-label */
+.setting-group {
+  height: 44px;
+  flex: none;
+  padding: 0 32px;
+  display: flex;
+  align-items: flex-end;
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-3);
+}
+
+/* components.setting-row: focus = an inverted fill, no scale. */
+.setting-row {
+  height: var(--row-height);
+  flex: none;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-radius: var(--row-radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.setting-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.setting-row__label,
+.setting-row__sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setting-row__label {
+  font-size: var(--row-label-size);
+  font-weight: var(--row-label-weight);
+  line-height: var(--row-label-line);
+}
+
+.setting-row__sub {
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-3);
+}
+
+.setting-row__value {
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.setting-row--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+.setting-row--focused .setting-row__sub,
+.setting-row--focused .setting-row__value {
+  color: var(--focus-ink-2);
+}
+
+/* components.setting-row-moving: the focus style, lifted over its neighbours and moved in from the left. */
+.setting-row--moving {
+  position: relative;
+  z-index: 1;
+  margin-left: var(--space-4);
+  box-shadow: var(--elevation-lift);
+}
+
+/* components.switch: off = an outline with the knob at the left; on = a full fill with the knob at the right. */
+.switch {
+  position: relative;
+  width: 72px;
+  height: 40px;
+  flex: none;
+  border: 3px solid var(--text-3);
+  border-radius: 9999px;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--text-3);
+}
+
+.switch--on {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+.switch--on::after {
+  left: auto;
+  right: 5px;
+  background: var(--ground);
+}
+
+.setting-row--focused .switch {
+  border-color: var(--focus-ink-2);
+}
+
+.setting-row--focused .switch::after {
+  background: var(--focus-ink-2);
+}
+
+.setting-row--focused .switch--on {
+  border-color: var(--focus-ink);
+  background: var(--focus-ink);
+}
+
+.setting-row--focused .switch--on::after {
+  background: var(--focus);
+}
+
+/* components.dialog, over .scrim. */
+.dialog {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--dialog-width);
+  padding: var(--space-6);
+  border-radius: var(--tile-radius);
+  background: var(--surface);
+  box-shadow: var(--elevation-lift);
+}
+
+.dialog__title {
+  font-size: var(--card-title-size);
+  font-weight: var(--card-title-weight);
+  line-height: var(--card-title-line);
+}
+
+.dialog__body {
+  margin-top: var(--space-3);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.dialog__buttons {
+  margin-top: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.dialog__button {
+  height: 56px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  border-radius: 9999px;
+  font-size: var(--button-size);
+  font-weight: var(--button-weight);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dialog__button--focused {
   background: var(--focus);
   color: var(--focus-ink);
 }

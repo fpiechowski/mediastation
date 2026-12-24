@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { FOCUS_OVERHANG, GUTTER, SCREEN_WIDTH, TILE_GAP, TILE_WIDTH, TITLE_SAFE_X, rowOffset } from './layout';
+import {
+  FOCUS_OVERHANG,
+  GROUP_LABEL_HEIGHT,
+  GUTTER,
+  NOTE_HEIGHT,
+  PANE_HEIGHT,
+  ROW_GAP,
+  ROW_HEIGHT,
+  SCREEN_WIDTH,
+  TILE_GAP,
+  TILE_WIDTH,
+  TITLE_SAFE_X,
+  listOffset,
+  rowOffset,
+} from './layout';
 
 /** Widoczne granice kafelka w fokusie po przesunięciu rzędu. */
 const bounds = (index: number, count: number) => {
@@ -31,5 +45,42 @@ describe('rowOffset', () => {
     expect(rowOffset(0, 0)).toBe(0);
     expect(rowOffset(9, 2)).toBe(rowOffset(1, 2));
     expect(rowOffset(-1, 2)).toBe(rowOffset(0, 2));
+  });
+});
+
+describe('listOffset', () => {
+  /** The top edge of a row in the list: the labels of its group and of the groups before it, then the rows before it. */
+  const top = (groups: number[], index: number) => {
+    let rows = 0;
+    const labels = groups.findIndex((count) => index < (rows += count)) + 1;
+    return labels * (GROUP_LABEL_HEIGHT + ROW_GAP) + index * (ROW_HEIGHT + ROW_GAP);
+  };
+
+  it('keeps each row whole in the pane, and does not move a row that fits', () => {
+    const groups = [5, 4, 6];
+    for (let index = 0; index < 15; index++) {
+      const offset = listOffset(groups, index);
+      const rowTop = top(groups, index) + offset;
+      expect(rowTop).toBeGreaterThanOrEqual(0);
+      expect(rowTop + ROW_HEIGHT).toBeLessThanOrEqual(PANE_HEIGHT);
+      if (top(groups, index) + ROW_HEIGHT <= PANE_HEIGHT) expect(offset).toBe(0);
+    }
+    expect(listOffset(groups, 14)).toBeLessThan(0);
+  });
+
+  it('keeps each row of one long tab whole in the lower pane of the move mode', () => {
+    const height = PANE_HEIGHT - NOTE_HEIGHT - ROW_GAP;
+    for (let index = 0; index < 14; index++) {
+      const offset = listOffset([14], index, height);
+      const rowTop = top([14], index) + offset;
+      expect(rowTop).toBeGreaterThanOrEqual(0);
+      expect(rowTop + ROW_HEIGHT).toBeLessThanOrEqual(height);
+    }
+    expect(listOffset([14], 13, height)).toBe(listOffset([14], 13) - NOTE_HEIGHT - ROW_GAP);
+  });
+
+  it('gives 0 for an empty list and for an index past the end', () => {
+    expect(listOffset([], 0)).toBe(0);
+    expect(listOffset([2], 5)).toBe(0);
   });
 });
