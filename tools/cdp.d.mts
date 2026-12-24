@@ -72,6 +72,9 @@ export const SERVICE_EDGE_FLAGS: readonly string[];
 /** The arguments of Edge on the copy `dir`: its profile, port 0, the flags, `about:blank`. */
 export function serviceEdgeArguments(dir: string): string[];
 
+/** A copy of `env` (default `process.env`) without `__COMPAT_LAYER`, in every case of its name: the environment of Edge (DW-475). */
+export function envWithoutCompatLayer(env?: Record<string, string | undefined>): Record<string, string | undefined>;
+
 /** The part of a child process that `openServiceProfile` uses. */
 export interface ServiceProcess {
   pid?: number;
@@ -103,6 +106,8 @@ export interface ServiceProfile {
   port: number;
   /** Ends the client and the process tree and removes the copy; true when the copy is gone. */
   close(): Promise<boolean>;
+  /** The old copies of killed runs that this open removed, and those it could not remove (DW-545). Numbers only. */
+  staleCopies: { removed: number; left: number };
 }
 
 /** Starts Edge on a copy of the service profile (port 0, `DevToolsActivePort`) and gives a client of `account-read` or `account-manual`. */

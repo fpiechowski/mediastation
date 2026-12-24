@@ -23,10 +23,10 @@
     closed at the end. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (MediaStation.exe or a publish asset missing; foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185, DW-258).
 
     Steps (AD-22): `$Steps` is `runtime` (the banner check before the start), `1` to `5` (the numbered items above) and `log` (no
-    `warn`/`error` except the allowed one and no `processExited` in the whole run). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN`
+    `warn`/`error` except the allowed one and no `processExited` in the whole run), then `cleanup` (the end of the run (the final `finally` block): a problem that the block adds gives this step FAIL and changes no other step). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN`
     line for each step, before the `VERDICT`, `FAIL (<n> problems)` or `PASS:` line and before the `Evidence:` line. A run that ends early
     prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while
-    foreground.lock is held). tools/coverage-map.json has an item for each step.
+    foreground.lock is held). `cleanup` has its own result when the run reached the final `finally` block. tools/coverage-map.json has an item for each step.
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -78,7 +78,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
-$Steps = @('runtime', '1', '2', '3', '4', '5', 'log')
+$Steps = @('runtime', '1', '2', '3', '4', '5', 'log', 'cleanup')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 Set-ChecksPSModulePath
@@ -146,8 +146,9 @@ $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 function Write-MissingSteps {
     # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
     # '' for none) FAIL, each other step without a line COULD-NOT-RUN with -Reason ('lock' or 'busy'), or FAIL when there is no -Reason. After a full run it writes nothing.
-    param([string]$InProgress = '', [string]$Reason = '')
-    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
+    # -Except is a step that has its own line later (cleanup, the finally block).
+    param([string]$InProgress = '', [string]$Reason = '', [string]$Except = '')
+    Write-UnfinishedSteps -Steps @($Steps | Where-Object { $_ -cne $Except }) -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
 }
 
 function Stop-CouldNotRun {
@@ -405,6 +406,8 @@ catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
+    # Step cleanup (AD-22) counts the problems of this block only.
+    Add-StepBegin -Id 'cleanup'
     Invoke-RunCleanup -Actions @(
         {
             if ($null -ne $app) {
@@ -422,7 +425,8 @@ finally {
 }
 
 # A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
-Write-MissingSteps -InProgress $stepRecord.Open
+Write-MissingSteps -InProgress $stepRecord.Open -Except 'cleanup'
+Write-StepResult -Id 'cleanup' -Result (Get-StepPartResult -Id 'cleanup') -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

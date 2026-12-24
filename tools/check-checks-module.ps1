@@ -219,6 +219,9 @@
     no local copy of the seam, no counter rule, no write to the data of a step outside the module, no Invoke-RunCleanup outside a finally and no finally that cleans up outside the frame. step-seam-copies-rule mutates
     check-netflix-screens.ps1 thirteen times (C1-C13) and demands that the rule finds each one, with a control text that it must not flag. step-part-ids is a rule on the AST: a Get-StepPartResult -Id with a literal id needs a Start-StepPart or Add-StepBegin with that id and a place in $Steps, and is the id of the step whose result it gives; step-part-ids-rule mutates check-browserhost-reload.ps1 four times (I1-I4).
 
+    Ticket backlog-49 (DW-562, DW-433, AD-22): cleanup-frame-in-step is a rule on the AST of every check: the end frame of the cleanup (Invoke-RunCleanup in the finally of a top-level try, outside every function) is inside the window of a step, so a problem of the cleanup gives a STEP FAIL line. In the mark shape, a Write-MissingSteps between the frame and the line of that step passes -Except with its id.
+    cleanup-frame-in-step-rule mutates check-browserhost-reload.ps1, check-moonlight-host.ps1, check-browserhost-e2e.ps1 and check-browserhost-tracer.ps1 (F1-F6), with a control text that it must not flag.
+
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
@@ -4307,6 +4310,7 @@ function Get-AudioTilesWiringProblems {
 function Get-WiringRuleProblems {
     # The rule case of a wiring lint: the text of the real check gives no problem, and each mutation (the text -Old replaced by -New, its first place, found -Count times) gives at least one.
     # A mutation that finds its text another number of times, or leaves the text as it was, is a problem of the case and names the mutation.
+    # A mutation that needs a second change (a line that moves) gives it in -Also (-Old, -New, -Count), made on the text of the first one.
     param([string]$Script, [scriptblock]$Rule, [object[]]$Mutations)
     $wrong = New-Object System.Collections.Generic.List[string]
     $text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $Script))
@@ -4314,10 +4318,16 @@ function Get-WiringRuleProblems {
     $clean = @(& $Rule (& $parse $text)).Count
     if ($clean -ne 0) { $wrong.Add("the text of $Script as it is has $clean problems") }
     foreach ($mutation in $Mutations) {
-        $found = [regex]::Matches($text, [regex]::Escape($mutation.Old)).Count
-        if ($found -ne $mutation.Count) { $wrong.Add("$($mutation.Name): '$($mutation.Old)' found $found times, expected $($mutation.Count)"); continue }
-        $at = $text.IndexOf($mutation.Old, [System.StringComparison]::Ordinal)
-        $mutated = $text.Substring(0, $at) + $mutation.New + $text.Substring($at + $mutation.Old.Length)
+        $mutated = $text
+        $edits = @($mutation) + @($mutation.Also | Where-Object { $null -ne $_ })
+        $missed = $false
+        foreach ($edit in $edits) {
+            $found = [regex]::Matches($mutated, [regex]::Escape($edit.Old)).Count
+            if ($found -ne $edit.Count) { $wrong.Add("$($mutation.Name): '$($edit.Old)' found $found times, expected $($edit.Count)"); $missed = $true; break }
+            $at = $mutated.IndexOf($edit.Old, [System.StringComparison]::Ordinal)
+            $mutated = $mutated.Substring(0, $at) + $edit.New + $mutated.Substring($at + $edit.Old.Length)
+        }
+        if ($missed) { continue }
         if ($mutated -ceq $text) { $wrong.Add("$($mutation.Name): the text did not change"); continue }
         if (@(& $Rule (& $parse $mutated)).Count -lt 1) { $wrong.Add("$($mutation.Name): no problem found") }
     }
@@ -5312,6 +5322,164 @@ $partIdMutations = @(
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-browserhost-reload.ps1' -Mutations $partIdMutations -Rule { param($Ast) Get-StepPartIdProblems -Ast $Ast -Label 'check-browserhost-reload.ps1' })
 Report -Name 'step-part-ids-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# --- Ticket backlog-49 (DW-562, DW-433, AD-22): the end frame of the cleanup is inside the window of a step. ---
+# The live run scores a check by its STEP lines only. A cleanup after the window of the last step gives exit code 1 with only PASS lines.
+# The run path of a script is what is outside every function and outside `if ($SelfTest)`. An end frame is an `Invoke-RunCleanup` of the run path
+# in the `finally` of a `try` that no other `try` holds. It is in the window of a step when one of these shapes is there ("before" and "after": by the
+# position in the run path):
+#   counter: after it, Save-StepResult or Add-StepFailure with -Since $v, and the last assignment of $v before that call is before the frame;
+#   list:    after it, Save-StepResult -Found $f, and $f is in the -OnProblem block of the frame;
+#   mark:    after it, Get-StepPartResult -Id '<id>', and Add-StepBegin or Start-StepPart with that id is before the frame; a Write-MissingSteps between the frame
+#            and that call passes -Except '<id>', else the step gets a second line;
+#   facts:   after it, a call of a function of the script that calls Write-StepResult, with an argument that reads a list of the problems
+#            (a variable of the -OnProblem block, or the -Problems list of New-StepRecord).
+function Test-RunPathNode {
+    param([System.Management.Automation.Language.Ast]$Node)
+    for ($up = $Node.Parent; $null -ne $up; $up = $up.Parent) {
+        if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+        if ($up -is [System.Management.Automation.Language.IfStatementAst] -and $up.Clauses[0].Item1.Extent.Text -ceq '$SelfTest') {
+            $body = $up.Clauses[0].Item2
+            if ($Node.Extent.StartOffset -ge $body.Extent.StartOffset -and $Node.Extent.EndOffset -le $body.Extent.EndOffset) { return $false }
+        }
+    }
+    return $true
+}
+
+function Get-EndCleanupFrames {
+    param([System.Management.Automation.Language.Ast]$Ast)
+    foreach ($call in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-RunCleanup' }, $true))) {
+        if (-not (Test-RunPathNode -Node $call)) { continue }
+        $frameTry = $null
+        for ($up = $call; $null -ne $up.Parent; $up = $up.Parent) {
+            if ($up.Parent -is [System.Management.Automation.Language.TryStatementAst] -and [object]::ReferenceEquals($up.Parent.Finally, $up)) { $frameTry = $up.Parent; break }
+        }
+        if ($null -eq $frameTry) { continue }
+        $held = $false
+        for ($up = $frameTry.Parent; $null -ne $up; $up = $up.Parent) { if ($up -is [System.Management.Automation.Language.TryStatementAst]) { $held = $true; break } }
+        if (-not $held) { $call }
+    }
+}
+
+function Get-CleanupFrameProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $commands = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | Where-Object { Test-RunPathNode -Node $_ })
+    $assignments = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object { Test-RunPathNode -Node $_ })
+    $bare = { param($Variable) $Variable.VariablePath.UserPath -replace '^(script|global|local):', '' }
+    $argOf = {
+        param($Command, [string]$Name)
+        $elements = @($Command.CommandElements)
+        for ($i = 1; $i -lt $elements.Count; $i++) {
+            if ($elements[$i] -isnot [System.Management.Automation.Language.CommandParameterAst] -or $elements[$i].ParameterName -cne $Name) { continue }
+            if ($null -ne $elements[$i].Argument) { return $elements[$i].Argument }
+            if ($i + 1 -lt $elements.Count) { return $elements[$i + 1] }
+        }
+        return $null
+    }
+    $recordLists = @(foreach ($command in @($commands | Where-Object { $_.GetCommandName() -ceq 'New-StepRecord' })) {
+            $value = & $argOf $command 'Problems'
+            if ($value -is [System.Management.Automation.Language.VariableExpressionAst]) { & $bare $value }
+        })
+    $writers = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | Where-Object {
+            @($_.Body.FindAll({ param($c) $c -is [System.Management.Automation.Language.CommandAst] -and $c.GetCommandName() -ceq 'Write-StepResult' }, $true)).Count -gt 0
+        } | ForEach-Object { $_.Name })
+    foreach ($frame in @(Get-EndCleanupFrames -Ast $Ast)) {
+        $handlerNames = @()
+        $handler = & $argOf $frame 'OnProblem'
+        if ($handler -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
+            $own = @('_', 'null', 'true', 'false')
+            if ($null -ne $handler.ScriptBlock.ParamBlock) { $own += @($handler.ScriptBlock.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) }
+            $handlerNames = @($handler.ScriptBlock.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { & $bare $_ } | Where-Object { $own -notcontains $_ })
+        }
+        $problemLists = @($recordLists) + $handlerNames
+        $begun = @(foreach ($command in $commands) {
+                if (@('Add-StepBegin', 'Start-StepPart') -cnotcontains $command.GetCommandName() -or $command.Extent.EndOffset -gt $frame.Extent.StartOffset) { continue }
+                $id = & $argOf $command 'Id'
+                if ($id -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$id.Value }
+            })
+        $inWindow = $false
+        foreach ($call in @($commands | Where-Object { $_.Extent.StartOffset -ge $frame.Extent.EndOffset })) {
+            $name = $call.GetCommandName()
+            if (@('Save-StepResult', 'Add-StepFailure') -ccontains $name) {
+                $since = & $argOf $call 'Since'
+                if ($since -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                    $last = @($assignments | Where-Object { (& $bare $_.Left) -eq (& $bare $since) -and $_.Extent.StartOffset -lt $call.Extent.StartOffset } | Sort-Object { $_.Extent.StartOffset }) | Select-Object -Last 1
+                    if ($null -ne $last -and $last.Extent.EndOffset -le $frame.Extent.StartOffset) { $inWindow = $true }
+                }
+                $found = & $argOf $call 'Found'
+                if ($name -ceq 'Save-StepResult' -and $found -is [System.Management.Automation.Language.VariableExpressionAst] -and $handlerNames -contains (& $bare $found)) { $inWindow = $true }
+            }
+            elseif ($name -ceq 'Get-StepPartResult') {
+                $id = & $argOf $call 'Id'
+                if ($id -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $begun -ccontains [string]$id.Value) {
+                    $inWindow = $true
+                    foreach ($missing in @($commands | Where-Object { $_.GetCommandName() -ceq 'Write-MissingSteps' -and $_.Extent.StartOffset -ge $frame.Extent.EndOffset -and $_.Extent.StartOffset -lt $call.Extent.StartOffset })) {
+                        $except = & $argOf $missing 'Except'
+                        if ($except -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or [string]$except.Value -cne [string]$id.Value) {
+                            $problems.Add(('{0}:{1} the step ''{2}'' gets a second line: the call does not pass -Except ''{2}''' -f $Label, $missing.Extent.StartLineNumber, $id.Value))
+                        }
+                    }
+                }
+            }
+            elseif ($writers -contains $name) {
+                foreach ($element in @($call.CommandElements | Select-Object -Skip 1)) {
+                    if (@($element.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object { $problemLists -contains (& $bare $_) }).Count -gt 0) { $inWindow = $true }
+                }
+            }
+        }
+        if (-not $inWindow) { $problems.Add(('{0}:{1} the end frame of the cleanup is outside the window of every step' -f $Label, $frame.Extent.StartLineNumber)) }
+    }
+    return $problems.ToArray()
+}
+$frameProblems = @(foreach ($scoped in $stopScopeFiles) { Get-CleanupFrameProblems -Ast $scoped.Ast -Label $scoped.Label })
+$frameFiles = @($stopScopeFiles | Where-Object { @(Get-EndCleanupFrames -Ast $_.Ast).Count -gt 0 }).Count
+if ($frameFiles -lt 20) { $frameProblems += "the rule found an end frame in $frameFiles files, expected 20 or more" }
+Report -Name 'cleanup-frame-in-step' -Ok ($frameProblems.Count -eq 0) -Detail ($frameProblems -join '; ')
+# Each mutation breaks the shape of one check: the mark after the frame or not read (reload), the counter after the frame or not given (moonlight-host), the fact of
+# the cleanup not given to the writer of the lines (e2e), the step of the frame not left out of the missing lines (tracer). The texts are built from parts, like those of the rules above.
+$frameStep = 'clean' + 'up'
+$frameBegin = "Add-StepBegin -Id '$frameStep'"
+$frameAfter = "Write-MissingSteps -InProgress `$stepRecord.Open -Except '$frameStep'"
+$frameCounter = "`$${frameStep}At = `$problems.Count"
+$frameSave = "Save-StepResult -Id '$frameStep' -Since `$${frameStep}At"
+$frameMutations = @(
+    @{ Script = 'check-browserhost-reload.ps1'; Mutations = @(
+            @{ Name = 'F1 the mark of the step after the frame'; Old = $frameBegin; New = ''; Count = 1; Also = @{ Old = $frameAfter; New = "$frameBegin`n$frameAfter"; Count = 1 } },
+            @{ Name = 'F2 no line of the step after the frame'; Old = "Write-StepResult -Id '$frameStep' -Result (Get-StepPartResult -Id '$frameStep') -Ledger `$stepLedger"; New = ''; Count = 1 }
+        )
+    },
+    @{ Script = 'check-moonlight-host.ps1'; Mutations = @(
+            @{ Name = 'F3 the counter taken after the frame'; Old = $frameCounter; New = ''; Count = 1; Also = @{ Old = $frameSave; New = "$frameCounter`n$frameSave"; Count = 1 } },
+            @{ Name = 'F4 a result of the step with no counter'; Old = $frameSave; New = "Save-StepResult -Id '$frameStep'"; Count = 1 }
+        )
+    },
+    @{ Script = 'check-browserhost-e2e.ps1'; Mutations = @(
+            @{ Name = 'F5 the lines of the suite without the problems of the cleanup'; Old = " -CleanupProblems `$${frameStep}Problems"; New = ''; Count = 1 }
+        )
+    },
+    @{ Script = 'check-browserhost-tracer.ps1'; Mutations = @(
+            @{ Name = 'F6 the missing lines include the step of the frame'; Old = $frameAfter; New = 'Write-MissingSteps -InProgress $stepRecord.Open'; Count = 1 }
+        )
+    }
+)
+$wrong = @(foreach ($group in $frameMutations) {
+        $frameScript = $group.Script
+        Get-WiringRuleProblems -Script $frameScript -Mutations $group.Mutations -Rule { param($Ast) Get-CleanupFrameProblems -Ast $Ast -Label $frameScript }
+    })
+# The control: a frame in a function, in `if ($SelfTest)` and in an inner `try` (like step E of check-browserhost-errors) needs no window of its own; only the last one is an end frame.
+$frameControlAst = [System.Management.Automation.Language.Parser]::ParseInput((@(
+            "`$Steps = @('a')",
+            'function Clear-Inner { try { } finally { Invoke-RunCleanup -Actions @({ }) } }',
+            'if ($SelfTest) { try { } finally { Invoke-RunCleanup -Actions @({ }) }; exit 0 }',
+            'try { try { } finally { Invoke-RunCleanup -Actions @({ }) } }',
+            "finally { Add-StepBegin -Id 'a'; Invoke-RunCleanup -Actions @({ }) }",
+            "Write-StepResult -Id 'a' -Result (Get-StepPartResult -Id 'a')"
+        ) -join "`n"), [ref]$null, [ref]$null)
+$frameControl = @(Get-CleanupFrameProblems -Ast $frameControlAst -Label 'control')
+$frameControlEnds = @(Get-EndCleanupFrames -Ast $frameControlAst).Count
+if ($frameControl.Count -gt 0 -or $frameControlEnds -ne 1) { $wrong += "the control text gave $($frameControl.Count) problems and $frameControlEnds end frames: $($frameControl -join ' / ')" }
+Report -Name 'cleanup-frame-in-step-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
