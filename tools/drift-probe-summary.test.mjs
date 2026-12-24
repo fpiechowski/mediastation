@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   CONFIG_PATH,
   NETWORK_PATTERNS,
@@ -272,7 +272,7 @@ test('R6-A2: pass, missed and could-not-run give no alert file and no sink call 
   });
 });
 
-test('R6-A3: the same alert a second time leaves last-alert.txt as it is and does not call the sink', () => {
+test('R6-A3: the same shown alert a second time leaves last-alert.txt as it is and does not call the sink', () => {
   alertSandbox([report(at(22, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' })], ({ argv, out, calls, sink, now }) => {
     assert.equal(main({ argv: argv('summary'), now, sink }).output.alert, 'new');
     const alertPath = join(out, 'last-alert.txt');
@@ -305,9 +305,6 @@ test('R6-A4: a sink that throws gives toast failed, code 0, and both files are w
     assert.deepEqual([run.output.alert, run.output.toast], ['new', 'failed']);
     assert.equal(existsSync(join(out, 'summary.json')), true);
     assert.match(readFileSync(join(out, 'last-alert.txt'), 'utf8'), /drift in run/);
-    // The plan decision: the text is in last-alert.txt, so the next run does not try the toast again.
-    const other = main({ argv: argv('summary'), now: at(22, 6), sink: () => assert.fail('no second toast') });
-    assert.deepEqual([other.output.alert, other.output.toast], ['same', 'none']);
   });
   alertSandbox([report(at(22, 1, 5), { result: 'fail', reason: 'drift', verdict: 'red' })], ({ argv, now }) => {
     assert.equal(main({ argv: argv('summary'), now, sink: () => 'no-desktop' }).output.toast, 'no-desktop');
@@ -405,6 +402,95 @@ test('R6-A5: an explicit sink wins over MS_DRIFT_PROBE_TOAST_FILE; no variable o
     const run = main({ argv: argv('summary'), env: { [TOAST_FILE_ENV]: join(dir, 'no-such-folder', 'toast.jsonl') }, now: driftNow });
     assert.deepEqual([run.code, run.output.alert, run.output.toast], [0, 'new', 'failed']);
   }, { reports: driftReports() });
+});
+
+// ---- A toast that did not show (backlog-58, DW-571) ----------------------------------------------------------------------------------
+// The second line of last-alert.txt while the toast of the alert did not show.
+const TOAST_PENDING = 'The toast was not shown yet.';
+const NOT_SHOWN = [
+  ['failed', () => 'failed'],
+  ['no-desktop', () => 'no-desktop'],
+  ['failed', () => { throw new Error('toast broke'); }],
+];
+const driftText = (probe) => alertText({ outcome: 'drift', runId: probe.runId, date: '2026-12-22' });
+
+test('BUG-03, BUG-05: after failed, no-desktop or an exception last-alert.txt has the alert, and the next run of the night calls the sink again', () => {
+  for (const [toast, broken] of NOT_SHOWN) {
+    const reports = driftReports();
+    const pending = `${driftText(reports[0])}\n${TOAST_PENDING}\n`;
+    alertSandbox(reports, ({ argv, out, now }) => {
+      let tries = 0;
+      const sink = (alert) => { tries += 1; return broken(alert); };
+      const first = main({ argv: argv('summary'), now, sink });
+      assert.equal(first.code, 0);
+      assert.deepEqual([first.output.alert, first.output.toast], ['new', toast]);
+      assert.equal(readFileSync(join(out, 'last-alert.txt'), 'utf8'), pending);
+      const again = main({ argv: argv('summary'), now: at(22, 6), sink });
+      assert.equal(again.code, 0);
+      assert.deepEqual([again.output.alert, again.output.toast, tries], ['new', toast, 2]);
+      assert.equal(readFileSync(join(out, 'last-alert.txt'), 'utf8'), pending);
+      assert.deepEqual(readdirSync(out).sort(), ['last-alert.txt', 'summary.json']);
+    });
+  }
+});
+
+test('BUG-03: when the next run shows the toast, last-alert.txt is the text alone and the third run does not call the sink', () => {
+  for (const [, broken] of NOT_SHOWN) {
+    const reports = driftReports();
+    alertSandbox(reports, ({ argv, out, calls, sink, now }) => {
+      main({ argv: argv('summary'), now, sink: broken });
+      const second = main({ argv: argv('summary'), now: at(22, 6), sink });
+      assert.deepEqual([second.output.alert, second.output.toast], ['new', 'shown']);
+      assert.deepEqual(calls.map((call) => call.text), [driftText(reports[0])]);
+      assert.equal(readFileSync(join(out, 'last-alert.txt'), 'utf8'), `${driftText(reports[0])}\n`);
+      const third = main({ argv: argv('summary'), now: at(22, 7), sink });
+      assert.deepEqual([third.output.alert, third.output.toast], ['same', 'none']);
+      assert.equal(calls.length, 1);
+    });
+  }
+});
+
+test('BUG-03: a process that ends during the toast has already written the state line, and the next run calls the sink', () => {
+  const reports = driftReports();
+  alertSandbox(reports, ({ argv, out, calls, sink, now }) => {
+    const script = `import { main } from ${JSON.stringify(pathToFileURL(TOOL).href)};
+main({ argv: ${JSON.stringify(argv('summary'))}, env: {}, now: new Date(${now.getTime()}), sink: () => process.exit(7) });`;
+    const dead = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', windowsHide: true });
+    assert.equal(dead.status, 7, dead.stderr);
+    assert.equal(readFileSync(join(out, 'last-alert.txt'), 'utf8'), `${driftText(reports[0])}\n${TOAST_PENDING}\n`);
+    const next = main({ argv: argv('summary'), now: at(22, 6), sink });
+    assert.deepEqual([next.output.alert, next.output.toast], ['new', 'shown']);
+    assert.equal(calls.length, 1);
+  });
+});
+
+test('BUG-04: after shown (also a sink that returns nothing) or file the next run does not call the sink and does not write last-alert.txt', () => {
+  for (const [toast, shows] of [['shown', () => 'shown'], ['shown', () => undefined], ['file', () => 'file']]) {
+    const reports = driftReports();
+    alertSandbox(reports, ({ argv, out, calls, sink, now }) => {
+      const first = main({ argv: argv('summary'), now, sink: shows });
+      assert.deepEqual([first.output.alert, first.output.toast], ['new', toast]);
+      const alertPath = join(out, 'last-alert.txt');
+      assert.equal(readFileSync(alertPath, 'utf8'), `${driftText(reports[0])}\n`);
+      utimesSync(alertPath, at(22, 5), at(22, 5));
+      const before = [readFileSync(alertPath, 'utf8'), statSync(alertPath).mtimeMs];
+      const second = main({ argv: argv('summary'), now: at(22, 6), sink });
+      assert.deepEqual([second.output.alert, second.output.toast], ['same', 'none']);
+      assert.deepEqual([readFileSync(alertPath, 'utf8'), statSync(alertPath).mtimeMs], before);
+      assert.deepEqual(calls, []);
+    });
+  }
+});
+
+test('BUG-04: a last-alert.txt from before this change (the text alone) counts as shown', () => {
+  const reports = driftReports();
+  alertSandbox(reports, ({ argv, out, calls, sink, now }) => {
+    mkdirSync(out);
+    writeFileSync(join(out, 'last-alert.txt'), `${driftText(reports[0])}\n`);
+    const run = main({ argv: argv('summary'), now, sink });
+    assert.deepEqual([run.output.alert, run.output.toast], ['same', 'none']);
+    assert.deepEqual(calls, []);
+  });
 });
 
 // ---- The files -----------------------------------------------------------------------------------------------------------------------

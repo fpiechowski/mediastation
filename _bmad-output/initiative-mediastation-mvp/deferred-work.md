@@ -6089,8 +6089,9 @@ severity: medium
 evidence: ticket 7.8 ustala akcję `powershell.exe -NoProfile -File tools/live-run.ps1 -Trigger probe` (`nic więcej`). Zadanie biegnie `tylko gdy użytkownik jest zalogowany`, więc Task Scheduler otwiera okno konsoli na pulpicie (na UM760 na ekranie TV) tuż przed decyzjami sondy o bezczynności i pierwszym planie. Nie zmierzono, czy to okno bierze pierwszy plan i czy zmienia wynik sondy (żywe checki wyłączone).
 reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i jest widoczne na TV. Naprawa po decyzji: `-WindowStyle Hidden` (krótki błysk) albo ukryty starter (`conhost --headless`), wpisany w `Get-DriftProbeActionArguments` i w sprawdzenie definicji; decyzja należy do treści ticketu (akcja) i pierwszego żywego biegu sondy.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. Akcja zadania i pomoc skryptu mają `-WindowStyle Hidden`; krótki błysk okna przy starcie zostaje. Przypadki self-testu `r4-t5-action-hides-the-console-window`, `r4-t5-argument-no-window-style-is-a-problem`, `r4-t5-help-names-the-action` były czerwone na starej logice i są zielone w PowerShell 5.1 i 7 (`SELFTEST PASS (131 cases)`). Zadanie nie jest zarejestrowane; widok okna sprawdzi pierwszy bieg po `-Register` (krok użytkownika, `live checks off`). Przy Windows Terminal jako domyślnym terminalu okno może jednak zostać: DW-NEW-backlog-58-2. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6122,8 +6123,9 @@ severity: low
 evidence: `readMeasureConfig` robi `JSON.parse(readFileSync(path, 'utf8'))` bez zdjęcia BOM. Trzy inne czytniki tego configu BOM zdejmują (`tools/drift-probe-summary.mjs` ok. :227, :356; `tools/live-run/probe.ps1` ok. :35; `ReadAllText` w `tools/register-drift-probe-task.ps1`). Config zapisany przez Windows PowerShell 5.1 `Set-Content -Encoding UTF8` ma BOM: pomiar daje `fail error`. `measure.done` powstaje przy każdym wyniku innym niż `could-not-run`, także przy `bad-config` (zamierzone i testowane, `tools/live-run.ps1` ok. :4975-5021), więc jedyny pomiar jest zużyty. Brak testu BOM.
 reason: krok użytkownika 4 (pomiar) biegnie raz; config z BOM po ręcznej zmianie kluczy strony urządzeń (DW-567) zużyje go bez wyniku. Naprawa: zdjąć BOM jak `drift-probe-summary.mjs` (ok. :227), z testem na pliku z BOM; ewentualnie znacznik tylko przy wyniku z blokiem `measure`. Przed krokiem użytkownika 4.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog (przed krokiem użytkownika 4).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `readMeasureConfig` zdejmuje BOM przed `JSON.parse`. Test `R11-N6 (BUG-06): a valid config with a UTF-8 BOM reads as the same value as without the BOM` był czerwony na starej logice i jest zielony (`node --test`, 81 testów, 0 fail); test ujemny ze złym JSON z BOM dalej rzuca. Reguła znacznika `measure.done` bez zmiany (poza ticketem). Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-569: uśpione styki sondy: ekran wyrzucony z planu liczy się w ocenie jako brak, a styk z przechwyceniem sprawdza tylko fałszywy JSON
 origin: retro epic-nocna-sonda-dryfu (D4, D8), 2026-12-23 (auto), wpis Sofii z remediacji retro (E5); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6153,8 +6155,9 @@ severity: medium
 evidence: `writeSummary` zapisuje tekst alarmu do `last-alert.txt`, a dopiero potem woła sink. Gdy toast daje `failed` albo `no-desktop` (brak sesji pulpitu, limit 30 s), następne wywołanie `summary` widzi ten sam tekst i daje `alert: same`, `toast: none`. Test `R6-A4` z 7.6 opisuje to jako decyzję planu 7.6. Po 7.11 wywołanie biegnie po każdym biegu sondy, więc skutek jest widoczny: linia `SUMMARY done alert=new toast=failed ...` w logu zadania jest jedynym śladem, a alarm nie wraca.
 reason: noc z `drift` albo `error` może skończyć się bez powiadomienia, jeśli w chwili biegu nie było pulpitu; człowiek zobaczy ją dopiero w `summary.json` albo `last-alert.txt`. Naprawa do wyboru: zapisać `last-alert.txt` dopiero po toaście `shown` (albo `file`), albo ponowić toast przy `alert: same`, gdy poprzedni wynik toastu był `failed` lub `no-desktop` (wymaga zapisu wyniku toastu w pliku). Zmienia decyzję planu 7.6 i test `R6-A4`.
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `last-alert.txt` ma drugą linię, dopóki toast nie da `shown` albo `file`, więc następne wywołanie dla tej samej nocy znów woła sink. Testy `BUG-03, BUG-05: after failed, no-desktop or an exception ...`, `BUG-03: when the next run shows the toast ...` i `BUG-03: a process that ends during the toast ...` były czerwone na starej logice i są zielone; `BUG-04` (`shown`, `file`, plik sprzed zmiany) jest zielony. Granicę „ta sama noc” opisuje DW-NEW-backlog-58-1. Zdanie AD-23 o braku ponowienia i opis dwóch linii `last-alert.txt` poprawi Winston po scaleniu. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-572: Czekania ujemne w testach hosta (`Task.Delay` 100 ms, 150 ms, 5 s) nie mają bariery dodatniej.
 origin: DW-485 (retro epic-luki-mapy, D4), wydzielone 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6261,5 +6264,25 @@ source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-p
 severity: medium
 evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
 reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
+origin: Dev backlog-58, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-summary.mjs` (`writeSummary`: czyta tylko ostatnią noc listy)
+source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Design Notes`)
+severity: medium
+evidence: backlog-58 ponawia toast tylko dla tej samej nocy. Skrypt biegu woła `summary` raz po każdym biegu sondy, a zadanie `MediaStation-DriftProbe` biegnie raz na noc. Następne wywołanie z zadania widzi zwykle już następną noc jako ostatnią, a `writeSummary` czyta tylko ostatnią noc. Gdy ta noc jest `pass` albo `missed`, `last-alert.txt` z linią stanu zostaje bez ponowienia. Gdy ta noc ma alarm, nowy tekst ją nadpisuje.
+reason: noc z `drift` albo `error` może dalej skończyć się bez powiadomienia, gdy w chwili biegu nie było pulpitu. Ponowienie działa przy drugim biegu albo ręcznym `summary` przed następną nocą. Naprawa do decyzji: ponowić także alarm z linią stanu w `last-alert.txt`, gdy ostatnia noc jest inna.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-58-2: przy Windows Terminal jako domyślnym terminalu `-WindowStyle Hidden` może nie ukryć okna zadania sondy
+origin: Dev backlog-58, przegląd (Blind Hunter, Edge Case Hunter, Intent Alignment), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`)
+source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Review Triage Log`)
+severity: medium (unverified)
+evidence: zgłoszenie https://github.com/microsoft/terminal/issues/12464 jest otwarte: gdy domyślnym terminalem jest Windows Terminal, okno `powershell -WindowStyle Hidden` zostaje widoczne (zgłoszenia do 2026-01). Na ALDER domyślnym terminalem jest Windows Terminal (`HKCU:\Console\%%Startup`, `DelegationTerminal={E12CFF52-A866-4C77-9A90-F570A7AA2C6B}`). Nikt tego nie sprawdził dla zadania Task Scheduler na obecnej wersji; ustawienie UM760 nie jest znane.
+reason: okno z DW-558 może zostać na pulpicie (na UM760 na ekranie TV) przez cały bieg. Rozstrzyga jedna obserwacja biegu zadania po `-Register` (krok człowieka). Gdy okno zostaje, potrzebna jest nowa decyzja: ticket backlog-58 odrzucił `conhost --headless`, bo zmienia program akcji.
 owner: backlog
 status: open

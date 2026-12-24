@@ -121,7 +121,7 @@ export interface SummaryFile {
   nights: NightSummary[];
 }
 
-/** Writes `summary.json`, then `last-alert.txt` and calls the sink once for a new alert. */
+/** Writes `summary.json`, then `last-alert.txt` and calls the sink for an alert whose toast did not show yet. */
 export function writeSummary(
   outDir: string,
   summary: SummaryFile,
