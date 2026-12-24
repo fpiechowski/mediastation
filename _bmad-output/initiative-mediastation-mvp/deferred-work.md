@@ -6214,6 +6214,22 @@ reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się 
 owner: ticket 1.5
 status: open
 
+### DW-NEW-1.1-2: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+origin: niezależny przegląd ticketu 1.1 (adversarial, edge-case-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.App/Config/PreferencesStore.cs (`Replace`), src/MediaStation.Core/Config/StartupPreferences.cs (`Resolve`)
+severity: medium (unverified)
+reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany. Wyjątek w procesie obsługuje `Recover`, ale koniec procesu albo zasilania nie. Następny start widzi brak `preferences.json` i po gotowości zapisuje „Eliza”, `pl` i `done`, a wybory zostają tylko w `.bak`. Dziś plik ma tylko wartości migracji, więc strata zaczyna się od pierwszego wyboru użytkownika (ticket 1.5). Naprawa zmienia regułę zapisu albo tabelę startu w AD-24: kopia do `.bak` i potem podmiana jednym przeniesieniem, albo odczyt `.bak`, gdy brakuje pliku.
+owner: ticket 1.5
+status: open
+
+### DW-NEW-1.1-3: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Supervise/SupervisorRun.cs (`WaitForChildAsync`)
+severity: low
+reason: Wyścig istniał przed ticketem 1.1. Supervisor sprawdza `readiness.IsSet`, a potem zabija dziecko i liczy nieudany start, także gdy gotowość przyszła w tym krótkim oknie. Od ticketu 1.1 dziecko może wtedy zacząć kopię `last-good\` albo zapis `preferences.json`, więc rollback zastaje zmieniony `config\`. Starsza wersja nie czyta tych plików. Naprawa: ponowne sprawdzenie `IsSet` po `Kill()` i test z dzieckiem, które zgłasza gotowość w czasie `Kill()`; to zmienia regułę AD-17.
+owner: backlog
+status: open
+
 ### DW-577: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
 origin: Dev backlog-49, przegląd (Blind Hunter, B1 i B2), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Stop-Profile`, ok. :249-263), `tools/check-browserhost-e2e.ps1` (`Stop-InstallProcesses`, ok. :675-682), `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1` (końcowa rama: `Note` o pozostawionej kopii instalacji)
