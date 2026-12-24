@@ -5074,6 +5074,7 @@ owner: backlog-59 (`_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-str
 status: open
 Update 2026-12-22 (auto), ticket 7.3 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): sondy Node zmigrowane, commit kodu `7eaadb82392665873e011a96c61aa57cc2a632f6`. Oba miejsca (`startSession` w `tools/netflix-probe-common.mjs` i skrypt `tools/netflix-dump-screens.mjs`) biorą cel strony przez nową funkcję `waitForPageTarget` (`netflix-probe-common.mjs`), która woła `selectPageTarget` z `tools/cdp.mjs`; `cdp.mjs` i `tools/fixtures/cdp-targets.json` bez zmian. Test L4 w `tools/netflix-probe-common.test.mjs` czyta tę tabelę (trzeci czytelnik, obok `cdp.test.mjs` i `check-checks-module.ps1`): po jednym teście na wiersz (17), plus przypadki R6-c i R6-d i testy źródła obu miejsc. Powrót starego filtru w którymkolwiek z trzech miejsc (`startSession`, `netflix-dump-screens.mjs`, ciało `waitForPageTarget`) daje czerwień. Zostaje: pięć `tools/check-browserhost-*.ps1` i `Start-CheckBrowser` w `tools/MediaStation.Checks.psm1` (migracja DW-404, epika 6, wpis 6.9; owner zmieniony na „checki z migracją DW-404”). Też zostaje `tools/osk-overlay-probe/run.mjs:323`: ma ten sam stary filtr, ale własnego klienta CDP (DW-213, DW-225) i leży poza zakresem tego ticketu. Żywy bieg sondy na Edge 158: `not-applicable` (live checks off). Wpis zostaje `open`.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: stary filtr jest też poza listą wpisu, w `check-netflix-dpad/helpers.ps1`, `check-netflix-pause.ps1`, `-playback.ps1`, `-screens.ps1` i `check-supervise.ps1`. `tools/osk-overlay-probe/run.mjs` bierze backlog-56. Nowy właściciel: ticket backlog-59, który zamknie wpis. Poprzedni właściciel: checki z migracją DW-404.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/osk-overlay-probe/run.mjs` bierze cel strony przez `selectPageTarget` i nie ma własnego filtru (backlog-56, commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`, test `BUG-06` w `tools/cdp.test.mjs`). Zostają miejsca w PowerShell (backlog-59). Wpis zostaje `open`.
 
 ### DW-469: Tryb `account-read` to lista zakazów z wykryciem po nawigacji; część poleceń CDP przechodzi, a `fetch()` bez nawigacji nie jest wykryty.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5144,9 +5145,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: low
 reason: `const env = { ...process.env }; delete env.__COMPAT_LAYER` nie usuwa nazwy w innej wielkości liter, a kopia zachowuje zapis nazwy (Windows ustawia ją wielkimi literami, więc dziś nie pada). Harness L3 i moduł checków mają własne kopie reguły bez względu na wielkość liter. Propozycja: jedna funkcja `envWithoutCompatLayer()` w `tools/cdp.mjs` dla `cdp.mjs` i harnessu. Ticket 4.25 wyłączył `tools/cdp.mjs` ze zmian.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): moduł checków ma czwartą kopię reguły: `Get-CheckChildEnvironment` w `tools/MediaStation.Checks.psm1` (ticket 6.9), z porównaniem nazwy bez względu na wielkość liter (`OrdinalIgnoreCase`, cała nazwa). Kopie reguły: `tools/cdp.mjs`, `web/page/edge/harness.ts`, `Start-HeadlessEdgeProcess` (`tools/check-checks-module.ps1`) i ta. Status bez zmian: `open`; ticket 6.9 nie zmienia pierwszych trzech.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/cdp.mjs` eksportuje `envWithoutCompatLayer()` (cała nazwa, bez względu na wielkość liter); biorą ją `openServiceProfile`, `web/page/edge/harness.ts` i sonda OSK. Testy `BUG-06` w `tools/cdp.test.mjs`; `npm run test:edge` 112 z 112 zielone. Kopie w PowerShell są poza ticketem; pozostałe kopie w Node ma `DW-NEW-backlog-56-2`.
 
 ### DW-476: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
 origin: ticket 4.25, niezależny przegląd (bmad-review: adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5564,8 +5566,9 @@ severity: medium
 evidence: sonda scenariusza Netflix (`--skip-netflix` ją pomija) kopiuje `profiles\netflix`, uruchamia Edge z CDP i otwiera `/search?q=a` na koncie. Nie importuje `netflix-probe-common.mjs`, więc `runnerRefusal` (ticket 6.13) jej nie obejmuje: agent może ją uruchomić poza skryptem biegu bez `--manual`. Plan 6.13 zostawił ją bez zmiany (spike 8.1, poza każdym biegiem, ta sama decyzja co 6.12). Mechanizm biletu (odpowiednik w `netflix-probe-common.mjs`) jej nie dosięga.
 reason: objęcie jej to osobna decyzja o kształcie odmowy (jej `refuse` drukuje `notApplicable`, nie `reason`) i o tym, czy spike 8.1 w ogóle ma jeszcze żyć. Naprawa: `import { runnerRefusal }` z `../netflix-probe-common.mjs` i `refuse(why)` przed pętlą locka, albo usunięcie sondy, gdy epic OSK jej już nie potrzebuje.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/osk-overlay-probe/run.mjs` bierze `runnerRefusal`, `refuse` i `lockHolder` z `netflix-probe-common.mjs`: bez skryptu biegu i bez `--manual` kończy się kodem 2 i `not-under-runner`, przed kopią profilu i przed startem Edge. Cel strony wybiera `selectPageTarget`. Testy `BUG-05` i `BUG-06` w `tools/cdp.test.mjs` (atrapa `spawn`, katalogi zastępcze). Sonda na prawdziwym Edge: `not-applicable` (live checks off).
 
 ### DW-517: Kształt prawdziwego TRX biegu Category=Desktop nie jest zmierzony
 origin: 6.15 (skrypt biegu: wynik L5 z TRX i z linii CASE), 2026-12-14 (auto), Plan 6.15, Dev 6.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5819,10 +5822,11 @@ severity: medium
 evidence: `close()` biegnie tylko w `finally`. Gdy skrypt biegu zabija proces Node po swoim limicie czasu (taskkill, Ctrl+C), `finally` nie biegnie i kopia profilu z ciasteczkami sesji Netflixa zostaje w `%TEMP%`. Gdy `close()` zwraca `false`, wynik to `error copy-left`, ale nic potem tej kopii nie usuwa, a następny bieg jej nie szuka. Plan 7.5 ma pozycję żywą „Edge i kopia profilu znikają ... po zatrzymaniu przez limit skryptu biegu” jako `not-applicable`, bez ścieżki kodu, która by to robiła.
 reason: kopie zalogowanej sesji gromadzą się na dysku po każdej zabitej albo nieudanej nocy. Naprawa: w `tools/cdp.mjs` (poza zakresem 7.5) sprzątanie starych `ms-service-profile-*` przed otwarciem Edge albo obsługa sygnałów w narzędziu, które woła `close()`; skrypt biegu (7.7) daje sondzie limit czasu większy niż najgorszy czas biegu (ok. 6 min, Design Notes planu 7.5), żeby nie zabijać jej w środku.
 owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-22 (auto), 7.7: limit wywołania sondy w skrypcie biegu to 30 min na każde z trzech narzędzi, czyli więcej niż ok. 6 min biegu przechwycenia, więc skrypt zabija je tylko przy zawieszeniu. Stop przy realnym wejściu człowieka zabija drzewo procesu (`taskkill /T`) i też zostawia kopię profilu. 7.7 nie zmienia `tools/cdp.mjs`; właściciel naprawy to `backlog`.
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Update 7.7 już mówi, że naprawa to `backlog` (7.7 nie zmienia `tools/cdp.mjs`). Właściciel: `backlog` (`tools/cdp.mjs`). Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: backlog (`tools/cdp.mjs`).
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `openServiceProfile` usuwa stare własne kopie `ms-service-profile-*` przed nową kopią i przed startem Edge; nazwa kopii niesie pid właściciela, a kopia z żywym właścicielem albo trzymanym `lockfile` zostaje. Testy `BUG-01` do `BUG-04` w `tools/cdp.test.mjs` (tylko katalogi zastępcze i atrapy; 92 z 92 zielone, przed zmianą nowe testy czerwone). Bieg z prawdziwym Edge i skryptem biegu: `not-applicable` (live checks off).
 
 ### DW-546: retencja liczy też katalogi nieudanych biegów, a błąd usuwania jest cichy
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6225,5 +6229,25 @@ location: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/ar
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
 severity: low
 reason: Od backlog-52 koperta wpisu ma `pid`, a `check-supervise.ps1` i `check-update.ps1` dzielą log po tym polu i znają drogę odmowy. Tekst AD-13 mówi dalej o „Kierunku” i o starej kopercie, a AD-17 o kontrolach, które „jeszcze tego nie znają”. Naprawa: `bmad-agent-architect` (Winston) zapisuje stan zbudowany.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-56-1: sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu
+origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs:310` (`startSession`, kopie `netflix-bar-*`, `netflix-panel-*`), `tools/netflix-dump-screens.mjs:187` (kopie `netflix-dump-*`)
+source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
+severity: medium
+evidence: obie funkcje robią kopię `profiles\netflix` w `%TEMP%` i usuwają ją tylko na końcu biegu (`stopSession` i `finally`). Gdy skrypt biegu albo człowiek zabije proces, kopia z ciasteczkami sesji zostaje, a nic jej potem nie usuwa. Sprzątanie z backlog-56 dotyczy tylko `ms-service-profile-*`. Kopię `osk-overlay-probe-*` po zabiciu usuwa tylko następny bieg sondy OSK (`tools/osk-overlay-probe/run.mjs`, sprzątanie z DW-225), a spike 8.1 jest skończony.
+reason: poza listą plików backlog-56. Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie dla tych prefiksów.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-56-2: `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w dwóch sondach Node
+origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-probe-common.mjs:314`, `tools/netflix-dump-screens.mjs:206`
+source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
+severity: low
+evidence: kopia `{ ...process.env }` zachowuje zapis nazwy, więc `delete env.__COMPAT_LAYER` nie usuwa zmiennej w innej wielkości liter. `envWithoutCompatLayer()` z `tools/cdp.mjs` ją usuwa.
+reason: poza listą plików backlog-56. Windows ustawia nazwę wielkimi literami, więc dziś nie pada. Naprawa: `envWithoutCompatLayer()` w obu miejscach.
 owner: backlog
 status: open

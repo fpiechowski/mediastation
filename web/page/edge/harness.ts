@@ -28,7 +28,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Cdp, selectPageTarget } from '../../../tools/cdp.mjs';
+import { Cdp, envWithoutCompatLayer, selectPageTarget } from '../../../tools/cdp.mjs';
 import type { DispatchKeyParams, HostLiterals } from '../../contracts/host-literals';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
 
@@ -369,9 +369,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const exitState = (): ExitInfo | null => exitInfo;
   let closing: Promise<void> | null = null;
 
-  // A copy without `__COMPAT_LAYER` (see the head of the file). Names of variables have no case in Windows, and the copy keeps the case of each name.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== '__COMPAT_LAYER'));
-  const child = spawn(edgePath, args, { env, stdio: 'ignore', windowsHide: true });
+  // The rule of the environment is the one of the tools (see the head of the file).
+  const child = spawn(edgePath, args, { env: envWithoutCompatLayer(), stdio: 'ignore', windowsHide: true });
   const exited = new Promise<void>((done) => {
     child.once('exit', (code, signal) => {
       exitInfo = { code, signal };
