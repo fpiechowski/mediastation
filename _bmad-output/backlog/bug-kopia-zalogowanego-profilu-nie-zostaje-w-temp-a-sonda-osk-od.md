@@ -12,7 +12,7 @@ severity: P2
 risk: medium
 tracker_id: "MED-169"
 remote: "nimbalyst://MED-169"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez skryptu biegu
