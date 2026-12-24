@@ -6390,7 +6390,7 @@ reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-59-1: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
+### DW-595: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor`, `Select-SinglePageTarget`), `tools/check-browserhost-adopt.ps1` (przypadek 9a, `Set-ForeignPage -Url 'edge://newtab/'`, potem `Start-HoldingInterceptor -Name '9a'`)
 source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`
@@ -6399,7 +6399,7 @@ reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy
 owner: backlog
 status: open
 
-### DW-NEW-backlog-59-2: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
+### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/bug23-monitor.ps1` (`Wait-CdpPage`, ok. :1493)
 source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`

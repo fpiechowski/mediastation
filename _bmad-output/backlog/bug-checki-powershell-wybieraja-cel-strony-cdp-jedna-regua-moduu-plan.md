@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-59-1: Start-FetchInterceptor odrzuca stronę edge://newtab/, a przypadek 9a check-browserhost-adopt.ps1 startuje go na tej stronie.
+      DW-595: Start-FetchInterceptor odrzuca stronę edge://newtab/, a przypadek 9a check-browserhost-adopt.ps1 startuje go na tej stronie.
     evidence: |-
       Start-FetchInterceptor wybiera cel przez Select-SinglePageTarget, która nie liczy adresów edge:// (przypadek select-single-page-target-only-edge-pages). Bieg na żywo: not-applicable (live checks off).
     location: >-
@@ -31,7 +31,7 @@ deferred:
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1119
     severity: low
   - summary: >-
-      DW-NEW-backlog-59-2: tools/bug23-monitor.ps1 bierze pierwszy cel page i może wziąć okno edge://.
+      DW-596: tools/bug23-monitor.ps1 bierze pierwszy cel page i może wziąć okno edge://.
     evidence: |-
       Wait-CdpPage bierze pierwszy cel type równy page z webSocketDebuggerUrl (DW-409). Plik nie jest checkiem, więc reguła own-page-filter go nie czyta.
     location: >-
@@ -125,7 +125,7 @@ Spis miejsc z biegu próbnej reguły AST na Base `406375c689fc5d6dedbfcfbb5420bf
 - [x] `tools/check-browserhost-adopt.ps1` -- `Get-PageTarget`: filtr to `Select-PageTargets -IncludeNewTab`; licznik i `throw` zostają; krótki komentarz podaje powód (nowa karta w kroku 7 i 9a) -- BUG-02
 - [x] `tools/check-shell-long-title.ps1` -- pętla: `$target = Select-CdpPageTarget -Targets (Invoke-RestMethod ...)` w tym samym `try/catch`; komentarz o rozwijaniu listy usuń, bo funkcja modułu ją rozwija -- BUG-02, BUG-03
 - [x] `tools/check-checks-module.ps1` -- dopisz nowe przypadki do opisu w pomocy; uruchom ponownie w obu edycjach -- BUG-04
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-468; dodaj `DW-NEW-backlog-59-1` i `DW-NEW-backlog-59-2` (Design Notes); pierwszy wpis daj też do `deferred` tego planu -- BUG-05
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-468; dodaj `DW-595` i `DW-596` (Design Notes); pierwszy wpis daj też do `deferred` tego planu -- BUG-05
 - [x] ten plan -- w Implementation Notes zapisz spis miejsc po zmianie (wynik reguły: plik, linia, funkcja), czerwony i zielony bieg z poleceniem, kodem wyjścia i commitem -- dowód
 
 **Acceptance Criteria:**
@@ -178,12 +178,12 @@ Dev backlog-59, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Im
   - `[low]` `[reject]` IA: BUG-01 testuje tylko blok `-Condition`, nie całą funkcję — cała funkcja startuje Edge z oknem, a tego build nie robi (live checks off).
   - `[low]` `[reject]` IA: wywołujący, którzy sami liczą strony (`cdp-reset`, `reconnect`), nie są uruchomieni — ich kod się nie zmienił, a lista z funkcji jest przetestowana dla 0, 1 i 2 stron.
   - `[low]` `[reject]` IA: ponawianie testowane tylko w dwóch pętlach — ta sama przyczyna co uwaga BH o BUG-03.
-  - `[low]` `[reject]` IA: BUG-04 jest węższe niż dosłowny tekst (kształty, dwa wyjątki, pliki poza `check-*`) — wyjątki i kształty to decyzje (auto) planu; `bug23-monitor.ps1` ma wpis `DW-NEW-backlog-59-2`.
+  - `[low]` `[reject]` IA: BUG-04 jest węższe niż dosłowny tekst (kształty, dwa wyjątki, pliki poza `check-*`) — wyjątki i kształty to decyzje (auto) planu; `bug23-monitor.ps1` ma wpis `DW-596`.
   - `[false]` `[reject]` IA: reprodukcja na prawdziwym Edge nie biegła — żywe punkty są `not-applicable` z decyzji użytkownika (live checks off).
   - `[low]` `[reject]` IA: trzy selektory powtarzają predykat — ta sama przyczyna co uwaga BH o trzech zapisach.
   - `[false]` `[reject]` IA: `check-shell-long-title` woli teraz `about:blank` — to zamierzone (decyzja 3 planu): stary filtr mógł wziąć okno synchronizacji.
   - `[false]` `[reject]` IA: inne miejsca ignorują każdą stronę `edge://` — to reguła modułu, której wymaga ticket (BUG-02).
-  - `[medium]` `[defer]` IA: przypadek 9a startuje `Start-FetchInterceptor`, który odrzuca `edge://newtab/` — błąd sprzed zmiany; już jest w `deferred` i w `DW-NEW-backlog-59-1`, bez drugiego wpisu.
+  - `[medium]` `[defer]` IA: przypadek 9a startuje `Start-FetchInterceptor`, który odrzuca `edge://newtab/` — błąd sprzed zmiany; już jest w `deferred` i w `DW-595`, bez drugiego wpisu.
   - `[false]` `[reject]` IA: pełna bramka nie biegła — brief: „gate not run: lead queues it”.
   - `[false]` `[reject]` IA: `deferred-work.md` i plan nie były scommitowane — stan w środku biegu; commit jest częścią przeglądu i finalizacji.
 
@@ -216,8 +216,8 @@ Dozwolone: w module funkcje `Select-CdpPageTarget`, `Select-SinglePageTarget`, `
 Brak funkcji, bloku albo pętli w pliku to `CASE FAIL`, a nie pominięcie i nie przerwanie skryptu.
 
 **Nowe wpisy DW** (`owner: backlog`):
-- `DW-NEW-backlog-59-1`, medium: `Start-FetchInterceptor` odrzuca `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go właśnie na tej stronie (`:1477-1481`). Gdy `/json/list` podaje `edge://newtab/` (UM760, 2026-11-11), bieg kończy się w 9a błędem `no single page target`. Dowód z kodu: przypadek `select-single-page-target-only-edge-pages`. Bieg na żywo: `not-applicable` (live checks off).
-- `DW-NEW-backlog-59-2`, low: `tools/bug23-monitor.ps1:1493` bierze pierwszy cel `page` i może wziąć okno `edge://`. Plik nie jest checkiem, więc reguła go nie czyta. (`tools/pause-measure.ps1:471` i `:609` podają szukany adres, więc nie mają tej wady).
+- `DW-595`, medium: `Start-FetchInterceptor` odrzuca `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go właśnie na tej stronie (`:1477-1481`). Gdy `/json/list` podaje `edge://newtab/` (UM760, 2026-11-11), bieg kończy się w 9a błędem `no single page target`. Dowód z kodu: przypadek `select-single-page-target-only-edge-pages`. Bieg na żywo: `not-applicable` (live checks off).
+- `DW-596`, low: `tools/bug23-monitor.ps1:1493` bierze pierwszy cel `page` i może wziąć okno `edge://`. Plik nie jest checkiem, więc reguła go nie czyta. (`tools/pause-measure.ps1:471` i `:609` podają szukany adres, więc nie mają tej wady).
 
 ## Verification
 
@@ -270,11 +270,11 @@ Status: built
 - `tools/check-browserhost-cdp-reset.ps1`, `-reconnect.ps1` -- `Select-PageTargets`.
 - `tools/check-browserhost-adopt.ps1` -- `Select-PageTargets -IncludeNewTab`.
 - `tools/check-shell-long-title.ps1` -- `Select-CdpPageTarget`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-468 zamknięty, `DW-NEW-backlog-59-1` (medium) i `DW-NEW-backlog-59-2` (low).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-468 zamknięty, `DW-595` (medium) i `DW-596` (low).
 
 **Przegląd** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 26 uwag, high 0, medium 1, low 16, false 6, maybe-false 3. Szczegóły i powody w `## Review Triage Log`.
 - Poprawione (2, low): kolejność linii `Update` w DW-468; przypadek `page-target-site-supervise-evaluate-*` odróżnia teraz wybór okna synchronizacji.
-- Odłożone (2): luka przypadku 9a adopcji (medium, błąd sprzed zmiany, `DW-NEW-backlog-59-1`); nieaktualny tekst AD-19 (low, `deferred`).
+- Odłożone (2): luka przypadku 9a adopcji (medium, błąd sprzed zmiany, `DW-595`); nieaktualny tekst AD-19 (low, `deferred`).
 - Odrzucone low (14): kształty filtru, których reguła nie widzi (`.Equals`, `switch`, zmienna; dwie uwagi i jedna z audytu) -- kopie w repo to `-eq`; here-stringi i pliki poza `check-*` -- dziś bez kopii; słaba straż wyjątków (dwie uwagi) -- dwa wyjątki z `Where-Object`; brak portu w komunikacie -- port jest w parametrach checku; niezmienione pętle czekania bez przypadku (dwie uwagi); potrójny zapis predykatu (dwie uwagi) -- plan zabrania zmiany starych funkcji, zgodność ma przypadek; tylko blok warunku `Start-CheckBrowser` -- cała funkcja startuje Edge z oknem; wywołujący, którzy liczą strony -- kod bez zmian.
 - Odrzucone maybe-false (3), gdyby prawda to low: inny adres nowej karty niż `edge://newtab/` (dwie uwagi); czekanie `probe-tiles.ps1` na dowolną stronę.
 - Odrzucone false (6): luźniejsza gotowość `Start-CheckBrowser` (reguła modułu); brak biegu na prawdziwym Edge (live checks off); `long-title` woli `about:blank` (decyzja planu); ignorowanie stron `edge://` (wymóg ticketu); brak pełnej bramki (brief); niescommitowane pliki (stan w środku biegu).
@@ -285,5 +285,5 @@ Status: built
 
 **Ryzyka:**
 - Żaden check nie biegł na żywym Edge 158; dowody to listy CDP z fałszywego serwera i funkcje wzięte z AST.
-- Przypadek 9a `check-browserhost-adopt.ps1` prawdopodobnie nadal pada na żywo (`DW-NEW-backlog-59-1`).
+- Przypadek 9a `check-browserhost-adopt.ps1` prawdopodobnie nadal pada na żywo (`DW-595`).
 - `bmad-build-auto` jest przestarzały; następca to `bmad-agent-dev` (Amelia) w trybie auto.
