@@ -175,6 +175,19 @@ public class WindowOskPortTests
         }
     }
 
+    private sealed class FakeShellSink(List<string> order) : IShellTextSink
+    {
+        public List<(long ShowId, string Text)> Typed { get; } = [];
+
+        public void InsertShellText(long showId, string text)
+        {
+            order.Add($"stype:{showId}");
+            Typed.Add((showId, text));
+        }
+
+        public void EraseShellText(long showId) => order.Add($"serase:{showId}");
+    }
+
     private sealed class Rig
     {
         public Rig(Func<long, long>? windowOwner = null, Func<long, bool>? isForeground = null)
@@ -182,6 +195,7 @@ public class WindowOskPortTests
             Visibility = new FakeVisibility(Order);
             Sink = new FakeSink(Order);
             ForegroundSink = new FakeForegroundSink(Order);
+            ShellSink = new FakeShellSink(Order);
             Port = new WindowOskPort(
                 Surface,
                 Visibility,
@@ -193,7 +207,8 @@ public class WindowOskPortTests
                 Log,
                 new OskHoldSettings(LongPressMs, RepeatIntervalMs, Timer),
                 windowOwner,
-                isForeground);
+                isForeground,
+                shellSink: ShellSink);
         }
 
         public FakeHoldTimer Timer { get; } = new();
@@ -207,6 +222,8 @@ public class WindowOskPortTests
         public FakeSink Sink { get; }
 
         public FakeForegroundSink ForegroundSink { get; }
+
+        public FakeShellSink ShellSink { get; }
 
         public List<IOrchestratorMessage> Posted { get; } = [];
 
@@ -282,6 +299,71 @@ public class WindowOskPortTests
         rig.RunWindowThread();
 
         Assert.Equal([("netflix", "q")], rig.Sink.Typed);
+    }
+
+    // ── A field of the Shell (ticket 1.7) ────────────────────────────────────
+
+    private static ShowOsk ShowField(long showId, int length = 0) => new(100 + showId, OskTarget.Shell(OskTextField.UserName, length), showId);
+
+    [Fact]
+    public void A_field_of_the_shell_draws_the_name_row_and_gets_its_characters_through_the_shell_sink()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowField(4));
+        rig.Port.Deliver(Send(4, Act(ActionKind.Ok)));
+        rig.Port.Deliver(Send(4, Act(ActionKind.Ok)));
+        rig.RunWindowThread();
+
+        Assert.Equal(OskExtraRow.Name, rig.Surface.Views[0].ExtraRow);
+        Assert.True(rig.Surface.Views[0].Caps);
+        Assert.Equal([(4L, "Q"), (4L, "q")], rig.ShellSink.Typed);
+        Assert.Empty(rig.Sink.Typed);
+        Assert.Empty(rig.ForegroundSink.Typed);
+        var shown = Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPanelShown");
+        Assert.Equal(OskTargetKind.Shell, shown.Data!["targetKind"]);
+        Assert.Equal(OskTextField.UserName, shown.Data["textField"]);
+    }
+
+    [Fact]
+    public void Delete_over_a_field_erases_in_the_shell()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowField(4, length: 3));
+        foreach (var kind in new[] { ActionKind.Down, ActionKind.Down, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Ok })
+        {
+            rig.Port.Deliver(Send(4, Act(kind)));
+        }
+
+        rig.RunWindowThread();
+
+        Assert.Contains("serase:4", rig.Order);
+        Assert.DoesNotContain(rig.Order, call => call.StartsWith("delete:", StringComparison.Ordinal) || call.StartsWith("ferase:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FocusOskDone_of_the_current_show_moves_the_focus_to_done()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowField(4));
+        rig.Port.FocusDone(new FocusOskDone(500, 3));
+        rig.RunWindowThread();
+        Assert.Equal("present:q", rig.Surface.Calls[^1]);
+
+        rig.Port.FocusDone(new FocusOskDone(501, 4));
+        rig.RunWindowThread();
+
+        Assert.Equal("present:done", rig.Surface.Calls[^1]);
+    }
+
+    [Fact]
+    public void A_web_target_has_no_name_row()
+    {
+        var rig = new Rig();
+        rig.Port.Show(ShowWeb());
+        rig.RunWindowThread();
+
+        Assert.Equal(OskExtraRow.None, rig.Surface.Views[0].ExtraRow);
+        Assert.False(rig.Surface.Views[0].Caps);
     }
 
     // ── Show and hide go to the WindowManager ────────────────────────────────

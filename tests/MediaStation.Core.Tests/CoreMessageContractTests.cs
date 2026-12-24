@@ -101,10 +101,10 @@ public class CoreMessageContractTests
         var foregroundJson = ContractJson.SerializeEnvelope<Command>(foreground);
 
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":21,"target":{"kind":"web","appId":"netflix","hwnd":null},"showId":3}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":21,"target":{"kind":"web","appId":"netflix","hwnd":null,"field":null,"length":null},"showId":3}}""",
             webJson);
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":22,"target":{"kind":"foreground","appId":null,"hwnd":6699},"showId":4}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":22,"target":{"kind":"foreground","appId":null,"hwnd":6699,"field":null,"length":null},"showId":4}}""",
             foregroundJson);
         Assert.Equal(web, ContractJson.DeserializeEnvelope<Command>(webJson));
         Assert.Equal(foreground, ContractJson.DeserializeEnvelope<Command>(foregroundJson));
@@ -137,10 +137,10 @@ public class CoreMessageContractTests
         var showJson = ContractJson.SerializeEnvelope<Command>(show);
 
         Assert.Equal(
-            """{"v":1,"type":"setOskTarget","payload":{"cmdId":25,"showId":3,"target":{"kind":"web","appId":"netflix","hwnd":null}}}""",
+            """{"v":1,"type":"setOskTarget","payload":{"cmdId":25,"showId":3,"target":{"kind":"web","appId":"netflix","hwnd":null,"field":null,"length":null}}}""",
             setJson);
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":26,"target":{"kind":"none","appId":null,"hwnd":null},"showId":4}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":26,"target":{"kind":"none","appId":null,"hwnd":null,"field":null,"length":null},"showId":4}}""",
             showJson);
         Assert.Equal(set, ContractJson.DeserializeEnvelope<Command>(setJson));
         Assert.Equal(show, ContractJson.DeserializeEnvelope<Command>(showJson));

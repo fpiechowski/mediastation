@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// Ticket 1.7 (AD-27, "Dodatkowy rząd"): the panel over a <c>web</c>, a <c>foreground</c> and a <c>none</c> target is the one of before the ticket. The file
-/// <c>tests/fixtures/osk-panel-before-1.7.json</c> was written by this script from the code of before the change: the keys of both layers, then every view the
+/// <c>tests/fixtures/osk-panel-before-1.7.json</c> was written by this walk on the code of commit <c>fd430c16</c>, before the change: the keys of both layers, then every view the
 /// port drew and everything it typed or asked for over a fixed walk of Actions and clicks.
 /// </summary>
 public class OskPanelBeforeTests
@@ -20,11 +20,6 @@ public class OskPanelBeforeTests
     public void The_panel_over_a_web_a_foreground_and_no_target_is_the_one_from_before_the_ticket()
     {
         var actual = Record();
-
-        if (Environment.GetEnvironmentVariable("MS_WRITE_OSK_FIXTURE") == "1")
-        {
-            File.WriteAllText(FixturePath, actual + "\n");
-        }
 
         Assert.Equal(File.ReadAllText(FixturePath).ReplaceLineEndings("\n"), actual + "\n");
     }
