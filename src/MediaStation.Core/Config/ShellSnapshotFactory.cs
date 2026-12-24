@@ -23,7 +23,8 @@ public static class ShellSnapshotFactory
             apps,
             null,
             false,
-            UpdateSnapshot.None);
+            UpdateSnapshot.None,
+            result.Config?.Preferences.UserName ?? string.Empty);
     }
 
     private static AppSnapshot[] Apps(LoadedConfig? config)

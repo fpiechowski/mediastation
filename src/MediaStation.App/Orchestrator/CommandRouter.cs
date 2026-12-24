@@ -29,6 +29,7 @@ public sealed class CommandRouter
     private readonly IOskPort _osk;
     private readonly IUpdatePort? _update;
     private readonly IUpdaterPort? _updater;
+    private readonly IPreferencesPort? _preferences;
     private readonly ILog _log;
 
     public CommandRouter(
@@ -42,7 +43,8 @@ public sealed class CommandRouter
         IOskPort osk,
         ILog log,
         IUpdatePort? update = null,
-        IUpdaterPort? updater = null)
+        IUpdaterPort? updater = null,
+        IPreferencesPort? preferences = null)
     {
         ArgumentNullException.ThrowIfNull(appTypes);
         ArgumentNullException.ThrowIfNull(hosts);
@@ -64,6 +66,7 @@ public sealed class CommandRouter
         _osk = osk;
         _update = update;
         _updater = updater;
+        _preferences = preferences;
         _log = log;
     }
 
@@ -177,6 +180,9 @@ public sealed class CommandRouter
                     break;
                 case DownloadUpdate download when _updater is not null:
                     _updater.Download(download);
+                    break;
+                case ApplyPreferenceChange preference when _preferences is not null:
+                    _preferences.Apply(preference);
                     break;
                 default:
                     _log.Warn(Src, "commandWithoutPort", new Dictionary<string, object?>

@@ -1,21 +1,25 @@
 using System;
 using System.Collections.Generic;
 using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Cli;
 
-/// <summary>The result of <c>--check-config</c>: the exit code and the lines the mode writes on stdout (one per error, or one confirmation).</summary>
+/// <summary>The result of <c>--check-config</c>: the exit code and the lines the mode writes on stdout (one per error or one confirmation, then one per warning).</summary>
 public sealed record ConfigCheckReport(ExitCode Code, IReadOnlyList<string> Lines);
 
 /// <summary>
 /// The decision of <c>--check-config</c> (backlog-34, rule P7 of the release strategy): a pure function (AD-3, no I/O) from the state of the
 /// config files to a report. It calls <see cref="ConfigValidation.Validate"/> unchanged, so the lines are exactly its errors, in its order
-/// (apps, input, settings), one line per error.
+/// (apps, input, settings), one line per error. <c>preferences.json</c> (AD-24) adds its parse error as one more line, and each ignored value as a <c>warning:</c> line after all other lines.
 /// </summary>
 public static class ConfigCheck
 {
     /// <summary>The name that <see cref="InstallInvalid"/> puts first in its line; it is the file the reason is about.</summary>
     public const string InstallFileName = "install.json";
+
+    /// <summary>The reason of a <c>warning:</c> line of <c>preferences.json</c>.</summary>
+    public const string IgnoredReason = "zła wartość, obowiązuje domyślna";
 
     /// <param name="directory">The folder that was read, as a full path (App resolves it; Core handles no file system paths, AD-3); the confirmation line names it.</param>
     /// <param name="files">The state of each config file by name, as <c>ConfigFileReader.ReadAll</c> returns it.</param>
@@ -25,20 +29,31 @@ public static class ConfigCheck
         ArgumentNullException.ThrowIfNull(files);
 
         var result = ConfigValidation.Validate(files);
-        if (result.Errors.Count == 0)
-        {
-            return new ConfigCheckReport(ExitCode.Ok, [$"config ok: {directory}"]);
-        }
+        var preferences = StartupPreferences.Resolve(
+            files.TryGetValue(Preferences.FileName, out var state) ? state : new ConfigFileState.Missing(),
+            StartupPreferences.HasTechnicalFile(files));
+        IReadOnlyList<ConfigError> errors = preferences.Error is { } parse ? [.. result.Errors, parse] : result.Errors;
 
-        var lines = new List<string>(result.Errors.Count);
-        foreach (var error in result.Errors)
+        var lines = new List<string>(errors.Count + preferences.Ignored.Count);
+        foreach (var error in errors)
         {
             lines.Add(error.Path is null
                 ? $"{error.File}: {error.Reason}"
                 : $"{error.File}: {error.Path}: {error.Reason}");
         }
 
-        return new ConfigCheckReport(ExitCode.ConfigInvalid, lines);
+        if (errors.Count == 0)
+        {
+            lines.Add($"config ok: {directory}");
+        }
+
+        // A bad value of a choice is no error (AD-24): the app starts with the default of the field.
+        foreach (var path in preferences.Ignored)
+        {
+            lines.Add($"warning: {Preferences.FileName}: {path}: {IgnoredReason}");
+        }
+
+        return new ConfigCheckReport(errors.Count == 0 ? ExitCode.Ok : ExitCode.ConfigInvalid, lines);
     }
 
     /// <summary>

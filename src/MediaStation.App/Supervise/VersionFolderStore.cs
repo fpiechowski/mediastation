@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using MediaStation.App.Platform.System;
+using MediaStation.Core.Config;
 using MediaStation.Core.Supervise;
 
 namespace MediaStation.App.Supervise;
@@ -138,10 +139,11 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
 }
 
 /// <summary>
-/// The time of the newest change in the config folder (AD-17, tickets 14.4 and 14.15, DW-376): the latest of the write time of the folder and the write time and creation time of every file directly in the folder (files in subfolders are not looked at).
-/// A file copied from another computer keeps its old write time but gets a new creation time; a file moved in keeps both times but changes the write time of the folder. The write time of the folder counts only when the folder holds a file; it also moves when an entry is added, removed or renamed (a subfolder too), which counts as a change of the config.
-/// Not seen: a file overwritten in place by a file with an older write time (NTFS keeps the creation time and does not touch the folder); DW-399.
-/// <c>null</c> when the folder does not exist or holds no file. A failure to read throws; <see cref="SupervisorRun"/> logs it.
+/// The time of the newest change of a technical config file (AD-17, AD-24, tickets 14.4 and 14.15, DW-376): the latest of the write time and creation time of
+/// <see cref="ConfigPreflight.RequiredFiles"/>. A file copied from another computer keeps its old write time but gets a new creation time. The folder time does not
+/// count: <c>preferences.json</c>, its temporary file, its backup and <c>last-good\</c> change the folder with every setting.
+/// Not seen: a file moved in or overwritten in place that keeps older times (accepted, as DW-399).
+/// <c>null</c> when none of the three files exists. A failure to read a time throws; <see cref="SupervisorRun"/> logs it. A file that <see cref="File.Exists"/> cannot see does not count.
 /// </summary>
 public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
 {
@@ -153,15 +155,10 @@ public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
         }
 
         DateTime? latest = null;
-        foreach (var file in Directory.EnumerateFiles(configDir, "*", SearchOption.TopDirectoryOnly))
+        foreach (var file in ConfigPreflight.RequiredFiles.Select(name => Path.Combine(configDir, name)).Where(File.Exists))
         {
             latest = Latest(latest, File.GetLastWriteTimeUtc(file));
             latest = Latest(latest, File.GetCreationTimeUtc(file));
-        }
-
-        if (latest is not null)
-        {
-            latest = Latest(latest, Directory.GetLastWriteTimeUtc(configDir));
         }
 
         return latest is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;

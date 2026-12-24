@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Contracts;
 
@@ -248,6 +249,12 @@ public sealed record ForegroundChanged(long Hwnd, int Pid) : Event;
 /// <summary>Wykonawca zakończył komendę <see cref="CmdId"/> sukcesem (AD-4).</summary>
 public sealed record CommandCompleted(long CmdId) : Event;
 
+/// <summary>The supervisor got the readiness signal, or there is no supervisor: App may write in <c>config\\</c> now (AD-17, AD-24).</summary>
+public sealed record ReadinessReported : Event;
+
+/// <summary><see cref="ApplyPreferenceChange"/> is on disk; <see cref="Preferences"/> is what the file now says.</summary>
+public sealed record PreferencesChanged(long CmdId, Preferences Preferences) : Event;
+
 /// <summary>Wykonawca nie wykonał komendy <see cref="CmdId"/>; powód w <see cref="ErrorCode"/> (AD-4).</summary>
 public sealed record CommandFailed(long CmdId, ErrorCode ErrorCode) : Event;
 
@@ -288,4 +295,7 @@ public enum ErrorCode
 
     /// <summary>The target of an <see cref="ApplyUpdate"/> was rejected (not an installed version folder, no <c>install.json</c>, not supervised or the request could not be written); the process keeps running (AD-17).</summary>
     UpdateApplyRejected,
+
+    /// <summary><c>config\preferences.json</c> was not written; the file and the state keep the old value (AD-24).</summary>
+    PreferencesWriteFailed,
 }

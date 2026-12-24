@@ -1,0 +1,29 @@
+{
+  "apps": [
+    {
+      "type": "web",
+      "id": "netflix",
+      "category": "video",
+      "title": "Netflix",
+      "icon": "netflix.png",
+      "service": "netflix",
+      "browser": "edge",
+      "cdpPort": 9224
+    },
+    {
+      "type": "moonlight",
+      "id": "moonlight-pc",
+      "category": "game",
+      "title": "PC",
+      "icon": "pc.png"
+    },
+    {
+      "type": "native",
+      "id": "plex",
+      "category": "video",
+      "title": "Plex",
+      "icon": "plex.png",
+      "exe": "C:\\Plex\\Plex.exe"
+    }
+  ]
+}

@@ -38,6 +38,7 @@ const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], 
   focusRequest,
   shellOsk: false,
   update: { available: false, version: null, phase: 'idle' },
+  userName: 'Ola',
 });
 
 const action = (kind: Action['kind'], phase: Action['phase'] = 'press'): Action => ({

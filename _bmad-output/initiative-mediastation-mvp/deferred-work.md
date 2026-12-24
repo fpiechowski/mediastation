@@ -5446,6 +5446,8 @@ status: done 2026-12-24 (backlog-60)
 Update 2026-12-22 (auto), Review 7.3 (independent review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` bramki `-Ref 7.3-review-2` (log `%TEMP%\mediastation-briefs\7.3-review-gate.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.4961743`, `DOTNET passed=6440 failed=1 skipped=0`. Przyczyna: obciążenie ALDER, w tym samym czasie biegły bramki `backlog-39` i `backlog-40`; gałąź 7.3 nie zmienia kodu C# (`git diff --stat afd32233 -- src tests` puste). Bramka biegnie jeszcze raz na tym samym kodzie.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
 Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Asercje `watch.Elapsed < 2 s` są usunięte; `TestWaitTests` liczy sprawdzenia warunku i nie mierzy zegara ściany. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
+Update 2026-12-24 (auto), Dev 1.1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` pierwszego biegu bramki `-Ref 1.1` (log `%TEMP%\mediastation-briefs\1.1-dev-gate-1.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.6823876`, `DOTNET passed=6509 failed=1 skipped=0`. Ticket 1.1 nie zmienia `TestWait*`. Pozostałe kroki bramki były zielone.
+Update 2026-12-24 (auto), Dev 1.1, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w biegu 3 bramki `-Ref 1.1` na kodzie po merge `master` (`59581cac`, log `%TEMP%\mediastation-briefs\1.1-dev-gate-3.log`), `took 00:00:02.1096690`, `DOTNET passed=6518 failed=1`. Ta bramka nie biegła obok innej. Pozostałe kroki były zielone.
 
 ### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6233,6 +6235,31 @@ location: src/MediaStation.App/Supervise/AtomicFile.cs
 severity: medium (unverified)
 reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień ustala wzorzec z `Flush(true)` (AD-24), więc ta sama epika poprawia `AtomicFile`.
 owner: epic-ustawienia-w-aplikacji
+status: done 2026-12-24
+resolution: ticket 1.1: `AtomicFile` zapisuje `.tmp` przez `FileStream` z `Flush(flushToDisk: true)` i dopiero potem go przenosi; test `The_atomic_write_flushes_to_disk_before_the_move`.
+
+### DW-NEW-1.1-1: Po nieudanym zapisie migracji późniejsza zmiana ustawienia gubi imię i język z migracji.
+origin: review ticketu 1.1 (blind-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
+severity: medium (unverified)
+reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się nie uda, zmiana z ticketu 1.5 albo późniejszego tworzy `preferences.json` bez „Eliza” i `pl`, a następny start czyta plik i pomija tabelę startu. Rozstrzygnie to test pierwszej zmiany po nieudanej migracji.
+owner: ticket 1.5
+status: open
+
+### DW-NEW-1.1-2: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+origin: niezależny przegląd ticketu 1.1 (adversarial, edge-case-hunter), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.App/Config/PreferencesStore.cs (`Replace`), src/MediaStation.Core/Config/StartupPreferences.cs (`Resolve`)
+severity: medium (unverified)
+reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany. Wyjątek w procesie obsługuje `Recover`, ale koniec procesu albo zasilania nie. Następny start widzi brak `preferences.json` i po gotowości zapisuje „Eliza”, `pl` i `done`, a wybory zostają tylko w `.bak`. Dziś plik ma tylko wartości migracji, więc strata zaczyna się od pierwszego wyboru użytkownika (ticket 1.5). Naprawa zmienia regułę zapisu albo tabelę startu w AD-24: kopia do `.bak` i potem podmiana jednym przeniesieniem, albo odczyt `.bak`, gdy brakuje pliku.
+owner: ticket 1.5
+status: open
+
+### DW-NEW-1.1-3: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.Core/Supervise/SupervisorRun.cs (`WaitForChildAsync`)
+severity: low
+reason: Wyścig istniał przed ticketem 1.1. Supervisor sprawdza `readiness.IsSet`, a potem zabija dziecko i liczy nieudany start, także gdy gotowość przyszła w tym krótkim oknie. Od ticketu 1.1 dziecko może wtedy zacząć kopię `last-good\` albo zapis `preferences.json`, więc rollback zastaje zmieniony `config\`. Starsza wersja nie czyta tych plików. Naprawa: ponowne sprawdzenie `IsSet` po `Kill()` i test z dzieckiem, które zgłasza gotowość w czasie `Kill()`; to zmienia regułę AD-17.
+owner: backlog
 status: open
 
 ### DW-577: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS

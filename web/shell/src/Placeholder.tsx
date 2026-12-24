@@ -13,6 +13,8 @@ type AppTile = ShellSnapshot['apps'][number];
 const TAB_LABELS: Record<AppTile['category'], string> = { video: 'Video', audio: 'Audio', game: 'Game' };
 
 interface PlaceholderProps {
+  /** The name of the greeting (snapshot `userName`); empty means no name. */
+  userName: string;
   apps: readonly AppTile[];
   focus: FocusState;
   /** Klawiatura ekranowa stoi nad ekranem głównym: Shell nie rysuje żadnego fokusu, ma go tylko klawiatura (jeden fokus). */
@@ -25,7 +27,7 @@ interface PlaceholderProps {
  * Rząd zakładek i kafelki aktywnej zakładki; jeden widoczny fokus (zakładka, kafelek albo przycisk aktualizacji), bez handlerów myszy i klawiatury.
  * Przy `shellOsk` żaden element nie ma fokusu, ale `focus` zostaje, więc rząd stoi, gdzie stał (`--row-offset`).
  */
-export function Placeholder({ apps, focus, shellOsk, update = NO_UPDATE }: PlaceholderProps) {
+export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDATE }: PlaceholderProps) {
   const tiles = tilesOf(apps, focus.activeTab);
   const running = tabsWithBackground(apps);
   // Kafelek w fokusie (także pod otwartym menu) po skali musi mieścić się w title-safe; w strefie zakładek rząd stoi w spoczynku.
@@ -38,7 +40,7 @@ export function Placeholder({ apps, focus, shellOsk, update = NO_UPDATE }: Place
       aria-label="MediaStation"
       style={{ '--row-offset': `${offset}px` } as CSSProperties}
     >
-      <Header update={update} focused={!shellOsk && focus.zone === 'update'} />
+      <Header userName={userName} update={update} focused={!shellOsk && focus.zone === 'update'} />
       <ul className="tabs">
         {CATEGORIES.map((category) => {
           const active = category === focus.activeTab;

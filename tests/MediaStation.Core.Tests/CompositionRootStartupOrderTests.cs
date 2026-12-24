@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -148,7 +148,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences\)\.Dispose\(\);", source);
     }
 
     /// <summary>

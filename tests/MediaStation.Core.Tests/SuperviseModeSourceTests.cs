@@ -59,7 +59,7 @@ public class SuperviseModeSourceTests
 
         Assert.True(bridge >= 0 && end > bridge, "no ShellBridge in the composition root");
         var call = source[bridge..end];
-        Assert.Contains("readiness.Signal, readiness.SignalConfigBlocked", call, StringComparison.Ordinal);
+        Assert.Contains("OnHomeScreen, readiness.SignalConfigBlocked", call, StringComparison.Ordinal);
     }
 
     [Fact]
