@@ -1511,7 +1511,7 @@ flowchart LR
     | `language` | `auto`, `pl` albo `en` | `auto` |
     | `userName` | tekst do 20 znaków; pusty znaczy bez imienia | pusty |
     | `wizard` | `{ state: pending\|done, step: welcome\|1\|2\|3\|4\|end }` | tabela startu niżej |
-    | `tiles` | mapa `appId` → `{ hidden?, title? }` dla każdego kafelka | widoczny, nazwa z rejestru |
+    | `tiles` | mapa `appId` → `{ hidden?, title? }` dla każdego kafelka; od epic-wlasne-kafelki także `elevated?`, czyli fakt z ostatniego uruchomienia programu, a nie wybór (AD-26, „Program administratora”) | widoczny, nazwa z rejestru, bez ostrzeżenia |
     | `ownApps` | lista `{ id, type: website\|native, category, title, icon, url }` albo z `program` zamiast `url` (AD-31) | pusta |
     | `order` | na zakładkę lista `appId` | kolejność z rejestru |
     | `pinnedGames` | lista `{ id, hostId, gameId, title }` (AD-29) | pusta |
@@ -1542,6 +1542,12 @@ flowchart LR
     - `retry`: pliki zostają bez zmian.
 
     To jedyne miejsce, w którym App zmienia nazwę pliku technicznego. Treści nie zmienia nigdy.
+  - **Zdanie przed restartem (UX-20)** [2026-12-24 (auto), Winston]; buduje je epic-pilot-wersja-i-naprawa razem z przyciskami. Do tej pory ekran błędu nie ma ani przycisków, ani zdania.
+    - Po `configRecovery` Orchestrator od razu zleca operację na plikach i wysyła snapshot, w którym ekran błędu ma `restarting: true`. Shell pokazuje wtedy w miejscu przycisków zdanie „Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj.” Tekst w obu językach idzie ze słownika Core (AD-26).
+    - Dziecko kończy się kodem 19 dopiero wtedy, gdy minęły 3 s od tego snapshotu i skończyła się operacja na plikach, udana albo nie. Czas mierzy Orchestrator (AD-14). 3 s to stała w Core, a nie pole w `settings.json`.
+    - Przy `restore` App najpierw kopiuje plik z `last-good\` obok zepsutego, a potem podmienia go przez `File.Replace`, które odkłada zepsuty plik pod nową nazwą. Gdy kopia się nie uda, zepsuty plik zostaje na miejscu, a następny start pokazuje ten sam ekran błędu, a nie wartości wbudowane.
+    - W tym czasie Orchestrator pomija każdą Action, także Home, i każdy następny `configRecovery`. Klik nie ma na czym zadziałać, bo przycisków już nie ma.
+    - Dowód: testy Orchestratora ze sztucznym czasem (koniec po 3 s i po operacji, pominięte Actions) i L3 ekranu błędu ze zdaniem w obu językach.
   - **Jedyny restart:** po `configRecovery` dziecko kończy się nowym kodem `RestartRequested` (19). Supervisor startuje je od razu, bez opóźnienia i bez liczenia nieudanego startu. W okresie próbnym ten kod nie powstaje. Pulpit jest wtedy widoczny ok. 3 s (pomiar startu z logów: ok. 2,7 s). Każda inna zmiana ustawień działa bez restartu (AD-25).
   - **`ClearRejected` (AD-17, DW-376)** bierze odtąd czas zapisu i czas utworzenia tylko trzech plików technicznych, bez czasu folderu (`ConfigFolderStamp`). Powód: `preferences.json` i jego plik tymczasowy zmieniają folder przy każdym ustawieniu, więc odrzucona wersja wracałaby po każdej zmianie. Plik przeniesiony do folderu bez zmiany obu czasów nie jest wtedy zauważony (ryzyko przyjęte, jak DW-399).
   - **`--check-config` i `--smoke`** czytają też `preferences.json`. Plik nie do sparsowania to błąd z kodem 6. Pominięta wartość to tylko linia ostrzeżenia.
@@ -1582,7 +1588,7 @@ flowchart LR
 
 ### AD-26: Ekrany ustawień i kreatora, komunikaty i teksty z jednego źródła [do zbudowania]
 
-- **Binds:** Shell UI, ShellBridge, Core (kontrakty, teksty), OSK, instalator, `BuildWeb`
+- **Binds:** Shell UI, ShellBridge, Core (kontrakty, teksty), OSK, instalator, `BuildWeb`, NativeAppHost i Orchestrator (tylko `elevated`)
 - **Prevents:** osobne ekrany kreatora i ustawień; snapshot, który rośnie z każdą listą; tekst polski w wersji angielskiej; tekst wpisany w kod w dwóch miejscach; Home, które gubi miejsce w ustawieniach; rozmyty ekran na 4K
 - **Rule:**
   - **Granica:** Shell ma nawigację między ekranami, fokus i stronę ustawień. Core ma wartości, wynik zapisu, krok kreatora i stan nauki. Kreator i ustawienia używają tych samych komponentów paneli (INV-2). Różni je tylko lewa kolumna.
@@ -1590,7 +1596,7 @@ flowchart LR
 
     | Kierunek | `type` | Treść | Dostarczanie |
     | --- | --- | --- | --- |
-    | Core → Shell | `settings` | skuteczne ustawienia, kafelki razem z ukrytymi, funkcje pilota, start z Windows, wersja i stan sprawdzenia, krok kreatora | cały stan z własnym `rev`, wygrywa najnowszy |
+    | Core → Shell | `settings` | skuteczne ustawienia, kafelki razem z ukrytymi (od epic-wlasne-kafelki kafelek `native` ma też `elevated: bool`), funkcje pilota, start z Windows, wersja i stan sprawdzenia, krok kreatora | cały stan z własnym `rev`, wygrywa najnowszy |
     | Core → Shell | `moonlight` | komputery, gry, stan (AD-29) | cały stan z własnym `rev` |
     | Core → Shell | `programs` | lista programów (AD-31) | odpowiedź na `requestPrograms` |
     | Core → Shell | `learning` | krok, wynik i czas nauki (AD-28) | cały stan z własnym `rev` |
@@ -1613,6 +1619,12 @@ flowchart LR
     `programKey` to klucz z komunikatu `programs`, więc Shell nigdy nie wysyła ścieżki. `openLink` niesie wartość z zamkniętej listy (`moonlightDownload`), nigdy adres. BrowserHost otwiera go jako wpis `link`: Edge na pełnym ekranie z kursorem, więc Home i Wstecz działają jak na stronie WWW (AD-31).
 
     Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
+  - **Program administratora (UX-22)** [2026-12-24 (auto), Winston]; buduje go epic-wlasne-kafelki, w bilecie kafelka programu. Strona kafelka pokazuje ostrzeżenie, gdy kafelek w `settings` ma `elevated: true`. Dotyczy to każdego kafelka `native`, także z `apps.json`. Zdanie nad listą programów stoi zawsze i nie zależy od tego pola.
+    - **Gdzie powstaje:** w NativeAppHost, po uruchomieniu programu i po adopcji. Host czyta token procesu, do którego należy okno (`TokenElevation`), i podaje wynik jako nowe pole `elevated` w `AppWindowAttached` (AD-15): `true`, `false` albo `null`. Odmowa dostępu do procesu albo tokenu znaczy `true`, bo MediaStation działa na tym samym koncie, ale bez praw administratora. Każdy inny błąd daje `null`, a `null` niczego nie zmienia. Wpis `warn programElevated` z AD-31 powstaje w tym samym miejscu.
+    - **Jedna wartość na uruchomienie:** pierwszy odczyt ją ustala. Następne okno tego samego uruchomienia może ją zmienić tylko z `false` na `true`. Program, który sam podnosi prawa, zostaje więc oznaczony.
+    - **Restart MediaStation:** wartość go przetrwa, także restart Windows. Orchestrator zapisuje ją w `tiles.<appId>.elevated` w `preferences.json` przez `ApplyPreferenceChange` (AD-24), tylko gdy się zmieniła i dopiero po pierwszej gotowości. To zmiana wewnętrzna: nie ma jej w unii `change`, więc Shell nie może jej wysłać. Gdy zapis się nie uda, stara wartość zostaje do następnego uruchomienia programu, bez komunikatu na ekranie.
+    - **Kiedy znika:** po uruchomieniu bez tych praw, po `setProgram` (w tym samym zapisie) i po `removeTile`. Okno starego programu, które działa po `setProgram`, już jej nie ustawia.
+    - **Program, który bez tych praw nie ruszy:** host uruchamia `exe` bez pytania Windows o zgodę, więc taki start kończy się błędem `ERROR_ELEVATION_REQUIRED` i stanem `Failed`, jak dziś. Pole się nie zmienia, bo program nie działał.
   - **Home i powrót do miejsca startu (H-10):** `action` z `kind: home` dostaje pole `fromAppId`: aplikacja, którą Home opuściło, albo `null`. Dla wpisu całej aplikacji Moonlight i dla `link` Shell pamięta, który ekran je uruchomił. Gdy był to ekran ustawień, kreatora albo komputera, Home i koniec tej aplikacji wracają na niego. W każdym innym razie Home pokazuje ekran główny, także z gry uruchomionej na ekranie komputera: fokus stoi wtedy na kafelku tego komputera albo na przypiętej grze. Koniec gry opisuje AD-30. Po awarii strony shella pamięć znika i Home prowadzi na ekran główny, a w kreatorze na bieżący krok z komunikatu `settings`.
   - **Klik jako OK (H-6):** lewy klik na elemencie ekranu MediaStation ustawia na nim fokus i robi to samo, co OK. Dzieje się to w reducerze fokusu Shella, więc Intent jest ten sam co z pilota. Sam ruch wskaźnika dalej nie zmienia fokusu. Kliku w czasie `shellOsk` Shell nie obsługuje poza polem tekstowym.
   - **Teksty (H-12):** jedynym źródłem są `src/MediaStation.Core/Strings/strings.pl.json` i `strings.en.json`: płaska mapa klucz → tekst z nazwanymi parametrami. Z nich build robi moduł TS dla Shella, zasób osadzony dla C# i plik `.isl` dla instalatora. Plików wygenerowanych nie ma w git.
@@ -1623,8 +1635,8 @@ flowchart LR
   - **Język** `auto` bierze język interfejsu Windows: polski daje `pl`, każdy inny `en`. Zegar 12 albo 24 godziny bierze ustawienie Windows, niezależnie od języka.
   - **Obrazki spoza `config\icons\`:** okładki gier i ikony programów leżą w `data\images\`, a Shell czyta je przez trzeci virtual host `images.mediastation.example` z `DenyCors`. CSP dopuszcza go tylko w `img-src`. Nazwę pliku nadaje App (skrót SHA-256 treści albo klucza), nigdy strona ani Moonlight.
   - **Ostrość (H-15):** okładki i ikony mają w źródle co najmniej dwa razy tyle pikseli, co na scenie 1920×1080. Dowód to zrzuty L3 stron shella przy `deviceScaleFactor` 1, 1,5 i 3 oraz obraz panelu OSK z `RenderTargetBitmap` przy tych samych skalach. Prawdziwy telewizor sprawdza użytkownik na UM760.
-  - **Dowód:** testy reducera nawigacji i mostu bez WebView2, testy L3 stron ustawień i kreatora na zapisanych komunikatach w obu językach.
-  - **Odrzucone:** jeden Intent na każde ustawienie (kilkanaście typów o tym samym przebiegu); listy w snapshocie (każda zmiana fokusu gry wysyłałaby wszystko); biblioteka i18n (dwa języki i jeden słownik jej nie wymagają); `.resx` jako źródło (TS i Inno i tak potrzebują konwersji).
+  - **Dowód:** testy reducera nawigacji i mostu bez WebView2, testy L3 stron ustawień i kreatora na zapisanych komunikatach w obu językach. Dla `elevated`: testy hosta ze szwem na odczyt tokenu i testy Orchestratora (zapis, `setProgram`, start z zapisaną wartością).
+  - **Odrzucone:** jeden Intent na każde ustawienie (kilkanaście typów o tym samym przebiegu); listy w snapshocie (każda zmiana fokusu gry wysyłałaby wszystko); biblioteka i18n (dwa języki i jeden słownik jej nie wymagają); `.resx` jako źródło (TS i Inno i tak potrzebują konwersji); `elevated` tylko w pamięci (ostrzeżenie znika przy każdym restarcie, a UX mówi o ostatnim uruchomieniu); `elevated` w osobnym pliku w `data\` (drugi zapis dla jednej wartości); odczyt manifestu `exe` przed dodaniem kafelka (nie widzi programu, który sam podnosi prawa).
 
 ### AD-27: Pole tekstowe MediaStation z klawiaturą ekranową [do zbudowania]
 
@@ -1814,6 +1826,7 @@ flowchart LR
 
     Nowe kody wyjścia: `NewerInstalled` (20), `ShutdownFailed` (21), `RegisterFailed` (22), `UnregisterIncomplete` (23).
   - **Kolejność instalacji:**
+    0. tylko gdy nie ma WebView2 Runtime: bootstrapper Microsoft i czekanie na jego koniec (punkt „Brak WebView2 Runtime”). Do końca tego kroku instalator nie zmienia żadnego pliku MediaStation;
     1. rozpakowanie do `.<wersja>.partial-<guid>` w katalogu instalacji, jak dziś robi `install.ps1`;
     2. `--register --check` z rozpakowanego exe. Kod 20 (nowsza wersja na dysku) kończy instalację bez zmian i bez zamykania działającej MediaStation;
     3. `--shutdown`;
@@ -1825,7 +1838,11 @@ flowchart LR
   - **Zamykanie:** supervisor i dziecko czekają na named event `Local\MediaStation.Shutdown`. Po nim dziecko kończy się jak przy zwykłym zamknięciu, a supervisor go nie wznawia. Po 15 s `--shutdown` zabija procesy `MediaStation.exe` z katalogu instalacji: najpierw wszystkie supervisory, potem dziecko. Wersje sprzed tej zmiany nie znają eventu i idą od razu drogą zabicia. Edge i Moonlight zamyka tylko `--unregister`: prośbą o zamknięcie okna, a po 10 s końcem procesu. Programów Windows nie zamyka.
   - **Nowsza wersja na dysku:** `--check` porównuje wersję z zadania z własną według `VersionOrder`. Instalator robi wcześniej wstępne porównanie z wpisem „Aplikacje”, żeby powiedzieć to na pierwszej stronie.
   - **Sprawdzenia** robi skrypt Inno, bo aplikacji jeszcze nie ma: Windows 11 x64 (blokuje), Edge i Moonlight z wersją (informacja), WebView2 Runtime (wartość `pv`). Klucze rejestru i minimalna wersja Moonlight są stałymi w Core, a build robi z nich plik dla Inno. Test pilnuje, że aplikacja i instalator mają te same stałe.
-  - **Brak WebView2 Runtime:** Windows 11 zwykle go ma. Gdy go nie ma, MediaStation nie pokaże żadnego ekranu, więc instalator uruchamia dołączony bootstrapper Microsoft (instaluje się bez praw administratora). Gdy to się nie uda, instalacja kończy się komunikatem. UX nie ma tego wiersza (Open).
+  - **Brak WebView2 Runtime (UX-21)** [2026-12-24 (auto), Winston]: Windows 11 zwykle go ma. Gdy go nie ma, MediaStation nie pokaże żadnego ekranu, więc instalator uruchamia dołączony bootstrapper Microsoft. Bootstrapper pobiera Runtime z internetu i instaluje go bez praw administratora. Wiersz sprawdzenia, stany i teksty ma EXPERIENCE („Instalator”), a teksty idą ze słownika Core (AD-26).
+    - **Kiedy:** po „Zainstaluj”, jako krok 0, przed rozpakowaniem i przed `--shutdown`. To pierwszy krok strony „Postęp”.
+    - **Wynik:** po końcu bootstrappera instalator czyta `pv` jeszcze raz. Liczy się ta wartość, a nie kod wyjścia.
+    - **Porażka:** instalacja się zatrzymuje i kroki 1–6 nie ruszają. Nie ma czego cofać: nowa wersja nie powstała, a wcześniejszej nikt nie zamknął. Zamiast strony „Koniec” stoi strona zatrzymanej instalacji.
+    - **Runtime zostaje** po błędzie w późniejszym kroku i po odinstalowaniu, bo używają go inne programy. Zostaje też wtedy, gdy nowszą wersję MediaStation wykryje dopiero krok 2.
   - **Start z Windows (H-19):** jedyną wartością jest `Enabled` wyzwalacza „at logon” zadania `MediaStation`. Instalator, kreator i ustawienia czytają i zmieniają tylko ją. Wyłączony wyzwalacz nie przeszkadza skrótowi, bo `--launch` uruchamia zadanie na żądanie. Handoff przepina akcję zadania i nie rusza wyzwalacza.
   - **Wpis „Aplikacje”** jest w `HKCU`. Po każdej pierwszej gotowości nowej wersji App poprawia w nim `DisplayVersion` i ścieżkę bieżącego exe oraz cel skrótu. Błąd to `warn arpUpdateFailed` i nie zatrzymuje startu. Instalacja z `install.ps1` sprzed tej zmiany nie ma wpisu, dopóki użytkownik nie uruchomi instalatora. Wpis i skrót są jedne na konto, więc App i `--register` piszą je tylko dla domyślnego katalogu instalacji i zadania `MediaStation`. Instalacja kontroli z innym katalogiem albo zadaniem ich nie rusza, a testy mają szew na rejestr i skrót.
   - **Odinstalowanie:** okno Inno pokazuje jedno pytanie z jednym pustym polem i uruchamia `--unregister` bieżącej wersji.
@@ -1836,7 +1853,7 @@ flowchart LR
     - Danych Moonlight i Edge spoza `profiles\` nic nie dotyka.
   - **[ZAŁOŻENIA Inno:** `Exec` oddaje kod wyjścia trybów; okno odinstalowania przyjmie własne pole wyboru. Spike w pierwszym bilecie epiki instalatora. Gdy pole się nie uda, okno z pytaniem pokazuje `MediaStation.exe --unregister --ask`.**]**
   - **Bez podpisu kodu (D4):** SmartScreen ostrzeże, a Smart App Control może zablokować plik. Opisuje to dokumentacja. Kod produktu tego nie omija.
-  - **Dowód:** testy L1 trybów na folderze tymczasowym i zaślepce zadania, jak `InstallScriptTests` (AD-18). Pełną próbę (instalacja, naprawa, błąd w środku, odinstalowanie z danymi i bez) robi skrypt tylko na runnerze GitHub, w `release.yml` przed publikacją. Skrypt odmawia poza `GITHUB_ACTIONS`, więc nie ruszy instalacji użytkownika. Czysty Windows 11 i trzy osoby to odbiór użytkownika.
+  - **Dowód:** testy L1 trybów na folderze tymczasowym i zaślepce zadania, jak `InstallScriptTests` (AD-18). Pełną próbę (instalacja, naprawa, błąd w środku, odinstalowanie z danymi i bez) robi skrypt tylko na runnerze GitHub, w `release.yml` przed publikacją. Próba ma też przypadek bez WebView2 Runtime z zaślepką bootstrappera, która zawodzi: katalog instalacji, zadanie i działająca MediaStation zostają bez zmian. Sposób podstawienia wybiera bilet. Skrypt odmawia poza `GITHUB_ACTIONS`, więc nie ruszy instalacji użytkownika. Czysty Windows 11 i trzy osoby to odbiór użytkownika.
   - **Odrzucone:** WiX i MSI (instalacja per użytkownik i jedno okno wymagają więcej pracy); MSIX (wymaga podpisu, a Task Scheduler, hook i profile działają inaczej); Velopack (własny updater zamiast AD-17); NSIS (brak przewagi, nie ma go na runnerze); instalator we własnym WPF (drugie UI do utrzymania); usunięcie całego data root jednym poleceniem (data root może wskazać `install.json`).
 
 ### AD-33: Prywatne repo z kodem, publiczne repo z wydaniami [do zbudowania]
