@@ -3,7 +3,7 @@ title: 'Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i 
 type: bugfix
 ticket: '50'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'f7f8b8376adb06f5d0b5af6f75c42458894ba89e'
 route: 'full'
 route_source: 'pinned'
@@ -131,19 +131,19 @@ Ramy w checkach z DW-564 (AST, bez handlera, chyba że podano):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `%TEMP%\mediastation-briefs\backlog-50-base\` -- przed pierwszą zmianą kodu uruchom raz `run-all-check-selftests.ps1 -OutputDir` i `check-checks-module.ps1 -NoDesktop` w obu edycjach; zachowaj wyjścia -- to baza porównania BUG-05.
-- [ ] `tools/check-checks-module.ps1` -- zmień osiem przypadków z Code Map: przy `NOT-APPLICABLE` i `COULD-NOT-RUN` ze złym powodem oczekuj dokładnie jednej linii `STEP 1 FAIL`, jednej linii `PROBLEM:` z id i przyczyną i braku wyjątku; pozostałe odmowy sprawdzaj jak dziś; nazwy przypadków zostają -- BUG-01, BUG-05.
-- [ ] `tools/check-checks-module.ps1` -- dodaj nowe przypadki z Design Notes i opisz je w nagłówku; popraw opis w linii 79 i komentarze, które mówią o rzucie (2861, 2890-2892, 4753) -- wiersze matrycy BUG-01 do BUG-04. Najpierw przypadki, potem moduł.
-- [ ] `tools/MediaStation.Checks.psm1` -- dodaj dwie funkcje wewnętrzne: jedna dopisuje problem do listy zapisu w kształcie listy (tekst albo rekord), druga pisze jedną linię `PROBLEM:` i nie rzuca -- wspólne dla `Write-StepResult` i ramy.
-- [ ] `tools/MediaStation.Checks.psm1` -- `Write-StepResult`: zły powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` daje `FAIL` w kolejności z Design Notes -- BUG-01.
-- [ ] `tools/MediaStation.Checks.psm1` -- `Invoke-RunCleanup`: linia `PROBLEM:` na ścieżce bez handlera i w zapasie; brak drugiego wpisu, gdy handler zdążył dopisać -- BUG-02, BUG-03.
-- [ ] `tools/MediaStation.Checks.psm1` -- `Save-StepResult`: usuń `Reasons[Id]` na początku każdego zapisu -- BUG-04. Popraw komentarze trzech funkcji i sekcji 2007-2016 oraz 2181-2187.
-- [ ] `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1` -- w akcjach ram zamień `$problems.Add(...)` na `Problem ...` z tym samym tekstem (linie z Code Map) -- BUG-02.
-- [ ] `tools/check-netflix-dpad.ps1` -- w ramie 480-508 zamień `Add-ProblemRecord -Message` na `Problem` (akcje i handler) -- BUG-02.
-- [ ] `tools/coverage-map.schema.md` -- linia 120: `Get-StepLineProblems` odrzuca złą parę, a `Write-StepResult` drukuje wtedy `FAIL` i komunikat -- opis zgodny z kodem.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-497, DW-564 i DW-565: `status: done <data>` i linia `Update <data> (auto), Dev backlog-50, ran on <maszyna>: ...` z commitem, nazwami przypadków i odnośnikiem do backlog-50. W DW-564 zapisz, że `check-browserhost-cdp-reset` nie ma ramy -- BUG-06.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-NEW-backlog-50-1: <tytuł>`, `severity: low`, `owner: backlog`: ramy w `check-browserhost-action`, `-adopt`, `-errors`, `-reload`, `-restart`, `check-foreground-report` i `check-native-tracer` dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:` -- te checki są poza listą ticketu. Sprawdź listę regułą AST z Design Notes.
-- [ ] `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md` -- zapisz każdą komendę z `## Verification` z kodem wyjścia i commitem oraz wynik porównania BUG-05.
+- [x] `%TEMP%\mediastation-briefs\backlog-50-base\` -- przed pierwszą zmianą kodu uruchom raz `run-all-check-selftests.ps1 -OutputDir` i `check-checks-module.ps1 -NoDesktop` w obu edycjach; zachowaj wyjścia -- to baza porównania BUG-05.
+- [x] `tools/check-checks-module.ps1` -- zmień osiem przypadków z Code Map: przy `NOT-APPLICABLE` i `COULD-NOT-RUN` ze złym powodem oczekuj dokładnie jednej linii `STEP 1 FAIL`, jednej linii `PROBLEM:` z id i przyczyną i braku wyjątku; pozostałe odmowy sprawdzaj jak dziś; nazwy przypadków zostają -- BUG-01, BUG-05.
+- [x] `tools/check-checks-module.ps1` -- dodaj nowe przypadki z Design Notes i opisz je w nagłówku; popraw opis w linii 79 i komentarze, które mówią o rzucie (2861, 2890-2892, 4753) -- wiersze matrycy BUG-01 do BUG-04. Najpierw przypadki, potem moduł.
+- [x] `tools/MediaStation.Checks.psm1` -- dodaj dwie funkcje wewnętrzne: jedna dopisuje problem do listy zapisu w kształcie listy (tekst albo rekord), druga pisze jedną linię `PROBLEM:` i nie rzuca -- wspólne dla `Write-StepResult` i ramy.
+- [x] `tools/MediaStation.Checks.psm1` -- `Write-StepResult`: zły powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` daje `FAIL` w kolejności z Design Notes -- BUG-01.
+- [x] `tools/MediaStation.Checks.psm1` -- `Invoke-RunCleanup`: linia `PROBLEM:` na ścieżce bez handlera i w zapasie; brak drugiego wpisu, gdy handler zdążył dopisać -- BUG-02, BUG-03.
+- [x] `tools/MediaStation.Checks.psm1` -- `Save-StepResult`: usuń `Reasons[Id]` na początku każdego zapisu -- BUG-04. Popraw komentarze trzech funkcji i sekcji 2007-2016 oraz 2181-2187.
+- [x] `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1` -- w akcjach ram zamień `$problems.Add(...)` na `Problem ...` z tym samym tekstem (linie z Code Map) -- BUG-02.
+- [x] `tools/check-netflix-dpad.ps1` -- w ramie 480-508 zamień `Add-ProblemRecord -Message` na `Problem` (akcje i handler) -- BUG-02.
+- [x] `tools/coverage-map.schema.md` -- linia 120: `Get-StepLineProblems` odrzuca złą parę, a `Write-StepResult` drukuje wtedy `FAIL` i komunikat -- opis zgodny z kodem.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-497, DW-564 i DW-565: `status: done <data>` i linia `Update <data> (auto), Dev backlog-50, ran on <maszyna>: ...` z commitem, nazwami przypadków i odnośnikiem do backlog-50. W DW-564 zapisz, że `check-browserhost-cdp-reset` nie ma ramy -- BUG-06.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-NEW-backlog-50-1: <tytuł>`, `severity: low`, `owner: backlog`: ramy w `check-browserhost-action`, `-adopt`, `-errors`, `-reload`, `-restart`, `check-foreground-report` i `check-native-tracer` dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:` -- te checki są poza listą ticketu. Sprawdź listę regułą AST z Design Notes.
+- [x] `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md` -- zapisz każdą komendę z `## Verification` z kodem wyjścia i commitem oraz wynik porównania BUG-05.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN funkcja `Write-RunSteps` albo jej odpowiednik podaje krokowi `NOT-APPLICABLE` albo `COULD-NOT-RUN` bez powodu lub ze złym powodem, the check shall wydrukować dokładnie jedną linię `STEP` dla każdego kroku z `$Steps`, a dla tego kroku `STEP <id> FAIL`.
@@ -155,6 +155,11 @@ Ramy w checkach z DW-564 (AST, bez handlera, chyba że podano):
 - BUG-06: WHEN ticket się kończy, the wpisy DW-497, DW-564 i DW-565 shall mieć `status: done` z datą i linię `Update` z dowodem i odnośnikiem do backlog-50.
 
 ## Implementation Notes
+
+- Commity: `e93c22fbc1b568f0881309f0c0250b478ec95d36` (zmiana) i `8d7096287665db01e4c2f2ed61471fc9a2659ff3` (poprawki po przeglądzie).
+- W module są dwie nowe funkcje wewnętrzne, `Add-RecordProblem` i `Write-ProblemLine`; nie są eksportowane. `New-StepRecord` i pola rekordu bez zmian.
+- Lista w DW-NEW-backlog-50-1 jest dłuższa niż w zadaniu planu: przejście AST po `tools/` pokazało też e2e, home-s10, `check-osk-netflix` i jego dwa pliki.
+- Po przeglądzie `Problem` w pause, playback, screens i dpad nie rzuca, gdy logu nie można zapisać. Sprawdzone osobnym skryptem w obu edycjach (funkcja wyjęta z każdego checku przez AST, `Note` rzuca): bez wyjątku, jeden wpis na liście, kod 0.
 
 ## Plan Change Log
 
@@ -245,8 +250,51 @@ Zapisz wynik komendy identyfikacji maszyny z `AGENTS.md`. Przed każdym przebieg
 - `tools/check-netflix-playback.ps1 -Manual`; w czasie biegu drugi proces otwiera plik `apps.json.restore-bak` z `FileShare.None` i trzyma go do końca, więc rama nie może go przenieść: log ma jedną linię `PROBLEM: cleanup: ...`, lista przy `VERDICT FAIL` ma ten problem raz, `STEP cleanup FAIL`, inne kroki bez zmian, kod 1. Po biegu osoba przywraca `apps.json` z tej kopii (BUG-02).
 - Pełny bieg siedmiu checków z ramą pod `tools/live-run.ps1`: linie `STEP` jak przed zmianą, gdy nie ma problemu sprzątania (BUG-05).
 
+### Wyniki (Dev, 2026-12-24), ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home)
+
+Wyjścia są w `%TEMP%\mediastation-briefs\`. „Przed” to `f7f8b837`, „po” to `8d709628`.
+
+| Komenda | Commit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor ab4e4166 HEAD` | `f7f8b837` | kod 0 |
+| `npm run contracts` w `web/` | `f7f8b837` | kod 0 |
+| `dotnet build MediaStation.slnx` | `f7f8b837` | kod 0 |
+| `run-all-check-selftests.ps1 -OutputDir backlog-50-base` | `f7f8b837` | kod 0, `SELFTESTS PASS`, 2356.5 s |
+| `check-checks-module.ps1 -NoDesktop`, `pwsh` i `powershell` | `f7f8b837` | kod 0; 414 `CASE PASS`, 0 `FAIL`, 10 `SKIP` w każdej edycji |
+| nowe i zmienione przypadki na starym module i starych checkach Netflix (kopia `tools/` bez `src/`, `backlog-50-red\`) | kopia | kod 1 w obu edycjach; 405 `PASS`, 16 `FAIL`: 8 zmienionych, 7 nowych i `check-browser-arguments-match-source` (brak `src/` w kopii) |
+| `check-checks-module.ps1 -NoDesktop`, `pwsh` i `powershell` | `8d709628` | kod 0, `All module cases passed.`; 421 `PASS`, 0 `FAIL`, 10 `SKIP` w każdej edycji |
+| `check-dpad-verdict.ps1`, `check-dpad-login-step.ps1`, obie edycje | `8d709628` | kod 0 (cztery biegi) |
+| `run-all-check-selftests.ps1 -OutputDir backlog-50-after` | `8d709628` | kod 0, `SELFTESTS PASS: 28 checks x 2 editions + node --test (9 files), 1159.8 s (0 failed runs)` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`backlog-50-dev-test-1.log`) | `8d709628` | kod 0; 6450 testów, 0 nieudanych, 0 pominiętych; brak czerwonych testów |
+| `git diff --stat ab4e416680da83eb3d2c84601c20e87a5d68b837` | `8d709628` | tylko pliki z zadań i plan |
+| `tools/run-gates.ps1 -Ref <ref>` | — | gate not run: lead queues it |
+| punkty żywe | — | not-applicable: live checks off |
+
+Porównanie BUG-05 (`backlog-50-compare.py`, 59 plików): przed 7364 linie `CASE`, po 7378 (7 nowych przypadków w 2 edycjach). Żadna nazwa nie zniknęła. W `_module-7.log` sześć linii zmieniło tylko kolejność (kolejność kluczy tablicy w PowerShell 7). Wyjścia self-testów nie mają linii zaczynających się od `STEP ` (0 przed i 0 po): linie `STEP` sprawdzają przypadki `CASE`, i wszystkie przechodzą.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu backlog-50, maszyna ALDER (`B760 Pro RS/D4`), baza `ab4e416680da83eb3d2c84601c20e87a5d68b837`. Etap planu nie zmienił kodu i nie uruchomił testów. Komendy z `## Verification` uruchamia etap dev.
+**Co się zmieniło.** `Write-StepResult` przy złym albo pustym powodzie `NOT-APPLICABLE` i `COULD-NOT-RUN` pisze `STEP <id> FAIL`, dopisuje problem do listy zapisu i pisze linię `PROBLEM:`. Rama `Invoke-RunCleanup` pisze linię `PROBLEM:` o problemie, który sama dopisuje, a do `List[object]` dopisuje rekord. `Save-StepResult` usuwa stary powód przy każdym zapisie. Akcje sprzątania w czterech checkach Netflix wołają `Problem`, które nie rzuca. Zamknięte DW-497, DW-564, DW-565. Maszyna: ALDER.
+
+**Pliki:**
+- `tools/MediaStation.Checks.psm1` -- trzy naprawy i dwie funkcje wewnętrzne.
+- `tools/check-checks-module.ps1` -- 8 zmienionych i 7 nowych przypadków, w tym reguła AST ram.
+- `tools/check-netflix-pause.ps1`, `-playback.ps1`, `-screens.ps1`, `-dpad.ps1` -- `Problem` w sprzątaniu i `Problem`, które nie rzuca.
+- `tools/coverage-map.schema.md` -- jedno zdanie o nowym zachowaniu.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-497, DW-564, DW-565 zamknięte; nowe DW-NEW-backlog-50-1 (low) i DW-NEW-backlog-50-2 (medium).
+
+**Przegląd** (25 uwag, 4 soczewki; wiersz o każdej jest w `## Review Triage Log`):
+- Poprawki: medium 1 (BH4 i E3: `Problem` nie rzuca), low 4 (BH6 komentarze, BH7 lista DW, V2 i V3 testy).
+- Odłożone (`deferred`): DW-NEW-backlog-50-2 (medium: BH1, BH2, BH5, E1, E2, V1, V-other, IA-a); zdanie w AD-22 (low: BH10); handlery zrzutów ekranu bez linii (low: IA-f).
+- Odrzucone: BH3 (`excluded`; ścieżka nieosiągalna, naprawa w `plan.ps1`); BH8 (wąska reguła AST; wzorców, które omija, nie ma w tych ramach); BH9 i IA-e (dotyczą tylko planu, uzupełnione teraz); E4 i IA-b (`Write-UnfinishedSteps` dostaje powody tylko ze stałych i tabel); IA-c (bieg ramy to żywy check); IA-d (`Write-RunSteps` woła tę samą funkcję modułu); IA-g (zdanie w schemacie jest zgodne z planem i briefem).
+
+**Follow-up review:** `false` (jeden wpis medium i żadnego high).
+
+**Weryfikacja:** tabela w `## Verification`, „Wyniki”. Wszystko zielone na `8d709628`. Bramka nie biegła (lead ją kolejkuje). Punkty żywe: not-applicable, live checks off.
+
+**Ryzyka, które zostają:**
+- Żaden check nie biegł żywo, więc bloki sprzątania Netflix sprawdza tylko reguła AST i próba funkcji `Problem`.
+- DW-NEW-backlog-50-2: dziś ścieżka nieosiągalna; nowy słownik powodów w dpad, e2e, preflight albo home-s10 mógłby ją otworzyć.
+- AD-22 nadal mówi, że `Write-StepResult` rzuca przy pustym powodzie; zdanie poprawia `bmad-agent-architect`.
