@@ -6,6 +6,8 @@ export const PANE_HEIGHT = 1080 - 172 - 54;
 export const ROW_HEIGHT = 96;
 export const ROW_GAP = 12;
 export const GROUP_LABEL_HEIGHT = 44;
+/** The hint above the list in the move mode (`.pane-note`); it does not scroll. */
+export const NOTE_HEIGHT = 44;
 /** title-safe-x: 5% szerokości. */
 export const TITLE_SAFE_X = 96;
 export const GUTTER = 112;
@@ -37,16 +39,16 @@ export function rowOffset(index: number, count: number): number {
 
 /**
  * The vertical shift (px, zero or negative) of the tile list that keeps the focused row in the pane. `groups` is the number of rows of each
- * group with its label; `index` counts the rows through all groups.
+ * group with its label; `index` counts the rows through all groups. `height` is the height that the list has in the pane.
  */
-export function listOffset(groups: readonly number[], index: number): number {
+export function listOffset(groups: readonly number[], index: number, height: number = PANE_HEIGHT): number {
   let top = 0;
   let row = 0;
   for (const count of groups) {
     top += GROUP_LABEL_HEIGHT + ROW_GAP;
     if (index < row + count) {
       const bottom = top + (index - row) * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT;
-      return Math.min(0, PANE_HEIGHT - bottom);
+      return Math.min(0, height - bottom);
     }
     top += count * (ROW_HEIGHT + ROW_GAP);
     row += count;

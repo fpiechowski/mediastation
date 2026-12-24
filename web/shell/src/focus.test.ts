@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { ShellSettings } from '../../contracts/generated/shell-settings';
+import { initialSettingsNav, openSettings, type SettingsNav } from './settingsNav';
 import type { UpdateSnapshot } from './updateButton';
 import {
   CATEGORIES,
@@ -570,6 +572,14 @@ describe('a left click (E01-REQ-14)', () => {
     for (const target of [{ kind: 'tile', appId: 'plex' }, { kind: 'settingsButton' }, { kind: 'tab', category: 'game' }] as const) {
       expect(click(menu, target, false, failed)).toEqual({ state: menu });
     }
+  });
+
+  it('on the row "Change the order" of the tile page lifts the tile (ticket 1.6)', () => {
+    const values: ShellSettings = { rev: 1, language: 'pl', tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }] };
+    const settings: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: 'netflix' };
+    const result = applyClick({ ...start(), zone: 'settings', settings }, mixed, { kind: 'order' }, offer, values);
+    expect(result.state.settings).toMatchObject({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix'] } });
+    expect(result.intent).toBeUndefined();
   });
 
   it('does nothing with the on-screen keyboard, or on the home screen while the settings are open', () => {

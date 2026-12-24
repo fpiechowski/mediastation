@@ -1,5 +1,5 @@
-// The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the changes that wait for
-// their `settingResult` and the line "saved". The values themselves come only from the `settings` message.
+// The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the
+// changes that wait for their `settingResult` and the line "saved". The values themselves come only from the `settings` message.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { SettingResult } from '../../contracts/generated/setting-result';
@@ -20,10 +20,19 @@ export type Notice =
   | { changeId: string; kind: 'closeFailed'; name: string };
 
 export interface PendingChange {
-  changeId: string;
-  hidden: boolean;
+  change: SettingChange;
   /** The settings were closed after the change: its result gives no line. */
   quiet: boolean;
+}
+
+/** The rows of the tile page, in order. */
+export type PageRow = 'switch' | 'order';
+
+export interface TileMove {
+  /** The tab of the moved tile. */
+  category: SettingsTile['category'];
+  /** The order of the whole tab that the user builds. The moved tile is `row`. */
+  appIds: readonly string[];
 }
 
 export interface SettingsNav {
@@ -34,7 +43,11 @@ export interface SettingsNav {
   /** `appId` of the focused (and remembered) row of the tile list; the tile page shows this tile. */
   row: string | null;
   dialog: { appId: string; button: DialogButton } | null;
-  /** By `appId`. */
+  /** The focused row of the tile page. The page always opens on the switch. */
+  pageRow: PageRow;
+  /** The move mode of the pane: the list shows only the tab of the moved tile. */
+  move: TileMove | null;
+  /** By `changeId`. */
   pending: Readonly<Record<string, PendingChange>>;
   notice: Notice | null;
   /** The number of the last `changeId`. */
@@ -47,6 +60,8 @@ export const initialSettingsNav: SettingsNav = {
   section: 'tiles',
   row: null,
   dialog: null,
+  pageRow: 'switch',
+  move: null,
   pending: {},
   notice: null,
   lastChange: 0,
@@ -64,16 +79,55 @@ export type SettingsTarget =
   | { kind: 'section'; section: Section }
   | { kind: 'row'; appId: string }
   | { kind: 'switch' }
+  | { kind: 'order' }
   | { kind: 'dialogButton'; button: DialogButton };
 
-/** The rows of the tile list: by tab, then in the order of the message. */
-export function tileRows(values: ShellSettings | null): SettingsTile[] {
-  return GROUPS.flatMap((category) => values?.tiles.filter((tile) => tile.category === category) ?? []);
+/** The hidden value of the tile that waits for its result, or `undefined`. */
+function waitingHidden(nav: Pick<SettingsNav, 'pending'>, appId: string): boolean | undefined {
+  let hidden: boolean | undefined;
+  for (const { change } of Object.values(nav.pending)) {
+    if (change.kind === 'setTileHidden' && change.appId === appId) hidden = change.hidden;
+  }
+  return hidden;
+}
+
+/** The order of the tab that waits for its result, or `undefined`. */
+function waitingOrder(nav: Pick<SettingsNav, 'pending'>, category: SettingsTile['category']): readonly string[] | undefined {
+  let appIds: readonly string[] | undefined;
+  for (const { change } of Object.values(nav.pending)) {
+    if (change.kind === 'setTileOrder' && change.category === category) appIds = change.appIds;
+  }
+  return appIds;
+}
+
+/** A stable sort as in Core: a tile that the list does not have goes to the end. */
+function inOrder(tiles: readonly SettingsTile[], appIds: readonly string[]): SettingsTile[] {
+  const place = (tile: SettingsTile) => (appIds.includes(tile.appId) ? appIds.indexOf(tile.appId) : appIds.length);
+  return [...tiles].sort((a, b) => place(a) - place(b));
+}
+
+/**
+ * The rows of the tile list: by tab, then in the order of the message. The order that the user builds in the move mode, or else the one that
+ * waits for its result, covers the order of the message.
+ */
+export function tileRows(values: ShellSettings | null, nav: Pick<SettingsNav, 'move' | 'pending'> = initialSettingsNav): SettingsTile[] {
+  return GROUPS.flatMap((category) => {
+    const tiles = values?.tiles.filter((tile) => tile.category === category) ?? [];
+    const order = nav.move?.category === category ? nav.move.appIds : waitingOrder(nav, category);
+    return order ? inOrder(tiles, order) : tiles;
+  });
+}
+
+/** The `appId` list of one tab, as the screen shows it. */
+function tabIds(values: ShellSettings | null, nav: SettingsNav, category: SettingsTile['category']): string[] {
+  return tileRows(values, nav)
+    .filter((tile) => tile.category === category)
+    .map((tile) => tile.appId);
 }
 
 /** The value that the screen shows: the change that waits, else the value of the message. */
 export function shownHidden(nav: SettingsNav, tile: Pick<SettingsTile, 'appId' | 'hidden'>): boolean {
-  return nav.pending[tile.appId]?.hidden ?? tile.hidden;
+  return waitingHidden(nav, tile.appId) ?? tile.hidden;
 }
 
 /** The settings always open on the tile section with the focus on the section list. */
@@ -82,16 +136,16 @@ export function openSettings(nav: SettingsNav): SettingsNav {
 }
 
 export function closeSettings(nav: SettingsNav): SettingsNav {
-  const pending = Object.fromEntries(Object.entries(nav.pending).map(([appId, change]) => [appId, { ...change, quiet: true }]));
+  const pending = Object.fromEntries(Object.entries(nav.pending).map(([changeId, waiting]) => [changeId, { ...waiting, quiet: true }]));
   return { ...initialSettingsNav, pending, lastChange: nav.lastChange };
 }
 
-function send(nav: SettingsNav, appId: string, hidden: boolean): SettingsStep {
+function send(nav: SettingsNav, change: SettingChange): SettingsStep {
   const lastChange = nav.lastChange + 1;
   const changeId = `s${lastChange}`;
   return {
-    nav: { ...nav, dialog: null, notice: null, lastChange, pending: { ...nav.pending, [appId]: { changeId, hidden, quiet: false } } },
-    intent: { type: 'changeSetting', changeId, change: { kind: 'setTileHidden', appId, hidden } },
+    nav: { ...nav, dialog: null, notice: null, lastChange, pending: { ...nav.pending, [changeId]: { change, quiet: false } } },
+    intent: { type: 'changeSetting', changeId, change },
   };
 }
 
@@ -105,7 +159,39 @@ function dialogStep(nav: SettingsNav, dialog: NonNullable<SettingsNav['dialog']>
       return action.phase === 'press' ? { nav: { ...nav, dialog: null } } : { nav };
     case 'ok':
       if (action.phase !== 'press') return { nav };
-      return dialog.button === 'confirm' ? send(nav, dialog.appId, true) : { nav: { ...nav, dialog: null } };
+      return dialog.button === 'confirm' ? send(nav, { kind: 'setTileHidden', appId: dialog.appId, hidden: true }) : { nav: { ...nav, dialog: null } };
+    default:
+      return { nav };
+  }
+}
+
+/**
+ * The move mode: every Action but Home. Up and Down move the tile in its tab and stop at the ends; OK puts it down and sends the order of the
+ * whole tab, unless the order did not change; Back puts it back. Both leave the focus on the row in the list.
+ */
+function moveStep(nav: SettingsNav, move: TileMove, action: Action, values: ShellSettings | null): SettingsStep {
+  const appIds = tabIds(values, nav, move.category);
+  const from = appIds.indexOf(nav.row ?? '');
+  const left: SettingsNav = { ...nav, move: null };
+  // The moved tile left the message: there is nothing to move.
+  if (from < 0) return { nav: left };
+
+  switch (action.kind) {
+    case 'up':
+    case 'down': {
+      const to = from + (action.kind === 'up' ? -1 : 1);
+      if (to < 0 || to >= appIds.length) return { nav };
+      [appIds[from], appIds[to]] = [appIds[to]!, appIds[from]!];
+      return { nav: { ...nav, move: { ...move, appIds } } };
+    }
+    case 'back':
+      return { nav: action.phase === 'press' ? left : nav };
+    case 'ok': {
+      if (action.phase !== 'press') return { nav };
+      const before = tabIds(values, left, move.category);
+      const same = appIds.every((appId, index) => appId === before[index]);
+      return same ? { nav: left } : send(left, { kind: 'setTileOrder', category: move.category, appIds });
+    }
     default:
       return { nav };
   }
@@ -125,7 +211,8 @@ function step<T>(list: readonly T[], index: number, action: Action): T {
 export function applySettingsAction(nav: SettingsNav, action: Action, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
   if (action.kind === 'home') return action.phase === 'press' ? { nav: closeSettings(nav) } : { nav };
   if (nav.dialog !== null) return dialogStep(nav, nav.dialog, action);
-  const rows = tileRows(values);
+  if (nav.move !== null) return moveStep(nav, nav.move, action, values);
+  const rows = tileRows(values, nav);
   const press = action.phase === 'press';
 
   if (nav.view === 'list') {
@@ -158,22 +245,35 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
       case 'left':
         return { nav: { ...nav, view: 'list' } };
       case 'ok':
-        return { nav: press && tile ? { ...nav, view: 'tile', row: tile.appId } : nav };
+        return { nav: press && tile ? { ...nav, view: 'tile', row: tile.appId, pageRow: 'switch' } : nav };
       default:
         return { nav };
     }
   }
 
-  // The tile page has one row, the switch. A change that waits blocks it.
-  if (action.kind !== 'ok' || !press || !tile || nav.pending[tile.appId] !== undefined) return { nav };
-  if (tile.hidden) return send(nav, tile.appId, false);
+  // The tile page has two rows: the switch and the move of the tile. A change that waits blocks its row.
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, pageRow: action.kind === 'up' ? 'switch' : 'order' } };
+  if (action.kind !== 'ok' || !press || !tile) return { nav };
+  if (nav.pageRow === 'order') {
+    if (waitingOrder(nav, tile.category) !== undefined) return { nav };
+    const move: TileMove = { category: tile.category, appIds: tabIds(values, nav, tile.category) };
+    return { nav: { ...nav, view: 'pane', row: tile.appId, move } };
+  }
+  if (waitingHidden(nav, tile.appId) !== undefined) return { nav };
+  if (tile.hidden) return send(nav, { kind: 'setTileHidden', appId: tile.appId, hidden: false });
   const background = apps.some((app) => app.appId === tile.appId && app.state === 'background');
-  return background ? { nav: { ...nav, dialog: { appId: tile.appId, button: 'cancel' } } } : send(nav, tile.appId, true);
+  return background
+    ? { nav: { ...nav, dialog: { appId: tile.appId, button: 'cancel' } } }
+    : send(nav, { kind: 'setTileHidden', appId: tile.appId, hidden: true });
 }
 
-/** A click: the focus goes to the element, and then it is OK. An element under the dialog gets nothing. */
+/**
+ * A click: the focus goes to the element, and then it is OK. An element under the dialog gets nothing, and in the move mode only the moved row
+ * gets a click, because the focus cannot leave it.
+ */
 export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
   if (!nav.open || (nav.dialog !== null) !== (target.kind === 'dialogButton')) return { nav };
+  if (nav.move !== null && !(target.kind === 'row' && target.appId === nav.row)) return { nav };
   const focused = ((): SettingsNav => {
     switch (target.kind) {
       case 'section':
@@ -181,7 +281,8 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
       case 'row':
         return { ...nav, view: 'pane', section: 'tiles', row: target.appId };
       case 'switch':
-        return nav;
+      case 'order':
+        return { ...nav, pageRow: target.kind };
       case 'dialogButton':
         return { ...nav, dialog: { ...nav.dialog!, button: target.button } };
     }
@@ -191,11 +292,10 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
 
 /** The answer of the host. An answer to a change that a newer one replaced does nothing. */
 export function applySettingResult(nav: SettingsNav, result: SettingResult): SettingsNav {
-  const entry = Object.entries(nav.pending).find(([, change]) => change.changeId === result.changeId);
+  const entry = Object.entries(nav.pending).find(([changeId]) => changeId === result.changeId);
   if (!entry) return nav;
-  const [appId, change] = entry;
-  const pending = Object.fromEntries(Object.entries(nav.pending).filter(([id]) => id !== appId));
-  if (!nav.open || change.quiet) return { ...nav, pending };
+  const pending = Object.fromEntries(Object.entries(nav.pending).filter(([changeId]) => changeId !== result.changeId));
+  if (!nav.open || entry[1].quiet) return { ...nav, pending };
   const notice: Notice = result.ok
     ? { changeId: result.changeId, kind: 'saved' }
     : result.errorCode === 'appCloseFailed'

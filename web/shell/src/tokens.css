@@ -723,6 +723,9 @@ body {
 .pane--wide {
   left: var(--gutter);
   width: var(--page-width);
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
 }
 
 .pane__list {
@@ -733,6 +736,30 @@ body {
   flex-direction: column;
   gap: var(--row-gap);
   list-style: none;
+}
+
+/* The move mode: the hint stays at the top, and the list of the tab moves under it. */
+.pane--move {
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+}
+
+.pane-note {
+  height: 44px;
+  flex: none;
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-2);
+}
+
+.pane__view {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* components.setting-group-label */
@@ -801,6 +828,14 @@ body {
 .setting-row--focused .setting-row__sub,
 .setting-row--focused .setting-row__value {
   color: var(--focus-ink-2);
+}
+
+/* components.setting-row-moving: the focus style, lifted over its neighbours and moved in from the left. */
+.setting-row--moving {
+  position: relative;
+  z-index: 1;
+  margin-left: var(--space-4);
+  box-shadow: var(--elevation-lift);
 }
 
 /* components.switch: off = an outline with the knob at the left; on = a full fill with the knob at the right. */

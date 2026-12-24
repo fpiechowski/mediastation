@@ -1,4 +1,4 @@
-// L3 cases of the settings screens of the BUILT Shell (ticket 1.5, AD-19, AD-26): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5 and 1.6, AD-19, AD-26): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
@@ -187,10 +187,17 @@ const textsOf = (current: EdgeRun, selector: string) =>
 
 // --- the cases -----------------------------------------------------------------------------------------------------------------------------
 
-const EXPECTED: Record<Language, { button: string; title: string; dialog: string }> = {
-  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?' },
-  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?' },
+const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string }> = {
+  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?', place: 'Miejsce 2 z 2' },
+  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?', place: 'Position 2 of 2' },
 };
+
+/** The move mode: the lifted row stands whole in the list under the hint. */
+const LIFTED_WHOLE = `(() => {
+  const row = document.querySelector('.setting-row--moving').getBoundingClientRect();
+  const view = document.querySelector('.pane__view').getBoundingClientRect();
+  return row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5;
+})()`;
 
 describe('L3 Shell: the settings screens in the built Shell', () => {
   it.each(['pl', 'en'] as const)('draws each page in %s at the three scales (E01-REQ-17)', async (language) => {
@@ -224,7 +231,17 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await shoot(current, name('dialog'), size);
 
       await press(current, 'back', '.pane--wide .setting-row--focused');
-      await press(current, 'back', '.pane .setting-row--focused');
+
+      // The second row of the page lifts the tile; one step down, for the picture of the mockup.
+      await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+      await press(current, 'ok', '.setting-row--moving');
+      await press(current, 'down', '.setting-row--moving');
+      expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([expected.place]);
+      expect(await evaluate(current, LIFTED_WHOLE)).toBe(true);
+      // The ligature is one glyph, not the word "swap_vert".
+      expect(await evaluate(current, `document.querySelector('.setting-row--moving .material-symbols').getBoundingClientRect().width`)).toBeLessThan(48);
+      await shoot(current, name('move'), size);
+      await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
       await press(current, 'back', '.settings-button--focused');
     }
@@ -256,7 +273,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await click(current, '.dialog__button:last-child', '.setting-row--focused');
     await current.waitMessage((message) => message.type === 'changeSetting');
     expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change: { kind: 'setTileHidden', appId: 'netflix', hidden: true } } }]);
-    expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone']);
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone', '1 z 2 w zakładce Video']);
 
     // The answer of the host: the line "saved" comes and goes after 3 s. The page measures the time itself.
     await evaluate(
@@ -324,6 +341,53 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it('a move of a tile: OK sends the order of the tab, and after the answer the home screen has it (E01-REQ-10)', async () => {
+    const current = await open('pl');
+    const sent = () => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+    const rows = '.pane .setting-row__label';
+    const videoNames = '.tile__name';
+
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Włączone', '1 z 2 w zakładce Video']);
+
+    // A click on the row of the page lifts the tile; then only the lifted row takes a click.
+    await click(current, '.pane--wide .setting-row:nth-child(2)', '.setting-row--moving');
+    expect(await textsOf(current, '.pane-note')).toEqual(['Góra i Dół przesuwają. OK odkłada. Wstecz cofa.']);
+    await press(current, 'down', '.setting-row--moving');
+    expect(await textsOf(current, rows)).toEqual(['Plex', 'Netflix']);
+    await evaluate(current, clickScript('.setting-row:not(.setting-row--moving)'));
+    await evaluate(current, clickScript('.section'));
+    await settle(current, '.setting-row--moving');
+    expect(sent()).toEqual([]);
+
+    await click(current, '.setting-row--moving', '.pane:not(.pane--move) .setting-row--focused');
+    await current.waitMessage((message) => message.type === 'changeSetting');
+    const change = { kind: 'setTileOrder', category: 'video', appIds: ['plex', 'netflix'] };
+    expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change } }]);
+    // The new order waits in the list, with the focus on the moved tile.
+    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Netflix']);
+
+    // The host answers as the Orchestrator loop does: the snapshot, the settings, then the result.
+    const ordered = [APPS[1]!, APPS[0]!, APPS[2]!];
+    const orderedTiles = [TILES[1]!, TILES[0]!, ...TILES.slice(2)];
+    await evaluate(current, `window.__host('snapshot', ${JSON.stringify(snapshot(2, { apps: ordered }))})`);
+    await evaluate(current, `window.__host('settings', ${JSON.stringify(settings(2, 'pl', orderedTiles))})`);
+    await evaluate(current, `window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null })`);
+    await settle(current, '.settings-status');
+    expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
+    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+
+    await press(current, 'home', '.settings-button--focused');
+    expect(await textsOf(current, videoNames)).toEqual(['Plex', 'Netflix']);
+    expect(sent()).toHaveLength(1);
+    expect(current.errors).toEqual([]);
+  });
+
   it('keeps the focused row in the pane in a long list', async () => {
     const tiles = Array.from({ length: 14 }, (_, index) => tile(`app${index}`, 'video', 'program', `App ${index + 1}`));
     const current = await open('en', tiles);
@@ -341,6 +405,18 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
         await press(current, kind, '.setting-row--focused');
         expect(await evaluate(current, whole), `${kind} ${step}`).toBe(true);
       }
+    }
+
+    // The same list in the move mode: the lifted row goes to the last place and back, whole under the hint all the way.
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+    await press(current, 'ok', '.setting-row--moving');
+    for (const kind of ['down', 'up']) {
+      for (let step = 0; step < 13; step++) {
+        await press(current, kind, '.setting-row--moving');
+        expect(await evaluate(current, LIFTED_WHOLE), `move ${kind} ${step}`).toBe(true);
+      }
+      expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([`Position ${kind === 'down' ? 14 : 1} of 14`]);
     }
     expect(current.errors).toEqual([]);
   });

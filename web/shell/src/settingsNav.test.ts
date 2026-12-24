@@ -171,6 +171,142 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
   });
 });
 
+describe('the tile page and the move of a tile (E01-REQ-10)', () => {
+  // Video holds netflix, the hidden radio and plex; Game holds pc.
+  const tab: ShellSettings = { rev: 1, language: 'pl', tiles: [row('netflix', 'video'), row('pc', 'game'), row('radio', 'video', true), row('plex', 'video')] };
+  const move = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsStep =>
+    kinds.reduce<SettingsStep>((step, kind) => act(step.nav, kind, stopped, tab), { nav });
+  /** The tile page of netflix, the first tile of Video. */
+  const page = (): SettingsNav => move(list(), 'ok', 'ok').nav;
+  const lifted = (): SettingsNav => move(page(), 'down', 'ok').nav;
+  const order = (nav: SettingsNav, values = tab) => tileRows(values, nav).map((tile) => tile.appId);
+  const sentOrder = (appIds: string[], changeId = 's1') => ({
+    type: 'changeSetting',
+    changeId,
+    change: { kind: 'setTileOrder', category: 'video', appIds },
+  });
+
+  it('opens on the switch, and Up and Down stop at the two rows', () => {
+    expect(page()).toMatchObject({ view: 'tile', row: 'netflix', pageRow: 'switch' });
+    expect(move(page(), 'up').nav.pageRow).toBe('switch');
+    expect(move(page(), 'down').nav.pageRow).toBe('order');
+    expect(move(page(), 'down', 'down').nav.pageRow).toBe('order');
+    expect(move(page(), 'down', 'up').nav.pageRow).toBe('switch');
+    expect(move(page(), 'down', 'back', 'ok').nav).toMatchObject({ view: 'tile', pageRow: 'switch' });
+  });
+
+  it('OK on "Change the order" lifts the row in the list of its tab, with no Intent', () => {
+    const step = move(page(), 'down', 'ok');
+    expect(step.intent).toBeUndefined();
+    expect(step.nav).toMatchObject({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix', 'radio', 'plex'] } });
+  });
+
+  it('Up and Down swap with the neighbour, also a hidden one, and stop at the ends; Left and Right do nothing', () => {
+    expect(order(move(lifted(), 'down').nav)).toEqual(['radio', 'netflix', 'plex', 'pc']);
+    expect(order(move(lifted(), 'down', 'down', 'down').nav)).toEqual(['radio', 'plex', 'netflix', 'pc']);
+    expect(move(lifted(), 'up').nav).toEqual(lifted());
+    for (const kind of ['left', 'right'] as const) expect(move(lifted(), kind).nav).toEqual(lifted());
+    expect(applySettingsAction(lifted(), action('down', 'repeat'), tab, stopped).nav.move?.appIds).toEqual(['radio', 'netflix', 'plex']);
+  });
+
+  it('OK puts the row down: one Intent with the whole tab, the new order in the list and the focus on the row', () => {
+    const step = move(lifted(), 'down', 'ok');
+    expect(step.intent).toEqual(sentOrder(['radio', 'netflix', 'plex']));
+    expect(step.nav).toMatchObject({ view: 'pane', section: 'tiles', row: 'netflix', move: null, notice: null });
+    expect(order(step.nav)).toEqual(['radio', 'netflix', 'plex', 'pc']);
+
+    const saved = applySettingResult(step.nav, { changeId: 's1', ok: true, errorCode: null, args: null });
+    expect(saved.notice).toEqual({ changeId: 's1', kind: 'saved' });
+    expect(saved.pending).toEqual({});
+  });
+
+  it('OK at the old place gives no Intent and no line', () => {
+    for (const from of [lifted(), move(lifted(), 'down', 'up').nav]) {
+      const step = move(from, 'ok');
+      expect(step.intent).toBeUndefined();
+      expect(step.nav).toMatchObject({ view: 'pane', row: 'netflix', move: null, pending: {}, notice: null });
+    }
+  });
+
+  it('Back puts the row back and keeps the focus on it; Home leaves the settings; neither sends anything', () => {
+    const back = move(lifted(), 'down', 'back');
+    expect(back.intent).toBeUndefined();
+    expect(back.nav).toMatchObject({ view: 'pane', row: 'netflix', move: null, pending: {} });
+    expect(order(back.nav)).toEqual(['netflix', 'radio', 'plex', 'pc']);
+
+    const home = move(lifted(), 'down', 'home');
+    expect(home.intent).toBeUndefined();
+    expect(home.nav).toMatchObject({ open: false, move: null, pending: {} });
+  });
+
+  it('a long or repeated OK neither lifts the row nor puts it down', () => {
+    for (const phase of ['long', 'repeat'] as const) {
+      const onOrder = move(page(), 'down').nav;
+      expect(applySettingsAction(onOrder, action('ok', phase), tab, stopped)).toEqual({ nav: onOrder });
+      const moved = move(lifted(), 'down').nav;
+      expect(applySettingsAction(moved, action('ok', phase), tab, stopped)).toEqual({ nav: moved });
+    }
+  });
+
+  it('OK does nothing while the order of this tab waits for its result, also after the settings open again', () => {
+    const sent = move(lifted(), 'down', 'ok').nav;
+    for (const from of [sent, openSettings(closeSettings(sent))]) {
+      const onOrder = move(from.view === 'list' ? move(from, 'ok').nav : from, 'ok', 'down').nav;
+      expect(onOrder).toMatchObject({ view: 'tile', pageRow: 'order' });
+      expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
+      // The switch of the tile does not wait for the order.
+      expect(move(onOrder, 'up', 'ok').intent?.change.kind).toBe('setTileHidden');
+    }
+    // The other tab is free.
+    const game = move(move(sent, 'down', 'down', 'ok').nav, 'down', 'ok').nav;
+    expect(game).toMatchObject({ row: 'pc', move: { category: 'game', appIds: ['pc'] } });
+  });
+
+  it('a tab with one tile opens the mode, and Up and Down do nothing', () => {
+    const one = move(list(), 'ok', 'down', 'down', 'down', 'ok', 'down', 'ok').nav;
+    expect(one).toMatchObject({ row: 'pc', move: { category: 'game', appIds: ['pc'] } });
+    expect(move(one, 'up').nav).toEqual(one);
+    expect(move(one, 'down').nav).toEqual(one);
+    expect(move(one, 'ok').intent).toBeUndefined();
+  });
+
+  it('a failed write brings back the old order, keeps the focus on the tile and says so', () => {
+    for (const errorCode of ['preferencesWriteFailed', 'unknownTile'] as const) {
+      const failed = applySettingResult(move(lifted(), 'down', 'ok').nav, { changeId: 's1', ok: false, errorCode, args: null });
+      expect(failed).toMatchObject({ view: 'pane', row: 'netflix', pending: {}, notice: { changeId: 's1', kind: 'saveFailed' } });
+      expect(order(failed)).toEqual(['netflix', 'radio', 'plex', 'pc']);
+    }
+  });
+
+  it('after the settings close, the answer gives no line', () => {
+    const reopened = openSettings(closeSettings(move(lifted(), 'down', 'ok').nav));
+    const answered = applySettingResult(reopened, { changeId: 's1', ok: true, errorCode: null, args: null });
+    expect(answered).toMatchObject({ notice: null, pending: {} });
+  });
+
+  it('a tile that left the message ends the mode, and a new tile of the tab goes to the end', () => {
+    const gone: ShellSettings = { ...tab, tiles: tab.tiles.filter((tile) => tile.appId !== 'netflix') };
+    expect(act(lifted(), 'down', stopped, gone)).toEqual({ nav: { ...lifted(), move: null } });
+
+    const grown: ShellSettings = { ...tab, tiles: [...tab.tiles, row('tv', 'video')] };
+    expect(act(act(lifted(), 'down', stopped, grown).nav, 'ok', stopped, grown).intent?.change).toEqual(
+      sentOrder(['radio', 'netflix', 'plex', 'tv']).change,
+    );
+  });
+
+  it('a click on the row of the page lifts it; in the mode only the lifted row takes a click', () => {
+    const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, tab, stopped);
+    expect(click(page(), { kind: 'order' }).nav).toMatchObject({ view: 'pane', row: 'netflix', pageRow: 'order', move: { category: 'video' } });
+    expect(click(move(page(), 'down').nav, { kind: 'switch' }).intent?.change).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
+
+    const moved = move(lifted(), 'down').nav;
+    expect(click(moved, { kind: 'row', appId: 'netflix' })).toEqual(move(moved, 'ok'));
+    for (const target of [{ kind: 'row', appId: 'plex' }, { kind: 'section', section: 'home' }] as const) {
+      expect(click(moved, target)).toEqual({ nav: moved });
+    }
+  });
+});
+
 describe('the answer of the host (E01-REQ-18)', () => {
   const sent = (): SettingsNav => act(tilePage(), 'ok').nav;
 

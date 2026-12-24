@@ -255,7 +255,7 @@ export function applyClick(
   shellOsk = false,
 ): ActionResult {
   if (shellOsk) return { state };
-  if (target.kind === 'section' || target.kind === 'row' || target.kind === 'switch' || target.kind === 'dialogButton') {
+  if (target.kind === 'section' || target.kind === 'row' || target.kind === 'switch' || target.kind === 'order' || target.kind === 'dialogButton') {
     const step = applySettingsClick(state.settings, target, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };
   }
