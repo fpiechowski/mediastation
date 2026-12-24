@@ -3,7 +3,7 @@ title: 'Wczesne wyjścia check-osk-netflix drukują linie STEP'
 type: bugfix
 ticket: '51'
 created: '2026-12-23'
-status: in-review
+status: built
 baseline_revision: '828cd76119c23f7d1c1a9b4a095d06ebb4f4c8f1'
 route: full
 route_source: pinned
@@ -169,8 +169,47 @@ Przed self-testami: `npm run contracts` w `web/` i `dotnet build MediaStation.sl
 **Live (not-applicable: live checks off):**
 - `tools/check-osk-netflix.ps1 -Target web` pod `tools/live-run.ps1`: jedna linia `STEP` na krok w prawdziwym biegu -- not-applicable, live checks off.
 
+**Zapis komend (Dev, ALDER, 2026-12-23 i 2026-12-24).** Ostatni bieg każdej komendy jest na `edf4d8b2`. Po tym commicie zmienia się tylko ten plan.
+
+| Komenda | Exit na `80915437` | Exit na `edf4d8b2` | Wynik na `edf4d8b2` |
+|---|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` | 0 | 0 | wszystkie przypadki PASS |
+| `pwsh -NoProfile -File tools/check-run-entries.ps1` | 0 | 0 | wszystkie przypadki PASS |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1 -SelfTest` | 0 | 0 | `SELFTEST PASS`, 326 przypadków |
+| `pwsh -NoProfile -File tools/check-osk-netflix.ps1 -SelfTest` | 0 | 0 | `SELFTEST PASS`, 326 przypadków |
+| `pwsh -NoProfile -File tools/test-coverage-map.ps1` | 1 | 1 | 58 linii, każda `no inventory for runner` |
+| `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir <inwentarz backlog-run2-base2-gate>` | 0 | 0 | `MAPTEST PASS` |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 0 | 0 | `SELFTESTS PASS`, 27 checków x 2 edycje i node |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 0 | `All module cases passed`, w tym `runner-gate-wiring` i `stop-reason-copies` |
+
+- Przed self-testami: `npm run contracts` w `web/` (exit 0) i `dotnet build MediaStation.slnx` (exit 0, 0 błędów), na `828cd761` z nowymi przypadkami w drzewie.
+- Czerwony bieg obu komend `check-run-entries.ps1` na checku bazy (`828cd761`): exit 1, opis w `## Implementation Notes`.
+- `git diff --stat 81880cc1db08e8bb06ae3d25aea2de2bf59442e3` (exit 0, na `edf4d8b2`): dwa skrypty, `deferred-work.md` i ten plan. Zmienione są tylko linie ticketu.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-51`: gate not run: lead queues it.
+- `dotnet test` i `npm test`: nie biegły, bo plan ich nie wymaga (zmiana jest tylko w skryptach w `tools/`).
+- Logi: `%TEMP%\mediastation-briefs\backlog-51-verify-*.log`; podsumowanie pierwszego biegu w `backlog-51-verify-summary-80915437.log`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (ALDER, 2026-12-23): plan jest gotowy do budowy. Kod się nie zmienił i żaden test nie biegł. Fakty z ticketu sprawdzone w drzewie: bramka `tools/check-osk-netflix.ps1:254-257`, pętla dot-source `:544-548`, oczekiwanie `steps=[]` w `tools/check-run-entries.ps1:1033`, wpis DW-440 `deferred-work.md:4784`.
+**Zmiana (ALDER, 2026-12-23 i 2026-12-24).** Dwa wczesne wyjścia `tools/check-osk-netflix.ps1` drukują teraz linie `STEP`. Bramka `-ForegroundApp` daje `NOT-APPLICABLE not-selected` dla każdego z 38 kroków i stoi za `Test-UnderRunner`. Brak pliku z pętli dot-source daje `FAIL` dla każdego kroku. Kody wyjścia i teksty zostały. Poza skryptem biegu i bez `-Manual` zła para parametrów daje teraz odmowę `not-under-runner`.
+
+**Pliki:**
+- `tools/check-osk-netflix.ps1` -- przeniesiona bramka, `Write-UnfinishedSteps` w pętli dot-source, poprawiona pomoc.
+- `tools/check-run-entries.ps1` -- zmienione oczekiwanie bramki, trzy nowe przypadki `entry/` na powłokę, parametry `-MissingFile` i `-NoRunner`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-440 `done 2026-12-23 (backlog-51)` z linią `Update`.
+
+**Review (thorough, 4 soczewki):** 18 findings: `high` 0, `medium` 0, `low` 16, `false` 2.
+- Patche: 4 wpisy `low` (wiersze 3 i 14; 4 i 12; 8; 13). Zmieniają tylko pomoc, komentarze i jedną spację.
+- `defer`: brak.
+- Odrzucone, powody w `## Review Triage Log`: plik pomocniczy, który się nie ładuje (1, 9); brak plików `check-osk-netflix/` (2, 10, 11, 17); brak przypadku z `MS_FOREGROUND_LOCK_OWNER` (5, 15); blok `Exit code` (6); kopia drzewa w `%TEMP%` po limicie (7); zmieniony helper (16); `done` przed bramką (18).
+
+**Follow-up review:** `false` (żadnego `high` ani `medium`).
+
+**Weryfikacja:** tabela w `## Verification`. Żywe punkty: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają:**
+- Pełna bramka jeszcze nie biegła; uruchamia ją Backlog Lead.
+- Plik pomocniczy, który jest, ale się nie ładuje, oraz brak `check-osk-netflix/foreground.ps1` albo `moonlight-ui.ps1` dalej kończą check bez linii `STEP` (sprzed zmiany, poza ticketem, bez wpisu DW).
+- `tools/test-coverage-map.ps1` bez `-InventoryDir` zawsze daje exit 1, więc oczekiwanie `MAPTEST PASS` z planu spełnia dopiero bieg z inwentarzem.
