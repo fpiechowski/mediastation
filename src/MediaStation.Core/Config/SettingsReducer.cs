@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -40,6 +41,10 @@ public static class SettingsReducer
                 break;
             case TileHiddenPreference tile:
                 Object(Object(result, "tiles"), tile.AppId)["hidden"] = tile.Hidden;
+                break;
+            case TileOrderPreference order:
+                var tab = JsonSerializer.SerializeToNode(order.Category, FileOptions)!.GetValue<string>();
+                Object(result, "order")[tab] = new JsonArray([.. order.AppIds.Select(appId => (JsonNode)JsonValue.Create(appId))]);
                 break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));

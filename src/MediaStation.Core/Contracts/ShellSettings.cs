@@ -31,17 +31,22 @@ public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTi
 
 /// <summary>
 /// The values of the settings screens (AD-26), envelope type <c>settings</c>: the whole state with its own <see cref="Rev"/>, the latest wins. The home
-/// screen keeps the snapshot as its only source; this message gives the settings their lists and values.
+/// screen keeps the snapshot as its only source; this message gives the settings their lists and values. <see cref="Tiles"/> are in the effective
+/// order (AD-24): within a tab, the order of the home screen.
 /// </summary>
 public sealed record ShellSettings(long Rev, SettingsLanguage Language, IReadOnlyList<SettingsTile> Tiles);
 
 /// <summary>One change that the Shell asks for (AD-26). The union is closed; each settings ticket adds the records it uses.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(SetTileHidden), "setTileHidden")]
+[JsonDerivedType(typeof(SetTileOrder), "setTileOrder")]
 public abstract record SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
 public sealed record SetTileHidden(string AppId, bool Hidden) : SettingChange;
+
+/// <summary>The order of one tab: <see cref="AppIds"/> holds each tile of the tab once, hidden tiles too.</summary>
+public sealed record SetTileOrder(AppCategory Category, IReadOnlyList<string> AppIds) : SettingChange;
 
 /// <summary>Why a change did not happen. The Shell makes the sentence from the code and <see cref="SettingResult.Args"/>.</summary>
 public enum SettingErrorCode

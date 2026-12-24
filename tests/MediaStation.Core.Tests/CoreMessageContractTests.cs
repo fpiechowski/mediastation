@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
@@ -1241,6 +1242,46 @@ public class CoreMessageContractTests
 
         Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setTileHidden","appId":"netflix","hidden":true}}}""", json);
         Assert.Equal(intent, ContractJson.DeserializeEnvelope<Intent>(json));
+    }
+
+    [Fact]
+    public void Change_of_the_order_round_trips_with_the_tab_as_a_name()
+    {
+        var json = ContractJson.SerializeEnvelope<Intent>(new ChangeSetting("c1", new SetTileOrder(AppCategory.Video, ["plex", "netflix"])));
+
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setTileOrder","category":"video","appIds":["plex","netflix"]}}}""", json);
+        var change = Assert.IsType<SetTileOrder>(Assert.IsType<ChangeSetting>(ContractJson.DeserializeEnvelope<Intent>(json)).Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(["plex", "netflix"], change.AppIds);
+    }
+
+    [Fact]
+    public void Preference_order_round_trips_with_the_tab_as_the_key()
+    {
+        var preferences = Preferences.NewInstall with
+        {
+            Order = new Dictionary<AppCategory, IReadOnlyList<string>> { [AppCategory.Video] = ["plex", "netflix"] },
+        };
+        var command = new ApplyPreferenceChange(7, new InitializePreferences(preferences));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"order\":{\"video\":[\"plex\",\"netflix\"]}", json, StringComparison.Ordinal);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Write_of_the_order_round_trips_as_a_preference_change()
+    {
+        var command = new ApplyPreferenceChange(7, new TileOrderPreference(AppCategory.Video, ["plex", "netflix"]));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"change\":{\"kind\":\"setTileOrder\",\"category\":\"video\",\"appIds\":[\"plex\",\"netflix\"]}", json, StringComparison.Ordinal);
+        var read = Assert.IsType<ApplyPreferenceChange>(ContractJson.DeserializeEnvelope<Command>(json));
+        var change = Assert.IsType<TileOrderPreference>(read.Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(["plex", "netflix"], change.AppIds);
     }
 
     [Fact]

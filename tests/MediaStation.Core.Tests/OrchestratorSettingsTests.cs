@@ -9,7 +9,7 @@ using static MediaStation.Core.Tests.OrchestratorTestSupport;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>The settings screens in the Orchestrator (ticket 1.5; AD-25, AD-26).</summary>
+/// <summary>The settings screens in the Orchestrator (tickets 1.5 and 1.6; AD-25, AD-26).</summary>
 public class OrchestratorSettingsTests
 {
     private static readonly Preferences Named = new(UiLanguage.Pl, "Eliza", new WizardPreference(WizardState.Done, null));
@@ -446,12 +446,190 @@ public class OrchestratorSettingsTests
         Assert.Empty(orchestrator.Handle(new ReadinessReported()).Commands);
     }
 
+    // ── The order of a tab (ticket 1.6) ───────────────────────────────────────
+
+    private static OrchestratorResult Order(CoreOrchestrator orchestrator, string changeId, AppCategory category, params string[] appIds) =>
+        orchestrator.Handle(new ChangeSetting(changeId, new SetTileOrder(category, appIds)));
+
+    private static Preferences VideoOrder(params string[] appIds) =>
+        Named with { Order = new Dictionary<AppCategory, IReadOnlyList<string>> { [AppCategory.Video] = appIds } };
+
+    private static OrchestratorResult Stored(CoreOrchestrator orchestrator, OrchestratorResult step, Preferences preferences) =>
+        orchestrator.Handle(new PreferencesChanged(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()).CmdId, preferences));
+
+    private static string[] TabOf(IEnumerable<(string AppId, AppCategory Category)> tiles, AppCategory tab) =>
+        [.. tiles.Where(tile => tile.Category == tab).Select(tile => tile.AppId)];
+
+    private static string[] Video(ShellSnapshot snapshot) => TabOf(snapshot.Apps.Select(app => (app.AppId, app.Category)), AppCategory.Video);
+
+    private static string[] Video(ShellSettings settings) => TabOf(settings.Tiles.Select(tile => (tile.AppId, tile.Category)), AppCategory.Video);
+
+    private static void AssertOrderWrite(OrchestratorResult result, params string[] appIds)
+    {
+        var write = Assert.IsType<ApplyPreferenceChange>(Assert.Single(result.Commands));
+        var change = Assert.IsType<TileOrderPreference>(write.Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(appIds, change.AppIds);
+    }
+
+    [Fact]
+    public void A_new_order_writes_first_and_reaches_the_screens_after_the_write()
+    {
+        var orchestrator = Start();
+
+        var order = Order(orchestrator, "c1", AppCategory.Video, "plex", "netflix");
+
+        AssertOrderWrite(order, "plex", "netflix");
+        Assert.Null(order.Snapshot);
+        Assert.Null(order.Settings);
+        Assert.Empty(order.SettingResults);
+
+        var written = Stored(orchestrator, order, VideoOrder("plex", "netflix"));
+
+        Assert.Empty(written.Commands);
+        Assert.Equal(["plex", "netflix"], Video(written.Snapshot!));
+        Assert.Equal(["plex", "netflix"], Video(written.Settings!));
+        AssertOk(written, "c1");
+    }
+
+    [Fact]
+    public void A_failed_write_of_the_order_keeps_the_old_one()
+    {
+        var orchestrator = Start();
+
+        var failed = WriteFailed(orchestrator, Order(orchestrator, "c1", AppCategory.Video, "plex", "netflix"));
+
+        AssertError(failed, "c1", SettingErrorCode.PreferencesWriteFailed);
+        Assert.Null(failed.Snapshot);
+        Assert.Null(failed.Settings);
+        // The old order is still the value: a request for it needs no write.
+        AssertOk(Order(orchestrator, "c2", AppCategory.Video, "netflix", "plex"), "c2");
+    }
+
+    [Fact]
+    public void The_order_that_is_already_so_is_ok_without_a_write()
+    {
+        var orchestrator = Start(Config() with { Preferences = VideoOrder("plex", "netflix") });
+
+        var result = Order(orchestrator, "c1", AppCategory.Video, "plex", "netflix");
+
+        Assert.Empty(result.Commands);
+        AssertOk(result, "c1");
+    }
+
+    [Fact]
+    public void While_a_write_of_the_tab_runs_each_request_writes_and_gets_its_own_answer()
+    {
+        var orchestrator = Start();
+        var first = Order(orchestrator, "c1", AppCategory.Video, "plex", "netflix");
+
+        var back = Order(orchestrator, "c2", AppCategory.Video, "netflix", "plex");
+
+        // The value on disk is still netflix first, but the write on the way would change it.
+        AssertOrderWrite(back, "netflix", "plex");
+        Assert.Empty(back.SettingResults);
+        AssertOk(Stored(orchestrator, first, VideoOrder("plex", "netflix")), "c1");
+        var last = Stored(orchestrator, back, VideoOrder("netflix", "plex"));
+        AssertOk(last, "c2");
+        Assert.Equal(["netflix", "plex"], Video(last.Snapshot!));
+    }
+
+    [Fact]
+    public void A_write_of_another_tab_does_not_force_a_write()
+    {
+        var orchestrator = Start();
+        Order(orchestrator, "c1", AppCategory.Game, "moonlight", "moonlight-pc");
+
+        var result = Order(orchestrator, "c2", AppCategory.Video, "netflix", "plex");
+
+        Assert.Empty(result.Commands);
+        AssertOk(result, "c2");
+    }
+
+    [Fact]
+    public void A_hide_and_a_new_order_that_wait_together_each_get_their_own_answer()
+    {
+        var orchestrator = Start();
+        var hide = Hide(orchestrator, "netflix");
+        var order = Order(orchestrator, "c2", AppCategory.Video, "plex", "netflix");
+
+        AssertOrderWrite(order, "plex", "netflix");
+        AssertOk(Written(orchestrator, hide, "netflix"), "c1");
+        AssertError(WriteFailed(orchestrator, order), "c2", SettingErrorCode.PreferencesWriteFailed);
+    }
+
+    [Theory]
+    [InlineData("plex")]
+    [InlineData("")]
+    [InlineData("plex plex")]
+    [InlineData("plex netflix plex")]
+    [InlineData("plex null")]
+    [InlineData("plex gog")]
+    [InlineData("plex moonlight")]
+    [InlineData("plex netflix moonlight")]
+    public void A_list_that_is_not_the_whole_tab_is_refused_without_a_write(string list)
+    {
+        var orchestrator = Start();
+        // "null" stands for a null element, which the bridge lets through.
+        string[] appIds = [.. list.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(id => id == "null" ? null! : id)];
+
+        var result = Order(orchestrator, "c1", AppCategory.Video, appIds);
+
+        Assert.Empty(result.Commands);
+        Assert.Null(result.Snapshot);
+        Assert.Null(result.Settings);
+        AssertError(result, "c1", SettingErrorCode.UnknownTile);
+    }
+
+    [Fact]
+    public void A_list_without_the_hidden_tile_of_the_tab_is_refused_and_one_with_it_writes()
+    {
+        var orchestrator = Start(Config("plex"));
+
+        AssertError(Order(orchestrator, "c1", AppCategory.Video, "netflix"), "c1", SettingErrorCode.UnknownTile);
+        AssertOrderWrite(Order(orchestrator, "c2", AppCategory.Video, "plex", "netflix"), "plex", "netflix");
+    }
+
+    [Fact]
+    public void An_edit_of_the_order_on_disk_gives_a_new_snapshot_and_new_settings()
+    {
+        var orchestrator = Start();
+
+        var result = orchestrator.Handle(new PreferencesChanged(99, VideoOrder("plex", "netflix")));
+
+        Assert.Equal(["plex", "netflix"], Video(result.Snapshot!));
+        Assert.Equal(["plex", "netflix"], Video(result.Settings!));
+        Assert.Empty(result.SettingResults);
+    }
+
+    [Fact]
+    public void A_list_on_disk_that_changes_no_place_gives_nothing_new()
+    {
+        var orchestrator = Start();
+
+        var result = orchestrator.Handle(new PreferencesChanged(99, VideoOrder("gone", "netflix")));
+
+        Assert.Null(result.Snapshot);
+        Assert.Null(result.Settings);
+    }
+
+    [Fact]
+    public void The_start_values_go_with_a_change_of_the_order()
+    {
+        var orchestrator = Start(Config() with { InitialPreferences = new InitializePreferences(Named) });
+        WriteFailed(orchestrator, orchestrator.Handle(new ReadinessReported()));
+
+        var order = Order(orchestrator, "c1", AppCategory.Video, "plex", "netflix");
+
+        Assert.Equal(Named, Assert.Single(order.Commands.OfType<ApplyPreferenceChange>()).Initial);
+    }
+
     // ── AD-25, the proof that a change needs no restart ───────────────────────
 
     [Fact]
     public void No_setting_change_ends_a_process_or_changes_a_window()
     {
-        var samples = new SettingChange[] { new SetTileHidden("netflix", true) };
+        var samples = new SettingChange[] { new SetTileHidden("netflix", true), new SetTileOrder(AppCategory.Video, ["plex", "netflix"]) };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));
 

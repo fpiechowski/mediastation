@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -87,9 +88,26 @@ internal static class ConfigLoader
             return result with { Config = null, Errors = [.. result.Errors, error] };
         }
 
-        return result.Config is { } config
-            ? result with { Config = config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial } }
-            : result;
+        if (result.Config is not { } config)
+        {
+            return result;
+        }
+
+        LogOverriddenOrder(config.Apps.Apps, startup.Preferences!, log);
+        return result with { Config = config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial } };
+    }
+
+    // AD-24, "effective value": a choice of the user that covers the technical file goes to the log by its key, without the value.
+    private static void LogOverriddenOrder(IReadOnlyList<AppEntry> registry, Preferences preferences, ILog log)
+    {
+        var effective = TileOrder.Apply(registry, app => app.Id, app => app.Category, preferences.Order).ToArray();
+        foreach (var tab in Enum.GetValues<AppCategory>())
+        {
+            if (!effective.Where(app => app.Category == tab).SequenceEqual(registry.Where(app => app.Category == tab), ReferenceEqualityComparer.Instance))
+            {
+                log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = "order." + JsonNamingPolicy.CamelCase.ConvertName(tab.ToString()) });
+            }
+        }
     }
 
     private static ConfigFileState Read(string configDir, string name, List<(string File, byte[] Bytes)> bytes)

@@ -22,9 +22,9 @@ public sealed partial class Orchestrator
             return update;
         }
 
-        if (OnTileWriteFailed(failed) is { } tileWrite)
+        if (OnSettingWriteFailed(failed) is { } settingWrite)
         {
-            return tileWrite;
+            return settingWrite;
         }
 
         if (_pendingStarts.Remove(failed.CmdId, out var appId)

@@ -3,6 +3,7 @@ import {
   FOCUS_OVERHANG,
   GROUP_LABEL_HEIGHT,
   GUTTER,
+  NOTE_HEIGHT,
   PANE_HEIGHT,
   ROW_GAP,
   ROW_HEIGHT,
@@ -65,6 +66,17 @@ describe('listOffset', () => {
       if (top(groups, index) + ROW_HEIGHT <= PANE_HEIGHT) expect(offset).toBe(0);
     }
     expect(listOffset(groups, 14)).toBeLessThan(0);
+  });
+
+  it('keeps each row of one long tab whole in the lower pane of the move mode', () => {
+    const height = PANE_HEIGHT - NOTE_HEIGHT - ROW_GAP;
+    for (let index = 0; index < 14; index++) {
+      const offset = listOffset([14], index, height);
+      const rowTop = top([14], index) + offset;
+      expect(rowTop).toBeGreaterThanOrEqual(0);
+      expect(rowTop + ROW_HEIGHT).toBeLessThanOrEqual(height);
+    }
+    expect(listOffset([14], 13, height)).toBe(listOffset([14], 13) - NOTE_HEIGHT - ROW_GAP);
   });
 
   it('gives 0 for an empty list and for an index past the end', () => {

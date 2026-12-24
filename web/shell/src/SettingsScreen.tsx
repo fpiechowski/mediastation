@@ -1,12 +1,12 @@
-// The settings screens (AD-26): the section list with the tile list, and the page of one tile. They only draw: the navigation is in
-// settingsNav.ts, and each value comes from the `settings` message.
+// The settings screens (AD-26): the section list with the tile list (also in the move mode), and the page of one tile. They only draw: the
+// navigation is in settingsNav.ts, and each value comes from the `settings` message.
 import { Fragment, type CSSProperties } from 'react';
 import type { ShellSettings, SettingsTile, SettingsTileKind } from '../../contracts/generated/shell-settings';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
-import { listOffset } from './layout';
+import { listOffset, NOTE_HEIGHT, PANE_HEIGHT, ROW_GAP } from './layout';
 import { SettingRow } from './SettingRow';
 import { SECTIONS, shownHidden, tileRows, type Section, type SettingsNav } from './settingsNav';
 import { Switch } from './Switch';
@@ -33,10 +33,11 @@ export interface SettingsScreenProps {
 
 export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }: SettingsScreenProps) {
   const clock = useNow();
-  const rows = tileRows(values);
+  const rows = tileRows(values, nav);
   // The same fallback as the navigation: a remembered row that is gone gives the first row.
   const current = rows.find((tile) => tile.appId === nav.row) ?? rows[0];
   const page = nav.view === 'tile' ? current : undefined;
+  const pageTab = page ? rows.filter((tile) => tile.category === page.category) : [];
   const asked = rows.find((tile) => tile.appId === nav.dialog?.appId);
   // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one.
   const focus = !shellOsk && nav.dialog === null;
@@ -62,10 +63,22 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }
           <SettingRow
             label={text(language, 'settings.tile.showOnHome')}
             value={text(language, shownHidden(nav, page) ? 'settings.switch.off' : 'settings.switch.on')}
-            focused={focus}
+            focused={focus && nav.pageRow === 'switch'}
             onClick={() => onClick?.({ kind: 'switch' })}
           >
             <Switch on={!shownHidden(nav, page)} />
+          </SettingRow>
+          <SettingRow
+            label={text(language, 'settings.tile.order')}
+            value={text(language, 'settings.tile.place', {
+              place: String(pageTab.indexOf(page) + 1),
+              count: String(pageTab.length),
+              tab: text(language, `tab.${page.category}`),
+            })}
+            focused={focus && nav.pageRow === 'order'}
+            onClick={() => onClick?.({ kind: 'order' })}
+          >
+            <Chevron />
           </SettingRow>
         </ul>
       ) : (
@@ -122,40 +135,65 @@ interface TileListProps {
 
 /** The tiles by tab. The list moves up so that the remembered row stays whole in the pane, also while the focus is in the section list. */
 function TileList({ language, rows, nav, focusedAppId, onClick }: TileListProps) {
-  const groups = [...new Set(rows.map((tile) => tile.category))].map((category) => ({
+  const move = nav.move;
+  // The move mode shows only the tab of the moved tile, with the hint above it (mockup key-settings-tiles.html, screen 5).
+  const shown = move ? rows.filter((tile) => tile.category === move.category) : rows;
+  const groups = [...new Set(shown.map((tile) => tile.category))].map((category) => ({
     category,
-    tiles: rows.filter((tile) => tile.category === category),
+    tiles: shown.filter((tile) => tile.category === category),
   }));
-  const index = Math.max(0, rows.findIndex((tile) => tile.appId === nav.row));
+  const index = Math.max(0, shown.findIndex((tile) => tile.appId === nav.row));
   const offset = listOffset(
     groups.map((group) => group.tiles.length),
     index,
+    move ? PANE_HEIGHT - NOTE_HEIGHT - ROW_GAP : PANE_HEIGHT,
   );
-
-  return (
-    <div className="pane">
-      <ul className="pane__list" style={{ '--list-offset': `${offset}px` } as CSSProperties}>
-        {groups.map((group) => (
-          <Fragment key={group.category}>
-            <li className="setting-group">{text(language, `tab.${group.category}`)}</li>
-            {group.tiles.map((tile) => (
+  const list = (
+    <ul className="pane__list" style={{ '--list-offset': `${offset}px` } as CSSProperties}>
+      {groups.map((group) => (
+        <Fragment key={group.category}>
+          <li className="setting-group">{text(language, `tab.${group.category}`)}</li>
+          {group.tiles.map((tile, place) => {
+            const moved = move !== null && tile.appId === nav.row;
+            return (
               <SettingRow
                 key={tile.appId}
                 label={tile.title}
                 sub={text(language, `settings.kind.${tile.kind}`)}
-                icon={KIND_ICONS[tile.kind]}
-                value={text(language, shownHidden(nav, tile) ? 'settings.tile.hidden' : 'settings.tile.shown')}
+                icon={moved ? 'swap_vert' : KIND_ICONS[tile.kind]}
+                value={
+                  moved
+                    ? text(language, 'settings.move.place', { place: String(place + 1), count: String(group.tiles.length) })
+                    : text(language, shownHidden(nav, tile) ? 'settings.tile.hidden' : 'settings.tile.shown')
+                }
                 focused={tile.appId === focusedAppId}
+                moving={moved}
                 onClick={() => onClick?.({ kind: 'row', appId: tile.appId })}
               >
-                <span className="material-symbols setting-row__chevron" aria-hidden="true">
-                  chevron_right
-                </span>
+                {move === null && <Chevron />}
               </SettingRow>
-            ))}
-          </Fragment>
-        ))}
-      </ul>
+            );
+          })}
+        </Fragment>
+      ))}
+    </ul>
+  );
+
+  return move ? (
+    <div className="pane pane--move">
+      <p className="pane-note">{text(language, 'settings.move.hint')}</p>
+      <div className="pane__view">{list}</div>
     </div>
+  ) : (
+    <div className="pane">{list}</div>
+  );
+}
+
+/** The arrow of a row that OK opens. */
+function Chevron() {
+  return (
+    <span className="material-symbols setting-row__chevron" aria-hidden="true">
+      chevron_right
+    </span>
   );
 }

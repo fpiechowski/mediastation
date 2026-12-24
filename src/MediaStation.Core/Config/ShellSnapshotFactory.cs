@@ -35,10 +35,10 @@ public static class ShellSnapshotFactory
             return [];
         }
 
-        // A hidden tile is not in the first snapshot either, so it never shows for a moment at the start.
+        // A hidden tile is not in the first snapshot either, so it never shows for a moment at the start; the order of the user is there too.
         return
         [
-            .. config.Apps.Apps
+            .. TileOrder.Apply(config.Apps.Apps, app => app.Id, app => app.Category, config.Preferences.Order)
                 .Where(app => !config.Preferences.IsHidden(app.Id))
                 .Select(app => new AppSnapshot(app.Id, app.Category, AppLifecycleState.NotRunning, app.Title, config.IconOf(app), AppEntry.AppTypeOf(app), null)),
         ];

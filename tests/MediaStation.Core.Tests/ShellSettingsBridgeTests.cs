@@ -3,7 +3,7 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>The settings messages on the bridge (ticket 1.5; AD-16, AD-26): the gate, the outbox and the bridge without WebView2.</summary>
+/// <summary>The settings messages on the bridge (tickets 1.5 and 1.6; AD-16, AD-26): the gate, the outbox and the bridge without WebView2.</summary>
 public class ShellSettingsBridgeTests
 {
     private static readonly string ShellUri = ShellOrigin.Uri.ToString();
@@ -40,6 +40,39 @@ public class ShellSettingsBridgeTests
     public void A_bad_change_setting_is_rejected(string payload)
     {
         Assert.IsType<ShellMessage.Rejected>(Evaluate(payload));
+    }
+
+    [Theory]
+    [InlineData("""["plex","netflix"]""", 2)]
+    // A bad list is not a bad envelope: Core answers it, so the Shell gets a result.
+    [InlineData("""["plex",null]""", 2)]
+    [InlineData("""[]""", 0)]
+    public void A_change_of_the_order_from_the_shell_is_accepted(string appIds, int count)
+    {
+        var message = Evaluate("""{"changeId":"c1","change":{"kind":"setTileOrder","category":"video","appIds":""" + appIds + "}}");
+
+        var intent = Assert.IsType<ChangeSetting>(Assert.IsType<ShellMessage.IntentAccepted>(message).Intent);
+        var change = Assert.IsType<SetTileOrder>(intent.Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(count, change.AppIds.Count);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"setTileOrder","category":"video"}""")]
+    [InlineData("""{"kind":"setTileOrder","category":"video","appIds":null}""")]
+    [InlineData("""{"kind":"setTileOrder","category":"video","appIds":"plex"}""")]
+    [InlineData("""{"kind":"setTileOrder","category":"books","appIds":["plex"]}""")]
+    [InlineData("""{"kind":"setTileOrder","category":"Video","appIds":["plex"]}""")]
+    [InlineData("""{"kind":"setTileOrder","appIds":["plex"]}""")]
+    public void A_bad_change_of_the_order_is_rejected_with_a_log_entry(string change)
+    {
+        var (bridge, view, log) = Bridge();
+
+        bridge.OnWebMessage(() => """{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":""" + change + "}}", ShellUri);
+
+        var entry = Assert.Single(log.Entries, entry => entry.Msg == "bridgeMessageRejected");
+        Assert.Equal("changeSetting", entry.Data!["type"]);
+        Assert.Empty(view.Sent);
     }
 
     // ── Outbox ────────────────────────────────────────────────────────────────

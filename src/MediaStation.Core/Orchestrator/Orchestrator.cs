@@ -344,7 +344,7 @@ public sealed partial class Orchestrator
             ? []
             :
             [
-                .. _apps
+                .. Ordered(_preferences)
                     .Where(app => !_preferences.IsHidden(app.AppId))
                     .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle)),
             ];
