@@ -157,39 +157,39 @@ Commity: `5d8c9d6d` (wzorzec „przed”), `e7ba9666` (kod, testy, dokumenty), `
 ### 2026-12-24 — Review pass
 - verdicts: 34 findings — high 0, medium 13, low 17, false 3, maybe-false 1
 - findings:
-  - `[medium]` `[patch]` BH: `tools/check-shell-long-title.ps1` wysyła snapshot bez `userName` — linie 203-208 budują snapshot bez pola, a `bridge.ts` go odrzuca, więc bieg żywy dałby FAIL; grupa G1
+  - `[medium]` `[patch]` BH: `tools/check-shell-long-title.ps1` wysyła snapshot bez `userName` — linie 203-208 budują snapshot bez pola, a `bridge.ts` go odrzuca, więc bieg żywy dałby FAIL; grupa G1; poprawka: snapshot w skrypcie ma `userName = 'Ola'`
   - `[low]` `[reject]` BH: nieudany zapis przywraca stary `.bak`, gdy pliku nie było już przed zapisem — potrzebne jest ręczne skasowanie pliku i błąd dysku naraz; poprawka dodaje nowy stan i warunek
   - `[low]` `[reject]` BH: połówka pary surrogate w wartości może zablokować każdy zapis — plik z `\ud800` powstaje tylko ręcznie; ten bilet nie zapisuje istniejącego pliku; poprawka dodaje obsługę w reducerze
-  - `[low]` `[patch]` BH: stempel configu nie widzi skasowania pliku technicznego i pomija błąd dostępu — skasowanie: dziś brak pliku jest nadal błędem, więc nie naprawia wersji (pytanie dla ticketu 1.4 w handoffie); błąd dostępu: komentarz obiecuje wyjątek, a `File.Exists` daje `false`; grupa G2
-  - `[low]` `[patch]` BH: nieaktualne komentarze (`IConfigStamp`, `CliArgs`, `ConfigCheckReport`, `TeardownSequence`) — cztery komentarze opisują regułę sprzed zmiany; grupa G3
+  - `[low]` `[patch]` BH: stempel configu nie widzi skasowania pliku technicznego i pomija błąd dostępu — skasowanie: dziś brak pliku jest nadal błędem, więc nie naprawia wersji (pytanie dla ticketu 1.4 w handoffie); błąd dostępu: komentarz obiecuje wyjątek, a `File.Exists` daje `false`; grupa G2; poprawka: komentarz `ConfigFolderStamp` opisuje plik, którego `File.Exists` nie widzi
+  - `[low]` `[patch]` BH: nieaktualne komentarze (`IConfigStamp`, `CliArgs`, `ConfigCheckReport`, `TeardownSequence`) — cztery komentarze opisują regułę sprzed zmiany; grupa G3; poprawka: pięć komentarzy opisuje nową regułę
   - `[maybe-false]` `[defer]` BH: po nieudanym zapisie migracji późniejsza zmiana ustawienia tworzy plik bez „Eliza” i `pl` — w tym bilecie nie ma innej zmiany niż `InitializePreferences`, więc nie da się tego dziś wywołać; rozstrzygnie to, jak ticket 1.5 doda pierwszą zmianę; severity medium (unverified), DW-NEW-1.1-1
   - `[low]` `[reject]` BH: brak `preferences.json` pomija `.bak` i `last-good\` — tabela startu z intencji każe tak czytać brak pliku; odzyskiwanie z kopii to `configRecovery` w epic-pilot-wersja-i-naprawa
   - `[false]` `[reject]` BH: test rollbacku nie może nie przejść — nie przejdzie, gdy store zapisze przed `OpenWrites()` albo gdy `ConfigLoader` zmieni `config\`; taki kształt testu każe plan; bramkę w `CompositionRoot` sprawdza grupa G4
-  - `[medium]` `[patch]` BH: bramka gotowości i flush mają tylko testy na tekście źródła — odwrócony warunek przechodzi przez test kolejności; flush na dysk nie ma obserwacji w zachowaniu; grupa G4
-  - `[low]` `[patch]` BH: imię niejednolite na ekranie (avatar po punkcie kodowym, spacje, znaki sterujące) — `initial()` rozcina element tekstu; spacje i nowe linie HTML i tak skleja; grupa G5
-  - `[low]` `[patch]` BH: `release.md` przy kodzie 6 nie mówi o liniach `warning:` — `ConfigCheck` dodaje je także po błędach; grupa G6
-  - `[low]` `[patch]` BH: notatka w architekturze niespójna — nagłówek `[do zbudowania]` jest zamierzony (decyzja w tickecie); zdanie „dziś czyściła ją” miesza czasy; grupa G7
-  - `[medium]` `[patch]` ECH: wyjątek przy kasowaniu `.tmp` pomija przywrócenie pliku z `.bak` — ten sam uchwyt, który psuje `File.Replace`, może zablokować kasowanie; następny start nadpisałby wybory wartościami migracji; grupa G8
+  - `[medium]` `[patch]` BH: bramka gotowości i flush mają tylko testy na tekście źródła — odwrócony warunek przechodzi przez test kolejności; flush na dysk nie ma obserwacji w zachowaniu; grupa G4; poprawka: test dopasowuje cały blok `if (readiness.Signal())` i ciało `afterReadiness`
+  - `[low]` `[patch]` BH: imię niejednolite na ekranie (avatar po punkcie kodowym, spacje, znaki sterujące) — `initial()` rozcina element tekstu; spacje i nowe linie HTML i tak skleja; grupa G5; poprawka: `initial()` bierze pierwszy element tekstu (`Intl.Segmenter`), z testem
+  - `[low]` `[patch]` BH: `release.md` przy kodzie 6 nie mówi o liniach `warning:` — `ConfigCheck` dodaje je także po błędach; grupa G6; poprawka: wiersz kodu 6 w `release.md` mówi o liniach `warning:`
+  - `[low]` `[patch]` BH: notatka w architekturze niespójna — nagłówek `[do zbudowania]` jest zamierzony (decyzja w tickecie); zdanie „dziś czyściła ją” miesza czasy; grupa G7; poprawka: „przed ticketem 1.1 czyściła ją”
+  - `[medium]` `[patch]` ECH: wyjątek przy kasowaniu `.tmp` pomija przywrócenie pliku z `.bak` — ten sam uchwyt, który psuje `File.Replace`, może zablokować kasowanie; następny start nadpisałby wybory wartościami migracji; grupa G8; poprawka: `Recover` najpierw przywraca plik, potem kasuje `.tmp`
   - `[low]` `[reject]` ECH: połówka pary surrogate w nazwie pola wywraca odczyt — potrzebny jest ręcznie napisany `\ud800` w kluczu; poprawka dodaje obsługę wyjątku w dwóch miejscach
   - `[low]` `[reject]` ECH: plik zapisany w cp1250 daje imię ze znakiem U+FFFD — tak samo czytane są pliki techniczne; Notatnik zapisuje UTF-8; poprawka dodaje ścisły dekoder
   - `[low]` `[reject]` ECH: poprawiony `preferences.json` nie czyści listy odrzuconych — intencja każe czyścić listę tylko po zmianie pliku technicznego (ryzyko przyjęte w Design Notes)
-  - `[low]` `[patch]` ECH: avatar z litery rozłożonej albo emoji złożonego pokazuje część znaku — `Array.from` dzieli po punktach kodowych; grupa G5
-  - `[medium]` `[patch]` VG: skrypt `check-shell-long-title` ze starym snapshotem — z dowodu lensa; grupa G1
-  - `[medium]` `[patch]` VG: nic nie sprawdza, że udany sygnał daje `true` — z dowodu lensa; grupa G9
-  - `[medium]` `[patch]` VG: nieudany sygnał sprawdzony tylko kolejnością w źródle — z dowodu lensa; grupa G4
-  - `[medium]` `[patch]` VG: nic nie sprawdza, że imię ze snapshotu trafia do nagłówka — z dowodu lensa; grupa G10
-  - `[medium]` `[patch]` VG: test smoke z zepsutym `preferences.json` przechodzi bez czytania go — z dowodu lensa; grupa G11
-  - `[medium]` `[patch]` VG: brak testu kopii istniejącego `preferences.json` po gotowości — z dowodu lensa; grupa G12
-  - `[medium]` `[patch]` VG: brak testu przywrócenia pliku po nieudanym `File.Replace` — z dowodu lensa; grupa G13
-  - `[low]` `[patch]` VG: nic nie sprawdza, że kalibracja podaje `readPreferences: false` — z dowodu lensa; grupa G14
-  - `[low]` `[patch]` VG: brak testu configu z BOM — z dowodu lensa; grupa G15
-  - `[low]` `[patch]` VG (inne): `ConfigFolderStamp` po cichu pomija nieczytelny plik — `File.Exists` zwraca `false` przy błędzie dostępu; grupa G2
+  - `[low]` `[patch]` ECH: avatar z litery rozłożonej albo emoji złożonego pokazuje część znaku — `Array.from` dzieli po punktach kodowych; grupa G5; poprawka: `initial()` bierze pierwszy element tekstu (`Intl.Segmenter`), z testem
+  - `[medium]` `[patch]` VG: skrypt `check-shell-long-title` ze starym snapshotem — z dowodu lensa; grupa G1; poprawka: snapshot w skrypcie ma `userName = 'Ola'`
+  - `[medium]` `[patch]` VG: nic nie sprawdza, że udany sygnał daje `true` — z dowodu lensa; grupa G9; poprawka: `Assert.True(signal.Signal())` przy obu wywołaniach
+  - `[medium]` `[patch]` VG: nieudany sygnał sprawdzony tylko kolejnością w źródle — z dowodu lensa; grupa G4; poprawka: test dopasowuje cały blok `if (readiness.Signal())` i ciało `afterReadiness`
+  - `[medium]` `[patch]` VG: nic nie sprawdza, że imię ze snapshotu trafia do nagłówka — z dowodu lensa; grupa G10; poprawka: test Edge czyta powitanie i avatar zbudowanego Shella; test migracji czyta `userName` z pierwszego snapshotu
+  - `[medium]` `[patch]` VG: test smoke z zepsutym `preferences.json` przechodzi bez czytania go — z dowodu lensa; grupa G11; poprawka: folder testu smoke ma trzy poprawne pliki techniczne
+  - `[medium]` `[patch]` VG: brak testu kopii istniejącego `preferences.json` po gotowości — z dowodu lensa; grupa G12; poprawka: test `The_readiness_copies_the_choices_of_the_start_without_a_write`
+  - `[medium]` `[patch]` VG: brak testu przywrócenia pliku po nieudanym `File.Replace` — z dowodu lensa; grupa G13; poprawka: test `A_replace_that_moved_the_old_file_away_puts_it_back`, też z trzymanym `.tmp` (G8)
+  - `[low]` `[patch]` VG: nic nie sprawdza, że kalibracja podaje `readPreferences: false` — z dowodu lensa; grupa G14; poprawka: test `The_check_and_calibration_modes_do_not_touch_the_writer_or_the_choices`
+  - `[low]` `[patch]` VG: brak testu configu z BOM — z dowodu lensa; grupa G15; poprawka: test `A_technical_file_with_a_byte_order_mark_loads`
+  - `[low]` `[patch]` VG (inne): `ConfigFolderStamp` po cichu pomija nieczytelny plik — `File.Exists` zwraca `false` przy błędzie dostępu; grupa G2; poprawka: komentarz `ConfigFolderStamp` opisuje plik, którego `File.Exists` nie widzi
   - `[low]` `[reject]` IA-D1: nowy dom z ręcznie dodanymi plikami technicznymi dostaje „Eliza” — tabela startu z intencji tak każe (plik techniczny i brak `preferences.json`); przed zmianą imię też było stałe; pusty `config\` buduje ticket 1.4
-  - `[medium]` `[patch]` IA-D2: test smoke nie sprawdza nowego zachowania — w folderze brakuje plików technicznych; grupa G11
-  - `[medium]` `[patch]` IA-D3: dowód „ten sam ekran” jest w częściach, bez testu `userName` z Orchestratora i z `App` — żaden test nie czyta imienia z pierwszego snapshotu Orchestratora; grupa G10
-  - `[medium]` `[patch]` IA-D4: bramka gotowości bez testu zachowania w `CompositionRoot` — część o fałszywym dziecku jest zgodna z planem; bramka: grupa G4
+  - `[medium]` `[patch]` IA-D2: test smoke nie sprawdza nowego zachowania — w folderze brakuje plików technicznych; grupa G11; poprawka: folder testu smoke ma trzy poprawne pliki techniczne
+  - `[medium]` `[patch]` IA-D3: dowód „ten sam ekran” jest w częściach, bez testu `userName` z Orchestratora i z `App` — żaden test nie czyta imienia z pierwszego snapshotu Orchestratora; grupa G10; poprawka: test Edge czyta powitanie i avatar zbudowanego Shella; test migracji czyta `userName` z pierwszego snapshotu
+  - `[medium]` `[patch]` IA-D4: bramka gotowości bez testu zachowania w `CompositionRoot` — część o fałszywym dziecku jest zgodna z planem; bramka: grupa G4; poprawka: test dopasowuje cały blok `if (readiness.Signal())` i ciało `afterReadiness`
   - `[false]` `[reject]` IA-D5: drugi start pisze w `config\` — to kopia `last-good\` po gotowości, której wymaga E01-REQ-07
-  - `[low]` `[patch]` IA-D6: strażnik „tylko działająca App pisze” nie obejmuje `CheckConfigMode` — skan bierze trzy foldery; grupa G14
+  - `[low]` `[patch]` IA-D6: strażnik „tylko działająca App pisze” nie obejmuje `CheckConfigMode` — skan bierze trzy foldery; grupa G14; poprawka: test `The_check_and_calibration_modes_do_not_touch_the_writer_or_the_choices`
   - `[false]` `[reject]` IA-D7: zmiany poza tekstem intencji — DW-576, dokumenty i `initial()` są w zadaniach planu i w Notes ticketu; brak wady
 
 ## Design Notes
