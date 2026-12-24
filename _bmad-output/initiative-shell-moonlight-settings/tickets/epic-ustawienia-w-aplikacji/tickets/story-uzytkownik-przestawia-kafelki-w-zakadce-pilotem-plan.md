@@ -256,7 +256,7 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `b244c7ac`. Etap p
 | `npm test` | drzewo `c8895ca7` | 0 | 2554 z 2554, `1.6-dev-test-5.log` |
 | `npm run build:shell`, `npm run test:edge` | drzewo `c8895ca7` | 0 | 140 z 140, `1.6-dev-test-6.log`, 36 zrzutów |
 | `git diff --exit-code b244c7ac -- tests/fixtures tools/samples/config tools/cdp.mjs` | `e5a6fac1`, drzewo `c8895ca7` | 0 | bez zmian |
-| `tools/run-gates.ps1 -Ref 1.6` | `a5fa1a05` | 0 | `GATE PASS`, `1.6-dev-gate.log` |
+| `tools/run-gates.ps1 -Ref 1.6` | `a5fa1a05` | 0 | `GATE PASS` (ostatnia linia), 2077 s kroków, `1.6-dev-gate.log` |
 
 - W zapisanych przebiegach nie ma czerwonych testów. Przed commitem `24bf00de` jeden przebieg `test:edge` miał jeden czerwony test w `shell-settings.edge.test.ts` (stara asercja `.setting-row__value`); asercja jest poprawiona, a logu tego przebiegu nie zapisano.
 - Matryca I/O: każdy wiersz ma test, który przeszedł w przebiegach wyżej.
