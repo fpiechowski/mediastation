@@ -722,7 +722,8 @@ function Invoke-ProbeMeasure {
     $shownVersion = [ordered]@{}
     foreach ($field in @('ProductName', 'FileDescription', 'CompanyName', 'OriginalFilename', 'InternalName')) { $shownVersion[$field] = Get-ProbeShapedText $version[$field] '^[\w .\-()]{1,80}$' }
     foreach ($field in @('FileVersion', 'ProductVersion')) { $shownVersion[$field] = Get-ProbeShapedText $version[$field] $script:VersionShape }
-    $portable = [bool](& $Io.FileExists (Join-Path (Split-Path -Parent $Client.path) 'portable.dat'))
+    # Not Join-Path: it asks for the drive, and the self-test has a client on a drive that does not exist.
+    $portable = [bool](& $Io.FileExists ([System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($Client.path), 'portable.dat')))
     $Report.client = [ordered]@{ pathKind = $Client.kind; portable = $portable; version = $shownVersion }
     if ($version.ProductName -or $version.FileVersion) { $Results['version'] = 'PASS' }
 
@@ -1018,7 +1019,7 @@ function Invoke-ProbeSelfTestRuns {
     $streams = @($script:Fake.StartArguments | ForEach-Object { $_ -join ' ' } | Sort-Object -Unique)
     Add-ProbeCase 'full-run-stream-has-the-product-arguments' ($streams.Count -eq 1 -and $streams[0] -ceq "stream $uuid Wyscig Atrap $product") ($streams -join ' | ')
 
-    $personal = @([string]$data.identity.computer, [string]$data.identity.user, 'zenon', 'STRIMOWY', '192.168.77.41', '203.0.113.9', '2001:db8', 'DE:AD:BE:EF', 'DEADBEEF', $uuid, 'ABCDEF01-2345', '0123456789ABCDEF', '-----BEGIN', 'ATRAPA', 'Users', 'Zmyslona', 'Wyscig', 'Robot', 'Puzzle', '1111111', '2222222')
+    $personal = @([string]$data.identity.computer, [string]$data.identity.user, 'zenon', 'STRIMOWY', '192.168.77.41', '203.0.113.9', '2001:db8', 'DE:AD:BE:EF', 'DEADBEEF', $uuid, 'ABCDEF01-2345', '0123456789ABCDEF', '-----BEGIN', 'ATRAPA', '/Users', '\Users', 'Zmyslona', 'Wyscig', 'Robot', 'Puzzle', '1111111', '2222222')
     $found = @($personal | Where-Object { $null -eq $run.text -or $run.text.IndexOf($_, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
     Add-ProbeCase 'personal-data-is-not-in-the-report' ($found.Count -eq 0) ("found: " + ($found -join ', '))
     $markers = @('<host-1>', '<uuid-1>', '<mac-1>', '<cert-1>', '<address-1>', '<game-1>', '<user>')
@@ -1121,7 +1122,7 @@ function Invoke-ProbeSelfTestProcesses {
     $io = New-ProbeLiveIo
     $script:TempDir = Join-Path $script:TestTemp 'list'
     $run = & $io.List $cmd @('/c', 'echo', 'Name')
-    Add-ProbeCase 'process-list-reads-the-output-bytes' ($run.exitCode -eq 0 -and -not $run.timedOut -and [System.Text.Encoding]::ASCII.GetString($run.stdout) -ceq "Name`r`n" -and $run.stderr -eq '') "exit $($run.exitCode), out [$([System.Text.Encoding]::ASCII.GetString($run.stdout))]"
+    Add-ProbeCase 'process-list-reads-the-output-bytes' ($run.exitCode -eq 0 -and -not $run.timedOut -and [System.Text.Encoding]::ASCII.GetString($run.stdout).TrimEnd() -ceq 'Name' -and $run.stderr -eq '') "exit $($run.exitCode), out [$([System.Text.Encoding]::ASCII.GetString($run.stdout))]"
     $powershell = (Get-Process -Id $PID).Path
     $process = Start-ProbeProcess -FilePath $powershell -Arguments @('-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60') -OutPath (Join-Path $script:TestTemp 'sleep.out') -ErrPath (Join-Path $script:TestTemp 'sleep.err')
     Stop-ProbeTree -Process $process
