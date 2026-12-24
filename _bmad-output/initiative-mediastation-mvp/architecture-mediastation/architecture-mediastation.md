@@ -1734,6 +1734,80 @@ flowchart LR
   - **Dowód:** L3 skryptu `website` na fixture'ach (fokus pola, Wstecz, odrzucone komunikaty), testy hosta z fałszywym CDP, testy listy programów na zapisanych danych. Prawdziwe strony, okna logowania i programy sprawdza użytkownik na UM760.
   - **Odrzucone:** `website` jako `web` bez sterownika w `apps.json` (rozluźnia AD-1 i AD-6 dla Netflixa, a starsza wersja odrzuca wpis); strona w WebView2 shella (origin i most, AD-16); lista programów z rejestru „Aplikacje” (nie mówi, co uruchomić, i nie zna programów ze Sklepu).
 
+### AD-NEW-arch-9: Instalator, rejestracja i odinstalowanie [do zbudowania]
+
+- **Binds:** instalator, `MediaStation.exe` (nowe tryby), supervisor, Updater, `tools/install.ps1`, `tools/package.ps1`, `release.yml`
+- **Prevents:** reguły instalacji w dwóch językach; instalacja, która po błędzie nie ma ani starej, ani nowej wersji; odinstalowanie, które zostawia zadanie albo usuwa cudzy folder; dwie wartości „start z Windows”; wpis w „Aplikacje” ze starą wersją po aktualizacji
+- **Rule:**
+  - **Podział:** Inno Setup daje okno, rozpakowanie, wpis w „Aplikacje” i uruchomienie odinstalowania. Wszystko, co zna reguły MediaStation, robi `MediaStation.exe`. `tools/install.ps1` zostaje dla zespołu i woła te same tryby.
+  - **Technologia:** Inno Setup 7.1.1, `PrivilegesRequired=lowest`, tylko x64 i Windows 11, stały katalog `%LOCALAPPDATA%\Programs\MediaStation`. Wersja i SHA-256 instalatora Inno stoją w `tools/installer/inno.json`, a workflow pobiera dokładnie ten plik. Wersji z obrazu runnera (dziś 6.7.1) nie używamy, bo zmienia ją obraz. Język idzie z Windows: polski albo angielski, bez pytania.
+  - **Pliki wydania:** `MediaStation-Setup.exe` obok obecnego zip i `.sha256`. Updater dalej bierze tylko zip. Setup ma w środku tę samą zawartość co zip.
+  - **Nowe tryby `MediaStation.exe`** (bez okna, wynik to kod wyjścia i log):
+
+    | Tryb | Działanie |
+    | --- | --- |
+    | `--shutdown` | kończy supervisora, dziecko i czekające supervisory; aplikacje dostają zwykłe zamknięcie, a po 15 s proces MediaStation jest kończony |
+    | `--register [--autostart on\|off]` | katalogi danych, `install.json`, wpis „Aplikacje”, skrót w menu Start, na końcu zadanie |
+    | `--unregister [--delete-data]` | `--shutdown`, potem zadanie, skrót, logi, `staging\`, katalogi wersji; z `--delete-data` także dane |
+    | `--launch` | uruchamia zadanie `MediaStation`; ten tryb ma skrót w menu Start |
+
+    Nowe kody wyjścia: `NewerInstalled` (20), `ShutdownFailed` (21), `RegisterFailed` (22), `UnregisterIncomplete` (23).
+  - **Kolejność instalacji:** rozpakowanie do nowego katalogu obok, potem `--shutdown`, podmiana katalogu, `--register`, start przez zadanie. Przepięcie zadania jest ostatnim krokiem, więc błąd wcześniej zostawia starą wersję. Instalator usuwa wtedy nowy katalog i uruchamia stare zadanie. Naprawa tej samej wersji idzie tą samą drogą.
+  - **Nowsza wersja na dysku:** `--register` porównuje wersję z zadania z własną według `VersionOrder` i kończy się kodem 20, zanim coś zmieni. Instalator robi wcześniej wstępne porównanie z wpisem „Aplikacje”, żeby powiedzieć to na pierwszej stronie.
+  - **Sprawdzenia** robi skrypt Inno, bo aplikacji jeszcze nie ma: Windows 11 x64 (blokuje), Edge i Moonlight z wersją (informacja), WebView2 Runtime (wartość `pv`). Klucze rejestru i minimalna wersja Moonlight są stałymi w Core, a build robi z nich plik dla Inno. Test pilnuje, że aplikacja i instalator mają te same stałe.
+  - **Brak WebView2 Runtime:** Windows 11 zwykle go ma. Gdy go nie ma, MediaStation nie pokaże żadnego ekranu, więc instalator uruchamia dołączony bootstrapper Microsoft (instaluje się bez praw administratora). Gdy to się nie uda, instalacja kończy się komunikatem. UX nie ma tego wiersza (Open).
+  - **Start z Windows (H-19):** jedyną wartością jest `Enabled` wyzwalacza „at logon” zadania `MediaStation`. Instalator, kreator i ustawienia czytają i zmieniają tylko ją. Wyłączony wyzwalacz nie przeszkadza skrótowi, bo `--launch` uruchamia zadanie na żądanie. Handoff przepina akcję zadania i nie rusza wyzwalacza.
+  - **Wpis „Aplikacje”** jest w `HKCU`. Po każdej pierwszej gotowości nowej wersji App poprawia w nim `DisplayVersion` i ścieżkę bieżącego exe oraz cel skrótu. Błąd to `warn arpUpdateFailed` i nie zatrzymuje startu. Instalacja z `install.ps1` sprzed tej zmiany nie ma wpisu, dopóki użytkownik nie uruchomi instalatora.
+  - **Odinstalowanie:** okno Inno pokazuje jedno pytanie z jednym pustym polem i uruchamia `--unregister` bieżącej wersji.
+    - Domyślnie zostają `config\`, `data\` i `profiles\`.
+    - `--delete-data` usuwa tylko znane nazwy w data root (lista w Core, ta sama, której używa AD-17). Nie wchodzi w linki i junctions: usuwa sam link. Odmawia, gdy data root to katalog dysku albo profil użytkownika.
+    - Plik, którego nie da się usunąć, daje kod 23 i folder w ostatnim oknie.
+    - Danych Moonlight i Edge spoza `profiles\` nic nie dotyka.
+  - **[ZAŁOŻENIA Inno:** `Exec` oddaje kod wyjścia trybów; okno odinstalowania przyjmie własne pole wyboru. Spike w pierwszym bilecie epiki instalatora. Gdy pole się nie uda, okno z pytaniem pokazuje `MediaStation.exe --unregister --ask`.**]**
+  - **Bez podpisu kodu (D4):** SmartScreen ostrzeże, a Smart App Control może zablokować plik. Opisuje to dokumentacja. Kod produktu tego nie omija.
+  - **Dowód:** testy L1 trybów na folderze tymczasowym i zaślepce zadania, jak `InstallScriptTests` (AD-18). Pełną próbę (instalacja, naprawa, błąd w środku, odinstalowanie z danymi i bez) robi skrypt tylko na runnerze GitHub, w `release.yml` przed publikacją. Skrypt odmawia poza `GITHUB_ACTIONS`, więc nie ruszy instalacji użytkownika. Czysty Windows 11 i trzy osoby to odbiór użytkownika.
+  - **Odrzucone:** WiX i MSI (instalacja per użytkownik i jedno okno wymagają więcej pracy); MSIX (wymaga podpisu, a Task Scheduler, hook i profile działają inaczej); Velopack (własny updater zamiast AD-17); NSIS (brak przewagi, nie ma go na runnerze); instalator we własnym WPF (drugie UI do utrzymania); usunięcie całego data root jednym poleceniem (data root może wskazać `install.json`).
+
+### AD-NEW-arch-10: Prywatne repo z kodem, publiczne repo z wydaniami [do zbudowania]
+
+- **Binds:** Updater, `release.yml`, `ci.yml`, `tools/package.ps1`, dokumentacja, repozytoria GitHub
+- **Prevents:** zainstalowana aplikacja, która pyta zamknięte repo i nie dostaje aktualizacji; kod albo historia w publicznym repo; wydanie widoczne przed plikami; token z prawem do kodu; zatrzymane wydania po wyczerpaniu minut CI
+- **Rule:**
+  - **Wybór:** repo z kodem zachowuje nazwę `fpiechowski/mediastation` i później staje się prywatne. Powstaje nowe publiczne repo, proponowana nazwa `fpiechowski/mediastation-releases`. Ma wydania, zgłoszenia, README i dokumentację w dwóch językach. Nie ma kodu.
+  - **Wydanie pomostowe:** wersja N to pierwsza wersja, która pyta nowe repo. Wychodzi w obu repo. Starsze wersje znajdują ją w starym repo, a wersja N+1 dowodzi, że nowe źródło działa (INV-6, INV-9).
+  - **Adres w aplikacji:** domyślne `update.repo` to nowe repo. Jawna stara wartość w `settings.json` znaczy to samo co nowa domyślna i daje `info updateRepoMigrated`. Powód: przykładowy config wpisywał ją jawnie. Każda inna jawna wartość działa bez zmian (INV-7). Token nigdy nie jest w aplikacji.
+  - **Publikacja:** `release.yml` w repo z kodem buduje i publikuje do repo ze zmiennej `RELEASES_REPO` sekretem `RELEASES_TOKEN`. Gdy repo z kodem jest publiczne, publikuje też u siebie. Wydanie powstaje jako szkic, dostaje pliki i dopiero wtedy staje się widoczne. Opis pochodzi z pliku w repo, bez `--generate-notes` i bez linków do kodu.
+  - **Co wolno wysłać:** zamknięta lista: setup, zip, `.sha256`, opis i `docs/user/**`. Test paczki odrzuca `.pdb`, `.map` i pliki źródłowe. Dokumentacja ma źródło w repo z kodem, a stabilne wydanie kopiuje ją do publicznego repo.
+  - **Kroki przejścia:**
+
+    | Krok | Kto | Co | Gotowe, gdy |
+    | --- | --- | --- | --- |
+    | 1 | zespół | `release.yml` umie dwa repo; bez zmiennej i sekretu działa jak dziś | testy workflowu zielone |
+    | 2 | zespół | aplikacja ma nowy adres domyślny i zamianę starej wartości | testy Updatera zielone |
+    | 3 | użytkownik | tworzy publiczne repo z README | repo widać bez logowania |
+    | 4 | użytkownik | tworzy fine-grained token tylko do tego repo (Contents: write) i wpisuje sekret oraz zmienną | są w ustawieniach repo z kodem |
+    | 5 | użytkownik | taguje wersję N | wydanie z plikami jest w obu repo |
+    | 6 | użytkownik | aktualizuje MediaStation na UM760 do N | log sprawdzenia wersji ma nowy adres |
+    | 7 | użytkownik | taguje N+1 i aktualizuje z aplikacji | wersja N+1 przyszła z nowego repo |
+    | 8 | zespół | reguły CI dla prywatnego repo (niżej) są na `master` | jeden zielony bieg `ci.yml` |
+    | 9 | użytkownik | sprawdza, że każda znana instalacja ma co najmniej N, i zmienia repo z kodem na prywatne | strona repo bez logowania daje 404 |
+    | 10 | użytkownik | taguje prerelease z prywatnego repo i aktualizuje instalację testową | wersja przyszła, a bieg zmieścił się w puli minut |
+
+    Do kroku 7 obecne repo zostaje publiczne. Droga powrotu po kroku 9 to ponowne ustawienie repo jako publiczne: adres się nie zmienił, więc starsze wersje znów widzą wydania. Tokeny, repo, tagi i widoczność zmienia tylko użytkownik.
+  - **Skutki kroku 9** (dokumentacja GitHub): znikają gwiazdki i obserwujący, publiczne forki odłączają się, a ochrona gałęzi nie działa w planie Free. 2026-12-24 repo ma 0 gwiazdek i 0 forków, a `master` nie ma ochrony. Kod był publiczny, więc istniejące kopie zostają u innych. Instalacja starsza niż N traci aktualizacje i potrzebuje instalatora.
+  - **CI w prywatnym repo** (cennik GitHub, odczyt 2026-12-24):
+    - Plan Free ma 12 USD puli na miesiąc, a minuta Windows kosztuje 0,010 USD, czyli ok. 1200 minut Windows. Runner prywatnego repo ma 2 vCPU zamiast 4.
+    - Grudzień 2026: 13 biegów, ok. 710 min na 4 vCPU. Bramka na 2 vCPU trwa szacunkowo 45–90 min [ZAŁOŻENIE: pomiar z ograniczeniem do 2 rdzeni na ALDER, bilet CI].
+    - Po zmianach niżej ta sama praca to ok. 420–780 min, czyli 35–65% puli.
+  - **Zmiany CI przed krokiem 9:**
+    - `ci.yml`: `push` tylko na `master` i `release/**` oraz `pull_request` (DW-417). Filtr ścieżek pomija `_bmad-output/**` i `docs/**`, ale nie `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md`, bo czytają go testy.
+    - `release.yml` nie powtarza bramki, gdy ten sam commit ma zielony bieg `ci.yml` z pełną bramką. Bez takiego biegu bramka idzie jak dziś.
+    - Limit czasu joba wynika z pomiaru na 2 vCPU (AD-20, „Czas bramki”).
+    - Bramka na ALDER zostaje warunkiem scalenia, więc brak minut nie zatrzymuje pracy. Zatrzymuje tylko wydanie. Zapas: użytkownik buduje paczkę lokalnie i publikuje ją tym samym skryptem, którego używa workflow.
+  - **Decyzje użytkownika:** plan Pro (18 USD puli; ceny planu nie potwierdziliśmy), metoda płatności z limitem wydatków, ok. 0,45–0,90 USD za bieg ponad pulę. Domyślnie zostaje Free bez metody płatności: po wyczerpaniu puli biegi stoją do następnego miesiąca, a koszt jest zerowy.
+  - **Dowód:** testy workflowu jako lista dozwolonych elementów (AD-20), test zamiany adresu na configu `v0.3.0`, test, że wydanie ze szkicu nie jest oferowane.
+  - **Odrzucone:** zmiana nazwy repo z kodem i nowe publiczne repo pod starą nazwą (GitHub ostrzega, że użycie starej nazwy kończy przekierowania, a stare klony wypchnęłyby kod do publicznego repo); przekierowanie bez wydania pomostowego (Updater odrzuca pliki spod innego adresu); token w aplikacji do prywatnego repo; self-hosted runner od razu (możliwy dopiero po kroku 9, ale to serwer do utrzymania i kod z PR na maszynie domowej); większy runner (płatny od pierwszej minuty).
+
 ## Consistency Conventions
 
 | Concern | Convention |
