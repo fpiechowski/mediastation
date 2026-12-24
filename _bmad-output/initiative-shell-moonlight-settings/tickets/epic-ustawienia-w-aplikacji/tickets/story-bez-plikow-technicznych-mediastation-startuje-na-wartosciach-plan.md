@@ -3,7 +3,7 @@ title: 'Bez plików technicznych MediaStation startuje na wartościach wbudowany
 type: 'feature'
 ticket: '4'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 'db692579267ea0e543b2e4c9f3d65da61b58229a'
 route: 'full'
 route_source: 'pinned'

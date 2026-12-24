@@ -13,7 +13,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-190"
 remote: "nimbalyst://MED-190"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Bez plików technicznych MediaStation startuje na wartościach wbudowanych

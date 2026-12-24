@@ -3,7 +3,7 @@ title: 'Sonda okien strony WWW i programu ze Sklepu, którą użytkownik urucham
 type: feature
 ticket: '3'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '8e7cc6cadfacfacb0f1926f800295bd10a440b52'
 route: full
 route_source: pinned
