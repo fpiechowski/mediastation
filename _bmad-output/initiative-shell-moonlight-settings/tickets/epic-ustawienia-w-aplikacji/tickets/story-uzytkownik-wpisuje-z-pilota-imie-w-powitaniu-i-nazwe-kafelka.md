@@ -3,7 +3,7 @@ id: 7
 type: story
 title: "Użytkownik wpisuje z pilota imię w powitaniu i nazwę kafelka"
 parent: epic-ustawienia-w-aplikacji
-covers: [E01-REQ-09, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-17, E01-REQ-18]
+covers: [E01-REQ-09, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-14, E01-REQ-17, E01-REQ-18]
 okrs: [OKR-1]
 invariants: [INV-1, INV-2, INV-8]
 context:
@@ -30,6 +30,7 @@ Użytkownik pisze z pilota w polach MediaStation tą samą klawiaturą ekranową
 
 - **E01-REQ-12 — Otwarcie:** WHEN użytkownik naciśnie OK na wierszu tekstowym, MediaStation shall zmienić wiersz w pole i otworzyć klawiaturę ekranową z celem `shell`.
 - **E01-REQ-12 — Widoczny wiersz:** WHILE klawiatura jest otwarta, Shell shall przewinąć ekran tak, żeby edytowany wiersz stał cały nad klawiaturą.
+- **E01-REQ-14 — Klik przy klawiaturze:** WHILE klawiatura jest otwarta, lewy klik shall działać tylko na jej klawiszach i w edytowanym polu.
 - **E01-REQ-09 — Sekcja Ogólne:** Shell shall pokazywać na liście sekcji „Ogólne” z wierszem „Imię w powitaniu”.
 - **E01-REQ-12 — Gotowe:** WHEN użytkownik naciśnie „Gotowe”, MediaStation shall sprawdzić wartość, zapisać ją i zamknąć klawiaturę.
 - **E01-REQ-12 — Cofnięcie:** WHEN klawiatura zamknie się przez Wstecz, przycisk Klawiatura, Home, wybudzenie albo okno na wierzchu, Shell shall przywrócić poprzedni tekst.

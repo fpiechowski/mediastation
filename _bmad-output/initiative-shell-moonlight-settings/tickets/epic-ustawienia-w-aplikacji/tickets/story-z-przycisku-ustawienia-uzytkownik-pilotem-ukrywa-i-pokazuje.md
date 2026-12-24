@@ -36,7 +36,7 @@ Użytkownik wchodzi z ekranu głównego w „Ustawienia” i samym pilotem ukryw
 - **E01-REQ-10 (OKR-1) — Ukrycie:** WHEN użytkownik ukryje kafelek, MediaStation shall usunąć go z ekranu głównego bez ponownego uruchomienia i zapisać wybór w `tiles`.
 - **E01-REQ-10 (OKR-1) — Pokazanie:** WHEN użytkownik pokaże ukryty kafelek, MediaStation shall postawić go na ekranie głównym bez ponownego uruchomienia i zapisać wybór.
 - **E01-REQ-10 — Działająca aplikacja:** IF ukrywana aplikacja działa, THEN MediaStation shall zapytać dialogiem z EXPERIENCE i po zgodzie zamknąć ją przed ukryciem.
-- **E01-REQ-10 — Nieudane zamknięcie:** IF zamknięcie się nie uda, THEN sekcja Kafelki shall pokazać błąd, a kafelek shall zostać widoczny.
+- **E01-REQ-10 — Nieudane zamknięcie:** IF zamknięcie się nie uda, THEN kafelek shall zostać widoczny, a w miejscu „Zapisano” shall stać „Nie udało się zamknąć aplikacji <nazwa>. Spróbuj jeszcze raz.”
 - **E01-REQ-10 — Ukryty nie startuje:** MediaStation shall odrzucać `LaunchApp` z ekranu głównego dla ukrytego kafelka.
 - **E01-REQ-10 — Brak kafelków:** IF zakładka nie ma kafelka, THEN Shell shall pokazać zdanie pustej zakładki, a IF nie ma żadnego kafelka, fokus startowy shall stać na „Ustawienia”.
 - **E01-REQ-13 — Słowniki:** Teksty nowych ekranów shall pochodzić ze słowników w Core, w `pl` i `en`.
