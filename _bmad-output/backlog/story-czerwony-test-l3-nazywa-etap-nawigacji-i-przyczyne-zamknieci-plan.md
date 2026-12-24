@@ -1,0 +1,164 @@
+---
+title: 'Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP'
+type: feature
+ticket: '57'
+created: '2026-12-24'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: low
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** REQ-01, REQ-02, REQ-03, REQ-04, REQ-05
+
+**Problem:** Dwie rzadkie czerwienie L3 (`cdp timeout: Page.navigate`, DW-492; `cdp closed`, DW-566) nie mówią, na którym etapie stanęła nawigacja ani czy proces Edge żył. Bez tego nie da się wybrać poprawki.
+
+**Approach:** Harness L3 dodaje do swoich błędów fakty: etap nawigacji, czas od startu, kod zamknięcia gniazda, stan procesu, pid i wersję Edge. Klient `tools/cdp.mjs` tylko udostępnia kod zamknięcia; jego komunikaty zostają bez zmian.
+
+## Boundaries & Constraints
+
+**Always:**
+- Maszyna: plan powstał na ALDER (`ALDER`, płyta `B760 Pro RS/D4`). Dev identyfikuje maszynę ponownie i zapisuje ją w planie.
+- Komunikaty `cdp closed` i `cdp timeout: <metoda>` w `tools/cdp.mjs` zostają bez zmian, znak w znak: czytają je sondy.
+- Błąd z faktami zaczyna się od starego tekstu. Dodany tekst nie ma adresu, tytułu ani treści strony.
+- `send` dalej rzuca synchronicznie, gdy tryb odrzuca polecenie (AD-19).
+- Linia `EDGE version=<x>` zostaje sama w swojej linii: bramka szuka jej wyrażeniem `(?m)^EDGE version=(\S+)[ \t\r]*$`.
+- Zmiana API `cdp.mjs` zmienia `cdp.d.mts` w tym samym commicie (AD-19).
+
+**Never:**
+- Bez ponawiania testu, nawigacji lub polecenia. Bez zmiany `DEFAULTS` w `harness.ts`, `testTimeout`, `hookTimeout`, `ANSWER_LIMIT_MS` i limitów w `cdp.mjs`.
+- Bez naprawy samej przyczyny, bez zmian workflow CI, bez wyboru wersji Edge.
+- Nie dotykaj: `tools/MediaStation.Checks.psm1`, `tools/check-*.ps1`, `tools/run-gates.ps1`, `TestWait*.cs`, `BrowserHostTests.DocumentReload.cs`, `drift-probe-assess.test.mjs`, `RunGatesScriptTests.cs` (inne buildy). Gdy zmiana jest konieczna: `blocked`.
+- Bez nowego AD i bez zmian w architekturze, AGENTS.md, `fp-*` i `_bmad/custom`.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| REQ-01 | Stop przed `Fetch.requestPaused` dokumentu | Zastępnik Edge nie wysyła zdarzenia ani odpowiedzi na `Page.navigate` | `openFixture` odrzuca po `loadTimeoutMs` | `cdp timeout: Page.navigate`, etap `no Fetch.requestPaused of the document`, ms od startu nawigacji |
+| REQ-01 | Stop przed odpowiedzią na `Fetch.fulfillRequest` | Zdarzenie przyszło, brak odpowiedzi na `Fetch.fulfillRequest` | jak wyżej | etap `no answer to Fetch.fulfillRequest` |
+| REQ-01 | Stop przed commitem | `Fetch.fulfillRequest` ma odpowiedź, brak `Page.frameNavigated` | jak wyżej | etap `no commit (Page.frameNavigated)` |
+| REQ-01 | Commit przyszedł, brak odpowiedzi | `Page.frameNavigated` głównej ramki przyszło, brak odpowiedzi na `Page.navigate` | jak wyżej | etap `committed, no answer to Page.navigate` |
+| REQ-01 | `Fetch.fulfillRequest` kończy się błędem | Odpowiedź z `error` | jak wyżej | etap `the answer to Fetch.fulfillRequest was an error` |
+| REQ-02 | Koniec procesu | Gniazdo zamknięte kodem 1006, `exit` z kodem 7 po 100 ms | Oczekujące wywołanie odrzucone po `exit` | zaczyna się od `cdp closed`; ma `socket code 1006` i `exited with code 7` |
+| REQ-02 | Żywy proces | Gniazdo zamknięte, brak `exit` | Odrzucone najpóźniej po `EXIT_AFTER_CLOSE_MS` | zaczyna się od `cdp closed`; ma kod gniazda i `alive` |
+| REQ-02 | Wywołanie po zamknięciu | `send` na zamkniętym gnieździe | Odrzucone | ten sam tekst z faktami |
+| REQ-02 | Klient bez harnessu (sondy) | Gniazdo zamknięte | `cdp.closeCode` ma kod; przed zamknięciem `null` | komunikat dokładnie `cdp closed` |
+| REQ-03 | Błąd przed `Browser.getVersion` | Start Edge pada | Błąd ma pid | `version unknown`; gdy spawn nie dał pid: `pid unknown` |
+| REQ-03 | Czerwona asercja testu | Test pada na `expect` | Log tego testu ma linie `EDGE version=<x>` i `EDGE pid=<n>` | No error expected |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/cdp.mjs:196-203` -- nasłuch `close` w konstruktorze `Cdp`; tu zapisz kod. `:300` i `:312` -- teksty `cdp closed` i `cdp timeout`, bez zmian. `Cdp.open` (`:142`) używa globalnego `WebSocket`, a harness globalnego `fetch`: test może podstawić oba przez `vi.stubGlobal`.
+- `tools/cdp.d.mts:48-67` -- `CdpSocket` (zdarzenie ma dziś tylko `data`) i klasa `Cdp`.
+- `tools/cdp.test.mjs:28-43` -- `fakeSocket`; `shut()` woła nasłuch z `{}`, więc kod jest wtedy `undefined`. `:101` -- test zamknięcia, wzór dla nowego. `:231` -- fałszywy serwer; `socket.write(Buffer.from([0x88, 0x02, hi, lo]))` wysyła ramkę zamknięcia z kodem.
+- `web/page/edge/harness.ts`:
+  - `:367-392` -- `exitInfo`, `exitState`, `exited`, `waitExit`; użyj `waitExit` ponownie.
+  - `:395` `track` i `:403` `settle` -- wywołania bez `await`; `track` woła `client.send` po właściwości, więc nadpisanie działa.
+  - `:414-463` `shutdown` -- bez zmian.
+  - `:521` -- `Cdp.open`; tu nadpisz `client.send`.
+  - `:525-566` -- decyzja `Fetch`; tu etap 1 → 2 → 3. `:569` -- `Page.frameNavigated`; tu commit.
+  - `:647-649` -- wersja i linia `EDGE version=`.
+  - `:687-716` `navigateAndLoad` -- start nawigacji i jej błąd; używa go `openFixture` i `openShell`.
+  - `:734` `waitTargetClosed`, `:761` `waitMessage` -- własne limity i błędy po `client.closed`.
+  - `:802-808` -- zewnętrzny `catch` startu.
+- `web/page/edge/page-steps.ts:158-190` `advancePageClock` -- własny limit i `the CDP socket closed before Emulation.virtualTimeBudgetExpired`.
+- `web/page/edge/harness.edge.test.ts:289-348` -- wzór: `vi.doMock('node:child_process')`, `vi.resetModules`, import harnessu, sprzątanie w `finally`. `:64` `delaySheet` i `netflix-errors.edge.test.ts:237` nadpisują `run.cdp.send`; ma to dalej działać.
+- `tools/run-gates.ps1:928` (tylko odczyt) -- raport bierze ostatnią linię `EDGE version=` z logu.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md:5299` (DW-492), `:6110` (DW-566). Plik ma LF; pliki kodu w drzewie mają CRLF. Po każdej edycji sprawdź `git diff --stat`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/cdp.test.mjs` -- dodaj testy: `closeCode` jest `null` przed zamknięciem i ma kod po nim (stub i fałszywy serwer przez `Cdp.open`); komunikaty to dokładnie `cdp closed` i `cdp timeout: <metoda>` w każdym trybie -- kod jest nowy, a format dla sond jest strzeżony.
+- [ ] `web/page/edge/harness.edge.test.ts` -- dodaj `describe` „L3 harness: the diagnosis of a red test (backlog-57)” z zastępnikiem Edge (Design Notes) dla każdego wiersza macierzy REQ-01, REQ-02 i REQ-03 oraz dwa przypadki na prawdziwym Edge: `process.kill(run.pid)` i `run.cdp.close()` przy oczekującym `Runtime.evaluate` z `awaitPromise` -- uruchom je na starej logice i zapisz czerwień, zanim zmienisz kod.
+- [ ] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj `closeCode` (`number | null`), ustawiony w nasłuchu `close` przed odrzuceniem wywołań; `CdpSocket` dostaje `code?: number`; dopisz zdanie w komentarzu głowy -- harness potrzebuje kodu, sondy nie widzą zmiany.
+- [ ] `web/page/edge/harness.ts` -- dodaj fakty (`explain`), etap nawigacji, linię `EDGE pid=<n>` po `EDGE version=<x>` i pole `explain` w `EdgeRun`; użyj `explain` w `client.send`, `navigateAndLoad`, `settle`, `waitMessage`, `waitTargetClosed` i w `catch` startu; dopisz akapit w komentarzu głowy -- to jest diagnoza z REQ-01 do REQ-03.
+- [ ] `web/page/edge/page-steps.ts` -- w `advancePageClock` podaj błąd oczekiwania przez `run.explain` -- to jedyny błąd harnessu poza `harness.ts` z własnym tekstem zamknięcia.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-492 i DW-566 ustaw `status: done <data>` i dodaj linię `Update` z dowodem (commit, nazwy testów), maszyną i odnośnikiem do backlog-57 -- REQ-05. Zapisz też: nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
+
+**Acceptance Criteria:**
+- REQ-01: WHEN mija limit `Page.navigate`, błąd `openFixture` i `openShell` SHALL nazywać etap, inny dla każdego z trzech zatrzymań, oraz czas od startu nawigacji i od startu Edge.
+- REQ-02: WHEN gniazdo CDP zamyka się przy oczekującym wywołaniu, błąd harnessu SHALL zaczynać się od `cdp closed` i podawać kod gniazda oraz `exited with code <n>` albo `alive`.
+- REQ-03: WHEN test L3 jest czerwony przez błąd harnessu, komunikat SHALL mieć pid i wersję Edge tego testu, bez adresu i treści strony; WHEN jest czerwony przez asercję, log tego testu SHALL mieć linie `EDGE version=` i `EDGE pid=`.
+- REQ-04: Różnica ticketu SHALL nie mieć ponawiania testu ani nawigacji i SHALL nie zmieniać żadnej istniejącej wartości limitu.
+- REQ-04: WHILE testy L3 są zielone, harness SHALL nie dodawać żadnego czekania; liczba i nazwy starych testów zostają bez zmian.
+- REQ-05: WHEN ticket się kończy, DW-492 i DW-566 SHALL mieć `status: done` z datą, linię `Update` z dowodem i odnośnik do backlog-57.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Pomiar (2026-12-24, ALDER, headless Edge na `about:blank`, 3 biegi na przypadek).** Kod gniazda sam nie rozróżnia przypadków, a `exit` przychodzi po `close`:
+
+| Zdarzenie | Kod gniazda | `exit` po `close` |
+|---|---|---|
+| `process.kill(pid)`, `taskkill /T /F` | 1006 | kod 1, po 17–34 ms |
+| `Browser.close` | 1006 | kod 0, po 156–164 ms |
+| `/json/close/<target>` | 1006 | brak w 1,5 s (proces żyje) |
+| `cdp.close()` klienta | 1000 | brak w 1,5 s (proces żyje) |
+
+**Decyzje (2026-12-24 (auto)):**
+- Po zamknięciu gniazda `explain` czeka na `exit` najwyżej `EXIT_AFTER_CLOSE_MS = 2_000` (ponad 10 razy dłużej niż pomiar). Bez tego zabity Edge byłby opisany jako `alive`. To nie zmienia istniejącego limitu i działa tylko na ścieżce błędu, więc REQ-04 zachodzi. Zapamiętaj wynik czekania (`Promise`): harness czeka raz na bieg.
+- Teksty w `cdp.mjs` zostają, a fakty dodaje harness. Powód: „Must not change: format błędów, którego używają sondy”.
+- „Czas od startu” ma dwa odczytania, więc komunikat podaje oba: od startu nawigacji i od startu Edge.
+- `EDGE pid=` to osobna linia, bo wzorzec bramki nie przyjmuje tekstu po wersji.
+
+**Kształt.** `explain(error)` zwraca `Promise<Error>`: nowy błąd (podklasa `Error` bez własnej nazwy, z `cause`), a błąd już opisany zwraca bez zmian. `client.send` opisuje tylko błędy, które zaczynają się od `cdp closed` albo `cdp timeout:`; błąd odpowiedzi Edge przechodzi bez zmian. Przykłady:
+
+```text
+cdp timeout: Page.navigate; Edge pid 4242, version 159.0.4402.78, alive, 15321 ms after its start; navigation: no Fetch.requestPaused of the document, 15004 ms after its start
+cdp closed; socket code 1006; Edge pid 4242, version 159.0.4402.78, exited with code 1, 8200 ms after its start
+```
+
+**Etap.** Jedna zmienna na bieg, ustawiana na początku `navigateAndLoad`. Pierwsze żądanie `Document` głównej sesji z adresem nawigacji daje `no answer to Fetch.fulfillRequest` (przy odmowie: `Fetch.failRequest`). Odpowiedź na nie daje `no commit`. `Page.frameNavigated` głównej ramki z tym adresem, po żądaniu, daje `committed`; późna odpowiedź `Fetch` nie cofa etapu. Etap dodaj tylko do błędu samego `Page.navigate`, nie do `errorText`.
+
+**Zastępnik Edge w teście.** Bez nowego serwera WebSocket: `vi.doMock('node:child_process')` daje `spawn`, który zapisuje `DevToolsActivePort` w folderze z `--user-data-dir=` i zwraca `EventEmitter` z `pid`; `vi.stubGlobal` daje `fetch` (`/json/list`) i `WebSocket` (`EventTarget`, który odpowiada `{}` na każde polecenie oprócz zatrzymanego, a na `Browser.getVersion` podaje `product`). `Browser.close` zamyka gniazdo i emituje `exit`. `pid` ma być liczbą, której system nie używa (np. 999999996), bo `shutdown` może zabić drzewo tego pid. Podaj krótkie `loadTimeoutMs` (ok. 500 ms). Przypadek `alive` musi wysłać `exit` przed `run.close()`: inaczej sprzątanie zgłosi, że proces został. Wycisz `console.log` szpiegiem: inaczej wersja zastępnika trafi do raportu bramki jako ostatnia linia `EDGE version=`. W `finally` cofnij mocki i globalne.
+
+**Prawdziwy Edge, przypadek `run.cdp.close()`.** Sprzątanie czeka wtedy `exitTimeoutMs` i dopiero potem zabija proces. Podaj w tym przypadku `exitTimeoutMs: 1_000` (domyślna wartość zostaje).
+
+## Verification
+
+Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Cały wynik pełnego biegu testów idzie do `%TEMP%\mediastation-briefs\backlog-57-dev-test-<k>.log`. Przed biegiem sprawdź, że nie trwa bramka (mutex `Local\MediaStation.Gate`, DW-494).
+
+**Commands:**
+- `dotnet build MediaStation.slnx`, potem w `web/` `npm run contracts` i `npm run build:shell` (zawiera `typecheck` obu projektów) -- expected: exit 0
+- Stara logika, nowe testy: `node --test tools/cdp.test.mjs` i w `web/` `npm run build:page`, potem `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts` -- expected: nowe testy komunikatów czerwone na swoich asercjach, stare zielone
+- `node --test tools/cdp.test.mjs` po zmianie -- expected: exit 0, bez `skipped` i `todo`
+- `node --test tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` -- expected: exit 0 (sondy używają klienta)
+- `npm test` w `web/` -- expected: exit 0
+- `npm run test:edge` w `web/` (Edge `--headless=new` na fixture'ach) -- expected: exit 0; stare testy bez zmian; log ma `EDGE version=` i `EDGE pid=`
+- `node --test tools/l3-mutation.test.mjs` -- expected: exit 0 (używa harnessu)
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` -- expected: exit 0 (skan `web/` i `tools/`)
+- `git diff <baseline> -- web/page/edge tools` -- expected: bez ponawiania i bez zmiany istniejącej wartości limitu (REQ-04)
+- `git diff --stat <baseline>` -- expected: tylko pliki z listy zadań i ten plan
+
+**Bramka:** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
+**Live (not-applicable: live checks off):**
+- Brak punktów żywych: ticket zmienia tylko harness L3 i klienta CDP narzędzi.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu (`bmad-build-auto`, route `full`), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza planu: `a9b1931351e3d1c3b496e5b8abb2f933c2444865`. Bez zmian kodu i bez biegu testów: trwała bramka (mutex `Local\MediaStation.Gate` zajęty). Jedyny bieg to pomiar z Design Notes (15 krótkich startów headless Edge na `about:blank`); biegł, gdy mutex bramki był zajęty.
