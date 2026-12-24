@@ -1,0 +1,184 @@
+---
+title: 'Checki PowerShell wybierają cel strony CDP jedną regułą modułu'
+type: bugfix
+ticket: '59'
+created: '2026-12-24'
+status: ready-for-dev
+baseline_revision: ''
+route: 'full'
+route_source: 'pinned'
+risk: 'medium'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Edge 158 na świeżym profilu ma drugą stronę `edge://sync-confirmation-dialog/`. Własne kopie starego filtru celu (`type` równy `page`, adres bez `devtools://`) w `Start-CheckBrowser` i w checkach PowerShell widzą wtedy dwie strony i dają fałszywą czerwień (DW-468).
+
+**Approach:** Każde takie miejsce woła funkcję wyboru celu z `tools/MediaStation.Checks.psm1`. Reguła AST w `tools/check-checks-module.ps1` odrzuca każdy nowy własny filtr. Ticket zamyka DW-468.
+
+## Boundaries & Constraints
+
+**Always:**
+- Dwie zwykłe strony dalej są błędem tam, gdzie były nim przed zmianą. Brak strony dalej jest błędem albo pustą listą, jak przed zmianą.
+- Czekanie: ta sama pętla, ten sam limit. Wyjątek reguły nie kończy czekania.
+- Check adopcji dalej widzi stronę nowej karty `edge://newtab/` jako stronę przeglądarki (krok 7 i przypadek 9a).
+- Tekst `expected one page target, found <n>.` w `check-browserhost-cdp-reset.ps1` zostaje.
+- Każdy przypadek działa w Windows PowerShell 5.1 i w pwsh 7. Pliki `tools/*.ps1` i `*.psm1` zostają CRLF bez BOM, `deferred-work.md` zostaje LF.
+
+**Never:**
+- Zmiana `Select-CdpPageTarget` i `Select-SinglePageTarget` (także ciała), kroków i linii `STEP`, tabeli `tools/fixtures/cdp-targets.json`, plików `tools/*.mjs`.
+- Migracja własnych klientów CDP w checkach (DW-404). Kod pobrania `/json/list` w checkach zostaje.
+- Zmiana `src/`, `tests/`, `web/`, `tools/check-update.ps1` (obok biegnie ticket 1.5), architektury, `AGENTS.md`, skilli `fp-*`, `_bmad/custom`.
+- Zmiana `Start-FetchInterceptor` (przypadek 9a z nową kartą: nowy wpis DW).
+- Żywy check, aplikacja, Edge z oknem, konto Netflix, pełna bramka `run-gates.ps1 -Ref`.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| BUG-01 | Gotowość `Start-CheckBrowser` | `edge://sync-confirmation-dialog/` i `about:blank` | gotowa | — |
+| BUG-01 | Gotowość, zła lista | dwie zwykłe strony; jedna strona inna niż `about:blank`; tylko `edge://`; pusta lista | niegotowa | wyjątek reguły daje `$false` |
+| BUG-02 | Miejsce z jedną stroną | okno synchronizacji i strona serwisu | strona serwisu (jej `webSocketDebuggerUrl` albo `url`) | — |
+| BUG-02 | Miejsce z jedną stroną | dwie zwykłe strony; brak strony | brak wyniku | wyjątek |
+| BUG-02 | Miejsce z listą (`cdp-reset`, `reconnect`) | okno synchronizacji i 0, 1 albo 2 zwykłe strony | lista 0, 1 albo 2 stron, bez okna `edge://` | bez wyjątku |
+| BUG-02 | Check adopcji, nowa karta | okno synchronizacji i `edge://newtab/` | strona `edge://newtab/` | — |
+| BUG-02 | Check adopcji, dwie strony | `edge://newtab/` i strona serwisu | brak wyniku | wyjątek `expected one page target ... found 2` |
+| BUG-03 | Czekanie | pierwsza odpowiedź: pusta lista; druga: okno synchronizacji i `about:blank` | drugi odczyt daje stronę | pierwszy wyjątek nie kończy pętli |
+| BUG-04 | Własny filtr | nowy filtr `page` w checku, w pliku pomocniczym albo w innej funkcji modułu | przypadek reguły czerwony, z plikiem, linią i funkcją | — |
+| BUG-04 | Nazwany wyjątek | wyjątek bez dodatniego warunku na adres Shella; wyjątek, którego filtru już nie ma | przypadek reguły czerwony | — |
+
+</intent-contract>
+
+## Code Map
+
+Spis miejsc z biegu próbnej reguły AST na Base `406375c689fc5d6dedbfcfbb5420bf378e944147` (ALDER, 51 plików, ten sam wynik w 5.1 i w 7): 17 filtrów.
+
+| # | Miejsce przed (Base) | Funkcja | Po zmianie |
+|---|---|---|---|
+| 1 | `tools/MediaStation.Checks.psm1:1573` | `Start-CheckBrowser` | `Select-SinglePageTarget`, adres `-ceq 'about:blank'` |
+| 2 | `tools/check-browserhost-action.ps1:210` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 3 | `tools/check-browserhost-adopt.ps1:320` | `Get-PageTarget` | `Select-PageTargets -IncludeNewTab`, dalej licznik i `throw` |
+| 4 | `tools/check-browserhost-cdp-reset.ps1:333` | `Get-PageTargets` | `Select-PageTargets` |
+| 5 | `tools/check-browserhost-reconnect.ps1:135` | `Get-PageTargets` | `Select-PageTargets` |
+| 6 | `tools/check-browserhost-reload.ps1:194` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 7 | `tools/check-netflix-dpad/helpers.ps1:78` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 8 | `tools/check-netflix-pause.ps1:2162` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 9 | `tools/check-netflix-playback.ps1:271` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 10 | `tools/check-netflix-screens.ps1:241` | `Get-PageWebSocket` | `Select-SinglePageTarget` |
+| 11 | `tools/check-supervise.ps1:583` | `Get-CheckPageUrl` | `Select-SinglePageTarget` |
+| 12 | `tools/check-supervise.ps1:594` | `Invoke-CheckPageEvaluate` | `Select-SinglePageTarget` |
+| 13 | `tools/check-shell-long-title.ps1:291` | pętla skryptu | `Select-CdpPageTarget` (spoza listy ticketu) |
+| 14 | `tools/check-netflix-pause.ps1:2218` | `Read-ShellTile` | bez zmian, nazwany wyjątek reguły |
+| 15 | `tools/check-update.ps1:1073` | `Get-ShellPage` | bez zmian, nazwany wyjątek reguły |
+| 16 | `tools/MediaStation.Checks.psm1:1471` | `Select-CdpPageTarget` | bez zmian, reguła modułu |
+| 17 | `tools/MediaStation.Checks.psm1:1492` | `Select-SinglePageTarget` | bez zmian, reguła modułu |
+
+- `tools/MediaStation.Checks.psm1` -- `Select-SinglePageTarget` `:1482-1496` (wzór dla nowej funkcji), `Get-CdpJson` `:1450` (nie jest eksportowana), `Start-CheckBrowser` `:1547-1587` (warunek `Wait-For` `:1570-1577` ma już `try/catch`), lista `Export-ModuleMember` to jedna długa linia `:2447`.
+- `tools/MediaStation.Checks.psm1:2130` `Get-StopReason` -- żaden tekst `expected one page target` nie ma wiersza w tabeli, więc wynik to `FAIL` bez powodu. Nowy tekst reguły też nie ma wiersza: linie `STEP` zostają takie same.
+- `tools/check-browserhost-adopt.ps1` -- `Get-PageTarget` zasila `Get-PageWebSocket` `:325` i `Get-PageUrl` `:327`. Krok 7 (`:1305-1331`) i 9a (`:1477`, `Set-ForeignPage -Url 'edge://newtab/'`) czekają na adres `edge://newtab/`. Wywołania w pętlach mają `try/catch` (`:471`, `:575`, `:1305`, `:1319`).
+- `tools/check-browserhost-reconnect.ps1` -- `:290-293` wymaga jednej strony; `:307` czeka bez `try` na drugą stronę, a `:314` zapisuje listę. Dlatego lista, a nie `Select-SinglePageTarget`. `Get-PageTargets` woła też `New-CdpClient` `:125`.
+- `tools/check-browserhost-cdp-reset.ps1` -- `:401-403` i `:451-452` liczą strony same.
+- `tools/check-supervise.ps1:2795` -- czekanie z `try/catch` wokół `Get-CheckPageUrl`.
+- `tools/check-checks-module.ps1` -- `Report` `:428`; `$moved` `:266`; tabela `$singleRows` i `New-CdpTarget` `:3416-3451`; atrapa serwera `Start-FakeTargetList`/`Stop-FakeTargetList` `:3847-3885` (k-te żądanie dostaje k-ty tekst); `Get-WiringRuleProblems` `:4354` (mutacje tekstu prawdziwego checku); koniec reguł AST `:5783`; opis przypadków w pomocy `:116-132` i `:225-232`. Plik sam jest w zakresie reguły.
+- `tests/MediaStation.Core.Tests/BrowserAutomationGuardTests.cs` -- liczy pliki z `ClientWebSocket`. Lista plików się nie zmienia. Nie zmieniać.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md:5070` -- wpis DW-468. Wzór zamknięcia: DW-545 (`status: done 2026-12-24` i linia `Update` z `zamknięte przez backlog-56 (...), commit kodu <sha>`).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/check-checks-module.ps1` -- najpierw dodaj przypadki i regułę z Design Notes, bez zmiany kodu checków; dodaj `Select-PageTargets` do `$moved`; uruchom raz i zapisz czerwone przypadki -- dowód, że nowe przypadki łapią starą logikę
+- [ ] `tools/MediaStation.Checks.psm1` -- dodaj i wyeksportuj `Select-PageTargets [-IncludeNewTab]`; warunek gotowości `Start-CheckBrowser` woła `Select-SinglePageTarget` w swoim `try/catch`; popraw komentarz `Start-CheckBrowser` -- BUG-01, BUG-03
+- [ ] `tools/check-browserhost-action.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-netflix-dpad/helpers.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1` -- `Get-PageWebSocket`: linie filtru i licznika zastąp wywołaniem `Select-SinglePageTarget` -- BUG-02
+- [ ] `tools/check-supervise.ps1` -- to samo w `Get-CheckPageUrl` i `Invoke-CheckPageEvaluate` -- BUG-02, BUG-03
+- [ ] `tools/check-browserhost-cdp-reset.ps1`, `tools/check-browserhost-reconnect.ps1` -- `Get-PageTargets` zwraca `@(Select-PageTargets ...)`; wywołania bez zmian -- BUG-02
+- [ ] `tools/check-browserhost-adopt.ps1` -- `Get-PageTarget`: filtr to `Select-PageTargets -IncludeNewTab`; licznik i `throw` zostają; krótki komentarz podaje powód (nowa karta w kroku 7 i 9a) -- BUG-02
+- [ ] `tools/check-shell-long-title.ps1` -- pętla: `$target = Select-CdpPageTarget -Targets (Invoke-RestMethod ...)` w tym samym `try/catch`; komentarz o rozwijaniu listy usuń, bo funkcja modułu ją rozwija -- BUG-02, BUG-03
+- [ ] `tools/check-checks-module.ps1` -- dopisz nowe przypadki do opisu w pomocy; uruchom ponownie w obu edycjach -- BUG-04
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-468; dodaj `DW-NEW-backlog-59-1` i `DW-NEW-backlog-59-2` (Design Notes); pierwszy wpis daj też do `deferred` tego planu -- BUG-05
+- [ ] ten plan -- w Implementation Notes zapisz spis miejsc po zmianie (wynik reguły: plik, linia, funkcja), czerwony i zielony bieg z poleceniem, kodem wyjścia i commitem -- dowód
+
+**Acceptance Criteria:**
+- BUG-01: WHEN `Start-CheckBrowser` ocenia listę z `edge://sync-confirmation-dialog/` i `about:blank`, the system shall uznać przeglądarkę za gotową na `about:blank`.
+- BUG-02: WHEN check szuka strony w miejscu 1-13 ze spisu, the system shall wybrać cel funkcją modułu.
+- BUG-02: IF lista ma dwie zwykłe strony, THEN the system shall dać ten sam rodzaj wyniku co przed zmianą (wyjątek, a w miejscach 4 i 5 listę dwóch stron).
+- BUG-03: WHILE lista nie ma jeszcze strony, the system shall ponawiać odczyt do dotychczasowego limitu miejsca.
+- BUG-04: WHEN biegnie `check-checks-module.ps1 -NoDesktop`, the system shall sprawdzić każdy `tools/check-*.ps1`, każdy `*.ps1` w folderach `tools/check-*/` i moduł.
+- BUG-04: IF taki plik ma własny filtr celu `page` poza regułami modułu i nazwanymi wyjątkami, THEN the system shall dać `CASE FAIL` z plikiem, linią i funkcją.
+- BUG-05: WHEN ticket się kończy, the system shall mieć we wpisie DW-468 `status: done` z datą i linię `Update` z dowodem i odnośnikiem do backlog-59.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Decyzje (2026-12-24 (auto), Plan backlog-59):**
+
+1. **Nowa funkcja `Select-PageTargets`.** Dwa checki potrzebują listy stron, a check adopcji potrzebuje nowej karty. `Select-SinglePageTarget` daje tylko jedną stronę i odrzuca każdy adres `edge://`, a jej zachowanie nie może się zmienić. Funkcja zwraca każdy cel `page` (wielkość liter się liczy), którego `url` jest tekstem i nie zaczyna się od `edge://` ani `devtools://` (Ordinal). Z `-IncludeNewTab` liczy się też `edge://newtab/`. Nie rzuca wyjątku. Listę rozwija jak wzór (`ForEach-Object { $_ }`, 5.1).
+2. **Bez refaktoru dwóch starych funkcji.** Ich ciała zostają, więc diff sam dowodzi granicy ticketu. Przypadek zgodności pilnuje, że nowa funkcja i `Select-SinglePageTarget` mają tę samą regułę.
+3. **`check-shell-long-title.ps1` dostaje regułę modułu.** Filtr patrzy tylko na `type` i bierze pierwszą stronę, więc może wziąć okno synchronizacji. Edge startuje tam na `about:blank`, a `Select-CdpPageTarget` woli ten adres.
+4. **`Get-ShellPage` i `Read-ShellTile` to nazwane wyjątki.** Filtr podaje szukany adres (`-match` na `$ShellHost`), więc strona `edge://` nie przejdzie i wady DW-468 tam nie ma. Funkcje modułu wybierają kartę bez znajomości adresu, więc nie pasują. `check-update.ps1` zostaje bez zmian.
+
+**Reguła AST** (`own-page-filter`, próba na Base dała dokładnie 17 miejsc). Trafienie to jedno z dwóch:
+- `BinaryExpressionAst` (nie `-and`, `-or`, `-xor`), w którym jedna strona ma dostęp do pola `type`, a druga stałą tekstową `page` (bez wielkości liter, po usunięciu `^` i `$`);
+- `CommandAst` `Where-Object`, `where` albo `?` ze słowami `type` i `page` (`Where-Object type -eq page`).
+
+Dozwolone: w module funkcje `Select-CdpPageTarget`, `Select-SinglePageTarget`, `Select-PageTargets`; poza modułem tabela dwóch wyjątków `plik|funkcja` z powodem. Wyjątek działa tylko wtedy, gdy ten sam blok filtru ma `-match` na `.url` z `$ShellHost` po prawej stronie. Każdy wyjątek musi mieć dokładnie jedno trafienie. Reguła musi przeczytać co najmniej 45 plików (dziś 51).
+
+**Przypadki ujemne** (`own-page-filter-rule`):
+- stary filtr wstawiony przez `Get-WiringRuleProblems` do `check-browserhost-action.ps1` i do `check-netflix-dpad/helpers.ps1`;
+- krótkie źródła: `Where-Object type -eq page`, `'page' -ceq [string]$_.type`, `-in @('page')`, `-match '^page$'`, filtr w obcej funkcji modułu, wyjątek bez warunku na adres, wyjątek w innej funkcji;
+- źródła, które mają przejść: `$_.data.type -eq 'ShowShell'`, `$x.type -eq 'native' -and $y -eq 'page'`.
+
+**Przypadki zachowania** (bez Edge, w obu edycjach):
+- `select-page-targets-*`: tabela list. Zgodność: na każdym wierszu `$singleRows` jedna strona z `Select-PageTargets` to ten sam cel co z `Select-SinglePageTarget`, a inna liczba stron to jego błąd.
+- `check-browser-ready-*`: blok `-Condition` jedynego `Wait-For` w `Start-CheckBrowser` wzięty z AST i uruchomiony z atrapą `Get-CdpJson`. Próba na Base: dla okna synchronizacji i `about:blank` stary blok daje `$false`.
+- `page-target-site-*`: funkcja każdego miejsca 2-12 wzięta z AST pliku i uruchomiona na `Start-FakeTargetList`. Listy: okno i strona, dwie strony, brak strony; dla adopcji także nowa karta. `Invoke-CheckPageEvaluate`: `webSocketDebuggerUrl` wskazuje zamknięty port, więc dobry wybór kończy się błędem połączenia, a nie błędem reguły.
+- `page-target-site-shell-long-title`: pętla `while` wzięta z AST. Pierwsza odpowiedź to pusta lista, druga to okno synchronizacji przed `about:blank`.
+
+Brak funkcji, bloku albo pętli w pliku to `CASE FAIL`, a nie pominięcie i nie przerwanie skryptu.
+
+**Nowe wpisy DW** (`owner: backlog`):
+- `DW-NEW-backlog-59-1`, medium: `Start-FetchInterceptor` odrzuca `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go właśnie na tej stronie (`:1477-1481`). Gdy `/json/list` podaje `edge://newtab/` (UM760, 2026-11-11), bieg kończy się w 9a błędem `no single page target`. Dowód z kodu: przypadek `select-single-page-target-only-edge-pages`. Bieg na żywo: `not-applicable` (live checks off).
+- `DW-NEW-backlog-59-2`, low: `tools/bug23-monitor.ps1:1493` bierze pierwszy cel `page` i może wziąć okno `edge://`. Plik nie jest checkiem, więc reguła go nie czyta. (`tools/pause-measure.ps1:471` i `:609` podają szukany adres, więc nie mają tej wady).
+
+## Verification
+
+Maszyna planu: ALDER (`B760 Pro RS/D4`). Przed biegiem testów sprawdź, że nie ma mutexa `Local\MediaStation.Gate` (DW-494).
+
+**Commands:**
+- `npm run contracts` w `web/`, potem `dotnet build MediaStation.slnx` -- expected: kod 0
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` na nowych przypadkach i starych checkach -- expected: kod 1; czerwone `own-page-filter`, `check-browser-ready-*` z oknem synchronizacji, `page-target-site-*` z oknem synchronizacji; żaden stary przypadek nie jest czerwony poza tymi, które czytają `$moved`
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` po zmianie, w tle, limit 45 min -- expected: `SELFTESTS PASS`, kod 0
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` po zmianie -- expected: `All module cases passed.`, kod 0 w obu
+- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (krok `check-checks-module` bramki się zmienia) -- expected: kod 0
+- `dotnet test --filter "Category!=Desktop"` raz, całe wyjście do pliku logu z briefu etapu -- expected: 0 czerwonych
+- `git diff --stat 406375c689fc5d6dedbfcfbb5420bf378e944147` -- expected: tylko pliki z zadań i pliki ticketu; liczba linii zgodna ze zmianą (CRLF bez zmian)
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it
+
+**Live (not-applicable: live checks off):**
+- `tools/check-browserhost-action.ps1`, `-adopt`, `-cdp-reset`, `-reconnect`, `-reload` na świeżym profilu Edge 158 lub nowszego: żaden bieg nie kończy się tekstem `expected one page target` ani `no single page target`, gdy przeglądarka ma okno `edge://sync-confirmation-dialog/`.
+- `tools/check-browserhost-adopt.ps1`, krok 7: po `VK_BROWSER_HOME` zapis `foreign-document` ma origin nowej karty.
+- `tools/check-supervise.ps1`, krok 10 (bieg F), `tools/check-hotfix-driver.ps1` i `tools/check-smoke.ps1`: `Start-CheckBrowser` kończy się w 20 s przy otwartym oknie synchronizacji.
+- `tools/check-netflix-dpad.ps1`, `-pause`, `-playback`, `-screens`: strona Netflixa jest znaleziona przy otwartym oknie synchronizacji.
+- `tools/check-shell-long-title.ps1`: `STEP all PASS`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Bieg zatrzymał się po planie (`Halt after planning.`). Maszyna: ALDER (`B760 Pro RS/D4`), Base `406375c689fc5d6dedbfcfbb5420bf378e944147`.
+- Próba reguły AST i starego warunku `Start-CheckBrowser` na Base biegła w pwsh 7.7.1 i w Windows PowerShell 5.1, kod 0 w obu: 17 filtrów, a dla `edge://sync-confirmation-dialog/` i `about:blank` stary warunek daje `$false`.
+- Pełne biegi testów na etapie planu: brak. Kod checków bez zmian.
