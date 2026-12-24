@@ -269,6 +269,28 @@ Maszyna: ALDER. Pełny wynik każdego biegu `dotnet test` i `npm test` idzie do 
 - `tools/check-supervise.ps1`, bieg X: rollback po trzech nieudanych startach, hash `config\` bez zmian.
 - Aktualizacja domu autora na UM760: best-effort w akceptacji epiki, którą robi użytkownik.
 
+### Merge of master 2026-12-24
+
+Sesja „Dev 1.1 #2”, ran on ALDER (płyta `B760 Pro RS/D4`). Gałąź przed merge: `1f3da6c4`. `master`: `bb2c6cc8` (ma `eb2cdd09` i backlog-60).
+
+- Merge commit: `4ce71a1c`.
+- Pliki z konfliktem (lista w `%TEMP%\mediastation-briefs\1.1-dev-2-conflicts.txt`): tylko `_bmad-output/initiative-mediastation-mvp/deferred-work.md`.
+- Rozwiązanie: jeden konflikt we wpisie `DW-494`. Zostały obie strony: najpierw wpis `Update` z `master` (backlog-60), potem dwa wpisy `Update` z gałęzi (Dev 1.1). Wpisy `master` są bez zmian. Wpisy gałęzi mają dalej numery `DW-NEW-1.1-1`, `DW-NEW-1.1-2` i `DW-NEW-1.1-3`.
+- Przegląd: nie było go. Lista plików z konfliktem nie ma pliku poza `_bmad-output/`.
+- Bramki, jej self-testu i testów ta sesja nie uruchamiała: bramkę merge robi Epic Lead po handoffie.
+
+Komendy:
+
+| Komenda | Kod wyjścia | Commit |
+| --- | --- | --- |
+| `git merge-base --is-ancestor 78a917360cdf72d3077695bf1b4bcc02183191f1 HEAD` | 0 | `1f3da6c4` |
+| `git merge --no-edit master` | 1 (konflikt) | `1f3da6c4` + `bb2c6cc8` |
+| `git diff --name-only --diff-filter=U` po rozwiązaniu | 0, pusty wynik | przed `4ce71a1c` |
+| `git diff --check` | 0, pusty wynik | przed `4ce71a1c` |
+| `git grep -n -E "^(<<<<<<<\|=======\|>>>>>>>)( \|$)" -- <plik z konfliktem>` | 1 (brak trafień) | przed `4ce71a1c` |
+| `git commit --no-edit` | 0 | `4ce71a1c` |
+| `dotnet build MediaStation.slnx` (log `%TEMP%\mediastation-briefs\1.1-dev-2-build.log`) | 0; 0 błędów, 18 ostrzeżeń | `4ce71a1c` |
+
 ## Auto Run Result
 
 Status: built
