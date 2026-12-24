@@ -1,11 +1,16 @@
 // Geometria Home bez DOM (DESIGN.md → Layout & Spacing, focus-ring): rząd kafelków w title-safe.
 
 export const SCREEN_WIDTH = 1920;
+/** `contentTop` of DESIGN.md: the settings pane starts here (`--tabs-top`). */
+export const PANE_TOP = 172;
 /** The settings pane (DESIGN.md → settings-frame): from `contentTop` to the title-safe edge of the 1080 px screen. */
-export const PANE_HEIGHT = 1080 - 172 - 54;
+export const PANE_HEIGHT = 1080 - PANE_TOP - 54;
 export const ROW_HEIGHT = 96;
 export const ROW_GAP = 12;
 export const GROUP_LABEL_HEIGHT = 44;
+/** The top edge of the on-screen keyboard with its extra row (mockup key-text-entry.html), and the space that a field keeps above it. */
+export const KEYBOARD_TOP = 610;
+export const FIELD_GAP = 12;
 /** The hint above the list in the move mode (`.pane-note`); it does not scroll. */
 export const NOTE_HEIGHT = 44;
 /** title-safe-x: 5% szerokości. */
@@ -35,6 +40,11 @@ export function rowOffset(index: number, count: number): number {
   const max = Math.floor(SCREEN_WIDTH - TITLE_SAFE_X - right);
   // Najbliższe 0 przesunięcie z przedziału [min, max] (niepusty: kafelek z obrysem jest węższy niż ramka).
   return Math.min(Math.max(0, min), max) || 0;
+}
+
+/** The vertical shift (px, zero or negative) that keeps the row of an open text field above the on-screen keyboard. */
+export function fieldShift(rowTop: number): number {
+  return Math.min(0, KEYBOARD_TOP - FIELD_GAP - (rowTop + ROW_HEIGHT));
 }
 
 /**

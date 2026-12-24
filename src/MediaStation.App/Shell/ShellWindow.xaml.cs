@@ -68,7 +68,7 @@ public partial class ShellWindow : Window
             core.NavigationCompleted += OnNavigationCompleted;
             core.ProcessFailed += OnProcessFailed;
             core.NewWindowRequested += OnNewWindowRequested;
-            _bridge.Attach(new CoreWebView2ShellView(core));
+            _bridge.Attach(new CoreWebView2ShellView(core, () => WebView.Focus()));
             core.Navigate(ShellUri.ToString());
         }
         catch (Exception ex)

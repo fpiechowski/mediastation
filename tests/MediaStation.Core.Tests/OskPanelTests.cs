@@ -61,6 +61,160 @@ public class OskPanelTests
 
     private static OskPanelModel FocusOnLetter(string letter) => FocusOn(key => key.Kind == OskKeyKind.Letter && key.Text == letter);
 
+    // ── The name row of a field of the Shell (ticket 1.7) ────────────────────
+
+    /// <summary>A panel over a name field with <paramref name="length"/> characters.</summary>
+    private static OskPanelModel Named(int length = 0, int limit = 20)
+    {
+        var model = new OskPanelModel();
+        model.Reset(OskExtraRow.Name, length, limit);
+        return model;
+    }
+
+    private static string? Typed(OskPanelModel model) => model.Apply(Act(ActionKind.Ok)).Text;
+
+    [Fact]
+    public void The_name_row_stands_above_the_letters_of_both_layers_and_Up_from_the_first_letter_reaches_Aa()
+    {
+        var model = Named();
+
+        foreach (var layer in new[] { OskLayer.Letters, OskLayer.Symbols })
+        {
+            var row = OskPanelModel.ExtraRowOf(OskExtraRow.Name, layer);
+            Assert.Equal([null, "-", ".", "'"], row.Select(key => key.Text));
+            Assert.Equal(OskKeyKind.Case, row[0].Kind);
+            Assert.All(row, key => Assert.Equal((layer, OskPanelModel.ExtraRowIndex), (key.Layer, key.Row)));
+        }
+
+        Assert.Empty(OskPanelModel.ExtraRowOf(OskExtraRow.None, OskLayer.Letters));
+        Feed(model, ActionKind.Up);
+        Assert.Equal(OskKeyKind.Case, model.Focus.Kind);
+        Feed(model, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right);
+        Assert.Equal("'", model.Focus.Text);
+        Feed(model, ActionKind.Down);
+        Assert.Equal(0, model.Focus.Row);
+        Assert.Equal(OskExtraRow.Name, model.View.ExtraRow);
+
+        var without = new OskPanelModel();
+        Assert.Equal(OskStep.Nothing, without.Apply(Act(ActionKind.Up)));
+    }
+
+    [Fact]
+    public void Aa_is_on_in_an_empty_field_and_the_next_letter_is_a_capital()
+    {
+        var model = Named();
+
+        Assert.True(model.View.Caps);
+        Assert.Equal("Q", Typed(model));
+        Assert.False(model.View.Caps);
+        Assert.Equal("q", Typed(model));
+        Assert.False(Named(length: 3).View.Caps);
+    }
+
+    [Fact]
+    public void OK_on_Aa_turns_the_capital_on_and_off()
+    {
+        var model = Named(length: 3);
+        Feed(model, ActionKind.Up);
+
+        Assert.True(model.Apply(Act(ActionKind.Ok)).FocusChanged);
+        Assert.True(model.View.Caps);
+        model.Apply(Act(ActionKind.Ok));
+        Assert.False(model.View.Caps);
+    }
+
+    [Fact]
+    public void A_space_and_a_delete_to_an_empty_field_turn_Aa_on_and_a_sign_leaves_it()
+    {
+        var space = Named(length: 3);
+        Feed(space, ActionKind.Down, ActionKind.Down, ActionKind.Down, ActionKind.Right);
+        Assert.Equal(" ", Typed(space));
+        Assert.True(space.View.Caps);
+
+        var emptied = Named(length: 1);
+        Feed(emptied, ActionKind.Down, ActionKind.Down);
+        Feed(emptied, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right, ActionKind.Right);
+        Assert.Equal(OskKeyKind.Delete, emptied.Focus.Kind);
+        Assert.True(emptied.Apply(Act(ActionKind.Ok)).Delete);
+        Assert.True(emptied.View.Caps);
+
+        var sign = Named();
+        Feed(sign, ActionKind.Up, ActionKind.Right);
+        Assert.Equal("-", Typed(sign));
+        Assert.True(sign.View.Caps);
+    }
+
+    [Fact]
+    public void A_variant_is_a_capital_while_Aa_is_on_and_the_variants_row_takes_the_place_of_the_name_row()
+    {
+        var model = Named();
+        Feed(model, ActionKind.Down);
+        model.Apply(Act(ActionKind.Ok, ActionPhase.Long));
+
+        Assert.True(model.View.VariantsOpen);
+        Assert.False(model.CanPoint(OskPanelModel.ExtraRowOf(OskExtraRow.Name, OskLayer.Letters)[0]));
+        Assert.Equal("Ą", Typed(model));
+        Assert.False(model.View.Caps);
+        Assert.Equal(OskExtraRow.Name, model.View.ExtraRow);
+    }
+
+    [Fact]
+    public void A_click_on_a_key_of_the_name_row_acts_as_OK()
+    {
+        var model = Named(length: 3);
+        var row = OskPanelModel.ExtraRowOf(OskExtraRow.Name, OskLayer.Letters);
+
+        Assert.True(model.CanPoint(row[1]));
+        Assert.Equal("-", model.Click(row[1]).Text);
+        Assert.False(model.CanPoint(OskPanelModel.ExtraRowOf(OskExtraRow.Name, OskLayer.Symbols)[1]));
+    }
+
+    [Fact]
+    public void A_click_types_a_capital_toggles_Aa_and_a_click_on_delete_to_an_empty_field_turns_it_on()
+    {
+        var model = Named();
+        var q = OskPanelModel.Rows[0][0];
+        var aa = OskPanelModel.ExtraRowOf(OskExtraRow.Name, OskLayer.Letters)[0];
+        var delete = OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete);
+
+        Assert.Equal("Q", model.Click(q).Text);
+        Assert.False(model.View.Caps);
+        model.Click(aa);
+        Assert.True(model.View.Caps);
+        model.Click(aa);
+        Assert.True(model.Click(delete).Delete);
+        Assert.True(model.View.Caps);
+
+        var held = Named(length: 1);
+        Assert.True(held.LongClick(delete).Delete);
+        Assert.True(held.View.Caps);
+    }
+
+    [Fact]
+    public void The_count_stops_at_the_limit_of_the_field_so_one_delete_empties_a_full_field()
+    {
+        var model = Named(length: 1, limit: 1);
+        model.Click(OskPanelModel.Rows[0][0]);
+
+        model.Click(OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete));
+
+        Assert.True(model.View.Caps);
+    }
+
+    [Fact]
+    public void A_physical_keyboard_puts_the_focus_on_done_and_the_panel_stops_counting()
+    {
+        var model = Named(length: 1);
+
+        Assert.True(model.FocusDone().FocusChanged);
+        Assert.Equal(OskKeyKind.Done, model.Focus.Kind);
+        Assert.False(model.View.Caps);
+        // From "done", Up reaches "delete": the field of one character is empty now, and the panel does not know it.
+        Feed(model, ActionKind.Up);
+        Assert.True(model.Apply(Act(ActionKind.Ok)).Delete);
+        Assert.False(model.View.Caps);
+    }
+
     // ── Layout ───────────────────────────────────────────────────────────────
 
     [Fact]

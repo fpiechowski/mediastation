@@ -5,9 +5,17 @@ import { connectBridge, sendFocusIntent } from './bridge';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
 import { applyAction, applyClick, applySnapshot, initialFocusState, type ActionResult, type ClickTarget, type FocusState } from './focus';
 import { Placeholder } from './Placeholder';
-import { applySettingResult, expireSaved } from './settingsNav';
+import {
+  applySettingResult,
+  applyTextInput,
+  applyTextMessage,
+  applyTextSelect,
+  expireSaved,
+  type SettingsStep,
+} from './settingsNav';
 import { SettingsScreen } from './SettingsScreen';
 import { DEFAULT_LANGUAGE } from './text';
+import type { FieldText } from './textField';
 import { NO_UPDATE } from './updateButton';
 
 /** How long the line "saved" stays (AD-26). */
@@ -38,6 +46,12 @@ export function App() {
     [show],
   );
 
+  // A step of the settings navigation alone: a message of the text field, or a physical keyboard in it.
+  const runSettings = useCallback(
+    (step: SettingsStep) => run({ state: { ...focusRef.current, settings: step.nav }, intent: step.intent }),
+    [run],
+  );
+
   useEffect(
     () =>
       connectBridge(
@@ -54,8 +68,9 @@ export function App() {
           setSettings(next);
         },
         (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result) }),
+        (message) => runSettings(applyTextMessage(focusRef.current.settings, message)),
       ),
-    [run, show],
+    [run, runSettings, show],
   );
 
   // One timer for each line "saved": an older timer does not remove a newer line.
@@ -73,6 +88,15 @@ export function App() {
     [run],
   );
 
+  const textInput = useCallback(
+    (text: FieldText, inserted: boolean) => runSettings(applyTextInput(focusRef.current.settings, text, inserted)),
+    [runSettings],
+  );
+  const textSelect = useCallback(
+    (text: FieldText) => show({ ...focusRef.current, settings: applyTextSelect(focusRef.current.settings, text) }),
+    [show],
+  );
+
   if (snapshot === null) {
     // Przed pierwszym snapshotem: samo tło ground, bez migania treści.
     return <div className="screen" />;
@@ -82,7 +106,15 @@ export function App() {
   switch (snapshot.screen) {
     case 'placeholder':
       return focus.settings.open ? (
-        <SettingsScreen language={language} values={settings} nav={focus.settings} shellOsk={snapshot.shellOsk} onClick={click} />
+        <SettingsScreen
+          language={language}
+          values={settings}
+          nav={focus.settings}
+          shellOsk={snapshot.shellOsk}
+          onClick={click}
+          onTextInput={textInput}
+          onTextSelect={textSelect}
+        />
       ) : (
         <Placeholder
           userName={snapshot.userName}

@@ -1,13 +1,21 @@
-// The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the
-// changes that wait for their `settingResult` and the line "saved". The values themselves come only from the `settings` message.
+// The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the text
+// field (AD-27), the changes that wait for their result and the line "saved". The values themselves come only from the `settings` message.
 import type { Action } from '../../contracts/generated/action';
+import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { SettingResult } from '../../contracts/generated/setting-result';
 import type { ShellSettings, SettingsTile } from '../../contracts/generated/shell-settings';
 import type { SettingChange } from '../../contracts/generated/change-setting';
+import type { TextClose } from '../../contracts/generated/text-close';
+import type { TextDelete } from '../../contracts/generated/text-delete';
+import type { TextFinish } from '../../contracts/generated/text-finish';
+import type { TextInsert } from '../../contracts/generated/text-insert';
+import type { TextOpen } from '../../contracts/generated/text-open';
+import type { TextResult } from '../../contracts/generated/text-result';
+import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, withinLimit, type FieldText } from './textField';
 
 /** The entries of the section list, in order. `home` is not a section with content: OK on it leaves the settings. */
-export const SECTIONS = ['tiles', 'home'] as const;
+export const SECTIONS = ['tiles', 'general', 'home'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The groups of the tile list, in the order of the tabs of the home screen. */
@@ -19,14 +27,37 @@ export type Notice =
   | { changeId: string; kind: 'saved' | 'saveFailed' }
   | { changeId: string; kind: 'closeFailed'; name: string };
 
+/** The value of a text field that waits for its result: the answer to `commitText`. */
+export interface TextChange {
+  kind: 'text';
+  field: OskTextField;
+  appId: string | null;
+}
+
 export interface PendingChange {
-  change: SettingChange;
+  change: SettingChange | TextChange;
   /** The settings were closed after the change: its result gives no line. */
   quiet: boolean;
 }
 
 /** The rows of the tile page, in order. */
-export type PageRow = 'switch' | 'order';
+export const PAGE_ROWS = ['switch', 'name', 'order'] as const;
+export type PageRow = (typeof PAGE_ROWS)[number];
+
+/** A row that turned into a text field (AD-27). */
+export interface TextEdit {
+  field: OskTextField;
+  /** The tile of a `tileTitle` field. */
+  appId: string | null;
+  /** From `textOpen`; until then the Shell takes only Back and Home, so a refused `openTextField` does not lock the screen. */
+  showId: number | null;
+  text: FieldText;
+  error: 'tooLong' | 'saveFailed' | null;
+  /** The `changeId` of the `commitText` that waits for its result. */
+  changeId: string | null;
+  /** A physical keyboard typed into the field: `textTyped` goes once for the show. */
+  typed: boolean;
+}
 
 export interface TileMove {
   /** The tab of the moved tile. */
@@ -47,6 +78,8 @@ export interface SettingsNav {
   pageRow: PageRow;
   /** The move mode of the pane: the list shows only the tab of the moved tile. */
   move: TileMove | null;
+  /** The text field that is open; its row has the only focus of the Shell. */
+  edit: TextEdit | null;
   /** By `changeId`. */
   pending: Readonly<Record<string, PendingChange>>;
   notice: Notice | null;
@@ -62,12 +95,18 @@ export const initialSettingsNav: SettingsNav = {
   dialog: null,
   pageRow: 'switch',
   move: null,
+  edit: null,
   pending: {},
   notice: null,
   lastChange: 0,
 };
 
-export type SettingIntent = { type: 'changeSetting'; changeId: string; change: SettingChange };
+export type SettingIntent =
+  | { type: 'changeSetting'; changeId: string; change: SettingChange }
+  | { type: 'openTextField'; field: OskTextField; appId: string | null }
+  | { type: 'commitText'; showId: number; changeId: string; field: OskTextField; appId: string | null; value: string }
+  | { type: 'cancelText'; showId: number }
+  | { type: 'textTyped'; showId: number };
 
 export interface SettingsStep {
   nav: SettingsNav;
@@ -79,7 +118,9 @@ export type SettingsTarget =
   | { kind: 'section'; section: Section }
   | { kind: 'row'; appId: string }
   | { kind: 'switch' }
+  | { kind: 'name' }
   | { kind: 'order' }
+  | { kind: 'userName' }
   | { kind: 'dialogButton'; button: DialogButton };
 
 /** The hidden value of the tile that waits for its result, or `undefined`. */
@@ -197,8 +238,15 @@ function moveStep(nav: SettingsNav, move: TileMove, action: Action, values: Shel
   }
 }
 
-/** Into the rows of the section: the remembered row, else the first. `home` and an empty list have no rows. */
+/** The row turns into a field with the caret at the end; Core opens the keyboard over it. */
+function openField(nav: SettingsNav, field: OskTextField, appId: string | null, value: string): SettingsStep {
+  const edit: TextEdit = { field, appId, showId: null, text: textAtEnd(value), error: null, changeId: null, typed: false };
+  return { nav: { ...nav, edit }, intent: { type: 'openTextField', field, appId } };
+}
+
+/** Into the rows of the section: the remembered row, else the first. `general` has one row; `home` and an empty list have none. */
 function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav {
+  if (nav.section === 'general') return { ...nav, view: 'pane' };
   const row = rows.find((tile) => tile.appId === nav.row) ?? rows[0];
   return nav.section === 'tiles' && row ? { ...nav, view: 'pane', row: row.appId } : nav;
 }
@@ -210,6 +258,10 @@ function step<T>(list: readonly T[], index: number, action: Action): T {
 /** One Action while the settings are open. `apps` are the tiles of the snapshot: a tile that runs in the background asks before it is hidden. */
 export function applySettingsAction(nav: SettingsNav, action: Action, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
   if (action.kind === 'home') return action.phase === 'press' ? { nav: closeSettings(nav) } : { nav };
+  // The keyboard of an open field takes every other Action; before it opens, Back closes the field.
+  if (nav.edit !== null) {
+    return { nav: nav.edit.showId === null && action.kind === 'back' && action.phase === 'press' ? { ...nav, edit: null } : nav };
+  }
   if (nav.dialog !== null) return dialogStep(nav, nav.dialog, action);
   if (nav.move !== null) return moveStep(nav, nav.move, action, values);
   const rows = tileRows(values, nav);
@@ -237,6 +289,11 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     return { nav: press ? { ...nav, view: nav.view === 'tile' ? 'pane' : 'list' } : nav };
   }
 
+  if (nav.view === 'pane' && nav.section === 'general') {
+    if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
+    return action.kind === 'ok' && press && values ? openField(nav, 'userName', null, values.userName) : { nav };
+  }
+
   if (nav.view === 'pane') {
     switch (action.kind) {
       case 'up':
@@ -251,9 +308,10 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     }
   }
 
-  // The tile page has two rows: the switch and the move of the tile. A change that waits blocks its row.
-  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, pageRow: action.kind === 'up' ? 'switch' : 'order' } };
+  // The tile page has three rows: the switch, the name and the move of the tile. A change that waits blocks the switch and the move, not the name.
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, pageRow: step(PAGE_ROWS, PAGE_ROWS.indexOf(nav.pageRow), action) } };
   if (action.kind !== 'ok' || !press || !tile) return { nav };
+  if (nav.pageRow === 'name') return openField(nav, 'tileTitle', tile.appId, tile.title);
   if (nav.pageRow === 'order') {
     if (waitingOrder(nav, tile.category) !== undefined) return { nav };
     const move: TileMove = { category: tile.category, appIds: tabIds(values, nav, tile.category) };
@@ -272,7 +330,8 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
  * gets a click, because the focus cannot leave it.
  */
 export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
-  if (!nav.open || (nav.dialog !== null) !== (target.kind === 'dialogButton')) return { nav };
+  // A click beside an open field does nothing: the field keeps the focus.
+  if (!nav.open || nav.edit !== null || (nav.dialog !== null) !== (target.kind === 'dialogButton')) return { nav };
   if (nav.move !== null && !(target.kind === 'row' && target.appId === nav.row)) return { nav };
   const focused = ((): SettingsNav => {
     switch (target.kind) {
@@ -281,8 +340,11 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
       case 'row':
         return { ...nav, view: 'pane', section: 'tiles', row: target.appId };
       case 'switch':
+      case 'name':
       case 'order':
         return { ...nav, pageRow: target.kind };
+      case 'userName':
+        return { ...nav, view: 'pane', section: 'general' };
       case 'dialogButton':
         return { ...nav, dialog: { ...nav.dialog!, button: target.button } };
     }
@@ -302,6 +364,97 @@ export function applySettingResult(nav: SettingsNav, result: SettingResult): Set
       ? { changeId: result.changeId, kind: 'closeFailed', name: result.args?.name ?? '' }
       : { changeId: result.changeId, kind: 'saveFailed' };
   return { ...nav, pending, notice };
+}
+
+/** A message of a text field from Core (AD-27). */
+export type TextMessage =
+  | ({ type: 'textOpen' } & TextOpen)
+  | ({ type: 'textInsert' } & TextInsert)
+  | ({ type: 'textDelete' } & TextDelete)
+  | ({ type: 'textFinish' } & TextFinish)
+  | ({ type: 'textResult' } & TextResult)
+  | ({ type: 'textClose' } & TextClose);
+
+/** The field with a new text; a change of the value removes the error. */
+function withText(nav: SettingsNav, edit: TextEdit, text: FieldText): SettingsNav {
+  return { ...nav, edit: { ...edit, text, error: text.value === edit.text.value ? edit.error : null } };
+}
+
+/** "Gotowe": the whole value goes once, with a `changeId` of its own, so a result after the close finds it. */
+function commit(nav: SettingsNav, edit: TextEdit, showId: number): SettingsStep {
+  const lastChange = nav.lastChange + 1;
+  const changeId = `s${lastChange}`;
+  const { field, appId } = edit;
+  return {
+    nav: {
+      ...nav,
+      notice: null,
+      lastChange,
+      edit: { ...edit, changeId },
+      pending: { ...nav.pending, [changeId]: { change: { kind: 'text', field, appId }, quiet: false } },
+    },
+    intent: { type: 'commitText', showId, changeId, field, appId, value: edit.text.value },
+  };
+}
+
+/**
+ * The result of the `commitText` of the open keyboard: saved gives the line "saved" (`textClose` follows), and a failure keeps the field
+ * with the error in place of its name.
+ */
+function textAnswer(nav: SettingsNav, edit: TextEdit, result: TextResult): SettingsNav {
+  const pending = Object.fromEntries(Object.entries(nav.pending).filter(([changeId]) => changeId !== edit.changeId));
+  const answered = { ...edit, changeId: null };
+  if (result.ok) {
+    const notice: Notice | null = edit.changeId === null ? nav.notice : { changeId: edit.changeId, kind: 'saved' };
+    return { ...nav, pending, notice, edit: answered };
+  }
+  return { ...nav, pending, edit: { ...answered, error: result.errorCode === 'textTooLong' ? 'tooLong' : 'saveFailed' } };
+}
+
+/** One message of a text field. A message of another show does nothing; a show that no field waits for is cancelled. */
+export function applyTextMessage(nav: SettingsNav, message: TextMessage): SettingsStep {
+  const edit = nav.edit;
+  if (message.type === 'textOpen') {
+    if (!edit || edit.showId !== null || edit.field !== message.field) return { nav, intent: { type: 'cancelText', showId: message.showId } };
+    const opened = { ...nav, edit: { ...edit, showId: message.showId } };
+    // A character of a physical keyboard came before the keyboard opened: Core hears of it now.
+    return edit.typed ? { nav: opened, intent: { type: 'textTyped', showId: message.showId } } : { nav: opened };
+  }
+  if (!edit || edit.showId !== message.showId) return { nav };
+  switch (message.type) {
+    case 'textInsert':
+      return { nav: withText(nav, edit, insertText(edit.text, message.text, TEXT_LIMITS[edit.field])) };
+    case 'textDelete':
+      return { nav: withText(nav, edit, deleteBackward(edit.text)) };
+    case 'textFinish':
+      return commit(nav, edit, message.showId);
+    case 'textResult':
+      return { nav: textAnswer(nav, edit, message) };
+    case 'textClose':
+      // The row shows the value of `settings` again: the new one after `accepted`, the previous one after `cancelled`.
+      return { nav: { ...nav, edit: null } };
+  }
+}
+
+/**
+ * A physical keyboard changed the <input>. `inserted` says that it typed a character, not only deleted. A text past the limit is refused.
+ * The first typed character of a show goes to Core as `textTyped`, without its content.
+ */
+export function applyTextInput(nav: SettingsNav, text: FieldText, inserted: boolean): SettingsStep {
+  const edit = nav.edit;
+  if (!edit) return { nav };
+  // A refused text keeps the old one; the new object makes the row draw again and put the caret back.
+  if (!withinLimit(edit.text, text, TEXT_LIMITS[edit.field])) return { nav: { ...nav, edit: { ...edit, text: { ...edit.text } } } };
+  const first = inserted && !edit.typed;
+  const next = withText(nav, { ...edit, typed: edit.typed || inserted }, text);
+  return first && edit.showId !== null ? { nav: next, intent: { type: 'textTyped', showId: edit.showId } } : { nav: next };
+}
+
+/** The caret moved in the <input> (a click in the field). A selection of another value than the field has is late and does nothing. */
+export function applyTextSelect(nav: SettingsNav, selection: FieldText): SettingsNav {
+  const edit = nav.edit;
+  if (!edit || edit.text.value !== selection.value || (edit.text.start === selection.start && edit.text.end === selection.end)) return nav;
+  return { ...nav, edit: { ...edit, text: selection } };
 }
 
 /** The end of the 3 s of the line "saved" of one change; a newer line stays. */

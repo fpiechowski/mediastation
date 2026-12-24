@@ -26,6 +26,10 @@ public class ShellBridgeTests
         /// <summary>When set, the next post throws it once.</summary>
         public Exception? ThrowNext { get; set; }
 
+        public void Focus()
+        {
+        }
+
         public void PostWebMessageAsJson(string json)
         {
             if (ThrowNext is { } error)

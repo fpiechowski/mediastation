@@ -420,6 +420,12 @@ body {
 }
 
 .tile__mark {
+  /* A name that does not fit ends with an ellipsis (EXPERIENCE.md: up to 40 characters). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   padding: 0 var(--space-4);
   text-align: center;
   font-size: var(--tile-mark-size);
@@ -718,6 +724,8 @@ body {
   width: var(--pane-width);
   overflow: hidden;
   list-style: none;
+  /* layout.ts → fieldShift: the row of an open text field stays above the on-screen keyboard. */
+  transform: translateY(var(--field-shift, 0px));
 }
 
 .pane--wide {
@@ -828,6 +836,55 @@ body {
 .setting-row--focused .setting-row__sub,
 .setting-row--focused .setting-row__value {
   color: var(--focus-ink-2);
+}
+
+/* components.text-field: a setting row as a field (mockup key-text-entry.html). No inverted fill: the only focus is on a key of the keyboard. */
+.text-field {
+  background: var(--ground);
+  outline: 2px solid var(--text-2);
+  outline-offset: -2px;
+}
+
+/* components.text-field-error: the icon at the start of the row, and the error in place of the name. */
+.text-field--error .setting-row__sub {
+  color: var(--text-2);
+}
+
+.text-field__line {
+  position: relative;
+}
+
+.text-field__input {
+  display: block;
+  width: 100%;
+  height: var(--row-label-line);
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  user-select: text;
+  caret-color: transparent;
+}
+
+/* The same text as the input, not drawn: the caret of 3 px stands after it. */
+.text-field__mirror {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: pre;
+  color: transparent;
+  pointer-events: none;
+}
+
+.text-field__caret {
+  display: inline-block;
+  width: 3px;
+  height: 32px;
+  margin-left: 3px;
+  vertical-align: -5px;
+  background: var(--text);
 }
 
 /* components.setting-row-moving: the focus style, lifted over its neighbours and moved in from the left. */

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Ports;
 
 namespace MediaStation.App.Shell;
 
@@ -22,7 +23,7 @@ namespace MediaStation.App.Shell;
 /// (11.23, DW-323). Odrzucone wiadomości trafiają do logu jako <c>bridgeMessageRejected</c>,
 /// a odrzucone Actions jako <c>shellActionDropped</c>.
 /// </summary>
-public sealed class ShellBridge
+public sealed class ShellBridge : IShellTextSink
 {
     private const string Src = "shell";
 
@@ -140,6 +141,19 @@ public sealed class ShellBridge
         }
     }
 
+    /// <summary>Adds one message of a text field (AD-27) and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
+    public void PublishText(TextFieldMessage message)
+    {
+        if (_outbox.PublishText(message))
+        {
+            ScheduleFlush();
+        }
+    }
+
+    public void InsertShellText(long showId, string text) => PublishText(new TextInsert(showId, text));
+
+    public void EraseShellText(long showId) => PublishText(new TextDelete(showId));
+
     private void ScheduleFlush() => _scheduleOnUi(Flush);
 
     /// <summary>
@@ -219,6 +233,23 @@ public sealed class ShellBridge
                         ["reason"] = ShellOutbox.NotReady,
                     });
                     break;
+                case ShellDelivery.TextDelivery { Message: var message }:
+                    // The field has the DOM focus of the page; the page needs the keyboard focus of the window for a physical keyboard (AD-27).
+                    if (message is TextOpen)
+                    {
+                        TryFocus();
+                    }
+
+                    TrySend(ContractJson.Serialize(Envelope.TextField(message)), Envelope.TextFieldTypeOf(message), null, null);
+                    break;
+                case ShellDelivery.DroppedText { Message: var dropped }:
+                    _log.Warn(Src, "shellTextDropped", new Dictionary<string, object?>
+                    {
+                        ["type"] = Envelope.TextFieldTypeOf(dropped),
+                        ["showId"] = dropped.ShowId,
+                        ["reason"] = ShellOutbox.NotReady,
+                    });
+                    break;
                 case ShellDelivery.ActionDelivery { Action: var action }:
                     TrySend(ContractJson.SerializeEnvelope(action), "action", null, action.Kind);
                     break;
@@ -231,6 +262,18 @@ public sealed class ShellBridge
                     });
                     break;
             }
+        }
+    }
+
+    private void TryFocus()
+    {
+        try
+        {
+            _view?.Focus();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            _log.Warn(Src, "shellFocusFailed", new Dictionary<string, object?> { ["error"] = $"{ex.GetType().Name}: {ex.Message}" });
         }
     }
 

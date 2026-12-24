@@ -314,7 +314,8 @@ public partial class OskWindowSourceTests
 
         Assert.Equal("Grid", slot.Name.LocalName);
         Assert.Equal("HintText", (string)hint.Attribute(Xaml + "Name")!);
-        Assert.Equal("VariantsHost", (string)slot.Elements(Presentation + "Border").Single().Attribute(Xaml + "Name")!);
+        // The extra row of a field of the Shell shares the slot (ticket 1.7).
+        Assert.Equal(["ExtraRowHost", "VariantsHost"], slot.Elements(Presentation + "Border").Select(border => (string)border.Attribute(Xaml + "Name")!));
         Assert.Equal("False", (string)hint.Attribute("Focusable")!);
         Assert.Equal("{StaticResource OskHintStyle}", (string)hint.Attribute("Style")!);
         Assert.Equal("Collapsed", (string)hint.Attribute("Visibility")!);

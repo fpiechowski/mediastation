@@ -11,7 +11,7 @@ public class ShellSettingsBridgeTests
 
     private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "");
 
-    private static ShellSettings Values(long rev) => new(rev, SettingsLanguage.Pl, []);
+    private static ShellSettings Values(long rev) => new(rev, SettingsLanguage.Pl, [], "");
 
     private static SettingResult Answer(string changeId) => new(changeId, true, null, null);
 
@@ -119,6 +119,10 @@ public class ShellSettingsBridgeTests
         public List<string> Sent { get; } = [];
 
         public void PostWebMessageAsJson(string json) => Sent.Add(json);
+
+        public void Focus()
+        {
+        }
     }
 
     private static (ShellBridge Bridge, FakeView View, RecordingLog Log) Bridge()

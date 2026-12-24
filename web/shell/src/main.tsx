@@ -21,7 +21,7 @@ fitStage();
 window.addEventListener('resize', fitStage);
 
 // Kursor jest ukryty w bezruchu i widoczny po ruchu myszy (AD-8: mysz nigdy nie jest blokowana).
-const CURSOR_IDLE_MS = 2000;
+const CURSOR_IDLE_MS = 3000;
 let cursorIdleTimer: number | undefined;
 window.addEventListener('mousemove', () => {
   document.documentElement.classList.add('pointer-active');

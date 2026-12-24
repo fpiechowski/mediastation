@@ -10,8 +10,8 @@ namespace MediaStation.App.Orchestrator;
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
 /// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
-/// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/> i
-/// <see cref="SendOskAction"/> do <see cref="IOskPort"/>, a <see cref="SetInputRouting"/>
+/// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
+/// <see cref="SendOskAction"/> i <see cref="FocusOskDone"/> do <see cref="IOskPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// </summary>
@@ -171,6 +171,9 @@ public sealed class CommandRouter
                     break;
                 case SendOskAction oskAction:
                     _osk.Deliver(oskAction);
+                    break;
+                case FocusOskDone focusDone:
+                    _osk.FocusDone(focusDone);
                     break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);

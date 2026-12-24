@@ -402,7 +402,7 @@ public class CommandRouterTests
         var osk = new FakeOskPort();
         var (router, hosts, window, input, keyInjection, timers, log, audio) = CreateRouter(osk);
         var action = new Contracts.Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 5);
-        Command[] commands = [new ShowOsk(1, OskTarget.Web("netflix"), 1), new SendOskAction(2, 1, action), new HideOsk(3, 1)];
+        Command[] commands = [new ShowOsk(1, OskTarget.Web("netflix"), 1), new SendOskAction(2, 1, action), new FocusOskDone(3, 1), new HideOsk(4, 1)];
 
         router.Dispatch(commands);
 
@@ -747,6 +747,8 @@ public class CommandRouterTests
         public void SetTarget(SetOskTarget command) => Executed.Add(command);
 
         public void Deliver(SendOskAction command) => Executed.Add(command);
+
+        public void FocusDone(FocusOskDone command) => Executed.Add(command);
     }
 
     private sealed class FakeTimerPort : ITimerPort

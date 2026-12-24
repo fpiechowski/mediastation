@@ -1,8 +1,8 @@
-// L3 cases of the settings screens of the BUILT Shell (tickets 1.5 and 1.6, AD-19, AD-26): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6 and 1.7, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
-// The first case saves a screenshot of each settings page in `pl` and `en` at three scales to `artifacts/l3-settings/` (E01-REQ-17): a TV
+// The first case saves a screenshot of each settings page, also with an open text field and with its error, in `pl` and `en` at three scales to `artifacts/l3-settings/` (E01-REQ-17): a TV
 // of 1080p at 100%, and a TV of 4K at 150% and 300% of Windows. The clicks of the second case are DOM events on the element that
 // `elementFromPoint` gives (E01-REQ-14): the client of this mode refuses `Input.dispatchMouseEvent` (AD-19), so what Windows does with a
 // real mouse is not checked here.
@@ -79,7 +79,7 @@ const TILES = [
   tile('pc', 'game', 'moonlightGame', 'SALON-PC'),
 ];
 
-const settings = (rev: number, language: Language, tiles: object[] = TILES) => ({ rev, language, tiles });
+const settings = (rev: number, language: Language, tiles: object[] = TILES, userName = 'Ola') => ({ rev, language, tiles, userName });
 
 /** The fake `window.chrome.webview`: `ready` gets the snapshot and the settings; `window.__host` sends one more message of the host. */
 function bridgeScript(language: Language, tiles?: object[]): string {
@@ -168,7 +168,7 @@ async function click(current: EdgeRun, selector: string, expected: string): Prom
 }
 
 /** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
-const OUTSIDE = `[...document.querySelectorAll('.header, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .dialog, .settings-status')]
+const OUTSIDE = `[...document.querySelectorAll('.header, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .dialog, .settings-status')]
   .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
   .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
 
@@ -182,15 +182,28 @@ async function shoot(current: EdgeRun, name: string, size: (typeof SCALES)[numbe
   expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([size.width * size.scale, size.height * size.scale]);
 }
 
+/** One more message of the host. */
+const host = (current: EdgeRun, type: string, payload: object) => evaluate(current, `window.__host(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
+
+/** The messages of the Shell after `ready`, without their envelope. */
+const sentOf = (current: EdgeRun) => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+
 const textsOf = (current: EdgeRun, selector: string) =>
   evaluate<string[]>(current, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((element) => element.textContent)`);
 
 // --- the cases -----------------------------------------------------------------------------------------------------------------------------
 
-const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string }> = {
-  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?', place: 'Miejsce 2 z 2' },
-  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?', place: 'Position 2 of 2' },
+const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string; general: string; tooLong: string }> = {
+  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?', place: 'Miejsce 2 z 2', general: 'Imię w powitaniu', tooLong: 'Tekst jest za długi. Usuń kilka znaków.' },
+  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?', place: 'Position 2 of 2', general: 'Name in the greeting', tooLong: 'The text is too long. Delete some characters.' },
 };
+
+/** The whole field stands above the on-screen keyboard: its bottom edge is 12 px or more above the line at 610 px of the 1080 px screen. */
+const ABOVE_KEYBOARD = `(() => {
+  const screen = document.querySelector('.screen').getBoundingClientRect();
+  const row = document.querySelector('.text-field').getBoundingClientRect();
+  return row.top >= screen.top && row.bottom - screen.top <= (610 - 12) / 1080 * screen.height + 0.5;
+})()`;
 
 /** The move mode: the lifted row stands whole in the list under the hint. */
 const LIFTED_WHOLE = `(() => {
@@ -207,7 +220,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await press(current, 'up', '.tab--focused');
     await press(current, 'up', '.settings-button--focused');
 
-    for (const size of SCALES) {
+    for (const [index, size] of SCALES.entries()) {
       await current.cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: false });
       const name = (page: string) => `${language}-${page}-${size.scale}`;
       await settle(current, '.settings-button--focused');
@@ -232,8 +245,19 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
 
       await press(current, 'back', '.pane--wide .setting-row--focused');
 
-      // The second row of the page lifts the tile; one step down, for the picture of the mockup.
+      // The third row of the page lifts the tile; one step down, for the picture of the mockup.
       await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+
+      // The second row is the name of the tile: its field, too, stands above the keyboard.
+      await press(current, 'ok', '.text-field__input');
+      await host(current, 'textOpen', { showId: 10 + index, field: 'tileTitle' });
+      await settle(current, '.text-field__input');
+      expect(await evaluate(current, ABOVE_KEYBOARD)).toBe(true);
+      await shoot(current, name('tile-name'), size);
+      await host(current, 'textClose', { showId: 10 + index, reason: 'cancelled' });
+      await settle(current, '.pane--wide .setting-row--focused:nth-child(2)');
+
+      await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(3)');
       await press(current, 'ok', '.setting-row--moving');
       await press(current, 'down', '.setting-row--moving');
       expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([expected.place]);
@@ -243,17 +267,37 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await shoot(current, name('move'), size);
       await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
+
+      // The general section, its field, and the field with an error.
+      await press(current, 'down', '.section--focused');
+      await press(current, 'ok', '.setting-row--focused');
+      expect(await textsOf(current, '.setting-row__label')).toEqual([expected.general]);
+      await shoot(current, name('general'), size);
+      await press(current, 'ok', '.text-field__input');
+      const showId = index + 1;
+      await host(current, 'textOpen', { showId, field: 'userName' });
+      await settle(current, '.text-field__input');
+      expect(await evaluate(current, ABOVE_KEYBOARD)).toBe(true);
+      await shoot(current, name('text'), size);
+      await host(current, 'textFinish', { showId });
+      await host(current, 'textResult', { showId, ok: false, errorCode: 'textTooLong' });
+      await settle(current, '.text-field--error');
+      expect(await textsOf(current, '.text-field .setting-row__sub')).toEqual([expected.tooLong]);
+      await shoot(current, name('text-error'), size);
+      await host(current, 'textClose', { showId, reason: 'cancelled' });
+      await settle(current, '.pane .setting-row--focused');
+      await press(current, 'back', '.section--focused');
       await press(current, 'back', '.settings-button--focused');
     }
 
-    expect(current.messages.filter((message) => message.type !== 'ready')).toEqual([]);
+    expect(sentOf(current).map((message) => message.type)).toEqual(SCALES.flatMap(() => ['openTextField', 'openTextField', 'commitText']));
     expect(current.requests.filter((request) => request.decision === 'fail' && ['Document', 'Script', 'Stylesheet', 'Font'].includes(request.resourceType))).toEqual([]);
     expect(current.errors).toEqual([]);
   });
 
   it('a left click does what OK does, and nothing under the dialog or with the on-screen keyboard (E01-REQ-14, E01-REQ-18)', async () => {
     const current = await open('pl');
-    const sent = () => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+    const sent = () => sentOf(current);
     const netflixRow = '.pane:not(.pane--wide) .setting-row';
     const switchRow = '.pane--wide .setting-row';
 
@@ -273,7 +317,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await click(current, '.dialog__button:last-child', '.setting-row--focused');
     await current.waitMessage((message) => message.type === 'changeSetting');
     expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change: { kind: 'setTileHidden', appId: 'netflix', hidden: true } } }]);
-    expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone', '1 z 2 w zakładce Video']);
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Wyłączone', 'Netflix', '1 z 2 w zakładce Video']);
 
     // The answer of the host: the line "saved" comes and goes after 3 s. The page measures the time itself.
     await evaluate(
@@ -343,7 +387,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
 
   it('a move of a tile: OK sends the order of the tab, and after the answer the home screen has it (E01-REQ-10)', async () => {
     const current = await open('pl');
-    const sent = () => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+    const sent = () => sentOf(current);
     const rows = '.pane .setting-row__label';
     const videoNames = '.tile__name';
 
@@ -352,10 +396,10 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await press(current, 'ok', '.section--focused');
     await press(current, 'ok', '.setting-row--focused');
     await press(current, 'ok', '.pane--wide .setting-row--focused');
-    expect(await textsOf(current, '.setting-row__value')).toEqual(['Włączone', '1 z 2 w zakładce Video']);
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Włączone', 'Netflix', '1 z 2 w zakładce Video']);
 
     // A click on the row of the page lifts the tile; then only the lifted row takes a click.
-    await click(current, '.pane--wide .setting-row:nth-child(2)', '.setting-row--moving');
+    await click(current, '.pane--wide .setting-row:nth-child(3)', '.setting-row--moving');
     expect(await textsOf(current, '.pane-note')).toEqual(['Góra i Dół przesuwają. OK odkłada. Wstecz cofa.']);
     await press(current, 'down', '.setting-row--moving');
     expect(await textsOf(current, rows)).toEqual(['Plex', 'Netflix']);
@@ -410,6 +454,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     // The same list in the move mode: the lifted row goes to the last place and back, whole under the hint all the way.
     await press(current, 'ok', '.pane--wide .setting-row--focused');
     await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+    await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(3)');
     await press(current, 'ok', '.setting-row--moving');
     for (const kind of ['down', 'up']) {
       for (let step = 0; step < 13; step++) {
@@ -418,6 +463,107 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       }
       expect(await textsOf(current, '.setting-row--moving .setting-row__value')).toEqual([`Position ${kind === 'down' ? 14 : 1} of 14`]);
     }
+    expect(current.errors).toEqual([]);
+  });
+
+  it('walks with the remote to the name field, and the new name is in the greeting (E01-REQ-12, E01-REQ-14, INV-8)', async () => {
+    const current = await open('pl');
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'down', '.section--focused');
+    await press(current, 'ok', '.pane .setting-row--focused');
+    await press(current, 'ok', '.text-field__input');
+    await current.waitMessage((message) => message.type === 'openTextField');
+    expect(sentOf(current)).toEqual([{ type: 'openTextField', payload: { field: 'userName' } }]);
+
+    await host(current, 'textOpen', { showId: 1, field: 'userName' });
+    // With textOpen the App gives the WebView2 the keyboard focus. A headless page has none until the focus is emulated, and without it the page
+    // gets no focus event, so React reports no move of the caret.
+    await current.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await host(current, 'snapshot', snapshot(2, { shellOsk: true }));
+    await settle(current, '.text-field__input');
+    // A press beside the field leaves the DOM focus in it, and the next character changes its text.
+    const press1 = `(() => {
+  const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  document.querySelector('.settings__title').dispatchEvent(event);
+  // The press ends, as a real one does: React holds back the select events while a button is down.
+  document.querySelector('.settings__title').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  return [event.defaultPrevented, document.activeElement.className];
+})()`;
+    expect(await evaluate(current, press1)).toEqual([true, 'text-field__input']);
+    for (let step = 0; step < 3; step++) await host(current, 'textDelete', { showId: 1 });
+    for (const character of ['E', 'l', 'a']) await host(current, 'textInsert', { showId: 1, text: character });
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `[document.querySelector('.text-field__input').value, document.querySelector('.text-field__input').selectionStart]`)).toEqual(['Ela', 3]);
+    // The drawn caret stands at the end of the text.
+    expect(await evaluate(current, `(() => {
+  const mirror = document.querySelector('.text-field__mirror').getBoundingClientRect();
+  const input = document.querySelector('.text-field__input').getBoundingClientRect();
+  return mirror.left === input.left && mirror.right > input.left && mirror.right < input.right;
+})()`)).toBe(true);
+
+    // A physical keyboard writes into the <input> and the Shell says so once; a caret that it moved is the place of the next character of the panel.
+    const field = `document.querySelector('.text-field__input')`;
+    const caretTo = (at: number) => evaluate(current, `${field}.setSelectionRange(${at}, ${at}); ${field}.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))`);
+    await evaluate(
+      current,
+      `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(${field}, 'Elas');
+${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 's' }))`,
+    );
+    await current.waitMessage((message) => message.type === 'textTyped');
+    expect(sentOf(current)[1]).toEqual({ type: 'textTyped', payload: { showId: 1 } });
+    await caretTo(0);
+    await host(current, 'textInsert', { showId: 1, text: 'Q' });
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe('QElas');
+    await host(current, 'textDelete', { showId: 1 });
+    await caretTo(4);
+    await host(current, 'textDelete', { showId: 1 });
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe('Ela');
+
+    await host(current, 'textFinish', { showId: 1 });
+    await current.waitMessage((message) => message.type === 'commitText');
+    expect(sentOf(current)[2]).toEqual({ type: 'commitText', payload: { showId: 1, changeId: 's1', field: 'userName', value: 'Ela' } });
+    // The host answers as the Orchestrator loop does, then the keyboard closes.
+    await host(current, 'snapshot', snapshot(3, { shellOsk: true, userName: 'Ela' }));
+    await host(current, 'settings', settings(2, 'pl', TILES, 'Ela'));
+    await host(current, 'textResult', { showId: 1, ok: true, errorCode: null });
+    await host(current, 'textClose', { showId: 1, reason: 'accepted' });
+    await host(current, 'snapshot', snapshot(4, { userName: 'Ela' }));
+    await settle(current, '.pane .setting-row--focused');
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Ela']);
+    expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
+
+    await press(current, 'home', '.settings-button--focused');
+    expect((await textsOf(current, '.greeting'))[0]).toContain('Ela');
+    expect(sentOf(current)).toHaveLength(3);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('ends a name of 40 characters with an ellipsis on the card and under it, and keeps the next tile in place (E01-REQ-10)', async () => {
+    const current = await open('pl');
+    const places = `[...document.querySelectorAll('.tile')].map((element) => Math.round(element.getBoundingClientRect().left))`;
+    const before = await evaluate(current, places);
+    await host(current, 'snapshot', snapshot(2, { apps: [{ ...APPS[0]!, title: 'W'.repeat(40) }, ...APPS.slice(1)] }));
+    await settle(current, '.tile--focused');
+    expect(
+      await evaluate(
+        current,
+        `(() => {
+  const mark = document.querySelector('.tile__mark');
+  const name = document.querySelector('.tile__name');
+  return {
+    markCut: mark.scrollHeight > mark.clientHeight,
+    twoLines: mark.clientHeight <= 2 * parseFloat(getComputedStyle(mark).lineHeight) + 1,
+    inCard: mark.offsetWidth <= document.querySelector('.tile__card').offsetWidth,
+    nameCut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+  };
+})()`,
+      ),
+    ).toEqual({ markCut: true, twoLines: true, inCard: true, nameCut: true });
+    expect(await evaluate(current, places)).toEqual(before);
     expect(current.errors).toEqual([]);
   });
 });

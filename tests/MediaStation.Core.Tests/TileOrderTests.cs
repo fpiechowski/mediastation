@@ -234,6 +234,18 @@ public sealed class TileOrderTests : IDisposable
         Assert.Equal("key", Assert.Single(entry.Data!).Key);
     }
 
+    [Fact]
+    public void A_name_of_a_tile_that_covers_the_registry_goes_to_the_log_by_its_key_only()
+    {
+        WriteConfig("""{ "tiles": { "plex": { "title": "Kino domowe" }, "netflix": { "title": "Netflix" } } }""");
+
+        var load = ConfigLoader.Load(_config, _log);
+
+        Assert.Empty(load.Result.Errors);
+        var entry = Assert.Single(_log.Entries, entry => entry.Msg == "settingOverridden");
+        Assert.Equal(("key", (object?)"tiles.plex.title"), (Assert.Single(entry.Data!).Key, Assert.Single(entry.Data!).Value));
+    }
+
     [Theory]
     [InlineData("""{}""")]
     [InlineData("""{ "order": { "video": ["netflix", "plex"], "game": ["gone"] } }""")]

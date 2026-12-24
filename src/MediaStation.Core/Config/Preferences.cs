@@ -34,8 +34,15 @@ public sealed record WizardPreference(WizardState State, string? Step)
     public static WizardPreference Start { get; } = new(WizardState.Pending, FirstStep);
 }
 
-/// <summary>The choice of one tile in <c>tiles.&lt;appId&gt;</c>. A tile without a choice is visible.</summary>
-public sealed record TilePreference(bool Hidden);
+/// <summary>
+/// The choice of one tile in <c>tiles.&lt;appId&gt;</c>. A tile without a choice is visible. <see cref="Title"/> is the name the user typed, or <c>null</c>
+/// for the name of the registry.
+/// </summary>
+public sealed record TilePreference(bool Hidden, string? Title = null)
+{
+    // The typed text is in no ToString() (E01-REQ-12).
+    public override string ToString() => $"TilePreference {{ Hidden = {Hidden}, TitleLength = {Title?.Length ?? 0} }}";
+}
 
 /// <summary>The choices of the user from <c>config\preferences.json</c> (AD-24). An empty <see cref="UserName"/> means no name.</summary>
 public sealed record Preferences(UiLanguage Language, string UserName, WizardPreference Wizard)
@@ -43,9 +50,6 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     public const string FileName = "preferences.json";
 
     public const int SchemaVersion = 1;
-
-    /// <summary>The limit of the name in text elements.</summary>
-    public const int MaxUserNameElements = 20;
 
     // Before NewInstall: static members start in the order of the text, and NewInstall reads this one.
     private static readonly IReadOnlyDictionary<string, TilePreference> NoTiles = new Dictionary<string, TilePreference>(StringComparer.Ordinal);
@@ -64,6 +68,10 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 
     public bool IsHidden(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden;
 
+    /// <summary>The name of the tile: the one the user typed, or else <paramref name="registryTitle"/> (AD-24).</summary>
+    public string TitleOf(string appId, string registryTitle) =>
+        Tiles.TryGetValue(appId, out var tile) && tile.Title is { } title ? title : registryTitle;
+
     // The dictionaries compare by value, so two reads of the same file are equal.
     public bool Equals(Preferences? other) =>
         other is not null
@@ -76,6 +84,10 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal));
 
     public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count);
+
+    // The typed texts are in no ToString() (E01-REQ-12).
+    public override string ToString() =>
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -83,6 +95,8 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(InitializePreferences), "initialize")]
 [JsonDerivedType(typeof(TileHiddenPreference), "setTileHidden")]
 [JsonDerivedType(typeof(TileOrderPreference), "setTileOrder")]
+[JsonDerivedType(typeof(UserNamePreference), "setUserName")]
+[JsonDerivedType(typeof(TileTitlePreference), "setTileTitle")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -93,3 +107,18 @@ public sealed record TileHiddenPreference(string AppId, bool Hidden) : Preferenc
 
 /// <summary>Writes the whole list of one tab to <c>order.&lt;category&gt;</c>; the other tabs and unknown fields stay.</summary>
 public sealed record TileOrderPreference(AppCategory Category, IReadOnlyList<string> AppIds) : PreferenceChange;
+
+/// <summary>Writes <c>userName</c>; an empty value means no name. Only <c>commitText</c> makes it (AD-27).</summary>
+public sealed record UserNamePreference(string Value) : PreferenceChange
+{
+    public override string ToString() => $"UserNamePreference {{ Length = {Value.Length} }}";
+}
+
+/// <summary>
+/// Writes <c>tiles.&lt;appId&gt;.title</c>; an empty value removes the field, so the tile takes the name of the registry again. The other fields of the
+/// entry stay. Only <c>commitText</c> makes it (AD-27).
+/// </summary>
+public sealed record TileTitlePreference(string AppId, string Value) : PreferenceChange
+{
+    public override string ToString() => $"TileTitlePreference {{ AppId = {AppId}, Length = {Value.Length} }}";
+}

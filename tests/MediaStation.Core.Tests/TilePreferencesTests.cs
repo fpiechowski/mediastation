@@ -83,6 +83,58 @@ public class TilePreferencesTests
         AssertJson("""{ "schemaVersion": 1, "language": "pl", "userName": "Ola", "wizard": { "state": "done" }, "tiles": { "a": { "hidden": true } } }""", changed);
     }
 
+    // ── The name of a tile (ticket 1.7) ───────────────────────────────────────
+
+    [Fact]
+    public void The_reader_takes_a_title_of_40_characters_and_ignores_a_bad_one_with_its_path()
+    {
+        var long40 = new string('a', 40);
+        var read = PreferencesReader.Read(
+            Json($$"""{ "tiles": { "a": { "title": "{{long40}}" }, "b": { "hidden": true, "title": "{{long40}}b" }, "c": { "hidden": true, "title": 5 }, "d": { "title": "  " } } }"""),
+            hasTechnicalFile: true);
+
+        var preferences = read.Preferences!;
+        Assert.Equal(long40, preferences.TitleOf("a", "Registry"));
+        Assert.False(preferences.IsHidden("a"));
+        Assert.True(preferences.IsHidden("b"));
+        Assert.Equal("Registry", preferences.TitleOf("b", "Registry"));
+        Assert.True(preferences.IsHidden("c"));
+        Assert.Equal("Registry", preferences.TitleOf("c", "Registry"));
+        // An entry with an empty title and nothing else holds no choice.
+        Assert.Equal(["a", "b", "c"], preferences.Tiles.Keys.Order());
+        Assert.Equal(["$.tiles.b.title", "$.tiles.c.title"], read.Ignored);
+    }
+
+    [Fact]
+    public void A_title_change_writes_only_the_title_and_an_empty_one_removes_it()
+    {
+        var file = Json("""{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "order": 3 } } }""");
+
+        var titled = SettingsReducer.Apply(file, new TileTitlePreference("a", "Kino"));
+
+        AssertJson("""{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "order": 3, "title": "Kino" } } }""", titled);
+        AssertJson(
+            """{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "order": 3 } } }""",
+            SettingsReducer.Apply(titled, new TileTitlePreference("a", "")));
+        AssertJson("""{ "schemaVersion": 1 }""", SettingsReducer.Apply(Json("""{ "schemaVersion": 1 }"""), new TileTitlePreference("a", "")));
+    }
+
+    [Fact]
+    public void A_name_change_writes_userName()
+    {
+        var changed = SettingsReducer.Apply(Json("""{ "schemaVersion": 1, "userName": "Eliza" }"""), new UserNamePreference(""));
+
+        AssertJson("""{ "schemaVersion": 1, "userName": "" }""", changed);
+    }
+
+    [Fact]
+    public void No_typed_value_is_in_a_ToString()
+    {
+        Assert.DoesNotContain("Zosia", new TilePreference(false, "Zosia").ToString());
+        Assert.DoesNotContain("Zosia", new TileTitlePreference("a", "Zosia").ToString());
+        Assert.DoesNotContain("Zosia", new UserNamePreference("Zosia").ToString());
+    }
+
     // ── The home screen ───────────────────────────────────────────────────────
 
     private static string Fixture(params string[] parts)

@@ -58,6 +58,9 @@ public sealed record OskTrace(OskTraceKind Kind, long? ShowId, string? AppId, st
     /// other kinds. An <c>init</c> property for the same reason as <see cref="Action"/>.
     /// </summary>
     public bool? Field { get; init; }
+
+    /// <summary>For the opening over a field of the Shell: which field; <c>null</c> for every other keyboard.</summary>
+    public OskTextField? TextField { get; init; }
 }
 
 /// <summary>Reasons of an <see cref="OskTrace"/>; the log carries them as they are.</summary>
@@ -86,6 +89,18 @@ public static class OskReasons
 
     /// <summary>Closed by <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.TargetLost"/>: the window of a <c>foreground</c> target is no longer the one in front (AD-9, DW-250).</summary>
     public const string TargetLost = "targetLost";
+
+    /// <summary>Opened over a text field of the Shell (<c>openTextField</c>, AD-27).</summary>
+    public const string TextField = "textField";
+
+    /// <summary>"Gotowe" over a field whose value already waits for <c>commitText</c> or for its write.</summary>
+    public const string TextPending = "textPending";
+
+    /// <summary>Closed because <c>commitText</c> did not come in time after <c>textFinish</c>.</summary>
+    public const string FinishTimeout = "finishTimeout";
+
+    /// <summary>Closed because the Shell does not edit the field any more (<c>cancelText</c>).</summary>
+    public const string CancelText = "cancelText";
 }
 
 public sealed partial class Orchestrator
@@ -100,7 +115,11 @@ public sealed partial class Orchestrator
     /// no field. The mode before it is not stored: the keyboard opens over the app in <c>Foreground</c> in the <c>app</c> mode or over the shell in the
     /// <c>shell</c> mode, so the way back is that app or the shell (<see cref="RouteBeforeOsk"/>).
     /// </summary>
-    private sealed record OskSession(long ShowId, string? AppId, OskTarget Target);
+    private sealed record OskSession(long ShowId, string? AppId, OskTarget Target)
+    {
+        /// <summary>The field of the Shell the keyboard types into (AD-27), or <c>null</c> for the other targets.</summary>
+        public TextSession? Text { get; init; }
+    }
 
     /// <summary>The app the keyboard is over, or <c>null</c> over the home screen.</summary>
     private AppState? OskApp(OskSession osk) => osk.AppId is { } appId ? _appsById[appId] : null;
@@ -202,6 +221,12 @@ public sealed partial class Orchestrator
     {
         if (_osk is { } osk && osk.ShowId == requested.ShowId)
         {
+            // Over a field "Gotowe" closes only after the value is written (AD-27, step 4).
+            if (requested.Key == OskCloseKey.Done && osk.Text is { } text)
+            {
+                return OnTextDone(osk, text);
+            }
+
             // `targetLost` is no key and no Action: the port gave up on a foreground window (AD-9), so the entry has a reason and no `action`.
             return requested.Key switch
             {

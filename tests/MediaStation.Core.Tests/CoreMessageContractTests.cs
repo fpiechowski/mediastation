@@ -101,10 +101,10 @@ public class CoreMessageContractTests
         var foregroundJson = ContractJson.SerializeEnvelope<Command>(foreground);
 
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":21,"target":{"kind":"web","appId":"netflix","hwnd":null},"showId":3}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":21,"target":{"kind":"web","appId":"netflix","hwnd":null,"field":null,"length":null},"showId":3}}""",
             webJson);
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":22,"target":{"kind":"foreground","appId":null,"hwnd":6699},"showId":4}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":22,"target":{"kind":"foreground","appId":null,"hwnd":6699,"field":null,"length":null},"showId":4}}""",
             foregroundJson);
         Assert.Equal(web, ContractJson.DeserializeEnvelope<Command>(webJson));
         Assert.Equal(foreground, ContractJson.DeserializeEnvelope<Command>(foregroundJson));
@@ -137,10 +137,10 @@ public class CoreMessageContractTests
         var showJson = ContractJson.SerializeEnvelope<Command>(show);
 
         Assert.Equal(
-            """{"v":1,"type":"setOskTarget","payload":{"cmdId":25,"showId":3,"target":{"kind":"web","appId":"netflix","hwnd":null}}}""",
+            """{"v":1,"type":"setOskTarget","payload":{"cmdId":25,"showId":3,"target":{"kind":"web","appId":"netflix","hwnd":null,"field":null,"length":null}}}""",
             setJson);
         Assert.Equal(
-            """{"v":1,"type":"showOsk","payload":{"cmdId":26,"target":{"kind":"none","appId":null,"hwnd":null},"showId":4}}""",
+            """{"v":1,"type":"showOsk","payload":{"cmdId":26,"target":{"kind":"none","appId":null,"hwnd":null,"field":null,"length":null},"showId":4}}""",
             showJson);
         Assert.Equal(set, ContractJson.DeserializeEnvelope<Command>(setJson));
         Assert.Equal(show, ContractJson.DeserializeEnvelope<Command>(showJson));
@@ -164,7 +164,7 @@ public class CoreMessageContractTests
     [Fact]
     public void Osk_records_have_no_text_property_besides_the_target_app_id()
     {
-        Type[] records = [typeof(ShowOsk), typeof(HideOsk), typeof(SetOskTarget), typeof(SendOskAction), typeof(OskCloseRequested), typeof(OskTarget)];
+        Type[] records = [typeof(ShowOsk), typeof(HideOsk), typeof(SetOskTarget), typeof(SendOskAction), typeof(FocusOskDone), typeof(OskCloseRequested), typeof(OskTarget)];
 
         var strings = records
             .SelectMany(type => type.GetProperties().Select(property => (type, property)))
@@ -185,7 +185,7 @@ public class CoreMessageContractTests
         var target = show["properties"]!["target"]!;
         Assert.Equal("OskTarget", target["title"]!.GetValue<string>());
         Assert.Equal(["kind", "appId", "hwnd"], Strings(target["required"]));
-        AssertNamedEnum(target["properties"]!["kind"], "OskTargetKind", ["web", "foreground", "none"]);
+        AssertNamedEnum(target["properties"]!["kind"], "OskTargetKind", ["web", "foreground", "shell", "none"]);
 
         var hide = Schema("hide-osk.schema.json");
         Assert.Equal("HideOsk", hide["title"]!.GetValue<string>());
@@ -822,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1287,11 +1287,11 @@ public class CoreMessageContractTests
     [Fact]
     public void Settings_and_setting_result_have_their_own_envelope_types()
     {
-        var settings = new ShellSettings(3, SettingsLanguage.Pl, [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)]);
+        var settings = new ShellSettings(3, SettingsLanguage.Pl, [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)], "");
         var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
 
         Assert.Equal(
-            """{"v":1,"type":"settings","payload":{"rev":3,"language":"pl","tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false}]}}""",
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"pl","tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false}],"userName":""}}""",
             ContractJson.Serialize(Envelope.Settings(settings)));
         Assert.Equal(
             """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",
@@ -1315,6 +1315,7 @@ public class CoreMessageContractTests
                 "apply-version-requested.schema.json",
                 "apps-config.schema.json",
                 "browser-version-confirmed.schema.json",
+                "cancel-text.schema.json",
                 "cancel-timer.schema.json",
                 "cdp-lost.schema.json",
                 "change-setting.schema.json",
@@ -1323,7 +1324,9 @@ public class CoreMessageContractTests
                 "close-app.schema.json",
                 "command-completed.schema.json",
                 "command-failed.schema.json",
+                "commit-text.schema.json",
                 "download-update.schema.json",
+                "focus-osk-done.schema.json",
                 "foreground-changed.schema.json",
                 "forget-process-tree.schema.json",
                 "hide-osk.schema.json",
@@ -1332,6 +1335,7 @@ public class CoreMessageContractTests
                 "launch-app.schema.json",
                 "minimize-window.schema.json",
                 "mute-process-tree.schema.json",
+                "open-text-field.schema.json",
                 "orchestrator-started.schema.json",
                 "osk-close-requested.schema.json",
                 "page-action-answered.schema.json",
@@ -1386,6 +1390,13 @@ public class CoreMessageContractTests
                 "start-app.schema.json",
                 "stop-app.schema.json",
                 "system-resumed.schema.json",
+                "text-close.schema.json",
+                "text-delete.schema.json",
+                "text-finish.schema.json",
+                "text-insert.schema.json",
+                "text-open.schema.json",
+                "text-result.schema.json",
+                "text-typed.schema.json",
                 "timer-elapsed.schema.json",
                 "unmute-process-tree.schema.json",
                 "update-available.schema.json",

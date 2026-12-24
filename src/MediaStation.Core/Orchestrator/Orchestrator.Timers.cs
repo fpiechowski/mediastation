@@ -30,6 +30,11 @@ public sealed partial class Orchestrator
             return OnUpdateCheckTimer();
         }
 
+        if (_textTimerId != 0 && elapsed.TimerId == _textTimerId)
+        {
+            return OnTextFinishTimeout();
+        }
+
         if (_settleTimerId != 0 && elapsed.TimerId == _settleTimerId)
         {
             return OnSettled();

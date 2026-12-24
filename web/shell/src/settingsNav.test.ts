@@ -6,6 +6,9 @@ import {
   applySettingResult,
   applySettingsAction,
   applySettingsClick,
+  applyTextInput,
+  applyTextMessage,
+  applyTextSelect,
   closeSettings,
   expireSaved,
   initialSettingsNav,
@@ -14,7 +17,9 @@ import {
   tileRows,
   type SettingsNav,
   type SettingsStep,
+  type TextMessage,
 } from './settingsNav';
+import { textAtEnd } from './textField';
 
 const row = (appId: string, category: SettingsTile['category'], hidden = false): SettingsTile => ({
   appId,
@@ -25,7 +30,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
 });
 
 // The message order is not the tab order: the list groups by tab.
-const values: ShellSettings = { rev: 1, language: 'pl', tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')] };
+const values: ShellSettings = { rev: 1, language: 'pl', tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')], userName: '' };
 
 const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): ShellSnapshot['apps'][number] => ({
   appId,
@@ -50,6 +55,9 @@ const list = (): SettingsNav => openSettings(initialSettingsNav);
 const pane = (): SettingsNav => walk(list(), 'ok');
 const tilePage = (): SettingsNav => walk(pane(), 'ok');
 
+/** The change of a `changeSetting` Intent; another Intent has none. */
+const changeOf = (step: SettingsStep) => (step.intent?.type === 'changeSetting' ? step.intent.change : undefined);
+
 describe('entry and list of sections (E01-REQ-09)', () => {
   it('opens on the tile section with the focus on the section list', () => {
     expect(list()).toMatchObject({ open: true, view: 'list', section: 'tiles', row: null, dialog: null, notice: null });
@@ -57,8 +65,9 @@ describe('entry and list of sections (E01-REQ-09)', () => {
 
   it('Up and Down stop at the ends of the section list', () => {
     expect(walk(list(), 'up').section).toBe('tiles');
-    expect(walk(list(), 'down').section).toBe('home');
+    expect(walk(list(), 'down').section).toBe('general');
     expect(walk(list(), 'down', 'down').section).toBe('home');
+    expect(walk(list(), 'down', 'down', 'down').section).toBe('home');
   });
 
   it('orders the rows by tab, then as in the message', () => {
@@ -88,8 +97,8 @@ describe('pane, exit, tile page and Home (E01-REQ-09)', () => {
 
   it('Back on the list and OK on "Home screen" close the settings', () => {
     expect(walk(list(), 'back').open).toBe(false);
-    expect(walk(list(), 'down', 'ok').open).toBe(false);
-    expect(walk(list(), 'down', 'right')).toMatchObject({ open: true, view: 'list' });
+    expect(walk(list(), 'down', 'down', 'ok').open).toBe(false);
+    expect(walk(list(), 'down', 'down', 'right')).toMatchObject({ open: true, view: 'list' });
   });
 
   it('on the tile page Left does nothing and Back returns to the same row', () => {
@@ -123,7 +132,7 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
   it('OK on a hidden tile shows it without a question', () => {
     const hidden: ShellSettings = { ...values, tiles: [row('netflix', 'video', true)] };
     const step = act(tilePage(), 'ok', background, hidden);
-    expect(step.intent?.change).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: false });
+    expect(changeOf(step)).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: false });
     expect(step.nav.dialog).toBeNull();
   });
 
@@ -157,7 +166,7 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
     const dialog = walk(act(tilePage(), 'ok', background).nav, 'down');
     expect(dialog.dialog?.button).toBe('confirm');
     const step = act(dialog, 'ok', background);
-    expect(step.intent?.change).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
+    expect(changeOf(step)).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
     expect(step.nav.dialog).toBeNull();
     expect(walk(dialog, 'up').dialog?.button).toBe('cancel');
   });
@@ -173,12 +182,17 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
 
 describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   // Video holds netflix, the hidden radio and plex; Game holds pc.
-  const tab: ShellSettings = { rev: 1, language: 'pl', tiles: [row('netflix', 'video'), row('pc', 'game'), row('radio', 'video', true), row('plex', 'video')] };
+  const tab: ShellSettings = {
+    rev: 1,
+    language: 'pl',
+    tiles: [row('netflix', 'video'), row('pc', 'game'), row('radio', 'video', true), row('plex', 'video')],
+    userName: '',
+  };
   const move = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsStep =>
     kinds.reduce<SettingsStep>((step, kind) => act(step.nav, kind, stopped, tab), { nav });
   /** The tile page of netflix, the first tile of Video. */
   const page = (): SettingsNav => move(list(), 'ok', 'ok').nav;
-  const lifted = (): SettingsNav => move(page(), 'down', 'ok').nav;
+  const lifted = (): SettingsNav => move(page(), 'down', 'down', 'ok').nav;
   const order = (nav: SettingsNav, values = tab) => tileRows(values, nav).map((tile) => tile.appId);
   const sentOrder = (appIds: string[], changeId = 's1') => ({
     type: 'changeSetting',
@@ -186,17 +200,18 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     change: { kind: 'setTileOrder', category: 'video', appIds },
   });
 
-  it('opens on the switch, and Up and Down stop at the two rows', () => {
+  it('opens on the switch, and Up and Down go one row and stop at the ends', () => {
     expect(page()).toMatchObject({ view: 'tile', row: 'netflix', pageRow: 'switch' });
     expect(move(page(), 'up').nav.pageRow).toBe('switch');
-    expect(move(page(), 'down').nav.pageRow).toBe('order');
+    expect(move(page(), 'down').nav.pageRow).toBe('name');
     expect(move(page(), 'down', 'down').nav.pageRow).toBe('order');
-    expect(move(page(), 'down', 'up').nav.pageRow).toBe('switch');
+    expect(move(page(), 'down', 'down', 'down').nav.pageRow).toBe('order');
+    expect(move(page(), 'down', 'down', 'up').nav.pageRow).toBe('name');
     expect(move(page(), 'down', 'back', 'ok').nav).toMatchObject({ view: 'tile', pageRow: 'switch' });
   });
 
   it('OK on "Change the order" lifts the row in the list of its tab, with no Intent', () => {
-    const step = move(page(), 'down', 'ok');
+    const step = move(page(), 'down', 'down', 'ok');
     expect(step.intent).toBeUndefined();
     expect(step.nav).toMatchObject({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix', 'radio', 'plex'] } });
   });
@@ -241,7 +256,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
 
   it('a long or repeated OK neither lifts the row nor puts it down', () => {
     for (const phase of ['long', 'repeat'] as const) {
-      const onOrder = move(page(), 'down').nav;
+      const onOrder = move(page(), 'down', 'down').nav;
       expect(applySettingsAction(onOrder, action('ok', phase), tab, stopped)).toEqual({ nav: onOrder });
       const moved = move(lifted(), 'down').nav;
       expect(applySettingsAction(moved, action('ok', phase), tab, stopped)).toEqual({ nav: moved });
@@ -251,19 +266,19 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   it('OK does nothing while the order of this tab waits for its result, also after the settings open again', () => {
     const sent = move(lifted(), 'down', 'ok').nav;
     for (const from of [sent, openSettings(closeSettings(sent))]) {
-      const onOrder = move(from.view === 'list' ? move(from, 'ok').nav : from, 'ok', 'down').nav;
+      const onOrder = move(from.view === 'list' ? move(from, 'ok').nav : from, 'ok', 'down', 'down').nav;
       expect(onOrder).toMatchObject({ view: 'tile', pageRow: 'order' });
       expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
       // The switch of the tile does not wait for the order.
-      expect(move(onOrder, 'up', 'ok').intent?.change.kind).toBe('setTileHidden');
+      expect(changeOf(move(onOrder, 'up', 'up', 'ok'))?.kind).toBe('setTileHidden');
     }
     // The other tab is free.
-    const game = move(move(sent, 'down', 'down', 'ok').nav, 'down', 'ok').nav;
+    const game = move(move(sent, 'down', 'down', 'ok').nav, 'down', 'down', 'ok').nav;
     expect(game).toMatchObject({ row: 'pc', move: { category: 'game', appIds: ['pc'] } });
   });
 
   it('a tab with one tile opens the mode, and Up and Down do nothing', () => {
-    const one = move(list(), 'ok', 'down', 'down', 'down', 'ok', 'down', 'ok').nav;
+    const one = move(list(), 'ok', 'down', 'down', 'down', 'ok', 'down', 'down', 'ok').nav;
     expect(one).toMatchObject({ row: 'pc', move: { category: 'game', appIds: ['pc'] } });
     expect(move(one, 'up').nav).toEqual(one);
     expect(move(one, 'down').nav).toEqual(one);
@@ -287,7 +302,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     expect(Object.keys(hidden.pending)).toEqual(['s1']);
     expect(order(hidden)).toEqual(['radio', 'netflix', 'plex', 'pc']);
     // OK on "Change the order" still waits for the order.
-    const onOrder = move(hidden, 'down').nav;
+    const onOrder = move(hidden, 'down', 'down').nav;
     expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
 
     const failed = applySettingResult(hidden, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
@@ -306,7 +321,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     expect(act(lifted(), 'down', stopped, gone)).toEqual({ nav: { ...lifted(), move: null } });
 
     const grown: ShellSettings = { ...tab, tiles: [...tab.tiles, row('tv', 'video')] };
-    expect(act(act(lifted(), 'down', stopped, grown).nav, 'ok', stopped, grown).intent?.change).toEqual(
+    expect(changeOf(act(act(lifted(), 'down', stopped, grown).nav, 'ok', stopped, grown))).toEqual(
       sentOrder(['radio', 'netflix', 'plex', 'tv']).change,
     );
   });
@@ -314,7 +329,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   it('a click on the row of the page lifts it; in the mode only the lifted row takes a click', () => {
     const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, tab, stopped);
     expect(click(page(), { kind: 'order' }).nav).toMatchObject({ view: 'pane', row: 'netflix', pageRow: 'order', move: { category: 'video' } });
-    expect(click(move(page(), 'down').nav, { kind: 'switch' }).intent?.change).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
+    expect(changeOf(click(move(page(), 'down').nav, { kind: 'switch' }))).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
 
     const moved = move(lifted(), 'down').nav;
     expect(click(moved, { kind: 'row', appId: 'netflix' })).toEqual(move(moved, 'ok'));
@@ -376,7 +391,7 @@ describe('a click (E01-REQ-14)', () => {
     expect(click(list(), { kind: 'row', appId: 'pc' }).nav).toMatchObject({ view: 'tile', row: 'pc' });
     expect(click(tilePage(), { kind: 'switch' }).intent).toEqual(act(tilePage(), 'ok').intent);
     const dialog = act(tilePage(), 'ok', background).nav;
-    expect(click(dialog, { kind: 'dialogButton', button: 'confirm' }, background).intent?.change).toEqual({
+    expect(changeOf(click(dialog, { kind: 'dialogButton', button: 'confirm' }, background))).toEqual({
       kind: 'setTileHidden',
       appId: 'netflix',
       hidden: true,
@@ -390,5 +405,177 @@ describe('a click (E01-REQ-14)', () => {
       expect(click(dialog, target, background)).toEqual({ nav: dialog });
     }
     expect(click(initialSettingsNav, { kind: 'switch' })).toEqual({ nav: initialSettingsNav });
+  });
+});
+
+describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-REQ-18)', () => {
+  const named: ShellSettings = { ...values, userName: 'Ala' };
+  const general = (): SettingsNav => walk(list(), 'down', 'right');
+  /** The name row as a field, after its OK press, before `textOpen`. */
+  const asked = (): SettingsNav => act(general(), 'ok', stopped, named).nav;
+  const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
+  const opened = (): SettingsNav => message(asked(), { type: 'textOpen', showId: 4, field: 'userName' }).nav;
+  const finished = (): SettingsNav => message(opened(), { type: 'textFinish', showId: 4 }).nav;
+
+  it('Right on "General" enters its one row; Left and Back return', () => {
+    expect(general()).toMatchObject({ view: 'pane', section: 'general', edit: null });
+    for (const kind of ['left', 'back'] as const) expect(walk(general(), kind)).toMatchObject({ view: 'list', section: 'general' });
+    for (const kind of ['up', 'down', 'right'] as const) expect(walk(general(), kind)).toEqual(general());
+    expect(walk(list(), 'down', 'ok')).toMatchObject({ view: 'pane', section: 'general' });
+    expect(walk(general(), 'home').open).toBe(false);
+  });
+
+  it('OK press on the name row makes a field with the caret at the end and asks for the keyboard', () => {
+    const step = act(general(), 'ok', stopped, named);
+    expect(step.intent).toEqual({ type: 'openTextField', field: 'userName', appId: null });
+    expect(step.nav.edit).toMatchObject({ field: 'userName', showId: null, text: textAtEnd('Ala'), error: null, changeId: null });
+    for (const phase of ['long', 'repeat'] as const) {
+      expect(applySettingsAction(general(), action('ok', phase), named, stopped)).toEqual({ nav: general() });
+    }
+  });
+
+  it('OK on the name row of the tile page takes the title and the appId of the tile', () => {
+    const page = walk(tilePage(), 'down');
+    const step = act(page, 'ok');
+    expect(step.intent).toEqual({ type: 'openTextField', field: 'tileTitle', appId: 'netflix' });
+    expect(step.nav.edit).toMatchObject({ field: 'tileTitle', appId: 'netflix', text: textAtEnd('NETFLIX') });
+    // A change of the switch that waits does not block the name.
+    const waiting = walk(act(tilePage(), 'ok').nav, 'down');
+    expect(act(waiting, 'ok').intent?.type).toBe('openTextField');
+  });
+
+  it('before textOpen takes only Back and Home; after it, only Home', () => {
+    for (const kind of ['up', 'down', 'left', 'right', 'ok'] as const) expect(act(asked(), kind, stopped, named)).toEqual({ nav: asked() });
+    expect(act(asked(), 'back').nav).toMatchObject({ view: 'pane', section: 'general', edit: null });
+    expect(act(asked(), 'home').nav).toMatchObject({ open: false, edit: null });
+    for (const kind of ['up', 'ok', 'back'] as const) expect(act(opened(), kind, stopped, named)).toEqual({ nav: opened() });
+    expect(act(opened(), 'home').nav).toMatchObject({ open: false, edit: null });
+    for (const target of [{ kind: 'section', section: 'home' }, { kind: 'userName' }] as const) {
+      expect(applySettingsClick(opened(), target, named, stopped)).toEqual({ nav: opened() });
+    }
+  });
+
+  it('textOpen with no field that waits for it gives cancelText', () => {
+    const cancel = { type: 'cancelText', showId: 4 };
+    const closedField = act(asked(), 'back').nav;
+    expect(message(closedField, { type: 'textOpen', showId: 4, field: 'userName' })).toEqual({ nav: closedField, intent: cancel });
+    expect(message(asked(), { type: 'textOpen', showId: 4, field: 'tileTitle' })).toEqual({ nav: asked(), intent: cancel });
+    expect(message(opened(), { type: 'textOpen', showId: 5, field: 'userName' }).intent).toEqual({ type: 'cancelText', showId: 5 });
+    expect(message(initialSettingsNav, { type: 'textOpen', showId: 4, field: 'userName' }).intent).toEqual(cancel);
+  });
+
+  it('writes "a", deletes it and writes "b"; another show does nothing', () => {
+    let nav = message(act(general(), 'ok').nav, { type: 'textOpen', showId: 4, field: 'userName' }).nav;
+    for (const text of [
+      { type: 'textInsert', showId: 4, text: 'a' },
+      { type: 'textDelete', showId: 4 },
+      { type: 'textInsert', showId: 4, text: 'b' },
+    ] as const) {
+      nav = message(nav, text).nav;
+    }
+    expect(nav.edit?.text).toEqual(textAtEnd('b'));
+    for (const other of [
+      { type: 'textInsert', showId: 3, text: 'x' },
+      { type: 'textDelete', showId: 3 },
+      { type: 'textFinish', showId: 3 },
+      { type: 'textClose', showId: 3, reason: 'cancelled' },
+      { type: 'textResult', showId: 3, ok: true, errorCode: null },
+    ] as const) {
+      expect(message(nav, other)).toEqual({ nav });
+    }
+  });
+
+  it('writes at the caret that a click set, and keeps a text at the limit', () => {
+    const caret = applyTextSelect(opened(), { value: 'Ala', start: 1, end: 1 });
+    expect(message(caret, { type: 'textInsert', showId: 4, text: 'x' }).nav.edit?.text).toEqual({ value: 'Axla', start: 2, end: 2 });
+    // A late selection of another value does nothing.
+    expect(applyTextSelect(opened(), { value: 'Al', start: 1, end: 1 })).toEqual(opened());
+
+    let full = message(act(general(), 'ok').nav, { type: 'textOpen', showId: 4, field: 'userName' }).nav;
+    for (let i = 0; i < 25; i++) full = message(full, { type: 'textInsert', showId: 4, text: 'a' }).nav;
+    expect(full.edit?.text.value).toBe('a'.repeat(20));
+    let title = message(act(walk(tilePage(), 'down'), 'ok').nav, { type: 'textOpen', showId: 5, field: 'tileTitle' }).nav;
+    for (let i = 0; i < 45; i++) title = message(title, { type: 'textInsert', showId: 5, text: 'a' }).nav;
+    expect(title.edit?.text.value).toHaveLength(40);
+  });
+
+  it('textFinish sends commitText once with the value and a new changeId', () => {
+    const step = message(opened(), { type: 'textFinish', showId: 4 });
+    expect(step.intent).toEqual({ type: 'commitText', showId: 4, changeId: 's1', field: 'userName', appId: null, value: 'Ala' });
+    expect(step.nav.pending).toEqual({ s1: { change: { kind: 'text', field: 'userName', appId: null }, quiet: false } });
+    expect(step.nav.edit?.changeId).toBe('s1');
+  });
+
+  it('a good result gives "saved", and textClose brings the row back', () => {
+    const result = message(finished(), { type: 'textResult', showId: 4, ok: true, errorCode: null }).nav;
+    expect(result).toMatchObject({ pending: {}, notice: { changeId: 's1', kind: 'saved' } });
+    const done = message(result, { type: 'textClose', showId: 4, reason: 'accepted' }).nav;
+    expect(done).toMatchObject({ view: 'pane', section: 'general', edit: null, notice: { kind: 'saved' } });
+    expect(expireSaved(done, 's1').notice).toBeNull();
+  });
+
+  it('a refused text stays in the field with the error; a change removes it and the next "done" works', () => {
+    for (const [errorCode, error] of [
+      ['textTooLong', 'tooLong'],
+      ['preferencesWriteFailed', 'saveFailed'],
+    ] as const) {
+      const failed = message(finished(), { type: 'textResult', showId: 4, ok: false, errorCode }).nav;
+      expect(failed).toMatchObject({ pending: {}, notice: null, edit: { error, text: textAtEnd('Ala') } });
+      // A message of another show changes nothing, so the error stays.
+      expect(message(failed, { type: 'textDelete', showId: 3 }).nav.edit?.error).toBe(error);
+      const changed = message(failed, { type: 'textDelete', showId: 4 }).nav;
+      expect(changed.edit).toMatchObject({ error: null, text: textAtEnd('Al') });
+      expect(message(changed, { type: 'textFinish', showId: 4 }).intent).toMatchObject({ changeId: 's2', value: 'Al' });
+    }
+  });
+
+  it('Back during the write restores the row, and the settingResult that follows gives its line', () => {
+    const closed = message(finished(), { type: 'textClose', showId: 4, reason: 'cancelled' }).nav;
+    expect(closed.edit).toBeNull();
+    const saved = applySettingResult(closed, { changeId: 's1', ok: true, errorCode: null, args: null });
+    expect(saved).toMatchObject({ pending: {}, notice: { changeId: 's1', kind: 'saved' } });
+    const failed = applySettingResult(closed, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    expect(failed.notice).toEqual({ changeId: 's1', kind: 'saveFailed' });
+  });
+
+  it('gives no line after the settings closed during the write, also after they open again', () => {
+    const reopened = openSettings(closeSettings(finished()));
+    expect(applySettingResult(reopened, { changeId: 's1', ok: true, errorCode: null, args: null })).toMatchObject({ notice: null, pending: {} });
+  });
+
+  it('a second open of the same field keeps both changes apart', () => {
+    const closed = message(finished(), { type: 'textClose', showId: 4, reason: 'cancelled' }).nav;
+    const again = message(act(closed, 'ok', stopped, named).nav, { type: 'textOpen', showId: 6, field: 'userName' }).nav;
+    const second = message(again, { type: 'textFinish', showId: 6 }).nav;
+    expect(Object.keys(second.pending)).toEqual(['s1', 's2']);
+    const first = applySettingResult(second, { changeId: 's1', ok: true, errorCode: null, args: null });
+    expect(first.edit?.changeId).toBe('s2');
+    const answered = message(first, { type: 'textResult', showId: 6, ok: true, errorCode: null }).nav;
+    expect(answered).toMatchObject({ pending: {}, notice: { changeId: 's2', kind: 'saved' } });
+  });
+
+  it('a physical keyboard writes into the field and sends textTyped once for the show', () => {
+    const first = applyTextInput(opened(), textAtEnd('Alan'), true);
+    expect(first.intent).toEqual({ type: 'textTyped', showId: 4 });
+    expect(first.nav.edit?.text).toEqual(textAtEnd('Alan'));
+    expect(applyTextInput(first.nav, textAtEnd('Alans'), true).intent).toBeUndefined();
+    // A delete is not a typed character.
+    expect(applyTextInput(opened(), textAtEnd('Al'), false).intent).toBeUndefined();
+  });
+
+  it('a character before textOpen sends textTyped after it', () => {
+    const early = applyTextInput(asked(), textAtEnd('Alan'), true);
+    expect(early.intent).toBeUndefined();
+    const step = message(early.nav, { type: 'textOpen', showId: 4, field: 'userName' });
+    expect(step.intent).toEqual({ type: 'textTyped', showId: 4 });
+    expect(step.nav.edit?.text).toEqual(textAtEnd('Alan'));
+  });
+
+  it('a physical keyboard does not pass the limit; the refused text gives a new object to draw again', () => {
+    const full = applyTextInput(opened(), textAtEnd('a'.repeat(20)), true).nav;
+    const refused = applyTextInput(full, textAtEnd('a'.repeat(21)), true).nav;
+    expect(refused.edit?.text).toEqual(full.edit?.text);
+    expect(refused.edit?.text).not.toBe(full.edit?.text);
+    expect(applyTextInput(initialSettingsNav, textAtEnd('a'), true)).toEqual({ nav: initialSettingsNav });
   });
 });

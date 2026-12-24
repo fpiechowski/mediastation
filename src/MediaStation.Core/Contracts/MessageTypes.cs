@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 
 namespace MediaStation.Core.Contracts;
@@ -19,6 +20,10 @@ public static class MessageTypes
         typeof(RestartApp),
         typeof(InstallUpdate),
         typeof(ChangeSetting),
+        typeof(OpenTextField),
+        typeof(CommitText),
+        typeof(CancelText),
+        typeof(TextTyped),
         typeof(SetInputRouting),
         typeof(SetManagedWindows),
         typeof(SendKey),
@@ -35,6 +40,7 @@ public static class MessageTypes
         typeof(HideOsk),
         typeof(SetOskTarget),
         typeof(SendOskAction),
+        typeof(FocusOskDone),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),
@@ -99,10 +105,11 @@ public static class MessageTypes
         ArgumentNullException.ThrowIfNull(types);
 
         var index = new Dictionary<string, Type>(StringComparer.Ordinal);
+        var textFieldNames = Envelope.TextFieldTypes.Select(type => JsonNamingPolicy.CamelCase.ConvertName(type.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var type in types)
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(type.Name);
-            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType)
+            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType || textFieldNames.Contains(name))
             {
                 throw new InvalidOperationException(
                     $"Nazwa '{name}' jest zarezerwowana dla koperty mostu i nie może być w {nameof(MessageTypes)}.");

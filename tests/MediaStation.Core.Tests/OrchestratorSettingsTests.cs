@@ -197,6 +197,19 @@ public class OrchestratorSettingsTests
     }
 
     [Fact]
+    public void The_error_of_a_close_names_the_tile_by_the_name_that_the_user_gave()
+    {
+        var titled = Named with { Tiles = new Dictionary<string, TilePreference> { ["plex"] = new(false, "Kino") } };
+        var orchestrator = Start(Config() with { Preferences = titled });
+        Background(orchestrator, "plex");
+        var timeout = Hide(orchestrator, "plex").Commands.OfType<ScheduleTimer>().Single(timer => timer.Owner == "plex");
+
+        var result = orchestrator.Handle(new TimerElapsed(timeout.TimerId));
+
+        AssertError(result, "c1", SettingErrorCode.AppCloseFailed, "Kino");
+    }
+
+    [Fact]
     public void Hide_of_a_failed_app_stops_it_and_writes_after_the_exit()
     {
         var orchestrator = Start();

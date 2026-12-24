@@ -40,7 +40,8 @@ public static class ShellSnapshotFactory
         [
             .. TileOrder.Apply(config.Apps.Apps, app => app.Id, app => app.Category, config.Preferences.Order)
                 .Where(app => !config.Preferences.IsHidden(app.Id))
-                .Select(app => new AppSnapshot(app.Id, app.Category, AppLifecycleState.NotRunning, app.Title, config.IconOf(app), AppEntry.AppTypeOf(app), null)),
+                .Select(app => new AppSnapshot(
+                    app.Id, app.Category, AppLifecycleState.NotRunning, config.Preferences.TitleOf(app.Id, app.Title), config.IconOf(app), AppEntry.AppTypeOf(app), null)),
         ];
     }
 }

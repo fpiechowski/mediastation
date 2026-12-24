@@ -38,6 +38,18 @@ public enum OskKeyKind
 
     /// <summary>A key of the variants row: OK types it and closes the row.</summary>
     Variant,
+
+    /// <summary>"Aa" of the name row: OK turns the capital for the next letter on or off (AD-27, "Dodatkowy rząd").</summary>
+    Case,
+}
+
+/// <summary>The row above the letters that a field of MediaStation asks for (AD-27, DESIGN <c>osk-extra-row</c>); none over every other target.</summary>
+public enum OskExtraRow
+{
+    None,
+
+    /// <summary>The row of a name: <c>Aa</c>, <c>-</c>, <c>.</c> and <c>'</c>.</summary>
+    Name,
 }
 
 /// <summary>
@@ -57,7 +69,8 @@ public sealed record OskKey(OskKeyKind Kind, string? Text, int Row, int Column, 
 
 /// <summary>
 /// What one Action did to the panel: <see cref="Text"/> to type, a character to <see cref="Delete"/>, a close request, or only a move of the key focus.
-/// <see cref="FocusChanged"/> is also set when the layer or the variants row changed, because each of those moves the focus to another key.
+/// <see cref="FocusChanged"/> is also set when the layer or the variants row changed, because each of those moves the focus to another key, and when the
+/// capital of <c>Aa</c> turned on or off, because the labels of the letters change: in each case the window draws again.
 /// </summary>
 public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseKey? Close, bool Delete = false)
 {
@@ -72,6 +85,12 @@ public readonly record struct OskStep(bool FocusChanged, string? Text, OskCloseK
 /// </summary>
 public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey> Variants, OskKey? Source, bool Hint = false, bool HintSlot = false)
 {
+    /// <summary>The row above the letters; the window draws it in the place where the variants row opens.</summary>
+    public OskExtraRow ExtraRow { get; init; }
+
+    /// <summary>Whether <c>Aa</c> is on: the letters and the variants are drawn and typed as capitals. The keys keep their lower-case identity.</summary>
+    public bool Caps { get; init; }
+
     /// <summary>Whether the variants row is open.</summary>
     public bool VariantsOpen => Variants.Count > 0;
 }
@@ -121,10 +140,23 @@ public sealed class OskPanelModel
     /// <summary>The <see cref="OskKey.Row"/> of the keys of the variants row, which is above the rows of the layer.</summary>
     public const int VariantsRow = -1;
 
+    /// <summary>The <see cref="OskKey.Row"/> of the keys of the extra row (<see cref="OskExtraRow"/>), above the rows of the layer.</summary>
+    public const int ExtraRowIndex = -2;
+
     private static readonly string[] LetterRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
     private static readonly string[] SymbolRows = ["1234567890", "@._-"];
     private static readonly IReadOnlyList<IReadOnlyList<OskKey>> LettersLayer = BuildLayer(OskLayer.Letters);
     private static readonly IReadOnlyList<IReadOnlyList<OskKey>> SymbolsLayer = BuildLayer(OskLayer.Symbols);
+    private static readonly IReadOnlyList<OskKey> NameRowOfLetters = BuildNameRow(OskLayer.Letters);
+    private static readonly IReadOnlyList<OskKey> NameRowOfSymbols = BuildNameRow(OskLayer.Symbols);
+
+    private OskExtraRow _extraRow;
+
+    // The length of the text of the field as the panel counts it, from the length at the show: `null` without an extra row, and after a physical keyboard typed,
+    // when the panel cannot know it. The panel never sees the text.
+    private int? _length;
+    private int _limit;
+    private bool _caps;
 
     private double _anchorX;
     private IReadOnlyList<OskKey> _variants = [];
@@ -147,12 +179,16 @@ public sealed class OskPanelModel
     public OskLayer Layer { get; private set; } = OskLayer.Letters;
 
     /// <summary>What the window draws now.</summary>
-    public OskView View => new(Layer, Focus, _variants, _source);
+    public OskView View => new(Layer, Focus, _variants, _source) { ExtraRow = _extraRow, Caps = _caps };
 
     public OskPanelModel() => Reset();
 
     /// <summary>The rows of <paramref name="layer"/>.</summary>
     public static IReadOnlyList<IReadOnlyList<OskKey>> RowsOf(OskLayer layer) => layer == OskLayer.Letters ? LettersLayer : SymbolsLayer;
+
+    /// <summary>The keys of the extra row in <paramref name="layer"/>; empty without one.</summary>
+    public static IReadOnlyList<OskKey> ExtraRowOf(OskExtraRow extraRow, OskLayer layer) =>
+        extraRow == OskExtraRow.None ? [] : layer == OskLayer.Letters ? NameRowOfLetters : NameRowOfSymbols;
 
     /// <summary>Width of a key of <paramref name="kind"/> in layout units.</summary>
     public static double WidthOf(OskKeyKind kind) => kind switch
@@ -163,9 +199,17 @@ public sealed class OskPanelModel
         _ => KeyWidth,
     };
 
-    /// <summary>The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard.</summary>
-    public void Reset()
+    /// <summary>
+    /// The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard. With an extra row,
+    /// <paramref name="length"/> is the length of the text of the field at the show and <paramref name="limit"/> the most the field takes; <c>Aa</c> is on in an
+    /// empty field.
+    /// </summary>
+    public void Reset(OskExtraRow extraRow = OskExtraRow.None, int length = 0, int limit = int.MaxValue)
     {
+        _extraRow = extraRow;
+        _length = extraRow == OskExtraRow.None ? null : length;
+        _limit = limit;
+        _caps = _length == 0;
         _okSeries = false;
         Layer = OskLayer.Letters;
         _variants = [];
@@ -184,6 +228,11 @@ public sealed class OskPanelModel
     {
         ArgumentNullException.ThrowIfNull(action);
 
+        return Track(Decide(action));
+    }
+
+    private OskStep Decide(Action action)
+    {
         switch (action.Kind)
         {
             case ActionKind.Left or ActionKind.Right or ActionKind.Up or ActionKind.Down
@@ -220,7 +269,7 @@ public sealed class OskPanelModel
         var moved = PointAt(key);
         if (key.Kind == OskKeyKind.Delete)
         {
-            return new OskStep(moved.FocusChanged, null, null, Delete: true);
+            return Track(new OskStep(moved.FocusChanged, null, null, Delete: true));
         }
 
         var step = OpenVariants();
@@ -249,6 +298,11 @@ public sealed class OskPanelModel
         if (_source is not null)
         {
             return _variants.Contains(key);
+        }
+
+        if (key.Row == ExtraRowIndex)
+        {
+            return ExtraRowOf(_extraRow, Layer).Contains(key);
         }
 
         var rows = RowsOf(Layer);
@@ -291,8 +345,62 @@ public sealed class OskPanelModel
         }
 
         var moved = PointAt(key);
-        var pressed = Press();
+        var pressed = Track(Press());
         return new OskStep(moved.FocusChanged || pressed.FocusChanged, pressed.Text, pressed.Close, pressed.Delete);
+    }
+
+    /// <summary>
+    /// A physical keyboard typed into the field (AD-27, "Klawiatura fizyczna"): the focus goes to "Gotowe", so Enter finishes, and the variants row closes. The
+    /// panel does not know the length of the text from now on, so only a space turns <c>Aa</c> on.
+    /// </summary>
+    public OskStep FocusDone()
+    {
+        _okSeries = false;
+        _source = null;
+        _variants = [];
+        _length = null;
+        _caps = false;
+        Focus = RowsOf(Layer)[^1][^1];
+        _anchorX = Focus.CenterX;
+        return new OskStep(true, null, null);
+    }
+
+    /// <summary>
+    /// What a step does to the capital and to the length of the field (AD-27, "Dodatkowy rząd"): a capital goes to the next letter or variant and then turns
+    /// off; a space turns it on, and so does a deletion that empties the field; a sign and a digit leave it. Without an extra row the step is as it is.
+    /// </summary>
+    private OskStep Track(OskStep step)
+    {
+        if (_extraRow == OskExtraRow.None)
+        {
+            return step;
+        }
+
+        var caps = _caps;
+        var text = step.Text;
+        if (text is not null)
+        {
+            if (char.IsLetter(text, 0))
+            {
+                text = caps ? text.ToUpperInvariant() : text;
+                _caps = false;
+            }
+            else if (text == " ")
+            {
+                _caps = true;
+            }
+
+            // The field takes no character past its limit, so the count stops there too.
+            _length = _length is { } typed ? Math.Min(typed + 1, _limit) : null;
+        }
+
+        if (step.Delete && _length is { } length)
+        {
+            _length = Math.Max(length - 1, 0);
+            _caps |= _length == 0;
+        }
+
+        return step with { Text = text, FocusChanged = step.FocusChanged || _caps != caps };
     }
 
     private OskStep Press()
@@ -313,6 +421,10 @@ public sealed class OskPanelModel
                 return new OskStep(true, null, null);
             case OskKeyKind.Variant:
                 return CloseVariants(Focus.Text);
+            case OskKeyKind.Case:
+                _okSeries = false;
+                _caps = !_caps;
+                return new OskStep(true, null, null);
             default:
                 return new OskStep(false, Focus.Text, null);
         }
@@ -353,8 +465,12 @@ public sealed class OskPanelModel
             return MoveInVariants(direction);
         }
 
-        var rows = RowsOf(Layer);
-        var row = rows[Focus.Row];
+        // The rows as drawn, top to bottom: the extra row, when there is one, is above the rows of the layer.
+        var extra = ExtraRowOf(_extraRow, Layer);
+        var offset = extra.Count > 0 ? 1 : 0;
+        IReadOnlyList<IReadOnlyList<OskKey>> rows = offset == 0 ? RowsOf(Layer) : [extra, .. RowsOf(Layer)];
+        var at = Focus.Row == ExtraRowIndex ? 0 : Focus.Row + offset;
+        var row = rows[at];
         OskKey target;
         switch (direction)
         {
@@ -369,7 +485,7 @@ public sealed class OskPanelModel
                 _anchorX = target.CenterX;
                 break;
             default:
-                var next = Focus.Row + (direction == ActionKind.Up ? -1 : 1);
+                var next = at + (direction == ActionKind.Up ? -1 : 1);
                 if (next < 0 || next >= rows.Count)
                 {
                     return OskStep.Nothing;
@@ -428,6 +544,9 @@ public sealed class OskPanelModel
         rows.Add(Place(layer, rows.Count, [(OskKeyKind.Layer, null), (OskKeyKind.Space, null), (OskKeyKind.Done, null)]));
         return rows;
     }
+
+    private static List<OskKey> BuildNameRow(OskLayer layer) =>
+        Place(layer, ExtraRowIndex, [(OskKeyKind.Case, null), (OskKeyKind.Symbol, "-"), (OskKeyKind.Symbol, "."), (OskKeyKind.Symbol, "'")]);
 
     /// <summary>Puts the keys in one centered row: each key has the width of its kind and the keys are <see cref="KeyGap"/> apart.</summary>
     private static List<OskKey> Place(OskLayer layer, int row, IReadOnlyList<(OskKeyKind Kind, string? Text)> keys)

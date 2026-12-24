@@ -1,18 +1,24 @@
-// Most WebView2 postMessage z kopertą { v, type, payload } (AD-16).
-// UI → host: `ready` po starcie oraz Intents (`launchApp` …, `changeSetting`). Host → UI: `snapshot` z pełnym stanem
-// (starszy `rev` jest odrzucany), `action` (logiczny klawisz z pilota/klawiatury, tylko w trybie shell), `settings` z wartościami
-// ustawień (starszy `rev` jest odrzucany) i `settingResult` (AD-26).
-// Guard sprawdza też `apps[]` i `focusRequest`, bo UI kluczuje fokus po `appId`, nie po indeksach.
+// The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
+// UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
+// state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
+// of the settings (an older `rev` is dropped), `settingResult` (AD-26) and the messages of a text field (`textOpen` …, AD-27).
+// The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
 import type { SettingErrorCode, SettingResult } from '../../contracts/generated/setting-result';
 import type { SettingsLanguage, SettingsTileKind, ShellSettings } from '../../contracts/generated/shell-settings';
 import type { CloseApp } from '../../contracts/generated/close-app';
 import type { InstallUpdate } from '../../contracts/generated/install-update';
+import type { CancelText } from '../../contracts/generated/cancel-text';
+import type { CommitText } from '../../contracts/generated/commit-text';
+import type { OpenTextField, OskTextField } from '../../contracts/generated/open-text-field';
+import type { TextCloseReason } from '../../contracts/generated/text-close';
+import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
 import type { AppType, ShellSnapshot, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -124,7 +130,9 @@ function isAction(value: unknown): value is Action {
 
 const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
 const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true };
-const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true };
+const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true, textTooLong: true };
+const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true };
+const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };
 
 function isSettingsTile(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
@@ -147,8 +155,34 @@ function isSettings(value: unknown): value is ShellSettings {
     typeof s.language === 'string' &&
     Object.hasOwn(LANGUAGES, s.language) &&
     Array.isArray(s.tiles) &&
-    s.tiles.every(isSettingsTile)
+    s.tiles.every(isSettingsTile) &&
+    typeof s.userName === 'string'
   );
+}
+
+function isErrorCode(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && Object.hasOwn(ERROR_CODES, value));
+}
+
+// One guard for each message of a text field; `showId` is in all of them.
+const TEXT_GUARDS: Record<TextMessage['type'], (payload: Record<string, unknown>) => boolean> = {
+  textOpen: (p) => typeof p.field === 'string' && Object.hasOwn(TEXT_FIELDS, p.field),
+  textInsert: (p) => typeof p.text === 'string',
+  textDelete: () => true,
+  textFinish: () => true,
+  textResult: (p) => typeof p.ok === 'boolean' && isErrorCode(p.errorCode),
+  textClose: (p) => typeof p.reason === 'string' && Object.hasOwn(CLOSE_REASONS, p.reason),
+};
+
+function isTextType(type: string): type is TextMessage['type'] {
+  return Object.hasOwn(TEXT_GUARDS, type);
+}
+
+/** The message of a text field, or `null` for a payload that does not match its type. */
+function textMessage(type: TextMessage['type'], payload: unknown): TextMessage | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const p = payload as Record<string, unknown>;
+  return typeof p.showId === 'number' && TEXT_GUARDS[type](p) ? ({ ...p, type } as unknown as TextMessage) : null;
 }
 
 function isSettingResult(value: unknown): value is SettingResult {
@@ -157,7 +191,7 @@ function isSettingResult(value: unknown): value is SettingResult {
   return (
     typeof r.changeId === 'string' &&
     typeof r.ok === 'boolean' &&
-    (r.errorCode === null || (typeof r.errorCode === 'string' && Object.hasOwn(ERROR_CODES, r.errorCode))) &&
+    isErrorCode(r.errorCode) &&
     (r.args === null || typeof r.args === 'object')
   );
 }
@@ -168,6 +202,10 @@ type IntentPayloads = {
   closeApp: CloseApp;
   installUpdate: InstallUpdate;
   changeSetting: ChangeSetting;
+  openTextField: OpenTextField;
+  commitText: CommitText;
+  cancelText: CancelText;
+  textTyped: TextTyped;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
@@ -181,23 +219,43 @@ export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payl
   webview.postMessage(envelope);
 }
 
-/** Sends the Intent of the focus model: `installUpdate` has an empty payload, `changeSetting` its change, the others the `appId`. */
+/** Sends the Intent of the focus model. A field of the user name has no `appId`. */
 export function sendFocusIntent(intent: FocusIntent): void {
-  if (intent.type === 'installUpdate') sendIntent('installUpdate', {});
-  else if (intent.type === 'changeSetting') sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
-  else sendIntent(intent.type, { appId: intent.appId });
+  switch (intent.type) {
+    case 'installUpdate':
+      sendIntent('installUpdate', {});
+      break;
+    case 'changeSetting':
+      sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
+      break;
+    case 'openTextField':
+      sendIntent('openTextField', { field: intent.field, ...(intent.appId !== null && { appId: intent.appId }) });
+      break;
+    case 'commitText': {
+      const { showId, changeId, field, appId, value } = intent;
+      sendIntent('commitText', { showId, changeId, field, value, ...(appId !== null && { appId }) });
+      break;
+    }
+    case 'cancelText':
+    case 'textTyped':
+      sendIntent(intent.type, { showId: intent.showId });
+      break;
+    default:
+      sendIntent(intent.type, { appId: intent.appId });
+  }
 }
 
 /**
- * Łączy się z hostem: wysyła `ready`, przekazuje kolejne snapshoty do `onSnapshot`, Actions do `onAction`, wartości ustawień do
- * `onSettings` i wyniki zmian do `onSettingResult`.
- * Zwraca funkcję rozłączającą (cleanup efektu Reacta).
+ * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
+ * settings to `onSettings`, the results of changes to `onSettingResult` and, once each, the messages of a text field to `onText`.
+ * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
   onSnapshot: (snapshot: ShellSnapshot) => void,
   onAction: (action: Action) => void,
   onSettings: (settings: ShellSettings) => void = () => {},
   onSettingResult: (result: SettingResult) => void = () => {},
+  onText: (message: TextMessage) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -238,6 +296,13 @@ export function connectBridge(
         return;
       }
       onSettingResult(message.payload);
+      return;
+    }
+    if (isTextType(message.type)) {
+      const parsed = textMessage(message.type, message.payload);
+      // The text of the field is in no log (E01-REQ-12).
+      if (parsed === null) console.warn('bridge: invalid message of a text field', message.type);
+      else onText(parsed);
       return;
     }
     if (message.type !== 'snapshot') return;

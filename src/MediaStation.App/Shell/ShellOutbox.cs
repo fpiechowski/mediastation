@@ -18,6 +18,12 @@ public abstract record ShellDelivery
     /// <summary>A <c>settingResult</c> that came before <c>ready</c>: it is not kept (AD-26).</summary>
     public sealed record DroppedSettingResult(SettingResult Result) : ShellDelivery;
 
+    /// <summary>One message of a text field to send (AD-27).</summary>
+    public sealed record TextDelivery(TextFieldMessage Message) : ShellDelivery;
+
+    /// <summary>A message of a text field that came before <c>ready</c>: it is not kept (AD-27).</summary>
+    public sealed record DroppedText(TextFieldMessage Message) : ShellDelivery;
+
     /// <summary><c>action</c> do wysłania.</summary>
     public sealed record ActionDelivery(Action Action) : ShellDelivery;
 
@@ -50,10 +56,11 @@ public sealed class ShellOutbox
     private readonly Func<long> _nowMs;
     private readonly Queue<Action> _actions = new();
     private readonly Queue<SettingResult> _results = new();
+    private readonly Queue<TextFieldMessage> _texts = new();
     private ShellSettings? _settings;
     private bool _settingsPending;
 
-    // One flag for the settings, the results and the Actions: at most one planned Drain for them.
+    // One flag for the settings, the results, the text messages and the Actions: at most one planned Drain for them.
     private bool _flushScheduled;
     private bool _ready;
 
@@ -126,6 +133,18 @@ public sealed class ShellOutbox
         }
     }
 
+    /// <summary>Adds one message of a text field, FIFO; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishText(TextFieldMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        lock (_gate)
+        {
+            _texts.Enqueue(message);
+            return ScheduleLocked();
+        }
+    }
+
     private bool ScheduleLocked()
     {
         if (_flushScheduled)
@@ -163,7 +182,7 @@ public sealed class ShellOutbox
         }
     }
 
-    /// <summary>Takes all that waits: the snapshot, the settings, the setting results and then the Actions in the order of publication (AD-26).</summary>
+    /// <summary>Takes all that waits: the snapshot, the settings, the setting results, the text messages and then the Actions, each in the order of publication (AD-26).</summary>
     public IReadOnlyList<ShellDelivery> Drain()
     {
         // Kolejność jest istotna: Orchestrator publikuje snapshot kroku przed jego Action, więc Actions zabrane
@@ -174,6 +193,7 @@ public sealed class ShellOutbox
         // cannot slip between the read of `_ready` and the take.
         Action[] actions;
         SettingResult[] results;
+        TextFieldMessage[] texts;
         bool ready;
         ShellSettings? settings = null;
         ShellSnapshot? snapshot = null;
@@ -183,6 +203,8 @@ public sealed class ShellOutbox
             _actions.Clear();
             results = [.. _results];
             _results.Clear();
+            texts = [.. _texts];
+            _texts.Clear();
             _flushScheduled = false;
             ready = _ready;
             if (ready)
@@ -211,6 +233,11 @@ public sealed class ShellOutbox
         foreach (var result in results)
         {
             deliveries.Add(ready ? new ShellDelivery.SettingResultDelivery(result) : new ShellDelivery.DroppedSettingResult(result));
+        }
+
+        foreach (var text in texts)
+        {
+            deliveries.Add(ready ? new ShellDelivery.TextDelivery(text) : new ShellDelivery.DroppedText(text));
         }
 
         var now = _nowMs();

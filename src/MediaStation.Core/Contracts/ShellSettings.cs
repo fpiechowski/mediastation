@@ -27,14 +27,22 @@ public enum SettingsTileKind
 }
 
 /// <summary>One tile of the settings, hidden or not.</summary>
-public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden);
+public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden)
+{
+    // A name the user typed is in no ToString() (E01-REQ-12).
+    public override string ToString() => $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden} }}";
+}
 
 /// <summary>
 /// The values of the settings screens (AD-26), envelope type <c>settings</c>: the whole state with its own <see cref="Rev"/>, the latest wins. The home
 /// screen keeps the snapshot as its only source; this message gives the settings their lists and values. <see cref="Tiles"/> are in the effective
 /// order (AD-24): within a tab, the order of the home screen.
 /// </summary>
-public sealed record ShellSettings(long Rev, SettingsLanguage Language, IReadOnlyList<SettingsTile> Tiles);
+public sealed record ShellSettings(long Rev, SettingsLanguage Language, IReadOnlyList<SettingsTile> Tiles, string UserName)
+{
+    // The typed texts are in no ToString() (E01-REQ-12).
+    public override string ToString() => $"ShellSettings {{ Rev = {Rev}, Language = {Language}, Tiles = {Tiles.Count}, UserNameLength = {UserName.Length} }}";
+}
 
 /// <summary>One change that the Shell asks for (AD-26). The union is closed; each settings ticket adds the records it uses.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
@@ -54,6 +62,9 @@ public enum SettingErrorCode
     PreferencesWriteFailed,
     AppCloseFailed,
     UnknownTile,
+
+    /// <summary>The typed value is longer than the limit of its field (AD-27, step 5).</summary>
+    TextTooLong,
 }
 
 /// <summary>The one answer to <see cref="ChangeSetting"/>: Core → Shell, sent once.</summary>

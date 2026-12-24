@@ -84,7 +84,7 @@ public sealed partial class Orchestrator
                 _hideWaits.Add(app.AppId, changeId);
                 return OrchestratorResult.None;
             default:
-                return Answer(changeId, SettingErrorCode.AppCloseFailed, app.Title);
+                return Answer(changeId, SettingErrorCode.AppCloseFailed, TitleOf(app));
         }
     }
 
@@ -139,7 +139,7 @@ public sealed partial class Orchestrator
             }
             else
             {
-                answers.Add(Failure(changeId, SettingErrorCode.AppCloseFailed, app.Title));
+                answers.Add(Failure(changeId, SettingErrorCode.AppCloseFailed, TitleOf(app)));
             }
         }
 
@@ -149,11 +149,11 @@ public sealed partial class Orchestrator
     private ApplyPreferenceChange WriteTile(string changeId, string appId, bool hidden) =>
         Write(changeId, new TileHiddenPreference(appId, hidden));
 
-    private ApplyPreferenceChange Write(string changeId, PreferenceChange change)
+    private ApplyPreferenceChange Write(string changeId, PreferenceChange change, long? showId = null)
     {
         // DW-590: while no write succeeded, each change takes the start values with it.
         var write = new ApplyPreferenceChange(NextCmdId(), change, _initialPreferences?.Preferences);
-        _settingWrites.Add(write.CmdId, new SettingWrite(changeId, change));
+        _settingWrites.Add(write.CmdId, new SettingWrite(changeId, change, showId));
         return write;
     }
 
@@ -175,16 +175,25 @@ public sealed partial class Orchestrator
     // A tile is hidden, or its hide is on the way to the disk: a start now would leave an application without a tile.
     private bool IsHiddenOrHiding(string appId) => _preferences.IsHidden(appId) || LastTileWrite(appId) is { Hidden: true };
 
-    private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed) =>
-        _settingWrites.Remove(failed.CmdId, out var write)
-            ? Answer(write.ChangeId, SettingErrorCode.PreferencesWriteFailed)
-            : null;
+    private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed)
+    {
+        if (!_settingWrites.Remove(failed.CmdId, out var write))
+        {
+            return null;
+        }
+
+        // The keyboard of the value is still open: the result is its TextResult, and no SettingResult follows (E01-REQ-18).
+        return _osk is { Text: { } text } osk && osk.ShowId == write.ShowId
+            ? FailField(osk, text)
+            : Answer(write.ChangeId, SettingErrorCode.PreferencesWriteFailed);
+    }
 
     private ShellSettings SettingsState() =>
         new(
             ++_settingsRev,
             LanguageRule.Resolve(_preferences.Language, _windowsLanguage),
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), app.Title, _preferences.IsHidden(app.AppId)))]);
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId)))],
+            _preferences.UserName);
 
     private static SettingsTileKind KindOf(AppState app) => app.Type switch
     {
@@ -202,5 +211,6 @@ public sealed partial class Orchestrator
     private static SettingResult Failure(string changeId, SettingErrorCode error, string? title) =>
         new(changeId, false, error, title is null ? null : new Dictionary<string, string> { ["name"] = title });
 
-    private sealed record SettingWrite(string ChangeId, PreferenceChange Change);
+    // ShowId: the keyboard whose commitText made the write, or null for a changeSetting.
+    private sealed record SettingWrite(string ChangeId, PreferenceChange Change, long? ShowId = null);
 }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediaStation.Core.Contracts;
@@ -163,18 +162,35 @@ public static class PreferencesReader
                 continue;
             }
 
-            if (!entry.TryGetPropertyValue("hidden", out var hidden))
+            bool? isHidden = null;
+            if (entry.TryGetPropertyValue("hidden", out var hidden))
             {
-                continue;
+                if (hidden is JsonValue flag && flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                {
+                    isHidden = flag.GetValueKind() == JsonValueKind.True;
+                }
+                else
+                {
+                    ignored.Add($"$.tiles.{appId}.hidden");
+                }
             }
 
-            if (hidden is JsonValue flag && flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+            string? title = null;
+            if (entry.TryGetPropertyValue("title", out var titleNode))
             {
-                result[appId] = new TilePreference(flag.GetValueKind() == JsonValueKind.True);
+                if (Text(titleNode) is { } text && TextFieldRules.Accept(OskTextField.TileTitle, text) is { } accepted)
+                {
+                    title = accepted.Length == 0 ? null : accepted;
+                }
+                else
+                {
+                    ignored.Add($"$.tiles.{appId}.title");
+                }
             }
-            else
+
+            if (isHidden is not null || title is not null)
             {
-                ignored.Add($"$.tiles.{appId}.hidden");
+                result[appId] = new TilePreference(isHidden ?? false, title);
             }
         }
 
@@ -209,9 +225,9 @@ public static class PreferencesReader
             return string.Empty;
         }
 
-        if (Text(node) is { } name && new StringInfo(name).LengthInTextElements <= Preferences.MaxUserNameElements)
+        if (Text(node) is { } name && TextFieldRules.Accept(OskTextField.UserName, name) is { } accepted)
         {
-            return string.IsNullOrWhiteSpace(name) ? string.Empty : name;
+            return accepted;
         }
 
         ignored.Add("$.userName");

@@ -27,6 +27,7 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<Action> _publishAction;
     private readonly Action<ShellSettings>? _publishSettings;
     private readonly Action<SettingResult>? _publishSettingResult;
+    private readonly Action<TextFieldMessage>? _publishText;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -43,7 +44,8 @@ public sealed class OrchestratorLoop : IDisposable
         Action<Action> publishAction,
         ILog log,
         Action<ShellSettings>? publishSettings = null,
-        Action<SettingResult>? publishSettingResult = null)
+        Action<SettingResult>? publishSettingResult = null,
+        Action<TextFieldMessage>? publishText = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -57,6 +59,7 @@ public sealed class OrchestratorLoop : IDisposable
         _publishAction = publishAction;
         _publishSettings = publishSettings;
         _publishSettingResult = publishSettingResult;
+        _publishText = publishText;
         _log = log;
         _thread = new Thread(Run)
         {
@@ -309,6 +312,13 @@ public sealed class OrchestratorLoop : IDisposable
             data["field"] = field;
         }
 
+        // A keyboard over a field of the Shell (AD-27): which field, never its text and never its length.
+        if (osk.TextField is { } textField)
+        {
+            data["targetKind"] = Name(OskTargetKind.Shell);
+            data["textField"] = Name(textField);
+        }
+
         var message = osk.Kind switch
         {
             OskTraceKind.Opened => "oskOpened",
@@ -318,6 +328,9 @@ public sealed class OrchestratorLoop : IDisposable
         };
         _log.Info(Src, message, data);
     }
+
+    private static string Name<T>(T value)
+        where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
     private void Run()
     {
@@ -531,6 +544,33 @@ public sealed class OrchestratorLoop : IDisposable
                         ["errorCode"] = answer.ErrorCode is { } code ? JsonNamingPolicy.CamelCase.ConvertName(code.ToString()) : null,
                     });
                     _publishSettingResult?.Invoke(answer);
+                }
+
+                // A text field (AD-27): the logs carry the field, the length and the outcome, never the value (E01-REQ-12).
+                if (result.TextCommit is { } commit)
+                {
+                    _log.Info(Src, "textCommitted", new Dictionary<string, object?>
+                    {
+                        ["field"] = Name(commit.Field),
+                        ["length"] = commit.Length,
+                        ["outcome"] = Name(commit.Outcome),
+                    });
+                }
+
+                if (result.TextResultTrace is { } answered)
+                {
+                    _log.Info(Src, "textResult", new Dictionary<string, object?>
+                    {
+                        ["field"] = Name(answered.Field),
+                        ["showId"] = answered.ShowId,
+                        ["ok"] = answered.Ok,
+                        ["errorCode"] = answered.ErrorCode is { } textError ? Name(textError) : null,
+                    });
+                }
+
+                foreach (var text in result.TextMessages)
+                {
+                    _publishText?.Invoke(text);
                 }
 
                 // Actions dla Shell po snapshocie tego samego kroku (AD-8): Shell ocenia je na stanie z kroku lub nowszym.

@@ -27,6 +27,15 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>The answers to <see cref="ChangeSetting"/>; the loop publishes them after <see cref="Settings"/>.</summary>
     public IReadOnlyList<SettingResult> SettingResults { get; init; } = Array.Empty<SettingResult>();
 
+    /// <summary>The messages of a text field (AD-27), in order; the loop publishes them after <see cref="SettingResults"/> and before <see cref="Actions"/>.</summary>
+    public IReadOnlyList<TextFieldMessage> TextMessages { get; init; } = Array.Empty<TextFieldMessage>();
+
+    /// <summary>A <c>commitText</c> in this step (<c>textCommitted</c> in the log), or <c>null</c>. Never the value.</summary>
+    public TextCommitTrace? TextCommit { get; init; }
+
+    /// <summary>The <c>textResult</c> of this step (<c>textResult</c> in the log), or <c>null</c>.</summary>
+    public TextResultTrace? TextResultTrace { get; init; }
+
     /// <summary>Odrzucony Intent (nazwa, <c>appId</c>, powód) albo <c>null</c>.</summary>
     public IgnoredIntent? IgnoredIntent { get; init; }
 
@@ -258,6 +267,7 @@ public sealed partial class Orchestrator
         ArgumentNullException.ThrowIfNull(message);
 
         var transitionBefore = _transitionId;
+        var textBefore = _osk is { Text: not null } ? _osk.ShowId : (long?)null;
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
         var leaveCommands = EndLeavesBeforeDecision(message);
@@ -272,6 +282,10 @@ public sealed partial class Orchestrator
             PreferencesChanged changed => OnPreferencesChanged(changed),
             InstallUpdate => OnInstallUpdate(),
             ChangeSetting change => OnChangeSetting(change),
+            OpenTextField open => OnOpenTextField(open),
+            CommitText commit => OnCommitText(commit),
+            CancelText cancel => OnCancelText(cancel),
+            TextTyped typed => OnTextTyped(typed),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),
@@ -316,7 +330,7 @@ public sealed partial class Orchestrator
             }
         }
 
-        result = SettleHides(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult));
+        result = CloseText(SettleHides(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult)), textBefore);
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
@@ -346,7 +360,7 @@ public sealed partial class Orchestrator
             [
                 .. Ordered(_preferences)
                     .Where(app => !_preferences.IsHidden(app.AppId))
-                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle)),
+                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle)),
             ];
 
         return new ShellSnapshot(

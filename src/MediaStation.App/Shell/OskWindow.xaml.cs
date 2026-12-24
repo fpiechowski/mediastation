@@ -35,10 +35,12 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private readonly DispatcherTimer _holdTimer = new(DispatcherPriority.Normal);
     private readonly Dictionary<OskKey, KeyVisual> _keys = [];
     private readonly Dictionary<OskLayer, List<StackPanel>> _layerRows = [];
+    private readonly Dictionary<OskLayer, StackPanel> _extraRows = [];
     private readonly Dictionary<Border, OskKey> _keyOfRoot = [];
     private OskWindowChrome? _chrome;
     private OskLayer _layer = OskLayer.Letters;
-    private bool _topSlotOpen;
+    private double _topSlotHeight;
+    private bool _caps;
     private OskKey? _focused;
     private OskKey? _source;
     private bool _monitorUnavailable;
@@ -111,9 +113,9 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     /// <inheritdoc />
     public void Reposition()
     {
-        // The variants row, or the hint of a keyboard without a field in its place, is above the keys, so the panel is taller by its height and the window grows
-        // upward from the same bottom edge.
-        var panelHeight = Number("OskPanelHeight") + (_topSlotOpen ? Number("OskVariantsRowHeight") : 0);
+        // The variants row, the hint of a keyboard without a field or the extra row of a field is above the keys, so the panel is taller by its height and the
+        // window grows upward from the same bottom edge.
+        var panelHeight = Number("OskPanelHeight") + _topSlotHeight;
         Panel.Height = panelHeight;
 
         // The monitor of the shell and its scale (DW-236), read at every placement because the shell may have moved between two shows. Without one the primary monitor
@@ -240,16 +242,26 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             ShowLayer(view.Layer);
         }
 
+        var caseChanged = view.Caps != _caps;
+        _caps = view.Caps;
         ShowVariants(view);
         _focused = view.Focus;
         _source = view.Source;
-        foreach (var key in new[] { previousFocus, previousSource, _focused, _source })
+
+        // The capital changes every letter and the look of "Aa", so all keys are drawn again; otherwise only those that gained or lost the focus or the source.
+        foreach (var key in caseChanged ? [.. _keys.Keys] : new[] { previousFocus, previousSource, _focused, _source })
         {
             if (key is not null && _keys.TryGetValue(key, out var visual))
             {
-                visual.Apply(this, focused: key == _focused, source: key == _source);
+                Draw(visual, key);
             }
         }
+    }
+
+    private void Draw(KeyVisual visual, OskKey key)
+    {
+        visual.SetCaps(_caps);
+        visual.Apply(this, focused: key == _focused, source: key == _source, on: _caps && key.Kind == OskKeyKind.Case);
     }
 
     /// <inheritdoc />
@@ -448,6 +460,16 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             }
 
             _layerRows.Add(layer, panels);
+
+            var extra = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            foreach (var key in OskPanelModel.ExtraRowOf(OskExtraRow.Name, layer))
+            {
+                var visual = new KeyVisual(this, key);
+                _keys.Add(key, visual);
+                extra.Children.Add(visual.Root);
+            }
+
+            _extraRows.Add(layer, extra);
         }
 
         ShowLayer(OskLayer.Letters);
@@ -465,6 +487,8 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         {
             Rows.Children.Add(row);
         }
+
+        ExtraRowHost.Child = _extraRows[layer];
 
         _layer = layer;
     }
@@ -489,6 +513,8 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
                     _keys.Add(key, visual);
                 }
 
+                visual.SetCaps(_caps);
+
                 Canvas.SetLeft(visual.Root, ((inner - slot) / 2) + key.CenterX);
                 VariantsCanvas.Children.Add(visual.Root);
             }
@@ -496,14 +522,21 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
 
         VariantsHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
 
+        // With the row of a field the variants row takes its place and its height, so the window does not grow over the edited field (AD-27).
+        var extra = view.ExtraRow != OskExtraRow.None;
+        VariantsHost.Padding = (Thickness)FindResource(extra ? "OskExtraRowPadding" : "OskVariantsPadding");
+        VariantsHost.Margin = (Thickness)FindResource(extra ? "OskExtraRowMargin" : "OskVariantsMargin");
+        ExtraRowHost.Visibility = extra && !open ? Visibility.Visible : Visibility.Collapsed;
+
         // The hint (AD-9, "Wskazówka bez pola") sits in the slot of the variants row and gives way to it; both are the same height, so opening a row over the hint
         // or closing it back does not move the window. The slot stays open after the hint went (a late target, DW-300): the window keeps its height and the cursor
         // clip, a rectangle inside it, does not shrink under the cursor; the strip is empty then, and the variants row opens in it as it does over the hint.
         HintText.Visibility = view.Hint && !open ? Visibility.Visible : Visibility.Collapsed;
         var slotOpen = open || view.Hint || view.HintSlot;
-        if (slotOpen != _topSlotOpen)
+        var slotHeight = extra ? Number("OskExtraRowHeight") : slotOpen ? Number("OskVariantsRowHeight") : 0;
+        if (slotHeight != _topSlotHeight)
         {
-            _topSlotOpen = slotOpen;
+            _topSlotHeight = slotHeight;
             Reposition();
         }
     }
@@ -521,10 +554,12 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         private readonly OskKeyKind _kind;
         private readonly bool _special;
         private readonly bool _strokeIcon;
+        private readonly string? _text;
 
         public KeyVisual(OskWindow owner, OskKey key)
         {
             _kind = key.Kind;
+            _text = key.Text;
             _special = key.Kind is OskKeyKind.Delete or OskKeyKind.Space or OskKeyKind.Layer or OskKeyKind.Done;
             _strokeIcon = key.Kind is OskKeyKind.Delete or OskKeyKind.Space;
             _label = new TextBlock { Focusable = false, Text = LabelOf(key) };
@@ -558,17 +593,26 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
                 Focusable = false,
             };
             owner._keyOfRoot[_border] = key;
-            Apply(owner, focused: false, source: false);
+            Apply(owner, focused: false, source: false, on: false);
         }
 
         public Border Root => _border;
 
-        public void Apply(OskWindow owner, bool focused, bool source)
+        /// <summary>A letter and a variant are drawn as capitals while <c>Aa</c> is on; the other keys keep their labels.</summary>
+        public void SetCaps(bool caps)
         {
-            _border.Style = (Style)owner.FindResource(focused ? "OskKeyFocusedStyle" : source ? "OskKeySourceStyle" : "OskKeyStyle");
+            if (_kind is OskKeyKind.Letter or OskKeyKind.Variant)
+            {
+                _label.Text = caps ? _text!.ToUpperInvariant() : _text;
+            }
+        }
+
+        public void Apply(OskWindow owner, bool focused, bool source, bool on)
+        {
+            _border.Style = (Style)owner.FindResource(focused ? "OskKeyFocusedStyle" : source ? "OskKeySourceStyle" : on ? "OskKeyOnStyle" : "OskKeyStyle");
             _label.Style = (Style)owner.FindResource(_special
                 ? (focused ? "OskSpecialLabelFocusedStyle" : _kind == OskKeyKind.Space ? "OskMutedLabelStyle" : "OskSpecialLabelStyle")
-                : (focused ? "OskLabelFocusedStyle" : "OskLabelStyle"));
+                : (focused || on ? "OskLabelFocusedStyle" : "OskLabelStyle"));
             if (_icon is not null)
             {
                 _icon.Style = (Style)owner.FindResource(_strokeIcon
@@ -585,6 +629,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             OskKeyKind.Space => "Spacja",
             OskKeyKind.Done => "Gotowe",
             OskKeyKind.Layer => key.Layer == OskLayer.Letters ? "123" : "abc",
+            OskKeyKind.Case => "Aa",
             _ => key.Text,
         };
 

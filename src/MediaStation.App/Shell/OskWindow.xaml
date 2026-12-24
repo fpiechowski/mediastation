@@ -28,9 +28,16 @@
                 Width="{StaticResource OskPanelWidth}"
                 Height="{StaticResource OskPanelHeight}">
             <!-- The first child of Rows is the slot above the rows of the layer, hidden until it is needed (AD-9: part of the panel, no popup). It holds the
-                 variants row (osk-variants-row), which a long OK opens, and the hint of a keyboard without a field (osk-hint), which shows while the row is closed. -->
+                 variants row (osk-variants-row), which a long OK opens, the hint of a keyboard without a field (osk-hint), which shows while the row is closed, and
+                 the row of a field of MediaStation (osk-extra-row), which the variants row replaces while it is open. -->
             <StackPanel x:Name="Rows" Orientation="Vertical">
                 <Grid x:Name="TopSlot">
+                    <Border x:Name="ExtraRowHost"
+                            Visibility="Collapsed"
+                            BorderBrush="{StaticResource OskLine}"
+                            BorderThickness="{StaticResource OskSeparatorThickness}"
+                            Padding="{StaticResource OskExtraRowPadding}"
+                            Margin="{StaticResource OskExtraRowMargin}" />
                     <Border x:Name="VariantsHost"
                             Visibility="Collapsed"
                             BorderBrush="{StaticResource OskLine}"

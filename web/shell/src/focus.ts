@@ -242,6 +242,20 @@ export type ClickTarget =
 
 const PRESS: Action = { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 };
 
+const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
+  section: true,
+  row: true,
+  switch: true,
+  name: true,
+  order: true,
+  userName: true,
+  dialogButton: true,
+};
+
+function isSettingsTarget(target: ClickTarget): target is SettingsTarget {
+  return Object.hasOwn(SETTINGS_TARGETS, target.kind);
+}
+
 /**
  * A left click (AD-26): the focus goes to the element, and then the same OK `press` as from the remote. An element under the menu or the
  * dialog gets nothing. With the on-screen keyboard over the Shell nothing gets a click: the keyboard has the only focus.
@@ -255,7 +269,7 @@ export function applyClick(
   shellOsk = false,
 ): ActionResult {
   if (shellOsk) return { state };
-  if (target.kind === 'section' || target.kind === 'row' || target.kind === 'switch' || target.kind === 'order' || target.kind === 'dialogButton') {
+  if (isSettingsTarget(target)) {
     const step = applySettingsClick(state.settings, target, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };
   }

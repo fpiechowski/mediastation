@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using MediaStation.App.Shell;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -113,6 +114,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private readonly IOskWindowVisibility _visibility;
     private readonly IWebTextSink _textSink;
     private readonly IForegroundTextSink _foregroundSink;
+    private readonly IShellTextSink? _shellSink;
     private readonly Action<IOrchestratorMessage> _post;
     private readonly long _hwnd;
     private readonly Func<long> _nowMs;
@@ -160,6 +162,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     /// The port reads it when a <c>foreground(hwnd)</c> target is shown and again before every character and deletion; a handle that names another owner
     /// now (or none, or whose lookup threw) gets nothing, with <c>warn oskTextDropped {showId, reason: targetChanged}</c>. Without it the port does not check.
     /// </param>
+    /// <param name="shellSink">The text sink of a <c>shell</c> target, a field of the Shell (AD-27); without it its characters are dropped like with no sink.</param>
     /// <param name="isForeground">
     /// Whether the <c>GA_ROOT</c> of the foreground window is the window of the handle (<c>Win32ForegroundTarget.IsForeground</c>, the very function the foreground
     /// text sink uses), ticket 11.7, DW-250. Asked before every character and deletion of a <c>foreground(hwnd)</c> target, after the owner check and only when the
@@ -176,7 +179,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         ILog log,
         OskHoldSettings? hold = null,
         Func<long, long>? windowOwner = null,
-        Func<long, bool>? isForeground = null)
+        Func<long, bool>? isForeground = null,
+        IShellTextSink? shellSink = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(visibility);
@@ -191,6 +195,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         _visibility = visibility;
         _textSink = textSink;
         _foregroundSink = foregroundSink;
+        _shellSink = shellSink;
         _windowOwner = windowOwner;
         _isForeground = isForeground;
         _post = post;
@@ -282,6 +287,13 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         Enqueue(new Item.DeliverItem(command));
+    }
+
+    /// <inheritdoc />
+    public void FocusDone(FocusOskDone command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Enqueue(new Item.FocusDoneItem(command));
     }
 
     /// <summary>
@@ -419,6 +431,9 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             case Item.DisplayChangedItem:
                 OnDisplayChanged();
                 break;
+            case Item.FocusDoneItem focusDone:
+                OnFocusDone(focusDone.Command);
+                break;
         }
     }
 
@@ -447,7 +462,15 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         _target = command.Target;
         _targetOwner = OwnerOfTarget(command.Target);
-        _panel.Show(command.ShowId, hint: command.Target.Kind == OskTargetKind.None);
+        // A field of the Shell gets the row of a name above the letters, and its length and limit tell the panel when "Aa" is on (AD-27).
+        if (command.Target is { Kind: OskTargetKind.Shell, Field: { } field })
+        {
+            _panel.Show(command.ShowId, extraRow: OskExtraRow.Name, length: command.Target.Length ?? 0, limit: TextFieldRules.Limit(field));
+        }
+        else
+        {
+            _panel.Show(command.ShowId, hint: command.Target.Kind == OskTargetKind.None);
+        }
         UpdateHoldTimer();
         try
         {
@@ -473,6 +496,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         if (command.Target.AppId is { } appId)
         {
             data["appId"] = appId;
+        }
+
+        // Which field of the Shell, never its length (E01-REQ-12).
+        if (command.Target.Field is { } textField)
+        {
+            data["textField"] = textField;
         }
 
         _log.Info(Src, "oskPanelShown", data);
@@ -566,6 +595,28 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         {
             _surface.Present(_panel.View);
         }
+    }
+
+    // A physical keyboard typed into the field (AD-27): a command of a closed or other show is dropped like an Action.
+    private void OnFocusDone(FocusOskDone command)
+    {
+        if (IsUnusable(command.ShowId))
+        {
+            DropClosed(command.ShowId);
+            return;
+        }
+
+        if (!_panel.FocusDone(command.ShowId))
+        {
+            _log.Info(Src, "oskActionDropped", new Dictionary<string, object?>
+            {
+                ["showId"] = command.ShowId,
+                ["reason"] = _panel.ShowId is null ? OskDropReasons.Closed : OskDropReasons.StaleShowId,
+            });
+            return;
+        }
+
+        _surface.Present(_panel.View);
     }
 
     private void OnDeliver(SendOskAction command)
@@ -787,6 +838,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             return;
         }
 
+        if (_target is { Kind: OskTargetKind.Shell } && _shellSink is not null)
+        {
+            _shellSink.InsertShellText(showId, text);
+            return;
+        }
+
         if (_target is { Kind: OskTargetKind.Foreground, Hwnd: { } hwnd })
         {
             if (!TargetAccepts(showId, hwnd))
@@ -823,6 +880,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         if (_target is { Kind: OskTargetKind.Web, AppId: { } appId })
         {
             _textSink.DeleteBackward(appId);
+            return;
+        }
+
+        if (_target is { Kind: OskTargetKind.Shell } && _shellSink is not null)
+        {
+            _shellSink.EraseShellText(showId);
             return;
         }
 
@@ -975,6 +1038,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         public sealed record SetTargetItem(SetOskTarget Command) : Item;
 
         public sealed record DisplayChangedItem : Item;
+
+        public sealed record FocusDoneItem(FocusOskDone Command) : Item;
     }
 }
 
