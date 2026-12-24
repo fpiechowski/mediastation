@@ -1,8 +1,8 @@
-// Most WebView2 postMessage z kopertą { v, type, payload } (AD-16).
-// UI → host: `ready` po starcie oraz Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` z pełnym stanem
-// (starszy `rev` jest odrzucany), `action` (logiczny klawisz z pilota/klawiatury, tylko w trybie shell), `settings` z wartościami
-// ustawień (starszy `rev` jest odrzucany), `settingResult` (AD-26) and the messages of a text field (`textOpen` …, AD-27).
-// Guard sprawdza też `apps[]` i `focusRequest`, bo UI kluczuje fokus po `appId`, nie po indeksach.
+// The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
+// UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
+// state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
+// of the settings (an older `rev` is dropped), `settingResult` (AD-26) and the messages of a text field (`textOpen` …, AD-27).
+// The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
 import type { SettingErrorCode, SettingResult } from '../../contracts/generated/setting-result';
@@ -246,9 +246,9 @@ export function sendFocusIntent(intent: FocusIntent): void {
 }
 
 /**
- * Łączy się z hostem: wysyła `ready`, przekazuje kolejne snapshoty do `onSnapshot`, Actions do `onAction`, wartości ustawień do
- * `onSettings`, wyniki zmian do `onSettingResult` i the messages of a text field to `onText`, in order and once.
- * Zwraca funkcję rozłączającą (cleanup efektu Reacta).
+ * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
+ * settings to `onSettings`, the results of changes to `onSettingResult` and, once each, the messages of a text field to `onText`.
+ * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
   onSnapshot: (snapshot: ShellSnapshot) => void,
@@ -301,7 +301,7 @@ export function connectBridge(
     if (isTextType(message.type)) {
       const parsed = textMessage(message.type, message.payload);
       // The text of the field is in no log (E01-REQ-12).
-      if (parsed === null) console.warn('bridge: niepoprawna text message', message.type);
+      if (parsed === null) console.warn('bridge: invalid message of a text field', message.type);
       else onText(parsed);
       return;
     }

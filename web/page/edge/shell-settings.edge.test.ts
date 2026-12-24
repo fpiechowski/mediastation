@@ -247,6 +247,16 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
 
       // The third row of the page lifts the tile; one step down, for the picture of the mockup.
       await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+
+      // The second row is the name of the tile: its field, too, stands above the keyboard.
+      await press(current, 'ok', '.text-field__input');
+      await host(current, 'textOpen', { showId: 10 + index, field: 'tileTitle' });
+      await settle(current, '.text-field__input');
+      expect(await evaluate(current, ABOVE_KEYBOARD)).toBe(true);
+      await shoot(current, name('tile-name'), size);
+      await host(current, 'textClose', { showId: 10 + index, reason: 'cancelled' });
+      await settle(current, '.pane--wide .setting-row--focused:nth-child(2)');
+
       await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(3)');
       await press(current, 'ok', '.setting-row--moving');
       await press(current, 'down', '.setting-row--moving');
@@ -280,7 +290,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'back', '.settings-button--focused');
     }
 
-    expect(sentOf(current).map((message) => message.type)).toEqual(SCALES.flatMap(() => ['openTextField', 'commitText']));
+    expect(sentOf(current).map((message) => message.type)).toEqual(SCALES.flatMap(() => ['openTextField', 'openTextField', 'commitText']));
     expect(current.requests.filter((request) => request.decision === 'fail' && ['Document', 'Script', 'Stylesheet', 'Font'].includes(request.resourceType))).toEqual([]);
     expect(current.errors).toEqual([]);
   });
@@ -468,12 +478,17 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(sentOf(current)).toEqual([{ type: 'openTextField', payload: { field: 'userName' } }]);
 
     await host(current, 'textOpen', { showId: 1, field: 'userName' });
+    // With textOpen the App gives the WebView2 the keyboard focus. A headless page has none until the focus is emulated, and without it the page
+    // gets no focus event, so React reports no move of the caret.
+    await current.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await host(current, 'snapshot', snapshot(2, { shellOsk: true }));
     await settle(current, '.text-field__input');
     // A press beside the field leaves the DOM focus in it, and the next character changes its text.
     const press1 = `(() => {
   const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
   document.querySelector('.settings__title').dispatchEvent(event);
+  // The press ends, as a real one does: React holds back the select events while a button is down.
+  document.querySelector('.settings__title').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   return [event.defaultPrevented, document.activeElement.className];
 })()`;
     expect(await evaluate(current, press1)).toEqual([true, 'text-field__input']);
@@ -488,9 +503,29 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
   return mirror.left === input.left && mirror.right > input.left && mirror.right < input.right;
 })()`)).toBe(true);
 
+    // A physical keyboard writes into the <input> and the Shell says so once; a caret that it moved is the place of the next character of the panel.
+    const field = `document.querySelector('.text-field__input')`;
+    const caretTo = (at: number) => evaluate(current, `${field}.setSelectionRange(${at}, ${at}); ${field}.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))`);
+    await evaluate(
+      current,
+      `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(${field}, 'Elas');
+${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 's' }))`,
+    );
+    await current.waitMessage((message) => message.type === 'textTyped');
+    expect(sentOf(current)[1]).toEqual({ type: 'textTyped', payload: { showId: 1 } });
+    await caretTo(0);
+    await host(current, 'textInsert', { showId: 1, text: 'Q' });
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe('QElas');
+    await host(current, 'textDelete', { showId: 1 });
+    await caretTo(4);
+    await host(current, 'textDelete', { showId: 1 });
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe('Ela');
+
     await host(current, 'textFinish', { showId: 1 });
     await current.waitMessage((message) => message.type === 'commitText');
-    expect(sentOf(current)[1]).toEqual({ type: 'commitText', payload: { showId: 1, changeId: 's1', field: 'userName', value: 'Ela' } });
+    expect(sentOf(current)[2]).toEqual({ type: 'commitText', payload: { showId: 1, changeId: 's1', field: 'userName', value: 'Ela' } });
     // The host answers as the Orchestrator loop does, then the keyboard closes.
     await host(current, 'snapshot', snapshot(3, { shellOsk: true, userName: 'Ela' }));
     await host(current, 'settings', settings(2, 'pl', TILES, 'Ela'));
@@ -503,7 +538,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
 
     await press(current, 'home', '.settings-button--focused');
     expect((await textsOf(current, '.greeting'))[0]).toContain('Ela');
-    expect(sentOf(current)).toHaveLength(2);
+    expect(sentOf(current)).toHaveLength(3);
     expect(current.errors).toEqual([]);
   });
 
