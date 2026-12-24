@@ -38,6 +38,13 @@ deferred:
     location: >-
       tools/MediaStation.Checks.psm1 (Save-Evidence)
     severity: low
+  - summary: >-
+      DW-NEW-backlog-50-1: ramy checków spoza backlog-50 dopisują problemy sprzątania wprost do listy, bez linii PROBLEM.
+    evidence: |-
+      Akcje albo handlery Invoke-RunCleanup w tych checkach dopisują problem do listy, więc log dowodów nie ma linii PROBLEM. Checki są poza listą ticketu.
+    location: >-
+      tools/check-browserhost-*.ps1, tools/check-home-s10.ps1 (pełna lista w deferred-work.md)
+    severity: low
 ---
 
 <intent-contract>
