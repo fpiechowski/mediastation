@@ -44,6 +44,7 @@ Użytkownik pisze z pilota w polach MediaStation tą samą klawiaturą ekranową
 - **E01-REQ-11 (OKR-1) — Imię:** MediaStation shall przyjąć imię do 20 znaków i pokazać je w powitaniu; puste imię shall znaczyć „Bez imienia”.
 - **E01-REQ-10 (OKR-1) — Nazwa kafelka:** MediaStation shall przyjąć nazwę do 40 znaków; pusta shall przywrócić domyślną, a za długa na kafelku shall kończyć się wielokropkiem.
 - **E01-REQ-17 — Ostrość klawiatury:** Testy shall zapisać obraz panelu OSK z `RenderTargetBitmap` przy skali 1, 1,5 i 3.
+- **E01-REQ-11 — Bez restartu:** WHEN użytkownik zatwierdzi zmianę imienia albo nazwy kafelka, MediaStation shall zastosować zmianę bez restartu MediaStation i bez widoku pulpitu (AD-25).
 
 ## Invariants & Boundaries
 

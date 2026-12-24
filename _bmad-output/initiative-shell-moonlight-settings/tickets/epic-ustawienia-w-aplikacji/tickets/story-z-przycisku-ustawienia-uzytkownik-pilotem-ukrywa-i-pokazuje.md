@@ -46,6 +46,7 @@ Użytkownik wchodzi z ekranu głównego w „Ustawienia” i samym pilotem ukryw
 - **E01-REQ-14 — Wskaźnik:** WHILE wskaźnik tylko się porusza, Shell shall nie zmieniać fokusu.
 - **E01-REQ-18 — Zapisano:** WHEN zapis się uda, Shell shall pokazać „Zapisano” przez 3 s; IF się nie uda, shall przywrócić wartość i pokazać komunikat błędu.
 - **E01-REQ-17 — Ostrość:** Testy L3 shall zapisać zrzuty ekranów ustawień przy `deviceScaleFactor` 1, 1,5 i 3.
+- **E01-REQ-10 — Bez restartu:** WHEN użytkownik zatwierdzi zmianę ukrycia albo pokazania kafelka, MediaStation shall zastosować zmianę bez restartu MediaStation i bez widoku pulpitu (AD-25).
 
 ## Invariants & Boundaries
 

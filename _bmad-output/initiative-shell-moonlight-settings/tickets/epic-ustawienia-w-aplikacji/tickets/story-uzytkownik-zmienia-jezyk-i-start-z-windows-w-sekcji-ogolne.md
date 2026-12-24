@@ -32,6 +32,7 @@ Sekcja Ogólne dostaje dwa ostatnie wiersze: język i start z Windows. Oba dzia�
 - **E01-REQ-11 — Brak zadania:** IF zadania nie ma albo nie da się go zmienić, THEN wiersz shall pokazać prawdziwy stan i powód, bez „Zapisano”.
 - **E01-REQ-11 — Aktualizacja:** WHEN aktualizacja przepina akcję zadania, MediaStation shall zachować stan wyzwalacza.
 - **E01-REQ-18 — Wynik:** IF zapis się nie uda, THEN Shell shall przywrócić poprzednią wartość i pokazać komunikat błędu.
+- **E01-REQ-11 — Bez restartu:** WHEN użytkownik zatwierdzi zmianę języka albo startu z Windows, MediaStation shall zastosować zmianę bez restartu MediaStation i bez widoku pulpitu (AD-25).
 
 ## Invariants & Boundaries
 

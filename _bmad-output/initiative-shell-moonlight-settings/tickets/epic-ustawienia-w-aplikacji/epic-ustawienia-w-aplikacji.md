@@ -56,11 +56,11 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - **E01-REQ-07 — Ostatnia dobra kopia:** WHEN MediaStation zgłosi gotowość albo zapisze wybór, MediaStation shall odświeżyć kopię w `config\last-good\`.
 - **E01-REQ-08 — Zepsute wybory:** IF `preferences.json` nie da się sparsować, THEN MediaStation shall pokazać ekran błędu konfiguracji ze sterowaniem na wartościach wbudowanych.
 - **E01-REQ-09 — Wejście do ustawień:** MediaStation shall pokazywać na ekranie głównym przycisk „Ustawienia” z sekcjami Kafelki i Ogólne, obsługiwanymi samymi strzałkami, OK i Wstecz, a Home shall zamykać ustawienia.
-- **E01-REQ-10 (OKR-1) — Kafelki:** WHEN użytkownik ukryje, pokaże, przestawi albo nazwie kafelek, MediaStation shall pokazać zmianę na ekranie głównym bez ponownego uruchomienia; IF ukrywana aplikacja działa, THEN MediaStation shall zapytać i ją zamknąć.
+- **E01-REQ-10 (OKR-1) — Kafelki:** WHEN użytkownik ukryje, pokaże, przestawi albo nazwie kafelek, MediaStation shall pokazać zmianę na ekranie głównym bez ponownego uruchomienia; IF ukrywana aplikacja działa, THEN MediaStation shall zapytać i ją zamknąć. Zmiana shall działać bez restartu i bez widoku pulpitu; IF zamknięcie się nie uda, THEN kafelek shall zostać.
 - **E01-REQ-11 (OKR-1) — Ogólne:** MediaStation shall pozwalać zmienić imię (do 20 znaków, puste znaczy bez imienia), język (jak w Windows, polski, English) i start z Windows.
 - **E01-REQ-12 — Pisanie z pilota:** WHEN użytkownik edytuje pole tekstowe, MediaStation shall przyjąć tekst po „Gotowe”, przywrócić poprzedni po Wstecz i nie zapisać wartości w logu.
 - **E01-REQ-13 — Dwa języki:** MediaStation shall brać teksty nowych ekranów ze słowników `pl` i `en`, a build shall kończyć się błędem przy kluczu brakującym w jednym z nich.
-- **E01-REQ-14 — Klik jako OK:** WHEN użytkownik kliknie element ekranu MediaStation lewym przyciskiem, MediaStation shall zrobić to samo, co po OK na tym elemencie.
+- **E01-REQ-14 — Klik jako OK:** WHEN użytkownik kliknie element ekranu MediaStation lewym przyciskiem, MediaStation shall zrobić to samo, co po OK na tym elemencie. WHILE klawiatura ekranowa jest otwarta, klik shall działać tylko na jej klawiszach i w edytowanym polu.
 - **E01-REQ-15 — Mapa bazowa:** MediaStation shall zawsze obsługiwać strzałki, Enter, Esc, Home, F2, klawisze przeglądarki Wstecz i Home oraz pada.
 - **E01-REQ-16 — Sondy:** The sondy Moonlight i kafelków shall tylko czytać cudze dane, zapisywać raport bez danych osobowych i mieć self-test oraz instrukcję dla użytkownika.
 - **E01-REQ-17 — Ostrość:** MediaStation shall rysować ekrany ustawień i klawiaturę ostro przy skali 1, 1,5 i 3.
@@ -108,3 +108,4 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Decision (2026-12-24 (auto), Sofia): AD, które bilet buduje tylko w części: bilet dopisuje `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły i poprawia stare AD. Znacznik `[do zbudowania]` w nagłówku znika dopiero z ostatnim punktem.
 - Decision (2026-12-24 (auto), Sofia): instrukcje sond to pliki po polsku w folderze tej epiki (`sonda-moonlight-um760.md`, `sonda-kafelkow-um760.md`), bo czyta je tylko użytkownik.
 - Decision (2026-12-24 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.
+- Decision (2026-12-24 (auto), Sofia): po UX-23 i H-2 (merge 55e99239) żadna zmiana ustawienia w tej epice nie restartuje ekranu, choć INV-1 to dopuszcza (AD-25).

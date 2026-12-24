@@ -30,6 +30,7 @@ Na stronie kafelka użytkownik przesuwa kafelek w jego zakładce, a ekran głów
 - **E01-REQ-10 — Zapis:** WHEN użytkownik odłoży wiersz, MediaStation shall zapisać `order` tej zakładki i pokazać ją na ekranie głównym.
 - **E01-REQ-10 — Nowe wpisy:** Kafelek, którego nie ma w `order`, shall stać na końcu swojej zakładki.
 - **E01-REQ-18 — Wynik:** IF zapis się nie uda, THEN Shell shall przywrócić starą kolejność i pokazać komunikat błędu.
+- **E01-REQ-10 — Bez restartu:** WHEN użytkownik zatwierdzi zmianę przestawienia kafelka, MediaStation shall zastosować zmianę bez restartu MediaStation i bez widoku pulpitu (AD-25).
 
 ## Invariants & Boundaries
 
