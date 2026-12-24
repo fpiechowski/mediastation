@@ -157,7 +157,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
                 return;
             }
 
-            var changed = SettingsReducer.Apply(file, command.Change);
+            var changed = SettingsReducer.Apply(file, command.Change, command.Initial);
             var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(SettingsReducer.Serialize(changed));
             Replace(bytes, previous);
             _atStep?.Invoke();

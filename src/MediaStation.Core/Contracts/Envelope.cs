@@ -17,5 +17,15 @@ public static class Envelope
     /// <summary>UI → host: UI gotowy na snapshot.</summary>
     public const string ReadyType = "ready";
 
+    /// <summary>host → UI: the values of the settings screens (AD-26).</summary>
+    public const string SettingsType = "settings";
+
+    /// <summary>host → UI: the one answer to <c>changeSetting</c> (AD-26).</summary>
+    public const string SettingResultType = "settingResult";
+
     public static Envelope<ShellSnapshot> Snapshot(ShellSnapshot snapshot) => new(Version, SnapshotType, snapshot);
+
+    public static Envelope<ShellSettings> Settings(ShellSettings settings) => new(Version, SettingsType, settings);
+
+    public static Envelope<SettingResult> SettingResult(SettingResult result) => new(Version, SettingResultType, result);
 }
