@@ -3,7 +3,7 @@ title: 'Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, p
 type: chore
 ticket: '54'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'a702951b7257c2dac002229c2b26d69435eea229'
 route: 'full'
 route_source: 'pinned'
@@ -124,7 +124,7 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`). Fakty sprawdzone w drzewie na `bb2c6cc8
 
 ## Implementation Notes
 
-Etap dev, 2026-12-24, ALDER (`B760 Pro RS/D4`). Commity: `778e2954` (cztery self-testy i plan), `25070819` (przywraca zgubioną spację w liście przypadków `check-watch-keys-prompt.ps1`). Względem `a702951b` w `tools/` zmieniły się tylko `check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-netflix-pause.ps1` (kod self-testu i nagłówek) i `check-checks-module.ps1`.
+Etap dev, 2026-12-24, ALDER (`B760 Pro RS/D4`). Commity: `778e2954` (cztery self-testy i plan), `25070819` (przenosi spację w liście przypadków `check-watch-keys-prompt.ps1`; jej brak po pierwszym przecinku naprawia `97ff08cc`), `cc4b54a2` (wyniki, DW-500, triage), `97ff08cc` (poprawki z przeglądu: `Stop-CouldNotRun`/`Stop-NotApplicable` zależny od trafienia czerwieni `miss-branch-fail`, dwie nowe mutacje na gałąź w `miss-branch-fail-rule`; problemy pause podają nazwę pliku). Względem `a702951b` w `tools/` zmieniły się tylko `check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-netflix-pause.ps1` (kod self-testu i nagłówek) i `check-checks-module.ps1`.
 
 **Fakt z weryfikacji:** `dotnet test --filter` z trzema klasami na całym rozwiązaniu kończy się kodem 8, bo w `MediaStation.App.Tests` filtr nie trafia żadnego testu („Zero tests ran”). Żaden test nie jest czerwony. Ten sam filtr z `--project tests/MediaStation.Core.Tests` daje kod 0 i 73/73.
 
@@ -260,10 +260,42 @@ Przed testem sprawdź mutex `Local\MediaStation.Gate`; gdy jest zajęty, nie uru
 | `git diff --stat a702951b -- tools` | 0 | `25070819` | <1 | tylko cztery self-testy (476 linii dodanych, 4 usunięte) |
 | `tools/run-gates.ps1 -Ref` | - | - | - | gate not run: lead queues it |
 
+**Po poprawkach z przeglądu (commit `97ff08cc`; czekanie na mutex: 1920 s):**
+
+| Komenda | Kod | s | Uwagi |
+|---------|-----|---|-------|
+| `pwsh -File tools/check-netflix-pause.ps1 -SelfTest` | 0 | 11 | 316 |
+| `powershell -File tools/check-netflix-pause.ps1 -SelfTest` | 0 | 16 | 316 |
+| `pwsh -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 135 | `miss-branch-fail`, `miss-branch-fail-rule` PASS |
+| `powershell -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 174 | |
+| `pwsh -File tools/check-watch-keys-prompt.ps1` | 0 | 112 | `CASE PASS not-applicable-texts` |
+| `powershell -File tools/check-watch-keys-prompt.ps1` | 0 | 116 | |
+| `pwsh -File tools/run-all-check-selftests.ps1` | 0 | 1120 | `SELFTESTS PASS: 28 checks x 2 editions + node --test (9 files)` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter (jak wyżej)` | 0 | 12 | 73/73. Log: `%TEMP%\mediastation-briefs\backlog-54-dev-test-3.log` |
+
+`check-dpad-verdict.ps1` nie zmienił się po `25070819`; jego wyniki wyżej obowiązują.
+
 Czerwonych testów w biegach `dotnet test`: brak. Biegi robocze przed commitem (kod na dysku, HEAD `a702951b`): `check-dpad-verdict.ps1` 25 s i 19 s, `check-watch-keys-prompt.ps1` 113 s i 117 s, `check-netflix-pause.ps1 -SelfTest` 12 s i 16 s, wszystkie kod 0.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-24, ALDER (`B760 Pro RS/D4`). Kod bez zmian. Testy, buildy i self-testy nie były uruchomione; kolektor był sprawdzony tylko prototypem AST w obu edycjach PowerShell. Brak luk w intencji i brak blokad.
+Etap dev, 2026-12-24, ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+**Zmiana:** self-testy czytają teksty producentów powodów z AST prawdziwych skryptów i puszczają je przez prawdziwe reguły. Producent spoza tabeli i wiersz bez producenta są czerwone. Nowa reguła AST wymaga `FAIL` bez powodu w trzech gałęziach braku trafienia. Teksty producentów, reguły i wyniki kroków bez zmian. DW-500 zamknięty.
+
+**Pliki:**
+- `tools/check-dpad-verdict.ps1` — kolektor producentów kroków 14 i 15, tabela tekstów, trzy przypadki.
+- `tools/check-watch-keys-prompt.ps1` — przypadek `not-applicable-texts`.
+- `tools/check-netflix-pause.ps1` — kolektor i tabela części 9c2 i 5b, cztery przypadki, poprawiony nagłówek.
+- `tools/check-checks-module.ps1` — `miss-branch-fail` i `miss-branch-fail-rule`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-500 `done`.
+
+**Przegląd (26 zgłoszeń):** poprawione trzy przyczyny (BH6+VG2 medium; EC8 low; BH1+VG3+IA6 low). Odrzucone z powodem w `## Review Triage Log`: BH2, BH3, BH4, BH5, BH7, BH8, BH9, EC1-EC7, VG1, IA1-IA5. Odroczonych brak; nowych wpisów DW brak.
+
+**Ponowny przegląd:** nie (`followup_review_recommended: false`); poprawione: medium 1, low 2.
+
+**Weryfikacja:** tabele w `## Verification`; po poprawkach wszystko kod 0 na `97ff08cc`. Pełna bramka: gate not run: lead queues it. Żywe punkty: `not-applicable`, `live checks off`.
+
+**Ryzyka:** kolektory znają tylko znane formy zapisu (alias, `Set-Variable`, wyjście niejawne przechodzą). Teksty `Stop-NotApplicable` części 5b nie mają testu na prawdziwym tekście; to otwarty DW-498.
