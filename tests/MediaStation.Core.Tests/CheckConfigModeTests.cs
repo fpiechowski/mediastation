@@ -34,6 +34,35 @@ public sealed class CheckConfigModeTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_preferences_file_that_does_not_parse_gives_exit_6_and_is_not_changed()
+    {
+        var folder = SampleCopy();
+        var path = Path.Combine(folder, "preferences.json");
+        File.WriteAllText(path, "{");
+        var names = Directory.GetFileSystemEntries(folder);
+
+        var (code, lines) = RunFromArgs("--check-config", folder);
+
+        Assert.Equal(ExitCode.ConfigInvalid, code);
+        Assert.StartsWith("preferences.json: ", Assert.Single(lines), StringComparison.Ordinal);
+        Assert.Equal("{", File.ReadAllText(path));
+        Assert.Equal(names, Directory.GetFileSystemEntries(folder));
+    }
+
+    [Fact]
+    public void A_bad_choice_beside_an_error_is_a_warning_line_after_the_error()
+    {
+        var folder = SampleCopy();
+        File.Delete(Path.Combine(folder, Input));
+        File.WriteAllText(Path.Combine(folder, "preferences.json"), """{ "language": "de" }""");
+
+        var (code, lines) = RunFromArgs("--check-config", folder);
+
+        Assert.Equal(ExitCode.ConfigInvalid, code);
+        Assert.Equal(["input.json: brak pliku", $"warning: preferences.json: $.language: {ConfigCheck.IgnoredReason}"], lines);
+    }
+
     public static TheoryData<string, string> InvalidSamples => new()
     {
         { "apps-duplicate-port.json", Apps },

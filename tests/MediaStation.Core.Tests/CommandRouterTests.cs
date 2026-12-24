@@ -488,7 +488,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -518,7 +518,8 @@ public class CommandRouterTests
             osk ?? new FakeOskPort(),
             log,
             update,
-            updater);
+            updater,
+            preferences);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
     }
 
@@ -568,6 +569,27 @@ public class CommandRouterTests
 
         Assert.Equal(["CheckForUpdate", "DownloadUpdate"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
         Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
+    }
+
+    [Fact]
+    public void A_preference_change_goes_to_the_preferences_port_and_without_it_is_a_warning()
+    {
+        var preferences = new FakePreferencesPort();
+        var change = new ApplyPreferenceChange(9, new MediaStation.Core.Config.InitializePreferences(MediaStation.Core.Config.Preferences.NewInstall));
+
+        CreateRouter(preferences: preferences).Router.Dispatch([change]);
+        var bare = CreateRouter();
+        bare.Router.Dispatch([change]);
+
+        Assert.Equal([change], preferences.Applied);
+        Assert.Equal("commandWithoutPort", Assert.Single(bare.Log.Entries).Msg);
+    }
+
+    private sealed class FakePreferencesPort : IPreferencesPort
+    {
+        public List<ApplyPreferenceChange> Applied { get; } = [];
+
+        public void Apply(ApplyPreferenceChange command) => Applied.Add(command);
     }
 
     private sealed class FakeUpdaterPort : IUpdaterPort

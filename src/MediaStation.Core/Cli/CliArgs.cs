@@ -65,8 +65,8 @@ public abstract record CliMode
     }
 
     /// <summary>
-    /// <c>--check-config [&lt;directory&gt;]</c> (backlog-34, rule P7 of the release strategy): read the three config files, validate them with
-    /// <c>ConfigValidation</c>, print the errors on stdout and exit with <see cref="ExitCode.Ok"/> or <see cref="ExitCode.ConfigInvalid"/>.
+    /// <c>--check-config [&lt;directory&gt;]</c> (backlog-34, rule P7 of the release strategy): read the three technical files and <c>preferences.json</c>, check them with
+    /// <c>ConfigValidation</c> and <c>PreferencesReader</c>, print the errors and warnings on stdout and exit with <see cref="ExitCode.Ok"/> or <see cref="ExitCode.ConfigInvalid"/>.
     /// <paramref name="Directory"/> is the folder to read; null reads the <c>config\</c> of the installed app. It holds no instance mutex,
     /// writes no log entry, writes nothing in the folder and opens no window.
     /// </summary>

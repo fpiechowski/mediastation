@@ -1,0 +1,190 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MediaStation.Core.Contracts;
+
+namespace MediaStation.Core.Config;
+
+/// <summary>
+/// The result of <see cref="PreferencesReader.Read"/>: <see cref="Preferences"/> and <see cref="Error"/> are exclusive.
+/// <see cref="Ignored"/> holds the JSON paths of the known fields with a bad value, never the value.
+/// </summary>
+public sealed record PreferencesRead(Preferences? Preferences, IReadOnlyList<string> Ignored, ConfigError? Error);
+
+/// <summary>
+/// The lenient read of <c>preferences.json</c> (AD-24): only a file that does not parse to an object is an error. An unknown field is
+/// skipped and a bad value of a known field gives the default of that field. Pure: App reads the file.
+/// </summary>
+public static class PreferencesReader
+{
+    public const string UnparsableReason = "nieczytelny JSON";
+    public const string NotObjectReason = "oczekiwano obiektu";
+
+    private static readonly string[] Steps = [WizardPreference.FirstStep, "1", "2", "3", "4", "end"];
+
+    /// <param name="text">The text of the file.</param>
+    /// <param name="hasTechnicalFile">Selects the default of <c>wizard.state</c>, as the startup table does.</param>
+    public static PreferencesRead Read(string text, bool hasTechnicalFile)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        return Parse(text, out var error) is { } file
+            ? Read(file, hasTechnicalFile)
+            : new PreferencesRead(null, [], error);
+    }
+
+    /// <summary>The object of the file, or <c>null</c> with the reason. A duplicate key is a parse error, as in the technical files.</summary>
+    public static JsonObject? Parse(string text, out ConfigError? error)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        error = ConfigPreflight.CheckFile(Preferences.FileName, new ConfigFileState.Present(text));
+        if (error is not null)
+        {
+            return null;
+        }
+
+        JsonNode? node;
+        try
+        {
+            node = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            error = new ConfigError(Preferences.FileName, "$", ConfigValidation.DuplicateKeyReason);
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            // A field name that holds half of a surrogate pair passes the preflight, but it is no text.
+            error = new ConfigError(Preferences.FileName, "$", UnparsableReason);
+            return null;
+        }
+
+        if (node is JsonObject file)
+        {
+            return file;
+        }
+
+        error = new ConfigError(Preferences.FileName, "$", NotObjectReason);
+        return null;
+    }
+
+    /// <summary>Reads the known fields of a parsed file.</summary>
+    public static PreferencesRead Read(JsonObject file, bool hasTechnicalFile)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+
+        var ignored = new List<string>();
+        var language = Language(file, ignored);
+        var userName = UserName(file, ignored);
+        var wizard = Wizard(file, hasTechnicalFile, ignored);
+        return new PreferencesRead(new Preferences(language, userName, wizard), ignored, null);
+    }
+
+    private static UiLanguage Language(JsonObject file, List<string> ignored)
+    {
+        if (!file.TryGetPropertyValue("language", out var node))
+        {
+            return UiLanguage.Auto;
+        }
+
+        switch (Text(node))
+        {
+            case "auto":
+                return UiLanguage.Auto;
+            case "pl":
+                return UiLanguage.Pl;
+            case "en":
+                return UiLanguage.En;
+            default:
+                ignored.Add("$.language");
+                return UiLanguage.Auto;
+        }
+    }
+
+    private static string UserName(JsonObject file, List<string> ignored)
+    {
+        if (!file.TryGetPropertyValue("userName", out var node))
+        {
+            return string.Empty;
+        }
+
+        if (Text(node) is { } name && new StringInfo(name).LengthInTextElements <= Preferences.MaxUserNameElements)
+        {
+            return string.IsNullOrWhiteSpace(name) ? string.Empty : name;
+        }
+
+        ignored.Add("$.userName");
+        return string.Empty;
+    }
+
+    private static WizardPreference Wizard(JsonObject file, bool hasTechnicalFile, List<string> ignored)
+    {
+        var fallback = hasTechnicalFile ? WizardState.Done : WizardState.Pending;
+        JsonObject? wizard = null;
+        if (file.TryGetPropertyValue("wizard", out var node))
+        {
+            wizard = node as JsonObject;
+            if (wizard is null)
+            {
+                ignored.Add("$.wizard");
+            }
+        }
+
+        var state = fallback;
+        if (wizard is not null && wizard.TryGetPropertyValue("state", out var stateNode))
+        {
+            switch (Text(stateNode))
+            {
+                case "pending":
+                    state = WizardState.Pending;
+                    break;
+                case "done":
+                    state = WizardState.Done;
+                    break;
+                default:
+                    ignored.Add("$.wizard.state");
+                    break;
+            }
+        }
+
+        if (state == WizardState.Done)
+        {
+            return WizardPreference.Done;
+        }
+
+        if (wizard is null || !wizard.TryGetPropertyValue("step", out var stepNode))
+        {
+            return WizardPreference.Start;
+        }
+
+        if (Text(stepNode) is { } step && Array.IndexOf(Steps, step) >= 0)
+        {
+            return new WizardPreference(WizardState.Pending, step);
+        }
+
+        ignored.Add("$.wizard.step");
+        return WizardPreference.Start;
+    }
+
+    // A string that holds half of a surrogate pair parses, but GetString throws; it counts as a bad value.
+    private static string? Text(JsonNode? node)
+    {
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            return value.GetValue<string>();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+}

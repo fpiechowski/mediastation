@@ -228,6 +228,9 @@ public sealed partial class Orchestrator
             _apps.Add(state);
             _appsById.Add(state.AppId, state);
         }
+
+        _preferences = config.Preferences;
+        _initialPreferences = config.InitialPreferences;
     }
 
     /// <summary>
@@ -250,6 +253,8 @@ public sealed partial class Orchestrator
             ApplyVersionRequested requested => OnApplyVersionRequested(requested),
             UpdateAvailable available => OnUpdateAvailable(available),
             UpdateStaged staged => OnUpdateStaged(staged),
+            ReadinessReported => OnReadinessReported(),
+            PreferencesChanged changed => OnPreferencesChanged(changed),
             InstallUpdate => OnInstallUpdate(),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
@@ -332,7 +337,8 @@ public sealed partial class Orchestrator
             apps,
             _focus,
             _osk is { AppId: null },
-            _update);
+            _update,
+            _preferences.UserName);
     }
 
     private long NextCmdId() => ++_cmdId;

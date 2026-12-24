@@ -43,8 +43,6 @@ public static class CompositionRoot
 {
     private const string Src = "app";
 
-    private const string ConfigSrc = "config";
-
     private const string SystemSrc = "system";
 
     private static ILog? _log;
@@ -195,42 +193,14 @@ public static class CompositionRoot
     }
 
     /// <summary>
-    /// Odczyt configu i walidacja (AD-11) wspólne dla trybu głównego i kalibracji: App czyta pliki, Core waliduje,
-    /// a każdy błąd zostaje w logu jako <c>configError</c>. Zwraca też <see cref="Config"/> dla pozostałych epik.
+    /// Odczyt configu i walidacja (AD-11) wspólne dla trybów: <see cref="ConfigLoader"/> czyta pliki, Core waliduje,
+    /// a każdy błąd zostaje w logu jako <c>configError</c>. Ustawia też <see cref="Config"/> dla pozostałych epik.
     /// </summary>
-    private static ConfigResult LoadConfig(ILog log, bool checkIcons = false)
+    private static ConfigLoad LoadConfig(ILog log, bool checkIcons = false, bool readPreferences = true)
     {
-        var files = ConfigFileReader.ReadAll(ConfigDir, ConfigPreflight.RequiredFiles);
-        var result = ConfigValidation.Validate(files);
-        foreach (var error in result.Errors)
-        {
-            log.Error(ConfigSrc, "configError", data: new Dictionary<string, object?>
-            {
-                ["file"] = error.File,
-                ["path"] = error.Path,
-                ["reason"] = error.Reason,
-            });
-        }
-
-        if (checkIcons && result.Config is { } loaded)
-        {
-            // Brak pliku ikony to ostrzeżenie, nie błąd: kafelek pokaże sam tytuł (snapshot niesie `icon: null`).
-            var missing = AppIcons.FindMissing(loaded.Apps.Apps, IconsDir, File.Exists);
-            foreach (var app in missing)
-            {
-                log.Warn(ConfigSrc, "appIconMissing", data: new Dictionary<string, object?>
-                {
-                    ["appId"] = app.Id,
-                    ["icon"] = app.Icon,
-                });
-            }
-
-            var withIcons = loaded with { MissingIcons = new HashSet<string>(missing.Select(static a => a.Id), StringComparer.Ordinal) };
-            result = new ConfigResult(withIcons, result.Errors);
-        }
-
-        Config = result.Config;
-        return result;
+        var load = ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, readPreferences);
+        Config = load.Result.Config;
+        return load;
     }
 
     /// <summary>
@@ -246,7 +216,7 @@ public static class CompositionRoot
     {
         AttachStopLogging(app, log);
 
-        var result = LoadConfig(log);
+        var result = LoadConfig(log, readPreferences: false).Result;
         if (result.Config is not { } config)
         {
             // Bez ekranu błędu configu: tryb nie ma okna, więc samo configError i kod z decyzji Core.
@@ -317,7 +287,7 @@ public static class CompositionRoot
             log,
             time,
             appId,
-            () => LoadConfig(log),
+            () => LoadConfig(log).Result,
             (config, post) => CreateWebHost(log, config, time, post),
             post => SmokeWindowManager.Create(log, post),
             code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code))));
@@ -326,7 +296,8 @@ public static class CompositionRoot
     /// <summary>Tryb główny: config (I/O tylko w App), walidacja w Core, snapshot i okno shella.</summary>
     private static void StartRun(Application app, ILog log, TimeProvider time)
     {
-        var result = LoadConfig(log, checkIcons: true);
+        var load = LoadConfig(log, checkIcons: true);
+        var result = load.Result;
 
         // Bootstrap ma rev 0 i nie jest logowany: pierwszy snapshot z Orchestratora ma rev 1.
         var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0);
@@ -338,7 +309,11 @@ public static class CompositionRoot
         // Readiness (AD-17, ticket 11.11): the first snapshot of the home screen that reached the page sets the event of the supervisor.
         var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var readiness = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
-        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readiness.Signal, readiness.SignalConfigBlocked);
+
+        // AD-24: the writes in config\ open only after the readiness signal.
+        var readinessGate = new ReadinessGate(readiness.Signal, log);
+
+        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readinessGate.OnHomeScreen, readiness.SignalConfigBlocked);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
@@ -534,6 +509,8 @@ public static class CompositionRoot
             };
         }
 
+        var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log);
+
         router = new CommandRouter(
             appTypes,
             hosts,
@@ -552,9 +529,11 @@ public static class CompositionRoot
                 loop.Post,
                 code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
                 log),
-            updater);
+            updater,
+            preferences);
 
         loop.Start();
+        readinessGate.Attach(preferences.OpenWrites, loop.Post);
 
         // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
         if (_install is not null && supervisorPid is not null)
@@ -594,7 +573,8 @@ public static class CompositionRoot
             audioRouter,
             oskPort as IDisposable,
             foregroundText,
-            inputQueue).Dispose();
+            inputQueue,
+            preferences).Dispose();
 
         try
         {

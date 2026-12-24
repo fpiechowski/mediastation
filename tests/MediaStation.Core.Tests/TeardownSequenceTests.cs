@@ -117,6 +117,25 @@ public class TeardownSequenceTests
     }
 
     [Fact]
+    public void The_preferences_store_is_released_after_the_loop()
+    {
+        var order = new List<string>();
+        var sequence = new TeardownSequence(
+            inputHub: null,
+            actionPump: null,
+            keyInjection: new Recorder("keyInjection", order),
+            notifications: null,
+            reporter: null,
+            timers: new Recorder("timers", order),
+            loop: new Recorder("loop", order),
+            preferences: new Recorder("preferences", order));
+
+        sequence.Dispose();
+
+        Assert.Equal(["keyInjection", "timers", "loop", "preferences"], order);
+    }
+
+    [Fact]
     public void Dispose_tolerates_null_optional_adapters()
     {
         var order = new List<string>();
