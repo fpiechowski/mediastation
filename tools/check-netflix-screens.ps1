@@ -976,14 +976,14 @@ finally {
                         if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
                     }
                 }
-                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                catch { Problem ('cleanup: ' + $_.Exception.Message) }
                 foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
                     $path = try { $process.Path } catch { $null }
                     if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
                 }
                 Remove-TestProfile
             }
-            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+            catch { Problem ('cleanup: ' + $_.Exception.Message) }
         },
         {
             if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }

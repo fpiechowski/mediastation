@@ -76,7 +76,7 @@
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
       - Idle check (ticket 6.10, AD-21): `idle-verdict-<row>` runs Get-IdleVerdict on plain facts and a plain config for each row of the plan's matrix: all-idle; input (below the threshold, at it, $null or a missing key, -InputThresholdS); notification (5 and 6 idle, 2, 3, 4 and 7 busy, 1 locked, 0, 8 and $null unreadable); xinput (no pad, one packet number, a changed number, a pad that came in the window, an unreadable slot, $null, 3 slots); display-required; process (none, listed with another case of the letters, unlisted, unreadable, a stream host with no session, with a session, with an unreadable session, no host and an unreadable session, config busy); lock (free, dead, held, own, unreadable, left out with -BetweenItems); no config; a locked screen beside a busy signal; the fixed order of reasons; facts as an object. `idle-verdict-fields` checks the nine fields and a JSON round trip. `idle-config-real-file` reads the sections ALDER and MEDIASTATION of tools/live-run.config.json (any case of the name, a name that is not in the file, the default path); `idle-config-rules` checks that a bad schemaVersion, inputIdleMinutes, process, session, port or file throws Read-IdleMachineConfig:. `idle-facts-reader` runs Get-IdleFacts on this machine with a 1 s pad window and a lock path in $temp: each field has its type or is $null, DisplayRequired is a bool, nothing throws and the lock file is not made. `idle-facts-stream-session` makes this process the stream host: it binds a UDP socket, a child of the same program binds none, and StreamSession is true only for a configured port of the host (also beside the process with no endpoint). Facts with every key missing, and no facts at all, are busy with each signal `:unreadable`. None of them is on the desktop list.
       - Add-Jsonl: UTF-8 without BOM, under a path with non-ASCII characters.
-      - `write-step-result-*` and `step-line-problems` (ticket 3.2, AD-22): Write-StepResult prints the five forms of the STEP line and throws on a reason outside the list, a reason with PASS or FAIL, a bad id or a second line of one id (-Ledger); Get-StepLineProblems finds a missing, a double, an undeclared and a bad STEP line.
+      - `write-step-result-*` and `step-line-problems` (ticket 3.2, AD-22): Write-StepResult prints the five forms of the STEP line, writes a NOT-APPLICABLE or COULD-NOT-RUN with a bad or a missing reason as FAIL with a PROBLEM line (backlog-50), and throws on a reason with PASS or FAIL, a bad id, a bad result or a second line of one id (-Ledger); Get-StepLineProblems finds a missing, a double, an undeclared and a bad STEP line.
       - Note: the timestamped line, and the same line in -NoteFile when it is set, UTF-8 without BOM (DW-141).
       - Save-Evidence without a window: a record with `screenshot` (or the failure through OnProblem), the PNG on disk,
         `iconic` and `visible` false, no other window fields, and the record returned only with -PassThru. With a
@@ -221,6 +221,12 @@
 
     Ticket backlog-49 (DW-562, DW-433, AD-22): cleanup-frame-in-step is a rule on the AST of every check: the end frame of the cleanup (Invoke-RunCleanup in the finally of a top-level try, outside every function) is inside the window of a step, so a problem of the cleanup gives a STEP FAIL line. In the mark shape, a Write-MissingSteps between the frame and the line of that step passes -Except with its id.
     cleanup-frame-in-step-rule mutates check-browserhost-reload.ps1, check-moonlight-host.ps1, check-browserhost-e2e.ps1 and check-browserhost-tracer.ps1 (F1-F6), with a control text that it must not flag.
+
+    Ticket backlog-50 (DW-497, DW-564, DW-565, AD-22): a fault of a check or of its cleanup does not lose a fact.
+    write-step-result-reason-fail: a bad or a missing reason of NOT-APPLICABLE or COULD-NOT-RUN gives `STEP <id> FAIL`, a PROBLEM line and one entry in the list of the step record, and the next steps get their lines.
+    run-cleanup-problem-line (the frame writes the PROBLEM line of a problem it adds itself, also when the log cannot be written), run-cleanup-handler-added (no second entry after a handler that added one and threw),
+    run-cleanup-record-shape (a List[object] gets a record that Get-DpadVerdict and Get-DpadStepResults of check-netflix-dpad/verdict.ps1 read), save-step-result-again (the reason belongs to the last save).
+    cleanup-problem-wiring is a rule on the AST of the checks of the ticket: no action and no handler of Invoke-RunCleanup adds a problem without a PROBLEM line, and a handler calls Problem; cleanup-problem-wiring-rule mutates check-netflix-playback.ps1 and check-netflix-dpad.ps1.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -2703,6 +2709,14 @@ try {
     $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
     Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $true) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool True"
 
+    function Get-StepFailProblem {
+        # Ticket backlog-50 (DW-497): what is wrong with the lines of a call of Write-StepResult whose NOT-APPLICABLE or COULD-NOT-RUN had a bad or a missing reason; '' when they are right:
+        # one line 'STEP <Id> FAIL', then one PROBLEM line that names the step, the old result and the cause.
+        param([string[]]$Lines, [string]$Id, [string]$Result, [string]$Cause)
+        if ($Lines.Count -eq 2 -and $Lines[0] -ceq "STEP $Id FAIL" -and $Lines[1] -clike "* PROBLEM: step '$Id': $Result is written as FAIL: *" -and $Lines[1].Contains($Cause)) { return '' }
+        return "lines [$($Lines -join ' | ')], expected 'STEP $Id FAIL' and a PROBLEM line with '$Cause'"
+    }
+
     # Ticket 3.2 (AD-22): Write-StepResult and Get-StepLineProblems, the one home of the STEP line.
     $stepForms = Get-HostText -Output @(
         Write-StepResult -Id '1' -Result 'PASS' 6>&1
@@ -2710,8 +2724,8 @@ try {
         Write-StepResult -Id '3' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:hdcp' 6>&1
         Write-StepResult -Id '4b' -Result 'NOT-APPLICABLE' -Reason 'needs-person' 6>&1
         Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' -Reason 'limit' 6>&1)
-    # Every reason of the closed list is printed with the one result that goes with it (ticket 6.23, AD-22: one result for each reason), is refused with the other
-    # result of the two, and is refused with PASS and FAIL. The result of each reason is written out here, not read from the module.
+    # Every reason of the closed list is printed with the one result that goes with it (ticket 6.23, AD-22: one result for each reason), is written as FAIL with the other
+    # result of the two (backlog-50), and is refused with PASS and FAIL. The result of each reason is written out here, not read from the module.
     $listedReasons = [ordered]@{
         'limit' = 'COULD-NOT-RUN'; 'no-session' = 'COULD-NOT-RUN'; 'no-profile' = 'COULD-NOT-RUN'; 'lock' = 'COULD-NOT-RUN'; 'busy' = 'COULD-NOT-RUN'
         'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'; 'not-under-runner' = 'COULD-NOT-RUN'
@@ -2725,9 +2739,10 @@ try {
         $reasonText = Get-HostText -Output @(Write-StepResult -Id '1' -Result $goodResult -Reason $listedReason 6>&1)
         if ($reasonText.Count -ne 1 -or $reasonText[0] -cne "STEP 1 $goodResult $listedReason") { $reasonWrong.Add("$goodResult $listedReason -> [$($reasonText -join ' | ')]") }
         $otherThrew = $false
-        $otherPrinted = @()
-        try { $otherPrinted = @(Write-StepResult -Id '1' -Result $otherResult -Reason $listedReason 6>&1) } catch { $otherThrew = $true }
-        if (-not $otherThrew -or $otherPrinted.Count -gt 0) { $reasonWrong.Add("$otherResult ${listedReason}: threw=$otherThrew, printed $($otherPrinted.Count)") }
+        $otherLines = [string[]]@()
+        try { $otherLines = Get-HostText -Output @(Write-StepResult -Id '1' -Result $otherResult -Reason $listedReason 6>&1) } catch { $otherThrew = $true }
+        $otherWrong = Get-StepFailProblem -Lines $otherLines -Id '1' -Result $otherResult -Cause "the reason '$listedReason' goes with $goodResult"
+        if ($otherThrew -or $otherWrong.Length -gt 0) { $reasonWrong.Add("$otherResult ${listedReason}: threw=$otherThrew, $otherWrong") }
         foreach ($noReason in @('PASS', 'FAIL')) {
             $noReasonThrew = $false
             try { Write-StepResult -Id '1' -Result $noReason -Reason $listedReason 6>&1 | Out-Null } catch { $noReasonThrew = $true }
@@ -2739,13 +2754,19 @@ try {
     $badReasons = New-Object System.Collections.Generic.List[string]
     foreach ($badReason in @(@('NOT-APPLICABLE', 'dark'), @('NOT-APPLICABLE', 'no-hardware:'), @('COULD-NOT-RUN', 'No-Hardware:hdcp'), @('NOT-APPLICABLE', "no-hardware:hdcp`n"), @('PASS', 'limit'), @('FAIL', 'lock'))) {
         $badThrew = $false
-        $badOutput = @()
-        try { $badOutput = @(Write-StepResult -Id '1' -Result $badReason[0] -Reason $badReason[1] 6>&1) } catch { $badThrew = $true }
-        if (-not $badThrew -or $badOutput.Count -gt 0) { $badReasons.Add("$($badReason[0]) $($badReason[1]): threw=$badThrew, printed $($badOutput.Count)") }
+        $badOutput = [string[]]@()
+        try { $badOutput = Get-HostText -Output @(Write-StepResult -Id '1' -Result $badReason[0] -Reason $badReason[1] 6>&1) } catch { $badThrew = $true }
+        if ($badReason[0] -ceq 'PASS' -or $badReason[0] -ceq 'FAIL') {
+            if (-not $badThrew -or $badOutput.Count -gt 0) { $badReasons.Add("$($badReason[0]) $($badReason[1]): threw=$badThrew, printed $($badOutput.Count)") }
+        }
+        else {
+            $badWrong = Get-StepFailProblem -Lines $badOutput -Id '1' -Result $badReason[0] -Cause 'is not on the list'
+            if ($badThrew -or $badWrong.Length -gt 0) { $badReasons.Add("$($badReason[0]) $($badReason[1]): threw=$badThrew, $badWrong") }
+        }
     }
     $badResultThrew = $false
     try { Write-StepResult -Id '1' -Result 'pass' 6>&1 | Out-Null } catch { $badResultThrew = $true }
-    Report -Name 'write-step-result-bad-reason' -Ok ($badReasons.Count -eq 0 -and $badResultThrew) -Detail ("not rejected: [$($badReasons -join '; ')], lower-case result rejected: $badResultThrew")
+    Report -Name 'write-step-result-bad-reason' -Ok ($badReasons.Count -eq 0 -and $badResultThrew) -Detail ("wrong: [$($badReasons -join '; ')], lower-case result rejected: $badResultThrew")
 
     $badIds = New-Object System.Collections.Generic.List[string]
     foreach ($badId in @('', '1 2', '-1', '1_2', "1`n")) {
@@ -2858,13 +2879,14 @@ try {
         & (Get-Module MediaStation.Checks) { param($v) $script:StepReasonRequired = $v } $Value
     }
 
-    # Ticket 6.22: with the default mode (on; no call of Set-StepReasonRequired has run yet, so these two cases read the real default) a NOT-APPLICABLE or COULD-NOT-RUN with no reason throws and prints nothing,
-    # and the same line is a problem of Get-StepLineProblems. A line with a reason is no problem.
+    # Ticket 6.22: with the default mode (on; no call of Set-StepReasonRequired has run yet, so these two cases read the real default) a NOT-APPLICABLE or COULD-NOT-RUN with no reason is written as FAIL
+    # with a PROBLEM line (backlog-50), and a line with no reason is a problem of Get-StepLineProblems. A line with a reason is no problem.
     $defaultWrong = New-Object System.Collections.Generic.List[string]
     $defaultLineWrong = New-Object System.Collections.Generic.List[string]
     foreach ($defaultResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
         $defaultCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $defaultResult }
-        if (-not $defaultCall.Threw -or $defaultCall.Lines.Count -gt 0 -or -not $defaultCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $defaultWrong.Add("$defaultResult with no reason: threw=$($defaultCall.Threw), printed $($defaultCall.Lines.Count), message '$($defaultCall.Message)'") }
+        $defaultFail = Get-StepFailProblem -Lines $defaultCall.Lines -Id '1' -Result $defaultResult -Cause 'needs a reason'
+        if ($defaultCall.Threw -or $defaultFail.Length -gt 0) { $defaultWrong.Add("$defaultResult with no reason: threw=$($defaultCall.Threw) '$($defaultCall.Message)', $defaultFail") }
         $defaultFound = @(Get-StepLineProblems -Lines @("STEP 1 $defaultResult") -Steps @('1'))
         if ($defaultFound.Count -ne 1 -or $defaultFound[0] -notlike '*needs a reason*') { $defaultLineWrong.Add("line 'STEP 1 $defaultResult': $($defaultFound.Count) problems [$($defaultFound -join ' | ')], expected 1 that says 'needs a reason'") }
     }
@@ -2888,7 +2910,7 @@ try {
     Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems with the mode off $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
 
     # Ticket 6.23 (AD-22): one result for each reason. A line with a pair that is not in the table is a problem of Get-StepLineProblems with the mode on and off, and
-    # Write-StepResult throws on it with the mode on and off and prints nothing. A reason that is not on the list (elevation-refused) is refused. The reasons
+    # Write-StepResult writes it as FAIL with a PROBLEM line, with the mode on and off (backlog-50). So does a reason that is not on the list (elevation-refused). The reasons
     # no-hardware:moonlight-client and no-hardware:edge go with NOT-APPLICABLE only.
     $pairWrong = New-Object System.Collections.Generic.List[string]
     $pairBad = @(
@@ -2911,12 +2933,14 @@ try {
                 $pairLine = @(Get-StepLineProblems -Lines @("STEP 1 $($pair[0]) $($pair[1])") -Steps @('1'))
             }
             finally { Set-StepReasonRequired -Value $true }
-            if (-not $pairCall.Threw -or $pairCall.Lines.Count -gt 0 -or -not $pairCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal) -or -not $pairCall.Message.Contains($pair[1])) { $pairWrong.Add("$($pair[0]) $($pair[1]), mode ${pairMode}: threw=$($pairCall.Threw), printed $($pairCall.Lines.Count), message '$($pairCall.Message)'") }
+            $pairFail = Get-StepFailProblem -Lines $pairCall.Lines -Id '1' -Result $pair[0] -Cause "the reason '$($pair[1])' goes with "
+            if ($pairCall.Threw -or $pairFail.Length -gt 0) { $pairWrong.Add("$($pair[0]) $($pair[1]), mode ${pairMode}: threw=$($pairCall.Threw) '$($pairCall.Message)', $pairFail") }
             if ($pairLine.Count -ne 1 -or -not $pairLine[0].Contains($pair[1])) { $pairWrong.Add("line '$($pair[0]) $($pair[1])', mode ${pairMode}: $($pairLine.Count) problems [$($pairLine -join ' | ')], expected 1 that names the reason") }
         }
     }
     $pairLiteral = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason 'elevation-refused' }
-    if (-not $pairLiteral.Threw -or $pairLiteral.Lines.Count -gt 0 -or -not $pairLiteral.Message.Contains('not on the list')) { $pairWrong.Add("elevation-refused: threw=$($pairLiteral.Threw), printed $($pairLiteral.Lines.Count), message '$($pairLiteral.Message)'") }
+    $pairLiteralFail = Get-StepFailProblem -Lines $pairLiteral.Lines -Id '1' -Result 'NOT-APPLICABLE' -Cause 'not on the list'
+    if ($pairLiteral.Threw -or $pairLiteralFail.Length -gt 0) { $pairWrong.Add("elevation-refused: threw=$($pairLiteral.Threw), $pairLiteralFail") }
     $pairLiteralLine = @(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE elevation-refused') -Steps @('1'))
     if ($pairLiteralLine.Count -ne 1) { $pairWrong.Add("the line with elevation-refused: $($pairLiteralLine.Count) problems, expected 1") }
     $pairGoodList = @(
@@ -2957,14 +2981,17 @@ try {
     foreach ($requireResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
         foreach ($requireBad in @($null, 'dark')) {
             $requireCall = if ($null -eq $requireBad) { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -RequireReason } } else { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireBad -RequireReason } }
-            if (-not $requireCall.Threw -or $requireCall.Lines.Count -gt 0 -or -not $requireCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $requireWrong.Add("$requireResult reason '$requireBad': threw=$($requireCall.Threw), printed $($requireCall.Lines.Count), message '$($requireCall.Message)'") }
+            $requireCause = if ($null -eq $requireBad) { 'needs a reason' } else { 'is not on the list' }
+            $requireFail = Get-StepFailProblem -Lines $requireCall.Lines -Id '1' -Result $requireResult -Cause $requireCause
+            if ($requireCall.Threw -or $requireFail.Length -gt 0) { $requireWrong.Add("$requireResult reason '$requireBad': threw=$($requireCall.Threw), $requireFail") }
         }
         # Ticket 6.23: one result for each reason, so each result has its own good reasons, and the reason of the other result is refused with -RequireReason too.
         $requireGoodReasons = if ($requireResult -ceq 'NOT-APPLICABLE') { @('needs-person', 'no-hardware:hdcp', 'no-content') } else { @('limit', 'foreground-refused', 'no-build') }
         $requireOtherReasons = if ($requireResult -ceq 'NOT-APPLICABLE') { @('limit', 'busy', 'no-build') } else { @('needs-person', 'no-hardware:hdcp', 'no-content') }
         foreach ($requireOther in $requireOtherReasons) {
             $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireOther -RequireReason }
-            if (-not $requireCall.Threw -or $requireCall.Lines.Count -gt 0 -or -not $requireCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $requireWrong.Add("$requireResult reason '$requireOther' (the other result's reason): threw=$($requireCall.Threw), printed $($requireCall.Lines.Count), message '$($requireCall.Message)'") }
+            $requireFail = Get-StepFailProblem -Lines $requireCall.Lines -Id '1' -Result $requireResult -Cause "the reason '$requireOther' goes with "
+            if ($requireCall.Threw -or $requireFail.Length -gt 0) { $requireWrong.Add("$requireResult reason '$requireOther' (the other result's reason): threw=$($requireCall.Threw), $requireFail") }
         }
         foreach ($requireGood in $requireGoodReasons) {
             $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireGood -RequireReason }
@@ -2992,7 +3019,8 @@ try {
     }
     finally { Set-StepReasonRequired -Value $true }
     $settingAfter = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
-    if (-not $settingAfter.Threw -or $settingAfter.Lines.Count -gt 0) { $settingWrong.Add("after the finally: threw=$($settingAfter.Threw), lines [$($settingAfter.Lines -join ' | ')] (the mode must be on again)") }
+    $settingFail = Get-StepFailProblem -Lines $settingAfter.Lines -Id '1' -Result 'NOT-APPLICABLE' -Cause 'needs a reason'
+    if ($settingAfter.Threw -or $settingFail.Length -gt 0) { $settingWrong.Add("after the finally: threw=$($settingAfter.Threw), $settingFail (the mode must be on again)") }
     if (@(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE') -Steps @('1')).Count -ne 1) { $settingWrong.Add('after the finally: Get-StepLineProblems does not report a line with no reason') }
     Report -Name 'write-step-result-require-reason-setting' -Ok ($settingWrong.Count -eq 0) -Detail ($settingWrong -join '; ')
 
@@ -3000,14 +3028,16 @@ try {
     foreach ($badRequiredReason in @('dark', 'no-hardware:', 'No-Hardware:hdcp')) {
         foreach ($badRequiredMode in @($true, $false)) {
             $badRequiredCall = if ($badRequiredMode) { Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason $badRequiredReason -RequireReason } } else { Get-StepAttempt { Write-StepResult -Id '1' -Result 'COULD-NOT-RUN' -Reason $badRequiredReason } }
-            if (-not $badRequiredCall.Threw -or $badRequiredCall.Lines.Count -gt 0) { $badRequired.Add("'$badRequiredReason' with -RequireReason=${badRequiredMode}: threw=$($badRequiredCall.Threw), printed $($badRequiredCall.Lines.Count)") }
+            $badRequiredResult = if ($badRequiredMode) { 'NOT-APPLICABLE' } else { 'COULD-NOT-RUN' }
+            $badRequiredFail = Get-StepFailProblem -Lines $badRequiredCall.Lines -Id '1' -Result $badRequiredResult -Cause 'is not on the list'
+            if ($badRequiredCall.Threw -or $badRequiredFail.Length -gt 0) { $badRequired.Add("'$badRequiredReason' with -RequireReason=${badRequiredMode}: threw=$($badRequiredCall.Threw), $badRequiredFail") }
         }
     }
-    Report -Name 'write-step-result-bad-reason-required' -Ok ($badRequired.Count -eq 0) -Detail ("not rejected: [$($badRequired -join '; ')]")
+    Report -Name 'write-step-result-bad-reason-required' -Ok ($badRequired.Count -eq 0) -Detail ("wrong: [$($badRequired -join '; ')]")
 
     # Ticket 6.22 (AD-22): not-selected is on the list. It comes from the parameters of the call, so it is a valid reason with NOT-APPLICABLE,
-    # with and without -RequireReason. It is refused with PASS and FAIL, and a spelling that is not exact is refused. Ticket 6.23: it is refused with
-    # COULD-NOT-RUN (one result for each reason).
+    # with and without -RequireReason. It is refused with PASS and FAIL. Ticket 6.23: it does not go with COULD-NOT-RUN (one result for each reason).
+    # Backlog-50: with COULD-NOT-RUN, and with a spelling that is not exact, the step is written as FAIL with a PROBLEM line.
     $selectedWrong = New-Object System.Collections.Generic.List[string]
     foreach ($selectedResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
         $selectedPlain = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason 'not-selected' }
@@ -3015,7 +3045,8 @@ try {
         foreach ($selectedCall in @($selectedPlain, $selectedStrict)) {
             if ($selectedResult -ceq 'COULD-NOT-RUN') {
                 # Ticket 6.23: not-selected goes with NOT-APPLICABLE only.
-                if (-not $selectedCall.Threw -or $selectedCall.Lines.Count -gt 0) { $selectedWrong.Add("COULD-NOT-RUN not-selected: threw=$($selectedCall.Threw), printed $($selectedCall.Lines.Count)") }
+                $selectedFail = Get-StepFailProblem -Lines $selectedCall.Lines -Id '1' -Result $selectedResult -Cause "the reason 'not-selected' goes with NOT-APPLICABLE"
+                if ($selectedCall.Threw -or $selectedFail.Length -gt 0) { $selectedWrong.Add("COULD-NOT-RUN not-selected: threw=$($selectedCall.Threw), $selectedFail") }
                 continue
             }
             $selectedProblems = @(Get-StepLineProblems -Lines $selectedCall.Lines -Steps @('1') -RequireReason)
@@ -3023,7 +3054,8 @@ try {
         }
         foreach ($selectedBad in @('Not-Selected', 'not-selected ', 'not selected', 'notselected')) {
             $selectedBadCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason $selectedBad }
-            if (-not $selectedBadCall.Threw -or $selectedBadCall.Lines.Count -gt 0) { $selectedWrong.Add("$selectedResult '$selectedBad': threw=$($selectedBadCall.Threw), printed $($selectedBadCall.Lines.Count)") }
+            $selectedBadFail = Get-StepFailProblem -Lines $selectedBadCall.Lines -Id '1' -Result $selectedResult -Cause "the reason '$selectedBad' is not on the list"
+            if ($selectedBadCall.Threw -or $selectedBadFail.Length -gt 0) { $selectedWrong.Add("$selectedResult '$selectedBad': threw=$($selectedBadCall.Threw), $selectedBadFail") }
         }
     }
     foreach ($selectedNoReasonResult in @('PASS', 'FAIL')) {
@@ -4750,7 +4782,7 @@ $reasonWrong += @(Get-WiringRuleProblems -Script 'check-browserhost-cdp-reset.ps
 Report -Name 'reason-stop-wiring-rule' -Ok ($reasonWrong.Count -eq 0) -Detail ('misjudged: ' + ($reasonWrong -join ' | '))
 
 # R8 (ticket 6.23, review): playback and screens pass a part that did not run to Write-RunSteps as `$stepResults[<id>] = 'RESULT:reason'`. A bare 'NOT-APPLICABLE', a reason that is not on the
-# list and a reason with the other result all make Write-StepResult throw at the end of a live run (the STEP lines are cut and there is no VERDICT). Every assignment of a constant
+# list and a reason with the other result all make Write-StepResult write the step as FAIL at the end of a live run (backlog-50), so a part that did not run turns the run red. Every assignment of a constant
 # NOT-APPLICABLE or COULD-NOT-RUN string must be that string with a reason whose result (Get-StepReasonResult) is the same.
 function Get-ResultStringProblems {
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
@@ -5148,6 +5180,141 @@ try {
 }
 finally { Remove-Item -LiteralPath $stepChildTemp -Recurse -Force -ErrorAction SilentlyContinue }
 
+# --- Ticket backlog-50 (DW-497, DW-564, DW-565, AD-22): a fault of a check or of its cleanup does not lose a fact. ---
+# A bad or a missing reason of NOT-APPLICABLE or COULD-NOT-RUN is written as FAIL with a PROBLEM line, the problem is in the list of the record, and the steps after it get their lines.
+$failProblems = & $stepList
+$null = New-StepRecord -Problems $failProblems
+$failLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$failSteps = @(
+    @{ Id = '1'; Splat = @{ Result = 'PASS' } },
+    @{ Id = '2'; Splat = @{ Result = 'NOT-APPLICABLE' } },
+    @{ Id = '3'; Splat = @{ Result = 'COULD-NOT-RUN'; Reason = 'no-content' } },
+    @{ Id = '4'; Splat = @{ Result = 'NOT-APPLICABLE'; Reason = "x`nSTEP 9 PASS" } },
+    @{ Id = '5'; Splat = @{ Result = 'PASS' } }
+)
+$failWrong = New-Object System.Collections.Generic.List[string]
+$failRun = Get-StepAttempt { foreach ($failStep in $failSteps) { $failSplat = $failStep.Splat; Write-StepResult -Id $failStep.Id @failSplat -Ledger $failLedger } }
+if ($failRun.Threw) { $failWrong.Add("threw: $($failRun.Message)") }
+$failStepLines = @($failRun.Lines | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+$failNotes = @($failRun.Lines | Where-Object { $_ -clike '* PROBLEM: *' })
+if (($failStepLines -join '|') -cne 'STEP 1 PASS|STEP 2 FAIL|STEP 3 FAIL|STEP 4 FAIL|STEP 5 PASS' -or $failRun.Lines.Count -ne 8) { $failWrong.Add("lines [$($failRun.Lines -join ' | ')]") }
+$failLineProblems = @(Get-StepLineProblems -Lines $failRun.Lines -Steps @('1', '2', '3', '4', '5'))
+if ($failLineProblems.Count -ne 0) { $failWrong.Add("Get-StepLineProblems [$($failLineProblems -join ' | ')]") }
+$failCauses = @(
+    @{ Id = '2'; Result = 'NOT-APPLICABLE'; Cause = 'the result NOT-APPLICABLE needs a reason' },
+    @{ Id = '3'; Result = 'COULD-NOT-RUN'; Cause = "the reason 'no-content' goes with NOT-APPLICABLE" },
+    @{ Id = '4'; Result = 'NOT-APPLICABLE'; Cause = "the reason 'x STEP 9 PASS' is not on the list" }
+)
+if ($failNotes.Count -ne 3 -or $failProblems.Count -ne 3) { $failWrong.Add("$($failNotes.Count) PROBLEM lines and $($failProblems.Count) entries in the list, expected 3 and 3") }
+else {
+    for ($i = 0; $i -lt 3; $i++) {
+        $failHead = "step '$($failCauses[$i].Id)': $($failCauses[$i].Result) is written as FAIL: "
+        if ($failNotes[$i] -cnotlike "* PROBLEM: $failHead*" -or -not $failNotes[$i].Contains($failCauses[$i].Cause)) { $failWrong.Add("line [$($failNotes[$i])]") }
+        if (-not $failProblems[$i].StartsWith($failHead, [StringComparison]::Ordinal) -or -not $failProblems[$i].Contains($failCauses[$i].Cause) -or $failProblems[$i] -cmatch '[\r\n]') { $failWrong.Add("entry [$($failProblems[$i])]") }
+    }
+}
+# A second line of one id still throws and prints nothing, also with a bad reason.
+$failAgain = Get-StepAttempt { Write-StepResult -Id '2' -Result 'NOT-APPLICABLE' -Ledger $failLedger }
+if (-not $failAgain.Threw -or $failAgain.Lines.Count -gt 0 -or -not $failAgain.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal) -or $failProblems.Count -ne 3) { $failWrong.Add("second line of one id: threw=$($failAgain.Threw), printed $($failAgain.Lines.Count), entries $($failProblems.Count), message '$($failAgain.Message)'") }
+# A List[object] (check-netflix-dpad) gets a record with the step id.
+$failObjects = New-Object System.Collections.Generic.List[object]
+$null = New-StepRecord -Problems $failObjects
+$failRecorded = Get-StepAttempt { Write-StepResult -Id '7' -Result 'COULD-NOT-RUN' }
+if ($failRecorded.Threw -or $failObjects.Count -ne 1 -or $failObjects[0].step -cne '7' -or -not ([string]$failObjects[0].message).StartsWith("step '7': ", [StringComparison]::Ordinal) -or $failObjects[0].abort -ne $false) { $failWrong.Add("record list: threw=$($failRecorded.Threw), entries $($failObjects.Count) [$($failObjects | ForEach-Object { "$($_.step) $($_.message) $($_.abort)" })]") }
+# A list that refuses Add (a fixed array) and a run with no step record keep the STEP line and the PROBLEM line, with no throw.
+foreach ($failList in 'fixed', 'none') {
+    if ($failList -ceq 'fixed') { $null = New-StepRecord -Problems @() } else { & $stepModule { $script:StepRecord = $null } }
+    $failAlone = Get-StepAttempt { Write-StepResult -Id '2' -Result 'NOT-APPLICABLE' }
+    $failAloneWrong = Get-StepFailProblem -Lines $failAlone.Lines -Id '2' -Result 'NOT-APPLICABLE' -Cause 'needs a reason'
+    if ($failAlone.Threw -or $failAloneWrong.Length -gt 0) { $failWrong.Add("list '$failList': threw=$($failAlone.Threw) '$($failAlone.Message)', $failAloneWrong") }
+}
+Report -Name 'write-step-result-reason-fail' -Ok ($failWrong.Count -eq 0) -Detail ($failWrong -join '; ')
+
+# The frame with no handler writes the PROBLEM line of its problem: once on the console and once in the evidence log, also when the log cannot be written.
+$lineTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-problem-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $lineTemp -Force)
+$lineNote = Join-Path $lineTemp 'evidence.log'
+$lineWrong = New-Object System.Collections.Generic.List[string]
+$lineRan = New-Object System.Collections.Generic.List[string]
+try {
+    $lineProblems = & $stepList
+    $null = New-StepRecord -Problems $lineProblems
+    Set-CheckContext -NoteFile $lineNote
+    $lineFirst = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw "first`r`nSTEP 9 PASS" }, { $lineRan.Add('next') }) }
+    $lineWritten = @(if (Test-Path -LiteralPath $lineNote) { Get-Content -LiteralPath $lineNote -Encoding UTF8 })
+    if ($lineFirst.Threw -or $lineFirst.Lines.Count -ne 1 -or $lineFirst.Lines[0] -cnotmatch '^\d{2}:\d{2}:\d{2}\.\d{3}   PROBLEM: cleanup: first STEP 9 PASS$') { $lineWrong.Add("console: threw=$($lineFirst.Threw), lines [$($lineFirst.Lines -join ' | ')]") }
+    if ($lineWritten.Count -ne 1 -or $lineFirst.Lines.Count -ne 1 -or $lineWritten[0] -cne $lineFirst.Lines[0]) { $lineWrong.Add("NoteFile [$($lineWritten -join ' | ')]") }
+    if ($lineProblems.Count -ne 1 -or $lineProblems[0] -cne "cleanup: first`r`nSTEP 9 PASS") { $lineWrong.Add("list [$($lineProblems -join ' | ')]") }
+    # A handler that works writes its own line: the frame adds none.
+    $lineHandled = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'handled' }) -OnProblem { param($Message) } }
+    if ($lineHandled.Threw -or $lineHandled.Lines.Count -ne 0 -or $lineProblems.Count -ne 1) { $lineWrong.Add("a handler that works: lines [$($lineHandled.Lines -join ' | ')], entries $($lineProblems.Count)") }
+    # A log that cannot be written (a folder): the line goes to the console only, and every action runs.
+    Set-CheckContext -NoteFile $lineTemp
+    $lineNoLog = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'no log' }, { $lineRan.Add('after') }) }
+    if ($lineNoLog.Threw -or ($lineNoLog.Lines -join '|') -cne '  PROBLEM: cleanup: no log' -or $lineProblems.Count -ne 2) { $lineWrong.Add("no log: threw=$($lineNoLog.Threw) '$($lineNoLog.Message)', lines [$($lineNoLog.Lines -join ' | ')], entries $($lineProblems.Count)") }
+    # A list that refuses Add: the problem goes out in the exception of the frame, with no PROBLEM line.
+    Set-CheckContext -NoteFile ''
+    $null = New-StepRecord -Problems @()
+    $lineRefused = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'refused' }) }
+    if (-not $lineRefused.Threw -or $lineRefused.Message -cne 'Invoke-RunCleanup: cleanup: refused' -or $lineRefused.Lines.Count -ne 0) { $lineWrong.Add("refused: threw=$($lineRefused.Threw) '$($lineRefused.Message)', lines [$($lineRefused.Lines -join ' | ')]") }
+    if (($lineRan -join ',') -cne 'next,after') { $lineWrong.Add("ran [$($lineRan -join ',')]") }
+}
+finally { Set-CheckContext -NoteFile ''; Remove-Item -LiteralPath $lineTemp -Recurse -Force -ErrorAction SilentlyContinue }
+Report -Name 'run-cleanup-problem-line' -Ok ($lineWrong.Count -eq 0) -Detail ($lineWrong -join '; ')
+
+# A handler that added its problem and then threw: no second entry, and the PROBLEM line of the frame. A handler that threw before it added: the frame adds it.
+$addedProblems = & $stepList
+$null = New-StepRecord -Problems $addedProblems
+$addedRan = New-Object System.Collections.Generic.List[string]
+$added = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'x' }, { $addedRan.Add('two') }) -OnProblem { param($Message) $addedProblems.Add($Message); throw 'the log failed' } }
+$addedEntries = $addedProblems -join '|'
+$notAdded = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'y' }) -OnProblem { param($Message) throw 'the handler failed' } }
+$addedOk = -not $added.Threw -and -not $notAdded.Threw -and ($addedRan -join ',') -ceq 'two' -and $addedEntries -ceq 'cleanup: x' -and ($addedProblems -join '|') -ceq 'cleanup: x|cleanup: y' -and $added.Lines.Count -eq 1 -and $added.Lines[0] -clike '* PROBLEM: cleanup: x' -and $notAdded.Lines.Count -eq 1 -and $notAdded.Lines[0] -clike '* PROBLEM: cleanup: y'
+Report -Name 'run-cleanup-handler-added' -Ok $addedOk -Detail "threw $($added.Threw)/$($notAdded.Threw), ran [$($addedRan -join ',')], entries [$addedEntries] then [$($addedProblems -join '|')], lines [$($added.Lines -join ' | ')] [$($notAdded.Lines -join ' | ')]"
+
+# A List[object] gets a record when the handler of the check threw, and the real verdict functions of check-netflix-dpad read it: FAIL for the step `cleanup` only.
+$shapeProblems = New-Object System.Collections.Generic.List[object]
+$null = New-StepRecord -Problems $shapeProblems
+$shape = Get-StepAttempt { Invoke-RunCleanup -Actions @({ throw 'x' }) -OnProblem { param($Message) throw 'the handler failed' } }
+$shapeRead = ''
+$shapeVerdict = $null
+$shapeResults = $null
+try {
+    & {
+        . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
+        $script:shapeVerdict = Get-DpadVerdict -Problems $shapeProblems.ToArray()
+        $script:shapeResults = Get-DpadStepResults -Steps @('1', 'cleanup') -Problems $shapeProblems.ToArray() -Entered @('1')
+    }
+}
+catch { $shapeRead = $_.Exception.Message }
+$shapeOk = -not $shape.Threw -and $shapeRead -eq '' -and $shapeProblems.Count -eq 1 -and $shapeProblems[0].step -ceq 'cleanup' -and $shapeProblems[0].message -ceq 'cleanup: x' -and $shapeProblems[0].abort -eq $false -and $shapeVerdict.code -eq 1 -and ($shapeVerdict.counted -join '|') -ceq '[cleanup] cleanup: x' -and $shapeResults['cleanup'].result -ceq 'FAIL' -and $shapeResults['1'].result -ceq 'PASS'
+Report -Name 'run-cleanup-record-shape' -Ok $shapeOk -Detail "threw $($shape.Threw), read error '$shapeRead', entries $($shapeProblems.Count) [$($shapeProblems | ForEach-Object { "$($_.step)/$($_.message)/$($_.abort)" })], code $($shapeVerdict.code), counted [$($shapeVerdict.counted -join '|')], results cleanup=$(if ($shapeResults) { $shapeResults['cleanup'].result }) 1=$(if ($shapeResults) { $shapeResults['1'].result })"
+
+# The reason belongs to the last save of a step (DW-565). Each row saves NOT-APPLICABLE no-content, then saves the step again.
+$againRows = @(
+    @{ Name = 'FAIL'; Grow = $false; Failed = $false; Args = @{ Result = 'FAIL' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'PASS'; Grow = $false; Failed = $false; Args = @{}; Want = 'PASS'; Reason = $null },
+    @{ Name = 'since with growth'; Grow = $true; Failed = $false; Args = @{ Since = 0 }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'found'; Grow = $false; Failed = $false; Args = @{ Found = 'x' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'failed'; Grow = $false; Failed = $true; Args = @{ Result = 'NOT-APPLICABLE'; Reason = 'no-content' }; Want = 'FAIL'; Reason = $null },
+    @{ Name = 'a result of a part'; Grow = $false; Failed = $false; Args = @{ Result = 'NOT-APPLICABLE:no-content' }; Want = 'NOT-APPLICABLE:no-content'; Reason = $null },
+    @{ Name = 'another reason'; Grow = $false; Failed = $false; Args = @{ Result = 'COULD-NOT-RUN'; Reason = 'limit' }; Want = 'COULD-NOT-RUN'; Reason = 'limit' }
+)
+$againProblems = New-Object System.Collections.Generic.List[string]
+foreach ($row in $againRows) {
+    $stepProblems = & $stepList
+    $stepRecord = New-StepRecord -Problems $stepProblems
+    Save-StepResult -Id 'row' -Result 'NOT-APPLICABLE' -Reason 'no-content'
+    if ($row.Grow) { $stepProblems.Add('a') }
+    if ($row.Failed) { Add-StepFailure -Id 'row' }
+    $againArgs = $row.Args
+    Save-StepResult -Id 'row' @againArgs
+    $gotResult = $stepRecord.Results['row']
+    $gotReason = if ($stepRecord.Reasons.ContainsKey('row')) { $stepRecord.Reasons['row'] } else { $null }
+    if ($gotResult -cne $row.Want -or $gotReason -cne $row.Reason) { $againProblems.Add("$($row.Name): result [$gotResult] reason [$gotReason], expected [$($row.Want)] [$($row.Reason)]") }
+}
+Report -Name 'save-step-result-again' -Ok ($againProblems.Count -eq 0) -Detail ($againProblems -join '; ')
+
 # The rule of the seam: no check keeps a copy of the step record or of the cleanup frame (DW-452, backlog-47). It reads the scripts of the stop rule above ($stopScopeFiles), outside their
 # `Invoke-SelfTest` and `if ($SelfTest)` blocks, which build artificial facts. Kinds: K1 a local function with a name of the module (or of a copy that the module replaced), K2 the counter rule
 # `if (<list>.Count -gt <x>) { 'FAIL' } else { 'PASS' }`, K3 a write of the data of a step outside the module ($stepsBegun.Add, $stepResults[...] =, $script:stepOpen =), K4 `Invoke-RunCleanup` outside a
@@ -5480,6 +5647,55 @@ $frameControl = @(Get-CleanupFrameProblems -Ast $frameControlAst -Label 'control
 $frameControlEnds = @(Get-EndCleanupFrames -Ast $frameControlAst).Count
 if ($frameControl.Count -gt 0 -or $frameControlEnds -ne 1) { $wrong += "the control text gave $($frameControl.Count) problems and $frameControlEnds end frames: $($frameControl -join ' / ')" }
 Report -Name 'cleanup-frame-in-step-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+# Ticket backlog-50 (DW-564): in the checks of the ticket, a problem of a cleanup action goes through `Problem` of the check (the list and the PROBLEM line), or is thrown to the frame, which does the same.
+function Get-CleanupProblemWiring {
+    # The frames of one script: no Invoke-RunCleanup call holds `$problems.Add(...)` or `Add-ProblemRecord` (both add with no PROBLEM line), and a handler (-OnProblem) calls `Problem`.
+    # Returns the frames, the frames with no handler and the problems.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $frames = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-RunCleanup' }, $true))
+    $bare = 0
+    foreach ($frame in $frames) {
+        foreach ($add in @($frame.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and ($n.Expression.VariablePath.UserPath -replace '^script:', '') -ieq 'problems' -and $n.Member.Extent.Text -ieq 'Add' }, $true))) {
+            $problems.Add("${Label}:$($add.Extent.StartLineNumber): a cleanup action adds to the list of problems with no PROBLEM line")
+        }
+        foreach ($record in @($frame.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Add-ProblemRecord' }, $true))) {
+            $problems.Add("${Label}:$($record.Extent.StartLineNumber): a cleanup action calls Add-ProblemRecord, which writes no PROBLEM line")
+        }
+        $elements = @($frame.CommandElements)
+        $handler = $null
+        for ($i = 1; $i -lt $elements.Count; $i++) {
+            if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -ieq 'OnProblem') { $handler = if ($null -ne $elements[$i].Argument) { $elements[$i].Argument } else { $elements[$i + 1] } }
+        }
+        if ($null -eq $handler) { $bare++ }
+        elseif (@($handler.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Problem' }, $true)).Count -eq 0) {
+            $problems.Add("${Label}:$($frame.Extent.StartLineNumber): the handler of the frame does not call Problem")
+        }
+    }
+    return [pscustomobject]@{ Frames = $frames.Count; Bare = $bare; Problems = $problems.ToArray() }
+}
+$cleanupWiringProblems = New-Object System.Collections.Generic.List[string]
+$cleanupChecks = 0; $cleanupFrames = 0; $cleanupBare = 0
+foreach ($cleanupScript in 'check-audio-tiles.ps1', 'check-moonlight-host.ps1', 'check-moonlight-return.ps1', 'check-browserhost-cdp-reset.ps1', 'check-netflix-pause.ps1', 'check-netflix-playback.ps1', 'check-netflix-screens.ps1', 'check-netflix-dpad.ps1') {
+    $cleanupPath = Join-Path $PSScriptRoot $cleanupScript
+    if (-not (Test-Path -LiteralPath $cleanupPath)) { $cleanupWiringProblems.Add("${cleanupScript}: missing"); continue }
+    $wiring = Get-CleanupProblemWiring -Ast ([System.Management.Automation.Language.Parser]::ParseFile($cleanupPath, [ref]$null, [ref]$null)) -Label $cleanupScript
+    if ($wiring.Frames -gt 0) { $cleanupChecks++ }
+    $cleanupFrames += $wiring.Frames
+    $cleanupBare += $wiring.Bare
+    foreach ($found in $wiring.Problems) { $cleanupWiringProblems.Add($found) }
+}
+# check-browserhost-cdp-reset has no frame, so 7 checks of the 8 have one.
+if ($cleanupChecks -lt 7 -or $cleanupFrames -lt 17 -or $cleanupBare -lt 16) { $cleanupWiringProblems.Add("the rule read $cleanupChecks checks with a frame, $cleanupFrames frames, $cleanupBare of them with no handler; expected 7, 17 and 16 or more") }
+Report -Name 'cleanup-problem-wiring' -Ok ($cleanupWiringProblems.Count -eq 0) -Detail ($cleanupWiringProblems -join '; ')
+$wrong = @(Get-WiringRuleProblems -Script 'check-netflix-playback.ps1' -Mutations @(
+        @{ Name = 'P1 a catch of an action adds to the list'; Old = 'catch { Problem (''cleanup: '' + $_.Exception.Message) }'; New = 'catch { $problems.Add(''cleanup: '' + $_.Exception.Message) }'; Count = 2 }
+    ) -Rule { param($Ast) (Get-CleanupProblemWiring -Ast $Ast -Label 'check-netflix-playback.ps1').Problems })
+$wrong += @(Get-WiringRuleProblems -Script 'check-netflix-dpad.ps1' -Mutations @(
+        @{ Name = 'D1 the handler adds a record'; Old = '-OnProblem { param($Message) Problem $Message }'; New = '-OnProblem { param($Message) Add-ProblemRecord -Message $Message }'; Count = 1 }
+    ) -Rule { param($Ast) (Get-CleanupProblemWiring -Ast $Ast -Label 'check-netflix-dpad.ps1').Problems })
+Report -Name 'cleanup-problem-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
