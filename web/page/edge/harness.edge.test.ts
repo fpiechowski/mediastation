@@ -443,17 +443,23 @@ describe('L3 harness: the served fixtures and the window of a fixture', () => {
 
 // backlog-57: an error of the harness says at which stage a navigation stood, why the socket closed and which Edge it was. The stand-in is
 // no process and no server: `spawn` writes the port file, `fetch` gives `/json/list` and `WebSocket` answers each command but the silent one.
-type Reached = 'nothing' | 'request' | 'answered' | 'committed';
+type Reached = 'nothing' | 'request' | 'answered' | 'committed' | 'navigated';
 
 interface StandInPlan {
   /** A command that gets no answer. `Page.navigate` never gets one. */
   silent?: string;
-  /** How far `Page.navigate` goes: no event, the request of the document (with its answer or not), or also the commit. */
+  /** How far `Page.navigate` goes: no event, the request of the document (with its answer or not), also the commit, or its own answer with no load. */
   navigation?: Reached;
   /** `Fetch.fulfillRequest` is answered with an error. */
   refuse?: boolean;
   /** `spawn` gives no pid and no port file, and the child emits `error`. */
   noProcess?: boolean;
+  /** `Page.navigate` is answered with this `errorText`. */
+  errorText?: string;
+  /** `Runtime.evaluate` gives an exception of the page with this text. */
+  exception?: string;
+  /** The process does not end, neither on `Browser.close` nor on the kill. */
+  stays?: boolean;
 }
 
 interface StandIn {
@@ -469,6 +475,8 @@ interface StandIn {
   sent: string[];
   /** The lines of `console.log`. */
   log: string[];
+  /** The runs that the stand-in closes at the end; a test that has closed one itself takes it out. */
+  runs: EdgeRun[];
 }
 
 const STAND_IN_PID = 999_999_996;
@@ -515,6 +523,8 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       if (method === plan.silent) return;
       if (method === 'Page.navigate') {
         this.url = params.url;
+        if (plan.errorText !== undefined) return this.receive({ id, result: { errorText: plan.errorText } });
+        if (plan.navigation === 'navigated') return this.receive({ id, result: {} });
         if (plan.navigation !== undefined && plan.navigation !== 'nothing') this.receive({ method: 'Fetch.requestPaused', params: { requestId: 'document', resourceType: 'Document', request: { url: params.url } } });
         return;
       }
@@ -522,13 +532,13 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       const results: Record<string, object> = {
         'Browser.getVersion': { product: `Edg/${STAND_IN_VERSION}` },
         'Page.addScriptToEvaluateOnNewDocument': { identifier: '1' },
-        'Runtime.evaluate': { result: { value: 0 } },
+        'Runtime.evaluate': plan.exception === undefined ? { result: { value: 0 } } : { result: {}, exceptionDetails: { text: plan.exception } },
       };
       this.receive({ id, result: results[method] ?? {} });
       if (method === 'Fetch.fulfillRequest' && plan.navigation === 'committed') this.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: this.url } } });
       if (method === 'Browser.close') {
         this.shut(1006);
-        exit(0);
+        if (plan.stays !== true) exit(0);
       }
     }
     shut(code: number): void {
@@ -560,7 +570,7 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       // The tree of the stand-in is no process of the system: its "kill" is its exit, and no `taskkill` runs.
       execFileSync: (command: string, args: readonly string[], options: object) => {
         if (command !== 'taskkill' || args[1] !== String(STAND_IN_PID)) return original.execFileSync(command, args, options);
-        exit(1);
+        if (plan.stays !== true) exit(1);
         return '';
       },
     };
@@ -585,6 +595,7 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       pausedRequest: (requestId) => socket!.receive({ method: 'Fetch.requestPaused', params: { requestId, resourceType: 'Image', request: { url: 'https://stand-in.invalid/image' } } }),
       sent,
       log,
+      runs,
     });
   } finally {
     try {
@@ -700,6 +711,84 @@ describe('L3 harness: the diagnosis of a red test (backlog-57)', () => {
       expect(log).toEqual([`EDGE version=${STAND_IN_VERSION}`, `EDGE pid=${STAND_IN_PID}`]);
       expect(() => current.cdp.send('Runtime.enable')).toThrow(/^AD-1: Runtime\.enable is never sent$/);
     });
+  });
+
+  it('reads the stage and the times at the failure, not after the wait for the exit', async () => {
+    await withStandIn({ navigation: 'request', silent: 'Fetch.fulfillRequest' }, async ({ launch, shut, exit, sent }) => {
+      const current = await launch({ loadTimeoutMs: 5_000 });
+      const failure = failureOf(current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+      await vi.waitFor(() => expect(sent).toContain('Fetch.fulfillRequest'));
+      shut(1006);
+      // Within EXIT_AFTER_CLOSE_MS: the failure waits for it, and no time of the message holds this wait.
+      setTimeout(() => exit(7), 1_500);
+      const text = await failure;
+      expect(text).toMatch(new RegExp(`^cdp closed; socket code 1006; ${STAND_IN_FACTS}, exited with code 7, ${AFTER}; navigation: no answer to Fetch\\.fulfillRequest, ${AFTER}$`));
+      expect(Number(/(\d+) ms after its start$/.exec(text)![1])).toBeLessThan(1_400);
+    });
+  });
+
+  it('counts the time of the navigation from the start of the navigation, apart from the age of Edge', async () => {
+    await withStandIn({ navigation: 'nothing' }, async ({ launch }) => {
+      const current = await launch();
+      // Only to make the run older than the navigation; nothing waits for this time as a condition.
+      await new Promise((done) => setTimeout(done, 1_000));
+      const text = await failureOf(current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+      const [ofRun, ofNavigation] = [...text.matchAll(/(\d+) ms after its start/g)].map((found) => Number(found[1]));
+      expect(ofNavigation).toBeGreaterThanOrEqual(450);
+      expect(ofRun! - ofNavigation!).toBeGreaterThanOrEqual(900);
+    });
+  });
+
+  it('adds the facts to a load that the close of the socket ends', async () => {
+    await withStandIn({ navigation: 'navigated' }, async ({ launch, shut, exit, sent }) => {
+      const current = await launch({ loadTimeoutMs: 5_000 });
+      const failure = failureOf(current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+      await vi.waitFor(() => expect(sent).toContain('Page.navigate'));
+      shut(1006);
+      exit(5);
+      expect(await failure).toMatch(new RegExp(`^the CDP socket closed before Page\\.loadEventFired; socket code 1006; ${STAND_IN_FACTS}, exited with code 5, ${AFTER}$`));
+    });
+  });
+
+  it.each<[string, StandInPlan, string]>([
+    ['a load event that does not come', { navigation: 'navigated' }, 'Page.loadEventFired did not come in 500 ms'],
+    ['an errorText of Page.navigate', { errorText: 'net::ERR_FAILED' }, 'Page.navigate failed: net::ERR_FAILED'],
+  ])('adds the facts to %s', async (_title, plan, start) => {
+    await withStandIn(plan, async ({ launch }) => {
+      const current = await launch();
+      const failure = await failureOf(current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+      expect(failure).toMatch(new RegExp(`^${literal(start)}; ${STAND_IN_FACTS}, alive, ${AFTER}$`));
+    });
+  });
+
+  it('adds the facts to an exception of the page at deliver and at waitAnimationsAtRest, and to a clock that is past', async () => {
+    await withStandIn({ exception: 'boom' }, async ({ launch, steps }) => {
+      const current = await launch();
+      const facts = `; ${STAND_IN_FACTS}, alive, ${AFTER}$`;
+      expect(await failureOf(current.deliver({}))).toMatch(new RegExp(`^deliver failed: boom${facts}`));
+      expect(await failureOf(steps.waitAnimationsAtRest(current))).toMatch(new RegExp(`^waitAnimationsAtRest failed: boom${facts}`));
+    });
+    await withStandIn({}, async ({ launch, steps }) => {
+      const current = await launch();
+      expect(await failureOf(steps.advancePageClock(current, -1))).toMatch(new RegExp(`^the page clock is at 0 ms, past -1 ms; ${STAND_IN_FACTS}, alive, ${AFTER}$`));
+    });
+  });
+
+  it('adds the facts to a cleanup that fails', async () => {
+    await withStandIn({ stays: true }, async ({ launch, runs }) => {
+      const current = await launch({ exitTimeoutMs: 200 });
+      runs.length = 0;
+      expect(await failureOf(current.close())).toMatch(new RegExp(`^Edge cleanup failed: the Edge process 999999996 did not exit; socket code 1006;${STAND_IN_FACTS}, alive, ${AFTER}$`));
+    });
+  });
+
+  it('names the stage of a real Edge whose request of the document gets no answer', async () => {
+    run = await launchEdge({ tempRoot: newRoot(), loadTimeoutMs: 5_000 });
+    const send = run.cdp.send.bind(run.cdp);
+    // The answer for the document never leaves, so the request of the real Edge stays paused.
+    run.cdp.send = (method, params, options) => (method === 'Fetch.fulfillRequest' ? new Promise(() => {}) : send(method, params, options));
+    const failure = await failureOf(run.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+    expect(failure).toMatch(new RegExp(`^cdp timeout: Page\\.navigate; Edge pid ${run.pid}, version ${literal(run.version)}, alive, ${AFTER}; navigation: no answer to Fetch\\.fulfillRequest, ${AFTER}$`));
   });
 
   it('names the exit code of a real Edge that is killed with a call in flight', async () => {

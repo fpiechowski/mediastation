@@ -3,14 +3,14 @@ title: 'Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP'
 type: feature
 ticket: '57'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: '4afd3494188aa0cb842f990e83f79711cefe50a2'
 route: full
 route_source: pinned
 risk: low
 review: 'thorough'
 review_source: 'pinned'
-lenses_ran: []
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -113,6 +113,28 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 18 findings — high 0, medium 1, low 10, false 7, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind Hunter: czas nawigacji zawiera czekanie na `exit` — prawda: `send` czekał w `explain`, zanim `navigateAndLoad` czytał czas; etap i oba czasy są teraz czytane przed czekaniem (`harness.ts`), test „reads the stage and the times at the failure”.
+  - `[low]` `[patch]` Blind Hunter: test kolejności `closeCode` nie może paść — prawda: handler obietnicy biegnie po całym nasłuchu; test czyta teraz kod wewnątrz `fail` (`cdp.test.mjs`).
+  - `[false]` `[reject]` Blind Hunter: faza ładowania nie ma etapu — `Page.loadEventFired did not come` i `closed before Page.loadEventFired` wychodzą tylko po odpowiedzi na `Page.navigate` (kod czeka najpierw na nią), więc komunikat nazywa etap; REQ-01 dotyczy limitu `Page.navigate`.
+  - `[low]` `[patch]` Blind Hunter: część czerwieni harnessu bez pid i wersji — własne błędy harnessu (`deliver failed`, `waitAnimationsAtRest failed`, zegar strony, `Edge cleanup failed`) idą teraz przez `explain`; błąd odpowiedzi Edge i wyjątek `evaluate` w teście przechodzą bez zmian (decyzja planu), a pid i wersja są w logu tego testu.
+  - `[false]` `[reject]` Blind Hunter: `alive` opisuje tylko główny proces — REQ-02 pyta o stan procesu Edge i komunikat podaje go poprawnie; wykrywanie awarii renderera nie jest w ticketcie.
+  - `[low]` `[patch]` Blind Hunter: nowe gałęzie bez testu — dodane testy: zamknięcie i limit ładowania, `errorText`, wyjątki strony, zegar strony, sprzątanie. Etap `Fetch.failRequest` zostaje bez testu: przez publiczne API dokument nawigacji jest zawsze serwowany.
+  - `[false]` `[reject]` Blind Hunter: DW `done` przed bramką — bramkę biegnie Backlog Lead przed merge; czerwona bramka zostawia gałąź poza `master`, więc wpisy nie są tam zamknięte.
+  - `[low]` `[patch]` Edge Case Hunter: czas nawigacji zawiera czekanie na `exit` — ta sama przyczyna i poprawka co w pierwszym wierszu.
+  - `[low]` `[reject]` Edge Case Hunter: śmierć Edge w trakcie `Cdp.open` może dać `alive` — wąskie okno między `/json/list` a otwarciem gniazda; poprawka to nowa gałąź dla stanu, którego nikt nie widział.
+  - `[low]` `[patch]` Edge Case Hunter: błąd odpowiedzi Edge i wyjątek strony bez faktów — grupa z czwartym wierszem (własne błędy harnessu poprawione, błędy Edge bez zmian).
+  - `[medium]` `[patch]` Verification Gap: błędy ładowania po `Page.navigate` bez testu faktów — dodane testy zamknięcia i limitu `Page.loadEventFired` (stand-in odpowiada na `Page.navigate`).
+  - `[low]` `[patch]` Verification Gap: czas nawigacji pasuje do dowolnej liczby — dodany test z wartościami obu czasów.
+  - `[low]` `[patch]` Intent Alignment: komunikat asercji i błąd odpowiedzi Edge bez pid i wersji — grupa z czwartym wierszem; asercja i limit Vitest mają linie `EDGE version=` i `EDGE pid=` w logu testu (kryterium planu).
+  - `[false]` `[reject]` Intent Alignment: stary tekst zawiera adresy i ścieżki — dodany tekst nie ma adresu ani treści; stare teksty istniały przed ticketem i zostają bez zmian.
+  - `[low]` `[patch]` Intent Alignment: etap sprawdzony tylko na stand-in — dodany test na prawdziwym Edge („names the stage of a real Edge whose request of the document gets no answer”).
+  - `[false]` `[reject]` Intent Alignment: log bramki niesprawdzony — log biegu `test:edge` ma linie `EDGE pid=` z reportera, a komunikaty błędów drukuje reporter (log biegu na starej logice).
+  - `[false]` `[reject]` Intent Alignment: zakres szerszy niż trzy przypadki — etapy, czekania, `page-steps.ts` i `cdp.d.mts` są w zadaniach planu (AD-19).
+  - `[false]` `[reject]` Intent Alignment: test dosłownych tekstów zielony na starej logice — to strażnik formatu sond, z założenia zielony przed i po zmianie.
 
 ## Design Notes
 

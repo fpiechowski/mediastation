@@ -165,7 +165,7 @@ export async function holdPageClock(run: EdgeRun): Promise<number> {
  */
 export async function advancePageClock(run: EdgeRun, untilMs: number): Promise<number> {
   const now = await pageClock(run);
-  if (untilMs - now <= 0) throw new Error(`the page clock is at ${now} ms, past ${untilMs} ms`);
+  if (untilMs - now <= 0) throw await run.explain(new Error(`the page clock is at ${now} ms, past ${untilMs} ms`));
   // Rounded up: a gap under 1 ms is still a budget of 1 ms, never 0.
   const budget = Math.ceil(untilMs - now);
   let wake: (() => void) | null = null;
@@ -216,5 +216,5 @@ export async function waitAnimationsAtRest(run: EdgeRun): Promise<void> {
     },
     { timeoutMs: REST_LIMIT_MS + 5_000 },
   );
-  if (reply.exceptionDetails) throw new Error(`waitAnimationsAtRest failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`);
+  if (reply.exceptionDetails) throw await run.explain(new Error(`waitAnimationsAtRest failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`));
 }

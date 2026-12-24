@@ -391,7 +391,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   // The version is unknown until Edge answered `Browser.getVersion`.
   let edgeVersion: string | null = null;
   // The navigation in flight or the last one, with the stage that it reached.
-  let navigation: { url: string; stage: string } | null = null;
+  let navigation: { url: string; stage: string; startedAt: number } | null = null;
   const startedAt = Date.now();
 
   // The rule of the environment is the one of the tools (see the head of the file).
@@ -421,13 +421,15 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const explain = async (error: unknown): Promise<Error> => {
     if (error instanceof ExplainedError) return error;
     const text = message(error);
+    // The time is the one of the failure, without the wait below.
+    const failedAfter = Date.now() - startedAt;
     const closed = (cdp !== null && cdp.closeCode !== null) || text.startsWith('cdp closed');
     if (closed && exitState() === null) await (exitAfterClose ??= waitExit(EXIT_AFTER_CLOSE_MS));
     const info = exitState();
     const state =
       info === null ? 'alive' : info.error !== undefined ? 'failed to start' : info.code !== null ? `exited with code ${info.code}` : `exited with signal ${info.signal}`;
     const socket = closed ? `socket code ${cdp?.closeCode ?? 'unknown'}; ` : '';
-    const facts = `${socket}Edge pid ${child.pid ?? 'unknown'}, version ${edgeVersion ?? 'unknown'}, ${state}, ${Date.now() - startedAt} ms after its start`;
+    const facts = `${socket}Edge pid ${child.pid ?? 'unknown'}, version ${edgeVersion ?? 'unknown'}, ${state}, ${failedAfter} ms after its start`;
     return new ExplainedError(`${text}; ${facts}`, { cause: error });
   };
 
@@ -499,7 +501,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     }
     rmSync(runDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     if (existsSync(runDir)) problems.push(`the folder of the run stays: ${runDir}`);
-    if (problems.length > 0) throw new Error(`Edge cleanup failed: ${problems.join('; ')}`);
+    if (problems.length > 0) throw await explain(new Error(`Edge cleanup failed: ${problems.join('; ')}`));
   };
   const close = (): Promise<void> => (closing ??= shutdown());
 
@@ -568,7 +570,11 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       if (method === 'Browser.close') return reply;
       return reply.catch(async (error: unknown) => {
         const text = message(error);
-        throw text.startsWith('cdp closed') || text.startsWith('cdp timeout:') ? await explain(error) : error;
+        if (!text.startsWith('cdp closed') && !text.startsWith('cdp timeout:')) throw error;
+        // The stage and its time are those of the failure: read before `explain` may wait for the `exit`.
+        const reached = method === 'Page.navigate' && navigation !== null ? `; navigation: ${navigation.stage}, ${Date.now() - navigation.startedAt} ms after its start` : '';
+        const failure = await explain(error);
+        throw reached === '' ? failure : new ExplainedError(`${failure.message}${reached}`, { cause: error });
       });
     };
 
@@ -768,18 +774,9 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       });
       loaded.catch(() => {});
       // As the address of a paused request and of a committed frame: normalised, with no fragment.
-      const current = { url: new URL(url).href.split('#')[0]!, stage: NO_REQUEST };
-      navigation = current;
-      const navigatedAt = Date.now();
+      navigation = { url: new URL(url).href.split('#')[0]!, stage: NO_REQUEST, startedAt: Date.now() };
       try {
-        let answer: { errorText?: string };
-        try {
-          answer = await client.send('Page.navigate', { url }, callLimit);
-        } catch (error) {
-          // Only the call itself gets the stage; the stage is read before `explain` may wait.
-          const reached = `navigation: ${current.stage}, ${Date.now() - navigatedAt} ms after its start`;
-          throw new ExplainedError(`${message(await explain(error))}; ${reached}`, { cause: error });
-        }
+        const answer = await client.send('Page.navigate', { url }, callLimit);
         if (answer.errorText) throw new Error(`Page.navigate failed: ${answer.errorText}`);
         await loaded;
         await settle();
@@ -874,7 +871,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // The same call as the host: the prefix, the envelope as a JS string literal, the suffix. The value is the result of the page.
     const deliver = async (envelope: unknown): Promise<unknown> => {
       const reply = await client.send('Runtime.evaluate', { expression: deliverPrefix + JSON.stringify(JSON.stringify(envelope)) + deliverSuffix, returnByValue: true, silent: true }, callLimit);
-      if (reply.exceptionDetails) throw new Error(`deliver failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`);
+      if (reply.exceptionDetails) throw await explain(new Error(`deliver failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`));
       return reply.result.value;
     };
     let actionCount = 0;

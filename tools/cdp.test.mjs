@@ -113,10 +113,14 @@ test('Cdp.closeCode: null before the close, the code of the close event after it
   const cdp = new Cdp(ws, 'account-manual');
   assert.equal(cdp.closeCode, null);
   let atFailure;
-  const inFlight = cdp.send('Page.enable').catch((error) => {
+  const inFlight = cdp.send('Page.enable');
+  // Read inside the rejection itself: a handler of the promise would run after the whole listener of `close`.
+  const [call] = cdp.pending.values();
+  const { fail } = call;
+  call.fail = (error) => {
     atFailure = cdp.closeCode;
-    throw error;
-  });
+    fail(error);
+  };
   ws.shut({ code: 1006 });
   await assert.rejects(inFlight, { message: 'cdp closed' });
   assert.equal(atFailure, 1006);
