@@ -5287,6 +5287,7 @@ reason: Bramka 2 miała te dwa czerwone testy, niezwiązane ze zmianą (5.10 zmi
 owner: backlog
 status: open
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` bierze backlog-60. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` jest wykonana w backlog-60 (commit `b2ae435d`): test nie ma już granicy 2 s zegara ściany. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
 
 ### DW-490: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
 origin: cięcie epic-nocna-sonda-dryfu, 2026-12-12 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6271,7 +6272,7 @@ source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-p
 severity: medium
 evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
 reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
-owner: backlog
+owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
 status: done 2026-12-24 (backlog-60)
 Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Test czeka, aż host zwolni timer 2 s wstawienia (`HasActiveTimerDueAt`), a odpowiedź przychodzi po 200 ms czasu rzeczywistego. Z `Task.Delay(100)` zamiast bariery test jest czerwony z `textInsertDropped`. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 

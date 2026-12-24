@@ -59,13 +59,14 @@ internal static class TestWait
     /// when <paramref name="limit"/> of fake time has passed, however slow the machine runs the steps.
     /// <para>
     /// The exact bound (DW-485): the loop does not know the deadlines of the host, so the clock also moves when the host has not registered its next
-    /// deadline yet. For each step the host gets only the pause of the loop: 2 ms of real time here, 5 ms in <see cref="AdvanceUntil"/>. A deadline
-    /// that the host registers n steps late passes n steps late; a deadline that the host already has passes without a wait for the host. So the loop
-    /// can fail when the host does not finish its work within (<paramref name="limit"/> / <see cref="FakeStep"/>) pauses.
+    /// deadline yet. For each step the host gets only the pause of the loop: a requested 2 ms here and 5 ms in <see cref="AdvanceUntil"/>; the system
+    /// timer sets the real length, which can be longer. A deadline that the host registers n steps late passes n steps late; a deadline that the host
+    /// already has passes without a wait for the host. So the loop can fail when the host does not finish its work within
+    /// (<paramref name="limit"/> / <see cref="FakeStep"/>) pauses.
     /// </para>
     /// <para>
-    /// When the clock must not pass a deadline of the code under test, use <see cref="AdvanceUntilLimit"/>, or wait for the timer of the host
-    /// (<c>HasTimerDueAt</c>) before each step.
+    /// When the clock must not pass a deadline of the code under test, use <see cref="AdvanceUntilLimit"/>. Where the fake clock of the test records
+    /// its timers (<c>HasTimerDueAt</c> in <c>BrowserHostTests</c>), the test can also wait for the timer of the host before each step.
     /// </para>
     /// </summary>
     public static async Task AdvanceUntilAsync(FakeTimeProvider time, Func<bool> done, TimeSpan limit, Func<string> failure, CancellationToken ct = default)
@@ -109,7 +110,7 @@ internal static class TestWait
         }
     }
 
-    /// <summary>The blocking form of <see cref="AdvanceUntilAsync"/>, with the same exact bound and a pause of 5 ms for each step.</summary>
+    /// <summary>The blocking form of <see cref="AdvanceUntilAsync"/>, with the same exact bound and a requested pause of 5 ms for each step.</summary>
     public static void AdvanceUntil(FakeTimeProvider time, Func<bool> done, TimeSpan limit, Func<string> failure)
     {
         var deadline = time.GetUtcNow() + limit;

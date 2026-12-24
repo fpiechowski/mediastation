@@ -17,9 +17,9 @@ Odrzucone: dłuższy limit w każdym teście osobno (wiele stałych bez jednego 
 Dokładna granica `AdvanceUntil` i `AdvanceUntilAsync` (2026-12-24 (auto), ticket backlog-60, DW-485):
 
 - Szybkość maszyny nie zmienia limitu pętli: pętla pada dopiero po `limit` czasu sztucznego.
-- Zegar rusza także wtedy, gdy host nie zarejestrował jeszcze terminu. Na każdy `FakeStep` host dostaje tylko pauzę pętli: 2 ms (`AdvanceUntilAsync`) albo 5 ms (`AdvanceUntil`) czasu rzeczywistego.
+- Zegar rusza także wtedy, gdy host nie zarejestrował jeszcze terminu. Na każdy `FakeStep` host dostaje tylko pauzę pętli: zamówione 2 ms (`AdvanceUntilAsync`) albo 5 ms (`AdvanceUntil`). Prawdziwą długość ustala zegar systemu i może być ona dłuższa.
 - Termin zarejestrowany o n kroków za późno mija o n kroków później. Terminy, które host już ma, mijają bez czekania na niego. Pętla może więc paść, gdy host nie skończy pracy w (`limit` / `FakeStep`) pauzach.
-- Gdy zegar nie może minąć terminu kodu, test używa `AdvanceUntilLimit` albo przed krokiem czeka na timer hosta (`HasTimerDueAt`).
+- Gdy zegar nie może minąć terminu kodu, test używa `AdvanceUntilLimit`. Gdzie sztuczny zegar testu zapisuje timery (`HasTimerDueAt` w `BrowserHostTests`), test może też przed krokiem czekać na timer hosta.
 
 Decyzja: pomocnik zostaje bez bariery w środku, a dokumentacja nazywa granicę. Pomocnik dostaje dowolny `FakeTimeProvider` i warunek. Nie wie, czy host ma teraz zarejestrować termin. Bariera przy każdym kroku zatrzymałaby do `HangGuard` pętle, w których host poprawnie nie ma terminu na następny krok.
 

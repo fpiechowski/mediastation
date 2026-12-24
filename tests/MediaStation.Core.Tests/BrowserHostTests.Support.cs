@@ -24,7 +24,10 @@ public partial class BrowserHostTests
 
         public bool HasTimerDueAt(DateTimeOffset at) => _due.ContainsKey(at);
 
-        /// <summary>A timer with this due time exists and is not disposed: its wait still runs (DW-583).</summary>
+        /// <summary>
+        /// A timer that was created with this due time is not disposed. A later <c>Change</c> is not tracked, and a timer that fired stays here until
+        /// its disposal. The host waits create one timer for each deadline and dispose it when the wait ends (DW-583).
+        /// </summary>
         public bool HasActiveTimerDueAt(DateTimeOffset at) => _active.Any(timer => timer.Value == at);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)

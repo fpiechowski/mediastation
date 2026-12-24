@@ -5,8 +5,8 @@ namespace MediaStation.Core.Tests;
 /// <summary>
 /// The negative tests of <see cref="TestWait"/> (ticket 5.2): a condition that never holds ends each loop with an assertion in finite time, and the
 /// limit of a fake-clock loop does not depend on the speed of the machine. The wall-clock loops run on an injected clock that jumps over the guard,
-/// so a test takes milliseconds, not the guard. No test here compares measured wall-clock time with a limit: the proof that a loop does not really
-/// wait is the number of checks of its condition (backlog-60).
+/// so a test takes milliseconds, not the guard. No test here compares measured wall-clock time with a limit: the number of checks of the condition
+/// shows where a loop ends on the injected or fake clock. It does not measure the length of the real pause between two checks (backlog-60).
 /// </summary>
 public class TestWaitTests
 {

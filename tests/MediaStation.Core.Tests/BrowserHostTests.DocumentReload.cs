@@ -68,10 +68,10 @@ public partial class BrowserHostTests
     }
 
     /// <summary>
-    /// Przerwa, która kończy się reloadem na <paramref name="next"/>; zwraca chwilę reloadu. Czeka też, aż host obsłuży odpowiedź
-    /// (<c>pageReloaded</c> albo <c>pageReloadFailed</c>), bo samo wysłanie żądania nie chroni przed skokiem zegara do terminu: wtedy
-    /// odpowiedź w drodze daje <c>reloadFailed</c> zamiast <c>helloTimeout</c> (DW-541). Nie czeka, gdy odpowiedź jest wstrzymana
-    /// (<c>HoldMethod</c> na <c>Page.reload</c>).
+    /// An interruption that ends with a reload on <paramref name="next"/>; returns the time of the reload. It also waits until the host handled
+    /// the reply (<c>pageReloaded</c> or <c>pageReloadFailed</c>), because the sent request alone does not protect a clock jump to the deadline:
+    /// a reply on its way then gives <c>reloadFailed</c> and not <c>helloTimeout</c> (DW-541). It does not wait when the reply is held
+    /// (<c>HoldMethod</c> on <c>Page.reload</c>).
     /// </summary>
     private static async Task<DateTimeOffset> ReconnectAndReload(Harness h, FakeTransport current, FakeTransport next, string trigger = Dropped)
     {
