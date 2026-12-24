@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
-import { applyFocusRequest, initialFocusState, tabsWithBackground } from './focus';
+import type { AppSnapshot, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import { applyFocusRequest, CATEGORIES, initialFocusState, tabsWithBackground } from './focus';
 import { Placeholder } from './Placeholder';
+import snapshotBefore from '../../../tests/fixtures/home-before-1.5/snapshot.json?raw';
+import tilesBefore from '../../../tests/fixtures/home-before-1.5/tiles.html?raw';
 import type { UpdateSnapshot } from './updateButton';
 
 const app = (appId: string, category: AppSnapshot['category'], state: AppSnapshot['state']): AppSnapshot => ({
@@ -221,5 +223,25 @@ describe('update button in the Home header', () => {
     const markup = html({ ...tiles, zone: 'update', focusedAppId: null }, offer(), true);
     expect(markup).toContain('update-button');
     expect(markup).not.toContain('update-button--focused');
+  });
+});
+
+// The fixtures were captured on the code before ticket 1.5. Empty choices must not change the home screen (INV-5).
+describe('tabs and tiles as before the settings (INV-5)', () => {
+  const snapshot = JSON.parse(snapshotBefore) as ShellSnapshot;
+  const focus = applyFocusRequest(initialFocusState, { ...snapshot, focusRequest: { target: 'default', seq: 1 } });
+
+  it('draws the same HTML for each tab, but for the text of an empty tab', () => {
+    const before = tilesBefore.trim().split(/\r?\n/);
+    const now = CATEGORIES.map((category) => {
+      const html = renderToStaticMarkup(
+        <Placeholder userName={snapshot.userName} apps={snapshot.apps} focus={{ ...focus, activeTab: category }} shellOsk={false} />,
+      );
+      return html.slice(html.indexOf('<ul class="tabs">'), html.lastIndexOf('</main>'));
+    });
+    // The empty tab takes its text from the dictionary (E01-REQ-13).
+    const emptyText = /<p class="empty-state">[^<]*<\/p>/;
+    expect(now.map((line) => line.replace(emptyText, ''))).toEqual(before.map((line) => line.replace(emptyText, '')));
+    expect(now[1]).toContain('<p class="empty-state">Tu jeszcze cisza. Dodaj aplikację w ustawieniach.</p>');
   });
 });

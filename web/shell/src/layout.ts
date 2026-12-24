@@ -1,6 +1,11 @@
 // Geometria Home bez DOM (DESIGN.md → Layout & Spacing, focus-ring): rząd kafelków w title-safe.
 
 export const SCREEN_WIDTH = 1920;
+/** The settings pane (DESIGN.md → settings-frame): from `contentTop` to the title-safe edge of the 1080 px screen. */
+export const PANE_HEIGHT = 1080 - 172 - 54;
+export const ROW_HEIGHT = 96;
+export const ROW_GAP = 12;
+export const GROUP_LABEL_HEIGHT = 44;
 /** title-safe-x: 5% szerokości. */
 export const TITLE_SAFE_X = 96;
 export const GUTTER = 112;
@@ -28,4 +33,23 @@ export function rowOffset(index: number, count: number): number {
   const max = Math.floor(SCREEN_WIDTH - TITLE_SAFE_X - right);
   // Najbliższe 0 przesunięcie z przedziału [min, max] (niepusty: kafelek z obrysem jest węższy niż ramka).
   return Math.min(Math.max(0, min), max) || 0;
+}
+
+/**
+ * The vertical shift (px, zero or negative) of the tile list that keeps the focused row in the pane. `groups` is the number of rows of each
+ * group with its label; `index` counts the rows through all groups.
+ */
+export function listOffset(groups: readonly number[], index: number): number {
+  let top = 0;
+  let row = 0;
+  for (const count of groups) {
+    top += GROUP_LABEL_HEIGHT + ROW_GAP;
+    if (index < row + count) {
+      const bottom = top + (index - row) * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT;
+      return Math.min(0, PANE_HEIGHT - bottom);
+    }
+    top += count * (ROW_HEIGHT + ROW_GAP);
+    row += count;
+  }
+  return 0;
 }

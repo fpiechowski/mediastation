@@ -168,3 +168,53 @@ describe('bridge', () => {
     ]);
   });
 });
+
+describe('settings and settingResult (AD-16)', () => {
+  const settings = {
+    rev: 1,
+    language: 'en',
+    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }],
+  };
+
+  it('passes a good settings message, and rejects an older rev and a bad one', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings);
+    const send = (payload: unknown) => emit({ v: 1, type: 'settings', payload });
+
+    send(settings);
+    send({ ...settings, rev: 0 });
+    expect(onSettings).toHaveBeenCalledExactlyOnceWith(settings);
+
+    send({ ...settings, rev: 2, language: 'de' });
+    send({ ...settings, rev: 3, tiles: null });
+    send({ ...settings, rev: 4, tiles: [{ ...settings.tiles[0], hidden: 'no' }] });
+    send({ ...settings, rev: 5, tiles: [{ ...settings.tiles[0], kind: 'other' }] });
+    send(null);
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a good settingResult and rejects a bad one', () => {
+    const { emit } = stubWebview();
+    const onResult = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, () => {}, onResult);
+    const good = { changeId: 's1', ok: false, errorCode: 'appCloseFailed', args: { name: 'Netflix' } };
+
+    emit({ v: 1, type: 'settingResult', payload: good });
+    expect(onResult).toHaveBeenCalledExactlyOnceWith(good);
+
+    emit({ v: 1, type: 'settingResult', payload: { ...good, changeId: 1 } });
+    emit({ v: 1, type: 'settingResult', payload: { ...good, ok: 'false' } });
+    emit({ v: 1, type: 'settingResult', payload: { ...good, errorCode: 'other' } });
+    expect(onResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends changeSetting with its changeId', () => {
+    const { postMessage } = stubWebview();
+    const change = { kind: 'setTileHidden', appId: 'netflix', hidden: true } as const;
+    sendFocusIntent({ type: 'changeSetting', changeId: 's1', change });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ v: 1, type: 'changeSetting', payload: { changeId: 's1', change } });
+  });
+});
