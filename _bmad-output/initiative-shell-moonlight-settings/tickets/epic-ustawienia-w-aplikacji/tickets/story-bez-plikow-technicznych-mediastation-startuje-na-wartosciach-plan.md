@@ -271,7 +271,7 @@ Etap: dev, bieg bez człowieka. Maszyna: ALDER (płyta `B760 Pro RS/D4`, Windows
 | `npm run contracts`, `npm run typecheck`, `npm test`, `npm run build:shell`, `npm run test:edge` | 0 | `f5104cc3` | 2482/2482 i 135/135 |
 | `git diff --exit-code v0.3.0 -- tools/samples/config` | 0 | `04f45b04` | przykładowy config bez zmian |
 | `git log --format=%H -- tests/fixtures/input-before-1.4` | 0 | `04f45b04` | tylko `77b045cb`, przed pierwszym commitem `src` |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.4` | 0 | `04f45b04` | `GATE PASS` (`1.4-dev-gate-1.log`), `CHECKS runs=14 failed=0`, `MAP gap=0` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.4` | 0 | `04f45b04` | `GATE PASS` (`1.4-dev-gate-1.log`), 1994 s kroków, `CHECKS runs=14 failed=0`, `MAP gap=0` |
 
 **Żywe punkty.** Start z pustym `config\`, ekran błędu z klawiatury oraz fizyczny pilot i pad: `not-applicable`, powód `live checks off`. Pilot i pad: best-effort w akceptacji epiki na UM760.
 
