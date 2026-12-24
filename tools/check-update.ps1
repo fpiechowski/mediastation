@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Tickets 11.13 and 11.14 check (AD-4, AD-14, AD-16, AD-17): the Updater of the running MediaStation.exe asks a stand-in `releases/latest`, offers a newer version, downloads it, checks the sha256 and
-    unpacks it into a version folder; the home screen shows the update button from the `update` field of the snapshot, and one OK on it (the keys Up, Up, Enter through the InputHub) downloads the
+    unpacks it into a version folder; the home screen shows the update button from the `update` field of the snapshot, and one OK on it (the keys Up, Up, Left, Enter through the InputHub) downloads the
     version, applies it (the handoff of the supervisor) and ends on the home screen of the new version.
 
 .DESCRIPTION
@@ -31,7 +31,7 @@
          (registered, never started) then runs `<tmp>\install\N+1\MediaStation.exe --supervise`. S' (`--supervise --rollback-to N`) starts the child of N+1: its `start` entry has the version N+1
          (the source of the version of the home screen), `readySignaled`, every snapshot has `update.available` false and the probe finds no button (`A-after.png`). `ProductVersion` of the exe of N+1 is N+1; no
          `.partial-*` folder, no zip or `.sha256` left in `staging\`; the server saw `User-Agent: MediaStation/N` (and `/N+1` from the new child) and no `Authorization`. The window of N+1 is closed and S' ends with 0.
-      B. Run B (a wrong sum): the `.sha256` of N+1 has its first character changed; the exe of N runs with no supervisor (the failure comes before `ApplyUpdate`). Up, Up and Enter by the keys; the probe finds the
+      B. Run B (a wrong sum): the `.sha256` of N+1 has its first character changed; the exe of N runs with no supervisor (the failure comes before `ApplyUpdate`). Up, Up, Left and Enter by the keys; the probe finds the
          focus on the button, then the state `failed` (icon `error`, the error line, `B-failed.png`). `updateChecksumMismatch` (warn, with `expected` and `actual`), `commandFailed` with `updateChecksumMismatch`,
          no `updateStaged`, no `<tmp>\install\N+1\`, no `.partial-*`, nothing in `staging\`. A second Enter (the focus stays on the button) retries: the phases are `idle`, `downloading`, `failed`,
          `downloading`, `failed`, and the process of N is alive 10 s after the second failure.
@@ -1149,10 +1149,11 @@ function Save-ShellShot {
 }
 
 function Send-UpdateButtonKeys {
-    # Up from the tile row to the tab row and Up again to the update button (the only way the focus gets there), as the keys of the remote reach the InputHub.
+    # Up from the tile row to the tab row, Up again to the settings button and Left to the update button (the only way the focus gets there), as the keys of the remote reach the InputHub.
     param([System.Diagnostics.Process]$App)
     Send-ShellTileKey -App $App -Vk 0x26 -Name 'Up (to the tab row)'
-    Send-ShellTileKey -App $App -Vk 0x26 -Name 'Up (to the update button)'
+    Send-ShellTileKey -App $App -Vk 0x26 -Name 'Up (to the settings button)'
+    Send-ShellTileKey -App $App -Vk 0x25 -Name 'Left (to the update button)'
 }
 
 function Read-CheckLogLines {
@@ -1336,7 +1337,7 @@ try {
     if ($found.Count -gt 0) { throw 'the stand-in server does not work' }
 
     # --- A. Good package, one OK, under a supervisor (ticket 11.14) ---
-    # The exe of N is started with `--supervise` (ApplyUpdate is rejected without a supervisor): S starts the child of N, which shows the offer. The check presses Up, Up and Enter on the
+    # The exe of N is started with `--supervise` (ApplyUpdate is rejected without a supervisor): S starts the child of N, which shows the offer. The check presses Up, Up, Left and Enter on the
     # shell (the keys of the remote reach the InputHub), N downloads, unpacks and hands off to N+1: S starts S' (`--supervise --rollback-to N`) and ends, or waits for S' when the
     # job refused the breakaway (AD-17); S' starts the child of N+1.
     # The test task is registered by install.ps1 but never started: the handoff re-points only it. Both supervisors and both children inherit the two variables of this start.
@@ -1621,5 +1622,5 @@ if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host ('  - ' + $_) }
     exit 1
 }
-Write-Host 'VERDICT PASS: the installed exe checks a stand-in releases/latest with its own User-Agent and no Authorization header; a newer good package is offered on the home screen as the update button that the focus does not take, and one OK (the keys Up, Up, Enter) downloads, verifies and unpacks it and hands off to the new version, which ends on its own home screen without the button; a wrong sum gives updateChecksumMismatch, the error state, no folder and a retry on the next OK with the old version still working; the same, a rejected and a missing server give no offer and no button; nothing reaches the config, the log or the install of the user.' -ForegroundColor Green
+Write-Host 'VERDICT PASS: the installed exe checks a stand-in releases/latest with its own User-Agent and no Authorization header; a newer good package is offered on the home screen as the update button that the focus does not take, and one OK (the keys Up, Up, Left, Enter) downloads, verifies and unpacks it and hands off to the new version, which ends on its own home screen without the button; a wrong sum gives updateChecksumMismatch, the error state, no folder and a retry on the next OK with the old version still working; the same, a rejected and a missing server give no offer and no button; nothing reaches the config, the log or the install of the user.' -ForegroundColor Green
 exit 0
