@@ -13,7 +13,7 @@ hitl: false
 risk: low
 tracker_id: "MED-189"
 remote: "nimbalyst://MED-189"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Sonda okien strony WWW i programu ze Sklepu, którą użytkownik uruchamia na UM760
