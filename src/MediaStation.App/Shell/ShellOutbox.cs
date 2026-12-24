@@ -9,6 +9,15 @@ public abstract record ShellDelivery
     /// <summary>Snapshot do wysłania (latest-wins).</summary>
     public sealed record SnapshotDelivery(ShellSnapshot Snapshot) : ShellDelivery;
 
+    /// <summary>The settings values to send (latest wins, AD-26).</summary>
+    public sealed record SettingsDelivery(ShellSettings Settings) : ShellDelivery;
+
+    /// <summary>One <c>settingResult</c> to send.</summary>
+    public sealed record SettingResultDelivery(SettingResult Result) : ShellDelivery;
+
+    /// <summary>A <c>settingResult</c> that came before <c>ready</c>: it is not kept (AD-26).</summary>
+    public sealed record DroppedSettingResult(SettingResult Result) : ShellDelivery;
+
     /// <summary><c>action</c> do wysłania.</summary>
     public sealed record ActionDelivery(Action Action) : ShellDelivery;
 
@@ -40,7 +49,12 @@ public sealed class ShellOutbox
     private readonly LatestSnapshotSlot _slot;
     private readonly Func<long> _nowMs;
     private readonly Queue<Action> _actions = new();
-    private bool _actionFlushScheduled;
+    private readonly Queue<SettingResult> _results = new();
+    private ShellSettings? _settings;
+    private bool _settingsPending;
+
+    // One flag for the settings, the results and the Actions: at most one planned Drain for them.
+    private bool _flushScheduled;
     private bool _ready;
 
     /// <param name="initial">Snapshot startowy, odsyłany na <c>ready</c> przed pierwszą publikacją.</param>
@@ -71,14 +85,56 @@ public sealed class ShellOutbox
         lock (_gate)
         {
             _actions.Enqueue(action);
-            if (_actionFlushScheduled)
-            {
-                return false;
-            }
-
-            _actionFlushScheduled = true;
-            return true;
+            return ScheduleLocked();
         }
+    }
+
+    /// <summary>The latest settings values, or <c>null</c> before the first; the answer to <c>ready</c> together with the snapshot.</summary>
+    public ShellSettings? LatestSettings
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _settings;
+            }
+        }
+    }
+
+    /// <summary>Keeps the latest settings values; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishSettings(ShellSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        lock (_gate)
+        {
+            _settings = settings;
+            _settingsPending = true;
+            return ScheduleLocked();
+        }
+    }
+
+    /// <summary>Adds one <c>settingResult</c>; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishSettingResult(SettingResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        lock (_gate)
+        {
+            _results.Enqueue(result);
+            return ScheduleLocked();
+        }
+    }
+
+    private bool ScheduleLocked()
+    {
+        if (_flushScheduled)
+        {
+            return false;
+        }
+
+        _flushScheduled = true;
+        return true;
     }
 
     /// <summary>
@@ -92,6 +148,7 @@ public sealed class ShellOutbox
         lock (_gate)
         {
             _ready = true;
+            _settingsPending = false;
             _slot.TakePending();
             return _slot.Latest;
         }
@@ -106,7 +163,7 @@ public sealed class ShellOutbox
         }
     }
 
-    /// <summary>Zabiera wszystko, co czeka: najpierw snapshot, potem Actions w kolejności publikacji.</summary>
+    /// <summary>Takes all that waits: the snapshot, the settings, the setting results and then the Actions in the order of publication (AD-26).</summary>
     public IReadOnlyList<ShellDelivery> Drain()
     {
         // Kolejność jest istotna: Orchestrator publikuje snapshot kroku przed jego Action, więc Actions zabrane
@@ -116,16 +173,26 @@ public sealed class ShellOutbox
         // navigation it stays in the slot, and `MarkReady` hands it to the page. The take is inside the lock, so a navigation
         // cannot slip between the read of `_ready` and the take.
         Action[] actions;
+        SettingResult[] results;
         bool ready;
+        ShellSettings? settings = null;
         ShellSnapshot? snapshot = null;
         lock (_gate)
         {
             actions = [.. _actions];
             _actions.Clear();
-            _actionFlushScheduled = false;
+            results = [.. _results];
+            _results.Clear();
+            _flushScheduled = false;
             ready = _ready;
             if (ready)
             {
+                if (_settingsPending)
+                {
+                    settings = _settings;
+                    _settingsPending = false;
+                }
+
                 snapshot = _slot.TakePending();
             }
         }
@@ -134,6 +201,16 @@ public sealed class ShellOutbox
         if (snapshot is not null)
         {
             deliveries.Add(new ShellDelivery.SnapshotDelivery(snapshot));
+        }
+
+        if (settings is not null)
+        {
+            deliveries.Add(new ShellDelivery.SettingsDelivery(settings));
+        }
+
+        foreach (var result in results)
+        {
+            deliveries.Add(ready ? new ShellDelivery.SettingResultDelivery(result) : new ShellDelivery.DroppedSettingResult(result));
         }
 
         var now = _nowMs();

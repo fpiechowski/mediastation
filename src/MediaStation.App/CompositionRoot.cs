@@ -381,7 +381,9 @@ public static class CompositionRoot
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
-            log);
+            log,
+            bridge.PublishSettings,
+            bridge.PublishSettingResult);
         postsTo = loop;
 
         // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
