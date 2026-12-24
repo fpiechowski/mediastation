@@ -46,6 +46,9 @@ public static class SettingsReducer
                 var tab = JsonSerializer.SerializeToNode(order.Category, FileOptions)!.GetValue<string>();
                 Object(result, "order")[tab] = new JsonArray([.. order.AppIds.Select(appId => (JsonNode)JsonValue.Create(appId))]);
                 break;
+            case LanguagePreference language:
+                result["language"] = JsonSerializer.SerializeToNode(language.Language, FileOptions);
+                break;
             case UserNamePreference name:
                 result["userName"] = name.Value;
                 break;

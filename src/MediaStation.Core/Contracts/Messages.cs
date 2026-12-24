@@ -305,4 +305,7 @@ public enum ErrorCode
 
     /// <summary><c>config\preferences.json</c> was not written; the file and the state keep the old value (AD-24).</summary>
     PreferencesWriteFailed,
+
+    /// <summary>The "at logon" trigger of the scheduled task does not have the asked value (E01-REQ-11).</summary>
+    AutostartFailed,
 }

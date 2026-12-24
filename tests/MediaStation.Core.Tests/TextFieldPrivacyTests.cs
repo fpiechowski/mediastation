@@ -212,7 +212,8 @@ public sealed class TextFieldPrivacyTests : IDisposable
             timers,
             port,
             log,
-            preferences: store);
+            preferences: store,
+            autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             HostSelection.CreateOrchestrator(config, time, foregroundLookup: null),
             router.Dispatch,

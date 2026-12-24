@@ -11,8 +11,10 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.Window;
+using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Strings;
 
 namespace MediaStation.App.Shell;
 
@@ -41,6 +43,8 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private OskLayer _layer = OskLayer.Letters;
     private double _topSlotHeight;
     private bool _caps;
+    // The language of the labels and of the hint. Polish until the first SetLanguage, and on the config error screen, which sends none.
+    private SettingsLanguage _language = SettingsLanguage.Pl;
     private OskKey? _focused;
     private OskKey? _source;
     private bool _monitorUnavailable;
@@ -55,6 +59,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         InitializeComponent();
         WindowDpiScale = () => VisualTreeHelper.GetDpi(this).DpiScaleX;
         BuildKeys();
+        HintText.Text = UiStrings.Get(_language, UiStrings.OskNoField);
         PreviewMouseMove += (_, e) => RaisePointer(OskPointerKind.Move, e);
         PreviewMouseLeftButtonDown += (_, e) => RaisePointer(OskPointerKind.Down, e);
         PreviewMouseLeftButtonUp += (_, e) => RaisePointer(OskPointerKind.Up, e);
@@ -262,6 +267,17 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     {
         visual.SetCaps(_caps);
         visual.Apply(this, focused: key == _focused, source: key == _source, on: _caps && key.Kind == OskKeyKind.Case);
+    }
+
+    /// <inheritdoc />
+    public void SetLanguage(SettingsLanguage language)
+    {
+        _language = language;
+        HintText.Text = UiStrings.Get(language, UiStrings.OskNoField);
+        foreach (var visual in _keys.Values)
+        {
+            visual.SetLanguage(language);
+        }
     }
 
     /// <inheritdoc />
@@ -562,7 +578,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             _text = key.Text;
             _special = key.Kind is OskKeyKind.Delete or OskKeyKind.Space or OskKeyKind.Layer or OskKeyKind.Done;
             _strokeIcon = key.Kind is OskKeyKind.Delete or OskKeyKind.Space;
-            _label = new TextBlock { Focusable = false, Text = LabelOf(key) };
+            _label = new TextBlock { Focusable = false, Text = LabelOf(key, owner._language) };
             var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             if (IconOf(key.Kind) is { } iconKey)
             {
@@ -607,6 +623,15 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             }
         }
 
+        /// <summary>"Usuń", "Spacja" and "Gotowe" take their words in the language; the other keys have the same label in each.</summary>
+        public void SetLanguage(SettingsLanguage language)
+        {
+            if (WordOf(_kind) is { } word)
+            {
+                _label.Text = UiStrings.Get(language, word);
+            }
+        }
+
         public void Apply(OskWindow owner, bool focused, bool source, bool on)
         {
             _border.Style = (Style)owner.FindResource(focused ? "OskKeyFocusedStyle" : source ? "OskKeySourceStyle" : on ? "OskKeyOnStyle" : "OskKeyStyle");
@@ -623,11 +648,16 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             _mark?.Style = (Style)owner.FindResource(focused ? "OskVariantMarkFocusedStyle" : "OskVariantMarkStyle");
         }
 
-        private static string? LabelOf(OskKey key) => key.Kind switch
+        private static string? WordOf(OskKeyKind kind) => kind switch
         {
-            OskKeyKind.Delete => "Usuń",
-            OskKeyKind.Space => "Spacja",
-            OskKeyKind.Done => "Gotowe",
+            OskKeyKind.Delete => UiStrings.OskDelete,
+            OskKeyKind.Space => UiStrings.OskSpace,
+            OskKeyKind.Done => UiStrings.OskDone,
+            _ => null,
+        };
+
+        private static string? LabelOf(OskKey key, SettingsLanguage language) => WordOf(key.Kind) is { } word ? UiStrings.Get(language, word) : key.Kind switch
+        {
             OskKeyKind.Layer => key.Layer == OskLayer.Letters ? "123" : "abc",
             OskKeyKind.Case => "Aa",
             _ => key.Text,

@@ -5,7 +5,7 @@ namespace MediaStation.App;
 
 /// <summary>
 /// Kolejność zwalniania adapterów przy wyjściu z aplikacji (DW-5): hub wejścia, pompa Actions, pompa wstrzyknięć,
-/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów, pętla Orchestratora i `PreferencesStore` (kończy zaczęty zapis). Composition root zna tę kolejność, ale typ jest wolny od
+/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, źródło zmian ustawień regionalnych, scheduler timerów, pętla Orchestratora, `PreferencesStore` i port zadania harmonogramu (oba kończą zaczętą pracę). Composition root zna tę kolejność, ale typ jest wolny od
 /// WPF/Win32, więc testy Core linkują go tak jak <c>UiHang.cs</c> i <c>ClipCursorGate.cs</c>.
 /// </summary>
 /// <remarks>
@@ -29,6 +29,8 @@ internal sealed class TeardownSequence : IDisposable
     private readonly IDisposable? _foregroundText;
     private readonly IDisposable? _inputQueue;
     private readonly IDisposable? _preferences;
+    private readonly IDisposable? _regionSource;
+    private readonly IDisposable? _autostart;
 
     /// <summary>
     /// Sloty opcjonalne (<c>null</c>) odpowiadają adapterom, których start padł albo jeszcze się nie odbył; pola
@@ -47,7 +49,9 @@ internal sealed class TeardownSequence : IDisposable
         IDisposable? oskPort = null,
         IDisposable? foregroundText = null,
         IDisposable? inputQueue = null,
-        IDisposable? preferences = null)
+        IDisposable? preferences = null,
+        IDisposable? regionSource = null,
+        IDisposable? autostart = null)
     {
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
@@ -66,6 +70,8 @@ internal sealed class TeardownSequence : IDisposable
         _foregroundText = foregroundText;
         _inputQueue = inputQueue;
         _preferences = preferences;
+        _regionSource = regionSource;
+        _autostart = autostart;
     }
 
     /// <summary>
@@ -91,11 +97,13 @@ internal sealed class TeardownSequence : IDisposable
         Release(_audioRouter, ref first);
         Release(_notifications, ref first);
         Release(_reporter, ref first);
+        Release(_regionSource, ref first);
         Release(_timers, ref first);
         Release(_loop, ref first);
 
         // After the loop, its only producer of writes: the queued writes end, with a time limit (AD-24).
         Release(_preferences, ref first);
+        Release(_autostart, ref first);
 
         first?.Throw();
     }

@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater,\s+preferences\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -104,7 +104,7 @@ public class CompositionRootStartupOrderTests
         var handle = source.IndexOf("created.CreateHandle()", StringComparison.Ordinal);
         var show = source.IndexOf("created.Show();", StringComparison.Ordinal);
         var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
-        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors)", StringComparison.Ordinal);
+        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors, WindowsClockFormat.Current())", StringComparison.Ordinal);
 
         Assert.True(guard >= 0 && window > guard, "okno OSK powstaje w osłonie");
         Assert.True(handle > window, "okno OSK powstaje, potem dostaje uchwyt");
@@ -128,7 +128,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup, updateEndpoint is not null, result\.Errors\)"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup, updateEndpoint is not null, result\.Errors, WindowsClockFormat\.Current\(\)\)"));
         Assert.DoesNotContain("new CoreOrchestrator(", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CreateHarnessHost", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV_HARNESS", source, StringComparison.Ordinal);
@@ -185,7 +185,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart\)\.Dispose\(\);", source);
     }
 
     /// <summary>

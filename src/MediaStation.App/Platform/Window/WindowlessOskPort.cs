@@ -76,5 +76,10 @@ internal sealed class WindowlessOskPort : IOskPort, IDisposable
     }
 
     /// <inheritdoc />
+    public void SetLanguage(SetLanguage command)
+    {
+    }
+
+    /// <inheritdoc />
     public void Dispose() => _disposed = true;
 }

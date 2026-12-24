@@ -319,7 +319,8 @@ public partial class OskWindowSourceTests
         Assert.Equal("False", (string)hint.Attribute("Focusable")!);
         Assert.Equal("{StaticResource OskHintStyle}", (string)hint.Attribute("Style")!);
         Assert.Equal("Collapsed", (string)hint.Attribute("Visibility")!);
-        Assert.Equal("Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.", (string)hint.Attribute("Text")!);
+        // The window sets the text in the current language (AD-26), so the XAML has none.
+        Assert.Null(hint.Attribute("Text"));
         Assert.Null(hint.Attribute("Background"));
     }
 

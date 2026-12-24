@@ -84,6 +84,12 @@ public sealed record SendOskAction(long CmdId, long ShowId, Action Action) : Com
 public sealed record FocusOskDone(long CmdId, long ShowId) : Command(CmdId);
 
 /// <summary>
+/// Command of the Orchestrator to the on-screen keyboard (AD-25, AD-26): the labels of the keys and the hint take <see cref="Language"/>. It goes once
+/// at the start and after each change of the language of the texts. It runs in the same queue as <see cref="ShowOsk"/>. Fire-and-forget.
+/// </summary>
+public sealed record SetLanguage(long CmdId, SettingsLanguage Language) : Command(CmdId);
+
+/// <summary>
 /// How the keyboard asked to close (AD-9): Back without a variants row, the "done" key, or the port's own request when a <c>foreground</c> target lost its
 /// window (<see cref="TargetLost"/>, DW-250). Appended at the end: the JSON names are part of the contract.
 /// </summary>

@@ -377,7 +377,7 @@ public static class CompositionRoot
                 Environment.GetEnvironmentVariable(UpdateEndpoint.OverrideVariable),
                 log);
         var loop = new OrchestratorLoop(
-            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors),
+            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors, WindowsClockFormat.Current()),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -518,6 +518,12 @@ public static class CompositionRoot
 
         var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log, time);
 
+        // E01-REQ-11: the start with Windows is the trigger of the task of install.json; without that file the port never calls the scheduler.
+        var autostart = new AutostartPort(_install?.TaskName, loop.Post, log);
+
+        // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
+        var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
+
         router = new CommandRouter(
             appTypes,
             hosts,
@@ -537,7 +543,8 @@ public static class CompositionRoot
                 code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
                 log),
             updater,
-            preferences);
+            preferences,
+            autostart);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -556,6 +563,15 @@ public static class CompositionRoot
                 log.Error("update", "applyVersionWatcherFailed", ex);
                 versionRequests.Dispose();
             }
+        }
+
+        try
+        {
+            regionSource.Start();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            log.Error(SystemSrc, "regionSourceFailed", ex);
         }
 
         PowerSignalReporter? reporter = null;
@@ -581,7 +597,9 @@ public static class CompositionRoot
             oskPort as IDisposable,
             foregroundText,
             inputQueue,
-            preferences).Dispose();
+            preferences,
+            regionSource,
+            autostart).Dispose();
 
         try
         {

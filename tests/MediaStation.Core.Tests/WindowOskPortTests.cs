@@ -40,6 +40,8 @@ public class WindowOskPortTests
             Calls.Add($"present:{Name(view.Focus)}");
         }
 
+        public void SetLanguage(SettingsLanguage language) => Calls.Add($"language:{language}");
+
         public string? LoadedFontFamily() => Font;
 
         public string? LoadedBodyFontFamily() => BodyFont;
@@ -269,6 +271,23 @@ public class WindowOskPortTests
         Assert.Empty(rig.Surface.Calls);
         Assert.Equal([(false, Hwnd, 1L)], rig.Visibility.Requests);
         Assert.Single(rig.Scheduled);
+    }
+
+    [Fact]
+    public void A_language_waits_in_the_queue_of_the_window_thread_and_keeps_its_place_among_the_commands()
+    {
+        var rig = new Rig();
+
+        rig.Port.SetLanguage(new SetLanguage(1, SettingsLanguage.En));
+        rig.Port.Show(ShowWeb());
+        rig.Port.SetLanguage(new SetLanguage(2, SettingsLanguage.Pl));
+        Assert.Empty(rig.Surface.Calls);
+        rig.RunWindowThread();
+
+        Assert.Equal(["language:En", "language:Pl"], rig.Surface.Calls.Where(call => call.StartsWith("language:", StringComparison.Ordinal)).ToArray());
+        Assert.Equal("language:En", rig.Surface.Calls[0]);
+        Assert.Equal("language:Pl", rig.Surface.Calls[^1]);
+        Assert.Contains(rig.Log.Entries, entry => entry.Msg == "oskLanguageSet");
     }
 
     [Fact]

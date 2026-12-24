@@ -76,7 +76,7 @@ public class OrchestratorLoopTests
         lock (order)
         {
             Assert.Equal(
-                ["dispatch:SetInputRouting", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "dispatch:ScheduleTimer", "publish"],
+                ["dispatch:SetInputRouting", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "dispatch:ScheduleTimer", "dispatch:SetLanguage", "dispatch:ReadAutostart", "publish"],
                 order);
         }
     }
@@ -89,12 +89,12 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        WaitFor(() => dispatched.Count >= 6);
+        WaitFor(() => dispatched.Count >= 8);
         WaitFor(() => published.Count >= 2);
 
-        // Index 3 is the check of the end of the adoption window that the start plans (AD-5).
-        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(4));
-        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(5));
+        // Index 3 is the check of the end of the adoption window that the start plans (AD-5); 4 and 5 are the language and the read of the task.
+        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(6));
+        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(7));
         Assert.Equal(
             AppLifecycleState.Starting,
             published.ElementAt(1).Apps.Single(app => app.AppId == "netflix").State);
@@ -1156,7 +1156,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         loop.Start();
@@ -1220,7 +1220,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(config, time, hostedTypes: new HashSet<AppType> { AppType.Web, AppType.Native }),
             router.Dispatch,
@@ -1286,7 +1286,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         loop.Start();
@@ -1331,7 +1331,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         loop.Start();
@@ -1388,7 +1388,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),
             batch =>
@@ -1510,7 +1510,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         loop.Start();
@@ -1524,11 +1524,14 @@ public class OrchestratorLoopTests
         loop.Post(new Action(ActionKind.Down, ActionPhase.Press, ActionSource.Remote, 2));
         loop.Post(new OskCloseRequested(9, OskCloseKey.Done));
         loop.Post(new OskCloseRequested(1, OskCloseKey.Back));
-        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand") >= 4);
+        WaitFor(() => log.Entries.Count(entry => entry.Msg == "oskCommand") >= 5);
+
+        // The start gives the keyboard its language before any show (AD-25).
+        Assert.Equal("SetLanguage", log.Entries.First(entry => entry.Msg == "oskCommand").Data!["type"]);
 
         // The keyboard opens without a field (ticket 8.25), the page then reports one, and the same show gets its target: `SetOskTarget`, no new show.
         string[] oskMessages = ["oskIgnored", "oskOpened", "oskFieldGained", "oskCommand", "oskClosed"];
-        var osk = log.Entries.Where(entry => oskMessages.Contains(entry.Msg)).ToArray();
+        var osk = log.Entries.Where(entry => oskMessages.Contains(entry.Msg) && !(entry.Data!.TryGetValue("type", out var type) && Equals(type, "SetLanguage"))).ToArray();
         Assert.Equal(
             ["oskOpened", "oskCommand", "oskFieldGained", "oskCommand", "oskCommand", "oskIgnored", "oskClosed", "oskCommand"],
             osk.Select(entry => entry.Msg));
@@ -1580,7 +1583,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         loop.Start();
@@ -1686,7 +1689,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(new CoreOrchestrator(TwoApps(), time), router.Dispatch, published.Enqueue, _ => { }, log);
         postsTo = loop;
         var sink = new OrchestratorActionSink(log, loop.Post, routing);
@@ -1764,7 +1767,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(WebAndMoonlight(), time),
             batch =>
@@ -1842,7 +1845,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),
             batch =>
@@ -1914,7 +1917,7 @@ public class OrchestratorLoopTests
             new FakeKeyInjection(),
             timers,
             new LogOskPort(log),
-            log);
+            log, autostart: new SilentAutostartPort());
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), time),
             batch =>

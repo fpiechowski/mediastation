@@ -1,4 +1,5 @@
 using MediaStation.App.Shell;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
@@ -11,7 +12,8 @@ public class ShellSettingsBridgeTests
 
     private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "");
 
-    private static ShellSettings Values(long rev) => new(rev, SettingsLanguage.Pl, [], "");
+    private static ShellSettings Values(long rev) =>
+        new(rev, SettingsLanguage.Pl, UiLanguage.Pl, SettingsLanguage.Pl, ClockFormat.H24, new AutostartSettings(true, null), [], "");
 
     private static SettingResult Answer(string changeId) => new(changeId, true, null, null);
 
@@ -40,6 +42,29 @@ public class ShellSettingsBridgeTests
     public void A_bad_change_setting_is_rejected(string payload)
     {
         Assert.IsType<ShellMessage.Rejected>(Evaluate(payload));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"setLanguage","language":"auto"}""", typeof(SetLanguageChoice))]
+    [InlineData("""{"kind":"setLanguage","language":"en"}""", typeof(SetLanguageChoice))]
+    [InlineData("""{"kind":"setAutostart","enabled":false}""", typeof(SetStartWithWindows))]
+    public void A_change_of_the_general_section_from_the_shell_is_accepted(string change, Type expected)
+    {
+        var message = Evaluate("""{"changeId":"c1","change":""" + change + "}");
+
+        var intent = Assert.IsType<ChangeSetting>(Assert.IsType<ShellMessage.IntentAccepted>(message).Intent);
+        Assert.IsType(expected, intent.Change);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"setLanguage","language":"de"}""")]
+    [InlineData("""{"kind":"setLanguage","language":"EN"}""")]
+    [InlineData("""{"kind":"setLanguage"}""")]
+    [InlineData("""{"kind":"setAutostart","enabled":"false"}""")]
+    [InlineData("""{"kind":"setAutostart"}""")]
+    public void A_bad_change_of_the_general_section_is_rejected(string change)
+    {
+        Assert.IsType<ShellMessage.Rejected>(Evaluate("""{"changeId":"c1","change":""" + change + "}"));
     }
 
     [Theory]

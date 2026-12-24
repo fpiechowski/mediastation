@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Contracts;
 
@@ -9,6 +10,32 @@ public enum SettingsLanguage
     Pl,
     En,
 }
+
+/// <summary>The hour format of Windows (E01-REQ-13): 24 hours, or 12 hours with AM and PM. It does not depend on the language.</summary>
+public enum ClockFormat
+{
+    H24,
+    H12,
+}
+
+/// <summary>Why the start with Windows cannot be read or changed (E01-REQ-11). The Shell has the sentence for each.</summary>
+public enum AutostartProblem
+{
+    /// <summary>There is no task, it has no "at logon" trigger, or the whole task is off.</summary>
+    TaskUnavailable,
+
+    /// <summary>The task could not be read.</summary>
+    Unreadable,
+
+    /// <summary>The task was read, but Windows did not take the change.</summary>
+    ChangeRefused,
+}
+
+/// <summary>
+/// The start with Windows as the scheduled task says it (E01-REQ-11): <see cref="Enabled"/> of the "at logon" trigger. <c>null</c> with no
+/// <see cref="Problem"/> means "not read yet"; <c>null</c> with a problem means "unknown".
+/// </summary>
+public sealed record AutostartSettings(bool? Enabled, AutostartProblem? Problem);
 
 /// <summary>What a tile is, for the second line of its row; the Shell has the word for each.</summary>
 public enum SettingsTileKind
@@ -36,18 +63,30 @@ public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTi
 /// <summary>
 /// The values of the settings screens (AD-26), envelope type <c>settings</c>: the whole state with its own <see cref="Rev"/>, the latest wins. The home
 /// screen keeps the snapshot as its only source; this message gives the settings their lists and values. <see cref="Tiles"/> are in the effective
-/// order (AD-24): within a tab, the order of the home screen.
+/// order (AD-24): within a tab, the order of the home screen. <see cref="Language"/> is the language of the texts, <see cref="LanguageChoice"/> the
+/// choice of the user, and <see cref="WindowsLanguage"/> the language that <c>auto</c> gives, which the choice "as Windows" names.
 /// </summary>
-public sealed record ShellSettings(long Rev, SettingsLanguage Language, IReadOnlyList<SettingsTile> Tiles, string UserName)
+public sealed record ShellSettings(
+    long Rev,
+    SettingsLanguage Language,
+    UiLanguage LanguageChoice,
+    SettingsLanguage WindowsLanguage,
+    ClockFormat Clock,
+    AutostartSettings Autostart,
+    IReadOnlyList<SettingsTile> Tiles,
+    string UserName)
 {
     // The typed texts are in no ToString() (E01-REQ-12).
-    public override string ToString() => $"ShellSettings {{ Rev = {Rev}, Language = {Language}, Tiles = {Tiles.Count}, UserNameLength = {UserName.Length} }}";
+    public override string ToString() =>
+        $"ShellSettings {{ Rev = {Rev}, Language = {Language}, LanguageChoice = {LanguageChoice}, Clock = {Clock}, Autostart = {Autostart}, Tiles = {Tiles.Count}, UserNameLength = {UserName.Length} }}";
 }
 
 /// <summary>One change that the Shell asks for (AD-26). The union is closed; each settings ticket adds the records it uses.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(SetTileHidden), "setTileHidden")]
 [JsonDerivedType(typeof(SetTileOrder), "setTileOrder")]
+[JsonDerivedType(typeof(SetLanguageChoice), "setLanguage")]
+[JsonDerivedType(typeof(SetStartWithWindows), "setAutostart")]
 public abstract record SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
@@ -55,6 +94,12 @@ public sealed record SetTileHidden(string AppId, bool Hidden) : SettingChange;
 
 /// <summary>The order of one tab: <see cref="AppIds"/> holds each tile of the tab once, hidden tiles too.</summary>
 public sealed record SetTileOrder(AppCategory Category, IReadOnlyList<string> AppIds) : SettingChange;
+
+/// <summary>The language of the user: <c>auto</c> (as Windows), <c>pl</c> or <c>en</c> (E01-REQ-11).</summary>
+public sealed record SetLanguageChoice(UiLanguage Language) : SettingChange;
+
+/// <summary>Turn the "at logon" trigger of the scheduled task on or off (E01-REQ-11, AD-32).</summary>
+public sealed record SetStartWithWindows(bool Enabled) : SettingChange;
 
 /// <summary>Why a change did not happen. The Shell makes the sentence from the code and <see cref="SettingResult.Args"/>.</summary>
 public enum SettingErrorCode
@@ -65,6 +110,9 @@ public enum SettingErrorCode
 
     /// <summary>The typed value is longer than the limit of its field (AD-27, step 5).</summary>
     TextTooLong,
+
+    /// <summary>The scheduled task does not say what the user asked for (E01-REQ-11); <see cref="AutostartSettings.Problem"/> says why.</summary>
+    AutostartFailed,
 }
 
 /// <summary>The one answer to <see cref="ChangeSetting"/>: Core → Shell, sent once.</summary>

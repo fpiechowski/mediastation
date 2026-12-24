@@ -60,11 +60,18 @@ public sealed partial class Orchestrator
         var tilesChanged = _apps.Any(app => previous.IsHidden(app.AppId) != _preferences.IsHidden(app.AppId));
         // The effective order, not the field: an edit of the file by hand counts too.
         var orderChanged = Enum.GetValues<AppCategory>().Any(tab => !TabIds(previous, tab).SequenceEqual(TabIds(_preferences, tab), StringComparer.Ordinal));
-        var languageChanged = LanguageRule.Resolve(previous.Language, _windowsLanguage) != LanguageRule.Resolve(_preferences.Language, _windowsLanguage);
+        // The Shell needs the new choice also when the texts stay; the keyboard only when the language of the texts changes (AD-25).
+        var choiceChanged = previous.Language != _preferences.Language;
+        var language = LanguageRule.Resolve(_preferences.Language, _windowsLanguage);
+        if (_configErrors.Count == 0 && LanguageRule.Resolve(previous.Language, _windowsLanguage) != language)
+        {
+            commands.Add(new SetLanguage(NextCmdId(), language));
+        }
+
         var nameChanged = previous.UserName != _preferences.UserName;
         var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app));
         var changedSnapshot = nameChanged || titlesChanged || tilesChanged || orderChanged;
-        var settings = _configErrors.Count == 0 && (nameChanged || titlesChanged || tilesChanged || orderChanged || languageChanged) ? SettingsState() : null;
+        var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged) ? SettingsState() : null;
 
         // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`.
         var closed = accepted is null ? OrchestratorResult.None : Accept(accepted, accepted.Text!.Field, []);

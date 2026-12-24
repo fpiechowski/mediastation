@@ -164,6 +164,41 @@ public sealed class SettingsOnDiskTests : IDisposable
     }
 
     [Fact]
+    public void A_new_language_is_on_disk_and_in_the_next_start()
+    {
+        foreach (var file in Technical)
+        {
+            File.Copy(Fixture(file), Path.Combine(_config, file));
+        }
+
+        var before = Technical.ToDictionary(file => file, file => File.ReadAllBytes(Path.Combine(_config, file)));
+        var load = ConfigLoader.Load(_config, _log);
+        var orchestrator = HostSelection.CreateOrchestrator(load.Result.Config!, new FakeTimeProvider(), foregroundLookup: null);
+        using var store = new PreferencesStore(_config, load.HasTechnicalFile, load.Loaded, _posted.Add, _log, new FakeTimeProvider());
+        orchestrator.Handle(new OrchestratorStarted());
+        store.OpenWrites();
+
+        OrchestratorResult Run(OrchestratorResult step)
+        {
+            store.Apply(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()));
+            return orchestrator.Handle(Posted());
+        }
+
+        Run(orchestrator.Handle(new ReadinessReported()));
+        var changed = Run(orchestrator.Handle(new ChangeSetting("c1", new SetLanguageChoice(UiLanguage.En))));
+
+        Assert.True(Assert.Single(changed.SettingResults).Ok);
+        Assert.Equal(SettingsLanguage.En, changed.Settings!.Language);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""
+                { "schemaVersion": 1, "language": "en", "userName": "Eliza", "wizard": { "state": "done" } }
+                """),
+            JsonNode.Parse(File.ReadAllText(Path.Combine(_config, Preferences.FileName)))));
+        Assert.Equal(UiLanguage.En, ConfigLoader.Load(_config, _log).Result.Config!.Preferences.Language);
+        Assert.All(Technical, file => Assert.Equal(before[file], File.ReadAllBytes(Path.Combine(_config, file))));
+    }
+
+    [Fact]
     public void The_loop_publishes_the_snapshot_then_the_settings_then_the_answer()
     {
         var order = new ConcurrentQueue<string>();

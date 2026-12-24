@@ -822,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1287,15 +1287,82 @@ public class CoreMessageContractTests
     [Fact]
     public void Settings_and_setting_result_have_their_own_envelope_types()
     {
-        var settings = new ShellSettings(3, SettingsLanguage.Pl, [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)], "");
+        var settings = new ShellSettings(
+            3,
+            SettingsLanguage.En,
+            UiLanguage.Auto,
+            SettingsLanguage.En,
+            ClockFormat.H12,
+            new AutostartSettings(false, AutostartProblem.TaskUnavailable),
+            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)],
+            "");
         var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
 
         Assert.Equal(
-            """{"v":1,"type":"settings","payload":{"rev":3,"language":"pl","tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false}],"userName":""}}""",
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false}],"userName":""}}""",
             ContractJson.Serialize(Envelope.Settings(settings)));
         Assert.Equal(
             """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",
             ContractJson.Serialize(Envelope.SettingResult(failed)));
+    }
+
+    [Theory]
+    [InlineData("pl")]
+    [InlineData("en")]
+    [InlineData("auto")]
+    public void Change_of_the_language_round_trips_with_the_choice_as_a_name(string name)
+    {
+        var json = $$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setLanguage","language":"{{{{name}}}}"}}}""";
+
+        var intent = Assert.IsType<ChangeSetting>(ContractJson.DeserializeEnvelope<Intent>(json));
+
+        Assert.IsType<SetLanguageChoice>(intent.Change);
+        Assert.Equal(json, ContractJson.SerializeEnvelope<Intent>(intent));
+    }
+
+    [Fact]
+    public void Change_of_the_start_with_Windows_round_trips()
+    {
+        var intent = new ChangeSetting("c1", new SetStartWithWindows(false));
+
+        var json = ContractJson.SerializeEnvelope<Intent>(intent);
+
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setAutostart","enabled":false}}}""", json);
+        Assert.Equal(intent, ContractJson.DeserializeEnvelope<Intent>(json));
+    }
+
+    [Fact]
+    public void The_records_of_the_language_the_autostart_and_the_clock_have_their_envelopes()
+    {
+        Command[] commands = [new SetLanguage(1, SettingsLanguage.En), new ReadAutostart(2), new SetAutostart(3, true)];
+        Event[] events = [new AutostartRead(4, null, AutostartProblem.Unreadable), new ClockFormatChanged(ClockFormat.H12)];
+
+        Assert.Equal(
+            [
+                """{"v":1,"type":"setLanguage","payload":{"cmdId":1,"language":"en"}}""",
+                """{"v":1,"type":"readAutostart","payload":{"cmdId":2}}""",
+                """{"v":1,"type":"setAutostart","payload":{"cmdId":3,"enabled":true}}""",
+            ],
+            commands.Select(command => ContractJson.SerializeEnvelope<Command>(command)).ToArray());
+        Assert.Equal(
+            [
+                """{"v":1,"type":"autostartRead","payload":{"cmdId":4,"enabled":null,"problem":"unreadable"}}""",
+                """{"v":1,"type":"clockFormatChanged","payload":{"clock":"h12"}}""",
+            ],
+            events.Select(@event => ContractJson.SerializeEnvelope<Event>(@event)).ToArray());
+        Assert.All(commands, command => Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(ContractJson.SerializeEnvelope<Command>(command))));
+        Assert.All(events, @event => Assert.Equal(@event, ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope<Event>(@event))));
+    }
+
+    [Fact]
+    public void Write_of_the_language_round_trips_as_a_preference_change()
+    {
+        var command = new ApplyPreferenceChange(7, new LanguagePreference(UiLanguage.En));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"change\":{\"kind\":\"setLanguage\",\"language\":\"en\"}", json, StringComparison.Ordinal);
+        Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
     }
 
     // ── Schematy ──────────────────────────────────────────────────────────────
@@ -1314,6 +1381,7 @@ public class CoreMessageContractTests
                 "apply-update.schema.json",
                 "apply-version-requested.schema.json",
                 "apps-config.schema.json",
+                "autostart-read.schema.json",
                 "browser-version-confirmed.schema.json",
                 "cancel-text.schema.json",
                 "cancel-timer.schema.json",
@@ -1321,6 +1389,7 @@ public class CoreMessageContractTests
                 "change-setting.schema.json",
                 "check-for-update.schema.json",
                 "clear-stale-audio-mutes.schema.json",
+                "clock-format-changed.schema.json",
                 "close-app.schema.json",
                 "command-completed.schema.json",
                 "command-failed.schema.json",
@@ -1366,6 +1435,7 @@ public class CoreMessageContractTests
                 "preferences-changed.schema.json",
                 "probe-existing.schema.json",
                 "process-exited.schema.json",
+                "read-autostart.schema.json",
                 "readiness-reported.schema.json",
                 "renew-session.schema.json",
                 "report-foreground.schema.json",
@@ -1378,7 +1448,9 @@ public class CoreMessageContractTests
                 "send-page-osk.schema.json",
                 "send-page-pause.schema.json",
                 "send-page-prepare-close.schema.json",
+                "set-autostart.schema.json",
                 "set-input-routing.schema.json",
+                "set-language.schema.json",
                 "set-managed-windows.schema.json",
                 "set-osk-target.schema.json",
                 "setting-result.schema.json",
@@ -1499,7 +1571,7 @@ public class CoreMessageContractTests
         AssertNamedEnum(
             schema["properties"]!["errorCode"],
             "ErrorCode",
-            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound", "updateApplyRejected", "preferencesWriteFailed"]);
+            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound", "updateApplyRejected", "preferencesWriteFailed", "autostartFailed"]);
     }
 
     [Fact]

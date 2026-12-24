@@ -183,6 +183,23 @@ public interface IOskPort
 
     /// <summary>Moves the focus of the panel to "Gotowe", in command order; a stale or closed <c>showId</c> is dropped (AD-27, the physical keyboard).</summary>
     void FocusDone(FocusOskDone command);
+
+    /// <summary>The labels and the hint of the panel in the language of the command, in command order, open or not (AD-25).</summary>
+    void SetLanguage(SetLanguage command);
+}
+
+/// <summary>
+/// The "at logon" trigger of the scheduled task of MediaStation (E01-REQ-11, AD-32). Each command is run in order, off the caller's thread; the port
+/// sends <see cref="AutostartRead"/> first and, for <see cref="SetAutostart"/>, then one <see cref="CommandCompleted"/> or <see cref="CommandFailed"/>.
+/// No exception leaves the port (AD-4).
+/// </summary>
+public interface IAutostartPort
+{
+    /// <summary>Reads the task.</summary>
+    void Read(ReadAutostart command);
+
+    /// <summary>Changes the trigger and reads the task again.</summary>
+    void Set(SetAutostart command);
 }
 
 /// <summary>

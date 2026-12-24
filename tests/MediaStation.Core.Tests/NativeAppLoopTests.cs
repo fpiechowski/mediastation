@@ -104,7 +104,7 @@ public class NativeAppLoopTests
                 new SilentKeyInjection(),
                 _timers,
                 new LogOskPort(rig.Log),
-                rig.Log);
+                rig.Log, autostart: new SilentAutostartPort());
             _loop = new OrchestratorLoop(new CoreOrchestrator(config, rig.Time), router.Dispatch, _published.Enqueue, _ => { }, rig.Log);
             rig.Forward = message => _loop?.Post(message);
             _loop.Start();

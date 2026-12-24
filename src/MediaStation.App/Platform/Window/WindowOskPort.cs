@@ -35,6 +35,14 @@ internal interface IOskSurface
     /// </summary>
     void Present(OskView view);
 
+    /// <summary>
+    /// The labels of the keys and the hint take <paramref name="language"/> (AD-25). The keys, the layout and the size stay. A surface with no texts (a test
+    /// double) keeps the empty default.
+    /// </summary>
+    void SetLanguage(SettingsLanguage language)
+    {
+    }
+
     /// <summary>The font family WPF loaded for the panel (not the one asked for), or <c>null</c> when it cannot be told.</summary>
     string? LoadedFontFamily();
 
@@ -97,7 +105,7 @@ internal sealed record OskHoldSettings(int LongPressMs, int RepeatIntervalMs, IO
 /// <c>foreground</c> target, ticket 8.7), bypassing the Orchestrator, and <see cref="OskCloseRequested"/> goes back to its queue; no text is in any command,
 /// event or log entry (AD-9). Fire-and-forget and exception-safe (AD-4).
 /// <para>
-/// Two paths (ticket 8.8, DW-231, DW-237). <see cref="Show"/>, <see cref="Deliver"/> and the item of <see cref="Hide"/> go through one FIFO drained on the
+/// Two paths (ticket 8.8, DW-231, DW-237). <see cref="Show"/>, <see cref="Deliver"/>, <see cref="SetLanguage"/> and the item of <see cref="Hide"/> go through one FIFO drained on the
 /// window's thread, so a <see cref="SendOskAction"/> can never overtake the <see cref="ShowOsk"/> before it. <see cref="Hide"/> does not wait for that FIFO: it
 /// notes the highest <c>showId</c> asked for and, when it is the current show, closes it on the caller's thread: it remembers <c>closedThrough</c> and queues the
 /// window's hide at the WindowManager at once, ahead of the window commands the router sends next. What the window thread then takes for a closed
@@ -296,6 +304,13 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         Enqueue(new Item.FocusDoneItem(command));
     }
 
+    /// <inheritdoc />
+    public void SetLanguage(SetLanguage command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Enqueue(new Item.SetLanguageItem(command));
+    }
+
     /// <summary>
     /// The screen changed (a TV turned off and on, another resolution; DW-40) or the DPI of the window did (<see cref="IOskSurface.ScaleChanged"/>, AD-8). Queued with the
     /// shows and Actions, so it keeps their order and runs on the window's thread: an open keyboard is put again where the panel belongs on the monitor of the shell, a closed or never shown one is left alone. Never throws (AD-4).
@@ -433,6 +448,10 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
                 break;
             case Item.FocusDoneItem focusDone:
                 OnFocusDone(focusDone.Command);
+                break;
+            case Item.SetLanguageItem setLanguage:
+                _surface.SetLanguage(setLanguage.Command.Language);
+                _log.Info(Src, "oskLanguageSet", new Dictionary<string, object?> { ["language"] = setLanguage.Command.Language });
                 break;
         }
     }
@@ -1040,6 +1059,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         public sealed record DisplayChangedItem : Item;
 
         public sealed record FocusDoneItem(FocusOskDone Command) : Item;
+
+        public sealed record SetLanguageItem(SetLanguage Command) : Item;
     }
 }
 
