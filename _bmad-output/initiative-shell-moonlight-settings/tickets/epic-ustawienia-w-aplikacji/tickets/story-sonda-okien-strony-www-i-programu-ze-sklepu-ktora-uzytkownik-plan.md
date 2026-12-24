@@ -306,3 +306,60 @@ Odrzucone:
 - Pierwszy bieg testu Node mógł iść obok bramki innej sesji (DW-494); opis w Implementation Notes.
 
 `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+### 2026-12-24 — `bmad-review`, ran on ALDER (B760 Pro RS/D4)
+
+Zakres: `git diff master...HEAD` do `e1700670`, bez planu. Plan był tylko wejściem `claims` dla soczewki edge-case-hunter. Soczewki: adversarial (14 znalezisk), edge-case-hunter (14), verification-gap (8). Soczewki structure i prose nie biegły, bo treść to kod.
+
+Wynik: 36 znalezisk; 28 `patch`, 0 `defer`, 8 `reject`. Poprawki są w commicie `93580410`. Wiele znalezisk opisuje tę samą przyczynę, więc niżej są razem.
+
+**Poprawki, reguły PASS (ryzyko z `## Auto Run Result`):**
+- Adversarial 1, Edge 3: komenda CDP bez odpowiedzi (`cdp timeout`, `cdp closed`) dawała PASS bez pomiaru. Teraz pomocnik daje `noAnswer`, a krok ma FAIL. Odmowa od Edge zostaje faktem.
+- Adversarial 2, Edge 1, Weryfikacja 4: czekanie kończyła każda zmiana listy celów. Karta, która jest na liście najpierw jako `about:blank`, dawała `opened: false` z PASS. Teraz każda akcja czeka do 5 s na swój wynik: stronę ze znacznikiem, pełny ekran albo brak strony.
+- Adversarial 3, Edge 13: `openMs` był czasem pierwszej zmiany dowolnego celu. Teraz to czas, w którym strona kroku jest na liście.
+- Edge 4, Weryfikacja 8: `edge` miał PASS bez strony `start` na liście. Teraz ta strona jest warunkiem.
+- Weryfikacja 3: test bez odpowiedzi na `targets` nie sprawdzał linii `STEP`. Teraz sprawdza.
+
+**Poprawki, program ze Sklepu:**
+- Adversarial 8, Weryfikacja 5: sonda czytała ramkę, zanim było w niej okno `CoreWindow`. Teraz czeka na nie, do limitu 15 s; test ma wolny start programu.
+- Adversarial 9, Edge 12: okno, które zniknęło przed odczytem, dawało FAIL bez powodu. Teraz jest pole `windowLost` i linia w konsoli.
+- Edge 8: pid 0 z aktywacji pasował do każdego obcego okna bez `CoreWindow`. Teraz pid 0 nie pasuje do niczego.
+- Weryfikacja 1: nowy test ramki bez `AppUserModel.ID`, czyli odpowiedzi, której AD-31 potrzebuje najbardziej.
+- Weryfikacja 2: nowy test czyta `AppUserModel.ID` prawdziwą funkcją z prawdziwego okna, które nigdy się nie pokazuje.
+
+**Poprawki, sprzątanie i warunki:**
+- Adversarial 11, Edge 6: Edge zostawał na ekranie, gdy błąd albo Ctrl+C przyszły zaraz po starcie. Teraz sprzątanie szuka go po profilu.
+- Edge 5: proces, który kończył się w czasie odczytu listy procesów, przerywał zatrzymanie Edge. Teraz sonda czyta czas startu wcześniej i pomija taki proces. Bez własnego testu: to wyścig.
+- Edge 11: sonda czytała port, zanim plik był cały. Teraz wymaga dwóch linii, jak `cdp.mjs`.
+- Adversarial 6: strony czytane po kolei mogły przekroczyć limit pomocnika. Teraz pomocnik czyta je równolegle. To zmienia odrzucenie Edge 5 z pierwszego przeglądu, bo poprawka jest mała.
+- Adversarial 12: raport ma pole `machine.elevated`, bo konsola administratora może zmienić drzewo procesów Edge.
+- Edge 9: zły albo pusty `-StoreApp` daje błąd od razu.
+- Edge 10: klasa okna z identyfikatorem guid blokowała cały raport. Teraz trafia do niego tylko jej kształt.
+- Adversarial 14: instrukcja mówi, że przy zajętym locku sonda czeka do 4 godzin i można ją przerwać.
+- Weryfikacja 6 i 7: nowe testy `windowError`, `historyError` i limitu czasu pomocnika.
+
+**Odrzucone:**
+- Adversarial 4, `bounds` na nowej karcie daje PASS -- plan chce tej drogi (Design Notes, punkt 7), a raport ją nazywa: `page: new-tab`, `before: fullscreen`, `newWindow.opened: false`.
+- Adversarial 5, `open-window` biegnie przy otwartej nowej karcie -- kolejność ustala plan, a `Page.bringToFront` jest spoza listy metod z intent-contract. Ryzyko zostaje niżej.
+- Adversarial 7 i Edge 2, sygnatura listy może się zmienić z innego powodu -- po poprawce czekania sygnatura daje tylko pole `listChangedMs`, nie decyduje o kroku.
+- Adversarial 10, otwarty program desktopowy z pakietu nie jest wykryty -- dotyczy tylko innego `-StoreApp`; Kalkulator ma ID na oknie; poprawka wymaga nowego wywołania Win32.
+- Adversarial 13, `foreground` programu ze Sklepu może zależeć od blokady Windows -- AD-31 pyta o rozpoznanie okna, nie o pierwszy plan.
+- Edge 7, Ctrl+C w czasie aktywacji zostawia program ze Sklepu -- okno czasu jest bardzo krótkie, a program zamyka się ręcznie.
+- Edge 14, `node --version` i `ActivateApplication` nie mają limitu -- pierwsza komenda biegnie, zanim cokolwiek się otworzy; druga to synchroniczne wywołanie systemu, a limit wymaga osobnego procesu.
+
+**Ryzyko, które zostaje:** wszystkie reguły dalej biegły tylko na atrapach. Prawdziwy Edge z oknem, Kalkulator i kolejność komend sprawdza dopiero użytkownik na UM760. Gdy raport ma `newWindow.opened: false`, sprawdź najpierw, czy strona `start` nie była w karcie w tle (Adversarial 5).
+
+**Weryfikacja (ran on ALDER, drzewo commitu `93580410`, po ostatniej zmianie kodu, mutex bramki wolny przed startem):**
+
+| Komenda | Kod | Ostatnia linia albo wynik | Czas |
+| --- | --- | --- | --- |
+| `node --test tools/probe-tiles.test.mjs tools/cdp.test.mjs` | 0 | 107 z 107, bez pominięć | 5 s |
+| `powershell ... -File tools/probe-tiles.ps1 -SelfTest` | 0 | `SELFTEST PASS (69 cases)` | 11 s |
+| `pwsh ... -File tools/probe-tiles.ps1 -SelfTest` | 0 | `SELFTEST PASS (69 cases)` | 9 s |
+| `pwsh ... -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.` | 139 s |
+
+- Pełna bramka: nie biegła po poprawkach z tego przeglądu. Decyzja Epic Leada, 2026-12-24 (auto): przegląd nie uruchamia bramki; dowodem po przeglądzie jest jedna bramka merge dla ticketów 1.3 i 1.4. `GATE PASS` na `c112013c` nie obejmuje commitu `93580410`.
+- Self-test bramki: pominięty z tej samej decyzji. Bieg w 5.1 ruszył, ale został przerwany przed końcem, więc nie ma wyniku. Bieg w pwsh 7 nie ruszył.
+- Punkty żywe: not-applicable, live checks off.
