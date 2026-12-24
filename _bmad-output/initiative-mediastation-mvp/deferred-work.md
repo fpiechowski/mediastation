@@ -6253,6 +6253,7 @@ severity: medium (unverified)
 reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany. Wyjątek w procesie obsługuje `Recover`, ale koniec procesu albo zasilania nie. Następny start widzi brak `preferences.json` i po gotowości zapisuje „Eliza”, `pl` i `done`, a wybory zostają tylko w `.bak`. Dziś plik ma tylko wartości migracji, więc strata zaczyna się od pierwszego wyboru użytkownika (ticket 1.5). Naprawa zmienia regułę zapisu albo tabelę startu w AD-24: kopia do `.bak` i potem podmiana jednym przeniesieniem, albo odczyt `.bak`, gdy brakuje pliku.
 owner: ticket 1.5
 status: open
+Update 2026-12-24 (auto), Sofia (dokumenty epiki po AD-24), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): kierunek w AD-24 („Podmiana jednym przeniesieniem”): `.tmp`, `.bak` z przeczytanych bajtów i jedno `File.Move`. Wpis zostaje otwarty do ticketu 1.5, który ma kryteria tej reguły.
 
 ### DW-592: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
 origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
@@ -6365,6 +6366,14 @@ location: `tools/check-netflix-dpad.ps1` (`Get-DpadVerdict` przed `Write-DpadSte
 source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
 severity: medium
 reason: Od backlog-50 `Write-StepResult` przy złym powodzie nie rzuca, tylko pisze `STEP <id> FAIL`, linię `PROBLEM:` i dopisuje problem do listy zapisu kroków. W tych checkach werdykt albo kod wyjścia nie czyta tej listy po druku, więc bieg mógłby skończyć się `VERDICT PASS` i kodem 0 przy czerwonej linii `STEP` (przed zmianą wyjątek dawał kod 1). Dziś ścieżka jest nieosiągalna: powody pochodzą ze stałych i z tabel modułu. Ticket backlog-50 zabrania zmiany checków dla DW-497. Naprawa: liczyć werdykt po druku kroków albo dodać linie `FAIL` do werdyktu.
+owner: backlog
+status: open
+
+### DW-593: `InputConfigFile` podmienia `input.json` przez `File.Replace`, więc przerwana podmiana daje po cichu mapę bazową.
+origin: decyzje AD-24 (Winston), dopisane przez Sofię, 2026-12-24 (auto), ran on ALDER
+location: src/MediaStation.App/Calibration/InputConfigFile.cs
+severity: low
+reason: `File.Replace` może zostawić folder bez `input.json`, z treścią tylko w `input.json.bak`. Od ticketu 1.4 brak pliku technicznego nie jest błędem configu, więc start bierze mapę bazową i pisze tylko `configFileDefaulted`. AD-24 ma to jako ryzyko przyjęte. Naprawa: ta sama reguła co dla `preferences.json` (kopia do `.bak`, potem jedno `File.Move`).
 owner: backlog
 status: open
 
