@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy.
+      DW-584: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy.
     evidence: |-
       writeSummary czyta tylko ostatnią noc listy, a zadanie sondy biegnie raz na noc.
     location: >-
       tools/drift-probe-summary.mjs (writeSummary)
     severity: medium
   - summary: >-
-      DW-NEW-backlog-58-2: przy Windows Terminal jako domyślnym terminalu -WindowStyle Hidden może nie ukryć okna zadania sondy.
+      DW-585: przy Windows Terminal jako domyślnym terminalu -WindowStyle Hidden może nie ukryć okna zadania sondy.
     evidence: |-
       Otwarte zgłoszenie microsoft/terminal#12464; na ALDER domyślnym terminalem jest Windows Terminal. Rozstrzyga obserwacja biegu zadania po -Register.
     location: >-
@@ -118,7 +118,7 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
 - [x] `tools/drift-probe-summary.d.mts` -- poprawić komentarz `writeSummary` (sink biegnie dla alarmu, którego toast się jeszcze nie pokazał) -- zgodność opisu z kodem.
 - [x] `tools/drift-probe-capture.mjs` -- w `readMeasureConfig` dodać `.replace(/^\uFEFF/, '')` przed `JSON.parse` i zdanie w komentarzu -- BUG-06.
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-558, DW-568 i DW-571 ustawić `status: done <data>` i dodać linię `Update <data> (auto), Dev (ticket backlog-58), ran on ALDER (...)` z commitem kodu, nazwami testów i ścieżką planu -- BUG-07.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodać na końcu `### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy`, `severity: medium`, `owner: backlog`, `status: open`, z dowodem z Design Notes; dodać tę samą pozycję z placeholderem do `deferred` w front matter planu -- granica reguły BUG-03.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodać na końcu `### DW-584: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy`, `severity: medium`, `owner: backlog`, `status: open`, z dowodem z Design Notes; dodać tę samą pozycję z placeholderem do `deferred` w front matter planu -- granica reguły BUG-03.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `-SelfTest` reads the action of the definition, the script shall have `-WindowStyle Hidden` in the arguments, shall keep every other setting of the task, and its help shall give the same arguments.
@@ -147,9 +147,9 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
 ### 2026-12-24 — Review pass
 - verdicts: 22 findings — high 0, medium 2, low 12, false 6, maybe-false 2
 - findings:
-  - `[maybe-false]` `[defer]` BH: `-WindowStyle Hidden` może nie ukryć okna, a DW-558 jest `done` — zgłoszenie microsoft/terminal#12464 otwarte, ALDER deleguje do Windows Terminal; rozstrzyga obserwacja biegu zadania po `-Register`. Waga „gdyby prawda”: medium. DW-NEW-backlog-58-2.
-  - `[medium]` `[defer]` BH: ponowienie nie działa między nocami, a komentarz `:15` obiecuje więcej — `writeSummary` czyta tylko ostatnią noc; ticket ogranicza BUG-03 do tej samej nocy. DW-NEW-backlog-58-1; komentarz `:15` zawężony przy poprawkach.
-  - `[low]` `[defer]` BH: linia stanu zostaje na stałe i brak testu między nocami — ta sama przyczyna co wyżej (tylko ostatnia noc); linia jest prawdziwa (toast się nie pokazał). DW-NEW-backlog-58-1.
+  - `[maybe-false]` `[defer]` BH: `-WindowStyle Hidden` może nie ukryć okna, a DW-558 jest `done` — zgłoszenie microsoft/terminal#12464 otwarte, ALDER deleguje do Windows Terminal; rozstrzyga obserwacja biegu zadania po `-Register`. Waga „gdyby prawda”: medium. DW-585.
+  - `[medium]` `[defer]` BH: ponowienie nie działa między nocami, a komentarz `:15` obiecuje więcej — `writeSummary` czyta tylko ostatnią noc; ticket ogranicza BUG-03 do tej samej nocy. DW-584; komentarz `:15` zawężony przy poprawkach.
+  - `[low]` `[defer]` BH: linia stanu zostaje na stałe i brak testu między nocami — ta sama przyczyna co wyżej (tylko ostatnia noc); linia jest prawdziwa (toast się nie pokazał). DW-584.
   - `[low]` `[reject]` BH: drugi zapis `last-alert.txt` nie jest atomowy i nie ma testu błędu — ubicie procesu między obcięciem a zapisem jest mało realne, a pusty plik daje ponowienie i przywraca tekst; błąd zapisu daje `error internal` i jeden drugi toast. Naprawa (plik tymczasowy, `try`) to więcej niż prosta korekta.
   - `[low]` `[reject]` BH: zapisy planu nie zgadzają się z diffem — dotyczy tylko pliku planu, bez wady kodu; zapisy uzupełnia ta sesja (`deferred`, `## Verification`, Auto Run Result).
   - `[low]` `[patch]` BH: poprawka BOM obejmuje tylko UTF-8, a komentarz mówi ogólnie „Windows PowerShell 5.1 writes one” — UTF-16 jest poza BUG-06 (UTF-8 z BOM) i mało realny dla pliku w repo; komentarz doprecyzowany (`-Encoding UTF8`).
@@ -159,8 +159,8 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
   - `[low]` `[reject]` ECH: błąd drugiego zapisu po pokazanym toaście daje `error internal` i drugi toast — rzadkie (blokada pliku), skutek to jeden toast więcej; naprawa dodaje gałąź.
   - `[low]` `[reject]` ECH: równoległe drugie `summary` w czasie toastu pokaże drugi toast — okno 30 s, biegi żywe wyklucza lock; naprawa wymaga śledzenia pid.
   - `[low]` `[reject]` ECH: config w UTF-16 dalej daje `bad-config` — poza BUG-06, mało realny dla pliku w repo; naprawa dodaje gałąź.
-  - `[medium]` `[defer]` IA-a: DW-571 zamknięty na poziomie funkcji, a w harmonogramie nocnym alarm może zginąć — jak wyżej; DW-NEW-backlog-58-1.
-  - `[maybe-false]` `[defer]` IA-b: test sprawdza tekst, nie okno — jak BH o Windows Terminal; DW-NEW-backlog-58-2.
+  - `[medium]` `[defer]` IA-a: DW-571 zamknięty na poziomie funkcji, a w harmonogramie nocnym alarm może zginąć — jak wyżej; DW-584.
+  - `[maybe-false]` `[defer]` IA-b: test sprawdza tekst, nie okno — jak BH o Windows Terminal; DW-585.
   - `[low]` `[defer]` IA-c: stara zarejestrowana definicja nie jest zgłaszana przez skrypt — porównanie zarejestrowanego zadania to DW-557; zadanie nie jest zarejestrowane na ALDER.
   - `[low]` `[reject]` IA-d1: plik sprzed zmiany liczy się jak pokazany — zadanie nie było rejestrowane, więc takich plików z produkcji nie ma; naprawa wymaga dodatkowego stanu.
   - `[low]` `[reject]` IA-d2: proces ginie po pokazaniu toastu, a przed drugim zapisem, więc alarm wraca — wąskie okno, skutek to jeden toast więcej; kolejność „stan przed toastem” chroni ważniejszy przypadek.
@@ -244,14 +244,14 @@ Status: built
 - `tools/register-drift-probe-task.ps1` -- argument, pomoc i trzy przypadki self-testu.
 - `tools/drift-probe-summary.mjs`, `.d.mts`, `.test.mjs` -- stan toastu, komentarze, testy `BUG-03` do `BUG-05`.
 - `tools/drift-probe-capture.mjs`, `.test.mjs` -- zdjęcie BOM i dwa testy `R11-N6`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-558, DW-568, DW-571 `done`; nowe DW-NEW-backlog-58-1 i -2.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-558, DW-568, DW-571 `done`; nowe DW-584 i -2.
 
 **Przegląd** (`thorough`, 4 soczewki, 22 znaleziska; verification-gap: brak luk). Poprawki: 2 wpisy `low` (pomoc skryptu nie obiecuje już ukrycia okna; komentarz o BOM). Odłożone: 4 pozycje w `deferred` (dwie medium z wpisami DW, dwie low). Odrzucone, z powodem przy każdym w `## Review Triage Log`: atomowość drugiego zapisu, zapisy planu, błąd drugiego zapisu, równoległe `summary`, UTF-16, plik sprzed zmiany, śmierć procesu po toaście, nieznana wartość sinka, `alert: new` przy ponowieniu, `.d.mts` poza listą, nowy wpis DW, tekst AD-23, brak zapisu bramki.
 
 **Follow-up review:** `false`. Poprawki: high 0, medium 0, low 2; tylko komentarze.
 
 **Ryzyka, które zostają.**
-- DW-NEW-backlog-58-2: z Windows Terminal jako domyślnym terminalem (tak jest na ALDER) okno zadania może zostać widoczne. Nikt tego nie zaobserwował. Rozstrzyga pierwszy bieg zadania po `-Register`.
-- DW-NEW-backlog-58-1: niepokazany alarm ginie, gdy następny bieg widzi już inną noc.
+- DW-585: z Windows Terminal jako domyślnym terminalem (tak jest na ALDER) okno zadania może zostać widoczne. Nikt tego nie zaobserwował. Rozstrzyga pierwszy bieg zadania po `-Register`.
+- DW-584: niepokazany alarm ginie, gdy następny bieg widzi już inną noc.
 - Pełna bramka nie biegła (kolejkuje ją Lead). Punkty żywe: `not-applicable`, `live checks off`.
 - AD-23 i plan odbioru `epic-nocna-sonda-dryfu` (linie 29 i 240) opisują jeszcze stare zachowanie alarmu.

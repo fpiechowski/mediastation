@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-56-1: sondy ręczne (netflix-bar-, netflix-panel-, netflix-dump-) też zostawiają kopię zalogowanego profilu po zabiciu procesu.
+      DW-581: sondy ręczne (netflix-bar-, netflix-panel-, netflix-dump-) też zostawiają kopię zalogowanego profilu po zabiciu procesu.
     evidence: |-
       startSession w tools/netflix-probe-common.mjs i tools/netflix-dump-screens.mjs usuwają kopię tylko na końcu biegu. Sprzątanie z backlog-56 dotyczy tylko ms-service-profile-*.
     location: >-
       tools/netflix-probe-common.mjs:310, tools/netflix-dump-screens.mjs:187
     severity: medium
   - summary: >-
-      DW-NEW-backlog-56-2: delete env.__COMPAT_LAYER z rozróżnieniem wielkości liter zostaje w dwóch sondach Node.
+      DW-582: delete env.__COMPAT_LAYER z rozróżnieniem wielkości liter zostaje w dwóch sondach Node.
     evidence: |-
       tools/netflix-probe-common.mjs i tools/netflix-dump-screens.mjs kopiują process.env i usuwają tylko nazwę pisaną wielkimi literami.
     location: >-
@@ -111,7 +111,7 @@ Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źród
 - [x] `tools/cdp.d.mts` -- typ `envWithoutCompatLayer` (`Record<string, string | undefined>`, bez typów Node) i `staleCopies` w `ServiceProfile`, z opisem. -- typy dla harnessu
 - [x] `tools/osk-overlay-probe/run.mjs` -- import `lockHolder`, `refuse`, `runnerRefusal` z `../netflix-probe-common.mjs` oraz `envWithoutCompatLayer`, `selectPageTarget` z `../cdp.mjs`; usuń własne `lockHolder`, `refuse`, `lockPath` i filtr; odmowa `runnerRefusal` przed lockiem. Popraw komentarz głowy (odmowa, `--manual` w poleceniu). -- BUG-05, BUG-06, DW-516
 - [x] `web/page/edge/harness.ts` -- zastąp l. 372-373 wywołaniem `envWithoutCompatLayer()`. -- BUG-06
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-545, DW-516, DW-475; do DW-468 dodaj tylko linię `Update` (sonda OSK zrobiona, wpis zostaje `open`, właściciel backlog-59). Dodaj `DW-NEW-backlog-56-1` i `DW-NEW-backlog-56-2` (Design Notes, „Nowe wpisy”), a pierwszy także do `deferred` w tym planie. -- BUG-07
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-545, DW-516, DW-475; do DW-468 dodaj tylko linię `Update` (sonda OSK zrobiona, wpis zostaje `open`, właściciel backlog-59). Dodaj `DW-581` i `DW-582` (Design Notes, „Nowe wpisy”), a pierwszy także do `deferred` w tym planie. -- BUG-07
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `openServiceProfile` startuje, the system shall usunąć każdą nieużywaną własną kopię przed wywołaniem `spawn`.
@@ -176,7 +176,7 @@ Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, live check
 - verdicts: 23 findings — high 0, medium 2, low 15, false 6, maybe-false 0
 - findings:
   - `[low]` `[defer]` blind 1: AD-19 w architekturze jest po zmianie nieaktualne — prawda; tekst architektury jest poza zakresem builda (brief), więc pozycja w `deferred` i punkt Open dla bmad-agent-architect.
-  - `[low]` `[patch]` blind 2: `DW-NEW-backlog-56-1` pomija kopię `osk-overlay-probe-*` po zabiciu — prawda (usuwa ją tylko następny bieg sondy OSK); dopisane zdanie do wpisu w `deferred-work.md`.
+  - `[low]` `[patch]` blind 2: `DW-581` pomija kopię `osk-overlay-probe-*` po zabiciu — prawda (usuwa ją tylko następny bieg sondy OSK); dopisane zdanie do wpisu w `deferred-work.md`.
   - `[low]` `[reject]` blind 3: kopia z martwym właścicielem i trzymanym `lockfile` jest pomijana bez komunikatu — prawda, ale wymaga śmierci samego Node przy żywym Edge; następne otwarcie po zamknięciu Edge ją usuwa; naprawa to nowe pole i nowy licznik.
   - `[false]` `[reject]` blind 4: nikt nie czyta `staleCopies`, więc wynik sondy nie ma liczby — BUG-04 dopuszcza „wynik albo log”; `removeStaleCopies` sam pisze linię z liczbą na stderr, który skrypt biegu zbiera z wyjściem narzędzia.
   - `[low]` `[reject]` blind 5: nieudane usunięcie kopii bez pid odświeża `mtime`, więc przez godzinę nikt jej nie próbuje — prawda, ale kopie bez pid robił tylko stary kod (na ALDER nie ma żadnej), pierwszy bieg liczy ją w `left`, a po godzinie jest próba; naprawa wymaga nowego stanu.
@@ -189,9 +189,9 @@ Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, live check
   - `[low]` `[reject]` edge 2: brak profilu albo Edge kończy otwarcie przed sprzątaniem — ta sama przyczyna i ta sama ocena co blind 7.
   - `[low]` `[patch]` edge 3: proces pomocniczy testu może wisieć bez limitu — ta sama poprawka co blind 10.
   - `[medium]` `[patch]` verification-gap 1: żaden test nie sprawdza domyślnego folderu tymczasowego, jedynej ścieżki produkcji — zamknięte w kodzie, bez nowego testu: `tempRoot = tmpdir()` jest wartością domyślną parametru, a sprzątanie i nowa kopia biorą to samo wiązanie, więc pokazana mutacja nie ma już postaci. Kontrakt planu wymaga, by każdy test podawał `tempRoot`.
-  - `[medium]` `[defer]` intent 1: kopie `netflix-bar-`, `netflix-panel-`, `netflix-dump-` dalej zostają po zabiciu — sprzed tej zmiany, poza listą plików; `DW-NEW-backlog-56-1` i pozycja w `deferred`.
-  - `[low]` `[patch]` intent 2: kopie `osk-overlay-probe-*` są poza nowym sprzątaniem — ta sama przyczyna co blind 2; to samo zdanie w `DW-NEW-backlog-56-1`.
-  - `[low]` `[defer]` intent 3: dwie sondy dalej mają `delete env.__COMPAT_LAYER` — sprzed tej zmiany, poza listą plików; `DW-NEW-backlog-56-2` i pozycja w `deferred`.
+  - `[medium]` `[defer]` intent 1: kopie `netflix-bar-`, `netflix-panel-`, `netflix-dump-` dalej zostają po zabiciu — sprzed tej zmiany, poza listą plików; `DW-581` i pozycja w `deferred`.
+  - `[low]` `[patch]` intent 2: kopie `osk-overlay-probe-*` są poza nowym sprzątaniem — ta sama przyczyna co blind 2; to samo zdanie w `DW-581`.
+  - `[low]` `[defer]` intent 3: dwie sondy dalej mają `delete env.__COMPAT_LAYER` — sprzed tej zmiany, poza listą plików; `DW-582` i pozycja w `deferred`.
   - `[false]` `[reject]` intent 4: są przypadki, w których nieużywana kopia zostaje (świeża bez pid, błąd `lockfile`, błąd odczytu) — wiersze matrycy tego chcą („w razie wątpliwości kopia zostaje”); `left` liczy z definicji tylko nieudane usunięcia; ponowne użycie pid ma wiersz blind 6.
   - `[false]` `[reject]` intent 5: liczby nie ma w wyniku sondy, po błędzie otwarcia i przy braku listy — linię pisze samo sprzątanie przed otwarciem, więc jest też po błędzie; bez listy nie ma czego liczyć; BUG-04 dopuszcza log.
   - `[false]` `[reject]` intent 6: odmowy sondy OSK mają inny kształt, a lock właściciela biegu jej nie blokuje — oba to decyzje planu (Design Notes, „Odmowa sondy OSK”); w `tools/` nikt nie czyta `notApplicable` z odmowy.
@@ -228,8 +228,8 @@ syncBuiltinESMExports();
 ```
 
 **Nowe wpisy (poza zakresem plików ticketu, właściciel `backlog`).**
-- `DW-NEW-backlog-56-1` (medium): sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu: `startSession` w `tools/netflix-probe-common.mjs:310` (`netflix-bar-`, `netflix-panel-`) i `tools/netflix-dump-screens.mjs:187` (`netflix-dump-`). Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie.
-- `DW-NEW-backlog-56-2` (low): `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w `tools/netflix-probe-common.mjs:314` i `tools/netflix-dump-screens.mjs:206`. Naprawa: `envWithoutCompatLayer()`.
+- `DW-581` (medium): sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu: `startSession` w `tools/netflix-probe-common.mjs:310` (`netflix-bar-`, `netflix-panel-`) i `tools/netflix-dump-screens.mjs:187` (`netflix-dump-`). Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie.
+- `DW-582` (low): `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w `tools/netflix-probe-common.mjs:314` i `tools/netflix-dump-screens.mjs:206`. Naprawa: `envWithoutCompatLayer()`.
 
 ## Verification
 
@@ -266,13 +266,13 @@ Etap dev (`bmad-build-auto`, route `full`, przegląd `thorough`), 2026-12-24, ra
 - `tools/cdp.test.mjs`: 15 nowych testów (BUG-01 do BUG-06).
 - `tools/osk-overlay-probe/run.mjs`: odmowa AD-21, wspólne `lockHolder`, `refuse`, `selectPageTarget`, `envWithoutCompatLayer`.
 - `web/page/edge/harness.ts`: wspólna funkcja środowiska.
-- `deferred-work.md`: DW-545, DW-516, DW-475 `done`; linia `Update` w DW-468; nowe `DW-NEW-backlog-56-1` (medium) i `DW-NEW-backlog-56-2` (low).
+- `deferred-work.md`: DW-545, DW-516, DW-475 `done`; linia `Update` w DW-468; nowe `DW-581` (medium) i `DW-582` (low).
 
 **Kryteria:** BUG-01 do BUG-07 spełnione na katalogach zastępczych i atrapach.
 
 **Przegląd:** 23 znaleziska z 4 soczewek; wiersze i powody odrzuceń są w `## Review Triage Log`.
-- Poprawki (4 wpisy): 1 `medium` (domyślny folder tymczasowy bez testu: jedno wiązanie `tempRoot`), 3 `low` (komentarz w `cdp.mjs`, limit czasu procesu pomocniczego w teście, kopia sondy OSK w `DW-NEW-backlog-56-1`).
-- Odłożone: `DW-NEW-backlog-56-1`, `DW-NEW-backlog-56-2`, nieaktualny tekst AD-19.
+- Poprawki (4 wpisy): 1 `medium` (domyślny folder tymczasowy bez testu: jedno wiązanie `tempRoot`), 3 `low` (komentarz w `cdp.mjs`, limit czasu procesu pomocniczego w teście, kopia sondy OSK w `DW-581`).
+- Odłożone: `DW-581`, `DW-582`, nieaktualny tekst AD-19.
 - Odrzucone: kopia z trzymanym `lockfile` bez komunikatu; `mtime` po nieudanym usunięciu; ponownie użyty pid; sprzątanie po sprawdzeniu `edgePath` i `source`; duplikaty w sondzie OSK; BUG-06 sprawdzany tekstem źródła; liczba poza wynikiem sondy; kształt odmowy; przypadki „w razie wątpliwości zostaje”; bramka; plik planu.
 
 **Ponowny niezależny przegląd:** nie (`followup_review_recommended: false`): jedna poprawka `medium`, żadnej `high`.

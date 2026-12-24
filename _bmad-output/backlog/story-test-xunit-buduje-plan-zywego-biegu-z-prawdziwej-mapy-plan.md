@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-55-1: test `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+      DW-583: test `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
     evidence: |-
       Pełny bieg testów na 53b68934 (log backlog-55-dev-test-2.log): wpis `textInsertDropped` po przesunięciu sztucznego zegara. Bieg na 79b566ba był zielony.
     location: >-
@@ -94,7 +94,7 @@ deferred:
 ## Implementation Notes
 
 - Maszyna etapu dev: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`).
-- Pliki: `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` (nowy, 6 testów: `Theory` w pwsh 7 i 5.1 na mapie repo i 4 testy ujemne), `deferred-work.md` (DW-542 zamknięty, nowy DW-NEW-backlog-55-1), ten plan.
+- Pliki: `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` (nowy, 6 testów: `Theory` w pwsh 7 i 5.1 na mapie repo i 4 testy ujemne), `deferred-work.md` (DW-542 zamknięty, nowy DW-583), ten plan.
 - Kod jest zgodny z planem. Przegląd zmienił tylko komentarz klasy i linię `Update` DW-542.
 - Przesłanka DW-542 i ticketu jest częściowo błędna: self-test `tools/live-run.ps1` (przypadek `plan-real-map-has-no-bad-run-and-every-live-item-is-planned`, `:647`) już żąda `Bad` = 0 na mapie repo, a krok `selftests` bramki go uruchamia. Nowy test dodaje kontrolę powtórzonych linii `PLAN RUN` i bieg `-ShowPlan` w obu edycjach.
 - Trzy pełne biegi testów po kolei dały różne wyniki: 0 czerwonych, 2 czerwone, 1 czerwony. Czerwone testy mierzą czas i są w klasach, których ticket nie zmienia. Nowa klasa dodaje do biegu 6 krótkich procesów PowerShell (po około 1,5 s).
@@ -190,7 +190,7 @@ Logi są w `%TEMP%\mediastation-briefs\`.
 
 Czerwone testy z etapu dev #1:
 
-- `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` (bieg 2): DW-NEW-backlog-55-1.
+- `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` (bieg 2): DW-583.
 - `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (bieg 2): DW-494 i DW-531.
 - `SupervisorRunTests.On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(code: 6)` (bieg 3): `System.TimeoutException`, `SupervisorRunProbationTests.cs:173`. DW-479 (ten sam limit `Patience`, severity `low`, więc bez pozycji w `deferred`). DW-479 ma nową linię `Update`. Nie dodano DW-NEW-backlog-55-2.
 
@@ -207,10 +207,10 @@ Status: built
 
 **Files changed:**
 - `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- nowa klasa testów (dev #1).
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-542 zamknięty i nowy DW-NEW-backlog-55-1 (dev #1); linia `Update` w DW-479 (dev #2).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-542 zamknięty i nowy DW-583 (dev #1); linia `Update` w DW-479 (dev #2).
 - ten plan -- decyzja, zapis biegów i odtworzone sekcje (dev #2).
 
-**Review (dev #1):** 21 znalezisk, żadne powyżej `low`. Poprawki (`patch`): 6 wpisów `low`, które dotyczą komentarza klasy i linii `Update` DW-542. Odroczone ze znalezisk: nic. Odrzucone: 15; każde ma powód w `## Review Triage Log`. Jedyna pozycja `deferred` to DW-NEW-backlog-55-1 (czerwony test z biegu 2).
+**Review (dev #1):** 21 znalezisk, żadne powyżej `low`. Poprawki (`patch`): 6 wpisów `low`, które dotyczą komentarza klasy i linii `Update` DW-542. Odroczone ze znalezisk: nic. Odrzucone: 15; każde ma powód w `## Review Triage Log`. Jedyna pozycja `deferred` to DW-583 (czerwony test z biegu 2).
 
 **Follow-up review recommendation:** `false`. Poprawki: `high` 0, `medium` 0, `low` 6.
 

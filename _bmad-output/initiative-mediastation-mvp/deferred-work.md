@@ -5148,7 +5148,7 @@ owner: backlog-56 (`_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zost
 status: done 2026-12-24
 Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): moduł checków ma czwartą kopię reguły: `Get-CheckChildEnvironment` w `tools/MediaStation.Checks.psm1` (ticket 6.9), z porównaniem nazwy bez względu na wielkość liter (`OrdinalIgnoreCase`, cała nazwa). Kopie reguły: `tools/cdp.mjs`, `web/page/edge/harness.ts`, `Start-HeadlessEdgeProcess` (`tools/check-checks-module.ps1`) i ta. Status bez zmian: `open`; ticket 6.9 nie zmienia pierwszych trzech.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-56, który zamknie wpis. Poprzedni właściciel: backlog.
-Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/cdp.mjs` eksportuje `envWithoutCompatLayer()` (cała nazwa, bez względu na wielkość liter); biorą ją `openServiceProfile`, `web/page/edge/harness.ts` i sonda OSK. Testy `BUG-06` w `tools/cdp.test.mjs`; `npm run test:edge` 112 z 112 zielone. Kopie w PowerShell są poza ticketem; pozostałe kopie w Node ma `DW-NEW-backlog-56-2`.
+Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-56 (`bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od.md`), commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`. `tools/cdp.mjs` eksportuje `envWithoutCompatLayer()` (cała nazwa, bez względu na wielkość liter); biorą ją `openServiceProfile`, `web/page/edge/harness.ts` i sonda OSK. Testy `BUG-06` w `tools/cdp.test.mjs`; `npm run test:edge` 112 z 112 zielone. Kopie w PowerShell są poza ticketem; pozostałe kopie w Node ma `DW-582`.
 
 ### DW-476: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
 origin: ticket 4.25, niezależny przegląd (bmad-review: adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6091,7 +6091,7 @@ reason: okno może dać fałszywe `busy` albo nieudany krok pierwszego planu i j
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
 status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki).
-Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. Akcja zadania i pomoc skryptu mają `-WindowStyle Hidden`; krótki błysk okna przy starcie zostaje. Przypadki self-testu `r4-t5-action-hides-the-console-window`, `r4-t5-argument-no-window-style-is-a-problem`, `r4-t5-help-names-the-action` były czerwone na starej logice i są zielone w PowerShell 5.1 i 7 (`SELFTEST PASS (131 cases)`). Zadanie nie jest zarejestrowane; widok okna sprawdzi pierwszy bieg po `-Register` (krok użytkownika, `live checks off`). Przy Windows Terminal jako domyślnym terminalu okno może jednak zostać: DW-NEW-backlog-58-2. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. Akcja zadania i pomoc skryptu mają `-WindowStyle Hidden`; krótki błysk okna przy starcie zostaje. Przypadki self-testu `r4-t5-action-hides-the-console-window`, `r4-t5-argument-no-window-style-is-a-problem`, `r4-t5-help-names-the-action` były czerwone na starej logice i są zielone w PowerShell 5.1 i 7 (`SELFTEST PASS (131 cases)`). Zadanie nie jest zarejestrowane; widok okna sprawdzi pierwszy bieg po `-Register` (krok użytkownika, `live checks off`). Przy Windows Terminal jako domyślnym terminalu okno może jednak zostać: DW-585. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-559: `ExecutionTimeLimit` zatrzymuje tylko `powershell.exe`, a procesy potomne żywego biegu mogą zostać
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6157,7 +6157,7 @@ reason: noc z `drift` albo `error` może skończyć się bez powiadomienia, jeś
 owner: backlog-58 (`_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom.md`)
 status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-58, który zamknie wpis. Poprzedni właściciel: backlog.
-Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `last-alert.txt` ma drugą linię, dopóki toast nie da `shown` albo `file`, więc następne wywołanie dla tej samej nocy znów woła sink. Testy `BUG-03, BUG-05: after failed, no-desktop or an exception ...`, `BUG-03: when the next run shows the toast ...` i `BUG-03: a process that ends during the toast ...` były czerwone na starej logice i są zielone; `BUG-04` (`shown`, `file`, plik sprzed zmiany) jest zielony. Granicę „ta sama noc” opisuje DW-NEW-backlog-58-1. Zdanie AD-23 o braku ponowienia i opis dwóch linii `last-alert.txt` poprawi Winston po scaleniu. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
+Update 2026-12-24 (auto), Dev (ticket backlog-58), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `aa16a686`. `last-alert.txt` ma drugą linię, dopóki toast nie da `shown` albo `file`, więc następne wywołanie dla tej samej nocy znów woła sink. Testy `BUG-03, BUG-05: after failed, no-desktop or an exception ...`, `BUG-03: when the next run shows the toast ...` i `BUG-03: a process that ends during the toast ...` były czerwone na starej logice i są zielone; `BUG-04` (`shown`, `file`, plik sprzed zmiany) jest zielony. Granicę „ta sama noc” opisuje DW-584. Zdanie AD-23 o braku ponowienia i opis dwóch linii `last-alert.txt` poprawi Winston po scaleniu. Plan: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (backlog-58).
 
 ### DW-572: Czekania ujemne w testach hosta (`Task.Delay` 100 ms, 150 ms, 5 s) nie mają bariery dodatniej.
 origin: DW-485 (retro epic-luki-mapy, D4), wydzielone 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6237,7 +6237,7 @@ reason: Od backlog-52 koperta wpisu ma `pid`, a `check-supervise.ps1` i `check-u
 owner: backlog
 status: open
 
-### DW-NEW-backlog-56-1: sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu
+### DW-581: sondy ręczne też zostawiają kopię zalogowanego profilu po zabiciu procesu
 origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/netflix-probe-common.mjs:310` (`startSession`, kopie `netflix-bar-*`, `netflix-panel-*`), `tools/netflix-dump-screens.mjs:187` (kopie `netflix-dump-*`)
 source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
@@ -6247,7 +6247,7 @@ reason: poza listą plików backlog-56. Naprawa: przejście na `openServiceProfi
 owner: backlog
 status: open
 
-### DW-NEW-backlog-56-2: `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w dwóch sondach Node
+### DW-582: `delete env.__COMPAT_LAYER` z rozróżnieniem wielkości liter zostaje w dwóch sondach Node
 origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/netflix-probe-common.mjs:314`, `tools/netflix-dump-screens.mjs:206`
 source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
@@ -6257,7 +6257,7 @@ reason: poza listą plików backlog-56. Windows ustawia nazwę wielkimi literami
 owner: backlog
 status: open
 
-### DW-NEW-backlog-55-1: `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+### DW-583: `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
 origin: Dev backlog-55, 2026-12-24 (auto), pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `53b68934` (log `%TEMP%\mediastation-briefs\backlog-55-dev-test-2.log`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs:183-197`
 source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md`
@@ -6267,7 +6267,7 @@ reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-58-1: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
+### DW-584: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
 origin: Dev backlog-58, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-summary.mjs` (`writeSummary`: czyta tylko ostatnią noc listy)
 source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Design Notes`)
@@ -6277,7 +6277,7 @@ reason: noc z `drift` albo `error` może dalej skończyć się bez powiadomienia
 owner: backlog
 status: open
 
-### DW-NEW-backlog-58-2: przy Windows Terminal jako domyślnym terminalu `-WindowStyle Hidden` może nie ukryć okna zadania sondy
+### DW-585: przy Windows Terminal jako domyślnym terminalu `-WindowStyle Hidden` może nie ukryć okna zadania sondy
 origin: Dev backlog-58, przegląd (Blind Hunter, Edge Case Hunter, Intent Alignment), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/register-drift-probe-task.ps1` (`Get-DriftProbeActionArguments`)
 source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-alarm-i-config-z-bom-plan.md` (`## Review Triage Log`)
