@@ -66,5 +66,5 @@ Autor i obca osoba naprawiają pilota, kanał i zepsutą konfigurację bez edycj
 ## Notes
 
 - Do czasu kreatora akcja `startOver` z ekranu błędu otwiera ekran główny na wartościach wbudowanych; kreator dochodzi w epic-kreator-pierwszego-uruchomienia. Inception sprawdza to z AD-24.
-- DW-NEW-slicing-1 (stała ścieżka na ekranie błędu) należy do tej epiki.
+- DW-573 (stała ścieżka na ekranie błędu) należy do tej epiki.
 - Cięcie, gdy epika musi zmaleć (UX): drugi pilot. Próby po nauce nie wolno ciąć.

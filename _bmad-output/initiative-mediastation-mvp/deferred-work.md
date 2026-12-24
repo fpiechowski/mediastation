@@ -6152,7 +6152,7 @@ reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie 
 owner: backlog
 status: open
 
-### DW-NEW-slicing-1: Ekran błędu konfiguracji pokazuje stałą ścieżkę `%LOCALAPPDATA%\MediaStation\config`, także gdy data root jest inny.
+### DW-573: Ekran błędu konfiguracji pokazuje stałą ścieżkę `%LOCALAPPDATA%\MediaStation\config`, także gdy data root jest inny.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-1); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
 location: web/shell/src/ConfigErrorScreen.tsx
 severity: low
@@ -6160,7 +6160,7 @@ reason: Użytkownik dostaje złą ścieżkę do naprawy. Ekran przebudowuje epik
 owner: epic-pilot-wersja-i-naprawa
 status: open
 
-### DW-NEW-slicing-2: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
+### DW-574: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-2); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
 location: src/MediaStation.Core/Config/Settings.cs
 severity: low
@@ -6168,7 +6168,7 @@ reason: Martwy klucz konfiguracji. Klucz musi zostać przyjmowany, bo istniejąc
 owner: backlog
 status: open
 
-### DW-NEW-slicing-3: Komentarz rekordu `Settings` wymienia trzy klucze z limitem 600 s, a walidacja ogranicza cztery (także `cdpReconnectTimeout`).
+### DW-575: Komentarz rekordu `Settings` wymienia trzy klucze z limitem 600 s, a walidacja ogranicza cztery (także `cdpReconnectTimeout`).
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-4); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
 location: src/MediaStation.Core/Config/Settings.cs
 severity: low
@@ -6176,7 +6176,7 @@ reason: Komentarz wprowadza w błąd przy zmianie limitów.
 owner: backlog
 status: open
 
-### DW-NEW-slicing-4: `AtomicFile` nie robi flush na dysk przed przeniesieniem pliku, a zapis `audio-muted.json` robi.
+### DW-576: `AtomicFile` nie robi flush na dysk przed przeniesieniem pliku, a zapis `audio-muted.json` robi.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-5); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
 location: src/MediaStation.App/Supervise/AtomicFile.cs
 severity: medium (unverified)

@@ -74,4 +74,4 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Decision (2026-12-24 (auto), Sofia): pierwszy bilet fundamentu to `preferences.json` z migracją domu autora. Pierwszy bilet ekranów tworzy słowniki `strings.pl.json` i `strings.en.json`; każdy następny bilet dopisuje oba języki.
 - Żaden pierwszy bilet tej epiki nie potrzebuje kroku użytkownika.
 - Cięcie, gdy epika musi zmaleć (UX): klik jako OK (H-6). Kopii ostatniej dobrej konfiguracji nie wolno ciąć.
-- DW-NEW-slicing-4 (`AtomicFile` bez flush na dysk) należy do tej epiki.
+- DW-576 (`AtomicFile` bez flush na dysk) należy do tej epiki.
