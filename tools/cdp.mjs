@@ -1,6 +1,7 @@
 // The raw CDP client of the tools (AD-19, DW-213): a thin client over the built-in `WebSocket` of Node, with no npm dependency.
-// Its types are in `cdp.d.mts` beside it. Not product code. `osk-overlay-probe/run.mjs` still has a client of its own (DW-213, DW-225);
-// the PowerShell checks have theirs (DW-404). This module is the one for the Node probes and for the L3 harness.
+// Its types are in `cdp.d.mts` beside it. Not product code. `osk-overlay-probe/run.mjs` still has a client of its own (DW-213, DW-225),
+// but takes `selectPageTarget` and `envWithoutCompatLayer` from here; the PowerShell checks have their clients (DW-404). This module is
+// the one for the Node probes and for the L3 harness.
 //
 // Every client has a mode and there is no default: a missing mode or one outside `CDP_MODES` is an error before the socket opens.
 // The mode is the rule of the client, so a probe cannot do by accident what its mode forbids. A refused command throws in `send`
@@ -39,11 +40,12 @@
 //                   this mode `cdp.violation` is always `null`.
 //
 // `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`
-// only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`. The probes `netflix-*` and `netflix-dump-screens.mjs` still start
+// only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`; before it makes one, it removes the old copies that a killed
+// run left in the temp folder (DW-545). The probes `netflix-*` and `netflix-dump-screens.mjs` still start
 // Edge themselves, on a fixed port, with a flag list of their own that holds the same flags as `SERVICE_EDGE_FLAGS`; they move to the helper
 // in the work of epic-nocna-sonda-dryfu.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EDGE, copyServiceProfile, sourceProfile } from './service-profile.mjs';
@@ -366,9 +368,78 @@ function killProcessTree(pid) {
   spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
 }
 
-// Starts Edge on a copy of the service profile and returns `{ cdp, profileDir, port, close }`. The client is of `account-read` or
-// `account-manual` only: any other mode, also `fixture`, and a bad option of the client are an error before the copy exists and before a
-// process starts. A missing `edgePath` or `source` is an error before the copy. Every wait has a limit (`limits.portFileTimeoutMs`,
+// The environment of Edge: a copy of `env` without `__COMPAT_LAYER` (with it Edge starts itself again and the first process ends with
+// code 0; 4.25). Names of variables have no case in Windows, and a copy of `process.env` keeps the case of each name (DW-475).
+export function envWithoutCompatLayer(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== '__COMPAT_LAYER'));
+}
+
+// The name of a copy of the service profile is `ms-service-profile-<pid of its owner>-<6 characters>`, so the owner is known from the
+// moment the folder exists. A copy of the code before backlog-56 has no pid.
+const COPY_PREFIX = 'ms-service-profile-';
+const COPY_NAME = new RegExp(`^${COPY_PREFIX}(?:([1-9][0-9]{0,9})-)?[A-Za-z0-9]{6}$`);
+const NAMELESS_COPY_AGE_MS = 60 * 60 * 1000;
+
+// Edge keeps `lockfile` open for the whole life of the profile. Every error of the open but "no such file" counts as held.
+function lockfileHeld(dir) {
+  try {
+    closeSync(openSync(join(dir, 'lockfile'), 'r+'));
+    return false;
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
+}
+
+function processLives(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
+}
+
+// Removes the old copies of the service profile in `root` (DW-545): a killed run never reaches `close()`, and its copy holds the session
+// cookies. It takes only real folders with the name of a copy, directly in `root`; a link is none. A copy is in use, and stays, while
+// Edge holds its `lockfile`, while the process in its name lives or, with no pid in the name, for one hour after its last change. In doubt
+// a copy stays. It never throws, and it says numbers only: no path, no name and nothing of a profile.
+function removeStaleCopies(root) {
+  let removed = 0;
+  let left = 0;
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    console.error('cdp: the temp folder could not be listed, so no old copy of the service profile was removed');
+    return { removed, left };
+  }
+  for (const entry of entries) {
+    const name = COPY_NAME.exec(entry.name);
+    if (name === null || !entry.isDirectory()) continue;
+    const dir = join(root, entry.name);
+    const owner = name[1] === undefined ? null : Number(name[1]);
+    try {
+      if (lockfileHeld(dir)) continue;
+      if (owner === null ? Date.now() - statSync(dir).mtimeMs < NAMELESS_COPY_AGE_MS : processLives(owner)) continue;
+    } catch {
+      continue; // It went away or cannot be read.
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
+    } catch {
+      // The check below counts what stays.
+    }
+    if (existsSync(dir)) left++;
+    else removed++;
+  }
+  if (left > 0) console.error(`cdp: ${left} old ${left === 1 ? 'copy' : 'copies'} of the service profile could not be removed from the temp folder`);
+  return { removed, left };
+}
+
+// Starts Edge on a copy of the service profile and returns `{ cdp, profileDir, port, close, staleCopies }`. The client is of `account-read`
+// or `account-manual` only: any other mode, also `fixture`, and a bad option of the client are an error before the copy exists and before a
+// process starts. Before the copy it removes the old copies in the folder of the copies; `staleCopies` is `{ removed, left }`, the number
+// of those that went and of those that could not go. A missing `edgePath` or `source` is an error before the copy. Every wait has a limit (`limits.portFileTimeoutMs`,
 // `limits.targetTimeoutMs`, 30 000 ms each) and ends when the process exits; a failure after the start ends the process and removes the copy
 // before it throws. `close()` ends the client, kills the tree of the process, removes the copy and returns `true` when it is gone. When the
 // client has a violation, the helper kills the tree itself once the socket closes (a spare for `Browser.close`).
@@ -381,7 +452,9 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
   const { copy = copyServiceProfile, spawn: start = spawn, killTree = killProcessTree } = launcher;
   const { portFileTimeoutMs = 30_000, targetTimeoutMs = 30_000 } = limits;
 
-  const profileDir = mkdtempSync(join(tempRoot ?? tmpdir(), 'ms-service-profile-'));
+  const root = tempRoot ?? tmpdir();
+  const staleCopies = removeStaleCopies(root);
+  const profileDir = mkdtempSync(join(root, `${COPY_PREFIX}${process.pid}-`));
   let child = null;
   let cdp = null;
   let exitInfo = null;
@@ -409,9 +482,7 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
     copy(source, profileDir);
     // A stale port file of the source would pass for the port of this start.
     rmSync(join(profileDir, 'DevToolsActivePort'), { force: true });
-    const env = { ...process.env };
-    delete env.__COMPAT_LAYER;
-    child = start(edgePath, serviceEdgeArguments(profileDir), { env, stdio: 'ignore' });
+    child = start(edgePath, serviceEdgeArguments(profileDir), { env: envWithoutCompatLayer(), stdio: 'ignore' });
     child.on('exit', (code) => {
       exitInfo ??= { code };
     });
@@ -468,7 +539,7 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
     void client.closed.then(() => {
       if (client.violation !== null) kill();
     });
-    return { cdp, profileDir, port, close };
+    return { cdp, profileDir, port, close, staleCopies };
   } catch (error) {
     await close();
     throw error;
