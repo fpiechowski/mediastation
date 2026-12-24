@@ -3,7 +3,7 @@ title: 'Problem sprzątania po ostatniej linii STEP daje krok FAIL w checkach br
 type: bugfix
 ticket: '49'
 created: '2026-12-23'
-status: in-review
+status: built
 baseline_revision: 'fe10742c13ea6a1e2ec09dcf916fb426fa81969d'
 route: 'full'
 route_source: 'pinned'
@@ -154,6 +154,10 @@ Implementacja (commit `fd224619`):
 
 Wynik reguły na tekście 9 checków z `ae2d4244` (`git show`, parsowanie w pamięci): każdy ma 1 końcową ramę i 1 problem `<check>:<linia> the end frame of the cleanup is outside the window of every step`. Linie: `action` 545, `reload` 517, `reconnect` 389, `restart` 644, `tracer` 408, `errors` 573, `e2e` 881, `moonlight-host` 1776, `moonlight-return` 1005. Na drzewie po zmianie: 25 plików z końcową ramą, 0 problemów.
 
+Poprawki z przeglądu (commit `df85b588`):
+- Reguła, kształt „znak”: `Write-MissingSteps` między ramą a linią kroku ma `-Except '<id>'`. Nowa mutacja F6 (`check-browserhost-tracer.ps1`).
+- Nagłówki: sześć checków browserhosta mówi, że po końcowym `finally` krok `cleanup` ma własny wynik; e2e i dwa checki Moonlight mówią, że krok po `cleanup` może dać FAIL z tej samej wady.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -243,14 +247,65 @@ Maszyna: zapisz wynik komendy identyfikacji z `AGENTS.md` („Current machine”
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
 - Żywe punkty: `not-applicable`, powód `live checks off`.
 
+**Wyniki po poprawkach z przeglądu (ran on ALDER, `B760 Pro RS/D4`, 2026-12-24, commit `df85b588`; te biegi są wiążące):**
+- `npm run contracts` w `web/` -- kod 0.
+- `dotnet build MediaStation.slnx` -- kod 0, 0 błędów, 11 ostrzeżeń.
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` -- kod 0; `SELFTESTS PASS: 27 checks x 2 editions + node --test (9 files), 1148.4 s (0 failed runs)`; 0 linii `CASE FAIL` i `CASE SKIP`.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 101 s; `CASE PASS cleanup-frame-in-step`, `CASE PASS cleanup-frame-in-step-rule`, `All module cases passed.`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, 134 s; te same trzy linie.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1` -- kod 1, 58 linii `FAIL`, wszystkie `no inventory for runner` (oczekiwane bez `-InventoryDir`); `MAP covered=33 live-only=263 gap=0`.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` -- kod 0, 26 s.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- kod 0, 274 s, `SELFTEST PASS (55 cases)`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- kod 0, 318 s, `SELFTEST PASS (55 cases)`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- kod 0, 136 s; 6441 razem, 6441 udanych, 0 nieudanych, 0 pominiętych. Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-49-dev-2-test-2.log`. Czerwonych testów: brak.
+- `git diff --stat 81880cc1db08e8bb06ae3d25aea2de2bf59442e3` -- kod 0; 13 plików, tylko pliki z `## Tasks & Acceptance`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
 **Live (not-applicable: live checks off):**
 - `pwsh -NoProfile -File tools/live-run.ps1` z każdym z 9 checków: pełny bieg drukuje `STEP cleanup PASS` i te same wyniki kroków scenariusza co przed zmianą (BUG-02).
 - Ręcznie, `-Manual`: `tools/check-browserhost-reload.ps1 -Manual` z plikiem `apps.json.restore-bak`, którego `Move-Item` nie może przenieść (np. `apps.json` otwarty z blokadą): `STEP cleanup FAIL`, pozostałe kroki `PASS`, kod 1 (BUG-01).
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan, ran on ALDER (`B760 Pro RS/D4`), 2026-12-23. Zatrzymanie po planowaniu (`Halt after planning.`). Nie biegł żaden test, build ani self-test: w czasie planu na maszynie biegła bramka Backlog Leada. Fakty planu pochodzą z czytania plików na `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6` i z jednego odczytu AST (lista wywołań `Invoke-RunCleanup` poza funkcjami).
+Etap dev (próba 2), ran on ALDER (`B760 Pro RS/D4`), 2026-12-23/24.
 
-Zakres szerszy niż prognoza ticketu: 9 checków zamiast 7. Dochodzą `tools/check-moonlight-return.ps1` i `tools/check-browserhost-e2e.ps1` (ta sama wada; bez nich reguła z BUG-03 jest czerwona). Możliwa zmiana `tools/fixtures/check-browserhost-e2e.fixture.jsonl`, gdy wymaga jej self-test.
+**Zmiana.** Dziewięć żywych checków ma krok `cleanup`. Okno kroku obejmuje końcową ramę, więc problem sprzątania daje `STEP cleanup FAIL`. Reguła `cleanup-frame-in-step` pilnuje tego na każdym checku z końcową ramą. DW-562 i DW-433 są zamknięte.
+
+**Pliki.**
+- `tools/check-browserhost-action.ps1`, `-reload`, `-reconnect`, `-restart`, `-tracer`, `-errors` -- krok `cleanup` (kształt „znak”).
+- `tools/check-moonlight-host.ps1`, `tools/check-moonlight-return.ps1` -- krok `cleanup` (kształt „licznik”) i przypadki self-testu.
+- `tools/check-browserhost-e2e.ps1` -- krok `cleanup` z listy problemów ramy i przypadki self-testu.
+- `tools/check-checks-module.ps1` -- reguła `cleanup-frame-in-step` i jej mutacje F1-F6.
+- `tools/coverage-map.json` -- 9 pozycji `<check>#cleanup`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-562 i DW-433 zamknięte, nowy DW-NEW-backlog-49-1.
+
+**Commity.** `fd224619` (kod), `92814239` (weryfikacja i DW), `c2f901e4` (triage), `df85b588` (poprawki z przeglądu) i commit tego planu.
+
+**Przegląd (thorough, 4 soczewki).** 22 znaleziska: high 0, medium 2, low 16, false 4.
+- Poprawione: V1 (medium), B3 z I5 (low), B5 (low).
+- Odłożone: B1 z B2 (medium, DW-NEW-backlog-49-1), E3 (low, tylko pole `deferred`).
+- Odrzucone:
+  - B4 (false): intent żąda, by ścieżka „could not run” drukowała `cleanup` jak inne kroki.
+  - B6 (false): każdy przyjęty kształt nadal daje FAIL kroku.
+  - B7 (low): naprawa to nowe mutacje; zbyt mocne zawężenie reguły czerwieni drzewo.
+  - B8 (low): próg 20 pochodzi z intentu; dziś żaden check nie ma ramy w `try` wewnątrz `try`.
+  - B9, I3 (low): test zachowania wymaga osobnej uprzęży; Ticket Lead przyjął dowód pośredni.
+  - B10 (low): wspólny zapis kroków należy do backlog-50.
+  - B11 (low): reguła sama wymusza niezmiennik; architektura jest poza zakresem.
+  - E1 (low): dziś żaden check nie ma tego kształtu.
+  - E2 (low): dziś żaden check nie ma tego kształtu; naprawa wymaga śledzenia kolejności zapisów.
+  - E4, I2 (low): jedyna akcja ramy w `check-release-package.ps1` usuwa katalog tymczasowy; naprawa to śledzenie funkcji.
+  - I1 (false): zakres 9 checków wynika z BUG-03 i jest przyjęty.
+  - I4 (low): w dzisiejszych checkach ujście ramy i licznik kroku to ta sama lista.
+  - I6 (false): próg 20 pochodzi z intentu.
+
+**Ponowny przegląd.** `followup_review_recommended: false` (poprawione: medium 1, low 2).
+
+**Weryfikacja.** Komendy i kody wyjścia są w `## Verification`. Po poprawkach wszystkie są zielone na `df85b588`; test mapy kończy się kodem 1 tylko z braku inwentarza. Pełna bramka: gate not run: lead queues it. Żywe punkty: `not-applicable`, powód `live checks off`.
+
+**Ryzyka.**
+- Żaden check nie biegł na żywo, więc BUG-01 ma dowód pośredni (reguła AST, przypadki modułu, self-testy).
+- Cichy błąd zamknięcia nadal daje `cleanup PASS` (DW-NEW-backlog-49-1).
+- `master` doszedł do `67ac4e72` po scaleniu w `fe10742c`; merge i pełna bramka należą do Leada.
