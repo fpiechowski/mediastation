@@ -50,7 +50,7 @@
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (also a missing MediaStation.exe, DW-258).
 
     Steps (AD-22): `$Steps` is `start` (OK on the tile and the one `appWindowAttached` of the stream window), `home`, `ok` and `back` (the three parts of the cycle,
-    each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`) and `end` (the checks after the run: the configuration files, the Moonlight
+    each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`), `cleanup` (the end of the run, the `finally` block: a problem that the block adds gives this step FAIL and changes no earlier step; `end` runs after it and can fail from the same fault) and `end` (the checks after the run: the configuration files, the Moonlight
     client log and the audio sessions). A live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of `end`,
     before the `FAIL:` and `OK:` lines). The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS. `home`, `ok` and `back` get
     their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A cycle step begins in its own part of the cycle, so a
@@ -97,7 +97,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
-$Steps = @('start', 'home', 'ok', 'back', 'log', 'end')
+$Steps = @('start', 'home', 'ok', 'back', 'log', 'cleanup', 'end')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS or FAIL), the steps that began, and the steps that had
 # at least one problem (a cycle step gets its result after the last cycle). All but the ledger are in the step record ($stepRecord).
@@ -336,6 +336,7 @@ function Write-RunSteps {
     Write-StepResult -Id 'ok' -Result $result['ok'] -Reason $why['ok'] -Ledger $Ledger
     Write-StepResult -Id 'back' -Result $result['back'] -Reason $why['back'] -Ledger $Ledger
     Write-StepResult -Id 'log' -Result $result['log'] -Reason $why['log'] -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger
     Write-StepResult -Id 'end' -Result $result['end'] -Reason $why['end'] -Ledger $Ledger
 }
 
@@ -520,10 +521,13 @@ if ($SelfTest) {
     $failBack = Get-FullResult
     $failBack['back'] = 'FAIL'
     Assert-StepLines 'steps: a problem in one Back' (Get-RunStepLines -Result $failBack -Started $Steps) 'PASS' @{ back = 'FAIL' }
-    Assert-StepLines 'steps: run aborted in a cycle' (Get-RunStepLines -Result @{ start = 'PASS'; end = 'PASS' } -Started @('start', 'home', 'ok', 'back', 'end')) 'FAIL' @{
-        start = 'PASS'; log = 'FAIL'; end = 'PASS' }
-    Assert-StepLines 'steps: run aborted before the stream window' (Get-RunStepLines -Result @{ end = 'PASS' } -Started @('start', 'end')) 'FAIL' @{
-        start = 'FAIL'; end = 'PASS' }
+    Assert-StepLines 'steps: run aborted in a cycle' (Get-RunStepLines -Result @{ start = 'PASS'; cleanup = 'PASS'; end = 'PASS' } -Started @('start', 'home', 'ok', 'back', 'cleanup', 'end')) 'FAIL' @{
+        start = 'PASS'; log = 'FAIL'; cleanup = 'PASS'; end = 'PASS' }
+    Assert-StepLines 'steps: run aborted before the stream window' (Get-RunStepLines -Result @{ cleanup = 'PASS'; end = 'PASS' } -Started @('start', 'cleanup', 'end')) 'FAIL' @{
+        start = 'FAIL'; cleanup = 'PASS'; end = 'PASS' }
+    $failCleanup = Get-FullResult
+    $failCleanup['cleanup'] = 'FAIL'
+    Assert-StepLines 'steps: a problem of the cleanup' (Get-RunStepLines -Result $failCleanup -Started $Steps) 'PASS' @{ cleanup = 'FAIL' }
     $failEnd = Get-FullResult
     $failEnd['end'] = 'FAIL'
     Assert-StepLines 'steps: a problem at the end' (Get-RunStepLines -Result $failEnd -Started $Steps) 'PASS' @{ end = 'FAIL' }
@@ -1002,6 +1006,9 @@ catch {
     $problems.Add(('run aborted: {0}' -f $_.Exception.Message))
 }
 finally {
+    # Step cleanup (AD-22) counts the problems of this block only.
+    Add-StepBegin -Id 'cleanup'
+    $cleanupAt = $problems.Count
     Invoke-RunCleanup -Actions @(
         {
             Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -1040,6 +1047,7 @@ finally {
             elseif ($StandIn -and -not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force }
         }
     )
+    Save-StepResult -Id 'cleanup' -Since $cleanupAt
 }
 
 # The step `end` begins after `finally`, so it has a result also when the run stopped before it.

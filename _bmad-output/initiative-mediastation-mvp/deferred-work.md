@@ -4721,11 +4721,12 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
 owner: backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`)
-status: open
+status: done 2026-12-23
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez testu i bez poprawki. Test ścieżki finally wymaga działającej aplikacji (action i reload nie mają -SelfTest, errors i restart mają tylko bieg could not run), a poprawka zmienia wynik kroku (problem z finally dałby FAIL kroku zamiast PASS): kryterium PASS, Boundaries epic-mapa-pokrycia. Decyzja o poprawce: Epic Lead.
 Update 2026-12-22 (auto), Dev (ticket 6.21), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje open, bez ticketu (E2): `finally` z problemami nadal jest w action, errors, reload i restart. Poprawka zmienia wynik kroku.
 Update 2026-12-22 (auto), Sofia (remediacja retro epic-zywy-bieg-raz-na-epike, E3), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): nowy właściciel: pierwszy żywy bieg pokaże (decyzja z 2026-12-11, AD-22 `no-step-line`). Powód: AD-22 ocenia te wyjścia jako `could-not-run no-step-line`; pierwszy żywy bieg pokaże, czy wpis trzeba podnieść do ticketu naprawczego (retro E3). Pole `owner` zostaje bez zmiany; ta linia je zastępuje. Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Ta sama wada co DW-562. Nowy właściciel: ticket backlog-49, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj).
+Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`), commit `fd224619`. `action`, `errors`, `reload` i `restart` mają krok `cleanup`, którego okno obejmuje końcową ramę, więc problem z `finally` daje `STEP cleanup FAIL`, a kroki scenariusza zostają bez zmiany. Ta sama wada była też w `tracer`, `reconnect`, `moonlight-host`, `moonlight-return` i `e2e`, których lista wpisu nie znała; one też dostały krok `cleanup`. Dowód: reguła `cleanup-frame-in-step` w `tools/check-checks-module.ps1` jest czerwona na tekście 9 checków z `ae2d4244` i zielona po zmianie w obu edycjach; `tools/run-all-check-selftests.ps1` zielony. Żywy bieg: `not-applicable`, powód `live checks off`.
 
 ### DW-435: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
 origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5896,8 +5897,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: medium
 reason: `tools/live-run.ps1` ocenia pozycję tylko po liniach `STEP` (kodu wyjścia nie czyta). Gdy akcja sprzątania po ostatniej linii `STEP` rzuca (np. `Move-Item` kopii `apps.json`), check daje problem `cleanup: ...`, `VERDICT FAIL` i exit 1, ale każda linia `STEP` jest `PASS`, więc żywy bieg jest zielony, a `apps.json` użytkownika może zostać zmieniony. Tak samo było przed backlog-47 (wyjątek z `finally` po wydrukowanych liniach `STEP`), więc to nie regresja ticketu. Poprawka: krok sprzątania, którego okno obejmuje ramę (jak `10` w adopt albo `cleanup` w pause), albo linie `STEP` po ramie; reguła, że każdy check z ramą ma taki krok.
 owner: backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`)
-status: open
+status: done 2026-12-23
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: w sześciu checkach browserhosta (też `errors`, krok `E`) ostatni krok jest zapisany przed ramą, a w `check-moonlight-host.ps1` rama stoi między oknami `M7` i `config`. Nowy właściciel: ticket backlog-49, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-23 (auto), Dev backlog-49, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-49 (`_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w.md`), commit `fd224619`. 9 checków (6 browserhosta, `e2e`, `moonlight-host`, `moonlight-return`) ma krok `cleanup`, którego okno obejmuje końcową ramę, więc problem sprzątania daje `STEP cleanup FAIL`. Dowód: reguła AST `cleanup-frame-in-step` i przypadek ujemny `cleanup-frame-in-step-rule` w `tools/check-checks-module.ps1` (czerwona na starym kształcie 9 checków, zielona po zmianie na 25 plikach z końcową ramą), nowe przypadki `steps: a problem of the cleanup` w self-testach trzech checków, 9 pozycji `<check>#cleanup` w `tools/coverage-map.json`. Żywy bieg: `not-applicable`, powód `live checks off`.
 
 ### DW-563: reguła K5 `step-seam-copies` zna sprzątanie tylko z zamkniętej listy nazw; część `finally` sprząta poza ramą
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6117,5 +6119,15 @@ location: `tests/MediaStation.Core.Tests/BrowserHostTests.*.cs` (ponad 40 miejsc
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md` (D4)
 severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
+owner: backlog
+status: open
+
+### DW-NEW-backlog-49-1: końcowa rama żywych checków nie zgłasza części nieudanych zamknięć i usunięć, więc krok `cleanup` może dać PASS
+origin: Dev backlog-49, przegląd (Blind Hunter, B1 i B2), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Stop-Profile`, ok. :249-263), `tools/check-browserhost-e2e.ps1` (`Stop-InstallProcesses`, ok. :675-682), `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1` (końcowa rama: `Note` o pozostawionej kopii instalacji)
+source_spec: `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-step-daje-krok-fail-w-plan.md` (`## Review Triage Log`)
+severity: medium
+evidence: `Stop-Profile` odrzuca wynik `Wait-For`, więc proces Edge, który został po 10 s, nie jest problemem. `Stop-Process` ma `-ErrorAction SilentlyContinue`. Kopia instalacji, której nie można usunąć, daje tylko `Note`. Zachowanie istniało przed backlog-49; backlog-49 dał ramie własną linię `STEP cleanup`, która w tych przypadkach pokazuje PASS.
+reason: pozostawiony proces albo plik nie zatrzymuje żywego biegu; skutek może wyjść dopiero w następnym checku (zajęty port albo profil). Naprawa: czekanie po zamknięciu i usunięcie, które się nie udały, dodają problem `cleanup: <tekst>` przez `Invoke-RunCleanup`.
 owner: backlog
 status: open
