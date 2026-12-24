@@ -3,14 +3,14 @@ title: 'Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, p
 type: chore
 ticket: '54'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: 'a702951b7257c2dac002229c2b26d69435eea229'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -102,15 +102,15 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`). Fakty sprawdzone w drzewie na `bb2c6cc8
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-dpad-verdict.ps1` -- dodaj kolektor producentów, tabelę tekstów i funkcję, która zwraca problemy; dodaj przypadki `producer-texts: step 14` i `producer-texts: step 15` -- REQ-01. Szczegóły: Design Notes.
-- [ ] `tools/check-dpad-verdict.ps1` -- dodaj przypadek `producer-texts-rule`: mutacje tekstu `steps-14` i `steps-15` w pamięci, każda z co najmniej jednym problemem -- REQ-03 i wiersze „spoza tabeli”, „bez producenta”.
-- [ ] `tools/check-watch-keys-prompt.ps1` -- zbieraj w `Invoke-Step` każdy niepusty `notApplicable`; dodaj na końcu przypadek `not-applicable-texts`, który puszcza różne teksty przez `Get-PartialStepReason -Step '14'` (funkcja z AST `verdict.ps1`); dopisz nazwę do `$names` i do nagłówka -- REQ-01.
-- [ ] `tools/check-netflix-pause.ps1` -- dodaj w `Invoke-SelfTest` kolektor, tabelę i przypadki `producer texts: part 9c2`, `producer texts: part 5b`, `producer texts: another title through Get-BrowseTitleGaps` i `producer texts: the rule` -- REQ-02, REQ-03.
-- [ ] `tools/check-netflix-pause.ps1` -- popraw nagłówek 104: brak podglądu to `FAIL` -- opis zgodny z kodem.
-- [ ] `tools/check-checks-module.ps1` -- dodaj `Get-MissBranchProblems` i przypadki `miss-branch-fail` oraz `miss-branch-fail-rule` -- REQ-04.
-- [ ] `tools/check-dpad-verdict.ps1`, `tools/check-checks-module.ps1` -- opisz nowe przypadki w nagłówkach.
-- [ ] Commit, potem mutacje na plikach w drzewie z listy w `## Verification`; zapisz w `## Implementation Notes` mutację, komendę, kod wyjścia i czerwone przypadki; cofnij każdą przez `git checkout -- <plik>` -- dowód REQ-03 i REQ-04.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-500: `status: done <data>` i linia `Update <data> (auto), Dev backlog-54, ran on <maszyna>: ...` z SHA, nazwami przypadków i odnośnikiem do pliku ticketu -- REQ-05.
+- [x] `tools/check-dpad-verdict.ps1` -- dodaj kolektor producentów, tabelę tekstów i funkcję, która zwraca problemy; dodaj przypadki `producer-texts: step 14` i `producer-texts: step 15` -- REQ-01. Szczegóły: Design Notes.
+- [x] `tools/check-dpad-verdict.ps1` -- dodaj przypadek `producer-texts-rule`: mutacje tekstu `steps-14` i `steps-15` w pamięci, każda z co najmniej jednym problemem -- REQ-03 i wiersze „spoza tabeli”, „bez producenta”.
+- [x] `tools/check-watch-keys-prompt.ps1` -- zbieraj w `Invoke-Step` każdy niepusty `notApplicable`; dodaj na końcu przypadek `not-applicable-texts`, który puszcza różne teksty przez `Get-PartialStepReason -Step '14'` (funkcja z AST `verdict.ps1`); dopisz nazwę do `$names` i do nagłówka -- REQ-01.
+- [x] `tools/check-netflix-pause.ps1` -- dodaj w `Invoke-SelfTest` kolektor, tabelę i przypadki `producer texts: part 9c2`, `producer texts: part 5b`, `producer texts: another title through Get-BrowseTitleGaps` i `producer texts: the rule` -- REQ-02, REQ-03.
+- [x] `tools/check-netflix-pause.ps1` -- popraw nagłówek 104: brak podglądu to `FAIL` -- opis zgodny z kodem.
+- [x] `tools/check-checks-module.ps1` -- dodaj `Get-MissBranchProblems` i przypadki `miss-branch-fail` oraz `miss-branch-fail-rule` -- REQ-04.
+- [x] `tools/check-dpad-verdict.ps1`, `tools/check-checks-module.ps1` -- opisz nowe przypadki w nagłówkach.
+- [x] Commit, potem mutacje na plikach w drzewie z listy w `## Verification`; zapisz w `## Implementation Notes` mutację, komendę, kod wyjścia i czerwone przypadki; cofnij każdą przez `git checkout -- <plik>` -- dowód REQ-03 i REQ-04.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-500: `status: done <data>` i linia `Update <data> (auto), Dev backlog-54, ran on <maszyna>: ...` z SHA, nazwami przypadków i odnośnikiem do pliku ticketu -- REQ-05.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN `tools/check-dpad-verdict.ps1` działa w 5.1 albo w 7, the self-test shall wydrukować `CASE PASS` dla `producer-texts: step 14` i `producer-texts: step 15`, z każdym producentem czytanym z AST.
@@ -124,9 +124,57 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`). Fakty sprawdzone w drzewie na `bb2c6cc8
 
 ## Implementation Notes
 
+Etap dev, 2026-12-24, ALDER (`B760 Pro RS/D4`). Commity: `778e2954` (cztery self-testy i plan), `25070819` (przywraca zgubioną spację w liście przypadków `check-watch-keys-prompt.ps1`). Względem `a702951b` w `tools/` zmieniły się tylko `check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-netflix-pause.ps1` (kod self-testu i nagłówek) i `check-checks-module.ps1`.
+
+**Fakt z weryfikacji:** `dotnet test --filter` z trzema klasami na całym rozwiązaniu kończy się kodem 8, bo w `MediaStation.App.Tests` filtr nie trafia żadnego testu („Zero tests ran”). Żaden test nie jest czerwony. Ten sam filtr z `--project tests/MediaStation.Core.Tests` daje kod 0 i 73/73.
+
+**Mutacje na plikach w drzewie** (na `25070819`, `pwsh`, 14:32-14:37; każda cofnięta przez `git checkout`, drzewo potem czyste):
+
+| Nr | Mutacja | Komenda | Kod | s | Czerwone przypadki |
+|----|---------|---------|-----|---|--------------------|
+| M1 | `steps-14`: `where OK goes to` na `where OK leads to` | `tools/check-dpad-verdict.ps1` | 1 | 19 | `producer-texts: step 14`, `producer-texts-rule` |
+| M1 | jak wyżej | `tools/check-watch-keys-prompt.ps1` | 1 | 112 | `not-applicable-texts` |
+| M2 | `steps-15`: `no intro button` na `no intro control` | `tools/check-dpad-verdict.ps1` | 1 | 16 | `producer-texts: step 15`, `producer-texts-rule` |
+| M3 | pause 9c2: `another title than` na `another film than` | `tools/check-netflix-pause.ps1 -SelfTest` | 1 | 11 | 5 z 316: `producer texts: part 9c2`, `producer texts: another title through Get-BrowseTitleGaps`, `producer texts: the rule`, `title length: another title with no length read is a gap with no lengths`, `browse title: another title is the gap, not no usable start` |
+| M4 | pause 5b: `button is showing` na `button is visible` | `tools/check-netflix-pause.ps1 -SelfTest` | 1 | 11 | 2 z 316: `producer texts: part 5b`, `producer texts: the rule` |
+| M5 | action krok 3 i reload kroki 2, 3: `'FAIL'` na `'COULD-NOT-RUN'` z `-Reason 'busy'` | `tools/check-checks-module.ps1 -NoDesktop` | 1 | 104 | `miss-branch-fail` (nazywa `check-browserhost-action.ps1:467` krok 3, `check-browserhost-reload.ps1:430` krok 2 i `:506` krok 3), `miss-branch-fail-rule` |
+
+Przypadki reguł (`producer-texts-rule`, `the rule`, `miss-branch-fail-rule`) są też czerwone, bo mutacja w drzewie usuwa miejsce, które ich mutacje w pamięci zmieniają.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+
+- verdicts: 26 findings — high 0, medium 2, low 20, false 4, maybe-false 0
+- findings (BH: Blind Hunter, EC: Edge Case Hunter, VG: Verification Gap, IA: Intent Alignment):
+  - `[low]` `[patch]` BH1: brak spacji po pierwszym przecinku w `$names` (`check-watch-keys-prompt.ps1`) — potwierdzone, `25070819` przeniósł lukę. Poprawka: przywrócona spacja.
+  - `[low]` `[reject]` BH2: `## Auto Run Result` mówi `ready-for-dev` — dotyczy pliku planu, bez wady w kodzie; Finalize zastępuje blok.
+  - `[low]` `[reject]` BH3: tekst `Stop-NotApplicable` w 5b nie ma testu — ticket wymienia producentów 5b imiennie (`$barHomeStep.reason`); teksty stopów należą do otwartego DW-498 (poza ticketem).
+  - `[low]` `[reject]` BH4: kolektor pause nie widzi wyjścia niejawnego funkcji luk — dziś żadna taka forma nie istnieje i jest mało prawdopodobna; poprawka to nowy strażnik.
+  - `[low]` `[reject]` BH5: kolektor dpad nie widzi aliasu, `[ref]`, `Set-Variable`, `$global:`/`$local:` — żaden skrypt tak nie pisze tych zmiennych; poprawka to nowe strażniki.
+  - `[medium]` `[patch]` BH6: `Stop-CouldNotRun` w gałęzi braku trafienia przed zapisem kroku omija `miss-branch-fail` — potwierdzone. Poprawka: reguła zgłasza `Stop-CouldNotRun`/`Stop-NotApplicable`, który zależy od zmiennej trafienia (poza gałęzią `if ($v)`); dwie nowe mutacje na gałąź.
+  - `[low]` `[reject]` BH7: próbka sprawdza nazwy zmiennych, nie pola i komendy w szablonie — zmiana pola nie zmienia powodu, a komendy w tych tekstach nie ma; poprawka to nowe strażniki.
+  - `[low]` `[reject]` BH8: część strażników kolektora pause nie ma mutacji — dotyczy tylko osłabienia samego testu; poprawka to kilka nowych mutacji.
+  - `[low]` `[reject]` BH9: `not-applicable-texts` zbiera tylko tekst R5 — `no progress-card` pilnuje `producer-texts: step 14` (z tabeli, z AST); gdy R5 zniknie, przypadek jest czerwony (`no reason was collected`).
+  - `[low]` `[reject]` EC1: prefiksy `$local:`/`$global:` i `Set-Variable` w dpad — jak BH5.
+  - `[low]` `[reject]` EC2: to samo w pause — jak BH5.
+  - `[low]` `[reject]` EC3: wyjście niejawne funkcji luk — jak BH4.
+  - `[low]` `[reject]` EC4: wiersz dpad z `Samples = @()` przechodzi bez sprawdzenia — tabela jest w tym samym pliku, każdy wiersz ma próbkę; poprawka to nowy strażnik.
+  - `[low]` `[reject]` EC5: to samo w pause — jak EC4.
+  - `[low]` `[reject]` EC6: przypadek watch-keys nie żąda obu tekstów — jak BH9.
+  - `[low]` `[reject]` EC7: zapis kroku w funkcji albo ze zmiennym `-Id` omija regułę — takiej formy nie ma w skryptach; poprawka to nowe strażniki.
+  - `[low]` `[patch]` EC8: problemy pause podają linię bez nazwy pliku — potwierdzone, kryterium REQ-01/02 żąda pliku. Poprawka: prefiks `check-netflix-pause.ps1 line N`.
+  - `[low]` `[reject]` VG1: tekst `Stop-NotApplicable` w 5b — jak BH3.
+  - `[medium]` `[patch]` VG2: miss jako `busy` przez `Stop-CouldNotRun` — jak BH6, ta sama poprawka.
+  - `[low]` `[patch]` VG3: spacja w `$names` — jak BH1.
+  - `[false]` `[reject]` IA1: reguła nie czyta gałęzi `VERDICT undecided` — REQ-04 dotyczy wyniku kroku (`FAIL`), a werdykt przy braku trafienia zostaje bez zmian („Must not change”).
+  - `[low]` `[reject]` IA2: kolektory znają tylko znane formy zapisu — jak BH5.
+  - `[false]` `[reject]` IA3: słowa `$tail` i tekstów `Note` mogą się zmienić bez czerwieni — żadna reguła powodu ich nie czyta.
+  - `[false]` `[reject]` IA4: próbki `scanLast` są całkowite — `[math]::Max(0, 280.5)` daje `Int32` 280 w obu edycjach (sprawdzone), więc żywy tekst nie ma ułamka.
+  - `[false]` `[reject]` IA5: brak `GATE PASS`, DW-500 zamknięty, zmiany bez commitu — bramkę uruchamia Lead, DW-500 zamyka zadanie planu, commit jest w Finalize.
+  - `[low]` `[patch]` IA6: notatka o `25070819` jest fałszywa — poprawka razem z BH1.
 
 ## Design Notes
 
@@ -191,6 +239,28 @@ Przed testem sprawdź mutex `Local\MediaStation.Gate`; gdy jest zajęty, nie uru
 - `tools/check-netflix-dpad.ps1 -EpisodePrompts -Manual`: kroki 14 i 15 drukują ten sam wynik i powód co przed ticketem -- `not-applicable`
 - `tools/check-netflix-pause.ps1 -Manual`: części 5b i 9c2, jak wyżej -- `not-applicable`
 - `tools/check-browserhost-action.ps1 -Manual` i `tools/check-browserhost-reload.ps1 -Manual`: brak trafienia daje `STEP <id> FAIL` bez powodu -- `not-applicable`
+
+**Wyniki etapu dev (2026-12-24, ALDER, `B760 Pro RS/D4`, Windows 11 Home).** Przed każdą grupą testów mutex bramki był wolny (czekanie przed biegiem oficjalnym: 1680 s, 1320 s i 2040 s).
+
+| Komenda | Kod | Commit | s | Uwagi |
+|---------|-----|--------|---|-------|
+| `npm run contracts` (w `web/`) | 0 | `a702951b` | 12 | |
+| `dotnet build MediaStation.slnx` | 0 | `a702951b` | 10 | 0 błędów, 11 wcześniejszych ostrzeżeń |
+| `pwsh -File tools/check-dpad-verdict.ps1` | 0 | `25070819` | 17 | `All verdict cases passed.` |
+| `powershell -File tools/check-dpad-verdict.ps1` | 0 | `25070819` | 19 | |
+| `pwsh -File tools/check-watch-keys-prompt.ps1` | 0 | `25070819` | 112 | `CASE PASS not-applicable-texts` |
+| `powershell -File tools/check-watch-keys-prompt.ps1` | 0 | `25070819` | 115 | |
+| `pwsh -File tools/check-netflix-pause.ps1 -SelfTest` | 0 | `25070819` | 11 | `SELFTEST PASS: 316 cases` |
+| `powershell -File tools/check-netflix-pause.ps1 -SelfTest` | 0 | `25070819` | 18 | 316 |
+| `pwsh -File tools/run-all-check-selftests.ps1` | 0 | `25070819` | 1232 | `SELFTESTS PASS: 28 checks x 2 editions + node --test (9 files)` |
+| `pwsh -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `25070819` | 155 | `All module cases passed.`, `NODESKTOP excluded=10` |
+| `powershell -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `25070819` | 161 | |
+| `dotnet test --filter "Category!=Desktop&(...CheckInventoryTests\|...RunGatesScriptTests\|...BrowserAutomationGuardTests)"` | 8 | `25070819` | 9 | App.Tests „Zero tests ran”; Core 73/73. Log: `%TEMP%\mediastation-briefs\backlog-54-dev-test-1.log` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter (jak wyżej)` | 0 | `25070819` | 5 | 73/73. Log: `%TEMP%\mediastation-briefs\backlog-54-dev-test-2.log` |
+| `git diff --stat a702951b -- tools` | 0 | `25070819` | <1 | tylko cztery self-testy (476 linii dodanych, 4 usunięte) |
+| `tools/run-gates.ps1 -Ref` | - | - | - | gate not run: lead queues it |
+
+Czerwonych testów w biegach `dotnet test`: brak. Biegi robocze przed commitem (kod na dysku, HEAD `a702951b`): `check-dpad-verdict.ps1` 25 s i 19 s, `check-watch-keys-prompt.ps1` 113 s i 117 s, `check-netflix-pause.ps1 -SelfTest` 12 s i 16 s, wszystkie kod 0.
 
 ## Auto Run Result
 
