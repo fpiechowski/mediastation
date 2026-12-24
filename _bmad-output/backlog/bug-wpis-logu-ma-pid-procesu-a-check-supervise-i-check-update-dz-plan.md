@@ -3,7 +3,7 @@ title: 'Wpis logu ma pid procesu, a check-supervise i check-update dzielą log n
 type: bugfix
 ticket: '52'
 created: '2026-12-23'
-status: in-review
+status: built
 baseline_revision: 'f702d2bb902604fea21727e1a5021c91105d5454'
 route: full
 route_source: pinned
@@ -124,18 +124,18 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/JsonLinesLogTests.cs` -- dodaj testy BUG-01 (pole `pid` = `Environment.ProcessId`, ostatnie pole koperty, `data.pid` i inne pola `data` bez zmian, pozostałe pola koperty w kolejności `ts`, `level`, `src`, `msg`, `data`, `err`) i BUG-02 (cykl i `NaN`: wpis zapasowy ma `pid`); popraw oczekiwaną linię w `Writes_compact_line_to_daily_file`. Uruchom wąski test przed zmianą produktu i zapisz czerwony wynik -- dowód „czerwone na starej logice”.
-- [ ] `src/MediaStation.Core/Logging/JsonLinesLog.cs` -- dodaj `Pid` jako ostatni parametr rekordu `LogLine` i podaj pid procesu w obu wywołaniach `Serialize`; popraw komentarz XML klasy (koperta z `pid`). Sygnatura `Format` zostaje -- pole addytywne (AD-13).
-- [ ] `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` -- dodaj test: tekst `SuperviseMode.cs` zawiera `var supervisorPid = Environment.ProcessId;`, a pierwszy argument `new SupervisorPorts(` to `new ProcessChildLauncher(supervisorPid),`. Dowód mutacji: zmień po kolei każdą z tych dwóch linii w `SuperviseMode.cs`, uruchom test (czerwony), cofnij zmianę (`git diff --stat -- src/MediaStation.App` pusty); zapisz oba wyniki w planie -- BUG-07, DW-488.
-- [ ] `tools/fixtures/check-supervise.fixture.jsonl` -- biegi H i X: każda linia dostaje `pid` piszącego jako ostatnie pole koperty; `superviseHandoff` i `superviseRolledBack` dostają `"breakaway":true`; te wpisy i `stop` starego supervisora stoją po `start` nowego, z późniejszym `ts`, a `stop` starego także po `start` dziecka nowego. Dopisz na końcu pliku biegi drogi odmowy: H (2 przebiegi) i X (3 przebiegi), z nowymi pidami i późniejszym czasem, według wiersza BUG-05. Biegi 0–7 zostają bez `pid` -- fikstura logu starszej wersji.
-- [ ] `tools/check-supervise.ps1` (`Invoke-SelfTest`) -- dodaj przypadki wierszy BUG-03 do BUG-06 dla obu dróg H i X, popraw asercję liczby przebiegów i kotwice czasu przesuniętych linii. Uruchom `-SelfTest` na starej logice podziału i reguł, zapisz czerwone przypadki -- dowód „czerwone na starej logice”.
-- [ ] `tools/check-supervise.ps1` (`Split-SupervisorRuns`) -- wpis z polem `pid` idzie do właściciela pidu (supervisor: `SEntries` i jego `Stop`; dziecko: `Entries` i jego `Stop`; CLI `--apply-version`: `ApplyVersionEntries` przebiegu); wpis bez pola idzie dzisiejszą regułą. Szczegóły w Design Notes -- BUG-03.
-- [ ] `tools/check-supervise.ps1` (reguły) -- czysta funkcja drogi przełączenia (stary przebieg, nowy przebieg, wpis przełączenia) użyta dla `superviseHandoff` w `Get-HandoffOldRunProblems` i dla `superviseRolledBack` w `Get-RollbackRunProblems`; `Get-HandoffOldRunProblems` dostaje nowy przebieg (trzy wywołania); `Get-HandoffSamplingProblems` i `Get-NewSupervisorProblems` dostają drogę; nowa czysta funkcja liczby procesów `--supervise` (oczekiwane: liczba odmów + 1); `superviseBreakawayRefused` w `$AllowedX` i `$allowedH` -- BUG-04, BUG-05, BUG-06.
-- [ ] `tools/check-supervise.ps1` (kroki 13, 14, 15 i `.DESCRIPTION`) -- przepływ czeka według drogi z logu (Design Notes, „Przepływ na żywo”); krok 15 znajduje S3 po pidzie w `.All` wyniku `Find-SupervisorPair` -- bez tego droga odmowy daje fałszywy `FAIL`, choć reguły są dobre.
-- [ ] `tools/fixtures/check-update.fixture.jsonl` -- bieg A (linie 1–35): `pid` w każdej linii, `"breakaway":true`, `superviseHandoff` po `start` S', `stop` S po `start` dziecka 7003. Linie 3–20 zostają na swoich miejscach, liczba linii biegu A zostaje 35. Plik jest poza prognozą ticketu -- potrzebny dla BUG-03.
-- [ ] `tools/check-update.ps1` -- `-SelfTest`: przypadki BUG-03 do BUG-06 biegu A (droga odmowy zbudowana z wycinka przez dodanie i przesunięcie linii; krótki log bez `pid` dla starej reguły); najpierw czerwone na starej logice, wynik zapisany. Potem `Split-UpdateSupervisorRuns` po `pid`, reguła drogi w `Get-OneOkRunProblems` (`superviseBreakawayRefused` nie jest problemem poziomu; ocenia go reguła drogi), przepływ biegu A według drogi i czekanie biegu A na wpisy dziecka przez podział, nie przez `Get-RunEntries`; `.DESCRIPTION` biegu A.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-402 i DW-488: `status: done <data>`, linia `Update` z dowodem (commit, testy, przypadki `-SelfTest`, maszyna) i `backlog-52`. Dodaj wpis `### DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid` (`severity: low`, `owner: backlog`, treść w Design Notes) -- BUG-08.
-- [ ] Ten plan -- zapisz komendy z `## Verification` tak, jak biegły (komenda, kod wyjścia, commit, ścieżka logu), i oznacz skończone zadania `- [x]`.
+- [x] `tests/MediaStation.Core.Tests/JsonLinesLogTests.cs` -- dodaj testy BUG-01 (pole `pid` = `Environment.ProcessId`, ostatnie pole koperty, `data.pid` i inne pola `data` bez zmian, pozostałe pola koperty w kolejności `ts`, `level`, `src`, `msg`, `data`, `err`) i BUG-02 (cykl i `NaN`: wpis zapasowy ma `pid`); popraw oczekiwaną linię w `Writes_compact_line_to_daily_file`. Uruchom wąski test przed zmianą produktu i zapisz czerwony wynik -- dowód „czerwone na starej logice”.
+- [x] `src/MediaStation.Core/Logging/JsonLinesLog.cs` -- dodaj `Pid` jako ostatni parametr rekordu `LogLine` i podaj pid procesu w obu wywołaniach `Serialize`; popraw komentarz XML klasy (koperta z `pid`). Sygnatura `Format` zostaje -- pole addytywne (AD-13).
+- [x] `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` -- dodaj test: tekst `SuperviseMode.cs` zawiera `var supervisorPid = Environment.ProcessId;`, a pierwszy argument `new SupervisorPorts(` to `new ProcessChildLauncher(supervisorPid),`. Dowód mutacji: zmień po kolei każdą z tych dwóch linii w `SuperviseMode.cs`, uruchom test (czerwony), cofnij zmianę (`git diff --stat -- src/MediaStation.App` pusty); zapisz oba wyniki w planie -- BUG-07, DW-488.
+- [x] `tools/fixtures/check-supervise.fixture.jsonl` -- biegi H i X: każda linia dostaje `pid` piszącego jako ostatnie pole koperty; `superviseHandoff` i `superviseRolledBack` dostają `"breakaway":true`; te wpisy i `stop` starego supervisora stoją po `start` nowego, z późniejszym `ts`, a `stop` starego także po `start` dziecka nowego. Dopisz na końcu pliku biegi drogi odmowy: H (2 przebiegi) i X (3 przebiegi), z nowymi pidami i późniejszym czasem, według wiersza BUG-05. Biegi 0–7 zostają bez `pid` -- fikstura logu starszej wersji.
+- [x] `tools/check-supervise.ps1` (`Invoke-SelfTest`) -- dodaj przypadki wierszy BUG-03 do BUG-06 dla obu dróg H i X, popraw asercję liczby przebiegów i kotwice czasu przesuniętych linii. Uruchom `-SelfTest` na starej logice podziału i reguł, zapisz czerwone przypadki -- dowód „czerwone na starej logice”.
+- [x] `tools/check-supervise.ps1` (`Split-SupervisorRuns`) -- wpis z polem `pid` idzie do właściciela pidu (supervisor: `SEntries` i jego `Stop`; dziecko: `Entries` i jego `Stop`; CLI `--apply-version`: `ApplyVersionEntries` przebiegu); wpis bez pola idzie dzisiejszą regułą. Szczegóły w Design Notes -- BUG-03.
+- [x] `tools/check-supervise.ps1` (reguły) -- czysta funkcja drogi przełączenia (stary przebieg, nowy przebieg, wpis przełączenia) użyta dla `superviseHandoff` w `Get-HandoffOldRunProblems` i dla `superviseRolledBack` w `Get-RollbackRunProblems`; `Get-HandoffOldRunProblems` dostaje nowy przebieg (trzy wywołania); `Get-HandoffSamplingProblems` i `Get-NewSupervisorProblems` dostają drogę; nowa czysta funkcja liczby procesów `--supervise` (oczekiwane: liczba odmów + 1); `superviseBreakawayRefused` w `$AllowedX` i `$allowedH` -- BUG-04, BUG-05, BUG-06.
+- [x] `tools/check-supervise.ps1` (kroki 13, 14, 15 i `.DESCRIPTION`) -- przepływ czeka według drogi z logu (Design Notes, „Przepływ na żywo”); krok 15 znajduje S3 po pidzie w `.All` wyniku `Find-SupervisorPair` -- bez tego droga odmowy daje fałszywy `FAIL`, choć reguły są dobre.
+- [x] `tools/fixtures/check-update.fixture.jsonl` -- bieg A (linie 1–35): `pid` w każdej linii, `"breakaway":true`, `superviseHandoff` po `start` S', `stop` S po `start` dziecka 7003. Linie 3–20 zostają na swoich miejscach, liczba linii biegu A zostaje 35. Plik jest poza prognozą ticketu -- potrzebny dla BUG-03.
+- [x] `tools/check-update.ps1` -- `-SelfTest`: przypadki BUG-03 do BUG-06 biegu A (droga odmowy zbudowana z wycinka przez dodanie i przesunięcie linii; krótki log bez `pid` dla starej reguły); najpierw czerwone na starej logice, wynik zapisany. Potem `Split-UpdateSupervisorRuns` po `pid`, reguła drogi w `Get-OneOkRunProblems` (`superviseBreakawayRefused` nie jest problemem poziomu; ocenia go reguła drogi), przepływ biegu A według drogi i czekanie biegu A na wpisy dziecka przez podział, nie przez `Get-RunEntries`; `.DESCRIPTION` biegu A.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-402 i DW-488: `status: done <data>`, linia `Update` z dowodem (commit, testy, przypadki `-SelfTest`, maszyna) i `backlog-52`. Dodaj wpis `### DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid` (`severity: low`, `owner: backlog`, treść w Design Notes) -- BUG-08.
+- [x] Ten plan -- zapisz komendy z `## Verification` tak, jak biegły (komenda, kod wyjścia, commit, ścieżka logu), i oznacz skończone zadania `- [x]`.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `JsonLinesLog` zapisuje wpis, the system shall dodać do koperty pole `pid` z pidem procesu, który pisze, bez zmiany pól `ts`, `level`, `src`, `msg`, `data`, `err`.
@@ -159,6 +159,7 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 - Czerwone na starej logice: wąski `dotnet test` przed zmianą `JsonLinesLog.cs` na `f702d2bb` z nowymi testami w drzewie: kod 2, 4 czerwone z 27 (`Writes_compact_line_to_daily_file`, `Envelope_ends_with_the_pid_of_the_writing_process_and_keeps_the_other_fields`, `Unserializable_data_keeps_entry`, `Nan_in_data_keeps_entry`). `-SelfTest` na kopii `tools/` ze starą logiką i pustymi funkcjami w miejsce nowych: `check-supervise.ps1` kod 1, 93 czerwone z 379; `check-update.ps1` kod 1, 25 czerwonych z 112.
 - BUG-07, mutacje `SuperviseMode.cs`: `var supervisorPid = Environment.ProcessId + 0;` i `new ProcessChildLauncher(Environment.ProcessId),`. Każda: kod 2, czerwony `The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port`. Po cofnięciu `src/MediaStation.App` bez zmian.
 - Kod na żywo (kroki 13, 14, 15 i bieg A) nie biegł (`live checks off`). Parser PowerShell 5.1 i 7 nie zgłasza błędów.
+- Po przeglądzie (commit `b2b8e92e`): krok 14 sprawdza kod 0 nowego supervisora, krok 13 bierze próbkę przed odczytem logu, a oba `-SelfTest` mają nowe przypadki drogi odmowy. DW-402 i DW-488 zamknięte po pełnej weryfikacji.
 
 ## Plan Change Log
 
@@ -255,6 +256,27 @@ Maszyna: zapisz nazwę z komendy z AGENTS.md („Current machine”); plan powst
 - `git diff --stat <baza>..HEAD` -- expected: tylko pliki z listy zadań; `src/` tylko `JsonLinesLog.cs`.
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it (Backlog Lead puszcza bramkę na gałęzi integracyjnej).
 
+**Biegi etapu dev (ALDER, B760 Pro RS/D4):**
+
+Czerwone przed zmianą (baza `f702d2bb` z nowymi testami w drzewie):
+- wąski `dotnet test` jak wyżej -- kod 2, 4 czerwone z 27: `Writes_compact_line_to_daily_file`, `Envelope_ends_with_the_pid_of_the_writing_process_and_keeps_the_other_fields`, `Unserializable_data_keeps_entry`, `Nan_in_data_keeps_entry`.
+- `-SelfTest` na kopii `tools/` ze starą logiką (PowerShell 7) -- `check-supervise.ps1` kod 1, `93 of 379`; `check-update.ps1` kod 1, `25 of 112`.
+- dwa biegi z mutacją `SuperviseMode.cs` (BUG-07) -- każdy kod 2, 1 czerwony z 13; mutacje cofnięte.
+
+Commit `d001891e` (2026-12-23): wszystkie komendy poniżej kod 0 (`-SelfTest`: 379 i 112 przypadków). Pełny log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-52-dev-test-1.log`, 6443 testy, 0 czerwonych, 0 pominiętych.
+
+Commit `b2b8e92e` (2026-12-23 i 24, po poprawkach z przeglądu; ostatni commit kodu):
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~JsonLinesLogTests|FullyQualifiedName~SuperviseModeSourceTests)"` -- kod 0, 27 z 27.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 383 cases`.
+- `pwsh -NoProfile -File tools/check-supervise.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 383 cases`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 119 cases`.
+- `pwsh -NoProfile -File tools/check-update.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 119 cases`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- kod 0, 6443 testy, 0 czerwonych, 0 pominiętych; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-52-dev-test-2.log`.
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` -- kod 0, `SELFTESTS PASS: 27 checks x 2 editions + node --test (9 files)`.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, `All module cases passed.`
+- `git diff --stat f702d2bb..HEAD` -- pliki zadań i jedna linia komentarza w `tools/MediaStation.Checks.psm1`; w `src/` tylko `JsonLinesLog.cs`.
+- `tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
 **Live (not-applicable: live checks off):**
 - `pwsh -NoProfile -File tools/check-supervise.ps1 -Netflix -Manual`, kroki 13, 14 i 15: `PASS` na drodze, którą pokazuje log (z zadania testowego oczekiwana droga odmowy: `superviseBreakawayRefused`, `breakaway: false`, `superviseHandoffWaiting`, N + 1 procesów `--supervise`) -- not-applicable, powód `live checks off`.
 - `pwsh -NoProfile -File tools/check-update.ps1 -GitHub -Manual`, krok A: `PASS` na drodze, którą pokazuje log -- not-applicable, powód `live checks off`.
@@ -262,6 +284,43 @@ Maszyna: zapisz nazwę z komendy z AGENTS.md („Current machine”); plan powst
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-23, ALDER (B760 Pro RS/D4, Windows 11 Home), baza `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`. Plan spełnia standard „Ready for Development” trasy `full`. Żaden kod nie jest zmieniony i żaden test nie biegł. Zatrzymanie po planowaniu, zgodnie z poleceniem.
+Etap dev, 2026-12-23 i 24, ALDER (B760 Pro RS/D4, Windows 11 Home), baza planu `f702d2bb902604fea21727e1a5021c91105d5454`.
+
+**Zmiana.** Koperta wpisu logu ma `pid` procesu, który pisze. `check-supervise.ps1` i `check-update.ps1` dzielą log na przebiegi po tym polu, a log bez pola po kolejności wpisów. Reguły i przepływ biegów H, H2, X i A znają drogę udaną i drogę odmowy breakaway. Test źródłowy przypina launcher supervisora.
+
+**Pliki:**
+- `src/MediaStation.Core/Logging/JsonLinesLog.cs` -- pole `pid` na końcu koperty.
+- `tests/MediaStation.Core.Tests/JsonLinesLogTests.cs` -- testy `pid`, także zapisu zapasowego.
+- `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` -- test launchera (DW-488).
+- `tools/check-supervise.ps1` -- podział po `pid`, reguły i przepływ obu dróg, przypadki `-SelfTest`.
+- `tools/check-update.ps1` -- to samo dla biegu A.
+- `tools/fixtures/check-supervise.fixture.jsonl`, `tools/fixtures/check-update.fixture.jsonl` -- kolejność z 14.2, `pid`, droga odmowy.
+- `tools/MediaStation.Checks.psm1` -- jedna linia komentarza.
+- `deferred-work.md` -- DW-402 i DW-488 zamknięte; DW-NEW-backlog-52-1, -2 i -3 dodane.
+
+**Przegląd** (thorough, 4 soczewki): 28 znalezisk, high 0, medium 0, low 20, false 8.
+- Poprawki (patch): 15, wszystkie `low` (opisy w Review Triage Log).
+- Odłożone (defer): 2, `low` -- `coverage-map.json` (DW-NEW-backlog-52-2), tekst architektury (DW-NEW-backlog-52-3).
+- Odrzucone (reject): 11:
+  - wpisy nieznanego pidu -- każdy proces produktu pisze najpierw `start`;
+  - dziecko idzie do supervisora po kolejności -- tylko przy nieudanym handoffie, który i tak daje `FAIL`;
+  - zapas `stop` S2 -- wymaga dwóch anomalii naraz;
+  - scorery testowane na logu bez `pid` -- czytają te same struktury;
+  - S1 z odmową i S2 bez -- S2 dziedziczy job S1;
+  - części na żywo bez testu -- `live checks off`;
+  - licznik N + 1 poza scorerami -- sprawdzają go próbki i funkcja licznika;
+  - kod starego porównany z kodem nowego -- tak mówi AD-17;
+  - brak `breakaway` jest problemem -- decyzja 5;
+  - fikstura `check-update` poza listą plików -- decyzja 6;
+  - droga odmowy w H2 i A -- tytuł ticketu obejmuje oba checki.
+
+**Follow-up review:** `false` (pierwsze przejście; poprawki: high 0, medium 0, low 15).
+
+**Weryfikacja** na `b2b8e92e`, komendy i kody w `## Verification`: wszystkie kod 0; `dotnet test` 6443 z 6443; `-SelfTest` 383 i 119 przypadków w PowerShell 5.1 i 7; `SELFTESTS PASS`; moduł kontroli zielony. Bramka nie biegła (puszcza ją Backlog Lead). Live: not-applicable, `live checks off`.
+
+**Ryzyka, które zostają:**
+- Przepływ na żywo kroków 13, 14, 15 i biegu A nie biegł. Zweryfikowane są tylko czyste funkcje i parser.
+- Droga odmowy X zakłada, że sprzątanie S3 pomija folder N+2; potwierdzi to dopiero bieg na żywo.
+- `Get-RunEntries` modułu dalej dzieli po kolejności (DW-NEW-backlog-52-1).
