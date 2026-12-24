@@ -5342,9 +5342,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 reason: Spis AST 6.22 i reguła `stop-reason-copies` (po przeglądzie także dla COULD-NOT-RUN) łapią tylko stałe wyniki. Gdy wynik pochodzi ze słownika, a słownik powodów nie ma klucza, tryb ścisły rzuca wyjątek pod koniec biegu: linie STEP urwane, brak VERDICT, exit 1. Opis w module mówi „pisze FAIL”. Tylko `check-supervise.ps1` zamienia taki wynik na FAIL ręcznie. Naprawa: jedna funkcja modułu, która zamienia NA/CNR bez powodu na FAIL przed `Write-StepResult`, używana we wszystkich `Write-RunSteps`, albo `try/catch` z linią FAIL i komunikatem.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje otwarte. Para (powód → wynik) dodaje drugą ścieżkę wyjątku: dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN z powodem o innym wyniku też rzuca w trybie ścisłym. Spis AST (`NO-REASON`, `BAD-PAIR`) łapie tylko stałe wyniki; wyniki ze słowników łapią tylko self-testy checków (pause, supervise, home-s10 i inne zamieniają taki wynik na `FAIL` albo biorą go z `Get-StepReasonResult`).
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: epic-zywy-bieg-raz-na-epike.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). `Write-StepResult` przy złym albo brakującym powodzie pisze `STEP <id> FAIL`, dopisuje problem do listy zapisu kroków i pisze linię `PROBLEM:` z krokiem, dawnym wynikiem i przyczyną; żaden `Write-RunSteps` się nie zmienił. Dowód: nowy przypadek `write-step-result-reason-fail` i zmienione `write-step-result-forms`, `-bad-reason`, `-reason-default-on`, `-require-reason`, `-require-reason-setting`, `-bad-reason-required`, `-not-selected` i `step-reason-pairs` w `tools/check-checks-module.ps1`: czerwone na starym module, zielone po zmianie, w PowerShell 7 i 5.1.
 
 ### DW-498: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5963,8 +5964,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 reason: Bez `-OnProblem` rama dodaje `cleanup: ...` wprost do listy zapisu, więc w logu dowodów nie ma linii `PROBLEM:`, którą daje funkcja `Problem` checku (problem jest w liczbie i w liście przy `VERDICT`). Gdy handler dpad rzuci, zapas wpisuje zwykły tekst do listy rekordów `{step, message, abort}`, a `Get-DpadVerdict` czyta z niej `.step` i `.message`. Obie ścieżki są ścieżkami błędu, których nie biegnie żaden self-test. Poprawka: `-OnProblem { param($Message) Problem $Message }` w tych checkach albo zapas przez `-OnProblem` z `Set-CheckContext`; w dpad zapas w kształcie rekordu.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). Bez `-OnProblem` rama sama pisze linię `PROBLEM:`, a do `List[object]` dopisuje rekord `{ step = 'cleanup'; message; abort }`; akcje pause, playback, screens i dpad, które łapią wyjątek same, wołają `Problem`. `tools/check-browserhost-cdp-reset.ps1` nie ma ramy (brak `Invoke-RunCleanup` i końcowego `finally`), więc ten wpis mylił się co do niego; plik bez zmian. Ramy checków spoza listy ticketu: DW-NEW-backlog-50-1. Dowód: przypadki `run-cleanup-problem-line`, `run-cleanup-handler-added`, `run-cleanup-record-shape`, `cleanup-problem-wiring` i `cleanup-problem-wiring-rule`, czerwone na starym kodzie i zielone po zmianie, w PowerShell 7 i 5.1.
 
 ### DW-565: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5973,8 +5975,9 @@ source_spec: `_bmad-output/backlog/story-modu-checkow-jeden-szew-wyniku-kroku-i-
 severity: low
 reason: Stare kopie się różniły: supervise i audio pisały powód przy każdym zapisie (także pusty), pause i screens nie ruszały powodu przy `FAIL`. Moduł idzie za drugą: przy drugim zapisie tego samego kroku (np. `NOT-APPLICABLE` z powodem, potem `FAIL`) zostaje stary powód, a AD-22 chce, by powód należał do swojego wyniku. Na ścieżkach self-testów żaden krok nie jest zapisany dwa razy z różnymi wynikami (porównanie REQ-05 równe). Poprawka: usunąć `Reasons[Id]` przy każdym zapisie, który nie podaje powodu, po sprawdzeniu, że `Write-RunSteps` każdego checku daje te same linie `STEP`.
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). `Save-StepResult` usuwa powód kroku na początku każdego zapisu. Dowód: przypadek `save-step-result-again`, czerwony na starym module i zielony po zmianie; porównanie linii `STEP` i `CASE` self-testów sprzed i po zmianie jest w planie ticketu.
 
 ### DW-553: strona po wylogowaniu jest rozpoznana po ścieżce z `detail`, bo przechwytywanie nie podaje originu
 origin: Dev 7.7, 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6287,5 +6290,23 @@ source_spec: `_bmad-output/backlog/bug-noc-sondy-ukryte-okno-konsoli-ponowiony-a
 severity: medium (unverified)
 evidence: zgłoszenie https://github.com/microsoft/terminal/issues/12464 jest otwarte: gdy domyślnym terminalem jest Windows Terminal, okno `powershell -WindowStyle Hidden` zostaje widoczne (zgłoszenia do 2026-01). Na ALDER domyślnym terminalem jest Windows Terminal (`HKCU:\Console\%%Startup`, `DelegationTerminal={E12CFF52-A866-4C77-9A90-F570A7AA2C6B}`). Nikt tego nie sprawdził dla zadania Task Scheduler na obecnej wersji; ustawienie UM760 nie jest znane.
 reason: okno z DW-558 może zostać na pulpicie (na UM760 na ekranie TV) przez cały bieg. Rozstrzyga jedna obserwacja biegu zadania po `-Register` (krok człowieka). Gdy okno zostaje, potrzebna jest nowa decyzja: ticket backlog-58 odrzucił `conhost --headless`, bo zmienia program akcji.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-50-1: ramy checków spoza backlog-50 dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:`
+origin: Dev backlog-50, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: akcje albo handler `Invoke-RunCleanup` w `tools/check-browserhost-action.ps1`, `tools/check-browserhost-adopt.ps1`, `tools/check-browserhost-e2e.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-restart.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-home-s10.ps1`, `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`
+source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
+severity: low
+reason: Te checki są poza listą ticketu backlog-50. Ich akcje albo handlery ram dopisują problem wprost do listy (`$problems.Add`, w e2e `$cleanupProblems.Add`, w funkcji hosta w home-s10 `$result.Problems +=`), więc problem jest na liście, ale log dowodów nie ma linii `PROBLEM:`. Wyjątek, który dojdzie do ramy bez handlera, ma już linię z modułu. Spis: przejście AST po wszystkich `tools/**/*.ps1` (argumenty `Invoke-RunCleanup`, które dopisują do listy problemów), 2026-12-24; ramy hotfix-driver, install, supervise, update i smoke dopisują do listy kroku, a `Complete-Step` i `Complete-SmokeStep` piszą z niej linie `PROBLEM:`, więc nie należą do wpisu. Naprawa: w tych ramach zamienić dopisanie na funkcję, która pisze też linię, i dodać te checki do reguły `cleanup-problem-wiring`.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-50-2: czysty `VERDICT` albo kod wyjścia 0 przy linii `STEP <id> FAIL` ze złego powodu w checkach, które liczą werdykt przed drukiem kroków
+origin: Dev backlog-50, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-netflix-dpad.ps1` (`Get-DpadVerdict` przed `Write-DpadSteps`), `tools/check-browserhost-e2e.ps1` (`Get-Verdict` przed `Write-SuiteSteps`, brak zapisu kroków), `tools/check-netflix-preflight.ps1` (`Write-PreflightSteps`, brak zapisu kroków), `tools/check-home-s10.ps1:145` (zapis kroków ma osobną listę, której `VERDICT` nie czyta); rekord `summary` w `measurements.jsonl` pause, playback i screens powstaje przed drukiem kroków
+source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
+severity: medium
+reason: Od backlog-50 `Write-StepResult` przy złym powodzie nie rzuca, tylko pisze `STEP <id> FAIL`, linię `PROBLEM:` i dopisuje problem do listy zapisu kroków. W tych checkach werdykt albo kod wyjścia nie czyta tej listy po druku, więc bieg mógłby skończyć się `VERDICT PASS` i kodem 0 przy czerwonej linii `STEP` (przed zmianą wyjątek dawał kod 1). Dziś ścieżka jest nieosiągalna: powody pochodzą ze stałych i z tabel modułu. Ticket backlog-50 zabrania zmiany checków dla DW-497. Naprawa: liczyć werdykt po druku kroków albo dodać linie `FAIL` do werdyktu.
 owner: backlog
 status: open

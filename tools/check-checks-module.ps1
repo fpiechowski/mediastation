@@ -2764,16 +2764,25 @@ try {
             if ($badThrew -or $badWrong.Length -gt 0) { $badReasons.Add("$($badReason[0]) $($badReason[1]): threw=$badThrew, $badWrong") }
         }
     }
-    $badResultThrew = $false
-    try { Write-StepResult -Id '1' -Result 'pass' 6>&1 | Out-Null } catch { $badResultThrew = $true }
+    # A lower-case result name is not a bad reason: it throws and prints nothing, also for the two results that a bad reason turns into FAIL.
+    $badResultThrew = $true
+    foreach ($badResult in 'pass', 'not-applicable', 'could-not-run') {
+        $badResultOutput = @()
+        $threw = $false
+        try { $badResultOutput = @(Write-StepResult -Id '1' -Result $badResult 6>&1) } catch { $threw = $true }
+        if (-not $threw -or $badResultOutput.Count -gt 0) { $badResultThrew = $false }
+    }
     Report -Name 'write-step-result-bad-reason' -Ok ($badReasons.Count -eq 0 -and $badResultThrew) -Detail ("wrong: [$($badReasons -join '; ')], lower-case result rejected: $badResultThrew")
 
     $badIds = New-Object System.Collections.Generic.List[string]
     foreach ($badId in @('', '1 2', '-1', '1_2', "1`n")) {
-        $badIdThrew = $false
-        $badIdOutput = @()
-        try { $badIdOutput = @(Write-StepResult -Id $badId -Result 'PASS' 6>&1) } catch { $badIdThrew = $true }
-        if (-not $badIdThrew -or $badIdOutput.Count -gt 0) { $badIds.Add("'$badId': threw=$badIdThrew, printed $($badIdOutput.Count)") }
+        # NOT-APPLICABLE with no reason too: a bad id is not turned into a FAIL line.
+        foreach ($badIdResult in 'PASS', 'NOT-APPLICABLE') {
+            $badIdThrew = $false
+            $badIdOutput = @()
+            try { $badIdOutput = @(Write-StepResult -Id $badId -Result $badIdResult 6>&1) } catch { $badIdThrew = $true }
+            if (-not $badIdThrew -or $badIdOutput.Count -gt 0) { $badIds.Add("'$badId' ${badIdResult}: threw=$badIdThrew, printed $($badIdOutput.Count)") }
+        }
     }
     Report -Name 'write-step-result-bad-id' -Ok ($badIds.Count -eq 0) -Detail ("not rejected: [$($badIds -join '; ')]")
 
@@ -4782,7 +4791,7 @@ $reasonWrong += @(Get-WiringRuleProblems -Script 'check-browserhost-cdp-reset.ps
 Report -Name 'reason-stop-wiring-rule' -Ok ($reasonWrong.Count -eq 0) -Detail ('misjudged: ' + ($reasonWrong -join ' | '))
 
 # R8 (ticket 6.23, review): playback and screens pass a part that did not run to Write-RunSteps as `$stepResults[<id>] = 'RESULT:reason'`. A bare 'NOT-APPLICABLE', a reason that is not on the
-# list and a reason with the other result all make Write-StepResult write the step as FAIL at the end of a live run (backlog-50), so a part that did not run turns the run red. Every assignment of a constant
+# list and a reason with the other result all make Write-StepResult write the step as FAIL at the end of a live run (backlog-50), so a part that did not run is reported as a failed step. Every assignment of a constant
 # NOT-APPLICABLE or COULD-NOT-RUN string must be that string with a reason whose result (Get-StepReasonResult) is the same.
 function Get-ResultStringProblems {
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
@@ -5227,6 +5236,18 @@ foreach ($failList in 'fixed', 'none') {
     $failAlone = Get-StepAttempt { Write-StepResult -Id '2' -Result 'NOT-APPLICABLE' }
     $failAloneWrong = Get-StepFailProblem -Lines $failAlone.Lines -Id '2' -Result 'NOT-APPLICABLE' -Cause 'needs a reason'
     if ($failAlone.Threw -or $failAloneWrong.Length -gt 0) { $failWrong.Add("list '$failList': threw=$($failAlone.Threw) '$($failAlone.Message)', $failAloneWrong") }
+}
+# The PROBLEM line of a bad reason is also in the evidence log.
+$failNote = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-note-' + [Guid]::NewGuid().ToString('N') + '.log')
+try {
+    Set-CheckContext -NoteFile $failNote
+    $null = Get-StepAttempt { Write-StepResult -Id '2' -Result 'NOT-APPLICABLE' }
+    $failWritten = @(if (Test-Path -LiteralPath $failNote) { Get-Content -LiteralPath $failNote -Encoding UTF8 })
+    if ($failWritten.Count -ne 1 -or $failWritten[0] -cnotlike "*   PROBLEM: step '2': NOT-APPLICABLE is written as FAIL: *") { $failWrong.Add("NoteFile [$($failWritten -join ' | ')]") }
+}
+finally {
+    Set-CheckContext -NoteFile ''
+    Remove-Item -LiteralPath $failNote -Force -ErrorAction SilentlyContinue
 }
 Report -Name 'write-step-result-reason-fail' -Ok ($failWrong.Count -eq 0) -Detail ($failWrong -join '; ')
 

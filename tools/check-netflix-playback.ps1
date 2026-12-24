@@ -158,7 +158,8 @@ function Stop-NotApplicable {
     throw "not applicable: $Reason"
 }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+# The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+function Problem { param([string]$Message) $problems.Add($Message); try { Note "  PROBLEM: $Message" } catch { Write-Host "  PROBLEM: $Message" } }
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.

@@ -354,8 +354,9 @@ function Problem {
     param([string]$Message)
     Add-ProblemRecord -Message $Message
     $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $mapExcluded -Message $Message
-    if ($null -ne $exclusion) { Note ('  PROBLEM (excluded {0}, {1}): {2}' -f $exclusion.step, $exclusion.dw, $Message) }
-    else { Note "  PROBLEM: $Message" }
+    $line = if ($null -ne $exclusion) { '  PROBLEM (excluded {0}, {1}): {2}' -f $exclusion.step, $exclusion.dw, $Message } else { "  PROBLEM: $Message" }
+    # The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+    try { Note $line } catch { Write-Host $line }
 }
 
 function Enter-Step {

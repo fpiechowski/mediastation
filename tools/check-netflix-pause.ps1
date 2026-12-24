@@ -1858,7 +1858,8 @@ function Stop-NotApplicable {
     throw "not applicable: $Reason"
 }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+# The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+function Problem { param([string]$Message) $problems.Add($Message); try { Note "  PROBLEM: $Message" } catch { Write-Host "  PROBLEM: $Message" } }
 
 function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if (-not [string]::IsNullOrEmpty($item)) { Problem $item } } }
 

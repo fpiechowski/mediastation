@@ -2073,7 +2073,8 @@ function Write-StepResult {
     # Prints one STEP line of a live check.
     # A NOT-APPLICABLE or COULD-NOT-RUN with a valid id and a reason that is not valid (empty in the mode "reason required", not on the list, or of the other result)
     # is an error of the check that does not stop the run (backlog-50, DW-497): the line is `STEP <id> FAIL`, the problem goes to the list of the step record when
-    # there is one (so the VERDICT counts it), and a PROBLEM line names the step, the result and the cause. Every other field that is not valid throws and prints nothing.
+    # there is one (a check that reads its VERDICT from that list after the STEP lines counts it), and a PROBLEM line names the step, the result and the cause.
+    # Every other field that is not valid throws and prints nothing.
     # -Ledger (a HashSet of the check) makes a second line for the same -Id throw, so a check cannot print one step twice.
     # -RequireReason, or $script:StepReasonRequired, makes an empty reason with NOT-APPLICABLE and COULD-NOT-RUN an error (ticket 6.1).
     param(

@@ -3,20 +3,41 @@ title: 'Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i 
 type: bugfix
 ticket: '50'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: 'f7f8b8376adb06f5d0b5af6f75c42458894ba89e'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - tools/coverage-map.schema.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-50-2: w dpad, e2e, preflight i home-s10 bieg może dać czysty VERDICT albo kod 0 przy linii STEP FAIL ze złego powodu.
+    evidence: |-
+      Werdykt albo kod wyjścia nie czyta po druku kroków listy, do której Write-StepResult dopisuje problem. Dziś ścieżka jest nieosiągalna, bo powody pochodzą ze stałych i z tabel modułu. Ticket zabrania zmiany checków dla DW-497.
+    location: >-
+      tools/check-netflix-dpad.ps1, tools/check-browserhost-e2e.ps1, tools/check-netflix-preflight.ps1, tools/check-home-s10.ps1:145
+    severity: medium
+  - summary: >-
+      Zdanie o stanie w AD-22 „Powód obowiązkowy” mówi, że Write-StepResult rzuca przy pustym powodzie; po backlog-50 pisze FAIL.
+    evidence: |-
+      architecture-mediastation.md:1337. Brief zabrania zmiany architektury w tym buildzie; poprawia bmad-agent-architect.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1337
+    severity: low
+  - summary: >-
+      Handlery Set-CheckContext -OnProblem w moonlight-host, pause, playback i screens dopisują problem nieudanego zrzutu ekranu bez linii PROBLEM.
+    evidence: |-
+      Save-Evidence woła handler zamiast pisać linię PROBLEM. Ścieżka istniała przed backlog-50 i nie jest ramą sprzątania.
+    location: >-
+      tools/MediaStation.Checks.psm1 (Save-Evidence)
+    severity: low
 ---
 
 <intent-contract>
@@ -138,6 +159,35 @@ Ramy w checkach z DW-564 (AST, bez handlera, chyba że podano):
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 25 findings — high 0, medium 9, low 13, false 3, maybe-false 0
+- findings:
+  - `[medium]` `[defer]` BH1: check-home-s10 może przejść przy złym powodzie, bo zapis kroków ma osobną listę — prawda (`check-home-s10.ps1:145`), dziś nieosiągalne; DW-NEW-backlog-50-2.
+  - `[medium]` `[defer]` BH2: inne ścieżki (e2e, preflight, dpad, wczesne stopy) zostawiają problem poza werdyktem — prawda dla e2e, preflight i dpad; wczesny stop daje kod 2, nie czysty PASS; DW-NEW-backlog-50-2.
+  - `[low]` `[reject]` BH3: pozycja mapy z `excluded` ocenia teraz czystą linię FAIL jako `excluded` — Design Notes to opisują; ścieżka nieosiągalna, a naprawa wymaga logiki w `tools/live-run/plan.ps1`.
+  - `[medium]` `[patch]` BH4: `Problem` w akcji sprzątania może rzucić (Note) i pominąć zabicie aplikacji oraz `Remove-TestProfile` — `Problem` w pause, playback, screens i dpad nie rzuca; problem nie jest już na liście dwa razy.
+  - `[low]` `[defer]` BH5: rekord `summary` w `measurements.jsonl` powstaje przed drukiem kroków i nie ma problemu ze złego powodu — ta sama przyczyna co BH1; DW-NEW-backlog-50-2.
+  - `[low]` `[patch]` BH6: self-testy tracą zdolność łapania złych słowników powodów, a komentarz „turns the run red” nie zawsze jest prawdą — pierwsza część fałszywa (self-testy porównują dokładne linie STEP, reguły AST bez zmian); komentarze w module i w check-checks-module poprawione.
+  - `[low]` `[patch]` BH7: lista w DW-NEW-backlog-50-1 jest niepełna — dodane e2e, `check-osk-netflix/foreground.ps1` i `moonlight-ui.ps1`; spis przejściem AST.
+  - `[low]` `[reject]` BH8: reguła `cleanup-problem-wiring` jest wąska (`+=`, funkcje pomocnicze) i nie uruchamia bloków sprzątania — prawda; rozszerzenie to nowe gałęzie reguły dla wzorców, których dziś w tych ramach nie ma; bieg bloków to żywy check.
+  - `[low]` `[reject]` BH9: zapisy twierdzą o dowodach, których plan nie ma — dotyczy tylko pliku planu w trakcie buildu; `## Auto Run Result` i `## Verification` są uzupełnione przy finalizacji.
+  - `[low]` `[defer]` BH10: zdanie w AD-22 jest teraz nieprawdziwe — prawda; architektura poza tym buildem, idzie pod `Open` handoffu.
+  - `[medium]` `[defer]` E1: dpad liczy werdykt przed `Write-DpadSteps`, więc STEP FAIL i VERDICT PASS — prawda, nieosiągalne dziś; DW-NEW-backlog-50-2.
+  - `[medium]` `[defer]` E2: e2e i preflight nie mają zapisu kroków, więc kod 0 jest możliwy — prawda, nieosiągalne dziś; DW-NEW-backlog-50-2.
+  - `[medium]` `[patch]` E3: rzut `Note` w `Problem` w sprzątaniu pomija resztę akcji — poprawka jak w BH4; próba z `Note`, które rzuca, w obu edycjach: bez wyjątku, jeden wpis.
+  - `[false]` `[reject]` E4: `Write-UnfinishedSteps` dalej rzuca przed drukiem dla powodu spoza listy albo `not-selected` — wszystkie wywołania biorą powód ze stałych i z tabel modułu, więc stan jest nieosiągalny, a głośny błąd jest tu poprawny; ticket (BUG-01) nazywa `Write-StepResult`.
+  - `[medium]` `[defer]` V1: dpad i home-s10 nie liczą problemu w werdykcie i nie ma testu — DW-NEW-backlog-50-2.
+  - `[low]` `[patch]` V2: brak testów odmowy dla złego id z `NOT-APPLICABLE` i dla `not-applicable` małymi literami — dodane do `write-step-result-bad-id` i `write-step-result-bad-reason`.
+  - `[low]` `[patch]` V3: brak testu linii `PROBLEM:` z `Write-StepResult` w `NoteFile` — dodany do `write-step-result-reason-fail`.
+  - `[medium]` `[defer]` V-other: wada dpad i home-s10 istnieje już teraz, a rekord `summary` ją pomija — DW-NEW-backlog-50-2.
+  - `[medium]` `[defer]` IA-a: intencja może sięgać werdyktu i kodu wyjścia (dpad, preflight, e2e) — DW-NEW-backlog-50-2.
+  - `[false]` `[reject]` IA-b: `Write-UnfinishedSteps` dalej rzuca — jak E4.
+  - `[low]` `[reject]` IA-c: BUG-02 jest sprawdzony modułem i regułą AST, bez biegu ramy w checku — bieg to żywy check, a `live checks off`; punkt żywy jest w `## Verification`.
+  - `[low]` `[reject]` IA-d: BUG-01 i BUG-04 sprawdzone modułem, nie przez `Write-RunSteps` — każde `Write-RunSteps` woła tę funkcję modułu, a self-testy checków biegną przez nie.
+  - `[low]` `[reject]` IA-e: dowód BUG-05 niezapisany i plan nieaktualny — dotyczy tylko pliku planu; uzupełnione przy finalizacji.
+  - `[low]` `[defer]` IA-f: handlery `Set-CheckContext -OnProblem` dopisują bez linii; DW-564 „każdy check” obejmuje 7 — ścieżka istniała przed zmianą; `check-browserhost-cdp-reset` nie ma ramy.
+  - `[false]` `[reject]` IA-g: `tools/coverage-map.schema.md` nie jest na liście plików ticketu — to jedno zdanie o zachowaniu, które ta zmiana zmienia; plan i brief je dopuszczają, złego skutku nie ma.
 
 ## Design Notes
 
