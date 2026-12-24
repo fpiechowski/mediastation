@@ -5734,12 +5734,13 @@ severity: low
 evidence: dzienniki `7.1-dev-gate.log` i `7.1-dev-gate-2.log`: `selftests` 1250 s i 1255 s przy limicie 1500 s, czyli zapas ok. 17 %. Plan 7.1 podawał zapas „ponad 6-krotny”, ale liczył tylko nowy plik testów (221 s), nie cały krok.
 reason: Następny wolny plik `tools/*.test.mjs` albo obciążona maszyna może przekroczyć limit kroku. Decyzja o limicie albo podziale kroku należy do bramki, nie do 7.1.
 owner: backlog-61 (`_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon.md`)
-status: open
+status: done 2026-12-24
 
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany: Backlog Lead robi z tego wpisu ticket w następnym biegu backlogu, po backlog-39. Powód: wpis nie blokuje `live_run = true`, ale skraca każdą bramkę Leada o ok. 300 s (ok. 1840 s dziś, AD-20) i jest pierwszym krokiem naprawy DW-526. Gdy pierwszy bieg `ci.yml` po pushu `master` da `FAIL selftests` na limicie kroku, priorytet rośnie do wysokiego (P1).
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open` (stan z Update Sofii 2026-12-22 bez zmiany). Właściciel: `backlog`.
 Update 2026-12-23 (auto), Backlog Lead (bieg 2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zapas się skończył. Bramka bazowa na `master` `a62edf04` (`-Ref backlog-run2-base2`, 22:19-23:04, log `%TEMP%\mediastation-briefs\backlog-run2-base2-gate.log`) jest czerwona tylko w kroku `selftests`: `timed out after 25 min`. 27 checków w obu edycjach dało `PASS` i zajęło ok. 1257 s, więc `node --test` dostał ok. 243 s, a w przerwanym biegu z 15:24 na `6437203c` potrzebował 265,6 s (`selftests` 1228,2 s). Inne kroki też były wolniejsze: `check-checks-module` 220,3 s i 162,6 s wobec ok. 124 s i 99 s w bramce backlog-47. Podejrzenie (unverified): obciążenie maszyny przez cztery równoległe budowy; nie zmierzono, który proces je dał.
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet wysoki (P1), zgoda Program Leada 2026-12-23 23:32 (auto). Ticket backlog-61 (MED-176) zamyka wpis: `LimitMinutes` kroku `selftests` do 30 min i krótszy `tools/drift-probe-assess.test.mjs`.
+Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-61 (`_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`), commit `fecb0458`. `LimitMinutes` kroku `selftests` to 30 min. `node --test tools/drift-probe-assess.test.mjs` na maszynie bez innego biegu testów, z mutexem bramki: przed zmianą 222,8 s, po zmianie 146,7 s, 48 z 48 testów zielonych w obu biegach (cel 180 s).
 
 ### DW-526: Limit kroku `selftests` bramki (25 min) to tylko ok. 1,4 razy jego czas na runnerze
 origin: Winston, aktualizacja architektury po epic-zywy-bieg-raz-na-epike (retro W1), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5752,6 +5753,7 @@ owner: backlog
 status: open
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket backlog-61 (MED-176, DW-535) podnosi limit kroku `selftests` do 30 min. Wpis zostaje otwarty, bo jego dowód to czas kroku w biegu `ci.yml` po pushu `master`.
+Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `fecb0458` ustawia `LimitMinutes = 30` w kroku `selftests` (`tools/run-gates.ps1`). Jeden zawieszony krok kończy teraz bramkę na runnerze po ok. 56 min, dwa po ok. 67 min. Wpis zostaje otwarty.
 
 ### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
 origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6173,6 +6175,26 @@ location: `tests/MediaStation.Core.Tests/BrowserHostTests.*.cs` (ponad 40 miejsc
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md` (D4)
 severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
+owner: backlog
+status: open
+
+### DW-586: Komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+origin: dev backlog-61, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`
+source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
+severity: low
+evidence: po backlog-61 krok `selftests` ma limit 30 min, więc kroki mają limity od 5 do 30 min, a jeden zawieszony krok kończy bramkę na runnerze po ok. 56 min, dwa po ok. 67 min (`tools/run-gates.ps1`, komentarz nad `$stepTable`). Wymienione pliki podają dalej „5 to 25 min”, „25 min”, „about 51 minutes” i „about 62 minutes”.
+reason: To same komentarze i dokumentacja, żaden test ani skrypt ich nie czyta. Czytelnik dostaje jednak złą liczbę. Ticket backlog-61 nie zmienia tych plików (lista plików ticketu). Naprawa: podać 30 min, ok. 56 i 67 min. Ten sam tekst w AD-20 („Czas bramki”) należy do Winstona (`bmad-agent-architect`).
+owner: backlog
+status: open
+
+### DW-587: Dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki z limitem `selftests` 30 min
+origin: Review backlog-61 (dev), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `AGENTS.md` („Acceptance and verification”, czas `tools/run-gates.ps1`: „45 min is the least”), `_bmad/custom/bmad-build-auto.toml` („45 min or more”)
+source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
+severity: medium
+evidence: w obciążonej bramce `backlog-run2-base2` (log `%TEMP%\mediastation-briefs\backlog-run2-base2-gate.log`) kroki poza `selftests` trwały 1202,7 s. Z zielonym krokiem `selftests` blisko nowego limitu 1800 s ta bramka trwałaby ok. 3003 s (ok. 50 min), czyli dłużej niż 45 min.
+reason: Sesja, która da bramce 45 min, może przerwać zieloną bramkę na obciążonej maszynie. Przed backlog-61 to samo groziło przy ok. 47 min (inne kroki + 1500 s). `AGENTS.md` zaleca 60 min lub więcej. Naprawa: podnieść dolny limit do 60 min w obu miejscach i w briefach Leadów. To pliki warstwy agentów (Process Lead).
 owner: backlog
 status: open
 
