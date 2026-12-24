@@ -4397,8 +4397,9 @@ source_spec: epic-daily-use, ticket 14.2; AD-17, punkt „Łańcuch czekających
 severity: medium (wniosek z kodu, nie uruchomione; kontrole na żywo są wyłączone, więc rozjazd jest ukryty do `live_checks = true`)
 reason: Od 14.2 stary supervisor pisze `superviseHandoff` dopiero po dowodzie życia nowego, czyli po wpisie `start` nowego. Wpis trafia więc do przebiegu nowego supervisora. Supervisor z zadania testowego `MediaStation-Check-*` jest w jobie zadania, więc po odmowie breakaway stary czeka, a jego `stop` przychodzi po końcu nowego. Bieg H i X dadzą więc prawdopodobnie problemy „0 superviseHandoff entries” i „no stop entry of its own”. Fikstura ma kolejność sprzed 14.2, więc `-SelfTest` zostaje zielony. Naprawa: (1) koperta wpisu logu dostaje pole `pid` procesu, który pisze (kierunek w AD-13, „Logi”); (2) kontrole przypisują wpisy do procesu po tym polu; (3) bieg H i X przyjmują drogę odmowy (`superviseBreakawayRefused`, `superviseHandoff {breakaway: false}`, `superviseHandoffWaiting`, stary supervisor bez `stop`, dopóki żyje nowy, i N + 1 procesów `--supervise`); (4) fikstury dostają kolejność z 14.2 i obie gałęzie breakaway. Musi być zrobione przed następnym biegiem tych kontroli (bramki G2 i G3 odbioru) i przed pomiarem DW-401 z zadania testowego.
 owner: backlog-52 (`_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: koperta nie ma `pid`, a oba podziały idą po kolejności wpisów. Nowy właściciel: ticket backlog-52, który zamknie wpis. Poprzedni właściciel: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP); przed pierwszym biegiem `check-supervise.ps1` albo `check-update.ps1` po `live_checks = true`.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Naprawione w backlog-52, commity `d001891e` i `b2b8e92e`. Koperta wpisu ma `pid`. `Split-SupervisorRuns` i `Split-UpdateSupervisorRuns` dzielą log po tym polu, a log bez pola po kolejności. Reguły i przepływ biegów H, H2, X i A znają drogę udaną i drogę odmowy. `check-supervise.ps1 -SelfTest` (383 przypadki) i `check-update.ps1 -SelfTest` (119) są zielone w PowerShell 5.1 i 7; na starej logice nowe przypadki były czerwone (93 z 379 i 25 z 112, przed przypadkami z przeglądu). `dotnet test` bez Desktop: 6443 zielone, 0 czerwonych. Przepływ na żywo nie biegł (`live checks off`).
 
 ### DW-403: `SupervisorRun.cs` ma 1166 linii i jeden przepływ start, obserwacja, handoff, rollback, okres próbny i lista odrzuconych, więc następna zmiana AD-17 trafia do klasy, której żadna sesja nie widziała w całości.
 origin: retro epic-daily-use, A1 i D8 (Sofia, backlog); wpis Sofia przy zamknięciu inicjatywy, 2026-11-30 (auto); ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -5232,8 +5233,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tick
 severity: medium
 reason: `SupervisorStandIn` buduje własne `SupervisorPorts` i woła `new SuperviseMode.ProcessChildLauncher(supervisorPid)`; `SuperviseMode.Start` nie biegnie w teście. Zmiana w `Start` (opakowanie launchera, np. kill-on-close job, albo inny pid) zostawia test zielony; tylko zmiana wewnątrz `ProcessChildLauncher` albo `CreateStartInfo` go czerwieni (mutacja M2 tego ticketu). `SuperviseModeSourceTests` czyta `SuperviseMode.cs` jako tekst, ale nie sprawdza pierwszego portu. Naprawa: test źródłowy, że wywołanie `new SupervisorPorts(` zaczyna się od `new ProcessChildLauncher(supervisorPid),` i że jest `var supervisorPid = Environment.ProcessId;`.
 owner: backlog-52 (`_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-52, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Naprawione w backlog-52, commit `d001891e`. Test `The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port` (`SuperviseModeSourceTests`) wymaga `var supervisorPid = Environment.ProcessId;` i `new ProcessChildLauncher(supervisorPid)` jako pierwszego portu. Mutacja każdej z tych dwóch linii dała czerwony test.
 ### DW-489: Dwa niestabilne czerwone testy w jednej bramce (ticket 5.10, bramka 2), zielone przy powtórzeniu.
 origin: ticket 5.10 (Ticket Lead, z handoffu Dev), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...`; `tools/check-checks-module.ps1` przypadek `[7] fetch-interceptor-live-body-file-answers`
@@ -6129,5 +6131,32 @@ source_spec: `_bmad-output/backlog/bug-problem-sprzatania-po-ostatniej-linii-ste
 severity: medium
 evidence: `Stop-Profile` odrzuca wynik `Wait-For`, więc proces Edge, który został po 10 s, nie jest problemem. `Stop-Process` ma `-ErrorAction SilentlyContinue`. Kopia instalacji, której nie można usunąć, daje tylko `Note`. Zachowanie istniało przed backlog-49; backlog-49 dał ramie własną linię `STEP cleanup`, która w tych przypadkach pokazuje PASS.
 reason: pozostawiony proces albo plik nie zatrzymuje żywego biegu; skutek może wyjść dopiero w następnym checku (zajęty port albo profil). Naprawa: czekanie po zamknięciu i usunięcie, które się nie udały, dodają problem `cleanup: <tekst>` przez `Invoke-RunCleanup`.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów, choć koperta ma pid
+origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Komentarz w tej funkcji mówi dalej, że log nie ma pidu w innych liniach; od backlog-52 to nieprawda. Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`; popraw ten komentarz. Przy tej zmianie przenieś do modułu też `Test-SwitchRefused`, `Get-SwitchPathProblems` i `Get-SupervisorCountProblems`, dziś skopiowane w `check-supervise.ps1` i `check-update.ps1`.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-52-2: coverage-map.json opisuje kroki 13 i 15 check-supervise tylko dla drogi udanego breakaway
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/coverage-map.json` (pozycje `check-supervise#13` i `check-supervise#15`)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Powód pozycji #13 mówi o nowym supervisorze poza jobem zadania, a #15 o usuniętych folderach wersji. AD-17 („Kontrole i odbiór”) dla zadania testowego oczekuje drogi odmowy: stary supervisor czeka, a po rollbacku folder N+2 zostaje. Naprawa: popraw oba powody tak, żeby obejmowały obie drogi.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-52-3: architektura mówi o polu pid jako kierunku i o kontrolach, które nie znają kolejności z 14.2
+origin: plan backlog-52 (bmad-build-auto, przegląd Blind Hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:770` (AD-13 „Logi”) i `:954` (AD-17 „Kontrole i odbiór”)
+source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
+severity: low
+reason: Od backlog-52 koperta wpisu ma `pid`, a `check-supervise.ps1` i `check-update.ps1` dzielą log po tym polu i znają drogę odmowy. Tekst AD-13 mówi dalej o „Kierunku” i o starej kopercie, a AD-17 o kontrolach, które „jeszcze tego nie znają”. Naprawa: `bmad-agent-architect` (Winston) zapisuje stan zbudowany.
 owner: backlog
 status: open
