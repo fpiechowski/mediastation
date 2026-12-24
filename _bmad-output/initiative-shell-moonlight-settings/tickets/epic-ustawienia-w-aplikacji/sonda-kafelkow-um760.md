@@ -113,3 +113,5 @@ Powody przy kodzie 2:
 - `no-hardware:edge`: nie ma Microsoft Edge.
 - `no-hardware:node`: nie ma Node 22 lub nowszego.
 - `lock`: trwa żywy bieg testów na tym komputerze. Poczekaj, aż się skończy.
+
+Gdy trwa żywy bieg, konsola pokazuje `foreground.lock is held by the live run; waiting`. Sonda czeka wtedy do 4 godzin i nic nie otwiera. Możesz ją przerwać przez Ctrl+C i uruchomić później.

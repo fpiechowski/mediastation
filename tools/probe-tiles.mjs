@@ -10,6 +10,7 @@
 // error text of CDP stays only when it can hold none of them. The target id of CDP is passed on; the probe turns it into `<target-n>`.
 //
 // An action that found no page to work on says `noPage: true`: no command went to Edge, so the probe measured nothing.
+// `noAnswer: true` says that the command went out and Edge never answered it (`cdp timeout: ...`, `cdp closed`): that is no fact either.
 //
 // Exit code: 0 the action gave a result (also `ok: false` with an error of CDP), 1 no connection or bad arguments, 2 refused outside
 // tools/live-run.ps1 without --manual (AD-21).
@@ -113,11 +114,10 @@ const readHistory = (history) => ({
 
 // Every target; for a page also its window, its bounds and its history. A page that does not answer keeps its error.
 async function describeTargets(list) {
-  const targets = [];
-  for (const target of list) {
+  // The pages side by side: one page that hangs must not use up the time limit that the probe gives this helper.
+  return Promise.all(list.map(async (target) => {
     const record = { targetId: String(target.id), type: safeText(target.type), page: pageMarker(target.url) };
-    targets.push(record);
-    if (target.type !== 'page') continue;
+    if (target.type !== 'page') return record;
     try {
       await withPage(target, async (send) => {
         try {
@@ -136,8 +136,8 @@ async function describeTargets(list) {
     } catch (error) {
       record.windowError = safeText(error.message);
     }
-  }
-  return targets;
+    return record;
+  }));
 }
 
 // `window.open` with a user gesture, as a click of the user on a link of the page.
@@ -219,7 +219,8 @@ export async function runAction({ port, action, page = '' }) {
       try {
         return await act(send, action, target);
       } catch (error) {
-        return { ok: false, error: safeText(error.message) };
+        const noAnswer = /^cdp (timeout|closed)/.test(error.message);
+        return { ok: false, ...(noAnswer && { noAnswer }), error: safeText(error.message) };
       }
     });
     return { code: 0, output: { action, ok: true, ...facts } };

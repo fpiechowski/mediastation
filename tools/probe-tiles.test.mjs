@@ -230,6 +230,27 @@ test('E01-REQ-16 row 16: a command that fails gives ok false and code 0; a port 
   assert.deepEqual(dead, { code: 1, output: { action: 'targets', ok: false, error: 'no connection' } });
 });
 
+test('E01-REQ-16 row 16: a command that Edge never answers says noAnswer, so the probe does not take it for a fact', async () => {
+  await withBrowser(PAGES, async (browser) => {
+    browser.drop.add('Browser.setWindowBounds');
+    const { code, output } = await main(['--manual', '--port', String(browser.port), 'bounds', '--page', 'new-window']);
+    assert.deepEqual([code, output], [0, { action: 'bounds', ok: false, noAnswer: true, error: 'cdp closed' }]);
+  });
+});
+
+test('E01-REQ-16 row 16: a page that refuses one read keeps the other one and the error', async () => {
+  await withBrowser(PAGES, async (browser) => {
+    const first = async () => (await main(['--manual', '--port', String(browser.port), 'targets'])).output.targets[0];
+    browser.errors.set('Browser.getWindowForTarget', 'Browser window not found');
+    const noWindow = await first();
+    assert.deepEqual([noWindow.windowError, noWindow.windowId, noWindow.history.count], ['Browser window not found', undefined, 2]);
+    browser.errors.clear();
+    browser.errors.set('Page.getNavigationHistory', 'Not attached');
+    const noHistory = await first();
+    assert.deepEqual([noHistory.historyError, noHistory.history, noHistory.windowId], ['Not attached', undefined, 7]);
+  });
+});
+
 test('E01-REQ-16 row 16: a missing page is a fact, not a failure', async () => {
   await withBrowser([{ id: 'T-blank', url: 'about:blank' }], async (browser) => {
     const { code, output } = await main(['--manual', '--port', String(browser.port), 'go-second']);
