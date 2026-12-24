@@ -12,7 +12,10 @@ namespace MediaStation.App.Config;
 /// </summary>
 internal static class CheckConfigMode
 {
-    /// <param name="directory">The folder to read; null reads the <c>config\</c> of the data root of the installed app.</param>
+    /// <param name="directory">
+    /// The folder to read, which must exist; null reads the <c>config\</c> of the data root of the installed app, where a missing folder is a new
+    /// installation.
+    /// </param>
     /// <param name="resolveDataRoot">
     /// Resolves the data root the regular start would use (<c>install.json</c>, AD-17). It is called only when <paramref name="directory"/> is null:
     /// a folder that the caller named is read as it is, with no <c>install.json</c>.
@@ -26,13 +29,13 @@ internal static class CheckConfigMode
         ConfigCheckReport report;
         if (directory is not null)
         {
-            report = Check(directory);
+            report = Check(directory, named: true);
         }
         else
         {
             report = resolveDataRoot() switch
             {
-                DataRootResolution.Resolved resolved => Check(new DataPaths(resolved.DataRoot).Config),
+                DataRootResolution.Resolved resolved => Check(new DataPaths(resolved.DataRoot).Config, named: false),
                 DataRootResolution.Invalid invalid => ConfigCheck.InstallInvalid(invalid.Reason),
                 var other => throw new InvalidOperationException($"Unknown data root resolution: {other.GetType().Name}"),
             };
@@ -49,7 +52,7 @@ internal static class CheckConfigMode
 
     private static readonly string[] FileNames = [.. ConfigPreflight.RequiredFiles, Preferences.FileName];
 
-    private static ConfigCheckReport Check(string directory)
+    private static ConfigCheckReport Check(string directory, bool named)
     {
         string full;
         IReadOnlyDictionary<string, ConfigFileState> files;
@@ -57,6 +60,11 @@ internal static class CheckConfigMode
         {
             // A relative folder is read from the current folder of the process; the confirmation line names the full path.
             full = Path.GetFullPath(directory);
+            if (named && !Directory.Exists(full))
+            {
+                return ConfigCheck.FolderMissing(full);
+            }
+
             files = ConfigFileReader.ReadAll(full, FileNames);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)

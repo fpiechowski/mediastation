@@ -196,9 +196,9 @@ public static class CompositionRoot
     /// Odczyt configu i walidacja (AD-11) wspólne dla trybów: <see cref="ConfigLoader"/> czyta pliki, Core waliduje,
     /// a każdy błąd zostaje w logu jako <c>configError</c>. Ustawia też <see cref="Config"/> dla pozostałych epik.
     /// </summary>
-    private static ConfigLoad LoadConfig(ILog log, bool checkIcons = false, bool readPreferences = true)
+    private static ConfigLoad LoadConfig(ILog log, bool checkIcons = false, bool calibration = false)
     {
-        var load = ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, readPreferences);
+        var load = ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, calibration);
         Config = load.Result.Config;
         return load;
     }
@@ -216,7 +216,7 @@ public static class CompositionRoot
     {
         AttachStopLogging(app, log);
 
-        var result = LoadConfig(log, readPreferences: false).Result;
+        var result = LoadConfig(log, calibration: true).Result;
         if (result.Config is not { } config)
         {
             // Bez ekranu błędu configu: tryb nie ma okna, więc samo configError i kod z decyzji Core.
@@ -302,8 +302,7 @@ public static class CompositionRoot
         // Bootstrap ma rev 0 i nie jest logowany: pierwszy snapshot z Orchestratora ma rev 1.
         var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0);
 
-        // Most powstaje przed odczytem wyniku configu, a pętla po nim, więc tylko ten delegat czyta ją leniwie.
-        // Przy błędzie configu pętli nie ma, a intenty nie mają dokąd iść. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
+        // Most powstaje przed pętlą, więc tylko ten delegat czyta ją leniwie. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
 
         // Readiness (AD-17, ticket 11.11): the first snapshot of the home screen that reached the page sets the event of the supervisor.
@@ -323,11 +322,10 @@ public static class CompositionRoot
         window.Show();
 #pragma warning restore RS0030
 
-        // Przy błędzie configu Orchestrator nie startuje: shell dostaje ConfigError, a proces żyje.
-        if (result.Config is not { } config)
-        {
-            return;
-        }
+        // A config error keeps the run going (AD-24, E01-REQ-15): the loop and the input work on the built-in values with no app at all,
+        // the shell shows the errors, and nothing starts, is probed or writes in config\.
+        var configError = result.Config is null;
+        var config = result.Config ?? BuiltInConfig.ErrorScreen;
 
         // Zbiór okien MediaStation dla bramki foreground (AD-8): shell wpisuje się tu sam (Core nie zna jego uchwytu),
         // resztę publikuje Orchestrator komendą `SetManagedWindows`.
@@ -369,14 +367,17 @@ public static class CompositionRoot
 
         // The Orchestrator comes from the one factory whose hosted set is the host map below (DW-282); nothing in the environment changes it.
         // The Updater runs only in an installed, non-dev build with a valid endpoint (AD-17, ticket 11.13); the Orchestrator learns it as `updateChecks`.
-        var updateEndpoint = UpdaterSetup.Resolve(
-            _install,
-            ShellOrigin.IsDevServer,
-            config.Settings.Update.Repo,
-            Environment.GetEnvironmentVariable(UpdateEndpoint.OverrideVariable),
-            log);
+        // Not on the config error screen: the built-in settings would name the built-in repository, not the one of the user.
+        var updateEndpoint = configError
+            ? null
+            : UpdaterSetup.Resolve(
+                _install,
+                ShellOrigin.IsDevServer,
+                config.Settings.Update.Repo,
+                Environment.GetEnvironmentVariable(UpdateEndpoint.OverrideVariable),
+                log);
         var loop = new OrchestratorLoop(
-            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null),
+            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -536,7 +537,7 @@ public static class CompositionRoot
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
 
         // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
-        if (_install is not null && supervisorPid is not null)
+        if (!configError && _install is not null && supervisorPid is not null)
         {
             var versionRequests = new ApplyVersionRequestWatcher(Paths.Staging, loop.Post, log);
             try

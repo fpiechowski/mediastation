@@ -1,0 +1,228 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using MediaStation.App.Config;
+using MediaStation.App.Hosts;
+using MediaStation.Core.Cli;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+using Microsoft.Extensions.Time.Testing;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>Ticket 1.4 (E01-REQ-05, INV-5, INV-7, INV-8): the read of a real <c>config\</c> folder with missing technical files.</summary>
+public sealed class ConfigLoaderDefaultsTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("ms-defaults-").FullName;
+    private readonly RecordingLog _log = new();
+
+    private string Config => Path.Combine(_root, "config");
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_empty_config_gives_the_home_screen_with_netflix_and_moonlight(bool folderExists)
+    {
+        if (folderExists)
+        {
+            Directory.CreateDirectory(Config);
+        }
+
+        var load = ConfigLoader.Load(Config, _log, iconsDir: Path.Combine(Config, "icons"));
+
+        Assert.Empty(load.Result.Errors);
+        Assert.Equal(ConfigPreflight.RequiredFiles, Defaulted());
+        Assert.False(load.HasTechnicalFile);
+        Assert.Empty(load.Loaded);
+        Assert.Equal(["netflix", "moonlight-app"], _log.Entries.Where(e => e.Msg == "appIconMissing").Select(e => (string)e.Data!["appId"]!));
+
+        var orchestrator = HostSelection.CreateOrchestrator(load.Result.Config!, new FakeTimeProvider(), foregroundLookup: null, configErrors: load.Result.Errors);
+        var snapshot = orchestrator.Handle(new OrchestratorStarted()).Snapshot!;
+
+        Assert.Equal(ShellScreen.Placeholder, snapshot.Screen);
+        Assert.Equal(["netflix", "moonlight-app"], snapshot.Apps.Select(a => a.AppId));
+        Assert.Equal(["Netflix", "Moonlight"], snapshot.Apps.Select(a => a.Title));
+        Assert.All(snapshot.Apps, a => Assert.Null(a.Icon));
+        Assert.All(snapshot.Apps, a => Assert.Equal(AppLifecycleState.NotRunning, a.State));
+        Assert.Equal(folderExists, Directory.Exists(Config));
+    }
+
+    [Fact]
+    public void One_missing_file_gets_the_built_in_value_and_the_two_others_come_from_the_disk()
+    {
+        Sample("apps.json", "input.json");
+
+        var load = ConfigLoader.Load(Config, _log);
+
+        Assert.Empty(load.Result.Errors);
+        Assert.Equal(["settings.json"], Defaulted());
+        Assert.Same(BuiltInConfig.Settings, load.Result.Config!.Settings);
+        Assert.NotSame(BuiltInConfig.Apps, load.Result.Config.Apps);
+        Assert.NotSame(BuiltInConfig.Input, load.Result.Config.Input);
+        Assert.Equal(["apps.json", "input.json"], load.Loaded.Select(f => f.File));
+        Assert.True(load.HasTechnicalFile);
+    }
+
+    [Fact]
+    public void A_bad_file_stays_an_error_and_a_missing_one_is_not_in_the_list()
+    {
+        Sample("input.json", "settings.json");
+        File.WriteAllText(Path.Combine(Config, "apps.json"), "{");
+
+        var load = ConfigLoader.Load(Config, _log);
+
+        Assert.Null(load.Result.Config);
+        Assert.Equal(["apps.json"], load.Result.Errors.Select(e => e.File));
+        Assert.Equal(["apps.json"], ErrorFiles());
+        Assert.Empty(Defaulted());
+        Assert.Empty(load.Loaded);
+    }
+
+    [Fact]
+    public void A_bad_file_beside_a_missing_one_gives_the_error_and_the_entry_of_the_missing_one()
+    {
+        Sample("settings.json");
+        File.WriteAllText(Path.Combine(Config, "apps.json"), "{");
+
+        var load = ConfigLoader.Load(Config, _log);
+
+        Assert.Null(load.Result.Config);
+        Assert.Equal(["apps.json"], load.Result.Errors.Select(e => e.File));
+        Assert.Equal(["input.json"], load.Result.Defaulted);
+        Assert.Equal(["input.json"], Defaulted());
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_read_is_an_error_and_gets_no_built_in_value()
+    {
+        Sample("apps.json", "input.json", "settings.json");
+        using var held = new FileStream(Path.Combine(Config, "input.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var load = ConfigLoader.Load(Config, _log);
+
+        Assert.Null(load.Result.Config);
+        var error = Assert.Single(load.Result.Errors);
+        Assert.Equal("input.json", error.File);
+        Assert.StartsWith(ConfigPreflight.UnreadableReason, error.Reason, StringComparison.Ordinal);
+        Assert.Empty(Defaulted());
+    }
+
+    [Theory]
+    [InlineData("apps.json")]
+    [InlineData("input.json")]
+    [InlineData("settings.json")]
+    public void Calibration_reads_strictly_and_ends_with_code_6(string missing)
+    {
+        Sample([.. ConfigPreflight.RequiredFiles.Where(f => f != missing)]);
+
+        var load = ConfigLoader.Load(Config, _log, calibration: true);
+
+        Assert.Equal(new ConfigError(missing, null, ConfigPreflight.MissingReason), Assert.Single(load.Result.Errors));
+        Assert.Equal([missing], ErrorFiles());
+        Assert.Empty(Defaulted());
+        Assert.Equal(ExitCode.ConfigInvalid, StartDecision.CalibrationExit(load.Result));
+    }
+
+    [Fact]
+    public void The_config_of_v030_keeps_its_tiles_and_takes_no_built_in_value()
+    {
+        CopyFixture();
+        var strict = ConfigValidation.Validate(ConfigFileReader.ReadAll(Config, ConfigPreflight.RequiredFiles)).Config!;
+        var before = Files();
+
+        var load = ConfigLoader.Load(Config, _log);
+
+        Assert.Empty(Defaulted());
+        Assert.Empty(load.Result.Errors);
+        Assert.Equal(Json(strict.Apps), Json(load.Result.Config!.Apps));
+        Assert.Equal(Json(strict.Input), Json(load.Result.Config.Input));
+        Assert.Equal(Json(strict.Settings), Json(load.Result.Config.Settings));
+        EffectiveInputMapTests.AssertSameMap(EffectiveInputMapTests.Recorded(), EffectiveInputMapTests.Of(load.Result.Config.Input));
+        Assert.Equal(before, Files());
+    }
+
+    [Theory]
+    [InlineData()]
+    [InlineData("apps.json")]
+    [InlineData("input.json")]
+    [InlineData("settings.json")]
+    [InlineData("apps.json", "input.json")]
+    [InlineData("apps.json", "settings.json")]
+    [InlineData("input.json", "settings.json")]
+    [InlineData("apps.json", "input.json", "settings.json")]
+    public void The_start_leaves_every_set_of_technical_files_byte_for_byte_and_creates_none(params string[] present)
+    {
+        Sample(present);
+        var before = Files();
+
+        ConfigLoader.Load(Config, _log);
+
+        Assert.Equal(before, Files());
+    }
+
+    [Fact]
+    public void A_new_installation_writes_only_the_choices_and_their_copy_after_the_readiness()
+    {
+        Directory.CreateDirectory(Config);
+        var load = ConfigLoader.Load(Config, _log);
+        var orchestrator = HostSelection.CreateOrchestrator(load.Result.Config!, new FakeTimeProvider(), foregroundLookup: null);
+        var answers = new ConcurrentQueue<IOrchestratorMessage>();
+
+        using (var store = new PreferencesStore(Config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log))
+        {
+            var gate = new ReadinessGate(static () => true, _log);
+            gate.Attach(store.OpenWrites, message =>
+            {
+                foreach (var command in orchestrator.Handle(message).Commands)
+                {
+                    store.Apply(Assert.IsType<ApplyPreferenceChange>(command));
+                }
+            });
+            gate.OnHomeScreen();
+        }
+
+        Assert.IsType<PreferencesChanged>(Assert.Single(answers));
+        var written = Files().Keys.ToArray();
+        Assert.Contains("preferences.json", written);
+        Assert.All(written, path => Assert.StartsWith("preferences.json", Path.GetFileName(path), StringComparison.Ordinal));
+    }
+
+    private string[] Defaulted() => _log.Entries
+        .Where(e => e.Msg == "configFileDefaulted")
+        .Select(e =>
+        {
+            Assert.Equal(LogLevel.Info, e.Level);
+            return (string)e.Data!["file"]!;
+        })
+        .ToArray();
+
+    private string[] ErrorFiles() => _log.Entries.Where(e => e.Msg == "configError").Select(e => (string)e.Data!["file"]!).ToArray();
+
+    private void Sample(params string[] files) => Copy(Path.Combine("tools", "samples", "config"), files);
+
+    private void CopyFixture() => Copy(Path.Combine("tests", "fixtures", "config-v0.3.0"), [.. ConfigPreflight.RequiredFiles]);
+
+    private void Copy(string folder, string[] files)
+    {
+        Directory.CreateDirectory(Config);
+        foreach (var file in files)
+        {
+            File.Copy(Path.Combine(EffectiveInputMapTests.RepoRoot(), folder, file), Path.Combine(Config, file));
+        }
+    }
+
+    private SortedDictionary<string, string> Files()
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(Config, "*", SearchOption.AllDirectories))
+        {
+            files[Path.GetRelativePath(Config, path)] = Convert.ToBase64String(File.ReadAllBytes(path));
+        }
+
+        return files;
+    }
+
+    private static string Json<T>(T value) => JsonSerializer.Serialize(value, ConfigJson.Options);
+}

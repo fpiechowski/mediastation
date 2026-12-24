@@ -26,6 +26,33 @@ public class EffectiveInputMapTests
         AssertSameMap(Recorded(), Of(ReadInput("tools", "samples", "config")));
     }
 
+    /// <summary>E01-REQ-15: without <c>input.json</c> the base map gives what the sample <c>input.json</c> gave, keys and gamepad.</summary>
+    [Fact]
+    public void NoInputFile_GivesTheSameKindsAsTheSample()
+    {
+        AssertSameMap(Recorded(), Of(BuiltInConfig.Input));
+    }
+
+    [Fact]
+    public void InputWithoutEsc_TakesBackFromTheBaseMap()
+    {
+        var remoteOnly = new InputConfig(
+            [new InputDevice("VID_1915&PID_1025", ActionSource.Remote, new Dictionary<string, ActionKind> { ["0x0D"] = ActionKind.Ok })],
+            [GamepadButton.Back, GamepadButton.Start]);
+
+        Assert.Equal("back:press", Of(remoteOnly).Keys["0x1B"]);
+    }
+
+    [Fact]
+    public void InputFile_WinsOverTheBaseMap()
+    {
+        var changed = new InputConfig(
+            [new InputDevice(InputDevice.WildcardSignature, ActionSource.Keyboard, new Dictionary<string, ActionKind> { ["0x71"] = ActionKind.Home })],
+            [GamepadButton.Back, GamepadButton.Start]);
+
+        Assert.Equal("home:press", Of(changed).Keys["0x71"]);
+    }
+
     internal static EffectiveMap Recorded() =>
         JsonSerializer.Deserialize<EffectiveMap>(
             File.ReadAllText(Path.Combine(RepoRoot(), "tests", "fixtures", "input-before-1.4", "effective-map.json")),

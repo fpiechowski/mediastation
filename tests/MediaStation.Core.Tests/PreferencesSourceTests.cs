@@ -45,7 +45,7 @@ public class PreferencesSourceTests
 
         Assert.DoesNotContain("PreferencesStore", check, StringComparison.Ordinal);
         Assert.DoesNotContain("LastGoodCopy", check, StringComparison.Ordinal);
-        Assert.Contains("LoadConfig(log, readPreferences: false)", Source("src/MediaStation.App/CompositionRoot.cs"), StringComparison.Ordinal);
+        Assert.Contains("LoadConfig(log, calibration: true)", Source("src/MediaStation.App/CompositionRoot.cs"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class PreferencesSourceTests
         var source = Source("src/MediaStation.App/CompositionRoot.cs");
 
         Assert.Contains("() => LoadConfig(log).Result,", source, StringComparison.Ordinal);
-        Assert.Contains("LoadConfig(ILog log, bool checkIcons = false, bool readPreferences = true)", source, StringComparison.Ordinal);
+        Assert.Contains("LoadConfig(ILog log, bool checkIcons = false, bool calibration = false)", source, StringComparison.Ordinal);
     }
 
     [Theory]

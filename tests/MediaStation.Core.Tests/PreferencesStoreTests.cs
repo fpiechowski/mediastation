@@ -449,7 +449,7 @@ public sealed class PreferencesStoreTests : IDisposable
         HomeFromBefore();
         File.WriteAllText(PreferencesPath, "{");
 
-        Assert.NotNull(ConfigLoader.Load(Config, _log, readPreferences: false).Result.Config);
+        Assert.NotNull(ConfigLoader.Load(Config, _log, calibration: true).Result.Config);
     }
 
     [Fact]

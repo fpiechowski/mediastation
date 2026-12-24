@@ -15,6 +15,7 @@ public sealed partial class Orchestrator
     /// Sondy są fire-and-forget (AD-14): host albo podpina żywe okno przez <see cref="AppWindowAttached"/>,
     /// albo milczy, a spóźniona odpowiedź ląduje w adopcji w <see cref="OnAppWindowAttached"/>. Drugi start też
     /// wysyła routing z nowym <c>epoch</c>, bo to jedyny przypadek powtórzenia trybu.
+    /// On the config error screen (AD-24) the start gives only the routing and the snapshot: no probe, no cleanup of mutes and no update check.
     /// </summary>
     private OrchestratorResult OnOrchestratorStarted()
     {
@@ -22,6 +23,11 @@ public sealed partial class Orchestrator
         {
             Route(InputMode.Shell, null, PointerPolicy.Blocked),
         };
+        if (_configErrors.Count > 0)
+        {
+            return OnDefaultFocus(commands);
+        }
+
         foreach (var app in _apps)
         {
             commands.Add(new ProbeExisting(NextCmdId(), app.AppId));

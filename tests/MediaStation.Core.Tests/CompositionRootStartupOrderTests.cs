@@ -91,7 +91,7 @@ public class CompositionRootStartupOrderTests
         var handle = source.IndexOf("created.CreateHandle()", StringComparison.Ordinal);
         var show = source.IndexOf("created.Show();", StringComparison.Ordinal);
         var known = source.IndexOf("foregroundLookup.SetOskHwnd(", StringComparison.Ordinal);
-        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null)", StringComparison.Ordinal);
+        var orchestrator = source.IndexOf("HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors)", StringComparison.Ordinal);
 
         Assert.True(guard >= 0 && window > guard, "okno OSK powstaje w osłonie");
         Assert.True(handle > window, "okno OSK powstaje, potem dostaje uchwyt");
@@ -115,7 +115,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup, updateEndpoint is not null\)"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"HostSelection\.CreateOrchestrator\(config, time, foregroundLookup, updateEndpoint is not null, result\.Errors\)"));
         Assert.DoesNotContain("new CoreOrchestrator(", source, StringComparison.Ordinal);
         Assert.DoesNotContain("CreateHarnessHost", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV_HARNESS", source, StringComparison.Ordinal);
@@ -126,6 +126,21 @@ public class CompositionRootStartupOrderTests
         // Ticket 11.20 (F2): the native host takes the same limit; a constant would bring back the fixed 20 s and TimerElapsed after a restart.
         Assert.Contains("HostWindow.Timeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
         Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
+    }
+
+    /// <summary>
+    /// Ticket 1.4 (E01-REQ-15): a config error does not stop the start. The run goes on with the config of the error screen, and only the Updater and the
+    /// <c>--apply-version</c> watcher stay off: the built-in settings would name the built-in repository.
+    /// </summary>
+    [Fact]
+    public void A_config_error_keeps_the_loop_and_the_input_and_leaves_the_updates_off()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("var config = result.Config ?? BuiltInConfig.ErrorScreen;", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("if (result.Config is not { } config)\r\n        {\r\n            return;", source.ReplaceLineEndings("\r\n"), StringComparison.Ordinal);
+        Assert.Matches(@"var updateEndpoint = configError\s+\? null\s+: UpdaterSetup\.Resolve\(", source);
+        Assert.Contains("if (!configError && _install is not null && supervisorPid is not null)", source, StringComparison.Ordinal);
     }
 
     /// <summary>The keyboard port goes after the loop (it posts <c>OskCloseRequested</c> to it) and the window manager (visibility is its job), and the router gets the real one.</summary>

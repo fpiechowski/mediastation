@@ -199,9 +199,15 @@ public sealed partial class Orchestrator
     private long? _publishedOskHwnd;
     private readonly IReadOnlySet<AppType>? _hostedTypes;
 
+    // Not empty on the config error screen (AD-24): every snapshot carries these errors and no apps, and the start only routes the input.
+    private readonly IReadOnlyList<ConfigError> _configErrors;
+
     /// <param name="foreground">Uchwyt shella i PID okna dla <see cref="ForegroundChanged"/>; bez niego okno jest rozpoznane tylko po <c>hwnd</c> aplikacji, a shell i dopasowanie po PID nie działają.</param>
     /// <param name="hostedTypes">Types that have a host in this build (AD-10, "Skąd Orchestrator wie"); a launch of any other type ends in <see cref="AppLifecycleState.Unavailable"/> with no commands. <c>null</c> means every type has a host.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false)
+    /// <param name="configErrors">
+    /// The errors of the config, or <c>null</c> when it has none. With errors, <paramref name="config"/> is <see cref="BuiltInConfig.ErrorScreen"/>.
+    /// </param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -210,6 +216,7 @@ public sealed partial class Orchestrator
         _foreground = foreground;
         _hostedTypes = hostedTypes;
         _updateChecks = updateChecks;
+        _configErrors = configErrors ?? [];
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
         _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
@@ -323,8 +330,9 @@ public sealed partial class Orchestrator
     {
         _rev++;
 
-        var apps = new AppSnapshot[_apps.Count];
-        for (var i = 0; i < _apps.Count; i++)
+        var onErrorScreen = _configErrors.Count > 0;
+        var apps = new AppSnapshot[onErrorScreen ? 0 : _apps.Count];
+        for (var i = 0; i < apps.Length; i++)
         {
             var app = _apps[i];
             apps[i] = new AppSnapshot(app.AppId, app.Category, app.State, app.Title, app.Icon, app.Type, app.ContentTitle);
@@ -332,8 +340,8 @@ public sealed partial class Orchestrator
 
         return new ShellSnapshot(
             _rev,
-            ShellScreen.Placeholder,
-            Array.Empty<ConfigError>(),
+            onErrorScreen ? ShellScreen.ConfigError : ShellScreen.Placeholder,
+            _configErrors,
             apps,
             _focus,
             _osk is { AppId: null },

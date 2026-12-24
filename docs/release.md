@@ -281,6 +281,9 @@ the stable tag exists, so the supervisor does not reject the version on the devi
 them with the same rules as the start of the app, and writes the result on stdout. It takes no instance mutex, writes no log entry, writes nothing
 in the folder and opens no window, so it works while MediaStation runs.
 
+A missing technical file is not an error: the app uses its built-in value, and the check says so in a `warning:` line. A folder
+that you name in the argument must exist. Without an argument, a missing `config\` folder is a new installation.
+
 The exe is a `WinExe`, so a console shows nothing when the output is not redirected. Redirect it, and read the exit code:
 
 ```powershell
@@ -297,8 +300,8 @@ Run the exe of the candidate, not the exe of the version that runs now. Only the
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | The files are valid for the candidate. The first line is `config ok: <full path of the folder>`. A bad value in `preferences.json` is not an error: the app uses the default of the field, and the output adds a line `warning: preferences.json: <JSON path>: <reason>`. A missing `preferences.json` changes nothing. |
-| `6` | At least one of the three technical files is missing, unreadable or invalid, or `preferences.json` cannot be read or parsed. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. A bad value in `preferences.json` adds its `warning:` line after the errors. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
+| `0` | The files are valid for the candidate. The first line is `config ok: <full path of the folder>`. A missing technical file is not an error: the app uses the built-in value, and the output adds a line `warning: <file>: <reason>`. A bad value in `preferences.json` is not an error: the app uses the default of the field, and the output adds a line `warning: preferences.json: <JSON path>: <reason>`. A missing `preferences.json` changes nothing. |
+| `6` | At least one of the three technical files is unreadable or invalid, or `preferences.json` cannot be read or parsed, or the folder of the argument does not exist. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. For a folder that does not exist, the output is one line: `<folder>: <reason>`. The `warning:` lines come after the errors. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
 | `10` | Only without a folder: `install.json` is unreadable or invalid, so the data root is not known. The output is one line: `install.json: <reason>`. Repair it with `install.ps1`. |
 | `2` | The arguments are wrong. |
 
