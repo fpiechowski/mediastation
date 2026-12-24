@@ -14,7 +14,7 @@ companions:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -42,6 +42,27 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - **INV-5 — Domownicy:** IF aplikacja się aktualizuje, THEN MediaStation shall zachować kafelki i logowanie do Netflixa bez zmian.
 - **INV-7 — Wartości techniczne:** MediaStation shall nadal czytać wartości techniczne edytowane ręcznie w plikach.
 - **INV-8 — Reszta kontraktu MVP:** Każde dziecko tej inicjatywy shall spełniać linie Constraints specu MVP, których ta inicjatywa nie zmienia.
+
+## Requirements
+
+- **E01-REQ-01 — Jeden autor wyborów:** MediaStation shall zapisywać wybory użytkownika tylko do `config\preferences.json`, zachowując nieznane pola i przyjmując wartość domyślną w miejsce złej.
+- **E01-REQ-02 (OKR-5) — Dom sprzed zmiany:** WHEN `config\` ma plik techniczny i nie ma `preferences.json`, MediaStation shall przyjąć język `pl`, imię „Eliza” i zakończony kreator oraz zapisać je raz po pierwszej gotowości.
+- **E01-REQ-03 — Nowa instalacja:** WHEN `config\` jest pusty, MediaStation shall przyjąć język z Windows i powitanie bez imienia.
+- **E01-REQ-04 — Rollback:** IF nowa wersja nie zgłosi gotowości, THEN MediaStation shall zostawić `config\` bez zmian.
+- **E01-REQ-05 — Pliki techniczne:** MediaStation shall nigdy nie zmieniać treści `apps.json`, `input.json` i `settings.json` z UI, a brak któregoś z nich shall zastąpić wartością wbudowaną.
+- **E01-REQ-06 — Trwały zapis:** IF zapis wyboru się nie uda albo zabraknie zasilania, THEN MediaStation shall zachować poprzednią wartość.
+- **E01-REQ-07 — Ostatnia dobra kopia:** WHEN MediaStation zgłosi gotowość albo zapisze wybór, MediaStation shall odświeżyć kopię w `config\last-good\`.
+- **E01-REQ-08 — Zepsute wybory:** IF `preferences.json` nie da się sparsować, THEN MediaStation shall pokazać ekran błędu konfiguracji ze sterowaniem na wartościach wbudowanych.
+- **E01-REQ-09 — Wejście do ustawień:** MediaStation shall pokazywać na ekranie głównym przycisk „Ustawienia” z sekcjami Kafelki i Ogólne, obsługiwanymi samymi strzałkami, OK i Wstecz, a Home shall zamykać ustawienia.
+- **E01-REQ-10 (OKR-1) — Kafelki:** WHEN użytkownik ukryje, pokaże, przestawi albo nazwie kafelek, MediaStation shall pokazać zmianę na ekranie głównym bez ponownego uruchomienia; IF ukrywana aplikacja działa, THEN MediaStation shall zapytać i ją zamknąć.
+- **E01-REQ-11 (OKR-1) — Ogólne:** MediaStation shall pozwalać zmienić imię (do 20 znaków, puste znaczy bez imienia), język (jak w Windows, polski, English) i start z Windows.
+- **E01-REQ-12 — Pisanie z pilota:** WHEN użytkownik edytuje pole tekstowe, MediaStation shall przyjąć tekst po „Gotowe”, przywrócić poprzedni po Wstecz i nie zapisać wartości w logu.
+- **E01-REQ-13 — Dwa języki:** MediaStation shall brać teksty nowych ekranów ze słowników `pl` i `en`, a build shall kończyć się błędem przy kluczu brakującym w jednym z nich.
+- **E01-REQ-14 — Klik jako OK:** WHEN użytkownik kliknie element ekranu MediaStation lewym przyciskiem, MediaStation shall zrobić to samo, co po OK na tym elemencie.
+- **E01-REQ-15 — Mapa bazowa:** MediaStation shall zawsze obsługiwać strzałki, Enter, Esc, Home, F2, klawisze przeglądarki Wstecz i Home oraz pada.
+- **E01-REQ-16 — Sondy:** The sondy Moonlight i kafelków shall tylko czytać cudze dane, zapisywać raport bez danych osobowych i mieć self-test oraz instrukcję dla użytkownika.
+- **E01-REQ-17 — Ostrość:** MediaStation shall rysować ekrany ustawień i klawiaturę ostro przy skali 1, 1,5 i 3.
+- **E01-REQ-18 — Wynik zapisu:** WHEN zapis się uda, MediaStation shall pokazać „Zapisano”; IF się nie uda, THEN shall przywrócić poprzednią wartość i pokazać komunikat błędu.
 
 ## Done when
 
@@ -75,3 +96,13 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Żaden pierwszy bilet tej epiki nie potrzebuje kroku użytkownika.
 - Cięcie, gdy epika musi zmaleć (UX): klik jako OK (H-6). Kopii ostatniej dobrej konfiguracji nie wolno ciąć.
 - DW-576 (`AtomicFile` bez flush na dysk) należy do tej epiki.
+- Decision (2026-12-24 (auto), Sofia, ran on ALDER): epika bez osobnego `prd-epic`, `ux-epic` i `arch-epic`. Zachowanie i reguły opisują UX inicjatywy i AD-24 do AD-28.
+- Decision (2026-12-24 (auto), Sofia): 8 biletów w `tickets/tickets.toml`: preferences.json (1), dwie sondy (2, 3), wartości wbudowane i mapa bazowa (4), ekran ustawień z ukrywaniem (5), kolejność (6), pole tekstowe (7), język i start z Windows (8). Bilety 5–8 to jedna linia kodu i idą po kolei.
+- Decision (2026-12-24 (auto), Sofia): w tej epice ustawienia mają sekcje Kafelki i Ogólne oraz pozycję „Ekran główny”. Sekcje Moonlight, Pilot i Wersja, wiersz „Dodaj kafelek” i wybór zakładki dodają następne epiki.
+- Decision (2026-12-24 (auto), Sofia): ekran błędu konfiguracji zostaje w tej epice bez przycisków. `configRecovery` i kod `RestartRequested` (19) buduje epic-pilot-wersja-i-naprawa; kopię `last-good\` buduje ticket 1.
+- Decision (2026-12-24 (auto), Sofia): wpisy `moonlight-session` i `link` oraz ukryty `moonlight-app` przy istniejącym `apps.json` (AD-25) buduje epic-hosty-moonlight. Do tego czasu nic ich nie uruchamia.
+- Decision (2026-12-24 (auto), Sofia): nowa instalacja zapisuje `wizard.state = pending`, ale pokazuje ekran główny, dopóki epic-kreator-pierwszego-uruchomienia nie doda kreatora.
+- Decision (2026-12-24 (auto), Sofia): zmiana języka dotyczy tekstów ze słowników (nowe ekrany i rząd klawiatury). Stare ekrany tłumaczy epic-wersja-angielska. Test literału z polską literą (AD-26) dostaje listę wyjątków dla starych plików; tę listę opróżnia epic-wersja-angielska.
+- Decision (2026-12-24 (auto), Sofia): AD, które bilet buduje tylko w części: bilet dopisuje `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły i poprawia stare AD. Znacznik `[do zbudowania]` w nagłówku znika dopiero z ostatnim punktem.
+- Decision (2026-12-24 (auto), Sofia): instrukcje sond to pliki po polsku w folderze tej epiki (`sonda-moonlight-um760.md`, `sonda-kafelkow-um760.md`), bo czyta je tylko użytkownik.
+- Decision (2026-12-24 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.

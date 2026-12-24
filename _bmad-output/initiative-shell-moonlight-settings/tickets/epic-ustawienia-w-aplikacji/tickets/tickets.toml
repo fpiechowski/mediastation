@@ -1,0 +1,111 @@
+# Wpisy epiki epic-ustawienia-w-aplikacji. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-24 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (preferences.json i dom autora), potem ticket 5 (pierwszy ekran ustawień).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Dom autora po aktualizacji wita tak jak przedtem, a wybory trafiają do preferences.json"
+description = "MediaStation czyta i pisze nowy plik preferences.json z ostatnią dobrą kopią, a instalacja sprzed zmiany dostaje język polski i imię „Eliza”. Pusty config daje nową instalację bez imienia."
+verify = "Testy L0–L2 tabeli startu, reducera i zapisu oraz test rollbacku ze sztucznym dzieckiem: config jest bajt w bajt taki sam. Dom autora na UM760 to best-effort w akceptacji epiki."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08"]
+okrs = ["OKR-5"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Sonda Moonlight, którą użytkownik uruchamia na UM760"
+description = "Skrypt tools/probe-moonlight.ps1 tylko czyta magazyn, listę gier i stan komputera i zapisuje raport bez danych osobowych. Użytkownik dostaje instrukcję krok po kroku."
+verify = "Self-test skryptu w bramce przechodzi w Windows PowerShell 5.1 i pwsh 7; bez -Manual skrypt kończy się could-not-run. Agent nie uruchamia Moonlight."
+covers = ["E01-REQ-16"]
+invariants = ["INV-8"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Sonda okien strony WWW i programu ze Sklepu, którą użytkownik uruchamia na UM760"
+description = "Skrypt tools/probe-tiles.ps1 otwiera stronę testową w Edge i jeden program ze Sklepu i zapisuje okna, cele i historię. Użytkownik dostaje instrukcję krok po kroku."
+verify = "Self-test skryptu w bramce przechodzi w Windows PowerShell 5.1 i pwsh 7; bez -Manual skrypt kończy się could-not-run. Agent nie uruchamia Edge z oknem."
+covers = ["E01-REQ-16"]
+invariants = ["INV-8"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Bez plików technicznych MediaStation startuje na wartościach wbudowanych"
+description = "Brak apps.json, input.json albo settings.json nie jest błędem: działa wbudowany rejestr, wbudowane ustawienia i mapa bazowa. Strzałki, Enter, Esc, Home, F2 i pad działają także bez input.json."
+verify = "Testy L0–L2: wartości wbudowane przechodzą walidację plików, pusty config daje ekran główny z kafelkami Netflix i Moonlight, a mapa bazowa działa pod input.json."
+covers = ["E01-REQ-05", "E01-REQ-15"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafelek"
+description = "Ekran główny ma przycisk „Ustawienia”, a ukrycie albo pokazanie kafelka działa od razu, z pytaniem, gdy aplikacja działa w tle. Teksty nowych ekranów pochodzą ze słowników w dwóch językach."
+verify = "Testy reducera, mostu i Orchestratora z fałszywymi portami oraz L3 stron ustawień w obu językach przy skali 1, 1,5 i 3."
+covers = ["E01-REQ-05", "E01-REQ-09", "E01-REQ-10", "E01-REQ-13", "E01-REQ-14", "E01-REQ-17", "E01-REQ-18"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-7", "INV-8"]
+after = [1, 4]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Użytkownik przestawia kafelki w zakładce pilotem"
+description = "Na stronie kafelka tryb przesuwania zmienia kolejność w zakładce, a ekran główny pokazuje ją od razu. Wstecz i Home przywracają stare miejsce."
+verify = "Testy reducera i kolejności w Core oraz L3 strony kafelka w trybie przesuwania."
+covers = ["E01-REQ-10", "E01-REQ-18"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-5"]
+after = [5]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Użytkownik wpisuje z pilota imię w powitaniu i nazwę kafelka"
+description = "Wiersze „Imię w powitaniu” i „Nazwa” otwierają pole z klawiaturą ekranową; „Gotowe” przyjmuje tekst, a Wstecz przywraca poprzedni. Puste imię daje powitanie bez imienia."
+verify = "Testy kolejności znaków, spóźnionego showId i braku wartości w logu, L3 pola w obu językach i obraz panelu klawiatury przy skali 1, 1,5 i 3."
+covers = ["E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-17", "E01-REQ-18"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Użytkownik zmienia język i start z Windows w sekcji Ogólne"
+description = "Język nowych ekranów i klawiatury zmienia się od razu, a przełącznik „Uruchamiaj razem z Windows” zmienia i pokazuje stan zadania w Windows."
+verify = "Testy Orchestratora i adaptera zadania na zaślepce, L3 sekcji Ogólne w obu językach. Prawdziwe zadanie na UM760 to best-effort w akceptacji epiki."
+covers = ["E01-REQ-11", "E01-REQ-13", "E01-REQ-18"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-8"]
+after = [7]
+hitl = false
+risk = "medium"
+refine = true
