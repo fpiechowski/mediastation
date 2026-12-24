@@ -273,6 +273,8 @@ Przed testem sprawdź mutex `Local\MediaStation.Gate`; gdy jest zajęty, nie uru
 | `pwsh -File tools/run-all-check-selftests.ps1` | 0 | 1120 | `SELFTESTS PASS: 28 checks x 2 editions + node --test (9 files)` |
 | `dotnet test --project tests/MediaStation.Core.Tests --filter (jak wyżej)` | 0 | 12 | 73/73. Log: `%TEMP%\mediastation-briefs\backlog-54-dev-test-3.log` |
 
+**Trzy klasy testów na końcowym commicie** (`181ce975`, kod jak w `97ff08cc`; czekanie na mutex: 2040 s): `dotnet test --project tests/MediaStation.Core.Tests --output Detailed --filter "Category!=Desktop&(FullyQualifiedName~CheckInventoryTests|FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~BrowserAutomationGuardTests)"`, kod 0, 11 s. Przeszły 73 testy z 73: `CheckInventoryTests` 7, `RunGatesScriptTests` 37, `BrowserAutomationGuardTests` 29. Log: `%TEMP%\mediastation-briefs\backlog-54-dev-test-4.log`. Bieg na całym rozwiązaniu (kod 8, `backlog-54-dev-test-1.log`) nie jest dowodem dla App.Tests: te trzy klasy są tylko w Core.
+
 `check-dpad-verdict.ps1` nie zmienił się po `25070819`; jego wyniki wyżej obowiązują.
 
 Czerwonych testów w biegach `dotnet test`: brak. Biegi robocze przed commitem (kod na dysku, HEAD `a702951b`): `check-dpad-verdict.ps1` 25 s i 19 s, `check-watch-keys-prompt.ps1` 113 s i 117 s, `check-netflix-pause.ps1 -SelfTest` 12 s i 16 s, wszystkie kod 0.
