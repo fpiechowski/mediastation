@@ -8,7 +8,8 @@
       - Principal: the current user, LogonType Interactive ("only when the user is logged on"), RunLevel Limited.
       - Trigger: one daily trigger at the hour of `windowStart` of tools/drift-probe.config.json in the commit refs/heads/master of the main checkout, as local time with no zone (a UTC `Z` time would drift one hour at a change of the clock).
       - Action: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "<main checkout>\tools\live-run.ps1" -Trigger probe`, working folder = the main checkout.
-        `-WindowStyle Hidden` hides the console window of the run on the desktop of the user; a short flash of the window at the start stays.
+        `-WindowStyle Hidden` asks PowerShell to hide the console window of the run; a short flash of the window at the start stays. With Windows Terminal as the
+        default terminal the window can stay visible (microsoft/terminal#12464); this is not yet observed on a run of the task.
         The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`, so a run from a linked worktree still names it (the live run refuses to start in a worktree).
       - Settings: WakeToRun false, StartWhenAvailable false, ExecutionTimeLimit = `taskTimeLimitMinutes` of the config (1 to 1440; default 120), RestartCount 0, MultipleInstances IgnoreNew.
       - Description: one fixed text with no account data and no profile name.

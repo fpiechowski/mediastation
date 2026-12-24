@@ -12,7 +12,7 @@
 //   summarize(reports, now, window, nights)     the list of the last finished nights, oldest first, with `missed` for a night with no report
 //   alertText(night)                            the one sentence of an alert
 //   readProbeReports(runsDir)                   the probe reports of the folder of the runs, and the folders it could not read
-//   writeSummary(out, summary, { sink })        `summary.json`, then `last-alert.txt`, then the sink (until the toast of the alert shows)
+//   writeSummary(out, summary, { sink })        `summary.json`, then `last-alert.txt`, then the sink (again for the same night until its toast shows)
 //   toastSink(alert, deps)                      the default sink: a Windows toast from Windows PowerShell 5.1
 //   fileSink(path)                              the test sink: appends the alert as one JSON line to a file and shows no toast (ticket 7.11)
 //   sinkFromEnv(env)                            `fileSink` of the file in `MS_DRIFT_PROBE_TOAST_FILE` when it is set and not empty, else `toastSink`

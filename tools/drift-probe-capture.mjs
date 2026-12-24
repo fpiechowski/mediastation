@@ -153,7 +153,7 @@ function uiaWords(tag) {
   return words;
 }
 
-/** The part of `drift-probe.config.json` that the measurement reads, or throws. `path` is the file (default: the file beside this module, so the one of the tree of the run). A UTF-8 BOM (Windows PowerShell 5.1 writes one) is dropped. */
+/** The part of `drift-probe.config.json` that the measurement reads, or throws. `path` is the file (default: the file beside this module, so the one of the tree of the run). A UTF-8 BOM (Windows PowerShell 5.1 writes one with `-Encoding UTF8`) is dropped. */
 export function readMeasureConfig(path = join(dirname(fileURLToPath(import.meta.url)), 'drift-probe.config.json')) {
   return JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 }

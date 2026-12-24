@@ -169,6 +169,7 @@ Stan na `2565ed1df8f21c43eb4a7af5f54b25dce4d98117`. Numery linii są z tego comm
   - `[false]` `[reject]` IA-e2: nowy wpis DW nie był w intencji — to wymagany zapis odłożonej pracy, nie zmiana zachowania.
   - `[false]` `[reject]` IA-e3: AD-23 nadal mówi o braku ponowienia — intencja wyklucza tekst architektury.
   - `[false]` `[reject]` IA-f: brak zapisu pełnej bramki — brief każe nie biec bramki w sesji Dev; kolejkuje ją Lead.
+- poprawki (2 wpisy `patch`, oba `low`): pomoc `tools/register-drift-probe-task.ps1` (flaga prosi o ukrycie; Windows Terminal), komentarz `readMeasureConfig` (`-Encoding UTF8`); przy okazji komentarz `:15` w `drift-probe-summary.mjs` mówi o tej samej nocy. Zmiany tylko w komentarzach.
 
 ## Design Notes
 
