@@ -3,7 +3,7 @@ title: 'Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP'
 type: feature
 ticket: '57'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '4afd3494188aa0cb842f990e83f79711cefe50a2'
 route: full
 route_source: pinned
@@ -108,7 +108,8 @@ deferred: []
 - `waitMessage` i `waitTargetClosed` po końcu czekania nie opisują późniejszego zamknięcia gniazda (znacznik `ended`).
 - `navigateAndLoad` opisuje każdy swój błąd (także `errorText` i limit `Page.loadEventFired`); etap dostaje tylko błąd samego `Page.navigate`.
 - Zastępnik Edge w teście podstawia też `execFileSync`: `taskkill` jego pid to jego `exit`, więc żaden proces systemu nie jest zabijany.
-- `EXIT_AFTER_CLOSE_MS` jest eksportowane dla testu. `shutdown` i wartości w `DEFAULTS` bez zmian.
+- `EXIT_AFTER_CLOSE_MS` jest eksportowane dla testu. Kroki `shutdown` i wartości w `DEFAULTS` bez zmian.
+- Po review (`988e03d4`): etap i czas nawigacji dopisuje opakowanie `send`, przed czekaniem na `exit`; `explain` czyta czas od startu Edge też przed czekaniem. `explain` dostają także `deliver`, `waitAnimationsAtRest`, zegar strony i błąd sprzątania.
 
 ## Plan Change Log
 
@@ -208,10 +209,55 @@ Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Cały wynik pe
 | `git diff --stat 4afd3494` | 0 | `22193bf2` + DW i plan | tylko pliki z listy zadań i ten plan |
 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` | brak | brak | gate not run: lead queues it |
 
+**Po poprawkach review (ran on ALDER):**
+
+| Polecenie | Exit | Commit | Wynik |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | `988e03d4` | |
+| w `web/`: `npm run contracts`, `npm run build:shell` | 0, 0 | `988e03d4` | |
+| `node --test tools/cdp.test.mjs` | 0 | `988e03d4` | 95/95; `%TEMP%\mediastation-briefs\backlog-57-dev-test-10.log` |
+| `node --test tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` | 0 | `988e03d4` | 140/140; `%TEMP%\mediastation-briefs\backlog-57-dev-test-11.log` |
+| w `web/`: `npm test` | 0 | `988e03d4` | 2477/2477; `%TEMP%\mediastation-briefs\backlog-57-dev-test-12.log` |
+| w `web/`: `npm run test:edge` | 1 | `988e03d4` | 134/135. Czerwony: `harness.edge.test.ts > L3 harness: the diagnosis of a red test (backlog-57) > adds the facts to a cleanup that fails` — błąd nowego testu (brak spacji w oczekiwanym tekście), poprawiony w `3c3815a3`; `%TEMP%\mediastation-briefs\backlog-57-dev-test-13.log` |
+| `node --test tools/l3-mutation.test.mjs` | 0 | `988e03d4` | 6/6; `%TEMP%\mediastation-briefs\backlog-57-dev-test-14.log` |
+| `dotnet test ... BrowserAutomationGuardTests&Category!=Desktop` | 0 | `988e03d4` | 29/29; `%TEMP%\mediastation-briefs\backlog-57-dev-test-15.log` |
+| w `web/`: `npm run typecheck` | 0 | `3c3815a3` | |
+| w `web/`: `npm run test:edge` | 0 | `3c3815a3` | 9 plików, 135/135; 91 linii `EDGE version=` i 91 `EDGE pid=`; ostatnia `EDGE version=159.0.4402.78`; `%TEMP%\mediastation-briefs\backlog-57-dev-test-16.log` |
+| `dotnet test ... BrowserAutomationGuardTests&Category!=Desktop` | 0 | `3c3815a3` | 29/29; `%TEMP%\mediastation-briefs\backlog-57-dev-test-17.log` |
+| `git diff 4afd3494 -- web/page/edge tools` | 0 | `3c3815a3` | bez ponawiania; istniejące limity bez zmian, nowy tylko `EXIT_AFTER_CLOSE_MS` (REQ-04) |
+| `git diff --stat 4afd3494` | 0 | `3c3815a3` | 8 plików: z listy zadań, `deferred-work.md` i ten plan |
+
+Czerwień z biegu przerwanego (`Hook timed out` w sprzątaniu pod obciążeniem): ta sama przyczyna co DW-484, bez nowego wpisu.
+
 Punkty żywe: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (`bmad-build-auto`, route `full`), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza planu: `a9b1931351e3d1c3b496e5b8abb2f933c2444865`. Bez zmian kodu i bez biegu testów: trwała bramka (mutex `Local\MediaStation.Gate` zajęty). Jedyny bieg to pomiar z Design Notes (15 krótkich startów headless Edge na `about:blank`); biegł, gdy mutex bramki był zajęty.
+Etap dev (`bmad-build-auto`, route `full`, review `thorough`), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza: `4afd3494188aa0cb842f990e83f79711cefe50a2`.
+
+**Zmiana:** błędy harnessu L3 zaczynają się od starego tekstu i dodają kod zamknięcia gniazda, pid, wersję i stan procesu Edge oraz czas od startu. Błąd `Page.navigate` dodaje etap nawigacji i jej czas. Log każdego testu ma `EDGE pid=`. `tools/cdp.mjs` udostępnia `closeCode`; jego komunikaty bez zmian. Commity kodu: `22193bf2`, `988e03d4`, `3c3815a3`.
+
+**Pliki:**
+- `tools/cdp.mjs`, `tools/cdp.d.mts` — `closeCode`.
+- `tools/cdp.test.mjs` — `closeCode` i dosłowne teksty błędów.
+- `web/page/edge/harness.ts` — `explain`, etap nawigacji, `EDGE pid=`, `EdgeRun.explain`.
+- `web/page/edge/page-steps.ts` — błędy kroków z faktami.
+- `web/page/edge/harness.edge.test.ts` — testy na zastępniku Edge i na prawdziwym headless Edge.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-492 i DW-566 `done 2026-12-24`.
+
+**Review** (4 soczewki, 18 znalezisk; wiersze w `## Review Triage Log`):
+- Poprawione (wg werdyktu wpisu): medium 1 (brak testów błędów ładowania), low 5 (odczyt etapu po czekaniu; test kolejności `closeCode`; własne błędy harnessu bez faktów; brak testu wartości czasu; brak testu etapu na prawdziwym Edge).
+- Odroczone: brak.
+- Odrzucone: faza ładowania bez etapu (komunikat nazywa `Page.loadEventFired`); `alive` opisuje główny proces (tak chce REQ-02); DW `done` przed bramką (czerwona bramka nie merguje gałęzi); adresy w starym tekście (istniały przed ticketem); log bramki niesprawdzony (log `test:edge` ma linie `EDGE pid=`); szerszy zakres (jest w zadaniach planu); test tekstów zielony na starej logice (strażnik formatu); śmierć Edge w trakcie `Cdp.open` może dać `alive` (wąskie okno, poprawka to nowa gałąź bez dowodu).
+
+Follow-up review: `false` (jeden wpis `patch` o werdykcie medium, żadnego high).
+
+**Weryfikacja:** tabele w `## Verification`. Ostatnie biegi zielone. Bramka: gate not run: lead queues it.
+
+**Ryzyka, które zostają:**
+- Pełna bramka nie biegła na tej gałęzi.
+- Na prawdziwym Edge sprawdzony jest etap `no answer to Fetch.fulfillRequest`; pozostałe etapy tylko na zastępniku.
+- Błąd odpowiedzi Edge i wyjątek `evaluate` w teście nie mają faktów w komunikacie; pid i wersja są w logu testu.
+- Przyczyna DW-492 i DW-566 nie jest naprawiona: nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
