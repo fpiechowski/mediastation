@@ -2747,6 +2747,7 @@ Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATIO
 Update 2026-11-25 (auto), Dev 10.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): UI Moonlighta (klient 6.2.0, Qt 6) przyjmuje `VK_PACKET` z polskimi znakami i `VK_BACK` z `wScan` 0 w polu „Dodaj komputer” (pomiar planu: adres, `ł`, „Usuń” i dziewięć znaków `ąćęłńóśźż` zgodne, foreground bez zmian); poprawka `wScan` dla `VK_BACK` jest niepotrzebna dla Qt. Kontrola `tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` powtarza to oknem i sinkiem produktu (M4-M5: adres, `ł`, „Usuń”; liczniki `foregroundTextSent` 10, 1 i 1; osobne FAIL dla znaku i kasowania z odnośnikiem do tego wpisu), a krok F3p kontroli `-Target foreground` wpisuje frazę „pamiętniki wampirów” w Notatniku. Status zostaje `open` do Plexa: nie jest zainstalowany na UM760, więc sprawdza go odbiór epiki (Done when 5).
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: epic-wlasne-kafelki ticket 6 (2.6) i akceptacja epiki na UM760 (Done when 6); status `open` do próby w Plexie.
 
 
 ### DW-249: Pozycje kolejki `ForegroundTextSink` nie niosą `showId`, więc znaki i „Usuń” zebrane przed `HideOsk` albo nowym `ShowOsk` idą do aplikacji po zamknięciu klawiatury.
@@ -4265,6 +4266,7 @@ reason: Jedna porażka daje dwa ostrzeżenia. Wpis Moonlighta 10.4 zszedł na `i
 owner: epic-wlasne-kafelki
 status: open
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
 
 
 ### DW-387: `Process.Kill(entireProcessTree: true)` rzuca `AggregateException`, którego `KillTree` nie łapie, choć jego kontrakt mówi „nie rzuca”, więc Stop ucieka do `Fail` bez `ProcessExited`.
@@ -4307,6 +4309,7 @@ reason: Dla Moonlighta walidacja wymaga ścieżki bezwzględnej (`ConfigValidati
 owner: epic-wlasne-kafelki
 status: open
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
 
 
 ### DW-391: `IHostProcess` nie jest `IDisposable`, więc opakowane obiekty `Process` (proces `quit`, kandydat adopcji) nie są zwalniane aż do GC.
