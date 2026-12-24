@@ -42,8 +42,8 @@
 // `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`
 // only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`; before it makes one, it removes the old copies that a killed
 // run left in the temp folder (DW-545). The probes `netflix-*` and `netflix-dump-screens.mjs` still start
-// Edge themselves, on a fixed port, with a flag list of their own that holds the same flags as `SERVICE_EDGE_FLAGS`; they move to the helper
-// in the work of epic-nocna-sonda-dryfu.
+// Edge themselves, on a fixed port, with a flag list of their own that holds the same flags as `SERVICE_EDGE_FLAGS`; they have not moved to the
+// helper, and their copies do not get this clean-up.
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -444,7 +444,7 @@ function removeStaleCopies(root) {
 // before it throws. `close()` ends the client, kills the tree of the process, removes the copy and returns `true` when it is gone. When the
 // client has a violation, the helper kills the tree itself once the socket closes (a spare for `Browser.close`).
 // `launcher` (`{ copy, spawn, killTree }`) is for the tests; the defaults are `copyServiceProfile`, `spawn` and `taskkill`.
-export async function openServiceProfile({ mode, options = {}, source = sourceProfile, edgePath = EDGE, tempRoot, limits = {}, launcher = {} } = {}) {
+export async function openServiceProfile({ mode, options = {}, source = sourceProfile, edgePath = EDGE, tempRoot = tmpdir(), limits = {}, launcher = {} } = {}) {
   if (mode !== 'account-read' && mode !== 'account-manual') throw new Error(`cdp: openServiceProfile gives a client of account-read or account-manual only (got ${JSON.stringify(mode)})`);
   checkModeAndOptions(mode, options);
   if (typeof edgePath !== 'string' || !existsSync(edgePath)) throw new Error(`cdp: the Edge to start does not exist: ${edgePath}`);
@@ -452,9 +452,8 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
   const { copy = copyServiceProfile, spawn: start = spawn, killTree = killProcessTree } = launcher;
   const { portFileTimeoutMs = 30_000, targetTimeoutMs = 30_000 } = limits;
 
-  const root = tempRoot ?? tmpdir();
-  const staleCopies = removeStaleCopies(root);
-  const profileDir = mkdtempSync(join(root, `${COPY_PREFIX}${process.pid}-`));
+  const staleCopies = removeStaleCopies(tempRoot);
+  const profileDir = mkdtempSync(join(tempRoot, `${COPY_PREFIX}${process.pid}-`));
   let child = null;
   let cdp = null;
   let exitInfo = null;

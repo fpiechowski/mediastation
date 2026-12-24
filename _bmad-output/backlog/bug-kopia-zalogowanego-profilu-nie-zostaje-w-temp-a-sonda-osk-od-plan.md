@@ -10,7 +10,7 @@ route_source: pinned
 risk: medium
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -23,6 +23,20 @@ deferred:
     location: >-
       tools/netflix-probe-common.mjs:310, tools/netflix-dump-screens.mjs:187
     severity: medium
+  - summary: >-
+      DW-NEW-backlog-56-2: delete env.__COMPAT_LAYER z rozróżnieniem wielkości liter zostaje w dwóch sondach Node.
+    evidence: |-
+      tools/netflix-probe-common.mjs i tools/netflix-dump-screens.mjs kopiują process.env i usuwają tylko nazwę pisaną wielkimi literami.
+    location: >-
+      tools/netflix-probe-common.mjs:314, tools/netflix-dump-screens.mjs:206
+    severity: low
+  - summary: >-
+      AD-19 jest nieaktualne po backlog-56: trzy kopie reguły __COMPAT_LAYER (DW-475 otwarty), lista plików, które importują cdp.mjs, i brak reguły sprzątania kopii.
+    evidence: |-
+      architecture-mediastation.md, AD-19 (ok. l. 1070 i 1086). Tekst architektury jest poza zakresem tego builda; właściciel bmad-agent-architect, zgłoszone w handoffie pod Open.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1086
+    severity: low
 ---
 
 <intent-contract>
@@ -141,6 +155,33 @@ Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, live check
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 23 findings — high 0, medium 2, low 15, false 6, maybe-false 0
+- findings:
+  - `[low]` `[defer]` blind 1: AD-19 w architekturze jest po zmianie nieaktualne — prawda; tekst architektury jest poza zakresem builda (brief), więc pozycja w `deferred` i punkt Open dla bmad-agent-architect.
+  - `[low]` `[patch]` blind 2: `DW-NEW-backlog-56-1` pomija kopię `osk-overlay-probe-*` po zabiciu — prawda (usuwa ją tylko następny bieg sondy OSK); dopisane zdanie do wpisu w `deferred-work.md`.
+  - `[low]` `[reject]` blind 3: kopia z martwym właścicielem i trzymanym `lockfile` jest pomijana bez komunikatu — prawda, ale wymaga śmierci samego Node przy żywym Edge; następne otwarcie po zamknięciu Edge ją usuwa; naprawa to nowe pole i nowy licznik.
+  - `[false]` `[reject]` blind 4: nikt nie czyta `staleCopies`, więc wynik sondy nie ma liczby — BUG-04 dopuszcza „wynik albo log”; `removeStaleCopies` sam pisze linię z liczbą na stderr, który skrypt biegu zbiera z wyjściem narzędzia.
+  - `[low]` `[reject]` blind 5: nieudane usunięcie kopii bez pid odświeża `mtime`, więc przez godzinę nikt jej nie próbuje — prawda, ale kopie bez pid robił tylko stary kod (na ALDER nie ma żadnej), pierwszy bieg liczy ją w `left`, a po godzinie jest próba; naprawa wymaga nowego stanu.
+  - `[low]` `[reject]` blind 6: użyty ponownie pid trzyma kopię bez limitu czasu (i pid ponad int32) — prawda dla ponownego użycia pid: znane ograniczenie po bezpiecznej stronie (Design Notes, ryzyko ticketu); naprawa to odczyt czasu startu procesu. Pid ponad int32 nie powstaje: nazwę robi tylko `process.pid`.
+  - `[low]` `[reject]` blind 7: sprzątanie biegnie dopiero po sprawdzeniu `edgePath` i `source` — prawda, ale jedyny wywołujący sam odmawia bez profilu przed `openServiceProfile` (`drift-probe-capture.mjs:405`), więc przesunięcie nic mu nie daje; plan chce sprzątania po walidacji.
+  - `[low]` `[reject]` blind 8: sonda OSK trzyma własne kopie pomocników (`powershell`, `profileHeld`, kopia profilu) — duplikaty są sprzed tej zmiany (spike 8.1); przeniesienie to więcej niż poprawka, a sondy nikt dziś nie uruchamia.
+  - `[low]` `[patch]` blind 9: komentarz w `cdp.mjs` mówi, że sondy `netflix-*` przejdą na helper w skończonej epice — poprawiony komentarz: sondy nie przeszły i ich kopie nie mają tego sprzątania.
+  - `[low]` `[patch]` blind 10: `startHolder` w teście nie ma limitu czasu; brak testów gałęzi `EPERM` i drugiego biegu po nieudanym usunięciu — dodany `timeout: 60_000` procesu pomocniczego; dwóch testów nie dodano (`EPERM` wymaga cudzego procesu, drugi bieg jak blind 5).
+  - `[low]` `[reject]` edge 1: martwy właściciel, którego pid ma teraz inny proces, także ten bieg — ta sama przyczyna i ta sama ocena co blind 6.
+  - `[low]` `[reject]` edge 2: brak profilu albo Edge kończy otwarcie przed sprzątaniem — ta sama przyczyna i ta sama ocena co blind 7.
+  - `[low]` `[patch]` edge 3: proces pomocniczy testu może wisieć bez limitu — ta sama poprawka co blind 10.
+  - `[medium]` `[patch]` verification-gap 1: żaden test nie sprawdza domyślnego folderu tymczasowego, jedynej ścieżki produkcji — zamknięte w kodzie, bez nowego testu: `tempRoot = tmpdir()` jest wartością domyślną parametru, a sprzątanie i nowa kopia biorą to samo wiązanie, więc pokazana mutacja nie ma już postaci. Kontrakt planu wymaga, by każdy test podawał `tempRoot`.
+  - `[medium]` `[defer]` intent 1: kopie `netflix-bar-`, `netflix-panel-`, `netflix-dump-` dalej zostają po zabiciu — sprzed tej zmiany, poza listą plików; `DW-NEW-backlog-56-1` i pozycja w `deferred`.
+  - `[low]` `[patch]` intent 2: kopie `osk-overlay-probe-*` są poza nowym sprzątaniem — ta sama przyczyna co blind 2; to samo zdanie w `DW-NEW-backlog-56-1`.
+  - `[low]` `[defer]` intent 3: dwie sondy dalej mają `delete env.__COMPAT_LAYER` — sprzed tej zmiany, poza listą plików; `DW-NEW-backlog-56-2` i pozycja w `deferred`.
+  - `[false]` `[reject]` intent 4: są przypadki, w których nieużywana kopia zostaje (świeża bez pid, błąd `lockfile`, błąd odczytu) — wiersze matrycy tego chcą („w razie wątpliwości kopia zostaje”); `left` liczy z definicji tylko nieudane usunięcia; ponowne użycie pid ma wiersz blind 6.
+  - `[false]` `[reject]` intent 5: liczby nie ma w wyniku sondy, po błędzie otwarcia i przy braku listy — linię pisze samo sprzątanie przed otwarciem, więc jest też po błędzie; bez listy nie ma czego liczyć; BUG-04 dopuszcza log.
+  - `[false]` `[reject]` intent 6: odmowy sondy OSK mają inny kształt, a lock właściciela biegu jej nie blokuje — oba to decyzje planu (Design Notes, „Odmowa sondy OSK”); w `tools/` nikt nie czyta `notApplicable` z odmowy.
+  - `[low]` `[reject]` intent 7: `run.mjs` i `harness.ts` dla BUG-06 sprawdza tylko tekst źródła — zachowanie harnessu sprawdza `harness.edge.test.ts` (środowisko Edge, zielony w `test:edge`), wybór celu ma testy w `cdp.test.mjs`; test zachowania sondy OSK wymaga atrapy PowerShella i Edge.
+  - `[false]` `[reject]` intent 8: pełna bramka nie biegła — nie jest wadą kodu; brief: bramkę uruchamia Backlog Lead.
+  - `[false]` `[reject]` intent 9: plik planu nie jest w diffie audytora — uwaga o planie, nie o kodzie.
 
 ## Design Notes
 

@@ -1328,9 +1328,10 @@ function openOnce({ server, source, tempRoot }, { atSpawn, copy } = {}) {
   return openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher });
 }
 
-// A process that lives until `stop()`. It writes to stdout when it is ready.
+// A process that lives until `stop()`, at most one minute, so a holder that hangs does not hang the test. It writes to stdout when it is
+// ready.
 async function startHolder(command, args, options = {}) {
-  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, ...options });
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, timeout: 60_000, ...options });
   const exited = new Promise((done) => child.once('exit', done));
   await new Promise((done, fail) => {
     child.stdout.once('data', done);

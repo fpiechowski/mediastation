@@ -6129,7 +6129,7 @@ origin: plan backlog-56, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Window
 location: `tools/netflix-probe-common.mjs:310` (`startSession`, kopie `netflix-bar-*`, `netflix-panel-*`), `tools/netflix-dump-screens.mjs:187` (kopie `netflix-dump-*`)
 source_spec: `_bmad-output/backlog/bug-kopia-zalogowanego-profilu-nie-zostaje-w-temp-a-sonda-osk-od-plan.md` (`## Design Notes`, „Nowe wpisy”)
 severity: medium
-evidence: obie funkcje robią kopię `profiles\netflix` w `%TEMP%` i usuwają ją tylko na końcu biegu (`stopSession` i `finally`). Gdy skrypt biegu albo człowiek zabije proces, kopia z ciasteczkami sesji zostaje, a nic jej potem nie usuwa. Sprzątanie z backlog-56 dotyczy tylko `ms-service-profile-*`.
+evidence: obie funkcje robią kopię `profiles\netflix` w `%TEMP%` i usuwają ją tylko na końcu biegu (`stopSession` i `finally`). Gdy skrypt biegu albo człowiek zabije proces, kopia z ciasteczkami sesji zostaje, a nic jej potem nie usuwa. Sprzątanie z backlog-56 dotyczy tylko `ms-service-profile-*`. Kopię `osk-overlay-probe-*` po zabiciu usuwa tylko następny bieg sondy OSK (`tools/osk-overlay-probe/run.mjs`, sprzątanie z DW-225), a spike 8.1 jest skończony.
 reason: poza listą plików backlog-56. Naprawa: przejście na `openServiceProfile` albo to samo sprzątanie dla tych prefiksów.
 owner: backlog
 status: open
