@@ -8,7 +8,7 @@ export default defineConfig({
   // focus.test.ts czyta token ringu z DESIGN.md (`?raw`), a check-watch-prompt.test.ts wyrażenia kontroli D-pada z page-expressions.ps1;
   // host-literals.test.ts czyta wyrażenie hosta z tools/fixtures/page-deliver-expression.txt (`?raw`).
   // Vite domyślnie odmawia plików spoza `web/`.
-  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation', '../tools/check-netflix-dpad', '../tools/fixtures'] } },
+  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation', '../tools/check-netflix-dpad', '../tools/fixtures', '../tests/fixtures'] } },
   test: {
     environment: 'node',
     // Tile.test.tsx czyta reguły linii kafelka z tokens.css (`?raw`), a Vitest domyślnie podaje każdy CSS jako pusty.

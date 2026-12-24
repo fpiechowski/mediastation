@@ -58,7 +58,7 @@ public sealed class VersionFolderStoreTests : IDisposable
     }
 
     [Fact]
-    public void ConfigFolderStamp_is_the_newest_write_of_the_files_in_the_folder_and_ignores_a_file_in_a_subfolder()
+    public void ConfigFolderStamp_is_the_newest_write_of_the_technical_files_and_ignores_every_other_file()
     {
         var config = Path.Combine(_tmp, "config");
         Directory.CreateDirectory(Path.Combine(config, "sub"));
@@ -68,7 +68,13 @@ public sealed class VersionFolderStoreTests : IDisposable
         PutConfigFile(config, "apps.json", written: older, created: older);
         PutConfigFile(config, "settings.json", written: newer, created: older);
         PutConfigFile(Path.Combine(config, "sub"), "deep.json", written: newest, created: newest);
-        Directory.SetLastWriteTimeUtc(config, older);
+        foreach (var other in (string[])["preferences.json", "preferences.json.tmp", "preferences.json.bak"])
+        {
+            PutConfigFile(config, other, written: newest, created: newest);
+        }
+
+        PutConfigFile(Path.Combine(config, "last-good"), "apps.json", written: newest, created: newest);
+        Directory.SetLastWriteTimeUtc(config, newest);
 
         var stamp = new ConfigFolderStamp(config).LatestWrite();
 
@@ -76,7 +82,7 @@ public sealed class VersionFolderStoreTests : IDisposable
         Assert.Equal(TimeSpan.Zero, stamp!.Value.Offset);
     }
 
-    // DW-376 follow-up (ticket 14.15, retro B3): a file copied from another computer keeps its old write time, so the stamp also reads the creation time of the files and the write time of the folder.
+    // DW-376 follow-up (ticket 14.15, retro B3): a file copied from another computer keeps its old write time, so the stamp also reads the creation time of the files. Since AD-24 (ticket 1.1) only the three technical files count, not the folder.
 
     private static readonly DateTime StampOld = new(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime StampRejectedAt = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
@@ -111,7 +117,7 @@ public sealed class VersionFolderStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_file_moved_into_the_folder_with_old_times_changes_the_stamp_through_the_write_time_of_the_folder()
+    public void A_new_write_time_of_the_folder_does_not_change_the_stamp()
     {
         var config = Path.Combine(_tmp, "config");
         PutConfigFile(config, "apps.json", written: StampOld, created: StampOld);
@@ -119,9 +125,8 @@ public sealed class VersionFolderStoreTests : IDisposable
 
         var stamp = new ConfigFolderStamp(config).LatestWrite();
 
-        Assert.Equal(new DateTimeOffset(StampNew), stamp);
-        var removed = Assert.Single(ClearConfigErrors(stamp).Removed);
-        Assert.Equal(RejectedVersions.ConfigChanged, removed.Reason);
+        Assert.Equal(new DateTimeOffset(StampOld), stamp);
+        Assert.Empty(ClearConfigErrors(stamp).Removed);
     }
 
     [Fact]

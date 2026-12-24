@@ -1,17 +1,14 @@
 // Czysta logika nagłówka Home (DESIGN.md → typography.greeting / clock; EXPERIENCE.md → Avatar): bez DOM i Reacta.
 
-/** Imię w powitaniu: w MVP brak kont, więc stała. */
-export const USER_NAME = 'Eliza';
-
 /** Pierwsza godzina „Dzień dobry” (włącznie) i pierwsza godzina „Dobry wieczór” (włącznie). */
 const MORNING_FROM_HOUR = 5;
 const EVENING_FROM_HOUR = 18;
 
-/** Powitanie wg pory dnia lokalnej: 05:00–17:59 „Dzień dobry”, reszta „Dobry wieczór”. */
-export function greeting(date: Date): string {
+/** Powitanie wg pory dnia lokalnej: 05:00–17:59 „Dzień dobry”, reszta „Dobry wieczór”. Puste imię daje samą porę dnia (AD-24). */
+export function greeting(date: Date, userName: string): string {
   const hour = date.getHours();
   const salutation = hour >= MORNING_FROM_HOUR && hour < EVENING_FROM_HOUR ? 'Dzień dobry' : 'Dobry wieczór';
-  return `${salutation}, ${USER_NAME}`;
+  return userName === '' ? salutation : `${salutation}, ${userName}`;
 }
 
 const twoDigits = (n: number): string => String(n).padStart(2, '0');
@@ -27,6 +24,7 @@ export function msToNextMinute(date: Date): number {
 }
 
 /** Inicjał avatara z imienia. */
-export function initial(name: string = USER_NAME): string {
-  return name.charAt(0).toUpperCase();
+export function initial(name: string): string {
+  // By code points, so the first character of a surrogate pair stays whole.
+  return (Array.from(name.trimStart())[0] ?? '').toUpperCase();
 }

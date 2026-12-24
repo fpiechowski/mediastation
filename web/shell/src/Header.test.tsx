@@ -1,15 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Header } from './Header';
+import before from '../../../tests/fixtures/home-before-1.1/header.html?raw';
 import type { UpdateSnapshot } from './updateButton';
 
 describe('Header', () => {
-  const html = renderToStaticMarkup(<Header now={new Date(2026, 9, 26, 21, 7)} />);
+  const html = renderToStaticMarkup(<Header userName="Ola" now={new Date(2026, 9, 26, 21, 7)} />);
 
   it('pokazuje logo, powitanie, inicjał i zegar', () => {
     expect(html).toContain('MediaStation');
-    expect(html).toContain('Dobry wieczór, Eliza');
-    expect(html).toContain('>E<');
+    expect(html).toContain('Dobry wieczór, Ola');
+    expect(html).toContain('>O<');
     expect(html).toContain('>21:07<');
     expect(html).toContain('header__update-slot');
   });
@@ -20,10 +21,28 @@ describe('Header', () => {
   });
 });
 
+describe('Header without a name (AD-24)', () => {
+  it('shows only the time of day, with no comma and no avatar', () => {
+    const html = renderToStaticMarkup(<Header userName="" now={new Date(2026, 9, 26, 21, 7)} />);
+    expect(html).toContain('<span class="greeting">Dobry wieczór</span>');
+    expect(html).not.toContain('avatar');
+  });
+});
+
+describe('Header of the home from before the change (E01-REQ-02, OKR-5)', () => {
+  // The fixture was captured on the code before the change. The test of the migration (ConfigLoader) checks that the name in it is the migrated name.
+  it('is the same HTML when the name comes as a property', () => {
+    const userName = /Dobry wieczór, ([^<]+)</.exec(before)?.[1] ?? '';
+    expect(userName).not.toBe('');
+    const html = renderToStaticMarkup(<Header userName={userName} now={new Date(2026, 9, 26, 21, 7)} />);
+    expect(html).toBe(before.trim());
+  });
+});
+
 describe('Header with an update offer', () => {
   const now = new Date(2026, 9, 26, 21, 7);
   const offer = (phase: UpdateSnapshot['phase'], version = '1.4.0'): UpdateSnapshot => ({ available: true, version, phase });
-  const render = (update: UpdateSnapshot, focused = false) => renderToStaticMarkup(<Header now={now} update={update} focused={focused} />);
+  const render = (update: UpdateSnapshot, focused = false) => renderToStaticMarkup(<Header userName="Ola" now={now} update={update} focused={focused} />);
 
   it('has no button and no status line without an offer', () => {
     const html = render({ available: false, version: null, phase: 'idle' });

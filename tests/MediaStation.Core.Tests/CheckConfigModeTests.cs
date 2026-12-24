@@ -34,6 +34,22 @@ public sealed class CheckConfigModeTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_preferences_file_that_does_not_parse_gives_exit_6_and_is_not_changed()
+    {
+        var folder = SampleCopy();
+        var path = Path.Combine(folder, "preferences.json");
+        File.WriteAllText(path, "{");
+        var names = Directory.GetFileSystemEntries(folder);
+
+        var (code, lines) = RunFromArgs("--check-config", folder);
+
+        Assert.Equal(ExitCode.ConfigInvalid, code);
+        Assert.StartsWith("preferences.json: ", Assert.Single(lines), StringComparison.Ordinal);
+        Assert.Equal("{", File.ReadAllText(path));
+        Assert.Equal(names, Directory.GetFileSystemEntries(folder));
+    }
+
     public static TheoryData<string, string> InvalidSamples => new()
     {
         { "apps-duplicate-port.json", Apps },

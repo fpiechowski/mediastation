@@ -277,8 +277,8 @@ Do this check after the tag `v<x.y.z>-rc.N` and before the tag `v<x.y.z>` (step 
 configuration strictly. A field of a feature that the candidate does not have is an unknown field. The check tells you this before
 the stable tag exists, so the supervisor does not reject the version on the device.
 
-`MediaStation.exe --check-config [<folder>]` reads `apps.json`, `input.json` and `settings.json`, validates them with the same
-rules as the start of the app, and writes the result on stdout. It takes no instance mutex, writes no log entry, writes nothing
+`MediaStation.exe --check-config [<folder>]` reads `apps.json`, `input.json`, `settings.json` and `preferences.json`, validates
+them with the same rules as the start of the app, and writes the result on stdout. It takes no instance mutex, writes no log entry, writes nothing
 in the folder and opens no window, so it works while MediaStation runs.
 
 The exe is a `WinExe`, so a console shows nothing when the output is not redirected. Redirect it, and read the exit code:
@@ -297,8 +297,8 @@ Run the exe of the candidate, not the exe of the version that runs now. Only the
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | The three files are valid for the candidate. The output is one line: `config ok: <full path of the folder>`. |
-| `6` | At least one file is missing, unreadable or invalid. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
+| `0` | The files are valid for the candidate. The first line is `config ok: <full path of the folder>`. A bad value in `preferences.json` is not an error: the app uses the default of the field, and the output adds a line `warning: preferences.json: <JSON path>: <reason>`. A missing `preferences.json` changes nothing. |
+| `6` | At least one of the three technical files is missing, unreadable or invalid, or `preferences.json` cannot be read or parsed. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
 | `10` | Only without a folder: `install.json` is unreadable or invalid, so the data root is not known. The output is one line: `install.json: <reason>`. Repair it with `install.ps1`. |
 | `2` | The arguments are wrong. |
 

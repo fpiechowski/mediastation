@@ -29,6 +29,11 @@
     <Compile Include="..\..\src\MediaStation.App\Config\AppIcons.cs" Link="App\AppIcons.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\CheckConfigMode.cs" Link="App\CheckConfigMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\ConfigFileReader.cs" Link="App\ConfigFileReader.cs" />
+    <!-- Ticket 1.1: the read of config\ and the only writer of preferences.json (AD-24). -->
+    <Compile Include="..\..\src\MediaStation.App\Config\ConfigLoader.cs" Link="App\ConfigLoader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\PreferencesStore.cs" Link="App\PreferencesStore.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\LastGoodCopy.cs" Link="App\LastGoodCopy.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Supervise\AtomicFile.cs" Link="App\AtomicFile.cs" />
     <Compile Include="..\..\src\MediaStation.App\DataPaths.cs" Link="App\DataPaths.cs" />
     <Compile Include="..\..\src\MediaStation.App\Diagnostics\UiHang.cs" Link="App\UiHang.cs" />
     <Compile Include="..\..\src\MediaStation.App\Diagnostics\DebugCrashSchedule.cs" Link="App\DebugCrashSchedule.cs" />

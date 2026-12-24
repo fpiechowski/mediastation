@@ -711,7 +711,7 @@ public class CoreMessageContractTests
     public void Serializing_unregistered_type_is_rejected()
     {
         Assert.Throws<ArgumentException>(() =>
-            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None)));
+            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "")));
     }
 
     // ── Macierz I/O: odrzucane koperty ────────────────────────────────────────

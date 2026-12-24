@@ -5,7 +5,7 @@ namespace MediaStation.App;
 
 /// <summary>
 /// Kolejność zwalniania adapterów przy wyjściu z aplikacji (DW-5): hub wejścia, pompa Actions, pompa wstrzyknięć,
-/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów i pętla Orchestratora. Composition root zna tę kolejność, ale typ jest wolny od
+/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, scheduler timerów, pętla Orchestratora i `PreferencesStore` (kończy zaczęty zapis). Composition root zna tę kolejność, ale typ jest wolny od
 /// WPF/Win32, więc testy Core linkują go tak jak <c>UiHang.cs</c> i <c>ClipCursorGate.cs</c>.
 /// </summary>
 /// <remarks>
@@ -28,6 +28,7 @@ internal sealed class TeardownSequence : IDisposable
     private readonly IDisposable? _oskPort;
     private readonly IDisposable? _foregroundText;
     private readonly IDisposable? _inputQueue;
+    private readonly IDisposable? _preferences;
 
     /// <summary>
     /// Sloty opcjonalne (<c>null</c>) odpowiadają adapterom, których start padł albo jeszcze się nie odbył; pola
@@ -45,7 +46,8 @@ internal sealed class TeardownSequence : IDisposable
         IDisposable? audioRouter = null,
         IDisposable? oskPort = null,
         IDisposable? foregroundText = null,
-        IDisposable? inputQueue = null)
+        IDisposable? inputQueue = null,
+        IDisposable? preferences = null)
     {
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
@@ -63,6 +65,7 @@ internal sealed class TeardownSequence : IDisposable
         _oskPort = oskPort;
         _foregroundText = foregroundText;
         _inputQueue = inputQueue;
+        _preferences = preferences;
     }
 
     /// <summary>
@@ -90,6 +93,9 @@ internal sealed class TeardownSequence : IDisposable
         Release(_reporter, ref first);
         Release(_timers, ref first);
         Release(_loop, ref first);
+
+        // After the loop, its only producer of writes: a write that already started ends, with a time limit (AD-24).
+        Release(_preferences, ref first);
 
         first?.Throw();
     }

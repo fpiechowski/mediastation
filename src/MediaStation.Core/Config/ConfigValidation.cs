@@ -18,6 +18,12 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
 {
     public IReadOnlySet<string> MissingIcons { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>The choices of the user (AD-24). App sets them from the startup table; <see cref="ConfigValidation"/> does not read them.</summary>
+    public Preferences Preferences { get; init; } = Preferences.NewInstall;
+
+    /// <summary>The change that App writes after the first readiness; <c>null</c> when <c>preferences.json</c> exists.</summary>
+    public InitializePreferences? InitialPreferences { get; init; }
+
     /// <summary>Nazwa pliku ikony do snapshotu albo <c>null</c>, gdy pliku brak.</summary>
     public string? IconOf(AppEntry entry)
     {

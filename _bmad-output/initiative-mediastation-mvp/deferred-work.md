@@ -6182,4 +6182,5 @@ location: src/MediaStation.App/Supervise/AtomicFile.cs
 severity: medium (unverified)
 reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień ustala wzorzec z `Flush(true)` (AD-24), więc ta sama epika poprawia `AtomicFile`.
 owner: epic-ustawienia-w-aplikacji
-status: open
+status: done 2026-12-24
+resolution: ticket 1.1: `AtomicFile` zapisuje `.tmp` przez `FileStream` z `Flush(flushToDisk: true)` i dopiero potem go przenosi; test `The_atomic_write_flushes_to_disk_before_the_move`.

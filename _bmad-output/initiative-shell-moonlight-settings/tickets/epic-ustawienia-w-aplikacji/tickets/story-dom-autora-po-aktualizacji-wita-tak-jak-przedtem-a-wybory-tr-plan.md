@@ -3,8 +3,8 @@ title: 'Dom autora po aktualizacji wita tak jak przedtem, a wybory trafiają do 
 type: 'feature'
 ticket: '1'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '022f8a1149ee29ad4df61132eb4bf0b781b1d8ef'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'

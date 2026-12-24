@@ -218,6 +218,27 @@ public class SmokeModeTests
         Assert.Equal(0, run.WindowManagerCalls);
     }
 
+    // Ticket 1.1 (E01-REQ-08): the smoke mode reads config\\ with ConfigLoader, so a broken preferences.json is exit 6.
+    [Fact]
+    public async Task A_broken_preferences_file_is_an_invalid_config()
+    {
+        var folder = Directory.CreateTempSubdirectory("ms-smoke-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "preferences.json"), "{");
+            var run = new Run();
+
+            await run.Execute(loadConfig: () => MediaStation.App.Config.ConfigLoader.Load(folder, new RecordingLog()).Result);
+
+            AssertOneReportBeforeOneShutdown(run, 6);
+            Assert.Equal(0, run.FactoryCalls);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("disney", "unknownApp")]
     [InlineData("moonlight-pc", "notWebApp")]
