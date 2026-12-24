@@ -218,6 +218,35 @@ Czerwony `selftests` tylko z powodu limitu 25 min to DW-535. Poprawka (backlog-6
 **Manual checks (if no CLI):**
 - Instrukcja: przeczytaj ją obok kodu. Każde pytanie skryptu i każda komenda brzmi w obu tak samo.
 
+### Merge of master 2026-12-24
+
+Ran on ALDER (B760 Pro RS/D4).
+
+- Commit merge: `fe110b09`. Rodzice: `db88160c` (gałąź) i `362844b7` (`master`).
+- Przed tym merge HEAD gałęzi to `db88160c`, nie `076ba958` z briefu. `db88160c` to wcześniejszy merge `master` (`b2788bcb`) z 2026-12-24 05:15.
+- Konflikt w jednym pliku: `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md`. Zostały obie strony, w kolejności czasu: najpierw wpis gałęzi (sonda Moonlight, 04:25), potem cztery wpisy z `master` (05:50). Usunięte są tylko cztery linie znaczników. Końce linii CRLF zostały. Wynik to `HEAD` plus 4 linie i `master` plus 1 linia.
+- `architecture-mediastation.md` scalił się bez konfliktu. Względem `master` różni się tylko zmianami gałęzi (AD-20, AD-29, drzewo plików).
+- `deferred-work.md` jest taki sam jak w `master`. Gałąź nie ma w nim własnych wpisów.
+- Przegląd (`bmad-review`) nie biegł: lista konfliktów zawiera tylko plik w `_bmad-output/`.
+- Pełna bramka, `dotnet test` i `npm test` nie biegły (polecenie Epic Leada). Bramkę merge uruchamia Epic Lead.
+
+Komendy przed commitem merge (HEAD `db88160c`, MERGE_HEAD `362844b7`):
+
+- `git merge --no-edit master` -- kod 1, jeden konflikt.
+- `git diff --name-only --diff-filter=U` -- kod 0. Po merge: `.memlog.md`. Po rozwiązaniu: pusto.
+- `git diff --check` -- kod 0, pusto.
+- `git diff --cached --check HEAD -- <.memlog.md>` -- kod 0, pusto.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>)( |$)" -- <.memlog.md>` -- kod 1, brak trafień.
+- `git grep -n -E "^[|]{7}( |$)" -- <.memlog.md>` -- kod 1, brak trafień.
+- `git commit --no-edit` -- kod 0, commit `fe110b09`.
+
+Szybkie sprawdzenia na `fe110b09`:
+
+- `pwsh -NoProfile -File tools/probe-moonlight.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (59 cases)`, 10 s.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-moonlight.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (59 cases)`, 14 s.
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` -- kod 0, ostatnia linia `probe-moonlight`.
+- `uv run _bmad/method/scripts/tickets.py --project-root . status` -- kod 0, bez pola `problems`.
+
 ## Auto Run Result
 
 Status: built
