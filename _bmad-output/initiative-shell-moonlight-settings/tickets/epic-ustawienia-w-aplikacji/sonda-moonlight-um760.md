@@ -8,6 +8,7 @@ Skrypt tylko czyta. Nie zapisuje niczego w danych Moonlight i nie paruje. Klient
 
 - Komputer z Vibepollo jest włączony i sparowany z Moonlight na UM760.
 - Na tym komputerze jest gra, którą możesz włączać i zamykać.
+- Przed pierwszym startem na tym komputerze nie działa żadna gra uruchomiona przez Vibepollo.
 - Przy UM760 jest klawiatura.
 - Używasz zwykłej konsoli PowerShell, nie konsoli administratora.
 - Pliki `tools/probe-moonlight.ps1` i `tools/MediaStation.Checks.psm1` leżą w jednym folderze `tools`. Weź je z repo na UM760 albo skopiuj oba. Nic więcej nie potrzeba.
@@ -66,6 +67,10 @@ Przed każdym startem skrypt pisze, co zrobić. Graj ok. 30 sekund.
 
 Po starcie 5 gra na komputerze nie działa.
 
+Żeby przerwać serię, wpisz `q` przed następnym startem. Nie używaj Ctrl+C: skrypt nie zapisze wtedy raportu.
+
+Gdy po zamknięciu gry okno Moonlight zostaje otwarte, na przykład z komunikatem, zamknij je.
+
 Gdy gra się nie pokaże, skrypt po 45 sekundach napisze `No stream window after 45 s. If Moonlight shows a message, close it. Waiting for the client to end.` Zamknij komunikat Moonlight i odpowiedz `3`. To ważny wynik, bo sprawdza znany błąd Moonlight (#2039). Nie powtarzaj startu.
 
 Gdy klient nie skończy się przez 10 minut, skrypt sam go zatrzyma.
@@ -95,7 +100,7 @@ Start-ScheduledTask -TaskName MediaStation
 | Kod | Znaczenie | Co zrobić |
 | --- | --- | --- |
 | 0 | Wszystkie fakty są zebrane. | Oddaj raport. |
-| 1 | Część faktów nie jest zebrana (linie `STEP ... FAIL`) albo raport miałby dane osobowe (`PROBLEM leak at ...`). | Gdy jest raport, oddaj go. Gdy jest `PROBLEM leak`, raport nie powstał: napisz zespołowi linie `PROBLEM leak`. |
+| 1 | Część faktów nie jest zebrana (linie `STEP ... FAIL`) albo raport miałby dane osobowe (`PROBLEM leak at ...`). | Gdy jest raport, oddaj go. Gdy jest `PROBLEM leak`, raport nie powstał: napisz zespołowi linie `PROBLEM leak`. Gdy jest `VERDICT no report.`, raportu nie ma: napisz zespołowi linie `PROBLEM`. |
 | 2 | Sonda nie mogła biec. Powód jest w linii `VERDICT`. | Usuń powód i uruchom sondę jeszcze raz. |
 
 Powody przy kodzie 2:

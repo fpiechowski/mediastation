@@ -3,14 +3,14 @@ title: 'Sonda Moonlight, którą użytkownik uruchamia na UM760'
 type: feature
 ticket: '2'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: 'c0b76f45e1517e93521f8a725c403da69f35044f'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -112,6 +112,53 @@ Każdy wiersz to przypadek `-SelfTest`.
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 43 findings — high 0, medium 4, low 33, false 6, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Raport nie tłumaczy porażki — dodane `steps` i `error` (typ i linia); rewizji skryptu nie dodaję, bo skrypt może biec bez gita.
+  - `[low]` `[patch]` Ctrl+C gubi fakty — instrukcja mówi, żeby przerywać przez `q`, które zapisuje raport.
+  - `[low]` `[reject]` Jeden przeciek odrzuca cały raport, także fałszywy — macierz żąda braku pliku; `PROBLEM leak at <ścieżka>` mówi, co poprawić, a kolizja wymaga nazwy osobowej równej słowu technicznemu.
+  - `[low]` `[patch]` `uuidAccepted: false` także wtedy, gdy lista po nazwie nie działa — teraz `null`.
+  - `[low]` `[patch]` `list-name` PASS bez czytelnego CSV — PASS wymaga nagłówka.
+  - `[low]` `[patch]` `serverinfo` PASS przy `status_code` innym niż 200 — raport ma `statusCode`, PASS wymaga 200.
+  - `[low]` `[patch]` Dekodowanie `ansi` brało stronę kodową formatu regionalnego — bierze stronę kodową systemu.
+  - `[low]` `[reject]` Sonda próbuje tylko jednego adresu hosta — plan tak stanowi (lokalny, potem ręczny, gdy lokalny pusty); martwy adres kończy bieg kodem 2 bez skutków, a drugi adres to nowa gałąź.
+  - `[low]` `[patch]` Zły `-Game` szedł do startów — sonda ostrzega i pyta o grę z listy.
+  - `[low]` `[patch]` Zapytania w pętli okna przesuwają czasy — drzewo procesów odświeża się co 2 s, nie co 0,5 s.
+  - `[medium]` `[patch]` Żywe `Start`, `Exited`, `ExitCode`, `Window`, `Stop` bez testu — przypadki `live-*` na `wscript.exe` bez okna.
+  - `[low]` `[reject]` Nic nie trzyma argumentów `stream` równych produktowi — sonda to jednorazowy pomiar, self-test przypina argumenty literałem.
+  - `[low]` `[patch]` Instrukcja nie żądała, żeby na hoście nie działała gra — dodany warunek.
+  - `[low]` `[patch]` Tabela kodów nie miała `VERDICT no report.` — dodane.
+  - `[false]` `[reject]` Plan nie ma dowodów dev — Finalize je zapisuje; to finding o pliku planu, nie o kodzie.
+  - `[low]` `[patch]` AD-20 mówi o 27 checkach w czasie teraźniejszym — zdanie mówi, że to liczba z bramki 7.8.
+  - `[low]` `[reject]` Jedyny host bez `hostname` albo adresu — Moonlight zapisuje nazwę; brak adresu kończy bieg kodem 2 bez skutków.
+  - `[low]` `[reject]` Wpisany host z portem traktowany jak IPv6 — pytanie pada tylko przy pustym magazynie i prosi o nazwę albo adres; skutek to kod 2.
+  - `[low]` `[patch]` `serverinfo` z błędnym `status_code` — jak wyżej, PASS wymaga 200.
+  - `[low]` `[patch]` `currentGameDuring` po zniknięciu okna — próbka tylko przy widocznym oknie.
+  - `[low]` `[patch]` Po zamknięciu okna klient stoi na komunikacie, sonda milczy — instrukcja każe zamknąć okno.
+  - `[low]` `[patch]` `-Game` bez dopasowania — jak wyżej.
+  - `[low]` `[reject]` Znana wartość równa słowu raportu daje fałszywy przeciek — jak w trzecim wierszu.
+  - `[low]` `[reject]` MediaStation albo lock mogą wystartować w czasie pytań — MediaStation startuje przy logowaniu, a żywy bieg i sondę prowadzi ta sama osoba.
+  - `[low]` `[patch]` Folder raportu bez prawa zapisu kończył skrypt bez `STEP` i `VERDICT` — `PROBLEM` i `VERDICT no report.`.
+  - `[low]` `[reject]` Self-test czyta `HKCU` przez `Set-ChecksPSModulePath` — czyta tylko zmienną `PSModulePath` użytkownika, przez wspólny moduł, który plan wskazuje; danych Moonlight nie czyta.
+  - `[medium]` `[patch]` Warunki, `Identity`, `Client` i główna ścieżka `-Manual` bez testu — przypadki `live-identity-and-machine` i `live-client-and-lock`; blok główny z `-Manual` zostaje bez testu, bo agent nie uruchamia sondy.
+  - `[medium]` `[patch]` Prawdziwy start streamu bez testu — `live-start-reads-the-exit-code`, `live-start-stops-its-process`.
+  - `[low]` `[patch]` HTTP `serverinfo` bez testu — `serverinfo-address-in-the-url`; samo żądanie zostaje bez testu, bo self-test nie używa sieci.
+  - `[low]` `[patch]` Adres i port dla `serverinfo` niewidoczne w teście — `serverinfo-asks-the-manual-address-and-port`.
+  - `[low]` `[patch]` Wybór hosta, `-MoonlightHost`, `-Game` bez testu — trzy przypadki.
+  - `[low]` `[patch]` Limit `list` i FAIL `list-uuid` bez testu — dwa przypadki.
+  - `[low]` `[patch]` Zatrzymanie drzewa tylko bez dzieci — `live-stop-ends-the-child-too`.
+  - `[low]` `[patch]` Raport częściowy po błędzie bez testu — `failure-in-the-middle-keeps-the-facts`.
+  - `[low]` `[patch]` Reguła dwóch odczytów bez testu — `one-hidden-read-does-not-end-the-window`.
+  - `[medium]` `[patch]` Żywy kod nie ma testu (audyt intencji) — ta sama przyczyna co przypadki `live-*`.
+  - `[low]` `[reject]` Dowód „tylko czyta” to AST, komendy i atrapa — tak żąda kryterium planu; prawdziwy klient biegnie tylko u użytkownika.
+  - `[false]` `[reject]` Brak raportu przy niespełnionych warunkach albo przecieku — macierz planu tego żąda.
+  - `[false]` `[reject]` `starts` PASS przy `exitCode` null albo `neverAppeared` — decyzja 2: PASS znaczy „fakt zmierzony”.
+  - `[false]` `[reject]` `list-uuid` PASS znaczy tylko brak przekroczenia czasu — decyzja 2.
+  - `[false]` `[reject]` Jeden argument hosta na wszystkie starty — decyzja 9: uuid, gdy `list` go przyjął, jak produkt.
+  - `[low]` `[reject]` Klient przenośny ma magazyn poza rejestrem — raport niesie `portable: true`; UM760 ma klienta z instalatora, a czytanie pliku ini to nowa funkcja.
+  - `[false]` `[reject]` Fixture trzyma przekształcony CSV, nie surowe bajty — decyzja 5 zabrania nazw w raporcie, więc surowych bajtów nie może być.
 
 ## Design Notes
 

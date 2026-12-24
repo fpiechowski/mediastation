@@ -168,13 +168,18 @@ function Invoke-ProbeClientList {
     return @{ exitCode = $code; timedOut = $timedOut; seconds = $seconds; stdout = [System.IO.File]::ReadAllBytes($outPath); stderr = [System.IO.File]::ReadAllText($errPath) }
 }
 
-function Get-ProbeServerInfoText {
-    # GET http://<address>:<port>/serverinfo with no proxy and 2 s. $null when the host does not answer.
+function Get-ProbeServerInfoUri {
     param([string]$Address, [int]$Port)
     $authority = $Address
     if ($Address.Contains(':')) { $authority = '[' + ($Address -replace '%', '%25') + ']' }
+    return "http://${authority}:$Port/serverinfo"
+}
+
+function Get-ProbeServerInfoText {
+    # GET /serverinfo over HTTP with no proxy and 2 s. $null when the host does not answer.
+    param([string]$Address, [int]$Port)
     try {
-        $request = [System.Net.HttpWebRequest]::Create("http://${authority}:$Port/serverinfo")
+        $request = [System.Net.HttpWebRequest]::Create((Get-ProbeServerInfoUri -Address $Address -Port $Port))
         $request.Proxy = $null
         $request.Timeout = 2000
         $request.ReadWriteTimeout = 2000
@@ -247,7 +252,7 @@ function New-ProbeLiveIo {
         ExitCode   = { param($Handle) $Handle.Process.ExitCode }
         Window     = {
             param($Handle)
-            if ($script:Clock.ElapsedMilliseconds - $Handle.TreeAt -ge 500) {
+            if ($script:Clock.ElapsedMilliseconds - $Handle.TreeAt -ge 2000) {
                 if (-not $Handle.Process.HasExited) { $Handle.Tree = @(Get-ProbeTreeIds -Process $Handle.Process) }
                 $Handle.TreeAt = $script:Clock.ElapsedMilliseconds
             }
@@ -472,7 +477,7 @@ function ConvertFrom-ProbeServerInfo {
         }
         elseif ($name -ceq 'state') { $values[$name] = Get-ProbeShapedText $value '^[A-Z0-9_]{1,64}$' }
     }
-    return [ordered]@{ fields = $fields.ToArray(); values = $values }
+    return [ordered]@{ statusCode = (Get-ProbeShapedText $document.DocumentElement.GetAttribute('status_code') '^\d{1,4}$'); fields = $fields.ToArray(); values = $values }
 }
 
 function Get-ProbeServerInfo {
@@ -482,7 +487,7 @@ function Get-ProbeServerInfo {
     if ($null -eq $text) { return $null }
     $parsed = ConvertFrom-ProbeServerInfo -Context $Context -Text $text
     $result = [ordered]@{ answered = $true; parsed = ($null -ne $parsed) }
-    if ($null -ne $parsed) { $result.fields = $parsed.fields; $result.values = $parsed.values }
+    if ($null -ne $parsed) { $result.statusCode = $parsed.statusCode; $result.fields = $parsed.fields; $result.values = $parsed.values }
     return $result
 }
 
@@ -496,6 +501,14 @@ function Get-ProbeGameSample {
 
 # --- The output of `list --csv`. ---
 
+function Get-ProbeSystemEncoding {
+    # The ANSI code page of the system. .NET gives it as code page 0 of its code page provider; Windows PowerShell as Encoding.Default.
+    $encoding = $null
+    try { $encoding = [System.Text.CodePagesEncodingProvider]::Instance.GetEncoding(0) } catch { Write-Verbose 'no code page provider' }
+    if ($null -eq $encoding) { $encoding = [System.Text.Encoding]::Default }
+    return $encoding
+}
+
 function Get-ProbeTextEncoding {
     # The client can write in the ANSI code page of the system (qPrintable), so the probe reads the bytes.
     param([byte[]]$Bytes)
@@ -503,9 +516,7 @@ function Get-ProbeTextEncoding {
     if (@($Bytes | Where-Object { $_ -gt 127 }).Count -eq 0) { return @{ name = 'ascii'; text = [System.Text.Encoding]::ASCII.GetString($Bytes) } }
     try { return @{ name = 'utf-8'; text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($Bytes) } }
     catch {
-        try { [System.Text.Encoding]::RegisterProvider([System.Text.CodePagesEncodingProvider]::Instance) } catch { Write-Verbose 'code pages are built in' }
-        $page = [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage
-        return @{ name = 'ansi'; text = [System.Text.Encoding]::GetEncoding($page).GetString($Bytes) }
+        return @{ name = 'ansi'; text = (Get-ProbeSystemEncoding).GetString($Bytes) }
     }
 }
 
@@ -590,7 +601,7 @@ function ConvertFrom-ProbeCsv {
         $lines.Add(($shown -join ','))
         $games.Add(@{ name = $name; token = $token; id = $id })
     }
-    return @{ lines = $lines.ToArray(); games = $games.ToArray() }
+    return @{ lines = $lines.ToArray(); games = $games.ToArray(); hasHeader = ($null -ne $columns) }
 }
 
 function Invoke-ProbeList {
@@ -606,7 +617,7 @@ function Invoke-ProbeList {
     elseif ($errorText -match 'not been paired|not paired') { $class = 'notPaired' }
     $record = [ordered]@{ exitCode = $run.exitCode; timedOut = $run.timedOut; seconds = $run.seconds; encoding = $decoded.name; stderr = $class; csv = $csv.lines }
     Write-Host ('  list: exit code {0}, {1} games, {2} s' -f $(if ($run.timedOut) { 'none (time limit)' } else { $run.exitCode }), $csv.games.Count, $run.seconds)
-    return @{ record = $record; games = $csv.games }
+    return @{ record = $record; games = $csv.games; hasHeader = $csv.hasHeader }
 }
 
 # --- One start of a game. ---
@@ -639,7 +650,7 @@ function Invoke-ProbeStart {
                 Write-Host 'No stream window after 45 s. If Moonlight shows a message, close it. Waiting for the client to end.'
                 $told = $true
             }
-            if ($result.windowSeen -and -not $sampled -and $ms - $result.windowSeenMs -ge 3000) { $result.currentGameDuring = & $Sample; $sampled = $true }
+            if ($result.windowSeen -and $null -eq $result.windowGoneMs -and -not $sampled -and $ms - $result.windowSeenMs -ge 3000) { $result.currentGameDuring = & $Sample; $sampled = $true }
             if ($ms -ge $script:StartLimitMs) {
                 Write-Host 'The client did not end after 10 minutes. The probe stops it.'
                 & $Io.Stop $handle
@@ -733,7 +744,7 @@ function Invoke-ProbeMeasure {
     $Report.host = [ordered]@{ name = Get-ProbeToken $Context 'host' $Target.name; uuid = Get-ProbeToken $Context 'uuid' $Target.uuid; address = Get-ProbeToken $Context 'address' $Target.address; port = $Target.port }
 
     $Report.serverinfo = $Info
-    if ($Info.parsed) { $Results['serverinfo'] = 'PASS' }
+    if ($Info.parsed -and $Info.statusCode -ceq '200') { $Results['serverinfo'] = 'PASS' }
 
     $list = [ordered]@{ byName = @(); byUuid = $null; uuidAccepted = $null }
     $Report.list = $list
@@ -742,7 +753,11 @@ function Invoke-ProbeMeasure {
         Write-Host "list by name, attempt $attempt"
         $run = Invoke-ProbeList -Io $Io -Context $Context -Exe $Client.path -HostArgument $Target.name
         $list.byName = @($list.byName) + @($run.record)
-        if ($run.record.exitCode -eq 0 -and -not $run.record.timedOut) { $byName = $run; $Results['list-name'] = 'PASS'; break }
+        if ($run.record.exitCode -eq 0 -and -not $run.record.timedOut) {
+            $byName = $run
+            if ($run.hasHeader) { $Results['list-name'] = 'PASS' }
+            break
+        }
     }
 
     if ($Target.uuid.Length -gt 0) {
@@ -750,6 +765,7 @@ function Invoke-ProbeMeasure {
         $run = Invoke-ProbeList -Io $Io -Context $Context -Exe $Client.path -HostArgument $Target.uuid
         $list.byUuid = $run.record
         $list.uuidAccepted = ($run.record.exitCode -eq 0 -and -not $run.record.timedOut)
+        if (-not $list.uuidAccepted -and $null -eq $byName) { $list.uuidAccepted = $null }
         if (-not $run.record.timedOut) { $Results['list-uuid'] = 'PASS' }
     }
     else { Write-Host 'The host has no uuid in the store, so list by uuid is skipped.' }
@@ -760,10 +776,12 @@ function Invoke-ProbeMeasure {
     if ($null -ne $byName) { $Report.games = @($byName.games | ForEach-Object { [ordered]@{ game = $_.token; id = $_.id; name = Get-ProbeNameShape $_.name } }) }
 
     $chosen = $GameName
-    if ($chosen.Length -gt 0) {
+    if ($chosen.Length -gt 0 -and $choices.Count -gt 0) {
         $match = @($choices | Where-Object { $_.name -ieq $chosen })
         if ($match.Count -gt 0) { $chosen = $match[0].name }
+        else { Write-Host "The game '$chosen' is not in the list. Choose one of the list."; $chosen = '' }
     }
+    if ($chosen.Length -gt 0) { Add-ProbeKnown $Context $chosen }
     elseif ($choices.Count -eq 1) { $chosen = $choices[0].name }
     elseif ($choices.Count -gt 1) {
         for ($i = 0; $i -lt $choices.Count; $i++) { Write-Host ('  {0}) {1}' -f ($i + 1), $choices[$i].name) }
@@ -827,19 +845,27 @@ function Invoke-MoonlightProbe {
     }
     catch {
         Write-Host "PROBLEM $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+        # Only the type and the line: a message can hold a name.
+        if ($null -ne $report) { $report.error = [ordered]@{ type = $_.Exception.GetType().Name; line = $_.InvocationInfo.ScriptLineNumber } }
     }
 
     $leaks = @()
     if ($null -ne $report) {
+        $report.steps = [ordered]@{}
+        foreach ($step in $Steps) { $report.steps[$step] = $results[$step] }
         if ($null -ne $Io.BeforeSave) { & $Io.BeforeSave $report }
         $leaks = @(Find-ProbeLeaks -Node $report -Known @($context.Known))
         foreach ($leak in $leaks) { Write-Host "PROBLEM leak at $leak" }
     }
     $path = ''
     if ($null -ne $report -and $leaks.Count -eq 0) {
-        [void](New-Item -ItemType Directory -Path $ReportDir -Force)
-        $path = Join-Path $ReportDir 'moonlight-probe-report.json'
-        [System.IO.File]::WriteAllText($path, (ConvertTo-ProbeJson $report), (New-Object System.Text.UTF8Encoding($false)))
+        try {
+            [void](New-Item -ItemType Directory -Path $ReportDir -Force -ErrorAction Stop)
+            $file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $ReportDir 'moonlight-probe-report.json'))
+            [System.IO.File]::WriteAllText($file, (ConvertTo-ProbeJson $report), (New-Object System.Text.UTF8Encoding($false)))
+            $path = $file
+        }
+        catch { Write-Host "PROBLEM the report cannot be written ($($_.Exception.GetType().Name)). Pass -OutDir with a folder that you can write to." }
     }
     foreach ($step in $Steps) { Write-StepResult -Id $step -Result $results[$step] -Ledger $ledger }
     if ($leaks.Count -gt 0) { Write-Host 'VERDICT the report is not written: it would hold personal data. Report this to the team.'; return 1 }
@@ -887,12 +913,13 @@ function New-ProbeFake {
     $data = $script:Fixture
     $list = @{ exitCode = 0; lines = @($data.list.header) + @($data.list.rows); stderr = '' }
     $script:Fake = @{
-        Now = 0; Exe = 'X:\fake\Moonlight.exe'; ExeExists = $true; Lock = ''; Running = @(); StorePresent = $true; ServerInfo = [string]$data.serverinfo.vibepollo
+        Now = 0; Exe = 'X:\fake\Moonlight.exe'; ExeExists = $true; Store = $data.store; Lock = ''; Running = @(); StorePresent = $true; ServerInfo = [string]$data.serverinfo.vibepollo
         ByName = @($list); ByUuid = @($list); Plans = @($data.starts); StartCount = 0; Stops = 0; BeforeSave = $null
         Answers = @('2') + @($data.starts | ForEach-Object { ''; [string]$_.answer })
         Asked = New-Object System.Collections.Generic.List[string]
         DataRequests = New-Object System.Collections.Generic.List[string]
         ListCalls = New-Object System.Collections.Generic.List[string]
+        ServerInfoCalls = New-Object System.Collections.Generic.List[string]
         StartArguments = New-Object System.Collections.Generic.List[object]
     }
     foreach ($key in $Change.Keys) { $script:Fake[$key] = $Change[$key] }
@@ -902,7 +929,7 @@ function Get-ProbeFakeKey {
     # The key of the fixture store, or $null. The root key is "(root)": JSON objects take no empty property name here.
     param([string]$Path)
     if ($Path.Length -eq 0) { $Path = '(root)' }
-    $property = $script:Fixture.store.PSObject.Properties[$Path]
+    $property = $script:Fake.Store.PSObject.Properties[$Path]
     if ($null -eq $property) { return $null }
     return $property.Value
 }
@@ -930,7 +957,7 @@ function New-ProbeFakeIo {
             param($Path)
             $prefix = ''
             if ($Path.Length -gt 0) { $prefix = "$Path\" }
-            @($script:Fixture.store.PSObject.Properties.Name | Where-Object { $_ -ne '(root)' -and $_.Length -gt $prefix.Length -and $_.StartsWith($prefix) } | ForEach-Object { ($_.Substring($prefix.Length) -split '\\')[0] } | Sort-Object -Unique)
+            @($script:Fake.Store.PSObject.Properties.Name | Where-Object { $_ -ne '(root)' -and $_.Length -gt $prefix.Length -and $_.StartsWith($prefix) } | ForEach-Object { ($_.Substring($prefix.Length) -split '\\')[0] } | Sort-Object -Unique)
         }
         ValueNames = { param($Path) $key = Get-ProbeFakeKey $Path; if ($null -ne $key) { @($key.PSObject.Properties.Name) } }
         Kind       = { param($Path, $Name) [string](Get-ProbeFakeValue $Path $Name).kind }
@@ -942,7 +969,7 @@ function New-ProbeFakeIo {
             if ($value.kind -eq 'Binary') { return , ([byte[]]@([regex]::Matches([string]$value.hex, '..') | ForEach-Object { [Convert]::ToByte($_.Value, 16) })) }
             return $value.data
         }
-        ServerInfo = { return $script:Fake.ServerInfo }
+        ServerInfo = { param($Address, $Port) $script:Fake.ServerInfoCalls.Add("$Address $Port"); return $script:Fake.ServerInfo }
         List       = {
             param($Exe, $Arguments)
             $script:Fake.ListCalls.Add($Arguments -join ' ')
@@ -951,7 +978,7 @@ function New-ProbeFakeIo {
             $next = @($script:Fake[$queue])[0]
             if (@($script:Fake[$queue]).Count -gt 1) { $script:Fake[$queue] = @($script:Fake[$queue] | Select-Object -Skip 1) }
             $text = (@($next.lines) | ForEach-Object { "$_`r`n" }) -join ''
-            return @{ exitCode = $next.exitCode; timedOut = $false; seconds = 1.4; stdout = [System.Text.Encoding]::UTF8.GetBytes($text); stderr = $next.stderr }
+            return @{ exitCode = $next.exitCode; timedOut = [bool]$next.timedOut; seconds = 1.4; stdout = [System.Text.Encoding]::UTF8.GetBytes($text); stderr = $next.stderr }
         }
         Start      = {
             param($Exe, $Arguments)
@@ -965,7 +992,7 @@ function New-ProbeFakeIo {
         Window     = {
             param($Handle)
             $ms = $script:Fake.Now - $Handle.At
-            return ($null -ne $Handle.Plan.windowAtMs -and $ms -ge $Handle.Plan.windowAtMs -and ($null -eq $Handle.Plan.windowGoneAtMs -or $ms -lt $Handle.Plan.windowGoneAtMs))
+            return ($ms -ne $Handle.Plan.hiddenAtMs -and $null -ne $Handle.Plan.windowAtMs -and $ms -ge $Handle.Plan.windowAtMs -and ($null -eq $Handle.Plan.windowGoneAtMs -or $ms -lt $Handle.Plan.windowGoneAtMs))
         }
         Stop       = { param($Handle) $Handle.Stopped = $true; $script:Fake.Stops++ }
         Now        = { $script:Fake.Now }
@@ -984,11 +1011,11 @@ function New-ProbeFakeIo {
 
 function Invoke-ProbeFakeRun {
     # One whole run on the fixture: exit code, console lines and the report file.
-    param([hashtable]$Change = @{})
+    param([hashtable]$Change = @{}, [string]$HostName = '', [string]$GameName = '')
     New-ProbeFake -Change $Change
     $folder = Join-Path $script:TestTemp ([Guid]::NewGuid().ToString('N'))
     $io = New-ProbeFakeIo
-    $captured = @(& { Invoke-MoonlightProbe -Io $io -ReportDir $folder } 6>&1)
+    $captured = @(& { Invoke-MoonlightProbe -Io $io -ReportDir $folder -HostName $HostName -GameName $GameName } 6>&1)
     $path = Join-Path $folder 'moonlight-probe-report.json'
     $text = $null
     $report = $null
@@ -1006,7 +1033,7 @@ function Get-ProbeStepLines {
 function Invoke-ProbeSelfTestRuns {
     $data = $script:Fixture
     $product = @('--display-mode', 'borderless', '--mute-on-focus-loss') -join ' '
-    $uuid = [string](Get-ProbeFakeValue 'hosts\1' 'uuid').data
+    $uuid = [string]$data.store.'hosts\1'.uuid.data
 
     $run = Invoke-ProbeFakeRun
     Add-ProbeCase 'full-run-six-pass-exit-0' ($run.code -eq 0 -and $run.stepLines -ceq (Get-ProbeStepLines)) "code $($run.code), $($run.stepLines); $($run.lines -join ' / ')"
@@ -1098,6 +1125,146 @@ function Invoke-ProbeSelfTestRuns {
         $said = @($run.lines | Where-Object { $_.Contains($condition.console) })
         Add-ProbeCase "condition-$($condition.name)-could-not-run" ($run.code -eq 2 -and $null -eq $run.text -and $run.stepLines -ceq (Get-ProbeStepLines $condition.step) -and $said.Count -ge 1 -and $script:Fake.StartCount -eq 0 -and $script:Fake.ListCalls.Count -eq 0) "code $($run.code), $($run.lines -join ' / ')"
     }
+}
+
+function Get-ProbeFixtureStore {
+    # A copy of the fixture store, for a run that changes it.
+    return $script:Fixture.store | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+}
+
+function Invoke-ProbeSelfTestChoices {
+    $data = $script:Fixture
+    $plain = @($data.starts | ForEach-Object { ''; [string]$_.answer })
+    $listed = @{ exitCode = 0; lines = @($data.list.header) + @($data.list.rows); stderr = '' }
+
+    $store = Get-ProbeFixtureStore
+    $second = [pscustomobject]@{
+        hostname     = [pscustomobject]@{ kind = 'String'; data = 'DRUGI-TEST' }
+        uuid         = [pscustomobject]@{ kind = 'String'; data = 'AAAAAAAA-1111-2222-3333-444444444444' }
+        localaddress = [pscustomobject]@{ kind = 'String'; data = '192.168.77.42' }
+    }
+    $store | Add-Member -NotePropertyName 'hosts\2' -NotePropertyValue $second
+    $run = Invoke-ProbeFakeRun -Change @{ Store = $store; Answers = @('2', '2') + $plain }
+    $calls = $script:Fake.ListCalls -join '; '
+    Add-ProbeCase 'two-hosts-the-user-chooses' ($run.code -eq 0 -and $calls -ceq 'list DRUGI-TEST --csv; list AAAAAAAA-1111-2222-3333-444444444444 --csv' -and $script:Fake.Asked[0] -ceq 'Host number' -and -not $run.text.Contains('DRUGI')) "code $($run.code), calls [$calls]"
+    $run = Invoke-ProbeFakeRun -Change @{ Store = $store; Answers = $plain } -HostName '192.168.77.42' -GameName 'robot z fixture'
+    $streams = @($script:Fake.StartArguments | ForEach-Object { '{0} {1}' -f $_[1], $_[2] } | Sort-Object -Unique) -join '; '
+    Add-ProbeCase 'host-by-address-and-game-by-name' ($run.code -eq 0 -and $streams -ceq 'AAAAAAAA-1111-2222-3333-444444444444 Robot z Fixture') "code $($run.code), streams [$streams]"
+    $run = Invoke-ProbeFakeRun -Change @{ Answers = @('3') + $plain } -GameName 'No Such Game'
+    $streams = @($script:Fake.StartArguments | ForEach-Object { $_[2] } | Sort-Object -Unique) -join '; '
+    Add-ProbeCase 'game-that-is-not-in-the-list-is-asked-again' ($run.code -eq 0 -and $streams -ceq 'Robot z Fixture' -and $script:Fake.Asked[0] -ceq 'Game number') "code $($run.code), streams [$streams]"
+
+    $store = Get-ProbeFixtureStore
+    $store.'hosts\1'.PSObject.Properties.Remove('uuid')
+    $run = Invoke-ProbeFakeRun -Change @{ Store = $store }
+    Add-ProbeCase 'host-without-uuid-fails-list-uuid' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'list-uuid') -and $null -eq $run.report.list.uuidAccepted -and @($run.report.starts)[0].hostArgument -ceq 'name') "code $($run.code), $($run.stepLines)"
+    $hung = @{ exitCode = $null; timedOut = $true; lines = @(); stderr = '' }
+    $run = Invoke-ProbeFakeRun -Change @{ ByUuid = @($hung) }
+    Add-ProbeCase 'list-by-uuid-time-limit-fails-the-step' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'list-uuid') -and $run.report.list.byUuid.timedOut -eq $true -and $run.report.list.uuidAccepted -eq $false) "code $($run.code), $($run.stepLines)"
+    $failed = @{ exitCode = -1; lines = @(); stderr = '' }
+    $run = Invoke-ProbeFakeRun -Change @{ ByName = @($failed); ByUuid = @($failed); Answers = @('Wyscig Atrap') + $plain }
+    Add-ProbeCase 'uuid-unknown-when-the-name-fails-too' ($run.code -eq 1 -and $null -eq $run.report.list.uuidAccepted) "code $($run.code), $($run.report.list.uuidAccepted)"
+    $noHeader = @{ exitCode = 0; lines = @('something else'); stderr = '' }
+    $run = Invoke-ProbeFakeRun -Change @{ ByName = @($noHeader); Answers = @('Wyscig Atrap') + $plain }
+    Add-ProbeCase 'list-without-header-fails-list-name' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'list-name') -and @($run.report.list.byName).Count -eq 1) "code $($run.code), $($run.stepLines)"
+
+    $run = Invoke-ProbeFakeRun -Change @{ ServerInfo = ([string]$data.serverinfo.vibepollo).Replace('status_code="200"', 'status_code="401"'); ByName = @($listed) }
+    Add-ProbeCase 'serverinfo-with-an-error-status-fails' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'serverinfo') -and $run.report.serverinfo.statusCode -ceq '401') "code $($run.code), $($run.stepLines)"
+
+    # The fake has no answer after Enter, so the first question after the first start throws.
+    $run = Invoke-ProbeFakeRun -Change @{ Answers = @('2', '') }
+    $problems = @($run.lines | Where-Object { $_ -like 'PROBLEM no answer*' })
+    Add-ProbeCase 'failure-in-the-middle-keeps-the-facts' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'starts') -and @($run.report.list.byName).Count -eq 1 -and $run.report.error.line -gt 0 -and $problems.Count -eq 1) "code $($run.code), $($run.stepLines), $($run.lines -join ' / ')"
+
+    $uris = @((Get-ProbeServerInfoUri -Address '192.168.1.5' -Port 48000), (Get-ProbeServerInfoUri -Address 'fe80::1%12' -Port 47989))
+    Add-ProbeCase 'serverinfo-address-in-the-url' ($uris[0] -ceq 'http://192.168.1.5:48000/serverinfo' -and $uris[1] -ceq 'http://[fe80::1%2512]:47989/serverinfo' -and ([uri]$uris[1]).Port -eq 47989) ($uris -join ' | ')
+}
+
+function Invoke-ProbeSelfTestReads {
+    # What the run asks the host, how it judges the window, and where it writes.
+    $data = $script:Fixture
+    $store = Get-ProbeFixtureStore
+    $store.'hosts\1'.PSObject.Properties.Remove('localaddress')
+    $store.'hosts\1' | Add-Member -NotePropertyName 'manualport' -NotePropertyValue ([pscustomobject]@{ kind = 'DWord'; data = 48010 }) -Force
+    $run = Invoke-ProbeFakeRun -Change @{ Store = $store }
+    $asked = @($script:Fake.ServerInfoCalls | Sort-Object -Unique) -join '; '
+    Add-ProbeCase 'serverinfo-asks-the-manual-address-and-port' ($run.code -eq 0 -and $asked -ceq '192.168.77.41 48010') "code $($run.code), asked [$asked]"
+
+    $plans = @($data.starts | ConvertTo-Json -Depth 8 | ConvertFrom-Json | ForEach-Object { $_ })
+    $plans[1] | Add-Member -NotePropertyName 'hiddenAtMs' -NotePropertyValue 5000
+    $run = Invoke-ProbeFakeRun -Change @{ Plans = $plans }
+    $second = @($run.report.starts)[1]
+    Add-ProbeCase 'one-hidden-read-does-not-end-the-window' ($second.windowGoneMs -eq 30000) "windowGoneMs $($second.windowGoneMs)"
+    Add-ProbeCase 'report-has-the-step-results' ($run.report.steps.'list-uuid' -ceq 'PASS' -and @($run.report.steps.PSObject.Properties).Count -eq 6) ($run.report.steps | ConvertTo-Json -Compress)
+
+    $blocker = Join-Path $script:TestTemp 'not-a-folder'
+    [System.IO.File]::WriteAllText($blocker, 'x')
+    New-ProbeFake
+    $io = New-ProbeFakeIo
+    $captured = @(& { Invoke-MoonlightProbe -Io $io -ReportDir (Join-Path $blocker 'out') } 6>&1)
+    $lines = @($captured | ForEach-Object { [string]$_ })
+    $code = @($captured | Where-Object { $_ -is [int] })[-1]
+    Add-ProbeCase 'report-that-cannot-be-written' ($code -eq 1 -and @($lines -like 'PROBLEM the report cannot be written*').Count -eq 1 -and @($lines -like 'STEP *').Count -eq 6 -and $lines -ccontains 'VERDICT no report.') "code $code, $($lines -join ' / ')"
+}
+
+function Invoke-ProbeSelfTestLive {
+    # The live entries that read only this process, a temporary folder and programs of Windows with no window.
+    $io = New-ProbeLiveIo
+    $identity = & $io.Identity
+    $machine = & $io.Machine
+    Add-ProbeCase 'live-identity-and-machine' ($identity.computer -ceq $env:COMPUTERNAME -and $identity.user -ceq $env:USERNAME -and $machine.windows -match '^\d+\.\d+\.\d+$' -and @(& $io.Running | Where-Object { @('MediaStation', 'Moonlight') -notcontains $_ }).Count -eq 0) "computer $($identity.computer), windows $($machine.windows)"
+
+    $savedExe = $script:MoonlightExe
+    $savedData = $env:LOCALAPPDATA
+    $fake = Join-Path $script:TestTemp 'local'
+    try {
+        $env:LOCALAPPDATA = $fake
+        $script:MoonlightExe = Join-Path $fake 'Moonlight.exe'
+        $given = & $io.Client
+        $script:MoonlightExe = ''
+        $default = & $io.Client
+        [void](New-Item -ItemType Directory -Path (Join-Path $fake 'MediaStation\config') -Force)
+        [System.IO.File]::WriteAllText((Join-Path $fake 'MediaStation\config\settings.json'), '{ "moonlightExe": "D:\\apps\\Moonlight.exe" }')
+        $configured = & $io.Client
+        Set-CheckContext -LockPath (Join-Path $fake 'foreground.lock')
+        $lock = & $io.LockWait
+        Add-ProbeCase 'live-client-and-lock' ($given.kind -ceq 'parameter' -and $given.path -ceq (Join-Path $fake 'Moonlight.exe') -and $default.kind -ceq 'default' -and $configured.kind -ceq 'settings' -and $configured.path -ceq 'D:\apps\Moonlight.exe' -and $lock -ceq '') "given $($given.kind), default $($default.kind), configured $($configured.path), lock '$lock'"
+    }
+    finally {
+        $script:MoonlightExe = $savedExe
+        $env:LOCALAPPDATA = $savedData
+        Set-CheckContext -LockPath (Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock')
+    }
+
+    # wscript.exe has no console: the live start opens no window.
+    Initialize-ProbeWindowType
+    $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $quick = Join-Path $script:TestTemp 'quit3.js'
+    $slow = Join-Path $script:TestTemp 'sleep.js'
+    [System.IO.File]::WriteAllText($quick, 'WScript.Quit(3);')
+    [System.IO.File]::WriteAllText($slow, 'WScript.Sleep(60000);')
+    $observed = Invoke-ProbeStart -Io $io -Exe $wscript -Arguments @('//B', '//Nologo', $quick) -Sample { $null }
+    Add-ProbeCase 'live-start-reads-the-exit-code' ($observed.exitCode -eq 3 -and -not $observed.windowSeen -and -not $observed.stoppedByProbe -and $observed.exitedMs -ge 0) ($observed | ConvertTo-Json -Compress)
+    $handle = & $io.Start $wscript @('//B', '//Nologo', $slow)
+    $visible = & $io.Window $handle
+    $ran = -not (& $io.Exited $handle)
+    & $io.Stop $handle
+    Add-ProbeCase 'live-start-stops-its-process' ($ran -and -not $visible -and (& $io.Exited $handle)) "ran $ran, window $visible"
+
+    $parent = Join-Path $script:TestTemp 'parent.js'
+    $child = Join-Path $script:TestTemp 'child.js'
+    [System.IO.File]::WriteAllText($child, 'WScript.Sleep(60000);')
+    [System.IO.File]::WriteAllText($parent, "new ActiveXObject('WScript.Shell').Run('wscript.exe //B //Nologo `"$($child.Replace('\', '\\'))`"', 0, false); WScript.Sleep(60000);")
+    $handle = & $io.Start $wscript @('//B', '//Nologo', $parent)
+    $childIds = @()
+    for ($i = 0; $i -lt 50 -and $childIds.Count -eq 0; $i++) {
+        Start-Sleep -Milliseconds 100
+        $childIds = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($handle.Process.Id)" | ForEach-Object { [int]$_.ProcessId })
+    }
+    & $io.Stop $handle
+    $left = $childIds
+    for ($i = 0; $i -lt 50 -and $left.Count -gt 0; $i++) { Start-Sleep -Milliseconds 100; $left = @($left | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) }) }
+    Add-ProbeCase 'live-stop-ends-the-child-too' ($childIds.Count -gt 0 -and $left.Count -eq 0) "children $($childIds.Count), left $($left.Count)"
 }
 
 function Invoke-ProbeSelfTestProcesses {
@@ -1193,6 +1360,9 @@ function Invoke-ProbeSelfTest {
     try {
         $script:Fixture = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\probe-moonlight.fixture.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
         Invoke-ProbeSelfTestRuns
+        Invoke-ProbeSelfTestChoices
+        Invoke-ProbeSelfTestReads
+        Invoke-ProbeSelfTestLive
         Invoke-ProbeSelfTestProcesses
         Invoke-ProbeSelfTestRules
     }
