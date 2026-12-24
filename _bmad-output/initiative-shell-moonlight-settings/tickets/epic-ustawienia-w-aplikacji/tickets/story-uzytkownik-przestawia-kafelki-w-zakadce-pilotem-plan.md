@@ -109,26 +109,26 @@ deferred: []
 **Execution:**
 
 *A. Kolejność w Core*
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `Order` (zakładka → lista `appId`, równość przez wartość), zmianę `TileOrderPreference(Category, AppIds)` z `kind` `setTileOrder`, odczyt z `preferenceIgnored` i zapis całej listy jednej zakładki -- pole `order` z AD-24.
-- [ ] `src/MediaStation.Core/Config/TileOrder.cs` -- nowa czysta funkcja: kafelki rejestru i `Order` dają kolejność skuteczną -- jedna reguła dla snapshotu, `settings` i sprawdzenia prośby.
-- [ ] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- ułóż kafelki funkcją `TileOrder` -- pierwszy snapshot też ma nową kolejność, więc kafelki nie skaczą przy starcie.
-- [ ] `src/MediaStation.App/Config/ConfigLoader.cs` -- wpis `info settingOverridden {key: "order.<zakładka>"}`, gdy kolejność skuteczna różni się od kolejności z rejestru -- AD-24; to pierwszy wybór, który zakrywa plik techniczny.
-- [ ] `tests/MediaStation.Core.Tests/TileOrderTests.cs` (nowy plik) -- pokryj wiersze „Nowy wpis”, „Stary wpis”, „Zły `order`”, „Ukryty kafelek” i „Bez wyboru”, zapis jednej zakładki przy nieznanych polach i wpis `settingOverridden` -- L0.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `Order` (zakładka → lista `appId`, równość przez wartość), zmianę `TileOrderPreference(Category, AppIds)` z `kind` `setTileOrder`, odczyt z `preferenceIgnored` i zapis całej listy jednej zakładki -- pole `order` z AD-24.
+- [x] `src/MediaStation.Core/Config/TileOrder.cs` -- nowa czysta funkcja: kafelki rejestru i `Order` dają kolejność skuteczną -- jedna reguła dla snapshotu, `settings` i sprawdzenia prośby.
+- [x] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- ułóż kafelki funkcją `TileOrder` -- pierwszy snapshot też ma nową kolejność, więc kafelki nie skaczą przy starcie.
+- [x] `src/MediaStation.App/Config/ConfigLoader.cs` -- wpis `info settingOverridden {key: "order.<zakładka>"}`, gdy kolejność skuteczna różni się od kolejności z rejestru -- AD-24; to pierwszy wybór, który zakrywa plik techniczny.
+- [x] `tests/MediaStation.Core.Tests/TileOrderTests.cs` (nowy plik) -- pokryj wiersze „Nowy wpis”, „Stary wpis”, „Zły `order`”, „Ukryty kafelek” i „Bez wyboru”, zapis jednej zakładki przy nieznanych polach i wpis `settingOverridden` -- L0.
 
 *B. Prośba i odpowiedź*
-- [ ] `src/MediaStation.Core/Contracts/ShellSettings.cs` -- dodaj `SetTileOrder(AppCategory Category, IReadOnlyList<string> AppIds)` z `kind` `setTileOrder`; opisz w `ShellSettings`, że `tiles` mają kolejność skuteczną -- AD-26.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Failures.cs` -- obsłuż `SetTileOrder`; zamień `TileWrite` na wspólny zapis `cmdId` → (`changeId`, `PreferenceChange`); wyślij snapshot i `settings`, gdy zmieni się kolejność skuteczna -- reguły w Design Notes.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorSettingsTests.cs`, `CoreMessageContractTests.cs`, `ShellSettingsBridgeTests.cs`, `SettingsOnDiskTests.cs` -- pokryj wiersze „Zapis”, „Nieudany zapis”, „Ta sama kolejność”, „Zła lista” i „Zła koperta”; kopertę `setTileOrder`; wartości startu przy zmianie kolejności (DW-590); zapis prawdziwym Store na `config-v0.3.0`, ponowny odczyt i trzy pliki techniczne bajt w bajt -- E01-REQ-10, E01-REQ-18, INV-5.
+- [x] `src/MediaStation.Core/Contracts/ShellSettings.cs` -- dodaj `SetTileOrder(AppCategory Category, IReadOnlyList<string> AppIds)` z `kind` `setTileOrder`; opisz w `ShellSettings`, że `tiles` mają kolejność skuteczną -- AD-26.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Failures.cs` -- obsłuż `SetTileOrder`; zamień `TileWrite` na wspólny zapis `cmdId` → (`changeId`, `PreferenceChange`); wyślij snapshot i `settings`, gdy zmieni się kolejność skuteczna -- reguły w Design Notes.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorSettingsTests.cs`, `CoreMessageContractTests.cs`, `ShellSettingsBridgeTests.cs`, `SettingsOnDiskTests.cs` -- pokryj wiersze „Zapis”, „Nieudany zapis”, „Ta sama kolejność”, „Zła lista” i „Zła koperta”; kopertę `setTileOrder`; wartości startu przy zmianie kolejności (DW-590); zapis prawdziwym Store na `config-v0.3.0`, ponowny odczyt i trzy pliki techniczne bajt w bajt -- E01-REQ-10, E01-REQ-18, INV-5.
 
 *C. Shell*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E01-REQ-13 pilnuje obu języków.
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts` -- drugi wiersz strony kafelka, tryb przesuwania, `pending` dla obu rodzajów zmian, nowy cel kliku -- reguły w Design Notes.
-- [ ] `web/shell/src/SettingsScreen.tsx`, `SettingRow.tsx`, `layout.ts`, `tokens.css` -- wiersz „Zmień kolejność” i panel trybu według `setting-row-moving` i ekranu 5 makiety -- E01-REQ-10.
-- [ ] `web/shell/src/settingsNav.test.ts`, `focus.test.ts`, `SettingsScreen.test.tsx`, `layout.test.ts` -- pokryj wiersze matrycy, które dotyczą Shella, w tym `long` i `repeat` na OK, nowy kształt `pending` i teksty `en` -- testy bez DOM (AD-13).
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- strona `move` w teście zrzutów (`pl`, `en`, trzy skale) i nowy przypadek: przesunięcie, OK, Intent, `settingResult`, nowa kolejność na ekranie głównym; podniesiony wiersz cały w panelu na liście 14 kafelków -- L3 na zbudowanym Shellu.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E01-REQ-13 pilnuje obu języków.
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts` -- drugi wiersz strony kafelka, tryb przesuwania, `pending` dla obu rodzajów zmian, nowy cel kliku -- reguły w Design Notes.
+- [x] `web/shell/src/SettingsScreen.tsx`, `SettingRow.tsx`, `layout.ts`, `tokens.css` -- wiersz „Zmień kolejność” i panel trybu według `setting-row-moving` i ekranu 5 makiety -- E01-REQ-10.
+- [x] `web/shell/src/settingsNav.test.ts`, `focus.test.ts`, `SettingsScreen.test.tsx`, `layout.test.ts` -- pokryj wiersze matrycy, które dotyczą Shella, w tym `long` i `repeat` na OK, nowy kształt `pending` i teksty `en` -- testy bez DOM (AD-13).
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- strona `move` w teście zrzutów (`pl`, `en`, trzy skale) i nowy przypadek: przesunięcie, OK, Intent, `settingResult`, nowa kolejność na ekranie głównym; podniesiony wiersz cały w panelu na liście 14 kafelków -- L3 na zbudowanym Shellu.
 
 *D. Dokumenty*
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- oznacz `[zbudowane, ticket 1.6, <data> (auto)]`: pole `order` i `settingOverridden` w AD-24, kolejność w tabeli AD-25, `setTileOrder` w AD-26; dopisz „od ticketu 1.6” w punktach „Zmiana w initiative-shell-moonlight-settings” AD-3 (kolejność z wyborów) i AD-11 (kolejność wpisów w pliku jest tylko domyślna); dodaj wpis `event`. Nagłówki AD-24, AD-25 i AD-26 zostają `[do zbudowania]` -- „Zmiana AD w budowie”.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- oznacz `[zbudowane, ticket 1.6, <data> (auto)]`: pole `order` i `settingOverridden` w AD-24, kolejność w tabeli AD-25, `setTileOrder` w AD-26; dopisz „od ticketu 1.6” w punktach „Zmiana w initiative-shell-moonlight-settings” AD-3 (kolejność z wyborów) i AD-11 (kolejność wpisów w pliku jest tylko domyślna); dodaj wpis `event`. Nagłówki AD-24, AD-25 i AD-26 zostają `[do zbudowania]` -- „Zmiana AD w budowie”.
 
 **Acceptance Criteria:**
 - E01-REQ-10, OKR-1, INV-1: WHEN użytkownik odłoży wiersz na nowym miejscu i zapis się uda, MediaStation shall pokazać nową kolejność na ekranie głównym w tym samym procesie, bez komendy końca procesu i bez zmiany okna na wierzchu.
@@ -139,6 +139,14 @@ deferred: []
 - E01-REQ-10: WHEN biegnie `npm run test:edge`, test shall zapisać zrzut trybu przesuwania w `pl` i `en` przy `deviceScaleFactor` 1, 1,5 i 3.
 
 ## Implementation Notes
+
+2026-12-24, ALDER, etap dev. Commity: `8f48c493` (Core), `24bf00de` (Shell), `e5a6fac1` (dokumenty).
+
+- Kolejność skuteczną daje jedna funkcja `TileOrder.Apply`. Używają jej snapshot, `settings`, sprawdzenie prośby i wpis `settingOverridden`. Kolejność `_apps` się nie zmienia.
+- `StrictEnumConverter` czyta i pisze teraz także klucze słownika. Bez tego odczyt komendy `applyPreferenceChange` z polem `order` kończył się wyjątkiem. Wykrył to test `Preference_order_round_trips_with_the_tab_as_the_key`.
+- W Shellu stan czekających zmian ma klucz `changeId`. Funkcja `tileRows(values, nav)` nakłada na listę kolejność z trybu albo kolejność, która czeka na wynik.
+- `.pane--wide` ma teraz układ kolumny z odstępem `--row-gap`. Bez tego dwa wiersze strony kafelka się stykały. Pokazał to zrzut ekranu.
+- Test L3 ma 36 zrzutów: doszła strona `move`.
 
 ## Plan Change Log
 
