@@ -1432,6 +1432,58 @@ public class OrchestratorLoopTests
     }
 
     /// <summary>
+    /// Ticket 1.7 (AD-26, AD-27): the messages of a text field go after the snapshot, the settings and the answers of their step, and the log names
+    /// the field, the length and the outcome, never the value (E01-REQ-12).
+    /// </summary>
+    [Fact]
+    public void A_text_field_step_publishes_its_messages_after_the_values_and_logs_no_value()
+    {
+        const string marker = "Zosia-42";
+        var log = new RecordingLog();
+        var order = new ConcurrentQueue<string>();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => order.Enqueue("snapshot"),
+            _ => { },
+            log,
+            publishSettings: _ => order.Enqueue("settings"),
+            publishSettingResult: _ => order.Enqueue("settingResult"),
+            publishText: message => order.Enqueue(message.GetType().Name));
+        loop.Start();
+        loop.Post(new OpenTextField(OskTextField.UserName));
+        WaitFor(() => order.Contains(nameof(TextOpen)));
+        var show = dispatched.OfType<ShowOsk>().Single();
+
+        loop.Post(new OskCloseRequested(show.ShowId, OskCloseKey.Done));
+        loop.Post(new CommitText(show.ShowId, "s1", OskTextField.UserName, marker));
+        WaitFor(() => dispatched.OfType<ApplyPreferenceChange>().Any());
+        var write = dispatched.OfType<ApplyPreferenceChange>().Single();
+
+        loop.Post(new PreferencesChanged(write.CmdId, TwoApps().Preferences with { UserName = marker }));
+        WaitFor(() => order.Contains(nameof(TextClose)));
+
+        var sent = order.ToArray();
+        var values = Array.LastIndexOf(sent, "settings");
+        Assert.Equal("snapshot", sent[values - 1]);
+        Assert.Equal([nameof(TextResult), nameof(TextClose)], sent[(values + 1)..]);
+        var committed = Assert.Single(log.Entries, entry => entry.Msg == "textCommitted");
+        Assert.Equal((LogLevel.Info, "userName", marker.Length), (committed.Level, (string)committed.Data!["field"]!, (int)committed.Data["length"]!));
+        var answered = Assert.Single(log.Entries, entry => entry.Msg == "textResult");
+        Assert.Equal((show.ShowId, true), ((long)answered.Data!["showId"]!, (bool)answered.Data["ok"]!));
+        var opened = Assert.Single(log.Entries, entry => entry.Msg == "oskOpened");
+        Assert.Equal(("shell", "userName"), ((string)opened.Data!["targetKind"]!, (string)opened.Data["textField"]!));
+        Assert.All(log.Entries, entry => Assert.DoesNotContain(marker, JsonSerializer.Serialize(entry.Data)));
+    }
+
+    /// <summary>
     /// Ticket 8.3: the loop logs the keyboard decisions (<c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c>) and the log-only port logs every command,
     /// both without any text.
     /// </summary>
