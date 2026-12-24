@@ -262,6 +262,26 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `b244c7ac`. Etap p
 - Matryca I/O: każdy wiersz ma test, który przeszedł w przebiegach wyżej.
 - Zrzuty `move` (`pl`, `en`) porównane z ekranem 5 makiety: ikona `swap_vert` jest znakiem, fokus jest jeden, napisy nie są ucięte.
 
+### Merge of master 2026-12-24
+
+Scalenie na ALDER (płyta `B760 Pro RS/D4`): `master` `81122863` do gałęzi ticketu `0d4ed2ea`. Commit scalenia: `b9a075cb`.
+
+**Konflikty** (lista w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.6-dev-2-conflicts.txt`):
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md`: obie strony dopisały wpisy na końcu. Zostały wszystkie wpisy, najpierw wpis ticketu 1.6, potem pięć wpisów z `master`. Usunięte są tylko cztery linie znaczników. Każda linia z `master` jest w wyniku. Z linii gałęzi ticketu brakuje tylko starego znacznika `||||||| 2b74f611`, który usunął `master`. Plik zachował końce linii CRLF.
+
+**Review:** nie, ponieważ jedyny plik z konfliktem jest w `_bmad-output/`.
+
+**Bramka i pełne testy:** nie, decyzja Epic Leada: bramkę scalenia uruchomi on.
+
+**Komendy:**
+- `git merge-base --is-ancestor b244c7ac HEAD`, na `0d4ed2ea`: kod 0.
+- `git merge --no-edit master`, na `0d4ed2ea`: kod 1 (konflikt).
+- `git diff --name-only --diff-filter=U`, po rozwiązaniu, przed commitem: kod 0, brak wyjścia.
+- `git diff --check`, przed commitem na `0d4ed2ea`: kod 0, brak wyjścia.
+- `git grep -n -E "^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)" -- <plik z konfliktem>`, przed commitem na `0d4ed2ea`: kod 1, brak wyjścia (brak znaczników).
+- `git commit --no-edit`: kod 0, commit `b9a075cb`.
+- `git merge-base --is-ancestor master HEAD`, na `b9a075cb`: kod 0.
+
 ## Auto Run Result
 
 Status: built
