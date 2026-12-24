@@ -17,7 +17,7 @@ hitl: false
 risk: low
 tracker_id: "MED-192"
 remote: "nimbalyst://MED-192"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Użytkownik przestawia kafelki w zakładce pilotem
