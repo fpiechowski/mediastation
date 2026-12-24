@@ -23,6 +23,11 @@
 //
 // The harness waits for an event or for a state (the port file, `/json/list`, `Page.loadEventFired`, the `exit` of the process, the list
 // of the processes of the profile), each with an upper limit, never for a fixed time as the condition (DW-463).
+//
+// An error of the harness says what was true when it failed (`explain`, backlog-57). It starts with the old text and adds the pid and
+// the version of Edge, whether the process lives or how it ended, the time since its start and, after the socket closed, its close code.
+// A failed `Page.navigate` also names the stage that the navigation reached. The added text has no address, title or content of a page.
+// Only the path of an error waits for something new: after the close of the socket, `explain` waits for the `exit` of the process.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -147,6 +152,8 @@ export interface EdgeRun {
   settle(): Promise<void>;
   /** Waits for `Target.targetDestroyed` of this target. */
   waitTargetClosed(targetId: string, timeoutMs?: number): Promise<void>;
+  /** The error with the facts of the run after its old text; an error that has them already comes back as it is. */
+  explain(error: unknown): Promise<Error>;
   /** Idempotent. Closes Edge and removes the folder of the run; throws when a process or the folder stays. */
   close(): Promise<void>;
 }
@@ -168,6 +175,15 @@ export const PAGE_CONFIG_PARAMETER = '__msPageConfig';
 export const LAYOUT_PATH = '/__ms-l3/layout.css';
 /** The helper origin of the built Shell (`.invalid`, RFC 6761: it never resolves, so a request that skipped `Fetch` would reach no network). */
 export const SHELL_ORIGIN = 'https://shell.l3.invalid';
+/**
+ * How long `explain` waits, after the close of the socket, for the `exit` of the process: the `exit` of an Edge that ended comes after
+ * the close (measured 17 to 164 ms), and without the wait it would read as `alive`.
+ */
+export const EXIT_AFTER_CLOSE_MS = 2_000;
+// The stages of a navigation before the commit (the others name the command of the answer to the document).
+const NO_REQUEST = 'no Fetch.requestPaused of the document';
+const NO_COMMIT = 'no commit (Page.frameNavigated)';
+const COMMITTED = 'committed, no answer to Page.navigate';
 /** The folder of the built Shell, as `npm run build:shell` writes it. */
 export const SHELL_DIR = fileURLToPath(new URL('../../shell/dist/', import.meta.url));
 /** The files of the built Shell that are served, by extension, with their types (the list of `tools/check-shell-long-title.ps1`). */
@@ -256,6 +272,9 @@ function killTree(pid: number): void {
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+// An error that has the facts of its run already. It has no name of its own: the log reads it as an `Error`.
+class ExplainedError extends Error {}
 
 /** The literals of the host transport (AD-19). A missing file is an error that names the file and the command, never a skip. */
 export function readHostLiterals(path: string = HOST_LITERALS_FILE): HostLiterals {
@@ -369,6 +388,12 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const exitState = (): ExitInfo | null => exitInfo;
   let closing: Promise<void> | null = null;
 
+  // The version is unknown until Edge answered `Browser.getVersion`.
+  let edgeVersion: string | null = null;
+  // The navigation in flight or the last one, with the stage that it reached.
+  let navigation: { url: string; stage: string } | null = null;
+  const startedAt = Date.now();
+
   // The rule of the environment is the one of the tools (see the head of the file).
   const child = spawn(edgePath, args, { env: envWithoutCompatLayer(), stdio: 'ignore', windowsHide: true });
   const exited = new Promise<void>((done) => {
@@ -391,6 +416,21 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       });
     });
 
+  // The wait for the `exit` after the close of the socket: one for the whole run.
+  let exitAfterClose: Promise<boolean> | null = null;
+  const explain = async (error: unknown): Promise<Error> => {
+    if (error instanceof ExplainedError) return error;
+    const text = message(error);
+    const closed = (cdp !== null && cdp.closeCode !== null) || text.startsWith('cdp closed');
+    if (closed && exitState() === null) await (exitAfterClose ??= waitExit(EXIT_AFTER_CLOSE_MS));
+    const info = exitState();
+    const state =
+      info === null ? 'alive' : info.error !== undefined ? 'failed to start' : info.code !== null ? `exited with code ${info.code}` : `exited with signal ${info.signal}`;
+    const socket = closed ? `socket code ${cdp?.closeCode ?? 'unknown'}; ` : '';
+    const facts = `${socket}Edge pid ${child.pid ?? 'unknown'}, version ${edgeVersion ?? 'unknown'}, ${state}, ${Date.now() - startedAt} ms after its start`;
+    return new ExplainedError(`${text}; ${facts}`, { cause: error });
+  };
+
   // A call whose answer the harness does not await: its error goes to the list, and `settle` lets a test wait for it.
   const track = (call: Promise<unknown>, what: string): void => {
     const tracked = call.catch((error) => {
@@ -404,7 +444,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const until = Date.now() + limits.loadTimeoutMs;
     while (pendingCalls.size > 0) {
       const left = until - Date.now();
-      if (left <= 0) throw new Error(`${pendingCalls.size} calls of the harness still wait for an answer after ${limits.loadTimeoutMs} ms`);
+      if (left <= 0) throw await explain(new Error(`${pendingCalls.size} calls of the harness still wait for an answer after ${limits.loadTimeoutMs} ms`));
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([Promise.allSettled([...pendingCalls]), new Promise<void>((done) => (timer = setTimeout(done, left)))]);
       clearTimeout(timer);
@@ -520,6 +560,17 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // The keys that the client lets through as input are the keys of the host (`trustedPageKeys`): the list is not written here.
     const client = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', { trustedKeys: Object.keys(trustedPageKeys) }, { timeoutMs: limits.targetTimeoutMs });
     cdp = client;
+    // A lost call (`cdp closed`, `cdp timeout: ...`) gets the facts of the run; an error of Edge and a refusal of the mode (thrown by
+    // `send` itself) pass as they are. `Browser.close` is the call of the cleanup, which ignores its error: it gets no wait.
+    const send = client.send.bind(client);
+    client.send = (method, params, options) => {
+      const reply = send(method, params, options);
+      if (method === 'Browser.close') return reply;
+      return reply.catch(async (error: unknown) => {
+        const text = message(error);
+        throw text.startsWith('cdp closed') || text.startsWith('cdp timeout:') ? await explain(error) : error;
+      });
+    };
 
     // Listeners first, before the command that the events answer.
     client.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
@@ -563,11 +614,23 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
             )
           : client.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, { sessionId, ...callLimit });
       track(call, `${served !== null ? 'fulfill' : 'fail'} ${params.request.url}`);
+      // The document of the navigation: its stage moves with the answer, but never back from a commit that came first.
+      const current = navigation;
+      if (current !== null && current.stage === NO_REQUEST && sessionId === undefined && params.resourceType === 'Document' && params.request.url === current.url) {
+        const command = served !== null ? 'Fetch.fulfillRequest' : 'Fetch.failRequest';
+        const waiting = `no answer to ${command}`;
+        current.stage = waiting;
+        const move = (stage: string) => (): void => {
+          if (current.stage === waiting) current.stage = stage;
+        };
+        void call.then(move(NO_COMMIT), move(`the answer to ${command} was an error`));
+      }
     });
     // The binding does not pass to a new document without `Runtime.enable` (AD-1): the host adds it again after every navigation of the
     // main frame (a frame without a session and without `parentId`), and so does the harness. A failure goes to `errors`.
     client.on('Page.frameNavigated', (params: any, sessionId?: string) => {
       if (sessionId !== undefined || params.frame?.parentId !== undefined) return;
+      if (navigation !== null && navigation.stage !== NO_REQUEST && params.frame?.url === navigation.url) navigation.stage = COMMITTED;
       track(client.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
     });
     // A message of the page. The record of a `trustedKey` (the key sent or rejected) is made here, in the listener, before the keys
@@ -646,7 +709,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     await client.send('Page.enable', {}, startLimit);
     const product = (await client.send('Browser.getVersion', {}, startLimit)).product as string;
     const version = product.slice(product.lastIndexOf('/') + 1);
+    edgeVersion = version;
     console.log(`EDGE version=${version}`);
+    // A line of its own: the gate reads the version from a line with nothing after it.
+    console.log(`EDGE pid=${child.pid}`);
 
     const openFixture = async ({ driver, file = 'browse.html', url, edit, fixturesDir }: OpenFixtureOptions): Promise<string> => {
       const driverDir = join(DRIVERS_DIR, driver);
@@ -701,18 +767,29 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         });
       });
       loaded.catch(() => {});
+      // As the address of a paused request and of a committed frame: normalised, with no fragment.
+      const current = { url: new URL(url).href.split('#')[0]!, stage: NO_REQUEST };
+      navigation = current;
+      const navigatedAt = Date.now();
       try {
-        const navigation = await client.send('Page.navigate', { url }, callLimit);
-        if (navigation.errorText) throw new Error(`Page.navigate failed: ${navigation.errorText}`);
+        let answer: { errorText?: string };
+        try {
+          answer = await client.send('Page.navigate', { url }, callLimit);
+        } catch (error) {
+          // Only the call itself gets the stage; the stage is read before `explain` may wait.
+          const reached = `navigation: ${current.stage}, ${Date.now() - navigatedAt} ms after its start`;
+          throw new ExplainedError(`${message(await explain(error))}; ${reached}`, { cause: error });
+        }
+        if (answer.errorText) throw new Error(`Page.navigate failed: ${answer.errorText}`);
+        await loaded;
+        await settle();
       } catch (error) {
         // No load comes for a failed navigation: drop the waiter and its timer, so a later load does not wake it.
         clearTimeout(timer);
         const at = loadWaiters.indexOf(wake);
         if (at >= 0) loadWaiters.splice(at, 1);
-        throw error;
+        throw await explain(error);
       }
-      await loaded;
-      await settle();
     };
 
     const openShell = async ({ dir = SHELL_DIR, bridge }: OpenShellOptions): Promise<string> => {
@@ -735,7 +812,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       new Promise((done, fail) => {
         if (destroyed.has(targetId)) return done();
         const waiters = destroyedWaiters.get(targetId) ?? [];
+        // A wait that ended explains nothing when the socket closes later.
+        let ended = false;
         const drop = (): void => {
+          ended = true;
           clearTimeout(timer);
           const at = waiters.indexOf(wake);
           if (at >= 0) waiters.splice(at, 1);
@@ -746,14 +826,15 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         };
         const timer = setTimeout(() => {
           drop();
-          fail(new Error(`Target.targetDestroyed of ${targetId} did not come in ${timeoutMs} ms`));
+          void explain(new Error(`Target.targetDestroyed of ${targetId} did not come in ${timeoutMs} ms`)).then(fail);
         }, timeoutMs);
         waiters.push(wake);
         destroyedWaiters.set(targetId, waiters);
         // A browser that went away sends no event: fail at once, not at the limit.
         void client.closed.then(() => {
+          if (ended) return;
           drop();
-          fail(new Error(`the CDP socket closed before Target.targetDestroyed of ${targetId}`));
+          void explain(new Error(`the CDP socket closed before Target.targetDestroyed of ${targetId}`)).then(fail);
         });
       });
 
@@ -767,7 +848,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
           done(found);
           return true;
         };
+        // A wait that ended explains nothing when the socket closes later.
+        let ended = false;
         const drop = (): void => {
+          ended = true;
           clearTimeout(timer);
           messageWaiters.delete(wake);
         };
@@ -776,13 +860,14 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         };
         const timer = setTimeout(() => {
           drop();
-          fail(new Error(`no page message for the predicate in ${timeoutMs} ms; got: ${messages.map((m) => m.type).join(', ') || '(none)'}`));
+          void explain(new Error(`no page message for the predicate in ${timeoutMs} ms; got: ${messages.map((m) => m.type).join(', ') || '(none)'}`)).then(fail);
         }, timeoutMs);
         if (check()) return;
         messageWaiters.add(wake);
         void client.closed.then(() => {
+          if (ended) return;
           drop();
-          fail(new Error('the CDP socket closed before the page message'));
+          void explain(new Error('the CDP socket closed before the page message')).then(fail);
         });
       });
 
@@ -798,13 +883,15 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
+    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, explain, close };
   } catch (error) {
+    // Explained before the cleanup, which ends the process: the facts are those of the failure.
+    const failure = await explain(error);
     try {
       await close();
     } catch (cleanupError) {
-      throw new Error(`${message(error)} (and ${message(cleanupError)})`, { cause: error });
+      throw new Error(`${failure.message} (and ${message(cleanupError)})`, { cause: error });
     }
-    throw error;
+    throw failure;
   }
 }

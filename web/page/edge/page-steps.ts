@@ -183,6 +183,8 @@ export async function advancePageClock(run: EdgeRun, untilMs: number): Promise<n
   await run.cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget });
   try {
     await expired;
+  } catch (error) {
+    throw await run.explain(error);
   } finally {
     clearTimeout(timer);
   }

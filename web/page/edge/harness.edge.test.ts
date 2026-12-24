@@ -1,6 +1,7 @@
 // L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts).
 // Run by `npm run test:edge`. A missing `msedge.exe` fails these tests; none of them skips.
 import type { SpawnOptions } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
 import { runFixtureCase } from './fixture-cases';
-import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
+import { BINDING_NAME, buildInitScript, DELIVER_EVENT, EXIT_AFTER_CLOSE_MS, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
 import { layoutUrl } from './netflix-cases';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
@@ -437,6 +438,283 @@ describe('L3 harness: the served fixtures and the window of a fixture', () => {
     // The Shell is no fixture: only the three opens of the fixture are in the record.
     expect(current.servedFixtures).toEqual(['browse.html', 'browse.html', 'browse.html']);
     expect(current.errors).toEqual([]);
+  });
+});
+
+// backlog-57: an error of the harness says at which stage a navigation stood, why the socket closed and which Edge it was. The stand-in is
+// no process and no server: `spawn` writes the port file, `fetch` gives `/json/list` and `WebSocket` answers each command but the silent one.
+type Reached = 'nothing' | 'request' | 'answered' | 'committed';
+
+interface StandInPlan {
+  /** A command that gets no answer. `Page.navigate` never gets one. */
+  silent?: string;
+  /** How far `Page.navigate` goes: no event, the request of the document (with its answer or not), or also the commit. */
+  navigation?: Reached;
+  /** `Fetch.fulfillRequest` is answered with an error. */
+  refuse?: boolean;
+  /** `spawn` gives no pid and no port file, and the child emits `error`. */
+  noProcess?: boolean;
+}
+
+interface StandIn {
+  launch(options?: Parameters<typeof launchEdge>[0]): Promise<EdgeRun>;
+  steps: typeof import('./page-steps');
+  /** Closes the socket with this code, as a browser that goes away does. */
+  shut(code: number): void;
+  /** The `exit` of the process. */
+  exit(code: number): void;
+  /** A request of a resource that the harness fails: one call of the harness that it does not await. */
+  pausedRequest(requestId: string): void;
+  /** The methods of the commands that arrived, in order. */
+  sent: string[];
+  /** The lines of `console.log`. */
+  log: string[];
+}
+
+const STAND_IN_PID = 999_999_996;
+const STAND_IN_VERSION = '159.0.0.0-stand-in';
+const STAND_IN_FACTS = String.raw`Edge pid 999999996, version 159\.0\.0\.0-stand-in`;
+const AFTER = String.raw`\d+ ms after its start`;
+
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The message of the failure of `call`; a call that does not fail is an error. */
+const failureOf = (call: Promise<unknown>): Promise<string> =>
+  call.then(
+    () => {
+      throw new Error('the call did not fail');
+    },
+    (error: Error) => error.message,
+  );
+
+async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promise<void>): Promise<void> {
+  let child: (EventEmitter & { pid?: number }) | null = null;
+  let socket: StandInSocket | null = null;
+  const sent: string[] = [];
+  const log: string[] = [];
+  const runs: EdgeRun[] = [];
+  const exit = (code: number): void => void child!.emit('exit', code, null);
+
+  class StandInSocket extends EventTarget {
+    readyState = 0;
+    url = '';
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => {
+        this.readyState = 1;
+        this.dispatchEvent(new Event('open'));
+      });
+    }
+    receive(message: object): void {
+      queueMicrotask(() => void this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(message) })));
+    }
+    send(text: string): void {
+      const { id, method, params } = JSON.parse(text);
+      sent.push(method);
+      if (method === plan.silent) return;
+      if (method === 'Page.navigate') {
+        this.url = params.url;
+        if (plan.navigation !== undefined && plan.navigation !== 'nothing') this.receive({ method: 'Fetch.requestPaused', params: { requestId: 'document', resourceType: 'Document', request: { url: params.url } } });
+        return;
+      }
+      if (method === 'Fetch.fulfillRequest' && plan.refuse === true) return this.receive({ id, error: { message: 'refused by the stand-in' } });
+      const results: Record<string, object> = {
+        'Browser.getVersion': { product: `Edg/${STAND_IN_VERSION}` },
+        'Page.addScriptToEvaluateOnNewDocument': { identifier: '1' },
+        'Runtime.evaluate': { result: { value: 0 } },
+      };
+      this.receive({ id, result: results[method] ?? {} });
+      if (method === 'Fetch.fulfillRequest' && plan.navigation === 'committed') this.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: this.url } } });
+      if (method === 'Browser.close') {
+        this.shut(1006);
+        exit(0);
+      }
+    }
+    shut(code: number): void {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.dispatchEvent(Object.assign(new Event('close'), { code }));
+    }
+    close(): void {
+      this.shut(1000);
+    }
+  }
+
+  vi.doMock('node:child_process', async (importOriginal) => {
+    const original = await importOriginal<typeof import('node:child_process')>();
+    return {
+      ...original,
+      spawn: (_command: string, args: readonly string[]) => {
+        const started: EventEmitter & { pid?: number } = new EventEmitter();
+        child = started;
+        if (plan.noProcess === true) {
+          setImmediate(() => started.emit('error', new Error('spawn stand-in')));
+          return started;
+        }
+        started.pid = STAND_IN_PID;
+        const profile = args.find((arg) => arg.startsWith('--user-data-dir='))!.slice('--user-data-dir='.length);
+        writeFileSync(join(profile, 'DevToolsActivePort'), '9\n/devtools/browser/stand-in\n');
+        return started;
+      },
+      // The tree of the stand-in is no process of the system: its "kill" is its exit, and no `taskkill` runs.
+      execFileSync: (command: string, args: readonly string[], options: object) => {
+        if (command !== 'taskkill' || args[1] !== String(STAND_IN_PID)) return original.execFileSync(command, args, options);
+        exit(1);
+        return '';
+      },
+    };
+  });
+  vi.stubGlobal('fetch', async () => ({ json: async () => [{ id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: 'ws://stand-in.invalid/' }] }));
+  vi.stubGlobal('WebSocket', StandInSocket);
+  // Silent: the version of the stand-in must not be the last line `EDGE version=` of the log, which the gate reads.
+  const silenced = vi.spyOn(console, 'log').mockImplementation((line: unknown) => void log.push(String(line)));
+  vi.resetModules();
+  try {
+    const harness = await import('./harness');
+    const steps = await import('./page-steps');
+    await body({
+      launch: async (options = {}) => {
+        const started = await harness.launchEdge({ tempRoot: newRoot(), loadTimeoutMs: 500, ...options });
+        runs.push(started);
+        return started;
+      },
+      steps,
+      shut: (code) => socket!.shut(code),
+      exit,
+      pausedRequest: (requestId) => socket!.receive({ method: 'Fetch.requestPaused', params: { requestId, resourceType: 'Image', request: { url: 'https://stand-in.invalid/image' } } }),
+      sent,
+      log,
+    });
+  } finally {
+    try {
+      for (const started of runs) await started.close();
+    } finally {
+      vi.doUnmock('node:child_process');
+      vi.resetModules();
+      vi.unstubAllGlobals();
+      silenced.mockRestore();
+    }
+  }
+}
+
+const STOPS: Array<[string, StandInPlan, string]> = [
+  ['before Fetch.requestPaused of the document', { navigation: 'nothing' }, 'no Fetch.requestPaused of the document'],
+  ['before the answer to Fetch.fulfillRequest', { navigation: 'request', silent: 'Fetch.fulfillRequest' }, 'no answer to Fetch.fulfillRequest'],
+  ['before the commit', { navigation: 'answered' }, 'no commit (Page.frameNavigated)'],
+  ['after the commit', { navigation: 'committed' }, 'committed, no answer to Page.navigate'],
+  ['at an error answer to Fetch.fulfillRequest', { navigation: 'request', refuse: true }, 'the answer to Fetch.fulfillRequest was an error'],
+];
+
+const lostNavigation = (stage: string): RegExp => new RegExp(`^cdp timeout: Page\\.navigate; ${STAND_IN_FACTS}, alive, ${AFTER}; navigation: ${literal(stage)}, ${AFTER}$`);
+
+describe('L3 harness: the diagnosis of a red test (backlog-57)', () => {
+  it.each(STOPS)('names the stage of a Page.navigate of openFixture that stops %s', async (_title, plan, stage) => {
+    await withStandIn(plan, async ({ launch }) => {
+      const current = await launch();
+      const failure = await failureOf(current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+      expect(failure).toMatch(lostNavigation(stage));
+      expect(failure).not.toMatch(/https?:|netflix/i);
+    });
+  });
+
+  it('names the stage of a Page.navigate of openShell', async () => {
+    await withStandIn({ navigation: 'answered' }, async ({ launch }) => {
+      const dir = newRoot();
+      writeFileSync(join(dir, 'index.html'), '<html><body></body></html>');
+      const current = await launch();
+      expect(await failureOf(current.openShell({ dir, bridge: '' }))).toMatch(lostNavigation('no commit (Page.frameNavigated)'));
+    });
+  });
+
+  it('names the close code and the exit code of a process that ends after the close of its socket', async () => {
+    await withStandIn({ silent: 'Runtime.evaluate' }, async ({ launch, shut, exit }) => {
+      const current = await launch();
+      const failure = failureOf(current.cdp.send('Runtime.evaluate', { expression: '1' }));
+      shut(1006);
+      setTimeout(() => exit(7), 100);
+      expect(await failure).toMatch(new RegExp(`^cdp closed; socket code 1006; ${STAND_IN_FACTS}, exited with code 7, ${AFTER}$`));
+    });
+  });
+
+  it('says alive for a socket that closes while the process lives, after a wait with a limit, for every wait that the close ends', async () => {
+    await withStandIn({ silent: 'Runtime.evaluate' }, async ({ launch, shut, exit }) => {
+      const current = await launch();
+      const call = failureOf(current.cdp.send('Runtime.evaluate', { expression: '1' }));
+      const message = failureOf(current.waitMessage(() => false));
+      const target = failureOf(current.waitTargetClosed('none'));
+      const closedAt = Date.now();
+      shut(1006);
+      const facts = `; socket code 1006; ${STAND_IN_FACTS}, alive, ${AFTER}$`;
+      expect(await call).toMatch(new RegExp(`^cdp closed${facts}`));
+      expect(await message).toMatch(new RegExp(`^the CDP socket closed before the page message${facts}`));
+      expect(await target).toMatch(new RegExp(`^the CDP socket closed before Target\\.targetDestroyed of none${facts}`));
+      expect(Date.now() - closedAt).toBeLessThan(EXIT_AFTER_CLOSE_MS + 2_000);
+      // A call after the close has the same text.
+      expect(await failureOf(current.cdp.send('Runtime.evaluate', { expression: '1' }))).toMatch(new RegExp(`^cdp closed${facts}`));
+      // Before the cleanup, which would report a process that stays.
+      exit(0);
+    });
+  });
+
+  it('adds the facts to the wait of advancePageClock that the close ends', async () => {
+    await withStandIn({}, async ({ launch, shut, exit, sent, steps }) => {
+      const current = await launch();
+      const failure = failureOf(steps.advancePageClock(current, 1_000));
+      await vi.waitFor(() => expect(sent).toContain('Emulation.setVirtualTimePolicy'));
+      shut(1006);
+      exit(3);
+      expect(await failure).toMatch(new RegExp(`^the CDP socket closed before Emulation\\.virtualTimeBudgetExpired; socket code 1006; ${STAND_IN_FACTS}, exited with code 3, ${AFTER}$`));
+    });
+  });
+
+  it('adds the facts to the limits of its own waits, with no socket code for an open socket', async () => {
+    await withStandIn({ silent: 'Fetch.failRequest' }, async ({ launch, pausedRequest }) => {
+      const current = await launch();
+      const facts = `; ${STAND_IN_FACTS}, alive, ${AFTER}$`;
+      expect(await failureOf(current.waitMessage(() => false, 20))).toMatch(new RegExp(`^no page message for the predicate in 20 ms; got: \\(none\\)${facts}`));
+      expect(await failureOf(current.waitTargetClosed('none', 20))).toMatch(new RegExp(`^Target\\.targetDestroyed of none did not come in 20 ms${facts}`));
+      // A second call starts while `settle` waits for the first, so it is still in flight at the limit of `settle`.
+      pausedRequest('first');
+      await Promise.resolve();
+      setTimeout(() => pausedRequest('second'), 300);
+      expect(await failureOf(current.settle())).toMatch(new RegExp(`^\\d calls of the harness still wait for an answer after 500 ms${facts}`));
+    });
+  });
+
+  it('says version unknown for a failure before Browser.getVersion', async () => {
+    await withStandIn({ silent: 'Fetch.enable' }, async ({ launch }) => {
+      expect(await failureOf(launch({ targetTimeoutMs: 300 }))).toMatch(new RegExp(`^cdp timeout: Fetch\\.enable; Edge pid 999999996, version unknown, alive, ${AFTER}$`));
+    });
+  });
+
+  it('says pid unknown for a spawn that gave no process', async () => {
+    await withStandIn({ noProcess: true }, async ({ launch }) => {
+      expect(await failureOf(launch())).toMatch(new RegExp(`^Edge exited \\(code null, spawn stand-in\\) before DevToolsActivePort appeared: .*; Edge pid unknown, version unknown, failed to start, ${AFTER}$`));
+    });
+  });
+
+  it('logs the version and the pid of its Edge, so a red assertion has them too, and leaves a refusal of the mode as it is', async () => {
+    await withStandIn({}, async ({ launch, log }) => {
+      const current = await launch();
+      expect(log).toEqual([`EDGE version=${STAND_IN_VERSION}`, `EDGE pid=${STAND_IN_PID}`]);
+      expect(() => current.cdp.send('Runtime.enable')).toThrow(/^AD-1: Runtime\.enable is never sent$/);
+    });
+  });
+
+  it('names the exit code of a real Edge that is killed with a call in flight', async () => {
+    run = await launchEdge({ tempRoot: newRoot() });
+    const failure = failureOf(run.cdp.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }));
+    process.kill(run.pid);
+    expect(await failure).toMatch(new RegExp(`^cdp closed; socket code 1006; Edge pid ${run.pid}, version ${literal(run.version)}, exited with code \\d+, ${AFTER}$`));
+  });
+
+  it('says alive for a real Edge whose socket the client closes with a call in flight', async () => {
+    // The cleanup has no socket left to ask Edge to close: it waits this long and then kills the process.
+    run = await launchEdge({ tempRoot: newRoot(), exitTimeoutMs: 1_000 });
+    const failure = failureOf(run.cdp.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }));
+    run.cdp.close();
+    expect(await failure).toMatch(new RegExp(`^cdp closed; socket code 1000; Edge pid ${run.pid}, version ${literal(run.version)}, alive, ${AFTER}$`));
   });
 });
 

@@ -49,7 +49,7 @@ export interface CdpSocket {
   readyState: number;
   send(data: string): void;
   close(): void;
-  addEventListener(type: string, listener: (event: { data?: any }) => void): void;
+  addEventListener(type: string, listener: (event: { data?: any; code?: number }) => void): void;
 }
 
 export class Cdp {
@@ -58,6 +58,8 @@ export class Cdp {
   constructor(ws: CdpSocket, mode: CdpMode, options?: CdpOptions);
   readonly mode: CdpMode;
   readonly closed: Promise<void>;
+  /** The code of the `close` event of the socket; `null` while it is open. */
+  readonly closeCode: number | null;
   /** The violation of the mode `account-read`; always `null` in the other modes. */
   readonly violation: CdpViolation | null;
   on(method: string, fn: (params: any, sessionId?: string) => void): void;

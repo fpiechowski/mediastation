@@ -39,6 +39,9 @@
 //                   `Page.navigateToHistoryEntry` and every new method are outside it). So `evaluate()` rejects in this mode. Outside
 //                   this mode `cdp.violation` is always `null`.
 //
+// `cdp.closeCode` is `null` while the socket is open and then the code of its `close` event, set before the calls in flight fail
+// (backlog-57: the harness of L3 names it). The texts `cdp closed` and `cdp timeout: <method>` do not change: the probes read them.
+//
 // `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`
 // only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`; before it makes one, it removes the old copies that a killed
 // run left in the temp folder (DW-545). The probes `netflix-*` and `netflix-dump-screens.mjs` still start
@@ -194,8 +197,10 @@ export class Cdp {
       }
     });
     // Settles when the socket closes, so a long-running client can tell that the browser went away.
+    this.closeCode = null;
     this.closed = new Promise((done) => {
-      ws.addEventListener('close', () => {
+      ws.addEventListener('close', (event) => {
+        this.closeCode = typeof event?.code === 'number' ? event.code : null;
         for (const { fail } of [...this.pending.values()]) fail(new Error('cdp closed'));
         this.pending.clear();
         done();
