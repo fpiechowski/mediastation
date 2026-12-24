@@ -3,7 +3,7 @@ title: 'Użytkownik wpisuje z pilota imię w powitaniu i nazwę kafelka'
 type: feature
 ticket: '7'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'fd430c16222c062af4f3ae2a8c01e28a03a74c72'
 route: full
 route_source: pinned
@@ -324,12 +324,72 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `87520b71`. Etap p
 - Klawiatura nad Netflixem i nad oknem obcej aplikacji bez zmian -- `not-applicable`, powód `live checks off`.
 - Ostrość panelu i pola na telewizorze -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760.
 
+**Wyniki budowy (2026-12-24, ran on ALDER, płyta `B760 Pro RS/D4`):**
+
+Logi są w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`.
+
+| Komenda | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `git merge-base --is-ancestor 87520b71 HEAD` | 0 | `a01249f1` | |
+| `dotnet build MediaStation.slnx` (`1.7-dev-build.log`) | 0 | `a01249f1` | 0 błędów; ostrzeżenia tylko w plikach testów sprzed ticketu |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`1.7-dev-test-1.log`) | 2 | `a01249f1` | 6780, 2 czerwone: `CompositionRootStartupOrderTests.The_loop_publishes_the_settings_and_their_results_through_the_bridge`, `CompositionRootStartupOrderTests.The_shell_window_subscribes_navigation_once_per_event_through_the_bridge`; naprawione w `9a501239` |
+| w `web/`: `npm run contracts`; `npm run typecheck` | 0; 0 | `6e2b650a` i zmiany webowe przed `2acfd180` | |
+| w `web/`: `npm test` (`1.7-dev-test-2.log`) | 0 | jak wyżej | 2593 zielone |
+| w `web/`: `npm run build:shell` | 0 | jak wyżej | |
+| w `web/`: `npm run test:edge` (`1.7-dev-test-3.log`, `1.7-dev-test-4.log`) | 1; 1 | jak wyżej | 141 z 142; czerwony w obu: `shell-settings.edge.test.ts` „walks with the remote to the name field, and the new name is in the greeting” (test bez fokusu strony; naprawiony w `2acfd180`) |
+| `npx vitest run --config vitest.edge.config.ts page/edge/shell-settings.edge.test.ts` | 0 | przed `2acfd180` | 7/7; wcześniej dwa biegi samego przypadku „walks with the remote” z sondą fokusu, oba czerwone |
+| `dotnet build MediaStation.slnx` (`1.7-dev-build-2.log`) | 0 | `2acfd180` | 0 błędów, 18 ostrzeżeń jak wyżej |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`1.7-dev-test-5.log`) | 0 | `2acfd180` | 6792/6792; trzy obrazy w `artifacts/osk-panel/` |
+| w `web/`: `npm test` (`1.7-dev-test-6.log`) | 0 | `2acfd180` | 2593/2593 |
+| `git diff --exit-code 87520b71 -- tests/fixtures/home-before-1.5 tests/fixtures/config-v0.3.0 tools/samples/config` | 0 | `2acfd180` | |
+| `tools/run-gates.ps1 -Ref 1.7` (`1.7-dev-gate-1.log`) | 0 | `4f8251d9` | `GATE PASS`; .NET 6792, vitest 2592, vitest-edge 142, node 394, selftest 5572, check 1938; 0 czerwonych; `npm-test-edge` zielony |
+
+Testy celowane w trakcie budowy (`dotnet test ... -p:SkipWebBuild=true`, filtr z `Category!=Desktop`; `npx vitest run` na zmienionych plikach): przed commitami części A–E biegi Core (ostatnie 830 z 1 czerwonym przed powstaniem fixtury), `OskPanelBeforeTests` 1/1 na bazie `fd430c16` i w drzewie, `TextFieldPrivacy` 1/1, `ShellTextFieldBridge` 7/7, `OskPanelImage` 3/3; vitest 282/282 na `af85ade1`; po review Core 353/353, `CompositionRootStartupOrderTests` 22/22, `OskPanelImageTests` 4/4.
+
+**Naruszenia reguły bramki (moje, gdy mutex bramki był zajęty):**
+- Jeden bieg `npx vitest run shell/src/main.test.ts` (ok. 1 s).
+- Dwa biegi `dotnet build MediaStation.slnx` (ok. 21:30), które przez `BuildWeb` uruchamiają `dotnet test --filter Category=SchemaExport`, eksport kontraktów i typecheck. Pierwszy miał 1 błąd C#, drugi kod 2 z `npm run typecheck`.
+
+**Obrazy (sprawdzone wzrokiem):** `artifacts/osk-panel/name-row-1x.png` (rząd `Aa - . '` nad literami, linia, włączone `Aa`, wielkie litery, Roboto Flex); `artifacts/l3-settings/pl-text-1.png`, `pl-text-error-1.png`, `en-tile-name-1.png` (obrys, karetka, błąd w miejscu nazwy pola, jeden fokus).
+
+**Macierz I/O:** każdy wiersz ma test (Core, App, vitest albo L3).
+
+**Live:** wszystkie punkty z listy wyżej: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: tylko plan, uruchomienie z „Halt after planning”. Kod i testy w repo są bez zmian.
-- Maszyna: ALDER. Baza: `87520b71`.
-- Sprawdzone: dwie próby z Design Notes (kursor w jsdom, obraz panelu bez pokazanego okna). Pliki prób są usunięte.
-- Nie uruchomiono: pełnego builda, pełnych testów i `tools/run-gates.ps1`.
-- Punkty żywe: `not-applicable`, powód `live checks off`.
+Ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-24. `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` w trybie auto.
+
+**Co powstało:** pole tekstowe w ustawieniach z klawiaturą ekranową dla imienia w powitaniu i nazwy kafelka (cel `shell`, rząd `Aa - . '`, „Gotowe” zapisuje, Wstecz i Home cofają, wynik zapisu także po zamknięciu klawiatury), sekcja Ogólne, wiersz „Nazwa”, kursor w shellu znika po 3 s.
+
+**Pliki:**
+- `src/MediaStation.Core/` -- reguła tekstu i preferencje `userName` i `tiles.title`, kontrakty pola, `Orchestrator.TextField.cs`, teksty `pl` i `en`.
+- `src/MediaStation.App/` -- rząd `name` i `Aa` w panelu klawiatury, ShellBridge jako ujście tekstu, komunikaty i Intents, `FocusOskDone`.
+- `web/shell/src/` -- `textField.ts`, `TextRow.tsx`, stan pola w `settingsNav.ts`, układ i style.
+- `web/page/edge/shell-settings.edge.test.ts`, testy w `tests/` i fixtura `osk-panel-before-1.7.json`.
+- Architektura i `.memlog.md` -- znaczniki `[zbudowane, ticket 1.7]`.
+
+**Review (thorough):** 37 uwag; 26 wierszy `patch` (11 medium, 15 low), 11 `reject` (low), 0 `defer`.
+
+Odrzucone:
+- BH-2: znaki po „Gotowe” giną -- zapis trwa milisekundy, naprawa to nowa blokada edycji.
+- BH-3: Enter po samym Backspace wpisuje literę -- zgodne z planem i EXPERIENCE.
+- BH-4, EC-3: licznik panelu po kliku w polu -- skutek to tylko `Aa`, naprawa to nowa wiadomość.
+- BH-5: klawiatura bez pola po przeładowaniu shella -- wymaga awarii strony, Wstecz ją zamyka.
+- EC-4: karetka poza widokiem -- pole mieści zwykłe 40 znaków.
+- EC-5: `textOpen` trafia do drugiego pola -- wymaga dwóch otwarć w kilka milisekund.
+- IA-1: brak testu prawdziwego okna z WebView2 -- live checks off, akceptacja epiki.
+- IA-3: test obrazu nie sprawdza ostrości -- ocena na obrazach i telewizorze.
+- IA-5: test kursora nie widzi kursora -- sprawdza klasę, reguła CSS była przed ticketem.
+- IA-6: polskie klawisze przy języku angielskim -- sprzed ticketu, epic-wersja-angielska.
+
+**Follow-up review:** `false`. Załatano więcej niż jedną uwagę medium, ale każda to test albo strażnik źródła, które przeszły w pełnym biegu i w bramce; nie da się nazwać konkretnego niesprawdzonego ryzyka w kodzie.
+
+**Weryfikacja:** `GATE PASS` na `4f8251d9`; szczegóły w `## Verification`.
+
+**Ryzyka i uwagi:**
+- Fokus WebView2 przy `textOpen` (fizyczna klawiatura, karetka po kliku) i prawdziwa klawiatura nad prawdziwym shellem nie były sprawdzone na żywo (`live checks off`).
+- Fizyczna klawiatura: po samym kasowaniu (bez litery) Enter wpisuje literę z panelu. EXPERIENCE mówi tylko o pierwszej literze.
+- Klawisze „Gotowe”, „Usuń”, „Spacja” są po polsku także przy języku angielskim (zaplanowane w epic-wersja-angielska).
