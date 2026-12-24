@@ -3,8 +3,8 @@ title: 'Sonda Moonlight, którą użytkownik uruchamia na UM760'
 type: feature
 ticket: '2'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'c0b76f45e1517e93521f8a725c403da69f35044f'
 route: full
 route_source: pinned
 risk: medium

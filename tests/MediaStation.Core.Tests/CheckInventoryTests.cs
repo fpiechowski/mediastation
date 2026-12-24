@@ -34,6 +34,16 @@ public class CheckInventoryTests
         Assert.True(problems.Count == 0, "the tools/check-*.ps1 files and the three sets do not agree:" + Environment.NewLine + string.Join(Environment.NewLine, problems));
     }
 
+    /// <summary>
+    /// Ticket 1.2 of epic-ustawienia-w-aplikacji (E01-REQ-16): the Moonlight probe is not a <c>check-*</c> file, so its self-test runs only while the runner
+    /// names it. Without this test the gate loses it without anyone deciding it.
+    /// </summary>
+    [Fact]
+    public void The_runner_of_the_self_tests_lists_the_Moonlight_probe()
+    {
+        Assert.Contains("probe-moonlight", ListChecksWithSelfTest(FindRepoRoot()));
+    }
+
     [Fact]
     public void A_new_check_file_that_is_in_no_set_is_a_problem_named_after_the_file()
     {

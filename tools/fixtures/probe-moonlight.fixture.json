@@ -1,0 +1,77 @@
+{
+  "comment": "Invented data for tools/probe-moonlight.ps1 -SelfTest. No value comes from a real computer. The PEM blocks are dummies.",
+  "identity": { "computer": "PROBE-PC-7", "user": "zenon.testowy" },
+  "machine": { "board": "F7BSI", "model": "EliteMini Series", "windows": "10.0.26300" },
+  "version": {
+    "ProductName": "Moonlight",
+    "FileDescription": "Moonlight",
+    "FileVersion": "6.2.0.0",
+    "ProductVersion": "6.2.0.0",
+    "CompanyName": "Moonlight Game Streaming Project",
+    "OriginalFilename": "Moonlight.exe",
+    "InternalName": ""
+  },
+  "store": {
+    "(root)": {
+      "key": { "kind": "String", "data": "-----BEGIN PRIVATE KEY-----\nATRAPA-NOT-A-KEY\n-----END PRIVATE KEY-----\n" },
+      "certificate": { "kind": "String", "data": "-----BEGIN CERTIFICATE-----\nATRAPA-CLIENT\n-----END CERTIFICATE-----\n" },
+      "uniqueid": { "kind": "String", "data": "0123456789ABCDEF" },
+      "width": { "kind": "DWord", "data": 1920 }
+    },
+    "hosts": {
+      "size": { "kind": "DWord", "data": 1 }
+    },
+    "hosts\\1": {
+      "hostname": { "kind": "String", "data": "STRIMOWY-TEST" },
+      "customname": { "kind": "String", "data": "false" },
+      "uuid": { "kind": "String", "data": "1B2C3D4E-5F60-4718-9A0B-C1D2E3F4A5B6" },
+      "mac": { "kind": "Binary", "hex": "DEADBEEF0102" },
+      "localaddress": { "kind": "String", "data": "192.168.77.41" },
+      "localport": { "kind": "DWord", "data": 47989 },
+      "manualaddress": { "kind": "String", "data": "192.168.77.41" },
+      "manualport": { "kind": "DWord", "data": 47989 },
+      "remoteaddress": { "kind": "String", "data": "203.0.113.9" },
+      "remoteport": { "kind": "DWord", "data": 47989 },
+      "ipv6address": { "kind": "String", "data": "2001:db8::1234" },
+      "ipv6port": { "kind": "DWord", "data": 47989 },
+      "srvcert": { "kind": "String", "data": "@ByteArray(-----BEGIN CERTIFICATE-----\nATRAPA-SERVER\n-----END CERTIFICATE-----\n)" },
+      "nvidiasw": { "kind": "String", "data": "false" }
+    },
+    "hosts\\1\\apps": {
+      "size": { "kind": "DWord", "data": 2 }
+    },
+    "hosts\\1\\apps\\1": {
+      "name": { "kind": "String", "data": "Zmyslona Przygoda" },
+      "id": { "kind": "DWord", "data": 1111111 }
+    },
+    "hosts\\1\\apps\\2": {
+      "name": { "kind": "String", "data": "Wyscig Atrap" },
+      "id": { "kind": "DWord", "data": 2222222 }
+    }
+  },
+  "serverinfo": {
+    "vibepollo": "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>STRIMOWY-TEST</hostname><appversion>7.1.431.-1</appversion><GfeVersion>3.23.0.74</GfeVersion><uniqueid>ABCDEF01-2345-6789-ABCD-EF0123456789</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><MaxLumaPixelsHEVC>1869449984</MaxLumaPixelsHEVC><mac>DE:AD:BE:EF:01:02</mac><ServerCodecModeSupport>259</ServerCodecModeSupport><LocalIP>192.168.77.41</LocalIP><ExternalIP>203.0.113.9</ExternalIP><PairStatus>0</PairStatus><currentgame>0</currentgame><state>SUNSHINE_SERVER_FREE</state></root>",
+    "sunshine": "<?xml version=\"1.0\" encoding=\"utf-8\"?><root status_code=\"200\"><hostname>STRIMOWY-TEST</hostname><appversion>7.1.431.-1</appversion><GfeVersion>3.23.0.74</GfeVersion><uniqueid>ABCDEF01-2345-6789-ABCD-EF0123456789</uniqueid><HttpsPort>47984</HttpsPort><ExternalPort>47989</ExternalPort><mac>DE:AD:BE:EF:01:02</mac><LocalIP>192.168.77.41</LocalIP><PairStatus>0</PairStatus><currentgame>2222222</currentgame><state>SUNSHINE_SERVER_BUSY</state></root>"
+  },
+  "list": {
+    "header": "Name, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL",
+    "rows": [
+      "\"Zmyslona Przygoda\",1111111,true,false,false,false,\"file:///C:/Users/zenon.testowy/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/1B2C3D4E-5F60-4718-9A0B-C1D2E3F4A5B6/1111111.png\"",
+      "\"Wyscig Atrap\",2222222,false,false,false,false,\"qrc:/res/no_app_image.png\"",
+      "\"Robot z Fixture\",3333333,false,false,false,false,\"qrc:/res/no_app_image.png\"",
+      "\"Puzzle Pr\u00f3bne\",4444444,false,false,true,false,\"file:///C:/Users/zenon.testowy/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/1B2C3D4E-5F60-4718-9A0B-C1D2E3F4A5B6/4444444.png\""
+    ],
+    "hardRows": [
+      "\"Gra \"w cudzys\u0142owie\", cz. 2\u200b\",5555555,false,false,false,false,\"qrc:/res/no_app_image.png\"",
+      "a row without the format of a game",
+      "\"Brak listy\",114514,false,false,false,false,\"qrc:/res/no_app_image.png\""
+    ]
+  },
+  "starts": [
+    { "windowAtMs": 2000, "windowGoneAtMs": 61200, "exitAtMs": 61900, "exitCode": 0, "answer": "1" },
+    { "windowAtMs": 1800, "windowGoneAtMs": 30000, "exitAtMs": 30400, "exitCode": 0, "answer": "1" },
+    { "windowAtMs": 2100, "windowGoneAtMs": 45000, "exitAtMs": 46000, "exitCode": 0, "answer": "2" },
+    { "windowAtMs": 1900, "windowGoneAtMs": 20000, "exitAtMs": 20300, "exitCode": 0, "answer": "1" },
+    { "windowAtMs": 2000, "windowGoneAtMs": 15000, "exitAtMs": 15500, "exitCode": 1, "answer": "2" }
+  ]
+}
