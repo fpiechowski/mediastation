@@ -15,6 +15,9 @@ after: [3]
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-198"
+remote: "nimbalyst://MED-198"
+tracker_status: backlog
 ---
 
 # Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z profilem

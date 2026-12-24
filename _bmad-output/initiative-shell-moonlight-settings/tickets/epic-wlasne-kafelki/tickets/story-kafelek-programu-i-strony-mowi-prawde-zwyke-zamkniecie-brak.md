@@ -13,6 +13,9 @@ after: [4, '1.5']
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-199"
+remote: "nimbalyst://MED-199"
+tracker_status: backlog
 ---
 
 # Kafelek programu i strony mówi prawdę: zwykłe zamknięcie, brak programu, brak Edge

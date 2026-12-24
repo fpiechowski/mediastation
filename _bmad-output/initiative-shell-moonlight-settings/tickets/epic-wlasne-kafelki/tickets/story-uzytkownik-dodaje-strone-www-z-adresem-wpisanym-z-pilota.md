@@ -15,6 +15,9 @@ after: [1, '1.7']
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-196"
+remote: "nimbalyst://MED-196"
+tracker_status: backlog
 ---
 
 # Użytkownik dodaje stronę WWW z adresem wpisanym z pilota

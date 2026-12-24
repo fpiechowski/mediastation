@@ -101,6 +101,7 @@ Autor dodaje nową aplikację z kanapy, bez edycji pliku.
 - DW-248 (tekst z klawiatury w Plexie), DW-386 i DW-390 należą do tej epiki: dotyczą aplikacji `native`.
 - Decision (2026-12-24 (auto), Sofia, ran on ALDER): epika bez osobnego `prd-epic`, `ux-epic` i `arch-epic`. Zachowanie i reguły opisują UX inicjatywy i AD-24, AD-25, AD-26, AD-31.
 - Decision (2026-12-24 (auto), Sofia): 8 biletów w `tickets/tickets.toml`. Ticket 1 to najbardziej ryzykowna droga (nowy typ `website` w BrowserHost). Tickety 7 i 8 mają `unknown` i czekają na raport sondy; są na końcu, więc reszta na nie nie czeka. Ich pliki powstają przy podjęciu, z raportem w ręku.
+- Decision (2026-12-24 (auto), Sofia, ran on ALDER): publikacja w trackerze (MED-195 do MED-202) utworzyła już pliki ticketów 7 i 8 z `refined: false`. Ich dopracowanie nadal czeka na raport sondy.
 - Decision (2026-12-24 (auto), Sofia): podział stoi na kryteriach biletów 1.1 i 1.4–1.7, które dopiero powstają. Przed budową sprawdź go jeszcze raz z gotowym kodem.
 - Decision (2026-12-24 (auto), Sofia): pole `elevated` i ostrzeżenie (UX-22) buduje ticket 6. Program, który bez praw administratora nie rusza, kończy się stanem `Failed` jak dziś, bez osobnego tekstu.
 - Decision (2026-12-24 (auto), Sofia): DW-386 i DW-390 zamyka ticket 5. DW-390 nie może zrobić błędu z konfiguracji, która dziś działa (INV-5, INV-7). DW-248 sprawdza ticket 6 best-effort i akceptacja epiki na UM760 (Done when 6).

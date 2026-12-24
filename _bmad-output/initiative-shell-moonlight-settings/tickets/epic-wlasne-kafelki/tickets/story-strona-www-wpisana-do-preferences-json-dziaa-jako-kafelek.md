@@ -12,6 +12,9 @@ after: ['1.1', '1.4', '1.5']
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-195"
+remote: "nimbalyst://MED-195"
+tracker_status: backlog
 ---
 
 # Strona WWW wpisana do preferences.json działa jako kafelek

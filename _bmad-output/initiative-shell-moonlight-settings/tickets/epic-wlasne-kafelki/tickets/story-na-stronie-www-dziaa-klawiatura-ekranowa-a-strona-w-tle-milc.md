@@ -12,6 +12,9 @@ after: [2]
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-197"
+remote: "nimbalyst://MED-197"
+tracker_status: backlog
 ---
 
 # Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i przetrwa restart
