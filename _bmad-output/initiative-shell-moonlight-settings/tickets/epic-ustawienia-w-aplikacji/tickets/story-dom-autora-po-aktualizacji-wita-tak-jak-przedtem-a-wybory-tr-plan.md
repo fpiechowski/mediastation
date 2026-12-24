@@ -302,3 +302,37 @@ Ryzyka:
 - Aktualizacja domu autora na UM760 zostaje dla akceptacji epiki.
 - Ticket 1.4: skasowanie pliku technicznego nie zmienia stempla configu. Gdy brak pliku przestanie być błędem, taka naprawa nie wyczyści listy odrzuconych.
 - `DW-NEW-1.1-1` czeka na ticket 1.5.
+
+## Independent review
+
+2026-12-24 (auto), sesja „Review 1.1”, ran on ALDER, baza `78a91736`, kod `c5748dbc`. Skill `bmad-review`, diff gałęzi względem `master` bez pliku planu. Soczewki: adversarial (ADV, 14 uwag), edge-case-hunter (ECH, 7), verification-gap (VG, 4). Razem 25 uwag: 13 patch, 3 defer, 9 reject.
+
+### Triage
+
+| Uwaga | Decyzja | Poprawka albo powód |
+| --- | --- | --- |
+| VG-1, ADV-7: bramkę gotowości sprawdza tylko tekst źródła | patch | Nowa klasa `Config/ReadinessGate.cs` bez WPF. `ReadinessGateTests` sprawdza kolejność, jedno wykonanie, nieudany sygnał i drogę migracji na prawdziwych `PreferencesStore`, `ConfigLoader` i Orchestratorze. Test źródła sprawdza już tylko argumenty w `CompositionRoot` |
+| ECH-5, ADV-8: ekran główny przed ustawieniem kroków gubi zapis bez wpisu w logu | patch | Bramka pamięta gotowość i wykonuje kroki przy `Attach`. `Attach` jest po `loop.Start()` |
+| ECH-1, ECH-7: połówka pary surrogate w nazwie pola wywraca start i `--check-config` | patch | `PreferencesReader.Parse` zamienia `InvalidOperationException` na błąd configu. Pierwszy przegląd odrzucił to jako low, ale skutek był sprzeczny z E01-REQ-08. Dwa nowe przypadki testu |
+| ECH-3, ADV-4: nieudany zapis bez pliku przywraca stary `.bak` | patch | `Recover` przywraca plik tylko wtedy, gdy plik był przed tym zapisem. Test `A_failed_write_without_a_file_does_not_bring_an_older_backup_back` |
+| VG-2: test smoke sam wybiera sposób odczytu | patch | Test źródła `The_smoke_mode_reads_the_choices` |
+| VG-3: brak testu dwóch zepsutych plików naraz | patch | Test `A_broken_technical_file_and_broken_choices_are_both_reported` |
+| VG-4: linia `warning:` bez testu przy kodzie 6 | patch | Test `A_bad_choice_beside_an_error_is_a_warning_line_after_the_error` |
+| ADV-12: test flush nie sprawdza kolejności z nazwy | patch | Test dopasowuje zapis, flush, zwrot i przeniesienie |
+| ADV-3: wiersz „pusty” tabeli startu nie działa jeszcze w App, a test buduje zmianę ręcznie | patch | Znacznik w AD-24 mówi o tickecie 1.4. Test bierze zmianę z tabeli startu |
+| ECH-4, ADV-5: utrata zasilania w środku `File.Replace` | defer | `DW-NEW-1.1-2`, owner ticket 1.5. Naprawa zmienia regułę AD-24 |
+| ADV-10: gotowość między `IsSet` i `Kill()` supervisora | defer | `DW-NEW-1.1-3`, owner backlog. Wyścig sprzed ticketu; naprawa zmienia AD-17 |
+| ECH-2: połówka pary surrogate w wartości blokuje zapis | reject | Taki plik powstaje tylko ręcznie. Zapis kończy się zgłoszonym błędem, a plik zostaje bez zmian |
+| ADV-1: naprawa `preferences.json` nie czyści listy odrzuconych | reject | Tak każą E01-REQ-04 i AD-24 |
+| ADV-2: nowy dom z plikami technicznymi dostaje „Eliza” | reject | Tak każą E01-REQ-02 i tabela startu. Pytanie o wydanie bez ticketu 1.4 jest w `Open` handoffu |
+| ADV-6: krótka blokada `preferences.json` daje ekran błędu | reject | Macierz planu każe tak dla pliku bez dostępu; pliki techniczne działają tak samo |
+| ECH-6, ADV-9: nieudany sygnał zamyka zapis także poza okresem próbnym | reject | Macierz planu każe zamknąć zapis do końca procesu. Uwaga jest jednak prawdziwa: zdanie Design Notes „i tak zrobi rollback po 120 s” dotyczy tylko okresu próbnego. Sprawa jest w `Open` handoffu |
+| ADV-11: `.tmp` zostaje w `last-good\` po błędzie | reject | Następna kopia tego pliku nadpisuje `.tmp`; E01-REQ-07 nie mówi o pliku tymczasowym |
+| ADV-13: udany zapis nie ma wpisu w logu | reject | Kryteria nie żądają wpisu, a dowodem migracji jest sam plik |
+| ADV-14: imię ze znakami niewidocznymi albo wieloma znakami łączonymi | reject | Dziś imię zmienia się tylko ręcznie w pliku. Wpis z UI i jego reguły buduje ticket 1.7 |
+
+### Verification
+
+- `dotnet build MediaStation.slnx` na kodzie `cf4a9d31`: kod 0, 0 błędów, 18 ostrzeżeń.
+- Testy i bramka na `cf4a9d31`: jeszcze nie uruchomione. Ticket Lead wstrzymał bramki i pełne biegi testów (09:03) do wiadomości „master wolny”. Żaden bieg nie był zatrzymany.
+- Punkty żywe: `not-applicable`, powód `live checks off`.
