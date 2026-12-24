@@ -17,6 +17,13 @@ context: []
 warnings: []
 deferred:
   - summary: >-
+      DW-NEW-backlog-61-1: komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+    evidence: |-
+      Wpis `DW-NEW-backlog-61-1` w `deferred-work.md`: po backlog-61 limit kroku `selftests` to 30 min, a wymienione pliki podają dalej 25 min.
+    location: >-
+      .github/workflows/ci.yml:18, .github/workflows/release.yml:18, docs/release.md:211, tools/live-run.ps1:128 i :4302
+    severity: low
+  - summary: >-
       DW-NEW-backlog-61-2: dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki na obciążonej maszynie z limitem `selftests` 30 min.
     evidence: |-
       Bramka `backlog-run2-base2`: kroki poza `selftests` 1202,7 s; z `selftests` 1800 s to ok. 3003 s (ok. 50 min), ponad 45 min z `AGENTS.md` i `_bmad/custom/bmad-build-auto.toml`.
