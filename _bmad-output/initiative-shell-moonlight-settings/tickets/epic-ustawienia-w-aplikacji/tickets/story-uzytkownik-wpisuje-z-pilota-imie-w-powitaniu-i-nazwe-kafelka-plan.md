@@ -10,7 +10,7 @@ route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -130,39 +130,39 @@ deferred: []
 **Execution:**
 
 *A. Dowody sprzed zmiany*
-- [ ] `web/shell/src/main.test.ts` (nowy), `web/shell/src/main.tsx` -- test w jsdom importuje `./main` z `#root` i zaślepką `./App`; uruchom go na starym kodzie i zapisz czerwoną asercję po 2999 ms; potem ustaw 3000 ms -- UX-13.
-- [ ] `tests/fixtures/osk-panel-before-1.7.json`, `tests/MediaStation.Core.Tests/OskPanelBeforeTests.cs` (nowe) -- przed zmianą `OskPanelModel` zapisz model: klawisze obu warstw, warianty, widok po pokazaniu i kroki po stałym ciągu Actions i klików, dla `web`, `foreground` i `none`; test porównuje z plikiem -- „Must not change”, jedno sprawdzenie ponad kryteria.
+- [x] `web/shell/src/main.test.ts` (nowy), `web/shell/src/main.tsx` -- test w jsdom importuje `./main` z `#root` i zaślepką `./App`; uruchom go na starym kodzie i zapisz czerwoną asercję po 2999 ms; potem ustaw 3000 ms -- UX-13.
+- [x] `tests/fixtures/osk-panel-before-1.7.json`, `tests/MediaStation.Core.Tests/OskPanelBeforeTests.cs` (nowe) -- przed zmianą `OskPanelModel` zapisz model: klawisze obu warstw, warianty, widok po pokazaniu i kroki po stałym ciągu Actions i klików, dla `web`, `foreground` i `none`; test porównuje z plikiem -- „Must not change”, jedno sprawdzenie ponad kryteria.
 
 *B. Wartości w Core*
-- [ ] `src/MediaStation.Core/Config/TextFieldRules.cs` (nowy), `Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- jedna reguła długości i pustej wartości dla odczytu i `commitText`; `TilePreference` z `Title`; zmiany `userName` i `tileTitle`; odczyt wpisu z samym `title` -- AD-24, AD-27 krok 5.
-- [ ] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `Orchestrator/Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Contracts/ShellSettings.cs` -- nazwa skuteczna w każdym miejscu, które czyta dziś nazwę z rejestru (Code Map); `userName` w `settings`; snapshot i `settings` po zmianie imienia albo nazwy; kod `textTooLong` -- E01-REQ-10, E01-REQ-11.
-- [ ] `src/MediaStation.App/Config/ConfigLoader.cs` -- `info settingOverridden {key: "tiles.<appId>.title"}`, gdy nazwa z wyborów różni się od nazwy z `apps.json` -- AD-24.
-- [ ] `tests/MediaStation.Core.Tests/TextFieldRulesTests.cs` (nowy), `TilePreferencesTests.cs`, `SettingsOnDiskTests.cs` -- wiersze „Imię”, „Nazwa”, „Zła nazwa w pliku”; pierwszy snapshot z nazwą; trzy pliki techniczne bajt w bajt -- L0.
+- [x] `src/MediaStation.Core/Config/TextFieldRules.cs` (nowy), `Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- jedna reguła długości i pustej wartości dla odczytu i `commitText`; `TilePreference` z `Title`; zmiany `userName` i `tileTitle`; odczyt wpisu z samym `title` -- AD-24, AD-27 krok 5.
+- [x] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `Orchestrator/Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Contracts/ShellSettings.cs` -- nazwa skuteczna w każdym miejscu, które czyta dziś nazwę z rejestru (Code Map); `userName` w `settings`; snapshot i `settings` po zmianie imienia albo nazwy; kod `textTooLong` -- E01-REQ-10, E01-REQ-11.
+- [x] `src/MediaStation.App/Config/ConfigLoader.cs` -- `info settingOverridden {key: "tiles.<appId>.title"}`, gdy nazwa z wyborów różni się od nazwy z `apps.json` -- AD-24.
+- [x] `tests/MediaStation.Core.Tests/TextFieldRulesTests.cs` (nowy), `TilePreferencesTests.cs`, `SettingsOnDiskTests.cs` -- wiersze „Imię”, „Nazwa”, „Zła nazwa w pliku”; pierwszy snapshot z nazwą; trzy pliki techniczne bajt w bajt -- L0.
 
 *C. Kontrakty i Orchestrator*
-- [ ] `src/MediaStation.Core/Contracts/OskCommands.cs`, `TextFieldMessages.cs` (nowy), `Envelope.cs`, `MessageTypes.cs` -- cel `shell`, komunikaty pola, komenda `FocusOskDone`; kształty w Design Notes -- AD-27.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.TextField.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Osk.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Failures.cs`, `Orchestrator.Timers.cs` -- przebieg pola według Design Notes, także zamknięcie przy wybudzeniu -- E01-REQ-12, E01-REQ-18.
-- [ ] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `CommandRouter.cs` -- publikacja komunikatów pola po `settingResult` i przed Actions; wpisy logu z Design Notes; droga `FocusOskDone` do portu -- AD-14.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorTextFieldTests.cs` (nowy), `CoreMessageContractTests.cs`, `CommandRouterTests.cs`, `OrchestratorLoopTests.cs` -- każdy wiersz matrycy, który dotyczy Orchestratora; koperty; refleksja z wyjątkiem dla `commitText.value` i `textInsert.text`; `ToString()` bez wartości -- L0.
+- [x] `src/MediaStation.Core/Contracts/OskCommands.cs`, `TextFieldMessages.cs` (nowy), `Envelope.cs`, `MessageTypes.cs` -- cel `shell`, komunikaty pola, komenda `FocusOskDone`; kształty w Design Notes -- AD-27.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.TextField.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Osk.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Failures.cs`, `Orchestrator.Timers.cs` -- przebieg pola według Design Notes, także zamknięcie przy wybudzeniu -- E01-REQ-12, E01-REQ-18.
+- [x] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `CommandRouter.cs` -- publikacja komunikatów pola po `settingResult` i przed Actions; wpisy logu z Design Notes; droga `FocusOskDone` do portu -- AD-14.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorTextFieldTests.cs` (nowy), `CoreMessageContractTests.cs`, `CommandRouterTests.cs`, `OrchestratorLoopTests.cs` -- każdy wiersz matrycy, który dotyczy Orchestratora; koperty; refleksja z wyjątkiem dla `commitText.value` i `textInsert.text`; `ToString()` bez wartości -- L0.
 
 *D. Most i klawiatura w App*
-- [ ] `src/MediaStation.App/Shell/ShellOutbox.cs`, `ShellBridge.cs`, `ShellMessageGate.cs`, `IShellView.cs`, `CoreWebView2ShellView.cs`, `ShellWindow.xaml.cs` -- jedna kolejka FIFO komunikatów pola; ShellBridge jako ujście tekstu; fokus WebView2 przed `textOpen`; cztery nowe Intents; stały powód odrzucenia `commitText` -- AD-26, AD-27.
-- [ ] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Platform/Window/WindowOskPort.cs`, `WindowlessOskPort.cs`, `src/MediaStation.App/CompositionRoot.cs`, `tests/MediaStation.Core.Tests/LogOskPort.cs` -- port `IShellTextSink`, gałąź celu `shell`, `FocusOskDone` -- znaki omijają Orchestratora.
-- [ ] `src/MediaStation.App/Shell/OskPanelModel.cs`, `OskPanelController.cs`, `OskWindow.xaml`, `OskWindow.xaml.cs`, `OskResources.xaml` -- parametr `extraRow: none | name`, stan `Aa`, rysunek rzędu; reguły w Design Notes -- DESIGN `osk-extra-row`.
-- [ ] `tests/MediaStation.Core.Tests/OskPanelTests.cs`, `WindowOskPortTests.cs`, `OskWindowSourceTests.cs`, `ShellTextFieldBridgeTests.cs` (nowy) -- rząd, `Aa`, warianty, kolejność wstawień, `showId`, komunikat przed `ready`, tokeny -- L0 i L1.
-- [ ] `tests/MediaStation.Core.Tests/TextFieldPrivacyTests.cs` (nowy) -- pełny przebieg z prawdziwą pętlą, mostem, portem i Store na folderze tymczasowym; żaden wpis `RecordingLog` nie ma znacznika z wartości, także po złej kopercie i po błędzie dysku -- E01-REQ-12.
-- [ ] `tests/MediaStation.App.Tests/OskPanelImageTests.cs` (nowy), `MediaStation.App.Tests.csproj` -- trzy obrazy z `RenderTargetBitmap` bez pokazanego okna i bez cechy `Desktop`; fonty jako `Resource` -- E01-REQ-17.
+- [x] `src/MediaStation.App/Shell/ShellOutbox.cs`, `ShellBridge.cs`, `ShellMessageGate.cs`, `IShellView.cs`, `CoreWebView2ShellView.cs`, `ShellWindow.xaml.cs` -- jedna kolejka FIFO komunikatów pola; ShellBridge jako ujście tekstu; fokus WebView2 przed `textOpen`; cztery nowe Intents; stały powód odrzucenia `commitText` -- AD-26, AD-27.
+- [x] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Platform/Window/WindowOskPort.cs`, `WindowlessOskPort.cs`, `src/MediaStation.App/CompositionRoot.cs`, `tests/MediaStation.Core.Tests/LogOskPort.cs` -- port `IShellTextSink`, gałąź celu `shell`, `FocusOskDone` -- znaki omijają Orchestratora.
+- [x] `src/MediaStation.App/Shell/OskPanelModel.cs`, `OskPanelController.cs`, `OskWindow.xaml`, `OskWindow.xaml.cs`, `OskResources.xaml` -- parametr `extraRow: none | name`, stan `Aa`, rysunek rzędu; reguły w Design Notes -- DESIGN `osk-extra-row`.
+- [x] `tests/MediaStation.Core.Tests/OskPanelTests.cs`, `WindowOskPortTests.cs`, `OskWindowSourceTests.cs`, `ShellTextFieldBridgeTests.cs` (nowy) -- rząd, `Aa`, warianty, kolejność wstawień, `showId`, komunikat przed `ready`, tokeny -- L0 i L1.
+- [x] `tests/MediaStation.Core.Tests/TextFieldPrivacyTests.cs` (nowy) -- pełny przebieg z prawdziwą pętlą, mostem, portem i Store na folderze tymczasowym; żaden wpis `RecordingLog` nie ma znacznika z wartości, także po złej kopercie i po błędzie dysku -- E01-REQ-12.
+- [x] `tests/MediaStation.App.Tests/OskPanelImageTests.cs` (nowy), `MediaStation.App.Tests.csproj` -- trzy obrazy z `RenderTargetBitmap` bez pokazanego okna i bez cechy `Desktop`; fonty jako `Resource` -- E01-REQ-17.
 
 *E. Shell*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes.
-- [ ] `web/shell/src/textField.ts` (nowy), `settingsNav.ts`, `focus.ts` -- czyste funkcje tekstu i karetki; sekcja Ogólne; trzy wiersze strony kafelka; stan pola; wynik po `changeId` -- E01-REQ-09, E01-REQ-12, E01-REQ-18.
-- [ ] `web/shell/src/bridge.ts`, `App.tsx` -- strażnicy i Intents pola; klik poza polem nie zabiera fokusu DOM -- E01-REQ-14.
-- [ ] `web/shell/src/TextRow.tsx` (nowy), `SettingsScreen.tsx`, `layout.ts`, `tokens.css` -- wiersz i pole według `text-field` i `text-field-error`; przewinięcie nad klawiaturę; wielokropek w `.tile__mark` -- DESIGN, INV-2.
-- [ ] `web/shell/src/textField.test.ts`, `TextRow.test.tsx` (nowe), `settingsNav.test.ts`, `focus.test.ts`, `bridge.test.ts`, `SettingsScreen.test.tsx`, `layout.test.ts` -- wiersze matrycy, które dotyczą Shella, w tym oba teksty językowe.
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- strony `general`, `text` i `text-error` w teście zrzutów; przypadki z kryteriów niżej -- L3.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes.
+- [x] `web/shell/src/textField.ts` (nowy), `settingsNav.ts`, `focus.ts` -- czyste funkcje tekstu i karetki; sekcja Ogólne; trzy wiersze strony kafelka; stan pola; wynik po `changeId` -- E01-REQ-09, E01-REQ-12, E01-REQ-18.
+- [x] `web/shell/src/bridge.ts`, `App.tsx` -- strażnicy i Intents pola; klik poza polem nie zabiera fokusu DOM -- E01-REQ-14.
+- [x] `web/shell/src/TextRow.tsx` (nowy), `SettingsScreen.tsx`, `layout.ts`, `tokens.css` -- wiersz i pole według `text-field` i `text-field-error`; przewinięcie nad klawiaturę; wielokropek w `.tile__mark` -- DESIGN, INV-2.
+- [x] `web/shell/src/textField.test.ts`, `TextRow.test.tsx` (nowe), `settingsNav.test.ts`, `focus.test.ts`, `bridge.test.ts`, `SettingsScreen.test.tsx`, `layout.test.ts` -- wiersze matrycy, które dotyczą Shella, w tym oba teksty językowe.
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- strony `general`, `text` i `text-error` w teście zrzutów; przypadki z kryteriów niżej -- L3.
 
 *F. Dokumenty*
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- znaczniki i poprawki z listy w Design Notes; wpis `event` -- „Zmiana AD w budowie”.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- znaczniki i poprawki z listy w Design Notes; wpis `event` -- „Zmiana AD w budowie”.
 
 **Acceptance Criteria:**
 - E01-REQ-12, INV-8: WHEN test L3 przejdzie samymi Actions z pilota od „Ustawienia” do pola imienia i dostanie komunikaty pola, Shell shall pokazać nowe imię w powitaniu na ekranie głównym.
@@ -179,9 +179,55 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: ALDER. Data: 2026-12-24.
+- Poza planem (z review): `OnCommitText` sprawdza „bez zmiany” przed długością, także na tekście bez obciętych spacji. Nazwa z `apps.json` dłuższa niż 40 znaków albo ze spacjami na końcach, przyjęta bez edycji, nie jest błędem i nie tworzy wpisu w `preferences.json`.
+- Poza planem: test L3 włącza emulację fokusu w CDP razem z `textOpen`. Headless Edge nie ma fokusu, więc strona nie dostaje `focusin` i React nie zgłasza karetki. W aplikacji fokus daje `WebView.Focus()` przed `textOpen`.
+- Przy zmianie znaczników w architekturze skrypt PowerShell uciął dwa zdania (AD-9, AD-27). Review to znalazło; commit `9a501239` to naprawia.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 37 findings — high 0, medium 11, low 26, false 0, maybe-false 0
+- findings:
+  - `[low]` `[patch]` BH-1: niezmieniona nazwa z `apps.json` ponad 40 znaków daje `textTooLong` — prawda przy ręcznie zmienionym pliku; kolejność sprawdzeń w `OnCommitText` zmieniona (`6e2b650a`), test w `OrchestratorTextFieldTests`.
+  - `[low]` `[reject]` BH-2: znaki wpisane po „Gotowe” w czasie zapisu giną — zapis trwa milisekundy, a naprawa to nowa blokada edycji w Shellu.
+  - `[low]` `[reject]` BH-3: Enter po samym Backspace z klawiatury wpisuje literę, a pełne pole nie wysyła `textTyped` — EXPERIENCE mówi „Po pierwszej literze fokus staje na „Gotowe””, plan to powtarza; przypadek z samym kasowaniem jest w Open dla UX.
+  - `[low]` `[reject]` BH-4: licznik długości w panelu rozjeżdża się po kliku myszą w polu — skutek to tylko stan `Aa`; naprawa to nowa wiadomość protokołu.
+  - `[low]` `[reject]` BH-5: klawiatura zostaje bez pola po przeładowaniu strony shella — wymaga awarii strony; Wstecz albo termin 1 s po „Gotowe” zamyka ją.
+  - `[low]` `[patch]` BH-6: zdanie w AD-9 ucięte — poprawione w `9a501239`.
+  - `[low]` `[patch]` BH-7: nagłówek w AD-27 uszkodzony — poprawiony w `9a501239`.
+  - `[medium]` `[patch]` BH-8: brak testu na `preferences.json` bajt w bajt po nieudanym zapisie pola i na `settingOverridden {tiles.<appId>.title}` — oba testy dodane (`6e2b650a`).
+  - `[medium]` `[patch]` BH-9: pole „Nazwa” nie ma testu w przeglądarce — L3 ma zrzut i sprawdzenie linii 610 px dla pola nazwy kafelka (`2acfd180`).
+  - `[low]` `[patch]` BH-10: `OskPanelImageTests` dowodzi mniej niż mówi — usunięty pusty warunek; dodany test napisów po `Aa` i wysokości z wariantami (`6e2b650a`). Ostrość i styl `Aa` sprawdzone wzrokiem na obrazach.
+  - `[low]` `[patch]` BH-11: tekst polski wymieszany z angielskim w `bridge.ts` — poprawiony (`2acfd180`). Zdanie w `ShellMessageGate` jest po polsku jak reszta komentarza i zostaje.
+  - `[low]` `[patch]` EC-1: jak BH-1 — ta sama poprawka.
+  - `[low]` `[patch]` EC-2: nazwa ze spacjami na końcach, przyjęta bez edycji, zapisuje zmianę — ta sama poprawka i test.
+  - `[low]` `[reject]` EC-3: jak BH-4.
+  - `[low]` `[reject]` EC-4: karetka poza widokiem, gdy tekst jest szerszy niż pole — pole ma ponad 1000 px i mieści zwykłe 40 znaków; naprawa to synchronizacja przewijania.
+  - `[low]` `[reject]` EC-5: `textOpen` pierwszego otwarcia trafia do drugiego pola — wymaga dwóch otwarć w kilka milisekund.
+  - `[medium]` `[patch]` VG-1: strażnik źródła `CompositionRoot` czerwony i nie pilnuje `shellSink` — test poprawiony i rozszerzony (`9a501239`).
+  - `[medium]` `[patch]` VG-2: strażnik `ShellWindow` oczekuje starego konstruktora widoku — poprawiony (`9a501239`).
+  - `[medium]` `[patch]` VG-3: brak testu spóźnionego `cancelText` — dodany (`6e2b650a`).
+  - `[low]` `[patch]` VG-4: klik i przytrzymanie nie mają testu `Aa` — dodany w `OskPanelTests`.
+  - `[low]` `[patch]` VG-5: brak testu licznika na limicie — dodany.
+  - `[low]` `[patch]` VG-6: brak testu, że port podaje długość pola — asercja w `WindowOskPortTests`.
+  - `[low]` `[patch]` VG-7: brak testu napisów okna po `Aa` — dodany w `OskPanelImageTests`.
+  - `[low]` `[patch]` VG-8: brak testu wysokości panelu z wariantami nad polem — ten sam test.
+  - `[medium]` `[patch]` VG-9: brak testu drogi od `<input>` do stanu (fizyczna klawiatura, karetka) — L3 wpisuje znak z klawiatury, przesuwa karetkę i sprawdza `textTyped` i miejsce znaku (`2acfd180`).
+  - `[medium]` `[patch]` VG-10: nazwa kafelka bez testu zapisu po Wstecz i przy drugim otwarciu — test dodany (`6e2b650a`).
+  - `[medium]` `[patch]` VG-11: Core bez testu Home w czasie zapisu — testy zapisu są teraz teorią dla Wstecz i Home.
+  - `[medium]` `[patch]` VG-12: `settingOverridden` dla nazwy bez testu — dodany w `TileOrderTests`.
+  - `[low]` `[patch]` VG-13: błąd zamknięcia z własną nazwą bez testu — dodany w `OrchestratorSettingsTests`.
+  - `[low]` `[patch]` VG-14: `ToString()` rekordów ustawień i snapshotu bez testu — test prywatności rozszerzony.
+  - `[low]` `[reject]` IA-1: żaden test nie łączy prawdziwego okna klawiatury z WebView2 — live checks off; sprawdza to akceptacja epiki na UM760.
+  - `[medium]` `[patch]` IA-2: jak BH-9.
+  - `[low]` `[reject]` IA-3: test obrazu nie sprawdza ostrości — ostrość ocenia się na obrazach i na telewizorze.
+  - `[medium]` `[patch]` IA-4: jak VG-11.
+  - `[low]` `[reject]` IA-5: test kursora nie widzi narysowanego kursora — sprawdza klasę, a reguła CSS tej klasy była przed ticketem.
+  - `[low]` `[reject]` IA-6: klawisze „Gotowe”, „Usuń”, „Spacja” po polsku przy języku angielskim — sprzed ticketu; zaplanowane w epic-wersja-angielska (lista wyjątków w `PolishLiteralGuardTests`).
+  - `[low]` `[patch]` IA-7: jak BH-7.
 
 ## Design Notes
 
