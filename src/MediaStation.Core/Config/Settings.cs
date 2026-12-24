@@ -1,8 +1,8 @@
 namespace MediaStation.Core.Config;
 
 /// <summary>
-/// <c>config/settings.json</c>: wartości polityk (AD-11). Plik jest wymagany, ale każde pole ma wartość domyślną,
-/// więc <c>{}</c> jest poprawne. Czasy w pełnych sekundach, wszystkie liczby &gt; 0; <see cref="StartingTimeout"/>,
+/// <c>config/settings.json</c>: wartości polityk (AD-11). Każde pole ma wartość domyślną, więc <c>{}</c> jest poprawne,
+/// a brak pliku daje <see cref="BuiltInConfig.Settings"/>, czyli same wartości domyślne (AD-24). Czasy w pełnych sekundach, wszystkie liczby &gt; 0; <see cref="StartingTimeout"/>,
 /// <see cref="StoppingTimeout"/> i <see cref="WindowResultTimeout"/> nie przekraczają 600 s.
 /// </summary>
 public sealed record Settings

@@ -55,12 +55,15 @@ public sealed class CheckConfigModeTests : IDisposable
     {
         var folder = SampleCopy();
         File.Delete(Path.Combine(folder, Input));
+        File.Copy(Path.Combine(SampleDir(), "invalid", "settings-unknown-field.json"), Path.Combine(folder, Settings), overwrite: true);
         File.WriteAllText(Path.Combine(folder, "preferences.json"), """{ "language": "de" }""");
 
         var (code, lines) = RunFromArgs("--check-config", folder);
 
         Assert.Equal(ExitCode.ConfigInvalid, code);
-        Assert.Equal(["input.json: brak pliku", $"warning: preferences.json: $.language: {ConfigCheck.IgnoredReason}"], lines);
+        Assert.Equal(
+            ["settings.json: $.x: nieznane pole „x”", Defaulted(Input), $"warning: preferences.json: $.language: {ConfigCheck.IgnoredReason}"],
+            lines);
     }
 
     public static TheoryData<string, string> InvalidSamples => new()
@@ -113,15 +116,28 @@ public sealed class CheckConfigModeTests : IDisposable
     }
 
     [Fact]
-    public void A_missing_file_gives_exit_6_with_a_line_that_has_no_json_path()
+    public void A_missing_file_gives_exit_0_with_a_warning_line_after_the_confirmation()
     {
         var folder = SampleCopy();
         File.Delete(Path.Combine(folder, Input));
 
         var (code, lines) = RunFromArgs("--check-config", folder);
 
-        Assert.Equal(ExitCode.ConfigInvalid, code);
-        Assert.Equal(["input.json: brak pliku"], lines);
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Equal([$"config ok: {Path.GetFullPath(folder)}", "warning: input.json: brak pliku, obowiązuje wartość wbudowana"], lines);
+    }
+
+    [Fact]
+    public void Without_a_folder_a_data_root_with_no_config_folder_is_a_new_installation()
+    {
+        var root = NewTempFolder();
+        var configFolder = new DataPaths(root).Config;
+
+        var (code, lines) = RunFromArgs(["--check-config"], () => new DataRootResolution.Resolved(root));
+
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Equal([$"config ok: {Path.GetFullPath(configFolder)}", Defaulted(Apps), Defaulted(Input), Defaulted(Settings)], lines);
+        Assert.False(Directory.Exists(configFolder));
     }
 
     [Fact]
@@ -139,14 +155,14 @@ public sealed class CheckConfigModeTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_that_does_not_exist_gives_exit_6_with_a_missing_line_for_each_file_in_order()
+    public void A_folder_that_does_not_exist_gives_exit_6_with_one_line_that_names_it()
     {
         var folder = Path.Combine(NewTempFolder(), "no-such-folder");
 
         var (code, lines) = RunFromArgs("--check-config", folder);
 
         Assert.Equal(ExitCode.ConfigInvalid, code);
-        Assert.Equal(["apps.json: brak pliku", "input.json: brak pliku", "settings.json: brak pliku"], lines);
+        Assert.Equal([$"{Path.GetFullPath(folder)}: brak folderu"], lines);
     }
 
     [Fact]
@@ -246,10 +262,12 @@ public sealed class CheckConfigModeTests : IDisposable
 
         CheckConfigMode.Run(folder, () => throw new InvalidOperationException("not expected"), output);
 
-        Assert.Equal("input.json: brak pliku\nsettings.json: brak pliku\n", output.ToString());
+        Assert.Equal($"config ok: {Path.GetFullPath(folder)}\n{Defaulted(Input)}\n{Defaulted(Settings)}\n", output.ToString());
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    private static string Defaulted(string file) => $"warning: {file}: {ConfigCheck.DefaultedReason}";
 
     private static (ExitCode Code, IReadOnlyList<string> Lines) RunFromArgs(params string[] args) =>
         RunFromArgs(args, () => throw new InvalidOperationException("install.json must not be read with a folder"));

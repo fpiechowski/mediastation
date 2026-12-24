@@ -34,7 +34,14 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
 }
 
 /// <summary>Wynik walidacji: <see cref="Config"/> jest różny od <c>null</c> wtedy i tylko wtedy, gdy <see cref="Errors"/> jest puste.</summary>
-public sealed record ConfigResult(LoadedConfig? Config, IReadOnlyList<ConfigError> Errors);
+public sealed record ConfigResult(LoadedConfig? Config, IReadOnlyList<ConfigError> Errors)
+{
+    /// <summary>
+    /// The technical files that are missing and got the value of <see cref="BuiltInConfig"/>, in the order of <see cref="ConfigPreflight.RequiredFiles"/>.
+    /// The list is full also when another file has an error.
+    /// </summary>
+    public IReadOnlyList<string> Defaulted { get; init; } = [];
+}
 
 /// <summary>
 /// Pełna walidacja configu przy starcie (AD-11). Czysta funkcja: App podaje stany plików, Core niczego nie czyta.
@@ -60,19 +67,25 @@ public static class ConfigValidation
     public const string SchemaMismatchReason = "niezgodne ze schematem";
     public const string NullObjectReason = "oczekiwano obiektu, a nie null";
 
-    public static ConfigResult Validate(IReadOnlyDictionary<string, ConfigFileState> files)
+    /// <param name="files">Stan każdego pliku po nazwie; brak klucza = brak pliku.</param>
+    /// <param name="builtInForMissing">
+    /// <c>true</c> takes the value of <see cref="BuiltInConfig"/> for a missing file and checks it with the same rules (AD-24); <c>false</c>
+    /// (calibration) makes a missing file an error. A file that cannot be read or is not valid is an error in both cases.
+    /// </param>
+    public static ConfigResult Validate(IReadOnlyDictionary<string, ConfigFileState> files, bool builtInForMissing = false)
     {
         ArgumentNullException.ThrowIfNull(files);
 
         var errors = new List<ConfigError>();
-        var apps = Load<AppsConfig>(files, ConfigPreflight.AppsFile, errors, CheckApps);
-        var input = Load<InputConfig>(files, ConfigPreflight.InputFile, errors, CheckInput);
-        var settings = Load<Settings>(files, ConfigPreflight.SettingsFile, errors, CheckSettings);
+        var defaulted = new List<string>();
+        var apps = Load<AppsConfig>(files, ConfigPreflight.AppsFile, errors, CheckApps, builtInForMissing ? BuiltInConfig.Apps : null, defaulted);
+        var input = Load<InputConfig>(files, ConfigPreflight.InputFile, errors, CheckInput, builtInForMissing ? BuiltInConfig.Input : null, defaulted);
+        var settings = Load<Settings>(files, ConfigPreflight.SettingsFile, errors, CheckSettings, builtInForMissing ? BuiltInConfig.Settings : null, defaulted);
 
         var config = errors.Count == 0 && apps is not null && input is not null && settings is not null
             ? new LoadedConfig(apps, input, settings)
             : null;
-        return new ConfigResult(config, errors);
+        return new ConfigResult(config, errors) { Defaulted = defaulted };
     }
 
     private delegate void Rules<in T>(T value, FileErrors errors);
@@ -92,10 +105,18 @@ public static class ConfigValidation
         IReadOnlyDictionary<string, ConfigFileState> files,
         string file,
         List<ConfigError> errors,
-        Rules<T> rules)
+        Rules<T> rules,
+        T? builtIn,
+        List<string> defaulted)
         where T : class
     {
         var state = files.TryGetValue(file, out var s) ? s : new ConfigFileState.Missing();
+        if (state is ConfigFileState.Missing && builtIn is not null)
+        {
+            defaulted.Add(file);
+            return Checked(file, builtIn, errors, rules);
+        }
+
         if (ConfigPreflight.CheckFile(file, state) is { } preflight)
         {
             errors.Add(preflight);
@@ -129,6 +150,12 @@ public static class ConfigValidation
             return null;
         }
 
+        return Checked(file, value, errors, rules);
+    }
+
+    private static T? Checked<T>(string file, T value, List<ConfigError> errors, Rules<T> rules)
+        where T : class
+    {
         var fileErrors = new FileErrors(file, errors);
         rules(value, fileErrors);
         return fileErrors.Count == 0 ? value : null;

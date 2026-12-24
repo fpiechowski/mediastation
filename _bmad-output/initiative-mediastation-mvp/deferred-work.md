@@ -6377,3 +6377,12 @@ severity: low
 reason: `File.Replace` może zostawić folder bez `input.json`, z treścią tylko w `input.json.bak`. Od ticketu 1.4 brak pliku technicznego nie jest błędem configu, więc start bierze mapę bazową i pisze tylko `configFileDefaulted`. AD-24 ma to jako ryzyko przyjęte. Naprawa: ta sama reguła co dla `preferences.json` (kopia do `.bak`, potem jedno `File.Move`).
 owner: backlog
 status: open
+
+### DW-594: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
+origin: Dev 1.4, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderStamp`), `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `src/MediaStation.Core/Supervise/SupervisorRun.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`
+severity: medium
+reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
+owner: backlog
+status: open

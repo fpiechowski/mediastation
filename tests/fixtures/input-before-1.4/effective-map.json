@@ -1,0 +1,24 @@
+{
+  "keys": {
+    "0x0D": "ok:press",
+    "0x1B": "back:press",
+    "0x24": "home:press",
+    "0x25": "left:press",
+    "0x26": "up:press",
+    "0x27": "right:press",
+    "0x28": "down:press",
+    "0x71": "keyboard:press",
+    "0xA6": "back:press",
+    "0xAC": "home:press"
+  },
+  "gamepad": {
+    "a": "ok:press",
+    "b": "back:press",
+    "dpadDown": "down:press",
+    "dpadLeft": "left:press",
+    "dpadRight": "right:press",
+    "dpadUp": "up:press",
+    "y": "keyboard:press"
+  },
+  "gamepadHome": "back+start=home:press"
+}
