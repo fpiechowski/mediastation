@@ -1,6 +1,5 @@
 using System;
 using System.Text.Json.Serialization;
-
 using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Contracts;

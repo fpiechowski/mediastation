@@ -43,7 +43,6 @@ public static class CompositionRoot
 {
     private const string Src = "app";
 
-    private const string ConfigSrc = "config";
 
     private const string SystemSrc = "system";
 

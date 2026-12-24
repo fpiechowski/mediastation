@@ -124,6 +124,24 @@ public sealed class PreferencesStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_migration_write_that_fails_keeps_the_values_in_memory_and_the_next_start_writes_them()
+    {
+        HomeFromBefore();
+        var load = Load();
+        var store = Store(load, () => throw new IOException("disk"));
+        store.OpenWrites();
+
+        store.Apply(new ApplyPreferenceChange(1, load.Result.Config!.InitialPreferences!));
+        Assert.IsType<CommandFailed>(Posted());
+        store.Dispose();
+
+        Assert.Equal("Eliza", ShellSnapshotFactory.FromConfig(load.Result, 0).UserName);
+        Assert.False(File.Exists(PreferencesPath));
+        Assert.False(File.Exists(PreferencesPath + ".tmp"));
+        Assert.Equal(load.Result.Config.InitialPreferences, Load().Result.Config!.InitialPreferences);
+    }
+
+    [Fact]
     public void The_home_screen_after_the_migration_is_the_one_from_before_the_change()
     {
         HomeFromBefore();
