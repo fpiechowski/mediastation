@@ -1,14 +1,15 @@
 <#
 .SYNOPSIS
-    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one (and of tools/live-run.ps1, ticket 6.6, and of tools/register-drift-probe-task.ps1, ticket 7.8), in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
+    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one (and of tools/live-run.ps1, ticket 6.6, of tools/register-drift-probe-task.ps1, ticket 7.8, and of tools/probe-moonlight.ps1, ticket 1.2), in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
     The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-lead-core.toml).
 
 .DESCRIPTION
     Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter
     named `SelfTest` of type `[switch]` (the AST of the file, not its text). A comment that names -SelfTest, `[switch]$SelfTestOnly`, a file that is
     not `check-*` and a file in a subfolder do not count. `tools/check-checks-module.ps1` has no such parameter (it is a self-test by itself) and
-    is a merge check of its own. Two files that are not `check-*` count, by their names: tools/live-run.ps1 (ticket 6.6, AD-21) and tools/register-drift-probe-task.ps1 (ticket 7.8, AD-23),
-    each with the same rule of the param block; they run after the checks, in this order, and their rows have the names `live-run` and `register-drift-probe-task`. When such a file exists and has
+    is a merge check of its own. Three files that are not `check-*` count, by their names: tools/live-run.ps1 (ticket 6.6, AD-21), tools/register-drift-probe-task.ps1 (ticket 7.8, AD-23)
+    and tools/probe-moonlight.ps1 (ticket 1.2 of epic-ustawienia-w-aplikacji, AD-29), each with the same rule of the param block; they run after the checks, in this order, and their rows have the
+    names `live-run`, `register-drift-probe-task` and `probe-moonlight`. When such a file exists and has
     no `[switch]$SelfTest` parameter, the runner prints `FAIL <name>: tools/<name>.ps1 has no [switch]$SelfTest parameter` (for example `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`)
     and ends with 1, also with -List (a script that no gate tests is a failure, not a skip). A new tools/*.ps1 that has a `-SelfTest` and is not `check-*` is added to the list `$script:NamedSelfTestFiles`.
 
@@ -74,8 +75,9 @@ function Test-HasSelfTestSwitch {
     return $false
 }
 
-# The files that are not `check-*` and count by their names, in this order, after the checks: live-run (ticket 6.6) and register-drift-probe-task (ticket 7.8).
-$script:NamedSelfTestFiles = @('live-run', 'register-drift-probe-task')
+# The files that are not `check-*` and count by their names, in this order, after the checks: live-run (ticket 6.6), register-drift-probe-task (ticket 7.8)
+# and probe-moonlight (ticket 1.2 of epic-ustawienia-w-aplikacji).
+$script:NamedSelfTestFiles = @('live-run', 'register-drift-probe-task', 'probe-moonlight')
 
 function Get-SelfTestChecks {
     # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order; then, by their names,
