@@ -575,11 +575,24 @@ describe('a left click (E01-REQ-14)', () => {
   });
 
   it('on the row "Change the order" of the tile page lifts the tile (ticket 1.6)', () => {
-    const values: ShellSettings = { rev: 1, language: 'pl', tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }] };
+    const values: ShellSettings = { rev: 1, language: 'pl', tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }], userName: '' };
     const settings: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: 'netflix' };
     const result = applyClick({ ...start(), zone: 'settings', settings }, mixed, { kind: 'order' }, offer, values);
     expect(result.state.settings).toMatchObject({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix'] } });
     expect(result.intent).toBeUndefined();
+  });
+
+  it('on a text row of the settings asks for its field (E01-REQ-12)', () => {
+    const values: ShellSettings = { rev: 1, language: 'pl', tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }], userName: 'Ala' };
+    const open = openSettings(initialSettingsNav);
+    for (const [settings, target, intent] of [
+      [open, { kind: 'userName' }, { type: 'openTextField', field: 'userName', appId: null }],
+      [{ ...open, view: 'tile', row: 'netflix' }, { kind: 'name' }, { type: 'openTextField', field: 'tileTitle', appId: 'netflix' }],
+    ] as const) {
+      const result = applyClick({ ...start(), zone: 'settings', settings }, mixed, target, offer, values);
+      expect(result.intent).toEqual(intent);
+      expect(result.state.settings.edit).not.toBeNull();
+    }
   });
 
   it('does nothing with the on-screen keyboard, or on the home screen while the settings are open', () => {

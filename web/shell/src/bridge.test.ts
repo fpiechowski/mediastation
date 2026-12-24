@@ -174,6 +174,7 @@ describe('settings and settingResult (AD-16)', () => {
     rev: 1,
     language: 'en',
     tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }],
+    userName: 'Ala',
   };
 
   it('passes a good settings message, and rejects an older rev and a bad one', () => {
@@ -191,6 +192,7 @@ describe('settings and settingResult (AD-16)', () => {
     send({ ...settings, rev: 3, tiles: null });
     send({ ...settings, rev: 4, tiles: [{ ...settings.tiles[0], hidden: 'no' }] });
     send({ ...settings, rev: 5, tiles: [{ ...settings.tiles[0], kind: 'other' }] });
+    send({ ...settings, rev: 6, userName: null });
     send(null);
     expect(onSettings).toHaveBeenCalledTimes(1);
   });
@@ -216,5 +218,57 @@ describe('settings and settingResult (AD-16)', () => {
     const change = { kind: 'setTileHidden', appId: 'netflix', hidden: true } as const;
     sendFocusIntent({ type: 'changeSetting', changeId: 's1', change });
     expect(postMessage).toHaveBeenCalledExactlyOnceWith({ v: 1, type: 'changeSetting', payload: { changeId: 's1', change } });
+  });
+});
+
+describe('the messages of a text field (AD-27)', () => {
+  const messages = [
+    { type: 'textOpen', payload: { showId: 4, field: 'userName' } },
+    { type: 'textInsert', payload: { showId: 4, text: 'a' } },
+    { type: 'textDelete', payload: { showId: 4 } },
+    { type: 'textFinish', payload: { showId: 4 } },
+    { type: 'textResult', payload: { showId: 4, ok: false, errorCode: 'textTooLong' } },
+    { type: 'textClose', payload: { showId: 4, reason: 'cancelled' } },
+  ];
+
+  it('passes each good message in order, and rejects a bad one with no text in the log', () => {
+    const { emit } = stubWebview();
+    const onText = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, () => {}, () => {}, onText);
+
+    for (const { type, payload } of messages) emit({ v: 1, type, payload });
+    expect(onText.mock.calls.map(([message]) => message)).toEqual(messages.map(({ type, payload }) => ({ ...payload, type })));
+
+    for (const bad of [
+      { type: 'textOpen', payload: { showId: 4, field: 'other' } },
+      { type: 'textInsert', payload: { showId: 4, text: 1 } },
+      { type: 'textInsert', payload: { showId: '4', text: 'secret' } },
+      { type: 'textResult', payload: { showId: 4, ok: true, errorCode: 'other' } },
+      { type: 'textClose', payload: { showId: 4, reason: 'other' } },
+      { type: 'textDelete', payload: null },
+    ]) {
+      emit({ v: 1, ...bad });
+    }
+    expect(onText).toHaveBeenCalledTimes(messages.length);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+  });
+
+  it('sends the four Intents of a field; the user name has no appId', () => {
+    const { postMessage } = stubWebview();
+    sendFocusIntent({ type: 'openTextField', field: 'userName', appId: null });
+    sendFocusIntent({ type: 'openTextField', field: 'tileTitle', appId: 'plex' });
+    sendFocusIntent({ type: 'commitText', showId: 4, changeId: 's1', field: 'userName', appId: null, value: 'Ala' });
+    sendFocusIntent({ type: 'commitText', showId: 5, changeId: 's2', field: 'tileTitle', appId: 'plex', value: 'Kino' });
+    sendFocusIntent({ type: 'cancelText', showId: 4 });
+    sendFocusIntent({ type: 'textTyped', showId: 4 });
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['openTextField', { field: 'userName' }],
+      ['openTextField', { field: 'tileTitle', appId: 'plex' }],
+      ['commitText', { showId: 4, changeId: 's1', field: 'userName', value: 'Ala' }],
+      ['commitText', { showId: 5, changeId: 's2', field: 'tileTitle', value: 'Kino', appId: 'plex' }],
+      ['cancelText', { showId: 4 }],
+      ['textTyped', { showId: 4 }],
+    ]);
   });
 });

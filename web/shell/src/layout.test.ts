@@ -5,12 +5,16 @@ import {
   GUTTER,
   NOTE_HEIGHT,
   PANE_HEIGHT,
+  PANE_TOP,
+  KEYBOARD_TOP,
+  FIELD_GAP,
   ROW_GAP,
   ROW_HEIGHT,
   SCREEN_WIDTH,
   TILE_GAP,
   TILE_WIDTH,
   TITLE_SAFE_X,
+  fieldShift,
   listOffset,
   rowOffset,
 } from './layout';
@@ -82,5 +86,20 @@ describe('listOffset', () => {
   it('gives 0 for an empty list and for an index past the end', () => {
     expect(listOffset([], 0)).toBe(0);
     expect(listOffset([2], 5)).toBe(0);
+  });
+});
+
+describe('fieldShift (E01-REQ-12: the field stays above the keyboard at 610 px)', () => {
+  const rowTop = (index: number) => PANE_TOP + index * (ROW_HEIGHT + ROW_GAP);
+
+  it('keeps the rows of today in place: the first of "General" and the second of the tile page', () => {
+    expect(fieldShift(rowTop(0))).toBe(0);
+    expect(fieldShift(rowTop(1))).toBe(0);
+  });
+
+  it('moves a lower row up until its bottom edge is 12 px above the keyboard', () => {
+    const low = PANE_TOP + GROUP_LABEL_HEIGHT + ROW_GAP + 3 * (ROW_HEIGHT + ROW_GAP);
+    expect(fieldShift(low)).toBe(-50);
+    expect(low + fieldShift(low) + ROW_HEIGHT).toBe(KEYBOARD_TOP - FIELD_GAP);
   });
 });

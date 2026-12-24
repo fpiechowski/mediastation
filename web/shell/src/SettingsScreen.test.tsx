@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import { SettingsScreen } from './SettingsScreen';
-import { initialSettingsNav, openSettings, type SettingsNav } from './settingsNav';
+import { initialSettingsNav, openSettings, type SettingsNav, type TextEdit } from './settingsNav';
+import { textAtEnd } from './textField';
 
 const values: ShellSettings = {
   rev: 1,
@@ -12,16 +13,17 @@ const values: ShellSettings = {
     { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true },
     { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false },
   ],
+  userName: '',
 };
 
 const open = openSettings(initialSettingsNav);
 const nav = (extra: Partial<SettingsNav>): SettingsNav => ({ ...open, ...extra });
 
-const render = (state: SettingsNav, options: { language?: 'pl' | 'en'; shellOsk?: boolean } = {}) =>
+const render = (state: SettingsNav, options: { language?: 'pl' | 'en'; shellOsk?: boolean; values?: ShellSettings } = {}) =>
   renderToStaticMarkup(
     <SettingsScreen
       language={options.language ?? 'pl'}
-      values={values}
+      values={options.values ?? values}
       nav={state}
       shellOsk={options.shellOsk ?? false}
       now={new Date(2026, 9, 26, 21, 7)}
@@ -63,13 +65,13 @@ describe('section list with the tile list (E01-REQ-09)', () => {
 });
 
 describe('tile page and dialog (E01-REQ-10)', () => {
-  it('shows the tile title, two rows, a switch that is on and the place of the tile in its tab', () => {
+  it('shows the tile title, three rows, a switch that is on and the place of the tile in its tab', () => {
     const html = render(nav({ view: 'tile', row: 'netflix' }));
     expect(html).toContain('<h1 class="settings__title">Netflix</h1>');
     expect(html).toContain('class="pane pane--wide"');
     expect(html).not.toContain('class="sections"');
-    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Zmień kolejność']);
-    expect(texts(html, 'setting-row__value')).toEqual(['Włączone', '1 z 2 w zakładce Video']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność']);
+    expect(texts(html, 'setting-row__value')).toEqual(['Włączone', 'Netflix', '1 z 2 w zakładce Video']);
     expect(html).toContain('class="switch switch--on"');
     expect(html).toContain('chevron_right');
     expect(html.match(/setting-row--focused/g)).toHaveLength(1);
@@ -78,7 +80,7 @@ describe('tile page and dialog (E01-REQ-10)', () => {
 
   it('draws the focus on the row "Change the order", with the place of the second tile', () => {
     const html = render(nav({ view: 'tile', row: 'plex', pageRow: 'order' }));
-    expect(texts(html, 'setting-row__value')).toEqual(['Wyłączone', '2 z 2 w zakładce Video']);
+    expect(texts(html, 'setting-row__value')).toEqual(['Wyłączone', 'Plex', '2 z 2 w zakładce Video']);
     expect(html.match(/setting-row--focused/g)).toHaveLength(1);
     expect(html).toMatch(/setting-row--focused">.*?setting-row__label">Zmień kolejność</);
   });
@@ -86,7 +88,7 @@ describe('tile page and dialog (E01-REQ-10)', () => {
   it('shows the value of the change that waits', () => {
     const hide = { change: { kind: 'setTileHidden' as const, appId: 'netflix', hidden: true }, quiet: false };
     const html = render(nav({ view: 'tile', row: 'netflix', pending: { s1: hide } }));
-    expect(texts(html, 'setting-row__value')).toEqual(['Wyłączone', '1 z 2 w zakładce Video']);
+    expect(texts(html, 'setting-row__value')).toEqual(['Wyłączone', 'Netflix', '1 z 2 w zakładce Video']);
     expect(html).toContain('class="switch"');
   });
 
@@ -134,6 +136,7 @@ describe('the move mode (E01-REQ-10)', () => {
     expect(texts(render(nav({ view: 'pane', row: 'netflix', pending })), 'setting-row__label')).toEqual(['Plex', 'Netflix', 'Moonlight']);
     expect(texts(render(nav({ view: 'tile', row: 'netflix', pageRow: 'order', pending })), 'setting-row__value')).toEqual([
       'Włączone',
+      'Netflix',
       '2 z 2 w zakładce Video',
     ]);
   });
@@ -177,5 +180,59 @@ describe('language (E01-REQ-13)', () => {
       expect(screens).toContain(expected);
     }
     expect(screens).not.toMatch(/[ąćęłńóśźż]/i);
+  });
+});
+
+describe('the general section and the text field (E01-REQ-09, E01-REQ-12, INV-2)', () => {
+  const general = (extra: Partial<SettingsNav> = {}) => nav({ section: 'general', view: 'pane', ...extra });
+  const edit = (field: 'userName' | 'tileTitle', value: string, error: TextEdit['error'] = null): TextEdit => ({
+    field,
+    appId: field === 'tileTitle' ? 'netflix' : null,
+    showId: 4,
+    text: textAtEnd(value),
+    error,
+    changeId: null,
+    typed: false,
+  });
+  const screens = (language: 'pl' | 'en') => ({
+    noName: render(general(), { language }),
+    named: render(general(), { language, values: { ...values, userName: 'Ala' } }),
+    field: render(general({ edit: edit('userName', 'Ala') }), { language }),
+    tooLong: render(general({ edit: edit('userName', 'Ala', 'tooLong') }), { language }),
+    failed: render(nav({ view: 'tile', row: 'netflix', pageRow: 'name', edit: edit('tileTitle', 'Kino', 'saveFailed') }), { language }),
+  });
+
+  it('lists "General" between the tiles and the home screen, with one row for the name', () => {
+    const { noName, named } = screens('pl');
+    expect(noName.indexOf('>grid_view<')).toBeLessThan(noName.indexOf('>tune<'));
+    expect(noName.indexOf('>tune<')).toBeLessThan(noName.indexOf('>arrow_back<'));
+    expect(noName).toContain('Ogólne');
+    expect(texts(noName, 'setting-row__label')).toEqual(['Imię w powitaniu']);
+    expect(texts(noName, 'setting-row__value')).toEqual(['Bez imienia']);
+    expect(noName.match(/setting-row--focused/g)).toHaveLength(1);
+    expect(texts(named, 'setting-row__value')).toEqual(['Ala']);
+  });
+
+  it('turns the row into a field, with no other focus', () => {
+    const { field } = screens('pl');
+    expect(field).toContain('class="setting-row text-field"');
+    expect(field).toMatch(/<input class="text-field__input" aria-label="Imię w powitaniu"[^>]*value="Ala"/);
+    expect(field).not.toContain('--focused');
+  });
+
+  it('shows the errors in both languages, also on the name row of the tile page', () => {
+    expect(screens('pl').tooLong).toContain('role="alert">Tekst jest za długi. Usuń kilka znaków.<');
+    expect(screens('en').tooLong).toContain('role="alert">The text is too long. Delete some characters.<');
+    expect(screens('pl').failed).toContain('role="alert">Nie udało się zapisać. Spróbuj jeszcze raz.<');
+    expect(screens('en').failed).toContain('role="alert">Could not save. Try again.<');
+    expect(screens('pl').failed).toContain('value="Kino"');
+    expect(texts(screens('pl').failed, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Zmień kolejność']);
+    expect(screens('pl').failed).not.toContain('--focused');
+  });
+
+  it('takes the texts of the general section from the English dictionary', () => {
+    const { noName, field } = screens('en');
+    for (const expected of ['General', 'Name in the greeting', 'No name']) expect(noName + field).toContain(expected);
+    expect(noName + field).not.toMatch(/[ąćęłńóśźż]/i);
   });
 });

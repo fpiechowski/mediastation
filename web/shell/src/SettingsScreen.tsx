@@ -1,18 +1,21 @@
-// The settings screens (AD-26): the section list with the tile list (also in the move mode), and the page of one tile. They only draw: the
-// navigation is in settingsNav.ts, and each value comes from the `settings` message.
+// The settings screens (AD-26): the section list with the tile list (also in the move mode) or the general rows, and the page of one tile.
+// They only draw: the navigation is in settingsNav.ts, and each value comes from the `settings` message. An open text field (AD-27) is the
+// one exception: it shows the text that the user types.
 import { Fragment, type CSSProperties } from 'react';
 import type { ShellSettings, SettingsTile, SettingsTileKind } from '../../contracts/generated/shell-settings';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
-import { listOffset, NOTE_HEIGHT, PANE_HEIGHT, ROW_GAP } from './layout';
+import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT } from './layout';
 import { SettingRow } from './SettingRow';
-import { SECTIONS, shownHidden, tileRows, type Section, type SettingsNav } from './settingsNav';
+import { PAGE_ROWS, SECTIONS, shownHidden, tileRows, type Section, type SettingsNav, type TextEdit } from './settingsNav';
 import { Switch } from './Switch';
 import { text, type Language } from './text';
+import type { FieldText } from './textField';
+import { TextRow } from './TextRow';
 
-const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', home: 'arrow_back' };
+const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', general: 'tune', home: 'arrow_back' };
 
 const KIND_ICONS: Record<SettingsTileKind, string> = {
   service: 'web_asset',
@@ -28,10 +31,14 @@ export interface SettingsScreenProps {
   nav: SettingsNav;
   shellOsk: boolean;
   onClick?: (target: ClickTarget) => void;
+  /** A physical keyboard changed the open text field. */
+  onTextInput?: (text: FieldText, inserted: boolean) => void;
+  /** The caret moved in the open text field. */
+  onTextSelect?: (text: FieldText) => void;
   now?: Date;
 }
 
-export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }: SettingsScreenProps) {
+export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTextInput, onTextSelect, now }: SettingsScreenProps) {
   const clock = useNow();
   const rows = tileRows(values, nav);
   // The same fallback as the navigation: a remembered row that is gone gives the first row.
@@ -39,8 +46,23 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }
   const page = nav.view === 'tile' ? current : undefined;
   const pageTab = page ? rows.filter((tile) => tile.category === page.category) : [];
   const asked = rows.find((tile) => tile.appId === nav.dialog?.appId);
-  // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one.
-  const focus = !shellOsk && nav.dialog === null;
+  // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one. So has an open text field.
+  const focus = !shellOsk && nav.dialog === null && nav.edit === null;
+
+  const field = (edit: TextEdit, label: string) => (
+    <TextRow
+      label={label}
+      text={edit.text}
+      showId={edit.showId}
+      error={edit.error && text(language, edit.error === 'tooLong' ? 'settings.text.tooLong' : 'settings.saveFailed')}
+      onInput={(next, inserted) => onTextInput?.(next, inserted)}
+      onSelect={(next) => onTextSelect?.(next)}
+    />
+  );
+  // The row of an open field stays above the keyboard: the pane moves up when the row is too low for it.
+  const editRow = page ? PAGE_ROWS.indexOf('name') : 0;
+  const shift = nav.edit ? fieldShift(PANE_TOP + editRow * (ROW_HEIGHT + ROW_GAP)) : 0;
+  const shiftStyle = shift < 0 ? ({ '--field-shift': `${shift}px` } as CSSProperties) : undefined;
 
   return (
     <main className="screen settings">
@@ -59,7 +81,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }
       </header>
 
       {page ? (
-        <ul className="pane pane--wide">
+        <ul className="pane pane--wide" style={shiftStyle}>
           <SettingRow
             label={text(language, 'settings.tile.showOnHome')}
             value={text(language, shownHidden(nav, page) ? 'settings.switch.off' : 'settings.switch.on')}
@@ -68,6 +90,18 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }
           >
             <Switch on={!shownHidden(nav, page)} />
           </SettingRow>
+          {nav.edit?.field === 'tileTitle' && nav.edit.appId === page.appId ? (
+            field(nav.edit, text(language, 'settings.tile.name'))
+          ) : (
+            <SettingRow
+              label={text(language, 'settings.tile.name')}
+              value={page.title}
+              focused={focus && nav.pageRow === 'name'}
+              onClick={() => onClick?.({ kind: 'name' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
           <SettingRow
             label={text(language, 'settings.tile.order')}
             value={text(language, 'settings.tile.place', {
@@ -101,6 +135,22 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, now }
               );
             })}
           </ul>
+          {nav.section === 'general' && values && (
+            <ul className="pane" style={shiftStyle}>
+              {nav.edit?.field === 'userName' ? (
+                field(nav.edit, text(language, 'settings.general.userName'))
+              ) : (
+                <SettingRow
+                  label={text(language, 'settings.general.userName')}
+                  value={values.userName || text(language, 'settings.general.noName')}
+                  focused={focus && nav.view === 'pane'}
+                  onClick={() => onClick?.({ kind: 'userName' })}
+                >
+                  <Chevron />
+                </SettingRow>
+              )}
+            </ul>
+          )}
           {nav.section === 'tiles' && (
             <TileList
               language={language}
