@@ -12,7 +12,7 @@ severity: P1
 risk: medium
 tracker_id: "MED-164"
 remote: "nimbalyst://MED-164"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Problem sprzątania po ostatniej linii STEP daje krok FAIL w checkach browserhosta i moonlight-host

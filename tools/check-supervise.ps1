@@ -83,12 +83,16 @@
          `applyVersionRejected {reason: noExe}` on error, leaves no request in `<tmp>\data\staging`, and C1, S and the task (still on N) are as they were.
          The positive: `--apply-version <root>\N+1` exits 0 (`applyVersionDelivered`). C1 logs `applyVersionRequested`, `applyUpdate {version: N+1}` and ends with 15;
          S logs `superviseHandoffRequested`, `superviseTaskRepointed` (exe of N+1), `superviseHandoff {fromVersion: N, toVersion: N+1, rollbackTo: N,
-         supervisorPid: the new S}`, no `supervisorChildExited` and no `superviseChildExited`, and ends with 0 (`LastTaskResult` 0). The task action is then
+         supervisorPid: the new S, breakaway}` and no `supervisorChildExited` and no `superviseChildExited`. The `breakaway` field names one of two paths (AD-17,
+         backlog-52), here and in steps 14 and 15: `true`: the old supervisor ends by itself with 0 (`LastTaskResult` 0); `false` (the job of the task refused the breakaway):
+         it logged `superviseBreakawayRefused {win32Error: 5}` before the switch entry, logs `superviseHandoffWaiting {supervisorPid}` after it, stays until the new supervisor
+         ends and ends with its code (`LastTaskResult` then, after the new one). The task action is then
          `<root>\N+1\MediaStation.exe` with exactly `--supervise` and the version folder as its directory, trigger and settings as after install.ps1. The new S has the
          command line `--supervise --rollback-to N`, the start entry of N+1, and a child of N+1 that shows the home screen, reports readiness and logs
          `appWindowAttached {adopted: true}` of the stand-in (the same H and P, no `appLaunch`); closing it ends the new S with 0. Every 250 ms from the
-         `--apply-version` to 30 s after the end of the old S: P alive, one child at most, the new S alive. Warnings: only `mutexAbandoned`, `appIconMissing` and
-         the one `applyVersionRejected`. The scoring is the pure Get-HandoffRunProblems.
+         `--apply-version` to 30 s after the end of the old S: P alive, one child at most, the new S alive. After a refused breakaway the sampling ends 30 s after
+         `superviseHandoff`, and every sample from the first one with the new S has the old S alive too (two `--supervise` processes). Warnings: only `mutexAbandoned`,
+         `appIconMissing`, the one `applyVersionRejected` and `superviseBreakawayRefused` (judged by the path). The scoring is the pure Get-HandoffRunProblems.
      14. Run H2 (only with -Netflix and when step 12 ran on the copy of the profile, otherwise `notApplicable` with the reason): the task now starts N+1; OK on the
          Netflix tile opens the page of the copy; with `pageHello`, `--apply-version <root>\N` from the exe of N+1 hands off back to N: the new S has `--supervise
          --rollback-to N+1`, and its child adopts the browser (`appAdopted`, `probeExisting` adopted, `adoptionProbed`, `pageSessionReady`, no `appLaunch`, one browser root).
@@ -103,12 +107,14 @@
          (`debugCrashScheduled`, exit code -532462766, no `readySignaled`; the backoff of ticket 11.11 between them, 1000 and 2000 ms); the third failed start does not restart: S2 logs
          `superviseRollback {failedStarts: 3, fromVersion: N+2, toVersion: N+1}`, writes N+2 to `<tmp>\data\rejected-versions.json` (`superviseVersionRejected`, before the task
          is repointed), points the task at `<root>\N+1\MediaStation.exe` with exactly `--supervise` and the folder of N+1 as directory (`superviseTaskRepointed`), starts S3 with the
-         command line `--supervise` (no `--rollback-to`) and ends with 0 (`superviseRolledBack {supervisorPid: S3}`). The child of S3 shows the home screen (`snapshotPublished`),
+         command line `--supervise` (no `--rollback-to`) and logs `superviseRolledBack {supervisorPid: S3, breakaway}`; it ends by the path of step 13. The child of S3 shows the home screen (`snapshotPublished`),
          reports readiness (`readySignaled`; the window on top is recorded as a measurement, as in run K) and S3 logs `superviseCleanup {removed: [N+2]}`: the install root keeps
-         only the folders of N and N+1. `config\`, `data\` and `profiles\` of the check's data root keep their hash, the log files only get lines appended (every earlier file starts
+         only the folders of N and N+1. When the rollback had a refused breakaway, S2 still runs from N+2: S3 logs `removed: []` and `skipped` of N+2 (`processRunning`), and
+         N+2 stays. After the child of S3 is ready, the number of `--supervise` processes is one plus the number of switches with a refused breakaway. `config\`, `data\` and `profiles\` of the check's data root keep their hash, the log files only get lines appended (every earlier file starts
          with the same bytes), the user's data root has no `rejected-versions.json` (when it had none before), and closing the child ends S3 with 0. The scoring is the pure
          Get-RollbackRunProblems with Get-VersionFolderProblems, Get-RejectedFileProblems and Get-LogAppendProblems. Warnings: S1 and S3 `mutexAbandoned` and `appIconMissing`; S2 adds
-         `supervisorChildExited`, `superviseRollback`, `debugCrashScheduled`, the error `dispatcherUnhandledException` and `lastChanceUnmute`.
+         `supervisorChildExited`, `superviseRollback`, `debugCrashScheduled`, the error `dispatcherUnhandledException` and `lastChanceUnmute`; all three may have
+         `superviseBreakawayRefused` (judged by the path).
      16. `finally`: the event and the mutex are released, the test task is unregistered, the processes of `<tmp>` (exe under it, or a browser with a
          --user-data-dir under it, and their children) are killed and nothing else, `<tmp>` is removed (best effort; it holds the copy of the profile),
          the user's log has no `start` entry of a pid the check's data root saw, the folders the user lacked are still missing, the hash of `config\`
@@ -203,8 +209,10 @@ $SlowPort = 9233
 $MaxDelayMs = 30000
 # Ticket 11.12 (run X): the exit code of a .NET process that ended with an unhandled exception (0xE0434352), the one the test switch of 11.3 produces, and the warnings of the run.
 $CrashExitCode = -532462766
-$AllowedX = @('mutexAbandoned', 'appIconMissing')
+$AllowedX = @('mutexAbandoned', 'appIconMissing', 'superviseBreakawayRefused')
 $AllowedX2 = $AllowedX + @('supervisorChildExited', 'superviseRollback', 'debugCrashScheduled', 'dispatcherUnhandledException', 'lastChanceUnmute')
+# The warnings of the supervisors of runs H and H2. A job that refuses the breakaway adds `superviseBreakawayRefused` (AD-17); Get-SwitchPathProblems judges it.
+$AllowedH = @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected', 'superviseBreakawayRefused')
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 if (-not ('SuperviseCheck.Native' -as [type])) {
@@ -230,13 +238,17 @@ function Stop-CouldNotRun {
 
 function Split-SupervisorRuns {
     # The entries of the log (parsed, in order) as one object per supervisor run: S's own entries (its `start`, everything of src `supervise`, its `stop`)
-    # and one segment per child (from its `start` to the next `start`; its first `stop` is its own, a later one is the supervisor's).
-    # Ticket 11.11: a `start` whose first argument is `--apply-version` is the author's CLI, not a child, and the entries of src `applyVersion` are its own; both go to
-    # `ApplyVersionEntries` of the run that was current, so a CLI run in the middle of a child does not cut the child's segment. A handoff starts the next supervisor
-    # (a `start` with `--supervise`, so a run of its own) after the old one has written its last entries: the old supervisor logs `superviseHandoff` and its `stop` within
-    # milliseconds of starting the new process, which needs far longer to reach its own `start` entry.
+    # and one segment per child (from its `start`).
+    # Ticket 11.11: a `start` whose first argument is `--apply-version` is the author's CLI, not a child, and its entries go to `ApplyVersionEntries` of the run that was
+    # current, so a CLI run in the middle of a child does not cut the child's segment.
+    # Ticket backlog-52: two processes of the log write at once (AD-17: the old supervisor writes `superviseHandoff` after the new one's `start`, and waits beside it when
+    # the breakaway is refused). The envelope of an entry has the `pid` of its writer, so an entry goes to the newest owner of that pid (a supervisor, a child or a CLI, each
+    # from its `start`); an entry of a pid with no `start` goes to no run. The first `stop` of a supervisor or a child is its `Stop`.
+    # An entry without `pid` (a log of an older build) keeps the order rule: it belongs to the run and the child that started last, and the first `stop` after a child's
+    # `start` is the child's, a later one the supervisor's.
     param([object[]]$Entries)
     $runs = New-Object System.Collections.Generic.List[object]
+    $owners = @{}
     $run = $null
     $child = $null
     foreach ($entry in @($Entries)) {
@@ -245,10 +257,12 @@ function Split-SupervisorRuns {
             $run.SEntries.Add($entry)
             $runs.Add($run)
             $child = $null
+            $owners[[int]$entry.data.pid] = [pscustomobject]@{ Run = $run; Child = $null; Cli = $false }
             continue
         }
         if ($null -eq $run) { continue }
-        if (([string]$entry.src -ceq 'applyVersion') -or ($entry.msg -ceq 'start' -and (@($entry.data.args | ForEach-Object { [string]$_ }) | Select-Object -First 1) -ceq '--apply-version')) {
+        if ($entry.msg -ceq 'start' -and (@($entry.data.args | ForEach-Object { [string]$_ }) | Select-Object -First 1) -ceq '--apply-version') {
+            $owners[[int]$entry.data.pid] = [pscustomobject]@{ Run = $run; Child = $null; Cli = $true }
             $run.ApplyVersionEntries.Add($entry)
             continue
         }
@@ -256,8 +270,24 @@ function Split-SupervisorRuns {
             $child = [pscustomobject]@{ Pid = [int]$entry.data.pid; Entries = (New-Object System.Collections.Generic.List[object]); Stop = $null }
             $child.Entries.Add($entry)
             $run.Children.Add($child)
+            $owners[[int]$entry.data.pid] = [pscustomobject]@{ Run = $run; Child = $child; Cli = $false }
             continue
         }
+        if ($null -ne $entry.PSObject.Properties['pid']) {
+            $owner = $owners[[int]$entry.pid]
+            if ($null -eq $owner) { continue }
+            if ($owner.Cli) { $owner.Run.ApplyVersionEntries.Add($entry) }
+            elseif ($null -ne $owner.Child) {
+                $owner.Child.Entries.Add($entry)
+                if ($entry.msg -ceq 'stop' -and $null -eq $owner.Child.Stop) { $owner.Child.Stop = $entry }
+            }
+            else {
+                $owner.Run.SEntries.Add($entry)
+                if ($entry.msg -ceq 'stop' -and $null -eq $owner.Run.Stop) { $owner.Run.Stop = $entry }
+            }
+            continue
+        }
+        if ([string]$entry.src -ceq 'applyVersion') { $run.ApplyVersionEntries.Add($entry); continue }
         if ([string]$entry.src -ceq 'supervise') { $run.SEntries.Add($entry); continue }
         if ($entry.msg -ceq 'stop') {
             if ($null -ne $child -and $null -eq $child.Stop) { $child.Stop = $entry; $child.Entries.Add($entry) }
@@ -785,12 +815,71 @@ function Get-RejectedRunProblems {
     return $problems.ToArray()
 }
 
+function Test-SwitchRefused {
+    # AD-17: `breakaway: false` on the switch entry (`superviseHandoff`, `superviseRolledBack`) says that the job refused the breakaway: the old supervisor waits for the new one.
+    param([object]$SwitchEntry)
+    return ($null -ne $SwitchEntry -and $SwitchEntry.data.breakaway -is [bool] -and -not $SwitchEntry.data.breakaway)
+}
+
+function Get-SwitchPathProblems {
+    # The rules of the old supervisor of one switch against the path that the `breakaway` field of the switch entry names (AD-17). With the breakaway the old supervisor
+    # ends by itself with 0 and logs nothing about a refusal. Without it: `superviseBreakawayRefused` (warn, win32Error 5) before the switch entry, `superviseHandoffWaiting`
+    # with the pid of the new supervisor after it, and the old supervisor ends only after the new one, with its code.
+    param([object]$OldRun, [object]$NewRun, [object]$SwitchEntry, [object]$OldStop, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $s = @($OldRun.SEntries)
+    if (-not ($SwitchEntry.data.breakaway -is [bool])) { $problems.Add("${Label}: $($SwitchEntry.msg) has no boolean breakaway field") }
+    if (-not (Test-SwitchRefused -SwitchEntry $SwitchEntry)) {
+        foreach ($name in @('superviseBreakawayRefused', 'superviseHandoffWaiting', 'superviseHandoffWaitFailed')) {
+            if (@($s | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("${Label}: a $name entry on the path with the breakaway") }
+        }
+        if ($null -eq $OldStop) { $problems.Add("${Label}: no stop entry of its own") }
+        elseif ([int]$OldStop.data.exitCode -ne 0) { $problems.Add("${Label}: stop exitCode $($OldStop.data.exitCode), expected 0 (an intended end)") }
+        return $problems.ToArray()
+    }
+    $switchAt = -1
+    for ($i = 0; $i -lt $s.Count; $i++) { if ($s[$i].msg -ceq $SwitchEntry.msg) { $switchAt = $i; break } }
+    foreach ($name in @('superviseBreakawayRefused', 'superviseHandoffWaiting')) {
+        $positions = @(for ($i = 0; $i -lt $s.Count; $i++) { if ($s[$i].msg -ceq $name) { $i } })
+        if ($positions.Count -ne 1) { $problems.Add("${Label}: $($positions.Count) $name entries, expected 1"); continue }
+        $entry = $s[$positions[0]]
+        if ($name -ceq 'superviseBreakawayRefused') {
+            if ([string]$entry.level -cne 'warn') { $problems.Add("${Label}: $name is level '$($entry.level)', expected warn") }
+            if ([int]$entry.data.win32Error -ne 5) { $problems.Add("${Label}: $name win32Error $($entry.data.win32Error), expected 5") }
+            if ($positions[0] -gt $switchAt) { $problems.Add("${Label}: $name is after $($SwitchEntry.msg)") }
+        }
+        else {
+            if ([int]$entry.data.supervisorPid -ne [int]$NewRun.Pid) { $problems.Add("${Label}: $name supervisorPid $($entry.data.supervisorPid), expected the new supervisor $($NewRun.Pid)") }
+            if ($positions[0] -lt $switchAt) { $problems.Add("${Label}: $name is before $($SwitchEntry.msg)") }
+        }
+    }
+    if (@($s | Where-Object { $_.msg -ceq 'superviseHandoffWaitFailed' }).Count -ne 0) { $problems.Add("${Label}: a superviseHandoffWaitFailed entry") }
+    if ($null -eq $NewRun.Stop) {
+        if ($null -ne $OldStop) { $problems.Add("${Label}: a stop entry although the new supervisor has none (it waits for the new one)") }
+    }
+    elseif ($null -eq $OldStop) { $problems.Add("${Label}: no stop entry of its own") }
+    else {
+        if ([int]$OldStop.data.exitCode -ne [int]$NewRun.Stop.data.exitCode) { $problems.Add("${Label}: stop exitCode $($OldStop.data.exitCode), expected the code $($NewRun.Stop.data.exitCode) of the new supervisor") }
+        if ((ConvertTo-UtcOffset $OldStop.ts) -lt (ConvertTo-UtcOffset $NewRun.Stop.ts)) { $problems.Add("${Label}: the stop entry is before the new one (the old supervisor did not wait)") }
+    }
+    return $problems.ToArray()
+}
+
+function Get-SupervisorCountProblems {
+    # AD-17: a switch with a refused breakaway leaves the old supervisor waiting, so N refused switches leave N + 1 `--supervise` processes.
+    param([int]$Actual, [object[]]$Switches)
+    $expected = 1 + @(@($Switches) | Where-Object { Test-SwitchRefused -SwitchEntry $_ }).Count
+    if ($Actual -ne $expected) { return @("$Actual --supervise processes, expected $expected (one more for each switch with a refused breakaway)") }
+    return @()
+}
+
 function Get-HandoffOldRunProblems {
     # The run of the supervisor that hands off (ticket 11.11, AD-17): one child that reports readiness, takes the request of `--apply-version` and ends with 15 after
     # `applyVersionRequested` and `applyUpdate {version}`; the supervisor logs `superviseHandoffRequested`, `superviseTaskRepointed` (the new exe), `superviseHandoff`
-    # {fromVersion, toVersion, rollbackTo = fromVersion, supervisorPid = the new supervisor} and its own `stop` 0. It restarts nothing and logs no failure and no
-    # `superviseChildExited`. The CLI left `applyVersionDelivered` once and `applyVersionRejected` -ExpectedRejected times (each with reason noExe, on error).
-    param([object]$Run, [string]$VersionFrom, [string]$VersionTo, [int]$NewSupervisorPid, [DateTimeOffset]$NotBefore, [int]$ExpectedRejected = 0)
+    # {fromVersion, toVersion, rollbackTo = fromVersion, supervisorPid = the new supervisor, breakaway} and ends as Get-SwitchPathProblems says (-NewRun is the run of the new
+    # supervisor). It restarts nothing and logs no failure and no `superviseChildExited`. The CLI left `applyVersionDelivered` once and `applyVersionRejected`
+    # -ExpectedRejected times (each with reason noExe, on error).
+    param([object]$Run, [string]$VersionFrom, [string]$VersionTo, [object]$NewRun, [DateTimeOffset]$NotBefore, [int]$ExpectedRejected = 0)
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($problem in (Get-RunStartProblems -Run $Run -Version $VersionFrom -NotBefore $NotBefore)) { $problems.Add("old supervisor: $problem") }
     foreach ($problem in (Get-ReadinessProblems -Run $Run)) { $problems.Add($problem) }
@@ -828,9 +917,10 @@ function Get-HandoffOldRunProblems {
         if ([string]$d.fromVersion -cne $VersionFrom) { $problems.Add("old supervisor: superviseHandoff fromVersion '$($d.fromVersion)', expected $VersionFrom") }
         if ([string]$d.toVersion -cne $VersionTo) { $problems.Add("old supervisor: superviseHandoff toVersion '$($d.toVersion)', expected $VersionTo") }
         if ([string]$d.rollbackTo -cne $VersionFrom) { $problems.Add("old supervisor: superviseHandoff rollbackTo '$($d.rollbackTo)', expected $VersionFrom") }
-        if ([int]$d.supervisorPid -ne $NewSupervisorPid) { $problems.Add("old supervisor: superviseHandoff supervisorPid $($d.supervisorPid), expected the new supervisor $NewSupervisorPid") }
+        if ([int]$d.supervisorPid -ne [int]$NewRun.Pid) { $problems.Add("old supervisor: superviseHandoff supervisorPid $($d.supervisorPid), expected the new supervisor $($NewRun.Pid)") }
     }
-    if ($null -eq $Run.Stop) { $problems.Add('old supervisor: no stop entry of its own') }
+    if ($handoff.Count -eq 1) { foreach ($problem in (Get-SwitchPathProblems -OldRun $Run -NewRun $NewRun -SwitchEntry $handoff[0] -OldStop $Run.Stop -Label 'old supervisor')) { $problems.Add($problem) } }
+    elseif ($null -eq $Run.Stop) { $problems.Add('old supervisor: no stop entry of its own') }
     elseif ([int]$Run.Stop.data.exitCode -ne 0) { $problems.Add("old supervisor: stop exitCode $($Run.Stop.data.exitCode), expected 0 (an intended end)") }
     $cli = @($Run.ApplyVersionEntries)
     $delivered = @($cli | Where-Object { $_.msg -ceq 'applyVersionDelivered' })
@@ -853,7 +943,7 @@ function Get-HandoffRunProblems {
     param([object]$OldRun, [object]$NewRun, [string]$VersionFrom, [string]$VersionTo, [string]$AppId, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($null -eq $OldRun -or $null -eq $NewRun) { return @('run H: the old or the new supervisor has no run in the log') }
-    foreach ($problem in (Get-HandoffOldRunProblems -Run $OldRun -VersionFrom $VersionFrom -VersionTo $VersionTo -NewSupervisorPid ([int]$NewRun.Pid) -NotBefore $NotBefore -ExpectedRejected 1)) { $problems.Add($problem) }
+    foreach ($problem in (Get-HandoffOldRunProblems -Run $OldRun -VersionFrom $VersionFrom -VersionTo $VersionTo -NewRun $NewRun -NotBefore $NotBefore -ExpectedRejected 1)) { $problems.Add($problem) }
     foreach ($problem in (Get-RunStartProblems -Run $NewRun -Version $VersionTo -NotBefore $NotBefore -ExpectedArgs @('--supervise', '--rollback-to', $VersionFrom))) { $problems.Add("new supervisor: $problem") }
     foreach ($problem in (Get-FailureSequenceProblems -Run $NewRun -ExitCode -1 -MaxDelayMs $MaxDelayMs)) { $problems.Add("new supervisor: $problem") }
     foreach ($problem in (Get-ReadinessProblems -Run $NewRun)) { $problems.Add($problem) }
@@ -881,35 +971,73 @@ function Get-HandoffRunProblems {
 }
 
 function Get-NewSupervisorProblems {
-    # Run H, the new supervisor against the old one: another process, and the old one is gone. The parent link is not judged: the new supervisor is
-    # started by the old one with a plain Process.Start, and WMI keeps the pid of the creator as ParentProcessId after the creator ended (ticket 11.11, E2E).
-    # Survival after the end of the old supervisor is judged by Get-HandoffSamplingProblems.
-    param([int]$OldPid, [int]$NewPid, [bool]$OldAlive, [int]$NewParentPid)
+    # Run H, the new supervisor against the old one: another process; with the breakaway the old one is gone, and after a refused breakaway it waits (AD-17). The parent
+    # link is not judged: the new supervisor is started by the old one, and WMI keeps the pid of the creator as ParentProcessId after the creator ended (ticket 11.11, E2E).
+    # The life of both over the whole handoff is judged by Get-HandoffSamplingProblems.
+    param([int]$OldPid, [int]$NewPid, [bool]$OldAlive, [int]$NewParentPid, [bool]$Breakaway = $true)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($NewPid -eq $OldPid) { $problems.Add('the new supervisor has the pid of the old one') }
-    if ($OldAlive) { $problems.Add('the old supervisor is still alive when the new one is found') }
+    if ($Breakaway -and $OldAlive) { $problems.Add('the old supervisor is still alive when the new one is found') }
+    if (-not $Breakaway -and -not $OldAlive) { $problems.Add('the old supervisor is gone when the new one is found (after a refused breakaway it waits for the new one)') }
     return $problems.ToArray()
 }
 
 function Get-HandoffSamplingProblems {
-    # Run H, a sample of the process list every 250 ms from the `--apply-version` to 30 s after the old supervisor ended: the stand-in stays alive, at most one
-    # child (a MediaStation.exe that is neither a supervisor nor the CLI) lives at a time, and after the old supervisor ended the new one lives in every sample.
-    param([object[]]$Samples)
+    # Run H, a sample of the process list every 250 ms from the `--apply-version` to the end of Test-HandoffSamplingDone: the stand-in stays alive and at most one
+    # child (a MediaStation.exe that is neither a supervisor nor the CLI) lives at a time. With the breakaway the new supervisor lives in every sample after the old one
+    # ended. After a refused breakaway every sample from the first one with the new supervisor has the old supervisor alive and one new one (AD-17).
+    param([object[]]$Samples, [bool]$Breakaway = $true)
     $problems = New-Object System.Collections.Generic.List[string]
     $dead = @($Samples | Where-Object { -not $_.PAlive })
     if ($dead.Count -gt 0) { $problems.Add("$($dead.Count) samples in which the stand-in process was not alive during the handoff") }
     $two = @($Samples | Where-Object { [int]$_.Children -gt 1 })
     if ($two.Count -gt 0) { $problems.Add("$($two.Count) samples with two children at once during the handoff") }
-    $lost = @($Samples | Where-Object { -not $_.OldAlive -and [int]$_.NewSupervisors -ne 1 })
-    if ($lost.Count -gt 0) { $problems.Add("$($lost.Count) samples after the old supervisor ended in which the new supervisor was not the only supervisor (the task instance took it along?)") }
-    if (@($Samples | Where-Object { -not $_.OldAlive }).Count -lt 1) { $problems.Add('no sample after the old supervisor ended') }
+    if ($Breakaway) {
+        $lost = @($Samples | Where-Object { -not $_.OldAlive -and [int]$_.NewSupervisors -ne 1 })
+        if ($lost.Count -gt 0) { $problems.Add("$($lost.Count) samples after the old supervisor ended in which the new supervisor was not the only supervisor (the task instance took it along?)") }
+        if (@($Samples | Where-Object { -not $_.OldAlive }).Count -lt 1) { $problems.Add('no sample after the old supervisor ended') }
+        return $problems.ToArray()
+    }
+    $first = -1
+    for ($i = 0; $i -lt @($Samples).Count; $i++) { if ([int]$Samples[$i].NewSupervisors -ge 1) { $first = $i; break } }
+    if ($first -lt 0) { $problems.Add('no sample with the new supervisor'); return $problems.ToArray() }
+    $after = @($Samples[$first..(@($Samples).Count - 1)])
+    $gone = @($after | Where-Object { -not $_.OldAlive })
+    if ($gone.Count -gt 0) { $problems.Add("$($gone.Count) samples beside the new supervisor in which the old supervisor is not alive (after a refused breakaway it waits)") }
+    $other = @($after | Where-Object { [int]$_.NewSupervisors -ne 1 })
+    if ($other.Count -gt 0) { $problems.Add("$($other.Count) samples in which there is not exactly one new supervisor") }
     return $problems.ToArray()
+}
+
+function Test-HandoffSamplingDone {
+    # Run H: the sampling ends 30 s after the old supervisor ended, and after a refused breakaway (it waits for the new one) 30 s after its `superviseHandoff` was read.
+    param([bool]$Refused, [object]$OldEndedAt, [object]$SeenAt, [DateTimeOffset]$Now)
+    $from = if ($Refused) { $SeenAt } else { $OldEndedAt }
+    return ($null -ne $from -and ($Now - [DateTimeOffset]$from).TotalSeconds -ge 30)
+}
+
+function Get-RollbackFolders {
+    # The version folders that run X leaves: N and N+1; after a rollback with a refused breakaway also N+2, because S2 still runs from it when S3 cleans up (AD-17).
+    param([string]$Previous, [string]$Current, [string]$Broken, [object]$SwitchEntry)
+    if (Test-SwitchRefused -SwitchEntry $SwitchEntry) { return @($Previous, $Current, $Broken) }
+    return @($Previous, $Current)
+}
+
+function Select-SupervisorOfPid {
+    # The supervisor of one pid and its child, out of the processes of one folder. S3 runs from the folder of N+1, where S1 still waits after a refused breakaway, so the
+    # first `--supervise` of the folder can be S1.
+    param([object[]]$Processes, [int]$SupervisorPid)
+    $supervisor = @($Processes | Where-Object { [int]$_.ProcessId -eq $SupervisorPid -and ([string]$_.CommandLine) -match '--supervise' }) | Select-Object -First 1
+    $child = $null
+    if ($null -ne $supervisor) { $child = @($Processes | Where-Object { [int]$_.ParentProcessId -eq $SupervisorPid -and ([string]$_.CommandLine) -notmatch '--supervise' -and ([string]$_.CommandLine) -notmatch '--apply-version' }) | Select-Object -First 1 }
+    return [pscustomobject]@{ Supervisor = $supervisor; Child = $child }
 }
 
 function Get-CleanupEntryProblems {
     # Ticket 11.12 (AD-17): a supervisor with an installation logs one `superviseCleanup` after its first ready child (info): the current and the previous version, the
-    # version folders it deleted (-Removed, the same names in any order) and none skipped. `superviseCleanupFailed` is never expected on a live run.
-    param([object]$Run, [string]$Label, [string]$Current, [string]$Previous, [string[]]$Removed = @())
+    # version folders it deleted (-Removed, the same names in any order) and those it skipped (-Skipped, `<version>|<reason>`, none by default).
+    # `superviseCleanupFailed` is never expected on a live run.
+    param([object]$Run, [string]$Label, [string]$Current, [string]$Previous, [string[]]$Removed = @(), [string[]]$Skipped = @())
     $problems = New-Object System.Collections.Generic.List[string]
     $entries = @($Run.SEntries | Where-Object { $_.msg -ceq 'superviseCleanup' })
     if ($entries.Count -ne 1) { $problems.Add("${Label}: $($entries.Count) superviseCleanup entries, expected 1"); return $problems.ToArray() }
@@ -920,7 +1048,12 @@ function Get-CleanupEntryProblems {
     $actualRemoved = @(@($data.removed) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ } | Sort-Object)
     $expected = @(@($Removed) | ForEach-Object { [string]$_ } | Sort-Object)
     if (($actualRemoved -join '|') -cne ($expected -join '|')) { $problems.Add("${Label}: superviseCleanup removed [$($actualRemoved -join ', ')], expected [$($expected -join ', ')]") }
-    if (@(@($data.skipped) | Where-Object { $null -ne $_ }).Count -ne 0) { $problems.Add("${Label}: superviseCleanup skipped a folder (a process of this check runs from an older version?)") }
+    $actualSkipped = @(@($data.skipped) | Where-Object { $null -ne $_ } | ForEach-Object { "$($_.version)|$($_.reason)" } | Sort-Object)
+    $expectedSkipped = @(@($Skipped) | ForEach-Object { [string]$_ } | Sort-Object)
+    if (($actualSkipped -join ', ') -cne ($expectedSkipped -join ', ')) {
+        if ($expectedSkipped.Count -eq 0) { $problems.Add("${Label}: superviseCleanup skipped a folder [$($actualSkipped -join ', ')] (a process of this check runs from an older version?)") }
+        else { $problems.Add("${Label}: superviseCleanup skipped [$($actualSkipped -join ', ')], expected [$($expectedSkipped -join ', ')]") }
+    }
     if (@($Run.SEntries | Where-Object { $_.msg -ceq 'superviseCleanupFailed' }).Count -ne 0) { $problems.Add("${Label}: a superviseCleanupFailed entry") }
     return $problems.ToArray()
 }
@@ -931,13 +1064,14 @@ function Get-RollbackRunProblems {
     # before readiness (`debugCrashScheduled`, no `readySignaled`), two `supervisorChildExited` with the backoff of 11.11, then `superviseRollback` {failedStarts 3},
     # the rejected version written (`superviseVersionRejected`) before the task is repointed at N+1, and `superviseRolledBack` with the pid of S3; no readiness, no cleanup
     # and no failure of the rollback. S3 = the supervisor N+1 started by the rollback (`--supervise` and nothing else): one ready child, `superviseCleanup` that deletes N+2,
-    # no rollback and no probation, an intended end with 0. The `start` entries of S2 and its children carry the product version of the exe (N+1: the package of N+1 under the name of N+2);
+    # no rollback and no probation, an intended end with 0. Each of the two switches is judged by the path of its `breakaway` field (Get-SwitchPathProblems): after a refused
+    # rollback S2 still runs from N+2, so the cleanup of S3 skips that folder (`processRunning`) and removes nothing. The `start` entries of S2 and its children carry the product version of the exe (N+1: the package of N+1 under the name of N+2);
     # the folder names are in `fromVersion` and `toVersion`.
     param([object]$S1, [object]$S2, [object]$S3, [string]$VersionOld, [string]$VersionPrevious, [string]$VersionCurrent, [string]$VersionBroken, [int]$CrashExitCode, [DateTimeOffset]$NotBefore, [int]$MaxDelayMs)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($null -eq $S1 -or $null -eq $S2 -or $null -eq $S3) { return @('run X: one of the three supervisors has no run in the log') }
 
-    foreach ($problem in (Get-HandoffOldRunProblems -Run $S1 -VersionFrom $VersionCurrent -VersionTo $VersionBroken -NewSupervisorPid ([int]$S2.Pid) -NotBefore $NotBefore -ExpectedRejected 0)) { $problems.Add("S1: $problem") }
+    foreach ($problem in (Get-HandoffOldRunProblems -Run $S1 -VersionFrom $VersionCurrent -VersionTo $VersionBroken -NewRun $S2 -NotBefore $NotBefore -ExpectedRejected 0)) { $problems.Add("S1: $problem") }
     foreach ($problem in (Get-CleanupEntryProblems -Run $S1 -Label 'S1' -Current $VersionCurrent -Previous $VersionPrevious -Removed @($VersionOld))) { $problems.Add($problem) }
 
     foreach ($problem in (Get-RunStartProblems -Run $S2 -Version $VersionCurrent -NotBefore $NotBefore -ExpectedArgs @('--supervise', '--rollback-to', $VersionCurrent))) { $problems.Add("S2: $problem") }
@@ -983,10 +1117,11 @@ function Get-RollbackRunProblems {
         $positions = @($order | ForEach-Object { $name = $_; for ($k = 0; $k -lt $s2Entries.Count; $k++) { if ($s2Entries[$k].msg -ceq $name) { $k; break } } })
         if ($positions.Count -ne 4 -or $positions[0] -gt $positions[1] -or $positions[1] -gt $positions[2] -or $positions[2] -gt $positions[3]) { $problems.Add('S2: the rollback entries are not in the order rollback, rejected (written before the task is repointed), repointed, rolled back') }
     }
-    # The supervisor's own stop: a child that crashed logs none, so the stop of S2 may be the one the splitter gave to its last child.
+    # The supervisor's own stop: a child that crashed logs none, so in a log without `pid` the stop of S2 may be the one the splitter gave to its last child.
     $stop = $S2.Stop
     if ($null -eq $stop -and $children.Count -ge 1) { $stop = $children[-1].Stop }
-    if ($null -eq $stop) { $problems.Add('S2: no stop entry') }
+    if ($rolledBack.Count -eq 1) { foreach ($problem in (Get-SwitchPathProblems -OldRun $S2 -NewRun $S3 -SwitchEntry $rolledBack[0] -OldStop $stop -Label 'S2')) { $problems.Add($problem) } }
+    elseif ($null -eq $stop) { $problems.Add('S2: no stop entry') }
     elseif ([int]$stop.data.exitCode -ne 0) { $problems.Add("S2: stop exitCode $($stop.data.exitCode), expected 0") }
 
     foreach ($problem in (Get-RunStartProblems -Run $S3 -Version $VersionCurrent -NotBefore $NotBefore -ExpectedArgs @('--supervise'))) { $problems.Add("S3: $problem") }
@@ -999,7 +1134,10 @@ function Get-RollbackRunProblems {
         if (@($S3.SEntries | Where-Object { $_.msg -ceq $name }).Count -ne 0) { $problems.Add("S3: a $name entry (the good version must not roll back)") }
     }
     if (@($S3.SEntries | Where-Object { $_.msg -ceq 'superviseProbationEnded' }).Count -ne 0) { $problems.Add('S3: a superviseProbationEnded entry (no --rollback-to, so no probation)') }
-    foreach ($problem in (Get-CleanupEntryProblems -Run $S3 -Label 'S3' -Current $VersionCurrent -Previous $VersionPrevious -Removed @($VersionBroken))) { $problems.Add($problem) }
+    $refused = ($rolledBack.Count -eq 1 -and (Test-SwitchRefused -SwitchEntry $rolledBack[0]))
+    $removed = @(if (-not $refused) { $VersionBroken })
+    $skipped = @(if ($refused) { "$VersionBroken|processRunning" })
+    foreach ($problem in (Get-CleanupEntryProblems -Run $S3 -Label 'S3' -Current $VersionCurrent -Previous $VersionPrevious -Removed $removed -Skipped $skipped)) { $problems.Add($problem) }
     foreach ($problem in (Get-ClosingProblems -Run $S3 -ExitCode 0)) { $problems.Add("S3: $problem") }
     return $problems.ToArray()
 }
@@ -1342,7 +1480,10 @@ function Invoke-SelfTest {
     }
 
     $runs = Get-Runs $lines
-    Assert-Case 'fixture: thirteen runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 + 1 + 1 + 1 + 3 + 1 children' ($runs.Count -eq 13 -and $runs[10].Children.Count -eq 1 -and $runs[11].Children.Count -eq 3 -and $runs[12].Children.Count -eq 1 -and $runs[8].Children.Count -eq 1 -and $runs[9].Children.Count -eq 1 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($runs.Count)"
+    # The fixture: runs 0 to 12 (13:00 and 13:10 are H and X with the breakaway), then H (13:30) and X (13:40) again on the path of a refused breakaway (backlog-52).
+    $agreedRuns = Get-Runs ([string[]]@($lines | Where-Object { $_ -notlike '*"ts":"2026-11-25T13:30:*' -and $_ -notlike '*"ts":"2026-11-25T13:40:*' }))
+    Assert-Case 'fixture: thirteen runs, 4 + 3 + 1 + 2 + 3 + 2 + 3 + 2 + 1 + 1 + 1 + 3 + 1 children' ($agreedRuns.Count -eq 13 -and $runs[10].Children.Count -eq 1 -and $runs[11].Children.Count -eq 3 -and $runs[12].Children.Count -eq 1 -and $runs[8].Children.Count -eq 1 -and $runs[9].Children.Count -eq 1 -and $runs[7].Children.Count -eq 2 -and $runs[0].Children.Count -eq 4 -and $runs[1].Children.Count -eq 3 -and $runs[2].Children.Count -eq 1 -and $runs[3].Children.Count -eq 2 -and $runs[4].Children.Count -eq 3 -and $runs[5].Children.Count -eq 2 -and $runs[6].Children.Count -eq 3) "runs $($agreedRuns.Count)"
+    Assert-Case 'fixture: five more runs on the path of a refused breakaway, 1 + 1 + 1 + 3 + 1 children' ($runs.Count -eq 18 -and $runs[13].Children.Count -eq 1 -and $runs[14].Children.Count -eq 1 -and $runs[15].Children.Count -eq 1 -and $runs[16].Children.Count -eq 3 -and $runs[17].Children.Count -eq 1) "runs $($runs.Count)"
     Assert-Case 'fixture: the supervisor stops are its own' ($null -ne $runs[0].Stop -and $null -ne $runs[1].Stop -and $null -ne $runs[2].Stop -and $null -ne $runs[3].Stop -and $null -ne $runs[4].Stop -and $null -ne $runs[5].Stop -and $null -ne $runs[6].Stop -and $null -ne $runs[7].Stop -and $null -ne $runs[8].Stop -and $null -ne $runs[9].Stop -and $null -ne $runs[10].Stop -and $null -ne $runs[12].Stop -and $null -eq $runs[0].Children[0].Stop -and $null -ne $runs[0].Children[3].Stop)
     Assert-Case 'run K fixture has no problems' ((Score-K $lines).Count -eq 0) ((Score-K $lines) -join ' | ')
     Assert-Case 'run W fixture has no problems' ((Score-W $lines).Count -eq 0) ((Score-W $lines) -join ' | ')
@@ -1595,7 +1736,7 @@ function Invoke-SelfTest {
     Assert-One 'H: the old child ended with 0 instead of 15' (Score-H (MutateLine $lines '13:00:15.350Z' '"exitCode":15' '"exitCode":0')) 'expected 15'
     Assert-Has 'H: the old supervisor restarted the child' (Score-H (InsertAfter $lines '13:00:15.350Z' '{"ts":"2026-11-25T13:00:15.360Z","level":"warn","src":"supervise","msg":"supervisorChildExited","data":{"pid":15001,"exitCode":15,"restartInMs":1000,"attempt":1}}')) 'supervisorChildExited'
     Assert-Has 'H: the old supervisor logged a failed handoff' (Score-H (InsertAfter $lines '13:00:15.350Z' '{"ts":"2026-11-25T13:00:15.360Z","level":"error","src":"supervise","msg":"superviseHandoffFailed","data":{"pid":15001,"reason":"noExe"}}')) 'superviseHandoffFailed'
-    Assert-One 'H: the old supervisor did not end with 0' (Score-H (MutateLine $lines '13:00:15.950Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9'
+    Assert-One 'H: the old supervisor did not end with 0' (Score-H (MutateLine $lines '13:00:16.520Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9'
     Assert-One 'H: the task was pointed at the old exe' (Score-H (MutateLine $lines '"msg":"superviseTaskRepointed"' 'install\\0.0.1-selftest' 'install\\0.0.0-selftest')) 'is not the exe of'
     Assert-Has 'H: no applyUpdate in the old child' (Score-H (Drop $lines '"msg":"applyUpdate"')) '0 applyUpdate entries'
     Assert-Has 'H: the applyUpdate names another version' (Score-H (MutateLine $lines '"msg":"applyUpdate"' '"version":"0.0.1-selftest"' '"version":"0.0.2-selftest"')) 'applyUpdate version'
@@ -1656,10 +1797,10 @@ function Invoke-SelfTest {
     Assert-One 'X: no rejected version' (Score-X (Drop $lines '13:10:15.920Z')) '0 superviseVersionRejected entries, expected 1'
     Assert-One 'X: another version was rejected' (Score-X (MutateLine $lines '13:10:15.920Z' '"version":"0.0.2-selftest"' '"version":"0.0.1-selftest"')) 'superviseVersionRejected version'
     Assert-One 'X: the task is repointed at another exe' (Score-X (MutateLine $lines '13:10:15.950Z' '0.0.1-selftest' '0.0.2-selftest')) 'not the exe of 0.0.1-selftest'
-    Assert-One 'X: the rollback names another new supervisor' (Score-X (MutateLine $lines '13:10:16.000Z' '"supervisorPid":16200' '"supervisorPid":16999')) 'expected the new supervisor 16200'
+    Assert-One 'X: the rollback names another new supervisor' (Score-X (MutateLine $lines '13:10:16.600Z' '"supervisorPid":16200' '"supervisorPid":16999')) 'expected the new supervisor 16200'
     Assert-One 'X: the rollback failed' (Score-X (InsertAfter $lines '13:10:15.900Z' '{"ts":"2026-11-25T13:10:15.910Z","level":"error","src":"supervise","msg":"superviseRollbackFailed","data":{"reason":"startFailed","version":"0.0.1-selftest"}}')) 'superviseRollbackFailed entry'
     Assert-One 'X: S2 cleaned up' (Score-X (InsertAfter $lines '13:10:15.900Z' '{"ts":"2026-11-25T13:10:15.910Z","level":"info","src":"supervise","msg":"superviseCleanup","data":{"current":"0.0.2-selftest","previous":"0.0.1-selftest","removed":[],"skipped":[]}}')) 'a superviseCleanup entry, expected none'
-    Assert-One 'X: S2 ended with another code' (Score-X (MutateLine $lines '13:10:16.050Z' '"exitCode":0' '"exitCode":1')) 'S2: stop exitCode 1'
+    Assert-One 'X: S2 ended with another code' (Score-X (MutateLine $lines '13:10:16.820Z' '"exitCode":0' '"exitCode":1')) 'S2: stop exitCode 1'
     Assert-One 'X: the new supervisor of the rollback has --rollback-to' (Score-X (MutateLine $lines '13:10:16.500Z' '"args":["--supervise"]' '"args":["--supervise","--rollback-to","0.0.1-selftest"]')) 'S3: supervisor: start args'
     Assert-One 'X: the supervisor N+1 started by the rollback has the wrong version' (Score-X (MutateLine $lines '13:10:16.500Z' '"version":"0.0.1-selftest"' '"version":"0.0.2-selftest"')) "S3: supervisor: start version '0.0.2-selftest'"
     Assert-One 'X: S3 deleted nothing of N+2 (no cleanup)' (Score-X (Drop $lines '13:10:19.500Z')) 'S3: 0 superviseCleanup entries, expected 1'
@@ -1670,12 +1811,104 @@ function Invoke-SelfTest {
     Assert-One 'X: S3 was on probation' (Score-X (InsertAfter $lines '13:10:19.011Z' '{"ts":"2026-11-25T13:10:19.020Z","level":"info","src":"supervise","msg":"superviseProbationEnded","data":{"version":"0.0.1-selftest","failedStarts":0}}')) 'superviseProbationEnded entry'
     Assert-Has 'X: the child of S3 never showed the home screen' (Score-X (Drop $lines '13:10:19.000Z')) 'never showed the home screen'
     Assert-One 'X: S3 did not end with 0' (Score-X (MutateLine $lines '13:10:40.100Z' '"exitCode":0' '"exitCode":4')) 'S3: supervisor: stop exitCode 4'
-    Assert-One 'X: S1 has no handoff to N+2' (Score-X (Drop $lines '13:10:10.900Z')) 'S1: old supervisor: 0 superviseHandoff entries, expected 1'
+    Assert-One 'X: S1 has no handoff to N+2' (Score-X (Drop $lines '13:10:11.300Z')) 'S1: old supervisor: 0 superviseHandoff entries, expected 1'
     Assert-One 'X: S1 deleted nothing of the old version' (Score-X (MutateLine $lines '13:10:03.500Z' '"removed":["0.0.0-check.1"]' '"removed":[]')) 'S1: superviseCleanup removed'
     Assert-Case 'X: S2 has the warnings of the run' (@(Get-LevelProblems -Run $runs[11] -Allowed $AllowedX2).Count -eq 0) ((Get-LevelProblems -Run $runs[11] -Allowed $AllowedX2) -join ' | ')
     Assert-Case 'X: S1 and S3 have the warnings of the run' (@(Get-LevelProblems -Run $runs[10] -Allowed $AllowedX).Count -eq 0 -and @(Get-LevelProblems -Run $runs[12] -Allowed $AllowedX).Count -eq 0) ((Get-LevelProblems -Run $runs[12] -Allowed $AllowedX) -join ' | ')
     Assert-Has 'X: the warnings of S2 are not allowed in S3' @(Get-LevelProblems -Run $runs[11] -Allowed $AllowedX) 'superviseRollback'
     Assert-Case 'X: the crash code is the code of an unhandled .NET exception' ($CrashExitCode -eq [int][BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]3762504530), 0))
+    Assert-One 'X: S3 skipped a folder on the path with the breakaway' (Score-X (MutateLine $lines '13:10:19.500Z' '"skipped":[]' '"skipped":[{"version":"0.0.0-selftest","reason":"processRunning"}]')) 'S3: superviseCleanup skipped'
+
+    # Ticket backlog-52 (DW-402): the envelope of an entry has the pid of its writer, so the split takes the entry by pid. Runs H and X of the fixture have the order of
+    # ticket 14.2 (the switch entry of the old supervisor after the `start` of the new one, its `stop` after the `start` of the new child).
+    function Get-RunEntry { param([object]$Run, [string]$Msg) return @($Run.SEntries | Where-Object { $_.msg -ceq $Msg }) }
+    function Test-At { param([object]$Entry, [string]$Ts) return ($null -ne $Entry -and (ConvertTo-UtcOffset $Entry.ts) -eq [DateTimeOffset]::Parse($Ts)) }
+    Assert-Case 'split by pid: in run H of the order of 14.2 superviseHandoff and the stop are in the run of the old supervisor' (@(Get-RunEntry $runs[8] 'superviseHandoff').Count -eq 1 -and (Test-At $runs[8].Stop '2026-11-25T13:00:16.520Z'))
+    Assert-Case 'split by pid: the new supervisor and its child get no entry of the old supervisor' (@(Get-RunEntry $runs[9] 'superviseHandoff').Count -eq 0 -and @($runs[9].Children[0].Entries | Where-Object { $_.msg -ceq 'stop' }).Count -eq 1 -and (Test-At $runs[9].Children[0].Stop '2026-11-25T13:00:40.000Z'))
+    Assert-Case 'split by pid: in run X each switch entry and stop is in the run of its own supervisor' (@(Get-RunEntry $runs[10] 'superviseHandoff').Count -eq 1 -and (Test-At $runs[10].Stop '2026-11-25T13:10:11.520Z') -and @(Get-RunEntry $runs[11] 'superviseRolledBack').Count -eq 1 -and (Test-At $runs[11].Stop '2026-11-25T13:10:16.820Z') -and @(Get-RunEntry $runs[12] 'superviseRolledBack').Count -eq 0)
+    $strayRuns = Get-Runs (InsertAfter $lines '13:00:16.520Z' '{"ts":"2026-11-25T13:00:16.530Z","level":"warn","src":"shell","msg":"strayEntry","data":{},"pid":4242}')
+    $strayFound = @($strayRuns | ForEach-Object { @($_.SEntries) + @($_.Children | ForEach-Object { $_.Entries }) + @($_.ApplyVersionEntries) } | Where-Object { $_.msg -ceq 'strayEntry' }).Count
+    Assert-Case 'split by pid: an entry of a pid that has no start goes to no run' ($strayRuns.Count -eq 18 -and $strayFound -eq 0) "found $strayFound"
+    $again = Get-Runs @(
+        '{"ts":"2026-11-25T14:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":30000,"args":["--supervise"]},"pid":30000}',
+        '{"ts":"2026-11-25T14:00:00.100Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":30001,"args":[]},"pid":30001}',
+        '{"ts":"2026-11-25T14:00:00.200Z","level":"info","src":"app","msg":"stop","data":{"exitCode":0},"pid":30001}',
+        '{"ts":"2026-11-25T14:00:00.300Z","level":"info","src":"app","msg":"start","data":{"version":"v","pid":30001,"args":["--supervise"]},"pid":30001}',
+        '{"ts":"2026-11-25T14:00:00.400Z","level":"info","src":"supervise","msg":"superviseChildReady","data":{"pid":30002},"pid":30000}',
+        '{"ts":"2026-11-25T14:00:00.500Z","level":"info","src":"supervise","msg":"superviseChildStarted","data":{"pid":30002},"pid":30001}')
+    Assert-Case 'split by pid: a pid used twice belongs to the newest owner before the entry' ($again.Count -eq 2 -and @(Get-RunEntry $again[0] 'superviseChildReady').Count -eq 1 -and @(Get-RunEntry $again[1] 'superviseChildStarted').Count -eq 1 -and @(Get-RunEntry $again[1] 'superviseChildReady').Count -eq 0 -and $again[0].Children.Count -eq 1 -and @($again[0].Children[0].Entries).Count -eq 2) "runs $($again.Count)"
+
+    # The path of a switch is read from the breakaway field of superviseHandoff and superviseRolledBack (AD-17).
+    Assert-One 'H: superviseHandoff without a breakaway field' (Score-H (MutateLine $lines '13:00:16.300Z' ',"breakaway":true' '')) 'no boolean breakaway field'
+    Assert-One 'H: a refused-breakaway warn on the path with the breakaway' (Score-H (InsertAfter $lines '13:00:15.700Z' '{"ts":"2026-11-25T13:00:15.750Z","level":"warn","src":"supervise","msg":"superviseBreakawayRefused","data":{"win32Error":5},"pid":15000}')) 'superviseBreakawayRefused'
+    Assert-One 'H: superviseHandoffWaiting on the path with the breakaway' (Score-H (InsertAfter $lines '13:00:16.300Z' '{"ts":"2026-11-25T13:00:16.310Z","level":"info","src":"supervise","msg":"superviseHandoffWaiting","data":{"supervisorPid":15100},"pid":15000}')) 'superviseHandoffWaiting'
+
+    # Run H on the path of a refused breakaway: the old supervisor waits for the new one and ends with its code.
+    function Score-HR { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-HandoffRunProblems -OldRun $r[13] -NewRun $r[14] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -AppId $NativeAppId -NotBefore $before -MaxDelayMs $MaxDelayMs) }
+    function Get-OldHR { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-HandoffOldRunProblems -Run $r[13] -NewRun $r[14] -VersionFrom '0.0.0-selftest' -VersionTo '0.0.1-selftest' -NotBefore $before -ExpectedRejected 1) }
+    Assert-Case 'H refused: the fixture of the refused breakaway has no problems' ((Score-HR $lines).Count -eq 0) ((Score-HR $lines) -join ' | ')
+    Assert-Case 'H refused: the warnings of both runs are on the list of run H' (@(Get-LevelProblems -Run $runs[13] -Allowed $AllowedH).Count -eq 0 -and @(Get-LevelProblems -Run $runs[14] -Allowed $AllowedH).Count -eq 0) ((Get-LevelProblems -Run $runs[13] -Allowed $AllowedH) -join ' | ')
+    Assert-Has 'H refused: no superviseHandoff' (Score-HR (Drop $lines '"supervisorPid":25100,"rollbackTo"')) '0 superviseHandoff entries'
+    Assert-One 'H refused: the old supervisor ends with another code than the new one' (Score-HR (MutateLine $lines '13:30:40.150Z' '"exitCode":0' '"exitCode":9')) 'stop exitCode 9, expected the code 0 of the new supervisor'
+    Assert-Has 'H refused: only the code of the new supervisor changed' (Score-HR (MutateLine $lines '13:30:40.100Z' '"exitCode":0' '"exitCode":3')) 'expected the code 3 of the new supervisor'
+    Assert-One 'H refused: no superviseBreakawayRefused' (Score-HR (Drop $lines '13:30:15.750Z')) '0 superviseBreakawayRefused entries'
+    Assert-One 'H refused: superviseBreakawayRefused not on warn' (Score-HR (MutateLine $lines '13:30:15.750Z' '"level":"warn"' '"level":"info"')) 'superviseBreakawayRefused is level'
+    Assert-One 'H refused: no superviseHandoffWaiting' (Score-HR (Drop $lines '13:30:16.310Z')) '0 superviseHandoffWaiting entries'
+    Assert-One 'H refused: superviseHandoffWaiting names another supervisor' (Score-HR (MutateLine $lines '13:30:16.310Z' '"supervisorPid":25100' '"supervisorPid":25999')) 'superviseHandoffWaiting supervisorPid 25999'
+    Assert-One 'H refused: the old supervisor ends before the new one' (Score-HR (MutateLine $lines '13:30:40.150Z' '13:30:40.150Z' '13:30:40.090Z')) 'before the new one'
+    Assert-Has 'H refused: the old supervisor ended but the new one did not' (Score-HR (Drop $lines '13:30:40.100Z')) 'a stop entry although the new supervisor has none'
+    Assert-One 'H refused: superviseHandoffWaitFailed' (Score-HR (InsertAfter $lines '13:30:16.310Z' '{"ts":"2026-11-25T13:30:16.320Z","level":"error","src":"supervise","msg":"superviseHandoffWaitFailed","data":{"supervisorPid":25100},"pid":25000}')) 'superviseHandoffWaitFailed'
+    Assert-One 'H refused: superviseBreakawayRefused with another Win32 error' (Score-HR (MutateLine $lines '13:30:15.750Z' '"win32Error":5' '"win32Error":87')) 'win32Error 87, expected 5'
+    Assert-One 'H refused: superviseBreakawayRefused after the handoff' (Score-HR (InsertAfter (Drop $lines '13:30:15.750Z') '13:30:16.310Z' '{"ts":"2026-11-25T13:30:16.315Z","level":"warn","src":"supervise","msg":"superviseBreakawayRefused","data":{"win32Error":5},"pid":25000}')) 'superviseBreakawayRefused is after superviseHandoff'
+    Assert-One 'H refused: superviseHandoffWaiting before the handoff' (Score-HR (InsertAfter (Drop $lines '13:30:16.310Z') '13:30:15.750Z' '{"ts":"2026-11-25T13:30:15.760Z","level":"info","src":"supervise","msg":"superviseHandoffWaiting","data":{"supervisorPid":25100},"pid":25000}')) 'superviseHandoffWaiting is before superviseHandoff'
+    $stillRunning = Get-OldHR (Drop (Drop $lines '13:30:40.100Z') '13:30:40.150Z')
+    Assert-Case 'H refused: while the new supervisor runs there is no end of the old one to judge' ($stillRunning.Count -eq 0) ($stillRunning -join ' | ')
+
+    # Run X on the path of a refused breakaway: S1 waits for S2 and S2 for S3; S2 runs from the folder of N+2, so the cleanup of S3 skips it.
+    function Score-XR { param([string[]]$Lines) $r = Get-Runs $Lines; return @(Get-RollbackRunProblems -S1 $r[15] -S2 $r[16] -S3 $r[17] -VersionOld '0.0.0-check.1' -VersionPrevious '0.0.0-selftest' -VersionCurrent '0.0.1-selftest' -VersionBroken '0.0.2-selftest' -CrashExitCode $CrashExitCode -NotBefore $before -MaxDelayMs $MaxDelayMs) }
+    Assert-Case 'X refused: the fixture of the refused breakaway has no problems' ((Score-XR $lines).Count -eq 0) ((Score-XR $lines) -join ' | ')
+    Assert-Case 'X refused: the warnings of the three supervisors are on the lists of run X' (@(Get-LevelProblems -Run $runs[15] -Allowed $AllowedX).Count -eq 0 -and @(Get-LevelProblems -Run $runs[16] -Allowed $AllowedX2).Count -eq 0 -and @(Get-LevelProblems -Run $runs[17] -Allowed $AllowedX).Count -eq 0) ((Get-LevelProblems -Run $runs[15] -Allowed $AllowedX) -join ' | ')
+    Assert-One 'X refused: S1 without superviseHandoff' (Score-XR (Drop $lines '13:40:11.300Z')) 'S1: old supervisor: 0 superviseHandoff entries'
+    Assert-Has 'X refused: S2 ends with another code than S3' (Score-XR (MutateLine $lines '13:40:40.150Z' '"exitCode":0' '"exitCode":9')) 'S2: stop exitCode 9, expected the code 0'
+    Assert-One 'X refused: S1 ends before S2' (Score-XR (MutateLine $lines '13:40:40.200Z' '13:40:40.200Z' '13:40:40.140Z')) 'before the new one'
+    Assert-One 'X refused: S2 without superviseHandoffWaiting' (Score-XR (Drop $lines '13:40:16.610Z')) 'S2: 0 superviseHandoffWaiting entries'
+    Assert-Has 'X refused: superviseRolledBack without a breakaway field' (Score-XR (MutateLine $lines '13:40:16.600Z' ',"breakaway":false' '')) 'superviseRolledBack has no boolean breakaway field'
+    Assert-Has 'X refused: S3 removed the folder of the waiting S2' (Score-XR (MutateLine $lines '13:40:19.500Z' '"removed":[]' '"removed":["0.0.2-selftest"]')) 'S3: superviseCleanup removed'
+    Assert-One 'X refused: S3 did not skip the folder of the waiting S2' (Score-XR (MutateLine $lines '13:40:19.500Z' '"skipped":[{"version":"0.0.2-selftest","reason":"processRunning"}]' '"skipped":[]')) 'S3: superviseCleanup skipped'
+
+    # The samples of run H and the processes of run X: N refused switches leave N + 1 `--supervise` processes (AD-17).
+    function Sample { param([bool]$OldAlive, [int]$New) return [pscustomobject]@{ PAlive = $true; Children = 1; OldAlive = $OldAlive; NewSupervisors = $New } }
+    $waitingHandoff = @((Sample $true 0), (Sample $true 0), (Sample $true 1), (Sample $true 1), (Sample $true 1))
+    Assert-Case 'H sampling refused: the old supervisor waits beside the new one' (@(Get-HandoffSamplingProblems -Samples $waitingHandoff -Breakaway $false).Count -eq 0) ((Get-HandoffSamplingProblems -Samples $waitingHandoff -Breakaway $false) -join ' | ')
+    Assert-One 'H sampling refused: the old supervisor vanished while the new one lives' @(Get-HandoffSamplingProblems -Samples ($waitingHandoff + @((Sample $false 1))) -Breakaway $false) 'the old supervisor is not alive'
+    Assert-One 'H sampling refused: no sample has the new supervisor' @(Get-HandoffSamplingProblems -Samples @((Sample $true 0), (Sample $true 0)) -Breakaway $false) 'no sample with the new supervisor'
+    Assert-One 'H sampling refused: the new supervisor vanished while the old one waits' @(Get-HandoffSamplingProblems -Samples ($waitingHandoff + @((Sample $true 0))) -Breakaway $false) 'not exactly one new supervisor'
+    Assert-One 'H sampling: two supervisors after the old one ended' @(Get-HandoffSamplingProblems -Samples ($goodHandoff + @((Sample $false 2))) -Breakaway $true) 'new supervisor was not the only'
+    Assert-Case 'H new supervisor refused: the old one alive passes' (@(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100 -Breakaway $false).Count -eq 0) ((Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $true -NewParentPid 100 -Breakaway $false) -join ' | ')
+    Assert-One 'H new supervisor refused: the old one is gone' @(Get-NewSupervisorProblems -OldPid 100 -NewPid 200 -OldAlive $false -NewParentPid 100 -Breakaway $false) 'the old supervisor is gone'
+    $t = [DateTimeOffset]::Parse('2026-11-25T13:00:00Z')
+    Assert-Case 'H sampling end: with the breakaway 30 s after the old supervisor ended' ((Test-HandoffSamplingDone -Refused $false -OldEndedAt $t -SeenAt $t -Now $t.AddSeconds(31)) -and -not (Test-HandoffSamplingDone -Refused $false -OldEndedAt $t -SeenAt $t -Now $t.AddSeconds(29)) -and -not (Test-HandoffSamplingDone -Refused $false -OldEndedAt $null -SeenAt $t -Now $t.AddSeconds(90)))
+    Assert-Case 'H sampling end: after a refused breakaway 30 s after the first superviseHandoff' ((Test-HandoffSamplingDone -Refused $true -OldEndedAt $null -SeenAt $t -Now $t.AddSeconds(31)) -and -not (Test-HandoffSamplingDone -Refused $true -OldEndedAt $null -SeenAt $t -Now $t.AddSeconds(29)) -and -not (Test-HandoffSamplingDone -Refused $true -OldEndedAt $null -SeenAt $null -Now $t.AddSeconds(90)))
+    $switchH = @(Get-RunEntry $runs[8] 'superviseHandoff')
+    $switchHR = @(Get-RunEntry $runs[13] 'superviseHandoff')
+    $switchesXR = @(Get-RunEntry $runs[15] 'superviseHandoff') + @(Get-RunEntry $runs[16] 'superviseRolledBack')
+    Assert-Case 'supervisor count: one after a switch with the breakaway' ($switchH.Count -eq 1 -and @(Get-SupervisorCountProblems -Actual 1 -Switches $switchH).Count -eq 0)
+    Assert-One 'supervisor count: two after a switch with the breakaway' @(Get-SupervisorCountProblems -Actual 2 -Switches $switchH) 'expected 1'
+    Assert-Case 'supervisor count: two after one refused switch' ($switchHR.Count -eq 1 -and @(Get-SupervisorCountProblems -Actual 2 -Switches $switchHR).Count -eq 0)
+    Assert-Case 'supervisor count: three after the two refused switches of run X' ($switchesXR.Count -eq 2 -and @(Get-SupervisorCountProblems -Actual 3 -Switches $switchesXR).Count -eq 0)
+    Assert-One 'supervisor count: one process after two refused switches' @(Get-SupervisorCountProblems -Actual 1 -Switches $switchesXR) 'expected 3'
+    $rolledOk = @(Get-RunEntry $runs[11] 'superviseRolledBack') | Select-Object -First 1
+    $rolledRefused = @(Get-RunEntry $runs[16] 'superviseRolledBack') | Select-Object -First 1
+    Assert-Case 'X folders: after a rollback with the breakaway only N and N+1 stay' ((@(Get-RollbackFolders -Previous '0.0.0-selftest' -Current '0.0.1-selftest' -Broken '0.0.2-selftest' -SwitchEntry $rolledOk) -join ',') -ceq '0.0.0-selftest,0.0.1-selftest')
+    Assert-Case 'X folders: after a refused rollback the folder of N+2 stays too' ((@(Get-RollbackFolders -Previous '0.0.0-selftest' -Current '0.0.1-selftest' -Broken '0.0.2-selftest' -SwitchEntry $rolledRefused) -join ',') -ceq '0.0.0-selftest,0.0.1-selftest,0.0.2-selftest')
+    $folderProcs = @(
+        [pscustomobject]@{ ProcessId = 100; ParentProcessId = 4; CommandLine = '"C:\t\install\1.0.1\MediaStation.exe" --supervise' },
+        [pscustomobject]@{ ProcessId = 300; ParentProcessId = 200; CommandLine = '"C:\t\install\1.0.1\MediaStation.exe" --supervise' },
+        [pscustomobject]@{ ProcessId = 301; ParentProcessId = 300; CommandLine = '"C:\t\install\1.0.1\MediaStation.exe"' })
+    $pairS3 = Select-SupervisorOfPid -Processes $folderProcs -SupervisorPid 300
+    Assert-Case 'X S3: found by its pid beside the waiting S1' ($null -ne $pairS3.Supervisor -and [int]$pairS3.Supervisor.ProcessId -eq 300 -and $null -ne $pairS3.Child -and [int]$pairS3.Child.ProcessId -eq 301)
+    $pairNone = Select-SupervisorOfPid -Processes $folderProcs -SupervisorPid 301
+    Assert-Case 'X S3: a pid that is not a supervisor of the folder gives nothing' ($null -eq $pairNone.Supervisor -and $null -eq $pairNone.Child)
     # The folders of the install root after run X: only N and N+1.
     Assert-Case 'X folders: only N and N+1 are left' (@(Get-VersionFolderProblems -Present @('0.0.0-selftest', '0.0.1-selftest', 'install.json', '.0.0.3-x.partial-1') -Expected @('0.0.0-selftest', '0.0.1-selftest')).Count -eq 0)
     Assert-One 'X folders: N+2 is still there' @(Get-VersionFolderProblems -Present @('0.0.0-selftest', '0.0.1-selftest', '0.0.2-selftest') -Expected @('0.0.0-selftest', '0.0.1-selftest')) '0.0.2-selftest is still in the install root'
@@ -2098,7 +2331,6 @@ $allowedR = @('webViewProcessFailed', 'shellFailed', 'shellSendFailed', 'supervi
 $allowedA = @('supervisorChildExited', 'mutexAbandoned', 'appIconMissing')
 $allowedL = $allowedW + @('navigationFailed')
 # Run H (ticket 11.11): the one expected error is the negative `--apply-version`, exactly one of them is checked by Get-HandoffOldRunProblems.
-$allowedH = @('mutexAbandoned', 'appIconMissing', 'applyVersionRejected')
 $netflixSkip = ''
 $stepH2Reason = ''
 # Run F is run K's restart with a browser tile: the same warnings (the supervisor's own exit of the killed child).
@@ -2767,7 +2999,11 @@ try {
                 $positive.WaitForExit()
                 Note "run H: --apply-version of $versionNext exited $($positive.ExitCode)"
                 if ($positive.ExitCode -ne 0) { $found.Add("--apply-version of the new version exited $($positive.ExitCode), expected 0") }
+                # AD-17: the `breakaway` field of superviseHandoff says whether the old supervisor ends by itself or waits for the new one.
                 $oldEndedAt = $null
+                $seenAt = $null
+                $handoffH = $null
+                $refusedH = $false
                 $deadlineH = [DateTimeOffset]::UtcNow.AddSeconds(120)
                 while ([DateTimeOffset]::UtcNow -lt $deadlineH) {
                     $all = @(Get-CimInstance Win32_Process)
@@ -2781,16 +3017,21 @@ try {
                         OldAlive = $oldAlive
                         NewSupervisors = @($mediaStationH | Where-Object { [int]$_.ProcessId -ne $sPidH -and ([string]$_.CommandLine) -match '--supervise' }).Count
                     })
-                    if ($null -ne $oldEndedAt -and ([DateTimeOffset]::UtcNow - $oldEndedAt).TotalSeconds -ge 30) { break }
+                    if ($null -eq $handoffH -and $handoffSamples[$handoffSamples.Count - 1].NewSupervisors -ge 1) {
+                        $handoffH = @(Get-SEntries -SupervisorPid $sPidH -Msg 'superviseHandoff') | Select-Object -First 1
+                        if ($null -ne $handoffH) { $seenAt = [DateTimeOffset]::UtcNow; $refusedH = Test-SwitchRefused -SwitchEntry $handoffH; Note "run H: superviseHandoff, breakaway $($handoffH.data.breakaway)" }
+                    }
+                    if (Test-HandoffSamplingDone -Refused $refusedH -OldEndedAt $oldEndedAt -SeenAt $seenAt -Now ([DateTimeOffset]::UtcNow)) { break }
                     Start-Sleep -Milliseconds 250
                 }
-                if ($null -eq $oldEndedAt) { $found.Add('the old supervisor did not end within 120 s of --apply-version') }
+                if ($null -eq $handoffH) { $found.Add('no superviseHandoff within 120 s of --apply-version') }
+                if (-not $refusedH -and $null -eq $oldEndedAt) { $found.Add('the old supervisor did not end within 120 s of --apply-version') }
                 [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'samples-H.jsonl'), [string[]]@($handoffSamples | ForEach-Object { $_ | ConvertTo-Json -Compress }), $utf8)
-                foreach ($problem in (Get-HandoffSamplingProblems -Samples @($handoffSamples.ToArray()))) { $found.Add($problem) }
+                foreach ($problem in (Get-HandoffSamplingProblems -Samples @($handoffSamples.ToArray()) -Breakaway (-not $refusedH))) { $found.Add($problem) }
 
                 $pairNewH = $null
                 if (-not (Wait-For -Seconds 60 -What 'the new supervisor with its child (run H)' -Condition { $script:pairNewH = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairNewH.Supervisor -and $null -ne $script:pairNewH.Child })) {
-                    $found.Add('no supervisor with a child of the version folder N+1 within 60 s of the end of the old supervisor')
+                    $found.Add('no supervisor with a child of the version folder N+1 within 60 s of the handoff')
                 }
                 else {
                     $sNewH = [int]$pairNewH.Supervisor.ProcessId
@@ -2799,15 +3040,23 @@ try {
                     if (([string]$pairNewH.Supervisor.CommandLine) -notmatch ('--supervise\s+--rollback-to\s+' + [regex]::Escape($version) + '\s*$')) { $found.Add("the new supervisor has the command line '$($pairNewH.Supervisor.CommandLine)', expected one that ends with --supervise --rollback-to $version") }
                     # What must hold is survival, not a parent link: WMI keeps the pid of the creator as ParentProcessId after it ended, so a new supervisor
                     # started by the old one always shows it. The sampling above proves that the new supervisor lived on after the old one ended.
-                    foreach ($problem in (Get-NewSupervisorProblems -OldPid $sPidH -NewPid $sNewH -OldAlive ($null -ne (Get-Process -Id $sPidH -ErrorAction SilentlyContinue)) -NewParentPid ([int]$pairNewH.Supervisor.ParentProcessId))) { $found.Add($problem) }
+                    foreach ($problem in (Get-NewSupervisorProblems -OldPid $sPidH -NewPid $sNewH -OldAlive ($null -ne (Get-Process -Id $sPidH -ErrorAction SilentlyContinue)) -NewParentPid ([int]$pairNewH.Supervisor.ParentProcessId) -Breakaway (-not $refusedH))) { $found.Add($problem) }
                     if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the child of N+1 within 60 s') }
                     if (-not (Wait-For -Seconds 30 -What 'appWindowAttached of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'appWindowAttached').Count -ge 1 })) { $found.Add('no appWindowAttached (adoption) of the child of N+1 within 30 s') }
                     if (-not (Wait-For -Seconds 15 -What 'readySignaled of the new child (run H)' -Condition { @(Get-ChildEntries -ChildPid $c2H -Msg 'readySignaled').Count -ge 1 })) { $found.Add('no readySignaled of the child of N+1 within 15 s of its home screen') }
                     foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePathNext -VersionDir $versionDirNext -User $user)) { $found.Add("after the handoff: $problem") }
-                    $resultH = Wait-TaskDone -Since $markH -Seconds 30
-                    if ($null -eq $resultH -or $resultH -ne 0) { $found.Add("LastTaskResult $resultH after the handoff, expected 0 (the old supervisor ended on purpose)") }
+                    if (-not $refusedH) {
+                        $resultH = Wait-TaskDone -Since $markH -Seconds 30
+                        if ($null -eq $resultH -or $resultH -ne 0) { $found.Add("LastTaskResult $resultH after the handoff, expected 0 (the old supervisor ended on purpose)") }
+                    }
                     Close-ShellWindow -ChildPid $c2H
                     if (-not (Wait-SupervisorEnded -SupervisorPid $sNewH -Seconds 60)) { $found.Add('the new supervisor did not end within 60 s of the child closing') }
+                    if ($refusedH) {
+                        # The old supervisor waits for the new one and ends with its code; the task instance is done only then.
+                        if (-not (Wait-SupervisorEnded -SupervisorPid $sPidH -Seconds 60)) { $found.Add('the old supervisor did not end within 60 s of the end of the new one') }
+                        $resultH = Wait-TaskDone -Since $markH -Seconds 30
+                        if ($null -eq $resultH -or $resultH -ne 0) { $found.Add("LastTaskResult $resultH after the new supervisor ended, expected 0 (its code, passed on by the old one)") }
+                    }
                 }
                 $oldRunH = Get-RunOf -SupervisorPid $sPidH
                 $newRunH = if ($sNewH -gt 0) { Get-RunOf -SupervisorPid $sNewH } else { $null }
@@ -2816,8 +3065,8 @@ try {
                     $runsToScore['H'] = $oldRunH
                     $runsToScore['H-new'] = $newRunH
                     foreach ($problem in (Get-HandoffRunProblems -OldRun $oldRunH -NewRun $newRunH -VersionFrom $version -VersionTo $versionNext -AppId $NativeAppId -NotBefore $notBefore -MaxDelayMs $MaxDelayMs)) { $found.Add($problem) }
-                    foreach ($problem in (Get-LevelProblems -Run $oldRunH -Allowed $allowedH)) { $found.Add("old supervisor: $problem") }
-                    foreach ($problem in (Get-LevelProblems -Run $newRunH -Allowed $allowedH)) { $found.Add("new supervisor: $problem") }
+                    foreach ($problem in (Get-LevelProblems -Run $oldRunH -Allowed $AllowedH)) { $found.Add("old supervisor: $problem") }
+                    foreach ($problem in (Get-LevelProblems -Run $newRunH -Allowed $AllowedH)) { $found.Add("new supervisor: $problem") }
                 }
             }
         }
@@ -2868,12 +3117,18 @@ try {
                         $back.WaitForExit()
                         Note "run H2: --apply-version of $version exited $($back.ExitCode)"
                         if ($back.ExitCode -ne 0) { $found.Add("--apply-version back to N exited $($back.ExitCode), expected 0") }
-                        if (-not (Wait-SupervisorEnded -SupervisorPid $sA -Seconds 60)) { $found.Add('the supervisor of N+1 did not end within 60 s of --apply-version') }
+                        $script:handoffH2 = $null
+                        if (-not (Wait-For -Seconds 60 -What 'superviseHandoff of the supervisor of N+1 (run H2)' -Condition { $script:handoffH2 = @(Get-SEntries -SupervisorPid $sA -Msg 'superviseHandoff') | Select-Object -First 1; $null -ne $script:handoffH2 })) { $found.Add('no superviseHandoff of the supervisor of N+1 within 60 s of --apply-version') }
+                        $refusedH2 = Test-SwitchRefused -SwitchEntry $script:handoffH2
+                        if (-not $refusedH2 -and -not (Wait-SupervisorEnded -SupervisorPid $sA -Seconds 60)) { $found.Add('the supervisor of N+1 did not end within 60 s of --apply-version') }
                         $pairB = $null
                         if (-not (Wait-For -Seconds 60 -What 'the new supervisor with its child of N (run H2)' -Condition { $script:pairB = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pairB.Supervisor -and $null -ne $script:pairB.Child })) { $found.Add('no supervisor with a child of the version folder N within 60 s of the handoff') }
                         else {
                             $sB = [int]$pairB.Supervisor.ProcessId
                             $c2 = [int]$pairB.Child.ProcessId
+                            if ($refusedH2) {
+                                foreach ($problem in (Get-NewSupervisorProblems -OldPid $sA -NewPid $sB -OldAlive ($null -ne (Get-Process -Id $sA -ErrorAction SilentlyContinue)) -NewParentPid ([int]$pairB.Supervisor.ParentProcessId) -Breakaway $false)) { $found.Add($problem) }
+                            }
                             if (-not (Wait-For -Seconds 60 -What 'snapshotPublished of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'snapshotPublished').Count -ge 1 })) { $found.Add('no snapshotPublished of the new child within 60 s') }
                             if (-not (Wait-For -Seconds 60 -What 'pageSessionReady of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 -Msg 'pageSessionReady').Count -ge 1 })) { $found.Add('no pageSessionReady of the new child within 60 s (the adopted page did not answer)') }
                             [void](Wait-For -Seconds 15 -What 'appAdopted, probeExisting and adoptionProbed of the new child (run H2)' -Condition { @(Get-ChildEntries -ChildPid $c2 | Where-Object { $_.msg -ceq 'appAdopted' -or $_.msg -ceq 'probeExisting' -or $_.msg -ceq 'adoptionProbed' }).Count -ge 3 })
@@ -2883,15 +3138,17 @@ try {
                             foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add("after the handoff back to N: $problem") }
                             Close-ShellWindow -ChildPid $c2
                             if (-not (Wait-SupervisorEnded -SupervisorPid $sB -Seconds 60)) { $found.Add('the supervisor of N did not end within 60 s of the child closing') }
+                            if ($refusedH2 -and -not (Wait-SupervisorEnded -SupervisorPid $sA -Seconds 60)) { $found.Add('the supervisor of N+1 did not end within 60 s of the end of the new one') }
                         }
                         $runA = Get-RunOf -SupervisorPid $sA
                         $runB = if ($sB -gt 0) { Get-RunOf -SupervisorPid $sB } else { $null }
                         if ($null -eq $runA -or $null -eq $runB) { $found.Add('the log of the check has no run of the supervisor of N+1 or of the new supervisor of N') }
                         else {
-                            foreach ($problem in (Get-HandoffOldRunProblems -Run $runA -VersionFrom $versionNext -VersionTo $version -NewSupervisorPid $sB -NotBefore $notBefore -ExpectedRejected 0)) { $found.Add($problem) }
+                            foreach ($problem in (Get-HandoffOldRunProblems -Run $runA -VersionFrom $versionNext -VersionTo $version -NewRun $runB -NotBefore $notBefore -ExpectedRejected 0)) { $found.Add($problem) }
                             foreach ($problem in (Get-RunStartProblems -Run $runB -Version $version -NotBefore $notBefore -ExpectedArgs @('--supervise', '--rollback-to', $versionNext))) { $found.Add("new supervisor: $problem") }
-                            foreach ($problem in (Get-LevelProblems -Run $runA -Allowed $allowedH)) { $found.Add("supervisor of N+1: $problem") }
-                            foreach ($problem in (Get-LevelProblems -Run $runB -Allowed $allowedH)) { $found.Add("new supervisor of N: $problem") }
+                            foreach ($problem in (Get-ClosingProblems -Run $runB -ExitCode 0)) { $found.Add("new supervisor: $problem") }
+                            foreach ($problem in (Get-LevelProblems -Run $runA -Allowed $AllowedH)) { $found.Add("supervisor of N+1: $problem") }
+                            foreach ($problem in (Get-LevelProblems -Run $runB -Allowed $AllowedH)) { $found.Add("new supervisor of N: $problem") }
                         }
                     }
                 }
@@ -2963,10 +3220,12 @@ try {
             $applyX.WaitForExit()
             Note "run X: --apply-version of $versionBroken exited $($applyX.ExitCode)"
             if ($applyX.ExitCode -ne 0) { $found.Add("--apply-version of N+2 exited $($applyX.ExitCode), expected 0") }
-            if (-not (Wait-SupervisorEnded -SupervisorPid $sS1 -Seconds 90)) { $found.Add('S1 did not end within 90 s of --apply-version') }
-            $handoffX = @(Get-SEntries -SupervisorPid $sS1 -Msg 'superviseHandoff') | Select-Object -First 1
-            if ($null -eq $handoffX) { $found.Add('S1 logged no superviseHandoff') }
+            $script:handoffX = $null
+            [void](Wait-For -Seconds 90 -What 'superviseHandoff of S1 (run X)' -Condition { $script:handoffX = @(Get-SEntries -SupervisorPid $sS1 -Msg 'superviseHandoff') | Select-Object -First 1; $null -ne $script:handoffX })
+            $handoffX = $script:handoffX
+            if ($null -eq $handoffX) { $found.Add('S1 logged no superviseHandoff within 90 s of --apply-version') }
             else {
+                if (-not (Test-SwitchRefused -SwitchEntry $handoffX) -and -not (Wait-SupervisorEnded -SupervisorPid $sS1 -Seconds 60)) { $found.Add('S1 did not end within 60 s of the handoff') }
                 $sS2 = [int]$handoffX.data.supervisorPid
                 Note "run X: S2 (supervisor of N+2) pid $sS2"
                 # Three starts that crash (backoff 1 s and 2 s between them; a crash may wait for the error reporting of Windows) and the rollback.
@@ -2978,7 +3237,7 @@ try {
                     $sS3 = [int]$rolledX.data.supervisorPid
                     Note "run X: S3 (supervisor of N+1 after the rollback) pid $sS3"
                     $pairS3 = $null
-                    if (-not (Wait-For -Seconds 60 -What 'S3 with its child (run X)' -Condition { $script:pairS3 = Find-SupervisorPair -Folder $versionDirNext; $null -ne $script:pairS3.Supervisor -and [int]$script:pairS3.Supervisor.ProcessId -eq $sS3 -and $null -ne $script:pairS3.Child })) {
+                    if (-not (Wait-For -Seconds 60 -What 'S3 with its child (run X)' -Condition { $script:pairS3 = Select-SupervisorOfPid -Processes (Find-SupervisorPair -Folder $versionDirNext).All -SupervisorPid $sS3; $null -ne $script:pairS3.Supervisor -and $null -ne $script:pairS3.Child })) {
                         $found.Add('no supervisor S3 with a child of the version folder N+1 within 60 s of the rollback')
                     }
                     else {
@@ -2996,8 +3255,12 @@ try {
                         $remarks.Add("Window on top after the rollback (measured, not a gate): the $who")
                         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '15 window on top'; status = 'measured'; detail = @("rollback: the window on top belongs to the $who") })
 
+                        $supervisorCount = @(Get-MediaStationProcessesUnder -Folder $tmp | Where-Object { ([string]$_.CommandLine) -match '--supervise' }).Count
+                        Note "run X: $supervisorCount --supervise processes after the child of S3 is ready"
+                        foreach ($problem in (Get-SupervisorCountProblems -Actual $supervisorCount -Switches @($handoffX, $rolledX))) { $found.Add($problem) }
                         $presentNames = @(Get-ChildItem -LiteralPath $installRoot -Directory | ForEach-Object { $_.Name })
-                        foreach ($problem in (Get-VersionFolderProblems -Present $presentNames -Expected @($version, $versionNext))) { $found.Add($problem) }
+                        $expectedFolders = @(Get-RollbackFolders -Previous $version -Current $versionNext -Broken $versionBroken -SwitchEntry $rolledX)
+                        foreach ($problem in (Get-VersionFolderProblems -Present $presentNames -Expected $expectedFolders)) { $found.Add($problem) }
                         $rejectedFile = Join-Path $dataRoot 'rejected-versions.json'
                         if (-not (Test-Path -LiteralPath $rejectedFile -PathType Leaf)) { $found.Add("no $rejectedFile after the rollback") }
                         else {
@@ -3008,6 +3271,9 @@ try {
                         foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePathNext -VersionDir $versionDirNext -User $user)) { $found.Add("after the rollback: $problem") }
                         Close-ShellWindow -ChildPid $c3X
                         if (-not (Wait-SupervisorEnded -SupervisorPid $sS3 -Seconds 60)) { $found.Add('S3 did not end within 60 s of the child closing') }
+                        # After a refused breakaway the older supervisors end only now, each with the code of the one it waits for.
+                        if ((Test-SwitchRefused -SwitchEntry $rolledX) -and -not (Wait-SupervisorEnded -SupervisorPid $sS2 -Seconds 60)) { $found.Add('S2 did not end within 60 s of the end of S3') }
+                        if ((Test-SwitchRefused -SwitchEntry $handoffX) -and -not (Wait-SupervisorEnded -SupervisorPid $sS1 -Seconds 60)) { $found.Add('S1 did not end within 60 s of the end of S2') }
                     }
                 }
             }
