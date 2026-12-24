@@ -3,14 +3,14 @@ title: 'Sonda okien strony WWW i programu ze Sklepu, którą użytkownik urucham
 type: feature
 ticket: '3'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: '8e7cc6cadfacfacb0f1926f800295bd10a440b52'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -121,6 +121,41 @@ Wiersze 1–13 to przypadki `-SelfTest`. Wiersze 14–16 to testy Node.
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 31 findings — high 0, medium 10, low 17, false 4, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Blind 1: kroki `edge`, `history`, `new-tab` i `new-window` mają PASS, gdy komenda nie miała strony i nic nie zmierzono — potwierdzone: `answered` nie patrzy na wynik komendy. Poprawka: pomocnik daje `noPage`; krok bez strony ma FAIL; `edge` wymaga udanego `open-start`, `history` udanego `go-second`.
+  - `[medium]` `[patch]` Blind 2: `bounds.coversMonitor` może być fałszywie `true`, gdy nowe okno nie ma nowego uchwytu, bo liczy się kiosk — potwierdzone w `Invoke-ProbeBoundsStep`. Poprawka: dla `new-window` bez uchwytu `null`.
+  - `[low]` `[reject]` Blind 3: Kalkulator, który działa w tle bez okna, zostaje po sondzie — możliwe, ale mało prawdopodobne (użytkownik zamyka Kalkulator); sonda mówi „Close it by hand”, instrukcja też; zamknięcie cudzego okna wymaga nowego wywołania Win32.
+  - `[medium]` `[patch]` Blind 4: gdy żadne okno nie pasuje do programu, raport nie odróżnia „brak okna” od „okna nie da się rozpoznać” — potwierdzone. Poprawka: liczba `newShownWindows`, bez danych innych programów.
+  - `[low]` `[reject]` Blind 5: jeden wyjątek pomija wszystkie dalsze pomiary, także program ze Sklepu — tak mówi wiersz 6 macierzy (raport ma fakty sprzed błędu); wyjątek poza komendą CDP jest mało prawdopodobny, a poprawka dodaje gałęzie.
+  - `[low]` `[reject]` Blind 6: granice CDP (DIP) i prostokąty Win32 (piksele) nie dają się porównać — fakty AD-31 to `windowState`, lista celów i `coversMonitor`, każdy z jednego źródła; skala monitora to nowe wywołanie Win32.
+  - `[low]` `[patch]` Blind 7: raport nie mówi, dlaczego pomocnik nie odpowiedział, a pusta lista celów wygląda jak brak odpowiedzi — potwierdzone. Poprawka: `error` ma `timeout`, `exit <n>` albo `no JSON`; `targets` jest `null` bez odpowiedzi.
+  - `[low]` `[patch]` Blind 8: `openMs` liczy się od końca komendy i wygląda jak czas otwarcia strony — potwierdzone. Poprawka: zegar rusza przed komendą, nagłówek skryptu mówi, że to górna granica.
+  - `[low]` `[patch]` Blind 9: żaden test nie wiąże wyjścia pomocnika z odczytem w PowerShell — nazwy pól dziś się zgadzają, ale tylko na oko. Poprawka: test Node porównuje pola prawdziwego pomocnika z fixture, który czyta self-test.
+  - `[low]` `[reject]` Blind 10: nazwa użytkownika albo komputera równa słowu raportu (`app`, `start`, `new`) blokuje każdy raport — to mało prawdopodobne; ten sam przegląd ma sonda Moonlight; wyjątki dla słów osłabiają ochronę.
+  - `[low]` `[patch]` Blind 11: instrukcja przerwania pomija program ze Sklepu — potwierdzone. Poprawka: punkt 5 mówi, żeby go zamknąć.
+  - `[low]` `[patch]` Blind 12: zginęły przecinki na listach w AD-20 i w nagłówku `run-all-check-selftests.ps1` — potwierdzone. Poprawka: przecinki.
+  - `[medium]` `[patch]` Edge 1: to samo co Blind 1 — ta sama poprawka.
+  - `[medium]` `[patch]` Edge 2: po nieudanym `go-second` akcja `back` cofa stronę `start` na `about:blank` i traci stronę testową — potwierdzone w `targetOf`. Poprawka: `back` działa tylko na `second`.
+  - `[medium]` `[patch]` Edge 3: inna nowa strona (np. okno `edge://`) zostaje wzięta za otwartą kartę albo okno — potwierdzone, filtr nie patrzy na znacznik. Poprawka: liczy się tylko strona ze znacznikiem kroku.
+  - `[medium]` `[patch]` Edge 4: to samo co Blind 2 — ta sama poprawka.
+  - `[low]` `[reject]` Edge 5: dwie strony, które nie odpowiadają, przekraczają limit 30 s pomocnika — strony to statyczne pliki z dysku, więc to mało prawdopodobne; poprawka dodaje termin i gałąź.
+  - `[low]` `[reject]` Edge 6: okno powitalne bez AUMID kończy czekanie za wcześnie — okno powitalne UWP siedzi w ramce z AUMID; poprawka zmienia też `windowMs`.
+  - `[low]` `[reject]` Edge 7: zły `-OutDir` albo błąd `Add-Type` daje surowy błąd bez linii `STEP` — to głośny błąd przed startem czegokolwiek; instrukcja nie używa `-OutDir`.
+  - `[medium]` `[patch]` Weryfikacja 1: żaden test nie sprawdza, że pomocnik dostaje `--manual` — usunięcie linii psuje cały bieg na UM760. Poprawka: trzecie wywołanie w przypadku z prawdziwym pomocnikiem.
+  - `[low]` `[patch]` Weryfikacja 2: `coversMonitor` nigdy nie jest sprawdzane jako `false` — poprawka: asercja i przypadek okna bez uchwytu.
+  - `[low]` `[patch]` Weryfikacja 3: żaden test nie sprawdza, że nazwa użytkownika trafia do przeglądu — poprawka: drugi bieg z podstawioną nazwą.
+  - `[low]` `[patch]` Weryfikacja 4: żaden test nie sprawdza, że strona testowa jest tam, dokąd idzie pomocnik — poprawka: `existsSync` w teście Node.
+  - `[low]` `[patch]` Weryfikacja 5: `live-windows-are-read` przechodzi dla pustej listy — poprawka: więcej niż jedno okno z `pid` i `hwnd`.
+  - `[medium]` `[patch]` Weryfikacja, inne: krok ma PASS przy `ok: false` — to samo co Blind 1.
+  - `[false]` `[reject]` Intencja 1: testy ćwiczą atrapy, nie prawdziwy pulpit — intencja zostawia punkty żywe użytkownikowi („Punkty żywe: not-applicable”).
+  - `[medium]` `[patch]` Intencja 2: okna programu bez znanych identyfikatorów nie trafiają do raportu — to samo co Blind 4.
+  - `[low]` `[patch]` Intencja 3: ścieżka od prawdziwego pomocnika do odczytu w PowerShell nie jest testowana — to samo co Blind 9.
+  - `[false]` `[reject]` Intencja 4: sprzątanie zatrzymuje też program ze Sklepu — intent-contract każe zatrzymać procesy, które sonda uruchomiła, i tylko je.
+  - `[false]` `[reject]` Intencja 5: nowa karta i wpisy w architekturze wychodzą poza intencję — plan je wymaga (zadania i Design Notes, punkt 7), a kod nie zmienia przez to żadnego zachowania produktu.
+  - `[false]` `[reject]` Intencja 6: nowe okno otwiera wstrzyknięte `window.open`, a strona testowa przychodzi przez `Page.navigate` — kod biegnie w stronie z gestem użytkownika, a start jest taki jak w produkcie (Design Notes, punkt 6).
 
 ## Design Notes
 
