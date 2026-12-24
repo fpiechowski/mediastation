@@ -48,7 +48,8 @@
     each with its own result. A stop text takes its result and reason from Get-StopReason of the module (ticket 6.3): COULD-NOT-RUN with `limit` or `no-session`, FAIL for any other text,
     and the steps that were not entered or not started with no reason are FAIL. The cases `osk-steps/wiring:` read the three files of the check (AST): each part that did not run is recorded with its step, each scenario prints
     its lines once after its `try`, and the 28 calls of Stop-CouldNotRun carry the reasons of the plan. The `entry/` cases check the STEP lines of a real run of each scenario
-    that leaves at its first preflight check.
+    that leaves at its first preflight check, of the `-ForegroundApp` gate (every step NOT-APPLICABLE not-selected, and every step
+    COULD-NOT-RUN not-under-runner without -Manual outside the live-run script) and of a copy of the tree without one borrowed file of check-netflix-dpad (every step FAIL).
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -978,20 +979,35 @@ Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun'
 
 # Ticket 10.10 (E2E attempt 1): the entry of tools/check-osk-netflix.ps1 has to run, not only parse. A parameter named like a variable of the script ($App against
 # $app, PowerShell names ignore case) passes the AST parse and every case above, and stops the real run at its first assignment. With a MediaStation.exe path that does
-# not exist, each entry runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
+# not exist, the entry of each scenario runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
 # starts anything or writes anything (web: before the Edge preflight; foreground.ps1 and moonlight-ui.ps1: the first line of their preflight). Any other exit or text
 # (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
-# gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
+# gate of the script itself, which has to come before Wait-ForegroundLock and every action on the machine. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
 # Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are COULD-NOT-RUN no-build, because the run stops for the missing build, ticket 6.23; the others NOT-APPLICABLE not-selected, ticket 6.22),
 # so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
-# that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-440).
-function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
+# that first line. The two early exits of the script print one STEP line for each step too (DW-440, backlog-51): the -ForegroundApp gate prints every step
+# NOT-APPLICABLE not-selected, and a missing file of check-netflix-dpad prints every step FAIL. With -MissingFile the child is a copy of the script, its module and
+# that folder in a temp folder, without that one file. With -NoRunner the child has no -Manual and no MS_FOREGROUND_LOCK_OWNER, so it stops at the refusal
+# not-under-runner (AD-21), which stands before the -ForegroundApp gate.
+function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs, [string]$MissingFile = '', [bool]$NoRunner = $false) {
     $missing = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-no-such-app-' + [guid]::NewGuid().ToString('N') + '\MediaStation.exe')
     $outFile = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-entry-' + [guid]::NewGuid().ToString('N') + '.out')
     $errFile = $outFile + '.err'
-    $argLine = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'check-osk-netflix.ps1') + '"')) + $EntryArgs + @('-Manual', '-MediaStation', ('"' + $missing + '"'))
+    $toolsDir = $PSScriptRoot
+    $treeName = 'check-run-entries-tree-' + [guid]::NewGuid().ToString('N')
+    $treeDir = Join-Path ([IO.Path]::GetTempPath()) $treeName
+    $savedOwner = $env:MS_FOREGROUND_LOCK_OWNER
     try {
+        if ($MissingFile.Length -gt 0) {
+            $toolsDir = Join-Path $treeDir 'tools'
+            [void](New-Item -ItemType Directory -Path $toolsDir -Force)
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'check-osk-netflix.ps1'), (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Destination $toolsDir
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'check-netflix-dpad') -Destination $toolsDir -Recurse
+            Remove-Item -LiteralPath (Join-Path $toolsDir ('check-netflix-dpad\' + $MissingFile)) -Force
+        }
+        $argLine = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $toolsDir 'check-osk-netflix.ps1') + '"')) + $EntryArgs + @('-MediaStation', ('"' + $missing + '"'))
+        if ($NoRunner) { $env:MS_FOREGROUND_LOCK_OWNER = $null } else { $argLine += '-Manual' }
         $child = Start-Process -FilePath $Shell -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
         $null = $child.Handle
         if (-not $child.WaitForExit(120000)) {
@@ -1001,13 +1017,19 @@ function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
         $exit = $child.ExitCode
         $out = ((Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue)) -join "`n"
     }
-    finally { Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue }
+    finally {
+        $env:MS_FOREGROUND_LOCK_OWNER = $savedOwner
+        Remove-Item -LiteralPath $outFile, $errFile, $treeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $lines = @($out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })
     $first = ''; $firstAt = -1
     for ($k = 0; $k -lt $lines.Count; $k++) { if (-not $lines[$k].StartsWith('STEP ', [System.StringComparison]::Ordinal)) { $first = $lines[$k]; $firstAt = $k; break } }
     # The path in the message is a temp path of this run: the line is cut after the text that comes before it.
     $pathText = 'VERDICT not applicable: MediaStation.exe not found: '
     if ($first.StartsWith($pathText, [System.StringComparison]::Ordinal)) { $first = $pathText }
+    # The folder of the copy is random: the path of the missing file is cut to `<tools>`.
+    $fileTail = $treeName + '\tools\check-netflix-dpad\' + $MissingFile
+    if ($MissingFile.Length -gt 0 -and $first.StartsWith('missing ', [System.StringComparison]::Ordinal) -and $first.EndsWith($fileTail, [System.StringComparison]::Ordinal)) { $first = 'missing <tools>\check-netflix-dpad\' + $MissingFile }
     $stepParts = New-Object System.Collections.Generic.List[string]
     $stepsFirst = $true
     for ($k = 0; $k -lt $lines.Count; $k++) {
@@ -1026,17 +1048,26 @@ function Get-EntrySteps([string[]]$Own) {
     return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'COULD-NOT-RUN:no-build' } else { 'NOT-APPLICABLE:not-selected' }) }) -join ' ')
 }
 $exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: ] steps=['
+function Get-MissingFileExpect([string]$File) {
+    $steps = ($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':FAIL' }) -join ' '
+    return ('exit=1 first-line=[missing <tools>\check-netflix-dpad\' + $File + '] steps=[' + $steps + '] order=True')
+}
+$refusal = 'VERDICT could not run: not-under-runner: a live check runs only under tools/live-run.ps1 (MS_FOREGROUND_LOCK_OWNER is not set); a person passes -Manual (AD-21)'
+$refusalSteps = ($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':COULD-NOT-RUN:not-under-runner' }) -join ' '
 $entryCases = @(
     @{ n = 'web'; a = @('-Target', 'web'); expect = ($exeGate + (Get-EntrySteps $webSteps) + '] order=True') },
     @{ n = 'foreground'; a = @('-Target', 'foreground'); expect = ($exeGate + (Get-EntrySteps $fgSteps) + '] order=True') },
     @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = ($exeGate + (Get-EntrySteps $mlSteps) + '] order=True') },
-    @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = 'exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only] steps=[] order=True' }
+    @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = ('exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only] steps=[' + (Get-EntrySteps @()) + '] order=True') },
+    @{ n = 'web-foregroundapp-gate-not-under-runner'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); noRunner = $true; expect = ('exit=2 first-line=[' + $refusal + '] steps=[' + $refusalSteps + '] order=True') },
+    @{ n = 'web-missing-helpers'; a = @('-Target', 'web'); missing = 'helpers.ps1'; expect = (Get-MissingFileExpect 'helpers.ps1') },
+    @{ n = 'web-missing-page-expressions'; a = @('-Target', 'web'); missing = 'page-expressions.ps1'; expect = (Get-MissingFileExpect 'page-expressions.ps1') }
 )
 # Without pwsh the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only: one SKIP line for each case that pwsh would run.
 if ($pwshMissing) { foreach ($entry in $entryCases) { Write-CaseResult -Name ('entry/osk-entry-pwsh-' + $entry.n) -Result SKIP -Reason 'pwsh is not installed' -Ledger $caseLedger } }
 foreach ($shell in $entryShells) {
     foreach ($entry in $entryCases) {
-        $got = Invoke-EntryWithMissingExe -Shell $shell -EntryArgs $entry.a
+        $got = Invoke-EntryWithMissingExe -Shell $shell -EntryArgs $entry.a -MissingFile ([string]$entry.missing) -NoRunner ([bool]$entry.noRunner)
         Report -Variant 'entry' -Name ('osk-entry-' + $shell + '-' + $entry.n) -Got $got -Expect $entry.expect
     }
 }
