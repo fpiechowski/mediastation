@@ -7,7 +7,8 @@
     The task has one trigger and one action, nothing more:
       - Principal: the current user, LogonType Interactive ("only when the user is logged on"), RunLevel Limited.
       - Trigger: one daily trigger at the hour of `windowStart` of tools/drift-probe.config.json in the commit refs/heads/master of the main checkout, as local time with no zone (a UTC `Z` time would drift one hour at a change of the clock).
-      - Action: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<main checkout>\tools\live-run.ps1" -Trigger probe`, working folder = the main checkout.
+      - Action: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "<main checkout>\tools\live-run.ps1" -Trigger probe`, working folder = the main checkout.
+        `-WindowStyle Hidden` hides the console window of the run on the desktop of the user; a short flash of the window at the start stays.
         The main checkout is the parent of `git rev-parse --path-format=absolute --git-common-dir`, so a run from a linked worktree still names it (the live run refuses to start in a worktree).
       - Settings: WakeToRun false, StartWhenAvailable false, ExecutionTimeLimit = `taskTimeLimitMinutes` of the config (1 to 1440; default 120), RestartCount 0, MultipleInstances IgnoreNew.
       - Description: one fixed text with no account data and no profile name.
@@ -278,7 +279,7 @@ function Get-DriftProbeCommittedConfig {
 
 function Get-DriftProbeActionArguments {
     param([string]$RepoRoot)
-    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Trigger probe' -f ($RepoRoot.TrimEnd('\', '/') + '\tools\live-run.ps1'))
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Trigger probe' -f ($RepoRoot.TrimEnd('\', '/') + '\tools\live-run.ps1'))
 }
 
 function Get-DriftProbeLimitText {
@@ -988,6 +989,9 @@ function Invoke-DriftProbeTaskSelfTestCases {
     # R4-T5: the checks of the definition. The right one has no problem; each change below gives a problem that names the setting.
     $baseProblems = @(Get-DriftProbeTaskProblems -Task $good -Window $window -RepoRoot 'C:\r')
     Add-DriftProbeCase -Name 'r4-t5-right-definition-has-no-problem' -Ok ($baseProblems.Count -eq 0) -Detail ("problems: " + ($baseProblems -join ' | '))
+    # The whole text of the arguments, written out: the case does not take it from Get-DriftProbeActionArguments.
+    $hidden = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\r\tools\live-run.ps1" -Trigger probe'
+    Add-DriftProbeCase -Name 'r4-t5-action-hides-the-console-window' -Ok (([string]$good.Actions[0].Arguments) -ceq $hidden) -Detail "arguments [$($good.Actions[0].Arguments)]"
     $mutations = [ordered]@{
         'wake-to-run'          = @('Settings\.WakeToRun', { param($t) $t.Settings.WakeToRun = $true })
         'start-when-available' = @('Settings\.StartWhenAvailable', { param($t) $t.Settings.StartWhenAvailable = $true })
@@ -1007,6 +1011,7 @@ function Invoke-DriftProbeTaskSelfTestCases {
         'two-actions'          = @('Actions', { param($t) $t.Actions = @($t.Actions[0], $t.Actions[0]) })
         'argument-scope'       = @('Action\.Arguments', { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments + ' -Scope epic-x' })
         'argument-manual'      = @('Action\.Arguments', { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments + ' -Manual' })
+        'argument-no-window-style' = @('Action\.Arguments', { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments.Replace(' -WindowStyle Hidden', '') })
         'argument-other-script' = @('Action\.Arguments', { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments.Replace('live-run.ps1', 'other.ps1') })
         'other-working-folder' = @('Action\.WorkingDirectory', { param($t) $t.Actions[0].WorkingDirectory = 'C:\other' })
         'other-program'        = @('Action\.Execute', { param($t) $t.Actions[0].Execute = 'cmd.exe' })
@@ -1164,6 +1169,8 @@ function Invoke-DriftProbeTaskSelfTestCases {
 
     # The text of this file (verify 3) and the description. Their negatives: a sample with the forbidden text, a description with account data (r4-t5).
     $selfText = [System.IO.File]::ReadAllText($script:DriftProbeSelf)
+    $helpArguments = Get-DriftProbeActionArguments -RepoRoot '<main checkout>'
+    Add-DriftProbeCase -Name 'r4-t5-help-names-the-action' -Ok ($selfText.Contains('powershell.exe ' + $helpArguments) -and $helpArguments.Contains(' -WindowStyle Hidden ')) -Detail "the help does not give the action with -WindowStyle Hidden, arguments [$helpArguments]"
     Add-DriftProbeCase -Name 'r4-verify3-script-has-no-forbidden-text' -Ok (@(Get-DriftProbeForbiddenTexts -Text $selfText).Count -eq 0) -Detail ('found: ' + (@(Get-DriftProbeForbiddenTexts -Text $selfText) -join ', '))
     $sample = 'run tools/' + 'install' + '.ps1 and ' + 'Pause' + 'Measure'
     Add-DriftProbeCase -Name 'r4-verify3-rule-finds-the-forbidden-text' -Ok (@(Get-DriftProbeForbiddenTexts -Text $sample).Count -eq 2 -and @(Get-DriftProbeForbiddenTexts -Text 'nothing here').Count -eq 0) -Detail 'the rule did not find both texts in the sample'

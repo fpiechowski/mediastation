@@ -12,7 +12,7 @@
 //   summarize(reports, now, window, nights)     the list of the last finished nights, oldest first, with `missed` for a night with no report
 //   alertText(night)                            the one sentence of an alert
 //   readProbeReports(runsDir)                   the probe reports of the folder of the runs, and the folders it could not read
-//   writeSummary(out, summary, { sink })        `summary.json`, then `last-alert.txt`, then the sink (once per new alert)
+//   writeSummary(out, summary, { sink })        `summary.json`, then `last-alert.txt`, then the sink (until the toast of the alert shows)
 //   toastSink(alert, deps)                      the default sink: a Windows toast from Windows PowerShell 5.1
 //   fileSink(path)                              the test sink: appends the alert as one JSON line to a file and shows no toast (ticket 7.11)
 //   sinkFromEnv(env)                            `fileSink` of the file in `MS_DRIFT_PROBE_TOAST_FILE` when it is set and not empty, else `toastSink`
@@ -264,10 +264,14 @@ export function readProbeReports(runsDir) {
   return { reports, unreadable };
 }
 
+/** The second line of `last-alert.txt` while the toast of its alert did not show: the next call for that night calls the sink again. */
+const TOAST_PENDING = 'The toast was not shown yet.';
+
 /**
- * Writes `summary.json` (a temp file, then a rename), then `last-alert.txt` and calls `sink` once for a new alert of the last night.
- * `alert`: `new`, `same` (the same text is already in `last-alert.txt`) or `none`. `toast`: what the sink returned (`shown`, `no-desktop`,
- * `failed`, `file`), `failed` when it threw, `none` with no call. A sink that returns nothing counts as `shown`.
+ * Writes `summary.json` (a temp file, then a rename), then `last-alert.txt` and calls `sink` for an alert of the last night whose toast
+ * did not show yet. `alert`: `new` (the sink is called), `same` (`last-alert.txt` has the same text and no second line: it was shown) or
+ * `none`. `toast`: what the sink returned (`shown`, `no-desktop`, `failed`, `file`), `failed` when it threw, `none` with no call. A sink
+ * that returns nothing counts as `shown`. Only `shown` and `file` count as shown: then `last-alert.txt` is the text alone.
  */
 export function writeSummary(outDir, summary, { sink = toastSink } = {}) {
   mkdirSync(outDir, { recursive: true });
@@ -291,7 +295,8 @@ export function writeSummary(outDir, summary, { sink = toastSink } = {}) {
     previous = null;
   }
   if (previous === text) return { ...result, alert: 'same' };
-  writeFileSync(alertPath, `${text}\n`, 'utf8');
+  // The state goes first: a process that ends during the toast leaves the alert as not shown.
+  writeFileSync(alertPath, `${text}\n${TOAST_PENDING}\n`, 'utf8');
   result.alert = 'new';
   try {
     const shown = sink({ outcome: last.outcome, runId: last.runId, date: last.date, text });
@@ -299,6 +304,7 @@ export function writeSummary(outDir, summary, { sink = toastSink } = {}) {
   } catch {
     result.toast = 'failed';
   }
+  if (result.toast === 'shown' || result.toast === 'file') writeFileSync(alertPath, `${text}\n`, 'utf8');
   return result;
 }
 
