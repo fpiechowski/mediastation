@@ -6244,7 +6244,8 @@ location: src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
 severity: medium (unverified)
 reason: Orchestrator wysyła wartości startu raz na sesję. Gdy ten zapis się nie uda, zmiana z ticketu 1.5 albo późniejszego tworzy `preferences.json` bez „Eliza” i `pl`, a następny start czyta plik i pomija tabelę startu. Rozstrzygnie to test pierwszej zmiany po nieudanej migracji.
 owner: ticket 1.5
-status: open
+status: done 2026-12-24
+resolution: ticket 1.5, ran on ALDER: do pierwszego `PreferencesChanged` każde `ApplyPreferenceChange` niesie wartości startu, a `SettingsReducer` stosuje je przed zmianą w jednym zapisie; test `The_start_values_go_with_each_change_until_a_write_succeeds`.
 
 ### DW-591: Utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
 origin: niezależny przegląd ticketu 1.1 (adversarial, edge-case-hunter), 2026-12-24 (auto), ran on ALDER
@@ -6252,7 +6253,8 @@ location: src/MediaStation.App/Config/PreferencesStore.cs (`Replace`), src/Media
 severity: medium (unverified)
 reason: `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany. Wyjątek w procesie obsługuje `Recover`, ale koniec procesu albo zasilania nie. Następny start widzi brak `preferences.json` i po gotowości zapisuje „Eliza”, `pl` i `done`, a wybory zostają tylko w `.bak`. Dziś plik ma tylko wartości migracji, więc strata zaczyna się od pierwszego wyboru użytkownika (ticket 1.5). Naprawa zmienia regułę zapisu albo tabelę startu w AD-24: kopia do `.bak` i potem podmiana jednym przeniesieniem, albo odczyt `.bak`, gdy brakuje pliku.
 owner: ticket 1.5
-status: open
+status: done 2026-12-24
+resolution: ticket 1.5, ran on ALDER: zapis to `.tmp`, `.bak` z przeczytanych bajtów i jedno `File.Move`, do trzech prób; testy `A_write_that_stops_before_any_step_leaves_the_whole_old_or_the_whole_new_content`, `A_file_held_open_for_all_three_moves_is_a_failed_write_that_keeps_the_old_content` i `The_store_never_calls_File_Replace`.
 Update 2026-12-24 (auto), Sofia (dokumenty epiki po AD-24), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): kierunek w AD-24 („Podmiana jednym przeniesieniem”): `.tmp`, `.bak` z przeczytanych bajtów i jedno `File.Move`. Wpis zostaje otwarty do ticketu 1.5, który ma kryteria tej reguły.
 
 ### DW-592: Dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.

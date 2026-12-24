@@ -152,7 +152,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Wszystko inne trafia do Orchestratora jako Event, Action albo Intent przez jego kolejkę, a z niego wychodzi jako Command.
   - Polityki (`RatingPolicy`, `BackPolicy`, wybór przy Home) to czyste funkcje w Core, bez I/O.
   - `MediaStation.Core` nie referuje Win32, WebView2, WPF ani systemu plików. Granicę egzekwują referencje projektów.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-25) i stan nauki pilota (AD-28), a od epiki Moonlight cel jedynej sesji Moonlight (AD-30). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** od epiki ustawień Orchestrator ma też skuteczny rejestr aplikacji (AD-25) i stan nauki pilota (AD-28), a od epiki Moonlight cel jedynej sesji Moonlight (AD-30). Dziś rejestr powstaje raz przy starcie, a hosty i CommandRouter mają własne słowniki. Od ticketu 1.5 Orchestrator ma też ukryte kafelki z wyborów, ukrycie czekające na koniec stopu i `rev` komunikatu `settings` [zbudowane, ticket 1.5, 2026-12-24 (auto)].
 
 ### AD-4: Wykonawcy wykonują i raportują fakty
 
@@ -531,11 +531,11 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - Shell sam zamyka menu, bez Intentu, gdy jego aplikacja w snapshocie wyjdzie z `Background` i `Failed`, gdy przyjdzie nowe `focusRequest.seq` (najpierw zamknięcie, potem fokus) albo gdy którakolwiek aplikacja jest `Foreground`;
     - do Orchestratora idą tylko Intents `RestartApp` i `CloseApp` z pozycji menu. Intentu otwierającego AppMenu nie ma;
     - Shell decyduje na podstawie ostatniego snapshotu, a Orchestrator i tak sprawdza każdy Intent wobec własnego stanu (AD-3): `LaunchApp` tylko z `NotRunning` albo `Background`, `RestartApp` i `CloseApp` tylko z `Background` albo `Failed`, zawsze pod warunkiem, że inna aplikacja nie jest aktywna. Inny Intent jest ignorowany z wpisem `intentIgnored` w logu.
-  - Shell działa wyłącznie na Actions: kliknięcie i ruch wskaźnika (mysz, żyroskop) nie przenoszą fokusu, nie otwierają AppMenu i nie wysyłają Intents.
+  - Shell działa na Actions i na lewym kliku, który znaczy to samo co OK (AD-26) [zbudowane, ticket 1.5, 2026-12-24 (auto)]. Ruch wskaźnika (mysz, żyroskop) nie przenosi fokusu, nie otwiera AppMenu i nie wysyła Intents.
   - Gamepad w Moonlight jest przepuszczany w całości: D-pad i OK nie dają Actions, a kombinacja Home z pada daje `home` w każdym trybie. Home z pada to konfigurowalna kombinacja.
   - Shell UI i OSK konsumują **wyłącznie** Actions z core. Jedyny wyjątek to wskaźnik nad oknem OSK (AD-9, „Wskaźnik”) [2026-11-13 (auto), DW-221].
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje, a do tego czasu obowiązuje reguła wyżej:
-    - klik: dziś kliknięcie w Shell nic nie robi. Od biletu ekranów ustawień lewy klik działa jak OK, a ruch dalej nie zmienia fokusu (AD-26);
+    - klik: lewy klik w Shell działa jak OK, a ruch dalej nie zmienia fokusu (AD-26) [zbudowane, ticket 1.5, 2026-12-24 (auto)];
     - mapa klawiatury: pod `input.json` stoi mapa bazowa w kodzie [zbudowane, ticket 1.4, 2026-12-24 (auto)]. Od biletu nauki pilota nad `input.json` stoją nauczone przyciski i mapę da się podmienić w działającej App (AD-28);
     - wyzwalacz `hid`: dziś tylko dla `Keyboard`. Od biletu nauki pilota dla każdej nauczonej funkcji, tylko z fazą `press`;
     - tryby wejścia: do `shell`, `app` i `osk` dochodzi `learning`. Przytrzymane Wstecz ma znaczenie tylko w nim;
@@ -936,7 +936,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - Snapshot niesie `focusRequest { target: default|<appId>, seq }`. UI stosuje każde nowe `seq` dokładnie raz, potem fokus znów należy do UI. `default` = zakładka Video, pierwszy kafelek, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48) (zimny start, restart, wybudzenie). `<appId>` = kafelek tej aplikacji (`Failed` z pierwszego planu, AD-10).
   - View-model niesie `category` każdej aplikacji, więc Shell sam grupuje kafelki w zakładki i liczy wskaźnik „działa w tle” per zakładka.
   - **Imię w powitaniu [ticket 1.1, 2026-12-24 (auto)]:** `ShellSnapshot` ma na końcu wymagane pole `userName: string` z `preferences.json` (AD-24). Pusty tekst znaczy bez imienia: Shell pokazuje samą porę dnia i nie rysuje avatara.
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś most zna komunikaty z tabeli wyżej, a ekran błędu configu nie ma akcji. Od epiki ustawień dochodzą komunikaty z AD-26, każdy z biletem, który go używa. `focusRequest.target` dostaje miejsce startu gry od biletu sesji Moonlight (AD-30). CSP dopuszcza w `img-src` także `https://images.mediastation.example`. Teksty pochodzą ze słowników w Core, a nie z komponentów.
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** dziś most zna komunikaty z tabeli wyżej, a ekran błędu configu nie ma akcji. Od epiki ustawień dochodzą komunikaty z AD-26, każdy z biletem, który go używa. `focusRequest.target` dostaje miejsce startu gry od biletu sesji Moonlight (AD-30). CSP dopuszcza w `img-src` także `https://images.mediastation.example`. Teksty pochodzą ze słowników w Core, a nie z komponentów. Od ticketu 1.5 most zna też `settings`, `settingResult` i Intent `changeSetting`, a teksty nagłówka, zakładek, pustej zakładki, ustawień i dialogu pochodzą ze słowników w Core [zbudowane, ticket 1.5, 2026-12-24 (auto)].
 
 ### AD-17: Aktualizacja z GitHub Releases
 
@@ -1041,7 +1041,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-33);
     - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25);
     - lista odrzuconych: przed ticketem 1.1 czyściła ją każda zmiana w `config\`. Od ticketu 1.1 liczą się tylko trzy pliki techniczne (AD-24) [zbudowane, ticket 1.1, 2026-12-24 (auto)];
-    - plik próby: dziś czyta go tylko supervisor. Od ticketu 1.5 czyta go też dziecko, ale tylko po nieudanym sygnale gotowości (AD-24, „Nieudany sygnał gotowości”). Dziecko nigdy go nie pisze i nie usuwa;
+    - plik próby: obok supervisora czyta go też dziecko, ale tylko po nieudanym sygnale gotowości (AD-24, „Nieudany sygnał gotowości”). Dziecko nigdy go nie pisze i nie usuwa [zbudowane, ticket 1.5, 2026-12-24 (auto)];
     - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-24), oraz 20–23 trybów instalacji (AD-32);
     - po pierwszej gotowości nowej wersji App poprawia wpis „Aplikacje” i skrót (AD-32).
 
@@ -1525,10 +1525,9 @@ flowchart LR
     „Start z Windows” nie ma pola: jedyną wartością jest stan zadania (AD-32).
   - **Identyfikatory własnych kafelków** są losowe i neutralne: `site-<8 hex>`, `program-<8 hex>`, `game-<8 hex>`. Nie powstają z adresu ani nazwy, bo `appId` trafia do logów. Identyfikator nigdy nie wraca do użycia, bo jest nazwą profilu.
   - **Zgodność pliku w przód:** nowa wersja tylko dodaje pola. Zmiana znaczenia pola to nowe pole. Wyższe `schemaVersion` nie jest błędem: wersja czyta to, co zna, a resztę zachowuje przy zapisie.
-  - **Zapis:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] `ApplyPreferenceChange{ cmdId, change }` idzie z Orchestratora do `PreferencesStore`. Store ma jedną kolejkę i robi kolejno: czyta plik z dysku, stosuje zmianę czystą funkcją `SettingsReducer` z Core, pisze plik tymczasowy z `Flush(true)`, podmienia plik przez `File.Replace` z kopią `.bak`. Wynik to Event `PreferencesChanged{ cmdId, preferences }` albo `CommandFailed{ PreferencesWriteFailed }`. Orchestrator zmienia swój stan dopiero po Evencie, więc nieudany zapis zostawia starą wartość, a ręczna zmiana pliku między zapisami zostaje.
-    - **Podmiana jednym przeniesieniem (DW-591)** [do zbudowania, ticket 1.5; decyzja 2026-12-24 (auto), Winston]:
-      - **Dziś (kod z ticketu 1.1):** `File.Replace` najpierw odkłada stary plik do `.bak`, a potem wstawia nowy. Między tymi krokami nie ma `preferences.json`. Wyjątek w procesie naprawia `Recover`, ale końca procesu i utraty zasilania nie naprawia nic. Następny start czyta to jako dom sprzed zmiany i zapisuje wartości migracji. Przed ticketem 1.5 żaden wybór tak nie ginie: jedyny zapis (migracja) tworzy plik, którego nie ma, więc nie używa `File.Replace`.
-      - **Od ticketu 1.5** Store robi kolejno: `.tmp` z nową treścią i `Flush(true)`; `.bak` z bajtów, które właśnie przeczytał z dysku, przez `AtomicFile` (tylko gdy plik był); jedno `File.Move(.tmp, preferences.json, overwrite: true)`. Store nie woła `File.Replace`. Nazwa `preferences.json` nie znika w żadnym kroku, więc przerwany zapis zostawia całą starą albo całą nową treść.
+  - **Zapis:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] `ApplyPreferenceChange{ cmdId, change }` idzie z Orchestratora do `PreferencesStore`. Store ma jedną kolejkę i robi kolejno: czyta plik z dysku, stosuje zmianę czystą funkcją `SettingsReducer` z Core, pisze plik tymczasowy z `Flush(true)`, podmienia plik jednym przeniesieniem i zostawia kopię `.bak` (punkt niżej). Wynik to Event `PreferencesChanged{ cmdId, preferences }` albo `CommandFailed{ PreferencesWriteFailed }`. Orchestrator zmienia swój stan dopiero po Evencie, więc nieudany zapis zostawia starą wartość, a ręczna zmiana pliku między zapisami zostaje.
+    - **Podmiana jednym przeniesieniem (DW-591)** [zbudowane, ticket 1.5, 2026-12-24 (auto)]; decyzja 2026-12-24 (auto), Winston:
+      - **Kroki:** Store robi kolejno: `.tmp` z nową treścią i `Flush(true)`; `.bak` z bajtów, które właśnie przeczytał z dysku, przez `AtomicFile` (tylko gdy plik był); jedno `File.Move(.tmp, preferences.json, overwrite: true)`. Store nie woła `File.Replace`. Nazwa `preferences.json` nie znika w żadnym kroku, więc przerwany zapis zostawia całą starą albo całą nową treść.
       - **Zajęty plik:** przeniesienie pada, gdy inny program ma plik otwarty (antywirus, edytor). Store próbuje do trzech razy co 200 ms, jak odczyt pliku próby (AD-17). Przerwę daje wstrzyknięty zegar.
       - **Nieudany zapis:** błąd każdego kroku, także `.bak`, to `CommandFailed{ PreferencesWriteFailed }`. Stary plik zostaje na miejscu, a Store usuwa `.tmp`. Przywracanie z `.bak` nie jest już potrzebne.
       - **Start** czyta tylko `preferences.json`, nigdy `.bak` ani `.tmp`. Tabela startu się nie zmienia.
@@ -1536,11 +1535,10 @@ flowchart LR
       - **Dowód (L1, bez App):** test zaczyna od domu z `preferences.json`. Szew zatrzymuje Store przed każdym krokiem i po ostatnim. Test kopiuje wtedy `config\` do drugiego folderu i uruchamia na kopii `ConfigLoader.Load`. Każda kopia ma całą starą albo całą nową treść, a `InitialPreferences` to `null`. Drugi test trzyma plik otwarty w pierwszej próbie i zwalnia go przed drugą: zapis się udaje. Trzeci test trzyma plik przez trzy próby: zapis jest nieudany, a stara treść zostaje. Test źródła pilnuje, że `PreferencesStore` nie woła `File.Replace`.
       - **Odrzucone:** odczyt `.bak` przy starcie, gdy brakuje pliku (po `startOver` albo po ręcznym skasowaniu pliku wróciłyby stare wybory, a tabela startu dostałaby nowy stan); odczyt z `last-good\` przy starcie (ten sam skutek, a tę akcję wybiera użytkownik w `configRecovery`); `File.Replace` bez nazwy kopii (dokumentacja opisuje błąd 1176, po którym starego pliku nie ma).
       - **Ryzyko przyjęte:** Microsoft nie opisuje, co zostaje po utracie zasilania w środku przeniesienia. Reguła zakłada, że NTFS zostawia pod nazwą stary albo nowy plik. Na tym samym założeniu stoją już `probation.json` i `rejected-versions.json` (AD-17). Testy tego nie sprawdzają.
-      - **DW-590** (nieudany zapis migracji, a potem zmiana ustawienia) zostaje otwarty dla ticketu 1.5. Ta reguła go nie rozstrzyga, bo pliku wtedy nie ma.
+      - **DW-590** (nieudany zapis migracji, a potem zmiana ustawienia) [zbudowane, ticket 1.5, 2026-12-24 (auto)]: do pierwszego `PreferencesChanged` każde `ApplyPreferenceChange` niesie wartości startu, a reducer stosuje je przed zmianą w jednym zapisie.
   - **Bez zapisu przed pierwszą gotowością:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] nowa wersja nie pisze niczego w `config\`, dopóki nie zgłosi gotowości (AD-17). Rollback działa tylko przed pierwszą gotowością, więc zawsze zastaje config, który poprzednia wersja już czytała. Jedyny wyjątek to `configRecovery` niżej: działa po wyborze użytkownika i tylko poza okresem próbnym, bo w okresie próbnym ekran błędu kończy się rollbackiem (AD-17).
-    - **Nieudany sygnał gotowości** [do zbudowania, ticket 1.5; decyzja 2026-12-24 (auto), Winston]: zapis jest zamknięty tylko wtedy, gdy rollback jest jeszcze możliwy albo nie da się go wykluczyć.
-      - **Dziś (kod z ticketu 1.1):** nieudany sygnał (event supervisora nie istnieje albo odmawia dostępu) zamyka zapis do końca procesu, także poza okresem próbnym (`warn preferencesWritesHeld`). Poza okresem próbnym supervisor nie robi rollbacku, więc ta blokada nic nie chroni, a użytkownik nie może zmienić żadnego ustawienia.
-      - **Od ticketu 1.5** dziecko po nieudanym sygnale czyta raz plik próby (`probation.json`, AD-17). Decyduje czysta funkcja w Core:
+    - **Nieudany sygnał gotowości** [zbudowane, ticket 1.5, 2026-12-24 (auto)]; decyzja 2026-12-24 (auto), Winston: zapis jest zamknięty tylko wtedy, gdy rollback jest jeszcze możliwy albo nie da się go wykluczyć.
+      - **Decyzja o zapisie:** dziecko po nieudanym sygnale czyta raz plik próby (`probation.json`, AD-17). Decyduje czysta funkcja w Core:
 
         | Stan po pierwszym ekranie głównym | Zapis | Wpis |
         | --- | --- | --- |
@@ -1597,6 +1595,7 @@ flowchart LR
     - `moonlight-app`: okno całej aplikacji Moonlight. Powstaje tylko wtedy, gdy `apps.json` nie ma wpisu w trybie aplikacji. Rejestr ma więc zawsze dokładnie jeden taki wpis. W nowej instalacji ma widoczny kafelek. Gdy `apps.json` istnieje, kafelek jest domyślnie ukryty, żeby aktualizacja nie dodała nic domownikom (INV-5). `openMoonlight` startuje go także wtedy, gdy jego kafelek jest ukryty;
     - `link`: strona z `openLink`, typ `website` z własnym profilem. Ekran główny jej nie pokazuje.
   - **Usunięcie i ukrycie:** najpierw `StopApp` i czekanie na `ProcessExited`, potem `SetAppRegistry` bez wpisu. Kafelek znika z ekranu od razu. Ukryty kafelek zostaje w rejestrze ze stanem `NotRunning` i nie przyjmuje `LaunchApp` z ekranu głównego. Gdy zamknięcie się nie uda, wpis zostaje w rejestrze, a sekcja Kafelki pokazuje błąd.
+    - **Ukrycie i pokazanie** [zbudowane, ticket 1.5, 2026-12-24 (auto)]: ukrycie działającej aplikacji to `StopApp`, `ProcessExited`, a potem zapis `tiles.<appId>.hidden`. Snapshot pomija ukryty kafelek, a `LaunchApp` dla niego jest odrzucany. Gdy zamknięcie się nie uda, kafelek zostaje, a ekran ustawień pokazuje błąd (`appCloseFailed`). Usunięcie, `SetAppRegistry` i wpisy wewnętrzne [do zbudowania].
   - **Profil usuniętej strony:** `appId` trafia do `removedProfiles` w tym samym zapisie, który usuwa kafelek. Store usuwa katalog `profiles\<appId>` po końcu procesów z tym profilem. Nieudane usunięcie ponawia przy następnym starcie, po gotowości. Usuwa tylko katalogi z tej listy i tylko nazwy `site-<8 hex>`, więc profil Netflixa jest poza zasięgiem.
   - **Zmiana wpisu działającej aplikacji** (adres, program) działa od następnego startu. Bieżące okno działa dalej.
   - **Skutek każdej zmiany:**
@@ -1604,7 +1603,7 @@ flowchart LR
     | Zmiana | Kto stosuje | Kiedy |
     | --- | --- | --- |
     | język | Shell z komunikatu `settings`; OSK z `SetLanguage` | od razu |
-    | imię, nazwa, kolejność, ukrycie, przypięcie | następny snapshot | od razu |
+    | imię, nazwa, kolejność, ukrycie [zbudowane, ticket 1.5, 2026-12-24 (auto)], przypięcie | następny snapshot | od razu |
     | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
     | dodanie i usunięcie kafelka, zakładka, adres, program | `SetAppRegistry`, potem snapshot | od razu; działające okno od następnego startu |
     | program Moonlight | MoonlightHost i katalog Moonlight (AD-29) | następny start klienta |
@@ -1641,6 +1640,8 @@ flowchart LR
     | Shell → Core | `viewChanged` | `{ view, tab?, hostId? }` | Intent; Core używa go tylko do odświeżania list |
     | Shell → Core | `openMoonlight`, `openLink`, `requestPrograms`, `checkForUpdate`, `configRecovery`, `startLearning`, `decideLearning`, `refreshHosts` | opis w AD, które ich używa | Intent |
 
+    **Zbudowane** [zbudowane, ticket 1.5, 2026-12-24 (auto)]: `settings` z `rev`, językiem i kafelkami (także ukrytymi), `settingResult` i `changeSetting` z `setTileHidden`. Reszta tabeli i unii [do zbudowania].
+
     `change` to zamknięta unia rekordów w Core:
     - kafelki: `setTileHidden{ appId, hidden }`, `setTileTitle{ appId, title }`, `setTileCategory{ appId, category }`, `setTileOrder{ category, appIds }`, `removeTile{ appId }`;
     - własne kafelki: `addWebsite{ url, title, category }`, `setWebsiteUrl{ appId, url }`, `addProgram{ programKey, category }`, `setProgram{ appId, programKey }`;
@@ -1657,13 +1658,13 @@ flowchart LR
     - **Kiedy znika:** po uruchomieniu bez tych praw, po `setProgram` (w tym samym zapisie) i po `removeTile`. Okno starego programu, które działa po `setProgram`, już jej nie ustawia.
     - **Program, który bez tych praw nie ruszy:** host uruchamia `exe` bez pytania Windows o zgodę, więc taki start kończy się błędem `ERROR_ELEVATION_REQUIRED` i stanem `Failed`, jak dziś. Pole się nie zmienia, bo program nie działał.
   - **Home i powrót do miejsca startu (H-10):** `action` z `kind: home` dostaje pole `fromAppId`: aplikacja, którą Home opuściło, albo `null`. Dla wpisu całej aplikacji Moonlight i dla `link` Shell pamięta, który ekran je uruchomił. Gdy był to ekran ustawień, kreatora albo komputera, Home i koniec tej aplikacji wracają na niego. W każdym innym razie Home pokazuje ekran główny, także z gry uruchomionej na ekranie komputera: fokus stoi wtedy na kafelku tego komputera albo na przypiętej grze. Koniec gry opisuje AD-30. Po awarii strony shella pamięć znika i Home prowadzi na ekran główny, a w kreatorze na bieżący krok z komunikatu `settings`.
-  - **Klik jako OK (H-6):** lewy klik na elemencie ekranu MediaStation ustawia na nim fokus i robi to samo, co OK. Dzieje się to w reducerze fokusu Shella, więc Intent jest ten sam co z pilota. Sam ruch wskaźnika dalej nie zmienia fokusu. Kliku w czasie `shellOsk` Shell nie obsługuje poza polem tekstowym.
-  - **Teksty (H-12):** jedynym źródłem są `src/MediaStation.Core/Strings/strings.pl.json` i `strings.en.json`: płaska mapa klucz → tekst z nazwanymi parametrami. Z nich build robi moduł TS dla Shella, zasób osadzony dla C# i plik `.isl` dla instalatora. Plików wygenerowanych nie ma w git.
+  - **Klik jako OK (H-6):** [zbudowane, ticket 1.5, 2026-12-24 (auto)] lewy klik na elemencie ekranu MediaStation ustawia na nim fokus i robi to samo, co OK. Dzieje się to w reducerze fokusu Shella, więc Intent jest ten sam co z pilota. Sam ruch wskaźnika dalej nie zmienia fokusu. Kliku w czasie `shellOsk` Shell nie obsługuje poza polem tekstowym.
+  - **Teksty (H-12):** (zbudowane w 1.5: słowniki, moduł TS, błąd builda i test literału [zbudowane, ticket 1.5, 2026-12-24 (auto)]; zasób dla C#, plik `.isl`, liczba mnoga i pola `ConfigError` [do zbudowania]) jedynym źródłem są `src/MediaStation.Core/Strings/strings.pl.json` i `strings.en.json`: płaska mapa klucz → tekst z nazwanymi parametrami. Z nich build robi moduł TS dla Shella, zasób osadzony dla C# i plik `.isl` dla instalatora. Plików wygenerowanych nie ma w git.
     - Build kończy się błędem, gdy klucz jest tylko w jednym języku, gdy parametry się różnią albo gdy kod używa klucza, którego nie ma.
     - Test L0 odrzuca literał z polską literą w `web/shell/src` i w kodzie okna OSK, z listą wyjątków dla nazw własnych.
     - Odmiana liczby (`gra`, `gry`, `gier`) idzie przez `Intl.PluralRules` w Shell. C# nie odmienia liczb.
     - Core i wykonawcy podają kod i parametry, a nie zdanie. `ConfigError` dostaje pola `code` i `args`, a obecny tekst `Reason` zostaje w logu.
-  - **Język** `auto` bierze język interfejsu Windows: polski daje `pl`, każdy inny `en`. Zegar 12 albo 24 godziny bierze ustawienie Windows, niezależnie od języka.
+  - **Język** `auto` bierze język interfejsu Windows: polski daje `pl`, każdy inny `en` [zbudowane, ticket 1.5, 2026-12-24 (auto)]. Zegar 12 albo 24 godziny bierze ustawienie Windows, niezależnie od języka.
   - **Obrazki spoza `config\icons\`:** okładki gier i ikony programów leżą w `data\images\`, a Shell czyta je przez trzeci virtual host `images.mediastation.example` z `DenyCors`. CSP dopuszcza go tylko w `img-src`. Nazwę pliku nadaje App (skrót SHA-256 treści albo klucza), nigdy strona ani Moonlight.
   - **Ostrość (H-15):** okładki i ikony mają w źródle co najmniej dwa razy tyle pikseli, co na scenie 1920×1080. Dowód to zrzuty L3 stron shella przy `deviceScaleFactor` 1, 1,5 i 3 oraz obraz panelu OSK z `RenderTargetBitmap` przy tych samych skalach. Prawdziwy telewizor sprawdza użytkownik na UM760.
   - **Dowód:** testy reducera nawigacji i mostu bez WebView2, testy L3 stron ustawień i kreatora na zapisanych komunikatach w obu językach. Dla `elevated`: testy hosta ze szwem na odczyt tokenu i testy Orchestratora (zapis, `setProgram`, start z zapisaną wartością).
