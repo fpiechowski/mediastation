@@ -25,10 +25,11 @@ const LIST = JSON.parse(readFileSync(join(FIXTURES, 'screens.json'), 'utf8'));
 const PROBE = LIST.filter((entry) => entry.probe === true).map(({ file, screen }) => ({ file, screen }));
 const PROBE_FILES = PROBE.map((entry) => entry.file);
 const CHILD_LIMIT_MS = 600_000;
-// The value that the lost-value case of (d) uses: a `KEPT_UIA` value of `browse.html` that `driver.ts` does not name.
+// The value that (b) and the lost-value case of (d) use: a `KEPT_UIA` value of `browse.html` that `driver.ts` does not name.
 const UNREAD_UIA = 'nav-latest';
 // The renamed selector of (d), on `title.html` (backlog-61): the screen stays `title` and the ring is on another button, so the red L3 cases fail at once on the ring assertion.
-// A rename of `nav-home` on `browse.html` loses the screen: each of its cases waits 15 s for the `screen` message (`tools/l3-mutation.test.mjs` covers that rename).
+// A rename of `nav-home` on `browse.html` loses the screen: each of its cases waits 15 s for the `screen` message.
+// `tools/l3-mutation.test.mjs` runs that rename on Edge without the assessment; `tools/live-run.ps1 -ProbeAssessCases` runs it with the assessment.
 const SELECTOR = 'data-uia="play-button"';
 const MUTATED = 'data-uia="play-button-renamed"';
 
@@ -657,7 +658,6 @@ describe('(d) integration on headless Edge: copies of the repo fixtures as the d
     assert.equal(red.screen, 'title');
     assert.ok(red.cases.length > 0 && red.cases.every((name) => typeof name === 'string' && name !== ''));
     assert.ok(run.result.findings.some((item) => item.kind === 'kept-uia-missing' && item.file === 'title.html' && item.uia.includes('play-button')), run.raw);
-    // A case that stands on two files (the gate and browse in one document) is named at the file of its meta.fixtures, so another probe file may be red too.
   });
 
   test('a lost KEPT_UIA value that the driver does not read gives drift with the value and no red case on that file', { timeout: 900_000 }, (t) => {

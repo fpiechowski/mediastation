@@ -3,21 +3,26 @@ title: 'Krok `selftests` bramki mieści się w limicie także na obciążonej ma
 type: bugfix
 ticket: '61'
 created: '2026-12-24'
-status: blocked
+status: in-review
 baseline_revision: '2eb82e6c469f0672bcbc74e7ab339032c818d44a'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
-blocked_at: "2026-12-24"
-blocked_reason: "implementation verification failed: gate mutex busy for 60 min (04:46-05:47); BUG-03 timing after the change and the full dotnet test not run"
+deferred:
+  - summary: >-
+      DW-NEW-backlog-61-2: dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki na obciążonej maszynie z limitem `selftests` 30 min.
+    evidence: |-
+      Bramka `backlog-run2-base2`: kroki poza `selftests` 1202,7 s; z `selftests` 1800 s to ok. 3003 s (ok. 50 min), ponad 45 min z `AGENTS.md` i `_bmad/custom/bmad-build-auto.toml`.
+    location: >-
+      AGENTS.md („Acceptance and verification”), _bmad/custom/bmad-build-auto.toml
+    severity: medium
 ---
 
 <intent-contract>
@@ -71,12 +76,12 @@ blocked_reason: "implementation verification failed: gate mutex busy for 60 min 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Ten plan -- przed zmianą plików zmierz `tools/drift-probe-assess.test.mjs` bez innego biegu testów (`## Verification`, „Pomiar BUG-03”) i zapisz czas ściany oraz liczbę testów w `## Implementation Notes` -- BUG-03.
+- [x] Ten plan -- przed zmianą plików zmierz `tools/drift-probe-assess.test.mjs` bez innego biegu testów (`## Verification`, „Pomiar BUG-03”) i zapisz czas ściany oraz liczbę testów w `## Implementation Notes` -- BUG-03. (Zrobione z odstępstwem: czas „przed” zmierzony po zmianie, na kopii pliku z `605dc75c`, pod obciążeniem; zob. `## Implementation Notes`.)
 - [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- dodaj `[Fact]`, który z wiersza `selftests` ze `StepLines()` czyta `LimitMinutes` i żąda 30. Uruchom go na skrypcie sprzed zmiany i zapisz czerwoną asercję w planie. Potem popraw komentarz `:519` (1800 s, wynik 4024.8 s, ok. 67.1 min) i `Assert.Equal(4025, ...)` -- BUG-02, BUG-01.
 - [x] `tools/run-gates.ps1` -- `LimitMinutes = 30` w wierszu `selftests`; pomoc `:14` „5 to 30 min”; komentarz `:188-190`: `selftests` ma górną granicę 30 min (backlog-61, DW-535), jeden zawieszony krok ok. 56 min, dwa ok. 67 min -- BUG-01.
 - [x] `tools/drift-probe-assess.test.mjs` -- `SELECTOR` to `data-uia="play-button"`, `MUTATED` to `data-uia="play-button-renamed"`; przypadek `renamed` zmienia `title.html` (nazwa kończy się „for title.html”) i żąda: kod 1, `drift`, `l3-red` dla `title.html` ze `screen` `title` i niepustą listą nazw, `kept-uia-missing` dla `title.html` z `play-button`. Komentarz przy stałych podaje powód wyboru (czerwień na asercji ringu; zmiana `nav-home` czeka 15 s w każdym przypadku i ma test w `l3-mutation.test.mjs`) -- BUG-03, BUG-04.
-- [ ] Ten plan -- zapisz w `## Implementation Notes` czas ściany i liczbę testów po zmianie oraz tabelę nazw przypadków przed i po (`## Design Notes`) -- BUG-03, BUG-04.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535: `status: done <data>` i linia `Update` z dowodem (limit, czas pliku przed i po) i odnośnikiem do backlog-61. DW-526: `status: open` zostaje, nowa linia `Update` z limitem 30 min. Nowy wpis `### DW-NEW-backlog-61-1: ...` (`severity: low`, `owner: backlog`): stare liczby poza listą plików ticketu, zob. `## Design Notes` -- BUG-06.
+- [x] Ten plan -- zapisz w `## Implementation Notes` czas ściany i liczbę testów po zmianie oraz tabelę nazw przypadków przed i po (`## Design Notes`) -- BUG-03, BUG-04.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535: `status: done <data>` i linia `Update` z dowodem (limit, czas pliku przed i po) i odnośnikiem do backlog-61. DW-526: `status: open` zostaje, nowa linia `Update` z limitem 30 min. Nowy wpis `### DW-NEW-backlog-61-1: ...` (`severity: low`, `owner: backlog`): stare liczby poza listą plików ticketu, zob. `## Design Notes` -- BUG-06.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN builder czyta `tools/run-gates.ps1`, the system shall podawać 30 min w wierszu `selftests`, a pomoc, komentarz reguły i testy `RunGates*` shall podawać liczby zgodne z tym limitem.
@@ -101,18 +106,67 @@ Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, potwierdzone). Commit z ko
 
 **Blokada (2026-12-24 05:47).** Czekanie na mutex od 04:46 doszło do limitu 60 min z briefu. Bramka `1.1` skończyła (`GATE FAIL`) w chwili upływu limitu, a bramka scalania `1.2` stała w kolejce przed tą sesją. Skrypt nie dostał mutexu i nie uruchomił żadnego biegu.
 
-**Zostało do zrobienia:**
-1. `node --test tools/drift-probe-assess.test.mjs` po zmianie (BUG-03, BUG-04). Ta sesja nie uruchomiła zmienionego pliku ani razu.
-2. Ten sam pomiar dla kopii pliku z `605dc75c`, bez innego biegu testów (BUG-03, „przed”).
-3. `dotnet test MediaStation.slnx --filter "Category!=Desktop"`.
-4. DW-535: `status: done` i linia `Update` (BUG-06), po kroku 1.
-5. Audyt macierzy (step-03) i review (step-04).
+**Próba 2 (wznowienie, 2026-12-24, ran on ALDER, `B760 Pro RS/D4`).** Kod bez zmiany (`fecb0458`). Skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-held.ps1 -Deadline 2026-12-24T09:59:26` stanął w kolejce 05:59:26, dostał mutex bramki 06:25:50 i zwolnił go 06:39:49. Skrypt biegł jako osobny proces, bo termin 4 h jest dłuższy niż limit 2 h biegu w tle w narzędziu (2026-12-24 (auto), dev). Log: `%TEMP%\mediastation-briefs\backlog-61-dev-2-held.log`.
 
-Kroki 1-3 robi skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-held.ps1 -Deadline <czas>` (ok. 13 min z mutexem).
+**BUG-03, czas pliku `tools/drift-probe-assess.test.mjs`:**
+
+| Pomiar | Czas ściany | Testy | Log |
+|---|---|---|---|
+| Przed zmianą (kopia pliku z `605dc75c`, 06:33:16-06:37:09) | 233,3 s | 48, 48 zielonych, 0 pominiętych | `backlog-61-dev-test-5.log` |
+| Po zmianie (06:30:52-06:33:16) | 143,2 s | 48, 48 zielonych, 0 pominiętych | `backlog-61-dev-test-4.log` |
+
+BUG-03 jest spełnione (143,2 s wobec celu 180 s), więc BUG-05 nie ma zastosowania.
+
+**Ograniczenie pomiaru.** Żaden z dwóch biegów nie był „bez innego biegu testów”. Skrypt trzymał mutex bramki, więc żadna bramka nie ruszyła. Obok biegły jednak testy innej sesji (na starcie każdego pomiaru `otherRuns=1`). O 06:29 był to self-test bramki z worktree `integration-49-53` (`run-gates.ps1 -SelfTest`, start 06:25:50), który nie bierze mutexu. Skrypt czekał na niego 5 min i potem mierzył. Obciążenie tylko wydłuża czas, więc wynik do 180 s spełnia BUG-03 (`## Verification`, „Pomiar BUG-03”). Pomiaru nie powtórzono: brief ogranicza liczbę biegów (2026-12-24 (auto), dev). Czas „przed” jest przez to zawyżony albo przybliżony; inne biegi pliku sprzed zmiany to 308,6 s (plan) i 338,3 s (próba 1), też pod obciążeniem.
+
+**BUG-04, nazwy przypadków przed i po.** Porównanie obu logów: po 56 wierszy wyników (48 testów i 8 grup). Różni się jeden. Przypadki bloku (d) na Edge:
+
+| Przypadek przed | Przypadek po | Czas przed / po |
+|---|---|---|
+| `copies of the 5 probe fixtures: pass, code 0, cases on every file, no finding` | ta sama nazwa | 30,5 / 31,4 s |
+| `a renamed selector that the driver reads gives drift: a red case and the lost value, for browse.html` | `a renamed selector that the driver reads gives drift: a red case and the lost value, for title.html` | 111,9 / 30,3 s |
+| `a lost KEPT_UIA value that the driver does not read gives drift with the value and no red case on that file` | ta sama nazwa | 31,3 / 29,7 s |
+| `a dump with part of the files: drift with the missing files when /browse was captured, error when not; the present files still ran` | ta sama nazwa | 32,9 / 25,2 s |
+| `the time limit of L3 is an error with code 2, never pass` | ta sama nazwa | 4,0 / 3,8 s |
+
+W zmienionym przypadku asercje sprawdzają te same gałęzie: kod 1, `drift`, `l3-red` z niepustą listą nazw i `kept-uia-missing`. Zmienia się plik (`title.html`), ekran (`title`) i wartość (`play-button`).
+
+**Audyt macierzy (step-03).** BUG-01 „limit kroku”: `The_step_selftests_has_a_time_limit_of_30_min` i asercja wzoru `Math.Min` w `RunGatesScriptTests`; komunikat `timed out after N min` pokazuje przypadek `step-timeout` self-testu bramki (wspólny dla wszystkich kroków). „Jeden zawieszony krok” i „dwa zawieszone kroki”: testy `A_gate_with_one_hung_step_...` i `A_gate_with_two_hung_steps_...`. BUG-04 „zmieniony selektor”: przypadek `renamed`. Wszystkie te testy biegły i są zielone.
+
+**BUG-06.** DW-535 ma `status: done 2026-12-24` i linię `Update` z dowodem. DW-526 ma `status: open` i linię `Update` z limitem 30 min.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 25 findings — high 0, medium 2, low 17, false 6, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind 1: przypadek `renamed` nie sprawdza już przez narzędzie oceny utraty ekranu, a komentarz mówi, że robi to `l3-mutation.test.mjs` -- prawda: ten plik biegnie bez `drift-probe-assess.mjs`; poprawiony komentarz (wskazuje też `live-run.ps1 -ProbeAssessCases`). Nowej asercji w `l3-mutation.test.mjs` nie ma: plik poza listą ticketu, klasyfikacja dziś jest poprawna.
+  - `[low]` `[reject]` Blind 2: nic nie pilnuje, że czerwone przypadki padają od razu -- prawda, ale asercja czasu albo komunikatu to nowa osłona; wolniejszy plik złapie limit kroku.
+  - `[low]` `[patch]` Blind 3: komentarz na końcu przypadku `renamed` opisuje starą zmianę `browse.html` -- usunięty.
+  - `[low]` `[patch]` Blind 4: nowy komentarz o `UNREAD_UIA` pomija test w (b) -- poprawiony.
+  - `[low]` `[patch]` Blind 5: nic nie sprawdza domyślnego `-StepTimeoutMinutes`; obniżony zostawiłby wiersz 30 bez efektu -- dodana asercja 30 w nowym teście.
+  - `[low]` `[patch]` Blind 6: liczba „ok. 56 min” nie jest przypięta -- dodane `Assert.Equal(3368, ...)` (wiersz macierzy).
+  - `[false]` `[reject]` Blind 7: komentarz limitu trudny do czytania -- oba zdania o górnej granicy są prawdziwe (granica reguły i parametr); nie ma złej liczby ani nazwanej szkody.
+  - `[false]` `[reject]` Blind 8: liczby z biegu 48989339342, choć jest nowszy -- komentarz i testy nazywają swój bieg; z danymi 49750872416 jeden zawieszony krok dalej kończy bramkę przed 5400 s.
+  - `[low]` `[patch]` Blind 9: komentarz testu mówi „zielony krok dłuższy niż 25 min”, a krok przerwano -- poprawiony: bramka przerwała krok na 25 min bez czerwonego checku.
+  - `[false]` `[reject]` Blind 10: DW-535 zamknięty bez pomiaru kroku -- BUG-06 każe zamknąć wpis w tickecie; pełną bramkę uruchamia Backlog Lead przed scaleniem, więc zmiana nie trafia na `master` przy czerwonym kroku.
+  - `[low]` `[patch]` Blind 11: linia DW-535 nie mówi jasno, że warunek pomiaru nie był spełniony -- przepisane zdanie.
+  - `[false]` `[reject]` Blind 12: niepełny `Update` w DW-526 -- BUG-06 żąda linii z nowym limitem; linia powyżej mówi, na co wpis czeka; wpisy zmieniają się przez linie `Update`.
+  - `[false]` `[reject]` Blind 13: poprawka AD-20 bez drogi do właściciela -- idzie pod `Open` w handoffie (brief), Winston.
+  - `[medium]` `[defer]` Blind 14: dolny limit 45 min dla bramki w tle za mały -- potwierdzone na logu `backlog-run2-base2` (ok. 50 min); pliki warstwy agentów, więc `DW-NEW-backlog-61-2`.
+  - `[medium]` `[defer]` Edge 1: to samo, limit 45 min wywołującego -- `DW-NEW-backlog-61-2`.
+  - `[low]` `[patch]` Edge 2: osierocony komentarz w przypadku `renamed` -- usunięty.
+  - `[low]` `[patch]` Verification gap 1: brak asercji, że raport utraty ekranu jest klasyfikowany jako `drift` -- jak Blind 1: poprawiony komentarz; luka zostaje jako ryzyko szczątkowe (przypadek `-ProbeAssessCases` ją pokrywa poza bramką).
+  - `[low]` `[patch]` Verification gap 2: komentarz końcowy przypadku `renamed` nic nie opisuje -- usunięty.
+  - `[false]` `[reject]` Intent 1: DW-535 `done` bez czasu całego kroku -- jak Blind 10.
+  - `[low]` `[patch]` Intent 2: pomiary nie spełniły warunku „bez innego biegu testów” -- DW-535 mówi to wprost; wynik do 180 s pod obciążeniem spełnia BUG-03 (`## Verification`).
+  - `[low]` `[reject]` Intent 3: zadanie 1 odhaczone mimo odstępstwa -- dotyczy tylko planu; odstępstwo zapisane przy zadaniu.
+  - `[low]` `[patch]` Intent 4: utrata ekranu nie idzie już przez narzędzie oceny -- jak Blind 1.
+  - `[low]` `[patch]` Intent 5: stary komentarz w przypadku `renamed` -- usunięty.
+  - `[low]` `[reject]` Intent 6: brak asercji, że czerwień jest asercją, a nie terminem -- jak Blind 2.
+  - `[low]` `[defer]` Intent 7: stare liczby poza listą plików ticketu -- już w `DW-NEW-backlog-61-1` (low, więc nie ma go na liście `deferred`).
 
 ## Design Notes
 
@@ -166,7 +220,16 @@ Pełna bramka: `gate not run: lead queues it`.
 | `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `fecb0458` | `SELFTEST PASS (55 cases)`, 402 s; `backlog-61-dev-selftest-pwsh7.log` |
 | `git diff --stat 605dc75c39c4636c56147f3d5cea9f9cec93208d` | 0 | `fecb0458` + plan i `deferred-work.md` | tylko pliki z `## Tasks & Acceptance` i ten plan |
 
-**Nie uruchomione (mutex bramki zajęty):** `node --test tools/drift-probe-assess.test.mjs` po zmianie, powtórka pomiaru „przed”, `dotnet test MediaStation.slnx --filter "Category!=Desktop"`.
+**Zapis biegów (próba 2, 2026-12-24, ALDER).** `2a0a8487` ma ten sam kod co `fecb0458` (różni je tylko plan).
+
+| Komenda | Exit | Commit | Wynik |
+|---|---|---|---|
+| `node --test tools/drift-probe-assess.test.mjs` | 0 | `2a0a8487` | 48 z 48 zielonych, 143,2 s; `backlog-61-dev-test-4.log` |
+| `node --test tools/backlog61-before.test.mjs` (tymczasowa kopia pliku z `605dc75c`, usunięta po biegu) | 0 | `2a0a8487` | 48 z 48 zielonych, 233,3 s; `backlog-61-dev-test-5.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `2a0a8487` | 6442 testy, 0 czerwonych, 0 pominiętych; `backlog-61-dev-test-6.log` |
+| `git diff --stat 605dc75c39c4636c56147f3d5cea9f9cec93208d` | 0 | `2a0a8487` + plan i `deferred-work.md` | tylko pliki z `## Tasks & Acceptance` i ten plan |
+
+Pełna bramka: `gate not run: lead queues it`.
 
 **Live (not-applicable: live checks off):**
 - Brak żywych punktów w tickecie. Każdy żywy punkt, który ktoś dopisze, to `not-applicable`, powód `live checks off`.
