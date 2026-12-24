@@ -12,10 +12,12 @@
 // no playback, no profile choice, no settings). Profile gate, login or no field -> Netflix notApplicable with the reason.
 // Results: probes/osk-overlay-results-{local,netflix}.json, local screenshots in probes/osk-overlay-shots/, Netflix screenshots
 // and logs outside the repo in %LOCALAPPDATA%\MediaStation\logs\osk-overlay-probe-<stamp>\.
-// Refuses (exit 2) when MediaStation runs, port 9224 answers CDP, profiles\netflix is in use or foreground.lock is held.
+// A probe on the account (AD-21): first it refuses with `not-under-runner` outside `tools/live-run.ps1`, also with --skip-netflix, unless
+// a person passes --manual. An agent does not pass --manual.
+// Refuses (exit 2) also when MediaStation runs, port 9224 answers CDP, profiles\netflix is in use or foreground.lock is held.
 // Exit codes: 0 = every step measured, 1 = a step threw, 2 = could not start. No Runtime.enable, never touches port 9222.
 //   dotnet build tools/osk-overlay-probe/osk-overlay-probe.csproj -c Release
-//   node tools/osk-overlay-probe/run.mjs [--skip-netflix]
+//   node tools/osk-overlay-probe/run.mjs [--skip-netflix] [--manual]
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,6 +25,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { envWithoutCompatLayer, selectPageTarget } from '../cdp.mjs';
+import { lockHolder, refuse, runnerRefusal } from '../netflix-probe-common.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
@@ -42,7 +46,6 @@ const CDP_REPLY_MS = 20_000;
 const PARK = { x: 0, y: 0 };
 const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
 const sourceProfile = join(dataRoot, 'profiles', 'netflix');
-const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
 // The same directories as `$ExcludedProfileDirs` in `tools/pause-measure.ps1`.
 const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
 const SELECT = {
@@ -283,29 +286,6 @@ function profileHeld(dir) {
   return ids === null || ids.length > 0;
 }
 
-/** Free when the file is gone or names a dead `pid` (AGENTS.md); an unreadable file is a write in progress. */
-function lockHolder() {
-  if (!existsSync(lockPath)) return null;
-  let record = null;
-  try {
-    record = JSON.parse(readFileSync(lockPath, 'utf8').replace(/^\uFEFF/, ''));
-  } catch {
-    return 'unreadable';
-  }
-  if (!record?.pid) return 'unreadable';
-  try {
-    process.kill(record.pid, 0);
-    return String(record.pid);
-  } catch (error) {
-    return error.code === 'EPERM' ? String(record.pid) : null;
-  }
-}
-
-function refuse(reason) {
-  console.log(JSON.stringify({ refused: true, notApplicable: reason }, null, 2));
-  process.exit(2);
-}
-
 function copyProfile(destination) {
   const args = [sourceProfile, destination, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', ...EXCLUDED_DIRS, '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'];
   const copy = spawnSync('robocopy', args, { stdio: 'ignore', windowsHide: true });
@@ -318,10 +298,9 @@ function machine() {
   return { computer, board, model };
 }
 
+/** The page target by the one rule of the tools (DW-409); no page yet is a throw, so the next try. */
 async function pageTarget() {
-  const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
-  const pages = list.filter((target) => target.type === 'page' && !target.url.startsWith('devtools://'));
-  return pages.find((target) => target.url === 'about:blank') ?? pages[0];
+  return selectPageTarget(await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json());
 }
 
 // ── Measurements ────────────────────────────────────────────────────────────
@@ -653,6 +632,9 @@ function select(local, netflix) {
 
 // ── Main ────────────────────────────────────────────────────────────────────
 
+// The refusal of AD-21 comes first: with no live-run script the probe starts no process and makes no folder.
+const why = runnerRefusal();
+if (why) refuse(why);
 const holder = lockHolder();
 if (holder) refuse(`foreground.lock is held (${holder})`);
 if (powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout.trim() !== '0') refuse('MediaStation is running');
@@ -768,9 +750,7 @@ try {
     log('copying profiles\\netflix');
     copyProfile(userDataDir);
   }
-  const childEnv = { ...process.env };
-  delete childEnv.__COMPAT_LAYER;
-  edge = spawn(EDGE, edgeArgs, { env: childEnv, stdio: 'ignore' });
+  edge = spawn(EDGE, edgeArgs, { env: envWithoutCompatLayer(), stdio: 'ignore' });
   env.edgePid = edge.pid;
   let target = null;
   for (let i = 0; i < 120 && !target; i++) {

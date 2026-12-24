@@ -96,6 +96,12 @@
       "run": "tools/check-browserhost-tracer.ps1"
     },
     {
+      "id": "check-browserhost-tracer#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app and of the real Edge of the profile and the real apps.json put back after a run; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
       "id": "check-browserhost-cdp-reset#1",
       "status": "live-only",
       "reason": "reads the TCP table of a running MediaStation and /json/list of a real Edge",
@@ -171,6 +177,12 @@
       "run": "tools/check-browserhost-reconnect.ps1"
     },
     {
+      "id": "check-browserhost-reconnect#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app and of the real Edge of the profile and the real apps.json put back after a run; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
       "id": "check-browserhost-restart#P1",
       "status": "live-only",
       "reason": "the published app with a really patched page\\runtime.js (ENVELOPE_VERSION = 2), a real Edge root, the shell foreground within 5 s and a real IsIconic; BrowserHostTests and OrchestratorLoopTests check the version rejection and the failed state on a fake transport",
@@ -223,6 +235,12 @@
       "run": "tools/check-browserhost-restart.ps1"
     },
     {
+      "id": "check-browserhost-restart#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the test profile, the real apps.json and the published page\\runtime.js put back after a run; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
       "id": "check-browserhost-errors#A",
       "status": "covered",
       "tests": [
@@ -261,6 +279,12 @@
       "run": "tools/check-browserhost-errors.ps1"
     },
     {
+      "id": "check-browserhost-errors#cleanup",
+      "status": "live-only",
+      "reason": "the listener on the CDP port, the close of the real app, the test profile and the real apps.json put back after a run; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
       "id": "check-browserhost-action#1",
       "status": "live-only",
       "reason": "the real navigator.webdriver of Edge with the AD-1 arguments in the published app; runtime.test.ts, bundle.test.ts and BrowserHostTests check hello and the bundle on fakes",
@@ -293,6 +317,12 @@
       "run": "tools/check-browserhost-action.ps1"
     },
     {
+      "id": "check-browserhost-action#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the test profile, the install copy and the real apps.json put back after a run; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
       "id": "check-browserhost-reload#1",
       "status": "live-only",
       "reason": "the real timeOrigin and path of an Edge document after pushState and a synthetic wake; BrowserHostTests checks the same-document rule on a fake loaderId",
@@ -316,6 +346,12 @@
       "id": "check-browserhost-reload#log",
       "status": "live-only",
       "reason": "the warn and error entries of a whole run of the published app with a real Edge",
+      "run": "tools/check-browserhost-reload.ps1"
+    },
+    {
+      "id": "check-browserhost-reload#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the test profile, the install copy and the real apps.json put back after a run; a problem there is a FAIL of this step; no test reads them",
       "run": "tools/check-browserhost-reload.ps1"
     },
     {
@@ -418,6 +454,12 @@
       "id": "check-browserhost-e2e#isolation",
       "status": "live-only",
       "reason": "the real apps.json, test profile and install copy after a real run; the -SelfTest checks only that a broken isolation fails the verdict",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#cleanup",
+      "status": "live-only",
+      "reason": "the processes of the install copy, the test profile and the install copy removed after a real run; the -SelfTest checks only the STEP line of a cleanup problem; a problem there is a FAIL of this step; no test reads them",
       "run": "tools/check-browserhost-e2e.ps1"
     },
     {
@@ -897,6 +939,12 @@
       "run": "tools/check-moonlight-host.ps1"
     },
     {
+      "id": "check-moonlight-host#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app and of a Moonlight client left behind, and the real apps.json and settings.json put back after a run; the -SelfTest checks only the STEP line of a cleanup problem; a problem there is a FAIL of this step; no test reads them",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
       "id": "check-moonlight-return#start",
       "status": "live-only",
       "reason": "the real client that hides its Qt window after the handshake with the Moonlight host, and the real SDL_app stream window of the tested tile attached; MoonlightHostTests and MoonlightCliTests check that the window picker skips the Qt window on fakes",
@@ -930,6 +978,12 @@
       "id": "check-moonlight-return#end",
       "status": "live-only",
       "reason": "the real log of the Moonlight client (one RTSP handshake, frames), the real audio sessions of the stream and the real apps.json and settings.json of the user after the run; AudioRouterEngineTests count sessions on a fake backend and the self-test checks the verdict functions on artificial data",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real stream window, client and app, and the real apps.json and settings.json put back after a run; the -SelfTest checks only the STEP line of a cleanup problem; a problem there is a FAIL of this step; no test reads them",
       "run": "tools/check-moonlight-return.ps1"
     },
     {

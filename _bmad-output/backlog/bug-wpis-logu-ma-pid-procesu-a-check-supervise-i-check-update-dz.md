@@ -12,7 +12,7 @@ severity: P1
 risk: medium
 tracker_id: "MED-166"
 remote: "nimbalyst://MED-166"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Wpis logu ma pid procesu, a check-supervise i check-update dzielą log na przebiegi po tym polu

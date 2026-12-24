@@ -45,7 +45,23 @@ public class JsonLinesLogTests
 
         var (file, line) = Assert.Single(sink.Lines);
         Assert.Equal("mediastation-2026-10-20.jsonl", file);
-        Assert.Equal("""{"ts":"2026-10-20T21:15:03.123Z","level":"info","src":"app","msg":"start"}""", line);
+        Assert.Equal($$"""{"ts":"2026-10-20T21:15:03.123Z","level":"info","src":"app","msg":"start","pid":{{Environment.ProcessId}}}""", line);
+    }
+
+    // backlog-52 (AD-13, "Logi"): the envelope gets the pid of the process that writes, so a reader can split a shared log by process.
+    [Fact]
+    public void Envelope_ends_with_the_pid_of_the_writing_process_and_keeps_the_other_fields()
+    {
+        var (log, sink, _) = Create(new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero));
+
+        log.Error("app", "x", new InvalidOperationException("boom"), new Dictionary<string, object?> { ["pid"] = 42, ["exitCode"] = 3 });
+
+        var root = Parse(Assert.Single(sink.Lines).Line);
+        Assert.Equal(["ts", "level", "src", "msg", "data", "err", "pid"], root.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(Environment.ProcessId, root.GetProperty("pid").GetInt32());
+        var data = root.GetProperty("data");
+        Assert.Equal(42, data.GetProperty("pid").GetInt32());
+        Assert.Equal(3, data.GetProperty("exitCode").GetInt32());
     }
 
     [Fact]
@@ -201,6 +217,7 @@ public class JsonLinesLogTests
         var root = Parse(Assert.Single(sink.Lines).Line);
         Assert.Equal("cyclic", root.GetProperty("msg").GetString());
         Assert.True(root.GetProperty("data").TryGetProperty("serializationError", out _));
+        Assert.Equal(Environment.ProcessId, root.GetProperty("pid").GetInt32());
     }
 
     [Fact]
@@ -213,6 +230,7 @@ public class JsonLinesLogTests
         var root = Parse(Assert.Single(sink.Lines).Line);
         Assert.Equal("nan", root.GetProperty("msg").GetString());
         Assert.True(root.GetProperty("data").TryGetProperty("serializationError", out _));
+        Assert.Equal(Environment.ProcessId, root.GetProperty("pid").GetInt32());
     }
 
     [Fact]

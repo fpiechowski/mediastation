@@ -107,6 +107,21 @@ public class SuperviseModeSourceTests
         Assert.Contains("using var sessionEnd = SessionEndSignalSource.Start(log);", source, StringComparison.Ordinal);
     }
 
+    // backlog-52 (DW-488): the test of the launcher with the stand-in supervisor builds its own ports, so only the text holds the wiring of Start.
+
+    [Fact]
+    public void The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MediaStation.App", "Supervise", "SuperviseMode.cs"));
+        const string Ports = "new SupervisorPorts(";
+
+        Assert.True(source.Contains("var supervisorPid = Environment.ProcessId;", StringComparison.Ordinal), "supervisorPid must be the pid of this process");
+        var ports = source.IndexOf(Ports, StringComparison.Ordinal);
+        Assert.True(ports >= 0, "no new SupervisorPorts( in SuperviseMode");
+        var first = source[(ports + Ports.Length)..].TrimStart();
+        Assert.True(first.StartsWith("new ProcessChildLauncher(supervisorPid),", StringComparison.Ordinal), "the first supervisor port must be new ProcessChildLauncher(supervisorPid)");
+    }
+
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

@@ -181,15 +181,16 @@
     `-Target foreground`: F-setup, F1, F2, F3, F3v, F3p, F4, F5, F6, F-end. `-Target foreground -ForegroundApp moonlight`: M-setup, M1, M2a, M2, M3, M4, M5, M6, M7,
     M-cleanup, M-end. `setup` is the copy of the install and of the profile before step 1, `end` of the web scenario is step 8 of the list above, and `cleanup` is the
     `finally`. `F-setup` and `M-setup` are the preflight and the set-up of the scenario, `F-end` and `M-end` are its `end` step, and `M-cleanup` is the `finally`
-    of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE.
+    of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE (the exception is a missing file of check-netflix-dpad, below).
     The run prints one line `STEP <id> <result> [<reason>]` for each step (Write-OskSteps, Get-OskStepResults), before `Evidence:` and before the
     `VERDICT not applicable` line of a run that stops in its preflight. A step with a problem is FAIL (a problem that belongs to no step fails every step of the scenario).
     The step in which the run stopped takes the result and reason of `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit`,
     `no-session`, `foreground-refused` (a "(foreground lock)" text) or `no-build`, NOT-APPLICABLE with `no-hardware:moonlight-client`, FAIL for a text of the product or a text with no row. The steps of the scenario that were not entered have the result that goes with the reason of that text, or are FAIL when it has none
     (`Write-UnfinishedSteps` of the module); a part that did not run is COULD-NOT-RUN with the reason `foreground-refused` when the system refused the foreground to a window the check opened (6c, F4, F5), else FAIL (ticket 6.23, AD-22). A run that a problem aborted leaves the steps after it FAIL. `setup`, `cleanup` and
     `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and has no problem of their own. Any other step is PASS.
-    The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
-    (DW-440). tools/coverage-map.json has an item for each step.
+    The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL.
+    The gate of `-ForegroundApp` with `-Target web` stands after the `not-under-runner` refusal (see -Manual); it prints every step NOT-APPLICABLE `not-selected` before its `VERDICT` line, and a missing file of check-netflix-dpad
+    prints every step FAIL before its `missing` line (DW-440, backlog-51). tools/coverage-map.json has an item for each step.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
@@ -202,7 +203,7 @@
     the reopened window of 4.0 and `reopen-open-back` (DW-298), the corner click of 4.6 (DW-275), the keyboard keys of 4.7d, 4.7e and 4.7f (DW-280), the
     samples after the close and the preview control of 7 (DW-276), and the shell after a Back (DW-291, DW-293); the key breakdown of a stray keydown in
     steps 1b and 3 (DW-302) has its cases in check-dpad-title-steps.ps1. The `osk-steps/` cases of check-run-entries.ps1 check the STEP lines (one for each
-    declared step) on fake facts and the wiring in the AST, and its `entry/` cases check the STEP lines of a real run that stops at its first preflight check.
+    declared step) on fake facts and the wiring in the AST, and its `entry/` cases check the STEP lines of its early exits (the first preflight check, the -ForegroundApp gate, the refusal and a missing borrowed file).
 
 .PARAMETER StrictKnownRed
     Ticket 11.17: a finding that the product is known not to meet yet (a DW entry owns it) is a KNOWN RED line of the run, a `known-red` record and the `knownRed`
@@ -250,12 +251,6 @@ if ($SelfTest) {
 
 $ErrorActionPreference = 'Stop'
 
-# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
-if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
-    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
-    exit 2
-}
-
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
@@ -267,6 +262,14 @@ $Steps = @('setup', '1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', 
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $OskScenario = if ($Target -eq 'foreground') { if ($ForegroundApp -eq 'moonlight') { 'moonlight' } else { 'foreground' } } else { 'web' }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
+# Ticket 10.10: -ForegroundApp picks the window of the foreground scenario; the web scenario has no such choice, so nothing is started for it.
+# AD-22 (DW-440, backlog-51): the call selects no scenario, so each step is not-selected. The gate stands after Test-UnderRunner (AD-21).
+if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
+    foreach ($step in $Steps) { Write-StepResult -Id $step -Result 'NOT-APPLICABLE' -Reason 'not-selected' -Ledger $stepLedger }
+    Write-Host 'VERDICT not applicable: -ForegroundApp applies to -Target foreground only'
+    exit 2
+}
 
 $AppId = 'netflix-osk-check'
 $Service = 'netflix'
@@ -543,7 +546,7 @@ if ($Target -eq 'foreground') {
 # The probe's helpers and page expressions, dot-sourced into this scope (they use the variables above).
 foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
     $borrowedPath = Join-Path $dpadDir $borrowed
-    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-Host "missing $borrowedPath"; exit 1 }
+    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger; Write-Host "missing $borrowedPath"; exit 1 }
     . $borrowedPath
 }
 

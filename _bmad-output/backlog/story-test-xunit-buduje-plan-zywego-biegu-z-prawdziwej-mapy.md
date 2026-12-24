@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-168"
 remote: "nimbalyst://MED-168"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Test xUnit buduje plan żywego biegu z prawdziwej mapy
