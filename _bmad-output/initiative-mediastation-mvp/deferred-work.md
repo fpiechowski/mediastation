@@ -2090,9 +2090,11 @@ location: src/MediaStation.App/Platform/Audio/AudioManagerCache.cs, `Scan` (rzut
 severity: low
 reason: Zachowanie sprzed 12.11 (ta sama instrukcja w starej pętli `CoreAudioSessionBackend.Enumerate`), przeniesione bez zmian, gdy pętla trafiła do `Scan`. Poprawka jednowierszowa: `ExceptionDispatchInfo.Capture(lastFailure).Throw()`; poza zakresem 12.11, bo nie wpływa na regułę audio, tylko na diagnostykę.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: bez zmiany treści.
-owner: initiative-shell-moonlight-settings
+owner: backlog
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, R5)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `backlog` (był: initiative-shell-moonlight-settings); diagnostyka dźwięku nie należy do żadnej CAP tej inicjatywy.
+
 
 ### DW-194: `CoreAudioSessionBackend.Activate` rzutuje `(IAudioSessionManager2)activated` poza `try`, więc przy `InvalidCastException` obiekt aktywacji nie dostaje `ReleaseComObject`, a urządzenie jest aktywowane od nowa w każdym skanie.
 origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; blind-hunter)
@@ -2100,9 +2102,11 @@ location: src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs, `Activ
 severity: low
 reason: Kod z 12.10, nietknięty przez 12.11. `IMMDevice.Activate` z IID `IAudioSessionManager2` zwraca ten interfejs, więc rzut jest praktycznie nieosiągalny, a RCW zwolni GC. Poprawka: rzutowanie wewnątrz `try`, które zwalnia `activated`.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: bez zmiany treści.
-owner: initiative-shell-moonlight-settings
+owner: backlog
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, R5)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `backlog` (był: initiative-shell-moonlight-settings); diagnostyka dźwięku nie należy do żadnej CAP tej inicjatywy.
+
 
 ### DW-195: Wyjątek sesji audio z innym HRESULT-em niż `AUDCLNT_E_DEVICE_INVALIDATED`, który też oznacza nieświeży obiekt COM (np. `RPC_E_DISCONNECTED` 0x80010108), daje jeden `warn audioSessionFailed` i nie porzuca backendu.
 origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; edge-case-hunter)
@@ -2111,9 +2115,11 @@ severity: medium (unverified)
 reason: 12.11 porzuca backend tylko przy 0x88890004, bo tylko ten kod nazywa ticket i tylko on wystąpił w S42. Nie wiadomo, czy nieświeży menedżer sesji Core Audio rzuca jeszcze coś innego; gdyby tak, zostaje nieświeży menedżer z F2.1, choć z widocznym `warn`. Rozstrzyga `reason` i HRESULT wpisów `audioSessionFailed` z logu S42 odbioru albo dokumentacja Core Audio.
 Update 2026-11-11 (auto), Acceptance (S42): w oknie 12:44-13:08Z audioSessionFailed 0 i audioSessionInvalidated 0, zdarzeń Kernel-PnP VID_05E3 brak: nie było HRESULT-ów do odczytania, wpis zostaje otwarty.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S42 bez danych (zero `audioSessionFailed` i `audioSessionInvalidated`, brak zdarzeń `VID_05E3`).
-owner: initiative-shell-moonlight-settings
+owner: backlog
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, R5); obserwacja w każdym odbiorze z hubem USB); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `backlog` (był: initiative-shell-moonlight-settings); diagnostyka dźwięku nie należy do żadnej CAP tej inicjatywy.
+
 
 ### DW-196: Tolerancja długości 0,5 s w kroku 9c2 kontroli pauzy opiera się na jednym pomiarze tego samego strumienia, więc ten sam odcinek z długością dalej niż 0,5 s wyszedłby jako inny.
 origin: niezależny przegląd 12.13 (2026-11-11 (auto), ran on UM760; edge-case-hunter 8, adversarial 10)
@@ -2343,9 +2349,11 @@ location: src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs:269
 source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md`
 severity: low
 reason: Świadome, przypięte testem `Ongoing_loss_…_drops_the_backend_once_per_sweep`. Kandydat na limit albo `warn` po K sweepach.
-owner: initiative-shell-moonlight-settings
+owner: backlog
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, R5; razem z DW-193–DW-195)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `backlog` (był: initiative-shell-moonlight-settings); diagnostyka dźwięku nie należy do żadnej CAP tej inicjatywy.
+
 
 ### DW-216: Okno czekania na `hello` po adopcji: `noSession` jest w zbiorze „strona nieosiągnięta”, zamiana prawdziwego wyniku (`noChannel`, `noRuntime`, `sendFailed`) na `adoptionPending` gubi diagnostykę, a poziom logu wybiera porównanie napisu `reason`, więc zamknięcie zwolnione przez `OnLiveFailure("cdpLost")` w oknie loguje `warn`.
 origin: retro epic-netflix-stabilization, runda 2 (2026-11-11, `6c4e844`), R2-F7, R2-F9
@@ -2732,12 +2740,14 @@ location: src/MediaStation.App/Platform/Input/KeyInjector.cs (`TrySendUnicode`);
 source_spec: `epic-osk/tickets/story-textsink-foreground-wpisuje-znaki-do-okna-na-pierwszym-plani-plan.md`
 severity: medium (unverified)
 reason: Jedyny dowód na żywo to Notatnik Windows 11. Klient Moonlight przekazuje klawiaturę przez własną warstwę wejścia i może pomijać zdarzenia z `wVk` 0 (`VK_PACKET`), a Plex ma własne pole. Sprawdzenie przycisku Klawiatura nad prawdziwym oknem `moonlight` nie biegło w 8.7: Moonlight jest zainstalowany i ma sparowany host `alder`, ale host jest wyłączony (port 47989 nie odpowiada), więc nie ma strumienia. Rozstrzyga: wpisanie „ąćęłńóśźż” i „Usuń” w polu UI Moonlighta (poza strumieniem) i w polu Plexa.
-owner: initiative-shell-moonlight-settings
+owner: epic-wlasne-kafelki
 status: open
 Update 2026-11-14 (auto), Review 8.7 (niezależny przegląd), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dwie rzeczy do tego samego sprawdzenia. (1) `info foregroundTextSent` znaczy tylko, że system przyjął wszystkie zdarzenia: `SendInput` nie zgłasza blokady UIPI ani wartością, ani `GetLastError`, więc przy celu z wyższym poziomem integralności log ma sukces, a nic nie dochodzi. Odbiór i asercje logu nie mogą brać tego wpisu za dowód, że tekst trafił do pola; dowodem jest treść pola. (2) „Usuń” idzie przez `KeyInjector.TrySendKey` z `wVk` = `VK_BACK` i `wScan` = 0, bez kodu skanowania; aplikacja czytająca kody skanowania (SDL i Qt w Moonlighcie) może go pominąć, choć litery przejdą. Przy sprawdzeniu „Usuń” w UI Moonlighta i w Plexie patrzeć osobno na litery i na kasowanie; poprawka to `wScan` z `MapVirtualKey(VK_BACK)` dla tej drogi.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: epic-moonlight-native (story „OSK w Plexie i UI Moonlighta”, Notes epic-osk 2026-10-18) i odbiór epiki epic-osk na UM760); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-25 (auto), Dev 10.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): UI Moonlighta (klient 6.2.0, Qt 6) przyjmuje `VK_PACKET` z polskimi znakami i `VK_BACK` z `wScan` 0 w polu „Dodaj komputer” (pomiar planu: adres, `ł`, „Usuń” i dziewięć znaków `ąćęłńóśźż` zgodne, foreground bez zmian); poprawka `wScan` dla `VK_BACK` jest niepotrzebna dla Qt. Kontrola `tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` powtarza to oknem i sinkiem produktu (M4-M5: adres, `ł`, „Usuń”; liczniki `foregroundTextSent` 10, 1 i 1; osobne FAIL dla znaku i kasowania z odnośnikiem do tego wpisu), a krok F3p kontroli `-Target foreground` wpisuje frazę „pamiętniki wampirów” w Notatniku. Status zostaje `open` do Plexa: nie jest zainstalowany na UM760, więc sprawdza go odbiór epiki (Done when 5).
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+
 
 ### DW-249: Pozycje kolejki `ForegroundTextSink` nie niosą `showId`, więc znaki i „Usuń” zebrane przed `HideOsk` albo nowym `ShowOsk` idą do aplikacji po zamknięciu klawiatury.
 origin: niezależny przegląd 8.7 (Review 8.7, 2026-11-14 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3382,9 +3392,11 @@ location: `tools/check-moonlight-host.ps1` (M2, `Get-FailTimingProblems`), `test
 source_spec: epic-moonlight-native, ticket 10.4 (verify: start bez odpowiedzi hosta kończy się w terminie startu)
 severity: low
 reason: M2 czyta prawdziwy `startingTimeout` (30 na UM760), więc czekanie to 20 s, a zapas 10 s; margines 2 s działa dopiero przy `startingTimeout` ≤ 22 i nikt go nie zmierzył na prawdziwych procesach (E2E 10.4: 20,1 s z 30). `Get-FailTimingProblems` nie ma dolnej granicy, więc powrót do stałych 20 s też przechodzi przy 30. Brak testu pętli dla przegranego wyścigu (`startingTimeout` 1–2: `TimerElapsed`, potem spóźniony `CommandFailed` jako jedyny `warn`, Zamknij bez `stoppingTimeout`). Propozycja: wariant M2 z `startingTimeout` 10 przez kopię `settings.json` jak w M3 (`starting>failed` z `CommandFailed` w [8 s, 10 s)), `-MinSeconds` w `Get-FailTimingProblems` z przypadkiem self-testu, test pętli przegranego wyścigu. Review 10.4 przesunął początek czekania na przyjście `StartApp`, więc start procesu i zatrzymanie poprzedniej sesji są już w budżecie.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-305: Praca `MoonlightHost` po końcu czekania na okno (diagnostyka, `KillTree`) nie ma limitu czasu ani pomiaru, a mieści się w marginesie 2 s.
 origin: Review 10.4 (bmad-review, soczewki adversarial i edge-case-hunter), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3392,9 +3404,11 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TimeoutDiagn
 source_spec: epic-moonlight-native, ticket 10.4
 severity: low
 reason: Po czekaniu host zbiera mapę rodziców procesów, listę okien, skanuje `%TEMP%` i czyta cały log klienta, potem synchronicznie zabija drzewo, zanim wyśle `CommandFailed`. Przy zapchanym `%TEMP%` albo dużym logu na wolnym dysku to może zająć ponad 2 s i przy `startingTimeout` ≤ 22 wygra `TimerElapsed` (`Failed` bez przyczyny i spóźniony `warn`). Na UM760 przy 30 s nie wystąpiło. Propozycja: czytać tylko koniec logu (np. 64 KB), limit czasu diagnostyki albo `CommandFailed` przed diagnostyką, oraz pole `diagnosticsMs` w `moonlightStartFailed`, żeby kontrola widziała zużycie marginesu.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-306: Home wstrzykuje Alt (`SimulateAlt`) do okna, które ma jeszcze pierwszy plan, czyli przy `moonlight` do okna strumienia, a przez Sunshine na pulpit hosta.
 origin: Dev 10.5 #2 (bmad-build-auto, review `thorough`; E2E 10.5 podejście 1 na stand-inie `SDL_app`), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3413,10 +3427,12 @@ source_spec: epic-moonlight-native, ticket 10.6 (AD-10: `quit` z limitem 30 s)
 severity: medium (okno widoczne w M7, wpływ na pierwszy plan po Zamknij nie sprawdzony na żywo, bo host `alder` nie odpowiadał)
 reason: Dwa przebiegi E2E 10.6 (UM760): prawdziwy `Moonlight.exe quit mediastation-no-such-host.invalid` uruchomiony przez kontrolę (M7, `Start-Process -WindowStyle Hidden`, czyli ukryte okno przez `STARTUPINFO`, nie ścieżką produktu) ma po 3 s widoczne okno klasy `Qt6120QWindowIcon`, a proces żyje po 40 s (host nie istnieje). Wniosek dla produktu jest wnioskowaniem: przy `UseShellExecute = false` .NET nie przekazuje `WindowStyle` do `CreateProcess`, więc `StartQuit` nie ukrywa okna ani tym sposobem, a skoro Qt pokazał okno mimo ukrycia przez `STARTUPINFO`, samo `wShowWindow` w produkcie by nie wystarczyło; ścieżki produktu (`MoonlightHost.StartQuit`) żywą sesją nie obserwowano. Skutek: przy żywej sesji `quit` może pokazać okno nad shellem na czas życia procesu `quit` (host zabija go najpóźniej po limicie 30 s i przed `ProcessExited`); M1 (shell na wierzchu 2 s po Zamknij) tego na żywo nie ocenił. Propozycja: sprawdzić ścieżkę produktu w odbiorze epiki na UM760 z prawdziwym hostem (shell na wierzchu po Zamknij; okno `Qt6120QWindowIcon` procesu `quit` w czasie stopu), a gdy okno przeszkadza (mała zmiana w hoście), po `quit` oddać foreground shellowi (`ShowShell`) albo ukryć okno drzewa `quit` po jego pidzie (`ShowWindow(SW_HIDE)` w pętli po starcie), bez zabijania procesu.
 Update (2026-11-25 (auto), Dev 10.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): oś pierwszego planu z sondy `tools/probe-moonlight-quit.ps1` na żywym kliencie (host `alder`, dowody `moonlight-quit-probe-20261125-035736`): okno Qt procesu `quit` (`Qt6120QWindowIcon`) bierze pierwszy plan po 0,26–0,30 s od startu `quit` i trzyma go do końca tego procesu: w przebiegu bez ingerencji do 4,1 s (proces `quit` kończy się sam po 4,3 s z kodem 0), po zabiciu `quit` po odpowiedzi hosta (1,2 s) wierzch jest pusty po ok. 1,4 s. Poprawka 10.13 zabija `quit` po pidzie od razu po odpowiedzi hosta w jego logu, więc okno Qt jest na wierzchu ok. 1 s zamiast ok. 4 s; wpis zostaje `open` (okno jest dalej widoczne do ok. 1 s, produkt go nie ukrywa, AD-15), bramką jest „shell na wierzchu 2 s po Zamknij” w M1 i M10.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 Update (2026-11-25 (auto), E2E 10.13, ran on UM760): na zywo (M1 i M10, %LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261125-042747) powloka byla na wierzchu 2 s po Zamknij, a proces quit ginie po odpowiedzi hosta (1446-1452 ms) zamiast zyc ok. 4 s. Okno Qt procesu quit jest dalej widoczne do ok. 1,4 s, wiec wpis zostaje open.
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-308: Adopcja żywego Moonlighta po restarcie MediaStation nie obejmuje klienta bez linii `stream <host> <app>` wpisu ani klienta bez okna strumienia, więc OK uruchamia nowy `stream` obok niego, a stary proces zostaje.
 origin: Dev 10.7 (bmad-build-auto), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3424,9 +3440,11 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`, `
 source_spec: epic-moonlight-native, ticket 10.7 (AD-10, AD-17)
 severity: low
 reason: Granica adopcji zapisana jawnie. Host adoptuje tylko proces, którego obraz to rozwiązany klient, którego linia poleceń ma `stream`, host i app wpisu jako trzy kolejne tokeny po tokenie 0 i który ma widoczne okno `SDL_app` bez właściciela w swoim drzewie. Nie jest więc adoptowany (a) strumień uruchomiony z GUI Moonlighta (brak linii `stream <host> <app>` wpisu), (b) klient po końcu sesji po stronie hosta, który żyje bez okna strumienia (log `moonlightAdoptionSkipped {reason: noStreamWindow}`), (c) klient innego pliku niż `moonlightExe` z `settings.json` albo domyślna instalacja, (d) klient, którego ścieżki obrazu albo linii poleceń WMI nie zwraca (proces z podwyższonymi uprawnieniami albo z innej sesji; `ProcessCommandLines.All` pomija takie wiersze bez wpisu w logu). Wyszukanie adopcji to jedno zapytanie WMI o wszystkie procesy (zwykle 1-2 s, bez limitu czasu) i idzie także przed każdym `Start` bez sesji, więc OK na kafelku Moonlighta czeka na nie, a wisząca WMI zużyłaby budżet `Starting`. W tych przypadkach kafelek jest `NotRunning`, a OK uruchamia nowy `stream`, więc stary proces (jeśli żyje) zostaje obok bez właściciela, dopóki nie zakończy się sam albo użytkownik go nie zamknie. Zachowanie jest świadome (adopcja cudzego klienta mogłaby przejąć sesję, której nie uruchomiliśmy), a nie błąd. Propozycja, gdy będzie potrzebna: przy `Start` zamykać proces bez okna strumienia (`quit <host>`, potem drzewo), a strumień z GUI adoptować po hoście i app z okna klienta, nie z linii poleceń.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open (2026-11-24 (auto), Sofia: zostaje otwarte bez wpisu; granica świadoma, wraca przy odbiorze, gdy pokaże klienta z GUI)
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-309: Przy żywej sesji prawdziwego klienta Moonlight (6.2.0, host `alder`) proces `quit <host>` nie kończy się w 30 s, więc Zamknij kończy się etapem `close`, nie `quit`.
 origin: E2E 10.7 podejście 2 (fp-e2e), 2026-11-24, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3550,9 +3568,11 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`session.Hwnd = 
 source_spec: epic-moonlight-native, plan ticketu 10.3 (`deferred`)
 severity: low
 reason: Okno ma szerokość milisekund, a Orchestrator ignoruje `AppWindowAttached` poza `Starting`, ale stop wywołany dokładnie między ustawieniem `Hwnd` a postem mógłby zobaczyć sesję z oknem, o którym Orchestrator jeszcze nie wie. Poprawka dotyka obu hostów i wymaga decyzji, czy ustawienie pola i post mają być jedną sekcją pod `_gate` (post pod lockiem to ryzyko zakleszczenia z pętlą Orchestratora). Zakres tego sweepu (bez zmiany zachowania) tego nie obejmuje.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-321: Dziennik `audio-muted.json` traci wpis procesu, gdy jego sesja znika z miksera, choć proces żyje, więc po awarii sprzątanie go nie zna.
 origin: Dev 11.3 (przegląd, soczewka edge-case-hunter, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4231,8 +4251,10 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs:61-62`; `Config
 source_spec: epic-moonlight-native, tickets 10.6, 10.13 (`tickets/epic-moonlight-native/epic-moonlight-native-retrospective.md`, F3); poza zakresem wpisu 11.20 (Notes epic-deploy-resilience, 2026-11-25)
 severity: low
 reason: Przy `stoppingTimeout` poniżej ok. 40 s termin `Stopping` wypada w trakcie czekania na `quit`. Kafelek idzie w `Failed`, a późne `ProcessExited` jest nieaktualne.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-386: Brak pliku exe aplikacji `native` kończy się `error nativeCommandFailed` ze stosem i kodem `Unexpected` oraz drugim ostrzeżeniem `nativeStartFailed`, a Moonlight daje w tej sytuacji `ClientNotFound`.
 origin: retro epic-moonlight-native (F4), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4240,8 +4262,10 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs:361-372`, `:519`, 
 source_spec: epic-moonlight-native, tickets 10.1, 10.4 (retro, F4)
 severity: low
 reason: Jedna porażka daje dwa ostrzeżenia. Wpis Moonlighta 10.4 zszedł na `info` z tego powodu, a wpis `native` nie.
-owner: initiative-shell-moonlight-settings
+owner: epic-wlasne-kafelki
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+
 
 ### DW-387: `Process.Kill(entireProcessTree: true)` rzuca `AggregateException`, którego `KillTree` nie łapie, choć jego kontrakt mówi „nie rzuca”, więc Stop ucieka do `Fail` bez `ProcessExited`.
 origin: retro epic-moonlight-native (F5), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4249,8 +4273,10 @@ location: `src/MediaStation.App/Hosts/SystemHostProcess.cs:87-97`; `ProcessTreeS
 source_spec: epic-moonlight-native, ticket 10.12 (retro, F5)
 severity: low
 reason: Wada pochodzi ze starego `BrowserProcess`. Od 10.12 ten kod mają trzy hosty.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-388: Każda komenda okna czyści `_handoffFrom`, więc `MinimizeWindow` okna, które nie jest na wierzchu, kasuje przekazanie foreground z wcześniejszej minimalizacji okna na wierzchu.
 origin: retro epic-moonlight-native (F6), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4267,8 +4293,10 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs:766-769`
 source_spec: epic-moonlight-native, tickets 10.6, 10.13 (retro, F7)
 severity: low
 reason: To mylący dowód dla asercji logu kontroli i planów odbioru, które czytają `stage`.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-390: Walidacja przepuszcza względny `exe` aplikacji `native`, a adopcja wymaga ścieżki bezwzględnej i wtedy milczy, więc po restarcie OK uruchamia drugą instancję.
 origin: retro epic-moonlight-native (F8), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4276,8 +4304,10 @@ location: `src/MediaStation.Core/Config/ConfigValidation.cs:317-340` wobec `src/
 source_spec: epic-moonlight-native, tickets 10.1, 10.7 (retro, F8)
 severity: low
 reason: Dla Moonlighta walidacja wymaga ścieżki bezwzględnej (`ConfigValidation.cs:605`), a dla `native` nie.
-owner: initiative-shell-moonlight-settings
+owner: epic-wlasne-kafelki
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
+
 
 ### DW-391: `IHostProcess` nie jest `IDisposable`, więc opakowane obiekty `Process` (proces `quit`, kandydat adopcji) nie są zwalniane aż do GC.
 origin: retro epic-moonlight-native (F9), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4285,8 +4315,10 @@ location: `src/MediaStation.App/Hosts/SystemHostProcess.cs:10`
 source_spec: epic-moonlight-native, tickets 10.6, 10.12 (retro, F9)
 severity: low
 reason: Jeden uchwyt na każde Zamknij Moonlighta i na każdego kandydata adopcji zostaje do finalizacji.
-owner: initiative-shell-moonlight-settings
+owner: epic-hosty-moonlight
 status: open
+Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
+
 
 ### DW-392: Po handoffie z breakaway przeglądarki i Moonlight starego dziecka zostają w jobie instancji zadania, która kończy się razem ze starym supervisorem.
 origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -6118,4 +6150,36 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic
 severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
 owner: backlog
+status: open
+
+### DW-NEW-slicing-1: Ekran błędu konfiguracji pokazuje stałą ścieżkę `%LOCALAPPDATA%\MediaStation\config`, także gdy data root jest inny.
+origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-1); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
+location: web/shell/src/ConfigErrorScreen.tsx
+severity: low
+reason: Użytkownik dostaje złą ścieżkę do naprawy. Ekran przebudowuje epika, która dodaje mu akcje (AD-24).
+owner: epic-pilot-wersja-i-naprawa
+status: open
+
+### DW-NEW-slicing-2: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
+origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-2); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
+location: src/MediaStation.Core/Config/Settings.cs
+severity: low
+reason: Martwy klucz konfiguracji. Klucz musi zostać przyjmowany, bo istniejące pliki go mogą mieć (INV-7).
+owner: backlog
+status: open
+
+### DW-NEW-slicing-3: Komentarz rekordu `Settings` wymienia trzy klucze z limitem 600 s, a walidacja ogranicza cztery (także `cdpReconnectTimeout`).
+origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-4); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
+location: src/MediaStation.Core/Config/Settings.cs
+severity: low
+reason: Komentarz wprowadza w błąd przy zmianie limitów.
+owner: backlog
+status: open
+
+### DW-NEW-slicing-4: `AtomicFile` nie robi flush na dysk przed przeniesieniem pliku, a zapis `audio-muted.json` robi.
+origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-5); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
+location: src/MediaStation.App/Supervise/AtomicFile.cs
+severity: medium (unverified)
+reason: Utrata zasilania może zostawić pusty plik. Fundament zapisu ustawień ustala wzorzec z `Flush(true)` (AD-24), więc ta sama epika poprawia `AtomicFile`.
+owner: epic-ustawienia-w-aplikacji
 status: open
