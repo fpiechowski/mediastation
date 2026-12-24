@@ -3,19 +3,26 @@ title: 'Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez
 type: bugfix
 ticket: '56'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '2f64e16168ea04921439aa18ede569495389a898'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-56-1: sondy ręczne (netflix-bar-, netflix-panel-, netflix-dump-) też zostawiają kopię zalogowanego profilu po zabiciu procesu.
+    evidence: |-
+      startSession w tools/netflix-probe-common.mjs i tools/netflix-dump-screens.mjs usuwają kopię tylko na końcu biegu. Sprzątanie z backlog-56 dotyczy tylko ms-service-profile-*.
+    location: >-
+      tools/netflix-probe-common.mjs:310, tools/netflix-dump-screens.mjs:187
+    severity: medium
 ---
 
 <intent-contract>
@@ -82,15 +89,15 @@ Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źród
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/cdp.test.mjs` -- najpierw dodaj testy wierszy BUG-01 do BUG-06 z matrycy i uruchom je na starym kodzie; zapisz czerwone nazwy w Implementation Notes. Każdy test BUG-02 i BUG-03 ma obok także martwą kopię, która musi zniknąć: bez niej byłby zielony bez sprzątania. Nową funkcję czytaj przez `import * as`, żeby brak eksportu dał czerwony test, a nie błąd ładowania pliku. -- dowód czerwieni i zieleni
-- [ ] `tools/cdp.test.mjs` -- test odmowy sondy OSK: proces potomny `node --import <moduł data: z atrapą> run.mjs`, z `LOCALAPPDATA`, `TEMP` i `TMP` w katalogu testu (Design Notes, „Atrapa procesów”). -- na starym kodzie i przy przyszłej regresji nic się nie uruchomi, także gdy prototyp jest zbudowany
-- [ ] `tools/cdp.test.mjs` -- test źródła `osk-overlay-probe/run.mjs` i `web/page/edge/harness.ts`: `run.mjs` woła `selectPageTarget(` i nie ma własnego filtru celu; oba wołają `envWithoutCompatLayer(` i poza komentarzami nie mają nazwy `__COMPAT_LAYER`. -- BUG-06
-- [ ] `tools/cdp.mjs` -- eksport `envWithoutCompatLayer(env = process.env)`: nowy obiekt bez zmiennej, porównanie całej nazwy bez wielkości liter; użyj jej w `openServiceProfile`. -- BUG-06, DW-475
-- [ ] `tools/cdp.mjs` -- pid w nazwie kopii i prywatna funkcja sprzątania, wywołana po walidacji, a przed `mkdtempSync`; pole wyniku `staleCopies: { removed, left }`; linia stderr. Popraw komentarze głowy (l. 2, 41-44) i funkcji. -- BUG-01 do BUG-04, DW-545
-- [ ] `tools/cdp.d.mts` -- typ `envWithoutCompatLayer` (`Record<string, string | undefined>`, bez typów Node) i `staleCopies` w `ServiceProfile`, z opisem. -- typy dla harnessu
-- [ ] `tools/osk-overlay-probe/run.mjs` -- import `lockHolder`, `refuse`, `runnerRefusal` z `../netflix-probe-common.mjs` oraz `envWithoutCompatLayer`, `selectPageTarget` z `../cdp.mjs`; usuń własne `lockHolder`, `refuse`, `lockPath` i filtr; odmowa `runnerRefusal` przed lockiem. Popraw komentarz głowy (odmowa, `--manual` w poleceniu). -- BUG-05, BUG-06, DW-516
-- [ ] `web/page/edge/harness.ts` -- zastąp l. 372-373 wywołaniem `envWithoutCompatLayer()`. -- BUG-06
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-545, DW-516, DW-475; do DW-468 dodaj tylko linię `Update` (sonda OSK zrobiona, wpis zostaje `open`, właściciel backlog-59). Dodaj `DW-NEW-backlog-56-1` i `DW-NEW-backlog-56-2` (Design Notes, „Nowe wpisy”), a pierwszy także do `deferred` w tym planie. -- BUG-07
+- [x] `tools/cdp.test.mjs` -- najpierw dodaj testy wierszy BUG-01 do BUG-06 z matrycy i uruchom je na starym kodzie; zapisz czerwone nazwy w Implementation Notes. Każdy test BUG-02 i BUG-03 ma obok także martwą kopię, która musi zniknąć: bez niej byłby zielony bez sprzątania. Nową funkcję czytaj przez `import * as`, żeby brak eksportu dał czerwony test, a nie błąd ładowania pliku. -- dowód czerwieni i zieleni
+- [x] `tools/cdp.test.mjs` -- test odmowy sondy OSK: proces potomny `node --import <moduł data: z atrapą> run.mjs`, z `LOCALAPPDATA`, `TEMP` i `TMP` w katalogu testu (Design Notes, „Atrapa procesów”). -- na starym kodzie i przy przyszłej regresji nic się nie uruchomi, także gdy prototyp jest zbudowany
+- [x] `tools/cdp.test.mjs` -- test źródła `osk-overlay-probe/run.mjs` i `web/page/edge/harness.ts`: `run.mjs` woła `selectPageTarget(` i nie ma własnego filtru celu; oba wołają `envWithoutCompatLayer(` i poza komentarzami nie mają nazwy `__COMPAT_LAYER`. -- BUG-06
+- [x] `tools/cdp.mjs` -- eksport `envWithoutCompatLayer(env = process.env)`: nowy obiekt bez zmiennej, porównanie całej nazwy bez wielkości liter; użyj jej w `openServiceProfile`. -- BUG-06, DW-475
+- [x] `tools/cdp.mjs` -- pid w nazwie kopii i prywatna funkcja sprzątania, wywołana po walidacji, a przed `mkdtempSync`; pole wyniku `staleCopies: { removed, left }`; linia stderr. Popraw komentarze głowy (l. 2, 41-44) i funkcji. -- BUG-01 do BUG-04, DW-545
+- [x] `tools/cdp.d.mts` -- typ `envWithoutCompatLayer` (`Record<string, string | undefined>`, bez typów Node) i `staleCopies` w `ServiceProfile`, z opisem. -- typy dla harnessu
+- [x] `tools/osk-overlay-probe/run.mjs` -- import `lockHolder`, `refuse`, `runnerRefusal` z `../netflix-probe-common.mjs` oraz `envWithoutCompatLayer`, `selectPageTarget` z `../cdp.mjs`; usuń własne `lockHolder`, `refuse`, `lockPath` i filtr; odmowa `runnerRefusal` przed lockiem. Popraw komentarz głowy (odmowa, `--manual` w poleceniu). -- BUG-05, BUG-06, DW-516
+- [x] `web/page/edge/harness.ts` -- zastąp l. 372-373 wywołaniem `envWithoutCompatLayer()`. -- BUG-06
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-545, DW-516, DW-475; do DW-468 dodaj tylko linię `Update` (sonda OSK zrobiona, wpis zostaje `open`, właściciel backlog-59). Dodaj `DW-NEW-backlog-56-1` i `DW-NEW-backlog-56-2` (Design Notes, „Nowe wpisy”), a pierwszy także do `deferred` w tym planie. -- BUG-07
 
 **Acceptance Criteria:**
 - BUG-01: WHEN `openServiceProfile` startuje, the system shall usunąć każdą nieużywaną własną kopię przed wywołaniem `spawn`.
@@ -102,6 +109,34 @@ Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źród
 - BUG-07: WHEN ticket się kończy, the system shall mieć w DW-545, DW-516 i DW-475 `status: done` z datą oraz linię `Update` z maszyną, dowodem (test i commit) i odnośnikiem do backlog-56.
 
 ## Implementation Notes
+
+Etap dev, 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), Node v24.22.0. Commit kodu: `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`.
+
+- Zmienione pliki: `tools/cdp.mjs`, `tools/cdp.d.mts`, `tools/cdp.test.mjs`, `tools/osk-overlay-probe/run.mjs`, `web/page/edge/harness.ts`, `deferred-work.md`. Żaden plik innych buildów z briefu.
+- Sprzątanie to prywatna funkcja `removeStaleCopies`. Błąd `statSync` albo znikający katalog znaczy „zostaje”.
+- Sonda OSK: wspólne `refuse` daje kształt `{ refused, reason }` we wszystkich jej odmowach, nie tylko w nowej.
+- Sonda OSK: `selectPageTarget` pomija też strony `edge://`, czego stary filtr nie robił.
+- Poza matrycą: test BUG-05 sprawdza też, że lock innego właściciela dalej zatrzymuje sondę.
+- Mutex `Local\MediaStation.Gate` był zajęty od ok. 03:34 do 03:50; w tym czasie żaden test nie biegł.
+- Czerwone na starym kodzie (kopia `2f64e161` w katalogu tymczasowym z nowym plikiem testów; 92 testy, 77 zielonych, 15 czerwonych, każdy na swojej asercji): 2 razy `BUG-01`, 4 razy `BUG-02`, 2 razy `BUG-03`, 2 razy `BUG-04`, 3 razy `BUG-06`, 2 razy `BUG-05`. Nazwy: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-56-dev-red.log` (linie `not ok` 76 do 90).
+
+### Zapis biegów (etap dev)
+
+Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| Polecenie | Kod | Commit | Wynik, log |
+|---|---|---|---|
+| `node --check tools/osk-overlay-probe/run.mjs` | 0 | drzewo równe `9df2bd2a` | — |
+| `node --test --test-reporter=tap <kopia 2f64e161>/tools/cdp.test.mjs` | 1 | `2f64e161` + nowe testy | 77 pass, 15 fail; `backlog-56-dev-red.log` |
+| `node --test --test-reporter=tap tools/cdp.test.mjs` | 0 | drzewo równe `9df2bd2a` | 92 pass, 0 skipped, 0 todo; `backlog-56-dev-green.log` |
+| `node --test --test-reporter=tap tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` | 0 | `9df2bd2a` | 138 pass; `backlog-56-dev-node-probes.log` |
+| `npm run contracts` (`web/`) | 0 | `9df2bd2a` | `backlog-56-dev-contracts.log` |
+| `npm run build:shell` (`web/`) | 0 | `9df2bd2a` | `backlog-56-dev-build-shell.log` |
+| `npm run test:edge` (`web/`) | 0 | `9df2bd2a` | 9 plików, 112 pass, brak czerwonych; `backlog-56-dev-test-1.log` |
+| `node --test --test-reporter=tap tools/l3-mutation.test.mjs` | 0 | `9df2bd2a` | 6 pass; `backlog-56-dev-l3-mutation.log` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` | 0 | `9df2bd2a` | 29 pass, brak czerwonych; `backlog-56-dev-test-2.log` |
+
+Bramka: gate not run: lead queues it. Punkty żywe: `not-applicable`, live checks off.
 
 ## Plan Change Log
 
