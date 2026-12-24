@@ -13,6 +13,7 @@ sources:
   - ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
   - ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
   - ../../research-shell-moonlight-settings/research-shell-moonlight-settings.md
+  - ../../initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 ---
 
 # UX: hosty Moonlight i ustawienia
@@ -52,6 +53,7 @@ Ekran główny dostaje przycisk „Ustawienia” i kafelki komputerów na zakła
 
 - Komponenty: [wygląd](DESIGN.md#components) i [zachowanie](EXPERIENCE.md#component-patterns).
 - Stany komputerów, list gier, brak Moonlight, brak Edge, zepsuta konfiguracja: [State Patterns](EXPERIENCE.md#state-patterns).
+- Po architekturze (2026-12-24) doszły: [Nieznany stan gry](EXPERIENCE.md#nieznany-stan-gry), [Ekran błędu konfiguracji](EXPERIENCE.md#ekran-błędu-konfiguracji), wiersz „WebView2 Runtime” w [Instalatorze](EXPERIENCE.md#instalator) i ostrzeżenie o programie administratora w [Dodawaniu kafelka](EXPERIENCE.md#dodawanie-kafelka).
 - Zapis bez przycisku „Zapisz”: [Zapis i zastosowanie zmian](EXPERIENCE.md#zapis-i-zastosowanie-zmian).
 
 ## Interaction and accessibility
@@ -86,10 +88,10 @@ Każda makieta ma ekrany 1920×1080 jeden pod drugim. Klawisz `L` przełącza j�
 | [key-settings-remote.html](mockups/key-settings-remote.html) | Sekcja Pilot, nauka, próba |
 | [key-text-entry.html](mockups/key-text-entry.html) | Pole adresu, klawiatura, błąd |
 | [key-wizard.html](mockups/key-wizard.html) | Powitanie, kroki, koniec |
-| [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie |
+| [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie, zatrzymana instalacja |
 
-- **Winston:** 19 potrzeb H-1–H-19 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury).
-- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-18 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
+- **Winston:** 19 potrzeb H-1–H-19 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury). Odpowiadają na nie AD-24 do AD-33.
+- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-23 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
 - **Bez makiety**, opisane tekstem i istniejącymi komponentami: „Dodaj kafelek” z listą programów, sekcje Moonlight i Wersja, dialogi wyboru, ekran błędu konfiguracji. Makietę robi epika, gdy jej potrzebuje.
 
 ## Open questions
@@ -106,7 +108,8 @@ Nikt nie sprawdził tych punktów na maszynie. Pierwszy bilet, który ich dotyka
 
 - [ASSUMPTION: Pilot z kursorem wysyła lewy klik, gdy użytkownik naciska OK przy widocznym kursorze.] Bez tego H-6 pomaga tylko osobie z myszą.
 - [ASSUMPTION: Moonlight podaje komputery, stan pary i okładki tak, jak opisuje research.] Bez listy komputerów działa zapas z INV-4.
-- [ASSUMPTION: Odczyt działającej gry nie wymaga pary z MediaStation.] Bez tego chip „W grze” pojawia się dopiero na ekranie komputera.
+- [ASSUMPTION: Na Vibepollo MediaStation odczyta działającą grę przez HTTPS, certyfikatem Moonlight (AD-29).] Sprawdza to spike w epice Moonlight. Bez tego obowiązuje [Nieznany stan gry](EXPERIENCE.md#nieznany-stan-gry).
 - [ASSUMPTION: Osiem funkcji wystarcza pilotom, które Windows widzi jako klawiaturę.]
-- [ASSUMPTION: Restart ekranu mieści się w 5 s na komputerze klasy UM760.]
+- [ASSUMPTION: Po przycisku na ekranie błędu konfiguracji pulpit widać około 3 s na komputerze klasy UM760.] Podstawa to czas startu z logów, ok. 2,7 s (AD-24).
+- [ASSUMPTION: Nowe okno strony WWW da się otworzyć na pełnym ekranie, a okno programu ze Sklepu da się rozpoznać (AD-31).] Sprawdza to sonda kafelków. Bez tego lista programów nie ma programów ze Sklepu.
 - [ASSUMPTION: Okładki z Moonlight mają proporcje bliskie 3:4 i rozmiar wystarczający na 4K.] Mniejsza okładka jest mniej ostra; układ się nie zmienia.

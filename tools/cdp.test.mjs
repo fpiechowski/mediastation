@@ -4,13 +4,16 @@
 // the server never sees its frame.
 //   node --test tools/cdp.test.mjs
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import * as cdpModule from './cdp.mjs';
 import { ACCOUNT_READ_COMMANDS, CDP_MODES, Cdp, SERVICE_EDGE_FLAGS, accountReadAllows, openServiceProfile, selectPageTarget, serviceEdgeArguments } from './cdp.mjs';
 import { EXCLUDED_DIRS, EXCLUDED_FILES, copyServiceProfile, robocopyArguments } from './service-profile.mjs';
 
@@ -1282,6 +1285,329 @@ test('openServiceProfile: a socket that does not open rejects, ends the tree and
         assert.deepEqual(readdirNames(tempRoot), []);
       });
     });
+  });
+});
+
+// ── The old copies of the service profile (DW-545) ──────────────────────────
+// Every case works on stand-in folders in a `tempRoot` of its own: none lists or cleans the real temp folder.
+
+const onlyWindows = process.platform !== 'win32' && 'the rule is about files and processes of Windows';
+
+// A pid with no process: a Node that has ended.
+const deadPid = () => spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+
+const cookies = (copy) => join(copy, 'Default', 'Network', 'Cookies');
+
+// A copy as a killed run leaves it. `old`: its last change was two hours ago (set after its files are in).
+function makeCopy(tempRoot, name, { old = false } = {}) {
+  const copy = join(tempRoot, name);
+  mkdirSync(dirname(cookies(copy)), { recursive: true });
+  writeFileSync(cookies(copy), 'session');
+  if (old) {
+    const before = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(copy, before, before);
+  }
+  return copy;
+}
+
+const deadCopy = (tempRoot, suffix = 'dead01') => makeCopy(tempRoot, `ms-service-profile-${deadPid()}-${suffix}`);
+
+async function withStandIns(run) {
+  await withFolders(async (folders) => {
+    await withServer((server) => run({ ...folders, server }));
+  });
+}
+
+// One open of the helper with a fake Edge. `atSpawn()` runs when Edge would start; `copy` replaces the fake copy.
+function openOnce({ server, source, tempRoot }, { atSpawn, copy } = {}) {
+  const launcher = fakeLauncher((_args, _child, profile) => {
+    atSpawn?.();
+    writePort(profile, server.port);
+  });
+  if (copy !== undefined) launcher.copy = copy;
+  return openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher });
+}
+
+// A process that lives until `stop()`, at most one minute, so a holder that hangs does not hang the test. It writes to stdout when it is
+// ready.
+async function startHolder(command, args, options = {}) {
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true, timeout: 60_000, ...options });
+  const exited = new Promise((done) => child.once('exit', done));
+  await new Promise((done, fail) => {
+    child.stdout.once('data', done);
+    child.once('error', fail);
+    child.once('exit', (code) => fail(new Error(`the holder exited with ${code} before it was ready`)));
+  });
+  return {
+    pid: child.pid,
+    stop: async () => {
+      child.stdin.end();
+      await exited;
+    },
+  };
+}
+
+const NODE_HOLDER = "console.log('ready'); process.stdin.resume();";
+
+test('openServiceProfile, BUG-01: the copy of a killed run is gone before Edge starts, and the new copy carries the pid of its owner', async () => {
+  await withStandIns(async (stand) => {
+    const stale = deadCopy(stand.tempRoot);
+    let atSpawn = null;
+    const result = await openOnce(stand, { atSpawn: () => (atSpawn = existsSync(stale)) });
+    assert.equal(atSpawn, false, 'the old copy at the call of spawn');
+    assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+    assert.match(basename(result.profileDir), new RegExp(`^ms-service-profile-${process.pid}-[A-Za-z0-9]{6}$`));
+    assert.equal(await result.close(), true);
+    assert.deepEqual(readdirNames(stand.tempRoot), []);
+  });
+});
+
+test('openServiceProfile, BUG-01: a copy with the old name (no pid) goes when its last change is more than one hour old', async () => {
+  await withStandIns(async (stand) => {
+    const stale = makeCopy(stand.tempRoot, 'ms-service-profile-Ab3dE9', { old: true });
+    let atSpawn = null;
+    const result = await openOnce(stand, { atSpawn: () => (atSpawn = existsSync(stale)) });
+    assert.equal(atSpawn, false, 'the old copy at the call of spawn');
+    assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+    await result.close();
+  });
+});
+
+test('openServiceProfile, BUG-02: a copy with the old name that changed less than one hour ago stays', async () => {
+  await withStandIns(async (stand) => {
+    const fresh = makeCopy(stand.tempRoot, 'ms-service-profile-Fr3sh0');
+    const stale = deadCopy(stand.tempRoot);
+    const result = await openOnce(stand);
+    assert.equal(existsSync(stale), false, 'the dead copy goes');
+    assert.equal(readFileSync(cookies(fresh), 'utf8'), 'session');
+    assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+    await result.close();
+  });
+});
+
+test('openServiceProfile, BUG-02: the copy of another run that still lives stays, also without a lockfile and also when it is old', async () => {
+  await withStandIns(async (stand) => {
+    const other = await startHolder(process.execPath, ['-e', NODE_HOLDER]);
+    try {
+      const used = makeCopy(stand.tempRoot, `ms-service-profile-${other.pid}-liv001`, { old: true });
+      const stale = deadCopy(stand.tempRoot);
+      const result = await openOnce(stand);
+      assert.equal(existsSync(stale), false, 'the dead copy goes');
+      assert.equal(readFileSync(cookies(used), 'utf8'), 'session');
+      assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+      await result.close();
+    } finally {
+      await other.stop();
+    }
+  });
+});
+
+test('openServiceProfile, BUG-02: a copy that another open is still making stays, and both opens succeed', async () => {
+  await withStandIns(async (stand) => {
+    const stale = deadCopy(stand.tempRoot);
+    let first = null;
+    let second = null;
+    let firstAfterSecond = null;
+    const result = await openOnce(stand, {
+      copy: (_source, destination) => {
+        first = destination;
+        // The second open cleans the folder before its first await, so while the first copy is being made.
+        second = openOnce(stand);
+        firstAfterSecond = existsSync(destination);
+      },
+    });
+    const other = await second;
+    assert.equal(existsSync(stale), false, 'the dead copy goes');
+    assert.equal(firstAfterSecond, true);
+    assert.equal(existsSync(first), true);
+    assert.equal(result.profileDir, first);
+    assert.deepEqual([result.staleCopies, other.staleCopies], [{ removed: 1, left: 0 }, { removed: 0, left: 0 }]);
+    assert.equal(await result.close(), true);
+    assert.equal(await other.close(), true);
+  });
+});
+
+test('openServiceProfile, BUG-02: a copy whose lockfile Edge holds stays, also with a dead owner; a lockfile that nobody holds keeps nothing', { skip: onlyWindows }, async () => {
+  await withStandIns(async (stand) => {
+    const held = deadCopy(stand.tempRoot, 'held01');
+    const leftOver = deadCopy(stand.tempRoot, 'left01');
+    writeFileSync(join(leftOver, 'lockfile'), '');
+    // As Edge holds it: open for writing, and no other process may open it for writing.
+    const script = `$f = [IO.File]::Open('${join(held, 'lockfile').replaceAll("'", "''")}', 'OpenOrCreate', 'ReadWrite', 'Read'); Write-Output ready; [void][Console]::In.ReadLine(); $f.Dispose()`;
+    const edge = await startHolder('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
+    try {
+      const result = await openOnce(stand);
+      assert.equal(existsSync(leftOver), false, 'the dead copy with a lockfile of nobody goes');
+      assert.equal(readFileSync(cookies(held), 'utf8'), 'session');
+      assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+      await result.close();
+    } finally {
+      await edge.stop();
+    }
+  });
+});
+
+test('openServiceProfile, BUG-03: only a folder with the name of a copy goes; other folders and a file with such a name stay', async () => {
+  await withStandIns(async (stand) => {
+    const foreign = ['ms-service-profile-old', 'ms-service-profile-1-abcdef-x', 'inne-ms-service-profile-abcdef', 'osk-overlay-probe-abcdef'];
+    for (const name of foreign) makeCopy(stand.tempRoot, name, { old: true });
+    const files = [`ms-service-profile-${deadPid()}-fil001`, 'ms-service-profile-Fil002'];
+    const before = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const name of files) {
+      writeFileSync(join(stand.tempRoot, name), 'a file');
+      utimesSync(join(stand.tempRoot, name), before, before);
+    }
+    const stale = deadCopy(stand.tempRoot);
+    const result = await openOnce(stand);
+    assert.equal(existsSync(stale), false, 'the dead copy goes');
+    assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+    await result.close();
+    assert.deepEqual(readdirNames(stand.tempRoot).sort(), [...foreign, ...files].sort());
+    for (const name of foreign) assert.equal(readFileSync(cookies(join(stand.tempRoot, name)), 'utf8'), 'session', name);
+  });
+});
+
+test('openServiceProfile, BUG-03: a link with the name of a copy stays with its target, and a link inside an old copy goes without its target', { skip: onlyWindows }, async () => {
+  await withStandIns(async (stand) => {
+    const targets = ['linked-a', 'linked-b'].map((name) => makeCopy(dirname(stand.tempRoot), name));
+    const link = join(stand.tempRoot, `ms-service-profile-${deadPid()}-lnk001`);
+    symlinkSync(targets[0], link, 'junction');
+    const stale = deadCopy(stand.tempRoot);
+    symlinkSync(targets[1], join(stale, 'Default', 'out'), 'junction');
+    const result = await openOnce(stand);
+    assert.equal(existsSync(stale), false, 'the dead copy goes');
+    assert.equal(lstatSync(link).isSymbolicLink(), true);
+    for (const target of targets) assert.equal(readFileSync(cookies(target), 'utf8'), 'session', target);
+    assert.deepEqual(result.staleCopies, { removed: 1, left: 0 });
+    await result.close();
+  });
+});
+
+test('openServiceProfile, BUG-04: a copy that the system does not let go stays, the open goes on, and only the number is said', { skip: onlyWindows }, async (t) => {
+  await withStandIns(async (stand) => {
+    const stuck = deadCopy(stand.tempRoot, 'stuck1');
+    const stale = deadCopy(stand.tempRoot);
+    // Windows does not remove the working folder of a living process.
+    const holder = await startHolder(process.execPath, ['-e', NODE_HOLDER], { cwd: join(stuck, 'Default') });
+    const said = t.mock.method(console, 'error', () => {});
+    try {
+      const result = await openOnce(stand);
+      assert.equal(existsSync(stale), false, 'the other dead copy goes');
+      assert.equal(existsSync(stuck), true);
+      assert.deepEqual(result.staleCopies, { removed: 1, left: 1 });
+      assert.deepEqual(said.mock.calls.map((call) => call.arguments), [['cdp: 1 old copy of the service profile could not be removed from the temp folder']]);
+      await result.close();
+    } finally {
+      await holder.stop();
+    }
+  });
+});
+
+test('openServiceProfile, BUG-04: a temp folder that cannot be listed ends the clean-up with a line, and the error is the one of the copy folder', async (t) => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const said = t.mock.method(console, 'error', () => {});
+    const launcher = fakeLauncher();
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot: join(tempRoot, 'no-such'), launcher }), (error) => error.code === 'ENOENT' && error.syscall === 'mkdtemp');
+    assert.deepEqual(said.mock.calls.map((call) => call.arguments), [['cdp: the temp folder could not be listed, so no old copy of the service profile was removed']]);
+    assert.deepEqual(launcher.calls.spawn, []);
+  });
+});
+
+// ── One environment of Edge and one choice of the page target (DW-475, DW-516) ──
+
+// Only the names are compared: a diff of an environment would print every variable of the machine.
+const compatNames = (env) => Object.keys(env).filter((name) => name.toUpperCase() === '__COMPAT_LAYER');
+
+test('envWithoutCompatLayer, BUG-06: the variable goes in every case of its name, other names stay, and the input is not changed', () => {
+  assert.equal(typeof cdpModule.envWithoutCompatLayer, 'function');
+  const input = { __COMPAT_LAYER: 'a', __Compat_Layer: 'b', __COMPAT_LAYER_X: 'c', X__COMPAT_LAYER: 'd', Path: 'e' };
+  const before = { ...input };
+  assert.deepEqual(cdpModule.envWithoutCompatLayer(input), { __COMPAT_LAYER_X: 'c', X__COMPAT_LAYER: 'd', Path: 'e' });
+  assert.deepEqual(input, before);
+});
+
+test('openServiceProfile, BUG-06: Edge gets no __COMPAT_LAYER, in whatever case the caller has it', { skip: onlyWindows }, async () => {
+  const saved = process.env.__COMPAT_LAYER;
+  delete process.env.__COMPAT_LAYER;
+  process.env.__Compat_Layer = 'DetectorsAppHealth';
+  try {
+    await withStandIns(async ({ server, source, tempRoot }) => {
+      const launcher = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      const result = await openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher });
+      await result.close();
+      assert.deepEqual(compatNames(launcher.calls.spawn[0].options.env), []);
+      assert.equal(process.env.__COMPAT_LAYER, 'DetectorsAppHealth');
+    });
+  } finally {
+    delete process.env.__COMPAT_LAYER;
+    if (saved !== undefined) process.env.__COMPAT_LAYER = saved;
+  }
+});
+
+// `osk-overlay-probe/run.mjs` has code at the top level, so it is not imported: its text is read, as `netflix-probe-common.test.mjs` does.
+const OWN_PAGE_FILTER = /\btype\b['"\]]?\s*[!=]==?\s*['"]page['"]|\[\s*['"]type['"]\s*\]|startsWith\(\s*['"](devtools|edge):/;
+const codeOf = (path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^\s*\/\*[\s\S]*?\*\//gm, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('osk-overlay-probe/run.mjs and web/page/edge/harness.ts, BUG-06: the shared choice of the page target and the shared environment of Edge', () => {
+  const probe = codeOf('./osk-overlay-probe/run.mjs');
+  const harness = codeOf('../web/page/edge/harness.ts');
+  assert.ok(/\bselectPageTarget\(/.test(probe), 'run.mjs calls selectPageTarget');
+  assert.ok(!OWN_PAGE_FILTER.test(probe), 'run.mjs has no filter of page targets of its own');
+  for (const [name, text] of [['run.mjs', probe], ['harness.ts', harness]]) {
+    assert.ok(/\benvWithoutCompatLayer\(/.test(text), `${name} calls envWithoutCompatLayer`);
+    assert.ok(!/__COMPAT_LAYER/i.test(text), `${name} has no rule of __COMPAT_LAYER of its own`);
+  }
+});
+
+// ── The refusal of the OSK probe (DW-516, AD-21) ────────────────────────────
+
+const OSK_PROBE = fileURLToPath(new URL('./osk-overlay-probe/run.mjs', import.meta.url));
+// The probe starts PowerShell, its prototype and Edge. This stub ends the process at the first of them, so a probe that does not refuse
+// starts nothing.
+const NO_PROCESS = `data:text/javascript,${encodeURIComponent("import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module'; cp.spawn = cp.spawnSync = (command) => { process.stderr.write(`SPAWN ${command}\\n`); process.exit(99); }; syncBuiltinESMExports();")}`;
+
+// The probe in a child process, with its data root and its temp folder in `dir`.
+function runOskProbe(dir, args, extra = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !['MS_FOREGROUND_LOCK_OWNER', 'LOCALAPPDATA', 'TEMP', 'TMP'].includes(name.toUpperCase())));
+  return spawnSync(process.execPath, ['--import', NO_PROCESS, OSK_PROBE, ...args], { env: { ...env, LOCALAPPDATA: dir, TEMP: dir, TMP: dir, ...extra }, encoding: 'utf8', timeout: 60_000, windowsHide: true });
+}
+
+function withDir(run) {
+  const dir = mkdtempSync(join(tmpdir(), 'osk-refusal-test-'));
+  try {
+    run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('osk-overlay-probe/run.mjs, BUG-05: with no live-run script and no --manual it refuses first, with no process and no folder', () => {
+  for (const args of [[], ['--skip-netflix']]) {
+    withDir((dir) => {
+      const child = runOskProbe(dir, args);
+      assert.equal(child.status, 2, child.stderr);
+      assert.deepEqual(JSON.parse(child.stdout), { refused: true, reason: 'not-under-runner' });
+      assert.ok(!child.stderr.includes('SPAWN'), child.stderr);
+      assert.deepEqual(readdirSync(dir), []);
+    });
+  }
+});
+
+test('osk-overlay-probe/run.mjs, BUG-05: under the live-run script or with --manual it passes the refusal and the lock and reaches its first process', () => {
+  withDir((dir) => {
+    const reachesProcess = (child) => {
+      assert.equal(child.status, 99, child.stdout + child.stderr);
+      assert.match(child.stderr, /SPAWN powershell\.exe/);
+    };
+    reachesProcess(runOskProbe(dir, ['--manual']));
+    // The live run holds the lock with its own pid and names that pid in the variable.
+    mkdirSync(join(dir, 'MediaStation', 'pause-measure'), { recursive: true });
+    writeFileSync(join(dir, 'MediaStation', 'pause-measure', 'foreground.lock'), JSON.stringify({ pid: process.pid }));
+    reachesProcess(runOskProbe(dir, [], { MS_FOREGROUND_LOCK_OWNER: String(process.pid) }));
+    // The lock of another owner still stops the probe.
+    const held = runOskProbe(dir, ['--manual']);
+    assert.equal(held.status, 2, held.stderr);
+    assert.deepEqual(JSON.parse(held.stdout), { refused: true, reason: `foreground.lock is held (${process.pid})` });
   });
 });
 
