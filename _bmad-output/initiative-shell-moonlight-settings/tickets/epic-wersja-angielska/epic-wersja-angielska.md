@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-185"
+remote: "nimbalyst://MED-185"
+tracker_status: backlog
 title: "MediaStation mówi po angielsku na angielskim Windows"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-5]

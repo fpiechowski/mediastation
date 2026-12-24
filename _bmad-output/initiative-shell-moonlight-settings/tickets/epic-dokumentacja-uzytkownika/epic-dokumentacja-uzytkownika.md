@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-186"
+remote: "nimbalyst://MED-186"
+tracker_status: backlog
 title: "Obca osoba instaluje MediaStation tylko z dokumentacją"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-6]

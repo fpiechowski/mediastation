@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-182"
+remote: "nimbalyst://MED-182"
+tracker_status: backlog
 title: "MediaStation instaluje się i odinstalowuje graficznym instalatorem"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-3]

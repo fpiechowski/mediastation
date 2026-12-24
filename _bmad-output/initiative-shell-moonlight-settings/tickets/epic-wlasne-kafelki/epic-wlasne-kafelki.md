@@ -1,6 +1,8 @@
 ---
 type: epic
-tracker_id: ""
+tracker_id: "MED-179"
+remote: "nimbalyst://MED-179"
+tracker_status: backlog
 title: "Użytkownik dodaje własną stronę i program jako kafelek"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-1]

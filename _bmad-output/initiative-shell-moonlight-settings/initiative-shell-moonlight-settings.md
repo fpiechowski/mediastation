@@ -1,5 +1,8 @@
 ---
 type: initiative
+tracker_id: "MED-177"
+remote: "nimbalyst://MED-177"
+tracker_status: backlog
 title: "Hosty Moonlight i ustawienia w aplikacji"
 parent: none
 okrs: [OKR-1, OKR-2, OKR-3, OKR-4, OKR-5]
