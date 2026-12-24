@@ -3,14 +3,14 @@ title: 'Test xUnit buduje plan żywego biegu z prawdziwej mapy'
 type: chore
 ticket: '55'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: '8f66a8f6d42e6974fafc7b048b646663c2d6a540'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -89,6 +89,31 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 11, false 10, maybe-false 0
+- findings:
+  - `[low]` `[reject]` blind-hunter: plan nie ma jeszcze dowodów etapu dev — dotyczy tylko pliku planu tego buildu; Finalize zapisuje dowody.
+  - `[low]` `[patch]` blind-hunter: linia `Update` DW-542 jest niepełna — uzupełniona o wszystkie warunki czerwieni, czerwony wynik na złej mapie i brak biegu pełnej bramki.
+  - `[low]` `[patch]` blind-hunter: komentarz klasy obiecuje "to samo wywołanie", a porównanie jest tekstowe — komentarz mówi teraz o tym samym tekście linii `PLAN RUN`.
+  - `[false]` `[reject]` blind-hunter: test braku pliku mapy może przejść z innego powodu — test sprawdza ocenę skryptu, który nie daje planu, z dowolnego powodu; zepsuty skrypt daje czerwony test na mapie repo.
+  - `[low]` `[reject]` blind-hunter: ścieżka limitu czasu i `Directory.Delete` mogą zasłonić błąd — tylko przy przekroczeniu 2 min (bieg trwa około 1,4 s); poprawka dodaje strażników; `CoverageMapTestScriptTests` ma ten sam wzór.
+  - `[false]` `[reject]` blind-hunter: zapis przez `GetFolderPath` ominąłby dowód REQ-04 — gałąź `-ShowPlan` tylko czyta mapę i config i drukuje; blokada (`MediaStation.Checks.psm1:98`) idzie z `$env:LOCALAPPDATA`; `GetFolderPath` w `tools/live-run.ps1` służy tylko strażnikom, które odmawiają.
+  - `[low]` `[patch]` edge-case-hunter: dwa `run` różne tylko wielkością liter dają dwie linie — porównanie ordinal zostaje (matryca intencji i REQ-02 mówią o tekście); poprawiony komentarz (ta sama przyczyna co komentarz wyżej).
+  - `[false]` `[reject]` edge-case-hunter: proces potomny skryptu może trzymać strumienie — `-ShowPlan` nie uruchamia żadnego procesu.
+  - `[low]` `[reject]` edge-case-hunter: wyjątek z `Directory.Delete` może dać czerwień — ten sam powód co przy ścieżce limitu czasu.
+  - `[low]` `[patch]` verification-gap: przesłanka DW-542 jest częściowo błędna, bo przypadek `plan-real-map-has-no-bad-run-and-every-live-item-is-planned` self-testu `tools/live-run.ps1` już żąda `Bad` = 0 na mapie repo — sprawdzone w `tools/live-run.ps1:647`; linia `Update` to zapisuje.
+  - `[false]` `[reject]` intent-alignment: test ma tylko jeden rodzaj złego `run` (zmienna) — REQ-03 żąda jednego, a ocena nie zależy od rodzaju.
+  - `[false]` `[reject]` intent-alignment: nic nie sprawdza, że bramka widzi test — krok `dotnet-test` (`tools/run-gates.ps1:192`) biegnie z filtrem `Category!=Desktop`, a klasa nie ma tej cechy.
+  - `[false]` `[reject]` intent-alignment: REQ-04 jest obserwowany tylko pod podmienionym `LOCALAPPDATA` — tam leżą blokada i raporty biegu.
+  - `[low]` `[reject]` intent-alignment: plan nie zapisuje czerwonego wyniku oceny — dotyczy pliku planu; Finalize go zapisuje.
+  - `[low]` `[reject]` intent-alignment: `## Auto Run Result` mówi jeszcze `ready-for-dev` — dotyczy pliku planu; Finalize zastępuje blok.
+  - `[false]` `[reject]` intent-alignment: brak dowodu `GATE PASS` — bieg bramki należy do Backlog Leada, nie do tego etapu.
+  - `[low]` `[patch]` intent-alignment: linia `Update` mówi o kroku bramki, a bramka nie biegła — dopisane, że pełna bramka nie biegła w tym etapie.
+  - `[low]` `[patch]` intent-alignment: lista warunków czerwieni w linii `Update` pomija kod wyjścia — uzupełniona.
+  - `[false]` `[reject]` intent-alignment: test mapy repo biegnie też w 5.1 — zadanie planu tego żąda.
+  - `[false]` `[reject]` intent-alignment: dwa dodatkowe testy ujemne — żąda ich matryca.
+  - `[false]` `[reject]` intent-alignment: ocena żąda dokładnie jednej linii podsumowania — `Get-LiveRunPlanLines` drukuje zawsze jedną; nie ma szkody.
 
 ## Design Notes
 
