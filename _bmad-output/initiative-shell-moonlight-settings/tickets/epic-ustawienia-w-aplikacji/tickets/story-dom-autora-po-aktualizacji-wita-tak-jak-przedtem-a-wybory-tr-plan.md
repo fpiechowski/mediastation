@@ -26,6 +26,21 @@ deferred:
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs
     severity: medium (unverified)
+  - summary: >-
+      DW-NEW-1.1-2: utrata zasilania w środku `File.Replace` może zostawić dom bez `preferences.json`, a start czyta to jako dom sprzed zmiany.
+    evidence: |-
+      `File.Replace` może przenieść stary plik do `.bak` i nie dokończyć podmiany; `Recover` obsługuje tylko wyjątek w procesie.
+      Od ticketu 1.5 taki start straciłby wybory użytkownika.
+    location: >-
+      src/MediaStation.App/Config/PreferencesStore.cs
+    severity: medium (unverified)
+  - summary: >-
+      DW-NEW-1.1-3: dziecko może zgłosić gotowość między sprawdzeniem `IsSet` i `Kill()` supervisora i zacząć zapis w `config\`.
+    evidence: |-
+      Wyścig sprzed ticketu 1.1; rollback może wtedy zastać zmieniony `config\`.
+    location: >-
+      src/MediaStation.Core/Supervise/SupervisorRun.cs
+    severity: low
 ---
 
 <intent-contract>
@@ -287,10 +302,10 @@ Przegląd (34 uwagi: high 0, medium 13, low 17, false 3, maybe-false 1; wiersze 
 - Follow-up review recommendation: true. Ryzyko niesprawdzone: bramkę w `CompositionRoot` (`Signal()` → `OpenWrites()` → `ReadinessReported`) sprawdza tylko test tekstu źródła, a App nie była uruchomiona.
 
 Verification:
-- `tools/run-gates.ps1 -Ref 1.1`, bieg 1 na kodzie `daa220b5`: `GATE FAIL`. Czerwony tylko `dotnet-test`: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (czas ścienny 3,7 s przy limicie 2 s, `DW-494`). Log `%TEMP%\mediastation-briefs\1.1-dev-gate-1.log`.
+- `tools/run-gates.ps1 -Ref 1.1`, bieg 1 na kodzie `daa220b5`: `GATE FAIL`. Czerwony tylko `dotnet-test`: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (czas ścienny 3,7 s przy limicie 2 s, `DW-494`). Kod wyjścia i czas biegu: not recorded. Log `%TEMP%\mediastation-briefs\1.1-dev-gate-1.log`.
 - `tools/run-gates.ps1 -Ref 1.1`, bieg 2 (start 05:46) na `bfb0d841`: zatrzymany bez wyniku, bo muteks ma najpierw Backlog Lead (polecenie Ticket Leada, 05:52). To nie jest czerwony wynik.
 - Merge `master` (`a94dcdb4`, z ticketem 1.2) do gałęzi: `59581cac`. Jeden konflikt w `.memlog.md` architektury; zostały oba wpisy.
-- `tools/run-gates.ps1 -Ref 1.1`, bieg 3 na `59581cac`: `GATE FAIL`. Czerwony tylko ten sam test z `DW-494` (2,1 s przy limicie 2 s); `DOTNET passed=6518 failed=1`, inne kroki zielone. Log `%TEMP%\mediastation-briefs\1.1-dev-gate-3.log`. Żadna inna bramka wtedy nie biegła.
+- `tools/run-gates.ps1 -Ref 1.1`, bieg 3 na `59581cac`: `GATE FAIL`. Czerwony tylko ten sam test z `DW-494` (2,1 s przy limicie 2 s); `DOTNET passed=6518 failed=1`, inne kroki zielone. Kod wyjścia i czas biegu: not recorded. Log `%TEMP%\mediastation-briefs\1.1-dev-gate-3.log`. Żadna inna bramka wtedy nie biegła.
 - `tools/run-gates.ps1 -Ref 1.1`, bieg 4 na commicie `c881b43e` (kod jak w biegu 3, doszedł tylko wpis w `deferred-work.md`): kod 0, `GATE PASS`, 2048 s kroków. `DOTNET passed=6519 failed=0`, vitest 2480, Edge 112, `CHECKS runs=14 failed=0`, `MAP gap=0`. Log `%TEMP%\mediastation-briefs\1.1-dev-gate-4.log`. Bramka obejmuje `dotnet test --filter "Category!=Desktop"`, `npm ci`, `contracts`, `build:shell`, `typecheck`, `npm test`, `test:edge`, self-testy checków (w tym `check-shell-long-title -SelfTest`) i mapę pokrycia.
 - Uwaga o regule bramki: biegi 1 i 3 były czerwone na tym samym teście `DW-494`, a kod biegu 3 miał już `master`. Potraktowałem bieg 3 jako pierwszy wynik na nowym kodzie i powtórzyłem go raz.
 - `dotnet build MediaStation.slnx` na poprawkach przeglądu i po merge `master`: kod 0, 0 błędów.
@@ -338,7 +353,7 @@ Ryzyka:
 - `git diff --exit-code v0.3.0 -- tools/samples/config`: kod 0.
 - Testy celowane na `7173e2c9` (kod jak w `cf4a9d31`; klasy `ReadinessGate`, `Preferences*`, `CheckConfigMode`, `SmokeMode`, `SuperviseModeSource`, `CompositionRoot*`, `Teardown*`): kod 0, 159/159. Log `%TEMP%\mediastation-briefs\1.1-review-test-1.log`.
 - Merge `master` (`db830d4e`, z backlog-61) do gałęzi: `315cfb76`, bez konfliktu.
-- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.1` na `315cfb76`, jeden bieg od 10:43: kod 1, `GATE FAIL`. Log `%TEMP%\mediastation-briefs\1.1-merge-gate.log`. Czerwony tylko krok `dotnet-test`, jeden test: `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 00:00:02.0076951` przy limicie 2 s, `DW-494`). `DOTNET passed=6531 failed=1 skipped=0`. Inne kroki zielone: vitest 2480, Edge 112, node 379, `CHECKS runs=14 failed=0`, `MAP gap=0`.
+- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.1` na `315cfb76`, jeden bieg od 10:43: kod 1, `GATE FAIL`, 1947 s od startu do końca logu. Log `%TEMP%\mediastation-briefs\1.1-merge-gate.log`. Czerwony tylko krok `dotnet-test`, jeden test: `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 00:00:02.0076951` przy limicie 2 s, `DW-494`). `DOTNET passed=6531 failed=1 skipped=0`. Inne kroki zielone: vitest 2480, Edge 112, node 379, `CHECKS runs=14 failed=0`, `MAP gap=0`.
 - Ten sam test osobno na `315cfb76` (`dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~TestWaitTests"`): kod 0, 8/8. Log `%TEMP%\mediastation-briefs\1.1-review-test-2.log`.
 - Bramka nie była powtórzona. Log nie pokazuje błędu systemu ani obcego biegu obciążeniowego, a tylko wtedy zasada (`fp-lead-core`, `references/ticket-builds.md`, „A red the ticket did not cause”) pozwala na drugi bieg na tym samym kodzie. Gałąź nie zmienia `TestWait*`. Naprawę ma backlog-60 (`02fda4ee`), dziś tylko na gałęzi `integration/backlog-50-57-60`.
 - Self-test bramki na `315cfb76`: Windows PowerShell 5.1 kod 0, `SELFTEST PASS (55 cases)`; pwsh 7 kod 0, `SELFTEST PASS (55 cases)`. Logi `%TEMP%\mediastation-briefs\1.1-review-selftest-5.1.log` i `1.1-review-selftest-7.log`.
