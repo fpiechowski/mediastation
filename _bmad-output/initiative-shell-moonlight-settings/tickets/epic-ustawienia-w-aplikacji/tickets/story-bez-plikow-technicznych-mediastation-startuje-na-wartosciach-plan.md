@@ -159,6 +159,7 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
 
 ### 2026-12-24 — Review pass
 - verdicts: 22 findings — high 0, medium 4, low 18, false 0, maybe-false 0
+- patches: cztery wpisy w commicie `f5104cc3` (`docs/release.md` dwa zdania; `ConfigErrorScreen.test.tsx` bez DOM; `CompositionRootStartupOrderTests` z wycinkiem okablowania). Po poprawkach: `dotnet build` kod 0, `dotnet test` 6571/6571, web `contracts`, `typecheck`, `test` 2482/2482, `build:shell`, `test:edge` 135/135.
 - findings:
   - `[low]` `[patch]` BH-1: `--check-config` z istniejącym, ale złym folderem daje `config ok` i kod 0 — prawda; pusty folder to poprawny config (E01-REQ-05, nowa instalacja), więc kod zostaje. Poprawka: zdanie w `docs/release.md` o liniach `warning:`.
   - `[low]` `[patch]` BH-2: kontrola P7 przepuszcza plik zgubiony albo źle nazwany — ta sama przyczyna co BH-1, ta sama poprawka.
