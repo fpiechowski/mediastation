@@ -44,10 +44,18 @@ public class CompositionRootStartupOrderTests
         Assert.True(loop < created && created < router, "the Updater comes after the loop (it posts to it) and before the router that takes it");
     }
 
-    /// <summary>AD-26: the loop gets both ways of the settings screens to the Shell. The parameters are optional, so a compiler does not see a lost one.</summary>
+    /// <summary>
+    /// AD-26, AD-27: the loop gets the ways of the settings screens and of the text field to the Shell, and the keyboard port gets the field
+    /// as its sink. The parameters are optional, so a compiler does not see a lost one.
+    /// </summary>
     [Fact]
-    public void The_loop_publishes_the_settings_and_their_results_through_the_bridge() =>
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult\);", ReadCompositionRoot());
+    public void The_loop_publishes_the_settings_and_their_results_through_the_bridge()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText\);", source);
+        Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
+    }
 
     [Fact]
     public void The_window_manager_posts_directly_to_the_loop()
@@ -367,7 +375,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("core.NavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: true);", source, StringComparison.Ordinal);
         Assert.Contains("core.FrameNavigationStarting += (_, args) => args.Cancel = _bridge.OnNavigationStarting(args.Uri, isMainFrame: false);", source, StringComparison.Ordinal);
         Assert.DoesNotContain("MarkNavigated", source, StringComparison.Ordinal);
-        Assert.Contains("_bridge.Attach(new CoreWebView2ShellView(core));", source, StringComparison.Ordinal);
+        Assert.Contains("_bridge.Attach(new CoreWebView2ShellView(core, () => WebView.Focus()));", source, StringComparison.Ordinal);
         Assert.Contains("core.WebMessageReceived += (_, args) => _bridge.OnWebMessage(() => args.WebMessageAsJson, args.Source);", source, StringComparison.Ordinal);
         Assert.Contains("ShellRecovery.Classify(e.ProcessFailedKind.ToString())", source, StringComparison.Ordinal);
         Assert.Contains("_recovery.OnNavigationCompleted(e.IsSuccess, e.HttpStatusCode, canceled)", source, StringComparison.Ordinal);
