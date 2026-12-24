@@ -3,7 +3,7 @@ title: 'backlog-60: testy hosta ze sztucznym zegarem nie padają na obciążonej
 type: bugfix
 ticket: 60
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '2107ba1cdde6af445289b03475a7a16f7cd98155'
 route: full
 route_source: pinned
@@ -116,7 +116,7 @@ Linie sprawdzone na `a9b19313`.
 
 ## Implementation Notes
 
-Etap dev (`bmad-build-auto`), 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; komputer `ALDER`). Baza `a9b19313` jest przodkiem HEAD. Kod i ADR są w commicie `b2ae435d`.
+Etap dev (`bmad-build-auto`), 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; komputer `ALDER`). Baza `a9b19313` jest przodkiem HEAD. Kod i ADR są w commicie `b2ae435d`; poprawki z review (tylko komentarze, ADR i wpisy DW) są w commicie `137045bb`.
 
 Pliki: `TestWait.cs` (tylko komentarze), `TestWaitTests.cs`, `BrowserHostTests.DocumentReload.cs`, `BrowserHostTests.Osk.cs`, `BrowserHostTests.Support.cs`, komentarze w `MoonlightHostTests.cs` i `NativeAppHostTests.cs`, ADR `adr-test-waits-hang-guard-or-fake-time.md`. Podpisy metod `TestWait` i znaczenie `HasTimerDueAt` są bez zmian. `src/`, `tools/` i `web/` są bez zmian. BUG-03: wybór i powód są w Design Notes (dokumentacja zamiast bariery).
 
@@ -144,6 +144,10 @@ Logi: `%TEMP%\mediastation-briefs\backlog-60-dev-old-{testwait,document,osk}.log
 | 20 rund trzech biegów pod obciążeniem | 60 × 0 | `b2ae435d` |
 | `rg -n "Stopwatch\|Elapsed" tests/MediaStation.Core.Tests/TestWaitTests.cs` | 1 (brak trafień) | `b2ae435d` |
 | `git diff --stat 2107ba1c -- src tools web` | 0 (pusty wynik) | `b2ae435d` |
+| po review: `dotnet build MediaStation.slnx` | 0 (0 błędów) | `137045bb` |
+| po review: trzy biegi celowane | 0, 0, 0 (12/12, 61/61, 1/1) | `137045bb` |
+| po review: `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0; 6454 passed, 0 failed, 0 skipped, czerwonych brak (`%TEMP%\mediastation-briefs\backlog-60-dev-test-2.log`) | `137045bb` |
+| po review: `rg -n "Stopwatch\|Elapsed" ...TestWaitTests.cs`; `git diff --stat 2107ba1c -- src tools web` | 1 (brak trafień); 0 (pusty wynik) | `137045bb` |
 | `tools/run-gates.ps1 -Ref <ref>` | gate not run: lead queues it | brak |
 
 Pełny bieg: `%TEMP%\mediastation-briefs\backlog-60-dev-test-1.log`.
@@ -266,8 +270,32 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Dev identyfikuje maszy
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (`bmad-build-auto`, route `full`), 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Baza `a9b1931351e3d1c3b496e5b8abb2f933c2444865` jest przodkiem HEAD. Etap nie zmienił kodu i nie uruchomił testów repo: w tym czasie biegła bramka `-Ref 1.1`.
+Etap dev (`bmad-build-auto`, route `full`), 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 
-Decyzje `(auto)` są w Design Notes: dokumentacja zamiast bariery w `AdvanceUntil`, poprawka w `ReconnectAndReload`, DW-583 w tym tickecie, `HasTimerDueAt` bez zmian, zamknięcie wpisów DW w etapie dev.
+**Zmiana.** Testy `TestWaitTests` nie mierzą już zegara ściany: liczą sprawdzenia warunku, a nowe testy sprawdzają krawędź `HangGuard` i spóźnioną rejestrację terminu. Cztery testy `DocumentReload` czekają na odpowiedź `Page.reload`, a test Osk na zwolnienie timera wstawienia. `TestWait` i ADR nazywają dokładną granicę `AdvanceUntil` i `AdvanceUntilAsync`. DW-485, DW-494, DW-531, DW-541 i DW-583 są zamknięte.
+
+**Pliki.**
+- `tests/MediaStation.Core.Tests/TestWait.cs`: komentarze z granicą pętli czasu sztucznego.
+- `tests/MediaStation.Core.Tests/TestWaitTests.cs`: bez granic 2 s; 4 nowe testy.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs`: czekanie na odpowiedź w `ReconnectAndReload`, `DelayMethod` i asercje `helloTimeout`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs`: bariera zwolnionego timera zamiast `Task.Delay(100)`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: `HasActiveTimerDueAt`.
+- `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `NativeAppHostTests.cs`: komentarz `Rig.AdvanceUntil`.
+- `tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md`: granica i decyzja.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: 5 wpisów zamkniętych, linia `Update` w DW-489.
+
+**Review** (`thorough`, 4 lensy, 21 ustaleń: 13 `low`, 8 `false`).
+- Patch (12 wierszy `low`, 7 poprawek): komentarz klasy `TestWaitTests`; „pauza zamówiona” w `TestWait` i ADR; wskazanie, gdzie jest `HasTimerDueAt`; opis `HasActiveTimerDueAt`; `<summary>` `ReconnectAndReload` po angielsku; linia w DW-489; `owner` w DW-583.
+- Defer (1, `low`): linia 1180 architektury dalej nazywa DW-485 znaną luką (właściciel: `bmad-agent-architect`).
+- Reject: Blind 2 (BUG-02 nazywa tylko `Until` i `UntilAsync`); Blind 4 (testy limitu sprawdzają porażkę po 10 krokach); Blind 11 i Intent f (brief każe zamknąć wpisy na dowodach dev); Blind 12 (brak nazwanej szkody); Intent a (BUG-03 dopuszcza dokumentację); Intent b (BUG-05 mówi o zmienionych testach, pełny bieg zielony); Intent d (opis bez wady); Intent e (pliki dopuszczone).
+
+**Follow-up review:** `false`. Spatchowane ustalenia: high 0, medium 0, low 12.
+
+**Weryfikacja.** Stara logika czerwona (2 testy BUG-02, 5 przypadków DW-541 z `reloadFailed`, test Osk z `textInsertDropped`). Nowy kod: trzy biegi celowane zielone, pełny bieg 6454/6454, 60/60 biegów pod obciążeniem 20 procesów CPU. Komendy, exit code i commity są w `## Implementation Notes`. Bramka: gate not run: lead queues it. Żywe punkty: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają.**
+- Pełna bramka nie biegła. Gdy zrobi się czerwona z winy tych testów, odpowiedni wpis DW wraca do `status: open`.
+- 20 rund pod obciążeniem biegło na `b2ae435d`. Commit `137045bb` zmienia w `.cs` tylko komentarze (0 innych linii), więc rund nie powtórzono.
+- `AdvanceUntil` i `AdvanceUntilAsync` działają jak przedtem. Pętla może paść, gdy host nie skończy pracy w (`limit` / `FakeStep`) pauzach; to jest teraz opisane.
