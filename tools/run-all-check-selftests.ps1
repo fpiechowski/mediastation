@@ -7,7 +7,7 @@
     Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter
     named `SelfTest` of type `[switch]` (the AST of the file, not its text). A comment that names -SelfTest, `[switch]$SelfTestOnly`, a file that is
     not `check-*` and a file in a subfolder do not count. `tools/check-checks-module.ps1` has no such parameter (it is a self-test by itself) and
-    is a merge check of its own. Four files that are not `check-*` count, by their names: tools/live-run.ps1 (ticket 6.6, AD-21), tools/register-drift-probe-task.ps1 (ticket 7.8, AD-23)
+    is a merge check of its own. Four files that are not `check-*` count, by their names: tools/live-run.ps1 (ticket 6.6, AD-21), tools/register-drift-probe-task.ps1 (ticket 7.8, AD-23),
     tools/probe-moonlight.ps1 (ticket 1.2 of epic-ustawienia-w-aplikacji, AD-29) and tools/probe-tiles.ps1 (ticket 1.3 of the same epic, AD-31), each with the same rule of the param block; they run after the checks, in this order, and their rows have the
     names `live-run`, `register-drift-probe-task`, `probe-moonlight` and `probe-tiles`. When such a file exists and has
     no `[switch]$SelfTest` parameter, the runner prints `FAIL <name>: tools/<name>.ps1 has no [switch]$SelfTest parameter` (for example `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`)

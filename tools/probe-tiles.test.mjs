@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -232,8 +233,41 @@ test('E01-REQ-16 row 16: a command that fails gives ok false and code 0; a port 
 test('E01-REQ-16 row 16: a missing page is a fact, not a failure', async () => {
   await withBrowser([{ id: 'T-blank', url: 'about:blank' }], async (browser) => {
     const { code, output } = await main(['--manual', '--port', String(browser.port), 'go-second']);
-    assert.deepEqual([code, output.ok, output.error], [0, false, 'no page for this action']);
+    assert.deepEqual([code, output.ok, output.noPage, output.error], [0, false, true, 'no page for this action']);
     assert.equal(browser.received.length, 0);
+  });
+});
+
+test('E01-REQ-16 row 16: back does not work on the start page, which would leave the test page', async () => {
+  await withBrowser([{ id: 'T-start', url: pageUrl('start') }], async (browser) => {
+    const { output } = await main(['--manual', '--port', String(browser.port), 'back']);
+    assert.equal(output.noPage, true);
+    assert.equal(browser.received.length, 0);
+  });
+});
+
+test('E01-REQ-16: the test page is where the helper navigates', () => {
+  const url = new URL(pageUrl('start'));
+  url.search = '';
+  assert.ok(existsSync(fileURLToPath(url)), url.href);
+});
+
+// The self-test of probe-tiles.ps1 reads answers from the fixture. They must have the fields of the answers of the real helper.
+test('E01-REQ-16: the fixture of the PowerShell self-test has the fields of the helper', async () => {
+  const fixture = JSON.parse(readFileSync(join(dirname(helper), 'fixtures', 'probe-tiles.fixture.json'), 'utf8'));
+  const keys = (value) => Object.keys(value).sort();
+  await withBrowser(PAGES, async (browser) => {
+    const act = async (...args) => (await main(['--manual', '--port', String(browser.port), ...args])).output;
+    const [target] = (await act('targets')).targets;
+    const recorded = fixture.states.start.targets[0];
+    assert.deepEqual(keys(target), keys(recorded));
+    assert.deepEqual(keys(target.bounds), keys(recorded.bounds));
+    assert.deepEqual(keys(target.history), keys(recorded.history));
+    const back = await act('back');
+    assert.deepEqual(keys(back), keys(fixture.actions.back.answer));
+    assert.deepEqual(keys(back.before), keys(fixture.actions.back.answer.before));
+    assert.deepEqual(keys(await act('open-tab')), keys(fixture.actions['open-tab'].answer));
+    assert.deepEqual(keys(await act('bounds', '--page', 'new-window')), keys(fixture.actions.bounds.answer));
   });
 });
 

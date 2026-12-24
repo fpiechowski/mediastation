@@ -99,15 +99,15 @@ Wiersze 1–13 to przypadki `-SelfTest`. Wiersze 14–16 to testy Node.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/fixtures/probe-tiles.html` -- dodaj stronę bez zasobów z sieci, z krótkim tekstem i numerem dokumentu z `?p=` -- strona testowa z dysku.
-- [ ] `tools/probe-tiles.mjs` i `tools/probe-tiles.test.mjs` -- zbuduj pomocnika według „Pomocnik Node” i testy wierszy 14–16 na fałszywym serwerze -- jedyna droga do CDP.
-- [ ] `tools/fixtures/probe-tiles.fixture.json` -- dodaj okna, odpowiedzi pomocnika i program ze Sklepu dla całego przebiegu -- „zapisane dane” self-testu.
-- [ ] `tools/probe-tiles.ps1` -- zbuduj cienki przebieg przez wszystkie warstwy: parametry, `$Steps`, odmowa, tabela `$Io`, 8 kroków, raport, `-SelfTest` na fixture -- tracer bullet.
-- [ ] `tools/probe-tiles.ps1` -- dodaj warunki, sprzątanie, szukanie przecieków, prawdziwe odczyty Win32 i przypadek `CASE` dla każdego wiersza 1–13, także prawdziwe funkcje na procesach bez okna -- przegląd 1.2 znalazł żywy kod bez testu.
-- [ ] `tools/run-all-check-selftests.ps1` -- dopisz `probe-tiles` na końcu listy i popraw opis -- self-test wchodzi do bramki.
-- [ ] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- dodaj test, że `-List` zawiera `probe-tiles` -- usunięcie wpisu daje czerwony test.
-- [ ] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-kafelkow-um760.md` -- napisz instrukcję według „Instrukcja” -- E01-REQ-16.
-- [ ] `tools/cdp.mjs`, `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `.memlog.md` obok niego -- zapisz zbudowaną sondę: komentarz `:11-12` i AD-19 wymieniają `probe-tiles.mjs` jako użytkownika trybu `account-manual`; AD-20 `:1185` ma czwarty plik z nazwy; AD-31 „Sonda kafelków” i drzewo źródeł mają `[zbudowane, ticket 1.3, <data> (auto)]`; wpis `event` w `.memlog.md`. Znacznik w nagłówku AD-31 i oba `[ZAŁOŻENIE ...]` zostają -- decyzja epiki o AD budowanym w części.
+- [x] `tools/fixtures/probe-tiles.html` -- dodaj stronę bez zasobów z sieci, z krótkim tekstem i numerem dokumentu z `?p=` -- strona testowa z dysku.
+- [x] `tools/probe-tiles.mjs` i `tools/probe-tiles.test.mjs` -- zbuduj pomocnika według „Pomocnik Node” i testy wierszy 14–16 na fałszywym serwerze -- jedyna droga do CDP.
+- [x] `tools/fixtures/probe-tiles.fixture.json` -- dodaj okna, odpowiedzi pomocnika i program ze Sklepu dla całego przebiegu -- „zapisane dane” self-testu.
+- [x] `tools/probe-tiles.ps1` -- zbuduj cienki przebieg przez wszystkie warstwy: parametry, `$Steps`, odmowa, tabela `$Io`, 8 kroków, raport, `-SelfTest` na fixture -- tracer bullet.
+- [x] `tools/probe-tiles.ps1` -- dodaj warunki, sprzątanie, szukanie przecieków, prawdziwe odczyty Win32 i przypadek `CASE` dla każdego wiersza 1–13, także prawdziwe funkcje na procesach bez okna -- przegląd 1.2 znalazł żywy kod bez testu.
+- [x] `tools/run-all-check-selftests.ps1` -- dopisz `probe-tiles` na końcu listy i popraw opis -- self-test wchodzi do bramki.
+- [x] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- dodaj test, że `-List` zawiera `probe-tiles` -- usunięcie wpisu daje czerwony test.
+- [x] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-kafelkow-um760.md` -- napisz instrukcję według „Instrukcja” -- E01-REQ-16.
+- [x] `tools/cdp.mjs`, `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `.memlog.md` obok niego -- zapisz zbudowaną sondę: komentarz `:11-12` i AD-19 wymieniają `probe-tiles.mjs` jako użytkownika trybu `account-manual`; AD-20 `:1185` ma czwarty plik z nazwy; AD-31 „Sonda kafelków” i drzewo źródeł mają `[zbudowane, ticket 1.3, <data> (auto)]`; wpis `event` w `.memlog.md`. Znacznik w nagłówku AD-31 i oba `[ZAŁOŻENIE ...]` zostają -- decyzja epiki o AD budowanym w części.
 
 **Acceptance Criteria:**
 - E01-REQ-16: WHEN `tools/run-all-check-selftests.ps1` biegnie, the skrypt shall wypisać `PASS probe-tiles [5.1]` i `PASS probe-tiles [7]`.
@@ -117,6 +117,16 @@ Wiersze 1–13 to przypadki `-SelfTest`. Wiersze 14–16 to testy Node.
 - INV-8: The gałąź shall nie zmieniać plików z listy **Never** (`git diff --stat <baseline>`).
 
 ## Implementation Notes
+
+Budowa 2026-12-24 (auto), ran on ALDER (B760 Pro RS/D4). Sesja budowała sama, bez osobnego agenta od kodu.
+
+- `open-tab` i `open-window` działają na stronie `start`, a gdy jej nie ma, na `second`. Plan mówi „ze strony `start`”; zapasowa strona ratuje fakty, gdy droga wstecz zawiedzie.
+- Po przeglądzie: `back` działa tylko na `second`. Krok ma FAIL, gdy komenda nie miała strony (`noPage`). `edge` wymaga udanego `open-start`, a `history` udanego `go-second`. To doprecyzowuje punkt 3 z Design Notes: błąd komendy CDP zostaje faktem, brak strony nim nie jest.
+- Raport ma dwa pola ponad opis z planu: `storeApp.newShownWindows` (liczba nowych okien, gdy żadne nie pasuje do programu) i powód braku odpowiedzi w `error`. `targets` jest `null`, gdy pomocnik nie odpowiedział.
+- Windows PowerShell 5.1 zapisuje pusty wynik potoku jako `{}` w JSON, więc `bounds.page` wybiera pętla.
+- Reguła AST znalazła własne próbki self-testu, więc próbki są składane z dwóch części.
+- Sonda zatrzymuje pid programu ze Sklepu tylko wtedy, gdy proces wystartował po aktywacji. Okno ukryte przez DWM (`cloaked`) liczy się jako program dopiero po 15 s bez innego okna.
+- Uchybienie w kolejności: pierwszy bieg `node --test tools/probe-tiles.test.mjs` (7 z 7, ok. 1 s) ruszył przed sprawdzeniem mutexu bramki. Późniejsze sprawdzenie pokazało, że mutex trzyma inna sesja, więc ten bieg mógł iść obok bramki (DW-494). Każdy następny bieg testów sprawdzał mutex przed startem.
 
 ## Plan Change Log
 

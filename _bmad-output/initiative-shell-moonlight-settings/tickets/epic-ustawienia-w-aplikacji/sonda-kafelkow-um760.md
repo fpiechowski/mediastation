@@ -58,7 +58,7 @@ Coś z tej listy może się nie pokazać. To też jest wynik: nie uruchamiaj son
 
 Naciśnij Alt+Tab, żeby wrócić do konsoli, i Ctrl+C. Sonda wtedy sprząta, ale nie zapisuje raportu.
 
-Nie zamykaj okna konsoli w trakcie: sprzątanie wtedy nie biegnie. Gdy tak się stanie, zamknij stronę testową przez Alt+F4 i usuń folder `%TEMP%\probe-tiles-*`.
+Nie zamykaj okna konsoli w trakcie: sprzątanie wtedy nie biegnie. Gdy tak się stanie, zamknij stronę testową przez Alt+F4, zamknij Kalkulator (albo program z `-StoreApp`) i usuń folder `%TEMP%\probe-tiles-*`.
 
 ## 6. Gdy nie ma Kalkulatora
 

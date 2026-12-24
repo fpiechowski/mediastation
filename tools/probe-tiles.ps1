@@ -12,8 +12,10 @@
     own temporary folder.
 
     Steps (one STEP line each): edge, history, new-tab, new-window, bounds, close-window, store-app, cleanup. PASS means that the fact was
-    measured, not that it agrees with the assumption. Exit code 0: all PASS. 1: a FAIL or a leak (no report on a leak). 2: the probe could not
-    run (no report).
+    measured, not that it agrees with the assumption: a command of CDP that fails is a fact, a command that had no page is not. edge needs the
+    test page open, history needs the second page open. listChangedMs and openMs count from the start of the command, so they are an upper
+    bound that holds the start of Node. Exit code 0: all PASS. 1: a FAIL or a leak (no report on a leak). 2: the probe could not run (no
+    report).
 
     The instruction for the user is sonda-kafelkow-um760.md in the folder of epic-ustawienia-w-aplikacji.
 
@@ -451,11 +453,19 @@ function Get-ProbeEdgeWindows {
 function Invoke-ProbeHelperAnswer {
     param([hashtable]$Io, [hashtable]$Run, [string]$Action, [string]$Page = '')
     $reply = & $Io.Helper $Run.NodePath $Run.Port $Action $Page $Run.Folder
-    $data = $null
-    if ($reply.exit -eq 0 -and $reply.text) {
-        try { $data = $reply.text | ConvertFrom-Json } catch { Write-Host "  the helper gave no JSON for $Action" }
+    $said = $null
+    if ($reply.text) {
+        try { $said = $reply.text | ConvertFrom-Json } catch { Write-Verbose 'the line of the helper is not JSON' }
     }
-    return @{ answered = ($null -ne $data); data = $data }
+    if ($reply.exit -eq 0 -and $null -ne $said) { return @{ answered = $true; data = $said; failure = $null } }
+    # Why there is no answer, for the report: the time limit, the exit code with the error of the helper, or a line that is not JSON.
+    if ($null -eq $reply.exit) { $failure = 'timeout' }
+    elseif ($reply.exit -ne 0) {
+        $failure = 'exit {0}' -f $reply.exit
+        if ($null -ne $said -and $said.error) { $failure += ': ' + (Get-ProbeError $said.error) }
+    }
+    else { $failure = 'no JSON' }
+    return @{ answered = $false; data = $null; failure = $failure }
 }
 
 function Get-ProbeTargets {
@@ -473,7 +483,8 @@ function Get-ProbeState {
     param([hashtable]$Io, [hashtable]$Run)
     $targets = Get-ProbeTargets -Io $Io -Run $Run
     $snapshot = Get-ProbeSnapshot -Io $Io -Run $Run
-    $record = [ordered]@{ targets = @(); windows = @(Get-ProbeEdgeWindows -Run $Run -Snapshot $snapshot) }
+    # targets is null, and not an empty list, when the helper gave no answer.
+    $record = [ordered]@{ targets = $null; windows = @(Get-ProbeEdgeWindows -Run $Run -Snapshot $snapshot) }
     if ($null -ne $targets) { $record.targets = $targets; $Run.Targets = $targets }
     return @{ record = $record; answered = ($null -ne $targets); snapshot = $snapshot }
 }
@@ -483,22 +494,25 @@ function Invoke-ProbeAction {
     param([hashtable]$Io, [hashtable]$Run, [string]$Action, [string]$Page = '')
     Write-Host "  $Action $Page"
     $before = Get-ProbeSignature $Run.Targets
+    $start = & $Io.Now
     $reply = Invoke-ProbeHelperAnswer -Io $Io -Run $Run -Action $Action -Page $Page
-    $record = [ordered]@{ answered = $reply.answered; ok = $null; error = $null; listChangedMs = $null }
+    $record = [ordered]@{ answered = $reply.answered; ok = $null; error = $reply.failure; listChangedMs = $null }
     if ($reply.answered) { $record.ok = [bool]$reply.data.ok; $record.error = Get-ProbeError $reply.data.error }
     if (-not $reply.answered -or -not $record.ok) { Write-Host "  the command did not work: $($record.error)" }
-    $start = & $Io.Now
+    $waited = & $Io.Now
     while ($true) {
         $targets = Get-ProbeTargets -Io $Io -Run $Run
         if ($null -ne $targets -and (Get-ProbeSignature $targets) -cne $before) { $record.listChangedMs = (& $Io.Now) - $start; break }
-        if ((& $Io.Now) - $start -ge $script:ChangeLimitMs) { break }
+        if ((& $Io.Now) - $waited -ge $script:ChangeLimitMs) { break }
         & $Io.Sleep 250
     }
     & $Io.Sleep $script:SettleMs
     $state = Get-ProbeState -Io $Io -Run $Run
     $record.targets = $state.record.targets
     $record.windows = $state.record.windows
-    return @{ record = $record; data = $reply.data; answered = ($reply.answered -and $state.answered); snapshot = $state.snapshot }
+    # ran: a command went to a page and the state after it was read. Without that the step measured nothing.
+    $ran = $reply.answered -and -not $reply.data.noPage -and $state.answered
+    return @{ record = $record; data = $reply.data; ran = $ran; snapshot = $state.snapshot }
 }
 
 # --- The steps of the page. ---
@@ -533,7 +547,7 @@ function Invoke-ProbeEdgeStep {
     $Report.afterStart = (Get-ProbeState -Io $Io -Run $Run).record
     $open = Invoke-ProbeAction -Io $Io -Run $Run -Action 'open-start'
     $Report.openStart = $open.record
-    if ($open.answered) { $Results['edge'] = 'PASS' }
+    if ($open.ran -and $open.record.ok) { $Results['edge'] = 'PASS' }
 }
 
 function Invoke-ProbeHistoryStep {
@@ -548,18 +562,19 @@ function Invoke-ProbeHistoryStep {
         $history.back.atFirstPage = [bool]$back.data.atFirstPage
         $history.back.before = ConvertTo-ProbeHistory $back.data.before
     }
-    if ($second.answered -and $back.answered) { $Results['history'] = 'PASS' }
+    if ($second.ran -and $second.record.ok -and $back.ran) { $Results['history'] = 'PASS' }
 }
 
 function Invoke-ProbeOpenStep {
-    # window.open as a tab or as a window with a size. A page that does not appear in 5 s is a fact, so the step passes.
+    # window.open as a tab or as a window with a size. A page that does not appear in 5 s is a fact, so the step passes. Only the page with
+    # the marker of the step counts: Edge can open a page of its own.
     param([hashtable]$Io, [hashtable]$Run, [System.Collections.Specialized.OrderedDictionary]$Report, [hashtable]$Results,
         [string]$Step, [string]$Field, [string]$Action)
     $knownTargets = @($Run.Targets | ForEach-Object { $_.id })
     $before = Get-ProbeSnapshot -Io $Io -Run $Run
     $knownWindows = @(Get-ProbeEdgeWindows -Run $Run -Snapshot $before | Where-Object { $_.visible } | ForEach-Object { $_.id })
     $open = Invoke-ProbeAction -Io $Io -Run $Run -Action $Action
-    $new = @($open.record.targets | Where-Object { $_.type -ceq 'page' -and $knownTargets -notcontains $_.id })
+    $new = @($open.record.targets | Where-Object { $_.type -ceq 'page' -and $_.page -ceq $Step -and $knownTargets -notcontains $_.id })
     $record = [ordered]@{ opened = ($new.Count -gt 0); openMs = $null; returnedWindow = $null }
     if ($new.Count -gt 0) {
         $record.openMs = $open.record.listChangedMs
@@ -569,7 +584,7 @@ function Invoke-ProbeOpenStep {
     if ($null -ne $open.data -and $null -ne $open.data.returnedWindow) { $record.returnedWindow = [bool]$open.data.returnedWindow }
     foreach ($key in $open.record.Keys) { $record[$key] = $open.record[$key] }
     $Report[$Field] = $record
-    if ($open.answered) { $Results[$Step] = 'PASS' }
+    if ($open.ran) { $Results[$Step] = 'PASS' }
 }
 
 function Invoke-ProbeBoundsStep {
@@ -585,25 +600,28 @@ function Invoke-ProbeBoundsStep {
     $record.before = @($Run.Targets | Where-Object { $_.id -ceq $id })[0].bounds.windowState
     $action = Invoke-ProbeAction -Io $Io -Run $Run -Action 'bounds' -Page $page
     $record.after = @($action.record.targets | Where-Object { $_.id -ceq $id })[0].bounds.windowState
-    # The windows that appeared with the page; a tab has none, then the visible windows of Edge.
+    # The windows that appeared with the page. A tab has none: then the visible windows of Edge. A new window with no new handle gives no
+    # fact, because the kiosk window covers the monitor too.
     $own = @($Run.NewWindows[$page])
-    $windows = @($action.record.windows | Where-Object { $_.visible -and ($own.Count -eq 0 -or $own -contains $_.id) })
-    $record.coversMonitor = @($windows | Where-Object { $_.coversMonitor }).Count -gt 0
+    if ($own.Count -gt 0 -or $page -ceq 'new-tab') {
+        $windows = @($action.record.windows | Where-Object { $_.visible -and ($own.Count -eq 0 -or $own -contains $_.id) })
+        $record.coversMonitor = @($windows | Where-Object { $_.coversMonitor }).Count -gt 0
+    }
     foreach ($key in $action.record.Keys) { $record[$key] = $action.record[$key] }
-    if ($action.answered) { $Results['bounds'] = 'PASS' }
+    if ($action.ran) { $Results['bounds'] = 'PASS' }
 }
 
 function Invoke-ProbeCloseStep {
     # Page.close of each new page, and the window on top after each close.
     param([hashtable]$Io, [hashtable]$Run, [System.Collections.Specialized.OrderedDictionary]$Report, [hashtable]$Results)
     $Report.closeWindow = @()
-    $answered = $true
+    $all = $true
     foreach ($page in @('new-window', 'new-tab')) {
         if (-not $Run.Opened.ContainsKey($page)) { continue }
         $action = Invoke-ProbeAction -Io $Io -Run $Run -Action 'close' -Page $page
-        if (-not $action.answered) { $answered = $false }
+        if (-not $action.ran) { $all = $false }
         $record = [ordered]@{ page = $page; closed = $null; foreground = '' }
-        if ($action.answered) { $record.closed = @($action.record.targets | Where-Object { $_.id -ceq $Run.Opened[$page] }).Count -eq 0 }
+        if ($action.ran) { $record.closed = @($action.record.targets | Where-Object { $_.id -ceq $Run.Opened[$page] }).Count -eq 0 }
         $top = @($action.snapshot.windows | Where-Object { $_.foreground }) | Select-Object -First 1
         if ($null -ne $top) {
             $record.foreground = 'other'
@@ -612,7 +630,7 @@ function Invoke-ProbeCloseStep {
         foreach ($key in $action.record.Keys) { $record[$key] = $action.record[$key] }
         $Report.closeWindow = @($Report.closeWindow) + @($record)
     }
-    if (@($Report.closeWindow).Count -gt 0 -and $answered) { $Results['close-window'] = 'PASS' }
+    if (@($Report.closeWindow).Count -gt 0 -and $all) { $Results['close-window'] = 'PASS' }
 }
 
 # --- The Store app. ---
@@ -636,7 +654,7 @@ function Invoke-ProbeStoreStep {
     param([hashtable]$Io, [hashtable]$Run, [System.Collections.Specialized.OrderedDictionary]$Report, [hashtable]$Results)
     Write-Host '  start of the store app'
     $record = [ordered]@{ requested = $script:StoreApp; hresult = $null; windowSeen = $false; windowMs = $null; windowProcess = ''; windowPidIsActivatedPid = $null
-        aumidMatches = $null; coreWindowPidIsActivatedPid = $null; window = $null; windows = @(); windowGoneAfterStop = $null }
+        aumidMatches = $null; coreWindowPidIsActivatedPid = $null; window = $null; windows = @(); newShownWindows = $null; windowGoneAfterStop = $null }
     $Report.storeApp = $record
     $Run.StoreBefore = [long[]]@(& $Io.Windows | Where-Object { Test-ProbeShownWindow $_ } | ForEach-Object { $_.hwnd })
     $Run.ActivatedAt = & $Io.Time
@@ -653,7 +671,12 @@ function Invoke-ProbeStoreStep {
         if (@($found | Where-Object { -not $_.cloaked }).Count -gt 0 -or (& $Io.Now) - $start -ge $script:StoreWindowLimitMs) { break }
         & $Io.Sleep 250
     }
-    if (-not $seen) { Write-Host '  no window of the app after 15 s'; return }
+    if (-not $seen) {
+        # Tells "no window" from "a window that the probe cannot know as the app's". Only the count: it can be a window of another program.
+        $record.newShownWindows = @(& $Io.Windows | Where-Object { (Test-ProbeShownWindow $_) -and $Run.StoreBefore -notcontains [long]$_.hwnd }).Count
+        Write-Host '  no window of the app after 15 s'
+        return
+    }
     & $Io.Sleep $script:SettleMs
     $snapshot = Get-ProbeSnapshot -Io $Io -Run $Run
     $found = @(Get-ProbeStoreWindows -Windows $snapshot.windows -Before $Run.StoreBefore -ProcessId $Run.StorePid)
@@ -917,6 +940,7 @@ function New-ProbeFake {
         Now = 0; State = 'started'; Lock = ''; Running = @(); EdgePath = 'X:\fake\msedge.exe'; NodePath = 'X:\fake\node.exe'; NodeVersion = [string]$data.nodeVersion
         OpenBefore = $false; PortLines = @('51234', '/devtools/browser/x'); Silent = @(); Stuck = @(); Errors = @{}; Activation = @(0, [int]$data.storePid)
         StoreShown = $true; StoreAge = 0; StoreActive = $false; Profile = ''; Arguments = @(); BeforeSave = $null; OnHelper = $null
+        NoPage = @(); Dialog = $false
         Processes = New-Object System.Collections.Generic.List[object]
         HelperCalls = New-Object System.Collections.Generic.List[string]
         Activated = New-Object System.Collections.Generic.List[string]
@@ -944,12 +968,16 @@ function Invoke-ProbeFakeHelper {
     if ($null -ne $script:Fake.OnHelper) { & $script:Fake.OnHelper $Action }
     if ($script:Fake.Silent -contains $Action) { return @{ exit = 1; text = '{"ok":false,"error":"no connection"}' } }
     if ($Action -eq 'targets') {
-        $answer = @{ action = 'targets'; ok = $true; targets = @($script:Fixture.states.($script:Fake.State).targets) }
+        $pages = @($script:Fixture.states.($script:Fake.State).targets)
+        # A page that Edge opens by itself at the same time as the new tab.
+        if ($script:Fake.Dialog -and $script:Fake.HelperCalls -contains 'open-tab') { $pages = @([pscustomobject]@{ targetId = 'DDDD0004'; type = 'page'; page = 'edge' }) + $pages }
+        $answer = @{ action = 'targets'; ok = $true; targets = $pages }
         return @{ exit = 0; text = ($answer | ConvertTo-Json -Depth 8 -Compress) }
     }
     $key = $Action
     if ($Action -eq 'close') { $key = "close:$Page" }
     $spec = $script:Fixture.actions.$key
+    if ($script:Fake.NoPage -contains $Action) { return @{ exit = 0; text = (@{ action = $Action; ok = $false; noPage = $true; error = 'no page for this action' } | ConvertTo-Json -Compress) } }
     if ($script:Fake.Errors.ContainsKey($Action)) { return @{ exit = 0; text = (@{ action = $Action; ok = $false; error = $script:Fake.Errors[$Action] } | ConvertTo-Json -Compress) } }
     if ($script:Fake.Stuck -notcontains $Action) { $script:Fake.State = [string]$spec.state }
     return @{ exit = 0; text = ($spec.answer | ConvertTo-Json -Depth 8 -Compress) }
@@ -1056,6 +1084,9 @@ function Invoke-ProbeSelfTestRuns {
     $run = Invoke-ProbeFakeRun -Change @{ BeforeSave = { param($Report) $Report.machine.board = 'board of ' + $script:Fixture.identity.computer } }
     $problems = @($run.lines | Where-Object { $_ -like 'PROBLEM*' })
     Add-ProbeCase 'leak-writes-no-report' ($run.code -eq 1 -and $null -eq $run.text -and $problems.Count -eq 1 -and $problems[0] -ceq 'PROBLEM leak at $.machine.board' -and -not $problems[0].Contains($computer)) "code $($run.code), problems [$($problems -join ' | ')]"
+    $run = Invoke-ProbeFakeRun -Change @{ BeforeSave = { param($Report) $Report.machine.board = 'board of ' + $script:Fixture.identity.user } }
+    $problems = @($run.lines | Where-Object { $_ -like 'PROBLEM*' })
+    Add-ProbeCase 'user-name-blocks-the-report' ($run.code -eq 1 -and $null -eq $run.text -and $problems.Count -eq 1 -and $problems[0] -ceq 'PROBLEM leak at $.machine.board') "code $($run.code), problems [$($problems -join ' | ')]"
     $planted = [ordered]@{ a = 'ABCDEF01-2345-6789-ABCD-EF0123456789'; b = ('a1' * 16); c = 'D:\Users\someone'; d = 'x /Users/y'; e = 'file:///c:/x'; f = 'see http'; g = 'on PROBE-PC-7 now'; h = 'PROBE-PC-70'; i = @('clean', '<window-1>', '<target-2>') }
     $leaks = @(Find-ProbeLeaks -Node $planted -Known @('PROBE-PC-7', 'window', 'target'))
     Add-ProbeCase 'leak-scan-finds-every-kind' (($leaks -join ' ') -ceq '$.a $.b $.c $.d $.e $.f $.g') ($leaks -join ' ')
@@ -1064,7 +1095,7 @@ function Invoke-ProbeSelfTestRuns {
 function Invoke-ProbeSelfTestFacts {
     # Failed commands, pages and apps that do not appear, and the conditions.
     $run = Invoke-ProbeFakeRun -Change @{ Errors = @{ bounds = 'Browser window not found' } }
-    Add-ProbeCase 'command-that-fails-is-a-fact' ($run.code -eq 0 -and $run.stepLines -ceq (Get-ProbeStepLines) -and $run.report.bounds.ok -eq $false -and $run.report.bounds.error -ceq 'Browser window not found' -and $run.report.bounds.after -ceq 'normal' -and @($run.report.closeWindow).Count -eq 2) "code $($run.code), $($run.report.bounds | ConvertTo-Json -Compress -Depth 8)"
+    Add-ProbeCase 'command-that-fails-is-a-fact' ($run.code -eq 0 -and $run.stepLines -ceq (Get-ProbeStepLines) -and $run.report.bounds.ok -eq $false -and $run.report.bounds.error -ceq 'Browser window not found' -and $run.report.bounds.after -ceq 'normal' -and $run.report.bounds.coversMonitor -eq $false -and @($run.report.closeWindow).Count -eq 2) "code $($run.code), $($run.report.bounds | ConvertTo-Json -Compress -Depth 8)"
     $run = Invoke-ProbeFakeRun -Change @{ Errors = @{ bounds = 'cannot open C:\Users\zenon.testowy\x' } }
     Add-ProbeCase 'error-text-with-a-path-is-only-its-shape' ($run.code -eq 0 -and $run.report.bounds.error -cmatch '^<other:len=\d+>$') "code $($run.code), $($run.report.bounds.error)"
 
@@ -1074,14 +1105,33 @@ function Invoke-ProbeSelfTestFacts {
     $run = Invoke-ProbeFakeRun -Change @{ Stuck = @('open-tab', 'open-window') }
     Add-ProbeCase 'no-new-page-fails-bounds-and-close' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'bounds', 'close-window') -and $null -eq $run.report.bounds.page) "code $($run.code), $($run.stepLines)"
     $run = Invoke-ProbeFakeRun -Change @{ Silent = @('back') }
-    Add-ProbeCase 'helper-that-does-not-answer-fails-the-step' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'history') -and $run.report.history.back.answered -eq $false) "code $($run.code), $($run.stepLines)"
+    Add-ProbeCase 'helper-that-does-not-answer-fails-the-step' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'history') -and $run.report.history.back.answered -eq $false -and $run.report.history.back.error -ceq 'exit 1: no connection') "code $($run.code), $($run.stepLines), $($run.report.history.back.error)"
+    $run = Invoke-ProbeFakeRun -Change @{ Silent = @('targets') }
+    Add-ProbeCase 'targets-with-no-answer-are-null' ($run.code -eq 1 -and $null -eq $run.report.afterStart.targets -and $run.text -match '"targets":\s+null') "code $($run.code), $($run.stepLines)"
+
+    $run = Invoke-ProbeFakeRun -Change @{ Errors = @{ 'open-start' = 'net::ERR_FILE_NOT_FOUND' } }
+    Add-ProbeCase 'test-page-that-does-not-open-fails-edge' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'edge') -and $run.report.openStart.ok -eq $false) "code $($run.code), $($run.stepLines)"
+    $run = Invoke-ProbeFakeRun -Change @{ Errors = @{ 'go-second' = 'Uncaught' } }
+    Add-ProbeCase 'second-page-that-does-not-open-fails-history' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'history')) "code $($run.code), $($run.stepLines)"
+    $run = Invoke-ProbeFakeRun -Change @{ NoPage = @('back', 'open-tab') }
+    Add-ProbeCase 'command-with-no-page-fails-the-step' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'history', 'new-tab') -and $run.report.newTab.opened -eq $false) "code $($run.code), $($run.stepLines)"
+    $run = Invoke-ProbeFakeRun -Change @{ Stuck = @('open-tab'); Dialog = $true }
+    Add-ProbeCase 'other-new-page-is-not-the-opened-page' ($run.report.newTab.opened -eq $false -and @($run.report.newTab.targets | Where-Object { $_.page -ceq 'edge' }).Count -eq 1) ($run.report.newTab | ConvertTo-Json -Compress -Depth 8)
+    $run = Invoke-ProbeFakeRun -Replace @{ Windows = { Get-ProbeFakeWindows | Where-Object { $_.hwnd -ne 103 } } }
+    Add-ProbeCase 'new-window-with-no-new-handle-has-no-cover-fact' ($run.code -eq 0 -and $run.report.newWindow.opened -eq $true -and $run.report.bounds.page -ceq 'new-window' -and $null -eq $run.report.bounds.coversMonitor) "code $($run.code), $($run.report.bounds | ConvertTo-Json -Compress -Depth 8)"
     $run = Invoke-ProbeFakeRun -Change @{ PortLines = @() }
     Add-ProbeCase 'edge-without-a-port' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'edge', 'history', 'new-tab', 'new-window', 'bounds', 'close-window') -and $null -eq $run.report.edge.portMs -and $script:Fake.Now -ge 30000 -and $script:Fake.HelperCalls.Count -eq 0 -and $run.report.cleanup.edgeLeft -eq 0) "code $($run.code), $($run.stepLines)"
 
     $run = Invoke-ProbeFakeRun -Change @{ Activation = @(-2144927148, 0) }
     Add-ProbeCase 'store-app-that-does-not-start' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'store-app') -and $run.report.storeApp.hresult -ceq '0x80270254' -and $run.report.storeApp.windowSeen -eq $false) "code $($run.code), $($run.stepLines), $($run.report.storeApp.hresult)"
     $run = Invoke-ProbeFakeRun -Change @{ StoreShown = $false }
-    Add-ProbeCase 'store-app-window-never-seen' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'store-app') -and $run.report.storeApp.windowSeen -eq $false -and $script:Fake.Now -ge 15000 -and $script:Fake.Stopped -contains [int]$script:Fixture.storePid) "code $($run.code), $($run.stepLines)"
+    Add-ProbeCase 'store-app-window-never-seen' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'store-app') -and $run.report.storeApp.windowSeen -eq $false -and $script:Fake.Now -ge 15000 -and $script:Fake.Stopped -contains [int]$script:Fixture.storePid -and $run.report.storeApp.newShownWindows -eq 0) "code $($run.code), $($run.stepLines)"
+    # A window that appears with the start and has neither the AppUserModel.ID nor the process of the app.
+    $run = Invoke-ProbeFakeRun -Change @{ StoreShown = $false } -Replace @{ Windows = {
+            Get-ProbeFakeWindows
+            if ($script:Fake.StoreActive) { $other = $script:Fixture.windows.foreign.PSObject.Copy(); $other.hwnd = 999; $other }
+        } }
+    Add-ProbeCase 'store-window-that-is-not-known-is-counted' ($run.code -eq 1 -and $run.report.storeApp.windowSeen -eq $false -and $run.report.storeApp.newShownWindows -eq 1 -and -not $run.text.Contains('ForeignClass')) ($run.report.storeApp | ConvertTo-Json -Compress -Depth 8)
     $run = Invoke-ProbeFakeRun -Change @{ StoreAge = 3600 }
     Add-ProbeCase 'store-app-process-of-before-is-not-stopped' ($run.code -eq 1 -and $run.stepLines -ceq (Get-ProbeStepLines -Fail 'cleanup') -and $run.report.cleanup.storeAppLeft -eq $true -and $script:Fake.Stopped -notcontains [int]$script:Fixture.storePid -and $run.report.storeApp.windowGoneAfterStop -eq $false) "code $($run.code), $($run.stepLines), stopped [$($script:Fake.Stopped -join ', ')]"
 
@@ -1238,7 +1288,8 @@ function Invoke-ProbeSelfTestLive {
     Initialize-ProbeNativeType
     $windows = @(& $io.Windows)
     $bad = @($windows | Where-Object { $null -eq $_.className -or @($_.rect).Count -ne 4 -or @($_.monitor).Count -ne 4 })
-    Add-ProbeCase 'live-windows-are-read' ($bad.Count -eq 0) "windows $($windows.Count), bad $($bad.Count)"
+    $owned = @($windows | Where-Object { $_.pid -gt 0 -and $_.hwnd -ne 0 })
+    Add-ProbeCase 'live-windows-are-read' ($bad.Count -eq 0 -and $windows.Count -gt 1 -and $owned.Count -eq $windows.Count) "windows $($windows.Count), with a process $($owned.Count), bad $($bad.Count)"
 
     $processes = @(& $io.Processes)
     $self = Get-Process -Id $PID
@@ -1296,9 +1347,13 @@ function Invoke-ProbeSelfTestLive {
         $refused = & $io.Helper $node (Get-FreePort) 'targets' '' $work
         Set-ForegroundLockEnvOwner $PID
         $alone = & $io.Helper $node (Get-FreePort) 'close' 'new-tab' $work
+        # With -Manual the helper gets --manual, so it runs with no variable of the live run.
+        $script:HelperManual = $true
+        Set-ForegroundLockEnvOwner $null
+        $manualRun = & $io.Helper $node (Get-FreePort) 'targets' '' $work
     }
     finally { $script:HelperManual = $manual; Set-ForegroundLockEnvOwner $owner }
-    Add-ProbeCase 'live-helper-refusal-and-no-connection' ($refused.exit -eq 2 -and $refused.text -match 'not-under-runner' -and $alone.exit -eq 1 -and $alone.text -match 'no connection') "refused $($refused.exit) $($refused.text); alone $($alone.exit) $($alone.text)"
+    Add-ProbeCase 'live-helper-refusal-and-no-connection' ($refused.exit -eq 2 -and $refused.text -match 'not-under-runner' -and $alone.exit -eq 1 -and $alone.text -match 'no connection' -and $manualRun.exit -eq 1 -and $manualRun.text -match 'no connection') "refused $($refused.exit) $($refused.text); alone $($alone.exit) $($alone.text); manual $($manualRun.exit) $($manualRun.text)"
 }
 
 function Invoke-ProbeSelfTestRules {

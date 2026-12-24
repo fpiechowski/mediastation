@@ -9,6 +9,8 @@
 // The line holds no title, no address and no path: a page is its marker (start, second, new-tab, new-window, blank, edge, other), and an
 // error text of CDP stays only when it can hold none of them. The target id of CDP is passed on; the probe turns it into `<target-n>`.
 //
+// An action that found no page to work on says `noPage: true`: no command went to Edge, so the probe measured nothing.
+//
 // Exit code: 0 the action gave a result (also `ok: false` with an error of CDP), 1 no connection or bad arguments, 2 refused outside
 // tools/live-run.ps1 without --manual (AD-21).
 import { realpathSync } from 'node:fs';
@@ -147,7 +149,8 @@ async function evaluate(send, expression) {
   return reply.result?.value;
 }
 
-// The page of each action. `open-tab` and `open-window` open from the document `start`; when the way back failed, `second` is that page.
+// The page of each action. `back` works on `second` only: from `start` it would leave the test page. `open-tab` and `open-window` open
+// from the document `start`; when the way back failed, `second` is that page.
 function targetOf(list, action, page) {
   switch (action) {
     case 'open-start': {
@@ -160,7 +163,7 @@ function targetOf(list, action, page) {
     case 'go-second':
       return findPage(list, 'start');
     case 'back':
-      return findPage(list, 'second', 'start');
+      return findPage(list, 'second');
     case 'open-tab':
     case 'open-window':
       return findPage(list, 'start', 'second');
@@ -211,7 +214,7 @@ export async function runAction({ port, action, page = '' }) {
     const list = await listTargets(port);
     if (action === 'targets') return { code: 0, output: { action, ok: true, targets: await describeTargets(list) } };
     const target = targetOf(list, action, page);
-    if (!target) return { code: 0, output: { action, ok: false, error: 'no page for this action' } };
+    if (!target) return { code: 0, output: { action, ok: false, noPage: true, error: 'no page for this action' } };
     const facts = await withPage(target, async (send) => {
       try {
         return await act(send, action, target);
