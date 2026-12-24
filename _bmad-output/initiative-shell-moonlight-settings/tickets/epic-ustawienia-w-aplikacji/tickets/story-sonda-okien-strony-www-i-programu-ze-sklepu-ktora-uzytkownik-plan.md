@@ -228,6 +228,13 @@ Raport (`%LOCALAPPDATA%\MediaStation\logs\tiles-probe-<data>\tiles-probe-report.
 - `uv run _bmad/method/scripts/tickets.py --project-root . status` -- expected: plik instrukcji w folderze epiki nie daje nowego wpisu w `problems`
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.3` -- expected: `GATE PASS`, w `selftests.log` linie `PASS probe-tiles [5.1]` i `[7]`; raz, w tle, limit 60 min. Bramka zawiera `dotnet test` z filtrem `Category!=Desktop` i `check-checks-module.ps1 -NoDesktop`, więc nie uruchamiaj ich osobno.
 
+**Wyniki po poprawkach z przeglądu (dev, 2026-12-24, ALDER), przed bramką:**
+- `pwsh -NoProfile -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`, 44 s na obciążonej maszynie, commit 53d7755c (drzewo przed commitem było takie samo)
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`, 13 s, commit 53d7755c (tak samo)
+- `node --test tools/probe-tiles.test.mjs` -- kod 0, 10 z 10, bez pominięć, commit 53d7755c (tak samo)
+- `uv run _bmad/method/scripts/tickets.py --project-root . status` -- kod 0, brak klucza `problems`, commit 53d7755c
+- Te biegi testów sondy ruszyły, gdy mutex bramki trzymała inna sesja: Ticket Lead o 09:06 wstrzymał bramki i pełne testy, a wąski self-test własnej sondy dopuścił.
+
 **Live (not-applicable: live checks off):**
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -Manual` na UM760: 8 linii `STEP ... PASS`, kod 0, raport bez danych osobowych, po biegu nie ma okna sondy ani folderu `%TEMP%\probe-tiles-*`. Uruchamia tylko użytkownik.
 
