@@ -3,8 +3,8 @@ title: 'backlog-60: testy hosta ze sztucznym zegarem nie padają na obciążonej
 type: bugfix
 ticket: 60
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '2107ba1cdde6af445289b03475a7a16f7cd98155'
 route: full
 route_source: pinned
 risk: low
@@ -81,19 +81,19 @@ Linie sprawdzone na `a9b19313`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- usuń `Stopwatch` i cztery granice 2 s. Licz sprawdzenia warunku: 1 dla `Until` i `UntilAsync` z `JumpingClock`, 11 dla obu pętli czasu sztucznego z limitem 1 s. Zostaw nazwy testów i pozostałe asercje -- BUG-01.
-- [ ] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- dodaj po jednym teście dla `UntilAsync` i `Until` z zegarem 1 tick przed i 1 tick po `HangGuard` (przykład w Design Notes) -- BUG-02.
-- [ ] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- dodaj po jednym teście dla `AdvanceUntil` i `AdvanceUntilAsync` z terminem zarejestrowanym za późno: warunek przy szóstym sprawdzeniu tworzy timer 300 ms na zegarze testu; pętla kończy się po 800 ms czasu sztucznego. Test sprawdza granicę, którą nazywa dokumentacja -- BUG-03.
-- [ ] `tests/MediaStation.Core.Tests/TestWait.cs` -- popraw komentarze klasy, `AdvanceUntilAsync` i `AdvanceUntil`: podaj granicę z Design Notes i kiedy użyć `AdvanceUntilLimit` albo bariery terminu -- BUG-03.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` -- popraw tylko komentarz `Rig.AdvanceUntil`: limit pętli nie zależy od maszyny, a dokładna granica jest w `TestWait.AdvanceUntilAsync` -- BUG-03.
-- [ ] `tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md` -- zastąp akapit „Zastrzeżenie” granicą i decyzją z Design Notes (data, `(auto)`, backlog-60); dopisz test hosta, który czeka na dodatni fakt przed skokiem zegara; dopisz w „Dowód”, że granice 2 s są usunięte -- BUG-03.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- `ReconnectAndReload` po wysłaniu czeka na nowy wpis `pageReloaded` albo `pageReloadFailed`, chyba że `next.HoldMethod` to `Page.reload`. Licznik wpisów odczytaj przed `Reconnect`. Popraw `<summary>` -- BUG-04.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- w czterech testach z DW-541 ustaw `DelayMethod = "Page.reload"` na `next`, z jednym komentarzem o celu. W trzech testach bez asercji powodu dodaj asercję `helloTimeout` na jedynym wpisie `cdpLost`, po asercji faktu `CdpLost` -- BUG-04.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- dodaj w `TimerRecordingTime` metodę `HasActiveTimerDueAt(at)`: `true`, gdy timer z tym terminem istnieje i nie jest zwolniony. `CreateTimer` zwraca wtedy opakowanie `ITimer`, które zapisuje `Dispose` i `DisposeAsync`. `HasTimerDueAt` zostaje bez zmian -- DW-583.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs` -- w `A_reply_within_two_seconds_is_not_a_timeout` zastąp `Task.Delay(100)` barierą z Design Notes i zwolnij odpowiedź po `ReplyDelay` czasu rzeczywistego -- DW-583.
-- [ ] Plan, `## Implementation Notes` -- zapisz dowody starej logiki: usuń na chwilę czekanie w `ReconnectAndReload` (cztery czerwone testy); przywróć na chwilę `Task.Delay(100)` w teście Osk (czerwony); ustaw na chwilę `HangGuard / 2` w obu pętlach (czerwone testy BUG-02). Jeden build i jeden bieg mogą objąć wszystkie trzy zmiany. Potem przywróć kod i zbuduj go -- weryfikacja ticketu.
-- [ ] Plan, `## Implementation Notes` -- zapisz jeden pełny bieg testów i 20 biegów pod obciążeniem (`## Verification`) -- BUG-05.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-485, DW-494, DW-531, DW-541 i DW-583: `status: done <data>` i linia `Update` z dowodem, maszyną i ścieżką ticketu backlog-60. W DW-485 podaj też decyzję o `HasTimerDueAt` i odnośnik do DW-572 -- BUG-06.
+- [x] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- usuń `Stopwatch` i cztery granice 2 s. Licz sprawdzenia warunku: 1 dla `Until` i `UntilAsync` z `JumpingClock`, 11 dla obu pętli czasu sztucznego z limitem 1 s. Zostaw nazwy testów i pozostałe asercje -- BUG-01.
+- [x] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- dodaj po jednym teście dla `UntilAsync` i `Until` z zegarem 1 tick przed i 1 tick po `HangGuard` (przykład w Design Notes) -- BUG-02.
+- [x] `tests/MediaStation.Core.Tests/TestWaitTests.cs` -- dodaj po jednym teście dla `AdvanceUntil` i `AdvanceUntilAsync` z terminem zarejestrowanym za późno: warunek przy szóstym sprawdzeniu tworzy timer 300 ms na zegarze testu; pętla kończy się po 800 ms czasu sztucznego. Test sprawdza granicę, którą nazywa dokumentacja -- BUG-03.
+- [x] `tests/MediaStation.Core.Tests/TestWait.cs` -- popraw komentarze klasy, `AdvanceUntilAsync` i `AdvanceUntil`: podaj granicę z Design Notes i kiedy użyć `AdvanceUntilLimit` albo bariery terminu -- BUG-03.
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` -- popraw tylko komentarz `Rig.AdvanceUntil`: limit pętli nie zależy od maszyny, a dokładna granica jest w `TestWait.AdvanceUntilAsync` -- BUG-03.
+- [x] `tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md` -- zastąp akapit „Zastrzeżenie” granicą i decyzją z Design Notes (data, `(auto)`, backlog-60); dopisz test hosta, który czeka na dodatni fakt przed skokiem zegara; dopisz w „Dowód”, że granice 2 s są usunięte -- BUG-03.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- `ReconnectAndReload` po wysłaniu czeka na nowy wpis `pageReloaded` albo `pageReloadFailed`, chyba że `next.HoldMethod` to `Page.reload`. Licznik wpisów odczytaj przed `Reconnect`. Popraw `<summary>` -- BUG-04.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- w czterech testach z DW-541 ustaw `DelayMethod = "Page.reload"` na `next`, z jednym komentarzem o celu. W trzech testach bez asercji powodu dodaj asercję `helloTimeout` na jedynym wpisie `cdpLost`, po asercji faktu `CdpLost` -- BUG-04.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- dodaj w `TimerRecordingTime` metodę `HasActiveTimerDueAt(at)`: `true`, gdy timer z tym terminem istnieje i nie jest zwolniony. `CreateTimer` zwraca wtedy opakowanie `ITimer`, które zapisuje `Dispose` i `DisposeAsync`. `HasTimerDueAt` zostaje bez zmian -- DW-583.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs` -- w `A_reply_within_two_seconds_is_not_a_timeout` zastąp `Task.Delay(100)` barierą z Design Notes i zwolnij odpowiedź po `ReplyDelay` czasu rzeczywistego -- DW-583.
+- [x] Plan, `## Implementation Notes` -- zapisz dowody starej logiki: usuń na chwilę czekanie w `ReconnectAndReload` (cztery czerwone testy); przywróć na chwilę `Task.Delay(100)` w teście Osk (czerwony); ustaw na chwilę `HangGuard / 2` w obu pętlach (czerwone testy BUG-02). Jeden build i jeden bieg mogą objąć wszystkie trzy zmiany. Potem przywróć kod i zbuduj go -- weryfikacja ticketu.
+- [x] Plan, `## Implementation Notes` -- zapisz jeden pełny bieg testów i 20 biegów pod obciążeniem (`## Verification`) -- BUG-05.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-485, DW-494, DW-531, DW-541 i DW-583: `status: done <data>` i linia `Update` z dowodem, maszyną i ścieżką ticketu backlog-60. W DW-485 podaj też decyzję o `HasTimerDueAt` i odnośnik do DW-572 -- BUG-06.
 
 **Acceptance Criteria:**
 - BUG-01: The tests in `TestWaitTests.cs` shall nie porównywać zmierzonego czasu ściennego z żadną granicą.
@@ -108,6 +108,65 @@ Linie sprawdzone na `a9b19313`.
 - The `git diff --stat <baseline_revision> -- src tools web` shall być pusty.
 
 ## Implementation Notes
+
+Etap dev (`bmad-build-auto`), 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home; komputer `ALDER`). Baza `a9b19313` jest przodkiem HEAD. Kod i ADR są w commicie `b2ae435d`.
+
+Pliki: `TestWait.cs` (tylko komentarze), `TestWaitTests.cs`, `BrowserHostTests.DocumentReload.cs`, `BrowserHostTests.Osk.cs`, `BrowserHostTests.Support.cs`, komentarze w `MoonlightHostTests.cs` i `NativeAppHostTests.cs`, ADR `adr-test-waits-hang-guard-or-fake-time.md`. Podpisy metod `TestWait` i znaczenie `HasTimerDueAt` są bez zmian. `src/`, `tools/` i `web/` są bez zmian. BUG-03: wybór i powód są w Design Notes (dokumentacja zamiast bariery).
+
+Odstępstwo od przykładu z Design Notes: test Osk podaje `Ct` do `Task.Delay` (analizator xUnit1051).
+
+**Dowody starej logiki** (na drzewie roboczym przed commitem `b2ae435d`, baza `2107ba1c`). Trzy chwilowe zmiany w jednym buildzie: bez czekania na odpowiedź w `ReconnectAndReload`, `Task.Delay(100, Ct)` zamiast bariery w teście Osk, `HangGuard / 2` w `Until` i `UntilAsync`. Build: exit 0. Po przywróceniu diff testów jest taki sam jak przed zmianą, build: exit 0.
+
+- `TestWaitTests`: exit 2, 2 z 12 czerwone (`Until_waits_until_just_before_the_guard...`, `UntilAsync_waits_until_just_before_the_guard...`: `Expected: 6, Actual: 1`).
+- `BrowserHostTests.Document_`: exit 2, 5 z 61 czerwone: cztery testy z DW-541 (jeden ma dwa przypadki), każdy z `Expected: helloTimeout, Actual: reloadFailed`.
+- `A_reply_within_two_seconds`: exit 2, 1 z 1 czerwony: wpis `warn` `textInsertDropped`.
+
+Logi: `%TEMP%\mediastation-briefs\backlog-60-dev-old-{testwait,document,osk}.log`.
+
+**Trzy biegi celowane na nowym kodzie** (drzewo robocze równe `b2ae435d`): `TestWaitTests` exit 0, 12/12; `BrowserHostTests.Document_` exit 0, 61/61; `A_reply_within_two_seconds` exit 0, 1/1.
+
+**Komendy z Verification.**
+
+| Komenda | Exit | Commit |
+|---|---|---|
+| `npm run contracts` w `web/` | 0 | drzewo przed `b2ae435d` |
+| `dotnet build MediaStation.slnx` | 0 (0 błędów; 11 ostrzeżeń w plikach poza diffem) | drzewo przed `b2ae435d` |
+| trzy biegi celowane (nowy kod) | 0, 0, 0 | drzewo równe `b2ae435d` |
+| trzy biegi celowane (stara logika) | 2, 2, 2 | `2107ba1c` z chwilowymi zmianami |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0; 6454 passed, 0 failed, 0 skipped, czerwonych brak | `b2ae435d` |
+| 20 rund trzech biegów pod obciążeniem | 60 × 0 | `b2ae435d` |
+| `rg -n "Stopwatch\|Elapsed" tests/MediaStation.Core.Tests/TestWaitTests.cs` | 1 (brak trafień) | `b2ae435d` |
+| `git diff --stat 2107ba1c -- src tools web` | 0 (pusty wynik) | `b2ae435d` |
+| `tools/run-gates.ps1 -Ref <ref>` | gate not run: lead queues it | brak |
+
+Pełny bieg: `%TEMP%\mediastation-briefs\backlog-60-dev-test-1.log`.
+
+**20 rund pod obciążeniem** (BUG-05), 2026-12-24 08:46-09:09, commit `b2ae435d`, 20 procesów `pwsh` z pętlą CPU (w każdym biegu żyło 20), mutex `Local\MediaStation.Gate` przez cały czas. Komórka: exit, testy/czerwone, czas. Log: `%TEMP%\mediastation-briefs\backlog-60-dev-load.log`.
+
+| Runda | TestWaitTests | Document_ | Osk |
+|---|---|---|---|
+| 1 | exit 0, 12/0, 12 s | exit 0, 61/0, 28 s | exit 0, 1/0, 6 s |
+| 2 | exit 0, 12/0, 11 s | exit 0, 61/0, 27 s | exit 0, 1/0, 5 s |
+| 3 | exit 0, 12/0, 11 s | exit 0, 61/0, 27 s | exit 0, 1/0, 7 s |
+| 4 | exit 0, 12/0, 11 s | exit 0, 61/0, 29 s | exit 0, 1/0, 5 s |
+| 5 | exit 0, 12/0, 13 s | exit 0, 61/0, 29 s | exit 0, 1/0, 14 s |
+| 6 | exit 0, 12/0, 13 s | exit 0, 61/0, 28 s | exit 0, 1/0, 6 s |
+| 7 | exit 0, 12/0, 14 s | exit 0, 61/0, 31 s | exit 0, 1/0, 5 s |
+| 8 | exit 0, 12/0, 13 s | exit 0, 61/0, 30 s | exit 0, 1/0, 9 s |
+| 9 | exit 0, 12/0, 12 s | exit 0, 61/0, 32 s | exit 0, 1/0, 36 s |
+| 10 | exit 0, 12/0, 36 s | exit 0, 61/0, 78 s | exit 0, 1/0, 28 s |
+| 11 | exit 0, 12/0, 28 s | exit 0, 61/0, 46 s | exit 0, 1/0, 21 s |
+| 12 | exit 0, 12/0, 41 s | exit 0, 61/0, 28 s | exit 0, 1/0, 5 s |
+| 13 | exit 0, 12/0, 12 s | exit 0, 61/0, 28 s | exit 0, 1/0, 5 s |
+| 14 | exit 0, 12/0, 12 s | exit 0, 61/0, 27 s | exit 0, 1/0, 6 s |
+| 15 | exit 0, 12/0, 11 s | exit 0, 61/0, 29 s | exit 0, 1/0, 14 s |
+| 16 | exit 0, 12/0, 14 s | exit 0, 61/0, 28 s | exit 0, 1/0, 6 s |
+| 17 | exit 0, 12/0, 23 s | exit 0, 61/0, 72 s | exit 0, 1/0, 61 s |
+| 18 | exit 0, 12/0, 37 s | exit 0, 61/0, 47 s | exit 0, 1/0, 52 s |
+| 19 | exit 0, 12/0, 27 s | exit 0, 61/0, 31 s | exit 0, 1/0, 5 s |
+| 20 | exit 0, 12/0, 15 s | exit 0, 61/0, 29 s | exit 0, 1/0, 10 s |
+
+Audyt matrycy: każdy wiersz ma test, który biegł i jest zielony. Wiersze BUG-01 do BUG-03: `TestWaitTests`. Wiersze BUG-04: cztery testy z DW-541 (`DelayMethod`) oraz testy `Document_` z `HoldMethod` i `FailMethod` na `Page.reload`. Wiersz DW-583: test Osk.
 
 ## Plan Change Log
 
