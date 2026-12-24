@@ -1618,6 +1618,122 @@ flowchart LR
   - **Dowód:** testy maszyny ze sztucznym czasem: wszystkie wiersze tabeli „Nauka pilota” z EXPERIENCE, awaria w próbie, utrata foreground. Fizycznego pilota sprawdza użytkownik na UM760.
   - **Odrzucone:** nauka przez zapis `input.json` (plik techniczny); limit czasu w Shell (zawieszona strona zostawia złą mapę); osobny proces `--calibrate-input` dla użytkownika (wymaga konsoli).
 
+### AD-NEW-arch-6: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
+
+- **Binds:** MoonlightHost, `IMoonlightCatalog` (nowy port), Orchestrator, Shell UI, Config, dokumentacja użytkownika
+- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu albo na dysku MediaStation; kod zbudowany na zgadniętym formacie
+- **Rule:**
+  - **Jeden port, jeden adapter:** `IMoonlightCatalog` daje komputery, gry i stan. Tylko jego adapter zna magazyn Moonlight, format CSV i protokół hosta. Adapter niczego nie zapisuje w danych Moonlight i nie paruje komputerów.
+  - **Źródła:**
+
+    | Dane | Źródło | Gdy zawiedzie |
+    | --- | --- | --- |
+    | komputery: nazwa, uuid, adresy, znak pary | `HKCU\Software\Moonlight Game Streaming Project\Moonlight`, tablica `hosts` [ZAŁOŻENIE: nieudokumentowany magazyn QSettings; bilet sondy] | komputery z ostatniego odczytu |
+    | gry: nazwa, id, ukrycie, okładka | `Moonlight.exe list <host> --csv`, termin 30 s [ZAŁOŻENIE: pyta hosta na żywo od 6.2.0; bilet sondy] | gry z magazynu, potem z ostatniego odczytu |
+    | włączony | `GET http://<adres>:47989/serverinfo`, termin 2 s | „Wyłączony” |
+    | działająca gra | `GET https://<adres>:47984/serverinfo` z certyfikatem klienta Moonlight (punkt „Działająca gra”) | HTTP `currentgame`, potem własna sesja MediaStation |
+
+    Port hosta pochodzi z magazynu Moonlight, a liczby w tabeli to wartości domyślne.
+  - **Pamięć:** ostatni dobry odczyt leży w `data\moonlight-catalog.json` (`schemaVersion`, zapis atomowy), a okładki w `data\images\`. Shell dostaje pamięć od razu, ze stanem `checking`.
+  - **Nieczytelny magazyn (INV-4):** kafelki zapamiętanych komputerów zostają, a kafelek całej aplikacji Moonlight staje się widoczny, także gdy użytkownik go ukrył. Log ma `warn moonlightStoreUnreadable {reason}`. Zakładka Game nigdy nie zostaje bez drogi do gry, gdy Moonlight jest zainstalowany.
+  - **Kafelek komputera** ma `appId` `host-<uuid>`. Nie ma wpisu w `preferences.json`, dopóki użytkownik go nie ukryje ani nie przesunie. Komputer usunięty w Moonlight znika z ekranu, a jego wpis `tiles` zostaje na wypadek powrotu.
+  - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight i na „Odśwież listę”. Stan co 20 s, tylko gdy `viewChanged` mówi, że widać zakładkę Game albo ekran komputera, oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Bez widocznej zakładki nie ma żadnego ruchu w sieci.
+  - **Tolerancja CSV:** kolumny po nazwie z nagłówka, nieznane pomijane. Wiersz, którego nie da się rozebrać, jest pominięty z wpisem i nie psuje listy. Kod wyjścia różny od 0, pusty wynik albo brak nagłówka zostawia poprzednią listę.
+  - **Różnice hostów** (kod źródłowy Vibepollo i Sunshine na `master`, odczyt 2026-12-24; bez uruchomienia):
+    - Vibepollo na HTTP zawsze zwraca `currentgame` 0 i stan wolny. Prawdziwą wartość daje tylko HTTPS sparowanemu klientowi. Sunshine daje ją też na HTTP.
+    - Vibepollo ma uprawnienia per klient. Klient bez prawa listy dostaje jeden sztuczny wpis o id `114514`: adapter go odrzuca i daje stan `listDenied`. Klient bez prawa startu dostaje 403 przy starcie i przy zakończeniu gry. To przypadek „Nie udało się połączyć z grą”, a powód i naprawę podaje dokumentacja.
+    - Nazwy gier mogą mieć niewidoczne znaki do sortowania. Shell pokazuje nazwę oczyszczoną, a `stream` dostaje surową.
+  - **Działająca gra:** adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany.
+    - Certyfikat serwera musi być równy `srvcert` z magazynu. Inny kończy połączenie.
+    - Klucz jest w pamięci na czas połączenia. MediaStation nigdy go nie loguje, nie kopiuje do swoich plików i nie używa do `launch`, `resume`, `cancel` ani parowania.
+    - [ZAŁOŻENIE: SChannel nie przyjmuje klucza tylko z pamięci, więc .NET może na czas połączenia użyć magazynu kluczy użytkownika; spike sprawdza to i sprzątanie po awarii.]
+    - Bilet z tą drogą jest osobny i idzie jako ostatni w epice. Bez niego działa zapas z tabeli: na Vibepollo „W grze” widać wtedy tylko dla gry uruchomionej z tej MediaStation.
+  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: komputerów i gier nie ma, a kafelek całej aplikacji działa. Instalator używa tej samej funkcji przez `MediaStation.exe --probe-requirements` (AD-NEW-arch-9).
+  - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
+  - **Pierwszy bilet: sonda, którą uruchamia użytkownik.** Sesje agentów nie uruchamiają Moonlight (`live_run`), więc:
+    1. Bilet buduje `tools/probe-moonlight.ps1`. Skrypt tylko czyta: nazwy i typy wartości magazynu, wynik `list <host> --csv`, `serverinfo` po HTTP, zasób wersji pliku. Raport zastępuje nazwy, adresy, uuid i certyfikaty znacznikami. Bez `-Manual` skrypt kończy się jak każdy żywy check (AD-21).
+    2. Użytkownik uruchamia skrypt raz na UM760 z włączonym hostem Vibepollo i robi pięć startów gry z Moonlight. Pięć startów sprawdza zgłoszenie #2039. Zajmuje to ok. 10 min.
+    3. Raport trafia do repo jako fixture, bez danych osobowych.
+  - **Praca zespołu przed wynikiem:** port, Orchestrator, ekrany, pamięć i stany budują się na sztucznym katalogu, zastępczym `Moonlight.exe` i fałszywym hoście na loopbacku. Od wyniku zależą tylko czytnik magazynu, parser CSV i argument hosta. Gdy magazyn okaże się inny, zmienia się tylko adapter. Gdy nie da się go czytać wcale, zostaje ręcznie dodany adres komputera w `preferences.json` i nowa decyzja w tym AD.
+  - **Obietnica dla Sunshine (D12)** ma trzy dowody:
+    1. Fixture'y odpowiedzi `serverinfo` i listy gier zbudowane z przypiętego commita źródeł Sunshine i osobno Vibepollo. Każdy test katalogu biegnie na obu zestawach.
+    2. Przy odbiorze epiki użytkownik może na godzinę postawić Sunshine na dowolnym drugim komputerze i przejść listę: lista, okładki, start, powrót, zakończenie. Sunshine i Vibepollo nie działają naraz na tych samych portach.
+    3. Co najmniej jedna z trzech osób z OKR-4 używa Sunshine.
+
+    Bez dowodu 2 albo 3 dokumentacja mówi „Sunshine: sprawdzone tylko w testach”. Zmiana samej obietnicy należy do użytkownika.
+  - **Dowód bez żywego biegu:** testy L1 adaptera na fixture'ach obu hostów, fałszywy host na loopbacku z HTTP i HTTPS (AD-18, L1), test, że klucz i adres nie trafiają do logu.
+  - **Odrzucone:** własna lista komputerów w ustawieniach (decyzja użytkownika D8, R7); mDNS (nie mówi, z czym Moonlight jest sparowany); własny klient protokołu do startu i kończenia gry (druga implementacja Moonlight); czytanie okna Moonlight przez UI Automation (kruche, wymaga pulpitu).
+  - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. Użycie klucza innego programu tego samego użytkownika jest odczytem lokalnym, ale użytkownik może tę drogę wyłączyć decyzją: zapas zostaje.
+
+### AD-NEW-arch-7: Jedna sesja Moonlight i rozpoznanie jej końca [do zbudowania]
+
+- **Binds:** Orchestrator, MoonlightHost, WindowManager, AudioRouter, Shell UI
+- **Prevents:** dwóch klientów Moonlight naraz; gra zakończona zamiast rozłączonej; „Nie odpowiada” po zwykłym końcu gry; okno Qt „connection terminated” zostawione na telewizorze; pytanie Qt, którego pilot nie obsłuży
+- **Rule:**
+  - **Jedno miejsce na sesję:** rejestr ma stały wpis `moonlight-session` (typ `moonlight`) ze zmiennym celem `{ hostId, gameId, origin }`. Kafelek komputera i przypięta gra nie są procesami: ich stan wynika z porównania z celem sesji i ze stanem katalogu.
+  - **Jeden klient naraz:** start czegokolwiek z Moonlight (gra, kafelek całej aplikacji, dawny wpis z `host` i `app`) najpierw zamyka poprzedniego klienta bez `quit` i czeka na `ProcessExited`. Gra na tamtym komputerze działa dalej.
+  - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Tylko brak działającej gry jest sukcesem. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
+  - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s:
+
+    | Stan | Działanie |
+    | --- | --- |
+    | nic nie działa | `stream` |
+    | działa ta sama gra | `stream`, czyli powrót do gry |
+    | działa inna gra | Intent wraca do Shell z `gameConflict`; użytkownik wybiera |
+    | wyłączony albo bez pary | brak startu, ekran komputera z komunikatem |
+    | działająca gra nieznana | `stream` |
+
+  - **Koniec sesji** ocenia czysta funkcja w Core z trzech faktów: kod wyjścia procesu, okno streamu (SDL) i stan komputera po końcu:
+
+    | Fakty | Wynik | Skutek |
+    | --- | --- | --- |
+    | użytkownik wybrał „Rozłącz” albo „Zakończ grę” | oczekiwany | bez komunikatu |
+    | okna streamu nie było do terminu `Starting` albo proces skończył się przed nim | `startFailed` | „Nie udało się połączyć z grą” |
+    | okno było, proces skończył się, gra dalej działa | `disconnected` | pasek „Działa: <gra>” |
+    | okno było, gra na komputerze nie działa | `ended` | cichy powrót |
+    | okno zniknęło na 3 s, proces żyje, gra dalej działa | `lost` | „Połączenie z grą zostało przerwane” |
+    | okno było, komputer nie odpowiada | `lost` | jak wyżej |
+    | okno było, działająca gra nieznana | `ended`, gdy kod wyjścia 0; w innym razie `lost` | jak wyżej |
+
+    Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu.
+  - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Koniec w tle nie zmienia fokusu.
+  - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to zwykły start kafelka całej aplikacji. Powrót opisuje AD-NEW-arch-3.
+  - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
+  - **Odrzucone:** osobna aplikacja w rejestrze na każdą grę (dwa procesy klienta, osobne reguły dźwięku i okien); log Moonlight jako źródło przyczyny końca (nie znaleziono w nim stałego wzorca); `--quit-after` (zabiera możliwość powrotu do gry).
+
+### AD-NEW-arch-8: Dowolna strona WWW i program Windows jako kafelek [do zbudowania]
+
+- **Binds:** BrowserHost, NativeAppHost, PageRuntime, Orchestrator, InputHub, WindowManager, Config, Shell UI
+- **Prevents:** obca strona z drogą do zaufanych klawiszy i stanu odtwarzania; reguły Netflixa osłabione dla dowolnej strony; strona, z której Wstecz nie wychodzi; kolizja portów CDP; kafelek programu, którego już nie ma; zwykłe zamknięcie programu pokazane jako awaria
+- **Rule:**
+  - **Nowy typ aplikacji `website`** istnieje tylko w `preferences.json`. Typ `web` z usługą i sterownikiem się nie zmienia, a `apps.json` nie zna typu `website`.
+  - **Różnice typów:**
+
+    | Cecha | `web` (sterownik) | `website` |
+    | --- | --- | --- |
+    | adres | `startUrl` z manifestu, https | `http` albo `https` od użytkownika, bez loginu w adresie, do 2048 znaków |
+    | skrypt strony | PageRuntime i sterownik | mały skrypt w izolowanym świecie: tylko `hello` i `textFocus` |
+    | `trustedKey`, `playback`, `action` | tak | most odrzuca je dla tego typu |
+    | klawisze | Actions do strony | strzałki, OK i litery surowe, jak w `native`; Home, Wstecz i Klawiatura łapie hook |
+    | kursor | według manifestu | zawsze dozwolony |
+    | OSK | cel `web` | cel `foreground(hwnd)`; otwiera ją `textFocus` głównej ramki albo przycisk Klawiatura |
+    | tło | pauza, wyciszenie, minimalizacja | wyciszenie i minimalizacja |
+    | port CDP | z `apps.json` | wolny port z 9220–9239 przy starcie, poza portami z `apps.json` |
+
+    Profil to `profiles\<appId>`, a flagi Edge są te same co w AD-1. Adoptowanie po restarcie MediaStation działa jak dla `web`.
+  - **Adres jest daną prywatną:** log ma tylko `appId`, bez adresu i tytułu strony.
+  - **Adres serwisu ze sterownikiem** rozpoznaje Core z dopasowań manifestów i zwraca `knownService`, a dialog pokazuje Shell.
+  - **Metody CDP tylko dla `website`** (zmiana AD-1): `Page.getNavigationHistory`, `Page.navigateToHistoryEntry`, `Page.close`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`. `Page.navigate` idzie dla tego typu na adres z `preferences.json`. Lista dla `web` zostaje bez zmian, a test sprawdza obie listy osobno. Izolowany świat używa parametrów `worldName` i `executionContextName` metod, które AD-1 już zna.
+  - **Wstecz:** Orchestrator wysyła `NavigateBack{ appId }`. BrowserHost cofa stronę albo zwraca `atFirstPage`, a wtedy Orchestrator robi to, co przy Home. Brak odpowiedzi w 500 ms daje Home.
+  - **Nowe okno strony** jest częścią tej samej aplikacji. BrowserHost widzi je na liście celów, daje mu pełny ekran i kieruje do niego Wstecz i OSK. Wstecz na pierwszej stronie nowego okna je zamyka. Pytania o uprawnienia pokazuje Edge, a odpowiada na nie kursor. [ZAŁOŻENIE: lista celów i `Browser.setWindowBounds` wystarczą przy `--kiosk`; spike na fixture'ach w L3, potem odbiór na UM760, bo headless nie ma okien.]
+  - **Program Windows** zapisuje `program: { exe, args }` albo `program: { aumid }`. Listę daje `shell:AppsFolder`: nazwa, ikona 256 px, ścieżka albo AUMID. App czyta ją w wątku tła, dopiero na `requestPrograms`, i nie zapisuje na stałe. Start z AUMID robi `IApplicationActivationManager.ActivateApplication`, która zwraca pid. Pozycje bez programu (odinstalowanie, pomoc, adresy) są pominięte.
+  - **Okno programu ze Sklepu** może należeć do `ApplicationFrameHost`, a nie do procesu z pid. WindowManager rozpoznaje je wtedy po właściwości okna `AppUserModel.ID`. [ZAŁOŻENIE: spike na jednym programie ze Sklepu. Gdy nie działa, lista pokazuje tylko programy z `exe`.]
+  - **Stan „Niedostępne” (H-11):** App sprawdza istnienie pliku `exe` albo AUMID przy starcie, przy zmianie rejestru i po nieudanym starcie. Brak daje `Unavailable` z powodem `programMissing`, bez czekania na OK.
+  - **Koniec programu:** proces, który miał okno i skończył się kodem 0, daje `NotRunning`, a nie `Failed`. Dotyczy to każdego wpisu `native`, także z `apps.json`.
+  - **Program z prawami administratora:** hook klawiatury nie dostaje klawiszy, gdy takie okno jest na wierzchu, więc Home nie działa. App po starcie sprawdza poziom procesu i pisze `warn programElevated`. Strona kafelka pokazuje wtedy ostrzeżenie. Dokumentacja mówi, żeby nie dodawać takich programów.
+  - **Dowód:** L3 skryptu `website` na fixture'ach (fokus pola, Wstecz, odrzucone komunikaty), testy hosta z fałszywym CDP, testy listy programów na zapisanych danych. Prawdziwe strony, okna logowania i programy sprawdza użytkownik na UM760.
+  - **Odrzucone:** `website` jako `web` bez sterownika w `apps.json` (rozluźnia AD-1 i AD-6 dla Netflixa, a starsza wersja odrzuca wpis); strona w WebView2 shella (origin i most, AD-16); lista programów z rejestru „Aplikacje” (nie mówi, co uruchomić, i nie zna programów ze Sklepu).
+
 ## Consistency Conventions
 
 | Concern | Convention |
