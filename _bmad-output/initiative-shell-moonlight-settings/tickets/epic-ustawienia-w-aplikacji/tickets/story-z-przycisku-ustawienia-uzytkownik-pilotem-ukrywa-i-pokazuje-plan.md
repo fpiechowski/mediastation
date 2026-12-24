@@ -335,7 +335,7 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `e7a58d59`. Etap p
 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1 -SelfTest` | 0 | `b096cbd6` | `SELFTEST PASS: 119 cases` |
 | `git log --format=%H -- tests/fixtures/home-before-1.5` | 0 | `b096cbd6` | jeden commit `2ee53162`, starszy niż pierwsza zmiana w `src` i `web` (`5d220f78`) |
 | `git diff --exit-code e7a58d59 -- tools/samples/config tests/fixtures/config-v0.3.0 tools/cdp.mjs` | 0 | `b096cbd6` | brak różnic |
-| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -Ref 1.5` | 0 | `b096cbd6` | `GATE PASS`, jeden przebieg; `…/1.5-dev-gate-1.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -Ref 1.5` | 0 | `b096cbd6` | `GATE PASS`, jeden przebieg, ok. 2018 s (17:39–18:12); `…/1.5-dev-gate-1.log` |
 
 Ręczne sprawdzenie zrzutów L3 (`pl-pane-1`, `pl-dialog-3`, `en-tile-1.5`, `pl-header-1`): teksty i jeden fokus są poprawne, bez uciętych napisów.
 
