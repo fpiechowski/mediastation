@@ -334,5 +334,13 @@ Ryzyka:
 ### Verification
 
 - `dotnet build MediaStation.slnx` na kodzie `cf4a9d31`: kod 0, 0 błędów, 18 ostrzeżeń.
-- Testy i bramka na `cf4a9d31`: jeszcze nie uruchomione. Ticket Lead wstrzymał bramki i pełne biegi testów (09:03) do wiadomości „master wolny”. Żaden bieg nie był zatrzymany.
+- Pauza bramek od Ticket Leada: 09:03–10:42. Żaden bieg nie był zatrzymany.
+- `git diff --exit-code v0.3.0 -- tools/samples/config`: kod 0.
+- Testy celowane na `7173e2c9` (kod jak w `cf4a9d31`; klasy `ReadinessGate`, `Preferences*`, `CheckConfigMode`, `SmokeMode`, `SuperviseModeSource`, `CompositionRoot*`, `Teardown*`): kod 0, 159/159. Log `%TEMP%\mediastation-briefs\1.1-review-test-1.log`.
+- Merge `master` (`db830d4e`, z backlog-61) do gałęzi: `315cfb76`, bez konfliktu.
+- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.1` na `315cfb76`, jeden bieg od 10:43: kod 1, `GATE FAIL`. Log `%TEMP%\mediastation-briefs\1.1-merge-gate.log`. Czerwony tylko krok `dotnet-test`, jeden test: `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 00:00:02.0076951` przy limicie 2 s, `DW-494`). `DOTNET passed=6531 failed=1 skipped=0`. Inne kroki zielone: vitest 2480, Edge 112, node 379, `CHECKS runs=14 failed=0`, `MAP gap=0`.
+- Ten sam test osobno na `315cfb76` (`dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~TestWaitTests"`): kod 0, 8/8. Log `%TEMP%\mediastation-briefs\1.1-review-test-2.log`.
+- Bramka nie była powtórzona. Log nie pokazuje błędu systemu ani obcego biegu obciążeniowego, a tylko wtedy zasada (`fp-lead-core`, `references/ticket-builds.md`, „A red the ticket did not cause”) pozwala na drugi bieg na tym samym kodzie. Gałąź nie zmienia `TestWait*`. Naprawę ma backlog-60 (`02fda4ee`), dziś tylko na gałęzi `integration/backlog-50-57-60`.
+- Self-test bramki na `315cfb76`: Windows PowerShell 5.1 kod 0, `SELFTEST PASS (55 cases)`; pwsh 7 kod 0, `SELFTEST PASS (55 cases)`. Logi `%TEMP%\mediastation-briefs\1.1-review-selftest-5.1.log` i `1.1-review-selftest-7.log`.
+- Wynik przeglądu: `blocked` na czerwonej bramce. Uwagi przeglądu są zamknięte.
 - Punkty żywe: `not-applicable`, powód `live checks off`.
