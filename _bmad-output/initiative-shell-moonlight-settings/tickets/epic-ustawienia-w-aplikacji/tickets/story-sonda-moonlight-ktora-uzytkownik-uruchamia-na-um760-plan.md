@@ -1,0 +1,172 @@
+---
+title: 'Sonda Moonlight, którą użytkownik uruchamia na UM760'
+type: feature
+ticket: '2'
+created: '2026-12-24'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E01-REQ-16, INV-8
+
+**Problem:** AD-29 i AD-30 stoją na założeniach o prawdziwym kliencie Moonlight: format magazynu, CSV, uuid jako argument, kod wyjścia, zgłoszenie #2039. Sesje agentów nie uruchamiają Moonlight, więc nikt tych założeń nie sprawdził.
+
+**Approach:** Skrypt `tools/probe-moonlight.ps1` zbiera te fakty na UM760, gdy uruchomi go użytkownik, i zapisuje jeden raport JSON bez danych osobowych. Self-test sprawdza cały przebieg na zapisanych danych. Instrukcja po polsku prowadzi użytkownika krok po kroku.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-8: każde dziecko inicjatywy spełnia linie Constraints specu MVP, których inicjatywa nie zmienia.
+- Sonda nie zapisuje niczego w danych Moonlight i nie paruje. Klienta woła tylko z `list` i `stream`.
+- Sonda nie czyta danych wartości `key`, `certificate` i `uniqueid` z korzenia magazynu. Zapisuje tylko ich nazwę i typ.
+- Raport powstaje z pól dozwolonych. Tekst z klienta albo hosta, którego sonda nie zna, trafia do raportu tylko jako kod albo kształt.
+- Konsola może pokazać nazwę komputera i gry, bo użytkownik musi wybrać. Raport nie może.
+- Sonda zatrzymuje tylko procesy, które sama uruchomiła.
+- Skrypt działa w Windows PowerShell 5.1 i pwsh 7, a plik ma tylko znaki ASCII. Kod, komentarze i wyjście skryptu są po angielsku, instrukcja jest po polsku.
+- Agent uruchamia tylko `-SelfTest`.
+
+**Never:**
+- Zmiana `tools/probe-moonlight-quit.ps1`, `tools/MediaStation.Checks.psm1` i plików `tools/check-*`.
+- Komendy `quit` i `pair`, zapytanie HTTPS, użycie klucza klienta (spike w epic-hosty-moonlight).
+- Czytnik magazynu albo parser CSV w `src/` i fixture z prawdziwego raportu (epic-hosty-moonlight).
+- `tools/probe-tiles.ps1` i jego wpis na liście (ticket 1.3).
+- Pozycja w `tools/coverage-map.json` i krok bramki: sonda nie jest checkiem.
+
+## I/O & Edge-Case Matrix
+
+Każdy wiersz to przypadek `-SelfTest`.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E01-REQ-16 | Cały przebieg | fixture: jeden host, 4 gry, 5 startów | raport ma wszystkie części, 6 linii `STEP ... PASS`, kod 0 | — |
+| E01-REQ-16 | Dane osobowe | w fixture: nazwa komputera i użytkownika, IPv4, IPv6, MAC, uuid, PEM, nazwy gier, ścieżka okładki z `C:\Users\<imię>` | w tekście raportu nie ma żadnej z tych wartości, są znaczniki; ta sama wartość ma zawsze ten sam znacznik | — |
+| E01-REQ-16 | Przeciek mimo znaczników | raport z podstawioną wartością osobową | plik raportu nie powstaje, linia `PROBLEM leak at <ścieżka JSON>` bez wartości, kod 1 | — |
+| E01-REQ-16 | Wersja podobna do IPv4 | `appversion` `7.1.431.-1`, `FileVersion` `6.2.0.0` | wartość zostaje w raporcie | — |
+| E01-REQ-16 | Klucz klienta | magazyn ma `key`, `certificate`, `uniqueid` | raport ma ich nazwę i typ; czytnik nie dostał żadnej prośby o ich dane | prośba o dane rzuca wyjątek |
+| E01-REQ-16 | Bramka | proces potomny bez `-Manual` i bez `MS_FOREGROUND_LOCK_OWNER` | 6 linii `STEP <krok> COULD-NOT-RUN not-under-runner`, linia `VERDICT`, kod 2, brak raportu | — |
+| E01-REQ-16 | uuid nieprzyjęty | `list <uuid>` kończy się kodem różnym od 0 | `uuidAccepted: false`, krok `list-uuid` to PASS (fakt zmierzony), `stream` dostaje nazwę | — |
+| E01-REQ-16 | `list` po nazwie zawodzi | kod 1 albo -1 | do 3 prób, każda w raporcie; po trzeciej krok FAIL, a sonda pyta o nazwę gry | — |
+| E01-REQ-16 | Trudny CSV | nazwa z cudzysłowem, przecinkiem, polską literą i niewidocznym znakiem; wiersz bez formatu; id `114514` | kształt nazwy w raporcie, zły wiersz jako `<unparsed-row>`, `114514` bez zmian | — |
+| E01-REQ-16 | Start bez okna streamu (#2039) | okna `SDL_app` nie ma 45 s | `windowSeen: false`, prośba o zamknięcie komunikatu, potem kod wyjścia | — |
+| E01-REQ-16 | Klient nie kończy się | 10 min od startu | sonda zamyka własny proces, `stoppedByProbe: true`, `exitCode: null` | — |
+| E01-REQ-16 | Przerwanie serii | użytkownik wpisał `q` po 2 startach | raport z 2 startami, krok `starts` FAIL, kod 1 | — |
+| E01-REQ-16 | Kod wyjścia prawdziwego procesu | `cmd.exe /c exit 3` i `exit -1` przez funkcję startu sondy | 3 i -1 w obu edycjach; dziecko nie ma `__COMPAT_LAYER` | — |
+| E01-REQ-16 | Brak warunków | brak klienta, host nie odpowiada, MediaStation albo Moonlight działa, zajęty lock | powód na konsoli, linie `STEP` z powodem, kod 2, brak raportu | — |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/probe-moonlight.ps1` -- nowy plik.
+- `tools/fixtures/probe-moonlight.fixture.json` -- nowe, w całości zmyślone dane self-testu. Znaki spoza ASCII jako `\u`. PEM to jawna atrapa.
+- `tools/run-all-check-selftests.ps1:3-13`, `:77-78`, `:96` -- lista `$script:NamedSelfTestFiles` i opis, który nazywa jej pliki.
+- `tools/MediaStation.Checks.psm1` -- tylko użycie:
+  - `Test-UnderRunner` `:2318` (linie `STEP` i `VERDICT` odmowy; woła się zaraz po `$Steps`), `Get-StopReason` `:2100`, `Write-UnfinishedSteps` `:2150`, `Write-StepResult` `:2056`;
+  - `Wait-ForegroundLock` `:401` (zwraca powód, nie kończy skryptu), `Set-CheckContext` `:107`, `Set-ChecksPSModulePath` `:322`;
+  - `Start-CheckChildProcess` `:1512` (usuwa `__COMPAT_LAYER`, DW-476; łączy argumenty spacją bez cudzysłowów, więc sonda cytuje je sama), `Get-MoonlightClientPath` `:1031`, `Test-TcpPort` `:1888`;
+  - `Write-CaseResult` `:2357`, `Invoke-RunCleanup` `:2281`.
+- `tools/probe-moonlight-quit.ps1:118-145`, `:215-232` -- wzór `EnumWindows` i czekania na okno `SDL_app`; tylko odczyt.
+- `tools/register-drift-probe-task.ps1:572-577`, `:1173-1190` -- wzór self-testu: licznik, ledger, `selftest-did-not-crash`, `SELFTEST PASS|FAIL`.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs:230-236` -- argumenty `stream` produktu; sonda używa tych samych. `:245-252`: folder roboczy to folder klienta, a dziecko nie ma zmiennych `MEDIASTATION_*`.
+- `tests/MediaStation.Core.Tests/CheckInventoryTests.cs:145` -- `ListChecksWithSelfTest` pyta skrypt self-testów o `-List`; tu dochodzi strażnik listy.
+- `tools/run-gates.ps1:955` -- inwentarz czyta linie `CASE` tylko z plików `check-*`. Porażkę sondy bramka widzi więc tylko po kodzie wyjścia: self-test musi kończyć się kodem 1.
+- `_bmad-output/research-shell-moonlight-settings/digests/A1-moonlight-client-r1-1.md` -- fakty ze źródeł klienta: kody `list` (0, 1, -1), nagłówek CSV, wada cudzysłowu w 6.2.0, klucze magazynu, `portable.dat`.
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1185` (AD-20), `:1711-1714` (AD-29), `:1962` (drzewo źródeł), `:1904-1909` (reguła „Zmiana AD w budowie”) i `.memlog.md` obok.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/fixtures/probe-moonlight.fixture.json` -- dodaj drzewo magazynu, bajty odpowiedzi `list`, `serverinfo` Vibepollo i Sunshine, zasób wersji i 5 startów -- „zapisane dane” self-testu.
+- [ ] `tools/probe-moonlight.ps1` -- zbuduj cienki przebieg przez wszystkie warstwy: parametry, `$Steps`, odmowa, części raportu przez wymienne funkcje (magazyn, wersja, HTTP, proces, okna, pytania), zapis raportu, `-SelfTest` na fixture -- tracer bullet.
+- [ ] `tools/probe-moonlight.ps1` -- dodaj znaczniki, końcowe szukanie przecieków, parser CSV, 5 startów, warunki i sprzątanie, a dla każdego wiersza macierzy przypadek `CASE` -- wymagania ticketu.
+- [ ] `tools/run-all-check-selftests.ps1` -- dopisz `probe-moonlight` na końcu listy i popraw opis -- self-test wchodzi do bramki.
+- [ ] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- dodaj test, że `-List` zawiera `probe-moonlight` -- usunięcie wpisu daje czerwony test, a `tools/check-*` zostają bez zmian.
+- [ ] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md` -- napisz instrukcję według „Instrukcja” w Design Notes -- E01-REQ-16.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` i `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md` -- zapisz zbudowaną sondę: AD-29, „Pierwszy bilet”, punkt 1: znacznik `[zbudowane, ticket 1.2, <data> (auto)]`, 5 startów robi sonda komendą `stream`, raport ma też okna i czasy. AD-20 `:1185`: trzeci plik z nazwy. `:1962`: `[do zbudowania]` na `[zbudowane, ticket 1.2]`. Wpis `event` w `.memlog.md`. Znacznik w nagłówku AD-29 i `[ZAŁOŻENIE ...]` zostają -- decyzja epiki o AD budowanym w części.
+
+**Acceptance Criteria:**
+- E01-REQ-16: WHEN `tools/run-all-check-selftests.ps1` biegnie, the skrypt shall wypisać `PASS probe-moonlight [5.1]` i `PASS probe-moonlight [7]`.
+- E01-REQ-16: The self-test shall nie uruchamiać Moonlight, nie używać sieci i nie czytać `HKCU` ani `%LOCALAPPDATA%\MediaStation`.
+- E01-REQ-16: The źródło sondy shall nie zawierać komendy zapisu do rejestru ani argumentu klienta innego niż `list` i `stream`; pilnuje tego przypadek AST self-testu, także na próbce z zakazaną komendą.
+- E01-REQ-16: WHEN użytkownik czyta `sonda-moonlight-um760.md`, the instrukcja shall podać kolejno: warunki, zamknięcie MediaStation, komendę, każde pytanie skryptu, pięć startów, miejsce raportu, co oddać i powrót do MediaStation.
+- INV-8: The gałąź shall nie zmieniać plików z listy **Never** (`git diff --stat <baseline>`).
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Decyzje (auto), 2026-12-24, plan 1.2, ran on ALDER (B760 Pro RS/D4):**
+
+1. **Ryzyko `medium`, a nie `low`:** repo jest dziś publiczne, a raport ma do niego trafić jako fixture. Przeciek byłby trwały.
+2. **Kroki:** `$Steps = @('version', 'store', 'serverinfo', 'list-name', 'list-uuid', 'starts')`. PASS znaczy „fakt zmierzony”, a nie „fakt zgodny z założeniem”. Kod 0: wszystkie PASS. Kod 1: krok FAIL albo przeciek. Kod 2: sonda nie mogła biec.
+3. **Parametry:** `-Manual`, `-SelfTest`, `-MoonlightExe`, `-MoonlightHost`, `-Game`, `-OutDir`, `-LockWaitMinutes` (240). Bez `-MoonlightHost` sonda bierze jedyny host z magazynu albo pokazuje listę z numerami. Tak samo wybiera grę.
+4. **Dwie warstwy ochrony danych.** Pierwsza: raport powstaje tylko z pól dozwolonych. Druga: przed zapisem sonda przegląda każdą wartość tekstową raportu, szuka znanych wartości osobowych (bez wielkości liter, całe słowa) i wzorców (PEM, uuid, IPv4, IPv6, MAC, 32 i więcej znaków hex, `\Users\`). Wzorca IPv4 nie stosuje do pól wersji, które pasują do `^\d+(\.-?\d+){1,3}$`. Raport powstaje w pamięci, więc przeciek nie zostawia pliku.
+5. **Znaczniki:** `<host-1>`, `<address-1>`, `<uuid-1>`, `<mac-1>`, `<cert-1>`, `<game-1>`, `<user>`. Id gry to kolejna liczba od 1001, żeby CSV dalej dał się czytać; `0` i `114514` zostają. Nazwa gry to dana domowa (tabela konwencji architektury), więc raport ma tylko jej kształt: długość, cudzysłowy, znaki spoza ASCII i kody znaków niewidocznych.
+6. **Magazyn:** odczyt przez `OpenSubKey` bez prawa zapisu. Typ daje `GetValueKind`, które nie zwraca danych. Dane wolno czytać tylko z `hosts\<n>` (nazwy, uuid, `mac`, adresy, porty, `srvcert`). Dla nich raport ma też kodowanie (`plain`, `byteArrayText`, `binary`, `empty`), bo parser epic-hosty-moonlight go potrzebuje. Segment z samych cyfr zmienia się w `#`, a wpisy się sumują, więc setka gier to kilka linii. `portable.dat` w folderze klienta daje `portable: true`.
+7. **`list`:** wyjście idzie do pliku w folderze tymczasowym, który sonda usuwa w sprzątaniu. Sonda czyta bajty i zapisuje kodowanie (`ascii`, `utf-8`, `ansi`), bo klient może pisać w stronie kodowej systemu. Limit to 45 s: klient sam czeka 30 s, a sonda ma zobaczyć jego kod. Stderr trafia do raportu tylko jako klasa (`none`, `connectFailed`, `notPaired`, `other`).
+8. **`serverinfo`:** tylko HTTP, adres lokalny albo ręczny, port z magazynu (zapas 47989), termin 2 s, bez proxy. Raport ma nazwy wszystkich pól, a wartości tylko pól technicznych: `appversion`, `GfeVersion`, `HttpsPort`, `ExternalPort`, `MaxLumaPixelsHEVC`, `ServerCodecModeSupport`, `PairStatus`, `currentgame`, `state`. Sonda pyta przed startami, w trakcie każdego streamu i po nim: tak sprawdza zdanie AD-29, że Vibepollo po HTTP zawsze podaje 0.
+9. **Pięć startów:** sonda uruchamia `stream <host> <gra> --display-mode borderless --mute-on-focus-loss`, jak produkt, z uuid, gdy `list` go przyjął. Końce: 1 rozłącz, 2 rozłącz, 3 zakończ grę w grze, 4 rozłącz, 5 zakończ grę w grze. Starty 1 i 4 są więc świeże, starty 2, 3 i 5 to powrót do gry, a po ostatnim gra na hoście nie działa. Po każdym starcie sonda pyta, co się stało, i zapisuje odpowiedź obok kodu, bo kod bez niej nic nie mówi. Raport ma też czas pojawienia się i zniknięcia okna `SDL_app` i czas końca procesu: AD-30 potrzebuje ich do progu 3 s.
+10. **Kod wyjścia w 5.1:** sonda czyta `.Handle` zaraz po starcie, inaczej `ExitCode` jest pusty.
+11. **MediaStation musi być zamknięta**, jak w `probe-moonlight-quit.ps1`: jej okno i hook wejścia zmieniłyby wynik. Powody w liniach `STEP`: brak klienta `no-hardware:moonlight-client`, host nie odpowiada `no-hardware:moonlight-host` (oba `NOT-APPLICABLE`), działa MediaStation albo Moonlight `busy`, zajęty lock `lock` (oba `COULD-NOT-RUN`). Tekst o działającym procesie nie stoi w tabeli `Get-StopReason`, więc sonda podaje `busy` wprost do `Write-UnfinishedSteps`.
+12. **Własny mały typ `EnumWindows`** zamiast wspólnego: wspólny wymaga zmiany modułu i starej sondy, a obie są poza ticketem.
+
+Raport (`%LOCALAPPDATA%\MediaStation\logs\moonlight-probe-<data>\moonlight-probe-report.json`, UTF-8 bez BOM), skrót:
+
+```json
+{ "schemaVersion": 1, "machine": { "board": "F7BSI", "model": "EliteMini Series", "windows": "10.0.26300" },
+  "client": { "pathKind": "default", "portable": false, "version": { "ProductName": "Moonlight", "FileVersion": "6.2.0.0" } },
+  "store": { "hostCount": 1, "entries": [ { "path": "hosts\\#", "name": "srvcert", "kinds": ["String"], "encoding": ["byteArrayText"], "count": 1 } ] },
+  "list": { "byName": [ { "exitCode": 0, "seconds": 1.4, "encoding": "utf-8", "stderr": "none", "csv": ["Name, ID, ...", "\"<game-1>\",1001,false,..."] } ], "uuidAccepted": true },
+  "starts": [ { "n": 1, "hostArgument": "uuid", "ending": "disconnect", "userSaid": "disconnected", "windowSeen": true, "windowGoneMs": 61200, "exitedMs": 61900, "exitCode": 0, "stoppedByProbe": false } ] }
+```
+
+**Instrukcja** (po polsku, krótkie kroki, komendy do skopiowania, pytania skryptu cytowane po angielsku z wyjaśnieniem):
+- Warunki: host Vibepollo włączony i sparowany, klawiatura przy UM760, ok. 10 min, zwykła konsola (nie administrator). Potrzebne są tylko `tools/probe-moonlight.ps1` i `tools/MediaStation.Checks.psm1` w jednym folderze: z repo na UM760 albo skopiowane.
+- Zamknięcie: `Stop-ScheduledTask -TaskName MediaStation`, potem `taskkill /IM MediaStation.exe`; gdy proces zostaje, `Stop-Process -Name MediaStation`. Zamknij też okno Moonlight.
+- Start: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-moonlight.ps1 -Manual`.
+- Pięć startów w tabeli: co zrobić i co odpowiedzieć. Rozłączenie to Ctrl+Alt+Shift+Q. Gdy gra się nie pokaże, zamknij komunikat i odpowiedz, że gry nie było: to ważny wynik (#2039).
+- Oddanie: tylko plik `moonlight-probe-report.json`. Nie oddawaj tekstu konsoli, bo ma nazwy. Przejrzyj plik przed oddaniem.
+- Powrót: `Start-ScheduledTask -TaskName MediaStation`. Na końcu tabela kodów 0, 1 i 2 z tym, co zrobić.
+
+## Verification
+
+**Commands (dev zapisuje każdą z kodem wyjścia i commitem):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-moonlight.ps1 -SelfTest` -- expected: kod 0, `SELFTEST PASS`, bez `CASE FAIL`
+- `pwsh -NoProfile -File tools/probe-moonlight.ps1 -SelfTest` -- expected: to samo; każda edycja poniżej 30 s, bo krok `selftests` ma mało zapasu (DW-535)
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` -- expected: kod 0, ostatnia linia `probe-moonlight`
+- `uv run _bmad/method/scripts/tickets.py --project-root . status` -- expected: plik instrukcji w folderze epiki nie daje nowego wpisu w `problems`
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 1.2` -- expected: `GATE PASS`, w `selftests.log` linie `PASS probe-moonlight [5.1]` i `[7]`; raz, w tle, limit 60 min. Bramka zawiera `dotnet test` z filtrem `Category!=Desktop` i `check-checks-module.ps1 -NoDesktop`, więc nie uruchamiaj ich osobno.
+
+Czerwony `selftests` tylko z powodu limitu 25 min to DW-535. Poprawka (backlog-61, limit 30 min) nie jest na bazie `78a91736`, więc najpierw sprawdź, czy `master` już ją ma.
+
+**Live (not-applicable: live checks off):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-moonlight.ps1 -Manual` na UM760 z włączonym hostem: 6 linii `STEP ... PASS`, kod 0, raport bez danych osobowych. Uruchamia tylko użytkownik.
+
+**Manual checks (if no CLI):**
+- Instrukcja: przeczytaj ją obok kodu. Każde pytanie skryptu i każda komenda brzmi w obu tak samo.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Bieg skończył się po planowaniu, jak chciało wywołanie (`Halt after planning.`). Ran on ALDER (B760 Pro RS/D4). Etap planu nie uruchomił żadnego testu.
