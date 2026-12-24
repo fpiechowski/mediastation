@@ -2008,7 +2008,8 @@ function Complete-Step {
 # `STEP <id> <result>` or `STEP <id> <result> <reason>`, one space between the fields. <id> is an element of the `$Steps` of the check
 # (not the `id` of the coverage map, which is `<check>#<id>`). The reason is allowed with NOT-APPLICABLE and COULD-NOT-RUN only.
 # An empty reason with these two results is an error: the mode "reason required" is on by default (ticket 6.22 of epic-zywy-bieg-raz-na-epike, AD-22;
-# ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. -RequireReason forces the mode for one call;
+# ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. Get-StepLineProblems reports such a line; Write-StepResult
+# does not stop the run on it: it writes the step as FAIL with a PROBLEM line (backlog-50, DW-497). -RequireReason forces the mode for one call;
 # $script:StepReasonRequired = $false (only a test does this, and restores $true) turns it off.
 # One result for each reason (AD-22, "Powody od 6.22"; ticket 6.23). COULD-NOT-RUN: limit, no-session, no-profile, lock, busy, locked, user-returned,
 # foreground-refused, no-build and not-under-runner (ticket 6.13, AD-21: a live run outside tools/live-run.ps1 with no -Manual). NOT-APPLICABLE:
@@ -2053,10 +2054,29 @@ function Get-StepFieldProblems {
     return $problems.ToArray()
 }
 
+function Add-RecordProblem {
+    # Adds one problem to a list of problems of a run in the shape of the list: a record { step, message, abort } for a List[object] (check-netflix-dpad), else the text.
+    param($List, [string]$Step, [string]$Message)
+    if ($List -is [System.Collections.Generic.List[object]]) { [void]$List.Add([pscustomobject]@{ step = $Step; message = $Message; abort = $false }) }
+    else { [void]$List.Add($Message) }
+}
+
+function Write-ProblemLine {
+    # The PROBLEM line of a problem that the module adds itself, on the console and in the evidence log (Note). It never throws, and a line break in the text becomes a space.
+    param([string]$Message)
+    $line = '  PROBLEM: ' + ($Message -replace '[\r\n]+', ' ')
+    try { Note $line }
+    catch { try { Write-Host $line } catch { } }
+}
+
 function Write-StepResult {
-    # Prints one STEP line of a live check. A field that is not valid throws and prints nothing.
+    # Prints one STEP line of a live check.
+    # A NOT-APPLICABLE or COULD-NOT-RUN with a valid id and a reason that is not valid (empty in the mode "reason required", not on the list, or of the other result)
+    # is an error of the check that does not stop the run (backlog-50, DW-497): the line is `STEP <id> FAIL`, the problem goes to the list of the step record when
+    # there is one (a check that reads its VERDICT from that list after the STEP lines counts it), and a PROBLEM line names the step, the result and the cause.
+    # Every other field that is not valid throws and prints nothing.
     # -Ledger (a HashSet of the check) makes a second line for the same -Id throw, so a check cannot print one step twice.
-    # -RequireReason, or $script:StepReasonRequired, makes an empty reason with NOT-APPLICABLE and COULD-NOT-RUN throw (ticket 6.1).
+    # -RequireReason, or $script:StepReasonRequired, makes an empty reason with NOT-APPLICABLE and COULD-NOT-RUN an error (ticket 6.1).
     param(
         [string]$Id = '',
         [ValidateSet('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')][string]$Result,
@@ -2065,8 +2085,18 @@ function Write-StepResult {
         [switch]$RequireReason
     )
     $problems = @(Get-StepFieldProblems -Id $Id -Result $Result -Reason $Reason -RequireReason:($RequireReason.IsPresent -or $script:StepReasonRequired))
-    if ($problems.Count -gt 0) { throw "Write-StepResult: $($problems -join '; ')" }
+    # Only the reason is wrong: the id and the result are valid on their own.
+    $badReason = $problems.Count -gt 0 -and ($Result -ceq 'NOT-APPLICABLE' -or $Result -ceq 'COULD-NOT-RUN') -and @(Get-StepFieldProblems -Id $Id -Result 'FAIL').Count -eq 0
+    if ($problems.Count -gt 0 -and -not $badReason) { throw "Write-StepResult: $($problems -join '; ')" }
     if ($null -ne $Ledger -and -not $Ledger.Add($Id)) { throw "Write-StepResult: the step '$Id' has a STEP line already" }
+    if ($badReason) {
+        # The STEP line comes first: a list or a log that fails must not take it away.
+        Write-Host "STEP $Id FAIL"
+        $message = "step '$Id': $Result is written as FAIL: $($problems -join '; ')" -replace '[\r\n]+', ' '
+        if ($null -ne $script:StepRecord) { try { Add-RecordProblem -List $script:StepRecord.Problems -Step $Id -Message $message } catch { } }
+        Write-ProblemLine -Message $message
+        return
+    }
     if ($Reason.Length -gt 0) { Write-Host "STEP $Id $Result $Reason" } else { Write-Host "STEP $Id $Result" }
 }
 
@@ -2182,9 +2212,11 @@ function Write-UnfinishedSteps {
 # One record of the steps of a run, in the module, in place of the copies in the checks: the results, the reasons, which steps began, ended and failed, the count of
 # problems when each step began, and the step that is open. The result rule is one: a step is FAIL when the list of problems of the check grew between its start and its end;
 # else it has the result the check gives (PASS by default). The module does not read a variable of the check: the list of problems comes in once, through New-StepRecord
-# (a List of the check, read for .Count only), as Set-CheckContext brings the rest. A check keeps its own names as aliases of the fields of the record
+# (a List of the check, read for .Count), as Set-CheckContext brings the rest. A check keeps its own names as aliases of the fields of the record
 # (`$stepResults = $stepRecord.Results`), so the functions that print and judge the steps (Write-RunSteps and its kin) stay in the check and their STEP lines do not change.
+# The module adds to that list only in two places: Write-StepResult (a bad or missing reason) and the cleanup frame.
 # The cleanup frame runs the actions of a check in `finally`, each in its own try: an action that throws gives the problem 'cleanup: <text>' and the next one runs.
+# With no handler of the check, the frame also writes the PROBLEM line of that problem (backlog-50, DW-564).
 
 $script:StepRecord = $null
 
@@ -2196,7 +2228,8 @@ function Get-ModuleStepRecord {
 }
 
 function New-StepRecord {
-    # Makes the record of one run, keeps it as the record of this module and returns it. -Problems: the list of problems of the check (List[string] or List[object]); only .Count is read.
+    # Makes the record of one run, keeps it as the record of this module and returns it. -Problems: the list of problems of the check (List[string] or List[object]).
+    # The step functions read .Count; Write-StepResult and Invoke-RunCleanup also add a problem to it (Add-RecordProblem).
     # Fields: Problems; Results and Reasons (Dictionary[string,string], ordinal); Begun, Done and Failed (HashSet[string], ordinal); Marks ([ordered], id -> count of problems when the step began);
     # Open (the step that is open, '' for none) and At (the count of problems when it opened).
     param([Parameter(Mandatory)][AllowEmptyCollection()]$Problems)
@@ -2255,8 +2288,10 @@ function Add-StepFailure {
 function Save-StepResult {
     # The result of a step that ended: the first rule that fits. 1: -Since and the list of problems grew since it: FAIL. 2: the step is in Failed: FAIL.
     # 3: -Result is not empty: that result as it is (and -Reason in Reasons when it is not empty). 4: -Found has an item: FAIL. 5: PASS.
+    # Each save first drops the reason of the save before it: a reason belongs to the last result of the step (AD-22; backlog-50, DW-565).
     param([Parameter(Mandatory)][string]$Id, $Found = $null, [int]$Since = -1, [string]$Result = '', [string]$Reason = '')
     $record = Get-ModuleStepRecord 'Save-StepResult'
+    [void]$record.Reasons.Remove($Id)
     $hasFound = $null -ne $Found -and @($Found).Count -gt 0
     if ($Since -ge 0 -and $record.Problems.Count -gt $Since) { $record.Results[$Id] = 'FAIL' }
     elseif ($record.Failed.Contains($Id)) { $record.Results[$Id] = 'FAIL' }
@@ -2280,8 +2315,10 @@ function Get-StepPartResult {
 
 function Invoke-RunCleanup {
     # The cleanup of a run, for the `finally` of a check: each action in -Actions runs in order, each in its own try, so an action that throws does not skip the next ones. A thrown
-    # action gives the problem 'cleanup: <text>' at once to -OnProblem (it gets the text as $Message), else to the list of problems of the record, so a later action (the end of a step) sees it.
-    # A handler that throws too does not stop the frame: the problem then goes to the record. With neither a record nor a handler that works (nor a list of the record that takes it), the frame throws after all actions ran.
+    # action gives the problem 'cleanup: <text>' at once to -OnProblem (it gets the text as $Message and writes its own PROBLEM line), else to the list of problems of the record, in the
+    # shape of that list and with a PROBLEM line, so a later action (the end of a step) sees it.
+    # A handler that throws too does not stop the frame: the problem then goes to the record the same way, with no second entry when the list grew in the handler.
+    # With neither a record nor a handler that works (nor a list of the record that takes it), the frame throws after all actions ran.
     # It calls no `exit` and returns nothing. The action runs in a child scope: it keeps a value for the code after it in a table or a list of the check, not in a variable it assigns.
     param([Parameter(Mandatory)][AllowEmptyCollection()][scriptblock[]]$Actions, [scriptblock]$OnProblem = $null)
     $unreported = New-Object System.Collections.Generic.List[string]
@@ -2290,14 +2327,17 @@ function Invoke-RunCleanup {
         try { do { $null = & $action } while ($false) }
         catch {
             $message = "cleanup: $($_.Exception.Message)"
+            $record = $script:StepRecord
+            $count = if ($null -ne $record) { [int]$record.Problems.Count } else { 0 }
+            $handled = $false
+            if ($null -ne $OnProblem) { try { & $OnProblem $message; $handled = $true } catch { } }
+            if ($handled) { continue }
+            if ($null -eq $record) { $unreported.Add($message); continue }
             try {
-                if ($null -ne $OnProblem) { & $OnProblem $message }
-                elseif ($null -ne $script:StepRecord) { $script:StepRecord.Problems.Add($message) }
-                else { $unreported.Add($message) }
+                if ($null -eq $OnProblem -or $record.Problems.Count -le $count) { Add-RecordProblem -List $record.Problems -Step 'cleanup' -Message $message }
+                Write-ProblemLine -Message $message
             }
-            catch {
-                if ($null -ne $script:StepRecord) { try { $script:StepRecord.Problems.Add($message) } catch { $unreported.Add($message) } } else { $unreported.Add($message) }
-            }
+            catch { $unreported.Add($message) }
         }
     }
     if ($unreported.Count -gt 0) { throw "Invoke-RunCleanup: $($unreported -join '; ')" }

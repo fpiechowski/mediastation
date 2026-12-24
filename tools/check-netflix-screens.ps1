@@ -166,7 +166,8 @@ function Stop-NotApplicable {
     throw "not applicable: $Reason"
 }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+# The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+function Problem { param([string]$Message) $problems.Add($Message); try { Note "  PROBLEM: $Message" } catch { Write-Host "  PROBLEM: $Message" } }
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -976,14 +977,14 @@ finally {
                         if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
                     }
                 }
-                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                catch { Problem ('cleanup: ' + $_.Exception.Message) }
                 foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
                     $path = try { $process.Path } catch { $null }
                     if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
                 }
                 Remove-TestProfile
             }
-            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+            catch { Problem ('cleanup: ' + $_.Exception.Message) }
         },
         {
             if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
