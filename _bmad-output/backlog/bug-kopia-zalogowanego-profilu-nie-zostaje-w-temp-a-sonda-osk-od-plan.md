@@ -3,7 +3,7 @@ title: 'Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez
 type: bugfix
 ticket: '56'
 created: '2026-12-24'
-status: draft
+status: ready-for-dev
 baseline_revision: ''
 route: full
 route_source: pinned
@@ -55,7 +55,7 @@ deferred: []
 | BUG-03 | obce wpisy | katalogi `ms-service-profile-old`, `ms-service-profile-1-abcdef-x`, `inne-ms-service-profile-abcdef`, `osk-overlay-probe-abcdef`; plik o nazwie własnej kopii; wszystkie z `mtime` sprzed 2 h | wszystkie zostają | — |
 | BUG-03 | dowiązanie | junction o nazwie własnej kopii (martwy pid) do katalogu z plikiem; druga junction wewnątrz starej kopii | pierwsze dowiązanie i oba cele zostają; stara kopia znika | — |
 | BUG-04 | system nie pozwala usunąć | stara kopia, której podkatalog jest katalogiem roboczym żywego procesu | sonda startuje; `staleCopies.left` = 1; jedna linia na stderr z liczbą | ponowienie: najwyżej 2 razy co 100 ms |
-| BUG-04 | brak listy katalogu | `readdir` zwraca błąd | sprzątanie kończy się z `{ removed: 0, left: 0 }` i linią na stderr; o dalszym losie decyduje `mkdtemp` | bez wyjątku ze sprzątania |
+| BUG-04 | brak listy katalogu | `readdir` zwraca błąd | sprzątanie kończy się linią na stderr (test: `tempRoot`, którego nie ma); potem błąd daje dopiero `mkdtempSync` | bez wyjątku ze sprzątania |
 | BUG-05 | sonda OSK bez skryptu biegu | brak `MS_FOREGROUND_LOCK_OWNER` i `--manual`; też z `--skip-netflix` | exit 2, stdout `{ "refused": true, "reason": "not-under-runner" }`, zero procesów, pusty katalog tymczasowy | — |
 | BUG-05 | sonda OSK pod skryptem biegu albo z `--manual` | zmienna = pid z `foreground.lock`; albo `--manual` bez locka | przechodzi odmowę i lock, dochodzi do pierwszego procesu (atrapa) | — |
 | BUG-06 | nazwa zmiennej w innej wielkości liter | `__COMPAT_LAYER`, `__Compat_Layer`, `__COMPAT_LAYER_X`, `X__COMPAT_LAYER` | dwie pierwsze znikają, dwie ostatnie zostają; wejście bez zmian | — |
@@ -74,7 +74,7 @@ Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home), Node v24.22.0, kod na `d
 - `tools/netflix-probe-common.test.mjs:553-566`, `:687-707` (tylko odczyt) -- wzór testu odmowy przez proces potomny i wzór testu źródła (`OWN_PAGE_FILTER`).
 - `web/page/edge/harness.ts:31`, `:372-374` -- import z `tools/cdp.mjs` i własna kopia reguły.
 - `web/page/edge/harness.edge.test.ts:290` (tylko odczyt) -- istniejący test środowiska z `__Compat_Layer`; musi zostać zielony.
-- `tools/drift-probe-capture.mjs:432` (tylko odczyt) -- jedyny wywołujący; używa `session.cdp` i `session.close()`, więc nowe pole wyniku go nie zmienia. `tools/live-run/probe.ps1:69-70` pomija linie stderr przy odczycie JSON.
+- `tools/drift-probe-capture.mjs:434` (tylko odczyt) -- jedyny wywołujący; używa `session.cdp` i `session.close()`, więc nowe pole wyniku go nie zmienia. `tools/live-run/probe.ps1:69-70` pomija linie stderr przy odczycie JSON.
 - `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-468 (l. 5030), DW-475 (l. 5103), DW-516 (l. 5521), DW-545 (l. 5776). Wzór zamknięcia: `status: done RRRR-MM-DD` i linia `Update ...: zamknięte przez backlog-47 (...), commit <sha>` (l. 4942).
 
 Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źródła na katalog główny kopii (`mtime` zostaje „teraz”); `Dirent.isDirectory()` jest fałszem dla junction; `rmSync` z `recursive` usuwa junction w środku i zostawia jej cel; `process.kill(pid, 0)` daje `ESRCH` dla martwego i `EPERM` dla cudzego procesu; katalog roboczy żywego procesu daje `rmSync` błąd `EPERM`; `lockfile` otwarty przez `[IO.File]::Open(..., 'ReadWrite', 'Read')` daje `openSync(..., 'r+')` błąd `EBUSY`. W `%TEMP%` nie ma dziś żadnej kopii `ms-service-profile-*`.
@@ -96,7 +96,7 @@ Pomiary planu (katalogi zastępcze, ALDER): `robocopy` nie przenosi czasu źród
 - BUG-01: WHEN `openServiceProfile` startuje, the system shall usunąć każdą nieużywaną własną kopię przed wywołaniem `spawn`.
 - BUG-02: WHILE właściciel kopii żyje albo Edge trzyma jej `lockfile`, the system shall zostawić tę kopię i jej pliki bez zmian.
 - BUG-03: WHEN sprzątanie biegnie, the system shall zostawić każdy wpis, który nie jest katalogiem o nazwie własnej kopii, i cel każdego dowiązania.
-- BUG-04: IF systemu nie da się skłonić do usunięcia kopii, THEN the system shall otworzyć sesję i podać liczbę takich kopii w `staleCopies.left` i na stderr, bez ścieżki i bez nazwy pliku.
+- BUG-04: IF system nie pozwala usunąć kopii, THEN the system shall otworzyć sesję i podać liczbę takich kopii w `staleCopies.left` i na stderr, bez ścieżki i bez nazwy pliku.
 - BUG-05: IF sonda OSK startuje bez skryptu biegu i bez `--manual`, THEN the system shall zakończyć się z kodem 2 i powodem `not-under-runner`, zanim powstanie proces albo katalog.
 - BUG-06: The system shall mieć w `cdp.mjs`, `harness.ts` i sondzie OSK jedną funkcję środowiska Edge i jeden wybór celu `selectPageTarget`.
 - BUG-07: WHEN ticket się kończy, the system shall mieć w DW-545, DW-516 i DW-475 `status: done` z datą oraz linię `Update` z maszyną, dowodem (test i commit) i odnośnikiem do backlog-56.
@@ -159,3 +159,10 @@ Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Przed biegiem 
 **Live (not-applicable: live checks off):**
 - Bieg `tools/drift-probe-capture.mjs` pod skryptem biegu, zabity w środku; następny bieg usuwa kopię z `%TEMP%` przed startem Edge.
 - `node tools/osk-overlay-probe/run.mjs --manual` na prawdziwym Edge: cel strony wybrany przez `selectPageTarget`, exit 0.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Etap: plan (`bmad-build-auto`, `full`, zatrzymanie po planie), 2026-12-24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `d4ef81ddc0f3a59efa87eeb3ec86dbf691a16957`.
+- Zmiany kodu: brak. Testy repo: nie uruchomione. Pomiary na katalogach zastępczych są w Code Map.
