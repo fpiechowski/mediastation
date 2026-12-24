@@ -3,7 +3,7 @@ title: 'Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafel
 type: feature
 ticket: '5'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '598b08a82c5695dc62d853f656dfd043c91701b8'
 route: full
 route_source: pinned
