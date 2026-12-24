@@ -169,6 +169,15 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev na ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
+
+- Napisy C#: `UiStrings` czyta oba słowniki jako zasób osadzony. Element `EmbeddedResource` ma `WithCulture="false"`: bez tego MSBuild bierze `strings.pl.json` za zasób satelicki kultury `pl`.
+- Komendy ze startu (`SetLanguage`, `ReadAutostart`) mają `cmdId` 0: żadna odpowiedź nie jest do nich dopasowana, więc numery pozostałych komend się nie zmieniają.
+- Testy pętli i routera dostają `SilentAutostartPort`: bez portu start dawałby `commandWithoutPort`.
+- `SystemEventsRegionSourceTests` wywołuje zdarzenie `SystemEvents` przez refleksję (`WM_SETTINGCHANGE`, `intl`). Test nie otwiera okna; `DesktopTraitGuardTests` ma dla niego wyjątek z datą.
+- Audyt matrycy dodał dwie asercje w `OrchestratorGeneralSettingsTests`: zmiana nie daje innych komend, a udana próba usuwa powód.
+- Plik architektury ma w drzewie roboczym LF (`git ls-files --eol`: `i/lf w/-text`), więc skrypt, który zakłada CRLF, psuje tam cały plik.
+
 ## Plan Change Log
 
 ## Review Triage Log
