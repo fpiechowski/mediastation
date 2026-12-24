@@ -64,7 +64,7 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - **E01-REQ-15 — Mapa bazowa:** MediaStation shall zawsze obsługiwać strzałki, Enter, Esc, Home, F2, klawisze przeglądarki Wstecz i Home oraz pada.
 - **E01-REQ-16 — Sondy:** The sondy Moonlight i kafelków shall tylko czytać cudze dane, zapisywać raport bez danych osobowych i mieć self-test oraz instrukcję dla użytkownika.
 - **E01-REQ-17 — Ostrość:** MediaStation shall rysować ekrany ustawień i klawiaturę ostro przy skali 1, 1,5 i 3.
-- **E01-REQ-18 — Wynik zapisu:** WHEN zapis się uda, MediaStation shall pokazać „Zapisano”; IF się nie uda, THEN shall przywrócić poprzednią wartość i pokazać komunikat błędu.
+- **E01-REQ-18 — Wynik zapisu:** WHEN zapis się uda, MediaStation shall pokazać „Zapisano”; IF się nie uda, THEN shall przywrócić poprzednią wartość i pokazać komunikat błędu. WHILE ekran ustawień jest zamknięty, MediaStation shall nie pokazywać wyniku zapisu; ekran główny shall pokazywać wartość z pliku.
 
 ## Done when
 
@@ -113,3 +113,4 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Decision (2026-12-24 (auto), Epic lead): nie wydawać 1.1 bez 1.4 (nowy dom z plikami technicznymi dostałby na stałe „Eliza”, `pl`, `done`); Initiative Lead się zgadza.
 - Decision (2026-12-24 (auto), Epic lead): 1.5 czeka na decyzje Winstona w AD-24 (blokada zapisu po nieudanym sygnale gotowości; DW-591), które prowadzi Initiative Lead.
 - Decision (2026-12-24 (auto), Sofia): po AD-24 i AD-27 (merge 0e62a39e) „nowa wersja” w E01-REQ-04 to wersja w okresie próbnym; ticket 5 buduje obie reguły zapisu z AD-24 i zamyka DW-590 i DW-591, a ticket 7 ma wynik zapisu według AD-27, krok 5.
+- Decision (2026-12-24 (auto), Initiative lead, zapisała Sofia): E01-REQ-18 dostaje węższą wersję Winstona. Gdy ustawienia są zamknięte, nie ma linii o wyniku zapisu, a ekran główny pokazuje wartość z pliku. Tak działa już ticket 5.
