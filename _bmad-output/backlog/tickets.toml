@@ -304,6 +304,18 @@ references = ["tools/check-browserhost-action.ps1", "tools/check-browserhost-rel
 refine = true
 
 [[entry]]
+id = 61
+type = "bug"
+title = "Krok `selftests` bramki mieści się w limicie także na obciążonej maszynie"
+description = "Priorytet wysoki (P1), 2026-12-23 (auto). Zamyka DW-535. Na obciążonej maszynie zielony krok `selftests` przekracza limit 25 min i bramka daje `GATE FAIL`. Limit rośnie do 30 min, a `tools/drift-probe-assess.test.mjs` trwa krócej bez utraty przypadku."
+verify = "Na bieżącej maszynie asercja limitu jest czerwona na starym skrypcie; testy `RunGates*` zielone; `tools/run-gates.ps1 -SelfTest` zielony w PowerShell 5.1 i 7; `node --test tools/drift-probe-assess.test.mjs` z czasem i liczbą testów przed i po, najwyżej 180 s bez innego biegu testów. Pełną bramkę uruchamia Backlog Lead. Żywe punkty: `not-applicable`, powód `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/run-gates.ps1", "tools/drift-probe-assess.test.mjs", "tests/MediaStation.Core.Tests/RunGatesScriptTests.cs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-20 „Czas bramki”", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-535, DW-526"]
+refine = true
+
+[[entry]]
 id = 50
 type = "bug"
 title = "Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i ponowny zapis kroku nie gubią faktów"
