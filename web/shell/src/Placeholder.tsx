@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { ClockFormat } from '../../contracts/generated/shell-settings';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { AppMenu } from './AppMenu';
 import { CATEGORIES, tabsWithBackground, tilesOf, type ClickTarget, type FocusState } from './focus';
@@ -20,6 +21,8 @@ interface PlaceholderProps {
   /** The update offer of the snapshot (11.14): the button in the header only when `available`. */
   update?: UpdateSnapshot;
   language?: Language;
+  /** The hour format of Windows from the `settings` message. */
+  clock?: ClockFormat;
   /** A left click on an element; without it the screen only draws. */
   onClick?: (target: ClickTarget) => void;
 }
@@ -29,7 +32,7 @@ interface PlaceholderProps {
  * click goes to `onClick` (AD-26).
  * Przy `shellOsk` żaden element nie ma fokusu, ale `focus` zostaje, więc rząd stoi, gdzie stał (`--row-offset`).
  */
-export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDATE, language = DEFAULT_LANGUAGE, onClick }: PlaceholderProps) {
+export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDATE, language = DEFAULT_LANGUAGE, clock, onClick }: PlaceholderProps) {
   const tiles = tilesOf(apps, focus.activeTab);
   const running = tabsWithBackground(apps);
   // Kafelek w fokusie (także pod otwartym menu) po skali musi mieścić się w title-safe; w strefie zakładek rząd stoi w spoczynku.
@@ -48,6 +51,7 @@ export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDAT
         focused={!shellOsk && focus.zone === 'update'}
         settingsFocused={!shellOsk && focus.zone === 'settings'}
         language={language}
+        clock={clock}
         onClick={onClick}
       />
       <ul className="tabs">

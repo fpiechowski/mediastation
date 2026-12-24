@@ -7,6 +7,10 @@ export interface SettingRowProps {
   /** A Material Symbols ligature at the start of the row. */
   icon?: string;
   value: string;
+  /** components.setting-row-disabled: the row takes the focus and OK does nothing; it has no chevron. */
+  disabled?: boolean;
+  /** Why the value cannot be changed, or why the last change did not happen; it stands in the second line. */
+  reason?: string;
   /** At the end of the row: the switch or the chevron. */
   children?: ReactNode;
   focused: boolean;
@@ -16,10 +20,13 @@ export interface SettingRowProps {
 }
 
 /** components.setting-row of DESIGN.md: an inverted fill marks the focus, with no scale and no shadow. */
-export function SettingRow({ label, sub, icon, value, children, focused, moving, onClick }: SettingRowProps) {
-  const className = ['setting-row', focused && 'setting-row--focused', focused && moving && 'setting-row--moving'].filter(Boolean).join(' ');
+export function SettingRow({ label, sub, icon, value, disabled, reason, children, focused, moving, onClick }: SettingRowProps) {
+  const className = ['setting-row', focused && 'setting-row--focused', focused && moving && 'setting-row--moving', disabled && 'setting-row--disabled']
+    .filter(Boolean)
+    .join(' ');
+  const second = reason ?? sub;
   return (
-    <li className={className} onClick={onClick}>
+    <li className={className} aria-disabled={disabled || undefined} onClick={onClick}>
       {icon && (
         <span className="material-symbols" aria-hidden="true">
           {icon}
@@ -27,7 +34,7 @@ export function SettingRow({ label, sub, icon, value, children, focused, moving,
       )}
       <span className="setting-row__text">
         <span className="setting-row__label">{label}</span>
-        {sub && <span className="setting-row__sub">{sub}</span>}
+        {second && <span className="setting-row__sub">{second}</span>}
       </span>
       <span className="setting-row__value">{value}</span>
       {children}

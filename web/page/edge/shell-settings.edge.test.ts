@@ -1,4 +1,4 @@
-// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6 and 1.7, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7 and 1.8, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
@@ -79,10 +79,20 @@ const TILES = [
   tile('pc', 'game', 'moonlightGame', 'SALON-PC'),
 ];
 
-const settings = (rev: number, language: Language, tiles: object[] = TILES, userName = 'Ola') => ({ rev, language, tiles, userName });
+const settings = (rev: number, language: Language, tiles: object[] = TILES, userName = 'Ola', extra: object = {}) => ({
+  rev,
+  language,
+  languageChoice: language,
+  windowsLanguage: 'pl',
+  clock: 'h24',
+  autostart: { enabled: true, problem: null },
+  tiles,
+  userName,
+  ...extra,
+});
 
 /** The fake `window.chrome.webview`: `ready` gets the snapshot and the settings; `window.__host` sends one more message of the host. */
-function bridgeScript(language: Language, tiles?: object[]): string {
+function bridgeScript(language: Language, tiles?: object[], extra?: object): string {
   return `(() => {
   const listeners = [];
   window.__host = (type, payload) => listeners.forEach((listener) => listener({ data: { v: 1, type, payload } }));
@@ -94,7 +104,7 @@ function bridgeScript(language: Language, tiles?: object[]): string {
       if (message.type !== 'ready') return;
       setTimeout(() => {
         window.__host('snapshot', ${JSON.stringify(snapshot(1))});
-        window.__host('settings', ${JSON.stringify(settings(1, language, tiles))});
+        window.__host('settings', ${JSON.stringify(settings(1, language, tiles, 'Ola', extra))});
       }, 0);
     },
   } };
@@ -133,12 +143,12 @@ async function settle(current: EdgeRun, selector: string): Promise<void> {
   if (!state.ok) throw new Error(`the page did not settle on ${selector}: ${JSON.stringify(state.now)}`);
 }
 
-async function open(language: Language, tiles?: object[]): Promise<EdgeRun> {
+async function open(language: Language, tiles?: object[], extra?: object): Promise<EdgeRun> {
   const root = mkdtempSync(join(tmpdir(), 'ms-l3-settings-'));
   roots.push(root);
   const current = await launchEdge({ tempRoot: root });
   run = current;
-  await current.openShell({ dir: SHELL_DIR, bridge: bridgeScript(language, tiles) });
+  await current.openShell({ dir: SHELL_DIR, bridge: bridgeScript(language, tiles, extra) });
   await current.waitMessage((message) => message.type === 'ready');
   await settle(current, '.tile--focused');
   return current;
@@ -168,7 +178,7 @@ async function click(current: EdgeRun, selector: string, expected: string): Prom
 }
 
 /** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
-const OUTSIDE = `[...document.querySelectorAll('.header, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .dialog, .settings-status')]
+const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .dialog, .settings-status')]
   .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
   .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
 
@@ -193,9 +203,27 @@ const textsOf = (current: EdgeRun, selector: string) =>
 
 // --- the cases -----------------------------------------------------------------------------------------------------------------------------
 
-const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string; general: string; tooLong: string }> = {
-  pl: { button: 'Ustawienia', title: 'Ustawienia', dialog: 'Ukryć kafelek?', place: 'Miejsce 2 z 2', general: 'Imię w powitaniu', tooLong: 'Tekst jest za długi. Usuń kilka znaków.' },
-  en: { button: 'Settings', title: 'Settings', dialog: 'Hide the tile?', place: 'Position 2 of 2', general: 'Name in the greeting', tooLong: 'The text is too long. Delete some characters.' },
+const EXPECTED: Record<Language, { button: string; title: string; dialog: string; place: string; general: string[]; options: string[]; reason: string; tooLong: string }> = {
+  pl: {
+    button: 'Ustawienia',
+    title: 'Ustawienia',
+    dialog: 'Ukryć kafelek?',
+    place: 'Miejsce 2 z 2',
+    general: ['Język', 'Imię w powitaniu', 'Uruchamiaj razem z Windows'],
+    options: ['Jak w Windows (polski)', 'Polskicheck', 'English'],
+    reason: 'Zadania startowego w Windows nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie.',
+    tooLong: 'Tekst jest za długi. Usuń kilka znaków.',
+  },
+  en: {
+    button: 'Settings',
+    title: 'Settings',
+    dialog: 'Hide the tile?',
+    place: 'Position 2 of 2',
+    general: ['Language', 'Name in the greeting', 'Start with Windows'],
+    options: ['Same as Windows (Polish)', 'Polski', 'Englishcheck'],
+    reason: '',
+    tooLong: 'The text is too long. Delete some characters.',
+  },
 };
 
 /** The whole field stands above the on-screen keyboard: its bottom edge is 12 px or more above the line at 610 px of the 1080 px screen. */
@@ -268,11 +296,31 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
 
-      // The general section, its field, and the field with an error.
+      // The general section, the list of the languages, the row without its task, then the name field and the field with an error.
       await press(current, 'down', '.section--focused');
-      await press(current, 'ok', '.setting-row--focused');
-      expect(await textsOf(current, '.setting-row__label')).toEqual([expected.general]);
+      await press(current, 'ok', '.setting-row--focused:nth-child(1)');
+      expect(await textsOf(current, '.setting-row__label')).toEqual(expected.general);
       await shoot(current, name('general'), size);
+      await press(current, 'ok', '.dialog__button--focused');
+      // The text of the current option ends with the ligature of its mark.
+      expect(await textsOf(current, '.dialog__button')).toEqual(expected.options);
+      expect(await evaluate(current, `document.querySelector('.dialog__check').getBoundingClientRect().width`)).toBeLessThan(48);
+      await shoot(current, name('language'), size);
+      await press(current, 'back', '.pane .setting-row--focused:nth-child(1)');
+
+      await press(current, 'down', '.pane .setting-row--focused:nth-child(2)');
+      await press(current, 'down', '.pane .setting-row--focused:nth-child(3)');
+      await host(current, 'settings', settings(2, language, TILES, 'Ola', { autostart: { enabled: false, problem: 'taskUnavailable' } }));
+      await settle(current, '.setting-row--disabled.setting-row--focused');
+      const reasons = await textsOf(current, '.setting-row--disabled .setting-row__sub');
+      expect(reasons).toHaveLength(1);
+      if (expected.reason !== '') expect(reasons).toEqual([expected.reason]);
+      // The reason is whole in its line.
+      expect(await evaluate(current, `(() => { const sub = document.querySelector('.setting-row--disabled .setting-row__sub'); return sub.scrollWidth <= sub.clientWidth; })()`)).toBe(true);
+      await shoot(current, name('autostart-missing'), size);
+      await host(current, 'settings', settings(2, language));
+      await press(current, 'up', '.pane .setting-row--focused:nth-child(2)');
+
       await press(current, 'ok', '.text-field__input');
       const showId = index + 1;
       await host(current, 'textOpen', { showId, field: 'userName' });
@@ -472,7 +520,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await press(current, 'up', '.settings-button--focused');
     await press(current, 'ok', '.section--focused');
     await press(current, 'down', '.section--focused');
-    await press(current, 'ok', '.pane .setting-row--focused');
+    await press(current, 'ok', '.pane .setting-row--focused:nth-child(1)');
+    await press(current, 'down', '.pane .setting-row--focused:nth-child(2)');
     await press(current, 'ok', '.text-field__input');
     await current.waitMessage((message) => message.type === 'openTextField');
     expect(sentOf(current)).toEqual([{ type: 'openTextField', payload: { field: 'userName' } }]);
@@ -533,12 +582,54 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'inse
     await host(current, 'textClose', { showId: 1, reason: 'accepted' });
     await host(current, 'snapshot', snapshot(4, { userName: 'Ela' }));
     await settle(current, '.pane .setting-row--focused');
-    expect(await textsOf(current, '.setting-row__value')).toEqual(['Ela']);
+    expect(await textsOf(current, '.setting-row__value')).toEqual(['Polski', 'Ela', 'Włączone']);
     expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
 
     await press(current, 'home', '.settings-button--focused');
     expect((await textsOf(current, '.greeting'))[0]).toContain('Ela');
     expect(sentOf(current)).toHaveLength(3);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('changes the language and the start with Windows with the remote alone, with the 12-hour clock of Windows (E01-REQ-11, E01-REQ-13, INV-8)', async () => {
+    const h12 = { clock: 'h12' };
+    const current = await open('pl', undefined, h12);
+    const clock = /^(1[0-2]|[1-9]):[0-5][0-9] (AM|PM)$/;
+    expect((await textsOf(current, '.clock'))[0]).toMatch(clock);
+    expect(await evaluate(current, OUTSIDE)).toEqual([]);
+
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'down', '.section--focused');
+    await press(current, 'ok', '.pane .setting-row--focused:nth-child(1)');
+    expect((await textsOf(current, '.clock'))[0]).toMatch(clock);
+    await press(current, 'ok', '.dialog__button--focused:nth-child(2)');
+    await press(current, 'down', '.dialog__button--focused:nth-child(3)');
+    await press(current, 'ok', '.pane .setting-row--focused:nth-child(1)');
+    await current.waitMessage((message) => message.type === 'changeSetting');
+    expect(sentOf(current)).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change: { kind: 'setLanguage', language: 'en' } } }]);
+
+    // The host answers as the Orchestrator loop does: the settings in the new language, then the result.
+    await host(current, 'settings', settings(2, 'en', TILES, 'Ola', h12));
+    await host(current, 'settingResult', { changeId: 's1', ok: true, errorCode: null, args: null });
+    await settle(current, '.settings-status');
+    expect(await textsOf(current, '.settings__title')).toEqual(['Settings']);
+    expect(await textsOf(current, '.section')).toEqual(['grid_viewTiles', 'tuneGeneral', 'arrow_backHome screen']);
+    expect(await textsOf(current, '.setting-row__label')).toEqual(EXPECTED.en.general);
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Language']);
+    expect(await textsOf(current, '.settings-status')).toEqual(['Saved']);
+    expect(await evaluate(current, OUTSIDE)).toEqual([]);
+
+    await press(current, 'down', '.pane .setting-row--focused:nth-child(2)');
+    await press(current, 'down', '.pane .setting-row--focused:nth-child(3)');
+    await press(current, 'ok', '.pane .setting-row--focused:nth-child(3)');
+    expect(sentOf(current)[1]).toEqual({ type: 'changeSetting', payload: { changeId: 's2', change: { kind: 'setAutostart', enabled: false } } });
+    await host(current, 'settings', settings(3, 'en', TILES, 'Ola', { ...h12, autostart: { enabled: false, problem: null } }));
+    await host(current, 'settingResult', { changeId: 's2', ok: true, errorCode: null, args: null });
+    await settle(current, '.settings-status');
+    expect(await textsOf(current, '.setting-row--focused .setting-row__value')).toEqual(['Off']);
+    expect(sentOf(current)).toHaveLength(2);
     expect(current.errors).toEqual([]);
   });
 

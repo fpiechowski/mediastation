@@ -25,6 +25,17 @@ describe('formatClock', () => {
     expect(formatClock(at(9, 5))).toBe('09:05');
     expect(formatClock(at(21, 47))).toBe('21:47');
     expect(formatClock(at(0, 0))).toBe('00:00');
+    expect(formatClock(at(21, 5), 'h24')).toBe('21:05');
+  });
+
+  it.each([
+    [21, 5, '9:05 PM'],
+    [9, 5, '9:05 AM'],
+    [0, 5, '12:05 AM'],
+    [12, 5, '12:05 PM'],
+    [23, 59, '11:59 PM'],
+  ])('gives the 12-hour clock of Windows for %i:%i (E01-REQ-13)', (h, m, expected) => {
+    expect(formatClock(at(h, m), 'h12')).toBe(expected);
   });
 });
 

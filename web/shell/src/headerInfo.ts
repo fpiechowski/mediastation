@@ -1,4 +1,5 @@
 // Czysta logika nagłówka Home (DESIGN.md → typography.greeting / clock; EXPERIENCE.md → Avatar): bez DOM i Reacta.
+import type { ClockFormat } from '../../contracts/generated/shell-settings';
 
 /** Pierwsza godzina „Dzień dobry” (włącznie) i pierwsza godzina „Dobry wieczór” (włącznie). */
 const MORNING_FROM_HOUR = 5;
@@ -13,9 +14,14 @@ export function greeting(date: Date, userName: string): string {
 
 const twoDigits = (n: number): string => String(n).padStart(2, '0');
 
-/** Zegar 24h z dwiema cyframi godzin i minut („09:05”). */
-export function formatClock(date: Date): string {
-  return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+/**
+ * The clock in the hour format of Windows (E01-REQ-13): 24 hours with two digits of each ("09:05"), or 12 hours as "9:05 AM". The format does
+ * not depend on the language. Before the first `settings` message it is 24 hours.
+ */
+export function formatClock(date: Date, format: ClockFormat = 'h24'): string {
+  const hours = date.getHours();
+  const minutes = twoDigits(date.getMinutes());
+  return format === 'h24' ? `${twoDigits(hours)}:${minutes}` : `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
 /** Milisekundy do początku następnej minuty (zawsze 1–60000), żeby zegar tykał równo ze zmianą minuty. */

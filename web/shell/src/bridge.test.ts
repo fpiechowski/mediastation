@@ -173,6 +173,7 @@ describe('settings and settingResult (AD-16)', () => {
   const settings = {
     rev: 1,
     language: 'en',
+    languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
     tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }],
     userName: 'Ala',
   };
@@ -189,6 +190,12 @@ describe('settings and settingResult (AD-16)', () => {
     expect(onSettings).toHaveBeenCalledExactlyOnceWith(settings);
 
     send({ ...settings, rev: 2, language: 'de' });
+    send({ ...settings, rev: 2, languageChoice: 'system' });
+    send({ ...settings, rev: 2, windowsLanguage: null });
+    send({ ...settings, rev: 2, clock: 'h13' });
+    send({ ...settings, rev: 2, autostart: null });
+    send({ ...settings, rev: 2, autostart: { enabled: 'yes', problem: null } });
+    send({ ...settings, rev: 2, autostart: { enabled: null, problem: 'gone' } });
     send({ ...settings, rev: 3, tiles: null });
     send({ ...settings, rev: 4, tiles: [{ ...settings.tiles[0], hidden: 'no' }] });
     send({ ...settings, rev: 5, tiles: [{ ...settings.tiles[0], kind: 'other' }] });

@@ -250,6 +250,9 @@ const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
   order: true,
   userName: true,
   dialogButton: true,
+  language: true,
+  autostart: true,
+  languageOption: true,
 };
 
 function isSettingsTarget(target: ClickTarget): target is SettingsTarget {

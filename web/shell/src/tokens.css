@@ -838,6 +838,15 @@ body {
   color: var(--focus-ink-2);
 }
 
+/* components.setting-row-disabled: the label is dimmed; on the white fill of the focus it takes the second ink, which can be read there. */
+.setting-row--disabled .setting-row__label {
+  color: var(--text-3);
+}
+
+.setting-row--focused.setting-row--disabled .setting-row__label {
+  color: var(--focus-ink-2);
+}
+
 /* components.text-field: a setting row as a field (mockup key-text-entry.html). No inverted fill: the only focus is on a key of the keyboard. */
 .text-field {
   background: var(--ground);
@@ -994,4 +1003,10 @@ body {
 .dialog__button--focused {
   background: var(--focus);
   color: var(--focus-ink);
+}
+
+/* The current value of a list of options. */
+.dialog__check {
+  margin-left: auto;
+  font-size: var(--icon-size);
 }

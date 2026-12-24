@@ -2,14 +2,28 @@
 // They only draw: the navigation is in settingsNav.ts, and each value comes from the `settings` message. An open text field (AD-27) is the
 // one exception: it shows the text that the user types.
 import { Fragment, type CSSProperties } from 'react';
-import type { ShellSettings, SettingsTile, SettingsTileKind } from '../../contracts/generated/shell-settings';
+import type { ShellSettings, SettingsTile, SettingsTileKind, UiLanguage } from '../../contracts/generated/shell-settings';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
 import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT } from './layout';
 import { SettingRow } from './SettingRow';
-import { PAGE_ROWS, SECTIONS, shownHidden, tileRows, type Section, type SettingsNav, type TextEdit } from './settingsNav';
+import {
+  autostartActive,
+  GENERAL_ROWS,
+  LANGUAGE_OPTIONS,
+  PAGE_ROWS,
+  SECTIONS,
+  shownAutostart,
+  shownHidden,
+  shownLanguage,
+  tileRows,
+  type GeneralRow,
+  type Section,
+  type SettingsNav,
+  type TextEdit,
+} from './settingsNav';
 import { Switch } from './Switch';
 import { text, type Language } from './text';
 import type { FieldText } from './textField';
@@ -45,7 +59,9 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
   const current = rows.find((tile) => tile.appId === nav.row) ?? rows[0];
   const page = nav.view === 'tile' ? current : undefined;
   const pageTab = page ? rows.filter((tile) => tile.category === page.category) : [];
-  const asked = rows.find((tile) => tile.appId === nav.dialog?.appId);
+  const hide = nav.dialog?.kind === 'hide' ? nav.dialog : null;
+  const asked = rows.find((tile) => tile.appId === hide?.appId);
+  const choice = nav.dialog?.kind === 'language' ? nav.dialog : null;
   // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one. So has an open text field.
   const focus = !shellOsk && nav.dialog === null && nav.edit === null;
 
@@ -59,8 +75,9 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
       onSelect={(next) => onTextSelect?.(next)}
     />
   );
+  const focused = (row: GeneralRow) => focus && nav.view === 'pane' && nav.generalRow === row;
   // The row of an open field stays above the keyboard: the pane moves up when the row is too low for it.
-  const editRow = page ? PAGE_ROWS.indexOf('name') : 0;
+  const editRow = page ? PAGE_ROWS.indexOf('name') : GENERAL_ROWS.indexOf('userName');
   const shift = nav.edit ? fieldShift(PANE_TOP + editRow * (ROW_HEIGHT + ROW_GAP)) : 0;
   const shiftStyle = shift < 0 ? ({ '--field-shift': `${shift}px` } as CSSProperties) : undefined;
 
@@ -69,7 +86,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
       <header className="header">
         <h1 className="settings__title">{page ? page.title : text(language, 'settings.title')}</h1>
         <div className="header__right">
-          <time className="clock">{formatClock(now ?? clock)}</time>
+          <time className="clock">{formatClock(now ?? clock, values?.clock)}</time>
           {nav.notice && (
             <span className="update-status settings-status" role="status">
               {nav.notice.kind === 'closeFailed'
@@ -137,18 +154,33 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           </ul>
           {nav.section === 'general' && values && (
             <ul className="pane" style={shiftStyle}>
+              <SettingRow
+                label={text(language, 'settings.general.language')}
+                value={languageName(language, shownLanguage(nav, values), values)}
+                focused={focused('language')}
+                onClick={() => onClick?.({ kind: 'language' })}
+              >
+                <Chevron />
+              </SettingRow>
               {nav.edit?.field === 'userName' ? (
                 field(nav.edit, text(language, 'settings.general.userName'))
               ) : (
                 <SettingRow
                   label={text(language, 'settings.general.userName')}
                   value={values.userName || text(language, 'settings.general.noName')}
-                  focused={focus && nav.view === 'pane'}
+                  focused={focused('userName')}
                   onClick={() => onClick?.({ kind: 'userName' })}
                 >
                   <Chevron />
                 </SettingRow>
               )}
+              <AutostartRow
+                language={language}
+                values={values}
+                enabled={shownAutostart(nav, values)}
+                focused={focused('autostart')}
+                onClick={() => onClick?.({ kind: 'autostart' })}
+              />
             </ul>
           )}
           {nav.section === 'tiles' && (
@@ -163,15 +195,58 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
         </>
       )}
 
-      {nav.dialog && asked && (
+      {hide && asked && (
         <Dialog
-          language={language}
-          name={asked.title}
-          button={shellOsk ? null : nav.dialog.button}
+          title={text(language, 'dialog.hide.title')}
+          body={text(language, 'dialog.hide.body', { name: asked.title })}
+          options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.hide.${id}`) }))}
+          focused={shellOsk ? null : hide.button}
           onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
         />
       )}
+      {choice && values && (
+        <Dialog
+          title={text(language, 'settings.general.language')}
+          options={LANGUAGE_OPTIONS.map((id) => ({ id, label: languageName(language, id, values), checked: id === shownLanguage(nav, values) }))}
+          focused={shellOsk ? null : choice.option}
+          onClick={(option) => onClick?.({ kind: 'languageOption', option })}
+        />
+      )}
     </main>
+  );
+}
+
+/** A language names itself; `auto` names the language that Windows gives. */
+function languageName(language: Language, choice: UiLanguage, values: ShellSettings): string {
+  if (choice !== 'auto') return text(language, `settings.language.${choice}`);
+  const windows = text(language, values.windowsLanguage === 'pl' ? 'settings.language.windowsPl' : 'settings.language.windowsEn');
+  return text(language, 'settings.language.auto', { language: windows });
+}
+
+interface AutostartRowProps {
+  language: Language;
+  values: ShellSettings;
+  /** The value that the screen shows; `null` before the first read and for a task that cannot be read. */
+  enabled: boolean | null;
+  focused: boolean;
+  onClick: () => void;
+}
+
+/** "Start with Windows": a switch with its word, or the reason why it cannot be changed. */
+function AutostartRow({ language, values, enabled, focused, onClick }: AutostartRowProps) {
+  const { problem } = values.autostart;
+  const word = enabled === null ? (problem ? 'settings.switch.unknown' : null) : enabled ? 'settings.switch.on' : 'settings.switch.off';
+  return (
+    <SettingRow
+      label={text(language, 'settings.general.autostart')}
+      value={word ? text(language, word) : ''}
+      disabled={problem !== null && !autostartActive(values.autostart)}
+      reason={problem ? text(language, `settings.autostart.${problem}`) : undefined}
+      focused={focused}
+      onClick={onClick}
+    >
+      {enabled !== null && <Switch on={enabled} />}
+    </SettingRow>
   );
 }
 

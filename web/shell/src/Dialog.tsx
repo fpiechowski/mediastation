@@ -1,31 +1,37 @@
-import type { DialogButton } from './settingsNav';
-import { text, type Language } from './text';
-
-export interface DialogProps {
-  language: Language;
-  /** The name of the tile that the dialog closes. */
-  name: string;
-  /** `null` while the on-screen keyboard has the focus. */
-  button: DialogButton | null;
-  onClick: (button: DialogButton) => void;
+export interface DialogOption<Id extends string> {
+  id: Id;
+  label: string;
+  /** The current value of a list of choices: the mark `check` at the end. */
+  checked?: boolean;
 }
 
-/** components.dialog of DESIGN.md: the question, one sentence of the effect and the buttons one under the other; the safe one is first. */
-export function Dialog({ language, name, button, onClick }: DialogProps) {
-  const buttons: readonly [DialogButton, string][] = [
-    ['cancel', text(language, 'dialog.hide.cancel')],
-    ['confirm', text(language, 'dialog.hide.confirm')],
-  ];
+export interface DialogProps<Id extends string> {
+  title: string;
+  /** One sentence under the title. */
+  body?: string;
+  options: readonly DialogOption<Id>[];
+  /** `null` while the on-screen keyboard has the focus. */
+  focused: Id | null;
+  onClick: (id: Id) => void;
+}
+
+/** components.dialog of DESIGN.md: the title, maybe one sentence, and the options one under the other. It knows no screen. */
+export function Dialog<Id extends string>({ title, body, options, focused, onClick }: DialogProps<Id>) {
   return (
     <>
       <div className="scrim" />
       <div className="dialog" role="dialog">
-        <h2 className="dialog__title">{text(language, 'dialog.hide.title')}</h2>
-        <p className="dialog__body">{text(language, 'dialog.hide.body', { name })}</p>
+        <h2 className="dialog__title">{title}</h2>
+        {body && <p className="dialog__body">{body}</p>}
         <ul className="dialog__buttons">
-          {buttons.map(([id, label]) => (
-            <li key={id} className={id === button ? 'dialog__button dialog__button--focused' : 'dialog__button'} onClick={() => onClick(id)}>
+          {options.map(({ id, label, checked }) => (
+            <li key={id} className={id === focused ? 'dialog__button dialog__button--focused' : 'dialog__button'} aria-current={checked || undefined} onClick={() => onClick(id)}>
               {label}
+              {checked && (
+                <span className="material-symbols dialog__check" aria-hidden="true">
+                  check
+                </span>
+              )}
             </li>
           ))}
         </ul>

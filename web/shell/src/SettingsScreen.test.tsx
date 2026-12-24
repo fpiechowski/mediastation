@@ -8,6 +8,7 @@ import { textAtEnd } from './textField';
 const values: ShellSettings = {
   rev: 1,
   language: 'pl',
+  languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
   tiles: [
     { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false },
     { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true },
@@ -93,7 +94,7 @@ describe('tile page and dialog (E01-REQ-10)', () => {
   });
 
   it('shows the dialog with the name, "Cancel" first, and no focus under it', () => {
-    const html = render(nav({ view: 'tile', row: 'netflix', dialog: { appId: 'netflix', button: 'cancel' } }));
+    const html = render(nav({ view: 'tile', row: 'netflix', dialog: { kind: 'hide', appId: 'netflix', button: 'cancel' } }));
     expect(html).toContain('role="dialog"');
     expect(html).toContain('Ukryć kafelek?');
     expect(html).toContain('Netflix działa w tle. Ukrycie ją zamknie.');
@@ -102,7 +103,7 @@ describe('tile page and dialog (E01-REQ-10)', () => {
   });
 
   it('draws no focus while the on-screen keyboard has it', () => {
-    for (const state of [open, nav({ view: 'tile', row: 'netflix', dialog: { appId: 'netflix', button: 'confirm' } })]) {
+    for (const state of [open, nav({ view: 'tile', row: 'netflix', dialog: { kind: 'hide', appId: 'netflix', button: 'confirm' } })]) {
       expect(render(state, { shellOsk: true })).not.toContain('--focused');
     }
   });
@@ -157,7 +158,7 @@ describe('language (E01-REQ-13)', () => {
   it('takes every text from the English dictionary', () => {
     const screens = [
       render(open, { language: 'en' }),
-      render(nav({ view: 'tile', row: 'netflix', dialog: { appId: 'netflix', button: 'cancel' }, notice: { changeId: 's1', kind: 'saved' } }), {
+      render(nav({ view: 'tile', row: 'netflix', dialog: { kind: 'hide', appId: 'netflix', button: 'cancel' }, notice: { changeId: 's1', kind: 'saved' } }), {
         language: 'en',
       }),
       render(nav({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix', 'plex'] } }), { language: 'en' }),
@@ -202,15 +203,15 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, INV-2)
     failed: render(nav({ view: 'tile', row: 'netflix', pageRow: 'name', edit: edit('tileTitle', 'Kino', 'saveFailed') }), { language }),
   });
 
-  it('lists "General" between the tiles and the home screen, with one row for the name', () => {
+  it('lists "General" between the tiles and the home screen, with three rows', () => {
     const { noName, named } = screens('pl');
     expect(noName.indexOf('>grid_view<')).toBeLessThan(noName.indexOf('>tune<'));
     expect(noName.indexOf('>tune<')).toBeLessThan(noName.indexOf('>arrow_back<'));
     expect(noName).toContain('Ogólne');
-    expect(texts(noName, 'setting-row__label')).toEqual(['Imię w powitaniu']);
-    expect(texts(noName, 'setting-row__value')).toEqual(['Bez imienia']);
+    expect(texts(noName, 'setting-row__label')).toEqual(['Język', 'Imię w powitaniu', 'Uruchamiaj razem z Windows']);
+    expect(texts(noName, 'setting-row__value')).toEqual(['Polski', 'Bez imienia', 'Włączone']);
     expect(noName.match(/setting-row--focused/g)).toHaveLength(1);
-    expect(texts(named, 'setting-row__value')).toEqual(['Ala']);
+    expect(texts(named, 'setting-row__value')).toEqual(['Polski', 'Ala', 'Włączone']);
   });
 
   it('turns the row into a field, with no other focus', () => {
@@ -234,5 +235,94 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, INV-2)
     const { noName, field } = screens('en');
     for (const expected of ['General', 'Name in the greeting', 'No name']) expect(noName + field).toContain(expected);
     expect(noName + field).not.toMatch(/[ąćęłńóśźż]/i);
+  });
+});
+
+describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () => {
+  const general = (extra: Partial<SettingsNav> = {}) => nav({ section: 'general', view: 'pane', ...extra });
+  const autostart = (enabled: boolean | null, problem: ShellSettings['autostart']['problem']): ShellSettings => ({
+    ...values,
+    autostart: { enabled, problem },
+  });
+
+  it('names the choice "as Windows" with the language of Windows', () => {
+    const auto: ShellSettings = { ...values, languageChoice: 'auto' };
+    expect(texts(render(general(), { values: auto }), 'setting-row__value')[0]).toBe('Jak w Windows (polski)');
+    expect(texts(render(general(), { values: { ...auto, language: 'en', windowsLanguage: 'en' }, language: 'en' }), 'setting-row__value')[0]).toBe(
+      'Same as Windows (English)',
+    );
+  });
+
+  it('shows the list of the languages with the focus, the mark on the current choice and no focus under it', () => {
+    const html = render(general({ dialog: { kind: 'language', option: 'en' } }));
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('class="dialog__title">Język<');
+    expect(html).not.toContain('dialog__body');
+    expect(html).toContain('>Jak w Windows (polski)</li>');
+    expect(html).toMatch(/aria-current="true">Polski<span class="material-symbols dialog__check" aria-hidden="true">check<\/span><\/li>/);
+    expect(html).toContain('<li class="dialog__button dialog__button--focused">English</li>');
+    expect(html.match(/dialog__check/g)).toHaveLength(1);
+    expect(html).not.toContain('setting-row--focused');
+    expect(render(general({ dialog: { kind: 'language', option: 'en' } }), { shellOsk: true })).not.toContain('--focused');
+  });
+
+  it('shows the value that waits for its result', () => {
+    const pending = {
+      s1: { change: { kind: 'setLanguage', language: 'en' }, quiet: false },
+      s2: { change: { kind: 'setAutostart', enabled: false }, quiet: false },
+    } as const;
+    const html = render(general({ pending }));
+    expect(texts(html, 'setting-row__value')).toEqual(['English', 'Bez imienia', 'Wyłączone']);
+    expect(html).toContain('class="switch"');
+  });
+
+  it('draws the start with Windows as a switch with its word', () => {
+    const html = render(general({ generalRow: 'autostart' }));
+    expect(html).toContain('class="switch switch--on"');
+    expect(html).toMatch(/setting-row--focused">.*?setting-row__label">Uruchamiaj razem z Windows</);
+    expect(html).not.toContain('setting-row--disabled');
+  });
+
+  it.each([
+    [false, 'taskUnavailable', 'Wyłączone', true],
+    [null, 'unreadable', 'Nieznane', true],
+    [true, 'changeRefused', 'Włączone', false],
+  ] as const)('gives the reason in the second line for %s %s', (enabled, problem, word, inactive) => {
+    for (const language of ['pl', 'en'] as const) {
+      const html = render(general({ generalRow: 'autostart' }), { values: autostart(enabled, problem), language });
+      expect(texts(html, 'setting-row__sub')).toHaveLength(1);
+      expect(html.includes('setting-row--disabled')).toBe(inactive);
+      // The inactive row takes the focus.
+      expect(html.match(/setting-row--focused/g)).toHaveLength(1);
+    }
+    expect(texts(render(general(), { values: autostart(enabled, problem) }), 'setting-row__value').at(-1)).toBe(word);
+  });
+
+  it('shows no value and no switch before the first read', () => {
+    const html = render(general(), { values: autostart(null, null) });
+    expect(texts(html, 'setting-row__label')).toHaveLength(3);
+    expect(html).not.toContain('class="switch');
+    expect(html).not.toContain('setting-row__sub');
+    expect(html).not.toContain('setting-row--disabled');
+  });
+
+  it('shows the clock in the hour format of Windows', () => {
+    expect(render(general(), { values: { ...values, clock: 'h12' } })).toContain('>9:07 PM<');
+  });
+
+  it('takes every text of the section and of the list from the English dictionary', () => {
+    const english: ShellSettings = { ...values, language: 'en', languageChoice: 'auto', windowsLanguage: 'en' };
+    const html = [
+      render(general({ notice: { changeId: 's1', kind: 'saved' } }), { values: english, language: 'en' }),
+      render(general({ dialog: { kind: 'language', option: 'auto' } }), { values: english, language: 'en' }),
+      render(general(), { values: { ...english, autostart: { enabled: false, problem: 'taskUnavailable' } }, language: 'en' }),
+      render(general(), { values: { ...english, autostart: { enabled: null, problem: 'unreadable' } }, language: 'en' }),
+      render(general(), { values: { ...english, autostart: { enabled: true, problem: 'changeRefused' } }, language: 'en' }),
+    ].join('');
+    for (const expected of ['Language', 'Name in the greeting', 'Start with Windows', 'Same as Windows (English)', 'Unknown', 'Saved', 'On', 'Off']) {
+      expect(html).toContain(expected);
+    }
+    // The name of the Polish language is in Polish in both dictionaries.
+    expect(html.replaceAll('>Polski<', '><')).not.toMatch(/[ąćęłńóśźż]/i);
   });
 });

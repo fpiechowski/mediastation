@@ -18,6 +18,8 @@ import {
   type SettingsNav,
   type SettingsStep,
   type TextMessage,
+  shownAutostart,
+  shownLanguage,
 } from './settingsNav';
 import { textAtEnd } from './textField';
 
@@ -30,7 +32,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
 });
 
 // The message order is not the tab order: the list groups by tab.
-const values: ShellSettings = { rev: 1, language: 'pl', tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')], userName: '' };
+const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')], userName: '' };
 
 const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): ShellSnapshot['apps'][number] => ({
   appId,
@@ -139,7 +141,7 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
   it('a tile in the background asks first, with the focus on "Cancel" and no Intent', () => {
     const step = act(tilePage(), 'ok', background);
     expect(step.intent).toBeUndefined();
-    expect(step.nav.dialog).toEqual({ appId: 'netflix', button: 'cancel' });
+    expect(step.nav.dialog).toEqual({ kind: 'hide', appId: 'netflix', button: 'cancel' });
   });
 
   it('the dialog keeps the error line until the next change (E01-REQ-10)', () => {
@@ -164,11 +166,11 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
 
   it('the consent sends the change', () => {
     const dialog = walk(act(tilePage(), 'ok', background).nav, 'down');
-    expect(dialog.dialog?.button).toBe('confirm');
+    expect(dialog.dialog).toMatchObject({ kind: 'hide', button: 'confirm' });
     const step = act(dialog, 'ok', background);
     expect(changeOf(step)).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: true });
     expect(step.nav.dialog).toBeNull();
-    expect(walk(dialog, 'up').dialog?.button).toBe('cancel');
+    expect(walk(dialog, 'up').dialog).toMatchObject({ kind: 'hide', button: 'cancel' });
   });
 
   it('a long or repeated OK does nothing on the switch and in the dialog', () => {
@@ -185,6 +187,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   const tab: ShellSettings = {
     rev: 1,
     language: 'pl',
+    languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
     tiles: [row('netflix', 'video'), row('pc', 'game'), row('radio', 'video', true), row('plex', 'video')],
     userName: '',
   };
@@ -410,17 +413,26 @@ describe('a click (E01-REQ-14)', () => {
 
 describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-REQ-18)', () => {
   const named: ShellSettings = { ...values, userName: 'Ala' };
-  const general = (): SettingsNav => walk(list(), 'down', 'right');
+  /** The name row of the general section. */
+  const general = (): SettingsNav => walk(list(), 'down', 'right', 'down');
   /** The name row as a field, after its OK press, before `textOpen`. */
   const asked = (): SettingsNav => act(general(), 'ok', stopped, named).nav;
   const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
   const opened = (): SettingsNav => message(asked(), { type: 'textOpen', showId: 4, field: 'userName' }).nav;
   const finished = (): SettingsNav => message(opened(), { type: 'textFinish', showId: 4 }).nav;
 
-  it('Right on "General" enters its one row; Left and Back return', () => {
-    expect(general()).toMatchObject({ view: 'pane', section: 'general', edit: null });
+  it('Right on "General" enters its rows on the language; Up and Down stop at the ends; Left and Back return', () => {
+    const first = walk(list(), 'down', 'right');
+    expect(first).toMatchObject({ view: 'pane', section: 'general', generalRow: 'language', edit: null });
+    expect(walk(first, 'up')).toEqual(first);
+    expect(walk(first, 'down').generalRow).toBe('userName');
+    expect(walk(first, 'down', 'down').generalRow).toBe('autostart');
+    expect(walk(first, 'down', 'down', 'down').generalRow).toBe('autostart');
     for (const kind of ['left', 'back'] as const) expect(walk(general(), kind)).toMatchObject({ view: 'list', section: 'general' });
-    for (const kind of ['up', 'down', 'right'] as const) expect(walk(general(), kind)).toEqual(general());
+    expect(walk(general(), 'right')).toEqual(general());
+    // The row is remembered until the settings close.
+    expect(walk(general(), 'left', 'right').generalRow).toBe('userName');
+    expect(openSettings(walk(general(), 'home')).generalRow).toBe('language');
     expect(walk(list(), 'down', 'ok')).toMatchObject({ view: 'pane', section: 'general' });
     expect(walk(general(), 'home').open).toBe(false);
   });
@@ -577,5 +589,87 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
     expect(refused.edit?.text).toEqual(full.edit?.text);
     expect(refused.edit?.text).not.toBe(full.edit?.text);
     expect(applyTextInput(initialSettingsNav, textAtEnd('a'), true)).toEqual({ nav: initialSettingsNav });
+  });
+});
+
+describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () => {
+  const onLanguage = (): SettingsNav => walk(list(), 'down', 'right');
+  const onAutostart = (): SettingsNav => walk(onLanguage(), 'down', 'down');
+  const dialog = (): SettingsNav => act(onLanguage(), 'ok').nav;
+  const saved = (nav: SettingsNav, ok = true): SettingsNav =>
+    applySettingResult(nav, { changeId: 's1', ok, errorCode: ok ? null : 'preferencesWriteFailed', args: null });
+  const autostart = (enabled: boolean | null, problem: ShellSettings['autostart']['problem']): ShellSettings => ({
+    ...values,
+    autostart: { enabled, problem },
+  });
+
+  it('OK on "Language" opens the list with the focus on the current choice', () => {
+    expect(dialog().dialog).toEqual({ kind: 'language', option: 'pl' });
+    expect(act(onLanguage(), 'ok', stopped, { ...values, languageChoice: 'auto' }).nav.dialog).toEqual({ kind: 'language', option: 'auto' });
+    for (const phase of ['long', 'repeat'] as const) {
+      expect(applySettingsAction(onLanguage(), action('ok', phase), values, stopped)).toEqual({ nav: onLanguage() });
+    }
+  });
+
+  it('Up and Down stop at the ends of the list, Back closes it and Home closes the settings', () => {
+    expect(walk(dialog(), 'up').dialog).toEqual({ kind: 'language', option: 'auto' });
+    expect(walk(dialog(), 'up', 'up').dialog).toEqual({ kind: 'language', option: 'auto' });
+    expect(walk(dialog(), 'down', 'down').dialog).toEqual({ kind: 'language', option: 'en' });
+    expect(walk(dialog(), 'left')).toEqual(dialog());
+    expect(walk(dialog(), 'back')).toEqual(onLanguage());
+    expect(walk(dialog(), 'home')).toMatchObject({ open: false, dialog: null });
+  });
+
+  it('a new choice goes once and the dialog closes; the same choice only closes it', () => {
+    const step = act(walk(dialog(), 'down'), 'ok');
+    expect(changeOf(step)).toEqual({ kind: 'setLanguage', language: 'en' });
+    expect(step.nav).toMatchObject({ dialog: null, view: 'pane', section: 'general', generalRow: 'language' });
+    expect(act(dialog(), 'ok')).toEqual({ nav: onLanguage() });
+    expect(saved(step.nav).notice).toEqual({ changeId: 's1', kind: 'saved' });
+  });
+
+  it('OK does nothing while the change waits, and a failed write lets the next choice go', () => {
+    const sent = act(walk(dialog(), 'down'), 'ok').nav;
+    expect(shownLanguage(sent, values)).toBe('en');
+    expect(act(sent, 'ok')).toEqual({ nav: sent });
+    const failed = saved(sent, false);
+    expect(failed.notice).toEqual({ changeId: 's1', kind: 'saveFailed' });
+    expect(shownLanguage(failed, values)).toBe('pl');
+    expect(changeOf(act(walk(act(failed, 'ok').nav, 'down'), 'ok'))).toEqual({ kind: 'setLanguage', language: 'en' });
+  });
+
+  it('OK on the start with Windows asks for the other value', () => {
+    expect(changeOf(act(onAutostart(), 'ok'))).toEqual({ kind: 'setAutostart', enabled: false });
+    expect(changeOf(act(onAutostart(), 'ok', stopped, autostart(false, null)))).toEqual({ kind: 'setAutostart', enabled: true });
+    const sent = act(onAutostart(), 'ok').nav;
+    expect(shownAutostart(sent, values)).toBe(false);
+    expect(act(sent, 'ok')).toEqual({ nav: sent });
+    const refused = applySettingResult(sent, { changeId: 's1', ok: false, errorCode: 'autostartFailed', args: null });
+    expect(refused.notice).toEqual({ changeId: 's1', kind: 'saveFailed' });
+    expect(shownAutostart(refused, values)).toBe(true);
+  });
+
+  it('the row without a value or with a task that cannot be used takes the focus and no OK; a refused change leaves it active', () => {
+    for (const settings of [autostart(null, null), autostart(false, 'taskUnavailable'), autostart(null, 'unreadable')]) {
+      expect(act(onAutostart(), 'ok', stopped, settings)).toEqual({ nav: onAutostart() });
+    }
+    expect(changeOf(act(onAutostart(), 'ok', stopped, autostart(true, 'changeRefused')))).toEqual({ kind: 'setAutostart', enabled: false });
+  });
+
+  it('a click is OK on its element, and a click outside the list does nothing', () => {
+    const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, values, stopped);
+    const general = walk(list(), 'down', 'ok');
+    expect(click(general, { kind: 'language' }).nav.dialog).toEqual({ kind: 'language', option: 'pl' });
+    expect(changeOf(click(general, { kind: 'autostart' }))).toEqual({ kind: 'setAutostart', enabled: false });
+    expect(changeOf(click(dialog(), { kind: 'languageOption', option: 'auto' }))).toEqual({ kind: 'setLanguage', language: 'auto' });
+    for (const target of [{ kind: 'userName' }, { kind: 'language' }, { kind: 'dialogButton', button: 'confirm' }] as const) {
+      expect(click(dialog(), target)).toEqual({ nav: dialog() });
+    }
+    expect(click(general, { kind: 'languageOption', option: 'en' })).toEqual({ nav: general });
+  });
+
+  it('gives no line for a result after the settings closed', () => {
+    const closed = walk(act(onAutostart(), 'ok').nav, 'home');
+    expect(applySettingResult(closed, { changeId: 's1', ok: false, errorCode: 'autostartFailed', args: null }).notice).toBeNull();
   });
 });
