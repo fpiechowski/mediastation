@@ -3,7 +3,7 @@ title: 'Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM'
 type: bugfix
 ticket: '58'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '2ff652194379e72c0cdc660046d2efd198ba112c'
 route: full
 route_source: pinned
@@ -213,8 +213,45 @@ Przed testami sprawdź, czy nie biegnie prawdziwa bramka (mutex `Local\MediaStat
 - Prawdziwy toast po nocy z `drift` albo `error`, a po nieudanym toaście drugi toast przy następnym `summary` dla tej nocy. `not-applicable`, powód `live checks off`.
 - `tools/live-run.ps1 -Trigger measure` z configiem z BOM: pozycja `measure` nie ma `bad-config`. `not-applicable`, powód `live checks off`.
 
+**Wyniki (sesja Dev, 2026-12-24, ALDER).** Logi: `%TEMP%\mediastation-briefs\backlog-58-dev-test-<k>.log`. Przed każdym biegiem testów mutex `Local\MediaStation.Gate` był wolny. `dotnet test` i `npm test` nie biegły: plan ich nie wymaga, a ticket nie zmienia `src/`, `tests/` ani `web/`.
+
+| Komenda | Commit | Kod wyjścia | Wynik |
+|---|---|---|---|
+| `npm run contracts` (w `web/`) | `aa16a686a4509d1931233a19dde31865aa7f38df` | 0 | typy wygenerowane |
+| `dotnet build MediaStation.slnx` | `aa16a686a4509d1931233a19dde31865aa7f38df` | 0 | 0 błędów, 11 ostrzeżeń |
+| `node --test ...summary.test.mjs ...capture.test.mjs`, stara logika (log 1) | testy `aa16a686a4509d1931233a19dde31865aa7f38df`, narzędzia z `2ff652194379e72c0cdc660046d2efd198ba112c` | 1 | 81 testów, 4 czerwone |
+| `register-drift-probe-task.ps1 -SelfTest`, PowerShell 5.1, stara logika (log 2) | jak wyżej (w skrypcie tylko dwie stare linie) | 1 | `SELFTEST FAIL (3 of 131 cases)` |
+| `node --test ...` (log 3) | `aa16a686a4509d1931233a19dde31865aa7f38df` | 0 | 81 pass, 0 fail, 0 skip |
+| `register ... -SelfTest`, 5.1 (log 4) i 7 (log 5) | `aa16a686a4509d1931233a19dde31865aa7f38df` | 0, 0 | `SELFTEST PASS (131 cases)` w obu |
+| `live-run.ps1 -SelfTest` (log 6) | `aa16a686a4509d1931233a19dde31865aa7f38df` | 0 | `SELFTEST PASS: 290 cases` |
+| `node --test ...` po poprawkach przeglądu (log 7) | `ba68f8fbc2c9c5e76f00a761c746d4a5c837356c` | 0 | 81 pass, 0 fail, 0 skip |
+| `register ... -SelfTest`, 5.1 (log 8) i 7 (log 9) | `ba68f8fbc2c9c5e76f00a761c746d4a5c837356c` | 0, 0 | `SELFTEST PASS (131 cases)` w obu |
+| `live-run.ps1 -SelfTest` (log 10) | `ba68f8fbc2c9c5e76f00a761c746d4a5c837356c` | 0 | `SELFTEST PASS: 290 cases`, `probe-summary-real-tool-writes-missed-and-alert` PASS |
+| `git diff --stat 2565ed1df8f21c43eb4a7af5f54b25dce4d98117` | `ba68f8fbc2c9c5e76f00a761c746d4a5c837356c` | 0 | 6 plików `tools/`, `deferred-work.md`, plan; bez zmian całych plików |
+| `run-gates.ps1 -Ref <ref>` | — | — | gate not run: lead queues it |
+
+Czerwone na starej logice (log 1): `R11-N6 (BUG-06): a valid config with a UTF-8 BOM reads as the same value as without the BOM` (`SyntaxError` z `JSON.parse`); `BUG-03, BUG-05: after failed, no-desktop or an exception ...` (brak linii stanu w pliku); `BUG-03: when the next run shows the toast ...` (`same`, `none` zamiast `new`, `shown`); `BUG-03: a process that ends during the toast ...` (brak linii stanu). Czerwone przypadki self-testu (log 2): `r4-t5-action-hides-the-console-window`, `r4-t5-argument-no-window-style-is-a-problem`, `r4-t5-help-names-the-action`. Testy `BUG-04` i ujemny test BOM są zielone przed i po: opisują zachowanie, które zostaje.
+
+`Get-ScheduledTask MediaStation-DriftProbe` po self-testach: brak zadania.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Plan gotowy (sesja Plan, 2026-12-24, ALDER). Kod bez zmian. Testy nie biegły: trwała prawdziwa bramka.
+**Zmiana.** Akcja zadania `MediaStation-DriftProbe` ma `-WindowStyle Hidden`. `writeSummary` trzyma drugą linię w `last-alert.txt`, dopóki toast nie da `shown` albo `file`, więc następne wywołanie dla tej samej nocy znów woła sink. `readMeasureConfig` zdejmuje BOM UTF-8.
+
+**Pliki.**
+- `tools/register-drift-probe-task.ps1` -- argument, pomoc i trzy przypadki self-testu.
+- `tools/drift-probe-summary.mjs`, `.d.mts`, `.test.mjs` -- stan toastu, komentarze, testy `BUG-03` do `BUG-05`.
+- `tools/drift-probe-capture.mjs`, `.test.mjs` -- zdjęcie BOM i dwa testy `R11-N6`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-558, DW-568, DW-571 `done`; nowe DW-NEW-backlog-58-1 i -2.
+
+**Przegląd** (`thorough`, 4 soczewki, 22 znaleziska; verification-gap: brak luk). Poprawki: 2 wpisy `low` (pomoc skryptu nie obiecuje już ukrycia okna; komentarz o BOM). Odłożone: 4 pozycje w `deferred` (dwie medium z wpisami DW, dwie low). Odrzucone, z powodem przy każdym w `## Review Triage Log`: atomowość drugiego zapisu, zapisy planu, błąd drugiego zapisu, równoległe `summary`, UTF-16, plik sprzed zmiany, śmierć procesu po toaście, nieznana wartość sinka, `alert: new` przy ponowieniu, `.d.mts` poza listą, nowy wpis DW, tekst AD-23, brak zapisu bramki.
+
+**Follow-up review:** `false`. Poprawki: high 0, medium 0, low 2; tylko komentarze.
+
+**Ryzyka, które zostają.**
+- DW-NEW-backlog-58-2: z Windows Terminal jako domyślnym terminalem (tak jest na ALDER) okno zadania może zostać widoczne. Nikt tego nie zaobserwował. Rozstrzyga pierwszy bieg zadania po `-Register`.
+- DW-NEW-backlog-58-1: niepokazany alarm ginie, gdy następny bieg widzi już inną noc.
+- Pełna bramka nie biegła (kolejkuje ją Lead). Punkty żywe: `not-applicable`, `live checks off`.
+- AD-23 i plan odbioru `epic-nocna-sonda-dryfu` (linie 29 i 240) opisują jeszcze stare zachowanie alarmu.
