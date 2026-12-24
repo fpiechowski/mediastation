@@ -228,6 +228,9 @@
     run-cleanup-record-shape (a List[object] gets a record that Get-DpadVerdict and Get-DpadStepResults of check-netflix-dpad/verdict.ps1 read), save-step-result-again (the reason belongs to the last save).
     cleanup-problem-wiring is a rule on the AST of the checks of the ticket: no action and no handler of Invoke-RunCleanup adds a problem without a PROBLEM line, and a handler calls Problem; cleanup-problem-wiring-rule mutates check-netflix-playback.ps1 and check-netflix-dpad.ps1.
 
+    Ticket backlog-54 (DW-500, AD-22): miss-branch-fail is a rule on the AST of check-browserhost-action.ps1 (step 3) and check-browserhost-reload.ps1 (steps 2 and 3): the one
+    step result of the step gives FAIL with no reason when the run had no hit. miss-branch-fail-rule mutates both scripts, four times per step.
+
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
@@ -4823,6 +4826,54 @@ $resultMutations = @(
 )
 $resultWrong = @(Get-WiringRuleProblems -Script 'check-netflix-playback.ps1' -Mutations $resultMutations -Rule { param($Ast) Get-ResultStringProblems -Ast $Ast -Label 'check-netflix-playback.ps1' })
 Report -Name 'result-string-wiring-rule' -Ok ($resultWrong.Count -eq 0) -Detail ('misjudged: ' + ($resultWrong -join ' | '))
+
+# Backlog-54 (DW-500): a run with no hit of the window (action step 3, reload steps 2 and 3) is FAIL with no reason (AD-22; it was COULD-NOT-RUN busy before ticket 6.23).
+function Get-MissBranchProblems {
+    # Outside every function, one Write-StepResult or Save-StepResult has the constant -Id of the step; its parameters are -Id, -Result and -Ledger only, and its -Result is the
+    # step part result of PASS for a hit and FAIL for none.
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [object[]]$Steps)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($step in $Steps) {
+        $writes = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Write-StepResult', 'Save-StepResult') -ccontains $n.GetCommandName() }, $true) | Where-Object {
+                if ((Get-CommandArgText -Command $_ -Param 'Id') -cne $step.Id) { return $false }
+                for ($parent = $_.Parent; $null -ne $parent; $parent = $parent.Parent) { if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false } }
+                return $true
+            })
+        if ($writes.Count -ne 1) { $problems.Add("${Label}: step $($step.Id): $($writes.Count) step results, expected 1$(if ($writes.Count -gt 0) { ' (lines ' + (($writes | ForEach-Object { $_.Extent.StartLineNumber }) -join ', ') + ')' })"); continue }
+        $write = $writes[0]
+        $where = "${Label}:$($write.Extent.StartLineNumber): step $($step.Id)"
+        $other = @($write.CommandElements | Where-Object { ($_ -is [System.Management.Automation.Language.CommandParameterAst] -and @('Id', 'Result', 'Ledger') -cnotcontains $_.ParameterName) -or ($_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted) })
+        if ($other.Count -gt 0) { $problems.Add("$where has [$(($other | ForEach-Object { $_.Extent.Text }) -join ' ')], expected -Id, -Result and -Ledger only, so no -Reason") }
+        $result = [string](Get-CommandArgText -Command $write -Param 'Result') -replace '\s+', ' '
+        $expected = "(Get-StepPartResult -Id '$($step.Id)' -Result `$(if (`$$($step.Variable)) { 'PASS' } else { 'FAIL' }))"
+        if ($result -cne $expected) { $problems.Add("$where has the result [$result], expected [$expected]: no hit is FAIL") }
+    }
+    return $problems.ToArray()
+}
+$missBranches = [ordered]@{
+    'check-browserhost-action.ps1' = @(@{ Id = '3'; Variable = 'minimizedHit' })
+    'check-browserhost-reload.ps1' = @(@{ Id = '2'; Variable = 'hit' }, @{ Id = '3'; Variable = 'silentHit' })
+}
+$missProblems = @(foreach ($missScript in $missBranches.Keys) {
+        $missPath = Join-Path $PSScriptRoot $missScript
+        if (-not (Test-Path -LiteralPath $missPath)) { "${missScript}: missing" }
+        else { Get-MissBranchProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($missPath, [ref]$null, [ref]$null)) -Label $missScript -Steps $missBranches[$missScript] }
+    })
+Report -Name 'miss-branch-fail' -Ok ($missProblems.Count -eq 0) -Detail ($missProblems -join '; ')
+# Each branch: the miss as COULD-NOT-RUN busy, the form of before ticket 6.23, a FAIL with a reason, and no miss at all.
+$missWrong = @(foreach ($missScript in $missBranches.Keys) {
+        $missMutations = @(foreach ($step in $missBranches[$missScript]) {
+                $id = $step.Id
+                $hit = "-Result `$(if (`$$($step.Variable)) { 'PASS' } else { 'FAIL' })) -Ledger"
+                $line = "Write-StepResult -Id '$id' -Result (Get-StepPartResult -Id '$id' $hit `$stepLedger"
+                @{ Name = "$id busy in the else"; Old = $hit; New = $hit.Replace("'FAIL' })) -Ledger", "'COULD-NOT-RUN' })) -Reason 'busy' -Ledger"); Count = 1 }
+                @{ Name = "$id the form of before 6.23"; Old = $line; New = "if (-not `$$($step.Variable)) { Write-StepResult -Id '$id' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger `$stepLedger } else { Write-StepResult -Id '$id' -Result (Get-StepPartResult -Id '$id') -Ledger `$stepLedger }"; Count = 1 }
+                @{ Name = "$id a FAIL with a reason"; Old = $hit; New = $hit.Replace('-Ledger', "-Reason 'busy' -Ledger"); Count = 1 }
+                @{ Name = "$id the miss removed"; Old = $hit; New = "-Result 'PASS') -Ledger"; Count = 1 }
+            })
+        Get-WiringRuleProblems -Script $missScript -Mutations $missMutations -Rule { param($Ast) Get-MissBranchProblems -Ast $Ast -Label $missScript -Steps $missBranches[$missScript] }
+    })
+Report -Name 'miss-branch-fail-rule' -Ok ($missWrong.Count -eq 0) -Detail ('misjudged: ' + ($missWrong -join ' | '))
 
 $audioPath = Join-Path $PSScriptRoot 'check-audio-tiles.ps1'
 $audioProblems = @(if (-not (Test-Path -LiteralPath $audioPath)) { 'check-audio-tiles.ps1: missing' } else { Get-AudioTilesWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($audioPath, [ref]$null, [ref]$null)) })

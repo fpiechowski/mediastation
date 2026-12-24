@@ -101,8 +101,8 @@
     PASS for a step that ended. Any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of the stop text (COULD-NOT-RUN
     with `limit`, `no-session` or `no-build`; NOT-APPLICABLE with `no-content`; ticket 6.3 and ticket 6.23), or with the reason of a run that stopped before it started (`lock`, `no-profile` or `busy`),
     and FAIL when there is no reason. A step that runs in part (5b, 7, 8, 8b and 9c2) has its own result when its flag stays false, and the exit code does not change: NOT-APPLICABLE with the
-    reason `no-content` when the account gave no content for it (5b: a skip or next-episode button; 9c2: another title than step 2 or no preview <video> on /browse), and FAIL when the run did
-    not do what it waited for (the video did not play, no ring, no hit in the window, the window was not on top; ticket 6.23, AD-22). The way back that `finally` repeats counts for step 9, and the log for step 10.
+    reason `no-content` when the account gave no content for it (5b: a skip or next-episode button; 9c2: another title than step 2), and FAIL when the run did
+    not do what it waited for (the video did not play, no ring, no hit in the window, the window was not on top, no preview <video> on /browse; ticket 6.23, AD-22). The way back that `finally` repeats counts for step 9, and the log for step 10.
     tools/coverage-map.json has an item for each step.
 
     Evidence goes to `logs\netflix-pause-evidence-<ts>`.
@@ -110,7 +110,10 @@
 
 .PARAMETER SelfTest
     Scores recorded steps with the same functions as the live run, passing and failing ones, with no app and no browser.
-    It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case (Write-CaseResult), with the `steps:`, `reason:` and `wiring:` cases.
+    It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case (Write-CaseResult), with the `steps:`, `reason:`, `wiring:` and `producer texts:` cases.
+    The `producer texts:` cases (backlog-54, DW-500) read from the AST of this script every gap text of part 9c2 and every reason of part 5b, run each through
+    Get-BrowseTitleResult or Get-BarHomeResult and compare with the row of the table; a text with no row, a row with no producer and a write of `$browseGaps`,
+    `$barHomeStep` or the gap functions in a form the collector does not know are problems, and `producer texts: the rule` demands one for each mutation in memory.
 
 .PARAMETER Manual
     A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
@@ -1238,6 +1241,211 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         }
         return $null
     }
+    # Backlog-54 (DW-500): the gap texts of part 9c2 and the reasons of part 5b are read from the AST of this script and go through Get-BrowseTitleResult and
+    # Get-BarHomeResult. A row holds the template of a text (the Value of its AST node), samples for its variables and the expected result.
+    $getStatementExpression = {
+        # The expression of a statement that is only an expression, else $null.
+        param($Statement)
+        if ($Statement -is [System.Management.Automation.Language.PipelineAst] -and $Statement.PipelineElements.Count -eq 1) { $Statement = $Statement.PipelineElements[0] }
+        if ($Statement -is [System.Management.Automation.Language.CommandExpressionAst]) { return $Statement.Expression }
+        return $null
+    }
+    $getCommandName = {
+        # The name of the command of a statement that is one command, else $null.
+        param($Statement)
+        if ($Statement -is [System.Management.Automation.Language.PipelineAst] -and $Statement.PipelineElements.Count -eq 1) { $Statement = $Statement.PipelineElements[0] }
+        if ($Statement -is [System.Management.Automation.Language.CommandAst]) { return $Statement.GetCommandName() }
+        return $null
+    }
+    $getWrites = {
+        # Every method call on the variable -Name and every assignment to it, or to a member or an item of it, in -Root. A read is not a write.
+        param($Root, [string]$Name)
+        foreach ($variable in @($Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -match "^(script:)?$Name\z" }, $true))) {
+            $target = $variable
+            while ($true) {
+                $above = $target.Parent
+                $climbs = ($above -is [System.Management.Automation.Language.MemberExpressionAst] -and $above -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $above.Expression -eq $target) -or ($above -is [System.Management.Automation.Language.IndexExpressionAst] -and $above.Target -eq $target) -or $above -is [System.Management.Automation.Language.ConvertExpressionAst] -or $above -is [System.Management.Automation.Language.ArrayLiteralAst]
+                if (-not $climbs) { break }
+                $target = $above
+            }
+            if ($variable.Parent -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $variable.Parent.Expression -eq $variable) {
+                $call = $variable.Parent
+                $member = if ($call.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$call.Member.Value } else { '' }
+                $arguments = @(if ($null -ne $call.Arguments) { $call.Arguments })
+                [pscustomobject]@{ statement = $call; method = $member; arguments = $arguments; operator = ''; right = $null; part = '' }
+            }
+            elseif ($target.Parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and $target.Parent.Left -eq $target) {
+                $assignment = $target.Parent
+                $part = if ($target -eq $variable) { '' } elseif ($target -is [System.Management.Automation.Language.MemberExpressionAst] -and $target.Expression -eq $variable) { [string]$target.Member.Value } else { '?' }
+                [pscustomobject]@{ statement = $assignment; method = ''; arguments = @(); operator = [string]$assignment.Operator; right = $assignment.Right; part = $part }
+            }
+        }
+    }
+    $getProducers = {
+        # The producers of parts 9c2 and 5b in -Ast, this script or a mutation of it: { part; statement; node }, the node is the text. Invoke-SelfTest does not count.
+        # A write of `$browseGaps`, `$barHomeStep` or the two gap functions that is neither a producer nor one of the known forms is a problem { part; text }.
+        param($Ast)
+        $producers = New-Object System.Collections.Generic.List[object]
+        $problems = New-Object System.Collections.Generic.List[object]
+        $add = {
+            param([string]$Part, $Statement, $Node)
+            $isText = $Node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -or ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $Node.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord)
+            if ($isText) { $producers.Add([pscustomobject]@{ part = $Part; statement = $Statement; node = $Node }) }
+            else { & $unknown $Part $Statement }
+        }
+        $unknown = { param([string]$Part, $Statement) $problems.Add([pscustomobject]@{ part = $Part; text = "line $($Statement.Extent.StartLineNumber): a form the collector does not know: $($Statement.Extent.Text)" }) }
+        $outside = @(@('browseGaps', '9c2'), @('barHomeStep', '5b'))
+        foreach ($pair in $outside) {
+            foreach ($write in @(& $getWrites $Ast $pair[0])) {
+                $owner = $write.statement.Parent
+                while ($null -ne $owner -and -not ($owner -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $owner.Name -ceq 'Invoke-SelfTest')) { $owner = $owner.Parent }
+                if ($null -ne $owner) { continue }
+                if ($write.method.Length -gt 0 -or $write.operator.Length -eq 0) { & $unknown $pair[1] $write.statement; continue }
+                $expression = & $getStatementExpression $write.right
+                if ($pair[0] -ceq 'browseGaps') {
+                    if ($write.part.Length -eq 0 -and $write.operator -ceq 'PlusEquals') { & $add $pair[1] $write.statement $expression; continue }
+                    if ($write.part.Length -eq 0 -and $write.operator -ceq 'Equals' -and $expression -is [System.Management.Automation.Language.ArrayExpressionAst]) {
+                        $inner = @($expression.SubExpression.Statements)
+                        if ($inner.Count -eq 0 -or ($inner.Count -eq 1 -and (& $getCommandName $inner[0]) -ceq 'Get-BrowseTitleGaps')) { continue }
+                    }
+                }
+                else {
+                    if ($write.part -ceq 'reason' -and $write.operator -ceq 'Equals') { & $add $pair[1] $write.statement $expression; continue }
+                    if ($write.part.Length -eq 0 -and $write.operator -ceq 'Equals') {
+                        if ($expression -is [System.Management.Automation.Language.VariableExpressionAst] -and $expression.VariablePath.UserPath -eq 'null') { continue }
+                        if ($expression -is [System.Management.Automation.Language.ConvertExpressionAst] -and $expression.Child -is [System.Management.Automation.Language.HashtableAst]) {
+                            $empty = @($expression.Child.KeyValuePairs | Where-Object { $_.Item1.Value -ceq 'reason' } | ForEach-Object { & $getStatementExpression $_.Item2 } | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $_.Value -ceq '' })
+                            if ($empty.Count -eq 1) { continue }
+                        }
+                    }
+                }
+                & $unknown $pair[1] $write.statement
+            }
+        }
+        foreach ($name in 'Get-TitleLengthGap', 'Get-BrowseTitleGaps') {
+            $definitions = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
+            if ($definitions.Count -ne 1) { $problems.Add([pscustomobject]@{ part = '9c2'; text = "$($definitions.Count) definitions of $name, expected 1" }); continue }
+            $returns = @($definitions[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $true))
+            if ($name -ceq 'Get-TitleLengthGap') {
+                foreach ($return in $returns) { & $add '9c2' $return (& $getStatementExpression $return.Pipeline) }
+                # `$text +=` and `$tail` are no producers: no rule reads their words.
+                foreach ($write in @(& $getWrites $definitions[0] 'text')) {
+                    if ($write.method.Length -gt 0 -or $write.part.Length -gt 0) { & $unknown '9c2' $write.statement }
+                    elseif ($write.operator -ceq 'Equals') { & $add '9c2' $write.statement (& $getStatementExpression $write.right) }
+                    elseif ($write.operator -cne 'PlusEquals') { & $unknown '9c2' $write.statement }
+                }
+                continue
+            }
+            foreach ($return in $returns) { if ($return.Extent.Text -cne 'return $found.ToArray()') { & $unknown '9c2' $return } }
+            $calls = 0
+            foreach ($write in @(& $getWrites $definitions[0] 'found')) {
+                if ($write.method -ceq 'ToArray' -and $write.arguments.Count -eq 0) { continue }
+                if ($write.method -ceq 'Add' -and $write.arguments.Count -eq 1) {
+                    $argument = $write.arguments[0]
+                    if ($argument -is [System.Management.Automation.Language.ParenExpressionAst] -and (& $getCommandName $argument.Pipeline) -ceq 'Get-TitleLengthGap') { $calls++; continue }
+                    & $add '9c2' $write.statement $argument
+                    continue
+                }
+                if ($write.method.Length -eq 0 -and $write.part.Length -eq 0 -and $write.operator -ceq 'Equals' -and (& $getCommandName $write.right) -ceq 'New-Object') { continue }
+                & $unknown '9c2' $write.statement
+            }
+            if ($calls -ne 1) { $problems.Add([pscustomobject]@{ part = '9c2'; text = "$calls calls of Get-TitleLengthGap in the gaps of Get-BrowseTitleGaps, expected 1" }) }
+        }
+        return New-Object PSObject -Property ([ordered]@{ producers = [object[]]$producers.ToArray(); problems = [object[]]$problems.ToArray() })
+    }
+    $producerProblems = {
+        # The producers of part -Part in -Ast against -Rows ({ Part; Text; Samples; Result }): each sample of the row of a producer gives its variables, the text node
+        # is run, and the rule of the part must give the result of the row. Every row needs a producer.
+        param($Ast, [string]$Part, [object[]]$Rows)
+        $collected = & $getProducers $Ast
+        foreach ($entry in @($collected.problems | Where-Object { $_.part -ceq $Part })) { $entry.text }
+        $partRows = @($Rows | Where-Object { $_.Part -ceq $Part })
+        $used = New-Object 'System.Collections.Generic.HashSet[int]'
+        foreach ($producer in @($collected.producers | Where-Object { $_.part -ceq $Part })) {
+            $where = "line $($producer.node.Extent.StartLineNumber)"
+            $index = -1
+            for ($i = 0; $i -lt $partRows.Count; $i++) { if ($partRows[$i].Text -ceq $producer.node.Value) { $index = $i; break } }
+            if ($index -lt 0) { "${where}: no row of part $Part for the text '$($producer.node.Value)'"; continue }
+            [void]$used.Add($index)
+            $variables = @($producer.node.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $_.VariablePath.UserPath } | Select-Object -Unique)
+            foreach ($sample in @($partRows[$index].Samples)) {
+                $missing = @($variables | Where-Object { -not $sample.ContainsKey($_) })
+                if ($missing.Count -gt 0) { "${where}: no sample for $($missing -join ', ') in the row of '$($partRows[$index].Text)'"; continue }
+                $value = [string](& {
+                        foreach ($key in $sample.Keys) { Set-Variable -Name $key -Value $sample[$key] }
+                        & ([scriptblock]::Create($producer.node.Extent.Text))
+                    })
+                $result = if ($Part -ceq '9c2') { Get-BrowseTitleResult -Gaps @($value) } else { Get-BarHomeResult -Reason $value }
+                if ($result -cne $partRows[$index].Result) { "${where}: the text '$value' gives '$result', expected '$($partRows[$index].Result)'" }
+            }
+        }
+        for ($i = 0; $i -lt $partRows.Count; $i++) { if (-not $used.Contains($i)) { "no producer for the row of part $Part '$($partRows[$i].Text)'" } }
+    }
+    $noContent = 'NOT-APPLICABLE:no-content'
+    $lengthGap = 'another title than step 2: /watch of title $Card of the progress cards of step 2 plays another episode, $([math]::Round($length, 2)) s long against the $([math]::Round($chosenLength, 2)) s of step 2, so the step does not seek it to the position of step 2'
+    $producerRows = @(
+        @{ Part = '9c2'; Text = 'another title than step 2: $tail (DW-169, DW-183)'; Samples = @(@{ tail = 'it played from 1 s to 2 s and stays there' }); Result = $noContent },
+        @{ Part = '9c2'; Text = 'another title than step 2 (DW-169, DW-183)'; Samples = @(@{}); Result = $noContent },
+        @{ Part = '9c2'; Text = $lengthGap; Samples = @(@{ Card = 2; length = 2003.29; chosenLength = 2150 }); Result = $noContent },
+        @{ Part = '9c2'; Text = '$text (DW-169, DW-183)'; Samples = @(@{ text = 'another title than step 2: /watch of title 2 of the progress cards of step 2 plays another episode' }); Result = $noContent },
+        @{ Part = '9c2'; Text = 'the open in the same document did not play, so /watch came through location.assign'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'no usable start'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'no pagePlayback with a title before Home'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'Back did not reach /browse'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'no preview <video> on /browse'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'a new document before the answer to pause'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'the app window was not on top for Home'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '9c2'; Text = 'no Home on /watch before the way out, so the title on the tile is not shown'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '5b'; Text = 'a skip or next-episode button is showing, so OK after the return would click it'; Samples = @(@{}); Result = $noContent },
+        @{ Part = '5b'; Text = 'the video is not playing, so down has no bar to show over it'; Samples = @(@{}); Result = 'FAIL' },
+        @{ Part = '5b'; Text = 'down did not show the bar with the ring on play/pause'; Samples = @(@{}); Result = 'FAIL' }
+    )
+    $producerRule = {
+        # Each mutation of the text of this script (in memory) gives the problem that -Want names. The producer of -At (its text) is where the change goes: `node`
+        # replaces the text, `statement` the statement, `before` puts a line above its line, `end` appends one. The text is also in the table, so the place comes from the AST.
+        $scriptText = [IO.File]::ReadAllText($PSCommandPath)
+        $errors = $null
+        $clean = & $getProducers ([System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$null, [ref]$errors))
+        $rowsWith = { param([string]$Old, [string]$New) foreach ($row in $producerRows) { $copy = $row.Clone(); $copy.Text = $copy.Text.Replace($Old, $New); $copy } }
+        $barButton = 'a skip or next-episode button is showing, so OK after the return would click it'
+        $homeGap = 'no Home on /watch before the way out, so the title on the tile is not shown'
+        $mutations = @(
+            @{ Name = 'a new text added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += ''x'''; Want = "line *: no row of part 9c2 for the text 'x'" },
+            @{ Name = 'a method on the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps.Add(''x'')'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a variable added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += $x'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a new bar reason'; Part = '5b'; Where = 'end'; New = '$barHomeStep.reason = ''x'''; Want = "line *: no row of part 5b for the text 'x'" },
+            @{ Name = 'a bar reason through an index'; Part = '5b'; Where = 'end'; New = '$barHomeStep[''reason''] = ''x'''; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a variable in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add($x)'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a text joined in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add(''a'' + ''b'')'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a return of a variable in Get-TitleLengthGap'; Part = '9c2'; Where = 'before'; At = 'another title than step 2 (DW-169, DW-183)'; New = 'return $tail'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a producer of the browse gaps removed'; Part = '9c2'; Where = 'statement'; At = $homeGap; New = '$null = 0'; Want = "no producer for the row of part 9c2 '$homeGap'" },
+            @{ Name = 'a producer of the bar reason removed'; Part = '5b'; Where = 'statement'; At = $barButton; New = '$null = 0'; Want = "no producer for the row of part 5b '$barButton'" },
+            @{ Name = 'a word of part 9c2 changed'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Want = "line *: no row of part 9c2 for the text 'another film than*" },
+            @{ Name = 'a word of part 9c2 changed in the producer and the row'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Rows = { & $rowsWith 'another title than step 2 (' 'another film than step 2 (' }; Want = "line *: the text 'another film than*' gives 'FAIL', expected '$noContent'" },
+            @{ Name = 'a word of part 5b changed in the producer and the row'; Part = '5b'; Where = 'node'; At = $barButton; New = '''a skip or next-episode button is visible, so OK after the return would click it'''; Rows = { & $rowsWith 'button is showing' 'button is visible' }; Want = "line *: the text '*button is visible*' gives 'FAIL', expected '$noContent'" },
+            @{ Name = 'a variable with no sample'; Part = '9c2'; Where = 'none'; Rows = { foreach ($row in $producerRows) { $copy = $row.Clone(); if ($copy.Text -clike '*$tail*') { $copy.Samples = @(@{}) }; $copy } }; Want = 'line *: no sample for tail*' }
+        )
+        foreach ($mutation in $mutations) {
+            $mutated = $scriptText
+            if ($mutation.Where -ceq 'end') { $mutated = $scriptText + "`r`n" + $mutation.New + "`r`n" }
+            elseif ($mutation.Where -cne 'none') {
+                $found = @($clean.producers | Where-Object { $_.node.Value -ceq $mutation.At })
+                if ($found.Count -ne 1) { "$($mutation.Name): $($found.Count) producers of '$($mutation.At)', expected 1"; continue }
+                $extent = if ($mutation.Where -ceq 'statement') { $found[0].statement.Extent } else { $found[0].node.Extent }
+                if ($mutation.Where -ceq 'before') {
+                    $lineStart = $scriptText.LastIndexOf("`n", $extent.StartOffset) + 1
+                    $mutated = $scriptText.Substring(0, $lineStart) + $mutation.New + "`r`n" + $scriptText.Substring($lineStart)
+                }
+                else { $mutated = $scriptText.Substring(0, $extent.StartOffset) + $mutation.New + $scriptText.Substring($extent.EndOffset) }
+            }
+            $errors = $null
+            $mutatedAst = [System.Management.Automation.Language.Parser]::ParseInput($mutated, [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) { "$($mutation.Name): the mutation does not parse: $($errors[0].Message)"; continue }
+            $rows = if ($null -ne $mutation.Rows) { @(& $mutation.Rows) } else { $producerRows }
+            $problems = @(& $producerProblems $mutatedAst $mutation.Part $rows)
+            if (@($problems | Where-Object { $_ -like $mutation.Want }).Count -lt 1) { "$($mutation.Name): no problem like '$($mutation.Want)', found [$($problems -join ' | ')]" }
+        }
+    }
     $cases = @(
         @{ name = 'home passes'; expect = 0; run = { Get-HomeProblems -Step $goodHome } },
         @{ name = 'home: the shell not on top'; expect = 1; run = { Get-HomeProblems -Step (& $with $goodHome 'shellOnTop' $false) } },
@@ -1668,6 +1876,23 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             $c = Get-BarHomeResult -Reason 'down did not show the bar with the ring on play/pause'
             $d = Get-BarHomeResult -Reason ''
             if ($a -cne 'NOT-APPLICABLE:no-content' -or $b -cne 'FAIL' -or $c -cne 'FAIL' -or $d -cne 'FAIL') { "got '$a' / '$b' / '$c' / '$d'" } } },
+        @{ name = 'producer texts: part 9c2'; expect = 0; run = { & $producerProblems (& $getAst) '9c2' $producerRows } },
+        @{ name = 'producer texts: part 5b'; expect = 0; run = { & $producerProblems (& $getAst) '5b' $producerRows } },
+        @{ name = 'producer texts: another title through Get-BrowseTitleGaps'; expect = 0; run = {
+            $wayBacks = @($null,
+                @{ wayBack = 'kept'; first = 1.0; now = 2.0; restore = $null },
+                @{ wayBack = 'restore'; first = 12.46; now = 40.0; restore = $goodRestore },
+                @{ wayBack = 'restore'; first = 12.46; now = 40.0; restore = (& $with $goodRestore 'sought' $false) },
+                @{ wayBack = 'unknown'; first = $null; now = $null; restore = $null })
+            foreach ($wayBack in $wayBacks) {
+                foreach ($lengths in @(@{ open = 2003.29; chosen = 2150; card = 2 }, @{ open = $null; chosen = 2150; card = 2 }, @{ open = 2003.29; chosen = 2150; card = $null })) {
+                    $gapStep = @{ spa = $true; length = 'other'; openLength = $lengths.open; chosenLength = $lengths.chosen; card = $lengths.card; other = $wayBack }
+                    $gaps = @(Get-BrowseTitleGaps -Step $gapStep)
+                    $got = Get-BrowseTitleResult -Gaps $gaps
+                    if ($gaps.Count -ne 1 -or $got -cne $noContent) { "way back '$($wayBack.wayBack)', card '$($lengths.card)', length '$($lengths.open)': '$got' for [$($gaps -join ' | ')]" }
+                }
+            } } },
+        @{ name = 'producer texts: the rule'; expect = 0; run = { & $producerRule } },
         @{ name = 'wiring: the run passes its stop text to Write-RunSteps'; expect = 0; run = {
             $ast = & $getAst
             $out = @()

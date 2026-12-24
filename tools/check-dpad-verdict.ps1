@@ -32,6 +32,12 @@
     own top-level `Write-DpadSteps` call, `record-steps-could-not-run` the body of `Stop-CouldNotRun` (20 STEP lines, then the VERDICT line, and `exit 2` last),
     and `stop-step-reasons` reads the 17 calls of `Stop-CouldNotRun` from the AST for their `-StepReason`.
 
+    The cases `producer-texts: step 14` and `producer-texts: step 15` (backlog-54, DW-500) collect from the AST of the script and its files every text that is
+    added to `$promptGaps` or assigned to `$watchKeysNotApplicable`, put samples in its variables, run it through `Get-PartialStepReason` and
+    `Get-DpadStepResults`, and compare the reason with the row of the table. A text with no row, a row with no producer, a write of those variables in a form
+    the collector does not know and a variable with no sample are problems. `producer-texts-rule` demands a problem for each mutation of the two step files
+    and of the table, in memory.
+
     The cases `early-exit-split-file-missing`, `early-exit-split-file-parse-error`, `early-exit-map-wrong-excluded` and `early-exit-map-missing` (backlog-42, DW-451, AD-22) run a copy of the script,
     the module, the folder and a map in %TEMP% with one change, as a child of this edition with -Manual (it stops before the lock wait, the app, Edge and the account), and check the exit code 1, one
     `STEP <id> FAIL` line for each step of `$Steps` in order (`Get-StepLineProblems` finds nothing), and the message (`missing `, `parse errors in `, `map: `) once, after the last STEP line.
@@ -585,6 +591,176 @@ foreach ($sc in $stepCases) {
     catch { $detail = 'THROW: ' + $_.Exception.Message }
     Report -Name $sc.name -Ok ($detail.Length -eq 0) -Detail $detail
 }
+
+# Backlog-54 (DW-500): the texts that steps 14 and 15 give as their reason are read from the AST of the script and its files and go through the real rules.
+# The rows below hold the template of each text (the Value of its AST node), samples for its variables and the expected reason.
+function Get-StatementExpression {
+    # The expression of a statement that is only an expression, else $null.
+    param($Statement)
+    if ($Statement -is [System.Management.Automation.Language.PipelineAst] -and $Statement.PipelineElements.Count -eq 1) { $Statement = $Statement.PipelineElements[0] }
+    if ($Statement -is [System.Management.Automation.Language.CommandExpressionAst]) { return $Statement.Expression }
+    return $null
+}
+
+function Get-DpadProducers {
+    # Every write of `$promptGaps` (step 15) and of `$watchKeysNotApplicable` (step 14) in -Files ({ name; ast }): the producers ({ step; file; node }, the node is
+    # the text) and the problems ({ step; text }) of each write that is not a producer and not a known form. A read is not a write.
+    param([object[]]$Files)
+    $producers = New-Object System.Collections.Generic.List[object]
+    $problems = New-Object System.Collections.Generic.List[object]
+    foreach ($file in $Files) {
+        foreach ($variable in @($file.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -match '^(script:)?(promptGaps|watchKeysNotApplicable)\z' }, $true))) {
+            $name = $variable.VariablePath.UserPath -replace '^script:', ''
+            $step = if ($name -eq 'promptGaps') { '15' } else { '14' }
+            # The target of an assignment can be the variable, a member or an item of it, or a type on it.
+            $target = $variable
+            while ($true) {
+                $above = $target.Parent
+                $climbs = ($above -is [System.Management.Automation.Language.MemberExpressionAst] -and $above -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $above.Expression -eq $target) -or ($above -is [System.Management.Automation.Language.IndexExpressionAst] -and $above.Target -eq $target) -or $above -is [System.Management.Automation.Language.ConvertExpressionAst] -or $above -is [System.Management.Automation.Language.ArrayLiteralAst]
+                if (-not $climbs) { break }
+                $target = $above
+            }
+            $write = $null
+            $node = $null
+            if ($variable.Parent -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $variable.Parent.Expression -eq $variable) {
+                $write = $variable.Parent
+                $member = if ($write.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$write.Member.Value } else { '' }
+                $count = if ($null -eq $write.Arguments) { 0 } else { $write.Arguments.Count }
+                if ($name -eq 'promptGaps' -and $member -eq 'ToArray' -and $count -eq 0) { continue }
+                if ($name -eq 'promptGaps' -and $member -eq 'Add' -and $count -eq 1) { $node = $write.Arguments[0] }
+            }
+            elseif ($target.Parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and $target.Parent.Left -eq $target) {
+                $write = $target.Parent
+                if ($write.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals -and $target -eq $variable) {
+                    if ($name -eq 'promptGaps') {
+                        $right = $write.Right
+                        if ($right -is [System.Management.Automation.Language.PipelineAst] -and $right.PipelineElements.Count -eq 1 -and $right.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst] -and $right.PipelineElements[0].GetCommandName() -eq 'New-Object') { continue }
+                    }
+                    else {
+                        $node = Get-StatementExpression $write.Right
+                        if ($node -is [System.Management.Automation.Language.VariableExpressionAst] -and $node.VariablePath.UserPath -eq 'null') { continue }
+                    }
+                }
+            }
+            else { continue }
+            $isText = $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -or ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord)
+            if ($isText) { $producers.Add([pscustomobject]@{ step = $step; file = $file.name; node = $node }) }
+            else { $problems.Add([pscustomobject]@{ step = $step; text = "$($file.name) line $($write.Extent.StartLineNumber): `$$name is written in a form the collector does not know: $($write.Extent.Text)" }) }
+        }
+    }
+    return New-Object PSObject -Property ([ordered]@{ producers = [object[]]$producers.ToArray(); problems = [object[]]$problems.ToArray() })
+}
+
+function Get-ProducerTextProblems {
+    # The producers of step -Step in -Files against -Rows ({ Step; Text; Samples; Reason }): each sample of the row of a producer gives its variables, the text
+    # node is run, and Get-PartialStepReason and Get-DpadStepResults must give the reason of the row ('' is FAIL). Every row needs a producer.
+    param([object[]]$Files, [string]$Step, [object[]]$Rows)
+    $collected = Get-DpadProducers -Files $Files
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @($collected.problems | Where-Object { $_.step -ceq $Step })) { $problems.Add($entry.text) }
+    $stepRows = @($Rows | Where-Object { $_.Step -ceq $Step })
+    $used = New-Object 'System.Collections.Generic.HashSet[int]'
+    foreach ($producer in @($collected.producers | Where-Object { $_.step -ceq $Step })) {
+        $where = "$($producer.file) line $($producer.node.Extent.StartLineNumber)"
+        $index = -1
+        for ($i = 0; $i -lt $stepRows.Count; $i++) { if ($stepRows[$i].Text -ceq $producer.node.Value) { $index = $i; break } }
+        if ($index -lt 0) { $problems.Add("${where}: no row of step $Step for the text '$($producer.node.Value)'"); continue }
+        [void]$used.Add($index)
+        $variables = @($producer.node.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $_.VariablePath.UserPath } | Select-Object -Unique)
+        foreach ($sample in @($stepRows[$index].Samples)) {
+            $missing = @($variables | Where-Object { -not $sample.ContainsKey($_) })
+            if ($missing.Count -gt 0) { $problems.Add("${where}: no sample for $($missing -join ', ') in the row of '$($stepRows[$index].Text)'"); continue }
+            $text = [string](& {
+                    foreach ($key in $sample.Keys) { Set-Variable -Name $key -Value $sample[$key] }
+                    & ([scriptblock]::Create($producer.node.Extent.Text))
+                })
+            if ($Step -ceq '15') { $facts = @{ PromptGaps = @($text) } } else { $facts = @{ WatchKeysNotApplicable = $text } }
+            $why = [string](Get-PartialStepReason -Step $Step -EpisodePrompts $true @facts)
+            $got = (Get-DpadStepResults -Steps $Steps -Entered $allEntered -EpisodePrompts $true @facts)[$Step]
+            $reason = $stepRows[$index].Reason
+            $want = if ($reason.Length -gt 0) { "NOT-APPLICABLE $reason" } else { 'FAIL' }
+            $result = "$($got.result) $($got.reason)".TrimEnd()
+            if ($why -cne $reason -or $result -cne $want) { $problems.Add("${where}: the text '$text' gives the reason '$why' and the result '$result', expected '$reason' and '$want'") }
+        }
+    }
+    for ($i = 0; $i -lt $stepRows.Count; $i++) { if (-not $used.Contains($i)) { $problems.Add("no producer for the row of step $Step '$($stepRows[$i].Text)'") } }
+    return [string[]]$problems.ToArray()
+}
+
+# The samples of the text of the R5 button: a skip button and the next-episode button, a time and `unknown`, with and without the note of R5.
+$r5Skip = @{ uia = 'player-skip-intro'; at = 'watch-keys-a' }
+$r5Next = @{ uia = 'next-episode-seamless-button-draining'; at = 'watch-keys-paused-left' }
+$r5Checked = '; R5 checked: OK clicked player-skip-intro with no trusted key'
+$producerRows = @(
+    @{ Step = '14'; Text = 'no progress-card'; Samples = @(@{}); Reason = 'no-content' },
+    @{ Step = '14'; Text = 'the player showed $($seen.uia) at $($seen.at) (t $seenT s), where OK goes to that button (R5), whose branch step 15 checks with -EpisodePrompts$r5Note'
+        Samples = @(@{ seen = $r5Skip; seenT = '30'; r5Note = '' }, @{ seen = $r5Skip; seenT = 'unknown'; r5Note = $r5Checked }, @{ seen = $r5Next; seenT = '12.5'; r5Note = $r5Checked }, @{ seen = $r5Next; seenT = 'unknown'; r5Note = '' }); Reason = 'no-content' },
+    @{ Step = '15'; Text = 'no progress-card, so no title starts'; Samples = @(@{}); Reason = 'no-content' },
+    @{ Step = '15'; Text = 'the title of the progress-card is not a series'; Samples = @(@{}); Reason = 'no-content' },
+    @{ Step = '15'; Text = 'no intro button in the first $([math]::Max(0, $scanLast)) s of the episode'; Samples = @(@{ scanLast = 345 }, @{ scanLast = 0 }); Reason = 'no-content' },
+    @{ Step = '15'; Text = 'no next-episode button near the end of the episode'; Samples = @(@{}); Reason = 'no-content' },
+    @{ Step = '15'; Text = 'the player API for the seek is missing'; Samples = @(@{}); Reason = '' },
+    @{ Step = '15'; Text = 'the episode is too short, so the intro scan did not run'; Samples = @(@{}); Reason = '' },
+    @{ Step = '15'; Text = 'the duration of the episode is unknown, so the intro scan did not run'; Samples = @(@{}); Reason = '' }
+)
+$producerFiles = @(@([pscustomobject]@{ name = 'check-netflix-dpad.ps1'; ast = $ast; text = [IO.File]::ReadAllText($scriptPath) }) + $parsedFiles)
+foreach ($producerStep in '14', '15') {
+    $detail = ''
+    try { $detail = @(Get-ProducerTextProblems -Files $producerFiles -Step $producerStep -Rows $producerRows) -join '; ' }
+    catch { $detail = 'THROW: ' + $_.Exception.Message }
+    Report -Name "producer-texts: step $producerStep" -Ok ($detail.Length -eq 0) -Detail $detail
+}
+
+# The rule case: each mutation of a producer file (Old replaced by New, found once; Old '' appends New) or of the rows gives the problem that -Want names.
+function Get-ProducerMutationProblems {
+    param([object[]]$Mutations)
+    $wrong = New-Object System.Collections.Generic.List[string]
+    foreach ($mutation in $Mutations) {
+        $files = @($producerFiles)
+        if ($null -ne $mutation.File) {
+            $files = @(foreach ($file in $producerFiles) {
+                    if ($file.name -cne $mutation.File) { $file; continue }
+                    if ($mutation.Old.Length -eq 0) { $mutated = $file.text + "`r`n" + $mutation.New + "`r`n" }
+                    else {
+                        $found = [regex]::Matches($file.text, [regex]::Escape($mutation.Old)).Count
+                        if ($found -ne 1) { $wrong.Add("$($mutation.Name): '$($mutation.Old)' found $found times, expected 1") }
+                        $mutated = $file.text.Replace($mutation.Old, $mutation.New)
+                    }
+                    $errors = $null
+                    $mutatedAst = [System.Management.Automation.Language.Parser]::ParseInput($mutated, [ref]$null, [ref]$errors)
+                    if ($errors.Count -gt 0) { $wrong.Add("$($mutation.Name): the mutation does not parse") }
+                    [pscustomobject]@{ name = $file.name; ast = $mutatedAst; text = $mutated }
+                })
+        }
+        $rows = if ($null -ne $mutation.Rows) { @(& $mutation.Rows) } else { $producerRows }
+        $found = @(foreach ($step in '14', '15') { Get-ProducerTextProblems -Files $files -Step $step -Rows $rows })
+        if (@($found | Where-Object { $_ -like $mutation.Want }).Count -lt 1) { $wrong.Add("$($mutation.Name): no problem like '$($mutation.Want)', found [$($found -join ' | ')]") }
+    }
+    return [string[]]$wrong.ToArray()
+}
+# The rows with -Old replaced by -New in the text of each row.
+$rowsWith = { param([string]$Old, [string]$New) foreach ($row in $producerRows) { $copy = $row.Clone(); $copy.Text = $copy.Text.Replace($Old, $New); $copy } }
+$prompts = 'steps-15-episode-prompts.ps1'
+$keys = 'steps-14-watch-keys.ps1'
+$producerMutations = @(
+    @{ Name = 'a new text in Add'; File = $prompts; Old = ''; New = '$promptGaps.Add(''x'')'; Want = "$prompts line *: no row of step 15 for the text 'x'" },
+    @{ Name = 'a variable in Add'; File = $prompts; Old = ''; New = '$promptGaps.Add($x)'; Want = "$prompts line *: `$promptGaps is written in a form the collector does not know*" },
+    @{ Name = 'a text joined in Add'; File = $prompts; Old = ''; New = '$promptGaps.Add(''a'' + ''b'')'; Want = "$prompts line *: `$promptGaps is written in a form the collector does not know*" },
+    @{ Name = 'AddRange'; File = $prompts; Old = ''; New = '$script:promptGaps.AddRange([string[]]@(''x''))'; Want = "$prompts line *: `$promptGaps is written in a form the collector does not know*" },
+    @{ Name = '+= on the list'; File = $prompts; Old = ''; New = '$promptGaps += ''x'''; Want = "$prompts line *: `$promptGaps is written in a form the collector does not know*" },
+    @{ Name = 'a variable as the watch keys text'; File = $keys; Old = ''; New = '$watchKeysNotApplicable = $x'; Want = "$keys line *: `$watchKeysNotApplicable is written in a form the collector does not know*" },
+    @{ Name = 'a producer of step 15 removed'; File = $prompts; Old = '$promptGaps.Add(''no next-episode button near the end of the episode'')'; New = '$null = 0'; Want = "no producer for the row of step 15 'no next-episode button*" },
+    @{ Name = 'a producer of step 14 removed'; File = $keys; Old = '$watchKeysNotApplicable = ''no progress-card'''; New = '$null = 0'; Want = "no producer for the row of step 14 'no progress-card'" },
+    @{ Name = 'a word of step 15 changed'; File = $prompts; Old = 'no intro button in the first'; New = 'no intro control in the first'; Want = "$prompts line *: no row of step 15 for the text 'no intro control*" },
+    @{ Name = 'a word of step 14 changed'; File = $keys; Old = 'where OK goes to'; New = 'where OK leads to'; Want = "$keys line *: no row of step 14 for the text '*where OK leads to*" },
+    @{ Name = 'a word of step 15 changed in the producer and the row'; File = $prompts; Old = 'no next-episode button'; New = 'no next-episode control'; Rows = { & $rowsWith 'no next-episode button' 'no next-episode control' }; Want = "$prompts line *: the text 'no next-episode control*' gives the reason '' and the result 'FAIL'*" },
+    @{ Name = 'a word of step 14 changed in the producer and the row'; File = $keys; Old = 'where OK goes to'; New = 'where OK leads to'; Rows = { & $rowsWith 'where OK goes to' 'where OK leads to' }; Want = "$keys line *: the text '*where OK leads to*' gives the reason '' and the result 'FAIL'*" },
+    @{ Name = 'a variable with no sample'; Rows = { foreach ($row in $producerRows) { $copy = $row.Clone(); if ($copy.Text -clike '*$scanLast*') { $copy.Samples = @(@{}) }; $copy } }; Want = "$prompts line *: no sample for scanLast*" }
+)
+$detail = ''
+try { $detail = @(Get-ProducerMutationProblems -Mutations $producerMutations) -join '; ' }
+catch { $detail = 'THROW: ' + $_.Exception.Message }
+Report -Name 'producer-texts-rule' -Ok ($detail.Length -eq 0) -Detail $detail
 
 # Each case: the verdict's inputs and what must hold. `lines` must each be among the excluded lines; `noLines` must not
 # match any of them; `counted` must each be among the counted problems, `countedCount` is their number.
