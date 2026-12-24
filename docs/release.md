@@ -144,8 +144,8 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
 
    - **The configuration check (rule P7).** Run `MediaStation.exe --check-config` of the candidate on the real `config\` folder
      of the user's instance (see "Check the configuration of a candidate"). It must exit with code 0. The configuration is
-     strict: a field of a reverted feature is an unknown field, the Orchestrator does not start, and the supervisor records the
-     version as rejected. A revert of a feature that changed `settings.json`, `apps.json` or `input.json` needs this check most.
+     strict: a field of a reverted feature is an unknown field, the app shows the config error screen, and the supervisor records
+     the version as rejected. A revert of a feature that changed `settings.json`, `apps.json` or `input.json` needs this check most.
    - **The quick acceptance.** The user runs `fp-acceptance` in its quick mode on UM760 with the list of features in the
      candidate. A revert can break an accepted feature in a way that the tests do not see; this check is the guard.
 
@@ -282,7 +282,8 @@ them with the same rules as the start of the app, and writes the result on stdou
 in the folder and opens no window, so it works while MediaStation runs.
 
 A missing technical file is not an error: the app uses its built-in value, and the check says so in a `warning:` line. A folder
-that you name in the argument must exist. Without an argument, a missing `config\` folder is a new installation.
+that you name in the argument must exist. Without an argument, a missing `config\` folder is a new installation. Read the
+`warning:` lines: a file that you expect, but that the check reports as missing, has a wrong name or is in a different folder.
 
 The exe is a `WinExe`, so a console shows nothing when the output is not redirected. Redirect it, and read the exit code:
 

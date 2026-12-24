@@ -138,9 +138,18 @@ public class CompositionRootStartupOrderTests
         var source = ReadCompositionRoot();
 
         Assert.Contains("var config = result.Config ?? BuiltInConfig.ErrorScreen;", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("if (result.Config is not { } config)\r\n        {\r\n            return;", source.ReplaceLineEndings("\r\n"), StringComparison.Ordinal);
         Assert.Matches(@"var updateEndpoint = configError\s+\? null\s+: UpdaterSetup\.Resolve\(", source);
         Assert.Contains("if (!configError && _install is not null && supervisorPid is not null)", source, StringComparison.Ordinal);
+
+        // Between the choice of the config and the start of the input there is no way out, and the only condition on a config error is the watcher.
+        var choice = source.IndexOf("var configError = result.Config is null;", StringComparison.Ordinal);
+        var input = source.IndexOf("inputHub.Start();", StringComparison.Ordinal);
+        Assert.True(choice >= 0 && input > choice, "the choice of the config comes before the start of the input");
+        var span = source[choice..input];
+        Assert.DoesNotContain("return;", span, StringComparison.Ordinal);
+        Assert.Contains("loop.Start();", span, StringComparison.Ordinal);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(span, @"if \(!?configError"));
+        Assert.Equal(0, System.Text.RegularExpressions.Regex.Count(span, @"if \(result\.Config"));
     }
 
     /// <summary>The keyboard port goes after the loop (it posts <c>OskCloseRequested</c> to it) and the window manager (visibility is its job), and the router gets the real one.</summary>

@@ -1,12 +1,8 @@
-// @vitest-environment jsdom
-// The DOM is for the test of the whole App only: the bridge and the focus model live in effects and refs.
-import { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
-import type { ConfigError } from '../../contracts/generated/shell-snapshot';
-import { App } from './App';
+import { describe, expect, it } from 'vitest';
+import type { ConfigError, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
+import { applyAction, applySnapshot, initialFocusState } from './focus';
 
 const errors = (n: number): ConfigError[] =>
   Array.from({ length: n }, (_, i) => ({ file: `apps${i}.json`, path: `$.apps[${i}]`, reason: `powód ${i}` }));
@@ -27,21 +23,10 @@ describe('ConfigErrorScreen', () => {
   });
 });
 
-describe('App na ekranie błędu konfiguracji (ticket 1.4, E01-REQ-15)', () => {
-  it('po każdej Action zostaje na ekranie błędu i nie wysyła Intent', async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    let listener: (event: MessageEvent<unknown>) => void = () => {};
-    const postMessage = vi.fn();
-    window.chrome = {
-      webview: { postMessage, addEventListener: (_, l) => (listener = l), removeEventListener: () => {} },
-    };
-    const emit = (type: string, payload: unknown) =>
-      act(async () => listener({ data: { v: 1, type, payload } } as MessageEvent<unknown>));
-    const container = document.body.appendChild(document.createElement('div'));
-    const root = createRoot(container);
-
-    await act(async () => root.render(<App />));
-    await emit('snapshot', {
+describe('Actions na ekranie błędu konfiguracji (ticket 1.4, E01-REQ-15)', () => {
+  // The screen comes only from the snapshot, so an Action cannot leave it. Here: no Action gives an Intent. No DOM in the Shell (AD-13).
+  it('żadna Action nie daje Intent', () => {
+    const snapshot: ShellSnapshot = {
       rev: 1,
       screen: 'configError',
       configErrors: errors(1),
@@ -50,20 +35,15 @@ describe('App na ekranie błędu konfiguracji (ticket 1.4, E01-REQ-15)', () => {
       shellOsk: false,
       update: { available: false, version: null, phase: 'idle' },
       userName: '',
-    });
-    const screen = container.innerHTML;
-    expect(screen).toContain('config-error');
+    };
+    let state = applySnapshot(initialFocusState, snapshot);
 
-    for (const kind of ['up', 'down', 'left', 'right', 'ok', 'back', 'home', 'keyboard']) {
-      for (const phase of ['press', 'repeat', 'long']) {
-        await emit('action', { kind, phase, source: 'keyboard', tsMono: 1 });
+    for (const kind of ['up', 'down', 'left', 'right', 'ok', 'back', 'home', 'keyboard'] as const) {
+      for (const phase of ['press', 'repeat', 'long'] as const) {
+        const result = applyAction(state, snapshot.apps, { kind, phase, source: 'keyboard', tsMono: 1 }, snapshot.update);
+        expect(result.intent).toBeUndefined();
+        state = result.state;
       }
     }
-
-    expect(container.innerHTML).toBe(screen);
-    // `ready` of the bridge is the only message: no Intent went to the host.
-    expect(postMessage.mock.calls.map(([message]) => (message as { type: string }).type)).toEqual(['ready']);
-    await act(async () => root.unmount());
-    delete window.chrome;
   });
 });
