@@ -6369,7 +6369,7 @@ reason: Od backlog-50 `Write-StepResult` przy złym powodzie nie rzuca, tylko pi
 owner: backlog
 status: open
 
-### DW-NEW-epic-ustawienia-ad24-1: `InputConfigFile` podmienia `input.json` przez `File.Replace`, więc przerwana podmiana daje po cichu mapę bazową.
+### DW-593: `InputConfigFile` podmienia `input.json` przez `File.Replace`, więc przerwana podmiana daje po cichu mapę bazową.
 origin: decyzje AD-24 (Winston), dopisane przez Sofię, 2026-12-24 (auto), ran on ALDER
 location: src/MediaStation.App/Calibration/InputConfigFile.cs
 severity: low
