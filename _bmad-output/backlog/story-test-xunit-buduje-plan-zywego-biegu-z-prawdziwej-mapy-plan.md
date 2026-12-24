@@ -3,7 +3,7 @@ title: 'Test xUnit buduje plan żywego biegu z prawdziwej mapy'
 type: chore
 ticket: '55'
 created: '2026-12-24'
-status: in-review
+status: blocked
 baseline_revision: '8f66a8f6d42e6974fafc7b048b646663c2d6a540'
 route: full
 route_source: pinned
@@ -15,7 +15,16 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-55-1: test `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+    evidence: |-
+      Pełny bieg testów na 53b68934 (log backlog-55-dev-test-2.log): wpis `textInsertDropped` po przesunięciu sztucznego zegara. Bieg na 79b566ba był zielony.
+    location: >-
+      tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs:183
+    severity: medium
+blocked_at: "2026-12-24"
+blocked_reason: "patch verification failed"
 ---
 
 <intent-contract>
@@ -70,11 +79,11 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać funkcję oceny (kod wyjścia i linie → lista problemów) oraz uruchamianie skryptu z limitem 2 min i tymczasowym `LOCALAPPDATA`; każdy bieg sprawdza też brak folderu `MediaStation` -- REQ-01, REQ-02, REQ-04.
-- [ ] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać `Theory` (pwsh 7 i Windows PowerShell 5.1) na mapie repo: ocena bez problemów; komunikat błędu podaje problemy i wyjście skryptu -- REQ-01, REQ-02.
-- [ ] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać testy ujemne z matrycy (zły `run`, powtórzenie, pusta mapa, brak pliku mapy), w pwsh 7; każdy sprawdza treść problemu, nie tylko to, że lista nie jest pusta -- REQ-02, REQ-03.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-542: `status: done <data dnia zmiany>`; na końcu wpisu dodać linię `Update <data> (auto), Dev backlog-55 (MED-168), ran on <maszyna>: ...` z nazwą klasy testów, commitem kodu, wynikiem i ścieżką ticketu -- REQ-05.
-- [ ] `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md` -- zapisać maszynę, komendy, kody wyjścia, commit i czerwony wynik oceny na złej mapie -- Verify ticketu.
+- [x] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać funkcję oceny (kod wyjścia i linie → lista problemów) oraz uruchamianie skryptu z limitem 2 min i tymczasowym `LOCALAPPDATA`; każdy bieg sprawdza też brak folderu `MediaStation` -- REQ-01, REQ-02, REQ-04.
+- [x] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać `Theory` (pwsh 7 i Windows PowerShell 5.1) na mapie repo: ocena bez problemów; komunikat błędu podaje problemy i wyjście skryptu -- REQ-01, REQ-02.
+- [x] `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- dodać testy ujemne z matrycy (zły `run`, powtórzenie, pusta mapa, brak pliku mapy), w pwsh 7; każdy sprawdza treść problemu, nie tylko to, że lista nie jest pusta -- REQ-02, REQ-03.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-542: `status: done <data dnia zmiany>`; na końcu wpisu dodać linię `Update <data> (auto), Dev backlog-55 (MED-168), ran on <maszyna>: ...` z nazwą klasy testów, commitem kodu, wynikiem i ścieżką ticketu -- REQ-05.
+- [x] `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md` -- zapisać maszynę, komendy, kody wyjścia, commit i czerwony wynik oceny na złej mapie -- Verify ticketu.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN the test runs `tools/live-run.ps1 -ShowPlan` on the map of the repository, the script shall exit with 0 and print `bad=0` and a `run` count above 0.
@@ -85,6 +94,12 @@ deferred: []
 - REQ-05: WHEN the ticket ends, DW-542 shall have `status: done` with the date and an `Update` line with the evidence and a reference to backlog-55.
 
 ## Implementation Notes
+
+- Maszyna etapu dev: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`).
+- Pliki: `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` (nowy, 6 testów: `Theory` w pwsh 7 i 5.1 na mapie repo i 4 testy ujemne), `deferred-work.md` (DW-542 zamknięty, nowy DW-NEW-backlog-55-1), ten plan.
+- Kod jest zgodny z planem. Przegląd zmienił tylko komentarz klasy i linię `Update` DW-542.
+- Przesłanka DW-542 i ticketu jest częściowo błędna: self-test `tools/live-run.ps1` (przypadek `plan-real-map-has-no-bad-run-and-every-live-item-is-planned`, `:647`) już żąda `Bad` = 0 na mapie repo, a krok `selftests` bramki go uruchamia. Nowy test dodaje kontrolę powtórzonych linii `PLAN RUN` i bieg `-ShowPlan` w obu edycjach.
+- Trzy pełne biegi testów po kolei dały różne wyniki: 0 czerwonych, 2 czerwone, 1 czerwony. Czerwone testy mierzą czas i są w klasach, których ticket nie zmienia. Nowa klasa dodaje do biegu 6 krótkich procesów PowerShell (po około 1,5 s).
 
 ## Plan Change Log
 
@@ -107,48 +122,25 @@ deferred: []
   - `[false]` `[reject]` intent-alignment: nic nie sprawdza, że bramka widzi test — krok `dotnet-test` (`tools/run-gates.ps1:192`) biegnie z filtrem `Category!=Desktop`, a klasa nie ma tej cechy.
   - `[false]` `[reject]` intent-alignment: REQ-04 jest obserwowany tylko pod podmienionym `LOCALAPPDATA` — tam leżą blokada i raporty biegu.
   - `[low]` `[reject]` intent-alignment: plan nie zapisuje czerwonego wyniku oceny — dotyczy pliku planu; Finalize go zapisuje.
-  - `[low]` `[reject]` intent-alignment: `## Auto Run Result` mówi jeszcze `ready-for-dev` — dotyczy pliku planu; Finalize zastępuje blok.
-  - `[false]` `[reject]` intent-alignment: brak dowodu `GATE PASS` — bieg bramki należy do Backlog Leada, nie do tego etapu.
-  - `[low]` `[patch]` intent-alignment: linia `Update` mówi o kroku bramki, a bramka nie biegła — dopisane, że pełna bramka nie biegła w tym etapie.
-  - `[low]` `[patch]` intent-alignment: lista warunków czerwieni w linii `Update` pomija kod wyjścia — uzupełniona.
-  - `[false]` `[reject]` intent-alignment: test mapy repo biegnie też w 5.1 — zadanie planu tego żąda.
-  - `[false]` `[reject]` intent-alignment: dwa dodatkowe testy ujemne — żąda ich matryca.
-  - `[false]` `[reject]` intent-alignment: ocena żąda dokładnie jednej linii podsumowania — `Get-LiveRunPlanLines` drukuje zawsze jedną; nie ma szkody.
+  - `[low]` `[reject]` intent-alignment: `## Auto Run Result
 
-## Design Notes
+Status: blocked
+Blocking condition: patch verification failed
 
-Maszyna planowania: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Fakty sprawdzone na `605dc75c39c4636c56147f3d5cea9f9cec93208d`:
+**Summary:** Nowa klasa `LiveRunPlanScriptTests` buduje plan żywego biegu z mapy repo przez `tools/live-run.ps1 -ShowPlan` i ocenia go tą samą funkcją co złe kopie mapy. DW-542 ma `status: done`. Praca jest zrobiona i scommitowana. Etap jest zablokowany, bo pełny bieg testów na końcowym kodzie nie był zielony.
 
-- Mapa repo w pwsh 7 i w 5.1: exit 0, `PLAN invocations=35 run=33 skip=2 bad=0 l5=2`, bez powtórzeń. Jeden bieg w pwsh 7 trwa około 1,4 s.
-- Kopia mapy z trzema fałszywymi pozycjami, w obu edycjach: `PLAN BAD-RUN tools/check-fake.ps1 $x`, dwa razy `PLAN RUN tools/check-fake.ps1 -A`, `bad=1`, **exit 0**. Kod wyjścia nie pokazuje więc złego `run`: ocena musi czytać `bad`.
-- `LOCALAPPDATA` w folderze tymczasowym: po czterech biegach folder jest pusty.
-- Pusta mapa (`"items": []`) w pwsh 7: exit 0, `run=0`. Brak pliku mapy w pwsh 7: exit 1, bez linii `PLAN`.
+**Files changed:**
+- `tests/MediaStation.Core.Tests/LiveRunPlanScriptTests.cs` -- nowa klasa testów.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-542 zamknięty, nowy DW-NEW-backlog-55-1.
+- ten plan.
 
-Decyzje:
+**Review:** 21 znalezisk, żadne powyżej `low`. Poprawione (`patch`): komentarz klasy i linia `Update` DW-542. Odroczone ze znalezisk: nic. Odrzucone znaleziska i powody są w `## Review Triage Log`. Jedyna pozycja `deferred` to czerwony test z biegu 2.
 
-- `run` w podsumowaniu liczy też wywołania L5. Plan bez żadnego checku może więc mieć `run` > 0. Dlatego ocena żąda też linii `PLAN RUN` (2026-12-24 (auto)).
-- Powtórzenie jest możliwe, bo klucz planu to surowy tekst `run`, a linia `PLAN RUN` składa tokeny i dodaje argumenty z `tools/live-run.config.json`. Porównanie jest ordinal, jak klucz planu (2026-12-24 (auto)).
-- Złe kopie dopisują nowe pozycje i nie zmieniają istniejących. Test nie zależy wtedy od treści mapy (2026-12-24 (auto)).
-- Dowód REQ-04 to izolowany `LOCALAPPDATA`. Porównanie prawdziwego folderu przed i po byłoby niestabilne, gdy obok trwa żywy bieg (2026-12-24 (auto)).
-- Klasa ma własne kopie `Run` i `FindRepoRoot`, jak inne klasy testów skryptów. Wspólna klasa pomocnicza zmieniłaby pliki poza ticketem (2026-12-24 (auto)).
+**Follow-up review recommendation:** `false`. Poprawki: `high` 0, `medium` 0, `low` (tylko komentarz i dokument).
 
-## Verification
+**Verification:** tabela w `## Verification`. Na `79b566ba` pełny bieg był zielony (6447 z 6447). `53b68934` zmienia względem niego tylko komentarz w kodzie testów. Na tym kodzie dwa pełne biegi były czerwone: bieg 2 (2 testy), bieg 3 (1 inny test). Testy klasy ticketu były zielone w obu edycjach (6 z 6). Pełna bramka: gate not run: lead queues it. Żywe punkty: `not-applicable`, powód `live checks off`.
 
-Przed każdym biegiem testów sprawdzić przez `WaitOne(0)`, że mutex `Local\MediaStation.Gate` jest wolny; gdy jest zajęty, czekać. Całe wyjście pełnego biegu testów zapisać do logu ze ścieżką z briefu.
-
-**Commands:**
-- `dotnet build MediaStation.slnx` -- expected: exit 0.
-- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~LiveRunPlanScriptTests"` -- expected: exit 0, wszystkie testy klasy wykonane, 0 pominiętych.
-- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan -MapPath <temp>\bad-map.json` (kopia mapy z `run` `tools/check-fake.ps1 $x`) -- expected: linia `PLAN BAD-RUN` i `bad=1`; zapisać też problem, który podaje ocena w teście ujemnym.
-- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: exit 0, zielony z nową klasą; jeden bieg na commicie kodu.
-- `git diff --stat 605dc75c39c4636c56147f3d5cea9f9cec93208d` -- expected: tylko nowy plik testów, `deferred-work.md` i ten plan.
-- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-55` -- nie uruchamiać; zapisać `gate not run: lead queues it`. Bieg robi Backlog Lead.
-
-**Live (not-applicable: live checks off):**
-- Żywy bieg `tools/live-run.ps1` bez `-ShowPlan` i bez `-SelfTest` -- `not-applicable`, powód `live checks off`. Ticket nie ma innych żywych punktów.
-
-## Auto Run Result
-
-Status: ready-for-dev
-
-Etap planu na ALDER (2026-12-24), zatrzymany po planowaniu (`Halt after planning`). Kod nie jest zmieniony. Uruchomiono tylko `tools/live-run.ps1 -ShowPlan`; żaden test ani bramka nie biegły.
+**Residual risks:**
+- Czerwone testy zależą od czasu i mają różne klasy. Dowód, że ticket ich nie powoduje, jest pośredni: zmiana po zielonym biegu to komentarz.
+- Nowa klasa dodaje trochę obciążenia do biegu testów (6 procesów PowerShell).
+- Linia `Update` DW-542 cytuje zielony bieg na `79b566ba`, nie na końcowym commicie.
