@@ -44,6 +44,15 @@ public class CheckInventoryTests
         Assert.Contains("probe-moonlight", ListChecksWithSelfTest(FindRepoRoot()));
     }
 
+    /// <summary>
+    /// Ticket 1.3 of epic-ustawienia-w-aplikacji (E01-REQ-16): the same rule for the probe of the tiles.
+    /// </summary>
+    [Fact]
+    public void The_runner_of_the_self_tests_lists_the_tiles_probe()
+    {
+        Assert.Contains("probe-tiles", ListChecksWithSelfTest(FindRepoRoot()));
+    }
+
     [Fact]
     public void A_new_check_file_that_is_in_no_set_is_a_problem_named_after_the_file()
     {

@@ -1,0 +1,73 @@
+{
+  "comment": "Invented data for tools/probe-tiles.ps1 -SelfTest. No value comes from a real computer. <profile> becomes the profile folder of the fake run. The titles, addresses and paths are here to show that the report does not take them.",
+  "identity": { "computer": "PROBE-PC-7", "user": "zenon.testowy" },
+  "machine": { "board": "F7BSI", "windows": "10.0.26300" },
+  "edgeVersion": "158.0.3351.50",
+  "nodeVersion": "v24.22.0",
+  "edgePid": 900001,
+  "storePid": 920001,
+  "processes": [
+    { "ProcessId": 900001, "ParentProcessId": 800, "Name": "msedge.exe", "CommandLine": "\"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe\" \"--user-data-dir=<profile>\" --remote-debugging-port=0 --kiosk about:blank" },
+    { "ProcessId": 900002, "ParentProcessId": 900001, "Name": "msedge.exe", "CommandLine": "msedge.exe --type=renderer \"--user-data-dir=<profile>\"" },
+    { "ProcessId": 900003, "ParentProcessId": 700, "Name": "msedge.exe", "CommandLine": "msedge.exe \"--user-data-dir=<profile>\" --no-startup-window" },
+    { "ProcessId": 910001, "ParentProcessId": 800, "Name": "ApplicationFrameHost.exe", "CommandLine": "C:\\Windows\\System32\\ApplicationFrameHost.exe -Embedding" },
+    { "ProcessId": 930001, "ParentProcessId": 5, "Name": "msedge.exe", "CommandLine": "msedge.exe --user-data-dir=C:\\Users\\zenon.testowy\\AppData\\Local\\Microsoft\\Edge https://bank.example/konto" }
+  ],
+  "storeProcess": { "ProcessId": 920001, "ParentProcessId": 800, "Name": "CalculatorApp.exe", "CommandLine": "\"C:\\Program Files\\WindowsApps\\CalculatorApp.exe\" -ServerName:App" },
+  "windows": {
+    "kiosk": { "hwnd": 101, "pid": 900001, "className": "Chrome_WidgetWin_1", "visible": true, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": true, "rect": [0, 0, 3840, 2160], "monitor": [0, 0, 3840, 2160], "aumid": "Chrome.PROBE-PC-7.C:\\Users\\zenon.testowy", "corePid": 0 },
+    "helper": { "hwnd": 102, "pid": 900002, "className": "Chrome_WidgetWin_0", "visible": false, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": false, "rect": [0, 0, 0, 0], "monitor": [0, 0, 3840, 2160], "aumid": "", "corePid": 0 },
+    "popup": { "hwnd": 103, "pid": 900003, "className": "Chrome_WidgetWin_1", "visible": true, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": true, "rect": [100, 100, 900, 700], "monitor": [0, 0, 3840, 2160], "aumid": "", "corePid": 0 },
+    "popupFull": { "hwnd": 103, "pid": 900003, "className": "Chrome_WidgetWin_1", "visible": true, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": true, "rect": [0, 0, 3840, 2160], "monitor": [0, 0, 3840, 2160], "aumid": "", "corePid": 0 },
+    "foreign": { "hwnd": 901, "pid": 930001, "className": "ForeignClassOfAnotherProgram", "visible": true, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": false, "rect": [10, 10, 500, 500], "monitor": [0, 0, 3840, 2160], "aumid": "Foreign.zenon.testowy", "corePid": 0 },
+    "frame": { "hwnd": 201, "pid": 910001, "className": "ApplicationFrameWindow", "visible": true, "minimized": false, "cloaked": false, "hasOwner": false, "foreground": true, "rect": [200, 200, 1000, 1400], "monitor": [0, 0, 3840, 2160], "aumid": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "corePid": 920001 },
+    "core": { "hwnd": 202, "pid": 920001, "className": "Windows.UI.Core.CoreWindow", "visible": true, "minimized": false, "cloaked": true, "hasOwner": false, "foreground": false, "rect": [0, 0, 1, 1], "monitor": [0, 0, 3840, 2160], "aumid": "", "corePid": 0 }
+  },
+  "storeWindows": ["core", "frame"],
+  "states": {
+    "started": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "blank", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["blank"] }, "title": "C:\\Users\\zenon.testowy", "url": "file:///C:/Users/zenon.testowy/x.html" },
+      { "targetId": "AAAA0009", "type": "service_worker", "page": "other", "title": "secret", "url": "https://bank.example/worker.js" }
+    ] },
+    "start": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 2, "index": 1, "entries": ["blank", "start"] } }
+    ] },
+    "second": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "second", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 2, "entries": ["blank", "start", "second"] } }
+    ] },
+    "back": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } }
+    ] },
+    "tab": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } },
+      { "targetId": "BBBB0002", "type": "page", "page": "new-tab", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["new-tab"] } }
+    ] },
+    "window": { "windows": ["kiosk", "helper", "popup", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } },
+      { "targetId": "BBBB0002", "type": "page", "page": "new-tab", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["new-tab"] } },
+      { "targetId": "CCCC0003", "type": "page", "page": "new-window", "windowId": 2, "bounds": { "windowState": "normal", "left": 100, "top": 100, "width": 800, "height": 600 }, "history": { "count": 1, "index": 0, "entries": ["new-window"] } }
+    ] },
+    "fullscreen": { "windows": ["kiosk", "helper", "popupFull", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } },
+      { "targetId": "BBBB0002", "type": "page", "page": "new-tab", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["new-tab"] } },
+      { "targetId": "CCCC0003", "type": "page", "page": "new-window", "windowId": 2, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["new-window"] } }
+    ] },
+    "closedWindow": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } },
+      { "targetId": "BBBB0002", "type": "page", "page": "new-tab", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 1, "index": 0, "entries": ["new-tab"] } }
+    ] },
+    "closedTab": { "windows": ["kiosk", "helper", "foreign"], "targets": [
+      { "targetId": "AAAA0001", "type": "page", "page": "start", "windowId": 1, "bounds": { "windowState": "fullscreen", "left": 0, "top": 0, "width": 3840, "height": 2160 }, "history": { "count": 3, "index": 1, "entries": ["blank", "start", "second"] } }
+    ] }
+  },
+  "actions": {
+    "open-start": { "state": "start", "answer": { "action": "open-start", "ok": true } },
+    "go-second": { "state": "second", "answer": { "action": "go-second", "ok": true } },
+    "back": { "state": "back", "answer": { "action": "back", "ok": true, "atFirstPage": false, "before": { "count": 3, "index": 2, "entries": ["blank", "start", "second"] } } },
+    "open-tab": { "state": "tab", "answer": { "action": "open-tab", "ok": true, "returnedWindow": true } },
+    "open-window": { "state": "window", "answer": { "action": "open-window", "ok": true, "returnedWindow": true } },
+    "bounds": { "state": "fullscreen", "answer": { "action": "bounds", "ok": true } },
+    "close:new-window": { "state": "closedWindow", "answer": { "action": "close", "ok": true } },
+    "close:new-tab": { "state": "closedTab", "answer": { "action": "close", "ok": true } }
+  }
+}

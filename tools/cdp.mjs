@@ -9,7 +9,7 @@
 //
 //   all modes       `Runtime.enable` is never sent, with a session or without one (AD-1: it leaves a trace the page can see).
 //   account-manual  The rule of the probes on the real account (`netflix-*`, `netflix-dump-screens.mjs`, `probe-slow-netflix.mjs`):
-//                   no `Input.*`; every other command goes through.
+//                   no `Input.*`; every other command goes through. `probe-tiles.mjs` uses it too, on an empty profile.
 //   fixture         The page under test (L3, AD-19). The client takes only `Fetch.enable` until its own `Fetch.enable` has been answered
 //                   without an error. That call must have a pattern `{ urlPattern: '*' }` for every resource type and the request stage,
 //                   so no request of the page is free before it. What the harness does with each paused request (`fulfillRequest` or
