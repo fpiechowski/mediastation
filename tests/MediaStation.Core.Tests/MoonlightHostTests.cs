@@ -2644,8 +2644,8 @@ public class MoonlightHostTests
 
         /// <summary>
         /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds. The loop ends on fake time, not on
-        /// wall-clock time: it fails when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so how fast the machine
-        /// runs the steps cannot fail a test (DW-420).
+        /// wall-clock time: it fails when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so the speed of the
+        /// machine does not change the limit of the loop (DW-420). The exact bound is at <see cref="TestWait.AdvanceUntilAsync"/>.
         /// </summary>
         public async Task AdvanceUntil(Func<bool> done, TimeSpan? limit = null)
         {

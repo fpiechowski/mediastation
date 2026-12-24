@@ -5246,8 +5246,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic
 severity: low
 reason: Dokumentacja pomocnika mówi, że szybkość maszyny nie może dać czerwieni, a pomocnik przesuwa zegar o `FakeStep` (100 ms) co 2-5 ms także gdy host nie zarejestrował następnego terminu (bariera `HasTimerDueAt` jest tylko w `BrowserHostTests.Cdp.cs` i `.Restart.cs`). `HasTimerDueAt` nie zapomina starych terminów. `TestWaitTests` ma granice `watch.Elapsed < 2 s` i nie sprawdza, że strażnik czeka pełne `HangGuard`. Czekanie ujemne (100 ms, 150 ms, 5 s) w 5.1, 5.3 i 5.6 nie ma bariery dodatniej.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Czekania ujemne bez bariery dodatniej są teraz w DW-572. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Granice `watch.Elapsed < 2 s` są usunięte (testy liczą sprawdzenia warunku), nowe testy sprawdzają, że `Until` i `UntilAsync` czekają pełne `HangGuard` (stara logika z `HangGuard / 2`: 2 testy czerwone), a `TestWait` i ADR nazywają dokładną granicę `AdvanceUntil` i `AdvanceUntilAsync`. `HasTimerDueAt` zostaje bez zmian: każde wywołanie pyta o chwilę, której zegar jeszcze nie minął, i żaden znany czerwony bieg nie ma tej przyczyny. Czekania ujemne bez bariery dodatniej są w DW-572. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-486: Lint 5.7 w `check-checks-module.ps1` ma krawędzie bez pokrycia.
 origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), D6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5286,6 +5287,7 @@ reason: Bramka 2 miała te dwa czerwone testy, niezwiązane ze zmianą (5.10 zmi
 owner: backlog
 status: open
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` bierze backlog-60. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): część `TestWaitTests` jest wykonana w backlog-60 (commit `b2ae435d`): test nie ma już granicy 2 s zegara ściany. Wpis zostaje otwarty dla przypadku `fetch-interceptor-live-body-file-answers`.
 
 ### DW-490: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
 origin: cięcie epic-nocna-sonda-dryfu, 2026-12-12 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5439,9 +5441,10 @@ severity: medium
 evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946`; 6438 z 6439 testów zielonych. Zmiana ticketu backlog-37 nie dotyka `TestWait*`. Test przechodzi w szybkiej pętli (168 testów, 0 czerwonych) i w drugim biegu bramki na tym samym kodzie (zob. status poniżej).
 reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-22 (auto), Review 7.3 (independent review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam test czerwony w kroku `dotnet-test` bramki `-Ref 7.3-review-2` (log `%TEMP%\mediastation-briefs\7.3-review-gate.log`): `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:03.4961743`, `DOTNET passed=6440 failed=1 skipped=0`. Przyczyna: obciążenie ALDER, w tym samym czasie biegły bramki `backlog-39` i `backlog-40`; gałąź 7.3 nie zmienia kodu C# (`git diff --stat afd32233 -- src tests` puste). Bramka biegnie jeszcze raz na tym samym kodzie.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Asercje `watch.Elapsed < 2 s` są usunięte; `TestWaitTests` liczy sprawdzenia warunku i nie mierzy zegara ściany. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5688,8 +5691,9 @@ severity: low
 evidence: bramka `tools/run-gates.ps1 -Ref 7.1`, krok `dotnet-test` (log `%TEMP%\mediastation-briefs\7.1-dev-gate.log`): `FAIL dotnet-test`, jedyny czerwony test `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, asercja `Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")` z komunikatem `took 00:00:03.1282565`. Reszta: `DOTNET passed=6440 failed=1`. Gałąź 7.1 zmienia tylko `tools/drift-probe-assess.*` i pliki planu, więc kod .NET jest nietknięty. Test bramki czekał 30 min na mutex `Local\MediaStation.Gate` i biegł przy obciążonej maszynie (inne sesje, 14 procesów `pwsh`); krok `dotnet-test` trwał 145 s.
 reason: Test mierzy czas ścienny (`Stopwatch`), żeby udowodnić, że sztuczny zegar nie czeka naprawdę; pod obciążeniem CPU 2 s to za mało, więc pada bez błędu w kodzie. Powiązany z DW-485 (bariera terminu hosta w `TestWait`). Naprawa: limit liczony z bazy zmierzonej w tym samym biegu albo zmierzenie liczby wywołań `Task.Delay` zamiast czasu.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Asercje `watch.Elapsed < 2 s` są usunięte; zamiast czasu test liczy sprawdzenia warunku (11 przy limicie 1 s czasu sztucznego). Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-532: `drift-probe-assess.mjs` nie widzi nieobsłużonych błędów Vitest, gdy obok jest czerwony przypadek.
 origin: Review 7.1 (bmad-review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5896,8 +5900,9 @@ severity: medium
 evidence: `ReconnectAndReload` czeka tylko na `Page.reload` w `Methods()` (wysłanie), a test od razu przesuwa sztuczny zegar do terminu 30 s. Gdy pętla odbioru hosta nie obsłużyła jeszcze odpowiedzi na `Page.reload`, termin anuluje wysyłkę i host daje `reloadFailed`, nie `helloTimeout` (ten sam wyścig co DW-520 dla `Page.navigate`). Test z `:870` sprawdza powód `cdpLost` (`helloTimeout`, `:889`), więc może paść w pełnej bramce; trzy pozostałe sprawdzają tylko fakt `CdpLost` (`:828` i `:924` także stan `Failed`; `:962` nie), więc przechodzą w obu wynikach.
 reason: backlog-44 zmienia tylko `BrowserHostTests.ForeignDocument.cs` i `BrowserHostTests.Support.cs` (brief Ticket Leada). Poprawka: `await h.WaitLog("pageReloaded")` (albo licznik wpisów `pageReloaded`) przed przesunięciem zegara, a test z `:870` dostaje opóźnienie odpowiedzi `Page.reload` przez `FakeTransport.DelayMethod` (dodane w backlog-44), jak ForeignDocument.
 owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
-status: open
+status: done 2026-12-24 (backlog-60)
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-60, który zamknie wpis. Poprzedni właściciel: backlog.
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `ReconnectAndReload` czeka na `pageReloaded` albo `pageReloadFailed`, a cztery testy opóźniają odpowiedź `Page.reload` (`DelayMethod`) i sprawdzają powód `helloTimeout`. Bez czekania cztery testy (5 przypadków) są czerwone z `Actual: reloadFailed`. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-542: brak testu planu biegu na prawdziwej mapie (`tools/live-run.ps1 -ShowPlan`) w bramce
 origin: Dev backlog-41 (review pass, lens verification-gap), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6291,8 +6296,9 @@ source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-p
 severity: medium
 evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
 reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
-owner: backlog
-status: open
+owner: backlog-60 (`_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md`)
+status: done 2026-12-24 (backlog-60)
+Update 2026-12-24 (auto), Dev (backlog-60), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Test czeka, aż host zwolni timer 2 s wstawienia (`HasActiveTimerDueAt`), a odpowiedź przychodzi po 200 ms czasu rzeczywistego. Z `Task.Delay(100)` zamiast bariery test jest czerwony z `textInsertDropped`. Pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: 6454 passed, 0 failed; 20 rund zmienionych testów obok 20 procesów pętli CPU: 60 biegów, każdy exit 0. Ticket: `_bmad-output/backlog/bug-testy-hosta-ze-sztucznym-zegarem-nie-padaja-na-obciazonej-ma.md` (backlog-60, MED-171, commit `b2ae435d`).
 
 ### DW-584: alarm nocy z niepokazanym toastem ginie, gdy następny bieg jest już w innej nocy
 origin: Dev backlog-58, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
