@@ -8,8 +8,9 @@ namespace MediaStation.Core.Tests;
 /// <item>A wait for real work of other threads (a fact, a log entry, a timer) ends on the wall clock, and its limit is only a guard against a hang
 /// (<see cref="HangGuard"/>). It is long, so a gate that loads every core cannot turn a slow machine into a red test. A green run does not wait for
 /// it: the loop ends when the condition holds.</item>
-/// <item>A loop that moves a fake clock ends on fake time: it fails when the limit of fake time has passed, so the speed of the machine cannot fail it
-/// (the pattern of <c>MoonlightHostTests.Rig.AdvanceUntil</c>, DW-420).</item>
+/// <item>A loop that moves a fake clock ends on fake time: it fails when the limit of fake time has passed, so the speed of the machine does not
+/// change that limit (the pattern of <c>MoonlightHostTests.Rig.AdvanceUntil</c>, DW-420). The speed can still matter for a host that did not finish
+/// its work: the exact bound is at <see cref="AdvanceUntilAsync"/> (DW-485).</item>
 /// </list>
 /// Every wait fails with an assertion in finite time when its condition never holds; <c>TestWaitTests</c> proves it for each loop.
 /// </summary>
@@ -54,8 +55,18 @@ internal static class TestWait
     }
 
     /// <summary>
-    /// Moves <paramref name="time"/> in <see cref="FakeStep"/> steps until <paramref name="done"/> holds. The loop ends on fake time: it fails when
-    /// <paramref name="limit"/> of fake time has passed, however slow the machine runs the steps.
+    /// Moves <paramref name="time"/> in <see cref="FakeStep"/> steps until <paramref name="done"/> holds. The loop ends on fake time: it fails only
+    /// when <paramref name="limit"/> of fake time has passed, however slow the machine runs the steps.
+    /// <para>
+    /// The exact bound (DW-485): the loop does not know the deadlines of the host, so the clock also moves when the host has not registered its next
+    /// deadline yet. For each step the host gets only the pause of the loop: 2 ms of real time here, 5 ms in <see cref="AdvanceUntil"/>. A deadline
+    /// that the host registers n steps late passes n steps late; a deadline that the host already has passes without a wait for the host. So the loop
+    /// can fail when the host does not finish its work within (<paramref name="limit"/> / <see cref="FakeStep"/>) pauses.
+    /// </para>
+    /// <para>
+    /// When the clock must not pass a deadline of the code under test, use <see cref="AdvanceUntilLimit"/>, or wait for the timer of the host
+    /// (<c>HasTimerDueAt</c>) before each step.
+    /// </para>
     /// </summary>
     public static async Task AdvanceUntilAsync(FakeTimeProvider time, Func<bool> done, TimeSpan limit, Func<string> failure, CancellationToken ct = default)
     {
@@ -98,7 +109,7 @@ internal static class TestWait
         }
     }
 
-    /// <summary>The blocking form of <see cref="AdvanceUntilAsync"/>.</summary>
+    /// <summary>The blocking form of <see cref="AdvanceUntilAsync"/>, with the same exact bound and a pause of 5 ms for each step.</summary>
     public static void AdvanceUntil(FakeTimeProvider time, Func<bool> done, TimeSpan limit, Func<string> failure)
     {
         var deadline = time.GetUtcNow() + limit;

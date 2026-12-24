@@ -185,11 +185,14 @@ public partial class BrowserHostTests
         await Started(h);
         h.Transport.HoldMethod = InsertTextMethod;
 
+        var due = h.Time.GetUtcNow() + TimeSpan.FromSeconds(2);
         h.Host.InsertText(AppId, TypedMarker);
-        await Eventually(() => InsertTexts(h.Transport).Length == 1);
+        await Eventually(() => h.Transport.HeldCount == 1);
+        Assert.True(h.Time.HasActiveTimerDueAt(due)); // the barrier below is not empty
         h.Time.Advance(TimeSpan.FromMilliseconds(1_900));
-        h.Transport.ReleaseHeld();
-        await Task.Delay(100, Ct);
+        // The answer comes late in real time, as under load. The host disposes its 2 s timer only after it took the answer (DW-583).
+        _ = Task.Delay(h.Transport.ReplyDelay, Ct).ContinueWith(_ => h.Transport.ReleaseHeld(), TaskScheduler.Default);
+        await Eventually(() => !h.Time.HasActiveTimerDueAt(due));
         h.Time.Advance(TimeSpan.FromSeconds(5));
         await Task.Delay(50, Ct);
 

@@ -14,6 +14,17 @@ Decyzja: każde czekanie w testach hosta ma jeden z dwóch limitów.
 
 Odrzucone: dłuższy limit w każdym teście osobno (wiele stałych bez jednego miejsca zmiany; DW-463 pokazał ten sam kształt w wielu klasach) i ponowny bieg czerwonego testu w bramce (ukrywa regresję; AD-20, „Bramka na wyniku scalenia”). Kompromis: test ujemny, czyli test, którego warunek nigdy nie jest spełniony, jest czerwony dopiero po 30 s. Zawieszony test wydłuża bramkę o 30 s na każde czekanie.
 
-Zastrzeżenie (retro epic-luki-mapy D4, DW-485): `AdvanceUntil` i `AdvanceUntilAsync` przesuwają zegar o `FakeStep` co 2–5 ms także wtedy, gdy host jeszcze nie zarejestrował następnego terminu. Przy limicie 60 s czasu sztucznego to ok. 600 kroków, czyli kilka sekund zegara ściany, więc pod dużym obciążeniem host może nie zdążyć. Dokumentacja pomocnika („the speed of the machine cannot fail it”) obiecuje więc więcej, niż pomocnik daje. Bariera terminu hosta (`HasTimerDueAt`) jest dziś tylko w `BrowserHostTests.Cdp.cs` i `BrowserHostTests.Restart.cs`. Testy z limitem 5–10 s poza zakresem ticketu 5.2 są w DW-479.
+Dokładna granica `AdvanceUntil` i `AdvanceUntilAsync` (2026-12-24 (auto), ticket backlog-60, DW-485):
 
-Dowód: `TestWait.cs` i `TestWaitTests.cs` na `master` `0384cdfd`; pięć biegów klas ticketu pod 40 procesami pętli CPU, każdy z 1191 testami i bez czerwonego testu (plan 5.2, Implementation Notes); użycie w ticketach 5.1, 5.4 i 5.6 (`LoopbackCdpServerTests`, `BrowserHostTests.*`, `SupervisorKillTests`); każda bramka końcowa epic-luki-mapy z `GATE PASS` (`-Ref 5.8b`, 1208 s; `-Ref 5.10`, 1200 s). Wyjątek: DW-489 zapisuje jeden czerwony test `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` w bramce 2 ticketu 5.10, zielony przy powtórzeniu.
+- Szybkość maszyny nie zmienia limitu pętli: pętla pada dopiero po `limit` czasu sztucznego.
+- Zegar rusza także wtedy, gdy host nie zarejestrował jeszcze terminu. Na każdy `FakeStep` host dostaje tylko pauzę pętli: 2 ms (`AdvanceUntilAsync`) albo 5 ms (`AdvanceUntil`) czasu rzeczywistego.
+- Termin zarejestrowany o n kroków za późno mija o n kroków później. Terminy, które host już ma, mijają bez czekania na niego. Pętla może więc paść, gdy host nie skończy pracy w (`limit` / `FakeStep`) pauzach.
+- Gdy zegar nie może minąć terminu kodu, test używa `AdvanceUntilLimit` albo przed krokiem czeka na timer hosta (`HasTimerDueAt`).
+
+Decyzja: pomocnik zostaje bez bariery w środku, a dokumentacja nazywa granicę. Pomocnik dostaje dowolny `FakeTimeProvider` i warunek. Nie wie, czy host ma teraz zarejestrować termin. Bariera przy każdym kroku zatrzymałaby do `HangGuard` pętle, w których host poprawnie nie ma terminu na następny krok.
+
+Test hosta, który sam przesuwa zegar o skok, czeka najpierw na dodatni fakt hosta: wpis logu, fakt dla Orchestratora albo zwolniony timer (`HasActiveTimerDueAt`). Samo wysłanie żądania CDP nie jest takim faktem, a `Task.Delay` nie jest barierą (DW-520, DW-541, DW-583).
+
+Testy z limitem 5–10 s poza zakresem ticketu 5.2 są w DW-479. Czekania ujemne bez bariery dodatniej są w DW-572.
+
+Dowód: `TestWait.cs` i `TestWaitTests.cs` na `master` `0384cdfd`; pięć biegów klas ticketu pod 40 procesami pętli CPU, każdy z 1191 testami i bez czerwonego testu (plan 5.2, Implementation Notes); użycie w ticketach 5.1, 5.4 i 5.6 (`LoopbackCdpServerTests`, `BrowserHostTests.*`, `SupervisorKillTests`); każda bramka końcowa epic-luki-mapy z `GATE PASS` (`-Ref 5.8b`, 1208 s; `-Ref 5.10`, 1200 s). Wyjątek: DW-489 zapisuje jeden czerwony test `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` w bramce 2 ticketu 5.10, zielony przy powtórzeniu. Od ticketu backlog-60 (2026-12-24) `TestWaitTests` nie ma już granic 2 s zegara ściany: liczy sprawdzenia warunku (DW-494, DW-531).
