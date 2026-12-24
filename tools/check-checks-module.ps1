@@ -6090,6 +6090,8 @@ foreach ($probe in $pageRuleProbes) {
     $found = @(Get-OwnPageFilterProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput($probe.source, [ref]$null, [ref]$null)) -Label $probeLabel)
     if ($found.Count -ne $probe.expect) { $wrong += "$($probe.source) ($probeLabel): $($found.Count) problems, expected $($probe.expect)" }
 }
+$namedProblem = [string](@(Get-OwnPageFilterProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput("function F {`n`$x | Where-Object type -eq page`n}", [ref]$null, [ref]$null)) -Label 'check-probe.ps1')[0])
+if (-not $namedProblem.StartsWith('check-probe.ps1:2 F ', [StringComparison]::Ordinal)) { $wrong += "the problem does not name the file, the line and the function: '$namedProblem'" }
 if (@(Get-PageExceptionProblems -Used @{}).Count -ne 2) { $wrong += 'exceptions with no filter gave no 2 problems' }
 if (@(Get-PageExceptionProblems -Used @{ 'check-update.ps1|Get-ShellPage' = 2; 'check-netflix-pause.ps1|Read-ShellTile' = 1 }).Count -ne 1) { $wrong += 'an exception with 2 filters gave no problem' }
 Report -Name 'own-page-filter-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
