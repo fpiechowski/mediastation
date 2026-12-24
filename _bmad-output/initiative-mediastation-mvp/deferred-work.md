@@ -6124,7 +6124,7 @@ origin: plan backlog-52 (bmad-build-auto, etap dev), 2026-12-23 (auto); ran on A
 location: `tools/MediaStation.Checks.psm1:156` (`Get-RunEntries`)
 source_spec: `_bmad-output/backlog/bug-wpis-logu-ma-pid-procesu-a-check-supervise-i-check-update-dz-plan.md`
 severity: low
-reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`. Przy tej zmianie przenieś do modułu też `Test-SwitchRefused`, `Get-SwitchPathProblems` i `Get-SupervisorCountProblems`, dziś skopiowane w `check-supervise.ps1` i `check-update.ps1`.
+reason: `Get-RunEntries` kończy wycinek na `start` innego pidu albo na pierwszym `stop`, bo nie czyta `pid` koperty. Od backlog-52 każdy wpis ma `pid`, a przy dwóch supervisorach (AD-17, handoff i odmowa breakaway) `stop` innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (`Wait-ChildEntry` w `tools/check-update.ps1`). Komentarz w tej funkcji mówi dalej, że log nie ma pidu w innych liniach; od backlog-52 to nieprawda. Naprawa: wycinek po `pid` koperty, z regułą kolejności dla logu bez pola; przypadek w `tools/check-checks-module.ps1`; popraw ten komentarz. Przy tej zmianie przenieś do modułu też `Test-SwitchRefused`, `Get-SwitchPathProblems` i `Get-SupervisorCountProblems`, dziś skopiowane w `check-supervise.ps1` i `check-update.ps1`.
 owner: backlog
 status: open
 

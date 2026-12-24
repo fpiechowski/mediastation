@@ -22,7 +22,7 @@ deferred:
   - summary: >-
       DW-NEW-backlog-52-1: Get-RunEntries modułu kontroli dzieli log po kolejności wpisów i nie czyta pola pid koperty.
     evidence: |-
-      Reguła wycinka kończy go na start innego pidu albo na pierwszym stop; przy dwóch supervisorach (AD-17) stop innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (Wait-ChildEntry); moduł i jego test są poza zakresem (decyzja 7).
+      Reguła wycinka kończy go na start innego pidu albo na pierwszym stop; przy dwóch supervisorach (AD-17) stop innego procesu może skrócić wycinek. Backlog-52 omija to lokalnie w biegu A (Wait-ChildEntry); moduł i jego test są poza zakresem (decyzja 7). Komentarz funkcji o braku pid w innych liniach jest od tego ticketu nieprawdziwy.
     location: >-
       tools/MediaStation.Checks.psm1:156 (Get-RunEntries)
     severity: low
@@ -153,13 +153,14 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
 
 **Etap dev, 2026-12-23, ALDER (B760 Pro RS/D4, Windows 11 Home).**
 
-- Pliki: `src/MediaStation.Core/Logging/JsonLinesLog.cs`, `tests/MediaStation.Core.Tests/JsonLinesLogTests.cs`, `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs`, `tools/check-supervise.ps1`, `tools/check-update.ps1`, obie fikstury, `deferred-work.md`; po przeglądzie także jedna linia komentarza w `tools/MediaStation.Checks.psm1` (poza listą zadań).
+- Pliki: `src/MediaStation.Core/Logging/JsonLinesLog.cs`, `tests/MediaStation.Core.Tests/JsonLinesLogTests.cs`, `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs`, `tools/check-supervise.ps1`, `tools/check-update.ps1`, obie fikstury, `deferred-work.md`.
 - (auto, 2026-12-23) Droga odmowy biegu X: S2 działa z folderu N+2, więc sprzątanie S3 pomija ten folder (`processRunning`) i nic nie usuwa, a folder N+2 zostaje (AD-17, „Długość”). Reguły i krok 15 tego oczekują (`Get-CleanupEntryProblems -Skipped`, `Get-RollbackFolders`). Plan tego nie mówił.
 - (auto, 2026-12-23) Parametr z wpisem przełączenia nazywa się `-SwitchEntry`, bo `$switch` to zmienna automatyczna PowerShella.
 - Czerwone na starej logice: wąski `dotnet test` przed zmianą `JsonLinesLog.cs` na `f702d2bb` z nowymi testami w drzewie: kod 2, 4 czerwone z 27 (`Writes_compact_line_to_daily_file`, `Envelope_ends_with_the_pid_of_the_writing_process_and_keeps_the_other_fields`, `Unserializable_data_keeps_entry`, `Nan_in_data_keeps_entry`). `-SelfTest` na kopii `tools/` ze starą logiką i pustymi funkcjami w miejsce nowych: `check-supervise.ps1` kod 1, 93 czerwone z 379; `check-update.ps1` kod 1, 25 czerwonych z 112.
 - BUG-07, mutacje `SuperviseMode.cs`: `var supervisorPid = Environment.ProcessId + 0;` i `new ProcessChildLauncher(Environment.ProcessId),`. Każda: kod 2, czerwony `The_product_launcher_with_the_pid_of_the_supervisor_is_the_first_supervisor_port`. Po cofnięciu `src/MediaStation.App` bez zmian.
 - Kod na żywo (kroki 13, 14, 15 i bieg A) nie biegł (`live checks off`). Parser PowerShell 5.1 i 7 nie zgłasza błędów.
 - Po przeglądzie (commit `b2b8e92e`): krok 14 sprawdza kod 0 nowego supervisora, krok 13 bierze próbkę przed odczytem logu, a oba `-SelfTest` mają nowe przypadki drogi odmowy. DW-402 i DW-488 zamknięte po pełnej weryfikacji.
+- (auto, 2026-12-24) `b2b8e92e` zmienił też jedną linię komentarza w `tools/MediaStation.Checks.psm1`, a ten plik jest na liście „Never”. Zmiana jest cofnięta: plik jest taki jak na bazie. Uwaga o komentarzu jest w DW-NEW-backlog-52-1.
 
 ## Plan Change Log
 
@@ -176,7 +177,7 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
   - `[false]` `[reject]` Blind: scorery pozostałych biegów są testowane tylko na logu bez `pid` — z `pid` wpis idzie do prawdziwego piszącego; reguła kolejności go tylko przybliżała, a scorery czytają te same struktury (`SEntries`, `Entries`, `Stop`).
   - `[low]` `[patch]` Blind: pętla próbek H czyta cały log przed próbką — próbka idzie pierwsza, a log jest czytany dopiero, gdy próbka ma nowego supervisora.
   - `[low]` `[patch]` Blind: reguły drogi przełączenia są skopiowane w dwóch skryptach — decyzja 7 zostaje; przeniesienie dopisane do DW-NEW-backlog-52-1.
-  - `[low]` `[patch]` Blind: komentarz modułu „the log has no pid on other lines” jest fałszywy — poprawiony; wycinek zostaje w DW-NEW-backlog-52-1; wzorzec `"msg":"start".*"pid":` czyta teraz `pid` koperty, równy `data.pid` (decyzja 1).
+  - `[low]` `[defer]` Blind: komentarz modułu „the log has no pid on other lines” jest fałszywy — plik jest na liście „Never”, więc poprawka komentarza z `b2b8e92e` jest cofnięta; komentarz i wycinek są w DW-NEW-backlog-52-1; wzorzec `"msg":"start".*"pid":` czyta teraz `pid` koperty, równy `data.pid` (decyzja 1).
   - `[low]` `[defer]` Blind: `coverage-map.json` opisuje tylko drogę udaną — sprzed tego ticketu (od 14.2), plik należy do innego builda; DW-NEW-backlog-52-2.
   - `[low]` `[defer]` Blind: tekst architektury (AD-13 „Logi”, AD-17 „Kontrole i odbiór”) mówi o kierunku i o DW-402 — poza ticketem („tekst architektury”); DW-NEW-backlog-52-3, skill `bmad-agent-architect`.
   - `[false]` `[reject]` Edge: S1 z odmową, S2 bez odmowy daje zły licznik procesów — S2 to dziecko S1 i dziedziczy jego job, więc job, który odmówił S1, odmawia też S2.
@@ -186,13 +187,13 @@ Numery linii są z bazy `ae2d42449fd5bcfafc2015e4c5095dfc9fce0ff6`, sprawdzone w
   - `[low]` `[patch]` Gap: kopia w `check-update.ps1` bez trzech przypadków (poziom, `superviseHandoffWaitFailed`, `stop` starego bez `stop` nowego) — dodane.
   - `[low]` `[patch]` Gap: reguła „dokładnie jeden nowy supervisor” przy odmowie nie ma czerwonego przypadku — dodany.
   - `[low]` `[patch]` Gap: `Get-UpdateChildEntries` bez przypadku ponownie użytego pidu — dodany.
-  - `[low]` `[patch]` Gap (inne): komentarz modułu o braku `pid` — ta sama poprawka komentarza.
+  - `[low]` `[defer]` Gap (inne): komentarz modułu o braku `pid` — plik na liście „Never”; DW-NEW-backlog-52-1.
   - `[low]` `[reject]` Intent: części na żywo nie mają testu — `live checks off` z ticketu; decyzje przepływu są w czystych funkcjach z `-SelfTest`.
   - `[false]` `[reject]` Intent: licznik N + 1 nie jest w scorerach H i X — H sprawdza go próbkami, X i A funkcją licznika w przepływie, obie z `-SelfTest`.
   - `[false]` `[reject]` Intent: przy odmowie kod starego jest porównany z kodem nowego, nie z 0 — tak mówi AD-17 („jego kodem”).
   - `[low]` `[patch]` Intent: brak problemu, gdy żaden supervisor nie ma `stop` — H, X i A łapią to przez `Get-ClosingProblems` i regułę S2; w H2 naprawia to poprawka kroku 14.
   - `[false]` `[reject]` Intent: brak pola `breakaway` jest teraz problemem — decyzja 5; produkt pisze je od 14.2.
-  - `[low]` `[patch]` Intent: `Get-RunEntries` dalej dzieli po kolejności — zapisane w DW-NEW-backlog-52-1, komentarz poprawiony.
+  - `[low]` `[defer]` Intent: `Get-RunEntries` dalej dzieli po kolejności — plik na liście „Never”; DW-NEW-backlog-52-1.
   - `[false]` `[reject]` Intent: `check-update.fixture.jsonl` poza listą plików — decyzja 6.
   - `[false]` `[reject]` Intent: H2 i bieg A mają drogę odmowy, choć BUG-04 i BUG-05 ich nie nazywają — tytuł ticketu obejmuje `check-supervise` i `check-update`.
   - `[low]` `[patch]` Intent: BUG-08 nie jest w diffie — ten sam krok zamknięcia DW-402 i DW-488.
@@ -274,8 +275,10 @@ Commit `b2b8e92e` (2026-12-23 i 24, po poprawkach z przeglądu; ostatni commit k
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- kod 0, 6443 testy, 0 czerwonych, 0 pominiętych; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-52-dev-test-2.log`.
 - `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` -- kod 0, `SELFTESTS PASS: 27 checks x 2 editions + node --test (9 files)`.
 - `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- kod 0, `All module cases passed.`
-- `git diff --stat f702d2bb..HEAD` -- pliki zadań i jedna linia komentarza w `tools/MediaStation.Checks.psm1`; w `src/` tylko `JsonLinesLog.cs`.
+- `git diff --stat f702d2bb..HEAD` -- tylko pliki zadań i ten plan; w `src/` tylko `JsonLinesLog.cs`.
 - `tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it.
+
+Po cofnięciu linii komentarza w `tools/MediaStation.Checks.psm1` (2026-12-24): plik jest bajt w bajt taki jak na `d001891e`, gdzie pełna weryfikacja była zielona, a reszta kodu jest taka jak na `b2b8e92e`. Powtórzone: oba `-SelfTest` w PowerShell 5.1 i 7 (kod 0; 383 i 119 przypadków) i `check-checks-module.ps1 -NoDesktop` (kod 0).
 
 **Live (not-applicable: live checks off):**
 - `pwsh -NoProfile -File tools/check-supervise.ps1 -Netflix -Manual`, kroki 13, 14 i 15: `PASS` na drodze, którą pokazuje log (z zadania testowego oczekiwana droga odmowy: `superviseBreakawayRefused`, `breakaway: false`, `superviseHandoffWaiting`, N + 1 procesów `--supervise`) -- not-applicable, powód `live checks off`.
@@ -297,12 +300,11 @@ Etap dev, 2026-12-23 i 24, ALDER (B760 Pro RS/D4, Windows 11 Home), baza planu `
 - `tools/check-supervise.ps1` -- podział po `pid`, reguły i przepływ obu dróg, przypadki `-SelfTest`.
 - `tools/check-update.ps1` -- to samo dla biegu A.
 - `tools/fixtures/check-supervise.fixture.jsonl`, `tools/fixtures/check-update.fixture.jsonl` -- kolejność z 14.2, `pid`, droga odmowy.
-- `tools/MediaStation.Checks.psm1` -- jedna linia komentarza.
 - `deferred-work.md` -- DW-402 i DW-488 zamknięte; DW-NEW-backlog-52-1, -2 i -3 dodane.
 
 **Przegląd** (thorough, 4 soczewki): 28 znalezisk, high 0, medium 0, low 20, false 8.
-- Poprawki (patch): 15, wszystkie `low` (opisy w Review Triage Log).
-- Odłożone (defer): 2, `low` -- `coverage-map.json` (DW-NEW-backlog-52-2), tekst architektury (DW-NEW-backlog-52-3).
+- Poprawki (patch): 12, wszystkie `low` (opisy w Review Triage Log).
+- Odłożone (defer): 5, `low` -- `Get-RunEntries` i jego komentarz, 3 znaleziska (DW-NEW-backlog-52-1), `coverage-map.json` (DW-NEW-backlog-52-2), tekst architektury (DW-NEW-backlog-52-3).
 - Odrzucone (reject): 11:
   - wpisy nieznanego pidu -- każdy proces produktu pisze najpierw `start`;
   - dziecko idzie do supervisora po kolejności -- tylko przy nieudanym handoffie, który i tak daje `FAIL`;
@@ -316,7 +318,7 @@ Etap dev, 2026-12-23 i 24, ALDER (B760 Pro RS/D4, Windows 11 Home), baza planu `
   - fikstura `check-update` poza listą plików -- decyzja 6;
   - droga odmowy w H2 i A -- tytuł ticketu obejmuje oba checki.
 
-**Follow-up review:** `false` (pierwsze przejście; poprawki: high 0, medium 0, low 15).
+**Follow-up review:** `false` (pierwsze przejście; poprawki: high 0, medium 0, low 12).
 
 **Weryfikacja** na `b2b8e92e`, komendy i kody w `## Verification`: wszystkie kod 0; `dotnet test` 6443 z 6443; `-SelfTest` 383 i 119 przypadków w PowerShell 5.1 i 7; `SELFTESTS PASS`; moduł kontroli zielony. Bramka nie biegła (puszcza ją Backlog Lead). Live: not-applicable, `live checks off`.
 

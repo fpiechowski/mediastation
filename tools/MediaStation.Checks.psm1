@@ -157,7 +157,7 @@ function Get-RunEntries {
     # The run's start line is in the newest log file or, after a UTC midnight, in the one before it (DW-92): then the
     # entries are the older file from the start line on, followed by the whole newest file. At most 2 files are read,
     # because a check run never spans two midnights. -Path names the files instead (oldest first).
-    # The run ends at the `start` of another pid: this slice does not read the `pid` of the envelope, and a killed run has no end marker.
+    # The run ends at the `start` of another pid: the log has no pid on other lines, and a killed run has no end marker.
     # -ThroughOtherStarts (check-smoke): the run ends at its own `stop` instead. A later `start` is another process and the
     # next `stop` is that process's, so a rejected second instance does not end the run; the lines of such a nested
     # start...stop stay in it, and a process that died without `stop` makes the run longer, never shorter.
