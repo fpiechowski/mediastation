@@ -5074,10 +5074,11 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: medium
 reason: `tools/cdp.mjs:51` nazywa `selectPageTarget` „jedną regułą narzędzi”, a osiem miejsc ma starą regułę. Na Edge 158 stary filtr daje czerwień (DW-409). Zakres: migracja miejsc na wspólną regułę razem z migracją DW-404 (sondy pierwsze, bo zbuduje je następna epika; checki z listy DW-404).
 owner: backlog-59 (`_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu.md`)
-status: open
+status: done 2026-12-24
 Update 2026-12-22 (auto), ticket 7.3 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): sondy Node zmigrowane, commit kodu `7eaadb82392665873e011a96c61aa57cc2a632f6`. Oba miejsca (`startSession` w `tools/netflix-probe-common.mjs` i skrypt `tools/netflix-dump-screens.mjs`) biorą cel strony przez nową funkcję `waitForPageTarget` (`netflix-probe-common.mjs`), która woła `selectPageTarget` z `tools/cdp.mjs`; `cdp.mjs` i `tools/fixtures/cdp-targets.json` bez zmian. Test L4 w `tools/netflix-probe-common.test.mjs` czyta tę tabelę (trzeci czytelnik, obok `cdp.test.mjs` i `check-checks-module.ps1`): po jednym teście na wiersz (17), plus przypadki R6-c i R6-d i testy źródła obu miejsc. Powrót starego filtru w którymkolwiek z trzech miejsc (`startSession`, `netflix-dump-screens.mjs`, ciało `waitForPageTarget`) daje czerwień. Zostaje: pięć `tools/check-browserhost-*.ps1` i `Start-CheckBrowser` w `tools/MediaStation.Checks.psm1` (migracja DW-404, epika 6, wpis 6.9; owner zmieniony na „checki z migracją DW-404”). Też zostaje `tools/osk-overlay-probe/run.mjs:323`: ma ten sam stary filtr, ale własnego klienta CDP (DW-213, DW-225) i leży poza zakresem tego ticketu. Żywy bieg sondy na Edge 158: `not-applicable` (live checks off). Wpis zostaje `open`.
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie: stary filtr jest też poza listą wpisu, w `check-netflix-dpad/helpers.ps1`, `check-netflix-pause.ps1`, `-playback.ps1`, `-screens.ps1` i `check-supervise.ps1`. `tools/osk-overlay-probe/run.mjs` bierze backlog-56. Nowy właściciel: ticket backlog-59, który zamknie wpis. Poprzedni właściciel: checki z migracją DW-404.
 Update 2026-12-24 (auto), Dev backlog-56 (MED-169), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/osk-overlay-probe/run.mjs` bierze cel strony przez `selectPageTarget` i nie ma własnego filtru (backlog-56, commit kodu `9df2bd2a40358dce4cd3e6bf322ed000af3b17f0`, test `BUG-06` w `tools/cdp.test.mjs`). Zostają miejsca w PowerShell (backlog-59). Wpis zostaje `open`.
+Update 2026-12-24 (auto), Dev backlog-59 (MED-175), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-59 (`_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu.md`), commity `08e876c9`, `e62a2b8b` i `2f631cd9`. `Start-CheckBrowser` i 12 miejsc w checkach (także `check-shell-long-title.ps1`) biorą cel strony funkcją modułu: `Select-SinglePageTarget`, nową `Select-PageTargets [-IncludeNewTab]` albo `Select-CdpPageTarget`. Dwa filtry zostają jako nazwane wyjątki, bo podają adres Shella: `check-update.ps1` `Get-ShellPage` i `check-netflix-pause.ps1` `Read-ShellTile`. Reguła AST `own-page-filter` w `check-checks-module.ps1` odrzuca nowy własny filtr. Dowód: na starych checkach nowe przypadki są czerwone (43 problemy, reguła wskazuje 13 filtrów), po zmianie `check-checks-module.ps1 -NoDesktop` jest zielony w pwsh 7 i Windows PowerShell 5.1. Żywy bieg na Edge 158: `not-applicable` (live checks off). Linie `location` wyżej to stan z dnia wpisu.
 
 ### DW-469: Tryb `account-read` to lista zakazów z wykryciem po nawigacji; część poleceń CDP przechodzi, a `fetch()` bez nawigacji nie jest wykryty.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6386,5 +6387,23 @@ location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderS
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`
 severity: medium
 reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
+owner: backlog
+status: open
+
+### DW-595: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
+origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor`, `Select-SinglePageTarget`), `tools/check-browserhost-adopt.ps1` (przypadek 9a, `Set-ForeignPage -Url 'edge://newtab/'`, potem `Start-HoldingInterceptor -Name '9a'`)
+source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`
+severity: medium
+reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy żadnego adresu `edge://`. Gdy `/json/list` podaje w 9a `edge://newtab/` (widziane na UM760, 2026-11-11), bieg kończy się błędem `no single page target`. Dowód z kodu i z przypadku `select-single-page-target-only-edge-pages`; bieg na żywo `not-applicable` (live checks off). Naprawa: interceptor checku adopcji dostaje wybór z `Select-PageTargets -IncludeNewTab` albo 9a startuje interceptor przed przejściem na nową kartę.
+owner: backlog
+status: open
+
+### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
+origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/bug23-monitor.ps1` (`Wait-CdpPage`, ok. :1493)
+source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`
+severity: low
+reason: `Wait-CdpPage` bierze pierwszy cel `type` równy `page` z `webSocketDebuggerUrl`, więc na świeżym profilu Edge 158 może wziąć `edge://sync-confirmation-dialog/` (DW-409). Plik nie jest checkiem, więc reguła `own-page-filter` go nie czyta. Naprawa: `Select-CdpPageTarget` albo `Select-SinglePageTarget` modułu.
 owner: backlog
 status: open

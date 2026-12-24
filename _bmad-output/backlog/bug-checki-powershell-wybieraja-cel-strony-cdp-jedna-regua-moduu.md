@@ -12,7 +12,7 @@ severity: P2
 risk: medium
 tracker_id: "MED-175"
 remote: "nimbalyst://MED-175"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Checki PowerShell wybierają cel strony CDP jedną regułą modułu
@@ -86,3 +86,4 @@ Na bieżącej maszynie (zapisz jej nazwę w planie) nowe przypadki i reguła są
 - Decision: jeden ticket na wszystkie miejsca, także spoza wpisu, bo reguła AST wymaga czystego drzewa (2026-12-23 (auto), Sofia).
 - Decision: `after` 52 (`check-supervise.ps1`), 54 (przez 50 i 49: moduł i checki browserhosta) i 56 (reszta DW-468 w sondzie OSK) (2026-12-23 (auto)).
 - Decision: `hitl: false`; żywe punkty `not-applicable`, powód `live checks off` (2026-12-23 (auto)).
+- Decision (Backlog Lead, bieg 2): wzrost czasu bramki o ok. 194 s zostaje, bez ticketu naprawczego (2026-12-24 (auto)). Oba pomiary na ALDER, `DOTNET-SDK version=10.0.402`, Edge 159.0.4402.78, `__COMPAT_LAYER` puste. Baza: 1986,7 s sumy kroków na `605dc75c` (`-Ref backlog-run2-base3`). Koniec: 2180,9 s na `361c49ce`, czyli na drzewie merge'u `5a953485` (`-Ref backlog-59-merge`). Główne kroki: `npm-test-edge` +92 s, `check-checks-module` +63 s w obu edycjach, `selftests` +18 s. Bramka 1.6 z tego samego dnia miała 2076,5 s. Ten ticket nie zmienia kodu `web/`, a `npm-test-edge` urósł od niej o 38 s, więc część wzrostu to prawdopodobnie obciążenie maszyny (nie zmierzone osobno). Resztę dają nowe testy epiki epic-ustawienia-w-aplikacji i backlogu. Gdy następna bramka na spokojnej maszynie dalej ma ponad 2110 s, potrzebny jest ticket, który skraca bramkę.

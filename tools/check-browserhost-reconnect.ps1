@@ -132,7 +132,7 @@ function New-CdpClient {
 function Get-PageTargets {
     $client = New-CdpClient
     try { $json = $client.DownloadString("$cdpBase/json/list") } finally { $client.Dispose() }
-    return @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    return @(Select-PageTargets -Targets ($json | ConvertFrom-Json))
 }
 
 function Invoke-BrowserCdp {

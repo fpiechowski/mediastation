@@ -330,7 +330,7 @@ function Get-PageTargets {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $json = $client.DownloadString("$cdpBase/json/list") } finally { $client.Dispose() }
-    return @(($json | ConvertFrom-Json) | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
+    return @(Select-PageTargets -Targets ($json | ConvertFrom-Json))
 }
 
 function Invoke-PageEvaluate {
