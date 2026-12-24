@@ -30,8 +30,9 @@ public enum ExitCode
 
     /// <summary>
     /// The config did not pass validation in a mode without an error screen (<c>--calibrate-input</c>, <c>--smoke</c>); the process
-    /// ends after the <c>configError</c> entries, with no further work of the mode. <c>--check-config</c> also returns it, for a missing,
-    /// unreadable or invalid file of the checked folder; it writes no <c>configError</c> entries, one stdout line per error instead.
+    /// ends after the <c>configError</c> entries, with no further work of the mode. A missing file is an error only for <c>--calibrate-input</c>:
+    /// <c>--smoke</c> takes its built-in value (AD-24). <c>--check-config</c> also returns it, for an unreadable or invalid file of the checked
+    /// folder and for a named folder that does not exist; it writes no <c>configError</c> entries, one stdout line per error instead.
     /// </summary>
     ConfigInvalid = 6,
 

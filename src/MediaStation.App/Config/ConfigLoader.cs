@@ -13,14 +13,15 @@ internal sealed record ConfigLoad(ConfigResult Result, bool HasTechnicalFile, IR
 
 /// <summary>
 /// The read and the validation of <c>config\</c> (AD-11, AD-24), the same for the normal start and <c>--smoke</c>: App reads the files, Core validates,
-/// and each error goes to the log as <c>configError</c>. Calibration does not read <c>preferences.json</c>.
+/// each missing technical file that got its built-in value goes to the log as <c>configFileDefaulted</c>, and each error as <c>configError</c>.
+/// Calibration reads strictly (a missing file is an error) and does not read <c>preferences.json</c>. Nothing here writes a file.
 /// </summary>
 internal static class ConfigLoader
 {
     public const string Src = "config";
 
     /// <param name="iconsDir">The folder of the tile icons, or <c>null</c> to not check them.</param>
-    public static ConfigLoad Load(string configDir, ILog log, string? iconsDir = null, bool readPreferences = true)
+    public static ConfigLoad Load(string configDir, ILog log, string? iconsDir = null, bool calibration = false)
     {
         ArgumentNullException.ThrowIfNull(configDir);
         ArgumentNullException.ThrowIfNull(log);
@@ -33,9 +34,13 @@ internal static class ConfigLoader
         }
 
         var hasTechnicalFile = StartupPreferences.HasTechnicalFile(files);
-        var result = ConfigValidation.Validate(files);
+        var result = ConfigValidation.Validate(files, builtInForMissing: !calibration);
+        foreach (var file in result.Defaulted)
+        {
+            log.Info(Src, "configFileDefaulted", new Dictionary<string, object?> { ["file"] = file });
+        }
 
-        if (readPreferences)
+        if (!calibration)
         {
             result = WithPreferences(result, StartupPreferences.Resolve(Read(configDir, Preferences.FileName, bytes), hasTechnicalFile), log);
         }
@@ -64,7 +69,7 @@ internal static class ConfigLoader
             }
 
             var withIcons = loaded with { MissingIcons = new HashSet<string>(missing.Select(static a => a.Id), StringComparer.Ordinal) };
-            result = new ConfigResult(withIcons, result.Errors);
+            result = result with { Config = withIcons };
         }
 
         return new ConfigLoad(result, hasTechnicalFile, result.Config is null ? [] : bytes);
@@ -79,11 +84,11 @@ internal static class ConfigLoader
 
         if (startup.Error is { } error)
         {
-            return new ConfigResult(null, [.. result.Errors, error]);
+            return result with { Config = null, Errors = [.. result.Errors, error] };
         }
 
         return result.Config is { } config
-            ? new ConfigResult(config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial }, result.Errors)
+            ? result with { Config = config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial } }
             : result;
     }
 

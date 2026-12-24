@@ -52,7 +52,7 @@ public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Ac
 
 /// <summary>
 /// Czysta polityka wejścia (AD-8): zamienia zdarzenia platformy na decyzję o połknięciu i Actions.
-/// Połknięcie i <c>kind</c> zapadają po samym VK ze scalonego mapowania wszystkich urządzeń z <c>input.json</c>,
+/// Połknięcie i <c>kind</c> zapadają po samym VK ze scalonego mapowania wszystkich urządzeń z <c>input.json</c>, a pod nim <see cref="BaseInputMap"/>,
 /// bo hook LL działa przed <c>WM_INPUT</c>, a połknięty klawisz może nie dojść do Raw Input. <c>source</c> pochodzi
 /// z korelacji w oknie <see cref="CorrelationWindowMs"/>. Jedno naciśnięcie daje jedną Action, a strzałka trzymana
 /// dostaje <c>repeat</c> co <c>timing.repeatIntervalMs</c> po <c>timing.repeatDelayMs</c> (tylko Up|Down|Left|Right)
@@ -126,7 +126,7 @@ public sealed class InputPolicy : IInputTarget
     private readonly Dictionary<string, HidHeld> _hidHeld = [];
     private readonly HashSet<PointerButton> _swallowedButtons = [];
 
-    /// <param name="config">Config wejścia; mapowanie jest scalane ze wszystkich urządzeń, pierwsze wygrywa.</param>
+    /// <param name="config">Config wejścia; mapowanie jest scalane ze wszystkich urządzeń, pierwsze wygrywa, a mapa bazowa leży pod nimi.</param>
     /// <param name="time">Zegar terminów long-press i repeat (AD-14).</param>
     /// <param name="routing">Współdzielona kopia routingu (Orchestrator pisze, wątek Input czyta).</param>
     /// <param name="foreground">
@@ -151,19 +151,16 @@ public sealed class InputPolicy : IInputTarget
             config.Timing.RepeatDelayMs,
             config.Timing.RepeatIntervalMs);
 
+        foreach (var (virtualKey, kind) in BaseInputMap.Effective(config))
+        {
+            _kinds.Add(virtualKey, kind);
+        }
+
         foreach (var device in config.Devices)
         {
             if (device is null)
             {
                 continue;
-            }
-
-            foreach (var (key, kind) in device.Keys)
-            {
-                if (TryParseVirtualKey(key, out var virtualKey))
-                {
-                    _kinds.TryAdd(virtualKey, kind);
-                }
             }
 
             if (!string.IsNullOrWhiteSpace(device.Signature))
@@ -597,14 +594,6 @@ public sealed class InputPolicy : IInputTarget
         return text.Length is >= 3 and <= 6
             && text.StartsWith("0x", StringComparison.Ordinal)
             && int.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
-    }
-
-    private static bool TryParseVirtualKey(string key, out int virtualKey)
-    {
-        virtualKey = 0;
-        return key.Length == 4
-            && key.StartsWith("0x", StringComparison.Ordinal)
-            && int.TryParse(key.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out virtualKey);
     }
 
     /// <summary>Jednorazowy Consumer report oczekujący na zgodny, wstrzyknięty Browser Home/Back VK.</summary>

@@ -166,8 +166,9 @@ public partial class InputPolicyTests
     {
         var (policy, _, _) = Create();
 
-        var down = policy.OnKey(Down(0x71, 1000));
-        var up = policy.OnKey(Up(0x71, 1050));
+        // F1: no device of the config and no key of the base map.
+        var down = policy.OnKey(Down(0x70, 1000));
+        var up = policy.OnKey(Up(0x70, 1050));
 
         Assert.False(down.Swallow);
         Assert.Empty(down.Actions);
