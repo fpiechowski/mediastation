@@ -3,7 +3,7 @@ title: 'Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafel
 type: feature
 ticket: '5'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: '598b08a82c5695dc62d853f656dfd043c91701b8'
 route: full
 route_source: pinned
@@ -146,46 +146,46 @@ deferred: []
 **Execution:**
 
 *A. Stan sprzed zmiany (osobny commit, przed każdą zmianą w `src` i `web`)*
-- [ ] `tests/fixtures/home-before-1.5/` -- zapisz `snapshot.json` (config `tests/fixtures/config-v0.3.0`, puste wybory) i `tiles.html` (zakładki i kafelki z `Placeholder`), zrobione starym kodem -- dowód INV-5, że puste wybory nie zmieniają ekranu głównego.
+- [x] `tests/fixtures/home-before-1.5/` -- zapisz `snapshot.json` (config `tests/fixtures/config-v0.3.0`, puste wybory) i `tiles.html` (zakładki i kafelki z `Placeholder`), zrobione starym kodem -- dowód INV-5, że puste wybory nie zmieniają ekranu głównego.
 
 *B. Zapis i gotowość (AD-24)*
-- [ ] `src/MediaStation.App/Config/PreferencesStore.cs` -- zapis w krokach: odczyt bajtów, `.tmp` z flush, `.bak` z przeczytanych bajtów (tylko gdy plik był), `File.Move` z nadpisaniem do trzech prób co 200 ms przez `TimeProvider`; po błędzie każdego kroku usuń `.tmp`; usuń `File.Replace` i `Recover`; szew działa przed każdym krokiem i po ostatnim -- DW-591.
-- [ ] `src/MediaStation.Core/Supervise/ReadinessDecision.cs` -- nowa czysta funkcja: sygnał, czy jest `install.json`, obecna wersja i odczyt pliku próby dają `open`, `openWithoutSignal` albo `held(reason)` -- tabela AD-24.
-- [ ] `src/MediaStation.App/Config/ReadinessGate.cs` -- po nieudanym sygnale przeczytaj raz plik próby przez delegat, tylko gdy jest `install.json`; wyjątek odczytu znaczy `probationUnreadable`; wpisz właściwy wpis w log; otwarcie bez sygnału ma te same kroki co po sygnale -- E01-REQ-04.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- podaj bramce wersję z `_install` i `new ProbationFileStore(Paths.Probation).Read` -- dziecko nigdy nie pisze i nie usuwa tego pliku (AD-17).
-- [ ] `tests/MediaStation.Core.Tests/PreferencesStoreTests.cs`, `PreferencesSourceTests.cs`, `ReadinessGateTests.cs`, `SupervisorRunPreferencesTests.cs` -- pokryj wiersze matrycy E01-REQ-04 i E01-REQ-06; zmień testy przypięte; dodaj test źródła bez `File.Replace` -- prawdziwy Store i folder tymczasowy.
+- [x] `src/MediaStation.App/Config/PreferencesStore.cs` -- zapis w krokach: odczyt bajtów, `.tmp` z flush, `.bak` z przeczytanych bajtów (tylko gdy plik był), `File.Move` z nadpisaniem do trzech prób co 200 ms przez `TimeProvider`; po błędzie każdego kroku usuń `.tmp`; usuń `File.Replace` i `Recover`; szew działa przed każdym krokiem i po ostatnim -- DW-591.
+- [x] `src/MediaStation.Core/Supervise/ReadinessDecision.cs` -- nowa czysta funkcja: sygnał, czy jest `install.json`, obecna wersja i odczyt pliku próby dają `open`, `openWithoutSignal` albo `held(reason)` -- tabela AD-24.
+- [x] `src/MediaStation.App/Config/ReadinessGate.cs` -- po nieudanym sygnale przeczytaj raz plik próby przez delegat, tylko gdy jest `install.json`; wyjątek odczytu znaczy `probationUnreadable`; wpisz właściwy wpis w log; otwarcie bez sygnału ma te same kroki co po sygnale -- E01-REQ-04.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- podaj bramce wersję z `_install` i `new ProbationFileStore(Paths.Probation).Read` -- dziecko nigdy nie pisze i nie usuwa tego pliku (AD-17).
+- [x] `tests/MediaStation.Core.Tests/PreferencesStoreTests.cs`, `PreferencesSourceTests.cs`, `ReadinessGateTests.cs`, `SupervisorRunPreferencesTests.cs` -- pokryj wiersze matrycy E01-REQ-04 i E01-REQ-06; zmień testy przypięte; dodaj test źródła bez `File.Replace` -- prawdziwy Store i folder tymczasowy.
 
 *C. Stan w Core*
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `Tiles` (mapa `appId` → `hidden`, równość przez wartość), zmianę `setTileHidden` i odczyt z `preferenceIgnored`; zapis rusza tylko `tiles.<appId>.hidden` -- inne pola wpisu zostają dla nowszej wersji.
-- [ ] `src/MediaStation.Core/Contracts/AppCommands.cs` -- `ApplyPreferenceChange` dostaje opcjonalne wartości startu; reducer stosuje je przed zmianą, w jednym zapisie -- DW-590.
-- [ ] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `Messages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` -- dodaj `settings`, `settingResult`, Intent `changeSetting` i unię `SettingChange` z samym `setTileHidden` -- kształty są w Design Notes.
-- [ ] `src/MediaStation.Core/Config/LanguageRule.cs` -- czysta funkcja: wybór i język Windows dają `pl` albo `en` -- język Windows czyta App i podaje do Core.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` i istniejące pliki częściowe -- obsługa `changeSetting`, ukrycie czekające na stop, korelacja `cmdId` → `changeId`, `settings` przy starcie i po zmianie wyborów, odmowa `LaunchApp`, brak `ProbeExisting` dla ukrytego wpisu i `ProbeExisting` po pokazaniu, wartości startu aż do pierwszego `PreferencesChanged` -- reguły w Design Notes.
-- [ ] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs` -- pierwszy snapshot bez ukrytych kafelków -- ukryty kafelek nie może mignąć przy starcie.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorSettingsTests.cs`, `TilePreferencesTests.cs`, `LanguageRuleTests.cs` (nowe pliki) i testy kontraktów -- pokryj wiersz „Język”, wiersze matrycy E01-REQ-10 i DW-590; test, że żadna `SettingChange` nie daje komendy końca procesu; test snapshotu z `home-before-1.5` -- AD-25, „Dowód”.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `Tiles` (mapa `appId` → `hidden`, równość przez wartość), zmianę `setTileHidden` i odczyt z `preferenceIgnored`; zapis rusza tylko `tiles.<appId>.hidden` -- inne pola wpisu zostają dla nowszej wersji.
+- [x] `src/MediaStation.Core/Contracts/AppCommands.cs` -- `ApplyPreferenceChange` dostaje opcjonalne wartości startu; reducer stosuje je przed zmianą, w jednym zapisie -- DW-590.
+- [x] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `Messages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` -- dodaj `settings`, `settingResult`, Intent `changeSetting` i unię `SettingChange` z samym `setTileHidden` -- kształty są w Design Notes.
+- [x] `src/MediaStation.Core/Config/LanguageRule.cs` -- czysta funkcja: wybór i język Windows dają `pl` albo `en` -- język Windows czyta App i podaje do Core.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` i istniejące pliki częściowe -- obsługa `changeSetting`, ukrycie czekające na stop, korelacja `cmdId` → `changeId`, `settings` przy starcie i po zmianie wyborów, odmowa `LaunchApp`, brak `ProbeExisting` dla ukrytego wpisu i `ProbeExisting` po pokazaniu, wartości startu aż do pierwszego `PreferencesChanged` -- reguły w Design Notes.
+- [x] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs` -- pierwszy snapshot bez ukrytych kafelków -- ukryty kafelek nie może mignąć przy starcie.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorSettingsTests.cs`, `TilePreferencesTests.cs`, `LanguageRuleTests.cs` (nowe pliki) i testy kontraktów -- pokryj wiersz „Język”, wiersze matrycy E01-REQ-10 i DW-590; test, że żadna `SettingChange` nie daje komendy końca procesu; test snapshotu z `home-before-1.5` -- AD-25, „Dowód”.
 
 *D. Pętla i most*
-- [ ] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `src/MediaStation.App/Shell/ShellBridge.cs`, `ShellOutbox.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- wyślij kolejno snapshot, `settings`, `settingResult`, Actions; `settings` ma jedno miejsce „wygrywa najnowszy”; `ready` daje ostatni snapshot i ostatnie `settings`; `settingResult` sprzed `ready` przepada z wpisem w logu; bramka przyjmuje `changeSetting` -- AD-16.
-- [ ] `tests/MediaStation.Core.Tests/` (testy mostu, outboxa, bramki i pętli) -- kolejność, ponowne `ready`, odrzucenie pustego `changeId` i nieznanego `kind` -- bez WebView2.
-- [ ] `tests/MediaStation.Core.Tests/SettingsOnDiskTests.cs` -- Orchestrator z prawdziwym Store: ukrycie i pokazanie na folderze z `config-v0.3.0`; trzy pliki techniczne bajt w bajt takie same -- E01-REQ-05.
+- [x] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `src/MediaStation.App/Shell/ShellBridge.cs`, `ShellOutbox.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- wyślij kolejno snapshot, `settings`, `settingResult`, Actions; `settings` ma jedno miejsce „wygrywa najnowszy”; `ready` daje ostatni snapshot i ostatnie `settings`; `settingResult` sprzed `ready` przepada z wpisem w logu; bramka przyjmuje `changeSetting` -- AD-16.
+- [x] `tests/MediaStation.Core.Tests/` (testy mostu, outboxa, bramki i pętli) -- kolejność, ponowne `ready`, odrzucenie pustego `changeId` i nieznanego `kind` -- bez WebView2.
+- [x] `tests/MediaStation.Core.Tests/SettingsOnDiskTests.cs` -- Orchestrator z prawdziwym Store: ukrycie i pokazanie na folderze z `config-v0.3.0`; trzy pliki techniczne bajt w bajt takie same -- E01-REQ-05.
 
 *E. Słowniki*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty przycisku, ustawień, dialogu, zapisu i pustych zakładek -- wzór: EXPERIENCE „Voice and Tone”, a potem makieta.
-- [ ] `web/scripts/strings.mjs`, `web/scripts/contracts.mjs`, `web/contracts/strings.test.ts` -- walidator (klucze, parametry) i generator `web/contracts/generated/strings.ts` z typami kluczy i parametrów, wołany z `contracts:generate`; `contracts.mjs` nie usuwa tego pliku; test na klucz usunięty z `en` i na różne parametry -- `dotnet build` i `npm run contracts` kończą się wtedy błędem, a brak klucza w kodzie łapie `typecheck`. `web/vitest.config.ts` zbiera testy z `contracts/*.test.ts`, ale nie z `scripts/`.
-- [ ] `tests/MediaStation.Core.Tests/PolishLiteralGuardTests.cs` -- skan literałów z polską literą w `web/shell/src` (bez testów) i w plikach okna OSK; lista wyjątków podaje plik i dokładny literał; nieużywany wyjątek też jest błędem -- E01-REQ-13.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty przycisku, ustawień, dialogu, zapisu i pustych zakładek -- wzór: EXPERIENCE „Voice and Tone”, a potem makieta.
+- [x] `web/scripts/strings.mjs`, `web/scripts/contracts.mjs`, `web/contracts/strings.test.ts` -- walidator (klucze, parametry) i generator `web/contracts/generated/strings.ts` z typami kluczy i parametrów, wołany z `contracts:generate`; `contracts.mjs` nie usuwa tego pliku; test na klucz usunięty z `en` i na różne parametry -- `dotnet build` i `npm run contracts` kończą się wtedy błędem, a brak klucza w kodzie łapie `typecheck`. `web/vitest.config.ts` zbiera testy z `contracts/*.test.ts`, ale nie z `scripts/`.
+- [x] `tests/MediaStation.Core.Tests/PolishLiteralGuardTests.cs` -- skan literałów z polską literą w `web/shell/src` (bez testów) i w plikach okna OSK; lista wyjątków podaje plik i dokładny literał; nieużywany wyjątek też jest błędem -- E01-REQ-13.
 
 *F. Shell*
-- [ ] `web/shell/src/settingsNav.ts` -- czysty reducer ustawień: lista, panel, strona kafelka, dialog, zapamiętany wiersz, zmiana w toku po `changeId`, stan zapisu -- reguły w Design Notes.
-- [ ] `web/shell/src/focus.ts` -- strefa `settings` w nagłówku, wejście do ustawień, `reconcileUpdate` na „Ustawienia”, znikający kafelek, `default` bez kafelków, nowy `seq` zamyka ustawienia, funkcja `applyClick` -- klik i OK mają jedną ścieżkę.
-- [ ] `web/shell/src/bridge.ts`, `App.tsx` -- odbiór `settings` i `settingResult`, wysłanie `changeSetting`, zegar 3 s; do pierwszego `settings` język to `pl` -- stare testy L3 wysyłają sam snapshot.
-- [ ] `web/shell/src/SettingsScreen.tsx`, `SettingRow.tsx`, `Switch.tsx`, `Dialog.tsx`, `Header.tsx`, `Placeholder.tsx`, `Tile.tsx`, `AppMenu.tsx`, `tokens.css` -- render według DESIGN i makiety (ekrany 1–4), obsługa lewego kliku, puste zakładki ze słownika -- panel bez wiedzy o lewej kolumnie (INV-2).
-- [ ] `web/shell/src/*.test.ts(x)` -- pokryj wiersze matrycy E01-REQ-09, -10, -14, -18 i porównaj zakładki z `home-before-1.5/tiles.html` -- testy bez DOM (AD-13).
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- zbudowany Shell, zapisane `snapshot` i `settings`, `pl` i `en`; strony: nagłówek, lista sekcji, panel, strona kafelka, dialog; trzy skale; klik przez zdarzenie DOM na elemencie z `elementFromPoint` -- E01-REQ-17 i E01-REQ-14.
+- [x] `web/shell/src/settingsNav.ts` -- czysty reducer ustawień: lista, panel, strona kafelka, dialog, zapamiętany wiersz, zmiana w toku po `changeId`, stan zapisu -- reguły w Design Notes.
+- [x] `web/shell/src/focus.ts` -- strefa `settings` w nagłówku, wejście do ustawień, `reconcileUpdate` na „Ustawienia”, znikający kafelek, `default` bez kafelków, nowy `seq` zamyka ustawienia, funkcja `applyClick` -- klik i OK mają jedną ścieżkę.
+- [x] `web/shell/src/bridge.ts`, `App.tsx` -- odbiór `settings` i `settingResult`, wysłanie `changeSetting`, zegar 3 s; do pierwszego `settings` język to `pl` -- stare testy L3 wysyłają sam snapshot.
+- [x] `web/shell/src/SettingsScreen.tsx`, `SettingRow.tsx`, `Switch.tsx`, `Dialog.tsx`, `Header.tsx`, `Placeholder.tsx`, `Tile.tsx`, `AppMenu.tsx`, `tokens.css` -- render według DESIGN i makiety (ekrany 1–4), obsługa lewego kliku, puste zakładki ze słownika -- panel bez wiedzy o lewej kolumnie (INV-2).
+- [x] `web/shell/src/*.test.ts(x)` -- pokryj wiersze matrycy E01-REQ-09, -10, -14, -18 i porównaj zakładki z `home-before-1.5/tiles.html` -- testy bez DOM (AD-13).
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- zbudowany Shell, zapisane `snapshot` i `settings`, `pl` i `en`; strony: nagłówek, lista sekcji, panel, strona kafelka, dialog; trzy skale; klik przez zdarzenie DOM na elemencie z `elementFromPoint` -- E01-REQ-17 i E01-REQ-14.
 
 *G. Narzędzia i dokumenty*
-- [ ] `tools/check-update.ps1` -- w `Send-UpdateButtonKeys` dodaj Lewo po drugiej Górze i popraw komentarze; uruchom tylko `-SelfTest` -- live check zgubiłby przycisk aktualizacji.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- zmień znaczniki dwóch reguł AD-24 na `[zbudowane, ticket 1.5, <data> (auto)]` i usuń z nich część „Dziś”; oznacz zbudowane punkty AD-25 (ukrycie, tabela: ukrycie) i AD-26 (`settings`, `settingResult`, `changeSetting`, klik, słowniki, język); popraw „Zmiana w initiative-shell-moonlight-settings” w AD-3, AD-8 (klik), AD-16 i AD-17 (plik próby); dodaj wpis `event`. Nagłówki AD-24, AD-25 i AD-26 oraz `SetAppRegistry` zostają `[do zbudowania]` -- „Zmiana AD w budowie”.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-590 i DW-591 z nazwami testów -- ticket je rozwiązuje.
+- [x] `tools/check-update.ps1` -- w `Send-UpdateButtonKeys` dodaj Lewo po drugiej Górze i popraw komentarze; uruchom tylko `-SelfTest` -- live check zgubiłby przycisk aktualizacji.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `.memlog.md` -- zmień znaczniki dwóch reguł AD-24 na `[zbudowane, ticket 1.5, <data> (auto)]` i usuń z nich część „Dziś”; oznacz zbudowane punkty AD-25 (ukrycie, tabela: ukrycie) i AD-26 (`settings`, `settingResult`, `changeSetting`, klik, słowniki, język); popraw „Zmiana w initiative-shell-moonlight-settings” w AD-3, AD-8 (klik), AD-16 i AD-17 (plik próby); dodaj wpis `event`. Nagłówki AD-24, AD-25 i AD-26 oraz `SetAppRegistry` zostają `[do zbudowania]` -- „Zmiana AD w budowie”.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-590 i DW-591 z nazwami testów -- ticket je rozwiązuje.
 
 **Acceptance Criteria:**
 - E01-REQ-10, OKR-1, INV-1: WHEN użytkownik zatwierdzi ukrycie albo pokazanie kafelka, MediaStation shall zmienić ekran główny w tym samym procesie, bez komendy restartu, końca procesu i zmiany okna na wierzchu.
@@ -322,6 +322,23 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `e7a58d59`. Etap p
 - `git diff --exit-code e7a58d59 -- tools/samples/config tests/fixtures/config-v0.3.0 tools/cdp.mjs` -- expected: kod 0.
 - `tools/run-gates.ps1 -Ref 1.5` -- expected: ostatnia linia `GATE PASS`. Uruchom raz, po ostatniej zmianie kodu, w tle, z limitem co najmniej 60 min.
 
+**Wykonane na ALDER (płyta `B760 Pro RS/D4`), 2026-12-24.** Commit kodu: `b096cbd6`. Po nim zmienia się tylko ten plan.
+
+| Komenda | Exit | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `b096cbd6` | 0 błędów; ostrzeżenia tylko z plików bez zmian tego ticketu |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | `b096cbd6` | 6654 testy, 0 czerwonych; `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.5-dev-test-1.log` |
+| `npm ci`, `npm run contracts`, `npm run typecheck` (w `web/`) | 0 | `b096cbd6` | |
+| `npm test` | 0 | `b096cbd6` | 68 plików, 2534 testy; `…/1.5-dev-test-2.log` |
+| `npm run build:shell`, `npm run build:page` | 0 | `b096cbd6` | |
+| `npm run test:edge` | 0 | `b096cbd6` | 139 testów; 30 zrzutów w `artifacts/l3-settings/`; `…/1.5-dev-test-3.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1 -SelfTest` | 0 | `b096cbd6` | `SELFTEST PASS: 119 cases` |
+| `git log --format=%H -- tests/fixtures/home-before-1.5` | 0 | `b096cbd6` | jeden commit `2ee53162`, starszy niż pierwsza zmiana w `src` i `web` (`5d220f78`) |
+| `git diff --exit-code e7a58d59 -- tools/samples/config tests/fixtures/config-v0.3.0 tools/cdp.mjs` | 0 | `b096cbd6` | brak różnic |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -Ref 1.5` | 0 | `b096cbd6` | `GATE PASS`, jeden przebieg; `…/1.5-dev-gate-1.log` |
+
+Ręczne sprawdzenie zrzutów L3 (`pl-pane-1`, `pl-dialog-3`, `en-tile-1.5`, `pl-header-1`): teksty i jeden fokus są poprawne, bez uciętych napisów.
+
 **Manual checks (if no CLI):**
 - Otwórz zrzuty L3 i porównaj je z ekranami 1–4 makiety: teksty, jeden fokus, brak uciętych napisów w `pl` i `en`.
 
@@ -334,6 +351,45 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `e7a58d59`. Etap p
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu zatrzymał się po planie, bo tak mówi wywołanie ("Halt after planning."). Kod, architektura i UX są bez zmian. Testy i budowanie nie biegły.
+**Zmiana.** Przycisk „Ustawienia” w nagłówku otwiera ekrany ustawień. Pilotem albo lewym klikiem można ukryć i pokazać kafelek bez restartu. Działającą w tle aplikację MediaStation zamyka przed zapisem, po zgodzie w dialogu. `preferences.json` jest zapisywany jednym przeniesieniem (DW-591), a wartości startu nie giną po nieudanym zapisie (DW-590). Po nieudanym sygnale gotowości zapis poza okresem próbnym jest otwarty.
+
+**Pliki.**
+- `src/MediaStation.Core/`: `Orchestrator/Orchestrator.Settings.cs` (ukrycie, pokazanie, odpowiedzi), `Contracts/ShellSettings.cs` i komunikaty, `Config/` (`tiles`, reguła języka, reducer), `Strings/strings.{pl,en}.json`, `Supervise/ReadinessDecision.cs`.
+- `src/MediaStation.App/`: `PreferencesStore` (zapis), `ReadinessGate` (reguła bramki), most i pętla (`settings`, `settingResult`, `changeSetting`), `HostSelection` (język Windows).
+- `web/shell/src/`: `settingsNav.ts`, `SettingsScreen.tsx`, `SettingRow.tsx`, `Switch.tsx`, `Dialog.tsx`, `text.ts`; fokus, klik, przycisk w nagłówku, tokeny. `web/scripts/strings.mjs` daje słowniki Shellowi.
+- Testy: nowe testy Core i web, `web/page/edge/shell-settings.edge.test.ts`, fixture `tests/fixtures/home-before-1.5/`.
+- `tools/check-update.ps1`: nowa droga do przycisku aktualizacji (Góra, Góra, Lewo).
+- Architektura (znaczniki „zbudowane”, AD-3, AD-8, AD-16, AD-17, AD-24, AD-25, AD-26), `.memlog.md`, `deferred-work.md` (DW-590 i DW-591 zamknięte).
+
+**Review.** Cztery lenses, 34 uwagi. Poprawione 15 (medium 4, low 11), odrzucone 19, odłożone 0.
+
+Poprawki: tekst błędu zostaje przy otwarciu dialogu; dwa komentarze kontraktów; testy wartości startu i braku BOM w Store, języka Windows, przekazania komunikatów w composition root, ukrycia w stanie `Failed`, pustej zakładki po angielsku, czasu napisu „Zapisano” i położenia przycisku „Ustawienia”.
+
+Odrzucone (powód; pełny opis w Review Triage Log):
+- Ręczna edycja `preferences.json` ukrywa działającą aplikację (2 uwagi): mało prawdopodobne, poprawka dodaje strażnik.
+- Spóźniona sonda adoptuje ukryty kafelek (2 uwagi): mało prawdopodobne, poprawka dodaje strażnik.
+- Brak powodu nieczytelnego pliku próby w logu bramki: log zgodny z AD-24, supervisor loguje powód.
+- Ukrycie zamyka aplikację przed nieudanym zapisem: zapisane zachowanie.
+- Brak ponowień odczytu i `.bak`: AD-24 każe ponawiać tylko przeniesienie.
+- Myszą nie da się zamknąć menu aplikacji: spec nie ma takiej reguły.
+- Tekst pustej zakładki wyprzedza „Dodaj kafelek”: tekst z EXPERIENCE.
+- Strażnik literałów nie widzi tekstów bez polskich liter: zakres z planu.
+- Wąski test braku końca procesu (2 uwagi): działającą aplikację pokrywają testy E01-REQ-10.
+- Dialog nie śledzi zmiany stanu: wynik zgody jest dobry.
+- Przeładowana strona bez fokusu po ukryciu: mało prawdopodobne, strzałka przywraca fokus.
+- `.Distinct()` w strażniku: lista wyjątków jest taka, jak każe plan.
+- INV-2 i ponowne użycie: wymóg spełniony.
+- Test kliku na zdarzeniach DOM: ograniczenie AD-19.
+- Opis symulacji matrycy: brak wady.
+- Brak dowodu bramki w diffie: bramka idzie po review.
+
+**Follow-up review:** `false`. Poprawione wpisy: high 0, medium 4, low 11. Trzy wpisy medium to tylko nowe testy (czwarty ma tę samą przyczynę), a pełne testy i bramka przeszły po nich, więc nie ma nazwanego niesprawdzonego ryzyka.
+
+**Weryfikacja.** Wszystkie komendy z `## Verification` dały kod 0 na `b096cbd6`; bramka `GATE PASS`. Punkty żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka.**
+- Hook, okno, mysz, telewizor i nowa droga `check-update` do przycisku nie były sprawdzone na żywo.
+- Zastąpiona albo anulowana prośba nie dostaje `settingResult`; tabela AD-26 mówi „raz”.
+- Mysz nie zamyka menu aplikacji bez wyboru pozycji (luka w UX).
