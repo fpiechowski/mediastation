@@ -12,7 +12,7 @@ severity: P1
 risk: medium
 tracker_id: "MED-172"
 remote: "nimbalyst://MED-172"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i ponowny zapis kroku nie gubią faktów
