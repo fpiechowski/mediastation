@@ -3,8 +3,8 @@ title: 'Krok `selftests` bramki mieści się w limicie także na obciążonej ma
 type: bugfix
 ticket: '61'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: blocked
+baseline_revision: '2eb82e6c469f0672bcbc74e7ab339032c818d44a'
 route: full
 route_source: pinned
 risk: low
@@ -16,6 +16,8 @@ followup_review_recommended: false
 context: []
 warnings: []
 deferred: []
+blocked_at: "2026-12-24"
+blocked_reason: "implementation verification failed: gate mutex busy for 60 min (04:46-05:47); BUG-03 timing after the change and the full dotnet test not run"
 ---
 
 <intent-contract>
@@ -70,9 +72,9 @@ deferred: []
 
 **Execution:**
 - [ ] Ten plan -- przed zmianą plików zmierz `tools/drift-probe-assess.test.mjs` bez innego biegu testów (`## Verification`, „Pomiar BUG-03”) i zapisz czas ściany oraz liczbę testów w `## Implementation Notes` -- BUG-03.
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- dodaj `[Fact]`, który z wiersza `selftests` ze `StepLines()` czyta `LimitMinutes` i żąda 30. Uruchom go na skrypcie sprzed zmiany i zapisz czerwoną asercję w planie. Potem popraw komentarz `:519` (1800 s, wynik 4024.8 s, ok. 67.1 min) i `Assert.Equal(4025, ...)` -- BUG-02, BUG-01.
-- [ ] `tools/run-gates.ps1` -- `LimitMinutes = 30` w wierszu `selftests`; pomoc `:14` „5 to 30 min”; komentarz `:188-190`: `selftests` ma górną granicę 30 min (backlog-61, DW-535), jeden zawieszony krok ok. 56 min, dwa ok. 67 min -- BUG-01.
-- [ ] `tools/drift-probe-assess.test.mjs` -- `SELECTOR` to `data-uia="play-button"`, `MUTATED` to `data-uia="play-button-renamed"`; przypadek `renamed` zmienia `title.html` (nazwa kończy się „for title.html”) i żąda: kod 1, `drift`, `l3-red` dla `title.html` ze `screen` `title` i niepustą listą nazw, `kept-uia-missing` dla `title.html` z `play-button`. Komentarz przy stałych podaje powód wyboru (czerwień na asercji ringu; zmiana `nav-home` czeka 15 s w każdym przypadku i ma test w `l3-mutation.test.mjs`) -- BUG-03, BUG-04.
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- dodaj `[Fact]`, który z wiersza `selftests` ze `StepLines()` czyta `LimitMinutes` i żąda 30. Uruchom go na skrypcie sprzed zmiany i zapisz czerwoną asercję w planie. Potem popraw komentarz `:519` (1800 s, wynik 4024.8 s, ok. 67.1 min) i `Assert.Equal(4025, ...)` -- BUG-02, BUG-01.
+- [x] `tools/run-gates.ps1` -- `LimitMinutes = 30` w wierszu `selftests`; pomoc `:14` „5 to 30 min”; komentarz `:188-190`: `selftests` ma górną granicę 30 min (backlog-61, DW-535), jeden zawieszony krok ok. 56 min, dwa ok. 67 min -- BUG-01.
+- [x] `tools/drift-probe-assess.test.mjs` -- `SELECTOR` to `data-uia="play-button"`, `MUTATED` to `data-uia="play-button-renamed"`; przypadek `renamed` zmienia `title.html` (nazwa kończy się „for title.html”) i żąda: kod 1, `drift`, `l3-red` dla `title.html` ze `screen` `title` i niepustą listą nazw, `kept-uia-missing` dla `title.html` z `play-button`. Komentarz przy stałych podaje powód wyboru (czerwień na asercji ringu; zmiana `nav-home` czeka 15 s w każdym przypadku i ma test w `l3-mutation.test.mjs`) -- BUG-03, BUG-04.
 - [ ] Ten plan -- zapisz w `## Implementation Notes` czas ściany i liczbę testów po zmianie oraz tabelę nazw przypadków przed i po (`## Design Notes`) -- BUG-03, BUG-04.
 - [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535: `status: done <data>` i linia `Update` z dowodem (limit, czas pliku przed i po) i odnośnikiem do backlog-61. DW-526: `status: open` zostaje, nowa linia `Update` z limitem 30 min. Nowy wpis `### DW-NEW-backlog-61-1: ...` (`severity: low`, `owner: backlog`): stare liczby poza listą plików ticketu, zob. `## Design Notes` -- BUG-06.
 
@@ -85,6 +87,28 @@ deferred: []
 - BUG-06: WHEN ticket się kończy, the system shall mieć DW-535 jako `done` z datą i dowodem, a DW-526 jako `open` z nowym limitem.
 
 ## Implementation Notes
+
+Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, potwierdzone). Commit z kodem: `fecb0458`.
+
+- `tools/run-gates.ps1`: `LimitMinutes = 30` w wierszu `selftests`; pomoc „5 to 30 min”; komentarz reguły z ok. 56 i 67 min.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`: nowy `[Fact]` `The_step_selftests_has_a_time_limit_of_30_min`; komentarz i `Assert.Equal(4025, ...)` w teście dwóch zawieszonych kroków.
+- `tools/drift-probe-assess.test.mjs`: `SELECTOR` i `MUTATED` to `play-button`; przypadek `renamed` zmienia `title.html`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-NEW-backlog-61-1`; linie o DW-535 i DW-526 po pomiarach.
+
+**BUG-02, czerwień przed zmianą:** na skrypcie z `2eb82e6c` nowy test dał asercję `Assert.Equal() Failure: Strings differ; Expected: "30"; Actual: "25"` (log `%TEMP%\mediastation-briefs\backlog-61-dev-test-2.log`, 1 czerwony z 37).
+
+**Niespodzianka:** ALDER prawie nie był cichy. Inne sesje trzymały mutex bramki kolejnymi biegami (`-Ref epic-ustawienia-baseline`, `1.2`, `1.1`) i uruchamiały testy bez mutexu. Pierwszy pomiar „przed” (338,3 s, `backlog-61-dev-test-1.log`, 48 zielonych, mutex wolny przed i po) miał obok obce `dotnet test`, więc nie spełnia warunku „bez innego biegu testów”. Dlatego skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-held.ps1` stanął w kolejce do mutexu bramki i trzyma go przez pozostałe biegi (2026-12-24 (auto), dev): żadna bramka nie rusza obok, a czekająca bramka ma limit czekania 120 min.
+
+**Blokada (2026-12-24 05:47).** Czekanie na mutex od 04:46 doszło do limitu 60 min z briefu. Bramka `1.1` skończyła (`GATE FAIL`) w chwili upływu limitu, a bramka scalania `1.2` stała w kolejce przed tą sesją. Skrypt nie dostał mutexu i nie uruchomił żadnego biegu.
+
+**Zostało do zrobienia:**
+1. `node --test tools/drift-probe-assess.test.mjs` po zmianie (BUG-03, BUG-04). Ta sesja nie uruchomiła zmienionego pliku ani razu.
+2. Ten sam pomiar dla kopii pliku z `605dc75c`, bez innego biegu testów (BUG-03, „przed”).
+3. `dotnet test MediaStation.slnx --filter "Category!=Desktop"`.
+4. DW-535: `status: done` i linia `Update` (BUG-06), po kroku 1.
+5. Audyt macierzy (step-03) i review (step-04).
+
+Kroki 1-3 robi skrypt `%TEMP%\mediastation-briefs\backlog-61-dev-held.ps1 -Deadline <czas>` (ok. 13 min z mutexem).
 
 ## Plan Change Log
 
@@ -129,11 +153,29 @@ Maszyna: ALDER (`B760 Pro RS/D4`), potwierdzona w sesji planu 2026-12-24. Przed 
 
 Pełna bramka: `gate not run: lead queues it`.
 
+**Zapis biegów (sesja dev 2026-12-24, ALDER).** Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Exit | Commit | Wynik |
+|---|---|---|---|
+| `npm run contracts` (w `web/`) | 0 | `2eb82e6c` | log `backlog-61-dev-contracts.log` |
+| `node --test tools/drift-probe-assess.test.mjs` (przed zmianą pliku) | 0 | `2eb82e6c` | 48 testów, 48 zielonych, 338,3 s; obok biegły obce testy, więc to nie jest pomiar BUG-03; `backlog-61-dev-test-1.log` |
+| `dotnet build MediaStation.slnx` | 0 | `2eb82e6c` + nowy test | 0 błędów, 11 ostrzeżeń; `backlog-61-dev-build.log` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~RunGatesScriptTests"` (skrypt przed zmianą) | 2 | `2eb82e6c` + nowy test | czerwień zamierzona: `The_step_selftests_has_a_time_limit_of_30_min` (30 wobec 25), 36 z 37 zielonych; `backlog-61-dev-test-2.log` |
+| ta sama komenda | 0 | `fecb0458` | 37 z 37 zielonych; `backlog-61-dev-test-3.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | `fecb0458` | `SELFTEST PASS (55 cases)`, 314 s; `backlog-61-dev-selftest-ps51.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `fecb0458` | `SELFTEST PASS (55 cases)`, 402 s; `backlog-61-dev-selftest-pwsh7.log` |
+| `git diff --stat 605dc75c39c4636c56147f3d5cea9f9cec93208d` | 0 | `fecb0458` + plan i `deferred-work.md` | tylko pliki z `## Tasks & Acceptance` i ten plan |
+
+**Nie uruchomione (mutex bramki zajęty):** `node --test tools/drift-probe-assess.test.mjs` po zmianie, powtórka pomiaru „przed”, `dotnet test MediaStation.slnx --filter "Category!=Desktop"`.
+
 **Live (not-applicable: live checks off):**
 - Brak żywych punktów w tickecie. Każdy żywy punkt, który ktoś dopisze, to `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: blocked
+Blocking condition: implementation verification failed: gate mutex busy for 60 min (04:46-05:47); BUG-03 timing after the change and the full dotnet test not run
 
-Sesja planu 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`. Halt po planowaniu, bez zmian w kodzie.
+Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c39c4636c56147f3d5cea9f9cec93208d`, commit z kodem `fecb0458`. Kod jest gotowy. `RunGatesScriptTests` i oba self-testy bramki są zielone. Żadna komenda nie pokazała wady; brakuje trzech biegów (`## Implementation Notes`, „Zostało do zrobienia”). Review nie ruszyło. DW-535 zostaje `open`. Pełna bramka: `gate not run: lead queues it`.
+
+`bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
