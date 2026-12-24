@@ -200,7 +200,7 @@ public class ShellSnapshotContractTests
         Assert.True(properties.ContainsKey("shellOsk"));
 
         var required = schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-        Assert.Equal(["rev", "screen", "configErrors", "apps", "focusRequest", "shellOsk", "update"], required);
+        Assert.Equal(["rev", "screen", "configErrors", "apps", "focusRequest", "shellOsk", "update", "userName"], required);
 
         Assert.Equal("integer", properties["rev"]!["type"]!.GetValue<string>());
         var screens = properties["screen"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
