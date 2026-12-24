@@ -3,13 +3,13 @@ title: 'Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP'
 type: feature
 ticket: '57'
 created: '2026-12-24'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '4afd3494188aa0cb842f990e83f79711cefe50a2'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
+review: 'thorough'
+review_source: 'pinned'
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -85,12 +85,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/cdp.test.mjs` -- dodaj testy: `closeCode` jest `null` przed zamknięciem i ma kod po nim (stub i fałszywy serwer przez `Cdp.open`); komunikaty to dokładnie `cdp closed` i `cdp timeout: <metoda>` w każdym trybie -- kod jest nowy, a format dla sond jest strzeżony.
-- [ ] `web/page/edge/harness.edge.test.ts` -- dodaj `describe` „L3 harness: the diagnosis of a red test (backlog-57)” z zastępnikiem Edge (Design Notes) dla każdego wiersza macierzy REQ-01, REQ-02 i REQ-03 oraz dwa przypadki na prawdziwym Edge: `process.kill(run.pid)` i `run.cdp.close()` przy oczekującym `Runtime.evaluate` z `awaitPromise` -- uruchom je na starej logice i zapisz czerwień, zanim zmienisz kod.
-- [ ] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj `closeCode` (`number | null`), ustawiony w nasłuchu `close` przed odrzuceniem wywołań; `CdpSocket` dostaje `code?: number`; dopisz zdanie w komentarzu głowy -- harness potrzebuje kodu, sondy nie widzą zmiany.
-- [ ] `web/page/edge/harness.ts` -- dodaj fakty (`explain`), etap nawigacji, linię `EDGE pid=<n>` po `EDGE version=<x>` i pole `explain` w `EdgeRun`; użyj `explain` w `client.send`, `navigateAndLoad`, `settle`, `waitMessage`, `waitTargetClosed` i w `catch` startu; dopisz akapit w komentarzu głowy -- to jest diagnoza z REQ-01 do REQ-03.
-- [ ] `web/page/edge/page-steps.ts` -- w `advancePageClock` podaj błąd oczekiwania przez `run.explain` -- to jedyny błąd harnessu poza `harness.ts` z własnym tekstem zamknięcia.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-492 i DW-566 ustaw `status: done <data>` i dodaj linię `Update` z dowodem (commit, nazwy testów), maszyną i odnośnikiem do backlog-57 -- REQ-05. Zapisz też: nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
+- [x] `tools/cdp.test.mjs` -- dodaj testy: `closeCode` jest `null` przed zamknięciem i ma kod po nim (stub i fałszywy serwer przez `Cdp.open`); komunikaty to dokładnie `cdp closed` i `cdp timeout: <metoda>` w każdym trybie -- kod jest nowy, a format dla sond jest strzeżony.
+- [x] `web/page/edge/harness.edge.test.ts` -- dodaj `describe` „L3 harness: the diagnosis of a red test (backlog-57)” z zastępnikiem Edge (Design Notes) dla każdego wiersza macierzy REQ-01, REQ-02 i REQ-03 oraz dwa przypadki na prawdziwym Edge: `process.kill(run.pid)` i `run.cdp.close()` przy oczekującym `Runtime.evaluate` z `awaitPromise` -- uruchom je na starej logice i zapisz czerwień, zanim zmienisz kod.
+- [x] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj `closeCode` (`number | null`), ustawiony w nasłuchu `close` przed odrzuceniem wywołań; `CdpSocket` dostaje `code?: number`; dopisz zdanie w komentarzu głowy -- harness potrzebuje kodu, sondy nie widzą zmiany.
+- [x] `web/page/edge/harness.ts` -- dodaj fakty (`explain`), etap nawigacji, linię `EDGE pid=<n>` po `EDGE version=<x>` i pole `explain` w `EdgeRun`; użyj `explain` w `client.send`, `navigateAndLoad`, `settle`, `waitMessage`, `waitTargetClosed` i w `catch` startu; dopisz akapit w komentarzu głowy -- to jest diagnoza z REQ-01 do REQ-03.
+- [x] `web/page/edge/page-steps.ts` -- w `advancePageClock` podaj błąd oczekiwania przez `run.explain` -- to jedyny błąd harnessu poza `harness.ts` z własnym tekstem zamknięcia.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-492 i DW-566 ustaw `status: done <data>` i dodaj linię `Update` z dowodem (commit, nazwy testów), maszyną i odnośnikiem do backlog-57 -- REQ-05. Zapisz też: nowa czerwień z nazwaną przyczyną dostaje nowy wpis.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN mija limit `Page.navigate`, błąd `openFixture` i `openShell` SHALL nazywać etap, inny dla każdego z trzech zatrzymań, oraz czas od startu nawigacji i od startu Edge.
@@ -101,6 +101,14 @@ deferred: []
 - REQ-05: WHEN ticket się kończy, DW-492 i DW-566 SHALL mieć `status: done` z datą, linię `Update` z dowodem i odnośnik do backlog-57.
 
 ## Implementation Notes
+
+2026-12-24 (auto), etap dev, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Implementacja: commit `22193bf2`. Pliki: `tools/cdp.mjs`, `tools/cdp.d.mts`, `tools/cdp.test.mjs`, `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `web/page/edge/page-steps.ts`, `deferred-work.md` (DW-492, DW-566 `done`).
+
+- `Browser.close` nie dostaje faktów ani czekania na `exit`: woła go sprzątanie, które ignoruje ten błąd (REQ-04).
+- `waitMessage` i `waitTargetClosed` po końcu czekania nie opisują późniejszego zamknięcia gniazda (znacznik `ended`).
+- `navigateAndLoad` opisuje każdy swój błąd (także `errorText` i limit `Page.loadEventFired`); etap dostaje tylko błąd samego `Page.navigate`.
+- Zastępnik Edge w teście podstawia też `execFileSync`: `taskkill` jego pid to jego `exit`, więc żaden proces systemu nie jest zabijany.
+- `EXIT_AFTER_CLOSE_MS` jest eksportowane dla testu. `shutdown` i wartości w `DEFAULTS` bez zmian.
 
 ## Plan Change Log
 
@@ -156,6 +164,29 @@ Zapisz maszynę, polecenie, kod wyjścia i commit każdego biegu. Cały wynik pe
 
 **Live (not-applicable: live checks off):**
 - Brak punktów żywych: ticket zmienia tylko harness L3 i klienta CDP narzędzi.
+
+**Wyniki (etap dev, 2026-12-24, ran on ALDER, `B760 Pro RS/D4`):** mutex `Local\MediaStation.Gate` sprawdzony przed każdym biegiem testów.
+
+| Polecenie | Exit | Commit | Wynik |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | `4afd3494` + zmiany w `tools/`, `web/` (C# bez zmian) | 0 błędów |
+| w `web/`: `npm run contracts` | 0 | `22193bf2` | |
+| w `web/`: `npm run build:shell` (z `typecheck`) | 0 | `22193bf2` | |
+| w `web/`: `npm run build:page` | 0 | `22193bf2` | |
+| stara logika (`tools/cdp.mjs`, `cdp.d.mts`, `harness.ts`, `page-steps.ts` z `4afd3494`): `node --test tools/cdp.test.mjs` | 1 | nowe testy z `22193bf2` | 93 zielone, 2 czerwone (oba `closeCode`); test dosłownych tekstów zielony, bo strzeże starego formatu; `%TEMP%\mediastation-briefs\backlog-57-dev-test-1.log` |
+| stara logika: w `web/` `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts` | 1 | nowe testy z `22193bf2` | 22 stare zielone, 15 nowych czerwonych na asercjach komunikatów; `%TEMP%\mediastation-briefs\backlog-57-dev-test-2.log` |
+| `node --test tools/cdp.test.mjs` | 0 | `22193bf2` | 95/95, 0 skipped, 0 todo; `%TEMP%\mediastation-briefs\backlog-57-dev-test-3.log` |
+| `node --test tools/netflix-probe-common.test.mjs tools/drift-probe-capture.test.mjs` | 0 | `22193bf2` | 140/140; `%TEMP%\mediastation-briefs\backlog-57-dev-test-4.log` |
+| w `web/`: `npm test` | 0 | `22193bf2` | 64 pliki, 2477/2477; `%TEMP%\mediastation-briefs\backlog-57-dev-test-5.log` |
+| w `web/`: `npm run test:edge`, bieg przerwany | brak | `22193bf2` | Nieważny: 2 min po starcie inny build zaczął bieg obciążający (CPU 100%, DW-494). Zatrzymany przez tę sesję. Przed zatrzymaniem 1 czerwony: `netflix-errors.edge.test.ts > L3 errors: limit.html > reports the screen limit as a root screen and does not reload` (`Hook timed out in 60000ms`, `afterEach` ze sprzątaniem Edge pod obciążeniem); `%TEMP%\mediastation-briefs\backlog-57-dev-test-6.log` |
+| w `web/`: `npm run test:edge` | 0 | `22193bf2` | 9 plików, 127/127; 90 linii `EDGE version=` i 90 `EDGE pid=`; ostatnia `EDGE version=159.0.4402.78`; `%TEMP%\mediastation-briefs\backlog-57-dev-test-7.log` |
+| `node --test tools/l3-mutation.test.mjs` | 0 | `22193bf2` | 6/6; `%TEMP%\mediastation-briefs\backlog-57-dev-test-8.log` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserAutomationGuardTests&Category!=Desktop"` | 0 | `22193bf2` | 29/29; `%TEMP%\mediastation-briefs\backlog-57-dev-test-9.log` |
+| `git diff 4afd3494 -- web/page/edge tools` | 0 | `22193bf2` | bez ponawiania; nowy limit tylko `EXIT_AFTER_CLOSE_MS` na ścieżce błędu; istniejące wartości bez zmian (REQ-04) |
+| `git diff --stat 4afd3494` | 0 | `22193bf2` + DW i plan | tylko pliki z listy zadań i ten plan |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` | brak | brak | gate not run: lead queues it |
+
+Punkty żywe: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
