@@ -6120,3 +6120,13 @@ severity: low
 reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie sprawdza, że host doszedł do miejsca, w którym mogło się to stać. Na obciążonej maszynie taki test jest zielony także przy wadzie. Nie czerwieni bramki, więc nie wchodzi do backlog-60. Naprawa: przed asercją ujemną test czeka na dodatni fakt (wpis logu, zarejestrowany termin albo następną wiadomość).
 owner: backlog
 status: open
+
+### DW-NEW-backlog-55-1: `BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout` jest czerwony, gdy odpowiedź nie dojdzie w 100 ms czasu ściennego.
+origin: Dev backlog-55, 2026-12-24 (auto), pełny bieg `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `53b68934` (log `%TEMP%\mediastation-briefs\backlog-55-dev-test-2.log`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.Osk.cs:183-197`
+source_spec: `_bmad-output/backlog/story-test-xunit-buduje-plan-zywego-biegu-z-prawdziwej-mapy-plan.md`
+severity: medium
+evidence: `failed MediaStation.Core.Tests.BrowserHostTests.A_reply_within_two_seconds_is_not_a_timeout (431ms)`, `Assert.DoesNotContain() Failure: Filter matched in collection`, ostatni wpis logu to `warn` `textInsertDropped`. Ten sam bieg testów na `79b566ba` był zielony (6447 z 6447). Commit `53b68934` zmienia w testach tylko komentarz w `LiveRunPlanScriptTests.cs`.
+reason: Test zwalnia wstrzymaną odpowiedź, czeka `Task.Delay(100)` i przesuwa sztuczny zegar o 5 s. Nie ma bariery, która potwierdza, że host przyjął odpowiedź. Na obciążonej maszynie limit 2 s mija wcześniej i powstaje `textInsertDropped`. To inny skutek niż w DW-572: tu test robi się czerwony. Naprawa: przed przesunięciem zegara test czeka na dodatni fakt, że host obsłużył odpowiedź.
+owner: backlog
+status: open
