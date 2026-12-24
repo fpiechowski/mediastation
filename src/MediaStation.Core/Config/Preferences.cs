@@ -46,10 +46,11 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     /// <summary>The limit of the name in text elements.</summary>
     public const int MaxUserNameElements = 20;
 
+    // Before NewInstall: static members start in the order of the text, and NewInstall reads this one.
+    private static readonly IReadOnlyDictionary<string, TilePreference> NoTiles = new Dictionary<string, TilePreference>(StringComparer.Ordinal);
+
     /// <summary>The choices of an empty <c>config\</c>.</summary>
     public static Preferences NewInstall { get; } = new(UiLanguage.Auto, string.Empty, WizardPreference.Start);
-
-    private static readonly IReadOnlyDictionary<string, TilePreference> NoTiles = new Dictionary<string, TilePreference>(StringComparer.Ordinal);
 
     /// <summary>The choices of the tiles, by <c>appId</c>.</summary>
     public IReadOnlyDictionary<string, TilePreference> Tiles { get; init; } = NoTiles;
