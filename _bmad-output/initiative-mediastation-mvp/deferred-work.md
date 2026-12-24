@@ -5974,7 +5974,7 @@ reason: Bez `-OnProblem` rama dodaje `cleanup: ...` wprost do listy zapisu, wię
 owner: backlog-50 (`_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`)
 status: done 2026-12-24
 Update 2026-12-23 (auto), Sofia (tickety backlogu, bieg 2, fala 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Sprawdzone w kodzie na `3cc7ab80`: wpis jest nadal prawdziwy. Nowy właściciel: ticket backlog-50, który zamknie wpis. Poprzedni właściciel: backlog.
-Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). Bez `-OnProblem` rama sama pisze linię `PROBLEM:`, a do `List[object]` dopisuje rekord `{ step = 'cleanup'; message; abort }`; akcje pause, playback, screens i dpad, które łapią wyjątek same, wołają `Problem`; od `8d709628` (poprawka po przeglądzie) `Problem` nie rzuca, gdy logu nie można zapisać. `tools/check-browserhost-cdp-reset.ps1` nie ma ramy (brak `Invoke-RunCleanup` i końcowego `finally`), więc ten wpis mylił się co do niego; plik bez zmian. Ramy checków spoza listy ticketu: DW-NEW-backlog-50-1. Dowód: przypadki `run-cleanup-problem-line`, `run-cleanup-handler-added`, `run-cleanup-record-shape`, `cleanup-problem-wiring` i `cleanup-problem-wiring-rule`, czerwone na starym kodzie i zielone po zmianie, w PowerShell 7 i 5.1.
+Update 2026-12-24 (auto), Dev backlog-50, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): naprawione w `e93c22fb` (backlog-50, `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie.md`). Bez `-OnProblem` rama sama pisze linię `PROBLEM:`, a do `List[object]` dopisuje rekord `{ step = 'cleanup'; message; abort }`; akcje pause, playback, screens i dpad, które łapią wyjątek same, wołają `Problem`; od `8d709628` (poprawka po przeglądzie) `Problem` nie rzuca, gdy logu nie można zapisać. `tools/check-browserhost-cdp-reset.ps1` nie ma ramy (brak `Invoke-RunCleanup` i końcowego `finally`), więc ten wpis mylił się co do niego; plik bez zmian. Ramy checków spoza listy ticketu: DW-588. Dowód: przypadki `run-cleanup-problem-line`, `run-cleanup-handler-added`, `run-cleanup-record-shape`, `cleanup-problem-wiring` i `cleanup-problem-wiring-rule`, czerwone na starym kodzie i zielone po zmianie, w PowerShell 7 i 5.1.
 
 ### DW-565: `Save-StepResult` zostawia starszy powód, gdy krok zapisano drugi raz bez powodu
 origin: Review backlog-47, 2026-12-23 (auto), bmad-review (niezależny przegląd gałęzi); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6323,7 +6323,7 @@ reason: okno z DW-558 może zostać na pulpicie (na UM760 na ekranie TV) przez c
 owner: backlog
 status: open
 
-### DW-NEW-backlog-50-1: ramy checków spoza backlog-50 dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:`
+### DW-588: ramy checków spoza backlog-50 dopisują problemy sprzątania wprost do listy, bez linii `PROBLEM:`
 origin: Dev backlog-50, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: akcje albo handler `Invoke-RunCleanup` w `tools/check-browserhost-action.ps1`, `tools/check-browserhost-adopt.ps1`, `tools/check-browserhost-e2e.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-restart.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-home-s10.ps1`, `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`
 source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
@@ -6332,7 +6332,7 @@ reason: Te checki są poza listą ticketu backlog-50. Ich akcje albo handlery ra
 owner: backlog
 status: open
 
-### DW-NEW-backlog-50-2: czysty `VERDICT` albo kod wyjścia 0 przy linii `STEP <id> FAIL` ze złego powodu w checkach, które liczą werdykt przed drukiem kroków
+### DW-589: czysty `VERDICT` albo kod wyjścia 0 przy linii `STEP <id> FAIL` ze złego powodu w checkach, które liczą werdykt przed drukiem kroków
 origin: Dev backlog-50, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-netflix-dpad.ps1` (`Get-DpadVerdict` przed `Write-DpadSteps`), `tools/check-browserhost-e2e.ps1` (`Get-Verdict` przed `Write-SuiteSteps`, brak zapisu kroków), `tools/check-netflix-preflight.ps1` (`Write-PreflightSteps`, brak zapisu kroków), `tools/check-home-s10.ps1:145` (zapis kroków ma osobną listę, której `VERDICT` nie czyta); rekord `summary` w `measurements.jsonl` pause, playback i screens powstaje przed drukiem kroków
 source_spec: `_bmad-output/backlog/bug-modu-checkow-zy-albo-brakujacy-powod-daje-fail-a-sprzatanie-plan.md`
