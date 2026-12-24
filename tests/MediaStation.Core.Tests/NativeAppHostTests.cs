@@ -961,8 +961,9 @@ public class NativeAppHostTests
 
         /// <summary>
         /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds. The loop ends on fake time: it fails
-        /// when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so how fast the machine runs the steps cannot
-        /// fail a test (DW-434; the pattern of <c>MoonlightHostTests.Rig.AdvanceUntil</c>).
+        /// when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so the speed of the machine does not change the
+        /// limit of the loop (DW-434; the pattern of <c>MoonlightHostTests.Rig.AdvanceUntil</c>). The exact bound is at
+        /// <see cref="TestWait.AdvanceUntilAsync"/>.
         /// </summary>
         public Task AdvanceUntil(Func<bool> done, TimeSpan? limit = null) =>
             TestWait.AdvanceUntilAsync(Time, done, limit ?? AdvanceLimit, () => $"facts: {string.Join(", ", Posted)}.", Ct);

@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-174"
 remote: "nimbalyst://MED-174"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, pause, action i reload

@@ -158,7 +158,8 @@ function Stop-NotApplicable {
     throw "not applicable: $Reason"
 }
 
-function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+# The cleanup actions call it: a log that cannot be written must not skip the rest of an action.
+function Problem { param([string]$Message) $problems.Add($Message); try { Note "  PROBLEM: $Message" } catch { Write-Host "  PROBLEM: $Message" } }
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
@@ -838,14 +839,14 @@ finally {
                         if (-not $app.WaitForExit(8000)) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
                     }
                 }
-                catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+                catch { Problem ('cleanup: ' + $_.Exception.Message) }
                 foreach ($process in @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)) {
                     $path = try { $process.Path } catch { $null }
                     if ($null -ne $path -and $path.StartsWith($installApp, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
                 }
                 Remove-TestProfile
             }
-            catch { $problems.Add('cleanup: ' + $_.Exception.Message) }
+            catch { Problem ('cleanup: ' + $_.Exception.Message) }
         },
         {
             if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }

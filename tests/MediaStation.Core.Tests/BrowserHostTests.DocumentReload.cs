@@ -67,13 +67,26 @@ public partial class BrowserHostTests
         return at;
     }
 
-    /// <summary>Przerwa, która kończy się reloadem na <paramref name="next"/>; zwraca chwilę reloadu.</summary>
+    /// <summary>
+    /// An interruption that ends with a reload on <paramref name="next"/>; returns the time of the reload. It also waits until the host handled
+    /// the reply (<c>pageReloaded</c> or <c>pageReloadFailed</c>), because the sent request alone does not protect a clock jump to the deadline:
+    /// a reply on its way then gives <c>reloadFailed</c> and not <c>helloTimeout</c> (DW-541). It does not wait when the reply is held
+    /// (<c>HoldMethod</c> on <c>Page.reload</c>).
+    /// </summary>
     private static async Task<DateTimeOffset> ReconnectAndReload(Harness h, FakeTransport current, FakeTransport next, string trigger = Dropped)
     {
+        var answers = ReloadAnswers(h);
         var at = await Reconnect(h, current, trigger);
         await Eventually(() => next.Methods().Contains("Page.reload"));
+        if (next.HoldMethod != "Page.reload")
+        {
+            await Eventually(() => ReloadAnswers(h) > answers);
+        }
+
         return at;
     }
+
+    private static int ReloadAnswers(Harness h) => h.Log.Entries.Count(e => e.Msg is "pageReloaded" or "pageReloadFailed");
 
     private static int Reloads(FakeTransport transport) => transport.Methods().Count(m => m == "Page.reload");
 
@@ -829,7 +842,8 @@ public partial class BrowserHostTests
     {
         var transports = new ConcurrentQueue<FakeTransport>();
         using var h = new Harness(connect: FreshTransports(transports));
-        var next = new FakeTransport { FrameLoaderId = "L2" };
+        // The reply of the reload comes late: the clock jump below is safe only after the host handled it (DW-541).
+        var next = new FakeTransport { FrameLoaderId = "L2", DelayMethod = "Page.reload" };
         h.Reconnects.Enqueue(next);
         var pump = new J4Pump(h);
         await pump.Launch();
@@ -846,6 +860,7 @@ public partial class BrowserHostTests
         h.Time.Advance(reloadAt.AddSeconds(30) - h.Time.GetUtcNow());
         await pump.Feed(3);
         Assert.Equal(new CdpLost(AppId), h.Posted[2]);
+        Assert.Equal("helloTimeout", Assert.Single(h.Log.Entries, e => e.Msg == "cdpLost").Data!["reason"]);
         Assert.Equal(AppLifecycleState.Failed, pump.State);
 
         pump.Handle(new RestartApp(AppId));
@@ -871,7 +886,8 @@ public partial class BrowserHostTests
     {
         var transports = new ConcurrentQueue<FakeTransport>();
         using var h = new Harness(connect: FreshTransports(transports));
-        var next = new FakeTransport { FrameLoaderId = "L2" };
+        // The reply of the reload comes late: the clock jump below is safe only after the host handled it (DW-541).
+        var next = new FakeTransport { FrameLoaderId = "L2", DelayMethod = "Page.reload" };
         h.Reconnects.Enqueue(next);
         var pump = new J4Pump(h) { RealPrepareClose = true };
         await pump.Launch();
@@ -930,7 +946,8 @@ public partial class BrowserHostTests
         var connects = 0;
         using var h = harness = new Harness(connect: (_, _) =>
             Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
-        var next = new FakeTransport { FrameLoaderId = "L2" };
+        // The reply of the reload comes late: the clock jump below is safe only after the host handled it (DW-541).
+        var next = new FakeTransport { FrameLoaderId = "L2", DelayMethod = "Page.reload" };
         h.Reconnects.Enqueue(next);
         var orphan = h.AddOrphan();
         var pump = new J4Pump(h, orchestrator);
@@ -943,6 +960,7 @@ public partial class BrowserHostTests
         h.Time.Advance(reloadAt.AddSeconds(30) - h.Time.GetUtcNow());
         await pump.Feed(2);
         Assert.Equal(new CdpLost(AppId), h.Posted[1]);
+        Assert.Equal("helloTimeout", Assert.Single(h.Log.Entries, e => e.Msg == "cdpLost").Data!["reason"]);
         Assert.Equal(AppLifecycleState.Failed, pump.State);
 
         pump.Handle(new RestartApp(AppId));
@@ -966,7 +984,8 @@ public partial class BrowserHostTests
         var connects = 0;
         using var h = harness = new Harness(connect: (_, _) =>
             Task.FromResult<ICdpTransport?>(Interlocked.Increment(ref connects) == 1 ? harness!.Transport : fresh));
-        var next = new FakeTransport { FrameLoaderId = "L2" };
+        // The reply of the reload comes late: the clock jump below is safe only after the host handled it (DW-541).
+        var next = new FakeTransport { FrameLoaderId = "L2", DelayMethod = "Page.reload" };
         h.Reconnects.Enqueue(next);
         var orphan = await Adopt(h);
 
@@ -974,6 +993,7 @@ public partial class BrowserHostTests
         h.Time.Advance(reloadAt.AddSeconds(30) - h.Time.GetUtcNow());
         await h.WaitPosted(2);
         Assert.Equal(new CdpLost(AppId), h.Posted[1]);
+        Assert.Equal("helloTimeout", Assert.Single(h.Log.Entries, e => e.Msg == "cdpLost").Data!["reason"]);
 
         // Sesja jest gotowa i ma żywy korzeń, ale po CdpLost z reloadu nie ma kanału: Start idzie ścieżką 6.4.
         h.Host.Start(new StartApp(7, AppId));
