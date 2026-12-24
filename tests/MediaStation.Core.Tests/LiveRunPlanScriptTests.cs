@@ -10,8 +10,8 @@ namespace MediaStation.Core.Tests;
 /// <summary>
 /// Ticket backlog-55 (DW-542, AD-21): builds the plan of a live run from <c>tools/coverage-map.json</c> with <c>tools/live-run.ps1 -ShowPlan</c>, which starts
 /// nothing and does not read the switch <c>live_run</c>. One assessment reads the plan of the repository map and of bad copies of it: a <c>run</c> that the parser
-/// of the plan rejects, or the same call twice, is red here before the first live run. No count and no list of calls is pinned, because the map grows. Each run has
-/// an empty temporary folder as <c>LOCALAPPDATA</c>, where the lock and the reports of a live run go.
+/// of the plan rejects, or two lines <c>PLAN RUN</c> with the same text (ordinal), is red here before the first live run. No count and no list of calls is pinned,
+/// because the map grows. Each run has an empty temporary folder as <c>LOCALAPPDATA</c>, where the lock and the reports of a live run go.
 /// </summary>
 public class LiveRunPlanScriptTests
 {
