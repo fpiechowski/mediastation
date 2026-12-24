@@ -3,20 +3,28 @@ title: 'Bez plików technicznych MediaStation startuje na wartościach wbudowany
 type: 'feature'
 ticket: '4'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: 'db692579267ea0e543b2e4c9f3d65da61b58229a'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: 'pinned'
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji (DW-NEW-1.4-1).
+    evidence: |-
+      `ConfigFolderStamp` (`VersionFolderStore.cs`) liczy tylko czasy istniejących plików. Przed tym biletem usunięcie pliku
+      nie naprawiało configu, więc skutek pojawia się razem z E01-REQ-05. Zmiana reguły to decyzja o AD-17 i AD-24 (INV-8).
+    location: >-
+      src/MediaStation.App/Supervise/VersionFolderStore.cs (ConfigFolderStamp)
+    severity: medium
 ---
 
 <intent-contract>
@@ -148,6 +156,32 @@ Web (tylko odczyt): `ConfigErrorScreen.tsx` nie ma fokusu ani akcji, a `focus.ts
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-24 — Review pass
+- verdicts: 22 findings — high 0, medium 4, low 18, false 0, maybe-false 0
+- findings:
+  - `[low]` `[patch]` BH-1: `--check-config` z istniejącym, ale złym folderem daje `config ok` i kod 0 — prawda; pusty folder to poprawny config (E01-REQ-05, nowa instalacja), więc kod zostaje. Poprawka: zdanie w `docs/release.md` o liniach `warning:`.
+  - `[low]` `[patch]` BH-2: kontrola P7 przepuszcza plik zgubiony albo źle nazwany — ta sama przyczyna co BH-1, ta sama poprawka.
+  - `[low]` `[patch]` BH-3: `docs/release.md` („Release day”, rule P7) mówi, że przy błędzie configu Orchestrator nie startuje — od tej zmiany to nieprawda. Poprawka: zdanie mówi o ekranie błędu.
+  - `[low]` `[reject]` BH-4: nowa instalacja z jednym ręcznie dodanym plikiem dostaje „Eliza” — prawda, ale to wprost wiersz tabeli startu AD-24 („co najmniej jeden plik techniczny”, zbudowany w 1.1). Wymaga ręcznego pliku przed pierwszym startem; zmiana to nowy warunek i decyzja Winstona.
+  - `[low]` `[reject]` BH-5: klawisza z mapy bazowej nie da się wyłączyć — tak każe E01-REQ-15 („zawsze mapować”, `input.json` tylko zmienia funkcję). Dom autora to przykład z repo, który ma wszystkie dziesięć klawiszy, więc INV-5 zachodzi.
+  - `[low]` `[reject]` BH-6: F2 albo Y na ekranie błędu otwiera klawiaturę ekranową bez pola — tak samo jak na ekranie głównym (AD-8 „Klawiatura bez pola”, wiersz macierzy „Ekran błędu”). Wstecz, Home i Klawiatura ją zamykają (`OnOskAction`). Ignorowanie to nowy warunek dla rzadkiego ekranu.
+  - `[low]` `[reject]` BH-7: wbudowane wejście nie ma sygnatury pilota ani HID, a ekran błędu pomija poprawny `input.json` — AD-24 mówi, że ekran błędu i brak pliku biorą wartości wbudowane, a HID nie jest w mapie bazowej E01-REQ-15. Przyciski nauczone są poza biletem. Przed zmianą ekran błędu nie miał żadnego sterowania.
+  - `[low]` `[reject]` BH-8: `--calibrate-input` wymaga trzech plików — intencja wyłącza to z biletu („Must not change: `--calibrate-input`”).
+  - `[medium]` `[defer]` BH-9: usunięcie zepsutego pliku nie czyści listy odrzuconych wersji — prawda (`ConfigFolderStamp`). Zmiana reguły to AD-17 i AD-24, a intencja wiąże resztę kontraktu MVP (INV-8). `DW-NEW-1.4-1`.
+  - `[low]` `[reject]` BH-10: brak ryzyka cofnięcia wersji w AD-24 — rollback supervisora wraca tylko do wersji, która startowała z tym samym configiem. Zostaje ręczne cofnięcie przez `install.ps1` po usunięciu pliku; rzadkie, a ekran błędu nazywa brakujący plik.
+  - `[low]` `[patch]` BH-11: test całego `App` w jsdom łamie AD-13 („Shell dalej nie ma DOM”; to samo mówi `web/vitest.config.ts`) — poprawka: test bez DOM na `applySnapshot` i `applyAction` z `focus.ts` (żadna Action nie daje Intent; ekran bierze się tylko ze snapshotu). Zadanie planu mówiło o całym `App`; obserwowalny wynik wiersza macierzy zostaje.
+  - `[medium]` `[patch]` BH-12: asercja o braku wczesnego `return` niczego nie pilnuje — poprawka w teście okablowania (razem z VG-1).
+  - `[low]` `[reject]` BH-13: `--smoke` z brakującym plikiem nie ma testu trybu — `SmokeMode` dostaje gotowy `ConfigResult`; wartości wbudowane pokrywa `ConfigLoaderDefaultsTests`, a oba wyniki trybu `SmokeModeTests`.
+  - `[low]` `[patch]` ECH-1: podany folder bez żadnego pliku technicznego daje kod 0 — ta sama przyczyna co BH-1.
+  - `[medium]` `[patch]` VG-1: okablowanie pętli i wejścia na ekranie błędu ma tylko test tekstu, który przepuszcza nowe wczesne wyjście — poprawka: wycinek od `var configError` do `inputHub.Start();` bez `return;`, z `loop.Start();` i z jedynym warunkiem `!configError` przy `--apply-version`.
+  - `[low]` `[reject]` IA-1: na ekranie błędu poprawny `input.json` nie działa (przypisania, HID, Home z pilota nad obcym oknem) — ta sama rzecz co BH-7 (AD-24).
+  - `[low]` `[reject]` IA-2: bez `input.json` nie działa przycisk HID klawiatury pilota — ta sama rzecz co BH-7.
+  - `[low]` `[reject]` IA-3: F2 na ekranie błędu otwiera klawiaturę ekranową bez celu — ta sama rzecz co BH-6.
+  - `[low]` `[reject]` IA-4: `input.json` bez klawisza bazowego dostaje go po zmianie — tak każe E01-REQ-15 (BH-5).
+  - `[low]` `[reject]` IA-5: pusta instalacja ma kafelki bez ikon i `appIconMissing` — tak mówi wiersz macierzy „Pusta instalacja”.
+  - `[medium]` `[patch]` IA-6: testy kończą się na snapshocie i polityce, a `CompositionRoot` sprawdza tylko tekst źródła — ta sama luka co VG-1; kroki żywe są `not-applicable`.
+  - `[low]` `[patch]` IA-7: kod 6 dla brakującego folderu to nowa reguła, a zły istniejący folder daje kod 0 — ta sama przyczyna co BH-1.
 
 ## Design Notes
 

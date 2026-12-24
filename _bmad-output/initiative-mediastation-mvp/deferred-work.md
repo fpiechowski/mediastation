@@ -6367,3 +6367,12 @@ severity: medium
 reason: Od backlog-50 `Write-StepResult` przy złym powodzie nie rzuca, tylko pisze `STEP <id> FAIL`, linię `PROBLEM:` i dopisuje problem do listy zapisu kroków. W tych checkach werdykt albo kod wyjścia nie czyta tej listy po druku, więc bieg mógłby skończyć się `VERDICT PASS` i kodem 0 przy czerwonej linii `STEP` (przed zmianą wyjątek dawał kod 1). Dziś ścieżka jest nieosiągalna: powody pochodzą ze stałych i z tabel modułu. Ticket backlog-50 zabrania zmiany checków dla DW-497. Naprawa: liczyć werdykt po druku kroków albo dodać linie `FAIL` do werdyktu.
 owner: backlog
 status: open
+
+### DW-NEW-1.4-1: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
+origin: Dev 1.4, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderStamp`), `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `src/MediaStation.Core/Supervise/SupervisorRun.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`
+severity: medium
+reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
+owner: backlog
+status: open
