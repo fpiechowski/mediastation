@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-61-1: komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+      DW-586: komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
     evidence: |-
-      Wpis `DW-NEW-backlog-61-1` w `deferred-work.md`: po backlog-61 limit kroku `selftests` to 30 min, a wymienione pliki podają dalej 25 min.
+      Wpis `DW-586` w `deferred-work.md`: po backlog-61 limit kroku `selftests` to 30 min, a wymienione pliki podają dalej 25 min.
     location: >-
       .github/workflows/ci.yml:18, .github/workflows/release.yml:18, docs/release.md:211, tools/live-run.ps1:128 i :4302
     severity: low
   - summary: >-
-      DW-NEW-backlog-61-2: dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki na obciążonej maszynie z limitem `selftests` 30 min.
+      DW-587: dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki na obciążonej maszynie z limitem `selftests` 30 min.
     evidence: |-
       Bramka `backlog-run2-base2`: kroki poza `selftests` 1202,7 s; z `selftests` 1800 s to ok. 3003 s (ok. 50 min), ponad 45 min z `AGENTS.md` i `_bmad/custom/bmad-build-auto.toml`.
     location: >-
@@ -88,7 +88,7 @@ deferred:
 - [x] `tools/run-gates.ps1` -- `LimitMinutes = 30` w wierszu `selftests`; pomoc `:14` „5 to 30 min”; komentarz `:188-190`: `selftests` ma górną granicę 30 min (backlog-61, DW-535), jeden zawieszony krok ok. 56 min, dwa ok. 67 min -- BUG-01.
 - [x] `tools/drift-probe-assess.test.mjs` -- `SELECTOR` to `data-uia="play-button"`, `MUTATED` to `data-uia="play-button-renamed"`; przypadek `renamed` zmienia `title.html` (nazwa kończy się „for title.html”) i żąda: kod 1, `drift`, `l3-red` dla `title.html` ze `screen` `title` i niepustą listą nazw, `kept-uia-missing` dla `title.html` z `play-button`. Komentarz przy stałych podaje powód wyboru (czerwień na asercji ringu; zmiana `nav-home` czeka 15 s w każdym przypadku i ma test w `l3-mutation.test.mjs`) -- BUG-03, BUG-04.
 - [x] Ten plan -- zapisz w `## Implementation Notes` czas ściany i liczbę testów po zmianie oraz tabelę nazw przypadków przed i po (`## Design Notes`) -- BUG-03, BUG-04.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535: `status: done <data>` i linia `Update` z dowodem (limit, czas pliku przed i po) i odnośnikiem do backlog-61. DW-526: `status: open` zostaje, nowa linia `Update` z limitem 30 min. Nowy wpis `### DW-NEW-backlog-61-1: ...` (`severity: low`, `owner: backlog`): stare liczby poza listą plików ticketu, zob. `## Design Notes` -- BUG-06.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535: `status: done <data>` i linia `Update` z dowodem (limit, czas pliku przed i po) i odnośnikiem do backlog-61. DW-526: `status: open` zostaje, nowa linia `Update` z limitem 30 min. Nowy wpis `### DW-586: ...` (`severity: low`, `owner: backlog`): stare liczby poza listą plików ticketu, zob. `## Design Notes` -- BUG-06.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN builder czyta `tools/run-gates.ps1`, the system shall podawać 30 min w wierszu `selftests`, a pomoc, komentarz reguły i testy `RunGates*` shall podawać liczby zgodne z tym limitem.
@@ -105,7 +105,7 @@ Sesja dev 2026-12-24, ran on ALDER (`B760 Pro RS/D4`, potwierdzone). Commit z ko
 - `tools/run-gates.ps1`: `LimitMinutes = 30` w wierszu `selftests`; pomoc „5 to 30 min”; komentarz reguły z ok. 56 i 67 min.
 - `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`: nowy `[Fact]` `The_step_selftests_has_a_time_limit_of_30_min`; komentarz i `Assert.Equal(4025, ...)` w teście dwóch zawieszonych kroków.
 - `tools/drift-probe-assess.test.mjs`: `SELECTOR` i `MUTATED` to `play-button`; przypadek `renamed` zmienia `title.html`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-NEW-backlog-61-1`; linie o DW-535 i DW-526 po pomiarach.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-586`; linie o DW-535 i DW-526 po pomiarach.
 
 **BUG-02, czerwień przed zmianą:** na skrypcie z `2eb82e6c` nowy test dał asercję `Assert.Equal() Failure: Strings differ; Expected: "30"; Actual: "25"` (log `%TEMP%\mediastation-briefs\backlog-61-dev-test-2.log`, 1 czerwony z 37).
 
@@ -165,8 +165,8 @@ W zmienionym przypadku asercje sprawdzają te same gałęzie: kod 1, `drift`, `l
   - `[low]` `[patch]` Blind 11: linia DW-535 nie mówi jasno, że warunek pomiaru nie był spełniony -- przepisane zdanie.
   - `[false]` `[reject]` Blind 12: niepełny `Update` w DW-526 -- BUG-06 żąda linii z nowym limitem; linia powyżej mówi, na co wpis czeka; wpisy zmieniają się przez linie `Update`.
   - `[false]` `[reject]` Blind 13: poprawka AD-20 bez drogi do właściciela -- idzie pod `Open` w handoffie (brief), Winston.
-  - `[medium]` `[defer]` Blind 14: dolny limit 45 min dla bramki w tle za mały -- potwierdzone na logu `backlog-run2-base2` (ok. 50 min); pliki warstwy agentów, więc `DW-NEW-backlog-61-2`.
-  - `[medium]` `[defer]` Edge 1: to samo, limit 45 min wywołującego -- `DW-NEW-backlog-61-2`.
+  - `[medium]` `[defer]` Blind 14: dolny limit 45 min dla bramki w tle za mały -- potwierdzone na logu `backlog-run2-base2` (ok. 50 min); pliki warstwy agentów, więc `DW-587`.
+  - `[medium]` `[defer]` Edge 1: to samo, limit 45 min wywołującego -- `DW-587`.
   - `[low]` `[patch]` Edge 2: osierocony komentarz w przypadku `renamed` -- usunięty.
   - `[low]` `[patch]` Verification gap 1: brak asercji, że raport utraty ekranu jest klasyfikowany jako `drift` -- jak Blind 1: poprawiony komentarz; luka zostaje jako ryzyko szczątkowe (przypadek `-ProbeAssessCases` ją pokrywa poza bramką).
   - `[low]` `[patch]` Verification gap 2: komentarz końcowy przypadku `renamed` nic nie opisuje -- usunięty.
@@ -176,7 +176,7 @@ W zmienionym przypadku asercje sprawdzają te same gałęzie: kod 1, `drift`, `l
   - `[low]` `[patch]` Intent 4: utrata ekranu nie idzie już przez narzędzie oceny -- jak Blind 1.
   - `[low]` `[patch]` Intent 5: stary komentarz w przypadku `renamed` -- usunięty.
   - `[low]` `[reject]` Intent 6: brak asercji, że czerwień jest asercją, a nie terminem -- jak Blind 2.
-  - `[low]` `[defer]` Intent 7: stare liczby poza listą plików ticketu -- już w `DW-NEW-backlog-61-1` (low, więc nie ma go na liście `deferred`).
+  - `[low]` `[defer]` Intent 7: stare liczby poza listą plików ticketu -- już w `DW-586` (low, więc nie ma go na liście `deferred`).
 
 ## Design Notes
 
@@ -195,7 +195,7 @@ Bieg 308,6 s nie jest pomiarem dla BUG-03. O 03:52:29, w środku biegu, ruszyła
 **Decyzje (auto), 2026-12-24:**
 - Inny selektor zamiast równoległych przypadków (d). Przypadki (d) dzielą `web/page/dist/runtime.js` i cache Vitest, a równoległość podnosi obciążenie maszyny. Zmiana selektora to najmniejsza zmiana.
 - Zmienia się jedna nazwa testu: `... for browse.html` na `... for title.html`. Pozostałe 47 nazw i ich asercje zostają. Zmiana `nav-home` w `browse.html` dalej ma test na prawdziwym Edge w `tools/l3-mutation.test.mjs:98`.
-- Stare liczby (5-25 min, ok. 51 i 62 min) stoją też w plikach spoza listy ticketu: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`. To same komentarze i dokumentacja. Ticket ich nie zmienia; zapisuje je wpis `DW-NEW-backlog-61-1`. Ten wpis ma `severity: low`, więc nie idzie do `deferred` w nagłówku planu.
+- Stare liczby (5-25 min, ok. 51 i 62 min) stoją też w plikach spoza listy ticketu: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`. To same komentarze i dokumentacja. Ticket ich nie zmienia; zapisuje je wpis `DW-586`. Ten wpis ma `severity: low`, więc nie idzie do `deferred` w nagłówku planu.
 
 **Liczby dla limitu 30 min** (reguła z `WorstGateSecondsOnTheRunner`): 54 + 2206 + (1800 - 706,9 + 15) = 3368,1 s; z `dotnet-test` jeszcze + (1200 - 558,3 + 15) = 4024,8 s. Oba wyniki są poniżej 5400 s.
 
@@ -272,9 +272,9 @@ Sesja dev, próba 2, 2026-12-24, ran on ALDER (`B760 Pro RS/D4`), baza `605dc75c
 - `tools/run-gates.ps1` -- `LimitMinutes = 30`, pomoc i komentarz reguły.
 - `tools/drift-probe-assess.test.mjs` -- nowy zmieniony selektor i komentarze.
 - `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- test limitu 30 min i domyślnej wartości parametru; liczby 3368 i 4025 s.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535 `done`, linia `Update` w DW-526, nowe `DW-NEW-backlog-61-1` (low) i `DW-NEW-backlog-61-2` (medium).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-535 `done`, linia `Update` w DW-526, nowe `DW-586` (low) i `DW-587` (medium).
 
-**Review** (4 soczewki, 25 uwag). Załatane (wszystkie `low`, 7 grup): komentarz o zmianie `nav-home`; stary komentarz w przypadku `renamed`; komentarz `UNREAD_UIA`; asercja domyślnego `-StepTimeoutMinutes`; asercja 3368 s; komentarz testu o „zielonym kroku”; zdanie o warunku pomiaru w DW-535. Odłożone: dolny limit 45 min dla bramki w tle (`medium`, `DW-NEW-backlog-61-2`); stare liczby poza listą plików (`low`, `DW-NEW-backlog-61-1`). Odrzucone: brak osłony, że czerwone przypadki padają od razu (`low`, 2 uwagi: nowa osłona; wolny plik złapie limit kroku); odhaczone zadanie 1 (`low`: tylko plan); komentarz limitu trudny do czytania (`false`: oba zdania prawdziwe); liczby ze starszego biegu CI (`false`: bieg jest nazwany, z nowymi danymi dalej poniżej 5400 s); DW-535 bez czasu całego kroku (`false`, 2 uwagi: BUG-06 każe zamknąć, bramkę uruchamia Backlog Lead przed scaleniem); niepełny `Update` w DW-526 (`false`: linia powyżej mówi, na co wpis czeka); AD-20 bez drogi do właściciela (`false`: idzie pod `Open` w handoffie).
+**Review** (4 soczewki, 25 uwag). Załatane (wszystkie `low`, 7 grup): komentarz o zmianie `nav-home`; stary komentarz w przypadku `renamed`; komentarz `UNREAD_UIA`; asercja domyślnego `-StepTimeoutMinutes`; asercja 3368 s; komentarz testu o „zielonym kroku”; zdanie o warunku pomiaru w DW-535. Odłożone: dolny limit 45 min dla bramki w tle (`medium`, `DW-587`); stare liczby poza listą plików (`low`, `DW-586`). Odrzucone: brak osłony, że czerwone przypadki padają od razu (`low`, 2 uwagi: nowa osłona; wolny plik złapie limit kroku); odhaczone zadanie 1 (`low`: tylko plan); komentarz limitu trudny do czytania (`false`: oba zdania prawdziwe); liczby ze starszego biegu CI (`false`: bieg jest nazwany, z nowymi danymi dalej poniżej 5400 s); DW-535 bez czasu całego kroku (`false`, 2 uwagi: BUG-06 każe zamknąć, bramkę uruchamia Backlog Lead przed scaleniem); niepełny `Update` w DW-526 (`false`: linia powyżej mówi, na co wpis czeka); AD-20 bez drogi do właściciela (`false`: idzie pod `Open` w handoffie).
 
 **Niezależny review:** nie jest zalecany (`false`). Załatane: high 0, medium 0, low 7 grup.
 

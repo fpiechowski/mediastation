@@ -6173,7 +6173,7 @@ reason: Test czeka stały czas, a potem sprawdza, że coś się nie stało. Nie 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-61-1: Komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
+### DW-586: Komentarze i dokumentacja poza `tools/run-gates.ps1` podają stare limity kroków bramki (25 min, ok. 51 i 62 min).
 origin: dev backlog-61, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `.github/workflows/ci.yml:18`, `.github/workflows/release.yml:18`, `docs/release.md:211`, `tools/live-run.ps1:128` i `:4302`
 source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
@@ -6183,7 +6183,7 @@ reason: To same komentarze i dokumentacja, żaden test ani skrypt ich nie czyta.
 owner: backlog
 status: open
 
-### DW-NEW-backlog-61-2: Dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki z limitem `selftests` 30 min
+### DW-587: Dolny limit 45 min dla biegu bramki w tle jest za mały dla zielonej bramki z limitem `selftests` 30 min
 origin: Review backlog-61 (dev), 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `AGENTS.md` („Acceptance and verification”, czas `tools/run-gates.ps1`: „45 min is the least”), `_bmad/custom/bmad-build-auto.toml` („45 min or more”)
 source_spec: `_bmad-output/backlog/bug-krok-selftests-bramki-miesci-sie-w-limicie-takze-na-obciazon-plan.md`
