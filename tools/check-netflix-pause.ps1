@@ -1293,7 +1293,7 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             if ($isText) { $producers.Add([pscustomobject]@{ part = $Part; statement = $Statement; node = $Node }) }
             else { & $unknown $Part $Statement }
         }
-        $unknown = { param([string]$Part, $Statement) $problems.Add([pscustomobject]@{ part = $Part; text = "line $($Statement.Extent.StartLineNumber): a form the collector does not know: $($Statement.Extent.Text)" }) }
+        $unknown = { param([string]$Part, $Statement) $problems.Add([pscustomobject]@{ part = $Part; text = "check-netflix-pause.ps1 line $($Statement.Extent.StartLineNumber): a form the collector does not know: $($Statement.Extent.Text)" }) }
         $outside = @(@('browseGaps', '9c2'), @('barHomeStep', '5b'))
         foreach ($pair in $outside) {
             foreach ($write in @(& $getWrites $Ast $pair[0])) {
@@ -1362,7 +1362,7 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         $partRows = @($Rows | Where-Object { $_.Part -ceq $Part })
         $used = New-Object 'System.Collections.Generic.HashSet[int]'
         foreach ($producer in @($collected.producers | Where-Object { $_.part -ceq $Part })) {
-            $where = "line $($producer.node.Extent.StartLineNumber)"
+            $where = "check-netflix-pause.ps1 line $($producer.node.Extent.StartLineNumber)"
             $index = -1
             for ($i = 0; $i -lt $partRows.Count; $i++) { if ($partRows[$i].Text -ceq $producer.node.Value) { $index = $i; break } }
             if ($index -lt 0) { "${where}: no row of part $Part for the text '$($producer.node.Value)'"; continue }
@@ -1410,20 +1410,20 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         $barButton = 'a skip or next-episode button is showing, so OK after the return would click it'
         $homeGap = 'no Home on /watch before the way out, so the title on the tile is not shown'
         $mutations = @(
-            @{ Name = 'a new text added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += ''x'''; Want = "line *: no row of part 9c2 for the text 'x'" },
-            @{ Name = 'a method on the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps.Add(''x'')'; Want = 'line *: a form the collector does not know*' },
-            @{ Name = 'a variable added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += $x'; Want = 'line *: a form the collector does not know*' },
-            @{ Name = 'a new bar reason'; Part = '5b'; Where = 'end'; New = '$barHomeStep.reason = ''x'''; Want = "line *: no row of part 5b for the text 'x'" },
-            @{ Name = 'a bar reason through an index'; Part = '5b'; Where = 'end'; New = '$barHomeStep[''reason''] = ''x'''; Want = 'line *: a form the collector does not know*' },
-            @{ Name = 'a variable in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add($x)'; Want = 'line *: a form the collector does not know*' },
-            @{ Name = 'a text joined in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add(''a'' + ''b'')'; Want = 'line *: a form the collector does not know*' },
-            @{ Name = 'a return of a variable in Get-TitleLengthGap'; Part = '9c2'; Where = 'before'; At = 'another title than step 2 (DW-169, DW-183)'; New = 'return $tail'; Want = 'line *: a form the collector does not know*' },
+            @{ Name = 'a new text added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += ''x'''; Want = "check-netflix-pause.ps1 line *: no row of part 9c2 for the text 'x'" },
+            @{ Name = 'a method on the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps.Add(''x'')'; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
+            @{ Name = 'a variable added to the browse gaps'; Part = '9c2'; Where = 'end'; New = '$browseGaps += $x'; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
+            @{ Name = 'a new bar reason'; Part = '5b'; Where = 'end'; New = '$barHomeStep.reason = ''x'''; Want = "check-netflix-pause.ps1 line *: no row of part 5b for the text 'x'" },
+            @{ Name = 'a bar reason through an index'; Part = '5b'; Where = 'end'; New = '$barHomeStep[''reason''] = ''x'''; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
+            @{ Name = 'a variable in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add($x)'; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
+            @{ Name = 'a text joined in the gaps of Get-BrowseTitleGaps'; Part = '9c2'; Where = 'before'; At = 'no preview <video> on /browse'; New = '$found.Add(''a'' + ''b'')'; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
+            @{ Name = 'a return of a variable in Get-TitleLengthGap'; Part = '9c2'; Where = 'before'; At = 'another title than step 2 (DW-169, DW-183)'; New = 'return $tail'; Want = 'check-netflix-pause.ps1 line *: a form the collector does not know*' },
             @{ Name = 'a producer of the browse gaps removed'; Part = '9c2'; Where = 'statement'; At = $homeGap; New = '$null = 0'; Want = "no producer for the row of part 9c2 '$homeGap'" },
             @{ Name = 'a producer of the bar reason removed'; Part = '5b'; Where = 'statement'; At = $barButton; New = '$null = 0'; Want = "no producer for the row of part 5b '$barButton'" },
-            @{ Name = 'a word of part 9c2 changed'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Want = "line *: no row of part 9c2 for the text 'another film than*" },
-            @{ Name = 'a word of part 9c2 changed in the producer and the row'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Rows = { & $rowsWith 'another title than step 2 (' 'another film than step 2 (' }; Want = "line *: the text 'another film than*' gives 'FAIL', expected '$noContent'" },
-            @{ Name = 'a word of part 5b changed in the producer and the row'; Part = '5b'; Where = 'node'; At = $barButton; New = '''a skip or next-episode button is visible, so OK after the return would click it'''; Rows = { & $rowsWith 'button is showing' 'button is visible' }; Want = "line *: the text '*button is visible*' gives 'FAIL', expected '$noContent'" },
-            @{ Name = 'a variable with no sample'; Part = '9c2'; Where = 'none'; Rows = { foreach ($row in $producerRows) { $copy = $row.Clone(); if ($copy.Text -clike '*$tail*') { $copy.Samples = @(@{}) }; $copy } }; Want = 'line *: no sample for tail*' }
+            @{ Name = 'a word of part 9c2 changed'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Want = "check-netflix-pause.ps1 line *: no row of part 9c2 for the text 'another film than*" },
+            @{ Name = 'a word of part 9c2 changed in the producer and the row'; Part = '9c2'; Where = 'node'; At = 'another title than step 2 (DW-169, DW-183)'; New = '''another film than step 2 (DW-169, DW-183)'''; Rows = { & $rowsWith 'another title than step 2 (' 'another film than step 2 (' }; Want = "check-netflix-pause.ps1 line *: the text 'another film than*' gives 'FAIL', expected '$noContent'" },
+            @{ Name = 'a word of part 5b changed in the producer and the row'; Part = '5b'; Where = 'node'; At = $barButton; New = '''a skip or next-episode button is visible, so OK after the return would click it'''; Rows = { & $rowsWith 'button is showing' 'button is visible' }; Want = "check-netflix-pause.ps1 line *: the text '*button is visible*' gives 'FAIL', expected '$noContent'" },
+            @{ Name = 'a variable with no sample'; Part = '9c2'; Where = 'none'; Rows = { foreach ($row in $producerRows) { $copy = $row.Clone(); if ($copy.Text -clike '*$tail*') { $copy.Samples = @(@{}) }; $copy } }; Want = 'check-netflix-pause.ps1 line *: no sample for tail*' }
         )
         foreach ($mutation in $mutations) {
             $mutated = $scriptText
