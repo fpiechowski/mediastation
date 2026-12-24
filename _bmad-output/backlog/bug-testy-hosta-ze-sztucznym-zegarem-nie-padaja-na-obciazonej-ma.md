@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-171"
 remote: "nimbalyst://MED-171"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Testy hosta ze sztucznym zegarem nie padają na obciążonej maszynie
