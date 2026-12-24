@@ -1271,6 +1271,20 @@ public class CoreMessageContractTests
     }
 
     [Fact]
+    public void Write_of_the_order_round_trips_as_a_preference_change()
+    {
+        var command = new ApplyPreferenceChange(7, new TileOrderPreference(AppCategory.Video, ["plex", "netflix"]));
+
+        var json = ContractJson.SerializeEnvelope<Command>(command);
+
+        Assert.Contains("\"change\":{\"kind\":\"setTileOrder\",\"category\":\"video\",\"appIds\":[\"plex\",\"netflix\"]}", json, StringComparison.Ordinal);
+        var read = Assert.IsType<ApplyPreferenceChange>(ContractJson.DeserializeEnvelope<Command>(json));
+        var change = Assert.IsType<TileOrderPreference>(read.Change);
+        Assert.Equal(AppCategory.Video, change.Category);
+        Assert.Equal(["plex", "netflix"], change.AppIds);
+    }
+
+    [Fact]
     public void Settings_and_setting_result_have_their_own_envelope_types()
     {
         var settings = new ShellSettings(3, SettingsLanguage.Pl, [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false)]);

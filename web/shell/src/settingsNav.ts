@@ -290,7 +290,7 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
   return applySettingsAction(focused, { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 }, values, apps);
 }
 
-/** The answer of the host. An answer to a change that a newer one replaced does nothing. */
+/** The answer of the host. It takes only its own change; an answer to a change that does not wait does nothing. */
 export function applySettingResult(nav: SettingsNav, result: SettingResult): SettingsNav {
   const entry = Object.entries(nav.pending).find(([changeId]) => changeId === result.changeId);
   if (!entry) return nav;

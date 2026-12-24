@@ -278,6 +278,23 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     }
   });
 
+  it('a hide and an order wait together, and each answer takes only its own change', () => {
+    const both = move(move(lifted(), 'down', 'ok').nav, 'ok', 'ok').nav;
+    expect(Object.keys(both.pending)).toEqual(['s1', 's2']);
+    expect(order(both)).toEqual(['radio', 'netflix', 'plex', 'pc']);
+
+    const hidden = applySettingResult(both, { changeId: 's2', ok: true, errorCode: null, args: null });
+    expect(Object.keys(hidden.pending)).toEqual(['s1']);
+    expect(order(hidden)).toEqual(['radio', 'netflix', 'plex', 'pc']);
+    // OK on "Change the order" still waits for the order.
+    const onOrder = move(hidden, 'down').nav;
+    expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
+
+    const failed = applySettingResult(hidden, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    expect(failed).toMatchObject({ pending: {}, notice: { changeId: 's1', kind: 'saveFailed' } });
+    expect(order(failed)).toEqual(['netflix', 'radio', 'plex', 'pc']);
+  });
+
   it('after the settings close, the answer gives no line', () => {
     const reopened = openSettings(closeSettings(move(lifted(), 'down', 'ok').nav));
     const answered = applySettingResult(reopened, { changeId: 's1', ok: true, errorCode: null, args: null });

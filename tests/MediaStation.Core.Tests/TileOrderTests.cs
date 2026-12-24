@@ -92,6 +92,20 @@ public sealed class TileOrderTests : IDisposable
         Assert.Empty(read.Preferences!.Order);
     }
 
+    // The reader names the tabs itself, so a tab that it does not know would lose its saved order with no entry.
+    [Fact]
+    public void The_reader_takes_back_the_list_that_a_change_writes_for_each_tab()
+    {
+        foreach (var tab in Enum.GetValues<AppCategory>())
+        {
+            var written = SettingsReducer.Apply(Json("{}"), new TileOrderPreference(tab, ["b", "a"]));
+
+            var read = PreferencesReader.Read(written, hasTechnicalFile: true);
+
+            Assert.Equal(["b", "a"], read.Preferences!.Order[tab]);
+        }
+    }
+
     [Fact]
     public void Preferences_with_the_same_order_are_equal()
     {

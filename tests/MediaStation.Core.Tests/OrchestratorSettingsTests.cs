@@ -546,6 +546,18 @@ public class OrchestratorSettingsTests
         AssertOk(result, "c2");
     }
 
+    [Fact]
+    public void A_hide_and_a_new_order_that_wait_together_each_get_their_own_answer()
+    {
+        var orchestrator = Start();
+        var hide = Hide(orchestrator, "netflix");
+        var order = Order(orchestrator, "c2", AppCategory.Video, "plex", "netflix");
+
+        AssertOrderWrite(order, "plex", "netflix");
+        AssertOk(Written(orchestrator, hide, "netflix"), "c1");
+        AssertError(WriteFailed(orchestrator, order), "c2", SettingErrorCode.PreferencesWriteFailed);
+    }
+
     [Theory]
     [InlineData("plex")]
     [InlineData("")]
