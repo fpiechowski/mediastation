@@ -3,7 +3,7 @@ title: 'Użytkownik przestawia kafelki w zakładce pilotem'
 type: feature
 ticket: '6'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'acc00bec7ef93cf47237f46900576296729ec650'
 route: full
 route_source: pinned
@@ -241,8 +241,53 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `b244c7ac`. Etap p
 - Przestawienie, gdy aplikacja działa w tle: aplikacja działa dalej -- `not-applicable`, powód `live checks off`.
 - Wygoda i ostrość na telewizorze -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760.
 
+**Wyniki etapu dev** (ALDER, 2026-12-24). Logi testów są w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`.
+
+| Komenda | Commit | Kod | Wynik |
+| --- | --- | --- | --- |
+| `git merge-base --is-ancestor b244c7ac HEAD` | `acc00bec` | 0 | worktree stoi na bazie |
+| `dotnet build MediaStation.slnx --no-incremental` | `e5a6fac1` | 0 | 0 błędów, 18 ostrzeżeń, żadne w plikach tego ticketu |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | `e5a6fac1` | 0 | 6707 z 6707, `1.6-dev-test-1.log` |
+| `npm run contracts`, `npm run typecheck` | `e5a6fac1` | 0 | |
+| `npm test` | `e5a6fac1` | 0 | 2553 z 2553, `1.6-dev-test-2.log` |
+| `npm run build:shell`, `npm run test:edge` | `e5a6fac1` | 0 | 140 z 140, `1.6-dev-test-3.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | drzewo `c8895ca7` | 0 | 6710 z 6710, `1.6-dev-test-4.log` |
+| `npm run contracts`, `npm run typecheck` | drzewo `c8895ca7` | 0 | |
+| `npm test` | drzewo `c8895ca7` | 0 | 2554 z 2554, `1.6-dev-test-5.log` |
+| `npm run build:shell`, `npm run test:edge` | drzewo `c8895ca7` | 0 | 140 z 140, `1.6-dev-test-6.log`, 36 zrzutów |
+| `git diff --exit-code b244c7ac -- tests/fixtures tools/samples/config tools/cdp.mjs` | `e5a6fac1`, drzewo `c8895ca7` | 0 | bez zmian |
+| `tools/run-gates.ps1 -Ref 1.6` | `a5fa1a05` | 0 | `GATE PASS`, `1.6-dev-gate.log` |
+
+- W zapisanych przebiegach nie ma czerwonych testów. Przed commitem `24bf00de` jeden przebieg `test:edge` miał jeden czerwony test w `shell-settings.edge.test.ts` (stara asercja `.setting-row__value`); asercja jest poprawiona, a logu tego przebiegu nie zapisano.
+- Matryca I/O: każdy wiersz ma test, który przeszedł w przebiegach wyżej.
+- Zrzuty `move` (`pl`, `en`) porównane z ekranem 5 makiety: ikona `swap_vert` jest znakiem, fokus jest jeden, napisy nie są ucięte.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-24, ALDER, commit bazowy `b244c7ac`. Kod, budowanie i testy: nic nie uruchomiono i nic nie zmieniono poza tym planem.
+**Zmiana.** Strona kafelka ma wiersz „Zmień kolejność” i tryb przesuwania. Core zapisuje kolejność zakładki w `order` pliku `preferences.json`. Po udanym zapisie snapshot i `settings` mają nową kolejność, bez restartu.
+
+**Pliki.**
+- `src/MediaStation.Core/Config/TileOrder.cs` (nowy): kolejność skuteczna.
+- `Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs`: pole `order`, jego odczyt i zapis.
+- `Config/ShellSnapshotFactory.cs`, `Orchestrator/Orchestrator*.cs`: kolejność w snapshocie i w `settings`, prośba `setTileOrder`, wspólny rekord zapisu.
+- `Contracts/ShellSettings.cs`, `StrictEnumConverter.cs`: `SetTileOrder` i klucze słownika z enum.
+- `Strings/strings.*.json`: cztery nowe teksty.
+- `src/MediaStation.App/Config/ConfigLoader.cs`: wpis `settingOverridden`.
+- `web/shell/src/`: nawigacja trybu, wiersz i panel (`settingsNav.ts`, `focus.ts`, `SettingsScreen.tsx`, `SettingRow.tsx`, `layout.ts`, `tokens.css`).
+- Testy .NET, vitest i L3 dla tych zmian.
+- Architektura i `.memlog.md`: znaczniki „zbudowane, ticket 1.6”.
+
+**Review** (thorough, cztery soczewki, 26 uwag):
+- Poprawki (4 wpisy): `medium` 1 (brak testu dwóch czekających zmian naraz), `low` 3 (round trip `TileOrderPreference`, odczyt każdej zakładki, stary komentarz). Zmiany są w testach i w jednym komentarzu.
+- Odroczone: brak.
+- Odrzucone, z powodem: BH1 (stan trwa milisekundy), BH2 i IA7 (cień obcina też makieta), BH3 (matryca tak stanowi), BH4 i ECH1 (przypadek prawie nieosiągalny), BH5 (cała lista to decyzja planu), BH6 (nic nie porównuje tych rekordów), BH9 (rejestr jest stały w procesie), BH10 (test L3 mierzy CSS), IA1 i IA2 (podział testów L0–L3), IA3 (live checks off), IA4 (istniejący test pokrywa INV-5), IA5 (kod nie pisze plików technicznych), IA6 (Design Notes), IA8 (kryterium żąda zapisu zrzutów), IA9 (obie strony pokryte), IA10 (`focus.test.ts` pokrywa), IA11 (zmiany są potrzebne).
+
+**Ponowny review:** nie (`followup_review_recommended: false`).
+
+**Weryfikacja:** tabela w `## Verification`; pełna bramka `GATE PASS` na `a5fa1a05`.
+
+**Ryzyka i uwagi.**
+- Live checks: `not-applicable`, powód `live checks off`. Zachowanie w działającej aplikacji i na telewizorze nie jest sprawdzone.
+- `master` (`81122863`) ma po bazie nowe commity z dokumentami. Próbne scalenie daje jeden konflikt: `architecture-mediastation/.memlog.md` (dwie dopisane linie na końcu).
