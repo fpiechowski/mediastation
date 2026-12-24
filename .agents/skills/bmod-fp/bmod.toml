@@ -3,7 +3,7 @@
 [bmod]
 code = "fp"
 version = "0.5.1"
-update_source = "github:fpiechowski/mediastation/.agents/skills"
+update_source = "file:.agents/skills"
 skills = ["fp-acceptance", "fp-verification", "fp-lead-core", "fp-program-lead", "fp-initiative-lead", "fp-epic-lead", "fp-backlog-lead", "fp-ticket-lead", "fp-process-lead"]
 required_skills = [{ skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills" }]
 
