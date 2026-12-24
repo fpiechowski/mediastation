@@ -143,7 +143,7 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
 /// <see cref="ConfigPreflight.RequiredFiles"/>. A file copied from another computer keeps its old write time but gets a new creation time. The folder time does not
 /// count: <c>preferences.json</c>, its temporary file, its backup and <c>last-good\</c> change the folder with every setting.
 /// Not seen: a file moved in or overwritten in place that keeps older times (accepted, as DW-399).
-/// <c>null</c> when none of the three files exists. A failure to read throws; <see cref="SupervisorRun"/> logs it.
+/// <c>null</c> when none of the three files exists. A failure to read a time throws; <see cref="SupervisorRun"/> logs it. A file that <see cref="File.Exists"/> cannot see does not count.
 /// </summary>
 public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
 {

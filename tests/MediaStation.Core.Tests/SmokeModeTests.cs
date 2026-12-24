@@ -225,6 +225,18 @@ public class SmokeModeTests
         var folder = Directory.CreateTempSubdirectory("ms-smoke-").FullName;
         try
         {
+            // The three technical files are valid, so only preferences.json can give the exit code.
+            var repo = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(repo.FullName, "MediaStation.slnx")))
+            {
+                repo = repo.Parent!;
+            }
+
+            foreach (var file in MediaStation.Core.Config.ConfigPreflight.RequiredFiles)
+            {
+                File.Copy(Path.Combine(repo.FullName, "tests", "fixtures", "config-v0.3.0", file), Path.Combine(folder, file));
+            }
+
             File.WriteAllText(Path.Combine(folder, "preferences.json"), "{");
             var run = new Run();
 

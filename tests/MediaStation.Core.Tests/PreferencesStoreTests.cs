@@ -92,7 +92,7 @@ public sealed class PreferencesStoreTests : IDisposable
         var load = Load();
         var orchestrator = new CoreOrchestrator(load.Result.Config!, new FakeTimeProvider());
         var store = Store(load);
-        orchestrator.Handle(new OrchestratorStarted());
+        Assert.Equal("Eliza", orchestrator.Handle(new OrchestratorStarted()).Snapshot!.UserName);
         store.OpenWrites();
 
         var command = Assert.IsType<ApplyPreferenceChange>(Assert.Single(orchestrator.Handle(new ReadinessReported()).Commands));
@@ -121,6 +121,61 @@ public sealed class PreferencesStoreTests : IDisposable
         var second = Load();
         Assert.Null(second.Result.Config!.InitialPreferences);
         Assert.Empty(new CoreOrchestrator(second.Result.Config, new FakeTimeProvider()).Handle(new ReadinessReported()).Commands);
+    }
+
+    [Fact]
+    public void The_readiness_copies_the_choices_of_the_start_without_a_write()
+    {
+        HomeFromBefore();
+        File.WriteAllText(PreferencesPath, """{ "userName": "Ola" }""");
+        var store = Store(Load());
+
+        store.OpenWrites();
+        store.Dispose();
+
+        foreach (var file in Technical.Append(Preferences.FileName))
+        {
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Config, file)), File.ReadAllBytes(LastGood(file)));
+        }
+
+        Assert.False(File.Exists(PreferencesPath + ".bak"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_replace_that_moved_the_old_file_away_puts_it_back(bool temporaryHeld)
+    {
+        HomeFromBefore();
+        const string Old = """{ "userName": "Ola" }""";
+        File.WriteAllText(PreferencesPath, Old);
+        FileStream? held = null;
+        var store = Store(Load(), () =>
+        {
+            File.Move(PreferencesPath, PreferencesPath + ".bak");
+            held = temporaryHeld ? new FileStream(PreferencesPath + ".tmp", FileMode.Open, FileAccess.Read, FileShare.None) : null;
+            throw new IOException("disk");
+        });
+        store.OpenWrites();
+
+        store.Apply(Initialize(Named));
+        Assert.IsType<CommandFailed>(Posted());
+        store.Dispose();
+        held?.Dispose();
+
+        Assert.Equal(Old, File.ReadAllText(PreferencesPath));
+        Assert.Equal(temporaryHeld, File.Exists(PreferencesPath + ".tmp"));
+    }
+
+    [Fact]
+    public void A_technical_file_with_a_byte_order_mark_loads()
+    {
+        HomeFromBefore();
+        var apps = Path.Combine(Config, "apps.json");
+        File.WriteAllText(apps, File.ReadAllText(apps), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        Assert.Equal(0xEF, File.ReadAllBytes(apps)[0]);
+
+        Assert.NotNull(Load().Result.Config);
     }
 
     [Fact]

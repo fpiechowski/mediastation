@@ -256,6 +256,9 @@ describe('L3 Shell: the long title of a tile in the built Shell', () => {
   it('the long title stays in one line, cut by an ellipsis, as high as the tile with no title', async () => {
     const { current, layout } = await measureShell(SHELL_DIR);
     expect(layoutProblems(layout)).toEqual([]);
+    // The name goes from the snapshot through `App` to the header of the home screen (ticket 1.1).
+    const header = await evaluate(current, `[document.querySelector('.greeting')?.textContent, document.querySelector('.avatar')?.textContent]`);
+    expect(header).toEqual([expect.stringMatching(/^Dzień dobry, Ola$|^Dobry wieczór, Ola$/), 'O']);
     // The window is the stage of the Shell at scale 1; the check of the layout above is a statement about this size.
     expect(await evaluate(current, '[innerWidth, innerHeight, devicePixelRatio]')).toEqual([STAGE_WIDTH, STAGE_HEIGHT, 1]);
     expect(current.messages.some((message) => message.type === 'ready')).toBe(true);

@@ -1040,7 +1040,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje:
     - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-33);
     - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25);
-    - lista odrzuconych: dziś czyściła ją każda zmiana w `config\`. Od ticketu 1.1 liczą się tylko trzy pliki techniczne (AD-24) [zbudowane, ticket 1.1, 2026-12-24 (auto)];
+    - lista odrzuconych: przed ticketem 1.1 czyściła ją każda zmiana w `config\`. Od ticketu 1.1 liczą się tylko trzy pliki techniczne (AD-24) [zbudowane, ticket 1.1, 2026-12-24 (auto)];
     - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-24), oraz 20–23 trybów instalacji (AD-32);
     - po pierwszej gotowości nowej wersji App poprawia wpis „Aplikacje” i skrót (AD-32).
 

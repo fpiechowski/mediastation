@@ -149,10 +149,10 @@ public interface IProbationFile
     void Delete();
 }
 
-/// <summary>The time of the newest write in the config folder (AD-17, ticket 14.4, DW-376). The adapter in App looks at the files directly in <c>config\</c>.</summary>
+/// <summary>The time of the newest change of a technical config file (AD-17, AD-24, DW-376). The adapter in App reads the times of the three technical files only.</summary>
 public interface IConfigStamp
 {
-    /// <summary>The newest write time of a file in the config folder (UTC), or <c>null</c> when there is no folder or no file.</summary>
+    /// <summary>The newest write or creation time of a technical config file (UTC), or <c>null</c> when there is no folder or no such file.</summary>
     /// <exception cref="Exception">Any failure to read; <see cref="SupervisorRun"/> logs it (<c>superviseConfigStampFailed</c>) and skips the rule that needs the time.</exception>
     DateTimeOffset? LatestWrite();
 }

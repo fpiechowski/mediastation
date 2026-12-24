@@ -41,5 +41,7 @@ describe('initial', () => {
     expect(initial('ola')).toBe('O');
     expect(initial(' ada')).toBe('A');
     expect(initial('𝔞nna')).toBe('𝔞');
+    expect(initial('e\u0301mil')).toBe('E\u0301');
+    expect(initial('👩\u200d👧 Ola')).toBe('👩\u200d👧');
   });
 });

@@ -298,7 +298,7 @@ Run the exe of the candidate, not the exe of the version that runs now. Only the
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | The files are valid for the candidate. The first line is `config ok: <full path of the folder>`. A bad value in `preferences.json` is not an error: the app uses the default of the field, and the output adds a line `warning: preferences.json: <JSON path>: <reason>`. A missing `preferences.json` changes nothing. |
-| `6` | At least one of the three technical files is missing, unreadable or invalid, or `preferences.json` cannot be read or parsed. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
+| `6` | At least one of the three technical files is missing, unreadable or invalid, or `preferences.json` cannot be read or parsed. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. A bad value in `preferences.json` adds its `warning:` line after the errors. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
 | `10` | Only without a folder: `install.json` is unreadable or invalid, so the data root is not known. The output is one line: `install.json: <reason>`. Repair it with `install.ps1`. |
 | `2` | The arguments are wrong. |
 

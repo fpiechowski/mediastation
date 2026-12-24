@@ -94,7 +94,7 @@ internal sealed class TeardownSequence : IDisposable
         Release(_timers, ref first);
         Release(_loop, ref first);
 
-        // After the loop, its only producer of writes: a write that already started ends, with a time limit (AD-24).
+        // After the loop, its only producer of writes: the queued writes end, with a time limit (AD-24).
         Release(_preferences, ref first);
 
         first?.Throw();

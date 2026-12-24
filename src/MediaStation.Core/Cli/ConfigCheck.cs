@@ -5,7 +5,7 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Cli;
 
-/// <summary>The result of <c>--check-config</c>: the exit code and the lines the mode writes on stdout (one per error, or one confirmation).</summary>
+/// <summary>The result of <c>--check-config</c>: the exit code and the lines the mode writes on stdout (one per error or one confirmation, then one per warning).</summary>
 public sealed record ConfigCheckReport(ExitCode Code, IReadOnlyList<string> Lines);
 
 /// <summary>

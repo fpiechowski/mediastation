@@ -96,7 +96,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         }
     }
 
-    /// <summary>Ends the queue and waits, with a time limit, for the write that already started.</summary>
+    /// <summary>Ends the queue and waits, with a time limit, for the queued writes.</summary>
     public void Dispose()
     {
         if (_jobs.IsAddingCompleted)
@@ -210,11 +210,13 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     {
         try
         {
-            File.Delete(AtomicFile.TemporaryPath(_path));
+            // The restore comes first: the handle that stopped the replace can also stop the delete of the temporary file.
             if (!File.Exists(_path) && File.Exists(backup))
             {
                 File.Copy(backup, _path);
             }
+
+            File.Delete(AtomicFile.TemporaryPath(_path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

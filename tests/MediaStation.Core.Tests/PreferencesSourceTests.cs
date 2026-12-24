@@ -14,13 +14,6 @@ public class PreferencesSourceTests
         return File.ReadAllText(Path.Combine(root.FullName, relative)).ReplaceLineEndings("\n");
     }
 
-    private static int IndexOf(string source, string part)
-    {
-        var index = source.IndexOf(part, StringComparison.Ordinal);
-        Assert.True(index >= 0, part);
-        return index;
-    }
-
     [Fact]
     public void The_atomic_write_flushes_to_disk_before_the_move()
     {
@@ -35,15 +28,21 @@ public class PreferencesSourceTests
     {
         var source = Source("src/MediaStation.App/CompositionRoot.cs");
 
-        var signal = IndexOf(source, "if (readiness.Signal())");
-        var after = IndexOf(source, "afterReadiness?.Invoke();");
-        var held = IndexOf(source, "\"preferencesWritesHeld\"");
-        var open = IndexOf(source, "preferences.OpenWrites();");
-        var reported = IndexOf(source, "loop.Post(new ReadinessReported());");
-        Assert.True(signal < after && after < held, "a failed signal must not run the steps");
-        Assert.True(open < reported);
+        // The whole blocks, so a moved call or a turned condition fails.
+        Assert.Matches(@"if \(readiness\.Signal\(\)\)\s*\{\s*afterReadiness\?\.Invoke\(\);\s*\}\s*else\s*\{\s*log\.Warn\(ConfigLoader\.Src, ""preferencesWritesHeld""\);\s*\}", source);
+        Assert.Matches(@"afterReadiness = \(\) =>\s*\{\s*preferences\.OpenWrites\(\);\s*loop\.Post\(new ReadinessReported\(\)\);\s*\};", source);
         Assert.Single(source.Split("OpenWrites()")[1..]);
         Assert.Contains("OnHomeScreen, readiness.SignalConfigBlocked", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_check_and_calibration_modes_do_not_touch_the_writer_or_the_choices()
+    {
+        var check = Source("src/MediaStation.App/Config/CheckConfigMode.cs");
+
+        Assert.DoesNotContain("PreferencesStore", check, StringComparison.Ordinal);
+        Assert.DoesNotContain("LastGoodCopy", check, StringComparison.Ordinal);
+        Assert.Contains("LoadConfig(log, readPreferences: false)", Source("src/MediaStation.App/CompositionRoot.cs"), StringComparison.Ordinal);
     }
 
     [Theory]

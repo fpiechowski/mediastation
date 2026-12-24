@@ -25,6 +25,7 @@ export function msToNextMinute(date: Date): number {
 
 /** Inicjał avatara z imienia. */
 export function initial(name: string): string {
-  // By code points, so the first character of a surrogate pair stays whole.
-  return (Array.from(name.trimStart())[0] ?? '').toUpperCase();
+  // By text elements, as Core counts the name: an accented letter or a joined emoji stays whole.
+  const [first] = new Intl.Segmenter().segment(name.trimStart());
+  return (first?.segment ?? '').toUpperCase();
 }

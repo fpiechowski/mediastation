@@ -19,10 +19,10 @@ public class ReadinessSignalTests
         var signal = new ReadinessSignal(pid, ReadinessSignal.OpenNamedEvent, log);
 
         Assert.False(supervisorEvent.WaitOne(0));
-        signal.Signal();
+        Assert.True(signal.Signal());
         Assert.True(supervisorEvent.WaitOne(0));
         supervisorEvent.Reset();
-        signal.Signal();
+        Assert.True(signal.Signal());
 
         Assert.False(supervisorEvent.WaitOne(0), "a second signal must do nothing");
         var entry = Assert.Single(log.Entries);
