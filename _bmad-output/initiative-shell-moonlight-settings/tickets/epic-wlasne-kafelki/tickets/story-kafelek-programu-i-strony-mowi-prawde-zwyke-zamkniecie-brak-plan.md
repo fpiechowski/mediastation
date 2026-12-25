@@ -3,7 +3,7 @@ title: 'Kafelek programu i strony mówi prawdę: zwykłe zamknięcie, brak progr
 type: feature
 ticket: '5'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: '27ba4251f7f96cf6acc1ec2277d98857f218ade4'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -118,33 +118,33 @@ deferred: []
 **Execution:**
 
 *Najpierw czerwone testy*
-- [ ] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `NativeAppLoopTests.cs` -- dodaj do `Rig` własny wyjątek startu i własne rozwiązanie ścieżki. Napisz testy DW-386 (pętla, `Win32Exception(2)`, OK, dokładnie jeden wpis `warn` lub wyżej) i DW-390 (względny `exe`, działający proces, sonda i OK, zero startów). Uruchom je przed zmianą kodu produktu i zapisz w planie komunikaty asercji -- bilet wymaga porażki asercją, a nie kompilacją. Nowe rozwiązanie ścieżki jest wtedy tylko własnością `Rig`; do konstruktora hosta podłącz je razem z poprawką.
+- [x] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `NativeAppLoopTests.cs` -- dodaj do `Rig` własny wyjątek startu i własne rozwiązanie ścieżki. Napisz testy DW-386 (pętla, `Win32Exception(2)`, OK, dokładnie jeden wpis `warn` lub wyżej) i DW-390 (względny `exe`, działający proces, sonda i OK, zero startów). Uruchom je przed zmianą kodu produktu i zapisz w planie komunikaty asercji -- bilet wymaga porażki asercją, a nie kompilacją. Nowe rozwiązanie ścieżki jest wtedy tylko własnością `Rig`; do konstruktora hosta podłącz je razem z poprawką.
 
 *Core*
-- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `Config/ShellSnapshotFactory.cs` -- dodaj enum `UnavailableReason { ProgramMissing, EdgeMissing }` i pole `UnavailableReason? UnavailableReason` na końcu `AppSnapshot`, bez wartości domyślnej. Popraw komentarz `Unavailable` -- pole wymagane w TS.
-- [ ] `src/MediaStation.Core/Contracts/AvailabilityMessages.cs` (nowy), `MessageTypes.cs`, `Messages.cs`, `Ports/Ports.cs` -- komenda `CheckAvailability(CmdId)`, Event `AvailabilityRead(CmdId, EdgeMissing, MissingPrograms)` z listą `appId`, port `IAvailabilityPort { SetRegistry, Check }`. Rozszerz komentarz `ClientNotFound` o `native` -- port zna wpisy z rejestru jak hosty (AD-25), więc ścieżka nie wchodzi do kontraktu.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Timers.cs` -- flaga konstruktora `availabilityChecks` (domyślnie `false`), `AvailabilityPolicy` (30 s, `TimerId` -3), obsługa `AvailabilityRead` i krok na końcu `Handle` według Design Notes. Komenda i timer mają `cmdId` 0. `AppState` pamięta powód, a setter `State` czyści go przy każdym innym stanie -- jeden punkt decyduje o wszystkich pięciu momentach sprawdzenia.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Failures.cs` -- kod 0 daje `EnterNotRunning` także dla `AppType.Native`. `CommandFailed{ ClientNotFound }` startu `native` w `Starting` daje `Unavailable` z `programMissing` (korelacja i termin startu znikają, fokus i tryb zostają). Moonlight z tym kodem idzie dalej w `Failed`.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Stop.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Preferences.cs` -- `closeApp` w `Unavailable` z powodem nic nie zmienia; okno w tym stanie jest adopcją; ukrycie zeruje `Unavailable` tylko bez powodu.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- `tile.chip.unavailable`, `tile.line.programMissing`, `tile.line.edgeMissing`.
+- [x] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `Config/ShellSnapshotFactory.cs` -- dodaj enum `UnavailableReason { ProgramMissing, EdgeMissing }` i pole `UnavailableReason? UnavailableReason` na końcu `AppSnapshot`, bez wartości domyślnej. Popraw komentarz `Unavailable` -- pole wymagane w TS.
+- [x] `src/MediaStation.Core/Contracts/AvailabilityMessages.cs` (nowy), `MessageTypes.cs`, `Messages.cs`, `Ports/Ports.cs` -- komenda `CheckAvailability(CmdId)`, Event `AvailabilityRead(CmdId, EdgeMissing, MissingPrograms)` z listą `appId`, port `IAvailabilityPort { SetRegistry, Check }`. Rozszerz komentarz `ClientNotFound` o `native` -- port zna wpisy z rejestru jak hosty (AD-25), więc ścieżka nie wchodzi do kontraktu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Timers.cs` -- flaga konstruktora `availabilityChecks` (domyślnie `false`), `AvailabilityPolicy` (30 s, `TimerId` -3), obsługa `AvailabilityRead` i krok na końcu `Handle` według Design Notes. Komenda i timer mają `cmdId` 0. `AppState` pamięta powód, a setter `State` czyści go przy każdym innym stanie -- jeden punkt decyduje o wszystkich pięciu momentach sprawdzenia.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Failures.cs` -- kod 0 daje `EnterNotRunning` także dla `AppType.Native`. `CommandFailed{ ClientNotFound }` startu `native` w `Starting` daje `Unavailable` z `programMissing` (korelacja i termin startu znikają, fokus i tryb zostają). Moonlight z tym kodem idzie dalej w `Failed`.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Stop.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Preferences.cs` -- `closeApp` w `Unavailable` z powodem nic nie zmienia; okno w tym stanie jest adopcją; ukrycie zeruje `Unavailable` tylko bez powodu.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- `tile.chip.unavailable`, `tile.line.programMissing`, `tile.line.edgeMissing`.
 
 *App*
-- [ ] `src/MediaStation.App/Hosts/Native/NativeExe.cs` (nowy) -- `Find(exe)` zwraca pełną ścieżkę istniejącego pliku albo `null`, według reguły z Design Notes. Foldery i sprawdzenie pliku są parametrami wersji testowej -- jedna reguła dla adopcji i dostępności.
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- `ExitCodeOf` zwraca `process.ExitCode`. Sonda i start szukają procesu po ścieżce z `NativeExe.Find`, a gdy jej nie ma, po ścieżce bezwzględnej z konfiguracji jak dziś. `Win32Exception` z kodem 2 albo 3 ze startu procesu daje `info nativeStartFailed { reason: exeNotFound }` i `CommandFailed{ ClientNotFound }`. Pozostałe powody zostają `warn` -- jeden wpis ostrzeżenia pochodzi z pętli.
-- [ ] `src/MediaStation.App/Hosts/AvailabilityPort.cs` (nowy) -- kolejka i jeden wątek jak w `AutostartPort`. Gdy jedno sprawdzenie czeka w kolejce, następne jest pomijane. Brak Edge to `BrowserPlatform.ResolveBrowser(BrowserKind.Edge) is null`, a brak programu to `NativeExe.Find(exe) is null`. Obie funkcje są parametrami konstruktora, a `CompositionRoot` podaje produkcyjne. Wyjątek daje `warn availabilityCheckFailed` i żadnego Eventu -- wolny dysk nie zatrzymuje pętli.
-- [ ] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `OrchestratorLoop.cs`, `Hosts/HostSelection.cs`, `CompositionRoot.cs` -- router przekazuje portowi rejestr i komendę; `appStateChanged` ma pole `reason` tylko dla `Unavailable` z powodem; `CreateOrchestrator` zawsze włącza sprawdzenia; port jest w routerze i w `TeardownSequence`. Popraw komentarze, które mówią, że typ z hostem nigdy nie jest `Unavailable`.
+- [x] `src/MediaStation.App/Hosts/Native/NativeExe.cs` (nowy) -- `Find(exe)` zwraca pełną ścieżkę istniejącego pliku albo `null`, według reguły z Design Notes. Foldery i sprawdzenie pliku są parametrami wersji testowej -- jedna reguła dla adopcji i dostępności.
+- [x] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- `ExitCodeOf` zwraca `process.ExitCode`. Sonda i start szukają procesu po ścieżce z `NativeExe.Find`, a gdy jej nie ma, po ścieżce bezwzględnej z konfiguracji jak dziś. `Win32Exception` z kodem 2 albo 3 ze startu procesu daje `info nativeStartFailed { reason: exeNotFound }` i `CommandFailed{ ClientNotFound }`. Pozostałe powody zostają `warn` -- jeden wpis ostrzeżenia pochodzi z pętli.
+- [x] `src/MediaStation.App/Hosts/AvailabilityPort.cs` (nowy) -- kolejka i jeden wątek jak w `AutostartPort`. Gdy jedno sprawdzenie czeka w kolejce, następne jest pomijane. Brak Edge to `BrowserPlatform.ResolveBrowser(BrowserKind.Edge) is null`, a brak programu to `NativeExe.Find(exe) is null`. Obie funkcje są parametrami konstruktora, a `CompositionRoot` podaje produkcyjne. Wyjątek daje `warn availabilityCheckFailed` i żadnego Eventu -- wolny dysk nie zatrzymuje pętli.
+- [x] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `OrchestratorLoop.cs`, `Hosts/HostSelection.cs`, `CompositionRoot.cs` -- router przekazuje portowi rejestr i komendę; `appStateChanged` ma pole `reason` tylko dla `Unavailable` z powodem; `CreateOrchestrator` zawsze włącza sprawdzenia; port jest w routerze i w `TeardownSequence`. Popraw komentarze, które mówią, że typ z hostem nigdy nie jest `Unavailable`.
 
 *Shell i narzędzia*
-- [ ] `web/shell/src/bridge.ts` -- `isAppSnapshot` wymaga `unavailableReason`: `null` albo klucz `Record<UnavailableReason, true>`.
-- [ ] `web/shell/src/tileView.ts`, `Tile.tsx`, `Placeholder.tsx` -- `tileStatus(app, language)`; chip i dwie nowe linie ze słownika, linia bez powodu jak dziś. Usuń „Niedostępne” z listy w `PolishLiteralGuardTests`.
-- [ ] `tools/check-shell-long-title.ps1` i ręczne snapshoty z Code Map -- dopisz `unavailableReason` równe `null`; uruchom tylko `-SelfTest`.
+- [x] `web/shell/src/bridge.ts` -- `isAppSnapshot` wymaga `unavailableReason`: `null` albo klucz `Record<UnavailableReason, true>`.
+- [x] `web/shell/src/tileView.ts`, `Tile.tsx`, `Placeholder.tsx` -- `tileStatus(app, language)`; chip i dwie nowe linie ze słownika, linia bez powodu jak dziś. Usuń „Niedostępne” z listy w `PolishLiteralGuardTests`.
+- [x] `tools/check-shell-long-title.ps1` i ręczne snapshoty z Code Map -- dopisz `unavailableReason` równe `null`; uruchom tylko `-SelfTest`.
 
 *Testy i dokumenty*
-- [ ] Testy .NET z Code Map i nowe `tests/MediaStation.Core.Tests/OrchestratorAvailabilityTests.cs`, `tests/MediaStation.App.Tests/AvailabilityPortTests.cs`, `tests/MediaStation.App.Tests/NativeExeTests.cs` -- każdy wiersz macierzy; `OrchestratorAvailabilityTests` używa `FakeTimeProvider` i `TimerScheduler`. Testy okablowania pilnują, że produkcja włącza sprawdzenia i ma port. Dwa testy nagrań sprawdzają nowe pole jako `null` i usuwają je przed porównaniem; nagrań nie zmieniaj.
-- [ ] `web/shell/src/tileView.test.ts`, `Tile.test.tsx`, `bridge.test.ts`, `Placeholder.test.tsx` -- trzy różne linie w `pl` i `en`, odrzucony snapshot bez pola.
-- [ ] `web/page/edge/shell-tile-states.edge.test.ts` (nowy) -- zbudowany Shell z trzema kafelkami `unavailable` (oba powody i brak powodu) w `pl` i `en`, w rozmiarach i skalach z `shell-settings.edge.test.ts`. Sprawdź teksty, brak ucięcia linii i to, że OK nie wysyła Intentu. Zrzuty: `artifacts/l3-tiles/<pl|en>-unavailable-<1|1.5|3>.png`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-31 oznacz „Stan Niedostępne” (bez AUMID, który zostaje `[do zbudowania]` dla 2.7) i „Koniec programu” jako `[zbudowane, ticket 2.5, <data> (auto)]`. Popraw AD-10 (stany, „Typ bez hosta”, „Koniec procesu a awaria”, lista zmian inicjatywy), AD-14 (wejście w `Unavailable`, rytm 30 s), AD-16 (pole `unavailableReason`, nowe rekordy).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-386 i DW-390: `status: done <data>`, `resolution:` i linia `Update`, jak w zamkniętych wpisach.
+- [x] Testy .NET z Code Map i nowe `tests/MediaStation.Core.Tests/OrchestratorAvailabilityTests.cs`, `tests/MediaStation.App.Tests/AvailabilityPortTests.cs`, `tests/MediaStation.App.Tests/NativeExeTests.cs` -- każdy wiersz macierzy; `OrchestratorAvailabilityTests` używa `FakeTimeProvider` i `TimerScheduler`. Testy okablowania pilnują, że produkcja włącza sprawdzenia i ma port. Dwa testy nagrań sprawdzają nowe pole jako `null` i usuwają je przed porównaniem; nagrań nie zmieniaj.
+- [x] `web/shell/src/tileView.test.ts`, `Tile.test.tsx`, `bridge.test.ts`, `Placeholder.test.tsx` -- trzy różne linie w `pl` i `en`, odrzucony snapshot bez pola.
+- [x] `web/page/edge/shell-tile-states.edge.test.ts` (nowy) -- zbudowany Shell z trzema kafelkami `unavailable` (oba powody i brak powodu) w `pl` i `en`, w rozmiarach i skalach z `shell-settings.edge.test.ts`. Sprawdź teksty, brak ucięcia linii i to, że OK nie wysyła Intentu. Zrzuty: `artifacts/l3-tiles/<pl|en>-unavailable-<1|1.5|3>.png`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-31 oznacz „Stan Niedostępne” (bez AUMID, który zostaje `[do zbudowania]` dla 2.7) i „Koniec programu” jako `[zbudowane, ticket 2.5, <data> (auto)]`. Popraw AD-10 (stany, „Typ bez hosta”, „Koniec procesu a awaria”, lista zmian inicjatywy), AD-14 (wejście w `Unavailable`, rytm 30 s), AD-16 (pole `unavailableReason`, nowe rekordy).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-386 i DW-390: `status: done <data>`, `resolution:` i linia `Update`, jak w zamkniętych wpisach.
 
 **Acceptance Criteria:**
 - **E02-REQ-18-A:** WHEN aplikacja `native`, która miała okno, skończy się kodem 0, snapshot shall podać `notRunning`.
@@ -170,7 +170,7 @@ deferred: []
 
 `2026-12-25 (auto)`, Dev, ran on ALDER (`B760 Pro RS/D4`).
 
-- **Commity:** czerwone testy `a213f56d`, kod, testy i architektura `aaaefadd`, zamknięcie DW-386 i DW-390 `5e12a19c`.
+- **Commity:** czerwone testy `a213f56d`, kod, testy i architektura `aaaefadd`, zamknięcie DW-386 i DW-390 `5e12a19c`, token w testach `1328060c`, poprawki po przeglądzie `2feb5af7`.
 - **Porażka przed poprawką** (`dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~NativeApp&Category!=Desktop"`, kod 2, 30 s, `27ba4251` ze zmianami testów, log `%TEMP%\mediastation-briefs\2.5-dev-red.log`; 54 testy, 3 czerwone, wszystkie na asercji):
   - `NativeAppLoopTests.A_start_of_a_missing_exe_writes_exactly_one_warning_and_no_error`: `Assert.Single() Failure: The collection contained 3 items` (`nativeCommandFailed` na `error`, `commandFailed` i `appStateChanged` na `warn`).
   - `NativeAppHostTests.Probe_adopts_the_live_process_of_a_relative_exe`: `Assert.Equal() Failure: Collections differ` (nic nie przyszło).
@@ -281,6 +281,50 @@ Maszyna planu: ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS
 **Manual checks (if no CLI):**
 - Obejrzyj sześć zrzutów z `artifacts/l3-tiles/`: tekst jest ostry i cały, a trzy linie są różne.
 
+**Wyniki (Dev, `2026-12-25 (auto)`, ALDER, `B760 Pro RS/D4`).** Logi są w `%TEMP%\mediastation-briefs\`.
+
+Przed poprawką:
+- `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~NativeApp&Category!=Desktop"` -- kod 2, 30 s, `27ba4251` ze zmianami testów, 3 czerwone na asercji (nazwy w `## Implementation Notes`), log `2.5-dev-red.log`.
+
+W czasie pracy, przed commitem `aaaefadd` (kopia robocza na `a213f56d`; potok nie zachował kodu wyjścia, wynik z wyjścia komendy):
+- `npm run contracts` (w `web/`) -- kod 0, 4 s. `npm run typecheck` -- bez błędów.
+- `dotnet build MediaStation.slnx -p:SkipWebBuild=true -v q -nologo` -- 0 błędów.
+- `dotnet test tests/MediaStation.Core.Tests --no-build --filter "FullyQualifiedName~OrchestratorAvailabilityTests&Category!=Desktop"` -- 38/38.
+- `dotnet test tests/MediaStation.App.Tests --no-build --filter "(FullyQualifiedName~AvailabilityPortTests|FullyQualifiedName~NativeExeTests)&Category!=Desktop"` -- 17/17.
+- `dotnet test tests/MediaStation.Core.Tests --no-build --filter "Category!=Desktop&(FullyQualifiedName~NativeApp|FullyQualifiedName~CommandRouter|FullyQualifiedName~CompositionRoot|FullyQualifiedName~Teardown|FullyQualifiedName~HostSelection)"` -- 154/154.
+- `dotnet test tests/MediaStation.Core.Tests --no-build --filter "Category!=Desktop&(FullyQualifiedName~PreferencesStoreTests|FullyQualifiedName~TilePreferencesTests)"` -- 46/46.
+
+Pełne przebiegi testów:
+- `dotnet test --filter "Category!=Desktop"`, przebieg 1, `5e12a19c` -- zatrzymałem go przed końcem, żeby poprawić nowe ostrzeżenie builda `xUnit1051` (`1328060c`); log `2.5-dev-test-1.log`. Czerwone przed zatrzymaniem: te same 5 testów co w przebiegu 2.
+- Przebieg 2, `1328060c` -- kod 2, 140 s, 7291 testów, 5 czerwonych, log `2.5-dev-test-2.log`; wszystkie z tej zmiany, poprawione w `2feb5af7`:
+  - `ShellSnapshotContractTests.Schema_describes_apps_and_focus_request`
+  - `CoreMessageContractTests.Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`
+  - `DesktopTraitGuardTests.Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait`
+  - `ConfigLoaderDefaultsTests.A_new_installation_writes_only_the_choices_and_their_copy_after_the_readiness`
+  - `HostSessionRaceTests.Exit_before_the_stop_reports_the_exit_once_and_the_stop_only_completes(host: "native")`
+
+Po przeglądzie:
+- `dotnet test --filter "(FullyQualifiedName~NativeExe|FullyQualifiedName~NativeApp|FullyQualifiedName~ShellSnapshot|FullyQualifiedName~CoreMessageContract|FullyQualifiedName~DesktopTraitGuard|FullyQualifiedName~ConfigLoaderDefaults|FullyQualifiedName~HostSessionRace|FullyQualifiedName~OrchestratorAvailability|FullyQualifiedName~AvailabilityPort)&Category!=Desktop"` -- kod 0, 24 s, 447/447, na kodzie z `2feb5af7` przed commitem.
+
+Końcowa seria, commit `2feb5af7`:
+
+| Komenda | Kod | Czas | Ostatni wynik |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | 11 s | 0 błędów, 19 ostrzeżeń, żadne z plików tego biletu |
+| `dotnet test --filter "Category!=Desktop"` (`2.5-dev-test-3.log`) | 0 | 134 s | 7300/7300 |
+| `npm run contracts` | 0 | 4 s | -- |
+| `npm run build:shell` | 0 | 4 s | -- |
+| `npm run typecheck` | 0 | 3 s | -- |
+| `npm test` (`2.5-dev-test-4.log`) | 0 | 17 s | 2704/2704 |
+| `npm run test:edge` (`2.5-dev-test-5.log`) | 0 | 273 s | 163/163 |
+| `pwsh -NoProfile -File tools/check-shell-long-title.ps1 -SelfTest` | 0 | 1 s | `SELFTEST PASS: 18 cases` |
+
+Commit `3caaea01` (po `2feb5af7` zmienia tylko ten plan):
+- `git diff --stat dd67299a7c35ef38963bda0884e27765b9a5f14c -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.Core/Config/ConfigValidation.cs` -- kod 0, pusty wynik.
+- `tools/run-gates.ps1 -Ref 2.5` -- kod 0, 2177 s, ostatnia linia `GATE PASS`, log `2.5-dev-gate.log`.
+
+Zrzuty: obejrzałem sześć plików z `artifacts/l3-tiles/`. Tekst jest ostry i cały, a trzy linie są różne.
+
 Live (not-applicable: live checks off):
 - Zamknięcie prawdziwego programu jego własnym przyciskiem na UM760: kafelek wraca bez chipa, a log ma `processExited` z `exitCode` 0 i `appStateChanged` do `notRunning`. `not-applicable`, powód `live checks off`; dowodem są testy hosta i Orchestratora.
 - Zmiana nazwy pliku `exe` kafelka i powrót nazwy przy widocznym ekranie głównym: chip pojawia się i znika w 30 s. `not-applicable`, powód `live checks off`; dowodem są `OrchestratorAvailabilityTests` i `AvailabilityPortTests` na prawdziwym pliku tymczasowym.
@@ -289,6 +333,45 @@ Live (not-applicable: live checks off):
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-**Etap planu**, `2026-12-25`, maszyna ALDER (`B760 Pro RS/D4`). Plan spełnia standard READY FOR DEVELOPMENT. Etap nie zmienił kodu i nie uruchomił builda ani testów. Punkty żywe: `not-applicable`, powód `live checks off`.
+**Etap dev**, `2026-12-25 (auto)`, maszyna ALDER (`B760 Pro RS/D4`), gałąź `ticket/2.5-kafelek-programu-i-strony-mowi-prawde`, baza `27ba4251`.
+
+**Co zrobiłem:**
+- Program `native`, który miał okno i skończył się kodem 0, wraca do `NotRunning`.
+- Kafelek programu bez pliku `exe` i kafelek `web` albo `website` bez Edge ma stan `Unavailable` z powodem. Shell pokazuje chip „Niedostępne” i linię z powodem w `pl` i `en`.
+- Start programu bez pliku daje jeden wpis `warn` (DW-386).
+- Program ze względnym `exe` jest rozpoznawany i nie startuje drugi raz (DW-390).
+
+**Pliki:**
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (nowy) i pozostałe `Orchestrator*.cs` -- rytm sprawdzenia, wynik, powód, kod wyjścia 0.
+- `src/MediaStation.Core/Contracts/` -- `UnavailableReason`, pole snapshotu, `CheckAvailability`, `AvailabilityRead`.
+- `src/MediaStation.Core/Ports/Ports.cs`, `Config/ShellSnapshotFactory.cs`, `Strings/*.json` -- port, pole, teksty.
+- `src/MediaStation.App/Hosts/AvailabilityPort.cs` (nowy) -- sprawdzenie na własnym wątku.
+- `src/MediaStation.App/Hosts/Native/NativeExe.cs` (nowy), `NativeAppHost.cs` -- reguła pliku programu, kod wyjścia, brak pliku przy starcie.
+- `src/MediaStation.App/` (`CommandRouter.cs`, `OrchestratorLoop.cs`, `HostSelection.cs`, `CompositionRoot.cs`, `TeardownSequence.cs`) -- okablowanie.
+- `web/shell/src/` (`tileView.ts`, `Tile.tsx`, `Placeholder.tsx`, `bridge.ts`) -- linia i chip z powodu, walidacja pola.
+- `tests/`, `web/**/*.test.*`, `web/page/edge/shell-tile-states.edge.test.ts` (nowy), `tools/check-shell-long-title.ps1` -- testy i ręczne snapshoty.
+- `architecture-mediastation.md`, `deferred-work.md` -- AD-10, AD-14, AD-16, AD-31; DW-386 i DW-390 zamknięte.
+
+**Przegląd (jeden przebieg, 4 soczewki):** 23 znaleziska; pełny zapis w `## Review Triage Log`.
+- Poprawione (patch), według wpisów po zgrupowaniu: `medium` 3 (nieznany kandydat w `NativeExe.Find`; test części `PATH`; test kodu wyjścia prawdziwego procesu), `low` 5 (goła nazwa bez rozszerzenia; zdanie w AD-10; stały czas w teście; test klawiatury nad Shellem; dwie nazwy testów). `high` 0.
+- Odroczone: 0.
+- Odrzucone, z powodem:
+  - Blind 3 (OK bez skutku): tylko przy aliasie nie do uruchomienia albo dysku bez odpowiedzi; naprawa łamie E02-REQ-21 albo Never.
+  - Blind 4 (`chrome` bez Edge): wymóg AD-31; druga część wymaga trzech błędów naraz.
+  - Blind 6 (UX): teksty i przypadki są w `EXPERIENCE.md` i `DESIGN.md` inicjatywy.
+  - Blind 7 i Intent 3.4 (wolny dysk): odczyt kończy się po limicie systemu; stany się nie zmieniają.
+  - Blind 10 (dowody w planie): znalezisko o planie, nie o kodzie.
+  - Intent 3.1b (ścieżka z folderem w `PATH`): sonda pokazała, że `CreateProcess` też tam szuka.
+  - Intent 3.2 (nieczytelny Edge): taki kafelek też by nie wystartował.
+  - Intent 3.3 (`SystemResumed`): jedno nieszkodliwe sprawdzenie, zapisane w Design Notes.
+  - Intent, powierzchnie testów: każdy krok ma test; test całej drogi wymaga aplikacji.
+- Następny przegląd: **tak** (`followup_review_recommended: true`), bo poprawiłem trzy wpisy `medium`. Ryzyko niesprawdzone: przeszukiwanie z prawdziwym nieosiągalnym udziałem albo dyskiem w `PATH` sprawdza tylko zaślepka sprawdzenia pliku (`NativeExeTests`).
+
+**Weryfikacja:** wszystkie komendy w `## Verification` przeszły na końcowym kodzie; bramka `GATE PASS`.
+
+**Ryzyka, które zostają:**
+- Żaden test nie łączy w `CompositionRoot` portu z prawdziwym `NativeExe.Find` i szukaniem Edge; pilnuje tego test tekstu źródła.
+- Punkty żywe czekają na akceptację na UM760.
+- Linia typu bez hosta zostaje po polsku także w `en` (decyzja planu).
