@@ -14,7 +14,7 @@ hitl: false
 risk: low
 tracker_id: "MED-204"
 remote: "nimbalyst://MED-204"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasowanym znaku
