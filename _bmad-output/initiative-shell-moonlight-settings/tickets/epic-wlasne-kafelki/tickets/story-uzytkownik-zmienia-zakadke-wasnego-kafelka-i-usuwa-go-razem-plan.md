@@ -3,14 +3,14 @@ title: 'Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z prof
 type: feature
 ticket: '4'
 created: '2026-12-25'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'dbde883bcccb6b8599c0c9f1c44a4c275e5773d9'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -19,7 +19,15 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-settings-tiles.html
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.4-1: folder profilu z plikiem tylko do odczytu może nie dać się skasować.
+    evidence: |-
+      Directory.Delete(recursive: true) na Windows daje UnauthorizedAccessException dla pliku z atrybutem ReadOnly. Nie wiadomo, czy profil Edge ma takie pliki.
+      Rozstrzyga: na UM760 policzyć pliki ReadOnly w profiles\site-… po użyciu zalogowanej strony.
+    location: >-
+      src/MediaStation.App/Config/RemovedProfileCleaner.cs (TryDelete)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -123,35 +131,35 @@ deferred: []
 **Execution:**
 
 *Core: plik i kontrakt*
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs` -- dodaj `RemovedProfiles` (`[JsonIgnore]`, w `Equals`, sama liczba w `ToString`). Odczyt przyjmuje tylko kształt `OwnAppId()`, a zły element daje `$.removedProfiles[<n>]`. Udostępnij tę samą regułę nazwy jako `PreferencesReader.IsSiteId(string)` -- jedna reguła dla odczytu i kasowania.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- dodaj `TileRemovedPreference(AppId, WithProfile)` i `TileCategoryPreference(AppId, Category, Order)`. Usunięcie robi wszystko z wiersza „Zapis usunięcia” macierzy. Zakładka zmienia `category` wpisu, usuwa `id` z każdej listy `order` i ustawia `order.<nowa>` na: listę z pliku, brakujące identyfikatory z `Order`, na końcu `id`. Dodaj funkcję `ForgetProfile(file, appId)`, która usuwa jedną nazwę z `removedProfiles` -- plik na dysku jest źródłem, więc równoległa zmiana kolejności nie ginie.
-- [ ] `src/MediaStation.Core/Contracts/ShellSettings.cs` -- `SettingsTile.Own` bez wartości domyślnej; `SetTileCategory(AppId, Category)` jako `setTileCategory`; `RemoveTile(AppId)` jako `removeTile` -- kontrakt AD-26.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs` -- dodaj `RemovedProfiles` (`[JsonIgnore]`, w `Equals`, sama liczba w `ToString`). Odczyt przyjmuje tylko kształt `OwnAppId()`, a zły element daje `$.removedProfiles[<n>]`. Udostępnij tę samą regułę nazwy jako `PreferencesReader.IsSiteId(string)` -- jedna reguła dla odczytu i kasowania.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- dodaj `TileRemovedPreference(AppId, WithProfile)` i `TileCategoryPreference(AppId, Category, Order)`. Usunięcie robi wszystko z wiersza „Zapis usunięcia” macierzy. Zakładka zmienia `category` wpisu, usuwa `id` z każdej listy `order` i ustawia `order.<nowa>` na: listę z pliku, brakujące identyfikatory z `Order`, na końcu `id`. Dodaj funkcję `ForgetProfile(file, appId)`, która usuwa jedną nazwę z `removedProfiles` -- plik na dysku jest źródłem, więc równoległa zmiana kolejności nie ginie.
+- [x] `src/MediaStation.Core/Contracts/ShellSettings.cs` -- `SettingsTile.Own` bez wartości domyślnej; `SetTileCategory(AppId, Category)` jako `setTileCategory`; `RemoveTile(AppId)` jako `removeTile` -- kontrakt AD-26.
 
 *Core: Orchestrator*
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- zmień `_hideWaits` w czekanie na zamknięcie z celem (ukryj albo usuń) i użyj jednego przełącznika stanów dla obu. Dodaj `OnRemoveTile` i `OnSetTileCategory` według macierzy. Jedna funkcja `IsRemoving(appId)` (czekanie albo zapis w toku) odrzuca inne zmiany tego kafelka. `OnAddWebsite` omija nazwy z `RemovedProfiles`. `SettingsState` podaje `own` = wpis rejestru jest typu `WebsiteApp`.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs`, `Orchestrator.cs` -- po `PreferencesChanged` zapisu usunięcia wyjmij wpis z `_entries`, `_apps`, `_appsById`, `_notProbed`, `_textFocusApps` i czekań, zanim policzysz różnice. `SetAppRegistry` jest pierwszą komendą kroku. Porównania ze starymi wyborami nie mogą czytać usuniętej aplikacji. `LostWebsiteChange` daje `unknownTile` dla zakładki wpisu, którego nie ma w pliku.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.TextField.cs` -- `launchApp` i `openTextField` są pomijane, gdy `IsRemoving`. Otwarte pole tego kafelka zamyka się jak po Wstecz w kroku usunięcia -- inaczej `TextField.cs:218` rzuca.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Foreground.cs`, `.Home.cs`, `.Osk.cs`, `.Stop.cs`, `.TextFocus.cs` -- przejdź każde `_appsById[...]` z Code Map. Tam, gdzie spóźniony timer albo Event może dojść po usunięciu, użyj `TryGetValue` i nic nie rób -- późny Event dla usuniętej aplikacji nie może zatrzymać pętli.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- zmień `_hideWaits` w czekanie na zamknięcie z celem (ukryj albo usuń) i użyj jednego przełącznika stanów dla obu. Dodaj `OnRemoveTile` i `OnSetTileCategory` według macierzy. Jedna funkcja `IsRemoving(appId)` (czekanie albo zapis w toku) odrzuca inne zmiany tego kafelka. `OnAddWebsite` omija nazwy z `RemovedProfiles`. `SettingsState` podaje `own` = wpis rejestru jest typu `WebsiteApp`.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs`, `Orchestrator.cs` -- po `PreferencesChanged` zapisu usunięcia wyjmij wpis z `_entries`, `_apps`, `_appsById`, `_notProbed`, `_textFocusApps` i czekań, zanim policzysz różnice. `SetAppRegistry` jest pierwszą komendą kroku. Porównania ze starymi wyborami nie mogą czytać usuniętej aplikacji. `LostWebsiteChange` daje `unknownTile` dla zakładki wpisu, którego nie ma w pliku.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.TextField.cs` -- `launchApp` i `openTextField` są pomijane, gdy `IsRemoving`. Otwarte pole tego kafelka zamyka się jak po Wstecz w kroku usunięcia -- inaczej `TextField.cs:218` rzuca.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Foreground.cs`, `.Home.cs`, `.Osk.cs`, `.Stop.cs`, `.TextFocus.cs` -- przejdź każde `_appsById[...]` z Code Map. Tam, gdzie spóźniony timer albo Event może dojść po usunięciu, użyj `TryGetValue` i nic nie rób -- późny Event dla usuniętej aplikacji nie może zatrzymać pętli.
 
 *App*
-- [ ] `src/MediaStation.App/Config/RemovedProfileCleaner.cs` (nowy) -- kasuje jeden folder profilu na własnym wątku w tle: `Remove(appId, onRemoved)`. Kroki: `IsSiteId`; pełna ścieżka ma rodzica `profiles`; brak folderu to sukces; folder, który jest dowiązaniem, znika sam, bez rekurencji; profil w użyciu albo błąd pliku daje następną próbę. Najwyżej 10 prób co 1 s z wstrzykniętego `TimeProvider`. Log: `info profileRemoved{ appId }`, `warn profileRemoveFailed{ appId, reason }`, gdzie `reason` to typ błędu albo `inUse`. `Dispose` przerywa próby. Nic nie rzuca -- procesy potomne Edge trzymają pliki jeszcze chwilę po końcu.
-- [ ] `src/MediaStation.App/Config/PreferencesStore.cs` -- opcjonalny ostatni argument konstruktora z tym obiektem. Po udanym zapisie `TileRemovedPreference{ WithProfile: true }` Store zleca jego nazwę. Zadanie z `OpenWrites`, po kopii last-good, czyta plik z dysku i zleca wszystkie nazwy z `RemovedProfiles`. Nazwa, która ma wpis w `ownApps`, jest pominięta. `onRemoved` dodaje do kolejki Store zapis z `ForgetProfile` tą samą drogą `Replace` i last-good, bez `PreferencesChanged` i bez `CommandFailed`; błąd to `warn`. `Dispose` najpierw zatrzymuje kasowanie.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- zbuduj `RemovedProfileCleaner` z `Paths.Profiles` i `BrowserPreflight.IsProfileInUse` i podaj go do Store. Linia z `readinessGate.Attach` zostaje.
+- [x] `src/MediaStation.App/Config/RemovedProfileCleaner.cs` (nowy) -- kasuje jeden folder profilu na własnym wątku w tle: `Remove(appId, onRemoved)`. Kroki: `IsSiteId`; pełna ścieżka ma rodzica `profiles`; brak folderu to sukces; folder, który jest dowiązaniem, znika sam, bez rekurencji; profil w użyciu albo błąd pliku daje następną próbę. Najwyżej 10 prób co 1 s z wstrzykniętego `TimeProvider`. Log: `info profileRemoved{ appId }`, `warn profileRemoveFailed{ appId, reason }`, gdzie `reason` to typ błędu albo `inUse`. `Dispose` przerywa próby. Nic nie rzuca -- procesy potomne Edge trzymają pliki jeszcze chwilę po końcu.
+- [x] `src/MediaStation.App/Config/PreferencesStore.cs` -- opcjonalny ostatni argument konstruktora z tym obiektem. Po udanym zapisie `TileRemovedPreference{ WithProfile: true }` Store zleca jego nazwę. Zadanie z `OpenWrites`, po kopii last-good, czyta plik z dysku i zleca wszystkie nazwy z `RemovedProfiles`. Nazwa, która ma wpis w `ownApps`, jest pominięta. `onRemoved` dodaje do kolejki Store zapis z `ForgetProfile` tą samą drogą `Replace` i last-good, bez `PreferencesChanged` i bez `CommandFailed`; błąd to `warn`. `Dispose` najpierw zatrzymuje kasowanie.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- zbuduj `RemovedProfileCleaner` z `Paths.Profiles` i `BrowserPreflight.IsProfileInUse` i podaj go do Store. Linia z `readinessGate.Attach` zostaje.
 
 *Shell*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- `settings.tile.remove` („Usuń kafelek”, "Remove the tile"), `dialog.remove.title` („Usunąć kafelek?”, "Remove the tile?"), `dialog.remove.website` („Zniknie też zalogowanie na tej stronie.”, "You will also be signed out of this website."), `dialog.remove.cancel` („Anuluj”, "Cancel"), `dialog.remove.confirm` („Usuń kafelek”, "Remove the tile").
-- [ ] `web/shell/src/bridge.ts` -- `isSettingsTile` wymaga `own` typu boolean.
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts` -- `pageRows` daje kolejność makiety: przełącznik, nazwa, zakładka (własny), kolejność, adres (gdy `url` nie jest `null`), usunięcie (własny). Wiersz zakładki otwiera dialog `tab` z obecną zakładką; wybór na stronie kafelka wysyła `setTileCategory` tylko dla innej wartości, a w formularzu działa jak dziś. Wiersz usunięcia otwiera dialog `remove` z fokusem na `cancel`, także dla kafelka, który nie działa. Trwająca zmiana zakładki blokuje wiersze zakładki i kolejności; trwające usunięcie blokuje OK na całej stronie, a Wstecz działa. `dialogButton` trafia do otwartego dialogu `hide` albo `remove`.
-- [ ] `web/shell/src/settingsNav.ts`, `App.tsx` -- nowa czysta funkcja `settingsArrived(nav, previous, next)`, wołana przy każdym `settings`. Gdy kafelek zapamiętanego wiersza zniknął, czyści jego dialog, przeniesienie i pole, zmienia stronę kafelka na listę i daje fokus wierszowi z tym samym indeksem w `[„Dodaj kafelek”, ...kafelki]`, a za końcem listy ostatniemu.
-- [ ] `web/shell/src/SettingsScreen.tsx` -- wiersze i dialog `remove` (treść tylko dla `kind: website`), dialog `tab` także na stronie kafelka ze znakiem `check` przy obecnej zakładce; `editRow` liczy indeks z `pageRows` tego kafelka.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- `settings.tile.remove` („Usuń kafelek”, "Remove the tile"), `dialog.remove.title` („Usunąć kafelek?”, "Remove the tile?"), `dialog.remove.website` („Zniknie też zalogowanie na tej stronie.”, "You will also be signed out of this website."), `dialog.remove.cancel` („Anuluj”, "Cancel"), `dialog.remove.confirm` („Usuń kafelek”, "Remove the tile").
+- [x] `web/shell/src/bridge.ts` -- `isSettingsTile` wymaga `own` typu boolean.
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts` -- `pageRows` daje kolejność makiety: przełącznik, nazwa, zakładka (własny), kolejność, adres (gdy `url` nie jest `null`), usunięcie (własny). Wiersz zakładki otwiera dialog `tab` z obecną zakładką; wybór na stronie kafelka wysyła `setTileCategory` tylko dla innej wartości, a w formularzu działa jak dziś. Wiersz usunięcia otwiera dialog `remove` z fokusem na `cancel`, także dla kafelka, który nie działa. Trwająca zmiana zakładki blokuje wiersze zakładki i kolejności; trwające usunięcie blokuje OK na całej stronie, a Wstecz działa. `dialogButton` trafia do otwartego dialogu `hide` albo `remove`.
+- [x] `web/shell/src/settingsNav.ts`, `App.tsx` -- nowa czysta funkcja `settingsArrived(nav, previous, next)`, wołana przy każdym `settings`. Gdy kafelek zapamiętanego wiersza zniknął, czyści jego dialog, przeniesienie i pole, zmienia stronę kafelka na listę i daje fokus wierszowi z tym samym indeksem w `[„Dodaj kafelek”, ...kafelki]`, a za końcem listy ostatniemu.
+- [x] `web/shell/src/SettingsScreen.tsx` -- wiersze i dialog `remove` (treść tylko dla `kind: website`), dialog `tab` także na stronie kafelka ze znakiem `check` przy obecnej zakładce; `editRow` liczy indeks z `pageRows` tego kafelka.
 
 *Testy i dokumenty*
-- [ ] Testy .NET z Code Map i nowy `tests/MediaStation.Core.Tests/OrchestratorRemoveTileTests.cs` -- wiersze macierzy E02-REQ-12 i E02-REQ-13; spóźnione timery i Eventy po usunięciu; oba nowe rodzaje w `CoreMessageContractTests` i `SchemaExportTests`; bieg usunięcia ze znacznikiem w adresie i nazwie w `TextFieldPrivacyTests`.
-- [ ] Nowy `tests/MediaStation.Core.Tests/RemovedProfileTests.cs` na folderze tymczasowym -- wiersze macierzy E02-REQ-14 z prawdziwym Store. Test groźnych wartości porównuje całe drzewo folderu tymczasowego przed biegiem i po nim. Testy dowiązań używają `mklink /J`. Test zajętego profilu trzyma otwarty `lockfile`.
-- [ ] `tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- komendy startu, Home i zamknięcia Netflixa są takie same przed usunięciem strony i po nim.
-- [ ] `web/shell/src/*.test.ts(x)` -- `settingsNav.test.ts`: brak obu wierszy przy `own: false`, trzy położenia sąsiada, blokady, „Anuluj” i Wstecz bez Intentu, brak zmiany adresu i formularza; `bridge.test.ts`: kafelek bez `own`; `SettingsScreen.test.tsx`: treść dialogu dla strony i jej brak dla programu.
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- droga pilotem i kliknięciem: zmiana zakładki, „Anuluj”, usunięcie z fokusem na sąsiednim wierszu, błąd zamknięcia. Zrzuty `artifacts/l3-settings/<pl|en>-<own-tile|own-tab|own-remove>-<1|1.5|3>.png`; test sprawdza, że sześć wierszy i dialog mieszczą się na ekranie.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.4, <data> (auto)]` w AD-24 (`removedProfiles`, usuwanie z `ownApps`), AD-25 (usunięcie, profil, wiersz tabeli o usunięciu i zakładce) i AD-26 (`own`, `setTileCategory`, `removeTile`). Dopisz w AD-25, że nazwa znika z `removedProfiles` po skasowaniu folderu. Program i „Odepnij” zostają `[do zbudowania]`.
+- [x] Testy .NET z Code Map i nowy `tests/MediaStation.Core.Tests/OrchestratorRemoveTileTests.cs` -- wiersze macierzy E02-REQ-12 i E02-REQ-13; spóźnione timery i Eventy po usunięciu; oba nowe rodzaje w `CoreMessageContractTests` i `SchemaExportTests`; bieg usunięcia ze znacznikiem w adresie i nazwie w `TextFieldPrivacyTests`.
+- [x] Nowy `tests/MediaStation.Core.Tests/RemovedProfileTests.cs` na folderze tymczasowym -- wiersze macierzy E02-REQ-14 z prawdziwym Store. Test groźnych wartości porównuje całe drzewo folderu tymczasowego przed biegiem i po nim. Testy dowiązań używają `mklink /J`. Test zajętego profilu trzyma otwarty `lockfile`.
+- [x] `tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- komendy startu, Home i zamknięcia Netflixa są takie same przed usunięciem strony i po nim.
+- [x] `web/shell/src/*.test.ts(x)` -- `settingsNav.test.ts`: brak obu wierszy przy `own: false`, trzy położenia sąsiada, blokady, „Anuluj” i Wstecz bez Intentu, brak zmiany adresu i formularza; `bridge.test.ts`: kafelek bez `own`; `SettingsScreen.test.tsx`: treść dialogu dla strony i jej brak dla programu.
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- droga pilotem i kliknięciem: zmiana zakładki, „Anuluj”, usunięcie z fokusem na sąsiednim wierszu, błąd zamknięcia. Zrzuty `artifacts/l3-settings/<pl|en>-<own-tile|own-tab|own-remove>-<1|1.5|3>.png`; test sprawdza, że sześć wierszy i dialog mieszczą się na ekranie.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.4, <data> (auto)]` w AD-24 (`removedProfiles`, usuwanie z `ownApps`), AD-25 (usunięcie, profil, wiersz tabeli o usunięciu i zakładce) i AD-26 (`own`, `setTileCategory`, `removeTile`). Dopisz w AD-25, że nazwa znika z `removedProfiles` po skasowaniu folderu. Program i „Odepnij” zostają `[do zbudowania]`.
 
 **Acceptance Criteria:**
 - **E02-REQ-12-A:** WHERE kafelek ma `own: true`, strona kafelka shall mieć wiersze „Zakładka” i „Usuń kafelek”.
@@ -173,9 +181,46 @@ deferred: []
 
 ## Implementation Notes
 
+Dev na ALDER (`B760 Pro RS/D4`), 2026-12-25.
+
+- Nowy plik `src/MediaStation.App/Config/RemovedProfileCleaner.cs`. Projekt testów linkuje pliki App pojedynczo, więc `MediaStation.Core.Tests.csproj` ma nowy `Compile Include`.
+- Nowe testy: `OrchestratorRemoveTileTests.cs`, `RemovedProfileTests.cs`.
+- `Orchestrator.Foreground.cs` zostaje bez zmian: odczyt `_appsById[...]` jest za `TryGetValue` z `WouldSwitch` w tym samym wywołaniu.
+- `SettingsReducer.HasOwnEntry` czyta surowe `id` z `ownApps`, także z wpisu, który czytnik pomija. Profil wtedy zostaje (ostrożniejsza strona).
+- Test „No_setting_change_ends_a_process_or_changes_a_window” i literał koperty `settings` dostały nowe rodzaje i pole `own`.
+- Strona własnego kafelka `website` ma teraz wiersz zakładki, więc dwa stare testy Shella i przypadek długiego adresu w L3 idą o jeden wiersz dalej.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 24 findings — high 0, medium 1, low 15, false 6, maybe-false 2
+- findings:
+  - `[low]` `[patch]` blind-hunter: usunięcie zastępuje czekające ukrycie, więc `setTileHidden` w Shellu nigdy nie dostaje odpowiedzi — po nieudanym zamknięciu przełącznik zostaje „Wyłączone” i nie reaguje. Poprawka: Shell przy `removeTile` zapomina czekające ukrycie tego kafelka.
+  - `[low]` `[reject]` blind-hunter: zmiana kolejności w czasie zapisu usunięcia może dopisać usunięte `id` do `order` — zostaje tylko nieużywany identyfikator w oknie milisekund (Design Notes: przyjęta granica); naprawa to nowa gałąź.
+  - `[false]` `[reject]` blind-hunter: identyfikator może wrócić po skasowaniu profilu — wtedy profilu już nie ma, więc nowy kafelek nie dzieli żadnych danych; prawdopodobieństwo losu to 1 na 2^32.
+  - `[false]` `[reject]` blind-hunter: `IsOwn` patrzy na typ, a nie na wpis — czytnik daje dziś tylko wpisy `website`, więc innego własnego kafelka nie ma; program dodaje ticket 2.6 (Design Notes).
+  - `[low]` `[reject]` blind-hunter: w czasie zmiany zakładki wiersz kolejności nazywa jeszcze starą zakładkę — trwa to do następnych `settings`, a wiersz jest wtedy zablokowany; naprawa wymaga liczenia miejsca w nowej zakładce.
+  - `[low]` `[reject]` blind-hunter: czekające usunięcie nie ma widocznego stanu — zamknięcie trwa zwykle chwilę, a plan i makieta nie mają takiego stanu; naprawa to nowy element ekranu.
+  - `[low]` `[patch]` blind-hunter: brak testu, że nieudany zapis usunięcia zostawia profil, i testu `removedProfileForgetFailed`. Poprawka: dwa testy w `RemovedProfileTests`.
+  - `[low]` `[patch]` blind-hunter: strażnik `IsRemoving` w `commitText` nie ma testu (ta sama przyczyna co luka verification-gap). Poprawka: test w `OrchestratorRemoveTileTests`.
+  - `[low]` `[patch]` blind-hunter: `CleanListedProfiles` pomija nieczytelny plik bez wpisu w logu. Poprawka: `warn removedProfilesUnread` z powodem.
+  - `[maybe-false]` `[defer]` blind-hunter: plik tylko do odczytu w profilu zostawia profil na zawsze — rozstrzyga sprawdzenie prawdziwego profilu Edge; DW-NEW-2.4-1.
+  - `[low]` `[patch]` blind-hunter: przypadek L3 cytuje zły wpis UX (`UX-38`). Poprawka: `E02-REQ-13`.
+  - `[low]` `[patch]` edge-case-hunter: czekające ukrycie bez odpowiedzi po zastąpieniu usunięciem — grupa z pierwszym wierszem.
+  - `[low]` `[reject]` edge-case-hunter: sonda adoptuje okno w czasie zapisu usunięcia — wymaga przeglądarki z poprzedniego biegu i usunięcia w oknie milisekund przed odpowiedzią sondy; naprawa to nowa gałąź.
+  - `[maybe-false]` `[defer]` edge-case-hunter: plik tylko do odczytu w profilu — grupa z DW-NEW-2.4-1.
+  - `[medium]` `[patch]` verification-gap: żaden test nie pilnuje, że aplikacja daje Store obiekt kasujący profile; bez niego żaden profil nie znika. Poprawka: test okablowania w `CompositionRootStartupOrderTests`.
+  - `[low]` `[patch]` verification-gap: brak testu `commitText` dla usuwanego kafelka. Poprawka: test w `OrchestratorRemoveTileTests`.
+  - `[low]` `[patch]` verification-gap: brak testu `Dispose` w czasie przerwy między próbami. Poprawka: test w `RemovedProfileTests`.
+  - `[low]` `[patch]` verification-gap: brak testu, że wiersz „Zakładka” pokazuje czekającą wartość. Poprawka: test w `SettingsScreen.test.tsx`.
+  - `[low]` `[reject]` verification-gap (inne): `OnSetTileOrder` nie sprawdza `IsRemoving` — ta sama granica co w wierszu o `order`.
+  - `[false]` `[reject]` intent-alignment: własny program nie działa w Core — żaden wpis programu nie może dziś powstać; ticket 2.6 (Notes ticketu).
+  - `[false]` `[reject]` intent-alignment: strona uruchamiana albo na pierwszym planie daje błąd zamiast zamknięcia — to wiersz „Zamknięcie nieudane” macierzy i droga ukrycia z AD-25.
+  - `[false]` `[reject]` intent-alignment: rejestr idzie dopiero po zapisie — tak mówi AD-25 i wiersz „Usunięcie bezczynnego”.
+  - `[false]` `[reject]` intent-alignment: kasowanie ma 10 prób, a potem czeka na następny start — to wymaganie „Ponowienie”.
+  - `[low]` `[reject]` intent-alignment: żaden test nie łączy Orchestratora z Shellem ani nie kasuje prawdziwego profilu Edge — żywe checki są wyłączone; punkt na UM760 w akceptacji epiki.
 
 ## Design Notes
 
