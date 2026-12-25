@@ -163,6 +163,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         ArgumentNullException.ThrowIfNull(command);
     }
 
+    /// <summary>An app without a browser history; the Orchestrator sends this command to `website` apps only.</summary>
+    public void NavigateBack(NavigateBack command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
     /// <summary>An app without a page; the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
     public void SendPause(SendPagePause command)
     {

@@ -19,6 +19,7 @@
   "settings.kind.program": "Windows app",
   "settings.kind.moonlightApp": "The whole Moonlight app",
   "settings.kind.moonlightGame": "Moonlight game",
+  "settings.kind.website": "Website",
   "settings.tile.shown": "Shown",
   "settings.tile.hidden": "Hidden",
   "settings.tile.showOnHome": "Show on the home screen",

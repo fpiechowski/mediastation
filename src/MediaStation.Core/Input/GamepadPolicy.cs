@@ -199,7 +199,7 @@ internal sealed class GamepadPolicy
 
     /// <summary>
     /// Tabela AD-8 dla pada: pad nie ma połknięcia, więc wiersz decyduje tylko o tym, czy naciśnięcie daje Actions.
-    /// <c>app</c> + <c>moonlight</c> daje wyłącznie Home, <c>app</c> + <c>native</c> przepuszcza D-pad i OK, a każdy
+    /// <c>app</c> + <c>moonlight</c> daje wyłącznie Home, <c>app</c> + <c>native</c>/<c>website</c> przepuszcza D-pad i OK, a każdy
     /// inny wiersz (także <c>app</c> bez <c>appType</c>, jak dla klawiatury) daje Actions.
     /// </summary>
     private static bool GamepadProducesActions(ActionKind kind, InputRouting routing) =>
@@ -207,7 +207,7 @@ internal sealed class GamepadPolicy
         || (routing.AppType switch
         {
             AppType.Moonlight => kind == ActionKind.Home,
-            AppType.Native => kind is not (ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right or ActionKind.Ok),
+            AppType.Native or AppType.Website => kind is not (ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right or ActionKind.Ok),
             _ => true,
         });
 }

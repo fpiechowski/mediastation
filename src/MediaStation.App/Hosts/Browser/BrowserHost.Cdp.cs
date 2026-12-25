@@ -19,34 +19,11 @@ internal sealed partial class BrowserHost
         Session session,
         CancellationToken token)
     {
-        ICdpTransport? transport = null;
-        try
+        if (await AttachCdpAsync(command, app.Id, app.CdpPort, session, token).ConfigureAwait(false) is not { } cdp)
         {
-            transport = await _connect(app.CdpPort, token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            transport = null;
-        }
-
-        if (transport is null)
-        {
-            CdpFailed(command, app, session, "notConnected", null);
             return;
         }
 
-        // Cel strony zapamiętany dla reconnectu (story 6.3): tylko adres loopback portu aplikacji.
-        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, app.CdpPort);
-
-        var cdp = CreateCdp(session, transport);
-        if (!session.TryAttach(cdp))
-        {
-            cdp.Dispose();
-            CdpFailed(command, app, session, "notConnected", null);
-            return;
-        }
-
-        cdp.Start();
         try
         {
             await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
@@ -55,7 +32,7 @@ internal sealed partial class BrowserHost
             session.MarkInstalled(cdp);
 
             // Tylko przy starcie (reconnect i adopcja nie czytają wersji); upływ terminu CDP idzie ścieżką setupFailed.
-            var confirmed = await ConfirmVersionAsync(cdp, app, session, token).ConfigureAwait(false);
+            var confirmed = await ConfirmVersionAsync(cdp, app.Id, session, token).ConfigureAwait(false);
 
             // Odpowiedź na Page.navigate przychodzi dopiero po commicie nawigacji (sieć), więc nie liczy się do terminu
             // CDP: wolna sieć nie zamienia działającego CDP w CdpUnavailable. Czekanie przerywa tylko Stop albo wyjście.
@@ -88,7 +65,7 @@ internal sealed partial class BrowserHost
         {
             session.Detach(cdp);
             cdp.Dispose();
-            CdpFailed(command, app, session, "setupFailed", ex.Message);
+            CdpFailed(command, app.Id, app.CdpPort, session, "setupFailed", ex.Message);
             return;
         }
 
@@ -97,6 +74,43 @@ internal sealed partial class BrowserHost
         session.MarkReady(initScript, manifest);
         _post(new CommandCompleted(command.CmdId));
         WatchCdp(session, app, initScript, cdp);
+    }
+
+    /// <summary>
+    /// The first connection of a started browser: the channel on the port of the app, attached and running, or <c>null</c>
+    /// after <see cref="CdpFailed"/>.
+    /// </summary>
+    private async Task<CdpSession?> AttachCdpAsync(StartApp command, string appId, int port, Session session, CancellationToken token)
+    {
+        ICdpTransport? transport = null;
+        try
+        {
+            transport = await _connect(port, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            transport = null;
+        }
+
+        if (transport is null)
+        {
+            CdpFailed(command, appId, port, session, "notConnected", null);
+            return null;
+        }
+
+        // Cel strony zapamiętany dla reconnectu (story 6.3): tylko adres loopback portu aplikacji.
+        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, port);
+
+        var cdp = CreateCdp(session, transport);
+        if (!session.TryAttach(cdp))
+        {
+            cdp.Dispose();
+            CdpFailed(command, appId, port, session, "notConnected", null);
+            return null;
+        }
+
+        cdp.Start();
+        return cdp;
     }
 
     /// <summary>
@@ -117,7 +131,7 @@ internal sealed partial class BrowserHost
     /// <c>null</c>. Różnica daje <c>browserVersionMismatch</c>, a odpowiedź z błędem albo nieczytelny <c>product</c> daje
     /// <c>browserVersionUnconfirmed</c>; start i tak się kończy. Anulowanie (termin CDP, Stop) przechodzi dalej.
     /// </summary>
-    private async Task<Version?> ConfirmVersionAsync(CdpSession cdp, WebApp app, Session session, CancellationToken token)
+    private async Task<Version?> ConfirmVersionAsync(CdpSession cdp, string appId, Session session, CancellationToken token)
     {
         JsonElement reply;
         try
@@ -126,8 +140,8 @@ internal sealed partial class BrowserHost
         }
         catch (CdpException ex)
         {
-            VersionUnconfirmed(app, ex.Message);
-            PostVersionConfirmed(app, session, null);
+            VersionUnconfirmed(appId, ex.Message);
+            PostVersionConfirmed(appId, session, null);
             return null;
         }
 
@@ -139,8 +153,8 @@ internal sealed partial class BrowserHost
         var actual = BrowserVersion.FromProduct(product);
         if (actual is null)
         {
-            VersionUnconfirmed(app, "unparsableProduct");
-            PostVersionConfirmed(app, session, null);
+            VersionUnconfirmed(appId, "unparsableProduct");
+            PostVersionConfirmed(appId, session, null);
             return null;
         }
 
@@ -148,13 +162,13 @@ internal sealed partial class BrowserHost
         {
             _log.Warn(Src, "browserVersionMismatch", new Dictionary<string, object?>
             {
-                ["appId"] = app.Id,
+                ["appId"] = appId,
                 ["expected"] = BrowserVersion.Format(session.BrowserVersion),
                 ["actual"] = BrowserVersion.Format(actual),
             });
         }
 
-        PostVersionConfirmed(app, session, actual);
+        PostVersionConfirmed(appId, session, actual);
         return actual;
     }
 
@@ -162,17 +176,17 @@ internal sealed partial class BrowserHost
     /// The result of the version check as an Event, before the start command completes: `--smoke` fails on a mismatch (ticket 11.8, AD-13) and
     /// the Orchestrator ignores it. The comparison is the one above (<see cref="BrowserVersion.Changed"/>), made once; an unknown version is no mismatch.
     /// </summary>
-    private void PostVersionConfirmed(WebApp app, Session session, Version? actual) =>
+    private void PostVersionConfirmed(string appId, Session session, Version? actual) =>
         _post(new BrowserVersionConfirmed(
-            app.Id,
+            appId,
             session.BrowserVersion?.ToString(),
             actual?.ToString(),
             BrowserVersion.Changed(session.BrowserVersion, actual)));
 
-    private void VersionUnconfirmed(WebApp app, string reason) =>
+    private void VersionUnconfirmed(string appId, string reason) =>
         _log.Warn(Src, "browserVersionUnconfirmed", new Dictionary<string, object?>
         {
-            ["appId"] = app.Id,
+            ["appId"] = appId,
             ["reason"] = reason,
         });
 
@@ -180,11 +194,12 @@ internal sealed partial class BrowserHost
     private CdpSession CreateCdp(Session session, ICdpTransport transport)
     {
         CdpSession? cdp = null;
-        cdp = new CdpSession(transport, (method, parameters) => OnCdpEvent(session, cdp!, method, parameters));
+        var methods = _apps.GetValueOrDefault(session.AppId) is WebsiteApp ? CdpMethods.Website : CdpMethods.Web;
+        cdp = new CdpSession(transport, methods, (method, parameters) => OnCdpEvent(session, cdp!, method, parameters));
         return cdp;
     }
 
-    private void CdpFailed(StartApp command, WebApp app, Session session, string reason, string? detail)
+    private void CdpFailed(StartApp command, string appId, int port, Session session, string reason, string? detail)
     {
         if (session.StopRequested)
         {
@@ -195,7 +210,7 @@ internal sealed partial class BrowserHost
         if (session.Stopping)
         {
             // Proces zakończył się w trakcie łączenia: ProcessExited już poszło, więc bez drugiego ostrzeżenia.
-            _log.Info(Src, "cdpAbandoned", new Dictionary<string, object?> { ["appId"] = app.Id, ["reason"] = "processExited" });
+            _log.Info(Src, "cdpAbandoned", new Dictionary<string, object?> { ["appId"] = appId, ["reason"] = "processExited" });
             _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
             return;
         }
@@ -204,8 +219,8 @@ internal sealed partial class BrowserHost
         _log.Warn(Src, "cdpUnavailable", new Dictionary<string, object?>
         {
             ["cmdId"] = command.CmdId,
-            ["appId"] = app.Id,
-            ["cdpPort"] = app.CdpPort,
+            ["appId"] = appId,
+            ["cdpPort"] = port,
             ["timeoutSeconds"] = _cdpConnectTimeout.TotalSeconds,
             ["reason"] = reason,
             ["detail"] = detail,

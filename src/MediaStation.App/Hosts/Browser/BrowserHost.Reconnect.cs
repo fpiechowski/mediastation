@@ -63,7 +63,7 @@ internal sealed partial class BrowserHost
     ];
 
     /// <summary>Zamknięcie bieżącej sesji CDP żywej aplikacji uruchamia reconnect (<see cref="OnCdpClosed"/>).</summary>
-    private void WatchCdp(Session session, WebApp app, string initScript, CdpSession cdp) =>
+    private void WatchCdp(Session session, AppEntry app, string? initScript, CdpSession cdp) =>
         _ = cdp.Closed.ContinueWith(
             _ => OnCdpClosed(session, app, initScript, cdp),
             CancellationToken.None,
@@ -74,7 +74,7 @@ internal sealed partial class BrowserHost
     /// Socket CDP zamknął się bez Stopu i wyjścia procesu: sesja traci kanał (<c>Cdp == null</c>), a termin
     /// <c>cdpReconnectTimeout</c> liczy się od tej chwili na zegarze hosta.
     /// </summary>
-    private void OnCdpClosed(Session session, WebApp app, string initScript, CdpSession cdp)
+    private void OnCdpClosed(Session session, AppEntry app, string? initScript, CdpSession cdp)
     {
         try
         {
@@ -121,7 +121,7 @@ internal sealed partial class BrowserHost
     /// instead of the reload; its <c>trigger</c> is <c>adoption</c> until the first <c>hello</c> after a foreign adoption and
     /// the trigger of the reconnect after that. The decision is <see cref="DecideReconnectStep"/>.
     /// </summary>
-    private async Task ReconnectAsync(Session session, WebApp app, string initScript, long closedAt, CancellationTokenSource deadline, string trigger)
+    private async Task ReconnectAsync(Session session, AppEntry app, string? initScript, long closedAt, CancellationTokenSource deadline, string trigger)
     {
         var reconnecting = true;
         try
@@ -260,8 +260,10 @@ internal sealed partial class BrowserHost
     /// terminie, Stopie albo wyjściu procesu, jest zwalniany bez skutku. Błąd odczytu drzewa to nieudana próba. A known main
     /// frame URL outside the session manifest's <c>matches</c> (<see cref="Session.Manifest"/>) is
     /// <see cref="ReconnectDocument.Foreign"/>, checked before the <c>loaderId</c> comparison (AD-10, DW-205).
+    /// A website tile (<paramref name="initScript"/> is <c>null</c>, AD-31) has no document to check: the setup is
+    /// <c>Page.enable</c> only, and the channel counts as the same document.
     /// </summary>
-    private async Task<Reconnected?> TryReconnectOnceAsync(Session session, string initScript, CancellationToken token)
+    private async Task<Reconnected?> TryReconnectOnceAsync(Session session, string? initScript, CancellationToken token)
     {
         if (session.Endpoint is not { } endpoint)
         {
@@ -299,14 +301,21 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
-        FrameTree tree;
+        FrameTree tree = default;
         try
         {
             // Setup i odczyt drzewa, bez Page.navigate (strona już jest) i bez powtarzania czegokolwiek z przerwy. Odczyt
             // po rejestracji skryptu (AD-10): dokument załadowany po niej ma PageRuntime, a wcześniejszy pokaże inny loaderId.
-            await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
-            session.MarkInstalled(cdp);
-            tree = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
+            if (initScript is null)
+            {
+                await cdp.SendAsync("Page.enable", null, token).ConfigureAwait(false);
+            }
+            else
+            {
+                await InstallAsync(cdp, initScript, token).ConfigureAwait(false);
+                session.MarkInstalled(cdp);
+                tree = await ReadFrameTreeAsync(cdp, token).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is CdpException or OperationCanceledException)
         {
@@ -322,6 +331,11 @@ internal sealed partial class BrowserHost
             cdp.Dispose();
             token.ThrowIfCancellationRequested();
             return null;
+        }
+
+        if (initScript is null)
+        {
+            return new Reconnected(cdp, ReconnectDocument.Same, null);
         }
 
         // An origin check on every reconnect and Renew of a session with a manifest (DW-205), before the document comparison

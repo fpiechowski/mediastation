@@ -435,6 +435,27 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it.each([
+    ['pl', 'Strona WWW'],
+    ['en', 'Website'],
+  ] as const)('draws the row of an own website tile in %s with its kind and one icon (ticket 2.1)', async (language, kind) => {
+    const current = await open(language, [tile('site-0a1b2c3d', 'video', 'website', 'Kino')]);
+    // The tile of the home screen has no icon (ticket 2.6) and shows the name.
+    await host(current, 'snapshot', snapshot(2, { apps: [app('site-0a1b2c3d', 'video', 'notRunning', 'website', 'Kino')] }));
+    await settle(current, '.tile--focused');
+    expect(await textsOf(current, '.tile__name')).toEqual(['Kino']);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+
+    expect(await textsOf(current, '.setting-row__label')).toEqual(['Kino']);
+    expect(await textsOf(current, '.setting-row__sub')).toEqual([kind]);
+    // The ligature is one glyph, not the word "language".
+    expect(await evaluate(current, `document.querySelector('.setting-row--focused .material-symbols').getBoundingClientRect().width`)).toBeLessThan(48);
+    expect(current.errors).toEqual([]);
+  });
+
   it('a left click opens the list of the languages, takes a language and switches the start with Windows (E01-REQ-11)', async () => {
     const current = await open('pl');
     const changes = () => sentOf(current).map((message) => (message.payload as { change?: unknown }).change);

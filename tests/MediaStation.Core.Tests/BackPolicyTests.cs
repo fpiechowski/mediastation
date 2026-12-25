@@ -16,6 +16,8 @@ public class BackPolicyTests
     [Theory]
     [InlineData(AppType.Web, null, BackDecision.SendToPage)]
     [InlineData(AppType.Web, 7L, BackDecision.Ignore)]
+    [InlineData(AppType.Website, null, BackDecision.SendToPage)]
+    [InlineData(AppType.Website, 7L, BackDecision.Ignore)]
     public void On_press_in_web_sends_to_the_page_with_nothing_waiting(AppType type, long? waiting, BackDecision expected)
     {
         Assert.Equal(expected, BackPolicy.OnPress(type, null, waiting));

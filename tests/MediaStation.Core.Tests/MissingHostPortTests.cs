@@ -111,6 +111,20 @@ public class MissingHostPortTests
     }
 
     [Fact]
+    public void Navigate_back_publishes_nothing_and_logs_nothing()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var port = new MissingHostPort(log, posted.Add);
+
+        var exception = Record.Exception(() => port.NavigateBack(new NavigateBack(5, "site-0a1b2c3d")));
+
+        Assert.Null(exception);
+        Assert.Empty(posted);
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
     public void Send_pause_publishes_nothing_and_logs_nothing()
     {
         var log = new RecordingLog();

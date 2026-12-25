@@ -29,7 +29,8 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        return MissingIcons.Contains(entry.Id) ? null : entry.Icon;
+        // An own website tile has no icon until ticket 2.6.
+        return entry is WebsiteApp || MissingIcons.Contains(entry.Id) ? null : entry.Icon;
     }
 }
 

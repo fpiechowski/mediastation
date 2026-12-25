@@ -65,6 +65,20 @@ describe('section list with the tile list (E01-REQ-09)', () => {
   });
 });
 
+describe('a website tile (ticket 2.1)', () => {
+  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false }] };
+
+  it.each([
+    ['pl', 'Strona WWW'],
+    ['en', 'Website'],
+  ] as const)('has its own word in %s and the icon "language"', (language, word) => {
+    const html = render(open, { language, values: site });
+
+    expect(texts(html, 'setting-row__sub')).toEqual([word]);
+    expect(html).toContain('>language</span>');
+  });
+});
+
 describe('tile page and dialog (E01-REQ-10)', () => {
   it('shows the tile title, three rows, a switch that is on and the place of the tile in its tab', () => {
     const html = render(nav({ view: 'tile', row: 'netflix' }));

@@ -30,8 +30,8 @@ internal sealed class CdpException(string message) : Exception(message);
 
 /// <summary>
 /// Surowy klient CDP (AD-1) niezależny od transportu: rosnące <c>id</c>, mapa oczekujących odpowiedzi, zdarzenia
-/// do callbacku i sygnał <see cref="Closed"/>. Nigdy nie wysyła <c>Runtime.enable</c> (wykrywalny ślad CDP): guard
-/// rzuca, zanim cokolwiek trafi do transportu. Callback zdarzeń biegnie na pętli odbioru, więc nie może czekać na
+/// do callbacku i sygnał <see cref="Closed"/>. Nigdy nie wysyła <c>Runtime.enable</c> (wykrywalny ślad CDP) ani metody
+/// spoza zamkniętej listy typu aplikacji (<see cref="CdpMethods"/>): guard rzuca, zanim cokolwiek trafi do transportu. Callback zdarzeń biegnie na pętli odbioru, więc nie może czekać na
 /// odpowiedź tej samej sesji.
 /// </summary>
 internal sealed class CdpSession : IDisposable
@@ -40,6 +40,7 @@ internal sealed class CdpSession : IDisposable
     public static readonly IReadOnlySet<string> ForbiddenMethods = new HashSet<string>(StringComparer.Ordinal) { "Runtime.enable" };
 
     private readonly ICdpTransport _transport;
+    private readonly IReadOnlySet<string> _methods;
     private readonly Action<string, JsonElement> _onEvent;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
@@ -47,12 +48,17 @@ internal sealed class CdpSession : IDisposable
     private long _nextId;
     private int _started;
 
-    public CdpSession(ICdpTransport transport, Action<string, JsonElement> onEvent)
+    /// <param name="transport">The connection to the page target.</param>
+    /// <param name="methods">The closed list of the app type (<see cref="CdpMethods"/>).</param>
+    /// <param name="onEvent">The callback of the CDP events.</param>
+    public CdpSession(ICdpTransport transport, IReadOnlySet<string> methods, Action<string, JsonElement> onEvent)
     {
         ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(onEvent);
 
         _transport = transport;
+        _methods = methods;
         _onEvent = onEvent;
     }
 
@@ -70,7 +76,7 @@ internal sealed class CdpSession : IDisposable
 
     /// <summary>
     /// Wysyła <paramref name="method"/> z <paramref name="parameters"/> i zwraca <c>result</c>. Rzuca
-    /// <see cref="InvalidOperationException"/> dla metody zakazanej (przed wysłaniem), <see cref="CdpException"/> dla
+    /// <see cref="InvalidOperationException"/> dla metody zakazanej albo spoza listy (przed wysłaniem), <see cref="CdpException"/> dla
     /// odpowiedzi z błędem albo zamkniętej sesji i <see cref="OperationCanceledException"/> po anulowaniu.
     /// </summary>
     public async Task<JsonElement> SendAsync(string method, object? parameters = null, CancellationToken cancellationToken = default)
@@ -79,6 +85,11 @@ internal sealed class CdpSession : IDisposable
         if (ForbiddenMethods.Contains(method))
         {
             throw new InvalidOperationException($"Metoda CDP {method} jest zakazana (AD-1).");
+        }
+
+        if (!_methods.Contains(method))
+        {
+            throw new InvalidOperationException($"The CDP method {method} is not on the list of this app type (AD-1, AD-31).");
         }
 
         if (_closed.Task.IsCompleted)

@@ -55,6 +55,14 @@ public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key,
 public sealed record SendPageBack(long CmdId, string AppId, [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
 
 /// <summary>
+/// Back on an own website tile in the foreground (AD-31): the host moves one entry back in the history of the browser,
+/// without a script on the page. Fire-and-forget like <see cref="SendPageBack"/>: the host answers with
+/// <see cref="PageBackAnswered"/> with the same <see cref="Command.CmdId"/>, and <c>handled: false</c> means the first page.
+/// With no answer the deadline of the Orchestrator decides.
+/// </summary>
+public sealed record NavigateBack(long CmdId, string AppId) : Command(CmdId);
+
+/// <summary>
 /// Komenda zatrzymania odtwarzania na stronie aplikacji <c>web</c>, którą użytkownik opuszcza (AD-5, AD-7), fire-and-forget jak
 /// <see cref="SendPageBack"/>: wynik wraca jako <see cref="PagePauseAnswered"/> albo <see cref="PagePauseDropped"/> z tym samym
 /// <see cref="Command.CmdId"/>, a ich brak rozstrzyga termin w Orchestratorze.

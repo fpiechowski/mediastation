@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Config;
@@ -16,7 +17,7 @@ public sealed record PreferencesRead(Preferences? Preferences, IReadOnlyList<str
 /// The lenient read of <c>preferences.json</c> (AD-24): only a file that does not parse to an object is an error. An unknown field is
 /// skipped and a bad value of a known field gives the default of that field. Pure: App reads the file.
 /// </summary>
-public static class PreferencesReader
+public static partial class PreferencesReader
 {
     public const string UnparsableReason = "nieczytelny JSON";
     public const string NotObjectReason = "oczekiwano obiektu";
@@ -82,7 +83,85 @@ public static class PreferencesReader
         var wizard = Wizard(file, hasTechnicalFile, ignored);
         var tiles = Tiles(file, ignored);
         var order = Order(file, ignored);
-        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles, Order = order }, ignored, null);
+        var ownApps = OwnApps(file, ignored);
+        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps }, ignored, null);
+    }
+
+    [GeneratedRegex(@"^site-[0-9a-f]{8}\z")]
+    private static partial Regex OwnAppId();
+
+    // An entry with a bad field is skipped with the path of its first bad field. The `icon` field is not read before
+    // ticket 2.6, so no value of it is bad.
+    private static List<WebsiteApp> OwnApps(JsonObject file, List<string> ignored)
+    {
+        var result = new List<WebsiteApp>();
+        if (!file.TryGetPropertyValue("ownApps", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonArray list)
+        {
+            ignored.Add("$.ownApps");
+            return result;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < list.Count; index++)
+        {
+            if (list[index] is not JsonObject entry)
+            {
+                ignored.Add($"$.ownApps[{index}]");
+                continue;
+            }
+
+            string? bad = null;
+            var id = Text(entry["id"]);
+            AppCategory? category = Text(entry["category"]) switch
+            {
+                "video" => AppCategory.Video,
+                "audio" => AppCategory.Audio,
+                "game" => AppCategory.Game,
+                _ => null,
+            };
+            var title = Text(entry["title"]) is { } typed ? TextFieldRules.Accept(OskTextField.TileTitle, typed) : null;
+            var url = string.Empty;
+            if (id is null || !OwnAppId().IsMatch(id))
+            {
+                bad = "id";
+            }
+            else if (Text(entry["type"]) != "website")
+            {
+                bad = "type";
+            }
+            else if (category is null)
+            {
+                bad = "category";
+            }
+            else if (string.IsNullOrEmpty(title))
+            {
+                bad = "title";
+            }
+            else if (!WebsiteAddress.TryParse(Text(entry["url"]), out url))
+            {
+                bad = "url";
+            }
+            else if (!seen.Add(id))
+            {
+                // A second entry with the id of an accepted one; the first one stays.
+                bad = "id";
+            }
+
+            if (bad is not null)
+            {
+                ignored.Add($"$.ownApps[{index}].{bad}");
+                continue;
+            }
+
+            result.Add(new WebsiteApp(id!, category!.Value, title!, url));
+        }
+
+        return result;
     }
 
     // A tab that this version does not know is skipped without an entry: a newer version may have it.

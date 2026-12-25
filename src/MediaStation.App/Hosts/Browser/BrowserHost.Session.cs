@@ -37,6 +37,7 @@ internal sealed partial class BrowserHost
         private CdpSession? _cdp;
         private volatile bool _stopping;
         private volatile string? _initScript;
+        private volatile bool _ready;
 
         /// <summary>Sesja wysłała już <see cref="PageVersionRejected"/>; pod <see cref="_gate"/>.</summary>
         private bool _versionRejected;
@@ -100,7 +101,13 @@ internal sealed partial class BrowserHost
         public string? InitScript => _initScript;
 
         /// <summary>Start zakończony (albo CDP po adopcji gotowe): sesję można odświeżyć i ponownie użyć.</summary>
-        public bool Ready => _initScript is not null;
+        public bool Ready => _ready;
+
+        /// <summary>
+        /// The CDP port: the one of <c>apps.json</c> for a <c>web</c> app, the one the host picked for a website tile
+        /// (<see cref="PickWebsitePort"/>), 0 before the pick. Written and read under the host's <c>_gate</c>.
+        /// </summary>
+        public int CdpPort { get; set; }
 
         /// <summary>Trwa pętla reconnectu (po zamknięciu socketu albo odświeżeniu); ustawiana przed jej startem.</summary>
         public volatile bool Reconnecting;
@@ -114,7 +121,11 @@ internal sealed partial class BrowserHost
             }
 
             _initScript = initScript;
+            _ready = true;
         }
+
+        /// <summary>The session of a website tile is ready: it has no script and no manifest (AD-31).</summary>
+        public void MarkReady() => _ready = true;
 
         /// <summary>The manifest of <see cref="MarkReady"/>; <c>null</c> before the session is ready.</summary>
         public DriverManifest? Manifest

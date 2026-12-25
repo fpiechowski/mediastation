@@ -2307,6 +2307,10 @@ public class OrchestratorLoopTests
         {
         }
 
+        public void NavigateBack(NavigateBack command)
+        {
+        }
+
         public void SendPause(SendPagePause command)
         {
         }
@@ -2351,6 +2355,10 @@ public class OrchestratorLoopTests
         }
 
         public void SendBack(SendPageBack command)
+        {
+        }
+
+        public void NavigateBack(NavigateBack command)
         {
         }
 

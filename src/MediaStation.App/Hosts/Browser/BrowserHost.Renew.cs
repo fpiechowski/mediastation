@@ -29,7 +29,7 @@ internal sealed partial class BrowserHost
             }
 
             CdpSession? old = null;
-            WebApp? app = null;
+            AppEntry? app = null;
             string outcome;
             if (session is null || !_apps.TryGetValue(command.AppId, out app))
             {
@@ -57,7 +57,9 @@ internal sealed partial class BrowserHost
                 outcome = "renewing";
             }
 
-            if (old is null || session is null || app is null || session.InitScript is not { } initScript)
+            // A web session reconnects with its script; a website tile has none (AD-31).
+            var initScript = session?.InitScript;
+            if (old is null || session is null || app is null || (app is WebApp && initScript is null))
             {
                 LogRenew(command.AppId, outcome);
                 return;

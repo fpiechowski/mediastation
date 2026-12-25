@@ -221,6 +221,8 @@ public partial class InputPolicyTests
     [InlineData(AppType.Moonlight, 0x0D)]
     [InlineData(AppType.Native, 0x28)]
     [InlineData(AppType.Native, 0x0D)]
+    [InlineData(AppType.Website, 0x26)]
+    [InlineData(AppType.Website, 0x0D)]
     public void App_with_moonlight_or_native_passes_dpad_and_ok_without_actions_or_grid(
         AppType appType,
         int virtualKey)
@@ -250,6 +252,9 @@ public partial class InputPolicyTests
     [InlineData(AppType.Native, 0xA6, ActionKind.Back)]
     [InlineData(AppType.Native, 0xAC, ActionKind.Home)]
     [InlineData(AppType.Native, 0x71, ActionKind.Keyboard)]
+    [InlineData(AppType.Website, 0xA6, ActionKind.Back)]
+    [InlineData(AppType.Website, 0xAC, ActionKind.Home)]
+    [InlineData(AppType.Website, 0x71, ActionKind.Keyboard)]
     public void App_with_moonlight_or_native_swallows_back_home_and_keyboard(
         AppType appType,
         int virtualKey,

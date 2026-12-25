@@ -49,7 +49,7 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 }
 
 // Rekord po kluczach typu z generated: nowy `AppType` bez wpisu tutaj nie przejdzie typechecku.
-const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true };
+const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true, website: true };
 
 function isAppSnapshot(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
@@ -132,7 +132,7 @@ const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
 const LANGUAGE_CHOICES: Record<UiLanguage, true> = { auto: true, pl: true, en: true };
 const CLOCK_FORMATS: Record<ClockFormat, true> = { h24: true, h12: true };
 const AUTOSTART_PROBLEMS: Record<AutostartProblem, true> = { taskUnavailable: true, unreadable: true, changeRefused: true };
-const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true };
+const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true };
 const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true, textTooLong: true, autostartFailed: true };
 const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true };
 const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };

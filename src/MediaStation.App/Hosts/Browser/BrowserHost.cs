@@ -66,6 +66,8 @@ internal interface IBrowserProcessLauncher
 /// Story 7.20 (AD-7, AD-9): <c>textFocus</c> ze strony to wpis <c>pageTextFocus</c> z samym <c>active</c> i Event <see cref="PageTextFocusReported"/>, bez kończenia czekania po reloadzie. Ticket 8.4 (AD-7, AD-9): <see cref="SendPageOsk"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-o{cmdId}</c>, a znak z OSK to <see cref="IWebTextSink.InsertText"/> przez <c>Input.insertText</c> (<c>BrowserHost.TextSink.cs</c>), bez logu treści.
 /// Story 7.23 (AD-7, AD-13): <c>screen</c> daje po wpisie <c>pageScreen</c> Event <see cref="PageScreenReported"/>, a <c>media</c> wpis <c>pageMedia</c> i Event <see cref="PageMediaReported"/>;
 /// oba czyta tryb <c>--smoke</c>, Orchestrator je ignoruje, a żaden nie kończy czekania po reloadzie.
+/// Ticket 2.1 (AD-31): an own website tile uses the same start, stop and reconnect without the page assets, the script and
+/// the binding, on a port that the host picks; its code is in <c>BrowserHost.Website.cs</c>.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>
@@ -82,7 +84,8 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
 
     private readonly ILog _log;
     private readonly Action<IOrchestratorMessage> _post;
-    private readonly IReadOnlyDictionary<string, WebApp> _apps;
+    /// <summary>The <c>web</c> apps and the own website tiles.</summary>
+    private readonly IReadOnlyDictionary<string, AppEntry> _apps;
     private readonly string _profilesDir;
     private readonly string _pageDir;
     private readonly TimeSpan _cdpConnectTimeout;
@@ -121,7 +124,7 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
     internal BrowserHost(
         ILog log,
         Action<IOrchestratorMessage> post,
-        IEnumerable<WebApp> apps,
+        IEnumerable<AppEntry> apps,
         string profilesDir,
         string pageDir,
         TimeSpan cdpConnectTimeout,
@@ -159,9 +162,14 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         ArgumentNullException.ThrowIfNull(openProcess);
         ArgumentNullException.ThrowIfNull(time);
 
-        var byId = new Dictionary<string, WebApp>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, AppEntry>(StringComparer.Ordinal);
         foreach (var app in apps)
         {
+            if (app is not (WebApp or WebsiteApp))
+            {
+                throw new ArgumentException($"The BrowserHost has no app of the type {app.GetType().Name}.", nameof(apps));
+            }
+
             byId.Add(app.Id, app);
         }
 

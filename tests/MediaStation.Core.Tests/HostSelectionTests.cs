@@ -19,6 +19,23 @@ public class HostSelectionTests
         Assert.Equal(HostChoice.Browser, HostSelection.For(AppType.Web));
 
     [Fact]
+    public void A_website_gets_the_browser_host() =>
+        Assert.Equal(HostChoice.Browser, HostSelection.For(AppType.Website));
+
+    [Fact]
+    public void The_browser_host_gets_the_web_apps_and_the_website_tiles()
+    {
+        var config = new AppsConfig([
+            new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
+            new MoonlightApp("pc", AppCategory.Game, "PC", "pc.png"),
+            new NativeApp("plex", AppCategory.Game, "Plex", "plex.png", "C:/Plex/Plex.exe"),
+            new WebsiteApp("site-0a1b2c3d", AppCategory.Video, "Kino", "https://kino.example/"),
+        ]);
+
+        Assert.Equal(["netflix", "site-0a1b2c3d"], HostSelection.BrowserApps(config).Select(app => app.Id));
+    }
+
+    [Fact]
     public void Moonlight_gets_its_production_host() =>
         Assert.Equal(HostChoice.Moonlight, HostSelection.For(AppType.Moonlight));
 
@@ -36,7 +53,7 @@ public class HostSelectionTests
         var expected = Enum.GetValues<AppType>().Where(type => HostSelection.For(type) != HostChoice.Missing).Order();
 
         Assert.Equal(expected, HostSelection.HostedTypes().Order());
-        Assert.Equal([AppType.Web, AppType.Moonlight, AppType.Native], HostSelection.HostedTypes().Order());
+        Assert.Equal([AppType.Web, AppType.Moonlight, AppType.Native, AppType.Website], HostSelection.HostedTypes().Order());
     }
 
     [Fact]
@@ -60,6 +77,8 @@ public class HostSelectionTests
         Assert.Equal("browser", hosts[AppType.Web]);
         Assert.Equal("moonlight", hosts[AppType.Moonlight]);
         Assert.Equal("native", hosts[AppType.Native]);
+        // One browser host for web and website (AD-31), so the factory runs once.
+        Assert.Equal("browser", hosts[AppType.Website]);
         Assert.Equal((1, 1, 1, 0), (calls.Browser, calls.Moonlight, calls.Native, calls.Missing));
     }
 

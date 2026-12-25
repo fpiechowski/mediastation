@@ -1,0 +1,343 @@
+using System.Text.Json;
+using MediaStation.App.Hosts.Browser;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>Ticket 2.1: an own website tile in the BrowserHost (AD-31): start, port, Back, foreign messages and reconnect.</summary>
+public partial class BrowserHostTests
+{
+    private const string SiteId = "site-0a1b2c3d";
+    private const string SiteUrl = "https://kino.example/start";
+    private static readonly WebsiteApp Site = new(SiteId, AppCategory.Video, "Kino domowe", SiteUrl);
+    private static readonly string[] WebsiteStart = ["Page.enable", "Browser.getVersion", "Page.navigate"];
+
+    private static FakeTransport SiteTransport(int port = 9220) => new() { Endpoint = new Uri($"ws://127.0.0.1:{port}/devtools/page/{FakeTransport.TargetId}") };
+
+    private static Harness SiteHarness(FakeTransport transport, IReadOnlyList<AppEntry>? apps = null, Func<BrowserKind, string?>? resolve = null) =>
+        new(resolve: resolve, connect: (_, _) => Task.FromResult<ICdpTransport?>(transport), apps: apps ?? [Site]);
+
+    private static async Task<Harness> StartedSite(FakeTransport transport)
+    {
+        var h = SiteHarness(transport);
+        h.Host.Start(new StartApp(1, SiteId));
+        await h.WaitPosted(2);
+        return h;
+    }
+
+    private static int Port(IReadOnlyList<string> args) =>
+        int.Parse(args.Single(a => a.StartsWith("--remote-debugging-port=", StringComparison.Ordinal)).Split('=')[1], System.Globalization.CultureInfo.InvariantCulture);
+
+    private static void AssertNoAddressOrName(Harness h)
+    {
+        var texts = h.Log.Entries.SelectMany(e => e.Data?.Values ?? []).Select(v => v is IEnumerable<string> many ? string.Join(' ', many) : v?.ToString() ?? string.Empty);
+        Assert.DoesNotContain(texts, text => text.Contains("kino.example", StringComparison.OrdinalIgnoreCase) || text.Contains("Kino domowe", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_website_tile_starts_Edge_on_a_free_port_and_navigates_without_a_page_runtime()
+    {
+        var transport = SiteTransport();
+        var kinds = new System.Collections.Concurrent.ConcurrentQueue<BrowserKind>();
+        using var h = SiteHarness(transport, resolve: kind =>
+        {
+            kinds.Enqueue(kind);
+            return Exe;
+        });
+
+        h.Host.Start(new StartApp(7, SiteId));
+        await h.WaitPosted(2);
+
+        Assert.Equal([new AppWindowAttached(SiteId, 0x1234, 4242, Adopted: false), new CommandCompleted(7)], h.Posted);
+        Assert.Equal([BrowserKind.Edge], kinds);
+        var args = Assert.Single(h.Launcher.Starts).Args;
+        Assert.Contains($"--user-data-dir={Path.Combine(ProfilesDir, SiteId)}", args);
+        Assert.Contains("--remote-debugging-port=9220", args);
+        Assert.Contains("--kiosk", args);
+        Assert.Equal("about:blank", args[^1]);
+        Assert.Equal(9220, h.ConnectedPort);
+        Assert.Equal(WebsiteStart, transport.Methods());
+        Assert.Equal(SiteUrl, transport.Sent[^1].GetProperty("params").GetProperty("url").GetString());
+        var connected = h.Log.Entries.Single(e => e.Msg == "cdpConnected");
+        Assert.Equal(["appId", "browserVersion", "cdpPort"], connected.Data!.Keys.Order(StringComparer.Ordinal));
+        AssertNoAddressOrName(h);
+    }
+
+    [Fact]
+    public async Task The_port_of_a_website_is_none_of_apps_json_and_has_no_listener()
+    {
+        var transport = SiteTransport(9221);
+        using var h = SiteHarness(transport, [Netflix with { CdpPort = 9224 }, Site]);
+        h.BusyPorts[9220] = true;
+
+        h.Host.Start(new StartApp(1, SiteId));
+        await h.WaitPosted(2);
+
+        Assert.Equal(9221, Port(Assert.Single(h.Launcher.Starts).Args));
+    }
+
+    [Fact]
+    public async Task Without_a_free_port_the_start_fails_with_port_in_use_and_starts_no_process()
+    {
+        using var h = SiteHarness(SiteTransport(), [Netflix, Site]);
+        for (var port = 9220; port <= 9239; port++)
+        {
+            if (port != Netflix.CdpPort)
+            {
+                h.BusyPorts[port] = true;
+            }
+        }
+
+        h.Host.Start(new StartApp(3, SiteId));
+        await h.WaitPosted(1);
+
+        Assert.Equal([new CommandFailed(3, ErrorCode.PortInUse)], h.Posted);
+        Assert.Empty(h.Launcher.Starts);
+        var failed = h.Log.Entries.Single(e => e.Msg == "browserStartFailed");
+        Assert.Equal("noFreePort", failed.Data!["reason"]);
+        AssertNoAddressOrName(h);
+    }
+
+    [Fact]
+    public async Task Two_websites_that_start_together_get_different_ports()
+    {
+        var other = new WebsiteApp("site-ffffffff", AppCategory.Audio, "Radio", "https://radio.example/");
+        using var h = new Harness(connect: (port, _) => Task.FromResult<ICdpTransport?>(SiteTransport(port)), apps: [Site, other]);
+
+        h.Host.Start(new StartApp(1, SiteId));
+        h.Host.Start(new StartApp(2, other.Id));
+        await Eventually(() => h.Posted.OfType<CommandCompleted>().Count() == 2);
+
+        var ports = h.Launcher.Starts.Select(s => Port(s.Args)).Order().ToArray();
+        Assert.Equal([9220, 9221], ports);
+    }
+
+    [Theory]
+    [InlineData("net::ERR_NAME_NOT_RESOLVED", true)]
+    [InlineData("https://kino.example/start failed", false)]
+    public async Task A_failed_navigation_completes_the_start_and_logs_only_a_browser_error_name(string errorText, bool logged)
+    {
+        var transport = SiteTransport();
+        transport.NavigateResult = JsonSerializer.Serialize(new Dictionary<string, string> { ["frameId"] = "F1", ["errorText"] = errorText });
+
+        using var h = await StartedSite(transport);
+
+        Assert.Contains(new CommandCompleted(1), h.Posted);
+        var warn = h.Log.Entries.Single(e => e.Msg == "pageNavigateFailed");
+        Assert.Equal(LogLevel.Warn, warn.Level);
+        Assert.Equal(logged ? ["appId", "errorText"] : ["appId"], warn.Data!.Keys.Order(StringComparer.Ordinal));
+        if (logged)
+        {
+            Assert.Equal(errorText, warn.Data["errorText"]);
+        }
+
+        AssertNoAddressOrName(h);
+    }
+
+    [Theory]
+    [InlineData("Page.enable")]
+    [InlineData("Page.navigate")]
+    public async Task A_failed_setup_is_cdp_unavailable_without_the_text_of_the_error(string method)
+    {
+        var transport = SiteTransport();
+        transport.FailMethod = method;
+        using var h = SiteHarness(transport);
+
+        h.Host.Start(new StartApp(5, SiteId));
+        await h.WaitPosted(2);
+
+        Assert.Contains(new CommandFailed(5, ErrorCode.CdpUnavailable), h.Posted);
+        var failed = h.Log.Entries.Single(e => e.Msg == "cdpUnavailable");
+        Assert.Null(failed.Data!["detail"]);
+        Assert.Equal(9220, failed.Data["cdpPort"]);
+        AssertNoAddressOrName(h);
+    }
+
+    [Theory]
+    [InlineData("""{"v":1,"type":"trustedKey","id":null,"payload":{"key":"Space"}}""")]
+    [InlineData("""{"v":1,"type":"playback","id":null,"payload":{"playing":true}}""")]
+    [InlineData("""{"v":1,"type":"action","id":null,"payload":{"key":"ok"}}""")]
+    [InlineData("""{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""")]
+    [InlineData("""{"v":1,"type":"screen","id":null,"payload":{"screen":"browse"}}""")]
+    [InlineData("""{"v":2,"type":"hello","id":null,"payload":{}}""")]
+    public async Task A_message_of_the_page_of_a_website_gives_no_event_and_no_command(string payload)
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+        var posted = h.PostedAll.Count;
+        var sent = transport.Sent.Count;
+
+        transport.PushBinding("__msBridge", payload);
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal(LogLevel.Warn, rejected.Level);
+        Assert.Equal(SiteId, rejected.Data!["appId"]);
+        Assert.Equal("notAllowed", rejected.Data["reason"]);
+        Assert.Equal(posted, h.PostedAll.Count);
+        Assert.Equal(sent, transport.Sent.Count);
+    }
+
+    private const string History = """{"currentIndex":2,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://kino.example/start"},{"id":3,"url":"https://kino.example/b"}]}""";
+
+    [Fact]
+    public async Task Back_goes_to_the_previous_entry_of_the_history()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+        transport.HistoryResult = History;
+
+        h.Host.NavigateBack(new NavigateBack(9, SiteId));
+        await Eventually(() => h.Posted.OfType<PageBackAnswered>().Any());
+
+        Assert.Equal(new PageBackAnswered(SiteId, 9, Handled: true), h.Posted.OfType<PageBackAnswered>().Single());
+        Assert.Equal(["Page.getNavigationHistory", "Page.navigateToHistoryEntry"], transport.Methods()[WebsiteStart.Length..]);
+        Assert.Equal(2, transport.Sent[^1].GetProperty("params").GetProperty("entryId").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("""{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://kino.example/start"}]}""")]
+    [InlineData("""{"currentIndex":0,"entries":[{"id":1,"url":"about:blank"}]}""")]
+    public async Task Back_on_the_first_page_answers_not_handled_and_moves_nothing(string history)
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+        transport.HistoryResult = history;
+
+        h.Host.NavigateBack(new NavigateBack(9, SiteId));
+        await Eventually(() => h.Posted.OfType<PageBackAnswered>().Any());
+
+        Assert.Equal(new PageBackAnswered(SiteId, 9, Handled: false), h.Posted.OfType<PageBackAnswered>().Single());
+        Assert.Equal(["Page.getNavigationHistory"], transport.Methods()[WebsiteStart.Length..]);
+    }
+
+    [Theory]
+    [InlineData("error", "sendFailed")]
+    [InlineData("shape", "badReply")]
+    [InlineData("noSession", "noSession")]
+    public async Task A_Back_that_cannot_be_done_is_a_warning_and_no_answer(string failure, string reason)
+    {
+        var transport = SiteTransport();
+        using var h = failure == "noSession" ? SiteHarness(transport) : await StartedSite(transport);
+        if (failure == "error")
+        {
+            transport.FailMethod = "Page.getNavigationHistory";
+        }
+        else if (failure == "shape")
+        {
+            transport.HistoryResult = "{}";
+        }
+
+        h.Host.NavigateBack(new NavigateBack(9, SiteId));
+        var dropped = await h.WaitLog("navigateBackDropped");
+
+        Assert.Equal(LogLevel.Warn, dropped.Level);
+        Assert.Equal(["appId", "cmdId", "reason"], dropped.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(reason, dropped.Data["reason"]);
+        Assert.Empty(h.Posted.OfType<PageBackAnswered>());
+    }
+
+    [Fact]
+    public async Task A_history_that_comes_after_the_deadline_moves_nothing()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+        transport.HistoryResult = History;
+        transport.HoldMethod = "Page.getNavigationHistory";
+
+        h.Host.NavigateBack(new NavigateBack(9, SiteId));
+        await Eventually(() => transport.HeldCount == 1);
+        h.Time.Advance(TimeSpan.FromMilliseconds(500));
+        var dropped = await h.WaitLog("navigateBackDropped");
+        var delivered = transport.Delivered;
+        transport.ReleaseHeld();
+        await Eventually(() => transport.Delivered == delivered + 1);
+        await Task.Delay(50, Ct);
+
+        Assert.Equal("timeout", dropped.Data!["reason"]);
+        Assert.Empty(h.Posted.OfType<PageBackAnswered>());
+        Assert.DoesNotContain("Page.navigateToHistoryEntry", transport.Methods());
+    }
+
+    [Fact]
+    public async Task A_dropped_channel_of_a_website_comes_back_without_a_document_check()
+    {
+        var first = SiteTransport();
+        using var h = await StartedSite(first);
+        var second = SiteTransport();
+        h.Reconnects.Enqueue(second);
+
+        var closedAt = await Drop(h, first);
+        h.Host.NavigateBack(new NavigateBack(9, SiteId));
+        await StepToAttempt(h, closedAt, 250, 1);
+        await h.WaitSessionReady(1);
+
+        Assert.Equal("noChannel", (await h.WaitLog("navigateBackDropped")).Data!["reason"]);
+        Assert.Equal(["Page.enable"], second.Methods());
+        Assert.Contains(new PageSessionReady(SiteId), h.PostedAll);
+    }
+
+    [Fact]
+    public async Task A_renew_of_a_website_reconnects_like_a_drop()
+    {
+        var first = SiteTransport();
+        using var h = await StartedSite(first);
+        var second = SiteTransport();
+        h.Reconnects.Enqueue(second);
+
+        h.Host.Renew(new RenewSession(2, SiteId));
+        var renewed = await h.WaitLog("renewSession");
+        await Eventually(() => h.Time.HasTimerDueAt(h.Time.GetUtcNow().AddMilliseconds(250)));
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await h.WaitSessionReady(1);
+
+        Assert.Equal("renewing", renewed.Data!["outcome"]);
+        Assert.Equal(["Page.enable"], second.Methods());
+    }
+
+    [Fact]
+    public async Task The_probe_of_a_website_does_not_look_for_its_browser()
+    {
+        using var h = SiteHarness(SiteTransport());
+        h.AddOrphan(commandLine: Harness.BrowserLine(9220, Path.Combine(ProfilesDir, SiteId)));
+
+        h.Host.Probe(new ProbeExisting(1, SiteId));
+        var probed = await h.WaitLog("probeExisting");
+
+        Assert.Equal("notSupported", probed.Data!["outcome"]);
+        Assert.Equal(0, h.CommandLineScans);
+        Assert.Empty(h.Posted);
+    }
+
+    [Theory]
+    [InlineData("""{"currentIndex":2,"entries":[{"id":1},{"id":2},{"id":3}]}""", 2L)]
+    [InlineData("""{"currentIndex":1,"entries":[{"id":4,"url":"https://a.example/"},{"id":5}]}""", 4L)]
+    [InlineData("""{"currentIndex":2,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"about:blank"},{"id":3}]}""", 2L)]
+    public void The_history_step_is_the_entry_before_the_current_one(string reply, long entryId) =>
+        Assert.Equal(new BrowserHost.HistoryStep(entryId), BrowserHost.PreviousPage(Parse(reply)));
+
+    [Theory]
+    [InlineData("""{"currentIndex":0,"entries":[]}""")]
+    [InlineData("""{"currentIndex":-1,"entries":[]}""")]
+    [InlineData("""{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2}]}""")]
+    public void The_first_page_has_no_step(string reply) =>
+        Assert.Equal(new BrowserHost.HistoryStep(null), BrowserHost.PreviousPage(Parse(reply)));
+
+    [Theory]
+    [InlineData("""[]""")]
+    [InlineData("""{"entries":[]}""")]
+    [InlineData("""{"currentIndex":"1","entries":[]}""")]
+    [InlineData("""{"currentIndex":1,"entries":{}}""")]
+    [InlineData("""{"currentIndex":1,"entries":[{"id":1}]}""")]
+    [InlineData("""{"currentIndex":1,"entries":[1,2]}""")]
+    [InlineData("""{"currentIndex":2,"entries":[{"id":1},{"url":"https://a.example/"},{"id":3}]}""")]
+    public void A_reply_of_another_shape_gives_nothing(string reply) =>
+        Assert.Null(BrowserHost.PreviousPage(Parse(reply)));
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+}

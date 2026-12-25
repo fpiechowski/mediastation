@@ -60,6 +60,9 @@ describe('bridge', () => {
     emit(snapshot([{ ...app, icon: undefined }], 5));
     emit(snapshot([{ ...app, type: 'foo' }], 6));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
+    // Ticket 2.1: one own website tile must not make the Shell drop the whole snapshot.
+    emit(snapshot([app, { ...app, appId: 'site-0a1b2c3d', icon: null, type: 'website' }], 7));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
   });
 
   it('przyjmuje snapshot z shellOsk (boolean), a odrzuca bez niego lub z innym typem', () => {
@@ -202,6 +205,11 @@ describe('settings and settingResult (AD-16)', () => {
     send({ ...settings, rev: 6, userName: null });
     send(null);
     expect(onSettings).toHaveBeenCalledTimes(1);
+
+    // Ticket 2.1: the kind of an own website tile is a known one.
+    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false }] };
+    send(site);
+    expect(onSettings).toHaveBeenLastCalledWith(site);
   });
 
   it('passes a good settingResult and rejects a bad one', () => {

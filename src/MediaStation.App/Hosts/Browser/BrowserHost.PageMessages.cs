@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading.Tasks;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 
@@ -18,6 +19,17 @@ internal sealed partial class BrowserHost
     {
         if (!session.IsCurrent(cdp))
         {
+            return;
+        }
+
+        // A website tile has no script and no binding, so its page can send nothing that counts (AD-31).
+        if (_apps.GetValueOrDefault(session.AppId) is WebsiteApp)
+        {
+            if (method == "Runtime.bindingCalled")
+            {
+                RejectPageMessage(session, "notAllowed");
+            }
+
             return;
         }
 

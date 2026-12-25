@@ -91,7 +91,7 @@ public sealed partial class Orchestrator
     /// <summary>
     /// Back in the <c>app</c> mode with an app in the foreground (AD-7, AD-8). <c>web</c>: the page gets <see cref="SendPageBack"/> and the Orchestrator does not wait,
     /// it schedules the deadline <see cref="BackPolicy.PageAnswerTimeout"/>; no snapshot and no Actions, and a Back while one is waiting changes nothing,
-    /// so a hung page cannot postpone the exit. <c>moonlight</c>/<c>native</c> (Back swallowed by the hook): the <c>back</c> field of the entry decides,
+    /// so a hung page cannot postpone the exit. <c>website</c>: the same with <see cref="NavigateBack"/> (AD-31). <c>moonlight</c>/<c>native</c> (Back swallowed by the hook): the <c>back</c> field of the entry decides,
     /// <c>home</c> leaves like Home (<see cref="LeaveByBack"/>), <c>key:&lt;name&gt;</c> gives one <see cref="SendKey"/> with no snapshot, routing,
     /// Actions or state change (the key carries the marker, so the hook does not turn it into an Action).
     /// </summary>
@@ -101,9 +101,12 @@ public sealed partial class Orchestrator
         {
             case BackDecision.SendToPage:
                 // The flag changes the host's level of a drop (DW-189) and, remembered in the pending Back, the level of its deadline (DW-192); the deadline stays 500 ms.
-                var send = new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
+                // A website tile has no PageRuntime, so its Back is a move in the history of its browser (AD-31).
+                Command send = app.Type == AppType.Website
+                    ? new NavigateBack(NextCmdId(), app.AppId)
+                    : new SendPageBack(NextCmdId(), app.AppId, app.AdoptionPending);
                 var timerId = ++_timerId;
-                _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press, send.AdoptionPending);
+                _back = new PendingBack(send.CmdId, app.AppId, timerId, _transitionId, press, send is SendPageBack { AdoptionPending: true });
                 return new OrchestratorResult([send, new ScheduleTimer(NextCmdId(), timerId, BackTimerOwner, _time.GetUtcNow() + BackPolicy.PageAnswerTimeout)], null);
             case BackDecision.ExitToHome:
                 return LeaveByBack(app, press, cancelDeadline: null) with { BackApplied = new BackApplied(app.AppId, app.Back!, null) };

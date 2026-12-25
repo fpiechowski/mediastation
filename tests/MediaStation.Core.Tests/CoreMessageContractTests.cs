@@ -822,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1404,6 +1404,7 @@ public class CoreMessageContractTests
                 "launch-app.schema.json",
                 "minimize-window.schema.json",
                 "mute-process-tree.schema.json",
+                "navigate-back.schema.json",
                 "open-text-field.schema.json",
                 "orchestrator-started.schema.json",
                 "osk-close-requested.schema.json",
@@ -1511,7 +1512,7 @@ public class CoreMessageContractTests
         // appType: nazwany enum albo null.
         var anyOf = properties["appType"]!["anyOf"]!.AsArray();
         Assert.Equal(2, anyOf.Count);
-        AssertNamedEnum(anyOf[0], "AppType", ["web", "moonlight", "native"]);
+        AssertNamedEnum(anyOf[0], "AppType", ["web", "moonlight", "native", "website"]);
         Assert.Equal("null", anyOf[1]!["type"]!.GetValue<string>());
 
         // clipHwnd: opcjonalny (poza `required`) i jawnie nullowalny, bo stary nadawca go nie wysyła.
@@ -1603,6 +1604,7 @@ public class CoreMessageContractTests
     [InlineData("stop-app.schema.json", "StopApp", "cmdId,appId")]
     [InlineData("probe-existing.schema.json", "ProbeExisting", "cmdId,appId")]
     [InlineData("renew-session.schema.json", "RenewSession", "cmdId,appId")]
+    [InlineData("navigate-back.schema.json", "NavigateBack", "cmdId,appId")]
     [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key,repeat,adoptionPending")]
     [InlineData("page-action.schema.json", "PageAction", "key,repeat")]
     [InlineData("send-page-back.schema.json", "SendPageBack", "cmdId,appId,adoptionPending")]

@@ -93,6 +93,23 @@ public class OrchestratorSettingsTests
         Assert.Equal(["netflix", "moonlight-pc", "moonlight"], Ids(started.Snapshot!));
     }
 
+    // Ticket 2.1: every app type has its own kind, so a new type cannot fall into the kind of another one.
+    [Fact]
+    public void Every_app_type_has_a_settings_kind()
+    {
+        var config = Config() with
+        {
+            Apps = new AppsConfig([.. Config().Apps.Apps, new WebsiteApp("site-0a1b2c3d", AppCategory.Audio, "Radio", "https://radio.example/")]),
+        };
+        var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), windowsLanguage: "en-US");
+
+        var tiles = orchestrator.Handle(new OrchestratorStarted()).Settings!.Tiles;
+
+        Assert.Equal(Enum.GetValues<AppType>().Order(), config.Apps.Apps.Select(AppEntry.AppTypeOf).Distinct().Order());
+        Assert.Equal(SettingsTileKind.Website, tiles.Single(tile => tile.AppId == "site-0a1b2c3d").Kind);
+        Assert.Equal(Enum.GetValues<SettingsTileKind>().Order(), tiles.Select(tile => tile.Kind).Distinct().Order());
+    }
+
     [Theory]
     [InlineData(UiLanguage.Auto, "en-US", SettingsLanguage.En)]
     [InlineData(UiLanguage.Auto, "pl-PL", SettingsLanguage.Pl)]

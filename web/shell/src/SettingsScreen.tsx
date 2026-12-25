@@ -36,6 +36,7 @@ const KIND_ICONS: Record<SettingsTileKind, string> = {
   program: 'web_asset',
   moonlightApp: 'sports_esports',
   moonlightGame: 'push_pin',
+  website: 'language',
 };
 
 export interface SettingsScreenProps {

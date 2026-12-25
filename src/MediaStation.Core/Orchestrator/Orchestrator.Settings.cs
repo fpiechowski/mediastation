@@ -214,7 +214,9 @@ public sealed partial class Orchestrator
     {
         AppType.Web => SettingsTileKind.Service,
         AppType.Native => SettingsTileKind.Program,
-        _ => app.MoonlightAppMode ? SettingsTileKind.MoonlightApp : SettingsTileKind.MoonlightGame,
+        AppType.Website => SettingsTileKind.Website,
+        AppType.Moonlight => app.MoonlightAppMode ? SettingsTileKind.MoonlightApp : SettingsTileKind.MoonlightGame,
+        _ => throw new InvalidOperationException($"No settings tile kind for the app type {app.Type} (AD-27)."),
     };
 
     private static OrchestratorResult Answer(string changeId, SettingErrorCode? error, string? title = null) =>

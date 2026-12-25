@@ -91,6 +91,12 @@ public sealed class MissingHostPort : IAppHostPort
         ArgumentNullException.ThrowIfNull(command);
     }
 
+    /// <summary>No host, no page: silent like <see cref="Renew"/>, and the deadline of the Orchestrator goes Home.</summary>
+    public void NavigateBack(NavigateBack command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
     /// <summary>Brak hosta to brak strony: komenda milczy jak <see cref="Renew"/>, a resztę opuszczenia daje termin w Orchestratorze.</summary>
     public void SendPause(SendPagePause command)
     {
