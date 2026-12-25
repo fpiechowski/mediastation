@@ -3,7 +3,7 @@ title: 'Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i prze
 type: feature
 ticket: '3'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: '70b3e9c55c779e609fb466173151e737f860da62'
 route: full
 route_source: pinned
