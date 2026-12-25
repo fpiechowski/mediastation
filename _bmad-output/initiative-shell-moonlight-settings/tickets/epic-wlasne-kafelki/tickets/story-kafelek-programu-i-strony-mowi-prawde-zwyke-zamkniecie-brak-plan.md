@@ -246,9 +246,9 @@ Komendy idą na koniec kroku. Pierwszy start też ma `SetAppRegistry`, więc nie
 
 1. Ścieżka z korzeniem: `Path.GetFullPath`.
 2. Inna: folder MediaStation, bieżący folder, `System32`, `Windows\System`, `Windows`, potem foldery z `PATH`.
-3. Każdy kandydat najpierw dosłownie, a bez rozszerzenia także z `.exe`. Wygrywa pierwszy istniejący plik.
+3. Ścieżkę próbuje dosłownie, a bez rozszerzenia także z `.exe`. Gołą nazwę bez rozszerzenia próbuje tylko z `.exe`, jak `CreateProcess` (zmiana po przeglądzie).
 
-Plik nie istnieje tylko wtedy, gdy `File.GetAttributes` rzuca `FileNotFoundException` albo `DirectoryNotFoundException`, albo gdy to folder. Inny błąd znaczy „istnieje”. Na ALDER sprawdziłem, że start nieistniejącego pliku daje zawsze kod 2 (brak pliku, brak folderu, brak dysku, goła nazwa) i że aliasy z `WindowsApps` są widoczne jako pliki.
+Plik nie istnieje tylko wtedy, gdy `File.GetAttributes` rzuca `FileNotFoundException` albo `DirectoryNotFoundException`, albo gdy to folder. Inny błąd znaczy „nie wiadomo”. Wygrywa pierwszy pewny plik. Bez pewnego pliku wynikiem jest pierwszy kandydat „nie wiadomo”, więc kafelek nie jest „Niedostępny” (zmiana po przeglądzie). Na ALDER sprawdziłem, że start nieistniejącego pliku daje zawsze kod 2 (brak pliku, brak folderu, brak dysku, goła nazwa) i że aliasy z `WindowsApps` są widoczne jako pliki.
 
 **Teksty:**
 
