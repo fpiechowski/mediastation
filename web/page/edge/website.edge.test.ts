@@ -18,7 +18,7 @@ for (const [type, payload] of [['trustedKey', { key: 'Space' }], ['playback', { 
 }
 </script>`;
 
-const FIELDS = `<input id="field" type="text"><button id="button">go</button>`;
+const FIELDS = `<input id="field" type="text"><input id="second" type="password"><button id="button">go</button>`;
 
 const PAGES = {
   '/a': `<!doctype html><title>A</title><body><h1>first</h1>${FIELDS}${HOSTILE}</body>`,
@@ -162,8 +162,11 @@ describe('L3: a website tile (AD-31)', () => {
 
     await focus(run, 'field');
     await expectSaid(run, [HELLO, FOCUS]);
+    // From field to field: the host may have closed the keyboard in between, so the second field is told too.
+    await focus(run, 'second');
+    await expectSaid(run, [HELLO, FOCUS, FOCUS]);
     await focus(run, 'button');
-    await expectSaid(run, [HELLO, FOCUS, BLUR]);
+    await expectSaid(run, [HELLO, FOCUS, FOCUS, BLUR]);
 
     expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
     expect(await read(run, 'window.__attempts.join()')).toBe('failed trustedKey,failed playback,failed action,failed hello');

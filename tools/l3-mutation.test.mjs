@@ -6,8 +6,8 @@
 // rings on `profiles.html` (the tiles of the gate) and runs the suite of that file in `netflix-browsing.edge.test.ts`: the case of the ring
 // must be red with a message about the ring, and the case of the screen must stay green. The test of 4.10 does the same on `modal.html`: it removes the
 // play button that the driver rings in the modal (`PLAY` in `driver.ts`) and runs the suite of that file in `netflix-detail.edge.test.ts`. The test of 4.16 removes the play/pause button of the control bar from a copy of `watch-bar.html` (`SLOTS` in `watch-bar-controller.ts`) and runs the suite of that file in `netflix-watch.edge.test.ts`. It needs `npm ci` and `npm run contracts` in `web/`
-// and Edge (headless, no window, no account: AD-18, AD-19). The copies and the reports are in its own temp folder; the only other write is
-// `web/page/dist/runtime.js`, which `build-page.mjs` makes (git-ignored).
+// and Edge (headless, no window, no account: AD-18, AD-19). The copies and the reports are in its own temp folder; the only other writes are
+// `web/page/dist/runtime.js` and `website.js`, which `build-page.mjs` makes (git-ignored).
 //   node --test tools/l3-mutation.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

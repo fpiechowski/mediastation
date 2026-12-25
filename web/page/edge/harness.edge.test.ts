@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
 import { runFixtureCase } from './fixture-cases';
-import { BINDING_NAME, buildInitScript, DELIVER_EVENT, EXIT_AFTER_CLOSE_MS, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
+import { BINDING_NAME, buildInitScript, buildWebsiteScript, DELIVER_EVENT, EXIT_AFTER_CLOSE_MS, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
 import { layoutUrl } from './netflix-cases';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
@@ -849,6 +849,12 @@ describe('L3 harness: the sources agree with the host', () => {
     expect(buildInitScript('// banner\n(() => { go(__msPageConfig); })();\n', { service: 'netflix', driverVersion: '0.0.0' })).toBe(
       '(function (__msPageConfig) {\n// banner\n(() => { go(__msPageConfig); })();\n\n})({"binding":"__msBridge","deliverEvent":"__msDeliver","service":"netflix","driverVersion":"0.0.0","pointer":"blocked"});',
     );
+  });
+
+  it('builds the same script of a website tile as the golden text of the host test', () => {
+    const golden = read('tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs');
+    expect(golden).toContain('"(function (__msPageConfig) {\\n(config) => {}\\n})({\\"binding\\":\\"__msBridge\\"});"');
+    expect(buildWebsiteScript('(config) => {}')).toBe('(function (__msPageConfig) {\n(config) => {}\n})({"binding":"__msBridge"});');
   });
 
   it('puts the link of the sheet and the script that waits for it before the first body, in any case, or at the start', () => {

@@ -236,6 +236,33 @@ public sealed class OrchestratorWebsiteTests
         Assert.Equal((shown.ShowId, OskTarget.Foreground(Hwnd)), (target.ShowId, target.Target));
     }
 
+    // The script tells each field that gets the focus: the keyboard that the user closed over one field opens for the next one.
+    [Fact]
+    public void The_next_field_opens_the_keyboard_again_after_the_user_closed_it_and_changes_nothing_while_it_is_open()
+    {
+        var orchestrator = InForeground();
+        AssertOpened(orchestrator.Handle(Focus()));
+
+        Assert.Empty(orchestrator.Handle(Focus()).Commands);
+        Press(orchestrator, ActionKind.Keyboard);
+
+        Assert.Equal(OskTarget.Foreground(Hwnd), AssertOpened(orchestrator.Handle(Focus())).Target);
+    }
+
+    // `SetOskTarget` removes the hint of the panel, so it must not go without a window to type into.
+    [Fact]
+    public void Without_a_window_a_field_does_not_change_an_open_keyboard_without_a_target()
+    {
+        var orchestrator = Start();
+        Foreground(orchestrator, SiteId, 0);
+        AssertOpened(Press(orchestrator, ActionKind.Keyboard));
+
+        var result = orchestrator.Handle(Focus());
+
+        Assert.Empty(result.Commands);
+        Assert.True(orchestrator.HasTextFocus(SiteId));
+    }
+
     [Fact]
     public void A_field_of_a_website_in_the_background_is_only_remembered()
     {

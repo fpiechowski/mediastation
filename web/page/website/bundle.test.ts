@@ -63,7 +63,7 @@ describe('script of a website tile (esbuild IIFE, AD-31)', () => {
     expect(Object.getOwnPropertyNames(win).sort()).toEqual(keys);
   });
 
-  it('sends textFocus for a text field, once for a move between fields, and false when the focus leaves', () => {
+  it('sends textFocus for each text field that gets the focus, and false when the focus leaves', () => {
     const { win, sent } = loadPage();
     run(win);
     const $ = (id: string) => win.document.getElementById(id);
@@ -77,7 +77,36 @@ describe('script of a website tile (esbuild IIFE, AD-31)', () => {
     $('text').focus();
     $('text').blur();
 
-    expect(sent).toEqual([hello(), textFocus(true), textFocus(false), textFocus(true), textFocus(false)]);
+    // `text`, `search` and `area` are three fields: the user can close the keyboard before each move, and the script does not know it.
+    expect(sent).toEqual([hello(), textFocus(true), textFocus(true), textFocus(true), textFocus(false), textFocus(true), textFocus(false)]);
+  });
+
+  it('a field that became read-only does not silence the fields after it', () => {
+    const { win, sent } = loadPage();
+    run(win);
+    const $ = (id: string) => win.document.getElementById(id);
+    $('text').focus();
+    $('text').readOnly = true;
+    $('button').focus();
+    sent.splice(0);
+
+    $('text').readOnly = false;
+    $('text').focus();
+
+    expect(sent).toEqual([textFocus(true)]);
+  });
+
+  it('the same field that gets the focus back with the window sends nothing', () => {
+    const { win, sent } = loadPage();
+    run(win);
+    const field = win.document.getElementById('text');
+    field.focus();
+    sent.splice(0);
+
+    field.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, composed: true }));
+    field.dispatchEvent(new win.FocusEvent('focusin', { bubbles: true, composed: true }));
+
+    expect(sent).toEqual([]);
   });
 
   it('sends only hello and textFocus, whatever the page does', () => {
@@ -142,6 +171,24 @@ describe('script of a website tile (esbuild IIFE, AD-31)', () => {
     win.dispatchEvent(new win.PageTransitionEvent('pageshow', { persisted: true }));
     // A call at once would be lost: the host has not yet added the binding again.
     expect(sent).toEqual([]);
+    vi.advanceTimersByTime(499);
+    expect(sent).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(sent).toEqual([hello(), textFocus(true)]);
+  });
+
+  it('a field that gets the focus during the wait after the back/forward cache is told again after it', () => {
+    const { win, sent } = loadPage();
+    vi.useFakeTimers();
+    win.setTimeout = setTimeout;
+    run(win);
+    win.dispatchEvent(new win.PageTransitionEvent('pagehide', { persisted: true }));
+    win.dispatchEvent(new win.PageTransitionEvent('pageshow', { persisted: true }));
+    win.document.getElementById('text').focus();
+    // In the browser this call is lost: the host has not yet added the binding again.
+    sent.splice(0);
+
     vi.advanceTimersByTime(500);
 
     expect(sent).toEqual([hello(), textFocus(true)]);

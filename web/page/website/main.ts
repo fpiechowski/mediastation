@@ -32,6 +32,21 @@ function start(config: WebsiteConfig, win: WebsiteWindow): void {
 
   // `hello` goes first: the fact of a field comes from an event of the document, which cannot fire before this script ends.
   hello();
+
+  // Each field that gets the focus is a fact of its own: the user can close the keyboard over one field and then click the next one, and no message
+  // of the host tells the script that the keyboard is closed. This listener goes before the one of the watcher, which then sends `true` again. The
+  // same element again is no new field: the window gives the focus back to it when the user returns from Home.
+  let last: unknown = null;
+  win.addEventListener(
+    'focusin',
+    (event) => {
+      const { target } = event as FocusEvent;
+      if (target === last) return;
+      last = target;
+      if (textFocus.isFieldActive()) textFocus.pageHidden();
+    },
+    true,
+  );
   const textFocus = watchTextFocus(win, (active) => bridge.send('textFocus', { active }), false);
 
   // Back/forward cache: the document comes back with the same focus, and the host must get it again.

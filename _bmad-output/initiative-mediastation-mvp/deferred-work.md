@@ -6443,6 +6443,15 @@ origin: przegląd kodu 2.3 (blind-hunter, edge-case-hunter, intent-alignment), 2
 location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/website/main.ts`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
 severity: medium
-reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Naprawa: cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
+reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
 owner: backlog
+status: open
+
+### DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę
+origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`AttachAdoptedCdpAsync`); `src/MediaStation.App/Hosts/Browser/CdpTargets.cs` (`PageWebSocketUrl`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
+severity: low
+reason: gdy strona ma otwarte drugie okno (np. logowanie) w chwili restartu MediaStation, host łączy się z pierwszym celem typu `page` z `/json/list`. Jeśli to okno potomne, skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Kolejność celów nie jest zmierzona; dowód z kodu. Naprawa: wybór celu głównego okna razem z obsługą nowych okien.
+owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
 status: open
