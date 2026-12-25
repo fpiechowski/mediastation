@@ -16,7 +16,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-194"
 remote: "nimbalyst://MED-194"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Użytkownik zmienia język i start z Windows w sekcji Ogólne
