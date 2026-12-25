@@ -70,3 +70,4 @@ Autor i obca osoba naprawiają pilota, kanał i zepsutą konfigurację bez edycj
 - Do czasu kreatora akcja `startOver` z ekranu błędu otwiera ekran główny na wartościach wbudowanych; kreator dochodzi w epic-kreator-pierwszego-uruchomienia. Inception sprawdza to z AD-24.
 - DW-573 (stała ścieżka na ekranie błędu) należy do tej epiki.
 - Cięcie, gdy epika musi zmaleć (UX): drugi pilot. Próby po nauce nie wolno ciąć.
+- Decision (2026-12-25 (auto), Sofia; retro, D2): DW-594 należy do tej epiki. Naprawa z ekranu błędu konfiguracji czyści listę odrzuconych wersji według AD-17, „Po naprawie z ekranu błędu”. `restore` i `startOver` idą według AD-24, „Podmiana jednym przeniesieniem”.

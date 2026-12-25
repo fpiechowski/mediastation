@@ -162,3 +162,4 @@ Kolejność CAP-1–CAP-6 to kolejność ważności z briefu; przy cięciu tniem
 - Decision (2026-12-24 (auto), Winston): zamknięte pytanie, pierwsze uruchomienie: tabela startu i wartości wbudowane (AD-24), mapa bazowa (AD-28).
 - Decision (2026-12-24 (auto), Winston): zamknięte pytanie, instalator: cienki Inno Setup 7.1.1, a reguły w trybach `MediaStation.exe` (AD-32).
 - Decision (2026-12-24 (auto), Winston): zamknięte pytanie, dowód dla Sunshine: fixture'y ze źródeł obu hostów, opcjonalny Sunshine przy odbiorze i jedna z 3 osób z Sunshine (AD-29).
+- Decision (2026-12-25 (auto), Sofia): nie wydawać wersji z biletem 1.1 bez biletu 1.4. Oba bilety są na `master`, więc warunek jest spełniony od merge `9491c00b`.
