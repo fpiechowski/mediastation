@@ -15,7 +15,7 @@ companions:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
-after: [epic-ustawienia-w-aplikacji, epic-wlasne-kafelki]
+after: []
 refined: true
 risk: high
 ---
@@ -112,3 +112,4 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Decision (2026-12-25 (auto), Sofia): podział stoi na kryteriach biletów 2.1, 2.2, 2.5 i 2.6, które dopiero powstają. Przed budową sprawdź go jeszcze raz z gotowym kodem.
 - Decision (2026-12-25 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.
 - Decision (2026-12-25 (auto), Sofia, wejście Initiative Leada): obrazki idą jako `ImageRef` z hostem `images`, a App nie usuwa plików z `data\images` (AD-26, decyzja Winstona). Pierwszy zapis okładek jest w bilecie 3.4, a pomiar prawdziwych okładek w 3.11 i na UM760. Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`. Pole `moonlightProgramKey` buduje bilet 3.8.
+- Decision (2026-12-25 (auto), Sofia, decyzja Program Leada): epika nie czeka na całe epiki 1 i 2 (`after: []`). Czekają bilety: `after` w `tickets/tickets.toml`. Reguła startu budowy i bilety 2.7, 2.8: `Notes` inicjatywy.

@@ -6,7 +6,7 @@ parent: epic-hosty-moonlight
 covers: [E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-23]
 okrs: [OKR-1, OKR-2]
 invariants: [INV-1, INV-2, INV-4, INV-5, INV-7]
-after: [4, '2.1', '2.6']
+after: [4, '1.1', '1.5', '2.1', '2.6', '2.10']
 hitl: false
 risk: medium
 refined: true
