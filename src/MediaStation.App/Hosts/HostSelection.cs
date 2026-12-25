@@ -1,9 +1,11 @@
 using System;
 using System.Globalization;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
@@ -63,11 +65,38 @@ internal static class HostSelection
     }
 
     /// <summary>
+    /// The driver manifest of each service of the <c>web</c> apps, from <c>drivers/&lt;service&gt;/manifest.json</c> in <paramref name="pageDir"/>.
+    /// The Orchestrator uses them to know a service that already has a tile (AD-31). A missing or bad manifest gives one <c>warn</c> and no entry.
+    /// </summary>
+    public static IReadOnlyDictionary<string, DriverManifest> ReadServiceManifests(AppsConfig config, string pageDir, Func<string, string?> readFile, ILog log)
+    {
+        var manifests = new Dictionary<string, DriverManifest>(StringComparer.Ordinal);
+        foreach (var service in config.Apps.OfType<WebApp>().Select(static app => app.Service).Distinct(StringComparer.Ordinal))
+        {
+            var text = readFile(Path.Combine(pageDir, "drivers", service, "manifest.json"));
+            var parsed = DriverManifest.Parse(text, service);
+            if (parsed.Manifest is { } manifest)
+            {
+                manifests[service] = manifest;
+                continue;
+            }
+
+            log.Warn("app", "driverManifestUnreadable", new Dictionary<string, object?>
+            {
+                ["service"] = service,
+                ["reason"] = text is null ? "missing" : parsed.Reason,
+            });
+        }
+
+        return manifests;
+    }
+
+    /// <summary>
     /// The Orchestrator as production builds it: the hosted set comes from <see cref="HostedTypes"/>, the same function that decides the host map
     /// of <see cref="BuildHosts{T}"/>, so a type with a host is never <c>Unavailable</c> and a type without one always is (DW-282).
     /// </summary>
-    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, ClockFormat clock = ClockFormat.H24) =>
-        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors, CultureInfo.CurrentUICulture.Name, clock);
+    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null) =>
+        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors, CultureInfo.CurrentUICulture.Name, clock, manifests);
 
     /// <summary>
     /// A host for every <see cref="AppType"/> by <see cref="For"/>; a factory that does not apply is not called, and

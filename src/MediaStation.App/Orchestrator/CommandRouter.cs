@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -9,18 +11,21 @@ namespace MediaStation.App.Orchestrator;
 /// <summary>
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
 /// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="NavigateBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
-/// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
+/// z mapy <c>appId → AppType</c> z ostatniego <see cref="SetAppRegistry"/> (AD-25), komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
 /// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
 /// do <see cref="IAutostartPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
+/// <see cref="SetAppRegistry"/> goes once to each distinct host. An app command with an unknown <c>appId</c> is also answered with
+/// <see cref="CommandFailed"/> <see cref="ErrorCode.AppNotRegistered"/>.
 /// </summary>
 public sealed class CommandRouter
 {
     private const string Src = "orchestrator";
 
-    private readonly IReadOnlyDictionary<string, AppType> _appTypes;
+    /// <summary>Replaced by each <see cref="SetAppRegistry"/>; only the thread of <see cref="Dispatch"/> reads and writes it.</summary>
+    private IReadOnlyDictionary<string, AppType> _appTypes = new Dictionary<string, AppType>(StringComparer.Ordinal);
     private readonly IReadOnlyDictionary<AppType, IAppHostPort> _hosts;
     private readonly IWindowManagerPort _windowManager;
     private readonly IAudioRouterPort _audioRouter;
@@ -32,10 +37,10 @@ public sealed class CommandRouter
     private readonly IUpdaterPort? _updater;
     private readonly IPreferencesPort? _preferences;
     private readonly IAutostartPort? _autostart;
+    private readonly Action<IOrchestratorMessage>? _post;
     private readonly ILog _log;
 
     public CommandRouter(
-        IReadOnlyDictionary<string, AppType> appTypes,
         IReadOnlyDictionary<AppType, IAppHostPort> hosts,
         IWindowManagerPort windowManager,
         IAudioRouterPort audioRouter,
@@ -47,9 +52,9 @@ public sealed class CommandRouter
         IUpdatePort? update = null,
         IUpdaterPort? updater = null,
         IPreferencesPort? preferences = null,
-        IAutostartPort? autostart = null)
+        IAutostartPort? autostart = null,
+        Action<IOrchestratorMessage>? post = null)
     {
-        ArgumentNullException.ThrowIfNull(appTypes);
         ArgumentNullException.ThrowIfNull(hosts);
         ArgumentNullException.ThrowIfNull(windowManager);
         ArgumentNullException.ThrowIfNull(audioRouter);
@@ -59,7 +64,6 @@ public sealed class CommandRouter
         ArgumentNullException.ThrowIfNull(osk);
         ArgumentNullException.ThrowIfNull(log);
 
-        _appTypes = appTypes;
         _hosts = hosts;
         _windowManager = windowManager;
         _audioRouter = audioRouter;
@@ -71,6 +75,7 @@ public sealed class CommandRouter
         _updater = updater;
         _preferences = preferences;
         _autostart = autostart;
+        _post = post;
         _log = log;
     }
 
@@ -83,6 +88,9 @@ public sealed class CommandRouter
         {
             switch (command)
             {
+                case SetAppRegistry registry:
+                    Register(registry);
+                    break;
                 case StartApp start:
                     if (TryGetHost(start.CmdId, start.AppId, out var startHost))
                     {
@@ -218,6 +226,21 @@ public sealed class CommandRouter
         }
     }
 
+    private void Register(SetAppRegistry registry)
+    {
+        var appTypes = new Dictionary<string, AppType>(StringComparer.Ordinal);
+        foreach (var entry in registry.Entries)
+        {
+            appTypes[entry.Id] = AppEntry.AppTypeOf(entry);
+        }
+
+        _appTypes = appTypes;
+        foreach (var host in _hosts.Values.Distinct())
+        {
+            host.SetRegistry(registry);
+        }
+    }
+
     /// <summary>
     /// Wspólne wyjście do hosta dla komend aplikacji: nieznana aplikacja (<c>commandForUnknownApp</c>)
     /// i brak hosta dla jej typu (<c>commandWithoutPort</c>) to <c>warn</c> bez wyjątku.
@@ -231,6 +254,7 @@ public sealed class CommandRouter
                 ["cmdId"] = cmdId,
                 ["appId"] = appId,
             });
+            _post?.Invoke(new CommandFailed(cmdId, ErrorCode.AppNotRegistered));
             host = null!;
             return false;
         }

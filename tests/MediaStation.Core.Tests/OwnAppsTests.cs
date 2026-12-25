@@ -29,7 +29,7 @@ public sealed class OwnAppsTests
         Assert.Equal(
             [
                 new WebsiteApp(Id, AppCategory.Video, "Kino", "https://kino.example/start"),
-                new WebsiteApp("site-ffffffff", AppCategory.Game, "Gra", "http://gra.example/"),
+                new WebsiteApp("site-ffffffff", AppCategory.Game, "Gra", "HTTP://Gra.example"),
             ],
             read.Preferences!.OwnApps);
         Assert.All(read.Preferences.OwnApps, app =>
@@ -196,5 +196,49 @@ public sealed class OwnAppsTests
 
         Assert.Same(file, registry);
         Assert.Empty(skipped);
+    }
+
+    // Ticket 2.2 (AD-24): the two writes of a website tile keep the other entries and the fields that this version does not know.
+    [Fact]
+    public void A_new_page_goes_to_the_end_of_ownApps_and_keeps_the_rest_of_the_file()
+    {
+        var file = JsonNode.Parse($$"""{ "future": 1, "ownApps": [ {{Entry(extra: ", \"extra\": true")}}, "text" ] }""")!.AsObject();
+
+        var changed = SettingsReducer.Apply(file, new OwnWebsitePreference("site-ffffffff", AppCategory.Audio, "Radio", "https://radio.example"));
+
+        var expected = $$"""
+            { "future": 1, "ownApps": [ {{Entry(extra: ", \"extra\": true")}}, "text",
+              { "id": "site-ffffffff", "type": "website", "category": "audio", "title": "Radio", "url": "https://radio.example" } ] }
+            """;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), WithoutSchemaVersion(changed)), changed.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{ }""")]
+    [InlineData("""{ "ownApps": 5 }""")]
+    public void A_new_page_makes_the_list_that_the_file_does_not_have(string text)
+    {
+        var changed = SettingsReducer.Apply(JsonNode.Parse(text)!.AsObject(), new OwnWebsitePreference(Id, AppCategory.Video, "Kino", "https://kino.example"));
+
+        var read = PreferencesReader.Read(changed.ToJsonString(), hasTechnicalFile: true);
+        Assert.Equal([new WebsiteApp(Id, AppCategory.Video, "Kino", "https://kino.example")], read.Preferences!.OwnApps);
+    }
+
+    [Fact]
+    public void A_new_address_changes_only_the_url_of_the_entry_of_its_id()
+    {
+        var other = Entry(id: "\"site-ffffffff\"", title: "\"Gra\"");
+        var file = JsonNode.Parse($$"""{ "ownApps": [ {{Entry(extra: ", \"extra\": true")}}, {{other}}, 7, { "id": 7 } ] }""")!.AsObject();
+
+        var changed = SettingsReducer.Apply(file, new WebsiteUrlPreference(Id, "https://nowe.example"));
+
+        var expected = $$"""{ "ownApps": [ {{Entry(url: "\"https://nowe.example\"", extra: ", \"extra\": true")}}, {{other}}, 7, { "id": 7 } ] }""";
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), WithoutSchemaVersion(changed)), changed.ToJsonString());
+    }
+
+    private static JsonObject WithoutSchemaVersion(JsonObject file)
+    {
+        file.Remove("schemaVersion");
+        return file;
     }
 }

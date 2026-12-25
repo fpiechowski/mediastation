@@ -284,7 +284,7 @@ public partial class BrowserHostTests
         h.Host.Start(new StartApp(7, "prime"));
         await h.WaitPosted(1);
 
-        Assert.Equal([new CommandFailed(7, ErrorCode.Unexpected)], h.Posted);
+        Assert.Equal([new CommandFailed(7, ErrorCode.AppNotRegistered)], h.Posted);
         Assert.Empty(h.Launcher.Starts);
         Assert.Equal("unknownApp", StartFailure(h).Data!["reason"]);
     }

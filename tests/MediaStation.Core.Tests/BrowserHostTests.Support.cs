@@ -95,7 +95,6 @@ public partial class BrowserHostTests
                     BeforePost?.Invoke(message);
                     _posted.Enqueue(message);
                 },
-                apps ?? [app ?? Netflix],
                 ProfilesDir,
                 PageDir,
                 TimeSpan.FromSeconds(15),
@@ -150,6 +149,7 @@ public partial class BrowserHostTests
                     return Orphans.TryGetValue(pid, out var orphan) && !orphan.HasExited ? orphan : null;
                 },
                 Time);
+            Host.SetRegistry(new SetAppRegistry(0) { Entries = [.. apps ?? [app ?? Netflix]] });
         }
 
         /// <summary>PID korzenia przeglądarki, która przeżyła restart MediaStation (domyślnie: brak takich procesów).</summary>

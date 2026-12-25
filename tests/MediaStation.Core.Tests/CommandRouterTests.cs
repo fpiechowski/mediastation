@@ -1,6 +1,7 @@
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -345,7 +346,6 @@ public class CommandRouterTests
         var log = new RecordingLog();
         var web = new FakeHost();
         var router = new CommandRouter(
-            new Dictionary<string, AppType> { ["netflix"] = AppType.Web, ["plex"] = AppType.Native },
             new Dictionary<AppType, IAppHostPort> { [AppType.Web] = web },
             new FakeWindowManager(),
             new FakeAudioRouter(),
@@ -354,6 +354,7 @@ public class CommandRouterTests
             new FakeTimerPort(),
             new FakeOskPort(),
             log);
+        router.Dispatch([Registry(new Dictionary<string, AppType> { ["netflix"] = AppType.Web, ["plex"] = AppType.Native })]);
 
         router.Dispatch([new StartApp(9, "plex")]);
 
@@ -387,7 +388,6 @@ public class CommandRouterTests
         var log = new RecordingLog();
         var web = new FakeHost();
         var router = new CommandRouter(
-            new Dictionary<string, AppType> { ["netflix"] = AppType.Web, ["plex"] = AppType.Native },
             new Dictionary<AppType, IAppHostPort> { [AppType.Web] = web },
             new FakeWindowManager(),
             new FakeAudioRouter(),
@@ -396,6 +396,7 @@ public class CommandRouterTests
             new FakeTimerPort(),
             new FakeOskPort(),
             log);
+        router.Dispatch([Registry(new Dictionary<string, AppType> { ["netflix"] = AppType.Web, ["plex"] = AppType.Native })]);
 
         router.Dispatch([new StopApp(12, "plex")]);
 
@@ -516,13 +517,6 @@ public class CommandRouterTests
         var timers = new FakeTimerPort();
         var log = new RecordingLog();
         var router = new CommandRouter(
-            new Dictionary<string, AppType>
-            {
-                ["netflix"] = AppType.Web,
-                ["moonlight-pc"] = AppType.Moonlight,
-                ["plex"] = AppType.Native,
-                ["site-0a1b2c3d"] = AppType.Website,
-            },
             hosts.ToDictionary(entry => entry.Key, entry => (IAppHostPort)entry.Value),
             window,
             audio,
@@ -535,7 +529,46 @@ public class CommandRouterTests
             updater,
             preferences,
             autostart);
+        router.Dispatch([Registry(new Dictionary<string, AppType>
+        {
+            ["netflix"] = AppType.Web,
+            ["moonlight-pc"] = AppType.Moonlight,
+            ["plex"] = AppType.Native,
+            ["site-0a1b2c3d"] = AppType.Website,
+        })]);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
+    }
+
+    // AD-25: the router knows the apps only from the registry, and each host gets the registry once.
+    [Fact]
+    public void The_registry_goes_once_to_each_host_and_an_app_outside_it_gives_app_not_registered()
+    {
+        var web = new FakeHost();
+        var posted = new List<IOrchestratorMessage>();
+        var log = new RecordingLog();
+        var router = new CommandRouter(
+            new Dictionary<AppType, IAppHostPort> { [AppType.Web] = web, [AppType.Website] = web },
+            new FakeWindowManager(),
+            new FakeAudioRouter(),
+            new FakeInputRouting(),
+            new FakeKeyInjection(),
+            new FakeTimerPort(),
+            new FakeOskPort(),
+            log,
+            post: posted.Add);
+        var registry = Registry(new Dictionary<string, AppType> { ["netflix"] = AppType.Web });
+
+        router.Dispatch([registry, new StartApp(1, "site-0a1b2c3d")]);
+
+        Assert.Equal([registry], web.Registries);
+        Assert.Empty(web.Started);
+        Assert.Equal([new CommandFailed(1, ErrorCode.AppNotRegistered)], posted);
+        var warn = Assert.Single(log.Entries);
+        Assert.Equal(("commandForUnknownApp", "site-0a1b2c3d"), (warn.Msg, warn.Data!["appId"]));
+
+        router.Dispatch([Registry(new Dictionary<string, AppType> { ["site-0a1b2c3d"] = AppType.Website }), new StartApp(2, "site-0a1b2c3d")]);
+
+        Assert.Equal([new StartApp(2, "site-0a1b2c3d")], web.Started);
     }
 
     [Fact]
@@ -642,6 +675,20 @@ public class CommandRouterTests
         public void Apply(ApplyUpdate command) => Applied.Add(command);
     }
 
+    /// <summary>The registry of one entry per id, of the type that the map gives; the router learns its apps only from it (AD-25).</summary>
+    private static SetAppRegistry Registry(Dictionary<string, AppType> types) => new(0)
+    {
+        Entries = [.. types.Select(static app => Entry(app.Key, app.Value))],
+    };
+
+    private static AppEntry Entry(string id, AppType type) => type switch
+    {
+        AppType.Web => new WebApp(id, AppCategory.Video, id, "icon.png", "netflix", BrowserKind.Edge, 9222),
+        AppType.Moonlight => new MoonlightApp(id, AppCategory.Game, id, "icon.png"),
+        AppType.Native => new NativeApp(id, AppCategory.Video, id, "icon.png", "app.exe"),
+        _ => new WebsiteApp(id, AppCategory.Video, id, "https://example.com"),
+    };
+
     private sealed record UnknownCommand(long CmdId) : Command(CmdId);
 
     private sealed class FakeHost : IAppHostPort
@@ -665,6 +712,10 @@ public class CommandRouterTests
         public List<SendPagePrepareClose> PrepareCloses { get; } = [];
 
         public List<SendPageOsk> Osks { get; } = [];
+
+        public List<SetAppRegistry> Registries { get; } = [];
+
+        public void SetRegistry(SetAppRegistry command) => Registries.Add(command);
 
         public void Start(StartApp command) => Started.Add(command);
 

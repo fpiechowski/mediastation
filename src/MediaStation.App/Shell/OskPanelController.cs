@@ -117,14 +117,14 @@ public sealed class OskPanelController
     /// <summary>
     /// Opens a show: the letters layer with the focus on the first letter and no variants row, and the new <paramref name="showId"/> replaces any previous one.
     /// <paramref name="hint"/> is <c>true</c> for a show without a target (<see cref="OskTargetKind.None"/>). <paramref name="extraRow"/>,
-    /// <paramref name="length"/> and <paramref name="limit"/> are those of a field of the Shell (<see cref="OskPanelModel.Reset"/>).
+    /// <paramref name="length"/>, <paramref name="limit"/> and <paramref name="language"/> are those of a field of the Shell (<see cref="OskPanelModel.Reset"/>).
     /// </summary>
-    public void Show(long showId, bool hint = false, OskExtraRow extraRow = OskExtraRow.None, int length = 0, int limit = int.MaxValue)
+    public void Show(long showId, bool hint = false, OskExtraRow extraRow = OskExtraRow.None, int length = 0, int limit = int.MaxValue, SettingsLanguage language = SettingsLanguage.Pl)
     {
         ShowId = showId;
         Hint = hint;
         HintSlot = hint;
-        _model.Reset(extraRow, length, limit);
+        _model.Reset(extraRow, length, limit, language);
         ResetPointer();
     }
 

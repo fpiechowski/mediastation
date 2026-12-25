@@ -599,7 +599,7 @@ describe('a left click (E01-REQ-14)', () => {
   });
 
   it('on the row "Change the order" of the tile page lifts the tile (ticket 1.6)', () => {
-    const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }], userName: '' };
+    const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null }], userName: '' };
     const settings: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: 'netflix' };
     const result = applyClick({ ...start(), zone: 'settings', settings }, mixed, { kind: 'order' }, offer, values);
     expect(result.state.settings).toMatchObject({ view: 'pane', row: 'netflix', move: { category: 'video', appIds: ['netflix'] } });
@@ -607,7 +607,7 @@ describe('a left click (E01-REQ-14)', () => {
   });
 
   it('on a text row of the settings asks for its field (E01-REQ-12)', () => {
-    const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }], userName: 'Ala' };
+    const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null }], userName: 'Ala' };
     const open = openSettings(initialSettingsNav);
     for (const [settings, target, intent] of [
       [open, { kind: 'userName' }, { type: 'openTextField', field: 'userName', appId: null }],

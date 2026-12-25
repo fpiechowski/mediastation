@@ -49,6 +49,24 @@ public static class SettingsReducer
             case LanguagePreference language:
                 result["language"] = JsonSerializer.SerializeToNode(language.Language, FileOptions);
                 break;
+            case OwnWebsitePreference website:
+                Array(result, "ownApps").Add((JsonNode)new JsonObject
+                {
+                    ["id"] = website.AppId,
+                    ["type"] = "website",
+                    ["category"] = JsonSerializer.SerializeToNode(website.Category, FileOptions),
+                    ["title"] = website.Title,
+                    ["url"] = website.Url,
+                });
+                break;
+            case WebsiteUrlPreference website:
+                // Every entry of this id gets the address, so the one that the read accepts has it.
+                foreach (var own in Array(result, "ownApps").OfType<JsonObject>().Where(item => IdOf(item) == website.AppId))
+                {
+                    own["url"] = website.Url;
+                }
+
+                break;
             case UserNamePreference name:
                 result["userName"] = name.Value;
                 break;
@@ -89,6 +107,37 @@ public static class SettingsReducer
         var created = new JsonObject();
         parent[name] = created;
         return created;
+    }
+
+    // The array under the name. A missing or bad value gets a new array; only that value is replaced.
+    private static JsonArray Array(JsonObject parent, string name)
+    {
+        if (parent[name] is JsonArray existing)
+        {
+            return existing;
+        }
+
+        var created = new JsonArray();
+        parent[name] = created;
+        return created;
+    }
+
+    // A string that holds half of a surrogate pair parses, but GetString throws; it matches no id.
+    private static string? IdOf(JsonObject entry)
+    {
+        if (entry["id"] is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            return value.GetValue<string>();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The text of the file.</summary>

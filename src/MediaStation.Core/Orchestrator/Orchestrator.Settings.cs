@@ -35,6 +35,8 @@ public sealed partial class Orchestrator
             SetTileOrder order => OnSetTileOrder(request.ChangeId, order),
             SetLanguageChoice language => OnSetLanguageChoice(request.ChangeId, language),
             SetStartWithWindows start => OnSetStartWithWindows(request.ChangeId, start),
+            AddWebsite website => OnAddWebsite(request.ChangeId, website),
+            SetWebsiteUrl website => OnSetWebsiteUrl(request.ChangeId, website),
             _ => OrchestratorResult.None,
         };
     }
@@ -114,6 +116,49 @@ public sealed partial class Orchestrator
         return !writing && change.Language == _preferences.Language
             ? Answer(changeId, null)
             : new OrchestratorResult([Write(changeId, new LanguagePreference(change.Language))], null);
+    }
+
+    // One write gives the tile; it appears only with PreferencesChanged. A service with a tile of its own is no refusal (AD-31).
+    private OrchestratorResult OnAddWebsite(string changeId, AddWebsite change)
+    {
+        if (WebsiteAddress.Accept(change.Url) is not { } url)
+        {
+            return Answer(changeId, SettingErrorCode.InvalidAddress);
+        }
+
+        if (TextFieldRules.Accept(OskTextField.TileTitle, change.Title?.Trim() ?? string.Empty) is not { } title)
+        {
+            return Answer(changeId, SettingErrorCode.TextTooLong);
+        }
+
+        string id;
+        do
+        {
+            id = _newSiteId();
+        }
+        while (_appsById.ContainsKey(id) || _settingWrites.Values.Any(write => write.Change is OwnWebsitePreference own && own.AppId == id));
+
+        var preference = new OwnWebsitePreference(id, change.Category, title.Length > 0 ? title : WebsiteAddress.TitleOf(url), url);
+        return new OrchestratorResult([Write(changeId, preference)], null);
+    }
+
+    // While a write of this address runs, the value on disk is not yet known, so the request writes (as the order of a tab).
+    private OrchestratorResult OnSetWebsiteUrl(string changeId, SetWebsiteUrl change)
+    {
+        if (!_appsById.TryGetValue(change.AppId, out var app) || app.Type != AppType.Website)
+        {
+            return Answer(changeId, SettingErrorCode.UnknownTile);
+        }
+
+        if (WebsiteAddress.Accept(change.Url) is not { } url)
+        {
+            return Answer(changeId, SettingErrorCode.InvalidAddress);
+        }
+
+        var writing = _settingWrites.Values.Any(write => write.Change is WebsiteUrlPreference own && own.AppId == app.AppId);
+        return !writing && url == app.Url
+            ? Answer(changeId, null)
+            : new OrchestratorResult([Write(changeId, new WebsiteUrlPreference(app.AppId, url))], null);
     }
 
     private IEnumerable<AppState> Ordered(Preferences preferences) =>
@@ -207,7 +252,7 @@ public sealed partial class Orchestrator
             LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
             _clock,
             _autostart,
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId)))],
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url))],
             _preferences.UserName);
 
     private static SettingsTileKind KindOf(AppState app) => app.Type switch

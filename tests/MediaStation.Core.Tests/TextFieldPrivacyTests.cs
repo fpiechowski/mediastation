@@ -59,7 +59,18 @@ public sealed class TextFieldPrivacyTests : IDisposable
 
         public IReadOnlyList<JsonNode> Sent => [.. _sent.Select(json => JsonNode.Parse(json)!)];
 
-        public void PostWebMessageAsJson(string json) => _sent.Enqueue(json);
+        /// <summary>From now on the send of <c>settings</c> throws, as the closed view does.</summary>
+        public volatile bool RefusesSettings;
+
+        public void PostWebMessageAsJson(string json)
+        {
+            if (RefusesSettings && (string)JsonNode.Parse(json)!["type"]! == "settings")
+            {
+                throw new InvalidOperationException("the view is gone");
+            }
+
+            _sent.Enqueue(json);
+        }
 
         public void Focus()
         {
@@ -127,6 +138,10 @@ public sealed class TextFieldPrivacyTests : IDisposable
 
     private sealed class Ports : IAppHostPort, IAudioRouterPort, IKeyInjectionPort
     {
+        public void SetRegistry(SetAppRegistry command)
+        {
+        }
+
         public void Start(StartApp command)
         {
         }
@@ -207,7 +222,6 @@ public sealed class TextFieldPrivacyTests : IDisposable
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var ports = new Ports();
         var router = new CommandRouter(
-            config.Apps.Apps.ToDictionary(app => app.Id, AppEntry.AppTypeOf, StringComparer.Ordinal),
             new Dictionary<AppType, IAppHostPort> { [AppType.Web] = ports, [AppType.Moonlight] = ports, [AppType.Native] = ports },
             new LogWindowManagerPort(log),
             ports,
@@ -273,12 +287,63 @@ public sealed class TextFieldPrivacyTests : IDisposable
         FromShell($$$"""{"v":1,"type":"cancelText","payload":{"showId":{{{second}}}}}""");
         WaitFor(() => Count("textClose") == 2);
 
+        // Ticket 2.2: the address and the name of a website tile (E02-REQ-10). A refused address, then an accepted one.
+        var third = Finish("""{"v":1,"type":"openTextField","payload":{"field":"siteAddress","length":0}}""", 3);
+        FromShell($$$"""{"v":1,"type":"commitText","payload":{"showId":{{{third}}},"changeId":"s3","field":"siteAddress","value":"{{{Marker}}} example"}}""");
+        WaitFor(() => Count("textResult") == 3);
+        Assert.False((bool)Last("textResult")["ok"]!);
+        loop.Post(new OskCloseRequested(third, OskCloseKey.Done));
+        WaitFor(() => Count("textFinish") == 4);
+        FromShell($$$"""{"v":1,"type":"commitText","payload":{"showId":{{{third}}},"changeId":"s4","field":"siteAddress","value":"{{{Marker}}}.example/{{{Marker}}}"}}""");
+        WaitFor(() => Count("textClose") == 3);
+
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s5","change":{"kind":"addWebsite","url":"https://{{{{Marker}}}}.example","title":7,"category":"video"}}}""");
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s6","change":{"kind":"addWebsite","url":"https://{{{{Marker}}}}.example","title":"{{{{Marker}}}}","category":"video"}}}""");
+        WaitFor(() => Count("settingResult") == 1);
+        var site = (string)Last("settingResult")["args"]!["appId"]!;
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s7","change":{"kind":"setWebsiteUrl","appId":"{{{{site}}}}","url":"{{{{Marker}}}}.example/new"}}}""");
+        WaitFor(() => Count("settingResult") == 2);
+        view.RefusesSettings = true;
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s8","change":{"kind":"setWebsiteUrl","appId":"{{{{site}}}}","url":"{{{{Marker}}}}.example/last"}}}""");
+        WaitFor(() => Count("settingResult") == 3);
+
         var entries = log.Entries;
-        Assert.Equal(2, entries.Count(entry => entry.Msg == "bridgeMessageRejected"));
+        Assert.Contains(entries, entry => entry.Msg == "shellSendFailed");
+        Assert.Equal(3, entries.Count(entry => entry.Msg == "bridgeMessageRejected"));
         Assert.Contains(entries, entry => entry.Msg == "textCommitted");
         Assert.Contains(entries, entry => entry.Msg == "textResult");
         Assert.Contains(entries, entry => entry.Msg == "oskPanelShown");
-        Assert.All(entries, entry => Assert.DoesNotContain(Marker, entry.Line, StringComparison.Ordinal));
-        Assert.Contains(Marker, File.ReadAllText(Path.Combine(_config, Preferences.FileName)), StringComparison.Ordinal);
+        // Ignoring the case: the host of an address is in lower case in the name from it.
+        Assert.All(entries, entry => Assert.DoesNotContain(Marker, entry.Line, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(Marker + ".example/last", File.ReadAllText(Path.Combine(_config, Preferences.FileName)), StringComparison.Ordinal);
+    }
+
+    // Ticket 2.2: each text of a record with an address or a name is an address or a name, or one of the listed ids, and ToString() holds no address and no name.
+    [Fact]
+    public void No_record_of_a_website_tile_shows_its_address_or_name_as_text()
+    {
+        var site = new WebsiteApp("site-0a1b2c3d", AppCategory.Video, Marker, Marker);
+        object[] records =
+        [
+            site,
+            new AddWebsite(Marker, Marker, AppCategory.Video),
+            new SetWebsiteUrl("site-0a1b2c3d", Marker),
+            new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker),
+            new WebsiteUrlPreference("site-0a1b2c3d", Marker),
+            new TextResult(1, true, null, Marker, Marker, "netflix"),
+            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker),
+            new CommitText(1, "s1", OskTextField.SiteAddress, Marker, "site-0a1b2c3d"),
+            new ChangeSetting("s1", new AddWebsite(Marker, Marker, AppCategory.Video)),
+            new ApplyPreferenceChange(1, new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker)),
+            new SetAppRegistry(1) { Entries = [site] },
+        ];
+        string[] ids = ["AppId", "Id", "ChangeId", "KnownService", "Icon"];
+
+        foreach (var record in records)
+        {
+            var texts = record.GetType().GetProperties().Where(property => property.PropertyType == typeof(string) && !ids.Contains(property.Name));
+            Assert.All(texts, property => Assert.Equal(Marker, property.GetValue(record)));
+            Assert.DoesNotContain(Marker, record.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

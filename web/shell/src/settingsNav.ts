@@ -1,5 +1,6 @@
 // The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the text
-// field (AD-27), the changes that wait for their result and the line "saved". The values themselves come only from the `settings` message.
+// field (AD-27), the form of a new website (AD-31), the changes that wait for their result and the line "saved". The values themselves come
+// only from the `settings` message.
 import type { Action } from '../../contracts/generated/action';
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
@@ -12,14 +13,14 @@ import type { TextFinish } from '../../contracts/generated/text-finish';
 import type { TextInsert } from '../../contracts/generated/text-insert';
 import type { TextOpen } from '../../contracts/generated/text-open';
 import type { TextResult } from '../../contracts/generated/text-result';
-import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, withinLimit, type FieldText } from './textField';
+import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, textElements, withinLimit, type FieldText } from './textField';
 
 /** The entries of the section list, in order. `home` is not a section with content: OK on it leaves the settings. */
 export const SECTIONS = ['tiles', 'general', 'home'] as const;
 export type Section = (typeof SECTIONS)[number];
 
-/** The groups of the tile list, in the order of the tabs of the home screen. */
-const GROUPS: readonly SettingsTile['category'][] = ['video', 'audio', 'game'];
+/** The groups of the tile list, in the order of the tabs of the home screen; also the options of the tab of a new website. */
+export const TABS: readonly SettingsTile['category'][] = ['video', 'audio', 'game'];
 
 export type DialogButton = 'cancel' | 'confirm';
 
@@ -30,8 +31,19 @@ export type GeneralRow = (typeof GENERAL_ROWS)[number];
 /** The options of the language dialog, in order. */
 export const LANGUAGE_OPTIONS: readonly UiLanguage[] = ['auto', 'pl', 'en'];
 
-/** The question before the close of a tile that runs in the background, or the choice of the language. */
-export type SettingsDialog = { kind: 'hide'; appId: string; button: DialogButton } | { kind: 'language'; option: UiLanguage };
+/** The answers to the question about a website of a service that has a built-in tile, in order (UX-29). */
+export const KNOWN_OPTIONS = ['show', 'add', 'cancel'] as const;
+export type KnownOption = (typeof KNOWN_OPTIONS)[number];
+
+/**
+ * The question before the close of a tile that runs in the background, the choice of the language, the choice of the tab of a new website, or
+ * the question about the built-in tile of its service.
+ */
+export type SettingsDialog =
+  | { kind: 'hide'; appId: string; button: DialogButton }
+  | { kind: 'language'; option: UiLanguage }
+  | { kind: 'tab'; option: SettingsTile['category'] }
+  | { kind: 'knownService'; appId: string; option: KnownOption };
 
 export type Notice =
   | { changeId: string; kind: 'saved' | 'saveFailed' }
@@ -50,23 +62,66 @@ export interface PendingChange {
   quiet: boolean;
 }
 
-/** The rows of the tile page, in order. */
+/** The rows of the tile page, in order. The page of a website has its address after them. */
 export const PAGE_ROWS = ['switch', 'name', 'order'] as const;
-export type PageRow = (typeof PAGE_ROWS)[number];
+export type PageRow = (typeof PAGE_ROWS)[number] | 'address';
+
+export function pageRows(tile: Pick<SettingsTile, 'kind'>): readonly PageRow[] {
+  return tile.kind === 'website' ? [...PAGE_ROWS, 'address'] : PAGE_ROWS;
+}
+
+export type FormRow = 'address' | 'name' | 'tab' | 'add';
+
+/** The form of a new website (AD-31). It lives until the user leaves it; Core writes nothing before `addWebsite`. */
+export interface WebsiteForm {
+  /** The accepted address; `null` until the first one. */
+  url: string | null;
+  /** The name that the user typed; `null` takes the suggested one. */
+  ownName: string | null;
+  suggestedName: string | null;
+  category: SettingsTile['category'];
+  row: FormRow;
+  /** The built-in tile of the service of the address, or `null`. */
+  knownService: string | null;
+  /** The built-in tiles for which the user chose the website anyway (UX-30). */
+  consents: readonly string[];
+  /** The `addWebsite` that waits for its result. */
+  changeId: string | null;
+}
+
+export const NEW_WEBSITE_FORM: WebsiteForm = {
+  url: null,
+  ownName: null,
+  suggestedName: null,
+  category: 'video',
+  row: 'address',
+  knownService: null,
+  consents: [],
+  changeId: null,
+};
+
+export function formName(form: WebsiteForm): string | null {
+  return form.ownName ?? form.suggestedName;
+}
+
+/** The rows of the form, in order. "Add a tile" is always there: without an address it opens the address field. */
+export const FORM_ROWS: readonly FormRow[] = ['address', 'name', 'tab', 'add'];
 
 /** A row that turned into a text field (AD-27). */
 export interface TextEdit {
   field: OskTextField;
-  /** The tile of a `tileTitle` field. */
+  /** The tile of a `tileTitle` or `siteAddress` field; `null` for the fields of the form of a new website. */
   appId: string | null;
   /** From `textOpen`; until then the Shell takes only Back and Home, so a refused `openTextField` does not lock the screen. */
   showId: number | null;
   text: FieldText;
-  error: 'tooLong' | 'saveFailed' | null;
+  error: 'tooLong' | 'saveFailed' | 'invalidAddress' | null;
   /** The `changeId` of the `commitText` that waits for its result. */
   changeId: string | null;
   /** A physical keyboard typed or deleted a character, or the full field refused one: `textTyped` goes once for the show. */
   typed: boolean;
+  /** The address as Core accepted it, from `textResult`; `textClose` sends it for a website tile. */
+  accepted: string | null;
 }
 
 export interface TileMove {
@@ -78,10 +133,10 @@ export interface TileMove {
 
 export interface SettingsNav {
   open: boolean;
-  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile. */
-  view: 'list' | 'pane' | 'tile';
+  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile. */
+  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website';
   section: Section;
-  /** `appId` of the focused (and remembered) row of the tile list; the tile page shows this tile. */
+  /** `appId` of the focused (and remembered) row of the tile list, `null` for "Add a tile", its first row; the tile page shows this tile. */
   row: string | null;
   dialog: SettingsDialog | null;
   /** The focused (and remembered) row of the general section. */
@@ -92,6 +147,8 @@ export interface SettingsNav {
   move: TileMove | null;
   /** The text field that is open; its row has the only focus of the Shell. */
   edit: TextEdit | null;
+  /** The form of the new website while `view` is `website`. */
+  form: WebsiteForm | null;
   /** By `changeId`. */
   pending: Readonly<Record<string, PendingChange>>;
   notice: Notice | null;
@@ -109,6 +166,7 @@ export const initialSettingsNav: SettingsNav = {
   pageRow: 'switch',
   move: null,
   edit: null,
+  form: null,
   pending: {},
   notice: null,
   lastChange: 0,
@@ -116,7 +174,7 @@ export const initialSettingsNav: SettingsNav = {
 
 export type SettingIntent =
   | { type: 'changeSetting'; changeId: string; change: SettingChange }
-  | { type: 'openTextField'; field: OskTextField; appId: string | null }
+  | { type: 'openTextField'; field: OskTextField; appId: string | null; length?: number }
   | { type: 'commitText'; showId: number; changeId: string; field: OskTextField; appId: string | null; value: string }
   | { type: 'cancelText'; showId: number }
   | { type: 'textTyped'; showId: number };
@@ -130,6 +188,12 @@ export interface SettingsStep {
 export type SettingsTarget =
   | { kind: 'section'; section: Section }
   | { kind: 'row'; appId: string }
+  | { kind: 'addTile' }
+  | { kind: 'websiteKind' }
+  | { kind: 'formRow'; row: FormRow }
+  | { kind: 'address' }
+  | { kind: 'knownOption'; option: KnownOption }
+  | { kind: 'tabOption'; option: SettingsTile['category'] }
   | { kind: 'switch' }
   | { kind: 'name' }
   | { kind: 'order' }
@@ -201,7 +265,7 @@ function inOrder(tiles: readonly SettingsTile[], appIds: readonly string[]): Set
  * waits for its result, covers the order of the message.
  */
 export function tileRows(values: ShellSettings | null, nav: Pick<SettingsNav, 'move' | 'pending'> = initialSettingsNav): SettingsTile[] {
-  return GROUPS.flatMap((category) => {
+  return TABS.flatMap((category) => {
     const tiles = values?.tiles.filter((tile) => tile.category === category) ?? [];
     const order = nav.move?.category === category ? nav.move.appIds : waitingOrder(nav, category);
     return order ? inOrder(tiles, order) : tiles;
@@ -307,15 +371,94 @@ function moveStep(nav: SettingsNav, move: TileMove, action: Action, values: Shel
 
 /** The row turns into a field with the caret at the end; Core opens the keyboard over it. */
 function openField(nav: SettingsNav, field: OskTextField, appId: string | null, value: string): SettingsStep {
-  const edit: TextEdit = { field, appId, showId: null, text: textAtEnd(value), error: null, changeId: null, typed: false };
-  return { nav: { ...nav, edit }, intent: { type: 'openTextField', field, appId } };
+  const edit: TextEdit = { field, appId, showId: null, text: textAtEnd(value), error: null, changeId: null, typed: false, accepted: null };
+  // A field of the form of a new website has no tile, so Core takes its length from the Shell (AD-27).
+  const length = appId === null && field !== 'userName' ? { length: textElements(value).length } : {};
+  return { nav: { ...nav, edit }, intent: { type: 'openTextField', field, appId, ...length } };
 }
 
-/** Into the rows of the section: the remembered row, else the first. `home` and an empty tile list have none. */
+/** Into the rows of the section: the remembered row, else the first. `home` has none; the first row of the tiles is "Add a tile". */
 function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav {
   if (nav.section === 'general') return { ...nav, view: 'pane' };
-  const row = rows.find((tile) => tile.appId === nav.row) ?? rows[0];
-  return nav.section === 'tiles' && row ? { ...nav, view: 'pane', row: row.appId } : nav;
+  const row = rows.find((tile) => tile.appId === nav.row)?.appId ?? null;
+  return nav.section === 'tiles' ? { ...nav, view: 'pane', row } : nav;
+}
+
+/** The subpage of a new tile: its one row opens the form of a website with the address field and the keyboard (UX, "Dodawanie kafelka"). */
+function addKindStep(nav: SettingsNav, action: Action): SettingsStep {
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'pane', row: null } : nav };
+  if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
+  return openField({ ...nav, view: 'website', form: NEW_WEBSITE_FORM, notice: null }, 'siteAddress', null, '');
+}
+
+function formStep(nav: SettingsNav, form: WebsiteForm, action: Action): SettingsStep {
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'addKind', form: null } : nav };
+  if (action.kind === 'up' || action.kind === 'down') {
+    return { nav: { ...nav, form: { ...form, row: step(FORM_ROWS, FORM_ROWS.indexOf(form.row), action) } } };
+  }
+  // While the tile is written, the form takes no other choice.
+  if (action.kind !== 'ok' || action.phase !== 'press' || form.changeId !== null) return { nav };
+  switch (form.row) {
+    case 'address':
+      return openField(nav, 'siteAddress', null, form.url ?? '');
+    case 'name':
+      return openField(nav, 'tileTitle', null, formName(form) ?? '');
+    case 'tab':
+      return { nav: { ...nav, dialog: { kind: 'tab', option: form.category } } };
+    case 'add':
+      return addWebsite(nav, form);
+  }
+}
+
+/** "Add a tile" of the form; a service with a built-in tile asks first, unless the user chose the website anyway. */
+function addWebsite(nav: SettingsNav, form: WebsiteForm): SettingsStep {
+  if (form.url === null) return openField(nav, 'siteAddress', null, '');
+  if (form.knownService !== null && !form.consents.includes(form.knownService)) {
+    return { nav: { ...nav, dialog: { kind: 'knownService', appId: form.knownService, option: 'show' } } };
+  }
+  const sent = send(nav, { kind: 'addWebsite', url: form.url, title: formName(form) ?? '', category: form.category });
+  return { ...sent, nav: { ...sent.nav, form: { ...form, changeId: `s${sent.nav.lastChange}` } } };
+}
+
+/** The list of the tabs: as the list of the languages. */
+function tabStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'tab' }>, action: Action): SettingsStep {
+  switch (action.kind) {
+    case 'up':
+    case 'down':
+      return { nav: { ...nav, dialog: { ...dialog, option: step(TABS, TABS.indexOf(dialog.option), action) } } };
+    case 'back':
+      return { nav: action.phase === 'press' ? { ...nav, dialog: null } : nav };
+    case 'ok':
+      return { nav: action.phase === 'press' ? { ...nav, dialog: null, form: nav.form && { ...nav.form, category: dialog.option } } : nav };
+    default:
+      return { nav };
+  }
+}
+
+/**
+ * The question about a built-in tile (UX-29, UX-30): "Show the built-in tile" opens its page and shows it; "Add the website anyway" goes back to
+ * the form on "Add a tile" and does not ask about this service again; "Cancel" and Back go back to the address.
+ */
+function knownStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'knownService' }>, action: Action, values: ShellSettings | null): SettingsStep {
+  if (action.kind === 'up' || action.kind === 'down') {
+    return { nav: { ...nav, dialog: { ...dialog, option: step(KNOWN_OPTIONS, KNOWN_OPTIONS.indexOf(dialog.option), action) } } };
+  }
+  if ((action.kind !== 'back' && action.kind !== 'ok') || action.phase !== 'press') return { nav };
+  const option = action.kind === 'back' ? 'cancel' : dialog.option;
+  const form = nav.form;
+  if (!form) return { nav: { ...nav, dialog: null } };
+  switch (option) {
+    case 'cancel':
+      return { nav: { ...nav, dialog: null, form: { ...form, row: 'address' } } };
+    case 'add':
+      return { nav: { ...nav, dialog: null, form: { ...form, consents: [...form.consents, dialog.appId], row: 'add' } } };
+    case 'show': {
+      const tile = values?.tiles.find((candidate) => candidate.appId === dialog.appId);
+      if (!tile) return { nav: { ...nav, dialog: null } };
+      const page: SettingsNav = { ...nav, dialog: null, form: null, view: 'tile', section: 'tiles', row: tile.appId, pageRow: 'switch' };
+      return shownHidden(nav, tile) ? send(page, { kind: 'setTileHidden', appId: tile.appId, hidden: false }) : { nav: page };
+    }
+  }
 }
 
 function step<T>(list: readonly T[], index: number, action: Action): T {
@@ -349,7 +492,16 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     return { nav: nav.edit.showId === null && action.kind === 'back' && action.phase === 'press' ? { ...nav, edit: null } : nav };
   }
   if (nav.dialog !== null) {
-    return nav.dialog.kind === 'language' ? languageStep(nav, nav.dialog, action, values) : hideStep(nav, nav.dialog, action);
+    switch (nav.dialog.kind) {
+      case 'language':
+        return languageStep(nav, nav.dialog, action, values);
+      case 'hide':
+        return hideStep(nav, nav.dialog, action);
+      case 'tab':
+        return tabStep(nav, nav.dialog, action);
+      case 'knownService':
+        return knownStep(nav, nav.dialog, action, values);
+    }
   }
   if (nav.move !== null) return moveStep(nav, nav.move, action, values);
   const rows = tileRows(values, nav);
@@ -372,6 +524,9 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     }
   }
 
+  if (nav.view === 'addKind') return addKindStep(nav, action);
+  if (nav.view === 'website') return nav.form ? formStep(nav, nav.form, action) : { nav };
+
   const tile = rows.find((row) => row.appId === nav.row) ?? rows[0];
   if (action.kind === 'back') {
     return { nav: press ? { ...nav, view: nav.view === 'tile' ? 'pane' : 'list' } : nav };
@@ -380,23 +535,33 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (nav.view === 'pane' && nav.section === 'general') return generalStep(nav, action, values);
 
   if (nav.view === 'pane') {
+    // "Add a tile" is the first row; a remembered tile that is gone gives it.
+    const ids = [null, ...rows.map((row) => row.appId)];
+    const at = Math.max(0, ids.indexOf(nav.row));
+    const row = ids[at] ?? null;
     switch (action.kind) {
       case 'up':
       case 'down':
-        return { nav: tile ? { ...nav, row: step(rows, rows.indexOf(tile), action).appId } : nav };
+        return { nav: { ...nav, row: step(ids, at, action) } };
       case 'left':
         return { nav: { ...nav, view: 'list' } };
       case 'ok':
-        return { nav: press && tile ? { ...nav, view: 'tile', row: tile.appId, pageRow: 'switch' } : nav };
+        if (!press) return { nav };
+        return { nav: row === null ? { ...nav, view: 'addKind', row: null } : { ...nav, view: 'tile', row, pageRow: 'switch' } };
       default:
         return { nav };
     }
   }
 
-  // The tile page has three rows: the switch, the name and the move of the tile. A change that waits blocks the switch and the move, not the name.
-  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, pageRow: step(PAGE_ROWS, PAGE_ROWS.indexOf(nav.pageRow), action) } };
+  // The tile page: the switch, the name, the move of the tile and, for a website, its address. A change that waits blocks the switch and the
+  // move, not the name.
+  if (action.kind === 'up' || action.kind === 'down') {
+    const onPage = tile ? pageRows(tile) : PAGE_ROWS;
+    return { nav: { ...nav, pageRow: step(onPage, onPage.indexOf(nav.pageRow), action) } };
+  }
   if (action.kind !== 'ok' || !press || !tile) return { nav };
   if (nav.pageRow === 'name') return openField(nav, 'tileTitle', tile.appId, tile.title);
+  if (nav.pageRow === 'address') return openField(nav, 'siteAddress', tile.appId, tile.url ?? '');
   if (nav.pageRow === 'order') {
     if (waitingOrder(nav, tile.category) !== undefined) return { nav };
     const move: TileMove = { category: tile.category, appIds: tabIds(values, nav, tile.category) };
@@ -416,7 +581,16 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
  */
 export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
   // A click beside an open field does nothing: the field keeps the focus. A dialog takes only the clicks on its own elements.
-  const dialogKind = target.kind === 'dialogButton' ? 'hide' : target.kind === 'languageOption' ? 'language' : null;
+  const dialogKind: SettingsDialog['kind'] | null =
+    target.kind === 'dialogButton'
+      ? 'hide'
+      : target.kind === 'languageOption'
+        ? 'language'
+        : target.kind === 'tabOption'
+          ? 'tab'
+          : target.kind === 'knownOption'
+            ? 'knownService'
+            : null;
   if (!nav.open || nav.edit !== null || (nav.dialog?.kind ?? null) !== dialogKind) return { nav };
   if (nav.move !== null && !(target.kind === 'row' && target.appId === nav.row)) return { nav };
   const focused = ((): SettingsNav => {
@@ -425,6 +599,18 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
         return { ...nav, view: 'list', section: target.section };
       case 'row':
         return { ...nav, view: 'pane', section: 'tiles', row: target.appId };
+      case 'addTile':
+        return { ...nav, view: 'pane', section: 'tiles', row: null };
+      case 'websiteKind':
+        return { ...nav, view: 'addKind' };
+      case 'formRow':
+        return { ...nav, form: nav.form && { ...nav.form, row: target.row } };
+      case 'address':
+        return { ...nav, pageRow: 'address' };
+      case 'tabOption':
+        return { ...nav, dialog: { kind: 'tab', option: target.option } };
+      case 'knownOption':
+        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'knownService' }>), option: target.option } };
       case 'switch':
       case 'name':
       case 'order':
@@ -443,11 +629,24 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
 }
 
 /** The answer of the host. It takes only its own change; an answer to a change that does not wait does nothing. */
-export function applySettingResult(nav: SettingsNav, result: SettingResult): SettingsNav {
+export function applySettingResult(nav: SettingsNav, result: SettingResult, values: ShellSettings | null = null): SettingsNav {
   const entry = Object.entries(nav.pending).find(([changeId]) => changeId === result.changeId);
   if (!entry) return nav;
   const pending = Object.fromEntries(Object.entries(nav.pending).filter(([changeId]) => changeId !== result.changeId));
   if (!nav.open || entry[1].quiet) return { ...nav, pending };
+  if (nav.form?.changeId === result.changeId) {
+    const appId = result.args?.appId;
+    // The new tile opens its page with the line "saved"; Back goes to its row of the tile list (UX-34). The `settings` with the tile come before
+    // this result (AD-26); without the tile in them the list of the tiles is the place.
+    if (result.ok && appId) {
+      const notice: Notice = { changeId: result.changeId, kind: 'saved' };
+      const added = { ...nav, pending, notice, section: 'tiles', form: null, dialog: null } as const;
+      return values?.tiles.some((tile) => tile.appId === appId)
+        ? { ...added, view: 'tile', row: appId, pageRow: 'switch' }
+        : { ...added, view: 'pane', row: null };
+    }
+    nav = { ...nav, form: { ...nav.form, changeId: null } };
+  }
   const notice: Notice = result.ok
     ? { changeId: result.changeId, kind: 'saved' }
     : result.errorCode === 'appCloseFailed'
@@ -487,18 +686,52 @@ function commit(nav: SettingsNav, edit: TextEdit, showId: number): SettingsStep 
   };
 }
 
+/** What an accepted value of a field of the form changes. A new address leaves a name of the user. */
+function formAnswer(form: WebsiteForm, edit: TextEdit, result: TextResult): WebsiteForm {
+  if (edit.field !== 'siteAddress') {
+    // The suggested name, taken as it is, is no name of the user.
+    const typed = edit.text.value.trim();
+    return { ...form, ownName: typed && typed !== form.suggestedName ? typed : null };
+  }
+  return {
+    ...form,
+    url: result.url ?? form.url,
+    suggestedName: result.suggestedTitle ?? null,
+    knownService: result.knownService ?? null,
+    row: 'add',
+  };
+}
+
 /**
  * The result of the `commitText` of the open keyboard: saved gives the line "saved" (`textClose` follows), and a failure keeps the field
- * with the error in place of its name.
+ * with the error in place of its name. The address field and the name of a new website only check the value, so they give no line.
  */
 function textAnswer(nav: SettingsNav, edit: TextEdit, result: TextResult): SettingsNav {
   const pending = Object.fromEntries(Object.entries(nav.pending).filter(([changeId]) => changeId !== edit.changeId));
   const answered = { ...edit, changeId: null };
   if (result.ok) {
-    const notice: Notice | null = edit.changeId === null ? nav.notice : { changeId: edit.changeId, kind: 'saved' };
-    return { ...nav, pending, notice, edit: answered };
+    const checkOnly = edit.field === 'siteAddress' || (edit.field === 'tileTitle' && edit.appId === null);
+    const notice: Notice | null = checkOnly || edit.changeId === null ? nav.notice : { changeId: edit.changeId, kind: 'saved' };
+    const form = checkOnly && edit.appId === null && nav.form ? formAnswer(nav.form, edit, result) : nav.form;
+    return { ...nav, pending, notice, form, edit: { ...answered, accepted: result.url ?? null } };
   }
-  return { ...nav, pending, edit: { ...answered, error: result.errorCode === 'textTooLong' ? 'tooLong' : 'saveFailed' } };
+  const error = result.errorCode === 'textTooLong' ? 'tooLong' : result.errorCode === 'invalidAddress' ? 'invalidAddress' : 'saveFailed';
+  return { ...nav, pending, edit: { ...answered, error } };
+}
+
+/**
+ * The keyboard closed. The address of a website tile goes to Core now; in the form of a new website a service with a built-in tile asks about
+ * it here, after the keyboard, so there are never two layers over the screen.
+ */
+function textClosed(nav: SettingsNav, edit: TextEdit, reason: TextClose['reason']): SettingsStep {
+  // The row shows the value of `settings` again: the new one after `accepted`, the previous one after `cancelled`.
+  const closed: SettingsNav = { ...nav, edit: null };
+  if (reason !== 'accepted' || edit.field !== 'siteAddress' || edit.accepted === null) return { nav: closed };
+  if (edit.appId !== null) return send(closed, { kind: 'setWebsiteUrl', appId: edit.appId, url: edit.accepted });
+  const form = closed.form;
+  return form?.knownService && !form.consents.includes(form.knownService)
+    ? { nav: { ...closed, dialog: { kind: 'knownService', appId: form.knownService, option: 'show' } } }
+    : { nav: closed };
 }
 
 /** One message of a text field. A message of another show does nothing; a show that no field waits for is cancelled. */
@@ -521,8 +754,7 @@ export function applyTextMessage(nav: SettingsNav, message: TextMessage): Settin
     case 'textResult':
       return { nav: textAnswer(nav, edit, message) };
     case 'textClose':
-      // The row shows the value of `settings` again: the new one after `accepted`, the previous one after `cancelled`.
-      return { nav: { ...nav, edit: null } };
+      return textClosed(nav, edit, message.reason);
   }
 }
 

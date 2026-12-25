@@ -16,7 +16,16 @@ namespace MediaStation.Core.Ports;
 /// </summary>
 public interface IAppHostPort
 {
-    /// <summary>Uruchamia aplikację; host odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.</summary>
+    /// <summary>
+    /// The registry of the applications (AD-25): the host takes its own entries from it and knows no other application. It
+    /// comes before the first command to a new <c>appId</c>, on the same thread as the other commands, and it answers nothing.
+    /// </summary>
+    void SetRegistry(SetAppRegistry command);
+
+    /// <summary>
+    /// Uruchamia aplikację; host odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>. An <c>appId</c> outside the
+    /// registry answers <see cref="ErrorCode.AppNotRegistered"/>.
+    /// </summary>
     void Start(StartApp command);
 
     /// <summary>Zamyka aplikację; host odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.</summary>

@@ -24,6 +24,9 @@ internal sealed partial class BrowserHost
 
     private sealed class Session(string appId, bool adopted = false)
     {
+        /// <summary>The session of a website tile: no script, no binding, its own CDP methods (AD-31). Fixed at the start.</summary>
+        public bool Website { get; init; }
+
         private readonly CancellationTokenSource _stop = new();
 
         /// <summary>

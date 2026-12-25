@@ -19,7 +19,7 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnOrchestratorStarted()
     {
-        var commands = new List<Command>(_apps.Count + 1)
+        var commands = new List<Command>(_apps.Count + 2)
         {
             Route(InputMode.Shell, null, PointerPolicy.Blocked),
         };
@@ -27,6 +27,9 @@ public sealed partial class Orchestrator
         {
             return OnDefaultFocus(commands);
         }
+
+        // The hosts and the router know an app only from the registry (AD-25), so it goes before the first probe. No answer is matched with it.
+        commands.Add(new SetAppRegistry(0) { Entries = _entries });
 
         foreach (var app in _apps)
         {

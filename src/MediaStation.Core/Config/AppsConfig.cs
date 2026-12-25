@@ -109,7 +109,7 @@ public sealed record NativeApp(
 /// An own website tile from <c>preferences.json</c> (AD-24, AD-26, AD-31). It is never in <c>apps.json</c>, so it is no
 /// derived type of the file. It has no icon until ticket 2.6 builds the image host.
 /// </summary>
-/// <param name="Url">The canonical address (<see cref="WebsiteAddress"/>).</param>
+/// <param name="Url">The accepted address, as it is (<see cref="WebsiteAddress"/>).</param>
 public sealed record WebsiteApp(
     string Id,
     AppCategory Category,

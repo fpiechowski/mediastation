@@ -18,6 +18,9 @@ public static class TextFieldRules
     {
         OskTextField.UserName => MaxUserNameElements,
         OskTextField.TileTitle => MaxTileTitleElements,
+
+        // The address rule counts UTF-16 characters (WebsiteAddress); the panel and the contract ask for a limit of each field.
+        OskTextField.SiteAddress => WebsiteAddress.MaxLength,
         _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
     };
 
