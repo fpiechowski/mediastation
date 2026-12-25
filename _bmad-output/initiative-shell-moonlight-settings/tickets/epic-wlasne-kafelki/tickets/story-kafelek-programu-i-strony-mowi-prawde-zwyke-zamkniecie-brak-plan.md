@@ -375,3 +375,38 @@ Status: built
 - Żaden test nie łączy w `CompositionRoot` portu z prawdziwym `NativeExe.Find` i szukaniem Edge; pilnuje tego test tekstu źródła.
 - Punkty żywe czekają na akceptację na UM760.
 - Linia typu bez hosta zostaje po polsku także w `en` (decyzja planu).
+
+## Independent review
+
+`2026-12-25 (auto)`, `bmad-review` (pełny), ran on ALDER (`B760 Pro RS/D4`). Zakres: `dd67299a..eec3c1c0`. Soczewki: adversarial (15 znalezisk), edge-case-hunter (10), verification-gap (3). Soczewki redakcyjne nie dotyczą diffu kodu.
+
+**Wynik:** 28 znalezisk: 10 patch, 2 defer, 16 reject. Dwa znaleziska „patch” to błędy produktu: `exe` w cudzysłowie albo ze spacją na brzegu (`medium`, łamało INV-7) i zły wpis w `PATH` (`low`).
+
+**Patch:**
+- `medium` (Edge 8, Edge 9) `exe` ze spacjami na brzegach albo w cudzysłowie dawał stałe „Niedostępne”, choć dziś startuje. Sonda: `Process.Start` uruchamia ` where.exe`, `where.exe ` i `"where.exe"`. `NativeExe.Find` zdejmuje teraz spacje i cudzysłów.
+- `low` (Adversarial 1, część) Wpis w `PATH` z niedozwolonym znakiem daje błąd 123, a `IsFile` liczył go jako „nie wiadomo”. Brak programu podanego gołą nazwą był wtedy niewidoczny. Błąd 123 znaczy teraz „nie ma pliku”.
+- `low` (Adversarial 10) Wyjście z aplikacji czekało do 5 s na sprawdzenie, którego wyniku nikt nie potrzebuje. Limit to teraz 500 ms.
+- `low` (Adversarial 14) AD-14 dalej mówił, że zwykłe zamknięcie Plexa daje `Failed`. Zdanie jest poprawione.
+- `low` (Adversarial 15) Komentarz `OnAppWindowAttached` nie znał adopcji z `Unavailable` z powodem.
+- `low` (Gap 1, Adversarial 12) Żaden test nie sprawdzał prawdziwego błędu udziału. Nowy przypadek używa udziału, którego nie ma na `localhost`.
+- `low` (Gap 2) Test sprawdza teraz całą listę folderów i jej kolejność.
+- `low` (Gap 3) Nowy test zamyka port w czasie sprawdzenia, które nie odpowiada.
+
+**Defer:**
+- `low` (Adversarial 1, reszta; Edge 1; Edge 10) Nieosiągalny udział w `PATH` i brak programu podanego gołą nazwą: powód tylko miga po OK. Reguła „nie wiadomo znaczy obecny” jest w kontrakcie intencji, a naprawa zmienia kontrakt `AvailabilityRead`: `DW-NEW-2.5-1`. Adversarial 1 liczę raz, w patch.
+
+**Reject:**
+- Adversarial 2 (host szuka procesu po niepewnej ścieżce): dzieje się tylko bez pewnego pliku, a wtedy start też nie uruchamia programu, więc drugiej instancji nie ma.
+- Adversarial 3, Edge 7 (`chrome` bez Edge): AD-31 daje `edgeMissing` każdemu `web`, a bilet każe iść za AD-31.
+- Adversarial 4, Edge 6 (jeden wolny odczyt opóźnia cały wynik): nieznany host odpowiada błędem po 2,7 s (pomiar), a stany do tego czasu się nie zmieniają.
+- Adversarial 5, Edge 2 (wyszukiwanie zużywa czas startu): dotyczy tylko `exe` bez pełnej ścieżki, którego nie ma we wcześniejszych folderach. `CreateProcess` przeszukuje te same foldery.
+- Adversarial 6, Edge 5 (stary wynik po nieudanym starcie): nieudany start zawsze prosi o nowe sprawdzenie, więc stan poprawia się sam.
+- Adversarial 7 (OK nie prosi o sprawdzenie): E02-REQ-19 mówi, że OK nic nie robi.
+- Adversarial 8 (`Failed` bez `RootPid` może mieć proces): host `native` zabija drzewo po nieudanym starcie, a przypadek przeglądarki wymaga nieudanego startu i zniknięcia Edge naraz.
+- Adversarial 9 (linia bez hosta po polsku): E02-REQ-19 mówi „jak dziś”, a produkcja ma hosta dla każdego typu.
+- Adversarial 11 (brak testu z prawdziwym `CreateProcess`): niezależna sonda potwierdziła regułę. `sub\zzsub.exe` i `sub\zzsub` startują przez `PATH`; goła nazwa bez rozszerzenia nie pasuje do pliku bez rozszerzenia (kod 2). Różnica jest tylko dla `.\sub\zzsub.exe`: `CreateProcess` nie szuka go w `PATH`. Kafelek nie ma wtedy chipa przed OK, a program i tak nie działał.
+- Adversarial 13 (okablowanie sprawdza tylko tekst źródła): typy konstruktora pilnują argumentów, a `CompositionRoot` startuje całą aplikację. Port z prawdziwym `NativeExe.Find` i prawdziwym plikiem ma test w `AvailabilityPortTests`.
+- Edge 3 (późny `ClientNotFound` po terminie `Starting`): wymaga startu dłuższego niż termin i braku pliku naraz. Kafelek zostaje w `Failed` jak przed zmianą.
+- Edge 4 (proces startowy kończy się kodem 0, a okno ma jego dziecko): host już wcześniej śledził tylko proces główny i dawał `Failed`; E02-REQ-18 mówi o kodzie 0 tego procesu.
+
+**Porażka przed poprawką:** `dotnet test tests/MediaStation.App.Tests --filter "(FullyQualifiedName~NativeExe|FullyQualifiedName~AvailabilityPort)&Category!=Desktop"`, kod 2, 10 s, 29 testów, 5 czerwonych na asercji (`Spaces_and_quotes_around_the_value_are_not_part_of_the_name` cztery razy, `Only_a_missing_file_or_a_folder_says_that_there_is_no_file`), log `2.5-review-red.log`. Po poprawce: 29/29, log `2.5-review-green.log`.

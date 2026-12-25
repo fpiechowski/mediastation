@@ -6468,3 +6468,12 @@ severity: medium (unverified)
 reason: `Directory.Delete(recursive: true)` na Windows daje `UnauthorizedAccessException` dla pliku z atrybutem tylko do odczytu. Wtedy każdy start robi 10 prób i loguje `profileRemoveFailed`, a zalogowanie zostaje na dysku, choć dialog mówi, że zniknie. Nie wiadomo, czy profil Edge ma takie pliki. Rozstrzyga: na UM760 po użyciu zalogowanej strony policzyć pliki z atrybutem ReadOnly w `profiles\site-…` albo po usunięciu sprawdzić log. Naprawa, gdy są: zdjąć atrybut wewnątrz sprawdzonego folderu, bez wchodzenia w dowiązania.
 owner: backlog
 status: open
+
+### DW-NEW-2.5-1: brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w `PATH` jest nieosiągalny udział
+origin: niezależny przegląd 2.5 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeExe.cs` (`Find`, `IsFile`); `src/MediaStation.App/Hosts/AvailabilityPort.cs` (`Run`); `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (`OnAvailabilityRead`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-kafelek-programu-i-strony-mowi-prawde-zwyke-zamkniecie-brak-plan.md`
+severity: low
+reason: dotyczy tylko `exe` bez pełnej ścieżki, gdy programu nie ma w żadnym folderze, a `PATH` ma udział, który nie odpowiada. Udział daje wynik „nie wiadomo”, a plan 2.5 liczy go jako obecny plik. Kafelek nie ma więc chipa. Po OK start daje kod 2 i „Niedostępne”, a następne sprawdzenie od razu wraca do `NotRunning`, więc powód tylko miga. Pomiar na ALDER: `File.GetAttributes` dla nieznanego hosta daje błąd 53 po 2,7 s, a dla nieznanego udziału błąd 67. Naprawa: port podaje trzy wyniki (jest, brak, nie wiadomo), a „nie wiadomo” nie zdejmuje powodu `programMissing`, który dał nieudany start. To zmienia kontrakt `AvailabilityRead`.
+owner: backlog
+status: open
