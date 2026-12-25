@@ -125,7 +125,7 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
   - `[low]` `[reject]` Blind 4: nieudany odczyt po sygnale po cichu daje 24 h — udokumentowane błędy `GetLocaleInfoEx` to zły argument albo za mały bufor, a argumenty są stałe i bufor ma maksimum 80 znaków; matryca każe dać 24 h bez wyjątku; log wymaga nowej gałęzi.
   - `[low]` `[reject]` Blind 5: plan zapisuje tylko czerwony przebieg — uwaga o pliku planu bez wady w kodzie; wyniki zielone zapisuje `## Verification` przy Finalize.
   - `[low]` `[reject]` Blind 6: plan nie pasuje do kodu (czwarty test, `Read`) i czerwony przebieg trudno powtórzyć — uwaga o pliku planu; decyzja jest w `## Implementation Notes`, dopisano tam commit pliku testów.
-  - `[medium]` `[patch]` Verification gap 1: żaden test nie sprawdza, że odczyt daje `H12` z prawdziwego wzoru Windows; na maszynie z 24 h odczyt, który zawsze daje 24 h, przeszedłby testy — dodać test `Read` dla locale z 12 h, innej niż locale użytkownika.
+  - `[medium]` `[patch]` Verification gap 1: żaden test nie sprawdza, że odczyt daje `H12` z prawdziwego wzoru Windows; na maszynie z 24 h odczyt, który zawsze daje 24 h, przeszedłby testy — poprawione (commit `03926b82`): test `The_read_gives_12_hours_for_a_locale_with_12_hours` woła `Read` dla `en-US` (dla użytkownika z `en-US`: `en-CA`).
   - `[low]` `[reject]` Intent 1: testy kończą się na wyniku odczytu, a BUG-01 mówi o zegarze Shella — dalsze ogniwa zmiana nie rusza i mają własne testy; cała droga wymaga działającej aplikacji (live, U6).
   - `[low]` `[reject]` Intent 2: testy nie zmieniają Windows, więc nie pokazują nowej wartości po prawdziwej zmianie — intencja zabrania zmiany ustawień i daje ten dowód akceptacji epiki (U6).
   - `[low]` `[reject]` Intent 3: test Dispatchera nie pokazuje, że WPF sam tworzy i trzyma obiekt kultury — ten dowód daje sonda z Design Notes; nowy odczyt nie czyta kultury.
@@ -193,6 +193,25 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `ed0976e6`. Etap p
 - `tools/run-gates.ps1 -Ref 1.9` -- expected: ostatnia linia `GATE PASS`. Uruchom raz, po ostatniej zmianie kodu, w tle, z limitem co najmniej 60 min.
 
 Komendy z testami trzymają mutex bramki `Local\MediaStation.Gate` od początku do końca. `tools/run-gates.ps1` bierze go sam, więc nie uruchamiaj jej w środku tego bloku.
+
+**Zapis uruchomień etapu dev (ALDER, 2026-12-25).** Logi leżą w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`.
+
+| Komenda | Commit | Kod | Wynik | Log |
+| --- | --- | --- | --- | --- |
+| `git merge-base --is-ancestor ed0976e6 HEAD` | `a896b751` i `03926b82` | 0 | na bazie | — |
+| `dotnet test --project tests/MediaStation.App.Tests --filter "FullyQualifiedName~WindowsClockFormatTests&Category!=Desktop"` (stary kod) | `a896b751` + nowy plik testów | 2 | 13 testów, 3 czerwone (nazwy w Implementation Notes) | `1.9-dev-test-1.log` |
+| ta sama (po poprawce) | `a896b751` + poprawka (potem `d9ad9717`) | 0 | 13/13 | `1.9-dev-test-2.log` |
+| `dotnet build MediaStation.slnx --no-incremental` | to samo | 0 | 0 błędów, żadnego ostrzeżenia w zmienionych plikach | `1.9-dev-build-1.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | `d9ad9717` | 0 | 6872/6872 | `1.9-dev-test-3.log` |
+| komenda testów ticketu | `d9ad9717` + szew `Read` (potem `48af7b22`) | 0 | 14/14 | `1.9-dev-test-4.log` |
+| `dotnet build MediaStation.slnx --no-incremental` | to samo | 0 | 0 błędów | `1.9-dev-build-2.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | to samo | 0 | 6873/6873 | `1.9-dev-test-5.log` |
+| komenda testów ticketu | `95c3f8c7` + test 12 h (potem `03926b82`) | 0 | 15/15 | `1.9-dev-test-6.log` |
+| `dotnet build MediaStation.slnx --no-incremental` | to samo | 0 | 0 błędów | `1.9-dev-build-3.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | to samo | 0 | 6874/6874 | `1.9-dev-test-7.log` |
+| `git diff --stat ed0976e6 -- src tests` | `03926b82` | 0 | tylko cztery pliki z listy zadań | — |
+
+Żaden przebieg po poprawce nie ma czerwonego testu.
 
 **Live (not-applicable: live checks off):**
 - MediaStation działa przy formacie 24 h. Zmień w Windows format godziny na 12 h: zegar Shella pokazuje `AM` albo `PM` bez restartu, a log nie ma `regionChangeHandlerFailed`. Zmień z powrotem na 24 h: zegar wraca do 24 h -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760 (krok U6).
