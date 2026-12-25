@@ -159,6 +159,11 @@ public sealed partial class Orchestrator
 {
     private readonly List<AppState> _apps;
     private readonly Dictionary<string, AppState> _appsById;
+
+    // The app registry (AD-25): the entries of the last SetAppRegistry, one per AppState.
+    private IReadOnlyList<AppEntry> _entries;
+    private readonly IReadOnlyDictionary<string, DriverManifest> _manifests;
+    private readonly Func<string> _newSiteId;
     private readonly Dictionary<long, string> _pendingStarts = [];
     private readonly Dictionary<long, PendingStop> _pendingStops = [];
     private readonly Dictionary<long, string> _startTimers = [];
@@ -224,7 +229,9 @@ public sealed partial class Orchestrator
     /// </param>
     /// <param name="windowsLanguage">The culture name of the Windows user interface, for the language <c>auto</c> (AD-26).</param>
     /// <param name="clock">The hour format of Windows at the start (E01-REQ-13); later changes come as <see cref="ClockFormatChanged"/>.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24)
+    /// <param name="manifests">The driver manifest of each service of the <c>web</c> apps, to know a website that has a tile already (AD-31).</param>
+    /// <param name="newSiteId">The id of a new website tile; <c>site-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -242,17 +249,14 @@ public sealed partial class Orchestrator
         _startingTimeout = TimeSpan.FromSeconds(config.Settings.StartingTimeout);
         _stoppingTimeout = TimeSpan.FromSeconds(config.Settings.StoppingTimeout);
         _adoptionWindow = TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout + (3 * config.Settings.CdpReconnectTimeout));
+        _manifests = manifests ?? new Dictionary<string, DriverManifest>(StringComparer.Ordinal);
+        _newSiteId = newSiteId ?? (static () => "site-" + Guid.NewGuid().ToString("N")[..8]);
+        _entries = config.Apps.Apps;
         _apps = new List<AppState>(config.Apps.Apps.Count);
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
         foreach (var app in config.Apps.Apps)
         {
-            var (type, pointer, back) = Describe(app);
-            var state = new AppState(app.Id, app.Category, app.Title, config.IconOf(app), type, pointer, back)
-            {
-                MoonlightAppMode = app is MoonlightApp { IsAppMode: true },
-            };
-            _apps.Add(state);
-            _appsById.Add(state.AppId, state);
+            AddApp(app, config.IconOf(app));
         }
 
         _preferences = config.Preferences;
@@ -414,6 +418,18 @@ public sealed partial class Orchestrator
         return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
     }
 
+    private void AddApp(AppEntry app, string? icon)
+    {
+        var (type, pointer, back) = Describe(app);
+        var state = new AppState(app.Id, app.Category, app.Title, icon, type, pointer, back)
+        {
+            MoonlightAppMode = app is MoonlightApp { IsAppMode: true },
+            Url = (app as WebsiteApp)?.Url,
+        };
+        _apps.Add(state);
+        _appsById.Add(state.AppId, state);
+    }
+
     /// <summary>Type, pointer policy and (for <c>moonlight</c>/<c>native</c>) the <c>back</c> policy of an <c>apps.json</c> record, which routing and the router map live on (AD-11).</summary>
     private static (AppType Type, PointerPolicy Pointer, BackAction? Back) Describe(AppEntry app) => app switch
     {
@@ -428,9 +444,12 @@ public sealed partial class Orchestrator
     {
         public string AppId { get; } = appId;
 
-        public AppCategory Category { get; } = category;
+        public AppCategory Category { get; set; } = category;
 
-        public string Title { get; } = title;
+        public string Title { get; set; } = title;
+
+        /// <summary>The address of a <c>website</c> tile; <c>null</c> for every other entry.</summary>
+        public string? Url { get; set; }
 
         public string? Icon { get; } = icon;
 

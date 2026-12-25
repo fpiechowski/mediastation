@@ -65,6 +65,20 @@ public partial class BrowserHostTests
         AssertNoAddressOrName(h);
     }
 
+    // AD-25, E02-REQ-12: a page of a later registry starts without a restart, and the navigation gets the canonical address.
+    [Fact]
+    public async Task A_page_of_a_new_registry_starts_and_navigates_to_the_canonical_form_of_its_address()
+    {
+        var transport = SiteTransport();
+        using var h = SiteHarness(transport, [Netflix]);
+        h.Host.SetRegistry(new SetAppRegistry(0) { Entries = [Netflix, Site with { Url = "HTTPS://KINO.example" }] });
+
+        h.Host.Start(new StartApp(1, SiteId));
+        await h.WaitPosted(2);
+
+        Assert.Equal("https://kino.example/", transport.Sent[^1].GetProperty("params").GetProperty("url").GetString());
+    }
+
     [Fact]
     public async Task The_port_of_a_website_is_none_of_apps_json_and_has_no_listener()
     {

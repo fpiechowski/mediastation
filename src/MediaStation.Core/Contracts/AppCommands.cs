@@ -1,8 +1,28 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Config;
 
 namespace MediaStation.Core.Contracts;
+
+/// <summary>
+/// The registry of the applications (AD-25). The Orchestrator owns it; CommandRouter and the hosts know an application only from this command.
+/// It goes once at the start, before the first probe, and again after a change of the own tiles, before the first command to a new
+/// <c>appId</c>. Fire-and-forget. <see cref="Entries"/> stay in the process: they hold addresses, and no contract carries them.
+/// </summary>
+public sealed record SetAppRegistry(long CmdId) : Command(CmdId)
+{
+    [JsonIgnore]
+    public IReadOnlyList<AppEntry> Entries { get; init; } = [];
+
+    public bool Equals(SetAppRegistry? other) => other is not null && CmdId == other.CmdId && Entries.SequenceEqual(other.Entries);
+
+    public override int GetHashCode() => HashCode.Combine(CmdId, Entries.Count);
+
+    // The entries hold addresses and names (E02-REQ-10).
+    public override string ToString() => $"SetAppRegistry {{ CmdId = {CmdId}, Entries = {Entries.Count} }}";
+}
 
 /// <summary>
 /// Komenda startu aplikacji do hosta jej <see cref="AppType"/> (AD-4, AD-11). Niesie wyłącznie <see cref="AppId"/>,

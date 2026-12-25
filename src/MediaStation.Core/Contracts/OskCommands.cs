@@ -27,6 +27,9 @@ public enum OskTextField
 
     /// <summary>The name of a tile (<c>tiles.&lt;appId&gt;.title</c>).</summary>
     TileTitle,
+
+    /// <summary>The address of a website tile (AD-27). The field only checks the value; <c>changeSetting</c> writes it.</summary>
+    SiteAddress,
 }
 
 /// <summary>

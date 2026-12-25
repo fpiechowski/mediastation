@@ -38,6 +38,7 @@ public class OrchestratorStartupTests
             command => Assert.Equal(
                 new SetInputRouting(1, InputMode.Shell, null, PointerPolicy.Blocked, 1),
                 command),
+            command => Assert.Equal(2, Assert.IsType<SetAppRegistry>(command).Entries.Count),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
             command => Assert.Equal(new ProbeExisting(3, "plex"), command),
             command => Assert.Equal(StaleMuteCheckAt(10), command),
@@ -83,6 +84,7 @@ public class OrchestratorStartupTests
             command => Assert.Equal(
                 new SetInputRouting(1, InputMode.Shell, null, PointerPolicy.Blocked, 1),
                 command),
+            command => Assert.Equal(2, Assert.IsType<SetAppRegistry>(command).Entries.Count),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
             command => Assert.Equal(new ProbeExisting(3, "plex"), command),
             command => Assert.Equal(StaleMuteCheckAt(10), command),
@@ -95,6 +97,7 @@ public class OrchestratorStartupTests
             command => Assert.Equal(
                 new SetInputRouting(4, InputMode.Shell, null, PointerPolicy.Blocked, 2),
                 command),
+            command => Assert.IsType<SetAppRegistry>(command),
             command => Assert.Equal(new ProbeExisting(5, "netflix"), command),
             command => Assert.Equal(new ProbeExisting(6, "plex"), command),
             command => Assert.Equal(new SetLanguage(0, SettingsLanguage.En), command),

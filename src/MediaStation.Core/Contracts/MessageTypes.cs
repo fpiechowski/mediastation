@@ -27,6 +27,7 @@ public static class MessageTypes
         typeof(SetInputRouting),
         typeof(SetManagedWindows),
         typeof(SendKey),
+        typeof(SetAppRegistry),
         typeof(StartApp),
         typeof(StopApp),
         typeof(ProbeExisting),

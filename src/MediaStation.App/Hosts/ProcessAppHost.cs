@@ -91,6 +91,9 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// </summary>
     protected abstract Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(TSession session, StopApp command);
 
+    /// <summary>Takes the entries of this host from the registry (AD-25).</summary>
+    public abstract void SetRegistry(SetAppRegistry command);
+
     /// <summary>Starts the app and waits for its window in the background; the result comes back as an Event with the same <c>cmdId</c>.</summary>
     public void Start(StartApp command)
     {

@@ -1,6 +1,6 @@
-// The settings screens (AD-26): the section list with the tile list (also in the move mode) or the general rows, and the page of one tile.
-// They only draw: the navigation is in settingsNav.ts, and each value comes from the `settings` message. An open text field (AD-27) is the
-// one exception: it shows the text that the user types.
+// The settings screens (AD-26): the section list with the tile list (also in the move mode) or the general rows, the page of one tile, the
+// subpage of a new tile and the form of a new website. They only draw: the navigation is in settingsNav.ts, and each value comes from the
+// `settings` message. An open text field (AD-27) is the one exception, with the values of the form: they show what the user types.
 import { Fragment, type CSSProperties } from 'react';
 import type { ShellSettings, SettingsTile, SettingsTileKind, UiLanguage } from '../../contracts/generated/shell-settings';
 import { Dialog } from './Dialog';
@@ -11,14 +11,18 @@ import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, RO
 import { SettingRow } from './SettingRow';
 import {
   autostartActive,
+  formName,
   GENERAL_ROWS,
+  KNOWN_OPTIONS,
   LANGUAGE_OPTIONS,
-  PAGE_ROWS,
+  pageRows,
   SECTIONS,
   shownAutostart,
   shownHidden,
   shownLanguage,
+  TABS,
   tileRows,
+  type FormRow,
   type GeneralRow,
   type Section,
   type SettingsNav,
@@ -63,6 +67,9 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
   const hide = nav.dialog?.kind === 'hide' ? nav.dialog : null;
   const asked = rows.find((tile) => tile.appId === hide?.appId);
   const choice = nav.dialog?.kind === 'language' ? nav.dialog : null;
+  const tabChoice = nav.dialog?.kind === 'tab' ? nav.dialog : null;
+  const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
+  const form = nav.view === 'website' ? nav.form : null;
   // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one. So has an open text field.
   const focus = !shellOsk && nav.dialog === null && nav.edit === null;
 
@@ -71,21 +78,32 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
       label={label}
       text={edit.text}
       showId={edit.showId}
-      error={edit.error && text(language, edit.error === 'tooLong' ? 'settings.text.tooLong' : 'settings.saveFailed')}
+      error={edit.error && text(language, FIELD_ERRORS[edit.error])}
       onInput={(next) => onTextInput?.(next)}
       onSelect={(next) => onTextSelect?.(next)}
     />
   );
   const focused = (row: GeneralRow) => focus && nav.view === 'pane' && nav.generalRow === row;
+  const formFocused = (row: FormRow) => focus && form?.row === row;
   // The row of an open field stays above the keyboard: the pane moves up when the row is too low for it.
-  const editRow = page ? PAGE_ROWS.indexOf('name') : GENERAL_ROWS.indexOf('userName');
+  const editRow = page
+    ? pageRows(page).indexOf(nav.edit?.field === 'siteAddress' ? 'address' : 'name')
+    : form
+      ? nav.edit?.field === 'siteAddress'
+        ? 0
+        : 1
+      : GENERAL_ROWS.indexOf('userName');
   const shift = nav.edit ? fieldShift(PANE_TOP + editRow * (ROW_HEIGHT + ROW_GAP)) : 0;
   const shiftStyle = shift < 0 ? ({ '--field-shift': `${shift}px` } as CSSProperties) : undefined;
 
   return (
     <main className="screen settings">
       <header className="header">
-        <h1 className="settings__title">{page ? page.title : text(language, 'settings.title')}</h1>
+        <h1 className="settings__title">
+          {page
+            ? page.title
+            : text(language, form ? 'settings.website.title' : nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title')}
+        </h1>
         <div className="header__right">
           <time className="clock">{formatClock(now ?? clock, values?.clock)}</time>
           {nav.notice && (
@@ -132,6 +150,80 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           >
             <Chevron />
           </SettingRow>
+          {page.kind === 'website' &&
+            (nav.edit?.field === 'siteAddress' && nav.edit.appId === page.appId ? (
+              field(nav.edit, text(language, 'settings.website.address'))
+            ) : (
+              <SettingRow
+                label={text(language, 'settings.website.address')}
+                value={page.url ?? ''}
+                focused={focus && nav.pageRow === 'address'}
+                onClick={() => onClick?.({ kind: 'address' })}
+              >
+                <Chevron />
+              </SettingRow>
+            ))}
+        </ul>
+      ) : nav.view === 'addKind' ? (
+        <ul className="pane pane--wide">
+          <SettingRow
+            label={text(language, 'settings.kind.website')}
+            icon={KIND_ICONS.website}
+            value=""
+            focused={focus}
+            onClick={() => onClick?.({ kind: 'websiteKind' })}
+          >
+            <Chevron />
+          </SettingRow>
+        </ul>
+      ) : form ? (
+        <ul className="pane pane--wide" style={shiftStyle}>
+          {nav.edit?.field === 'siteAddress' ? (
+            field(nav.edit, text(language, 'settings.website.address'))
+          ) : (
+            <SettingRow
+              label={text(language, 'settings.website.address')}
+              value={form.url ?? ''}
+              focused={formFocused('address')}
+              onClick={() => onClick?.({ kind: 'formRow', row: 'address' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
+          {nav.edit?.field === 'tileTitle' ? (
+            field(nav.edit, text(language, 'settings.tile.name'))
+          ) : (
+            <SettingRow
+              label={text(language, 'settings.tile.name')}
+              value={formName(form) ?? '—'}
+              focused={formFocused('name')}
+              onClick={() => onClick?.({ kind: 'formRow', row: 'name' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
+          <SettingRow
+            label={text(language, 'settings.website.tab')}
+            value={text(language, `tab.${form.category}`)}
+            focused={formFocused('tab')}
+            onClick={() => onClick?.({ kind: 'formRow', row: 'tab' })}
+          >
+            <Chevron />
+          </SettingRow>
+          {form.url !== null && (
+            <>
+              <li className="pane-note pane-note--long">{text(language, 'settings.website.cursorNote')}</li>
+              <li
+                className={formFocused('add') ? 'form-button form-button--focused' : 'form-button'}
+                onClick={() => onClick?.({ kind: 'formRow', row: 'add' })}
+              >
+                <span className="material-symbols" aria-hidden="true">
+                  add
+                </span>
+                {text(language, 'settings.tile.add')}
+              </li>
+            </>
+          )}
         </ul>
       ) : (
         <>
@@ -189,7 +281,8 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
               language={language}
               rows={rows}
               nav={nav}
-              focusedAppId={focus && nav.view === 'pane' ? (current?.appId ?? null) : null}
+              // The same fallback as the navigation: without a remembered tile the focus stands on "Add a tile".
+              focusedRow={focus && nav.view === 'pane' ? { appId: rows.some((tile) => tile.appId === nav.row) ? nav.row : null } : null}
               onClick={onClick}
             />
           )}
@@ -213,9 +306,33 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           onClick={(option) => onClick?.({ kind: 'languageOption', option })}
         />
       )}
+      {tabChoice && form && (
+        <Dialog
+          title={text(language, 'settings.website.tab')}
+          options={TABS.map((id) => ({ id, label: text(language, `tab.${id}`), checked: id === form.category }))}
+          focused={shellOsk ? null : tabChoice.option}
+          onClick={(option) => onClick?.({ kind: 'tabOption', option })}
+        />
+      )}
+      {known && (
+        <Dialog
+          title={text(language, 'dialog.knownService.title')}
+          body={text(language, 'dialog.knownService.body')}
+          options={KNOWN_OPTIONS.map((id) => ({ id, label: text(language, `dialog.knownService.${id}`) }))}
+          focused={shellOsk ? null : known.option}
+          onClick={(option) => onClick?.({ kind: 'knownOption', option })}
+        />
+      )}
     </main>
   );
 }
+
+/** The line of a field that did not take its value. */
+const FIELD_ERRORS = {
+  tooLong: 'settings.text.tooLong',
+  saveFailed: 'settings.saveFailed',
+  invalidAddress: 'settings.address.invalid',
+} as const;
 
 /** A language names itself; `auto` names the language that Windows gives. */
 function languageName(language: Language, choice: UiLanguage, values: ShellSettings): string {
@@ -255,12 +372,16 @@ interface TileListProps {
   language: Language;
   rows: readonly SettingsTile[];
   nav: SettingsNav;
-  focusedAppId: string | null;
+  /** The row with the focus: a tile, or `appId: null` for "Add a tile"; `null` without focus. */
+  focusedRow: { appId: string | null } | null;
   onClick?: (target: ClickTarget) => void;
 }
 
-/** The tiles by tab. The list moves up so that the remembered row stays whole in the pane, also while the focus is in the section list. */
-function TileList({ language, rows, nav, focusedAppId, onClick }: TileListProps) {
+/**
+ * "Add a tile", then the tiles by tab. The list moves up so that the remembered row stays whole in the pane, also while the focus is in the
+ * section list.
+ */
+function TileList({ language, rows, nav, focusedRow, onClick }: TileListProps) {
   const move = nav.move;
   // The move mode shows only the tab of the moved tile, with the hint above it (mockup key-settings-tiles.html, screen 5).
   const shown = move ? rows.filter((tile) => tile.category === move.category) : rows;
@@ -268,14 +389,26 @@ function TileList({ language, rows, nav, focusedAppId, onClick }: TileListProps)
     category,
     tiles: shown.filter((tile) => tile.category === category),
   }));
-  const index = Math.max(0, shown.findIndex((tile) => tile.appId === nav.row));
+  const index = shown.findIndex((tile) => tile.appId === nav.row);
   const offset = listOffset(
     groups.map((group) => group.tiles.length),
     index,
     move ? PANE_HEIGHT - NOTE_HEIGHT - ROW_GAP : PANE_HEIGHT,
+    move ? 0 : 1,
   );
   const list = (
     <ul className="pane__list" style={{ '--list-offset': `${offset}px` } as CSSProperties}>
+      {move === null && (
+        <SettingRow
+          label={text(language, 'settings.tile.add')}
+          icon="add"
+          value=""
+          focused={focusedRow !== null && focusedRow.appId === null}
+          onClick={() => onClick?.({ kind: 'addTile' })}
+        >
+          <Chevron />
+        </SettingRow>
+      )}
       {groups.map((group) => (
         <Fragment key={group.category}>
           <li className="setting-group">{text(language, `tab.${group.category}`)}</li>
@@ -292,7 +425,7 @@ function TileList({ language, rows, nav, focusedAppId, onClick }: TileListProps)
                     ? text(language, 'settings.move.place', { place: String(place + 1), count: String(group.tiles.length) })
                     : text(language, shownHidden(nav, tile) ? 'settings.tile.hidden' : 'settings.tile.shown')
                 }
-                focused={tile.appId === focusedAppId}
+                focused={tile.appId === focusedRow?.appId}
                 moving={moved}
                 onClick={() => onClick?.({ kind: 'row', appId: tile.appId })}
               >

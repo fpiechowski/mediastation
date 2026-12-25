@@ -83,6 +83,18 @@ describe('listOffset', () => {
     expect(listOffset([14], 13, height)).toBe(listOffset([14], 13) - NOTE_HEIGHT - ROW_GAP);
   });
 
+  it('counts the rows above the first group, the add row of a tile list', () => {
+    const lead = ROW_HEIGHT + ROW_GAP;
+    for (let index = 0; index < 15; index++) {
+      const offset = listOffset([5, 4, 6], index, PANE_HEIGHT, 1);
+      const rowTop = top([5, 4, 6], index) + lead + offset;
+      expect(rowTop).toBeGreaterThanOrEqual(0);
+      expect(rowTop + ROW_HEIGHT).toBeLessThanOrEqual(PANE_HEIGHT);
+    }
+    // The add row has a negative index: the list is at its top.
+    expect(listOffset([5, 4, 6], -1, PANE_HEIGHT, 1)).toBe(0);
+  });
+
   it('gives 0 for an empty list and for an index past the end', () => {
     expect(listOffset([], 0)).toBe(0);
     expect(listOffset([2], 5)).toBe(0);

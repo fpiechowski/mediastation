@@ -11,6 +11,7 @@ import {
   applyTextSelect,
   closeSettings,
   expireSaved,
+  formName,
   initialSettingsNav,
   openSettings,
   shownHidden,
@@ -29,6 +30,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
   kind: 'program',
   title: appId.toUpperCase(),
   hidden,
+  url: null,
 });
 
 // The message order is not the tab order: the list groups by tab.
@@ -54,7 +56,8 @@ const act = (nav: SettingsNav, kind: Action['kind'], apps = stopped, settings: S
 const walk = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => act(state, kind).nav, nav);
 
 const list = (): SettingsNav => openSettings(initialSettingsNav);
-const pane = (): SettingsNav => walk(list(), 'ok');
+// The pane opens on "Add a tile", so one step down gives the first tile.
+const pane = (): SettingsNav => walk(list(), 'ok', 'down');
 const tilePage = (): SettingsNav => walk(pane(), 'ok');
 
 /** The change of a `changeSetting` Intent; another Intent has none. */
@@ -79,9 +82,10 @@ describe('entry and list of sections (E01-REQ-09)', () => {
 });
 
 describe('pane, exit, tile page and Home (E01-REQ-09)', () => {
-  it('Right or OK enters the pane on the first row, and then on the remembered row', () => {
+  it('Right or OK enters the pane on "Add a tile", and then on the remembered row', () => {
     for (const kind of ['right', 'ok'] as const) {
-      expect(walk(list(), kind)).toMatchObject({ view: 'pane', row: 'netflix' });
+      expect(walk(list(), kind)).toMatchObject({ view: 'pane', row: null });
+      expect(walk(list(), kind, 'down')).toMatchObject({ view: 'pane', row: 'netflix' });
     }
     for (const kind of ['left', 'back'] as const) {
       const back = walk(pane(), 'down', kind);
@@ -90,11 +94,10 @@ describe('pane, exit, tile page and Home (E01-REQ-09)', () => {
     }
   });
 
-  it('a pane without rows leaves the focus on the list', () => {
+  it('a pane without tiles has "Add a tile"', () => {
     const empty: ShellSettings = { ...values, tiles: [] };
-    expect(act(list(), 'right', stopped, empty).nav.view).toBe('list');
-    expect(act(list(), 'ok', stopped, empty).nav.view).toBe('list');
-    expect(act(list(), 'ok', stopped, null).nav.view).toBe('list');
+    expect(act(list(), 'right', stopped, empty).nav).toMatchObject({ view: 'pane', row: null });
+    expect(act(list(), 'ok', stopped, empty).nav).toMatchObject({ view: 'pane', row: null });
   });
 
   it('Back on the list and OK on "Home screen" close the settings', () => {
@@ -146,7 +149,7 @@ describe('the switch and the dialog (E01-REQ-10)', () => {
 
   it('the dialog keeps the error line until the next change (E01-REQ-10)', () => {
     const sent = act(tilePage(), 'ok');
-    const failed = applySettingResult(sent.nav, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    const failed = applySettingResult(sent.nav, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null }, values);
     const dialog = act(failed, 'ok', background);
     expect(dialog.nav.dialog).not.toBeNull();
     expect(dialog.nav.notice).toEqual({ changeId: 's1', kind: 'saveFailed' });
@@ -194,7 +197,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   const move = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsStep =>
     kinds.reduce<SettingsStep>((step, kind) => act(step.nav, kind, stopped, tab), { nav });
   /** The tile page of netflix, the first tile of Video. */
-  const page = (): SettingsNav => move(list(), 'ok', 'ok').nav;
+  const page = (): SettingsNav => move(list(), 'ok', 'down', 'ok').nav;
   const lifted = (): SettingsNav => move(page(), 'down', 'down', 'ok').nav;
   const order = (nav: SettingsNav, values = tab) => tileRows(values, nav).map((tile) => tile.appId);
   const sentOrder = (appIds: string[], changeId = 's1') => ({
@@ -233,7 +236,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     expect(step.nav).toMatchObject({ view: 'pane', section: 'tiles', row: 'netflix', move: null, notice: null });
     expect(order(step.nav)).toEqual(['radio', 'netflix', 'plex', 'pc']);
 
-    const saved = applySettingResult(step.nav, { changeId: 's1', ok: true, errorCode: null, args: null });
+    const saved = applySettingResult(step.nav, { changeId: 's1', ok: true, errorCode: null, args: null }, values);
     expect(saved.notice).toEqual({ changeId: 's1', kind: 'saved' });
     expect(saved.pending).toEqual({});
   });
@@ -269,7 +272,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   it('OK does nothing while the order of this tab waits for its result, also after the settings open again', () => {
     const sent = move(lifted(), 'down', 'ok').nav;
     for (const from of [sent, openSettings(closeSettings(sent))]) {
-      const onOrder = move(from.view === 'list' ? move(from, 'ok').nav : from, 'ok', 'down', 'down').nav;
+      const onOrder = move(from.view === 'list' ? move(from, 'ok', 'down').nav : from, 'ok', 'down', 'down').nav;
       expect(onOrder).toMatchObject({ view: 'tile', pageRow: 'order' });
       expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
       // The switch of the tile does not wait for the order.
@@ -281,7 +284,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
   });
 
   it('a tab with one tile opens the mode, and Up and Down do nothing', () => {
-    const one = move(list(), 'ok', 'down', 'down', 'down', 'ok', 'down', 'down', 'ok').nav;
+    const one = move(list(), 'ok', 'down', 'down', 'down', 'down', 'ok', 'down', 'down', 'ok').nav;
     expect(one).toMatchObject({ row: 'pc', move: { category: 'game', appIds: ['pc'] } });
     expect(move(one, 'up').nav).toEqual(one);
     expect(move(one, 'down').nav).toEqual(one);
@@ -290,7 +293,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
 
   it('a failed write brings back the old order, keeps the focus on the tile and says so', () => {
     for (const errorCode of ['preferencesWriteFailed', 'unknownTile'] as const) {
-      const failed = applySettingResult(move(lifted(), 'down', 'ok').nav, { changeId: 's1', ok: false, errorCode, args: null });
+      const failed = applySettingResult(move(lifted(), 'down', 'ok').nav, { changeId: 's1', ok: false, errorCode, args: null }, values);
       expect(failed).toMatchObject({ view: 'pane', row: 'netflix', pending: {}, notice: { changeId: 's1', kind: 'saveFailed' } });
       expect(order(failed)).toEqual(['netflix', 'radio', 'plex', 'pc']);
     }
@@ -301,14 +304,14 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     expect(Object.keys(both.pending)).toEqual(['s1', 's2']);
     expect(order(both)).toEqual(['radio', 'netflix', 'plex', 'pc']);
 
-    const hidden = applySettingResult(both, { changeId: 's2', ok: true, errorCode: null, args: null });
+    const hidden = applySettingResult(both, { changeId: 's2', ok: true, errorCode: null, args: null }, values);
     expect(Object.keys(hidden.pending)).toEqual(['s1']);
     expect(order(hidden)).toEqual(['radio', 'netflix', 'plex', 'pc']);
     // OK on "Change the order" still waits for the order.
     const onOrder = move(hidden, 'down', 'down').nav;
     expect(move(onOrder, 'ok')).toEqual({ nav: onOrder });
 
-    const failed = applySettingResult(hidden, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    const failed = applySettingResult(hidden, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null }, values);
     expect(failed).toMatchObject({ pending: {}, notice: { changeId: 's1', kind: 'saveFailed' } });
     expect(order(failed)).toEqual(['netflix', 'radio', 'plex', 'pc']);
   });
@@ -389,7 +392,7 @@ describe('a click (E01-REQ-14)', () => {
     applySettingsClick(nav, target, values, apps);
 
   it('puts the focus on the element and then does what OK does', () => {
-    expect(click(list(), { kind: 'section', section: 'tiles' }).nav).toMatchObject({ view: 'pane', row: 'netflix' });
+    expect(click(list(), { kind: 'section', section: 'tiles' }).nav).toMatchObject({ view: 'pane', row: null });
     expect(click(list(), { kind: 'section', section: 'home' }).nav.open).toBe(false);
     expect(click(list(), { kind: 'row', appId: 'pc' }).nav).toMatchObject({ view: 'tile', row: 'pc' });
     expect(click(tilePage(), { kind: 'switch' }).intent).toEqual(act(tilePage(), 'ok').intent);
@@ -728,5 +731,220 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
   it('gives no line for a result after the settings closed', () => {
     const closed = walk(act(onAutostart(), 'ok').nav, 'home');
     expect(applySettingResult(closed, { changeId: 's1', ok: false, errorCode: 'autostartFailed', args: null }).notice).toBeNull();
+  });
+});
+
+describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
+  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null };
+  const known: ShellSettings = { ...values, tiles: [builtIn] };
+  const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
+  /** The subpage of a new tile, from the first row of the tile list. */
+  const addKind = (): SettingsNav => walk(list(), 'ok', 'ok');
+  /** The form with its address field asked for. */
+  const asked = (): SettingsStep => act(addKind(), 'ok');
+
+  /** The field of `step` takes `value` and Core accepts it with `answer`; the step of `textClose`. */
+  const accept = (step: SettingsStep, value: string, answer: Partial<Extract<TextMessage, { type: 'textResult' }>> = {}): SettingsStep => {
+    const field = step.nav.edit!.field;
+    let nav = message(step.nav, { type: 'textOpen', showId: 4, field }).nav;
+    nav = applyTextInput(nav, textAtEnd(value)).nav;
+    const commit = message(nav, { type: 'textFinish', showId: 4 });
+    expect(commit.intent).toMatchObject({ type: 'commitText', field, value });
+    nav = message(commit.nav, { type: 'textResult', showId: 4, ok: true, errorCode: null, ...answer }).nav;
+    return message(nav, { type: 'textClose', showId: 4, reason: 'accepted' });
+  };
+  const site = { url: 'https://example.com', suggestedTitle: 'example.com', knownService: null };
+  const netflix = { url: 'https://netflix.com', suggestedTitle: 'netflix.com', knownService: 'netflix' };
+  const filled = (answer: { url: string; suggestedTitle: string; knownService: string | null } = site): SettingsStep =>
+    accept(asked(), answer.url, answer);
+  const added = (step: SettingsStep) => (step.intent?.type === 'changeSetting' ? step.intent.change : undefined);
+
+  it('OK on "Add a tile" opens the kinds; Back returns to that row', () => {
+    expect(addKind()).toMatchObject({ view: 'addKind', row: null, form: null });
+    expect(walk(addKind(), 'back')).toMatchObject({ view: 'pane', row: null });
+    expect(walk(addKind(), 'left', 'up', 'down')).toEqual(addKind());
+  });
+
+  it('OK on "Website" opens the form with the address field and asks for its keyboard with the length', () => {
+    const step = asked();
+    expect(step.intent).toEqual({ type: 'openTextField', field: 'siteAddress', appId: null, length: 0 });
+    expect(step.nav).toMatchObject({ view: 'website', form: { url: null, category: 'video', row: 'address' } });
+  });
+
+  it('the accepted address gives the suggested name, the tab Video and the focus on "Add a tile", with no line', () => {
+    const step = filled();
+    expect(step.intent).toBeUndefined();
+    expect(step.nav).toMatchObject({ edit: null, dialog: null, notice: null, pending: {} });
+    expect(step.nav.form).toMatchObject({ url: 'https://example.com', suggestedName: 'example.com', ownName: null, category: 'video', row: 'add' });
+  });
+
+  it('a refused address keeps the field with the error', () => {
+    let nav = message(asked().nav, { type: 'textOpen', showId: 4, field: 'siteAddress' }).nav;
+    nav = message(nav, { type: 'textFinish', showId: 4 }).nav;
+    nav = message(nav, { type: 'textResult', showId: 4, ok: false, errorCode: 'invalidAddress' }).nav;
+    expect(nav.edit).toMatchObject({ error: 'invalidAddress' });
+    expect(nav.form).toMatchObject({ url: null });
+    expect(nav.pending).toEqual({});
+  });
+
+  it('Back before the keyboard leaves the form without "Add a tile"', () => {
+    const nav = walk(asked().nav, 'back', 'down', 'down', 'down');
+    expect(nav).toMatchObject({ view: 'website', edit: null, form: { row: 'tab' } });
+    expect(walk(nav, 'back')).toMatchObject({ view: 'addKind', form: null });
+  });
+
+  it('a name of the user stays over a new address; an empty one brings back the suggested name', () => {
+    const onName = walk(filled().nav, 'up', 'up');
+    const field = act(onName, 'ok');
+    expect(field.intent).toEqual({ type: 'openTextField', field: 'tileTitle', appId: null, length: 11 });
+    const named = accept(field, 'Cinema').nav;
+    expect(named.form).toMatchObject({ ownName: 'Cinema', row: 'name' });
+    expect(named.notice).toBeNull();
+    const again = accept(act(walk(named, 'up'), 'ok'), 'https://other.example', { url: 'https://other.example', suggestedTitle: 'other.example' }).nav;
+    expect(again.form).toMatchObject({ ownName: 'Cinema', suggestedName: 'other.example' });
+    expect(accept(act(walk(again, 'up', 'up'), 'ok'), '').nav.form).toMatchObject({ ownName: null });
+  });
+
+  it('the suggested name, taken as it is, follows the next address', () => {
+    const unchanged = accept(act(walk(filled().nav, 'up', 'up'), 'ok'), 'example.com').nav;
+    expect(unchanged.form).toMatchObject({ ownName: null, suggestedName: 'example.com' });
+    const again = accept(act(walk(unchanged, 'up'), 'ok'), 'https://other.example', { url: 'https://other.example', suggestedTitle: 'other.example' }).nav;
+    expect(formName(again.form!)).toBe('other.example');
+  });
+
+  it('the tab list takes a choice with OK and none with Back', () => {
+    const open = walk(filled().nav, 'up', 'ok');
+    expect(open.dialog).toEqual({ kind: 'tab', option: 'video' });
+    expect(walk(open, 'down', 'ok')).toMatchObject({ dialog: null, form: { category: 'audio' } });
+    expect(walk(open, 'down', 'back')).toMatchObject({ dialog: null, form: { category: 'video' } });
+  });
+
+  it('"Add a tile" sends one addWebsite and takes no second choice; the result opens the page of the new tile with "saved"', () => {
+    const step = act(filled().nav, 'ok');
+    expect(added(step)).toEqual({ kind: 'addWebsite', url: 'https://example.com', title: 'example.com', category: 'video' });
+    expect(act(step.nav, 'ok')).toEqual({ nav: step.nav });
+    const changeId = step.nav.form!.changeId!;
+    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com' };
+    const result = { changeId, ok: true, errorCode: null, args: { appId: site.appId } } as const;
+    const opened = applySettingResult(step.nav, result, { ...values, tiles: [site] });
+    expect(opened).toMatchObject({ view: 'tile', row: site.appId, pageRow: 'switch', form: null, notice: { changeId, kind: 'saved' } });
+    expect(walk(opened, 'back')).toMatchObject({ view: 'pane' });
+    // A tile that the last settings do not have: the list of the tiles, with the line.
+    expect(applySettingResult(step.nav, result, known)).toMatchObject({ view: 'pane', section: 'tiles', row: null, form: null, notice: { kind: 'saved' } });
+    // Back from the form before the answer: only the line.
+    const left = walk(step.nav, 'back', 'back');
+    expect(applySettingResult(left, result, { ...values, tiles: [site] })).toMatchObject({ view: 'pane', form: null, notice: { kind: 'saved' } });
+  });
+
+  it('leaving the form sends nothing, and the next one is empty with the tab Video', () => {
+    const audio = walk(filled().nav, 'up', 'ok', 'down', 'ok');
+    expect(audio.form).toMatchObject({ category: 'audio' });
+    const out = act(audio, 'back');
+    expect(out.intent).toBeUndefined();
+    expect(act(walk(out.nav, 'back', 'ok'), 'ok').nav.form).toMatchObject({ url: null, ownName: null, category: 'video', consents: [] });
+    // Home closes the settings, and the form goes with them.
+    expect(openSettings(closeSettings(audio))).toMatchObject({ view: 'list', form: null, edit: null, dialog: null });
+  });
+
+  it('a failed write keeps the form with its values and says so', () => {
+    const step = act(filled().nav, 'ok');
+    const changeId = step.nav.form!.changeId!;
+    const failed = applySettingResult(step.nav, { changeId, ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    expect(failed).toMatchObject({ view: 'website', form: { url: 'https://example.com', changeId: null }, notice: { kind: 'saveFailed' } });
+  });
+
+  it('a service with a built-in tile asks after the keyboard, with the focus on "Show the built-in tile"', () => {
+    expect(filled(netflix).nav.dialog).toEqual({ kind: 'knownService', appId: 'netflix', option: 'show' });
+  });
+
+  it('"Show the built-in tile" opens its page, and shows a hidden tile', () => {
+    const open = filled(netflix).nav;
+    const shown = act(open, 'ok', stopped, known);
+    expect(shown.intent).toBeUndefined();
+    expect(shown.nav).toMatchObject({ view: 'tile', row: 'netflix', pageRow: 'switch', form: null, dialog: null });
+    const hidden = act(open, 'ok', stopped, { ...values, tiles: [{ ...builtIn, hidden: true }] });
+    expect(added(hidden)).toEqual({ kind: 'setTileHidden', appId: 'netflix', hidden: false });
+    expect(hidden.nav).toMatchObject({ view: 'tile', row: 'netflix' });
+  });
+
+  it('"Add the website anyway" goes back to "Add a tile" and does not ask about this service again', () => {
+    const kept = walk(filled(netflix).nav, 'down', 'ok');
+    expect(kept).toMatchObject({ view: 'website', dialog: null, form: { row: 'add', consents: ['netflix'] } });
+    expect(added(act(kept, 'ok'))).toMatchObject({ kind: 'addWebsite', url: 'https://netflix.com' });
+    // Another address of the same service asks no more (UX-30).
+    expect(accept(act(walk(kept, 'up', 'up', 'up'), 'ok'), netflix.url, netflix).nav.dialog).toBeNull();
+    // Another service with a built-in tile still asks.
+    const prime = { url: 'https://primevideo.com', suggestedTitle: 'primevideo.com', knownService: 'prime' };
+    expect(accept(act(walk(kept, 'up', 'up', 'up'), 'ok'), prime.url, prime).nav.dialog).toEqual({ kind: 'knownService', appId: 'prime', option: 'show' });
+  });
+
+  it('"Cancel" and Back go back to the address, and "Add a tile" asks again', () => {
+    for (const kinds of [['down', 'down', 'ok'], ['back']] as const) {
+      const kept = walk(filled(netflix).nav, ...kinds);
+      expect(kept).toMatchObject({ view: 'website', dialog: null, form: { row: 'address', url: 'https://netflix.com', consents: [] } });
+      expect(act(walk(kept, 'down', 'down', 'down'), 'ok').nav.dialog).toEqual({ kind: 'knownService', appId: 'netflix', option: 'show' });
+    }
+  });
+
+  it('clicks do what OK does on the same elements', () => {
+    const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, known, stopped);
+    expect(click(walk(list(), 'ok'), { kind: 'addTile' }).nav).toMatchObject({ view: 'addKind' });
+    expect(click(addKind(), { kind: 'websiteKind' }).intent).toMatchObject({ field: 'siteAddress' });
+    expect(added(click(filled().nav, { kind: 'formRow', row: 'add' }))).toMatchObject({ kind: 'addWebsite' });
+    const dialog = filled(netflix).nav;
+    expect(click(dialog, { kind: 'formRow', row: 'add' })).toEqual({ nav: dialog });
+    expect(click(dialog, { kind: 'knownOption', option: 'add' }).nav.form).toMatchObject({ consents: ['netflix'] });
+    const tabs = walk(filled().nav, 'up', 'ok');
+    expect(click(tabs, { kind: 'tabOption', option: 'game' }).nav.form).toMatchObject({ category: 'game' });
+  });
+});
+
+describe('the address of a website tile (E02-REQ-12)', () => {
+  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example' };
+  const sites: ShellSettings = { ...values, tiles: [web] };
+  const step = (nav: SettingsNav, kind: Action['kind']) => act(nav, kind, stopped, sites);
+  const page = (): SettingsNav => (['ok', 'down', 'ok'] as const).reduce((nav, kind) => step(nav, kind).nav, list());
+  const onAddress = (): SettingsNav => (['down', 'down', 'down'] as const).reduce((nav, kind) => step(nav, kind).nav, page());
+
+  it('is the row after "Change the order", only for a website', () => {
+    expect(onAddress().pageRow).toBe('address');
+    expect(walk(tilePage(), 'down', 'down', 'down').pageRow).toBe('order');
+  });
+
+  it('OK opens its field with the address, and the accepted one goes to Core after the keyboard', () => {
+    const field = step(onAddress(), 'ok');
+    expect(field.intent).toEqual({ type: 'openTextField', field: 'siteAddress', appId: web.appId });
+    let nav = applyTextMessage(field.nav, { type: 'textOpen', showId: 4, field: 'siteAddress' }).nav;
+    expect(nav.edit?.text.value).toBe('https://old.example');
+    nav = applyTextMessage(nav, { type: 'textFinish', showId: 4 }).nav;
+    // The address of a service with a built-in tile asks no question on the page of a tile.
+    nav = applyTextMessage(nav, { type: 'textResult', showId: 4, ok: true, errorCode: null, url: 'https://new.example', knownService: 'netflix' }).nav;
+    const closed = applyTextMessage(nav, { type: 'textClose', showId: 4, reason: 'accepted' });
+    expect(closed.intent).toMatchObject({ type: 'changeSetting', change: { kind: 'setWebsiteUrl', appId: web.appId, url: 'https://new.example' } });
+    expect(closed.nav).toMatchObject({ view: 'tile', edit: null, dialog: null });
+  });
+
+  it('a click on the row asks for its field', () => {
+    const clicked = applySettingsClick(page(), { kind: 'address' }, sites, stopped);
+    expect(clicked.intent).toEqual({ type: 'openTextField', field: 'siteAddress', appId: web.appId });
+    expect(clicked.nav).toMatchObject({ view: 'tile', pageRow: 'address' });
+  });
+
+  it('a failed write stays on the page and says so', () => {
+    let nav = applyTextMessage(step(onAddress(), 'ok').nav, { type: 'textOpen', showId: 4, field: 'siteAddress' }).nav;
+    nav = applyTextMessage(nav, { type: 'textFinish', showId: 4 }).nav;
+    nav = applyTextMessage(nav, { type: 'textResult', showId: 4, ok: true, errorCode: null, url: 'https://new.example' }).nav;
+    const sent = applyTextMessage(nav, { type: 'textClose', showId: 4, reason: 'accepted' });
+    const changeId = sent.intent?.type === 'changeSetting' ? sent.intent.changeId : '';
+    const failed = applySettingResult(sent.nav, { changeId, ok: false, errorCode: 'preferencesWriteFailed', args: null }, sites);
+    expect(failed).toMatchObject({ view: 'tile', row: web.appId, pageRow: 'address', edit: null, pending: {}, notice: { changeId, kind: 'saveFailed' } });
+  });
+
+  it('a cancelled field sends nothing', () => {
+    const field = step(onAddress(), 'ok');
+    const opened = applyTextMessage(field.nav, { type: 'textOpen', showId: 4, field: 'siteAddress' }).nav;
+    const closed = applyTextMessage(opened, { type: 'textClose', showId: 4, reason: 'cancelled' });
+    expect(closed.intent).toBeUndefined();
+    expect(closed.nav.edit).toBeNull();
   });
 });

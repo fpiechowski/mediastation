@@ -23,6 +23,12 @@ public enum TextCommitOutcome
 
     /// <summary>The open show, but it does not wait for a value of this field: no write and no result.</summary>
     Unexpected,
+
+    /// <summary>A field that only checks its value (the address or the name of a new website): the value passed, no write.</summary>
+    Checked,
+
+    /// <summary>A value of the address field that is not an address: no write, the keyboard stays.</summary>
+    InvalidAddress,
 }
 
 /// <summary>The <c>textCommitted</c> log entry: never the value (E01-REQ-12).</summary>
@@ -64,7 +70,8 @@ public sealed partial class Orchestrator
         var tile = intent.AppId is { } appId && _appsById.TryGetValue(appId, out var found) ? found : null;
         var reason = _configErrors.Count > 0 ? "configError"
             : _mode != InputMode.Shell || _osk is not null ? "notOnShell"
-            : intent.Field == OskTextField.TileTitle && tile is null ? "unknownApp"
+            : intent.Field == OskTextField.TileTitle && intent.AppId is not null && tile is null ? "unknownApp"
+            : intent.Field == OskTextField.SiteAddress && intent.AppId is not null && tile?.Type != AppType.Website ? "unknownApp"
             : intent.Field == OskTextField.UserName && intent.AppId is not null ? "unexpectedApp"
             : null;
         if (reason is not null)
@@ -72,9 +79,12 @@ public sealed partial class Orchestrator
             return OrchestratorResult.None with { IgnoredIntent = new IgnoredIntent("openTextField", intent.AppId ?? "-", reason) };
         }
 
-        var value = intent.Field == OskTextField.UserName ? _preferences.UserName : TitleOf(tile!);
+        // Without an appId a field belongs to the form of a new website, which holds the value: the Shell names its length (AD-27).
+        var length = intent.Field == OskTextField.UserName ? TextFieldRules.Length(_preferences.UserName)
+            : tile is null ? Math.Max(intent.Length ?? 0, 0)
+            : TextFieldRules.Length(intent.Field == OskTextField.SiteAddress ? tile.Url! : TitleOf(tile));
         var showId = ++_showId;
-        var target = OskTarget.Shell(intent.Field, TextFieldRules.Length(value));
+        var target = OskTarget.Shell(intent.Field, length);
         _osk = new OskSession(showId, null, target) { Text = new TextSession(intent.Field, tile?.AppId, TextStage.Typing) };
 
         // No clip: with one the hook would take every click outside the keyboard, and the click in the field must reach the Shell (E01-REQ-14).
@@ -132,6 +142,25 @@ public sealed partial class Orchestrator
             commands.Add(cancel);
         }
 
+        // The address field and the name of a new website only check the value; changeSetting writes it (AD-27).
+        if (commit.Field == OskTextField.SiteAddress)
+        {
+            if (WebsiteAddress.Accept(commit.Value) is not { } url)
+            {
+                return RefuseField(osk, text, commands, SettingErrorCode.InvalidAddress) with { TextCommit = Trace(TextCommitOutcome.InvalidAddress) };
+            }
+
+            var answer = new TextResult(osk.ShowId, true, null, url, WebsiteAddress.TitleOf(url), KnownServices.Find(url, _entries, _manifests));
+            return Accept(osk, commit.Field, commands, answer) with { TextCommit = Trace(TextCommitOutcome.Checked) };
+        }
+
+        if (commit.Field == OskTextField.TileTitle && text.TileId is null)
+        {
+            return TextFieldRules.Accept(commit.Field, value) is null
+                ? RefuseField(osk, text, commands, SettingErrorCode.TextTooLong) with { TextCommit = Trace(TextCommitOutcome.TextTooLong) }
+                : Accept(osk, commit.Field, commands) with { TextCommit = Trace(TextCommitOutcome.Checked) };
+        }
+
         // The text that the field opened with is no change, as it is or without its outer spaces, also when the registry has a longer name.
         if ((IsCurrentValue(commit.Field, text.TileId, commit.Value) || IsCurrentValue(commit.Field, text.TileId, value))
             && !IsWriting(commit.Field, text.TileId))
@@ -141,13 +170,7 @@ public sealed partial class Orchestrator
 
         if (TextFieldRules.Accept(commit.Field, value) is not { } accepted)
         {
-            _osk = osk with { Text = text with { Stage = TextStage.Typing } };
-            return new OrchestratorResult(commands, null)
-            {
-                TextCommit = Trace(TextCommitOutcome.TextTooLong),
-                TextMessages = [new TextResult(osk.ShowId, false, SettingErrorCode.TextTooLong)],
-                TextResultTrace = new TextResultTrace(commit.Field, osk.ShowId, false, SettingErrorCode.TextTooLong),
-            };
+            return RefuseField(osk, text, commands, SettingErrorCode.TextTooLong) with { TextCommit = Trace(TextCommitOutcome.TextTooLong) };
         }
 
         PreferenceChange change = commit.Field == OskTextField.UserName
@@ -160,26 +183,29 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>The value is in place: <c>textResult{ok}</c>, then the keyboard closes and <see cref="CloseText"/> says <c>accepted</c>.</summary>
-    private OrchestratorResult Accept(OskSession osk, OskTextField field, List<Command> commands)
+    private OrchestratorResult Accept(OskSession osk, OskTextField field, List<Command> commands, TextResult? answer = null)
     {
         _textAccepted = osk.ShowId;
         var closed = CloseOsk(OskReasons.Done, restoreRouting: true, OskCloseAction.Done);
         return closed with
         {
             Commands = [.. commands, .. closed.Commands],
-            TextMessages = [new TextResult(osk.ShowId, true, null)],
+            TextMessages = [answer ?? new TextResult(osk.ShowId, true, null)],
             TextResultTrace = new TextResultTrace(field, osk.ShowId, true, null),
         };
     }
 
     /// <summary>A write of a field failed while its keyboard is open: the keyboard and the typed text stay, and "Gotowe" writes again.</summary>
-    private OrchestratorResult FailField(OskSession osk, TextSession text)
+    private OrchestratorResult FailField(OskSession osk, TextSession text) => RefuseField(osk, text, [], SettingErrorCode.PreferencesWriteFailed);
+
+    /// <summary>The value is refused: <c>textResult{ok: false}</c>, and the keyboard and the typed text stay.</summary>
+    private OrchestratorResult RefuseField(OskSession osk, TextSession text, List<Command> commands, SettingErrorCode error)
     {
         _osk = osk with { Text = text with { Stage = TextStage.Typing } };
-        return OrchestratorResult.None with
+        return new OrchestratorResult(commands, null)
         {
-            TextMessages = [new TextResult(osk.ShowId, false, SettingErrorCode.PreferencesWriteFailed)],
-            TextResultTrace = new TextResultTrace(text.Field, osk.ShowId, false, SettingErrorCode.PreferencesWriteFailed),
+            TextMessages = [new TextResult(osk.ShowId, false, error)],
+            TextResultTrace = new TextResultTrace(text.Field, osk.ShowId, false, error),
         };
     }
 

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MediaStation.Core.Contracts;
 
 /// <summary>
@@ -22,8 +24,18 @@ public sealed record TextDelete(long ShowId) : TextFieldMessage(ShowId);
 /// <summary>"Gotowe": the Shell answers with <see cref="CommitText"/>.</summary>
 public sealed record TextFinish(long ShowId) : TextFieldMessage(ShowId);
 
-/// <summary>The result of a <see cref="CommitText"/> while the keyboard of <see cref="TextFieldMessage.ShowId"/> is open; then no <see cref="SettingResult"/> follows.</summary>
-public sealed record TextResult(long ShowId, bool Ok, SettingErrorCode? ErrorCode) : TextFieldMessage(ShowId);
+/// <summary>
+/// The result of a <see cref="CommitText"/> while the keyboard of <see cref="TextFieldMessage.ShowId"/> is open; then no <see cref="SettingResult"/> follows.
+/// The last three values are for an accepted <see cref="OskTextField.SiteAddress"/> only: <see cref="Url"/> with its scheme,
+/// <see cref="SuggestedTitle"/> from it, and <see cref="KnownService"/>, the <c>appId</c> of the built-in tile of this service.
+/// </summary>
+public sealed record TextResult(long ShowId, bool Ok, SettingErrorCode? ErrorCode, string? Url = null, string? SuggestedTitle = null, string? KnownService = null)
+    : TextFieldMessage(ShowId)
+{
+    // The address and the name from it are in no ToString() (E02-REQ-10).
+    public override string ToString() =>
+        $"TextResult {{ ShowId = {ShowId}, Ok = {Ok}, ErrorCode = {ErrorCode}, UrlLength = {Url?.Length ?? 0}, SuggestedTitleLength = {SuggestedTitle?.Length ?? 0}, KnownService = {KnownService} }}";
+}
 
 /// <summary>Why the keyboard of a field closed: <see cref="Accepted"/> only after a successful write, or a value that is already there.</summary>
 public enum TextCloseReason
@@ -35,8 +47,15 @@ public enum TextCloseReason
 /// <summary>Each close of a keyboard with a field sends one of these. On <see cref="TextCloseReason.Cancelled"/> the Shell restores the previous text.</summary>
 public sealed record TextClose(long ShowId, TextCloseReason Reason) : TextFieldMessage(ShowId);
 
-/// <summary>OK on a text row (AD-27, step 1): the Shell turned the row into a field and gave it the DOM focus. <see cref="AppId"/> names the tile of <see cref="OskTextField.TileTitle"/>.</summary>
-public sealed record OpenTextField(OskTextField Field, string? AppId = null) : Intent;
+/// <summary>
+/// OK on a text row (AD-27, step 1): the Shell turned the row into a field and gave it the DOM focus. <see cref="AppId"/> names the tile of
+/// <see cref="OskTextField.TileTitle"/> or <see cref="OskTextField.SiteAddress"/>; a field of the form of a new tile has none, and then
+/// <see cref="Length"/> gives the number of text elements that the field already holds.
+/// </summary>
+public sealed record OpenTextField(
+    OskTextField Field,
+    string? AppId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Length = null) : Intent;
 
 /// <summary>
 /// The answer to <see cref="TextFinish"/>: the whole value of the field, once. <see cref="ChangeId"/> comes from the same counter as in

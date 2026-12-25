@@ -343,6 +343,21 @@ public class WindowOskPortTests
         Assert.Equal(OskTextField.UserName, shown.Data["textField"]);
     }
 
+    // Ticket 2.2: the address field of a website gets the address row in the language of the last SetLanguage.
+    [Fact]
+    public void The_address_field_of_a_website_draws_the_address_row_in_the_language_of_the_texts()
+    {
+        var rig = new Rig();
+        rig.Port.SetLanguage(new SetLanguage(1, SettingsLanguage.En));
+        rig.Port.Show(new ShowOsk(105, OskTarget.Shell(OskTextField.SiteAddress, 0), 5));
+        rig.RunWindowThread();
+
+        var view = Assert.Single(rig.Surface.Views);
+        Assert.Equal(OskExtraRow.Address, view.ExtraRow);
+        Assert.Equal([".com", ".net"], view.ExtraKeys.Skip(7).Select(key => key.Text));
+        Assert.False(view.Caps);
+    }
+
     [Fact]
     public void Delete_over_a_field_erases_in_the_shell()
     {

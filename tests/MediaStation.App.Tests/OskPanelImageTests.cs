@@ -87,6 +87,76 @@ public class OskPanelImageTests
         });
     }
 
+    // Ticket 2.2: the address row of the field of a website, in both languages at the three scales.
+    [Theory]
+    [InlineData(SettingsLanguage.Pl, 1.0)]
+    [InlineData(SettingsLanguage.Pl, 1.5)]
+    [InlineData(SettingsLanguage.Pl, 3.0)]
+    [InlineData(SettingsLanguage.En, 1.0)]
+    [InlineData(SettingsLanguage.En, 1.5)]
+    [InlineData(SettingsLanguage.En, 3.0)]
+    public void The_panel_with_the_address_row_is_drawn_with_nine_keys_that_hold_their_texts(SettingsLanguage language, double scale)
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            window.SetLanguage(language);
+            var model = new OskPanelModel();
+            model.Reset(OskExtraRow.Address, length: 0, limit: 2048, language: language);
+            window.Present(model.View);
+
+            var content = (FrameworkElement)window.Content;
+            content.Measure(new Size(PanelWidth, double.PositiveInfinity));
+            content.Arrange(new Rect(content.DesiredSize));
+            content.UpdateLayout();
+            Assert.Equal((PanelWidth, PanelHeight), ((int)content.DesiredSize.Width, (int)content.DesiredSize.Height));
+
+            var host = (Border)window.FindName("ExtraRowHost");
+            Assert.Equal(Visibility.Visible, host.Visibility);
+            var keys = ((StackPanel)host.Child).Children.Cast<FrameworkElement>().ToArray();
+            Assert.Equal(9, keys.Length);
+            var labels = keys.Select(key => Assert.Single(Texts(key))).ToArray();
+            Assert.Equal(model.View.ExtraKeys.Select(key => key.Text), labels.Select(label => label.Text));
+            foreach (var (key, label) in keys.Zip(labels))
+            {
+                var bounds = label.TransformToAncestor(key).TransformBounds(new Rect(new Point(), label.RenderSize));
+                Assert.True(
+                    bounds.Left >= 0 && bounds.Right <= key.ActualWidth && label.DesiredSize.Width <= key.ActualWidth,
+                    $"{label.Text} is {bounds.Width} wide at {bounds.Left} in a key of {key.ActualWidth}");
+            }
+
+            var bitmap = new RenderTargetBitmap((int)(PanelWidth * scale), (int)(PanelHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(content);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            var name = string.Create(CultureInfo.InvariantCulture, $"address-row-{language.ToString().ToLowerInvariant()}-{scale}x.png");
+            using var file = File.Create(Path.Combine(Folder(), name));
+            encoder.Save(file);
+        });
+    }
+
+    // Ticket 2.2: the app has one window, and the signs of an address are the same keys in both languages.
+    [Fact]
+    public void One_window_draws_the_address_row_again_after_a_change_of_the_language()
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            var model = new OskPanelModel();
+            foreach (var language in new[] { SettingsLanguage.Pl, SettingsLanguage.En, SettingsLanguage.Pl })
+            {
+                window.SetLanguage(language);
+                model.Reset(OskExtraRow.Address, length: 0, limit: 2048, language: language);
+                window.Present(model.View);
+
+                var row = (StackPanel)((Border)window.FindName("ExtraRowHost")).Child;
+                Assert.Equal(
+                    model.View.ExtraKeys.Select(key => key.Text),
+                    row.Children.Cast<FrameworkElement>().Select(key => Assert.Single(Texts(key)).Text));
+            }
+        });
+    }
+
     [Fact]
     public void The_english_panel_is_drawn_with_Delete_Space_and_Done_inside_their_keys()
     {

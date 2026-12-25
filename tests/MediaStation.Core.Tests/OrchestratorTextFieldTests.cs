@@ -113,7 +113,7 @@ public class OrchestratorTextFieldTests
 
     [Theory]
     [InlineData(OskTextField.TileTitle, "gone", "unknownApp")]
-    [InlineData(OskTextField.TileTitle, null, "unknownApp")]
+    [InlineData(OskTextField.SiteAddress, "netflix", "unknownApp")]
     [InlineData(OskTextField.UserName, "plex", "unexpectedApp")]
     public void A_field_that_names_no_tile_is_ignored(OskTextField field, string? appId, string reason)
     {

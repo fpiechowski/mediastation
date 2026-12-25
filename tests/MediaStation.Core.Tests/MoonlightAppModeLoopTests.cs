@@ -94,7 +94,6 @@ public class MoonlightAppModeLoopTests
                 new Settings());
             _timers = new TimerScheduler(Rig.Time, message => _loop?.Post(message));
             var router = new CommandRouter(
-                new Dictionary<string, AppType>(StringComparer.Ordinal) { [AppId] = AppType.Moonlight },
                 new Dictionary<AppType, IAppHostPort> { [AppType.Moonlight] = Rig.Port },
                 new LogWindowManagerPort(Rig.Log),
                 new CountingAudioRouter(this),

@@ -13,7 +13,7 @@ describe('textField (E01-REQ-12)', () => {
   });
 
   it('takes the limits of Core', () => {
-    expect(TEXT_LIMITS).toEqual({ userName: 20, tileTitle: 40 });
+    expect(TEXT_LIMITS).toEqual({ userName: 20, tileTitle: 40, siteAddress: 2048 });
   });
 
   it('inserts at the caret and in place of the selection', () => {

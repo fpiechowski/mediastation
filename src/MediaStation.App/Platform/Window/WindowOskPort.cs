@@ -143,6 +143,10 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     private OskTarget? _target;
     private bool _fontLogged;
 
+    // The language of the last SetLanguage, for the endings of the address row; Polish until the first one, like the labels of the window. Read and written on the
+    // window's thread only.
+    private SettingsLanguage _language = SettingsLanguage.Pl;
+
     // The owner (process and thread) of the window a `foreground(hwnd)` target named when it was shown (DW-250, ticket 10.9); `0` when it had none then, or
     // the lookup failed. Read and written on the window's thread only, like `_target`.
     private readonly Func<long, long>? _windowOwner;
@@ -450,6 +454,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
                 OnFocusDone(focusDone.Command);
                 break;
             case Item.SetLanguageItem setLanguage:
+                _language = setLanguage.Command.Language;
                 _surface.SetLanguage(setLanguage.Command.Language);
                 _log.Info(Src, "oskLanguageSet", new Dictionary<string, object?> { ["language"] = setLanguage.Command.Language });
                 break;
@@ -481,10 +486,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
 
         _target = command.Target;
         _targetOwner = OwnerOfTarget(command.Target);
-        // A field of the Shell gets the row of a name above the letters, and its length and limit tell the panel when "Aa" is on (AD-27).
+        // A field of the Shell gets a row above the letters (AD-27): the address row for the address of a website, with the endings of the language; else the row
+        // of a name, where the length and the limit tell the panel when "Aa" is on.
         if (command.Target is { Kind: OskTargetKind.Shell, Field: { } field })
         {
-            _panel.Show(command.ShowId, extraRow: OskExtraRow.Name, length: command.Target.Length ?? 0, limit: TextFieldRules.Limit(field));
+            var row = field == OskTextField.SiteAddress ? OskExtraRow.Address : OskExtraRow.Name;
+            _panel.Show(command.ShowId, extraRow: row, length: command.Target.Length ?? 0, limit: TextFieldRules.Limit(field), language: _language);
         }
         else
         {

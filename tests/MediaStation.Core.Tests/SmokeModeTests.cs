@@ -103,6 +103,8 @@ public class SmokeModeTests
     /// <summary>Notuje start hosta w kolejności fabryk; resztę przekazuje dalej.</summary>
     private sealed class OrderedHost(IAppHostPort inner, ConcurrentQueue<string> order) : IAppHostPort
     {
+        public void SetRegistry(SetAppRegistry command) => inner.SetRegistry(command);
+
         public void Start(StartApp command)
         {
             order.Enqueue("start");
@@ -451,6 +453,10 @@ internal sealed class SmokeTestHost(Action<StartApp>? onStart = null, Action<Sto
 
     public int Stops => Volatile.Read(ref _stops);
 
+    public void SetRegistry(SetAppRegistry command)
+    {
+    }
+
     public void Start(StartApp command)
     {
         Interlocked.Increment(ref _starts);
@@ -514,6 +520,10 @@ internal sealed class SmokeTestPage(Action<IOrchestratorMessage> post, string se
     public IEnumerable<Command> Commands => _commands;
 
     public int Starts => Volatile.Read(ref _starts);
+
+    public void SetRegistry(SetAppRegistry command)
+    {
+    }
 
     public void Start(StartApp command)
     {

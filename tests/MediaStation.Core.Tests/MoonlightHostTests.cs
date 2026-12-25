@@ -698,7 +698,7 @@ public class MoonlightHostTests
         rig.Port.Start(new StartApp(1, "other"));
         await rig.Settled(1);
 
-        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        Assert.Equal(new CommandFailed(1, ErrorCode.AppNotRegistered), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal("unknownApp", failed.Data!["reason"]);
         Assert.Equal(LogLevel.Info, failed.Level);
@@ -794,7 +794,7 @@ public class MoonlightHostTests
         var end = code.IndexOf("private static", start, StringComparison.Ordinal);
         var body = end > start ? code[start..end] : code[start..];
 
-        const string Call = "log.Info(Src, \"moonlightHostEnabled\", MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists));";
+        const string Call = "log.Info(Src, \"moonlightHostEnabled\", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));";
         Assert.True(CountOf(body, Call) == 1, $"{path}: {Method} must log moonlightHostEnabled exactly once as: {Call}");
         const string ProgramFiles = "var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);";
         Assert.True(body.Contains(ProgramFiles, StringComparison.Ordinal), $"{path}: {Method} must have: {ProgramFiles}");
@@ -2371,7 +2371,6 @@ public class MoonlightHostTests
             Port = new MoonlightHost(
                 Log,
                 Post,
-                new Dictionary<string, MoonlightApp>(StringComparer.Ordinal) { [AppId] = entry ?? Pc },
                 Windows,
                 ParentMap,
                 () => ConfiguredExe,
@@ -2386,6 +2385,7 @@ public class MoonlightHostTests
                 QuitLog,
                 Time,
                 windowTimeout ?? TimeSpan.FromSeconds(20));
+            Port.SetRegistry(new SetAppRegistry(0) { Entries = [entry ?? Pc] });
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));

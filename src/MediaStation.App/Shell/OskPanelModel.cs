@@ -50,6 +50,12 @@ public enum OskExtraRow
 
     /// <summary>The row of a name: <c>Aa</c>, <c>-</c>, <c>.</c> and <c>'</c>.</summary>
     Name,
+
+    /// <summary>
+    /// The row of an address (AD-27): <c>.</c> <c>/</c> <c>-</c> <c>:</c> <c>?</c> <c>=</c> <c>&amp;</c> and the two endings of the language, <c>.pl</c> <c>.com</c>
+    /// in Polish and <c>.com</c> <c>.net</c> in English. It has no <c>Aa</c> and no count of the length.
+    /// </summary>
+    Address,
 }
 
 /// <summary>
@@ -87,6 +93,9 @@ public sealed record OskView(OskLayer Layer, OskKey Focus, IReadOnlyList<OskKey>
 {
     /// <summary>The row above the letters; the window draws it in the place where the variants row opens.</summary>
     public OskExtraRow ExtraRow { get; init; }
+
+    /// <summary>The keys of <see cref="ExtraRow"/> in <see cref="Layer"/>; empty without a row.</summary>
+    public IReadOnlyList<OskKey> ExtraKeys { get; init; } = [];
 
     /// <summary>Whether <c>Aa</c> is on: the letters and the variants are drawn and typed as capitals. The keys keep their lower-case identity.</summary>
     public bool Caps { get; init; }
@@ -149,10 +158,18 @@ public sealed class OskPanelModel
     private static readonly IReadOnlyList<IReadOnlyList<OskKey>> SymbolsLayer = BuildLayer(OskLayer.Symbols);
     private static readonly IReadOnlyList<OskKey> NameRowOfLetters = BuildNameRow(OskLayer.Letters);
     private static readonly IReadOnlyList<OskKey> NameRowOfSymbols = BuildNameRow(OskLayer.Symbols);
+    private static readonly string[] AddressSigns = [".", "/", "-", ":", "?", "=", "&"];
+    private static readonly IReadOnlyList<OskKey> PolishAddressRowOfLetters = BuildAddressRow(OskLayer.Letters, ".pl", ".com");
+    private static readonly IReadOnlyList<OskKey> PolishAddressRowOfSymbols = BuildAddressRow(OskLayer.Symbols, ".pl", ".com");
+    private static readonly IReadOnlyList<OskKey> EnglishAddressRowOfLetters = BuildAddressRow(OskLayer.Letters, ".com", ".net");
+    private static readonly IReadOnlyList<OskKey> EnglishAddressRowOfSymbols = BuildAddressRow(OskLayer.Symbols, ".com", ".net");
 
     private OskExtraRow _extraRow;
 
-    // The length of the text of the field as the panel counts it, from the length at the show: `null` without an extra row, and after a physical keyboard typed,
+    // The language of the endings of the address row, fixed for the show.
+    private SettingsLanguage _language;
+
+    // The length of the text of the field as the panel counts it, from the length at the show: `null` without the row of a name, and after a physical keyboard typed,
     // when the panel cannot know it. The panel never sees the text.
     private int? _length;
     private int _limit;
@@ -179,16 +196,23 @@ public sealed class OskPanelModel
     public OskLayer Layer { get; private set; } = OskLayer.Letters;
 
     /// <summary>What the window draws now.</summary>
-    public OskView View => new(Layer, Focus, _variants, _source) { ExtraRow = _extraRow, Caps = _caps };
+    public OskView View => new(Layer, Focus, _variants, _source) { ExtraRow = _extraRow, ExtraKeys = CurrentExtraRow(), Caps = _caps };
 
     public OskPanelModel() => Reset();
 
     /// <summary>The rows of <paramref name="layer"/>.</summary>
     public static IReadOnlyList<IReadOnlyList<OskKey>> RowsOf(OskLayer layer) => layer == OskLayer.Letters ? LettersLayer : SymbolsLayer;
 
-    /// <summary>The keys of the extra row in <paramref name="layer"/>; empty without one.</summary>
-    public static IReadOnlyList<OskKey> ExtraRowOf(OskExtraRow extraRow, OskLayer layer) =>
-        extraRow == OskExtraRow.None ? [] : layer == OskLayer.Letters ? NameRowOfLetters : NameRowOfSymbols;
+    /// <summary>The keys of the extra row in <paramref name="layer"/>; empty without one. Only the address row depends on <paramref name="language"/>.</summary>
+    public static IReadOnlyList<OskKey> ExtraRowOf(OskExtraRow extraRow, OskLayer layer, SettingsLanguage language = SettingsLanguage.Pl) => extraRow switch
+    {
+        OskExtraRow.Name => layer == OskLayer.Letters ? NameRowOfLetters : NameRowOfSymbols,
+        OskExtraRow.Address when language == SettingsLanguage.En => layer == OskLayer.Letters ? EnglishAddressRowOfLetters : EnglishAddressRowOfSymbols,
+        OskExtraRow.Address => layer == OskLayer.Letters ? PolishAddressRowOfLetters : PolishAddressRowOfSymbols,
+        _ => [],
+    };
+
+    private IReadOnlyList<OskKey> CurrentExtraRow() => ExtraRowOf(_extraRow, Layer, _language);
 
     /// <summary>Width of a key of <paramref name="kind"/> in layout units.</summary>
     public static double WidthOf(OskKeyKind kind) => kind switch
@@ -200,14 +224,15 @@ public sealed class OskPanelModel
     };
 
     /// <summary>
-    /// The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard. With an extra row,
+    /// The letters layer with the focus on the first letter (<c>q</c>) and no variants row, the state of every show of the keyboard. With the row of a name,
     /// <paramref name="length"/> is the length of the text of the field at the show and <paramref name="limit"/> the most the field takes; <c>Aa</c> is on in an
-    /// empty field.
+    /// empty field. <paramref name="language"/> picks the endings of the address row.
     /// </summary>
-    public void Reset(OskExtraRow extraRow = OskExtraRow.None, int length = 0, int limit = int.MaxValue)
+    public void Reset(OskExtraRow extraRow = OskExtraRow.None, int length = 0, int limit = int.MaxValue, SettingsLanguage language = SettingsLanguage.Pl)
     {
         _extraRow = extraRow;
-        _length = extraRow == OskExtraRow.None ? null : length;
+        _language = language;
+        _length = extraRow == OskExtraRow.Name ? length : null;
         _limit = limit;
         _caps = _length == 0;
         _okSeries = false;
@@ -302,7 +327,7 @@ public sealed class OskPanelModel
 
         if (key.Row == ExtraRowIndex)
         {
-            return ExtraRowOf(_extraRow, Layer).Contains(key);
+            return CurrentExtraRow().Contains(key);
         }
 
         var rows = RowsOf(Layer);
@@ -367,11 +392,11 @@ public sealed class OskPanelModel
 
     /// <summary>
     /// What a step does to the capital and to the length of the field (AD-27, "Dodatkowy rząd"): a capital goes to the next letter or variant and then turns
-    /// off; a space turns it on, and so does a deletion that empties the field; a sign and a digit leave it. Without an extra row the step is as it is.
+    /// off; a space turns it on, and so does a deletion that empties the field; a sign and a digit leave it. Without the row of a name the step is as it is.
     /// </summary>
     private OskStep Track(OskStep step)
     {
-        if (_extraRow == OskExtraRow.None)
+        if (_extraRow != OskExtraRow.Name)
         {
             return step;
         }
@@ -466,7 +491,7 @@ public sealed class OskPanelModel
         }
 
         // The rows as drawn, top to bottom: the extra row, when there is one, is above the rows of the layer.
-        var extra = ExtraRowOf(_extraRow, Layer);
+        var extra = CurrentExtraRow();
         var offset = extra.Count > 0 ? 1 : 0;
         IReadOnlyList<IReadOnlyList<OskKey>> rows = offset == 0 ? RowsOf(Layer) : [extra, .. RowsOf(Layer)];
         var at = Focus.Row == ExtraRowIndex ? 0 : Focus.Row + offset;
@@ -547,6 +572,9 @@ public sealed class OskPanelModel
 
     private static List<OskKey> BuildNameRow(OskLayer layer) =>
         Place(layer, ExtraRowIndex, [(OskKeyKind.Case, null), (OskKeyKind.Symbol, "-"), (OskKeyKind.Symbol, "."), (OskKeyKind.Symbol, "'")]);
+
+    private static List<OskKey> BuildAddressRow(OskLayer layer, string firstEnding, string secondEnding) =>
+        Place(layer, ExtraRowIndex, [.. AddressSigns.Append(firstEnding).Append(secondEnding).Select(static text => (OskKeyKind.Symbol, (string?)text))]);
 
     /// <summary>Puts the keys in one centered row: each key has the width of its kind and the keys are <see cref="KeyGap"/> apart.</summary>
     private static List<OskKey> Place(OskLayer layer, int row, IReadOnlyList<(OskKeyKind Kind, string? Text)> keys)

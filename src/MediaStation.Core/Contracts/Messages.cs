@@ -308,4 +308,7 @@ public enum ErrorCode
 
     /// <summary>The "at logon" trigger of the scheduled task does not have the asked value (E01-REQ-11).</summary>
     AutostartFailed,
+
+    /// <summary>A command names an <c>appId</c> that the registry does not have (AD-25).</summary>
+    AppNotRegistered,
 }

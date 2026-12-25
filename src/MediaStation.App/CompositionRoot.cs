@@ -288,7 +288,13 @@ public static class CompositionRoot
             time,
             appId,
             () => LoadConfig(log).Result,
-            (config, post) => CreateWebHost(log, config, time, post),
+            (config, post) =>
+            {
+                // `--smoke` has no Orchestrator, so the host gets the app registry here (AD-25).
+                var host = CreateWebHost(log, config, time, post);
+                host.SetRegistry(new SetAppRegistry(0) { Entries = config.Apps.Apps });
+                return host;
+            },
             post => SmokeWindowManager.Create(log, post),
             code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code))));
     }
@@ -377,7 +383,14 @@ public static class CompositionRoot
                 Environment.GetEnvironmentVariable(UpdateEndpoint.OverrideVariable),
                 log);
         var loop = new OrchestratorLoop(
-            HostSelection.CreateOrchestrator(config, time, foregroundLookup, updateEndpoint is not null, result.Errors, WindowsClockFormat.Current()),
+            HostSelection.CreateOrchestrator(
+                config,
+                time,
+                foregroundLookup,
+                updateEndpoint is not null,
+                result.Errors,
+                WindowsClockFormat.Current(),
+                HostSelection.ReadServiceManifests(config.Apps, Path.Combine(AppContext.BaseDirectory, "page"), BrowserPlatform.ReadFile, log)),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -386,13 +399,6 @@ public static class CompositionRoot
             bridge.PublishSettingResult,
             bridge.PublishText);
         postsTo = loop;
-
-        // Mapa appId → AppType bierze się z tych samych rekordów apps.json, z których Orchestrator bierze pointer.
-        var appTypes = new Dictionary<string, AppType>(StringComparer.Ordinal);
-        foreach (var entry in config.Apps.Apps)
-        {
-            appTypes.Add(entry.Id, AppEntry.AppTypeOf(entry));
-        }
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
             () => CreateWebHost(log, config, time, loop.Post),
@@ -525,7 +531,6 @@ public static class CompositionRoot
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
 
         router = new CommandRouter(
-            appTypes,
             hosts,
             windowManager,
             audioRouter,
@@ -544,7 +549,8 @@ public static class CompositionRoot
                 log),
             updater,
             preferences,
-            autostart);
+            autostart,
+            loop.Post);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -650,12 +656,10 @@ public static class CompositionRoot
     /// </summary>
     private static IAppHostPort CreateWebHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
-        var apps = HostSelection.BrowserApps(config.Apps);
-        log.Info(Src, "browserHostEnabled", new Dictionary<string, object?> { ["apps"] = apps.Count });
+        log.Info(Src, "browserHostEnabled", new Dictionary<string, object?> { ["apps"] = HostSelection.BrowserApps(config.Apps).Count });
         return new BrowserHost(
             log,
             post,
-            apps,
             Paths.Profiles,
             Path.Combine(AppContext.BaseDirectory, "page"),
             TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout),
@@ -684,13 +688,11 @@ public static class CompositionRoot
     /// </summary>
     private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
-        var apps = config.Apps.Apps.OfType<MoonlightApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists));
+        log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));
         return new MoonlightHost(
             log,
             post,
-            apps,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
             () => config.Settings.MoonlightExe,
@@ -710,11 +712,9 @@ public static class CompositionRoot
     /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop.</summary>
     private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
-        var apps = config.Apps.Apps.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
         return new NativeAppHost(
             log,
             post,
-            apps,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
             ProcessImagePaths.All,

@@ -130,7 +130,7 @@ public class NativeAppHostTests
         rig.Port.Start(new StartApp(1, "other"));
         await rig.Settled(1);
 
-        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
+        Assert.Equal(new CommandFailed(1, ErrorCode.AppNotRegistered), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
         Assert.Equal("unknownApp", failed.Data!["reason"]);
         Assert.Equal(LogLevel.Warn, failed.Level);
@@ -810,7 +810,6 @@ public class NativeAppHostTests
             Port = new NativeAppHost(
                 Log,
                 Post,
-                new Dictionary<string, NativeApp>(StringComparer.Ordinal) { [AppId] = app ?? Plex },
                 Windows,
                 () => Parents.ToArray(),
                 ImagePaths,
@@ -819,6 +818,7 @@ public class NativeAppHostTests
                 PostClose,
                 Time,
                 windowTimeout ?? HostWindow.Timeout(30));
+            Port.SetRegistry(new SetAppRegistry(0) { Entries = [app ?? Plex] });
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
