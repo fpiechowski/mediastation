@@ -121,7 +121,7 @@ Never poll: no loop of `get_session_status`, sleeps or `consume_session_inbox`. 
 
 ## Messages to a running delegate
 
-A decision, an instruction or a re-drive goes with `send_prompt`, `messageKind: "instruction"`, which starts an idle session at once; a question with `"question"`. A session under `/goal` takes a prompt only after its current turn.
+A decision, an instruction or a re-drive goes with `send_prompt`, `messageKind: "instruction"`, which starts an idle session at once; a question with `"question"`. A session under `/goal` takes a prompt only after its current turn; a stage reads its queue with `list_queued_prompts` before a gate or a full test run (`fp-ticket-lead`, "The queue").
 
 ## A delegate's own sessions
 
