@@ -1,0 +1,160 @@
+---
+title: 'Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu'
+type: bugfix
+ticket: '9'
+created: '2026-12-25'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: low
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - src/MediaStation.App/Platform/System/WindowsClockFormat.cs
+  - src/MediaStation.App/Platform/System/SystemEventsRegionSource.cs
+  - tests/MediaStation.App.Tests/WindowsClockFormatTests.cs
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E01-REQ-13, OKR-1, INV-1, INV-8
+
+**Problem:** Użytkownik zmienia format godziny w Windows, a zegar Shella zostaje w starym formacie do restartu MediaStation. Powód: `WindowsClockFormat` czyta wzór czasu z kultury wątku, a WPF trzyma w operacji Dispatchera ten sam obiekt kultury.
+
+**Approach:** `WindowsClockFormat` czyta krótki wzór czasu prosto z Windows, bez kultury wątku. Start i sygnał zmiany używają tego samego odczytu.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-1: nowy format działa od razu, bez restartu MediaStation.
+- INV-8: reszta zachowania MVP zostaje bez zmian.
+- BUG-04: `Current()` (start) i `Reread()` (sygnał) dają ten sam wynik przy tym samym stanie Windows.
+- BUG-05: język MediaStation nie wpływa na format.
+- Reguła `WindowsClockFormat.Of` i jej obecne testy zostają bez zmian.
+- Wartości `h24` i `h12` w `settings.clock` zostają bez zmian.
+- Wyjątek z obsługi sygnału nie dociera do wątku UI (AD-4).
+- Najpierw powstają testy. Czerwony wynik na starym kodzie trafia do planu, potem powstaje poprawka.
+
+**Never:**
+- Zmiana ustawień regionalnych Windows w teście albo w sondzie.
+- Widoczne okno w teście, cecha `Desktop` na nowych testach, `Assert.Skip`.
+- Ustawianie kultury wątku albo `DefaultThreadCurrentCulture` w kodzie produkcyjnym.
+- Zmiana Orchestratora, kontraktu `settings`, Shella, `CompositionRoot.cs` albo `SystemEventsRegionSource.cs`.
+- Znaleziska L1 i L2 z review epiki: są odroczone do backlogu.
+- Live check, aplikacja, Edge z oknem, Moonlight i konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+„Przeciwny wzór” to `h:mm tt`, gdy Windows ma 24 h, i `HH:mm`, gdy Windows ma 12 h.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| BUG-02, BUG-03, E01-REQ-13 | Sygnał, jawna kultura wątku | Wątek ma kopię kultury z przeciwnym wzorem; `Reread()` | Format Windows, nie format kultury wątku | Stary kod: czerwona asercja, nie wyjątek |
+| BUG-01, BUG-02, INV-1 | Sygnał w operacji Dispatchera | Wątek STA, ta sama kopia kultury, `Reread()` w operacji z kolejki Dispatchera | Format Windows | Stary kod: czerwona asercja |
+| BUG-04 | Start | Wątek ma tę samą kopię kultury; `Current()` i `Reread()` | Oba dają format Windows | Stary kod: czerwona asercja |
+| BUG-05 | Wzór czasu | `H`, `h`, litery cytowane, pusty wzór | Wyniki obecnych testów `Of` | Pusty wzór: 24 h |
+| E01-REQ-13 | Windows nie da wzoru | `GetLocaleInfoEx` zwraca 0 | 24 h, jak dla pustego wzoru | Bez wyjątku, bo wyjątek na starcie zatrzymałby aplikację |
+
+</intent-contract>
+
+## Code Map
+
+- `src/MediaStation.App/Platform/System/WindowsClockFormat.cs` -- `Of` (bez zmian); `Current()` i `Reread()` czytają dziś `CultureInfo.CurrentCulture`. Tu jest cała poprawka.
+- `src/MediaStation.App/Platform/System/NativeMethods.txt` -- lista CsWin32 dla App.
+- `tests/MediaStation.App.Tests/NativeMethods.txt` -- osobna lista dla testów. Projekt testów linkuje `WindowsClockFormat.cs` i generuje własny `PInvoke`, więc potrzebuje tych samych symboli.
+- `src/MediaStation.App/Platform/System/Win32ProcessIdentity.cs` -- wzór wywołania `PInvoke` z buforem w tym folderze.
+- `tests/MediaStation.App.Tests/WindowsClockFormatTests.cs` -- testy `Of` zostają. `Reread_drops_the_culture_that_the_process_keeps` sprawdza stary mechanizm i odchodzi.
+- `tests/MediaStation.App.Tests/StaThread.cs` -- `StaThread.Run`: nowy wątek STA, wyjątek wraca do testu. Użyj go we wszystkich nowych testach.
+- Tylko do odczytu: `SystemEventsRegionSource.cs` (domyślny odczyt to `WindowsClockFormat.Reread`, wyjątek daje `regionChangeHandlerFailed`); `CompositionRoot.cs:380` i `:525`; `Orchestrator.Autostart.cs` (`OnClockFormatChanged` pomija ten sam format).
+- Tylko do odczytu: `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` szuka w źródle tekstu `WindowsClockFormat.Current()`, więc nazwa `Current` musi zostać.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tests/MediaStation.App.Tests/WindowsClockFormatTests.cs` -- dodaj trzy testy z matrycy (nazwy w Design Notes) i usuń `Reread_drops_the_culture_that_the_process_keeps` -- BUG-02, BUG-03, BUG-04.
+- [ ] ten plan, `## Implementation Notes` -- uruchom nowe testy na starym kodzie produkcyjnym; zapisz nazwę każdego czerwonego testu, komunikat asercji i ścieżkę logu -- BUG-03.
+- [ ] `src/MediaStation.App/Platform/System/NativeMethods.txt`, `tests/MediaStation.App.Tests/NativeMethods.txt` -- dodaj `GetLocaleInfoEx` i `LOCALE_SSHORTTIME` do obu list -- CsWin32.
+- [ ] `src/MediaStation.App/Platform/System/WindowsClockFormat.cs` -- czytaj wzór przez `GetLocaleInfoEx`; usuń `ClearCachedData` i odczyt kultury; popraw komentarze klasy i metod -- BUG-01, BUG-02, BUG-04.
+
+**Acceptance Criteria:**
+- BUG-01, E01-REQ-13, INV-1, OKR-1: WHEN format godziny w Windows się zmieni, MediaStation shall pokazać zegar Shella w nowym formacie bez restartu.
+- BUG-03: WHEN nowe testy biegną na kodzie z `ed0976e6`, każdy z trzech testów shall dać czerwoną asercję z oczekiwanym i faktycznym formatem.
+- BUG-05, INV-8: WHEN biegną testy .NET z filtrem `Category!=Desktop`, wszystkie obecne testy `Of`, źródła regionu i Orchestratora shall przejść bez zmian w ich kodzie.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje niżej: 2026-12-25 (auto), etap planu.
+
+**Dowód przyczyny na .NET aplikacji.** Sonda na ALDER, .NET 10.0.13, WPF, poza repo, bez okna i bez zmiany ustawień Windows (`HH:mm`):
+
+| Wątek | Obiekt kultury po `ClearCachedData()` | Wzór z kultury | `GetLocaleInfoEx` |
+| --- | --- | --- | --- |
+| zwykły | nowy | nie zapisano | `HH:mm` |
+| operacja Dispatchera | ten sam | `HH:mm` | `HH:mm` |
+| operacja Dispatchera, jawna kopia z `h:mm tt` | ten sam | `h:mm tt` | `HH:mm` |
+
+Granica dowodu: nikt nie zmienił prawdziwego ustawienia Windows. Sprawdzi to krok U6 akceptacji epiki.
+
+**Odczyt.** `null` jako nazwa locale znaczy `LOCALE_NAME_USER_DEFAULT`. Wynik ma wtedy zmiany użytkownika z ustawień regionalnych. Wzór ma najwyżej 80 znaków razem z końcowym zerem, a zwrócona długość liczy to zero. Wywołanie sprawdzone w sondzie z CsWin32 0.3.363:
+
+```csharp
+Span<char> pattern = stackalloc char[80];
+var length = PInvoke.GetLocaleInfoEx(null, PInvoke.LOCALE_SSHORTTIME, pattern);
+return length > 0 ? Of(new string(pattern[..(length - 1)])) : Of("");
+```
+
+**Dwie nazwy zostają.** `Reread()` to ten sam odczyt co `Current()`, więc woła `Current()`. Verification ticketu wymienia `Reread()`, a test w `Core.Tests` szuka `Current()`. Dzięki temu źródło regionu i `CompositionRoot` się nie zmieniają.
+
+**Testy.**
+- `Reread_gives_the_format_of_Windows_when_the_thread_has_a_culture_of_its_own`
+- `Reread_gives_the_format_of_Windows_in_a_dispatcher_operation`
+- `Current_and_Reread_give_the_same_format_when_the_thread_has_a_culture_of_its_own`
+
+- Oczekiwany format czytaj bez kodu odczytu z produkcji: nowy wątek, `CultureInfo.CurrentCulture.ClearCachedData()`, potem `ShortTimePattern` i `Of`. Start wątku to `UnsafeStart()`, bo .NET przenosi jawną kulturę do nowego wątku przez `ExecutionContext`.
+- Kopia kultury: `(CultureInfo)CultureInfo.CurrentCulture.Clone()` z przeciwnym wzorem. Ustaw ją w ciele `StaThread.Run`, wtedy nie wychodzi do innych testów.
+- Każdy test sprawdza najpierw, że wzór kultury wątku daje inny format niż Windows. Bez tego test mógłby przejść na starym kodzie.
+- Test Dispatchera: `BeginInvoke` z odczytem, potem `BeginInvokeShutdown`, potem `Dispatcher.Run()`. Nie używaj `Invoke` na tym samym wątku, bo może pominąć kolejkę. Asercja po `Run` sprawdza też, że operacja się wykonała.
+- Dispatcher tworzy tylko niewidoczne okno komunikatów. Strażnik `DesktopTraitGuardTests` go nie wymienia, więc wyjątek nie jest potrzebny.
+
+**Architektura.** AD-26 „Język” już mówi, że zmiana działa bez restartu. Ticket przywraca tę regułę, więc dokument się nie zmienia.
+
+**Ryzyko edycji.** Pliki mają CRLF w katalogu roboczym. Po każdej zmianie sprawdź `git diff --stat`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25. Uruchomienie kończy się po planie, zgodnie z briefem. Kod i testy repo bez zmian. Sonda leży w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.9-probe/`.
+
+## Verification
+
+Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `ed0976e6`. Etap planu nie uruchomił testów ani budowy repo, tylko sondę z Design Notes.
+
+**Commands:**
+- `git merge-base --is-ancestor ed0976e6 HEAD` -- expected: kod 0.
+- `dotnet test --project tests/MediaStation.App.Tests --filter "FullyQualifiedName~WindowsClockFormatTests&Category!=Desktop"` na starym kodzie produkcyjnym -- expected: kod różny od 0, czerwone są dokładnie trzy nowe testy, każdy z asercją.
+- ta sama komenda po poprawce -- expected: kod 0.
+- `dotnet build MediaStation.slnx` -- expected: kod 0, bez nowych ostrzeżeń.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: kod 0. Całe wyjście zapisz do `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.9-dev-test-<k>.log`, a ścieżkę i każdy czerwony test wpisz do planu.
+- `git diff --stat ed0976e6 -- src tests` -- expected: tylko cztery pliki z listy zadań.
+- `tools/run-gates.ps1 -Ref 1.9` -- expected: ostatnia linia `GATE PASS`. Uruchom raz, po ostatniej zmianie kodu, w tle, z limitem co najmniej 60 min.
+
+Komendy z testami trzymają mutex bramki `Local\MediaStation.Gate` od początku do końca. `tools/run-gates.ps1` bierze go sam, więc nie uruchamiaj jej w środku tego bloku.
+
+**Live (not-applicable: live checks off):**
+- MediaStation działa przy formacie 24 h. Zmień w Windows format godziny na 12 h: zegar Shella pokazuje `AM` albo `PM` bez restartu, a log nie ma `regionChangeHandlerFailed`. Zmień z powrotem na 24 h: zegar wraca do 24 h -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760 (krok U6).
