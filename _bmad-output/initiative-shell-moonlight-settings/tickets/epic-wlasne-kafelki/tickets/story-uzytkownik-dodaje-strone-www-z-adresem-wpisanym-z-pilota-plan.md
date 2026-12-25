@@ -3,7 +3,7 @@ title: 'Użytkownik dodaje stronę WWW z adresem wpisanym z pilota'
 type: feature
 ticket: '2'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: '52d301c8f7e9c30d4d8054aa34e97fcea4481e1e'
 route: full
 route_source: pinned
