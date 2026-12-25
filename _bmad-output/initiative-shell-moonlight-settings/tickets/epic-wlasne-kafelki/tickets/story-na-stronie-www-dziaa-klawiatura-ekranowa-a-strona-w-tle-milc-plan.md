@@ -324,3 +324,66 @@ Wszystkie komendy z `## Verification` mają kod wyjścia 0 na kodzie z commita `
 - Wpisywanie do prawdziwego okna strony i adopcja po prawdziwym restarcie nie były sprawdzone na żywo (`live checks off`); sprawdza je akceptacja epiki na UM760.
 
 Uwaga: `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+Niezależny przegląd `bmad-review`, 2026-12-25 (auto), ran on ALDER (płyta `B760 Pro RS/D4`). Treść: diff `94a75b80...a2624aa3`. Soczewki: adversarial (ADV), edge-case-hunter (EC; jako jedyna dostała plan), verification-gap (VG). Soczewki structure i prose nie dotyczą kodu. Znaleziska: 31.
+
+### Triage
+
+**Patch (10 znalezisk), commit `d4f5f173`:**
+
+- EC-1, EC-12 (medium): po zamknięciu klawiatury nad jednym polem następne pole nie otwierało jej, bo skrypt pamiętał `sent = true`, a host nie mówi mu o zamknięciu. Przykład: login, „Gotowe”, klik w pole hasła. To łamało E02-REQ-07. Teraz `web/page/website/main.ts` zgłasza każde nowe pole. Powrót fokusu okna na to samo pole nic nie wysyła. `web/page/runtime/` bez zmian.
+- EC-2 (low), część: pole, które stało się `readonly` przed utratą fokusu, uciszało następne pola. Naprawia to ta sama zmiana. Reszta (klawiatura nad takim polem zostaje otwarta) jest w `web/page/runtime/`, którego bilet nie zmienia; zamyka ją użytkownik.
+- VG-1 (medium): żaden test nie pilnował 500 ms po powrocie z bfcache. Test sprawdza teraz 499 ms i 500 ms.
+- VG-2 (low): brak testu pola, które dostaje fokus w czasie tych 500 ms. Dodany.
+- VG-3 (low): brak testu, że bez okna fakt nie zmienia otwartej klawiatury bez celu. Dodany.
+- VG-4 (medium): nic nie wiązało opakowania skryptu w hoście z kopią w harnessie L3. Dodane porównanie z tekstem wzorcowym testu hosta.
+- ADV-14 (low): trzy komentarze narzędzi i `docs/driver-hotfix.md` nie mówiły o `website.js` i o odczycie przy adopcji. Poprawione.
+- ADV-7, EC-3 (low), część: wpis `DW-NEW-2.3-1` nie mówił, że przejście do pola w shadow DOM albo `iframe` zamyka otwartą klawiaturę. Wpis uzupełniony; naprawa zostaje w nim (defer).
+
+**Defer (2 znaleziska, jeden nowy wpis):**
+
+- ADV-10, EC-6 (medium): adopcja bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge. Pomiar niżej: `edge://sync-confirmation-dialog/` bywa przed stroną. `DW-NEW-2.3-2`, właściciel: ticket 2.8. Część o porcie spoza 9220–9239 i obcym procesie odrzucona: port pochodzi z linii poleceń procesu z naszym profilem.
+
+**Reject (19):**
+
+- ADV-1, EC-10: klawiatura zostaje otwarta po nawigacji. To zapisana decyzja planu, ta sama co w `web`. Panel nie ma klawisza Enter, więc wysłanie formularza zwykle następuje po zamknięciu klawiatury.
+- ADV-2, EC-5, VG-5: strona może w pętli zmieniać fokus. Adres dodaje użytkownik, Home zawsze wychodzi, a fakt nie niesie danych. Zwykła strona nie robi pętli, bo zamknięcie klawiatury nie zdejmuje fokusu z pola. Limit to nowy stan bez znanego przypadku.
+- ADV-3, EC-4: zdarzenia bez `isTrusted`. Strona może tak samo użyć `focus()` i `blur()`, które dają zaufane zdarzenia, więc filtr nic nie zamyka.
+- ADV-4: autofokus otwiera klawiaturę. Tego chce E02-REQ-07; `hold = false` jest decyzją planu, a fakt w `Starting` i w tle jest tylko zapamiętany.
+- ADV-5: brak `website.js` zatrzymuje kafelek. Decyzja planu i AD-31; pakiet nie powstaje bez tego pliku.
+- EC-11: wiersz „Brak pliku skryptu”. Odczyt „jak dla `web`” jest poprawny: start `web` bez `runtime.js` też daje `browserStartFailed` `pageAssetMissing` bez Edge, a `cdpUnavailable` należy do adopcji. Testy obu dróg są, a AD-31 opisuje obie.
+- ADV-6, EC-7: nawigacja w czasie przerwy kanału zostawia dokument bez skryptu. Granica jest w Design Notes, przycisk działa, a następna nawigacja ją usuwa.
+- EC-8: fakt zgubiony w czasie przerwy kanału. Przerwa trwa krótko, a po zmianie z EC-1 następne pole wysyła fakt.
+- ADV-8, EC-9: binding później niż 500 ms po bfcache. Host dodaje go od razu po `Page.frameNavigated`, a utrata kończy się z następnym polem.
+- ADV-9: L3 nie dowodzi bfcache. Zmierzone: z `RESTORE_DELAY_MS = 0` przypadek „Back goes…” jest czerwony (brak trzeciego `hello`), więc idzie przez bfcache.
+- ADV-11: jeden powód `notAllowed` i brak treści `hello` w logu to wprost wymaganie intencji; strona nie ma bindingu, więc `service` wysyła tylko nasz skrypt.
+- ADV-12: `setupFailed` bez szczegółu. Macierz wymaga braku tekstu wyjątku, a powód odróżnia setup od braku portu i połączenia.
+- ADV-13: test bundla pisze do `page/dist`. Oba budowania dają te same pliki z tych samych źródeł, a kroki bramki idą po kolei pod mutexem.
+
+`also_consider`: shadow DOM ma wpis `DW-NEW-2.3-1`; brak pliku skryptu rozstrzyga EC-11. We wspólnych drogach z Netflixem (adopcja, reconnect, renew, komunikaty) żadna soczewka nie znalazła zmiany zachowania `web`.
+
+### Czerwony test L3 w czasie weryfikacji
+
+`npm run test:edge` na `d4f5f173` miał jeden czerwony test: `website.edge.test.ts > a new channel gets the facts of the open document, without a navigation` (`expected [] to deeply equal [ …(2) ]`). Test pochodzi z tego biletu (commit `9b65b454`). Pętla 30 przebiegów dała ten sam błąd raz: test brał pierwszy cel `page` z `/json/list`, a był nim `edge://sync-confirmation-dialog/` (DW-409). Binding i skrypt działały. Commit `3f66aea5` wybiera cel po adresie strony; pętla 60 przebiegów jest zielona. Produkt przy adopcji ma tę samą regułę wyboru, więc pomiar jest w `DW-NEW-2.3-2`.
+
+### Weryfikacja
+
+Commit końcowy: `3f66aea5` (po `d4f5f173` zmienia tylko test L3 i `deferred-work.md`). Po nim zmienia się tylko ten plan. Logi w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod | Wynik | Log |
+| --- | --- | --- | --- |
+| Nowe testy na starym `main.ts` | 1 | 2 czerwone (pole po polu, pole `readonly`), zgodnie z oczekiwaniem | `2.3-review-test-1.log` |
+| Te same testy po poprawce, L3 strony i harnessu, `OrchestratorWebsiteTests` | 0 | 10/0, 52/0, bez czerwonych | `2.3-review-test-1.log` |
+| `tools/run-gates.ps1 -SelfTest`, Windows PowerShell 5.1 i pwsh 7, na `d4f5f173` | 0 i 0 | `SELFTEST PASS (55 cases)` dwa razy | `2.3-review-test-2.log` |
+| `npm ci`, `contracts`, `build:shell`, `typecheck`, `npm test`, na `d4f5f173` | 0 | `npm test` 2676/0 | `2.3-review-test-2.log` |
+| `npm run test:edge`, na `d4f5f173` | 1 | 158 zielonych, 1 czerwony (opis wyżej) | `2.3-review-test-2.log` |
+| `dotnet build MediaStation.slnx`, na `d4f5f173` | 0 | 0 błędów | `2.3-review-test-2.log` |
+| `dotnet test --filter "Category!=Desktop"`, na `d4f5f173` | 0 | 7167/0, pominięte 0 | `2.3-review-test-2.log` |
+| `tools/run-gates.ps1 -Ref 2.3`, na `d4f5f173` | 0 | `GATE PASS`, .NET 7167/0, `MAP gap=0` | `2.3-review-gate-1.log` |
+| Drugi kanał L3 w pętli: przed poprawką i po niej | 1 i 0 | 29 z 30; 60 z 60 | `2.3-review-probe-1.log`, `2.3-review-probe-2.log` |
+| `tools/run-gates.ps1 -Ref 2.3`, na `3f66aea5` | 0 | `GATE PASS`, .NET 7167/0, z zielonym `npm-test-edge` | `2.3-review-gate-2.log`, kroki w `2.3-review-gate-2\` |
+| `git diff --stat 94a75b80 -- web/page/drivers web/page/runtime tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | 0 | brak zmian | brak |
+
+- Punkty żywe: `not-applicable`, powód `live checks off`.
