@@ -249,6 +249,8 @@ const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
   switch: true,
   name: true,
   order: true,
+  tileTab: true,
+  remove: true,
   userName: true,
   dialogButton: true,
   language: true,

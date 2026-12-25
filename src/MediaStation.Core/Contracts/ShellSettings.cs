@@ -56,12 +56,15 @@ public enum SettingsTileKind
     Website,
 }
 
-/// <summary>One tile of the settings, hidden or not. <see cref="Url"/> is the address of a website tile, and <c>null</c> for every other kind.</summary>
-public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url)
+/// <summary>
+/// One tile of the settings, hidden or not. <see cref="Url"/> is the address of a website tile, and <c>null</c> for every other kind. <see cref="Own"/> says
+/// that the user added the tile (an entry of <c>ownApps</c>): only such a tile changes its tab or is removed (AD-26).
+/// </summary>
+public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url, bool Own)
 {
     // A name the user typed and an address are in no ToString() (E01-REQ-12, E02-REQ-10).
     public override string ToString() =>
-        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0} }}";
+        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0}, Own = {Own} }}";
 }
 
 /// <summary>
@@ -93,6 +96,8 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(SetStartWithWindows), "setAutostart")]
 [JsonDerivedType(typeof(AddWebsite), "addWebsite")]
 [JsonDerivedType(typeof(SetWebsiteUrl), "setWebsiteUrl")]
+[JsonDerivedType(typeof(SetTileCategory), "setTileCategory")]
+[JsonDerivedType(typeof(RemoveTile), "removeTile")]
 public abstract record SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
@@ -118,6 +123,12 @@ public sealed record SetWebsiteUrl(string AppId, string Url) : SettingChange
 {
     public override string ToString() => $"SetWebsiteUrl {{ AppId = {AppId}, UrlLength = {Url.Length} }}";
 }
+
+/// <summary>Move an own tile to the end of another tab (E02-REQ-12).</summary>
+public sealed record SetTileCategory(string AppId, AppCategory Category) : SettingChange;
+
+/// <summary>Remove an own tile (E02-REQ-13). A running application is closed first (AD-25).</summary>
+public sealed record RemoveTile(string AppId) : SettingChange;
 
 /// <summary>Why a change did not happen. The Shell makes the sentence from the code and <see cref="SettingResult.Args"/>.</summary>
 public enum SettingErrorCode

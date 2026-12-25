@@ -145,7 +145,13 @@ public sealed partial class Orchestrator
     {
         _back = null;
         Command? cancel = cancelDeadline ? new CancelTimer(NextCmdId(), pending.TimerId) : null;
-        return LeaveByBack(_appsById[pending.AppId], pending.Press, cancel)
+        // A removed tile has no window to leave (AD-25).
+        if (!_appsById.TryGetValue(pending.AppId, out var app))
+        {
+            return OrchestratorResult.None;
+        }
+
+        return LeaveByBack(app, pending.Press, cancel)
             with { BackResolved = new BackResolved(pending.AppId, pending.CmdId, outcome, outcome == BackOutcome.Timeout && pending.AdoptionPending ? PageDropReasons.AdoptionPending : null) };
     }
 
@@ -173,7 +179,7 @@ public sealed partial class Orchestrator
     private OrchestratorResult CloseAbandonedBack(OrchestratorResult result)
     {
         if (_back is not { } pending
-            || (_transitionId == pending.TransitionId && _mode == InputMode.App && _appsById[pending.AppId].State == AppLifecycleState.Foreground))
+            || (_transitionId == pending.TransitionId && _mode == InputMode.App && _appsById.GetValueOrDefault(pending.AppId)?.State == AppLifecycleState.Foreground))
         {
             return result;
         }

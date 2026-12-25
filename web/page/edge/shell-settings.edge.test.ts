@@ -1,4 +1,4 @@
-// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7, 1.8, 2.1, 2.2 and 2.9, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7, 1.8, 2.1, 2.2, 2.4 and 2.9, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
@@ -69,7 +69,7 @@ const snapshot = (rev: number, extra: object = {}) => ({
   ...extra,
 });
 
-const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null });
+const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null, own: false });
 
 const TILES = [
   tile('netflix', 'video', 'service', 'Netflix'),
@@ -241,6 +241,30 @@ const WEBSITE: Record<Language, { addKind: string; title: string; invalid: strin
   },
 };
 
+const OWN: Record<Language, { tab: string; remove: string; title: string; body: string; cancel: string; closeFailed: string }> = {
+  pl: {
+    tab: 'Zakładka',
+    remove: 'Usuń kafelek',
+    title: 'Usunąć kafelek?',
+    body: 'Zniknie też zalogowanie na tej stronie.',
+    cancel: 'Anuluj',
+    closeFailed: 'Nie udało się zamknąć aplikacji example.com. Spróbuj jeszcze raz.',
+  },
+  en: {
+    tab: 'Tab',
+    remove: 'Remove the tile',
+    title: 'Remove the tile?',
+    body: 'You will also be signed out of this website.',
+    cancel: 'Cancel',
+    closeFailed: 'Could not close example.com. Try again.',
+  },
+};
+
+/** The rows of the page of a tile that are not whole on the screen. */
+const ROWS_OUTSIDE = `[...document.querySelectorAll('.pane--wide .setting-row')]
+  .filter((row) => { const r = row.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
+  .map((row) => row.textContent)`;
+
 /** The whole field stands above the on-screen keyboard: its bottom edge is 12 px or more above the line at 610 px of the 1080 px screen. */
 const ABOVE_KEYBOARD = `(() => {
   const screen = document.querySelector('.screen').getBoundingClientRect();
@@ -366,7 +390,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     mkdirSync(SHOTS_DIR, { recursive: true });
     const current = await open(language);
     const words = WEBSITE[language];
-    const site = { ...tile('site-0a1b2c3d', 'video', 'website', 'example.com'), url: 'https://example.com' };
+    const site = { ...tile('site-0a1b2c3d', 'video', 'website', 'example.com'), url: 'https://example.com', own: true };
     let rev = 1;
     let showId = 0;
     let changes = 0;
@@ -461,16 +485,112 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it.each(['pl', 'en'] as const)('moves an own tile to another tab and removes it in %s at the three scales (E02-REQ-12, E02-REQ-13, E02-REQ-22)', async (language) => {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    const words = OWN[language];
+    const [netflix, plex, radio, moonlight, pc] = TILES as [object, object, object, object, object];
+    const site = { ...tile('site-0a1b2c3d', 'video', 'website', 'example.com'), url: 'https://example.com', own: true };
+    const inVideo = [netflix, plex, site, radio, moonlight, pc];
+    // The host puts a moved tile at the end of its new tab.
+    const inAudio = [netflix, plex, radio, { ...site, category: 'audio' }, moonlight, pc];
+    const current = await open(language, inVideo);
+    let rev = 1;
+    const focusedLabel = () => textsOf(current, '.setting-row--focused .setting-row__label');
+    const changes = () => sentOf(current).filter((message) => message.type === 'changeSetting').map((message) => (message.payload as { change: unknown }).change);
+    const lastChange = async (count: number) => {
+      await current.waitMessage((message) => message.type === 'changeSetting' && (message.payload as { changeId: string }).changeId === `s${count}`);
+      return changes().at(-1);
+    };
+
+    /** From the list of the tiles down to the row of the own tile, then its page. */
+    const openSite = async () => {
+      for (let step = 0; step < inAudio.length + 1; step++) {
+        if ((await focusedLabel())[0] === 'example.com') break;
+        await press(current, 'down', '.setting-row--focused');
+      }
+      expect(await focusedLabel()).toEqual(['example.com']);
+      await press(current, 'ok', '.pane--wide .setting-row--focused');
+    };
+
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+
+    for (const size of SCALES) {
+      await current.cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: false });
+      const name = (page: string) => `${language}-${page}-${size.scale}`;
+      await host(current, 'settings', settings(++rev, language, inVideo));
+      await settle(current, '.settings-button--focused');
+      await press(current, 'ok', '.section--focused');
+      await press(current, 'ok', '.setting-row--focused');
+      await openSite();
+
+      // Six rows, all of them whole on the screen.
+      const labels = await textsOf(current, '.pane--wide .setting-row__label');
+      expect(labels).toHaveLength(6);
+      expect([labels[2], labels[5]]).toEqual([words.tab, words.remove]);
+      expect(await evaluate(current, ROWS_OUTSIDE)).toEqual([]);
+      await shoot(current, name('own-tile'), size);
+
+      // The tab by the remote: the dialog has the mark at the current tab, and a choice sends one change.
+      await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
+      await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(3)');
+      await press(current, 'ok', '.dialog__button--focused');
+      expect(await textsOf(current, '.dialog__button[aria-current="true"]')).toEqual(['Videocheck']);
+      await shoot(current, name('own-tab'), size);
+      const before = changes().length;
+      await press(current, 'down', '.dialog__button--focused:nth-child(2)');
+      await press(current, 'ok', '.pane--wide .setting-row--focused:nth-child(3)');
+      expect(await lastChange(before + 1)).toEqual({ kind: 'setTileCategory', appId: 'site-0a1b2c3d', category: 'audio' });
+      await host(current, 'settings', settings(++rev, language, inAudio));
+      await host(current, 'settingResult', { changeId: `s${before + 1}`, ok: true, errorCode: null, args: null });
+      await settle(current, '.settings-status');
+      expect(await textsOf(current, '.setting-row--focused .setting-row__value')).toEqual(['Audio']);
+
+      // "Cancel" sends nothing and gives the focus back to the row.
+      for (const row of [4, 5, 6]) await press(current, 'down', `.pane--wide .setting-row--focused:nth-child(${row})`);
+      await press(current, 'ok', '.dialog__button--focused:nth-child(1)');
+      expect(await textsOf(current, '.dialog__title')).toEqual([words.title]);
+      expect(await textsOf(current, '.dialog__body')).toEqual([words.body]);
+      expect(await textsOf(current, '.dialog__button')).toEqual([words.cancel, words.remove]);
+      await shoot(current, name('own-remove'), size);
+      await press(current, 'ok', '.pane--wide .setting-row--focused:nth-child(6)');
+      expect(await evaluate(current, `!!document.querySelector('.dialog')`)).toBe(false);
+      expect(changes()).toHaveLength(before + 1);
+
+      // By click: the app does not close, so the tile stays and the line says it.
+      await click(current, '.pane--wide .setting-row:nth-child(6)', '.dialog__button--focused');
+      await click(current, '.dialog__button:last-child', '.pane--wide .setting-row--focused:nth-child(6)');
+      expect(await lastChange(before + 2)).toEqual({ kind: 'removeTile', appId: 'site-0a1b2c3d' });
+      await host(current, 'settingResult', { changeId: `s${before + 2}`, ok: false, errorCode: 'appCloseFailed', args: { name: 'example.com' } });
+      await settle(current, '.settings-status');
+      expect(await textsOf(current, '.settings-status')).toEqual([words.closeFailed]);
+      expect(await textsOf(current, '.settings__title')).toEqual(['example.com']);
+      expect(await evaluate(current, OUTSIDE)).toEqual([]);
+
+      // The second try: the tile goes, and the focus is on the row that took its place (E02-REQ-13).
+      await click(current, '.pane--wide .setting-row:nth-child(6)', '.dialog__button--focused');
+      await click(current, '.dialog__button:last-child', '.pane--wide .setting-row--focused:nth-child(6)');
+      expect(await lastChange(before + 3)).toEqual({ kind: 'removeTile', appId: 'site-0a1b2c3d' });
+      await host(current, 'settings', settings(++rev, language, [netflix, plex, radio, moonlight, pc]));
+      await host(current, 'settingResult', { changeId: `s${before + 3}`, ok: true, errorCode: null, args: null });
+      await settle(current, '.pane:not(.pane--wide) .setting-row--focused');
+      expect(await focusedLabel()).toEqual(['Moonlight']);
+      await press(current, 'home', '.settings-button--focused');
+    }
+
+    expect(current.errors).toEqual([]);
+  });
+
   it('cuts a long address with an ellipsis, on the page of the tile, beside its whole label (E02-REQ-12)', async () => {
     const url = `https://example.com/${'a'.repeat(2000)}`;
-    const current = await open('pl', [{ ...tile('site-0a1b2c3d', 'video', 'website', 'Kino'), url }]);
+    const current = await open('pl', [{ ...tile('site-0a1b2c3d', 'video', 'website', 'Kino'), url, own: true }]);
     await press(current, 'up', '.tab--focused');
     await press(current, 'up', '.settings-button--focused');
     await press(current, 'ok', '.section--focused');
     await press(current, 'ok', '.setting-row--focused');
     await press(current, 'down', '.setting-row--focused:nth-child(3)');
     await press(current, 'ok', '.pane--wide .setting-row--focused');
-    for (const row of [2, 3, 4]) await press(current, 'down', `.pane--wide .setting-row--focused:nth-child(${row})`);
+    for (const row of [2, 3, 4, 5]) await press(current, 'down', `.pane--wide .setting-row--focused:nth-child(${row})`);
 
     const drawn = await evaluate(
       current,

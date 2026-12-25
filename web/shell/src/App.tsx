@@ -11,6 +11,7 @@ import {
   applyTextMessage,
   applyTextSelect,
   expireSaved,
+  settingsArrived,
   type SettingsStep,
 } from './settingsNav';
 import { SettingsScreen } from './SettingsScreen';
@@ -64,8 +65,10 @@ export function App() {
         },
         (action) => run(applyAction(focusRef.current, appsRef.current, action, updateRef.current, settingsRef.current)),
         (next) => {
+          const previous = settingsRef.current;
           settingsRef.current = next;
           setSettings(next);
+          show({ ...focusRef.current, settings: settingsArrived(focusRef.current.settings, previous, next) });
         },
         (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result, settingsRef.current) }),
         (message) => runSettings(applyTextMessage(focusRef.current.settings, message)),

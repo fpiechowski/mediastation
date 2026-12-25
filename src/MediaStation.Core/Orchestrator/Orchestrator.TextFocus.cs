@@ -94,7 +94,7 @@ public sealed partial class Orchestrator
             return;
         }
 
-        _textFocusApps.RemoveWhere(appId => !RemembersTextFocus(_appsById[appId].State));
+        _textFocusApps.RemoveWhere(appId => !_appsById.TryGetValue(appId, out var app) || !RemembersTextFocus(app.State));
     }
 
     /// <summary>

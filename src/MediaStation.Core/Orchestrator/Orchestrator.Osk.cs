@@ -122,7 +122,7 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>The app the keyboard is over, or <c>null</c> over the home screen.</summary>
-    private AppState? OskApp(OskSession osk) => osk.AppId is { } appId ? _appsById[appId] : null;
+    private AppState? OskApp(OskSession osk) => osk.AppId is { } appId ? _appsById.GetValueOrDefault(appId) : null;
 
     /// <summary>
     /// The page of a <c>web</c> app learns about the keyboard (AD-7, AD-9; ticket 8.4, DW-112): <see cref="SendPageOsk"/> with the app's own adoption flag,
@@ -275,8 +275,8 @@ public sealed partial class Orchestrator
     {
         trace = null;
         if (_osk is not { } osk
-            || (_mode == InputMode.Osk && (OskApp(osk) is { } over
-                ? over.State == AppLifecycleState.Foreground
+            || (_mode == InputMode.Osk && (osk.AppId is not null
+                ? OskApp(osk)?.State == AppLifecycleState.Foreground
                 : !_apps.Exists(candidate => candidate.State == AppLifecycleState.Foreground))))
         {
             return [];

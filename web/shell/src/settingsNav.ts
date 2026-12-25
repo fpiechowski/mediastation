@@ -36,13 +36,14 @@ export const KNOWN_OPTIONS = ['show', 'add', 'cancel'] as const;
 export type KnownOption = (typeof KNOWN_OPTIONS)[number];
 
 /**
- * The question before the close of a tile that runs in the background, the choice of the language, the choice of the tab of a new website, or
- * the question about the built-in tile of its service.
+ * The question before the close of a tile that runs in the background, the question before the removal of a tile, the choice of the language,
+ * the choice of the tab of a new website or of an own tile (`appId`), or the question about the built-in tile of its service.
  */
 export type SettingsDialog =
   | { kind: 'hide'; appId: string; button: DialogButton }
+  | { kind: 'remove'; appId: string; button: DialogButton }
   | { kind: 'language'; option: UiLanguage }
-  | { kind: 'tab'; option: SettingsTile['category'] }
+  | { kind: 'tab'; option: SettingsTile['category']; appId?: string }
   | { kind: 'knownService'; appId: string; option: KnownOption };
 
 export type Notice =
@@ -62,12 +63,17 @@ export interface PendingChange {
   quiet: boolean;
 }
 
-/** The rows of the tile page, in order. The page of a website has its address after them. */
-export const PAGE_ROWS = ['switch', 'name', 'order'] as const;
-export type PageRow = (typeof PAGE_ROWS)[number] | 'address';
+/** A row of the tile page. */
+export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'remove';
 
-export function pageRows(tile: Pick<SettingsTile, 'kind'>): readonly PageRow[] {
-  return tile.kind === 'website' ? [...PAGE_ROWS, 'address'] : PAGE_ROWS;
+/** The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address has that row. */
+export function pageRows(tile: Pick<SettingsTile, 'own' | 'url'>): readonly PageRow[] {
+  const rows: PageRow[] = ['switch', 'name'];
+  if (tile.own) rows.push('tab');
+  rows.push('order');
+  if (tile.url !== null) rows.push('address');
+  if (tile.own) rows.push('remove');
+  return rows;
 }
 
 export type FormRow = 'address' | 'name' | 'tab' | 'add';
@@ -197,6 +203,8 @@ export type SettingsTarget =
   | { kind: 'switch' }
   | { kind: 'name' }
   | { kind: 'order' }
+  | { kind: 'tileTab' }
+  | { kind: 'remove' }
   | { kind: 'language' }
   | { kind: 'userName' }
   | { kind: 'autostart' }
@@ -219,6 +227,25 @@ function waitingOrder(nav: Pick<SettingsNav, 'pending'>, category: SettingsTile[
     if (change.kind === 'setTileOrder' && change.category === category) appIds = change.appIds;
   }
   return appIds;
+}
+
+/** The tab of the tile that waits for its result, or `undefined`. */
+function waitingCategory(nav: Pick<SettingsNav, 'pending'>, appId: string): SettingsTile['category'] | undefined {
+  let category: SettingsTile['category'] | undefined;
+  for (const { change } of Object.values(nav.pending)) {
+    if (change.kind === 'setTileCategory' && change.appId === appId) category = change.category;
+  }
+  return category;
+}
+
+/** Whether a removal of the tile waits for its result. */
+function waitingRemove(nav: Pick<SettingsNav, 'pending'>, appId: string): boolean {
+  return Object.values(nav.pending).some(({ change }) => change.kind === 'removeTile' && change.appId === appId);
+}
+
+/** The tab that the page of the tile shows: the change that waits, else the value of the message. */
+export function shownCategory(nav: SettingsNav, tile: Pick<SettingsTile, 'appId' | 'category'>): SettingsTile['category'] {
+  return waitingCategory(nav, tile.appId) ?? tile.category;
 }
 
 /** The language choice that waits for its result, or `undefined`. */
@@ -303,6 +330,12 @@ function send(nav: SettingsNav, change: SettingChange): SettingsStep {
   };
 }
 
+/** The removal replaces a hide of the tile that waits, and the host answers only the removal, so the hide no longer waits. */
+function removeTile(nav: SettingsNav, appId: string): SettingsStep {
+  const pending = Object.fromEntries(Object.entries(nav.pending).filter(([, { change }]) => !(change.kind === 'setTileHidden' && change.appId === appId)));
+  return send({ ...nav, pending }, { kind: 'removeTile', appId });
+}
+
 /** The list of the languages: Up and Down stop at the ends, OK takes the choice and closes, Back closes without a change. */
 function languageStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'language' }>, action: Action, values: ShellSettings | null): SettingsStep {
   switch (action.kind) {
@@ -321,7 +354,8 @@ function languageStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 
   }
 }
 
-function hideStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hide' }>, action: Action): SettingsStep {
+/** The question before a hide or a removal: "Cancel" has the focus at the start, and Back is "Cancel". */
+function confirmStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hide' | 'remove' }>, action: Action): SettingsStep {
   switch (action.kind) {
     case 'up':
       return { nav: { ...nav, dialog: { ...dialog, button: 'cancel' } } };
@@ -331,7 +365,8 @@ function hideStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hid
       return action.phase === 'press' ? { nav: { ...nav, dialog: null } } : { nav };
     case 'ok':
       if (action.phase !== 'press') return { nav };
-      return dialog.button === 'confirm' ? send(nav, { kind: 'setTileHidden', appId: dialog.appId, hidden: true }) : { nav: { ...nav, dialog: null } };
+      if (dialog.button !== 'confirm') return { nav: { ...nav, dialog: null } };
+      return dialog.kind === 'hide' ? send(nav, { kind: 'setTileHidden', appId: dialog.appId, hidden: true }) : removeTile(nav, dialog.appId);
     default:
       return { nav };
   }
@@ -420,16 +455,23 @@ function addWebsite(nav: SettingsNav, form: WebsiteForm): SettingsStep {
   return { ...sent, nav: { ...sent.nav, form: { ...form, changeId: `s${sent.nav.lastChange}` } } };
 }
 
-/** The list of the tabs: as the list of the languages. */
-function tabStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'tab' }>, action: Action): SettingsStep {
+/** The list of the tabs: as the list of the languages. For the form it changes the form; for an own tile OK sends a tab that differs. */
+function tabStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'tab' }>, action: Action, values: ShellSettings | null): SettingsStep {
   switch (action.kind) {
     case 'up':
     case 'down':
       return { nav: { ...nav, dialog: { ...dialog, option: step(TABS, TABS.indexOf(dialog.option), action) } } };
     case 'back':
       return { nav: action.phase === 'press' ? { ...nav, dialog: null } : nav };
-    case 'ok':
-      return { nav: action.phase === 'press' ? { ...nav, dialog: null, form: nav.form && { ...nav.form, category: dialog.option } } : nav };
+    case 'ok': {
+      if (action.phase !== 'press') return { nav };
+      const { appId, option } = dialog;
+      if (appId === undefined) return { nav: { ...nav, dialog: null, form: nav.form && { ...nav.form, category: option } } };
+      const tile = values?.tiles.find((candidate) => candidate.appId === appId);
+      return tile && shownCategory(nav, tile) !== option
+        ? send(nav, { kind: 'setTileCategory', appId, category: option })
+        : { nav: { ...nav, dialog: null } };
+    }
     default:
       return { nav };
   }
@@ -496,9 +538,10 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
       case 'language':
         return languageStep(nav, nav.dialog, action, values);
       case 'hide':
-        return hideStep(nav, nav.dialog, action);
+      case 'remove':
+        return confirmStep(nav, nav.dialog, action);
       case 'tab':
-        return tabStep(nav, nav.dialog, action);
+        return tabStep(nav, nav.dialog, action, values);
       case 'knownService':
         return knownStep(nav, nav.dialog, action, values);
     }
@@ -553,17 +596,23 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     }
   }
 
-  // The tile page: the switch, the name, the move of the tile and, for a website, its address. A change that waits blocks the switch and the
-  // move, not the name.
+  // The tile page (pageRows). A change that waits blocks its own row and the move, not the name; a removal that waits blocks OK on the page.
   if (action.kind === 'up' || action.kind === 'down') {
-    const onPage = tile ? pageRows(tile) : PAGE_ROWS;
+    if (!tile) return { nav };
+    const onPage = pageRows(tile);
     return { nav: { ...nav, pageRow: step(onPage, onPage.indexOf(nav.pageRow), action) } };
   }
-  if (action.kind !== 'ok' || !press || !tile) return { nav };
+  if (action.kind !== 'ok' || !press || !tile || waitingRemove(nav, tile.appId)) return { nav };
   if (nav.pageRow === 'name') return openField(nav, 'tileTitle', tile.appId, tile.title);
   if (nav.pageRow === 'address') return openField(nav, 'siteAddress', tile.appId, tile.url ?? '');
+  if (nav.pageRow === 'remove') return { nav: { ...nav, dialog: { kind: 'remove', appId: tile.appId, button: 'cancel' } } };
+  if (nav.pageRow === 'tab') {
+    return waitingCategory(nav, tile.appId) === undefined
+      ? { nav: { ...nav, dialog: { kind: 'tab', option: tile.category, appId: tile.appId } } }
+      : { nav };
+  }
   if (nav.pageRow === 'order') {
-    if (waitingOrder(nav, tile.category) !== undefined) return { nav };
+    if (waitingOrder(nav, tile.category) !== undefined || waitingCategory(nav, tile.appId) !== undefined) return { nav };
     const move: TileMove = { category: tile.category, appIds: tabIds(values, nav, tile.category) };
     return { nav: { ...nav, view: 'pane', row: tile.appId, move } };
   }
@@ -583,7 +632,9 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
   // A click beside an open field does nothing: the field keeps the focus. A dialog takes only the clicks on its own elements.
   const dialogKind: SettingsDialog['kind'] | null =
     target.kind === 'dialogButton'
-      ? 'hide'
+      ? nav.dialog?.kind === 'remove'
+        ? 'remove'
+        : 'hide'
       : target.kind === 'languageOption'
         ? 'language'
         : target.kind === 'tabOption'
@@ -608,24 +659,47 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
       case 'address':
         return { ...nav, pageRow: 'address' };
       case 'tabOption':
-        return { ...nav, dialog: { kind: 'tab', option: target.option } };
+        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'tab' }>), option: target.option } };
       case 'knownOption':
         return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'knownService' }>), option: target.option } };
       case 'switch':
       case 'name':
       case 'order':
+      case 'remove':
         return { ...nav, pageRow: target.kind };
+      case 'tileTab':
+        return { ...nav, pageRow: 'tab' };
       case 'language':
       case 'userName':
       case 'autostart':
         return { ...nav, view: 'pane', section: 'general', generalRow: target.kind };
       case 'dialogButton':
-        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' }>), button: target.button } };
+        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' | 'remove' }>), button: target.button } };
       case 'languageOption':
         return { ...nav, dialog: { kind: 'language', option: target.option } };
     }
   })();
   return applySettingsAction(focused, { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 }, values, apps);
+}
+
+/**
+ * A new `settings` message. When the tile of the remembered row is gone (a removal), its dialog, its move and its field go, its page becomes the
+ * list, and the focus goes to the row at the same place in ["Add a tile", …tiles], or to the last row past the end (E02-REQ-13).
+ */
+export function settingsArrived(nav: SettingsNav, previous: ShellSettings | null, next: ShellSettings): SettingsNav {
+  const gone = nav.row;
+  if (!nav.open || gone === null || next.tiles.some((tile) => tile.appId === gone)) return nav;
+  const at = tileRows(previous, nav).findIndex((tile) => tile.appId === gone) + 1;
+  if (at === 0) return nav;
+  const rows = [null, ...tileRows(next, nav).map((tile) => tile.appId)];
+  return {
+    ...nav,
+    view: nav.view === 'tile' ? 'pane' : nav.view,
+    row: rows[Math.min(at, rows.length - 1)] ?? null,
+    dialog: nav.dialog && 'appId' in nav.dialog && nav.dialog.appId === gone ? null : nav.dialog,
+    move: null,
+    edit: nav.edit?.appId === gone ? null : nav.edit,
+  };
 }
 
 /** The answer of the host. It takes only its own change; an answer to a change that does not wait does nothing. */

@@ -70,6 +70,7 @@ public sealed partial class Orchestrator
         var tile = intent.AppId is { } appId && _appsById.TryGetValue(appId, out var found) ? found : null;
         var reason = _configErrors.Count > 0 ? "configError"
             : _mode != InputMode.Shell || _osk is not null ? "notOnShell"
+            : intent.AppId is { } removing && IsRemoving(removing) ? "removingTile"
             : intent.Field == OskTextField.TileTitle && intent.AppId is not null && tile is null ? "unknownApp"
             : intent.Field == OskTextField.SiteAddress && intent.AppId is not null && tile?.Type != AppType.Website ? "unknownApp"
             : intent.Field == OskTextField.UserName && intent.AppId is not null ? "unexpectedApp"
@@ -131,7 +132,8 @@ public sealed partial class Orchestrator
             return OrchestratorResult.None with { TextCommit = Trace(TextCommitOutcome.Stale) };
         }
 
-        if (text.Stage != TextStage.Awaiting || text.Field != commit.Field || text.TileId != commit.AppId || string.IsNullOrEmpty(commit.ChangeId))
+        if (text.Stage != TextStage.Awaiting || text.Field != commit.Field || text.TileId != commit.AppId || string.IsNullOrEmpty(commit.ChangeId)
+            || (text.TileId is { } removing && IsRemoving(removing)))
         {
             return OrchestratorResult.None with { TextCommit = Trace(TextCommitOutcome.Unexpected) };
         }

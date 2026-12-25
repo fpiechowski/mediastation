@@ -306,6 +306,14 @@ public sealed class TextFieldPrivacyTests : IDisposable
         view.RefusesSettings = true;
         FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s8","change":{"kind":"setWebsiteUrl","appId":"{{{{site}}}}","url":"{{{{Marker}}}}.example/last"}}}""");
         WaitFor(() => Count("settingResult") == 3);
+        Assert.Contains(Marker + ".example/last", File.ReadAllText(Path.Combine(_config, Preferences.FileName)), StringComparison.Ordinal);
+
+        // Ticket 2.4: the move to another tab and the removal of the tile with the marker in its address and name. The send of settings still throws.
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s9","change":{"kind":"setTileCategory","appId":"{{{{site}}}}","category":"audio"}}}""");
+        WaitFor(() => Count("settingResult") == 4);
+        FromShell($$$$"""{"v":1,"type":"changeSetting","payload":{"changeId":"s10","change":{"kind":"removeTile","appId":"{{{{site}}}}"}}}""");
+        WaitFor(() => Count("settingResult") == 5);
+        Assert.True((bool)Last("settingResult")["ok"]!);
 
         var entries = log.Entries;
         Assert.Contains(entries, entry => entry.Msg == "shellSendFailed");
@@ -315,7 +323,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         Assert.Contains(entries, entry => entry.Msg == "oskPanelShown");
         // Ignoring the case: the host of an address is in lower case in the name from it.
         Assert.All(entries, entry => Assert.DoesNotContain(Marker, entry.Line, StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(Marker + ".example/last", File.ReadAllText(Path.Combine(_config, Preferences.FileName)), StringComparison.Ordinal);
+        Assert.DoesNotContain(Marker + ".example/last", File.ReadAllText(Path.Combine(_config, Preferences.FileName)), StringComparison.Ordinal);
     }
 
     // Ticket 2.2: each text of a record with an address or a name is an address or a name, or one of the listed ids, and ToString() holds no address and no name.
@@ -331,7 +339,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker),
             new WebsiteUrlPreference("site-0a1b2c3d", Marker),
             new TextResult(1, true, null, Marker, Marker, "netflix"),
-            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker),
+            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker, true),
             new CommitText(1, "s1", OskTextField.SiteAddress, Marker, "site-0a1b2c3d"),
             new ChangeSetting("s1", new AddWebsite(Marker, Marker, AppCategory.Video)),
             new ApplyPreferenceChange(1, new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker)),

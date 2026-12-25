@@ -1294,12 +1294,12 @@ public class CoreMessageContractTests
             SettingsLanguage.En,
             ClockFormat.H12,
             new AutostartSettings(false, AutostartProblem.TaskUnavailable),
-            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null)],
+            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false)],
             "");
         var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
 
         Assert.Equal(
-            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null}],"userName":""}}""",
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null,"own":false}],"userName":""}}""",
             ContractJson.Serialize(Envelope.Settings(settings)));
         Assert.Equal(
             """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",
@@ -1363,6 +1363,33 @@ public class CoreMessageContractTests
 
         Assert.Contains("\"change\":{\"kind\":\"setLanguage\",\"language\":\"en\"}", json, StringComparison.Ordinal);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    // Ticket 2.4: the move of an own tile to another tab and its removal (AD-26).
+    [Fact]
+    public void Change_of_the_tab_and_removal_of_a_tile_round_trip()
+    {
+        var move = ContractJson.SerializeEnvelope<Intent>(new ChangeSetting("c1", new SetTileCategory("site-0000abcd", AppCategory.Audio)));
+        var remove = ContractJson.SerializeEnvelope<Intent>(new ChangeSetting("c2", new RemoveTile("site-0000abcd")));
+
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c1","change":{"kind":"setTileCategory","appId":"site-0000abcd","category":"audio"}}}""", move);
+        Assert.Equal("""{"v":1,"type":"changeSetting","payload":{"changeId":"c2","change":{"kind":"removeTile","appId":"site-0000abcd"}}}""", remove);
+        Assert.Equal(new ChangeSetting("c1", new SetTileCategory("site-0000abcd", AppCategory.Audio)), ContractJson.DeserializeEnvelope<Intent>(move));
+        Assert.Equal(new ChangeSetting("c2", new RemoveTile("site-0000abcd")), ContractJson.DeserializeEnvelope<Intent>(remove));
+    }
+
+    [Fact]
+    public void Writes_of_the_tab_and_of_the_removal_round_trip_as_preference_changes()
+    {
+        var move = ContractJson.SerializeEnvelope<Command>(new ApplyPreferenceChange(7, new TileCategoryPreference("site-0000abcd", AppCategory.Audio, ["site-0000beef"])));
+        var remove = new ApplyPreferenceChange(8, new TileRemovedPreference("site-0000abcd", WithProfile: true));
+        var removeJson = ContractJson.SerializeEnvelope<Command>(remove);
+
+        Assert.Contains("\"change\":{\"kind\":\"setTileCategory\",\"appId\":\"site-0000abcd\",\"category\":\"audio\",\"order\":[\"site-0000beef\"]}", move, StringComparison.Ordinal);
+        var read = Assert.IsType<TileCategoryPreference>(Assert.IsType<ApplyPreferenceChange>(ContractJson.DeserializeEnvelope<Command>(move)).Change);
+        Assert.Equal(["site-0000beef"], read.Order);
+        Assert.Contains("\"change\":{\"kind\":\"removeTile\",\"appId\":\"site-0000abcd\",\"withProfile\":true}", removeJson, StringComparison.Ordinal);
+        Assert.Equal(remove, ContractJson.DeserializeEnvelope<Command>(removeJson));
     }
 
     // ── Schematy ──────────────────────────────────────────────────────────────

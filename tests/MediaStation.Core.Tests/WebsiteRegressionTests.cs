@@ -135,4 +135,69 @@ public partial class BrowserHostTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    // Ticket 2.4 (INV-5): the removal of a website tile leaves the start, Home and close of Netflix as they were.
+    [Fact]
+    public void A_removed_website_leaves_the_commands_of_netflix_as_they_were()
+    {
+        var site = new WebsiteApp("site-0000abcd", AppCategory.Video, "Kino", "https://kino.example");
+        var own = new Preferences(UiLanguage.Pl, "Eliza", WizardPreference.Done) { OwnApps = [site] };
+
+        string[] NetflixSession(bool removed)
+        {
+            var config = new LoadedConfig(
+                new AppsConfig([new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222), site]),
+                new InputConfig([], []),
+                new Settings())
+            {
+                Preferences = own,
+            };
+            var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(OrchestratorTestSupport.T0));
+            orchestrator.Handle(new OrchestratorStarted());
+            if (removed)
+            {
+                var write = Assert.Single(orchestrator.Handle(new ChangeSetting("s1", new RemoveTile(site.Id))).Commands.OfType<ApplyPreferenceChange>());
+                orchestrator.Handle(new PreferencesChanged(write.CmdId, own with { OwnApps = [], RemovedProfiles = [site.Id] }));
+            }
+
+            var commands = new List<string>();
+
+            IReadOnlyList<Command> Step(IOrchestratorMessage message)
+            {
+                var result = orchestrator.Handle(message);
+                foreach (var command in result.Commands)
+                {
+                    // The ids count every command of the run, so the run with the removal has higher ones.
+                    var json = JsonSerializer.SerializeToNode(command, command.GetType(), ContractJson.Options)!.AsObject();
+                    foreach (var id in (string[])["cmdId", "timerId"])
+                    {
+                        json.Remove(id);
+                    }
+
+                    commands.Add(command.GetType().Name + " " + json.ToJsonString());
+                }
+
+                return result.Commands;
+            }
+
+            // Start
+            Step(new LaunchApp("netflix"));
+            Step(new AppWindowAttached("netflix", 0x1234, 4242, Adopted: false));
+
+            // Home, the pause answered by the page
+            var pause = Step(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1)).OfType<SendPagePause>().Single();
+            Step(new PagePauseAnswered("netflix", pause.CmdId, true, 12.5));
+
+            // Close
+            var prepare = Step(new CloseApp("netflix")).OfType<SendPagePrepareClose>().Single();
+            Step(new PageCloseReady("netflix", prepare.CmdId));
+            Step(new ProcessExited("netflix"));
+            return [.. commands];
+        }
+
+        var before = NetflixSession(removed: false);
+
+        Assert.Contains(before, command => command.StartsWith("StopApp ", StringComparison.Ordinal));
+        Assert.Equal(before, NetflixSession(removed: true));
+    }
 }
