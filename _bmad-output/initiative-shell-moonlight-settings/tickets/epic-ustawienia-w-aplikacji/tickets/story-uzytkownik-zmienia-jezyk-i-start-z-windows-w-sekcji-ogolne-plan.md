@@ -21,9 +21,9 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-1.8-1: ponowne uruchomienie tools/install.ps1 włącza wyłączony start z Windows.
+      DW-597: ponowne uruchomienie tools/install.ps1 włącza wyłączony start z Windows.
     evidence: |-
-      Skrypt rejestruje zadanie MediaStation od nowa (Register-ScheduledTask -Force) z włączonym wyzwalaczem „at logon”. Wpis DW-NEW-1.8-1 w deferred-work.md.
+      Skrypt rejestruje zadanie MediaStation od nowa (Register-ScheduledTask -Force) z włączonym wyzwalaczem „at logon”. Wpis DW-597 w deferred-work.md.
     location: >-
       tools/install.ps1:157
     severity: medium
@@ -210,7 +210,7 @@ Zrzuty `general`, `language`, `autostart-missing` i `artifacts/osk-panel/name-ro
 - verdicts: 29 findings — high 0, medium 8, low 17, false 4, maybe-false 0
 - findings:
   - `[low]` `[reject]` blind: stan startu z Windows czytany tylko na starcie i po zmianie; po błędzie odczytu wiersz jest nieaktywny do restartu — prawda, ale rzadkie (usługa harmonogramu właśnie uruchomiła aplikację), a naprawa to nowy Intent i nowa komenda.
-  - `[medium]` `[defer]` blind: tools/install.ps1 włącza wyłączony wyzwalacz — ticket wyklucza instalator (Notes: instalator i kreator później); DW-NEW-1.8-1.
+  - `[medium]` `[defer]` blind: tools/install.ps1 włącza wyłączony wyzwalacz — ticket wyklucza instalator (Notes: instalator i kreator później); DW-597.
   - `[low]` `[patch]` blind: usługa harmonogramu bez limitu czasu, a nazwa testu obiecuje więcej, niż test sprawdza — test dostał nazwę `..._holds_the_port_and_not_the_caller` i asercje dla drugiej komendy; limitu czasu nie dodano (zawieszenie COM jest rzadkie, limit to drugi wątek).
   - `[low]` `[reject]` blind: „Spróbuj jeszcze raz” obok nieaktywnego wiersza — tylko gdy zadanie zniknie w czasie działania; powód stoi w wierszu; nowy tekst to nowy stan.
   - `[low]` `[patch]` blind: `Reread` może czytać wartość z pamięci, a format nie ma testu — część o pamięci obalona (żaden kod nie ustawia kultury wątku; nowy test `Reread`); komentarz klasy źródła mówił o złym wątku i jest poprawiony.
@@ -231,7 +231,7 @@ Zrzuty `general`, `language`, `autostart-missing` i `artifacts/osk-panel/name-ro
   - `[false]` `[reject]` intent: w czasie zmiany wiersz pokazuje wartość z prośby — tak chce wiersz matrycy „Zmiana trwa”.
   - `[low]` `[reject]` intent: harmonogram, który nie odpowiada — jak pozycja o limicie czasu.
   - `[false]` `[reject]` intent: po odmowie „prawdziwy stan” zamiast „poprzedniej wartości” — E01-REQ-11 i matryca wymagają stanu z zadania („Nieznane” przy błędzie odczytu).
-  - `[medium]` `[defer]` intent: instalacja włącza start z Windows — DW-NEW-1.8-1.
+  - `[medium]` `[defer]` intent: instalacja włącza start z Windows — DW-597.
   - `[false]` `[reject]` intent: ekran błędu konfiguracji bez `SetLanguage` — tak mówi matryca; teksty tego ekranu są po polsku do epic-wersja-angielska.
   - `[low]` `[reject]` intent: prawdziwe zadanie bez testu — jak pozycja blind; live `not-applicable`.
   - `[medium]` `[patch]` intent: `Current()` i `Reread()` bez testu — test `Reread` (razem z pozycją gap).
@@ -355,13 +355,13 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-25.
 - `src/MediaStation.Core`: kontrakty `settings`, `setLanguage`, `setAutostart`, `SetLanguage`, `ReadAutostart`, `SetAutostart`, `AutostartRead`, `ClockFormatChanged`; Orchestrator (język, start z Windows, zegar); `UiStrings` i nowe teksty w obu słownikach.
 - `src/MediaStation.App`: `AutostartPort`, `ScheduledTaskTrigger`, `WindowsClockFormat`, `SystemEventsRegionSource`; wspólne otwarcie harmonogramu w `ScheduledTaskAction`; napisy klawiatury z języka; okablowanie.
 - `web/shell`: trzy wiersze sekcji, dialog języka, wiersz nieaktywny z powodem, zegar 12 h, strażnicy nowych pól; `web/page/edge/shell-settings.edge.test.ts`: nowe strony i przypadki.
-- Testy .NET w `tests/`; architektura i `.memlog.md`: znaczniki `[zbudowane, ticket 1.8]`; `deferred-work.md`: DW-NEW-1.8-1.
+- Testy .NET w `tests/`; architektura i `.memlog.md`: znaczniki `[zbudowane, ticket 1.8]`; `deferred-work.md`: DW-597.
 
 **Decyzje etapu (auto).** Komendy ze startu mają `cmdId` 0. Tekst PL powodu `taskUnavailable` skrócony o „w Windows”, żeby mieścił się w wierszu. Sekcja Ogólne dostała odstęp 12 px między wierszami.
 
 **Przegląd.** 29 znalezisk: medium 8, low 17, false 4. Wpisy i powody są w `## Review Triage Log`.
 - Poprawione (tylko testy, komentarz i architektura): medium 5 (format zegara przez `HostSelection`, start źródła regionu, `Reread`, drugi wybór języka, kliknięcia w L3), low 3 (nazwa i asercje testu portu, komentarz źródła regionu, liczba wyjątków strażnika).
-- Odłożone: DW-NEW-1.8-1 (`tools/install.ps1` włącza wyłączony wyzwalacz), właściciel `backlog`.
+- Odłożone: DW-597 (`tools/install.ps1` włącza wyłączony wyzwalacz), właściciel `backlog`.
 - Odrzucone: brak limitu czasu harmonogramu; stan czytany tylko na starcie i po zmianie; „Spróbuj jeszcze raz” przy znikniętym zadaniu; zmiana formatu w sekundach startu; logowanie portu; brak próby na prawdziwym harmonogramie; brak testów od Shella do klawiatury i portu z Orchestratorem (low); wzór zegara poza 12/24, wartość w czasie zmiany, „prawdziwy stan” po odmowie, klawiatura na ekranie błędu (false).
 
 **Dalszy przegląd:** `followup_review_recommended: false`. Poprawki po przeglądzie dodały tylko testy i opisy, bez zmiany kodu produkcyjnego, więc nie ma nazwanego ryzyka do sprawdzenia.

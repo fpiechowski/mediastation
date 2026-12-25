@@ -6408,7 +6408,7 @@ reason: `Wait-CdpPage` bierze pierwszy cel `type` równy `page` z `webSocketDebu
 owner: backlog
 status: open
 
-### DW-NEW-1.8-1: Ponowne uruchomienie `tools/install.ps1` włącza wyłączony start z Windows
+### DW-597: Ponowne uruchomienie `tools/install.ps1` włącza wyłączony start z Windows
 origin: Dev 1.8 (przegląd), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-ScheduledTask -Force`, ok. :157)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
