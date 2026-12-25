@@ -14,7 +14,7 @@ hitl: false
 risk: high
 tracker_id: "MED-195"
 remote: "nimbalyst://MED-195"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Strona WWW wpisana do preferences.json działa jako kafelek

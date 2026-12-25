@@ -3,7 +3,7 @@ title: 'Strona WWW wpisana do preferences.json działa jako kafelek'
 type: feature
 ticket: '1'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: '6c50ab7aa4b7a92968b821a3f8ba0ebe743a33a9'
 route: full
 route_source: pinned
