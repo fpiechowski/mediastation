@@ -3,7 +3,7 @@ title: 'Użytkownik dodaje stronę WWW z adresem wpisanym z pilota'
 type: feature
 ticket: '2'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: '52d301c8f7e9c30d4d8054aa34e97fcea4481e1e'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -134,40 +134,40 @@ deferred: []
 **Execution:**
 
 *Core: reguły i zapis*
-- [ ] `src/MediaStation.Core/Config/WebsiteAddress.cs` -- `TryParse` zwraca przyjęty tekst bez zmiany. Dodaj `Accept(typed)`: dopisuje `https://`, gdy tekst nie zaczyna się od `http://` albo `https://`, i odrzuca inny jawny schemat. Dodaj `TitleOf(url)`: nazwa hosta ucięta do 40 elementów tekstu -- jedna reguła dla pola, `addWebsite`, `setWebsiteUrl` i pliku.
-- [ ] `src/MediaStation.Core/Config/TextFieldRules.cs` -- limit pola `SiteAddress` = `WebsiteAddress.MaxLength` -- panel i kontrakt pytają o limit każdego pola.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- `OwnWebsitePreference(AppId, Category, Title, Url)` dopisuje wpis na końcu `ownApps`; `WebsiteUrlPreference(AppId, Url)` zmienia tylko `url` wpisu z tym `id`. Brak listy albo zła wartość daje nową listę. Inne wpisy i nieznane pola zostają. `ToString()` podaje długości.
-- [ ] `src/MediaStation.Core/Config/KnownServices.cs` (nowy) -- czysta funkcja: adres, rejestr i manifesty serwisów dają `appId` pierwszego kafelka `web`, którego manifest pasuje, albo `null`.
+- [x] `src/MediaStation.Core/Config/WebsiteAddress.cs` -- `TryParse` zwraca przyjęty tekst bez zmiany. Dodaj `Accept(typed)`: dopisuje `https://`, gdy tekst nie zaczyna się od `http://` albo `https://`, i odrzuca inny jawny schemat. Dodaj `TitleOf(url)`: nazwa hosta ucięta do 40 elementów tekstu -- jedna reguła dla pola, `addWebsite`, `setWebsiteUrl` i pliku.
+- [x] `src/MediaStation.Core/Config/TextFieldRules.cs` -- limit pola `SiteAddress` = `WebsiteAddress.MaxLength` -- panel i kontrakt pytają o limit każdego pola.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `SettingsReducer.cs` -- `OwnWebsitePreference(AppId, Category, Title, Url)` dopisuje wpis na końcu `ownApps`; `WebsiteUrlPreference(AppId, Url)` zmienia tylko `url` wpisu z tym `id`. Brak listy albo zła wartość daje nową listę. Inne wpisy i nieznane pola zostają. `ToString()` podaje długości.
+- [x] `src/MediaStation.Core/Config/KnownServices.cs` (nowy) -- czysta funkcja: adres, rejestr i manifesty serwisów dają `appId` pierwszego kafelka `web`, którego manifest pasuje, albo `null`.
 
 *Core: kontrakt*
-- [ ] `src/MediaStation.Core/Contracts/OskCommands.cs`, `TextFieldMessages.cs`, `ShellSettings.cs`, `Messages.cs`, `MessageTypes.cs` -- `OskTextField.SiteAddress`; `OpenTextField.Length` (`int?`, pomijane); `TextResult.Url`, `SuggestedTitle`, `KnownService` (jawne `null`, jak `errorCode`); `SettingsTile.Url` (jawne `null` poza `website`); `AddWebsite(Url, Title, Category)` jako `addWebsite` i `SetWebsiteUrl(AppId, Url)` jako `setWebsiteUrl`; `SettingErrorCode.InvalidAddress`; `ErrorCode.AppNotRegistered`; `SetAppRegistry(CmdId)` z `[JsonIgnore] Entries`. Każdy rekord z adresem albo nazwą ma `ToString()` z długościami.
+- [x] `src/MediaStation.Core/Contracts/OskCommands.cs`, `TextFieldMessages.cs`, `ShellSettings.cs`, `Messages.cs`, `MessageTypes.cs` -- `OskTextField.SiteAddress`; `OpenTextField.Length` (`int?`, pomijane); `TextResult.Url`, `SuggestedTitle`, `KnownService` (jawne `null`, jak `errorCode`); `SettingsTile.Url` (jawne `null` poza `website`); `AddWebsite(Url, Title, Category)` jako `addWebsite` i `SetWebsiteUrl(AppId, Url)` jako `setWebsiteUrl`; `SettingErrorCode.InvalidAddress`; `ErrorCode.AppNotRegistered`; `SetAppRegistry(CmdId)` z `[JsonIgnore] Entries`. Każdy rekord z adresem albo nazwą ma `ToString()` z długościami.
 
 *Core: Orchestrator*
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Startup.cs` -- rejestr z wymiennymi wpisami: `AppState` bierze nazwę, zakładkę i adres z bieżącego wpisu, a stan cyklu życia zostaje. Konstruktor dostaje opcjonalnie manifesty serwisów i generator identyfikatora. Start wysyła `SetAppRegistry(0)` przed pierwszą sondą; ekran błędu configu go nie wysyła.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.TextField.cs` -- otwarcie `siteAddress` i `tileTitle` bez `appId` z `length` z Intentu; `siteAddress` z `appId` tylko dla kafelka `website`, z długością z Core. `OnCommitText` ma przed drogą zapisu gałąź „tylko sprawdza”: przyjęcie przez `Accept` z polami wyniku albo powrót do `Typing` z `invalidAddress` lub `textTooLong`. Nowe wartości `TextCommitOutcome`: `Checked`, `InvalidAddress`.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- `addWebsite`: drugie sprawdzenie adresu i nazwy, nazwa z adresu dla pustej, identyfikator wolny w rejestrze i w trwających zapisach, jeden zapis, bez odmowy dla znanego serwisu. `setWebsiteUrl`: `unknownTile`, `invalidAddress`, ten sam adres bez trwającego zapisu daje `ok` bez zapisu. `SettingsState()` podaje `url`.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs` -- po `PreferencesChanged` złóż rejestr od nowa. Gdy wpisy się różnią, `SetAppRegistry` jest pierwszą komendą kroku, a snapshot i `settings` idą zawsze. Udany `addWebsite` ma `args.appId`. Wpis usunięty ręcznie z pliku zostaje w rejestrze do następnego startu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Startup.cs` -- rejestr z wymiennymi wpisami: `AppState` bierze nazwę, zakładkę i adres z bieżącego wpisu, a stan cyklu życia zostaje. Konstruktor dostaje opcjonalnie manifesty serwisów i generator identyfikatora. Start wysyła `SetAppRegistry(0)` przed pierwszą sondą; ekran błędu configu go nie wysyła.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.TextField.cs` -- otwarcie `siteAddress` i `tileTitle` bez `appId` z `length` z Intentu; `siteAddress` z `appId` tylko dla kafelka `website`, z długością z Core. `OnCommitText` ma przed drogą zapisu gałąź „tylko sprawdza”: przyjęcie przez `Accept` z polami wyniku albo powrót do `Typing` z `invalidAddress` lub `textTooLong`. Nowe wartości `TextCommitOutcome`: `Checked`, `InvalidAddress`.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- `addWebsite`: drugie sprawdzenie adresu i nazwy, nazwa z adresu dla pustej, identyfikator wolny w rejestrze i w trwających zapisach, jeden zapis, bez odmowy dla znanego serwisu. `setWebsiteUrl`: `unknownTile`, `invalidAddress`, ten sam adres bez trwającego zapisu daje `ok` bez zapisu. `SettingsState()` podaje `url`.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs` -- po `PreferencesChanged` złóż rejestr od nowa. Gdy wpisy się różnią, `SetAppRegistry` jest pierwszą komendą kroku, a snapshot i `settings` idą zawsze. Udany `addWebsite` ma `args.appId`. Wpis usunięty ręcznie z pliku zostaje w rejestrze do następnego startu.
 
 *App*
-- [ ] `src/MediaStation.Core/Ports/Ports.cs` (`IAppHostPort`) i hosty w `src/MediaStation.App/Hosts/` (`BrowserHost*`, `ProcessAppHost`, `MoonlightHost`, `NativeAppHost`, `MissingHostPort`) -- metoda `SetRegistry(SetAppRegistry)`. Host podmienia jedną referencją (`volatile`) niezmienny słownik swoich typów; konstruktory nie biorą już listy aplikacji. `StartApp` dla nieznanego `appId` daje `AppNotRegistered`.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Session.cs`, `.Cdp.cs`, `.PageMessages.cs`, `.Website.cs` -- sesja pamięta, czy jest stroną WWW, i oba miejsca czytają to z sesji. `Page.navigate` dostaje `new Uri(app.Url).AbsoluteUri`, czyli ten sam argument co dziś.
-- [ ] `src/MediaStation.App/Orchestrator/CommandRouter.cs` -- mapa typów pochodzi z `SetAppRegistry`, a komenda idzie do każdego różnego hosta raz. Nieznany `appId` daje `warn commandForUnknownApp` i `CommandFailed{ AppNotRegistered }`.
-- [ ] `src/MediaStation.App/CompositionRoot.cs`, `Hosts/HostSelection.cs` -- usuń budowę słowników z configu. Przeczytaj `page/drivers/<service>/manifest.json` dla każdego serwisu `web` i podaj manifesty Orchestratorowi; brak albo zły manifest daje `warn`. Tryb `--smoke` daje hostowi rejestr wprost przed startem.
-- [ ] `src/MediaStation.App/Shell/ShellMessageGate.cs` -- `changeSetting` w trybie `quiet`, jak `commitText` -- odrzucony payload ma teraz adres i nazwę.
-- [ ] `src/MediaStation.App/Shell/OskPanelModel.cs`, `OskPanelController.cs`, `OskWindow.xaml.cs`, `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- `OskExtraRow.Address`: dziewięć klawiszy `Symbol` zależnych od języka. `OskView` niesie listę klawiszy rzędu, a okno buduje rząd z tej listy i używa istniejących wizualizacji ponownie. `Aa` i licznik długości działają tylko dla `Name`. Port pamięta język z `SetLanguage` i wybiera `Address` dla `SiteAddress`.
+- [x] `src/MediaStation.Core/Ports/Ports.cs` (`IAppHostPort`) i hosty w `src/MediaStation.App/Hosts/` (`BrowserHost*`, `ProcessAppHost`, `MoonlightHost`, `NativeAppHost`, `MissingHostPort`) -- metoda `SetRegistry(SetAppRegistry)`. Host podmienia jedną referencją (`volatile`) niezmienny słownik swoich typów; konstruktory nie biorą już listy aplikacji. `StartApp` dla nieznanego `appId` daje `AppNotRegistered`.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Session.cs`, `.Cdp.cs`, `.PageMessages.cs`, `.Website.cs` -- sesja pamięta, czy jest stroną WWW, i oba miejsca czytają to z sesji. `Page.navigate` dostaje `new Uri(app.Url).AbsoluteUri`, czyli ten sam argument co dziś.
+- [x] `src/MediaStation.App/Orchestrator/CommandRouter.cs` -- mapa typów pochodzi z `SetAppRegistry`, a komenda idzie do każdego różnego hosta raz. Nieznany `appId` daje `warn commandForUnknownApp` i `CommandFailed{ AppNotRegistered }`.
+- [x] `src/MediaStation.App/CompositionRoot.cs`, `Hosts/HostSelection.cs` -- usuń budowę słowników z configu. Przeczytaj `page/drivers/<service>/manifest.json` dla każdego serwisu `web` i podaj manifesty Orchestratorowi; brak albo zły manifest daje `warn`. Tryb `--smoke` daje hostowi rejestr wprost przed startem.
+- [x] `src/MediaStation.App/Shell/ShellMessageGate.cs` -- `changeSetting` w trybie `quiet`, jak `commitText` -- odrzucony payload ma teraz adres i nazwę.
+- [x] `src/MediaStation.App/Shell/OskPanelModel.cs`, `OskPanelController.cs`, `OskWindow.xaml.cs`, `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- `OskExtraRow.Address`: dziewięć klawiszy `Symbol` zależnych od języka. `OskView` niesie listę klawiszy rzędu, a okno buduje rząd z tej listy i używa istniejących wizualizacji ponownie. `Aa` i licznik długości działają tylko dla `Name`. Port pamięta język z `SetLanguage` i wybiera `Address` dla `SiteAddress`.
 
 *Shell*
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty: „Dodaj kafelek”, „Nowa strona WWW”, „Adres strony”, „Zakładka”, błąd adresu, zdanie o kursorze i dialog znanego serwisu, dosłownie z „Voice and Tone” EXPERIENCE. Wiersz „Strona WWW” i pole „Nazwa” używają istniejących kluczy.
-- [ ] `web/shell/src/bridge.ts`, `textField.ts` -- strażnicy nowych pól, limit `siteAddress` 2048, `length` w `openTextField`. Ostrzeżenie o złym `settings` nie wypisuje payloadu.
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts`, `App.tsx` -- `row: null` znaczy „Dodaj kafelek”; widoki `addKind` i `website`; stan formularza `{ url, title, ownTitle, category, row, suggestedTitle, knownService, consents, changeId }`; dialogi `knownService` i `tab`; wiersz `address` na stronie kafelka `website` po „Zmień kolejność”; `setWebsiteUrl` po `textClose{ accepted }`. `applySettingResult` dostaje ostatnie `settings` i otwiera stronę nowego kafelka.
-- [ ] `web/shell/src/SettingsScreen.tsx`, `layout.ts`, `tokens.css` -- wiersz „Dodaj kafelek”, podstrona rodzaju, formularz z `pane-note`, dialogi, wiersz „Adres strony” z wielokropkiem dla długiego adresu. `listOffset` liczy wysokość pierwszego wiersza.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty: „Dodaj kafelek”, „Nowa strona WWW”, „Adres strony”, „Zakładka”, błąd adresu, zdanie o kursorze i dialog znanego serwisu, dosłownie z „Voice and Tone” EXPERIENCE. Wiersz „Strona WWW” i pole „Nazwa” używają istniejących kluczy.
+- [x] `web/shell/src/bridge.ts`, `textField.ts` -- strażnicy nowych pól, limit `siteAddress` 2048, `length` w `openTextField`. Ostrzeżenie o złym `settings` nie wypisuje payloadu.
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts`, `App.tsx` -- `row: null` znaczy „Dodaj kafelek”; widoki `addKind` i `website`; stan formularza `{ url, title, ownTitle, category, row, suggestedTitle, knownService, consents, changeId }`; dialogi `knownService` i `tab`; wiersz `address` na stronie kafelka `website` po „Zmień kolejność”; `setWebsiteUrl` po `textClose{ accepted }`. `applySettingResult` dostaje ostatnie `settings` i otwiera stronę nowego kafelka.
+- [x] `web/shell/src/SettingsScreen.tsx`, `layout.ts`, `tokens.css` -- wiersz „Dodaj kafelek”, podstrona rodzaju, formularz z `pane-note`, dialogi, wiersz „Adres strony” z wielokropkiem dla długiego adresu. `listOffset` liczy wysokość pierwszego wiersza.
 
 *Testy i dokumenty*
-- [ ] Testy .NET z listy w Code Map -- każdy wiersz macierzy. `WebsiteAddressTests` i `OwnAppsTests` sprawdzają tekst bez zmiany; test `Page.navigate` pilnuje postaci kanonicznej. Dodaj pomocnik testowy, który daje hostowi rejestr. Jeden test porównuje komendy startu, Home i zamknięcia Netflixa przed dodaniem strony i po nim.
-- [ ] `tests/MediaStation.Core.Tests/TextFieldPrivacyTests.cs`, `CoreMessageContractTests.cs` -- bieg z adresem i nazwą ze znacznikiem obejmuje ostatni wiersz macierzy. Test refleksji: każde pole tekstowe z adresem albo nazwą w nowych rekordach jest na jawnej liście wyjątków, a `ToString()` rekordu go nie zawiera.
-- [ ] `tests/MediaStation.App.Tests/OskPanelImageTests.cs` -- rząd adresu `pl` i `en` w skalach 1, 1,5 i 3: dziewięć klawiszy, każdy tekst mieści się w klawiszu, wysokość panelu 416 -- obrazy `artifacts/osk-panel/address-row-<pl|en>-<skala>x.png`.
-- [ ] `web/shell/src/*.test.ts(x)`, `web/page/edge/shell-settings.edge.test.ts` -- testy reducera i widoku dla macierzy; L3: droga od „Dodaj kafelek” do strony nowego kafelka, zły adres, trzy odpowiedzi dialogu i Wstecz. Popraw kroki starych testów, bo pierwszym wierszem jest „Dodaj kafelek”. Zrzuty `artifacts/l3-settings/<pl|en>-<ekran>-<skala>.png` dla ekranów `add-kind`, `website-address`, `website-form`, `website-error`, `website-known`, `website-tab`, `website-tile`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.2, <data> (auto)]` w AD-24 (zapis `ownApps`), AD-25 (`SetAppRegistry`, `AppNotRegistered`, dodanie i adres), AD-26 (`url`, `addWebsite`, `setWebsiteUrl`, `args.appId`, pola `textResult`), AD-27 (`siteAddress`, pola tylko sprawdzające, formularz, rząd `address`, prywatność) i AD-31 (adres serwisu ze sterownikiem). Popraw zdania po tickecie 2.1, które mówią, że wpis powstaje tylko ręcznie.
+- [x] Testy .NET z listy w Code Map -- każdy wiersz macierzy. `WebsiteAddressTests` i `OwnAppsTests` sprawdzają tekst bez zmiany; test `Page.navigate` pilnuje postaci kanonicznej. Dodaj pomocnik testowy, który daje hostowi rejestr. Jeden test porównuje komendy startu, Home i zamknięcia Netflixa przed dodaniem strony i po nim.
+- [x] `tests/MediaStation.Core.Tests/TextFieldPrivacyTests.cs`, `CoreMessageContractTests.cs` -- bieg z adresem i nazwą ze znacznikiem obejmuje ostatni wiersz macierzy. Test refleksji: każde pole tekstowe z adresem albo nazwą w nowych rekordach jest na jawnej liście wyjątków, a `ToString()` rekordu go nie zawiera.
+- [x] `tests/MediaStation.App.Tests/OskPanelImageTests.cs` -- rząd adresu `pl` i `en` w skalach 1, 1,5 i 3: dziewięć klawiszy, każdy tekst mieści się w klawiszu, wysokość panelu 416 -- obrazy `artifacts/osk-panel/address-row-<pl|en>-<skala>x.png`.
+- [x] `web/shell/src/*.test.ts(x)`, `web/page/edge/shell-settings.edge.test.ts` -- testy reducera i widoku dla macierzy; L3: droga od „Dodaj kafelek” do strony nowego kafelka, zły adres, trzy odpowiedzi dialogu i Wstecz. Popraw kroki starych testów, bo pierwszym wierszem jest „Dodaj kafelek”. Zrzuty `artifacts/l3-settings/<pl|en>-<ekran>-<skala>.png` dla ekranów `add-kind`, `website-address`, `website-form`, `website-error`, `website-known`, `website-tab`, `website-tile`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.2, <data> (auto)]` w AD-24 (zapis `ownApps`), AD-25 (`SetAppRegistry`, `AppNotRegistered`, dodanie i adres), AD-26 (`url`, `addWebsite`, `setWebsiteUrl`, `args.appId`, pola `textResult`), AD-27 (`siteAddress`, pola tylko sprawdzające, formularz, rząd `address`, prywatność) i AD-31 (adres serwisu ze sterownikiem). Popraw zdania po tickecie 2.1, które mówią, że wpis powstaje tylko ręcznie.
 
 **Acceptance Criteria:**
 - **E02-REQ-01-A:** WHEN użytkownik wejdzie do panelu sekcji Kafelki, Shell shall postawić fokus na pierwszym wierszu „Dodaj kafelek”.
@@ -300,11 +300,57 @@ Live (not-applicable: live checks off):
 - Start dodanej strony w Edge z oknem i nowy adres po `setWebsiteUrl`: `not-applicable`, powód `live checks off`; dowodem są testy hosta z fałszywym CDP.
 - Dialog na prawdziwym koncie Netflix: `not-applicable`, powód `live checks off`; dowodem są testy Core z manifestem z repo i L3.
 
+**Wyniki etapu dev** (`2026-12-25`, ALDER, płyta `B760 Pro RS/D4`; `live_run` = false):
+
+Przebieg końcowy na commicie `2e372261`, po poprawkach z review:
+
+| Komenda | Kod wyjścia | Ostatnia linia | Czas |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | `0 Error(s)`, 19 ostrzeżeń | 12 s |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7102 z 7102 | 141 s |
+| `npm ci` (web/) | 0 | | 3 s |
+| `npm run contracts` | 0 | | 4 s |
+| `npm run build:shell` | 0 | | 4 s |
+| `npm run typecheck` | 0 | | 3 s |
+| `npm test` | 0 | 2666 z 2666 | 17 s |
+| `npm run test:edge` | 0 | 153 z 153 | 236 s |
+| `git diff --stat bd284255 -- web/page/drivers web/page/runtime` | 0 | pusty wynik | |
+| `tools/run-gates.ps1 -Ref 2.2` | 0 | `GATE PASS` | 2184 s |
+
+- Ostrzeżenia builda: plan oczekiwał 0. Wszystkie 19 (`NU1903` dla YamlDotNet, `xUnit`, `CA1416`) pochodzą z linii i pakietów, których ten bilet nie zmienił (`git blame` dla `OrchestratorLoopTests.cs`; pozostałe pliki z ostrzeżeniami są bez zmian).
+- Logi pełnych przebiegów: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-dev-test-<k>.log`, k = 1..9. Czerwony był tylko przebieg 1 (17 z 6642, stare oczekiwania przed poprawą testów): `BrowserHostTests.Unknown_app_fails_without_launching`; `CompositionRootStartupOrderTests` (`The_orchestrator_comes_from_the_host_selection_factory_and_moonlight_gets_its_production_host`, `The_osk_window_handle_is_known_before_the_loop_exists`, `The_updater_is_built_only_from_the_approved_endpoint_and_wired_to_the_loop_the_router_and_the_exit`); `CoreMessageContractTests` (`Command_failed_schema_has_title_required_and_error_codes`, `Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`, `Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`, `Settings_and_setting_result_have_their_own_envelope_types`); `MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path`; `NativeAppHostTests.An_unknown_app_fails_the_start_with_its_reason`; `OrchestratorLoopTests` (`Posted_launch_app_reaches_dispatcher_and_snapshot_shows_starting`, `Startup_dispatches_shell_routing_before_publishing_snapshot`); `OrchestratorSettingsTests.No_setting_change_ends_a_process_or_changes_a_window`; `OrchestratorStartupTests` (`First_started_yields_placeholder_with_not_running_apps_and_default_focus`, `Next_started_advances_rev_focus_seq_and_routing_epoch`); `OrchestratorTextFieldTests.A_field_that_names_no_tile_is_ignored`; `ShellTextFieldBridgeTests.A_bad_commit_is_rejected_with_no_value_in_the_log`.
+- Log bramki: `%LOCALAPPDATA%\Temp\mediastation-briefs\2.2-gate\`.
+- Zrzuty (katalog `artifacts/` jest w `.gitignore`): `artifacts/l3-settings/<pl|en>-<add-kind|website-address|website-error|website-form|website-known|website-tab|website-tile>-<1|1.5|3>.png` (42 pliki) i `artifacts/osk-panel/address-row-<pl|en>-<1|1.5|3>x.png` (6 plików). Obejrzane: formularz, adres, błąd, dialog, strona kafelka, rząd adresu.
+- Punkty żywe: `not-applicable`, powód `live checks off`.
+- Audyt macierzy: każdy wiersz ma test, który przeszedł w przebiegu końcowym.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu skończony na ALDER (płyta `B760 Pro RS/D4`). Kodu i testów ten etap nie zmienił ani nie uruchomił.
-- Plan obejmuje cały bilet, także zmianę adresu istniejącej strony (E02-REQ-12). Nowego biletu nie trzeba.
-- Ryzyko podniesione z `medium` na `high`: `SetAppRegistry` zmienia drogę wszystkich komend aplikacji, także do Netflixa.
-- Render skilla zatrzymał się na `[WinError 5]`; `tools/render-skill-retry.py` z tymi samymi argumentami przeszedł.
+**Zmiana:** sekcja Kafelki ma wiersz „Dodaj kafelek”, podstronę rodzaju i formularz strony WWW z polem adresu i rzędem znaków adresu na klawiaturze. Core sprawdza adres, zapisuje wpis w `ownApps` i wysyła `SetAppRegistry`, więc kafelek działa bez restartu. Strona kafelka strony zmienia adres. Etap dev biegł na ALDER.
+
+**Pliki** (commit `2e372261`):
+
+- `src/MediaStation.Core/Config/` — reguła adresu i nazwy z adresu, zapis `ownApps`, nowy `KnownServices.cs`.
+- `src/MediaStation.Core/Contracts/`, `Ports/`, `Strings/` — nowe pola i komendy kontraktu, `SetRegistry` w porcie hosta, teksty `pl` i `en`.
+- `src/MediaStation.Core/Orchestrator/` — rejestr na żywo, `addWebsite`, `setWebsiteUrl`, pola, które tylko sprawdzają.
+- `src/MediaStation.App/` — hosty i `CommandRouter` biorą aplikacje z rejestru, manifesty serwisów, rząd adresu klawiatury.
+- `web/shell/src/` — nawigacja, formularz, dialogi, strażnicy mostu.
+- `tests/`, `web/page/edge/` — testy .NET, Vitest i L3.
+- `architecture-mediastation.md` — znaczniki „zbudowane” w AD-24, AD-25, AD-26, AD-27 i AD-31.
+
+**Review:** 32 uwagi (4 soczewki). Poprawione: 21 uwag w 12 wpisach (1 `high`, 3 `medium`, 8 `low`). Odroczone: brak. Odrzucone: 11, z powodami:
+
+- `low`: stary adres na stronie w czasie zapisu (zapis trwa milisekundy); wielokropek długiego adresu (plan go wymaga); dwa kafelki `web` jednego serwisu (tylko ręcznie zmieniony `apps.json`); `quiet` ukrywa przyczynę odrzucenia `changeSetting` (plan wymaga `quiet`); wpis skasowany ręcznie w czasie pracy daje „Zapisano” bez zapisu.
+- `false`: konsola Shella nie trafia do logu; strażnik `textResult` zgadza się z kontraktem; „Pokaż wbudowany kafelek” dla widocznego kafelka nic nie musi wysłać; warstwy testów zgadzają się z `Verify` biletu; limit 2048 działa; znaczników architektury wymaga plan.
+
+**Dalsze review:** zalecane (`true`). Poprawiony błąd `high`: rząd adresu po zmianie języka rzucał wyjątek. Ryzyko niesprawdzone: nowe wypełnianie rzędu w `OskWindow` sprawdzał tylko test STA bez pokazanego okna, nie klawiatura w działającej aplikacji.
+
+**Weryfikacja:** komendy i wyniki w `## Verification`; bramka `GATE PASS`.
+
+**Ryzyka, które zostają:**
+
+- Droga od pilota do nowej strony nie była uruchomiona w aplikacji; to akceptacja epiki na UM760.
+- „Pokaż wbudowany kafelek” wysyła `setTileHidden` tylko dla ukrytego kafelka (E02-REQ-03-B mówi o wysłaniu; widoczny kafelek już spełnia wymaganie).
+- Restart MediaStation nie przejmuje działającej strony do biletu 2.3.
