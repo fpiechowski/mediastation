@@ -293,6 +293,37 @@ Pięć punktów żywych niżej: `not-applicable`, powód `live checks off`.
 - Na UM760: przeszukaj log po adresie i tytule strony. Wynik ma być pusty.
 - Na UM760: otwórz Netflix po stronie. Ma działać jak przed zmianą.
 
+### Merge of master 2026-12-25
+
+Scalenie i testy biegły na maszynie **ALDER** (płyta `B760 Pro RS/D4`). Przed scaleniem `git merge-base --is-ancestor 0cdbc89a4403f65d760f158a65a253213f5e2baf HEAD` dał kod 0 (HEAD `14b561f6`).
+
+**Merge commit:** `2d7221ce`. Rodzice: `14b561f6` i `master` `f28a9a01` (po scaleniu 2.9).
+
+**Konflikty (1 plik):** `web/page/edge/shell-settings.edge.test.ts`. Obie strony dopisały testy w tym samym miejscu. Zostały obie. Najpierw stoi przypadek `it.each` ticketu 2.1 (wiersz kafelka strony, `pl` i `en`), potem dwa przypadki z `master` (2.9, E02-REQ-23). Przypadek 2.1 dostał z powrotem własne zakończenie (`expect(current.errors)` i `});`). Po rozwiązaniu `git diff master` pokazywał dla pliku tylko 21 linii brancha, a `git diff 14b561f6` tylko 89 linii z `master`. `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` po znacznikach nie wypisały nic. `deferred-work.md` się nie zmienił.
+
+**Review rozwiązania:** `bmad-review`, lensy adversarial i edge-case-hunter, na `git show --remerge-diff 2d7221ce`. Powód: plik z konfliktu leży poza `_bmad-output/`. W samym rozwiązaniu nie ma błędu. Edge-case-hunter: 0 znalezisk. Adversarial: 5 znalezisk o treści testów (lens oczekuje co najmniej 10). Wszystkie poprawione w `d37d8b4c`:
+
+- `[patch]` A1: warunek `width < 48` przechodził też dla ikony o szerokości 0 — test wymaga teraz szerokości większej od 0.
+- `[patch]` A2: test nie sprawdzał, która to ikona — test wymaga `['language', 'chevron_right']`.
+- `[patch]` A3: `.tile__name` jest też na kafelku z ikoną — test sprawdza `.tile__mark` i brak `.tile__icon`.
+- `[patch]` A4: `settle('.tile--focused')` był spełniony przed nowym snapshotem — test czeka na `.tile--focused:only-child`.
+- `[patch]` A5: nagłówek pliku nie wymieniał ticketów 2.1 i 2.9 — dopisane.
+
+**Komendy.** Trzy zestawy testów biegły raz, w jednym procesie PowerShell, pod mutexem bramki. Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs`. Czerwonych testów nie ma.
+
+| Komenda | Commit | Kod | Wynik | Log |
+| --- | --- | --- | --- | --- |
+| `npm ci` w `web/` | 2d7221ce | 0 | — | `2.1-dev-2-npmci.log` |
+| `npm run contracts` w `web/` | 2d7221ce | 0 | — | `2.1-dev-2-web-contracts.log` |
+| `npm run build:shell` w `web/` | 2d7221ce | 0 | razem z `typecheck` | `2.1-dev-2-web-build-shell.log` |
+| `git diff --stat 0cdbc89a4403f65d760f158a65a253213f5e2baf -- web/page/drivers web/page/runtime` | 2d7221ce | 0 | brak zmian | — |
+| `dotnet test --filter "Category!=Desktop"` | d37d8b4c | 0 | 7017/7017, 137 s | `2.1-dev-2-test-1.log` |
+| `npm run build:shell` w `web/` | d37d8b4c | 0 | razem z `typecheck` | `2.1-dev-2-web-build-shell-2.log` |
+| `npm test` w `web/` | d37d8b4c | 0 | 2635/2635 | `2.1-dev-2-test-2.log` |
+| `npm run test:edge` w `web/` | d37d8b4c | 0 | 150/150, Edge headless | `2.1-dev-2-test-3.log` |
+
+Pełnej bramki `tools/run-gates.ps1` ta próba nie uruchomiła: uruchomi ją Epic Lead przed scaleniem. `GATE PASS` z etapu dev (`bb190459`) nie obejmuje tego scalenia. Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
