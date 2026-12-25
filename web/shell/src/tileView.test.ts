@@ -6,12 +6,12 @@ const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web', 
   tileStatus({ state, type, contentTitle });
 
 describe('tileStatus', () => {
-  it.each(['web', 'moonlight', 'native'] as const)('notRunning i foreground nie mają chipa ani linii (%s)', (type) => {
+  it.each(['web', 'moonlight', 'native', 'website'] as const)('notRunning i foreground nie mają chipa ani linii (%s)', (type) => {
     expect(status('notRunning', type)).toEqual({ chip: null, line: null });
     expect(status('foreground', type)).toEqual({ chip: null, line: null });
   });
 
-  it.each(['web', 'moonlight', 'native'] as const)('starting: statyczna ikona i „Chwilka…” (%s)', (type) => {
+  it.each(['web', 'moonlight', 'native', 'website'] as const)('starting: statyczna ikona i „Chwilka…” (%s)', (type) => {
     expect(status('starting', type)).toEqual({
       chip: { icon: 'progress_activity', label: 'Uruchamiam…' },
       line: { text: 'Chwilka…', dot: false },
@@ -43,14 +43,14 @@ describe('tileStatus', () => {
     expect(line?.titled).toBeUndefined();
   });
 
-  it.each(['moonlight', 'native'] as const)('background + %s: volume_off „Wyciszony”, kropka i „W tle · wyciszony”', (type) => {
+  it.each(['moonlight', 'native', 'website'] as const)('background + %s: volume_off „Wyciszony”, kropka i „W tle · wyciszony”', (type) => {
     expect(status('background', type)).toEqual({
       chip: { icon: 'volume_off', label: 'Wyciszony' },
       line: { text: 'W tle · wyciszony', dot: true },
     });
   });
 
-  it.each(['moonlight', 'native'] as const)('background + %s z tytułem: tytuł nie wchodzi do linii', (type) => {
+  it.each(['moonlight', 'native', 'website'] as const)('background + %s z tytułem: tytuł nie wchodzi do linii', (type) => {
     expect(status('background', type, 'X')).toEqual(status('background', type));
   });
 
@@ -58,11 +58,11 @@ describe('tileStatus', () => {
     expect(status(state, 'web', 'X')).toEqual(status(state, 'web'));
   });
 
-  it.each(['web', 'moonlight', 'native'] as const)('stopping: close „Zamykam…” bez linii (%s)', (type) => {
+  it.each(['web', 'moonlight', 'native', 'website'] as const)('stopping: close „Zamykam…” bez linii (%s)', (type) => {
     expect(status('stopping', type)).toEqual({ chip: { icon: 'close', label: 'Zamykam…' }, line: null });
   });
 
-  it.each(['web', 'moonlight', 'native'] as const)('failed: error „Nie odpowiada” i podpowiedź (%s)', (type) => {
+  it.each(['web', 'moonlight', 'native', 'website'] as const)('failed: error „Nie odpowiada” i podpowiedź (%s)', (type) => {
     expect(status('failed', type)).toEqual({
       chip: { icon: 'error', label: 'Nie odpowiada' },
       line: { text: 'Coś się zacięło. Wciśnij OK', dot: false },
@@ -71,7 +71,7 @@ describe('tileStatus', () => {
 });
 
 describe('tileStatus unavailable', () => {
-  it.each(['web', 'moonlight', 'native'] as const)('unavailable: block „Niedostępne” and a line without a dot (%s)', (type) => {
+  it.each(['web', 'moonlight', 'native', 'website'] as const)('unavailable: block „Niedostępne” and a line without a dot (%s)', (type) => {
     expect(status('unavailable', type)).toEqual({
       chip: { icon: 'block', label: 'Niedostępne' },
       line: { text: 'Jeszcze nie w tej wersji', dot: false },

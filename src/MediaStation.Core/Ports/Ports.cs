@@ -49,6 +49,12 @@ public interface IAppHostPort
     void SendBack(SendPageBack command);
 
     /// <summary>
+    /// Goes one entry back in the history of an own website tile (AD-31), fire-and-forget like <see cref="SendAction"/>. The host
+    /// reports the result as <see cref="PageBackAnswered"/>; with no answer the deadline of the Orchestrator decides.
+    /// </summary>
+    void NavigateBack(NavigateBack command);
+
+    /// <summary>
     /// Dostarcza <c>pause</c> do strony (AD-5, AD-7), fire-and-forget jak <see cref="SendAction"/>. Nieudane dostarczenie host raportuje jako
     /// <see cref="PagePauseDropped"/>, a odpowiedź strony jako <see cref="PagePauseAnswered"/>; bez nich resztę opuszczenia daje termin w Orchestratorze.
     /// </summary>

@@ -36,12 +36,13 @@ public static class BackPolicy
     public static readonly TimeSpan PageAnswerTimeout = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
-    /// <c>web</c>: Back goes to the page, and a Back while one is waiting sends no second one and does not extend the deadline.
+    /// <c>web</c> and <c>website</c>: Back goes to the page (<c>website</c>: to the history of its browser, AD-31), and a Back
+    /// while one is waiting sends no second one and does not extend the deadline.
     /// <c>moonlight</c>/<c>native</c>: by <paramref name="policy"/> (<c>home</c> leaves, <c>key</c> sends the key); without a policy, nothing.
     /// </summary>
     public static BackDecision OnPress(AppType type, BackAction? policy, long? waiting) => type switch
     {
-        AppType.Web => waiting is null ? BackDecision.SendToPage : BackDecision.Ignore,
+        AppType.Web or AppType.Website => waiting is null ? BackDecision.SendToPage : BackDecision.Ignore,
         AppType.Moonlight or AppType.Native when policy is not null => policy.IsHome ? BackDecision.ExitToHome : BackDecision.SendKey,
         _ => BackDecision.Ignore,
     };

@@ -33,14 +33,16 @@ internal sealed partial class BrowserHost
             }
 
             // Zasoby strony czytane z dysku przy każdym starcie (hotfix drivera, AD-13); bez nich nic nie startuje.
-            var assets = LoadPageAssets(app);
-            if (assets.InitScript is not { } initScript || assets.Manifest is not { } manifest)
+            // A website tile has none (AD-31).
+            var web = app as WebApp;
+            var assets = web is null ? default : LoadPageAssets(web);
+            if (web is not null && (assets.InitScript is null || assets.Manifest is null))
             {
                 FailStart(command, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
                 return;
             }
 
-            var exe = _resolveBrowser(app.Browser);
+            var exe = _resolveBrowser(web?.Browser ?? BrowserKind.Edge);
             if (exe is null)
             {
                 FailStart(command, "browserNotFound");
@@ -48,11 +50,10 @@ internal sealed partial class BrowserHost
             }
 
             var profileDir = Path.Combine(_profilesDir, app.Id);
-            var args = BrowserLaunch.BuildArguments(profileDir, app.CdpPort);
 
             // Sesja jest zarejestrowana przed startem procesu, więc Stop z luki nie ginie; ponowny start najpierw
             // zamyka poprzednią sesję, zamiast ją osierocić.
-            var session = new Session(app.Id);
+            var session = new Session(app.Id) { CdpPort = web?.CdpPort ?? 0 };
             Session? previous;
             lock (_gate)
             {
@@ -75,14 +76,22 @@ internal sealed partial class BrowserHost
                 return;
             }
 
-            if (_isPortInUse(app.CdpPort))
+            if ((web?.CdpPort ?? PickWebsitePort(session)) is not { } port)
             {
                 Unregister(session);
-                FailStart(command, "portInUse", errorCode: ErrorCode.PortInUse, extra: ("cdpPort", app.CdpPort));
+                FailStart(command, "noFreePort", errorCode: ErrorCode.PortInUse);
                 return;
             }
 
-            session.BrowserVersion = LogBrowserVersion(app, exe, profileDir);
+            if (_isPortInUse(port))
+            {
+                Unregister(session);
+                FailStart(command, "portInUse", errorCode: ErrorCode.PortInUse, extra: ("cdpPort", port));
+                return;
+            }
+
+            var args = BrowserLaunch.BuildArguments(profileDir, port);
+            session.BrowserVersion = LogBrowserVersion(app.Id, exe, profileDir);
 
             // Termin CDP liczy się od startu procesu (AD-13), także przez czas szukania okna.
             using var cdpDeadline = new CancellationTokenSource(_cdpConnectTimeout, _time);
@@ -102,7 +111,7 @@ internal sealed partial class BrowserHost
                 ["appId"] = app.Id,
                 ["commandLine"] = $"\"{exe}\" {string.Join(' ', args)}",
                 ["args"] = args,
-                ["cdpPort"] = app.CdpPort,
+                ["cdpPort"] = port,
                 ["pid"] = process.Id,
             });
 
@@ -134,7 +143,14 @@ internal sealed partial class BrowserHost
             _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: false));
             WatchExit(session, process);
 
-            await ConnectCdpAsync(command, app, manifest, initScript, session, cdpToken.Token).ConfigureAwait(false);
+            if (web is not null)
+            {
+                await ConnectCdpAsync(command, web, assets.Manifest!, assets.InitScript!, session, cdpToken.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await ConnectWebsiteCdpAsync(command, (WebsiteApp)app, port, session, cdpToken.Token).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -180,14 +196,14 @@ internal sealed partial class BrowserHost
     /// <c>Last Version</c> profilu. Oba wpisy idą przed <c>appLaunch</c>, zanim przeglądarka nadpisze plik, więc awaria
     /// po starcie nie gubi zmiany. Nieznana wersja nie daje wpisu o zmianie. Zwraca bieżącą wersję albo <c>null</c>.
     /// </summary>
-    private Version? LogBrowserVersion(WebApp app, string exe, string profileDir)
+    private Version? LogBrowserVersion(string appId, string exe, string profileDir)
     {
         var current = BrowserVersion.Parse(_readFileVersion(exe));
         var previous = BrowserVersion.Parse(_readFile(Path.Combine(profileDir, LastVersionFileName)));
 
         _log.Info(Src, "browserVersion", new Dictionary<string, object?>
         {
-            ["appId"] = app.Id,
+            ["appId"] = appId,
             ["version"] = BrowserVersion.Format(current),
             ["previous"] = BrowserVersion.Format(previous),
         });
@@ -196,7 +212,7 @@ internal sealed partial class BrowserHost
         {
             _log.Info(Src, "browserVersionChanged", new Dictionary<string, object?>
             {
-                ["appId"] = app.Id,
+                ["appId"] = appId,
                 ["from"] = BrowserVersion.Format(previous),
                 ["to"] = BrowserVersion.Format(current),
             });

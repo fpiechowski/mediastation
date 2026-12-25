@@ -25,6 +25,17 @@ describe('host literals (AD-19)', () => {
     expect(literals.trustedPageKeys).not.toHaveProperty('Backspace');
   });
 
+  it('a website tile gets the five methods of AD-31 and starts on the blank page', () => {
+    expect([...literals.website.methods].sort()).toEqual([
+      'Browser.getVersion',
+      'Page.enable',
+      'Page.getNavigationHistory',
+      'Page.navigate',
+      'Page.navigateToHistoryEntry',
+    ]);
+    expect(literals.website.initialUrl).toBe('about:blank');
+  });
+
   it('a key that gives a character carries text, a key without one is a rawKeyDown', () => {
     const space = literals.trustedPageKeys.Space;
     expect(space?.keyDown.text).toBe(' ');

@@ -19,7 +19,8 @@ public static class AppIcons
         var missing = new List<AppEntry>();
         foreach (var app in apps)
         {
-            if (!exists(Path.Combine(iconsDir, app.Icon)))
+            // An own website tile has no icon file (ticket 2.6), so there is nothing to miss.
+            if (app is not WebsiteApp && !exists(Path.Combine(iconsDir, app.Icon)))
             {
                 missing.Add(app);
             }

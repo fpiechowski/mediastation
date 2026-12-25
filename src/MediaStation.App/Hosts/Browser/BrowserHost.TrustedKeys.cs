@@ -9,7 +9,7 @@ namespace MediaStation.App.Hosts.Browser;
 internal sealed partial class BrowserHost
 {
     /// <summary>Jedyne miejsce metody w <c>src</c> (AD-1); literał pilnuje test.</summary>
-    private const string DispatchKeyMethod = "Input.dispatchKeyEvent";
+    internal const string DispatchKeyMethod = "Input.dispatchKeyEvent";
 
     /// <summary>Parametry CDP klawisza; <see cref="Text"/> ma tylko klawisz dający znak.</summary>
     internal readonly record struct TrustedKeyDef(string Key, string Code, int Vk, string? Text);

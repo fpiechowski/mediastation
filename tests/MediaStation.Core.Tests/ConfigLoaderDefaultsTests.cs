@@ -189,6 +189,58 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
         Assert.All(written, path => Assert.StartsWith("preferences.json", Path.GetFileName(path), StringComparison.Ordinal));
     }
 
+    // Ticket 2.1 (E02-REQ-04): the own tiles of preferences.json join the registry of the start.
+    [Fact]
+    public void An_own_website_tile_is_in_the_registry_without_an_icon_and_apps_json_wins_an_id()
+    {
+        var icons = Path.Combine(Config, "icons");
+        Directory.CreateDirectory(icons);
+        File.WriteAllText(Path.Combine(icons, "netflix.png"), "png");
+        File.WriteAllText(Path.Combine(icons, "kino.png"), "png");
+        File.WriteAllText(
+            Path.Combine(Config, "apps.json"),
+            """
+            { "apps": [
+              { "type": "web", "id": "netflix", "category": "video", "title": "Netflix", "icon": "netflix.png", "service": "netflix", "browser": "edge", "cdpPort": 9222 },
+              { "type": "native", "id": "site-0a1b2c3d", "category": "video", "title": "Plex", "icon": "netflix.png", "exe": "plex.exe" }
+            ] }
+            """);
+        File.WriteAllText(
+            Path.Combine(Config, "preferences.json"),
+            """
+            { "schemaVersion": 1, "wizard": { "state": "done" }, "ownApps": [
+              { "id": "site-ffffffff", "type": "website", "category": "video", "title": "Kino domowe", "url": "https://kino.example/start", "icon": "kino.png" },
+              { "id": "site-0a1b2c3d", "type": "website", "category": "video", "title": "Zajete", "url": "https://zajete.example/" }
+            ] }
+            """);
+
+        var load = ConfigLoader.Load(Config, _log, iconsDir: icons);
+
+        Assert.Empty(load.Result.Errors);
+        var config = load.Result.Config!;
+        Assert.Equal(["netflix", "site-0a1b2c3d", "site-ffffffff"], config.Apps.Apps.Select(a => a.Id));
+        Assert.IsType<NativeApp>(config.Apps.Apps[1]);
+        Assert.IsType<WebsiteApp>(config.Apps.Apps[2]);
+        var skipped = Assert.Single(_log.Entries, e => e.Msg == "preferenceIgnored");
+        Assert.Equal(LogLevel.Warn, skipped.Level);
+        Assert.Equal("$.ownApps", skipped.Data!["path"]);
+        Assert.Equal("site-0a1b2c3d", skipped.Data["appId"]);
+        Assert.DoesNotContain(_log.Entries, e => e.Msg == "appIconMissing");
+        Assert.DoesNotContain(
+            _log.Entries.SelectMany(e => e.Data?.Values ?? []).Select(v => v?.ToString() ?? string.Empty),
+            text => text.Contains("kino.example", StringComparison.Ordinal) || text.Contains("Kino domowe", StringComparison.Ordinal));
+
+        var fromConfig = ShellSnapshotFactory.FromConfig(load.Result, rev: 0);
+        var orchestrator = HostSelection.CreateOrchestrator(config, new FakeTimeProvider(), foregroundLookup: null);
+        var started = orchestrator.Handle(new OrchestratorStarted()).Snapshot!;
+        foreach (var snapshot in new[] { fromConfig, started })
+        {
+            var tile = snapshot.Apps.Single(a => a.AppId == "site-ffffffff");
+            Assert.Equal("Kino domowe", tile.Title);
+            Assert.Null(tile.Icon);
+        }
+    }
+
     private string[] Defaulted() => _log.Entries
         .Where(e => e.Msg == "configFileDefaulted")
         .Select(e =>

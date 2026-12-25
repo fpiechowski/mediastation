@@ -51,6 +51,9 @@ public enum SettingsTileKind
 
     /// <summary>A <c>moonlight</c> entry with <c>host</c> and <c>app</c>.</summary>
     MoonlightGame,
+
+    /// <summary>An own website tile (AD-26, AD-31).</summary>
+    Website,
 }
 
 /// <summary>One tile of the settings, hidden or not.</summary>

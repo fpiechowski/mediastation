@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Time.Testing;
 using MediaStation.App.Config;
+using MediaStation.App.Hosts;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -463,6 +464,36 @@ public sealed class PreferencesStoreTests : IDisposable
         Assert.Contains("1.50", text, StringComparison.Ordinal);
         Assert.NotNull(file["tiles"]);
         Assert.Equal(Edited, File.ReadAllText(PreferencesPath + ".bak"));
+    }
+
+    // Ticket 2.1: the choices of an own website tile are the ones of every tile, and no write touches ownApps.
+    [Fact]
+    public void The_hide_the_name_and_the_order_of_an_own_tile_keep_ownApps_as_it_is()
+    {
+        const string OwnApps = """[ { "id": "site-0a1b2c3d", "type": "website", "category": "video", "title": "Kino", "url": "https://kino.example/", "icon": "kino.png", "future": { "a": 1.50 } }, { "id": "bad" } ]""";
+        HomeFromBefore();
+        File.WriteAllText(PreferencesPath, $$"""{ "schemaVersion": 1, "wizard": { "state": "done" }, "ownApps": {{OwnApps}} }""");
+        var store = Store(Load());
+        store.OpenWrites();
+
+        store.Apply(new ApplyPreferenceChange(1, new TileHiddenPreference("site-0a1b2c3d", true)));
+        store.Apply(new ApplyPreferenceChange(2, new TileTitlePreference("site-0a1b2c3d", "Kino w domu")));
+        store.Apply(new ApplyPreferenceChange(3, new TileOrderPreference(AppCategory.Video, ["site-0a1b2c3d", "netflix"])));
+
+        var changed = Enumerable.Range(0, 3).Select(_ => Assert.IsType<PreferencesChanged>(Posted())).Last();
+        store.Dispose();
+        Assert.Equal("site-0a1b2c3d", Assert.Single(changed.Preferences.OwnApps).Id);
+        var written = JsonNode.Parse(File.ReadAllText(PreferencesPath))!.AsObject();
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(OwnApps), written["ownApps"]));
+        Assert.Contains("1.50", File.ReadAllText(PreferencesPath), StringComparison.Ordinal);
+
+        var next = Load().Result.Config!;
+        var settings = HostSelection.CreateOrchestrator(next, new FakeTimeProvider(), foregroundLookup: null).Handle(new OrchestratorStarted()).Settings!;
+        var video = settings.Tiles.Where(tile => tile.Category == AppCategory.Video).ToArray();
+        Assert.Equal(["site-0a1b2c3d", "netflix"], video.Take(2).Select(tile => tile.AppId));
+        Assert.Equal(("Kino w domu", SettingsTileKind.Website, true), (video[0].Title, video[0].Kind, video[0].Hidden));
+        var shown = ShellSnapshotFactory.FromConfig(Load().Result, rev: 0);
+        Assert.DoesNotContain("site-0a1b2c3d", shown.Apps.Select(a => a.AppId));
     }
 
     [Fact]

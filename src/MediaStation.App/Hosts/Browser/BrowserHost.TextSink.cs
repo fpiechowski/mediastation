@@ -11,7 +11,7 @@ namespace MediaStation.App.Hosts.Browser;
 internal sealed partial class BrowserHost
 {
     /// <summary>The only place of the method in <c>src</c> (AD-1); a test pins the literal to this file.</summary>
-    private const string InsertTextMethod = "Input.insertText";
+    internal const string InsertTextMethod = "Input.insertText";
 
     /// <summary>
     /// How long a character or a deletion waits for the reply of the page (ticket 8.8, DW-237). After it the host stops waiting and logs the character as

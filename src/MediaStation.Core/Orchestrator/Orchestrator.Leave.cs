@@ -173,7 +173,8 @@ public sealed partial class Orchestrator
             return new OrchestratorResult([new SendPageOsk(NextCmdId(), app.AppId, Active: true, app.AdoptionPending)], titleForgotten ? Snapshot() : null);
         }
 
-        if (app is null || app.State != AppLifecycleState.Background)
+        // Only a web page takes a pause: a website tile has no PageRuntime (AD-31).
+        if (app is not { Type: AppType.Web, State: AppLifecycleState.Background })
         {
             return titleForgotten ? new OrchestratorResult([], Snapshot()) : OrchestratorResult.None;
         }

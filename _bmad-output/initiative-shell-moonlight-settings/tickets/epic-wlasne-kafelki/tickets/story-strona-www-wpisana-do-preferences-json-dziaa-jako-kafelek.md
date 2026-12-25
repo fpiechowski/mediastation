@@ -77,4 +77,5 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 
 - Decision (2026-12-24 (auto), Sofia): na tym etapie wpis `website` powstaje ręcznie w `preferences.json`. To droga testu, nie funkcja dla użytkownika.
 - Decision (2026-12-25 (auto), Sofia): rejestr powstaje w tym bilecie tylko przy starcie. Zmianę rejestru na żywo buduje ticket 2.
+- Decision (2026-12-25 (auto), Initiative Lead): kafelek `website` z `ownApps` daje w snapshocie `icon: null`. Do ticketu 6 Shell zna tylko host obrazków `icons`, a własny obrazek leży w `data\images\`. Pełną regułę (AD-26 „Host obrazka”) buduje ticket 6.
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że przy pustym `ownApps` rejestr, argumenty Edge i komendy do Netflixa są takie jak przed biletem.

@@ -142,6 +142,18 @@ public class CommandRouterTests
     }
 
     [Fact]
+    public void Navigate_back_goes_to_the_host_of_a_website()
+    {
+        var (router, hosts, _, _, _, _, _, _) = CreateRouter();
+
+        router.Dispatch([new NavigateBack(1, "site-0a1b2c3d")]);
+
+        Assert.Equal([new NavigateBack(1, "site-0a1b2c3d")], hosts[AppType.Website].Navigations);
+        Assert.Empty(hosts[AppType.Web].Navigations);
+        Assert.Empty(hosts[AppType.Web].Backs);
+    }
+
+    [Fact]
     public void Send_page_pause_goes_to_host_of_its_app_type()
     {
         var (router, hosts, _, _, _, _, _, _) = CreateRouter();
@@ -495,6 +507,7 @@ public class CommandRouterTests
             [AppType.Web] = new FakeHost(),
             [AppType.Moonlight] = new FakeHost(),
             [AppType.Native] = new FakeHost(),
+            [AppType.Website] = new FakeHost(),
         };
         var window = windowManager ?? new FakeWindowManager();
         var audio = new FakeAudioRouter();
@@ -508,6 +521,7 @@ public class CommandRouterTests
                 ["netflix"] = AppType.Web,
                 ["moonlight-pc"] = AppType.Moonlight,
                 ["plex"] = AppType.Native,
+                ["site-0a1b2c3d"] = AppType.Website,
             },
             hosts.ToDictionary(entry => entry.Key, entry => (IAppHostPort)entry.Value),
             window,
@@ -644,6 +658,8 @@ public class CommandRouterTests
 
         public List<SendPageBack> Backs { get; } = [];
 
+        public List<NavigateBack> Navigations { get; } = [];
+
         public List<SendPagePause> Pauses { get; } = [];
 
         public List<SendPagePrepareClose> PrepareCloses { get; } = [];
@@ -661,6 +677,8 @@ public class CommandRouterTests
         public void SendAction(SendPageAction command) => Sent.Add(command);
 
         public void SendBack(SendPageBack command) => Backs.Add(command);
+
+        public void NavigateBack(NavigateBack command) => Navigations.Add(command);
 
         public void SendPause(SendPagePause command) => Pauses.Add(command);
 

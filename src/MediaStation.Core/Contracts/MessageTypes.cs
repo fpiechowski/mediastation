@@ -33,6 +33,7 @@ public static class MessageTypes
         typeof(RenewSession),
         typeof(SendPageAction),
         typeof(SendPageBack),
+        typeof(NavigateBack),
         typeof(SendPagePause),
         typeof(SendPagePrepareClose),
         typeof(SendPageOsk),

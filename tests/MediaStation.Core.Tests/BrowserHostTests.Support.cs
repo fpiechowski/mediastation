@@ -79,7 +79,8 @@ public partial class BrowserHostTests
             Func<int, CancellationToken, Task<ICdpTransport?>>? connect = null,
             Func<Uri, CancellationToken, Task<ICdpTransport?>>? reconnect = null,
             WebApp? app = null,
-            IBrowserProcessLauncher? launcher = null)
+            IBrowserProcessLauncher? launcher = null,
+            IReadOnlyList<AppEntry>? apps = null)
         {
             Files[RuntimePath] = "(config) => {}";
             Files[ManifestPath] = ManifestJson;
@@ -94,7 +95,7 @@ public partial class BrowserHostTests
                     BeforePost?.Invoke(message);
                     _posted.Enqueue(message);
                 },
-                [app ?? Netflix],
+                apps ?? [app ?? Netflix],
                 ProfilesDir,
                 PageDir,
                 TimeSpan.FromSeconds(15),
@@ -136,7 +137,7 @@ public partial class BrowserHostTests
                 port =>
                 {
                     _portChecks.Enqueue(port);
-                    return PortHeld;
+                    return PortHeld || BusyPorts.ContainsKey(port);
                 },
                 () =>
                 {
@@ -200,6 +201,9 @@ public partial class BrowserHostTests
 
         /// <summary>Port CDP zajęty przez inny nasłuch.</summary>
         public volatile bool PortHeld;
+
+        /// <summary>The ports with a listener, besides <see cref="PortHeld"/> for all of them.</summary>
+        public ConcurrentDictionary<int, bool> BusyPorts { get; } = new();
 
         /// <summary>Kontrole profilu: katalog i to, czy pierwszy proces przeglądarki już się zakończył.</summary>
         public IReadOnlyList<(string Dir, bool FirstExited)> ProfileChecks => _profileChecks.ToArray();
@@ -583,6 +587,9 @@ public partial class BrowserHostTests
         /// <summary>Cały wynik <c>Page.getFrameTree</c> (zły kształt odpowiedzi) zamiast drzewa z <see cref="FrameLoaderId"/>.</summary>
         public volatile string? FrameTreeResult;
 
+        /// <summary>The result of <c>Page.getNavigationHistory</c>, read when the request is sent.</summary>
+        public volatile string HistoryResult = "{\"currentIndex\":0,\"entries\":[]}";
+
         /// <summary>Wynik <c>Browser.getVersion</c> (jak z Edge 156 na UM760).</summary>
         public volatile string VersionResult = "{\"protocolVersion\":\"1.3\",\"product\":\"Edg/" + CurrentVersion + "\",\"revision\":\"@x\",\"userAgent\":\"Mozilla/5.0\",\"jsVersion\":\"15.6\"}";
 
@@ -636,7 +643,9 @@ public partial class BrowserHostTests
                                 ? (EvaluateResults.TryDequeue(out var queued) && queued.StartsWith("\"error\"", StringComparison.Ordinal)
                                     ? queued
                                     : "\"result\":" + (queued ?? EvaluateResult))
-                                : "\"result\":{}";
+                                : method == "Page.getNavigationHistory"
+                                    ? "\"result\":" + HistoryResult
+                                    : "\"result\":{}";
             var response = "{\"id\":" + id + "," + reply + "}";
             if (method == "Runtime.evaluate" && Interlocked.Increment(ref _evaluates) == 1 && HoldFirstEvaluate)
             {

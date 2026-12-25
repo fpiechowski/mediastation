@@ -41,13 +41,17 @@ public class SchemaExportTests
         }
 
         Assert.NotEmpty(schemas);
+
+        // The own tiles stay on the host (AD-9): no message of the contract carries them (ticket 2.1).
+        Assert.All(schemas.Values, json => Assert.DoesNotContain("ownApps", json, StringComparison.OrdinalIgnoreCase));
         foreach (var fileName in schemas.Keys)
         {
             Assert.True(File.Exists(Path.Combine(outDir, fileName)), $"Brak schematu {fileName} w {outDir}.");
         }
     }
 
-    // Host literals for the L3 harness (AD-19): the deliver expression around the envelope and the page part of the trusted key list.
+    // Host literals for the L3 harness (AD-19): the deliver expression around the envelope, the page part of the trusted key list
+    // and the CDP list and start page of a website tile.
     // The file is not in git (web/contracts/host/ is ignored, like the schemas); types for web/ are in web/contracts/host-literals.d.ts.
     // It is not a schema, so it stays out of ContractJson.ExportSchemas() and the stale-schema loop above never touches it.
     [Fact]
@@ -78,6 +82,11 @@ public class SchemaExportTests
                 ["suffix"] = BrowserHost.DeliverSuffix,
             },
             ["trustedPageKeys"] = trusted,
+            ["website"] = new JsonObject
+            {
+                ["methods"] = new JsonArray([.. CdpMethods.Website.Order(StringComparer.Ordinal).Select(method => (JsonNode)method)]),
+                ["initialUrl"] = BrowserLaunch.InitialUrl,
+            },
         };
 
         var content = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
@@ -96,7 +105,15 @@ public class SchemaExportTests
 
         using var document = JsonDocument.Parse(onDisk);
         var exported = document.RootElement;
-        Assert.Equal(["deliver", "trustedPageKeys"], exported.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["deliver", "trustedPageKeys", "website"], exported.EnumerateObject().Select(p => p.Name));
+
+        // The CDP list and the start page of a website tile, for the L3 harness (AD-31).
+        var website = exported.GetProperty("website");
+        Assert.Equal(["methods", "initialUrl"], website.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(
+            CdpMethods.Website.Order(StringComparer.Ordinal),
+            website.GetProperty("methods").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal(BrowserLaunch.InitialUrl, website.GetProperty("initialUrl").GetString());
 
         var deliver = exported.GetProperty("deliver");
         Assert.Equal(["prefix", "suffix"], deliver.EnumerateObject().Select(p => p.Name));

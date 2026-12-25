@@ -39,6 +39,7 @@ public abstract record AppEntry(string Id, AppCategory Category, string Title, s
             WebApp => AppType.Web,
             MoonlightApp => AppType.Moonlight,
             NativeApp => AppType.Native,
+            WebsiteApp => AppType.Website,
             _ => throw new InvalidOperationException($"Nieznany typ aplikacji {app.GetType().FullName}."),
         };
     }
@@ -102,4 +103,22 @@ public sealed record NativeApp(
     public string Back { get; init; } = "home";
 
     public PointerPolicy Pointer { get; init; } = PointerPolicy.Allowed;
+}
+
+/// <summary>
+/// An own website tile from <c>preferences.json</c> (AD-24, AD-26, AD-31). It is never in <c>apps.json</c>, so it is no
+/// derived type of the file. It has no icon until ticket 2.6 builds the image host.
+/// </summary>
+/// <param name="Url">The canonical address (<see cref="WebsiteAddress"/>).</param>
+public sealed record WebsiteApp(
+    string Id,
+    AppCategory Category,
+    string Title,
+    string Url)
+    : AppEntry(Id, Category, Title, string.Empty)
+{
+    public PointerPolicy Pointer { get; init; } = PointerPolicy.Allowed;
+
+    // The address and the name are in no log (E02-REQ-14).
+    public override string ToString() => $"WebsiteApp {{ Id = {Id}, Category = {Category} }}";
 }

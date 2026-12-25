@@ -95,6 +95,8 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Transport.cs" Link="App\BrowserHost.Transport.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.TrustedKeys.cs" Link="App\BrowserHost.TrustedKeys.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.TextSink.cs" Link="App\BrowserHost.TextSink.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserHost.Website.cs" Link="App\BrowserHost.Website.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpMethods.cs" Link="App\CdpMethods.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpSession.cs" Link="App\CdpSession.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpTargets.cs" Link="App\CdpTargets.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />

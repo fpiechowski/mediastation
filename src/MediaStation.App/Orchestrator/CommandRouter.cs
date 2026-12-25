@@ -8,7 +8,7 @@ namespace MediaStation.App.Orchestrator;
 
 /// <summary>
 /// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
-/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
+/// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="NavigateBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
 /// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
@@ -122,6 +122,13 @@ public sealed class CommandRouter
                     if (TryGetHost(back.CmdId, back.AppId, out var backHost))
                     {
                         backHost.SendBack(back);
+                    }
+
+                    break;
+                case NavigateBack navigate:
+                    if (TryGetHost(navigate.CmdId, navigate.AppId, out var navigateHost))
+                    {
+                        navigateHost.NavigateBack(navigate);
                     }
 
                     break;

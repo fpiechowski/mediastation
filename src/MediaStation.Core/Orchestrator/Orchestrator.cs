@@ -420,6 +420,7 @@ public sealed partial class Orchestrator
         WebApp web => (AppEntry.AppTypeOf(web), web.Pointer, null),
         MoonlightApp moonlight => (AppEntry.AppTypeOf(moonlight), moonlight.Pointer, BackAction.Parse(moonlight.Back)),
         NativeApp native => (AppEntry.AppTypeOf(native), native.Pointer, BackAction.Parse(native.Back)),
+        WebsiteApp website => (AppEntry.AppTypeOf(website), website.Pointer, null),
         _ => throw new InvalidOperationException($"Nieznany typ aplikacji {app.GetType().FullName}."),
     };
 
@@ -437,7 +438,7 @@ public sealed partial class Orchestrator
 
         public PointerPolicy Pointer { get; } = pointer;
 
-        /// <summary>Parsed <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry; <c>null</c> for <c>web</c>, whose Back goes to the page (AD-7).</summary>
+        /// <summary>Parsed <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry; <c>null</c> for <c>web</c> and <c>website</c>, whose Back goes to the page (AD-7, AD-31).</summary>
         public BackAction? Back { get; } = back;
 
         /// <summary>

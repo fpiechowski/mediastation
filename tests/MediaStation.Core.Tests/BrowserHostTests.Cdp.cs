@@ -62,7 +62,7 @@ public partial class BrowserHostTests
     public async Task Session_refuses_runtime_enable_before_sending_anything()
     {
         using var transport = new FakeTransport();
-        using var session = new CdpSession(transport, (_, _) => { });
+        using var session = new CdpSession(transport, CdpMethods.Web, (_, _) => { });
         session.Start();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SendAsync("Runtime.enable", cancellationToken: Ct));
@@ -73,7 +73,7 @@ public partial class BrowserHostTests
     public async Task Session_correlates_replies_by_increasing_id_and_turns_error_into_exception()
     {
         using var transport = new FakeTransport { FailMethod = "Page.enable" };
-        using var session = new CdpSession(transport, (_, _) => { });
+        using var session = new CdpSession(transport, CdpMethods.Web, (_, _) => { });
         session.Start();
 
         var result = await session.SendAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = StartUrl }, Ct);
@@ -89,7 +89,7 @@ public partial class BrowserHostTests
     {
         using var transport = new FakeTransport();
         var events = new ConcurrentQueue<string>();
-        using var session = new CdpSession(transport, (method, _) => events.Enqueue(method));
+        using var session = new CdpSession(transport, CdpMethods.Web, (method, _) => events.Enqueue(method));
         session.Start();
 
         transport.Push("""{ "method": "Page.loadEventFired", "params": { "timestamp": 1 } }""");

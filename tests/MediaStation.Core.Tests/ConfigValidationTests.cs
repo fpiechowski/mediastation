@@ -350,6 +350,16 @@ public class ConfigValidationTests
         Assert.Equal("pc.png", withMissing.IconOf(config.Apps.Apps[1]));
     }
 
+    // Ticket 2.1: a website tile is only in preferences.json (AD-24); apps.json keeps its three types.
+    [Fact]
+    public void A_website_is_no_type_of_apps_json()
+    {
+        var error = SingleError(apps: AppsJson("""{ "type": "website", "id": "site-0a1b2c3d", "category": "video", "title": "T", "icon": "i.png" }"""));
+
+        Assert.Equal(Apps, error.File);
+        Assert.DoesNotContain("website", ContractJson.ExportSchemas()["apps-config.schema.json"], StringComparison.Ordinal);
+    }
+
     // ── Nieznane pole ─────────────────────────────────────────────────────────
 
     public static TheoryData<string, string, string, string> UnknownFields => new()

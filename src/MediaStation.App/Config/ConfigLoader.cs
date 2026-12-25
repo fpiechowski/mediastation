@@ -93,9 +93,21 @@ internal static class ConfigLoader
             return result;
         }
 
-        LogOverriddenOrder(config.Apps.Apps, startup.Preferences!, log);
-        LogOverriddenTitles(config.Apps.Apps, startup.Preferences!, log);
-        return result with { Config = config with { Preferences = startup.Preferences!, InitialPreferences = startup.Initial } };
+        // AD-24, AD-26: the own tiles follow the entries of apps.json; an id that apps.json takes stays with apps.json.
+        var (registry, skipped) = AppRegistry.Compose(config.Apps, startup.Preferences!.OwnApps);
+        foreach (var appId in skipped)
+        {
+            log.Warn(Src, "preferenceIgnored", new Dictionary<string, object?>
+            {
+                ["file"] = Preferences.FileName,
+                ["path"] = "$.ownApps",
+                ["appId"] = appId,
+            });
+        }
+
+        LogOverriddenOrder(registry.Apps, startup.Preferences!, log);
+        LogOverriddenTitles(registry.Apps, startup.Preferences!, log);
+        return result with { Config = config with { Apps = registry, Preferences = startup.Preferences!, InitialPreferences = startup.Initial } };
     }
 
     // AD-24, "effective value": a choice of the user that covers the technical file goes to the log by its key, without the value.

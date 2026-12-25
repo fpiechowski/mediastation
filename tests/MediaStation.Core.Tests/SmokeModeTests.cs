@@ -119,6 +119,8 @@ public class SmokeModeTests
 
         public void SendBack(SendPageBack command) => inner.SendBack(command);
 
+        public void NavigateBack(NavigateBack command) => inner.NavigateBack(command);
+
         public void SendPause(SendPagePause command) => inner.SendPause(command);
 
         public void SendPrepareClose(SendPagePrepareClose command) => inner.SendPrepareClose(command);
@@ -477,6 +479,10 @@ internal sealed class SmokeTestHost(Action<StartApp>? onStart = null, Action<Sto
     {
     }
 
+    public void NavigateBack(NavigateBack command)
+    {
+    }
+
     public void SendPause(SendPagePause command)
     {
     }
@@ -574,6 +580,11 @@ internal sealed class SmokeTestPage(Action<IOrchestratorMessage> post, string se
                 Show(command.AppId, _screen == PageScreenName.Watch ? PageScreenName.Modal : PageScreenName.Browse);
             }
         }
+    }
+
+    public void NavigateBack(NavigateBack command)
+    {
+        _commands.Enqueue(command);
     }
 
     public void SendPause(SendPagePause command)

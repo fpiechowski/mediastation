@@ -143,6 +143,10 @@ public sealed class TextFieldPrivacyTests : IDisposable
         {
         }
 
+        public void NavigateBack(NavigateBack command)
+        {
+        }
+
         public void SendOsk(SendPageOsk command)
         {
         }

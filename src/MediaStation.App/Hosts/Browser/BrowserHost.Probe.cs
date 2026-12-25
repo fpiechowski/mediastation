@@ -32,7 +32,7 @@ internal sealed partial class BrowserHost
     /// raz plus <see cref="CommandCompleted"/>, bez kontroli, stopu i startu. Orchestrator stosuje pierwszy z dwóch
     /// <see cref="AppWindowAttached"/> i ignoruje drugi, więc kolejność nie zmienia jego stanu.
     /// </summary>
-    private bool TryReuseAdopted(StartApp command, WebApp app)
+    private bool TryReuseAdopted(StartApp command, AppEntry app)
     {
         Session? session;
         lock (_gate)
@@ -68,9 +68,16 @@ internal sealed partial class BrowserHost
         int? rootPid = null;
         try
         {
-            if (!_apps.TryGetValue(command.AppId, out var app))
+            if (!_apps.TryGetValue(command.AppId, out var entry))
             {
                 outcome = "unknownApp";
+                return;
+            }
+
+            // The host does not adopt the browser of a website tile before ticket 2.3.
+            if (entry is not WebApp app)
+            {
+                outcome = "notSupported";
                 return;
             }
 

@@ -60,7 +60,7 @@ public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Ac
 /// <see cref="InputMode.Osk"/> dostaje <c>press</c> na key-up przed progiem albo samo <c>long</c> po progu
 /// (in <c>osk</c> the held OK also gets a <c>repeat</c> every <c>timing.repeatIntervalMs</c> after its <c>long</c>, until the key-up: AD-8, "Przytrzymanie w `osk`",
 /// ticket 8.16; the policy knows the mode, <see cref="InputHolds"/> arms the grid when the <c>long</c> is emitted),
-/// a wiersz <c>app</c> + <c>moonlight</c>/<c>native</c> przepuszcza D-pad i OK bez Actions. Decyzja zapada na
+/// a wiersz <c>app</c> + <c>moonlight</c>/<c>native</c>/<c>website</c> przepuszcza D-pad i OK bez Actions. Decyzja zapada na
 /// key-down i rządzi key-upem oraz autorepeatem, także po zmianie trybu w trakcie trzymania.
 /// Home from the hook (keyboard and <c>remote</c>) follows the same hold rule in every mode but gets no <c>repeat</c> (AD-8, "Długi Home = klawisz Windows"):
 /// <c>press</c> on the key-up before the threshold, <c>long</c> after it. The Orchestrator turns that <c>long</c> into the Windows key.
@@ -494,7 +494,7 @@ public sealed class InputPolicy : IInputTarget
 
     /// <summary>
     /// Tabela AD-8: Home jest połknięty w każdym wierszu, a D-pad i OK przechodzą do aplikacji wyłącznie
-    /// w <c>app</c> + <c>moonlight</c>/<c>native</c>. <c>app</c> bez <c>appType</c> i <c>osk</c> połykają,
+    /// w <c>app</c> + <c>moonlight</c>/<c>native</c>/<c>website</c>. <c>app</c> bez <c>appType</c> i <c>osk</c> połykają,
     /// jak <c>shell</c>, bo tabela nie ma dla nich wiersza przepuszczającego.
     /// </summary>
     private static bool ShouldSwallow(ActionKind kind, InputRouting routing)
@@ -505,7 +505,7 @@ public sealed class InputPolicy : IInputTarget
         }
 
         var passesThrough = routing.Mode == InputMode.App
-            && routing.AppType is AppType.Moonlight or AppType.Native
+            && routing.AppType is AppType.Moonlight or AppType.Native or AppType.Website
             && kind is ActionKind.Up or ActionKind.Down or ActionKind.Left or ActionKind.Right or ActionKind.Ok;
 
         return !passesThrough;

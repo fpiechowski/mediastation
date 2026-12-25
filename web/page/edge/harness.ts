@@ -18,6 +18,8 @@
 // `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
 // `https://shell.l3.invalid`, at 1920x1080 and scale 1; the test brings its own bridge script and no page bundle runs in that document.
 // `openFixture` drops the script of an earlier open of the run and, after an `openShell`, the override of the window (ticket 4.23).
+// A run with `website: true` (ticket 2.1, AD-31) is the browser of an own website tile: no binding, at the start or after a
+// navigation, and no script. `openWebsite` serves the pages that the test gives as text under `https://site.l3.invalid`.
 // The harness records the file of every fixture whose document it fulfilled (`servedFixtures`, `takeServedFixtures`); `fixtureCase`
 // compares that record with the files that a case declares (ticket 4.23).
 //
@@ -47,6 +49,15 @@ export interface EdgeLaunchOptions {
   loadTimeoutMs?: number;
   exitTimeoutMs?: number;
   processesTimeoutMs?: number;
+  /** The browser of a website tile (AD-31): the run adds no binding. Only such a run has `openWebsite`. */
+  website?: boolean;
+}
+
+export interface OpenWebsiteOptions {
+  /** The HTML of each page by its path (`/a`), served under `SITE_ORIGIN`; any other request fails. */
+  pages: Readonly<Record<string, string>>;
+  /** The page to open first. */
+  path: string;
 }
 
 export interface OpenFixtureOptions {
@@ -142,6 +153,10 @@ export interface EdgeRun {
    * `index.html` is an error before any CDP command. Returns the address of the document.
    */
   openShell(options: OpenShellOptions): Promise<string>;
+  /** Opens a page of a website tile with one `Page.navigate`, as the host does. Returns the address. An error outside a `website` run. */
+  openWebsite(options: OpenWebsiteOptions): Promise<string>;
+  /** The method of every CDP command that the run sent, in order. */
+  sentMethods: string[];
   /** The first message (also one that came before the call) for which `predicate` is true. Wakes on a message; fails at the limit. */
   waitMessage(predicate: (message: PageMessage) => boolean, timeoutMs?: number): Promise<PageMessage>;
   /** Sends an envelope like the host: one `Runtime.evaluate`. Returns the value of the expression (the result of the page: `handled`, ...). */
@@ -175,6 +190,8 @@ export const PAGE_CONFIG_PARAMETER = '__msPageConfig';
 export const LAYOUT_PATH = '/__ms-l3/layout.css';
 /** The helper origin of the built Shell (`.invalid`, RFC 6761: it never resolves, so a request that skipped `Fetch` would reach no network). */
 export const SHELL_ORIGIN = 'https://shell.l3.invalid';
+/** The helper origin of the pages of `openWebsite`, as `SHELL_ORIGIN`. */
+export const SITE_ORIGIN = 'https://site.l3.invalid';
 /**
  * How long `explain` waits, after the close of the socket, for the `exit` of the process: the `exit` of an Edge that ended comes after
  * the close (measured 17 to 164 ms), and without the wait it would read as `alive`.
@@ -378,6 +395,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   let fixture: { file: string; url: string; body: string; sheetUrl: string; css: string | null } | null = null;
   // The built Shell of `openShell`: its folder; `fixture` and `shell` are never both set.
   let shell: { dir: string } | null = null;
+  // The pages of `openWebsite`; never set together with `fixture` or `shell`.
+  let site: Readonly<Record<string, string>> | null = null;
+  const website = options.website === true;
+  const sentMethods: string[] = [];
   let initScriptId: string | null = null;
   // Whether `openShell` set the override of the window and no `openFixture` cleared it since.
   let metricsOverride = false;
@@ -566,6 +587,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // `send` itself) pass as they are. `Browser.close` is the call of the cleanup, which ignores its error: it gets no wait.
     const send = client.send.bind(client);
     client.send = (method, params, options) => {
+      sentMethods.push(method);
       const reply = send(method, params, options);
       if (method === 'Browser.close') return reply;
       return reply.catch(async (error: unknown) => {
@@ -599,6 +621,11 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
             errors.push(`read ${file}: ${message(error)}`);
           }
         }
+      }
+      // A page of a website run: only the documents that the test gave, for the main session only.
+      if (sessionId === undefined && site !== null && params.resourceType === 'Document') {
+        const address = new URL(params.request.url);
+        if (address.origin === SITE_ORIGIN && Object.hasOwn(site, address.pathname)) served = { type: 'text/html; charset=utf-8', text: site[address.pathname]! };
       }
       requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
       // Only the document of a fixture counts as its file, not the sheet (a Shell has no fixture: `fixture` is null then).
@@ -637,7 +664,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     client.on('Page.frameNavigated', (params: any, sessionId?: string) => {
       if (sessionId !== undefined || params.frame?.parentId !== undefined) return;
       if (navigation !== null && navigation.stage !== NO_REQUEST && params.frame?.url === navigation.url) navigation.stage = COMMITTED;
-      track(client.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
+      if (!website) track(client.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
     });
     // A message of the page. The record of a `trustedKey` (the key sent or rejected) is made here, in the listener, before the keys
     // are sent, so a test that waits for the message finds the record. A key of the list gets its `keyDown` and `keyUp` one after the other.
@@ -711,7 +738,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     await client.send('Target.setDiscoverTargets', { discover: true }, startLimit);
     await client.send('Target.setAutoAttach', AUTO_ATTACH, startLimit);
     // The order of the host (`BrowserHost.Cdp.cs`): the binding, then `Page.enable`, then the script (in `openFixture`).
-    await client.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
+    // The browser of a website tile gets no binding (AD-31).
+    if (!website) await client.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
     await client.send('Page.enable', {}, startLimit);
     const product = (await client.send('Browser.getVersion', {}, startLimit)).product as string;
     const version = product.slice(product.lastIndexOf('/') + 1);
@@ -734,6 +762,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       const body = withLayoutLink(edited, sheetUrl);
       fixture = { file, url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };
       shell = null;
+      site = null;
       // The script of the page runs in every new document, as in the host; the one of an earlier open of this run goes first,
       // so the runtime is never started twice in a document.
       await dropInitScript();
@@ -793,6 +822,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       // The folder is checked before any CDP command: a missing build is a failure that names the command, never a skip.
       readShellIndex(dir);
       fixture = null;
+      site = null;
       shell = { dir };
       // The bundle of an earlier `openFixture` (or the bridge of an earlier `openShell`) is dropped: the Shell has no page bundle in the product.
       await dropInitScript();
@@ -801,6 +831,18 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       metricsOverride = true;
       initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', { source: bridge }, callLimit)).identifier as string;
       const url = `${SHELL_ORIGIN}/index.html`;
+      await navigateAndLoad(url);
+      return url;
+    };
+
+    const openWebsite = async ({ pages, path }: OpenWebsiteOptions): Promise<string> => {
+      if (!website) throw new Error('openWebsite needs a run with website: true; this run adds the binding');
+      fixture = null;
+      shell = null;
+      site = pages;
+      // The script of an earlier `openFixture` goes first: a website tile has no script (AD-31).
+      await dropInitScript();
+      const url = new URL(path, SITE_ORIGIN).href;
       await navigateAndLoad(url);
       return url;
     };
@@ -880,7 +922,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, explain, close };
+    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, openWebsite, sentMethods, waitMessage, deliver, sendAction, settle, waitTargetClosed, explain, close };
   } catch (error) {
     // Explained before the cleanup, which ends the process: the facts are those of the failure.
     const failure = await explain(error);

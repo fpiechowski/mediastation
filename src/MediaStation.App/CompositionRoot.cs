@@ -650,7 +650,7 @@ public static class CompositionRoot
     /// </summary>
     private static IAppHostPort CreateWebHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
-        var apps = config.Apps.Apps.OfType<WebApp>().ToList();
+        var apps = HostSelection.BrowserApps(config.Apps);
         log.Info(Src, "browserHostEnabled", new Dictionary<string, object?> { ["apps"] = apps.Count });
         return new BrowserHost(
             log,

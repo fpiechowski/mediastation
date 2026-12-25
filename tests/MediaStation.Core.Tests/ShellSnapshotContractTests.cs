@@ -255,7 +255,7 @@ public class ShellSnapshotContractTests
         Assert.Equal(["string", "null"], contentTitleTypes);
         var appType = app["properties"]!["type"]!;
         Assert.Equal("AppType", appType["title"]!.GetValue<string>());
-        Assert.Equal(["web", "moonlight", "native"], appType["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["web", "moonlight", "native", "website"], appType["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         var category = app["properties"]!["category"]!;
         Assert.Equal("AppCategory", category["title"]!.GetValue<string>());
         Assert.Equal(["video", "audio", "game"], category["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());

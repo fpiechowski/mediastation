@@ -309,6 +309,28 @@ public class GamepadPolicyTests
         Assert.Empty(policy.OnGamepad(Snap(1100)).Actions);
     }
 
+    // Ticket 2.1: the row of a website tile is the one of a native app (AD-31).
+    [Theory]
+    [InlineData(GamepadButton.A)]
+    [InlineData(GamepadButton.DpadDown)]
+    public void Website_row_passes_dpad_and_ok_without_actions(GamepadButton button)
+    {
+        var (policy, _, _) = Create(InputMode.App, AppType.Website);
+
+        Assert.Empty(policy.OnGamepad(Snap(1000, button)).Actions);
+        Assert.Null(policy.NextDeadline);
+    }
+
+    [Theory]
+    [InlineData(GamepadButton.B, ActionKind.Back)]
+    [InlineData(GamepadButton.Y, ActionKind.Keyboard)]
+    public void Website_row_gives_actions_for_back_and_keyboard_buttons(GamepadButton button, ActionKind kind)
+    {
+        var (policy, _, _) = Create(InputMode.App, AppType.Website);
+
+        Assert.Equal(Press(kind, 1000), Assert.Single(policy.OnGamepad(Snap(1000, button)).Actions));
+    }
+
     [Fact]
     public void Native_row_gives_back_then_keyboard_for_b_then_y()
     {

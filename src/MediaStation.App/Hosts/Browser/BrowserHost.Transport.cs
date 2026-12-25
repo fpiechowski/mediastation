@@ -163,6 +163,9 @@ internal sealed partial class BrowserHost
     internal const string DeliverSuffix = ",result:null};window.dispatchEvent(new CustomEvent('"
         + PageProtocol.DeliverEventName + "',{detail:d}));return d.result;})()";
 
+    /// <summary>The only place of the method in <c>src</c> (AD-1); a test pins the literal to this file.</summary>
+    internal const string EvaluateMethod = "Runtime.evaluate";
+
     /// <summary>
     /// Jedno <c>Runtime.evaluate</c> na bieżącym kanale sesji (AD-1). Brak kanału to odrzucenie: nic nie czeka na reconnect
     /// i nic nie jest ponawiane. Zwraca wynik dostarczenia strony albo <c>noSession</c>, <c>noChannel</c>, <c>sendFailed</c>.
@@ -188,7 +191,7 @@ internal sealed partial class BrowserHost
 
         try
         {
-            var reply = await cdp.SendAsync("Runtime.evaluate", new Dictionary<string, object?>
+            var reply = await cdp.SendAsync(EvaluateMethod, new Dictionary<string, object?>
             {
                 ["expression"] = DeliverExpression(envelope()),
                 ["returnByValue"] = true,

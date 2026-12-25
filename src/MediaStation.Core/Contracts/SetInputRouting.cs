@@ -14,6 +14,7 @@ public enum AppType
     Web,
     Moonlight,
     Native,
+    Website,
 }
 
 /// <summary>

@@ -57,6 +57,9 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     // Before NewInstall for the same reason.
     private static readonly IReadOnlyDictionary<AppCategory, IReadOnlyList<string>> NoOrder = new Dictionary<AppCategory, IReadOnlyList<string>>();
 
+    // Before NewInstall for the same reason.
+    private static readonly IReadOnlyList<WebsiteApp> NoOwnApps = [];
+
     /// <summary>The choices of an empty <c>config\</c>.</summary>
     public static Preferences NewInstall { get; } = new(UiLanguage.Auto, string.Empty, WizardPreference.Start);
 
@@ -65,6 +68,13 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 
     /// <summary>The <c>order</c> field: the <c>appId</c> list of each tab that the user ordered. <see cref="TileOrder"/> applies it.</summary>
     public IReadOnlyDictionary<AppCategory, IReadOnlyList<string>> Order { get; init; } = NoOrder;
+
+    /// <summary>
+    /// The <c>ownApps</c> field: the own tiles of the user, in the order of the file (AD-24). No message carries them
+    /// (AD-9); the registry of the host does.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<WebsiteApp> OwnApps { get; init; } = NoOwnApps;
 
     public bool IsHidden(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden;
 
@@ -81,13 +91,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Tiles.Count == other.Tiles.Count
         && Tiles.All(pair => other.Tiles.TryGetValue(pair.Key, out var tile) && tile == pair.Value)
         && Order.Count == other.Order.Count
-        && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal));
+        && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal))
+        && OwnApps.SequenceEqual(other.OwnApps);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count);
 
     // The typed texts are in no ToString() (E01-REQ-12).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
