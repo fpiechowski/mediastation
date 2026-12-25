@@ -12,8 +12,8 @@
          -OutDir <tmp>\pkg` (that step needs `dotnet`).
       2. `<zip>.sha256` exists, has the format of `sha256sum` (one line `<64 lower-case hex>  <zip name>`, LF, ASCII, no BOM)
          and its hash equals `Get-FileHash` of the zip.
-      3. The entries of the zip use '/' (no '\'), and hold MediaStation.exe, page/runtime.js, page/drivers/netflix/manifest.json
-         and shell/index.html.
+      3. The entries of the zip use '/' (no '\'), and hold MediaStation.exe, page/runtime.js, page/website.js,
+         page/drivers/netflix/manifest.json and shell/index.html.
       4. After unpacking to `<tmp>\unpacked`: `ProductVersion` of MediaStation.exe is <version>, and `FileVersion` (a number
          of four parts) has the major, minor and build of <version>.
       5. `MediaStation.exe --version` with stdout redirected: exit code 0 within 30 s (a process that is still running after
@@ -28,10 +28,10 @@
     `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
 
     -SelfTest prints one line `CASE PASS|FAIL <case>` for each case (Write-CaseResult of the module, ticket 3.5; the detail of a FAIL is in the lines under it), then
-    `SELFTEST PASS: <n> cases`. The sixteen cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
+    `SELFTEST PASS: <n> cases`. The seventeen cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
 
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
-    wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data. The eighteen cases
+    wrong hash) and the list of zip entries (complete, no page/runtime.js, no page/website.js, a '\' in a name) run on synthetic data. The eighteen cases
     `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
     code and exactly one STEP line for each step and no other, and that the counter (Get-StepLineProblems) finds a missing, a double,
     an undeclared and a bad STEP line.
@@ -73,7 +73,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 $Steps = @('1', '2', '3', '4', '5', '6')
 if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
-$RequiredEntries = @('MediaStation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html')
+$RequiredEntries = @('MediaStation.exe', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html')
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -347,11 +347,12 @@ function Invoke-SelfTest {
     Assert-One 'sha256: an empty file' @(Get-Sha256FileProblems -Bytes ([byte[]]@()) -ZipName $zipName) 'empty'
     Assert-One 'sha256: a hash that is not the real one' @(Get-Sha256FileProblems -Bytes $good -ZipName $zipName -ExpectedHash ('cd34' * 16)) 'Get-FileHash says'
 
-    $names = @('MediaStation.exe', 'MediaStation.dll', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html', 'shell/assets/app.js')
+    $names = @('MediaStation.exe', 'MediaStation.dll', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html', 'shell/assets/app.js')
     Assert-Case 'entries: a complete list has no problems' (@(Get-ZipEntryProblems -Names $names -Required $RequiredEntries).Count -eq 0)
     Assert-One 'entries: no page/runtime.js' @(Get-ZipEntryProblems -Names @($names | Where-Object { $_ -ne 'page/runtime.js' }) -Required $RequiredEntries) "no entry 'page/runtime.js'"
+    Assert-One 'entries: no page/website.js' @(Get-ZipEntryProblems -Names @($names | Where-Object { $_ -ne 'page/website.js' }) -Required $RequiredEntries) "no entry 'page/website.js'"
     Assert-One 'entries: a backslash in a name' @(Get-ZipEntryProblems -Names (@($names | Where-Object { $_ -ne 'shell/index.html' }) + @('shell\index.html')) -Required $RequiredEntries) 'backslash'
-    Assert-One 'entries: a name of another case is no match' @(Get-ZipEntryProblems -Names @('mediastation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') -Required $RequiredEntries) "no entry 'MediaStation.exe'"
+    Assert-One 'entries: a name of another case is no match' @(Get-ZipEntryProblems -Names @('mediastation.exe', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') -Required $RequiredEntries) "no entry 'MediaStation.exe'"
 
     Assert-Case 'semver: 1.2.3 and 0.0.0-test.1 pass' ((Test-Semver '1.2.3') -and (Test-Semver '0.0.0-test.1'))
     Assert-Case 'semver: v1.2.3, 1.2 and a plus suffix fail' (-not (Test-Semver 'v1.2.3') -and -not (Test-Semver '1.2') -and -not (Test-Semver '1.2.3+abc'))
@@ -369,7 +370,7 @@ function Invoke-SelfTest {
             ResolvePath    = { param($Path) $Path }
             ReadBytes      = { param($Path) $leaf = Split-Path -Leaf $Path; $fakeAscii.GetBytes("$fakeHash  $($leaf.Substring(0, $leaf.Length - 7))`n") }
             GetHash        = { param($Path) $fakeHash.ToUpperInvariant() }
-            GetEntries     = { param($Zip) @('MediaStation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') }
+            GetEntries     = { param($Zip) @('MediaStation.exe', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') }
             Expand         = { param($Zip, $Dest) }
             GetVersionInfo = { param($Exe) [pscustomobject]@{ ProductVersion = '1.2.3'; FileVersion = '1.2.3.0' } }
             RunVersion     = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $false; ExitCode = 0; Stdout = "1.2.3`r`n"; Stderr = '' } }

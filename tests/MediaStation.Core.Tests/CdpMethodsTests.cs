@@ -18,7 +18,10 @@ public sealed partial class CdpMethodsTests
     [Fact]
     public void The_website_list_is_the_one_of_AD_31() =>
         Assert.Equal(
-            ["Browser.getVersion", "Page.enable", "Page.getNavigationHistory", "Page.navigate", "Page.navigateToHistoryEntry"],
+            [
+                "Browser.getVersion", "Page.addScriptToEvaluateOnNewDocument", "Page.enable", "Page.getNavigationHistory", "Page.navigate",
+                "Page.navigateToHistoryEntry", "Runtime.addBinding",
+            ],
             CdpMethods.Website.Order(StringComparer.Ordinal));
 
     [GeneratedRegex("\"((?:Page|Runtime|Input|Browser|Network|DOM|Fetch|Target|Emulation)\\.[a-z][A-Za-z]*)\"")]
@@ -43,9 +46,10 @@ public sealed partial class CdpMethodsTests
 
     [Theory]
     [InlineData("Runtime.evaluate")]
-    [InlineData("Runtime.addBinding")]
     [InlineData("Input.insertText")]
-    [InlineData("Page.addScriptToEvaluateOnNewDocument")]
+    [InlineData("Input.dispatchKeyEvent")]
+    [InlineData("Page.reload")]
+    [InlineData("Page.getFrameTree")]
     [InlineData("Runtime.enable")]
     public async Task A_session_of_a_website_refuses_a_method_outside_its_list_before_it_sends(string method)
     {

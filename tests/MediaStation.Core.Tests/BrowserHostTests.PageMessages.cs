@@ -470,6 +470,7 @@ public partial class BrowserHostTests
         var warn = await h.WaitLog("bindingRefreshFailed");
 
         Assert.Equal(LogLevel.Warn, warn.Level);
+        Assert.Equal(["appId", "reason"], warn.Data!.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(2, h.Posted.Count);
     }
 

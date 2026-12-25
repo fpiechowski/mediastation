@@ -6437,3 +6437,21 @@ severity: low
 reason: aplikacja kończy się na pierwszym planie, fokus wraca na jej kafelek, a użytkownik ukrywa ten kafelek. Po przeładowaniu strony cel nie jest w `apps` i nie jest `default`, więc strefa `tiles` nie ma kafelka, a OK i Dół nic nie robią (E01-REQ-09). Lewo, Prawo albo Góra przywraca fokus. Naprawa: gdy celu nie ma i nic nie ma fokusu, użyć reguły `default`. Dowód z kodu.
 owner: backlog
 status: open
+
+### DW-600: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo
+origin: przegląd kodu 2.3 (blind-hunter, edge-case-hunter, intent-alignment), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/website/main.ts`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
+severity: medium
+reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
+owner: backlog
+status: open
+
+### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
+origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`AttachAdoptedCdpAsync`); `src/MediaStation.App/Hosts/Browser/CdpTargets.cs` (`PageWebSocketUrl`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
+severity: medium
+reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/list` (pomija tylko `devtools://`). Gdy to okno potomne strony (np. logowanie), skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Gdy to `edge://sync-confirmation-dialog/`, klawiatura sama się nie otwiera także po nawigacji strony, a Wstecz nie cofa strony. Pomiar (Edge 159.0.4402.78, `--headless=new`, świeży profil): w działającej przeglądarce ze stroną ten cel był pierwszy na liście przed stroną w 1 z 30 przebiegów (`2.3-review-probe-1.log`; ten sam cel co w DW-409). Dla Edge z oknem i `--kiosk` nikt tego nie zmierzył. Typ `web` ma tę samą regułę, a przy adopcji dokument spoza aplikacji dostaje nawigację na `startUrl`. Naprawa: wybór celu głównego okna strony (bez `edge://` dla `website`) razem z obsługą nowych okien.
+owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
+status: open

@@ -27,6 +27,7 @@ public partial class BrowserHostTests
     private static readonly string PageDir = @"C:\app\page";
     private static readonly string RuntimePath = Path.Combine(PageDir, "runtime.js");
     private static readonly string ManifestPath = Path.Combine(PageDir, "drivers", "netflix", "manifest.json");
+    private static readonly string WebsiteScriptPath = Path.Combine(PageDir, "website.js");
     private static readonly WindowInfo Window = new(0x1234, 4242, "Chrome_WidgetWin_1", Visible: true, HasOwner: false);
     private static readonly WebApp Netflix = new(AppId, AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222);
 

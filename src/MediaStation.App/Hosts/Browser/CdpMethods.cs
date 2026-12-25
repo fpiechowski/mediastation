@@ -21,7 +21,10 @@ internal static class CdpMethods
         "Page.reload",
     };
 
-    /// <summary>The methods of a <c>website</c> tile (AD-31): no script, no binding and no input on the page.</summary>
+    /// <summary>
+    /// The methods of a <c>website</c> tile (AD-31): its small script and binding, both in an isolated world (<c>worldName</c> and
+    /// <c>executionContextName</c>), navigation and history, and no input on the page.
+    /// </summary>
     public static readonly IReadOnlySet<string> Website = new HashSet<string>(StringComparer.Ordinal)
     {
         "Page.enable",
@@ -29,5 +32,7 @@ internal static class CdpMethods
         "Browser.getVersion",
         "Page.getNavigationHistory",
         "Page.navigateToHistoryEntry",
+        "Page.addScriptToEvaluateOnNewDocument",
+        "Runtime.addBinding",
     };
 }

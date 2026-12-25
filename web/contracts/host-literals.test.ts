@@ -25,15 +25,18 @@ describe('host literals (AD-19)', () => {
     expect(literals.trustedPageKeys).not.toHaveProperty('Backspace');
   });
 
-  it('a website tile gets the five methods of AD-31 and starts on the blank page', () => {
+  it('a website tile gets the seven methods of AD-31, starts on the blank page and has its own world', () => {
     expect([...literals.website.methods].sort()).toEqual([
       'Browser.getVersion',
+      'Page.addScriptToEvaluateOnNewDocument',
       'Page.enable',
       'Page.getNavigationHistory',
       'Page.navigate',
       'Page.navigateToHistoryEntry',
+      'Runtime.addBinding',
     ]);
     expect(literals.website.initialUrl).toBe('about:blank');
+    expect(literals.website.worldName).toBe('__msWebsite');
   });
 
   it('a key that gives a character carries text, a key without one is a rawKeyDown', () => {

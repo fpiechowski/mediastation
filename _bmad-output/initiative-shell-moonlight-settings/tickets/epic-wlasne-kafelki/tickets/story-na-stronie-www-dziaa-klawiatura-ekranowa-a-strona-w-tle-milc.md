@@ -14,7 +14,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-197"
 remote: "nimbalyst://MED-197"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i przetrwa restart
