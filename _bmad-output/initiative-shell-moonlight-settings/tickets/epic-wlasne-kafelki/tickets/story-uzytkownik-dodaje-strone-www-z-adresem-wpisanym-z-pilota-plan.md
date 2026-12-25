@@ -183,6 +183,7 @@ deferred: []
 - **E02-REQ-02-C:** WHILE użytkownik ma w formularzu własną nazwę, Shell shall zostawić ją po przyjęciu nowego adresu.
 - **E02-REQ-03-A:** WHEN przyjęty adres ma `knownService` bez zgody, Shell shall po `textClose` pokazać dialog z fokusem na „Pokaż wbudowany kafelek”.
 - **E02-REQ-03-B:** WHEN użytkownik wybierze „Pokaż wbudowany kafelek”, Shell shall wysłać `setTileHidden{ hidden: false }` i otworzyć stronę tego kafelka, a Wstecz z niej shall prowadzić na jego wiersz w sekcji Kafelki.
+  - Decyzja Ticket Leada, `2026-12-25 (auto)`: Shell wysyła `setTileHidden` tylko dla ukrytego kafelka. Widoczny kafelek spełnia już E02-REQ-03 („ustawić jako widoczny i otworzyć stronę”), więc Shell tylko otwiera jego stronę.
 - **E02-REQ-03-C:** WHEN użytkownik wybierze „Dodaj stronę mimo to”, Shell shall nie pytać o ten serwis do zamknięcia formularza.
 - **E02-REQ-03-D:** WHEN użytkownik wybierze „Anuluj” albo Wstecz, Shell shall niczego nie wysłać i postawić fokus na „Adres strony”.
 - **E02-REQ-12-A:** WHERE kafelek jest stroną WWW, strona kafelka shall mieć wiersz „Adres strony” z `settings.url`.
@@ -268,7 +269,7 @@ Decyzje planu, wszystkie `2026-12-25 (auto)`:
 - **Jawny schemat:** początek `litery:` to schemat, chyba że po dwukropku stoi port (1-5 cyfr, a potem koniec albo `/`, `?`, `#`). Dlatego `nas.local:8080` jest adresem, a `mailto:a` nie.
 - **Rejestr także przy starcie:** AD-25 zabrania hostom własnego słownika z configu, więc jest jedna droga. `cmdId` 0 przy starcie działa jak w `SetLanguage`: numery późniejszych komend się nie zmieniają.
 - **`Entries` poza kontraktem JSON:** komenda zostaje w procesie, a wpisy mają adres. Wzorem jest `Preferences.OwnApps`.
-- **`http://` Netflixa:** manifest ma tylko wzorce `https://`, więc `http://www.netflix.com` nie daje dialogu. Dialog to rada, a manifestu ten bilet nie zmienia.
+- **`http://` Netflixa** (zmienione w niezależnym review, `2026-12-25 (auto)`): manifest ma tylko wzorce `https://`. `KnownServices` sprawdza więc adres `http://` tak, jak ten sam adres z `https://`, i `http://www.netflix.com` daje dialog. E02-REQ-03 mówi o serwisie, a nie o schemacie. Manifest zostaje bez zmian. Przedtem plan przyjmował brak dialogu.
 - **„Dodaj kafelek” bez adresu:** OK otwiera pole adresu. Wiersz bez działania wymagałby nowego tekstu z powodem.
 - **Zapis w toku:** od `addWebsite` do wyniku OK w formularzu nic nie robi. Wstecz i Home działają.
 - **Wstecz w formularzu** wraca na podstronę rodzaju, a z niej do sekcji Kafelki na „Dodaj kafelek”.
@@ -354,3 +355,61 @@ Status: built
 - Droga od pilota do nowej strony nie była uruchomiona w aplikacji; to akceptacja epiki na UM760.
 - „Pokaż wbudowany kafelek” wysyła `setTileHidden` tylko dla ukrytego kafelka (E02-REQ-03-B mówi o wysłaniu; widoczny kafelek już spełnia wymaganie).
 - Restart MediaStation nie przejmuje działającej strony do biletu 2.3.
+
+## Independent review
+
+Sesja `bmad-review`, `2026-12-25`, maszyna **ALDER** (płyta `B760 Pro RS/D4`). Treść: diff `bd284255..5d2be792`. Soczewki: `adversarial` (12 uwag), `edge-case-hunter` (6), `verification-gap` (6). Soczewki `structure` i `prose` są dla dokumentów, więc nie biegły. Ten plan jako `claims` dostała tylko `edge-case-hunter`.
+
+**Triage: 24 uwagi — `patch` 18, `defer` 0, `reject` 6.** Wszystkie decyzje: `2026-12-25 (auto)`.
+
+Poprawki kodu:
+
+- `[patch]` (adversarial, edge) `http://netflix.com` nie dawał `knownService` — `KnownServices.Find` sprawdza adres `http` jak `https`; trzy nowe wiersze testu.
+- `[patch]` (adversarial, edge, verification-gap) `setWebsiteUrl` dla wpisu usuniętego ręcznie z pliku dawał „Zapisano” bez zapisu — Core odpowiada teraz `unknownTile`, a Shell pokazuje „Nie udało się zapisać”. Etap dev odrzucił tę uwagę z powodu kosztu; poprawka to jedno sprawdzenie odczytanego pliku.
+- `[patch]` (adversarial) `addWebsite`, którego wpisu nie ma w odczytanym pliku, dawał `ok` bez `appId` — wynik to teraz `preferencesWriteFailed`.
+- `[patch]` (edge) `https:8443` i `http:80` przechodziły jako host `https` albo `http` — `WebsiteAddress.Accept` je odrzuca. `tel:12345` zostaje przyjęte, bo wygląda tak samo jak `nas:8080`.
+- `[patch]` (edge) Po Wstecz z pierwszej klawiatury formularz nie miał zdania o kursorze (E02-REQ-01-C) — zdanie stoi zawsze, gdy pole pustego formularza jest zamknięte. Przy otwartym polu zostają trzy wiersze, jak w makiecie.
+- `[patch]` (edge) „Dodaj kafelek” bez adresu nie istniał, choć Design Notes mówi, że OK otwiera pole adresu — przycisk jest teraz w formularzu i otwiera to pole.
+
+Nowe testy bez zmiany kodu:
+
+- `[patch]` (adversarial, verification-gap) Nowy rejestr w czasie pracy hosta — działająca sesja Netflixa zostaje, `RenewSession` i `StopApp` działają; działająca strona z nowym adresem nie nawiguje, także po reconnect.
+- `[patch]` (verification-gap) `MoonlightHost` i `NativeAppHost` z całym mieszanym rejestrem i z drugim rejestrem.
+- `[patch]` (verification-gap) Ręczna zmiana pliku: usunięty wpis zostaje w rejestrze do następnego startu; nowa nazwa i zakładka trafiają do hostów i na ekrany.
+- `[patch]` (adversarial, verification-gap) Rząd w `OskWindow`: w jednym oknie adres i nazwa, obie warstwy, `pl` → `en` → `pl`, z dokładnym fokusem. Okno dalej nie jest pokazane.
+- `[patch]` (verification-gap) L3: adres ponad 2000 znaków na stronie kafelka ma wielokropek, a etykieta i strzałka są całe.
+
+Poprawki dokumentu:
+
+- `[patch]` (adversarial) AD-27, „Nazwa”: usunięte zdanie, że kod pomija pole bez `appId`.
+- `[patch]` (adversarial) AD-27, „Prywatność”: lista `outcome` ma `checked` i `invalidAddress`.
+
+Odrzucone:
+
+- `[reject]` (adversarial) Adres od 2041 do 2048 znaków bez schematu daje błąd adresu, nie długości — macierz planu wymaga wprost „tekst adresu, nie tekst długości”.
+- `[reject]` (adversarial) Shell pokazuje `invalidAddress` i `textTooLong` z `settingResult` jako błąd zapisu — Core sprawdził już obie wartości tą samą regułą przy „Gotowe”, więc użytkownik nie dojdzie do tych kodów. Dla `unknownTile` tekst jest prawdziwy.
+- `[reject]` (adversarial) `bridge.ts` wypisuje złą kopertę i zły `settingResult` do konsoli — nic w `src/` nie czyta konsoli WebView2, więc tekst nie trafia do logu MediaStation. `settingResult` nie ma adresu.
+- `[reject]` (adversarial) Brak wpisu logu dla `SetAppRegistry` — skutek zapisu jest już w `settingResult`, a nieznana aplikacja w `commandForUnknownApp`; plan nie wymaga nowego wpisu.
+- `[reject]` (adversarial) Core czyta manifesty raz, przy starcie, a host przy każdym starcie aplikacji — dialog to rada, a nie blokada, i zły manifest daje `warn`. Zmiana `matches` działa po restarcie.
+- `[reject]` (edge) Fizyczna klawiatura zmienia nazwę między `commitText` i `textResult` — okno trwa milisekundy, formularz pokazuje ostatni tekst użytkownika, a `addWebsite` sprawdza nazwę jeszcze raz.
+
+**Ryzyko z `## Auto Run Result`:** ponowne wypełnianie rzędu ma teraz test wszystkich przejść (rodzaj, warstwa, język, fokus). Klawiatury w działającej aplikacji nikt nie uruchomił: `not-applicable`, powód `live checks off`; sprawdza to akceptacja epiki na UM760.
+
+**Weryfikacja** (ALDER, `live_run` = false; bramka i samotest na commicie `5ae03e67`, wcześniejsze komendy na tym samym kodzie przed commitem):
+
+| Komenda | Kod wyjścia | Wynik |
+|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 19 ostrzeżeń (tyle samo co w etapie dev) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7116 z 7116 |
+| `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` (web/) | 0 | |
+| `npm test` | 0 | 2666 z 2666 w drugim przebiegu; pierwszy miał 1 czerwony test |
+| `npm run test:edge` | 0 | 154 z 154 |
+| `git diff --stat bd284255 -- web/page/drivers web/page/runtime` | 0 | pusty wynik |
+| `tools/run-gates.ps1 -Ref 2.2` | 0 | `GATE PASS`; `DOTNET passed=7116 failed=0 skipped=0 desktopExcluded=110` |
+| `tools/run-gates.ps1 -SelfTest`, Windows PowerShell 5.1 | 0 | `SELFTEST PASS (55 cases)` |
+| `tools/run-gates.ps1 -SelfTest`, pwsh 7 | 0 | `SELFTEST PASS (55 cases)` |
+
+- Czerwony test pierwszego `npm test`: `SettingsScreen.test.tsx`, „draws the empty form with the cursor note…”. Błędna była nowa asercja (pusty adres nie rysuje elementu wartości), a nie kod.
+- Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-review-*.log`; bramka: `2.2-review-gate-1.log`.
+- Punkty żywe i testy `Category=Desktop`: `not-applicable`, powód `live checks off`.
+- Brak nowych wpisów w `deferred-work.md`, bo review niczego nie odłożył.
