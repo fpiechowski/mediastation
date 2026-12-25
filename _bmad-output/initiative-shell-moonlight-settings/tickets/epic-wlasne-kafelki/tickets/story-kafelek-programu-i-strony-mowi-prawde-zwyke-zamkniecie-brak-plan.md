@@ -18,7 +18,14 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w PATH jest nieosiągalny udział (DW-NEW-2.5-1).
+    evidence: |-
+      Niezależny przegląd 2.5 (Adversarial 1, Edge 1, Edge 10): udział daje wynik „nie wiadomo”, a plan liczy go jako obecny plik; po OK powód tylko miga.
+    location: >-
+      src/MediaStation.App/Hosts/Native/NativeExe.cs (Find, IsFile)
+    severity: low
 ---
 
 <intent-contract>
