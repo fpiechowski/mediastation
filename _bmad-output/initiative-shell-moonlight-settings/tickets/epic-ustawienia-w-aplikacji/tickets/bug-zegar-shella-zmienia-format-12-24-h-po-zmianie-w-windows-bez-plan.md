@@ -3,7 +3,7 @@ title: 'Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu'
 type: bugfix
 ticket: '9'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: 'a896b75182b31c5fe01b02c68942a814b175f578'
 route: full
 route_source: pinned

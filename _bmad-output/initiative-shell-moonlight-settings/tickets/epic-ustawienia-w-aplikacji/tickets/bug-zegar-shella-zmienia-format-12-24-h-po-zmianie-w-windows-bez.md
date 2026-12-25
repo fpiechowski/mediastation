@@ -18,7 +18,7 @@ risk: low
 severity: P2
 tracker_id: "MED-203"
 remote: "nimbalyst://MED-203"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu
