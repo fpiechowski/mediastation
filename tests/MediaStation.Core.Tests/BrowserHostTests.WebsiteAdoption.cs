@@ -197,6 +197,42 @@ public partial class BrowserHostTests
         Assert.False(orphan.HasExited);
     }
 
+    [Fact]
+    public async Task An_adopted_website_whose_setup_hangs_is_cdp_lost_at_the_connect_deadline()
+    {
+        var transport = SiteTransport(9231);
+        transport.HoldMethod = "Page.addScriptToEvaluateOnNewDocument";
+        using var h = SiteHarness(transport);
+        h.AddOrphan(commandLine: Harness.BrowserLine(9231, SiteProfile));
+
+        h.Host.Probe(new ProbeExisting(1, SiteId));
+        await Eventually(() => transport.HeldCount == 1);
+        h.Time.Advance(TimeSpan.FromSeconds(15));
+        await h.WaitLog("probeExisting");
+
+        Assert.Equal([SiteOrphanAttached, new CdpLost(SiteId)], h.Posted);
+        var warn = Assert.Single(h.Log.Entries, e => e.Msg == "cdpUnavailable");
+        Assert.Equal("setupFailed", warn.Data!["reason"]);
+        Assert.Equal(true, warn.Data["adopted"]);
+    }
+
+    [Fact]
+    public async Task A_probe_of_a_website_that_fails_logs_no_text_of_the_error()
+    {
+        using var h = SiteHarness(SiteTransport());
+        h.CommandLinesThrow = new InvalidOperationException("kino.example");
+
+        h.Host.Probe(new ProbeExisting(1, SiteId));
+        var probed = await h.WaitLog("probeExisting");
+
+        Assert.Equal("failed", probed.Data!["outcome"]);
+        var failed = h.Log.Entries.Single(e => e.Msg == "browserProbeFailed");
+        Assert.Equal(LogLevel.Warn, failed.Level);
+        Assert.Equal(["appId", "error"], failed.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Empty(h.Posted);
+        AssertNoAddressOrName(h);
+    }
+
     [Theory]
     [InlineData("none", "notRunning")]
     [InlineData("noWindow", "noWindow")]

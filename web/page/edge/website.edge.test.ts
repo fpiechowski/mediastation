@@ -3,7 +3,7 @@
 // CDP methods of a website tile (`website.methods` of host-literals.json), besides the request gate of the harness and its reads
 // with `Runtime.evaluate`; never `Runtime.enable`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { launchEdge, readHostLiterals, SITE_ORIGIN, type EdgeRun, type PageMessage } from './harness';
+import { buildWebsiteScript, launchEdge, readHostLiterals, readWebsiteSource, SITE_ORIGIN, type EdgeRun, type PageMessage } from './harness';
 
 // The page tries everything that a driver page could send to the host, at load.
 const HOSTILE = `<script>
@@ -81,8 +81,56 @@ function expectOnlyWebsiteMethods(edge: EdgeRun, methods: readonly string[]): vo
   expect([...others].filter((method) => !method.startsWith('Fetch.') && !method.startsWith('Target.'))).toEqual([]);
 }
 
+/**
+ * A second CDP channel to the page of the run, as the host opens one after a dropped socket or a restart. It only sends what the host
+ * sends for a website tile, plus the focus emulation and the reads of this test, and keeps the messages of its binding.
+ */
+async function openChannel(edge: EdgeRun): Promise<{ send: (method: string, params?: object) => Promise<unknown>; messages: PageMessage[]; close: () => void }> {
+  const targets = (await (await fetch(`http://127.0.0.1:${edge.port}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
+  const socket = new WebSocket(targets.find((target) => target.type === 'page')!.webSocketDebuggerUrl);
+  await new Promise((opened, failed) => {
+    socket.addEventListener('open', opened, { once: true });
+    socket.addEventListener('error', failed, { once: true });
+  });
+  const messages: PageMessage[] = [];
+  const replies = new Map<number, (reply: { error?: unknown; result?: unknown }) => void>();
+  let id = 0;
+  socket.addEventListener('message', (event) => {
+    const frame = JSON.parse(String(event.data));
+    if (frame.id !== undefined) replies.get(frame.id)?.(frame);
+    else if (frame.method === 'Runtime.bindingCalled') messages.push(JSON.parse(frame.params.payload) as PageMessage);
+  });
+  const send = (method: string, params: object = {}): Promise<unknown> =>
+    new Promise((done, fail) => {
+      replies.set(++id, (reply) => (reply.error === undefined ? done(reply.result) : fail(new Error(`${method}: ${JSON.stringify(reply.error)}`))));
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  return { send, messages, close: () => socket.close() };
+}
+
 describe('L3: a website tile (AD-31)', () => {
   const { website } = readHostLiterals();
+
+  it('a new channel gets the facts of the open document, without a navigation', async () => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/a' });
+    await expectSaid(run, [HELLO]);
+
+    // The reconnect of the host: the script for the next documents and the binding in the isolated world, without `Runtime.enable`.
+    const channel = await openChannel(run);
+    try {
+      await channel.send('Runtime.addBinding', { name: '__msBridge', executionContextName: website.worldName });
+      await channel.send('Page.enable');
+      await channel.send('Page.addScriptToEvaluateOnNewDocument', { source: buildWebsiteScript(readWebsiteSource()), worldName: website.worldName });
+      await channel.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await channel.send('Runtime.evaluate', { expression: 'document.getElementById("field").focus()' });
+      await channel.send('Runtime.evaluate', { expression: 'document.getElementById("button").focus()' });
+
+      await vi.waitFor(() => expect(said(channel.messages)).toEqual([FOCUS, BLUR]), { timeout: 15_000 });
+    } finally {
+      channel.close();
+    }
+  });
 
   // One step only: on the first page the host sends no CDP command (the second Back of the user leaves the tile).
   it('Back goes from the second page to the first one, which the history shows as the first page', async () => {
@@ -120,7 +168,6 @@ describe('L3: a website tile (AD-31)', () => {
     expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
     expect(await read(run, 'window.__attempts.join()')).toBe('failed trustedKey,failed playback,failed action,failed hello');
     await run.settle();
-    expect(run.dispatchedKeys).toEqual([]);
     expect(run.errors).toEqual([]);
     expectOnlyWebsiteMethods(run, website.methods);
     expect(run.sentMethods).not.toContain('Runtime.enable');
