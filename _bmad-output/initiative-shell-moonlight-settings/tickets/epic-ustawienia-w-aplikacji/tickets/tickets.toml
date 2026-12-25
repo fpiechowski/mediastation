@@ -109,3 +109,17 @@ after = [7]
 hitl = false
 risk = "medium"
 refine = true
+
+[[entry]]
+id = 9
+type = "bug"
+title = "Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu"
+description = "Po zmianie formatu godziny w Windows działający MediaStation pokazuje zegar w nowym formacie bez restartu. Dziś odczyt po zmianie bierze jawną kulturę wątku UI i oddaje stary format (M1 z review 1.5, 1.7 i 1.8, 2026-12-25)."
+verify = "Test odczytu formatu w wątku z jawnie ustawioną kulturą, przeciwną do Windows, także w operacji Dispatchera na wątku STA bez okna: na starej logice czerwona asercja, po poprawce zielona. Zmiana w prawdziwym Windows na UM760 to best-effort w akceptacji epiki."
+covers = ["E01-REQ-13"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-8"]
+after = [8]
+hitl = false
+risk = "low"
+refine = true

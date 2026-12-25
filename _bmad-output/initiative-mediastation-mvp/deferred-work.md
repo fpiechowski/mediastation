@@ -6416,3 +6416,21 @@ severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
 owner: backlog
 status: open
+
+### DW-NEW-epic-ustawienia-review-1: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
+origin: review kodu 1.5, 1.7 i 1.8 (L1), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/settingsNav.ts` (`send`, ok. :233-238; `commit`, ok. :474-476)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-z-przycisku-ustawienia-uzytkownik-pilotem-ukrywa-i-pokazuje-plan.md`
+severity: low
+reason: po awarii renderera WebView2 `ShellRecovery` przeładowuje stronę i licznik `changeId` wraca do zera. Gdy Core jeszcze czeka na koniec ukrywanej aplikacji (`s1`), nowa zmiana też dostaje `s1`. Wynik starej zmiany pokazuje wtedy „Zapisano” albo błąd dla nowej, a prawdziwy wynik Shell pomija (E01-REQ-18). Wartości w pliku i w `settings` są dobre. Naprawa: losowy przedrostek strony w `changeId`. Dowód z kodu.
+owner: backlog
+status: open
+
+### DW-NEW-epic-ustawienia-review-2: po przeładowaniu strony Shella żaden element nie ma fokusu, gdy ostatni `focusRequest` wskazuje ukryty kafelek
+origin: review kodu 1.5, 1.7 i 1.8 (L2), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/focus.ts` (ok. :94-105); `Orchestrator.cs` (`Snapshot()` powtarza ostatni `focusRequest`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-z-przycisku-ustawienia-uzytkownik-pilotem-ukrywa-i-pokazuje-plan.md`
+severity: low
+reason: aplikacja kończy się na pierwszym planie, fokus wraca na jej kafelek, a użytkownik ukrywa ten kafelek. Po przeładowaniu strony cel nie jest w `apps` i nie jest `default`, więc strefa `tiles` nie ma kafelka, a OK i Dół nic nie robią (E01-REQ-09). Lewo, Prawo albo Góra przywraca fokus. Naprawa: gdy celu nie ma i nic nie ma fokusu, użyć reguły `default`. Dowód z kodu.
+owner: backlog
+status: open
