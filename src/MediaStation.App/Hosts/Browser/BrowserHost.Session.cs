@@ -24,8 +24,14 @@ internal sealed partial class BrowserHost
 
     private sealed class Session(string appId, bool adopted = false)
     {
-        /// <summary>The session of a website tile: no script, no binding, its own CDP methods (AD-31). Fixed at the start.</summary>
+        /// <summary>The session of a website tile: its small script and binding, its own CDP methods (AD-31). Fixed at the start.</summary>
         public bool Website { get; init; }
+
+        /// <summary>
+        /// The adopted website tile has not shown a new document yet (AD-31): the host adds no binding and rejects every call of it,
+        /// because the script of an earlier MediaStation may still run in the page. It survives a reconnect; under <see cref="_gate"/>.
+        /// </summary>
+        private bool _awaitsDocument;
 
         private readonly CancellationTokenSource _stop = new();
 
@@ -100,7 +106,9 @@ internal sealed partial class BrowserHost
         /// <summary>Okno adoptowanej przeglądarki (powtarzane przez Start, który ją ponownie używa); 0 dla startu.</summary>
         public long Hwnd { get; init; }
 
-        /// <summary>Skrypt PageRuntime zainstalowanej sesji; <c>null</c> do końca startu albo udanego CDP po adopcji.</summary>
+        /// <summary>
+        /// Skrypt PageRuntime zainstalowanej sesji, a dla strony WWW jej mały skrypt (AD-31); <c>null</c> do końca startu albo udanego CDP po adopcji.
+        /// </summary>
         public string? InitScript => _initScript;
 
         /// <summary>Start zakończony (albo CDP po adopcji gotowe): sesję można odświeżyć i ponownie użyć.</summary>
@@ -127,8 +135,45 @@ internal sealed partial class BrowserHost
             _ready = true;
         }
 
-        /// <summary>The session of a website tile is ready: it has no script and no manifest (AD-31).</summary>
-        public void MarkReady() => _ready = true;
+        /// <summary>The session of a website tile is ready: it has its script and no manifest (AD-31).</summary>
+        public void MarkReady(string websiteScript)
+        {
+            _initScript = websiteScript;
+            _ready = true;
+        }
+
+        /// <summary>See <see cref="_awaitsDocument"/>.</summary>
+        public bool AwaitsDocument
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _awaitsDocument;
+                }
+            }
+        }
+
+        /// <summary>The adoption of a website tile: the browser runs a document that this host did not load (AD-31).</summary>
+        public void AwaitDocument()
+        {
+            lock (_gate)
+            {
+                _awaitsDocument = true;
+            }
+        }
+
+        /// <summary>A navigation of the main frame on the current channel: the page has a new document.</summary>
+        public void NoteDocument(CdpSession cdp)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_cdp, cdp))
+                {
+                    _awaitsDocument = false;
+                }
+            }
+        }
 
         /// <summary>The manifest of <see cref="MarkReady"/>; <c>null</c> before the session is ready.</summary>
         public DriverManifest? Manifest

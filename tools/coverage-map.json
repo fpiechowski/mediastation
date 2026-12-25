@@ -31,6 +31,7 @@
       "tests": [
         "selftest:check-release-package#entries: a complete list has no problems",
         "selftest:check-release-package#entries: no page/runtime.js",
+        "selftest:check-release-package#entries: no page/website.js",
         "selftest:check-release-package#entries: a backslash in a name",
         "selftest:check-release-package#entries: a name of another case is no match"
       ]

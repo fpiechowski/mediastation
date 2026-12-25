@@ -6,13 +6,39 @@ using MediaStation.Core.Logging;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Ticket 2.1: an own website tile in the BrowserHost (AD-31): start, port, Back, foreign messages and reconnect.</summary>
+/// <summary>
+/// Tickets 2.1 and 2.3: an own website tile in the BrowserHost (AD-31): start, port, Back, the messages of its small script and
+/// reconnect. The adoption is in <c>BrowserHostTests.WebsiteAdoption.cs</c>.
+/// </summary>
 public partial class BrowserHostTests
 {
     private const string SiteId = "site-0a1b2c3d";
     private const string SiteUrl = "https://kino.example/start";
     private static readonly WebsiteApp Site = new(SiteId, AppCategory.Video, "Kino domowe", SiteUrl);
-    private static readonly string[] WebsiteStart = ["Page.enable", "Browser.getVersion", "Page.navigate"];
+    private static readonly string[] WebsiteStart =
+        ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Browser.getVersion", "Page.navigate"];
+
+    private const string SiteHello = """{"v":1,"type":"hello","id":null,"payload":{"service":"website","driverVersion":null,"webdriver":false}}""";
+
+    private const string SiteNavigated = """{"method":"Page.frameNavigated","params":{"frame":{"id":"main","url":"https://kino.example/start"}}}""";
+
+    private const string SiteChildNavigated = """{"method":"Page.frameNavigated","params":{"frame":{"id":"child","parentId":"main","url":"https://kino.example/frame"}}}""";
+
+    private static void AssertWebsiteBinding(JsonElement message)
+    {
+        Assert.Equal("Runtime.addBinding", message.GetProperty("method").GetString());
+        var parameters = message.GetProperty("params");
+        Assert.Equal("__msBridge", parameters.GetProperty("name").GetString());
+        Assert.Equal("__msWebsite", parameters.GetProperty("executionContextName").GetString());
+    }
+
+    private static void AssertWebsiteScript(JsonElement message)
+    {
+        Assert.Equal("Page.addScriptToEvaluateOnNewDocument", message.GetProperty("method").GetString());
+        var parameters = message.GetProperty("params");
+        Assert.Equal("__msWebsite", parameters.GetProperty("worldName").GetString());
+        Assert.Equal("(function (__msPageConfig) {\n(config) => {}\n})({\"binding\":\"__msBridge\"});", parameters.GetProperty("source").GetString());
+    }
 
     private static FakeTransport SiteTransport(int port = 9220) => new() { Endpoint = new Uri($"ws://127.0.0.1:{port}/devtools/page/{FakeTransport.TargetId}") };
 
@@ -37,7 +63,7 @@ public partial class BrowserHostTests
     }
 
     [Fact]
-    public async Task A_website_tile_starts_Edge_on_a_free_port_and_navigates_without_a_page_runtime()
+    public async Task A_website_tile_starts_Edge_on_a_free_port_with_only_its_small_script_and_navigates()
     {
         var transport = SiteTransport();
         var kinds = new System.Collections.Concurrent.ConcurrentQueue<BrowserKind>();
@@ -59,6 +85,8 @@ public partial class BrowserHostTests
         Assert.Equal("about:blank", args[^1]);
         Assert.Equal(9220, h.ConnectedPort);
         Assert.Equal(WebsiteStart, transport.Methods());
+        AssertWebsiteBinding(transport.Sent[0]);
+        AssertWebsiteScript(transport.Sent[2]);
         Assert.Equal(SiteUrl, transport.Sent[^1].GetProperty("params").GetProperty("url").GetString());
         var connected = h.Log.Entries.Single(e => e.Msg == "cdpConnected");
         Assert.Equal(["appId", "browserVersion", "cdpPort"], connected.Data!.Keys.Order(StringComparer.Ordinal));
@@ -120,7 +148,7 @@ public partial class BrowserHostTests
         await h.WaitSessionReady(1);
 
         Assert.Equal(WebsiteStart, first.Methods());
-        Assert.Equal(["Page.enable"], second.Methods());
+        Assert.Equal(InstallSetup, second.Methods());
         Assert.Single(h.Launcher.Starts);
     }
 
@@ -196,7 +224,9 @@ public partial class BrowserHostTests
     }
 
     [Theory]
+    [InlineData("Runtime.addBinding")]
     [InlineData("Page.enable")]
+    [InlineData("Page.addScriptToEvaluateOnNewDocument")]
     [InlineData("Page.navigate")]
     public async Task A_failed_setup_is_cdp_unavailable_without_the_text_of_the_error(string method)
     {
@@ -218,9 +248,10 @@ public partial class BrowserHostTests
     [InlineData("""{"v":1,"type":"trustedKey","id":null,"payload":{"key":"Space"}}""")]
     [InlineData("""{"v":1,"type":"playback","id":null,"payload":{"playing":true}}""")]
     [InlineData("""{"v":1,"type":"action","id":null,"payload":{"key":"ok"}}""")]
-    [InlineData("""{"v":1,"type":"hello","id":null,"payload":{"service":"netflix","driverVersion":"0","webdriver":false}}""")]
     [InlineData("""{"v":1,"type":"screen","id":null,"payload":{"screen":"browse"}}""")]
     [InlineData("""{"v":2,"type":"hello","id":null,"payload":{}}""")]
+    [InlineData("""{"v":1,"type":"textFocus","id":null,"payload":{"active":"true"}}""")]
+    [InlineData("kino.example")]
     public async Task A_message_of_the_page_of_a_website_gives_no_event_and_no_command(string payload)
     {
         var transport = SiteTransport();
@@ -236,6 +267,107 @@ public partial class BrowserHostTests
         Assert.Equal("notAllowed", rejected.Data["reason"]);
         Assert.Equal(posted, h.PostedAll.Count);
         Assert.Equal(sent, transport.Sent.Count);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg is "pageHello" or "pageTextFocus" or "pageVersionRejected");
+        AssertNoAddressOrName(h);
+    }
+
+    [Fact]
+    public async Task A_call_of_another_binding_is_not_allowed()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+
+        transport.PushBinding("__other", SiteHello);
+        var rejected = await h.WaitLog("pageMessageRejected");
+
+        Assert.Equal("notAllowed", rejected.Data!["reason"]);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageHello");
+    }
+
+    [Fact]
+    public async Task The_hello_of_the_script_makes_the_session_ready_and_logs_only_the_app()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+
+        transport.PushBinding("__msBridge", SiteHello);
+        await h.WaitSessionReady(1);
+
+        Assert.Contains(new PageSessionReady(SiteId), h.PostedAll);
+        Assert.Equal(["appId"], h.Log.Entries.Single(e => e.Msg == "pageHello").Data!.Keys);
+        Assert.Equal(WebsiteStart, transport.Methods());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_text_field_of_the_page_reaches_the_orchestrator_without_its_content(bool active)
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+
+        transport.PushBinding("__msBridge", TextFocusEnvelope($$"""{"active":{{(active ? "true" : "false")}},"text":"tajne"}"""));
+        await h.WaitPosted(3);
+
+        Assert.Equal(new PageTextFocusReported(SiteId, active), h.Posted[2]);
+        var entry = h.Log.Entries.Single(e => e.Msg == "pageTextFocus");
+        Assert.Equal(["active", "appId"], entry.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(WebsiteStart, transport.Methods());
+    }
+
+    [Fact]
+    public async Task A_new_document_of_the_main_frame_gets_the_binding_again_and_a_child_frame_does_not()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+
+        transport.Push(SiteChildNavigated);
+        transport.Push(SiteNavigated);
+        await Eventually(() => transport.Methods().Length == WebsiteStart.Length + 1);
+        await Task.Delay(50, Ct);
+
+        Assert.Equal(WebsiteStart.Length + 1, transport.Methods().Length);
+        AssertWebsiteBinding(transport.Sent[^1]);
+    }
+
+    [Fact]
+    public async Task A_binding_that_cannot_be_added_again_is_a_warning_without_the_text_of_the_error()
+    {
+        var transport = SiteTransport();
+        using var h = await StartedSite(transport);
+        transport.FailMethod = "Runtime.addBinding";
+
+        transport.Push(SiteNavigated);
+        var warn = await h.WaitLog("bindingRefreshFailed");
+
+        Assert.Equal(LogLevel.Warn, warn.Level);
+        Assert.Equal(["appId"], warn.Data!.Keys);
+    }
+
+    [Theory]
+    [InlineData(null, "pageAssetMissing")]
+    [InlineData(" ", "pageAssetInvalid")]
+    public async Task Without_the_script_of_a_website_the_start_fails_and_starts_no_process(string? source, string reason)
+    {
+        using var h = SiteHarness(SiteTransport());
+        if (source is null)
+        {
+            h.Files.TryRemove(WebsiteScriptPath, out _);
+        }
+        else
+        {
+            h.Files[WebsiteScriptPath] = source;
+        }
+
+        h.Host.Start(new StartApp(3, SiteId));
+        await h.WaitPosted(1);
+
+        Assert.Equal([new CommandFailed(3, ErrorCode.Unexpected)], h.Posted);
+        var failed = h.Log.Entries.Single(e => e.Msg == "browserStartFailed");
+        Assert.Equal(reason, failed.Data!["reason"]);
+        Assert.Empty(h.Launcher.Starts);
+        Assert.Equal(0, h.ConnectCalls);
+        AssertNoAddressOrName(h);
     }
 
     private const string History = """{"currentIndex":2,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://kino.example/start"},{"id":3,"url":"https://kino.example/b"}]}""";
@@ -333,7 +465,9 @@ public partial class BrowserHostTests
         await h.WaitSessionReady(1);
 
         Assert.Equal("noChannel", (await h.WaitLog("navigateBackDropped")).Data!["reason"]);
-        Assert.Equal(["Page.enable"], second.Methods());
+        Assert.Equal(InstallSetup, second.Methods());
+        AssertWebsiteBinding(second.Sent[0]);
+        AssertWebsiteScript(second.Sent[2]);
         Assert.Contains(new PageSessionReady(SiteId), h.PostedAll);
     }
 
@@ -352,21 +486,7 @@ public partial class BrowserHostTests
         await h.WaitSessionReady(1);
 
         Assert.Equal("renewing", renewed.Data!["outcome"]);
-        Assert.Equal(["Page.enable"], second.Methods());
-    }
-
-    [Fact]
-    public async Task The_probe_of_a_website_does_not_look_for_its_browser()
-    {
-        using var h = SiteHarness(SiteTransport());
-        h.AddOrphan(commandLine: Harness.BrowserLine(9220, Path.Combine(ProfilesDir, SiteId)));
-
-        h.Host.Probe(new ProbeExisting(1, SiteId));
-        var probed = await h.WaitLog("probeExisting");
-
-        Assert.Equal("notSupported", probed.Data!["outcome"]);
-        Assert.Equal(0, h.CommandLineScans);
-        Assert.Empty(h.Posted);
+        Assert.Equal(InstallSetup, second.Methods());
     }
 
     [Theory]

@@ -60,7 +60,7 @@
     test Category=SchemaExport (eksport schematów, bez własnego exe, bo Application Control blokuje świeże niepodpisane pliki) →
     npm ci (gdy brak node_modules) → npm run contracts:generate →
     Debug: typecheck (shell z Vite dev servera), inne konfiguracje: npm run build:shell i web/shell/dist → <exe>/shell →
-    każda konfiguracja: npm run build:page i web/page/dist/runtime.js → <exe>/page/runtime.js.
+    każda konfiguracja: npm run build:page i web/page/dist/{runtime,website}.js → <exe>/page/{runtime,website}.js.
     Uwaga: nigdy osobny proces budujący (dotnet build lub dotnet test bez opcji no-build) w tym targecie: wyścig o bin/obj przy buildzie solucji.
   -->
   <PropertyGroup>
@@ -68,6 +68,7 @@
     <MediaStationWebDir>$(MediaStationRepoRoot)web\</MediaStationWebDir>
     <MediaStationShellDist>$(MediaStationWebDir)shell\dist\</MediaStationShellDist>
     <MediaStationPageRuntime>$(MediaStationWebDir)page\dist\runtime.js</MediaStationPageRuntime>
+    <MediaStationPageWebsite>$(MediaStationWebDir)page\dist\website.js</MediaStationPageWebsite>
     <MediaStationCoreTestsProject>$(MediaStationRepoRoot)tests\MediaStation.Core.Tests\MediaStation.Core.Tests.csproj</MediaStationCoreTestsProject>
     <MediaStationShellFromDevServer Condition="'$(Configuration)' == 'Debug'">true</MediaStationShellFromDevServer>
     <DefineConstants Condition="'$(MediaStationShellFromDevServer)' == 'true'">$(DefineConstants);SHELL_DEV_SERVER</DefineConstants>
@@ -77,10 +78,12 @@
     Page bundle (AD-6, AD-13): BrowserHost czyta page\runtime.js i page\drivers\<service>\manifest.json z dysku przy
     każdym starcie, więc pliki trafiają obok exe w buildzie i w publish. Hotfix = podmiana pliku w page\.
     runtime.js to bundle IIFE z web\page\dist (npm run build:page w BuildWeb), dodawany jako Content w targecie.
+    website.js, the script of an own website tile (AD-31), comes the same way.
   -->
   <ItemGroup>
     <!-- SkipWebBuild=true (ręczne npm run build, potem publish): BuildWeb nie działa, więc bundle z dist dodajemy tutaj; bez duplikatu z targetu. -->
     <Content Include="$(MediaStationPageRuntime)" Link="page\runtime.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(SkipWebBuild)' == 'true' and Exists('$(MediaStationPageRuntime)')" />
+    <Content Include="$(MediaStationPageWebsite)" Link="page\website.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(SkipWebBuild)' == 'true' and Exists('$(MediaStationPageWebsite)')" />
     <Content Include="$(MediaStationWebDir)page\drivers\**\manifest.json" Link="page\drivers\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -111,9 +114,11 @@
 
     <ItemGroup>
       <Content Include="$(MediaStationPageRuntime)" Link="page\runtime.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="$(MediaStationPageWebsite)" Link="page\website.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
 
     <Error Condition="!Exists('$(MediaStationPageRuntime)')" Text="Build web nie wyprodukował $(MediaStationPageRuntime)." />
+    <Error Condition="!Exists('$(MediaStationPageWebsite)')" Text="Build web nie wyprodukował $(MediaStationPageWebsite)." />
   </Target>
 
 </Project>

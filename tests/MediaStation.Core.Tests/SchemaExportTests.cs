@@ -86,6 +86,7 @@ public class SchemaExportTests
             {
                 ["methods"] = new JsonArray([.. CdpMethods.Website.Order(StringComparer.Ordinal).Select(method => (JsonNode)method)]),
                 ["initialUrl"] = BrowserLaunch.InitialUrl,
+                ["worldName"] = BrowserHost.WebsiteWorldName,
             },
         };
 
@@ -109,11 +110,12 @@ public class SchemaExportTests
 
         // The CDP list and the start page of a website tile, for the L3 harness (AD-31).
         var website = exported.GetProperty("website");
-        Assert.Equal(["methods", "initialUrl"], website.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["methods", "initialUrl", "worldName"], website.EnumerateObject().Select(p => p.Name));
         Assert.Equal(
             CdpMethods.Website.Order(StringComparer.Ordinal),
             website.GetProperty("methods").EnumerateArray().Select(m => m.GetString()));
         Assert.Equal(BrowserLaunch.InitialUrl, website.GetProperty("initialUrl").GetString());
+        Assert.Equal(BrowserHost.WebsiteWorldName, website.GetProperty("worldName").GetString());
 
         var deliver = exported.GetProperty("deliver");
         Assert.Equal(["prefix", "suffix"], deliver.EnumerateObject().Select(p => p.Name));

@@ -1,8 +1,9 @@
-// L3 (AD-19, AD-31): the browser of an own website tile in a real headless Edge. No binding and no script; the pages are
-// text of this file under https://site.l3.invalid. The test sends only the CDP methods of a website tile (`website.methods`
-// of host-literals.json), besides the request gate of the harness and its reads with `Runtime.evaluate`.
+// L3 (AD-19, AD-31): the browser of an own website tile in a real headless Edge. The script of the tile and its binding are in an
+// isolated world, as the host registers them; the pages are text of this file under https://site.l3.invalid. The test sends only the
+// CDP methods of a website tile (`website.methods` of host-literals.json), besides the request gate of the harness and its reads
+// with `Runtime.evaluate`; never `Runtime.enable`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { launchEdge, readHostLiterals, SITE_ORIGIN, type EdgeRun } from './harness';
+import { launchEdge, readHostLiterals, SITE_ORIGIN, type EdgeRun, type PageMessage } from './harness';
 
 // The page tries everything that a driver page could send to the host, at load.
 const HOSTILE = `<script>
@@ -17,9 +18,13 @@ for (const [type, payload] of [['trustedKey', { key: 'Space' }], ['playback', { 
 }
 </script>`;
 
+const FIELDS = `<input id="field" type="text"><button id="button">go</button>`;
+
 const PAGES = {
-  '/a': `<!doctype html><title>A</title><body><h1>first</h1>${HOSTILE}</body>`,
-  '/b': `<!doctype html><title>B</title><body><h1>second</h1>${HOSTILE}</body>`,
+  '/a': `<!doctype html><title>A</title><body><h1>first</h1>${FIELDS}${HOSTILE}</body>`,
+  '/b': `<!doctype html><title>B</title><body><h1>second</h1>${FIELDS}${HOSTILE}</body>`,
+  '/frame': `<!doctype html><title>F</title><body>${FIELDS}<iframe id="frame" src="/inner"></iframe></body>`,
+  '/inner': `<!doctype html><title>inner</title><body><input id="inner" type="text"></body>`,
 };
 
 interface History {
@@ -39,6 +44,20 @@ const history = async (edge: EdgeRun): Promise<History> => (await edge.cdp.send(
 
 const read = async (edge: EdgeRun, expression: string): Promise<unknown> => (await edge.cdp.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
 
+const focus = (edge: EdgeRun, id: string): Promise<unknown> => read(edge, `document.getElementById(${JSON.stringify(id)}).focus()`);
+
+const said = (messages: readonly PageMessage[]): Array<[string, unknown]> => messages.map((message) => [message.type, message.payload]);
+
+// A headless Edge says `webdriver: true`; the value of a real window is measured only in the live run.
+const HELLO: [string, unknown] = ['hello', { service: 'website', driverVersion: null, webdriver: expect.any(Boolean) }];
+const FOCUS: [string, unknown] = ['textFocus', { active: true }];
+const BLUR: [string, unknown] = ['textFocus', { active: false }];
+
+/** Waits until the script said exactly `expected` since the start of the run. */
+async function expectSaid(edge: EdgeRun, expected: Array<[string, unknown]>): Promise<void> {
+  await vi.waitFor(() => expect(said(edge.messages)).toEqual(expected), { timeout: 15_000 });
+}
+
 /** Goes to the entry before the current one, as `NavigateBack` of the host does, and waits for its document. */
 async function back(edge: EdgeRun): Promise<void> {
   const before = await history(edge);
@@ -50,6 +69,18 @@ async function back(edge: EdgeRun): Promise<void> {
   }, { timeout: 15_000 });
 }
 
+async function navigate(edge: EdgeRun, path: string, title: string): Promise<void> {
+  await edge.cdp.send('Page.navigate', { url: `${SITE_ORIGIN}${path}` });
+  await vi.waitFor(async () => expect(await read(edge, 'document.title + " " + document.readyState')).toBe(`${title} complete`), { timeout: 15_000 });
+}
+
+/** Besides the list of a website tile only the gate of the requests and of the targets, the focus emulation and the reads of this test. */
+function expectOnlyWebsiteMethods(edge: EdgeRun, methods: readonly string[]): void {
+  const harness = ['Runtime.evaluate', 'Emulation.setFocusEmulationEnabled'];
+  const others = new Set(edge.sentMethods.filter((method) => !methods.includes(method) && !harness.includes(method)));
+  expect([...others].filter((method) => !method.startsWith('Fetch.') && !method.startsWith('Target.'))).toEqual([]);
+}
+
 describe('L3: a website tile (AD-31)', () => {
   const { website } = readHostLiterals();
 
@@ -57,8 +88,9 @@ describe('L3: a website tile (AD-31)', () => {
   it('Back goes from the second page to the first one, which the history shows as the first page', async () => {
     run = await launchEdge({ website: true });
     const first = await run.openWebsite({ pages: PAGES, path: '/a' });
-    await run.cdp.send('Page.navigate', { url: `${SITE_ORIGIN}/b` });
-    await vi.waitFor(async () => expect(await read(run!, 'document.title')).toBe('B'), { timeout: 15_000 });
+    await expectSaid(run, [HELLO]);
+    await navigate(run, '/b', 'B');
+    await expectSaid(run, [HELLO, HELLO]);
 
     // The shape that the first-page rule of the host reads: the blank start page is entry 0.
     let now = await history(run);
@@ -70,25 +102,71 @@ describe('L3: a website tile (AD-31)', () => {
     expect(now.currentIndex).toBe(1);
     expect(now.entries[0]!.url).toBe(website.initialUrl);
     expect(await read(run, 'document.title')).toBe('A');
+
+    // The document that came back says hello again (a new load or the back/forward cache).
+    await expectSaid(run, [HELLO, HELLO, HELLO]);
   });
 
-  it('a page has no bridge to the host: trustedKey, playback and action never leave it', async () => {
+  it('sends hello and textFocus for a field and a button, from a world that the page cannot reach', async () => {
     run = await launchEdge({ website: true });
     await run.openWebsite({ pages: PAGES, path: '/a' });
+    await expectSaid(run, [HELLO]);
+
+    await focus(run, 'field');
+    await expectSaid(run, [HELLO, FOCUS]);
+    await focus(run, 'button');
+    await expectSaid(run, [HELLO, FOCUS, BLUR]);
 
     expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
     expect(await read(run, 'window.__attempts.join()')).toBe('failed trustedKey,failed playback,failed action,failed hello');
-
-    await run.cdp.send('Page.navigate', { url: `${SITE_ORIGIN}/b` });
-    await vi.waitFor(async () => expect(await read(run!, 'document.title')).toBe('B'), { timeout: 15_000 });
     await run.settle();
-    expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
-
-    expect(run.messages).toEqual([]);
     expect(run.dispatchedKeys).toEqual([]);
     expect(run.errors).toEqual([]);
-    // Besides the list of a website tile: the gate of the requests and of the targets, and the reads of this test.
-    const others = new Set(run.sentMethods.filter((method) => !website.methods.includes(method)));
-    expect([...others].filter((method) => !method.startsWith('Fetch.') && !method.startsWith('Target.') && method !== 'Runtime.evaluate')).toEqual([]);
+    expectOnlyWebsiteMethods(run, website.methods);
+    expect(run.sentMethods).not.toContain('Runtime.enable');
+  });
+
+  it('a second document gets the script and the binding again', async () => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/a' });
+    await expectSaid(run, [HELLO]);
+    await navigate(run, '/b', 'B');
+    await expectSaid(run, [HELLO, HELLO]);
+
+    await focus(run, 'field');
+    await expectSaid(run, [HELLO, HELLO, FOCUS]);
+    expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
+    expect(run.errors).toEqual([]);
+  });
+
+  it('a field in an embedded part of the page sends nothing', async () => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/frame' });
+    await vi.waitFor(async () => expect(await read(run!, 'document.getElementById("frame").contentDocument.getElementById("inner") !== null')).toBe(true), { timeout: 15_000 });
+    await expectSaid(run, [HELLO]);
+
+    await read(run, 'document.getElementById("frame").contentDocument.getElementById("inner").focus()');
+    expect(await read(run, 'document.getElementById("frame").contentDocument.activeElement.id')).toBe('inner');
+    // A later message of the top document proves that the focus in the frame sent nothing before it.
+    await focus(run, 'field');
+    await expectSaid(run, [HELLO, FOCUS]);
+    expect(run.errors).toEqual([]);
+  });
+
+  it('a script registered after the load sends nothing before the next navigation and works after it', async () => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/a', registerAfterLoad: true });
+    await focus(run, 'field');
+    await run.settle();
+    expect(run.messages).toEqual([]);
+    expect(run.sentMethods).not.toContain('Runtime.addBinding');
+
+    await navigate(run, '/b', 'B');
+    await expectSaid(run, [HELLO]);
+    await focus(run, 'field');
+    await expectSaid(run, [HELLO, FOCUS]);
+    expect(run.errors).toEqual([]);
+    expectOnlyWebsiteMethods(run, website.methods);
+    expect(run.sentMethods).not.toContain('Runtime.enable');
   });
 });

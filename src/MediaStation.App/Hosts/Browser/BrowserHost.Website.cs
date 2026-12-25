@@ -14,8 +14,9 @@ namespace MediaStation.App.Hosts.Browser;
 
 /// <summary>
 /// The part of the BrowserHost for an own website tile (AD-31): the same Edge start as for a <c>web</c> app, but on a port that
-/// the host picks, without page assets, script and binding, and Back through the history of the browser.
-/// No entry of this part carries the address, the title or an exception text.
+/// the host picks, with only the small script of the tile and its binding in an isolated world, Back through the history of the
+/// browser, and the adoption of a running tile without a navigation. No entry of this part carries the address, the title or an
+/// exception text.
 /// </summary>
 internal sealed partial class BrowserHost
 {
@@ -52,7 +53,7 @@ internal sealed partial class BrowserHost
         return null;
     }
 
-    private async Task ConnectWebsiteCdpAsync(StartApp command, WebsiteApp app, int port, Session session, CancellationToken token)
+    private async Task ConnectWebsiteCdpAsync(StartApp command, WebsiteApp app, int port, string script, Session session, CancellationToken token)
     {
         if (await AttachCdpAsync(command, app.Id, port, session, token).ConfigureAwait(false) is not { } cdp)
         {
@@ -61,7 +62,7 @@ internal sealed partial class BrowserHost
 
         try
         {
-            await cdp.SendAsync("Page.enable", null, token).ConfigureAwait(false);
+            await InstallWebsiteAsync(cdp, script, addBinding: true, token).ConfigureAwait(false);
             var confirmed = await ConfirmVersionAsync(cdp, app.Id, session, token).ConfigureAwait(false);
 
             // As for a web app, the navigation does not count against the CDP deadline.
@@ -96,9 +97,67 @@ internal sealed partial class BrowserHost
             return;
         }
 
-        session.MarkReady();
+        session.MarkReady(script);
         _post(new CommandCompleted(command.CmdId));
-        WatchCdp(session, app, null, cdp);
+        WatchCdp(session, app, script, cdp);
+    }
+
+    /// <summary>
+    /// CDP after the adoption of a website tile (AD-31): the port of its command line (<paramref name="port"/> is 0 without one),
+    /// <c>Page.enable</c> and the script for the next documents, and nothing else: no question to the page, no reload and no
+    /// navigation. The binding comes with the first new document, so until then only the Keyboard button opens the keyboard.
+    /// A failure with a live root gives <c>cdpUnavailable</c> and <see cref="CdpLost"/>, and the session stays for Close and Restart.
+    /// </summary>
+    private async Task AdoptWebsiteCdpAsync(WebsiteApp app, Session session, int port)
+    {
+        var assets = LoadWebsiteAssets();
+        if (assets.InitScript is not { } script)
+        {
+            AdoptedCdpFailed(app.Id, port, session, assets.Reason ?? "pageAssetInvalid", assets.File, null);
+            return;
+        }
+
+        if (port == 0)
+        {
+            AdoptedCdpFailed(app.Id, port, session, "noDebuggingPort", null, null);
+            return;
+        }
+
+        using var deadline = new CancellationTokenSource(_cdpConnectTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, session.StopToken);
+        if (await AttachAdoptedCdpAsync(app.Id, port, session, linked.Token).ConfigureAwait(false) is not { } cdp)
+        {
+            return;
+        }
+
+        try
+        {
+            await InstallWebsiteAsync(cdp, script, addBinding: false, linked.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is CdpException or OperationCanceledException)
+        {
+            session.Detach(cdp);
+            cdp.Dispose();
+            AdoptedCdpFailed(app.Id, port, session, "setupFailed", null, null);
+            return;
+        }
+
+        if (!session.IsCurrent(cdp))
+        {
+            session.Detach(cdp);
+            cdp.Dispose();
+            AdoptedCdpFailed(app.Id, port, session, "setupFailed", null, null);
+            return;
+        }
+
+        _log.Info(Src, "cdpConnected", new Dictionary<string, object?>
+        {
+            ["appId"] = app.Id,
+            ["cdpPort"] = port,
+            ["adopted"] = true,
+        });
+        session.MarkReady(script);
+        WatchCdp(session, app, script, cdp);
     }
 
     /// <summary>

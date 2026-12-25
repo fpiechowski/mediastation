@@ -69,7 +69,7 @@ public static class OskReasons
     /// <summary>Opened or closed by the <c>Keyboard</c> Action.</summary>
     public const string Keyboard = "keyboard";
 
-    /// <summary>Opened by <c>textFocus{active:true}</c> of the active <c>web</c> app.</summary>
+    /// <summary>Opened by <c>textFocus{active:true}</c> of the active <c>web</c> app or website tile.</summary>
     public const string TextFocus = "textFocus";
 
     /// <summary>Closed by <see cref="OskCloseRequested"/> with <see cref="OskCloseKey.Back"/>.</summary>
@@ -133,18 +133,11 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// <c>Keyboard</c> (<c>press</c>) in the <c>app</c> mode (AD-8 "Klawiatura bez pola", AD-9) always opens the keyboard: over a <c>web</c> app with the
-    /// page's <c>textFocus</c> it types into the page, over <c>moonlight</c> and <c>native</c> apps with a known window it types into that window, and
-    /// otherwise it opens without a target (<see cref="OskTarget.None"/>, with the hint of the panel).
+    /// page's <c>textFocus</c> it types into the page, over <c>moonlight</c> and <c>native</c> apps and website tiles (with or without a <c>textFocus</c>,
+    /// AD-31) with a known window it types into that window, and otherwise it opens without a target (<see cref="OskTarget.None"/>, with the hint of the panel).
     /// </summary>
-    private OrchestratorResult OnKeyboardInApp(AppState app)
-    {
-        if (app.Type == AppType.Web)
-        {
-            return OpenOsk(app, HasTextFocus(app.AppId) ? OskTarget.Web(app.AppId) : OskTarget.None, OskReasons.Keyboard);
-        }
-
-        return OpenOsk(app, app.Hwnd is { } hwnd and not 0 ? OskTarget.Foreground(hwnd) : OskTarget.None, OskReasons.Keyboard);
-    }
+    private OrchestratorResult OnKeyboardInApp(AppState app) =>
+        OpenOsk(app, app.Type == AppType.Web && !HasTextFocus(app.AppId) ? OskTarget.None : FieldTarget(app), OskReasons.Keyboard);
 
     /// <summary>
     /// Shows the keyboard over <paramref name="app"/> (<c>null</c>: over the home screen, in the <c>shell</c> mode): <see cref="ShowOsk"/> with a new
@@ -173,12 +166,12 @@ public sealed partial class Orchestrator
 
     /// <summary>
     /// The page of the app the keyboard is over reported a field after the keyboard had opened without one (AD-8 "Klawiatura bez pola"): the open show gets
-    /// a <c>web</c> target with <see cref="SetOskTarget"/>, with no new <c>showId</c>, routing or <see cref="SendPageOsk"/>. Only from <see cref="OskTargetKind.None"/>
+    /// the target of its field (<see cref="FieldTarget"/>) with <see cref="SetOskTarget"/>, with no new <c>showId</c>, routing or <see cref="SendPageOsk"/>. Only from <see cref="OskTargetKind.None"/>
     /// and only for the app the keyboard is over.
     /// </summary>
     private OrchestratorResult GainOskField(AppState app, OskSession osk)
     {
-        var target = OskTarget.Web(app.AppId);
+        var target = FieldTarget(app);
         _osk = osk with { Target = target };
         return new OrchestratorResult([new SetOskTarget(NextCmdId(), osk.ShowId, target)], null)
         {

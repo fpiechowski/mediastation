@@ -3,13 +3,13 @@ title: 'Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i prze
 type: feature
 ticket: '3'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '70b3e9c55c779e609fb466173151e737f860da62'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -117,26 +117,26 @@ deferred: []
 **Execution:**
 
 *Skrypt strony i dowód transportu (najpierw)*
-- [ ] `web/page/website/main.ts` (nowy), jego testy Vitest obok i `web/tsconfig.json` (test bundla na liście `exclude`, jak `runtime/bundle.test.ts`) -- działa tylko, gdy `window.top === window`; wysyła `hello { service: "website", driverVersion: null, webdriver }`, potem `textFocus`; `pagehide` woła `pageHidden()`, a `pageshow` z `persisted` wysyła `hello` i `flush()` -- jedyny kod MediaStation w obcej stronie. Test bundla: brak nowych globali i tylko dwa typy komunikatów.
-- [ ] `web/scripts/build-page.mjs` -- bez argumentów buduje `page/dist/runtime.js` i `page/dist/website.js`; `--outfile` dalej buduje tylko PageRuntime -- obecni wołający się nie zmieniają.
-- [ ] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `BrowserLaunch.cs`, `BrowserHost.cs` -- dodaj do `Website` metody `Page.addScriptToEvaluateOnNewDocument` i `Runtime.addBinding`; stałą nazwę świata `__msWebsite`; `WebsiteScriptFileName = "website.js"`; `BuildWebsiteScript(source, binding)` z tym samym opakowaniem co `BuildInitScript` i configiem `{ binding }`; `DebuggingPort(commandLine)`, które zwraca port z całego tokenu albo `null` -- jedno miejsce literałów hosta.
-- [ ] `tests/MediaStation.Core.Tests/SchemaExportTests.cs`, `web/contracts/host-literals.d.ts`, `host-literals.test.ts` -- `website.worldName` obok `methods` i `initialUrl` -- L3 używa nazwy hosta.
-- [ ] `web/page/edge/harness.ts`, `website.edge.test.ts` -- przebieg `website` rejestruje skrypt z `worldName` i binding z `executionContextName` tak jak host, także po nawigacji. Dodaj opcję rejestracji dopiero po załadowaniu strony. Przypadki: pole i przycisk, `iframe`, izolacja, druga strona, rejestracja po załadowaniu (nic przed nawigacją, `hello` i `textFocus` po niej), Wstecz -- to dowodzi `executionContextName` bez `Runtime.enable`, zanim powstanie reszta.
+- [x] `web/page/website/main.ts` (nowy), jego testy Vitest obok i `web/tsconfig.json` (test bundla na liście `exclude`, jak `runtime/bundle.test.ts`) -- działa tylko, gdy `window.top === window`; wysyła `hello { service: "website", driverVersion: null, webdriver }`, potem `textFocus`; `pagehide` woła `pageHidden()`, a `pageshow` z `persisted` wysyła `hello` i `flush()` -- jedyny kod MediaStation w obcej stronie. Test bundla: brak nowych globali i tylko dwa typy komunikatów.
+- [x] `web/scripts/build-page.mjs` -- bez argumentów buduje `page/dist/runtime.js` i `page/dist/website.js`; `--outfile` dalej buduje tylko PageRuntime -- obecni wołający się nie zmieniają.
+- [x] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `BrowserLaunch.cs`, `BrowserHost.cs` -- dodaj do `Website` metody `Page.addScriptToEvaluateOnNewDocument` i `Runtime.addBinding`; stałą nazwę świata `__msWebsite`; `WebsiteScriptFileName = "website.js"`; `BuildWebsiteScript(source, binding)` z tym samym opakowaniem co `BuildInitScript` i configiem `{ binding }`; `DebuggingPort(commandLine)`, które zwraca port z całego tokenu albo `null` -- jedno miejsce literałów hosta.
+- [x] `tests/MediaStation.Core.Tests/SchemaExportTests.cs`, `web/contracts/host-literals.d.ts`, `host-literals.test.ts` -- `website.worldName` obok `methods` i `initialUrl` -- L3 używa nazwy hosta.
+- [x] `web/page/edge/harness.ts`, `website.edge.test.ts` -- przebieg `website` rejestruje skrypt z `worldName` i binding z `executionContextName` tak jak host, także po nawigacji. Dodaj opcję rejestracji dopiero po załadowaniu strony. Przypadki: pole i przycisk, `iframe`, izolacja, druga strona, rejestracja po załadowaniu (nic przed nawigacją, `hello` i `textFocus` po niej), Wstecz -- to dowodzi `executionContextName` bez `Runtime.enable`, zanim powstanie reszta.
 
 *Host*
-- [ ] `BrowserHost.Launch.cs`, `BrowserHost.Cdp.cs`, `BrowserHost.Website.cs` -- start czyta `page\website.js` i instaluje kolejno: binding, `Page.enable`, skrypt, `Browser.getVersion`, `Page.navigate`.
-- [ ] `BrowserHost.PageMessages.cs` -- własna droga strony: `hello` daje `pageHello` tylko z `appId` i `ReportSessionReady`; `textFocus` daje `pageTextFocus` i `PageTextFocusReported`; reszta `notAllowed`. `Page.frameNavigated` głównej ramki zdejmuje flagę z następnego zadania i dodaje binding -- droga `web` zostaje bez zmian.
-- [ ] `BrowserHost.Session.cs`, `BrowserHost.Probe.cs` -- adopcja strony tym samym skanem procesów: port z `DebuggingPort` zapisany pod `_gate`, połączenie, `Page.enable`, skrypt, `MarkReady`, `WatchCdp`. Sesja ma flagę „przed pierwszą nawigacją”, która przeżywa reconnect i blokuje binding oraz `bindingCalled` -- skrypt poprzedniego MediaStation może nadal żyć w stronie.
-- [ ] `BrowserHost.Reconnect.cs`, `BrowserHost.Renew.cs` -- rozpoznanie po `session.Website`; setup strony instaluje skrypt i, bez flagi, binding; bez pytania o dokument i bez przeładowania.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs`, nowy `BrowserHostTests.WebsiteAdoption.cs`, `CdpMethodsTests.cs`, test `BrowserLaunch` -- każdy wiersz hosta z macierzy, pełna lista metod CDP adopcji i brak znacznika adresu w logu. Port: cudzysłowy, `92310` wobec `9231`, brak, `0`, tekst, dwa tokeny (wygrywa ostatni, jak w Chromium).
+- [x] `BrowserHost.Launch.cs`, `BrowserHost.Cdp.cs`, `BrowserHost.Website.cs` -- start czyta `page\website.js` i instaluje kolejno: binding, `Page.enable`, skrypt, `Browser.getVersion`, `Page.navigate`.
+- [x] `BrowserHost.PageMessages.cs` -- własna droga strony: `hello` daje `pageHello` tylko z `appId` i `ReportSessionReady`; `textFocus` daje `pageTextFocus` i `PageTextFocusReported`; reszta `notAllowed`. `Page.frameNavigated` głównej ramki zdejmuje flagę z następnego zadania i dodaje binding -- droga `web` zostaje bez zmian.
+- [x] `BrowserHost.Session.cs`, `BrowserHost.Probe.cs` -- adopcja strony tym samym skanem procesów: port z `DebuggingPort` zapisany pod `_gate`, połączenie, `Page.enable`, skrypt, `MarkReady`, `WatchCdp`. Sesja ma flagę „przed pierwszą nawigacją”, która przeżywa reconnect i blokuje binding oraz `bindingCalled` -- skrypt poprzedniego MediaStation może nadal żyć w stronie.
+- [x] `BrowserHost.Reconnect.cs`, `BrowserHost.Renew.cs` -- rozpoznanie po `session.Website`; setup strony instaluje skrypt i, bez flagi, binding; bez pytania o dokument i bez przeładowania.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs`, nowy `BrowserHostTests.WebsiteAdoption.cs`, `CdpMethodsTests.cs`, test `BrowserLaunch` -- każdy wiersz hosta z macierzy, pełna lista metod CDP adopcji i brak znacznika adresu w logu. Port: cudzysłowy, `92310` wobec `9231`, brak, `0`, tekst, dwa tokeny (wygrywa ostatni, jak w Chromium).
 
 *Orchestrator i Shell*
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs`, `Orchestrator.Osk.cs` -- `Website` pamięta fakt tak jak `Web`. Jedna funkcja daje cel pola według typu i używają jej `OnPageTextFocus`, `GainOskField` i `OnKeyboardInApp`. `false` zamyka też cel `foreground` nad stroną. Popraw komentarze, które mówią „only web”.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `web/shell/src/tileView.test.ts` -- wiersze Orchestratora z macierzy i chip „Wyciszony” dla `website`; E02-REQ-08 bez zmiany kodu produktu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs`, `Orchestrator.Osk.cs` -- `Website` pamięta fakt tak jak `Web`. Jedna funkcja daje cel pola według typu i używają jej `OnPageTextFocus`, `GainOskField` i `OnKeyboardInApp`. `false` zamyka też cel `foreground` nad stroną. Popraw komentarze, które mówią „only web”.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `web/shell/src/tileView.test.ts` -- wiersze Orchestratora z macierzy i chip „Wyciszony” dla `website`; E02-REQ-08 bez zmiany kodu produktu.
 
 *Pakiet i architektura*
-- [ ] `src/MediaStation.App/MediaStation.App.csproj`, `tools/package.ps1`, `tools/check-release-package.ps1`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`, `tools/coverage-map.json` -- `page\website.js` wszędzie tam, gdzie wymagany jest `page\runtime.js`, z przypadkiem self-testu i jego wpisem w mapie -- wydanie bez skryptu nie może powstać.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.3, <data> (auto)]` i popraw stary tekst: AD-1 (lista `website`), AD-6 i AD-13 (drugi plik), AD-7 i AD-8/AD-9 (`textFocus` z `website`, cel `foreground`), AD-10 (adopcja `website`), AD-31 (skrypt, OSK, tło, adopcja; dwie granice adopcji po 2.1 znikają, granica przekierowania zostaje).
+- [x] `src/MediaStation.App/MediaStation.App.csproj`, `tools/package.ps1`, `tools/check-release-package.ps1`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`, `tools/coverage-map.json` -- `page\website.js` wszędzie tam, gdzie wymagany jest `page\runtime.js`, z przypadkiem self-testu i jego wpisem w mapie -- wydanie bez skryptu nie może powstać.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.3, <data> (auto)]` i popraw stary tekst: AD-1 (lista `website`), AD-6 i AD-13 (drugi plik), AD-7 i AD-8/AD-9 (`textFocus` z `website`, cel `foreground`), AD-10 (adopcja `website`), AD-31 (skrypt, OSK, tło, adopcja; dwie granice adopcji po 2.1 znikają, granica przekierowania zostaje).
 
 **Acceptance Criteria:**
 - E02-REQ-07: WHEN fokus staje na polu tekstowym głównej ramki strony, the system shall otworzyć klawiaturę ekranową z celem `foreground` okna strony.
@@ -148,6 +148,17 @@ deferred: []
 - INV-5, INV-8: The system shall zachować komendy CDP, klawiaturę, pauzę i adopcję typu `web` bez zmian.
 
 ## Implementation Notes
+
+Dev na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25.
+
+- **Transport potwierdzony (L3, Edge headless 159.0.4402.78):** `Runtime.addBinding` z `executionContextName` działa bez zwykłego bindingu i bez `Runtime.enable`. Jak w AD-1, binding nie przechodzi sam do nowego dokumentu; host dodaje go po `Page.frameNavigated`, a kolejka skryptu dostarcza wiadomość.
+- **Powrót z bfcache:** wywołanie bindingu w `pageshow`, zanim host doda binding, ginie bez błędu. Skrypt czeka 500 ms (`RESTORE_DELAY_MS`), potem wysyła `hello` i powtarza fakt o polu.
+- **L3:** strony headless nie dostają zdarzeń fokusu bez `Emulation.setFocusEmulationEnabled`, więc harness włącza je dla przebiegów `website`. `webdriver` w headless jest `true`.
+- **Wiersz „Brak pliku skryptu”:** `jak dla web` czytany tak: start kafelka daje `browserStartFailed` `pageAssetMissing` bez Edge (jak brak `runtime.js`), a adopcja daje `cdpUnavailable` `pageAssetMissing` bez połączenia CDP. Testy sprawdzają oba.
+- **Adopcja:** bez portu w linii poleceń powód to `noDebuggingPort`. Połączenie adopcji wydzielone do `AttachAdoptedCdpAsync`; zachowanie adopcji `web` bez zmian.
+- **Chip „Wyciszony”:** `web/shell/src/tileView.test.ts` już sprawdzał `website` (ticket 2.1), więc plik bez zmian.
+- **Poza planem:** `OrchestratorTextFocusTests.cs` dostał test `Moonlight_app_is_ignored` (wiersz „Inny typ”). `Files[website.js]` w harnessie `BrowserHostTests.Support.cs`.
+- **Testy w trakcie pracy:** `2.3-dev-test-1.log` (.NET, 7161/0), `2.3-dev-test-2.log` (web: `npm ci`, `contracts`, `build:shell`, `typecheck`, `npm test` 2673/0, `test:edge` 157/0), `2.3-dev-test-3.log` (.NET, 7162/0), `2.3-dev-test-4.log` (Core, 6758/0, z testem Moonlight). Żaden przebieg nie miał czerwonego testu. Logi w `%TEMP%\mediastation-briefs\`.
 
 ## Plan Change Log
 

@@ -67,8 +67,11 @@ internal interface IBrowserProcessLauncher
 /// Story 7.20 (AD-7, AD-9): <c>textFocus</c> ze strony to wpis <c>pageTextFocus</c> z samym <c>active</c> i Event <see cref="PageTextFocusReported"/>, bez kończenia czekania po reloadzie. Ticket 8.4 (AD-7, AD-9): <see cref="SendPageOsk"/> idzie tą samą drogą z <c>id</c> <c>{prefiks}-o{cmdId}</c>, a znak z OSK to <see cref="IWebTextSink.InsertText"/> przez <c>Input.insertText</c> (<c>BrowserHost.TextSink.cs</c>), bez logu treści.
 /// Story 7.23 (AD-7, AD-13): <c>screen</c> daje po wpisie <c>pageScreen</c> Event <see cref="PageScreenReported"/>, a <c>media</c> wpis <c>pageMedia</c> i Event <see cref="PageMediaReported"/>;
 /// oba czyta tryb <c>--smoke</c>, Orchestrator je ignoruje, a żaden nie kończy czekania po reloadzie.
-/// Ticket 2.1 (AD-31): an own website tile uses the same start, stop and reconnect without the page assets, the script and
-/// the binding, on a port that the host picks; its code is in <c>BrowserHost.Website.cs</c>.
+/// Ticket 2.1 (AD-31): an own website tile uses the same start, stop and reconnect without the page assets, on a port that
+/// the host picks; its code is in <c>BrowserHost.Website.cs</c>.
+/// Ticket 2.3 (AD-31): the tile has its small script <c>page\website.js</c> and the binding in an isolated world, which send only
+/// <c>hello</c> and <c>textFocus</c>, and the probe adopts its running browser with the port of the command line, without a
+/// navigation; until the first new document of an adopted tile the host adds no binding.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>
@@ -79,6 +82,14 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
 
     /// <summary>Plik PageRuntime w katalogu <c>page</c> obok exe.</summary>
     public const string RuntimeFileName = "runtime.js";
+
+    /// <summary>The script of a website tile in the <c>page</c> folder next to the exe (AD-31).</summary>
+    public const string WebsiteScriptFileName = "website.js";
+
+    /// <summary>
+    /// The name of the isolated world of the script and the binding of a website tile (AD-31): the page cannot see either of them.
+    /// </summary>
+    public const string WebsiteWorldName = "__msWebsite";
 
     /// <summary>Plik w katalogu głównym <c>user-data-dir</c> z wersją przeglądarki z jej poprzedniego startu (AD-13).</summary>
     public const string LastVersionFileName = "Last Version";

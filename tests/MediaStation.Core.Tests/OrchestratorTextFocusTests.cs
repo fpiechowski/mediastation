@@ -74,6 +74,20 @@ public class OrchestratorTextFocusTests
         Assert.Null(result.BackResolved);
     }
 
+    /// <summary>Ticket 2.3: only a page takes the fact, so a Moonlight app stays without a memory and without a keyboard.</summary>
+    [Fact]
+    public void Moonlight_app_is_ignored()
+    {
+        var (orchestrator, _) = StartedWithHosts(WebMoonlightAndNative(), new HashSet<AppType> { AppType.Web, AppType.Moonlight, AppType.Native });
+        Foreground(orchestrator, "moonlight-pc");
+
+        var result = orchestrator.Handle(Reported(appId: "moonlight-pc"));
+
+        Assert.Equal(new TextFocusHandled("moonlight-pc", true, Ignored: true), result.TextFocus);
+        Assert.False(orchestrator.HasTextFocus("moonlight-pc"));
+        AssertNothingButTheEntry(result);
+    }
+
     /// <summary>Ticket 11.16 (DW-281): a <c>web</c> app of a type with no host sits in <c>Unavailable</c> and takes no fact: the list of the allowed states refuses it.</summary>
     [Fact]
     public void A_web_app_in_unavailable_ignores_the_fact_and_opens_no_keyboard()

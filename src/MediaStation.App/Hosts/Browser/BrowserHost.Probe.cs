@@ -74,20 +74,13 @@ internal sealed partial class BrowserHost
                 return;
             }
 
-            // The host does not adopt the browser of a website tile before ticket 2.3.
-            if (entry is not WebApp app)
-            {
-                outcome = "notSupported";
-                return;
-            }
-
-            if (HasSession(app.Id))
+            if (HasSession(entry.Id))
             {
                 outcome = "sessionExists";
                 return;
             }
 
-            var profileDir = Path.Combine(_profilesDir, app.Id);
+            var profileDir = Path.Combine(_profilesDir, entry.Id);
             IHostProcess? process = null;
             WindowInfo? window = null;
             string? rootLine = null;
@@ -119,38 +112,61 @@ internal sealed partial class BrowserHost
                 return;
             }
 
-            var session = new Session(app.Id, adopted: true) { Process = process, Hwnd = window.Hwnd };
+            // A website tile has no port of its own: the session takes the one of the command line (AD-31), so no other tile picks it.
+            var website = entry as WebsiteApp;
+            var port = website is null ? 0 : BrowserLaunch.DebuggingPort(rootLine) ?? 0;
+            var session = new Session(entry.Id, adopted: true) { Process = process, Hwnd = window.Hwnd, Website = website is not null, CdpPort = port };
+            if (website is not null)
+            {
+                session.AwaitDocument();
+            }
+
             lock (_gate)
             {
-                if (_sessions.ContainsKey(app.Id))
+                if (_sessions.ContainsKey(entry.Id))
                 {
                     outcome = "sessionExists";
                     return;
                 }
 
-                _sessions[app.Id] = session;
-                _exitsReported.Remove(app.Id);
+                _sessions[entry.Id] = session;
+                _exitsReported.Remove(entry.Id);
             }
 
             outcome = "adopted";
             rootPid = process.Id;
             _log.Info(Src, "appAdopted", new Dictionary<string, object?>
             {
-                ["appId"] = app.Id,
+                ["appId"] = entry.Id,
                 ["rootPid"] = process.Id,
                 ["hwnd"] = window.Hwnd,
                 ["class"] = window.ClassName,
             });
-            _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: true));
+            _post(new AppWindowAttached(entry.Id, window.Hwnd, process.Id, Adopted: true));
             WatchExit(session, process);
 
-            await AdoptCdpAsync(app, session, rootLine).ConfigureAwait(false);
+            if (website is not null)
+            {
+                await AdoptWebsiteCdpAsync(website, session, port).ConfigureAwait(false);
+            }
+            else
+            {
+                await AdoptCdpAsync((WebApp)entry, session, rootLine).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Nieudana sonda (np. WMI) to nie „nic do adopcji”: wpis końcowy mówi failed.
             outcome = "failed";
-            _log.Error(Src, "browserProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
+            if (_apps.TryGetValue(command.AppId, out var failed) && failed is WebsiteApp)
+            {
+                // No exception text for a website tile: it could hold the address (AD-31).
+                _log.Warn(Src, "browserProbeFailed", new Dictionary<string, object?> { ["appId"] = command.AppId, ["error"] = ex.GetType().Name });
+            }
+            else
+            {
+                _log.Error(Src, "browserProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
+            }
         }
         finally
         {
@@ -194,48 +210,24 @@ internal sealed partial class BrowserHost
         var assets = LoadPageAssets(app);
         if (assets.InitScript is not { } initScript || assets.Manifest is not { } manifest)
         {
-            AdoptedCdpFailed(app, session, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
+            AdoptedCdpFailed(app.Id, app.CdpPort, session, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
             return;
         }
 
         if (!BrowserLaunch.HasDebuggingPort(rootLine, app.CdpPort))
         {
-            AdoptedCdpFailed(app, session, "portMismatch", null, null);
+            AdoptedCdpFailed(app.Id, app.CdpPort, session, "portMismatch", null, null);
             return;
         }
 
         using var deadline = new CancellationTokenSource(_cdpConnectTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, session.StopToken);
         var token = linked.Token;
-
-        ICdpTransport? transport;
-        try
+        if (await AttachAdoptedCdpAsync(app.Id, app.CdpPort, session, token).ConfigureAwait(false) is not { } cdp)
         {
-            transport = await _connect(app.CdpPort, token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            transport = null;
-        }
-
-        if (transport is null)
-        {
-            AdoptedCdpFailed(app, session, "notConnected", null, null);
             return;
         }
 
-        // Pierwszy cel strony z /json/list konektora (jak przy starcie) zostaje celem reconnectu i odświeżenia.
-        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, app.CdpPort);
-
-        var cdp = CreateCdp(session, transport);
-        if (!session.TryAttach(cdp))
-        {
-            cdp.Dispose();
-            AdoptedCdpFailed(app, session, "notConnected", null, null);
-            return;
-        }
-
-        cdp.Start();
         FrameTree? tree = null;
         try
         {
@@ -260,7 +252,7 @@ internal sealed partial class BrowserHost
         {
             session.Detach(cdp);
             cdp.Dispose();
-            AdoptedCdpFailed(app, session, "setupFailed", null, ex.Message);
+            AdoptedCdpFailed(app.Id, app.CdpPort, session, "setupFailed", null, ex.Message);
             return;
         }
 
@@ -269,7 +261,7 @@ internal sealed partial class BrowserHost
             // Stop albo wyjście procesu w trakcie setupu: kanał zabrał Stop, nic więcej nie idzie.
             session.Detach(cdp);
             cdp.Dispose();
-            AdoptedCdpFailed(app, session, "setupFailed", null, "stopping");
+            AdoptedCdpFailed(app.Id, app.CdpPort, session, "setupFailed", null, "stopping");
             return;
         }
 
@@ -311,6 +303,43 @@ internal sealed partial class BrowserHost
         // The question stays open on the session until it is settled, so a Renew or a drop in between carries it to the next channel (DW-137).
         session.OpenAdoptionQuestion();
         _ = ProbeAdoptedDocumentAsync(session, cdp);
+    }
+
+    /// <summary>
+    /// The channel of an adopted browser on <paramref name="port"/>, attached and running, or <c>null</c> after
+    /// <see cref="AdoptedCdpFailed"/>. The first page target of the list stays the target of every reconnect.
+    /// </summary>
+    private async Task<CdpSession?> AttachAdoptedCdpAsync(string appId, int port, Session session, CancellationToken token)
+    {
+        ICdpTransport? transport;
+        try
+        {
+            transport = await _connect(port, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            transport = null;
+        }
+
+        if (transport is null)
+        {
+            AdoptedCdpFailed(appId, port, session, "notConnected", null, null);
+            return null;
+        }
+
+        // Pierwszy cel strony z /json/list konektora (jak przy starcie) zostaje celem reconnectu i odświeżenia.
+        session.Endpoint = CdpTargets.LoopbackWebSocket(transport.Endpoint.OriginalString, port);
+
+        var cdp = CreateCdp(session, transport);
+        if (!session.TryAttach(cdp))
+        {
+            cdp.Dispose();
+            AdoptedCdpFailed(appId, port, session, "notConnected", null, null);
+            return null;
+        }
+
+        cdp.Start();
+        return cdp;
     }
 
     /// <summary>
@@ -416,14 +445,14 @@ internal sealed partial class BrowserHost
     /// Adopcja bez CDP: przy żywym korzeniu i bez Stopu <c>cdpUnavailable</c> i jeden <see cref="CdpLost"/> (AD-10);
     /// po Stopie albo wyjściu procesu tylko wpis informacyjny, bo te ścieżki raportują same.
     /// </summary>
-    private void AdoptedCdpFailed(WebApp app, Session session, string reason, string? file, string? detail)
+    private void AdoptedCdpFailed(string appId, int port, Session session, string reason, string? file, string? detail)
     {
         var exited = session.Process is not { HasExited: false };
         if (session.Stopping || session.StopToken.IsCancellationRequested || exited)
         {
             _log.Info(Src, "cdpAbandoned", new Dictionary<string, object?>
             {
-                ["appId"] = app.Id,
+                ["appId"] = appId,
                 ["reason"] = exited ? "processExited" : "stopped",
                 ["adopted"] = true,
             });
@@ -432,8 +461,8 @@ internal sealed partial class BrowserHost
 
         var data = new Dictionary<string, object?>
         {
-            ["appId"] = app.Id,
-            ["cdpPort"] = app.CdpPort,
+            ["appId"] = appId,
+            ["cdpPort"] = port,
             ["reason"] = reason,
             ["adopted"] = true,
         };
@@ -448,6 +477,6 @@ internal sealed partial class BrowserHost
         }
 
         _log.Warn(Src, "cdpUnavailable", data);
-        _post(new CdpLost(app.Id));
+        _post(new CdpLost(appId));
     }
 }

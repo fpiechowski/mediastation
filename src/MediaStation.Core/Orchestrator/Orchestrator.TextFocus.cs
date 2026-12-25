@@ -5,7 +5,7 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Orchestrator;
 
-/// <summary>A <c>textFocus</c> fact for the <c>pageTextFocusHandled</c> log entry: <see cref="Ignored"/> means an unknown app, an app of another type than <c>web</c> or a state that forgets the memory (AD-7).</summary>
+/// <summary>A <c>textFocus</c> fact for the <c>pageTextFocusHandled</c> log entry: <see cref="Ignored"/> means an unknown app, an app without a page (not <c>web</c> and not <c>website</c>) or a state that forgets the memory (AD-7, AD-31).</summary>
 public sealed record TextFocusHandled(string AppId, bool Active, bool Ignored);
 
 public sealed partial class Orchestrator
@@ -18,8 +18,17 @@ public sealed partial class Orchestrator
     internal bool HasTextFocus(string appId) => _textFocusApps.Contains(appId);
 
     /// <summary>
-    /// A <c>web</c> app remembers its last fact in <c>Starting</c>, <c>Foreground</c> and <c>Background</c> (AD-7, "Kierunek DW-110"; <see cref="RemembersTextFocus"/>); a fact
-    /// of an unknown app, of another type or in any other state (<c>NotRunning</c>, <c>Stopping</c>, <c>Failed</c>, <c>Unavailable</c>) is ignored. The fact gives no snapshot. Only in <c>Foreground</c> does it
+    /// The keyboard target of a field of the page of <paramref name="app"/>: a <c>web</c> page takes the characters itself, a website tile gets them in its
+    /// window (AD-31), like any other app without a page; without a known window there is no target.
+    /// </summary>
+    private static OskTarget FieldTarget(AppState app) =>
+        app.Type == AppType.Web ? OskTarget.Web(app.AppId)
+        : app.Hwnd is { } hwnd and not 0 ? OskTarget.Foreground(hwnd)
+        : OskTarget.None;
+
+    /// <summary>
+    /// A <c>web</c> app and a website tile remember their last fact in <c>Starting</c>, <c>Foreground</c> and <c>Background</c> (AD-7, "Kierunek DW-110"; AD-31;
+    /// <see cref="RemembersTextFocus"/>); a fact of an unknown app, of another type or in any other state (<c>NotRunning</c>, <c>Stopping</c>, <c>Failed</c>, <c>Unavailable</c>) is ignored. The fact gives no snapshot. Only in <c>Foreground</c> does it
     /// also act: <c>active:true</c> in the <c>app</c> mode opens the keyboard (AD-9, DW-109) unless it is already open, and the result then carries
     /// <see cref="OrchestratorResult.TextFocus"/> too. <c>active:false</c> of the app the open keyboard is over closes it like "Done" (AD-8, "Utrata pola";
     /// ticket 8.8, DW-227): the keyboard over a page without a field would hold a second focus and have no target for characters. A fact of another
@@ -28,7 +37,7 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnPageTextFocus(PageTextFocusReported reported)
     {
-        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.Type != AppType.Web || !RemembersTextFocus(app.State))
+        if (!_appsById.TryGetValue(reported.AppId, out var app) || app.Type is not (AppType.Web or AppType.Website) || !RemembersTextFocus(app.State))
         {
             return OrchestratorResult.None with { TextFocus = new TextFocusHandled(reported.AppId, reported.Active, Ignored: true) };
         }
@@ -50,18 +59,20 @@ public sealed partial class Orchestrator
 
         if (reported.Active && _mode == InputMode.App && _osk is null)
         {
-            return OpenOsk(app, OskTarget.Web(app.AppId), OskReasons.TextFocus) with { TextFocus = handled };
+            return OpenOsk(app, FieldTarget(app), OskReasons.TextFocus) with { TextFocus = handled };
         }
 
-        if (reported.Active && _mode == InputMode.Osk
+        if (reported.Active && _mode == InputMode.Osk && FieldTarget(app).Kind != OskTargetKind.None
             && _osk is { Target.Kind: OskTargetKind.None } bare && string.Equals(bare.AppId, app.AppId, StringComparison.Ordinal))
         {
             return GainOskField(app, bare) with { TextFocus = handled };
         }
 
-        // Only a keyboard with a field closes with it (DW-227); one without a field has nothing to lose, so the fact is only remembered.
+        // Only a keyboard with a field closes with it (DW-227); one without a field has nothing to lose, so the fact is only remembered. Over a website tile
+        // the keyboard of a field and of the Keyboard button type into the window, and both close (AD-31).
         if (!reported.Active && _mode == InputMode.Osk
-            && _osk is { Target.Kind: OskTargetKind.Web } osk && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
+            && _osk is { } osk && osk.Target.Kind == (app.Type == AppType.Web ? OskTargetKind.Web : OskTargetKind.Foreground)
+            && string.Equals(osk.AppId, app.AppId, StringComparison.Ordinal))
         {
             return CloseOsk(OskReasons.TextFocusLost, restoreRouting: true) with { TextFocus = handled };
         }

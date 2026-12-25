@@ -11,7 +11,7 @@
     name of the version folder `tools/install.ps1` creates.
 
     After the publish it asserts that MediaStation.exe reports <version> as its ProductVersion and that the page bundle
-    (`page\runtime.js`) is in the publish folder. After the zip it writes `<zip>.sha256`: one line `<64 lower-case hex>  <zip name>`
+    (`page\runtime.js`) and the script of a website tile (`page\website.js`) are in the publish folder. After the zip it writes `<zip>.sha256`: one line `<64 lower-case hex>  <zip name>`
     and LF, ASCII without BOM (the `sha256sum` format that the Updater of ticket 11.13 reads). Zip and `.sha256` are written
     under a `.partial` name and renamed at the end; an old zip and `.sha256` of the same version are removed first.
 
@@ -67,6 +67,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'MediaStation.exe'))) { 
 $productVersion = (Get-Item -LiteralPath (Join-Path $publishDir 'MediaStation.exe')).VersionInfo.ProductVersion
 if ($productVersion -cne $Version) { Stop-Package "MediaStation.exe has ProductVersion '$productVersion', expected '$Version'" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js') -PathType Leaf)) { Stop-Package "the publish has no page\runtime.js (the page bundle) in $publishDir" }
+if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\website.js') -PathType Leaf)) { Stop-Package "the publish has no page\website.js (the script of a website tile) in $publishDir" }
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 foreach ($old in @($zipPath, $shaPath, "$shaPath.partial")) {
