@@ -38,6 +38,8 @@ Użytkownik dodaje program Windows bez znajomości ścieżki: wybiera go z listy
 - **E02-REQ-16 — Dodanie:** WHEN użytkownik wybierze program, MediaStation shall dodać kafelek `program-<8 hex>` na końcu Video i otworzyć jego stronę z linią „Zapisano”.
 - **E02-REQ-16 — Wpis z wyborów:** WHEN `ownApps` ma wpis `native` z `program.exe`, MediaStation shall dodać go do rejestru przy starcie i po zmianie, przez `SetAppRegistry`.
 - **E02-REQ-16 — Uruchomienie:** WHEN użytkownik otworzy ten kafelek, MediaStation shall uruchomić program z `exe` i `args`.
+- **E02-REQ-12 — Program w ustawieniach:** Komunikat `settings` shall podawać nazwę programu własnego kafelka dla wiersza „Program”, bez ścieżki.
+- **E02-REQ-16 — Obrazki:** Shell shall czytać ikony programów z `data\images\` przez virtual host `images.mediastation.example` z `DenyCors`, dopuszczony w CSP tylko w `img-src`.
 - **E02-REQ-12 — Zmiana programu:** WHEN użytkownik wybierze inny program w wierszu „Program”, MediaStation shall użyć go od następnego otwarcia.
 - **E02-REQ-20 — Nad listą:** Shell shall zawsze pokazywać zdanie o programie administratora nad listą, poza przewijaną częścią.
 - **E02-REQ-20 — Odczyt:** WHEN program ma okno po uruchomieniu albo adopcji, NativeAppHost shall podać `elevated` z tokenu procesu; odmowa dostępu shall znaczyć `true`, a inny błąd shall nic nie zmieniać.
@@ -84,7 +86,7 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; 
 
 ## Notes
 
-- Ikony idą przez `data\images\` i virtual host `images.mediastation.example` (AD-26); ten bilet jest jego pierwszym użytkownikiem w tej epice.
+- Ikony idą przez `data\images\` i virtual host `images.mediastation.example` (AD-26); tego hosta jeszcze nie ma, więc buduje go ten bilet.
 - DW-248: gdy w Plexie nie działa kasowanie, poprawka to `wScan` dla `VK_BACK` (opis wpisu). Bez dowodu z Plexa wpis zostaje `open`.
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że program z `args` i spacją w ścieżce startuje z tymi samymi argumentami, które dała lista.
 - Bilet jest duży. Gdy plan go nie zmieści, odcina ostrzeżenie o administratorze (`E02-REQ-20`) do nowego biletu i zgłasza to Epic Leadowi.

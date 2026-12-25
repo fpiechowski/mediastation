@@ -46,17 +46,19 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 - **E02-REQ-01 — Rejestr na żywo:** WHEN wpis zostanie zapisany, Orchestrator shall wysłać `SetAppRegistry` hostom i CommandRouterowi przed pierwszą komendą do nowego `appId`.
 - **E02-REQ-01 — Nieznana aplikacja:** IF komenda dotyczy `appId` spoza rejestru, THEN host shall odpowiedzieć `CommandFailed{ AppNotRegistered }`.
 - **E02-REQ-03 — Rozpoznanie:** WHEN przyjęty adres pasuje do manifestu serwisu ze sterownikiem, Core shall dodać do `textResult` pole `knownService` z `appId` wbudowanego kafelka.
+- **E02-REQ-03 — Serwis bez kafelka:** IF rejestr nie ma kafelka `web` tego serwisu, THEN Core shall pominąć `knownService`.
 - **E02-REQ-03 — Dialog:** WHEN po „Gotowe” albo po „Dodaj kafelek” adres ma `knownService` bez zgody, Shell shall pokazać po `textClose` dialog z trzema odpowiedziami i fokusem na „Pokaż wbudowany kafelek”.
 - **E02-REQ-03 — Wbudowany:** WHEN użytkownik wybierze „Pokaż wbudowany kafelek”, MediaStation shall ustawić ten kafelek jako widoczny i otworzyć jego stronę.
 - **E02-REQ-03 — Mimo to:** WHEN użytkownik wybierze „Dodaj stronę mimo to”, Shell shall wrócić do formularza z nazwą z adresu i z fokusem na „Dodaj kafelek”.
 - **E02-REQ-03 — Zgoda:** Shell shall pamiętać „mimo to” dla serwisu, a nie dla adresu, do zamknięcia formularza.
 - **E02-REQ-03 — Anuluj:** WHEN użytkownik wybierze „Anuluj” albo naciśnie Wstecz w dialogu, Shell shall zostawić adres w polu, niczego nie zapisać i postawić fokus na „Adres strony”.
 - **E02-REQ-03 — Bez blokady:** Core shall przyjąć `addWebsite` z adresem znanego serwisu.
+- **E02-REQ-12 — Adres w ustawieniach:** Komunikat `settings` shall podawać adres kafelka strony, który pokazuje wiersz „Adres strony”.
 - **E02-REQ-12 — Adres istniejącej strony:** WHEN `commitText` dotyczy adresu z `appId`, Core shall tylko sprawdzić adres.
 - **E02-REQ-12 — Zapis adresu:** WHEN ta klawiatura zamknie się z `accepted`, Shell shall wysłać `setWebsiteUrl` z `url` z `textResult`, bez dialogu znanego serwisu i bez zmiany nazwy.
 - **E02-REQ-12 — Nowy adres:** WHEN zapis się uda, MediaStation shall użyć nowego adresu od następnego otwarcia.
 - **E02-REQ-12 — Nieudany zapis:** IF zapis adresu się nie uda, THEN Shell shall pokazać poprzedni adres i „Nie udało się zapisać. Spróbuj jeszcze raz.”
-- **E02-REQ-10 — Prywatność:** MediaStation shall nie zapisywać w logu adresu ani nazwy z pól i komunikatów `commitText`, `textResult`, `addWebsite` i `setWebsiteUrl`.
+- **E02-REQ-10 — Prywatność:** MediaStation shall nie zapisywać w logu adresu ani nazwy z pól i komunikatów `commitText`, `textResult`, `addWebsite`, `setWebsiteUrl` i `settings`.
 - **E02-REQ-22 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a ekrany shall być ostre przy skali 1, 1,5 i 3.
 - **E02-REQ-01 — Rząd adresu:** WHERE pole to adres strony, klawiatura shall mieć rząd `.` `/` `-` `:` `?` `=` `&` z `.pl` i `.com` po polsku oraz `.com` i `.net` po angielsku.
 - **E02-REQ-01 — Zdanie o kursorze:** Shell shall pokazywać pod formularzem zdanie, że strona wymaga kursora, przed dodaniem kafelka.
@@ -82,11 +84,13 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 | E02-REQ-03 | adres Netflixa; zwykły adres; zły adres | `knownService` i `suggestedTitle`; bez `knownService`; bez obu | Core |
 | E02-REQ-03 | trzy odpowiedzi; „Dodaj kafelek” po „Anuluj” i po „mimo to”; inny adres tego serwisu; inny znany serwis; nowy formularz | zgodnie z kryteriami: dialog, bez dialogu, bez dialogu, dialog, dialog | reducer, L3 |
 | E02-REQ-12 | poprawny i zły adres z `appId`; `setWebsiteUrl`; adres Netflixa | `accepted` bez zapisu; klawiatura zostaje; jeden zapis i jeden `settingResult`; bez dialogu | Orchestrator, reducer |
+| E02-REQ-03 | adres Netflixa, a `apps.json` bez kafelka Netflixa | bez `knownService`, bez dialogu | Core |
+| E02-REQ-12 | strona kafelka strony | wiersz „Adres strony” z adresem z `settings` | Core, reducer |
 | E02-REQ-12 | nowy adres przy działającej stronie; nieudany zapis | nowy adres od następnego otwarcia; poprzedni adres i błąd | Orchestrator, reducer |
 | E02-REQ-22 | formularz i dialog w `pl` i `en` | zrzuty w trzech skalach | `npm run test:edge` |
 | E02-REQ-01 | rząd adresu w `pl` i `en` | wszystkie klawisze rzędu; obraz panelu | test WPF na STA, bez pokazanego okna |
 | E02-REQ-01 | formularz; Wstecz po dodaniu | zdanie o kursorze; fokus na nowym wierszu | L3, reducer |
-| E02-REQ-10 | „Gotowe”, `addWebsite`, `setWebsiteUrl` | log bez adresu i nazwy; test refleksji ma wyjątki dla tych pól | test logu |
+| E02-REQ-10 | „Gotowe”, `addWebsite`, `setWebsiteUrl`, `settings` | log bez adresu i nazwy; test refleksji ma wyjątki dla tych pól | test logu |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: pisanie adresu pilotem w akceptacji epiki.
 

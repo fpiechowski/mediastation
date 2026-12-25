@@ -31,6 +31,7 @@ Strona kafelka własnej strony i własnego programu dostaje wiersze „Zakładka
 
 ## Requirements
 
+- **E02-REQ-12 — Własny kafelek:** Komunikat `settings` shall mówić, czy kafelek jest własny (z `ownApps`), a Shell shall pokazywać wiersze „Zakładka” i „Usuń kafelek” tylko dla własnego.
 - **E02-REQ-12 — Zakładka:** WHEN użytkownik wybierze inną zakładkę własnego kafelka, MediaStation shall przenieść go na koniec tej zakładki bez ponownego uruchomienia.
 - **E02-REQ-13 — Dialog:** WHEN użytkownik wybierze „Usuń kafelek”, Shell shall pokazać dialog z fokusem na „Anuluj”; przy stronie WWW dialog shall mówić, że zniknie też zalogowanie.
 - **E02-REQ-13 — Usunięcie:** WHEN użytkownik potwierdzi, MediaStation shall zamknąć działającą aplikację, usunąć kafelek i postawić fokus na sąsiednim wierszu.
