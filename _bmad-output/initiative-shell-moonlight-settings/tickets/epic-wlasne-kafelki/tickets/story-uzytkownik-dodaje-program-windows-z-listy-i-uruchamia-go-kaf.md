@@ -36,6 +36,7 @@ Użytkownik dodaje program Windows bez znajomości ścieżki: wybiera go z listy
 - **E02-REQ-15 — Ma już kafelek:** WHEN użytkownik wybierze program z podpisem „Jest już na ekranie głównym”, MediaStation shall otworzyć stronę tego kafelka.
 - **E02-REQ-15 — Brak na liście:** Ostatni wiersz listy shall mówić, żeby dodać program do menu Start.
 - **E02-REQ-16 — Dodanie:** WHEN użytkownik wybierze program, MediaStation shall dodać kafelek `program-<8 hex>` na końcu Video i otworzyć jego stronę z linią „Zapisano”.
+- **E02-REQ-16 — Wpis z wyborów:** WHEN `ownApps` ma wpis `native` z `program.exe`, MediaStation shall dodać go do rejestru przy starcie i po zmianie, przez `SetAppRegistry`.
 - **E02-REQ-16 — Uruchomienie:** WHEN użytkownik otworzy ten kafelek, MediaStation shall uruchomić program z `exe` i `args`.
 - **E02-REQ-12 — Zmiana programu:** WHEN użytkownik wybierze inny program w wierszu „Program”, MediaStation shall użyć go od następnego otwarcia.
 - **E02-REQ-20 — Nad listą:** Shell shall zawsze pokazywać zdanie o programie administratora nad listą, poza przewijaną częścią.
@@ -61,6 +62,7 @@ Użytkownik dodaje program Windows bez znajomości ścieżki: wybiera go z listy
 | --- | --- | --- | --- |
 | E02-REQ-15 | zapisane dane listy z odinstalatorem i adresem | tylko programy, alfabetycznie | Core/App na zapisanych danych |
 | E02-REQ-16 | wybór programu | wpis, snapshot bez restartu, komenda startu z `exe` | Orchestrator, host |
+| E02-REQ-16 | start z wpisem `native` w `ownApps`; wpis bez `program` | kafelek; wpis pominięty z `preferenceIgnored` | Core |
 | E02-REQ-12, -13 | zmiana programu i usunięcie własnego programu | nowy program od następnego startu; kafelek znika | Orchestrator |
 | E02-REQ-20 | token: `true`, odmowa, inny błąd; potem restart | ostrzeżenie, ostrzeżenie, bez zmiany; wartość zostaje | host ze szwem, Orchestrator |
 | E02-REQ-22 | lista i strona kafelka w `pl` i `en` | zrzuty w trzech skalach, ikony 2× | `npm run test:edge` |

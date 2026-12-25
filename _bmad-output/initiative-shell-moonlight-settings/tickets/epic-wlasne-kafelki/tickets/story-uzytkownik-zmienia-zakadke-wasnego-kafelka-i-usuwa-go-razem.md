@@ -34,6 +34,7 @@ Strona kafelka własnej strony i własnego programu dostaje wiersze „Zakładka
 - **E02-REQ-12 — Zakładka:** WHEN użytkownik wybierze inną zakładkę własnego kafelka, MediaStation shall przenieść go na koniec tej zakładki bez ponownego uruchomienia.
 - **E02-REQ-13 — Dialog:** WHEN użytkownik wybierze „Usuń kafelek”, Shell shall pokazać dialog z fokusem na „Anuluj”; przy stronie WWW dialog shall mówić, że zniknie też zalogowanie.
 - **E02-REQ-13 — Usunięcie:** WHEN użytkownik potwierdzi, MediaStation shall zamknąć działającą aplikację, usunąć kafelek i postawić fokus na sąsiednim wierszu.
+- **E02-REQ-13 — Rejestr:** WHEN aplikacja się skończy, Orchestrator shall wysłać `SetAppRegistry` bez usuniętego wpisu (rejestr na żywo z ticketu 2).
 - **E02-REQ-13 — Nieudane zamknięcie:** IF aplikacja się nie zamknie, THEN kafelek shall zostać, a Shell shall pokazać „Nie udało się zamknąć aplikacji <nazwa>. Spróbuj jeszcze raz.”
 - **E02-REQ-14 — Zapis profilu:** WHEN MediaStation usuwa kafelek strony, shall dopisać jego `appId` do `removedProfiles` w tym samym zapisie.
 - **E02-REQ-14 — Kasowanie:** WHEN procesy z profilem się skończą, Store shall usunąć `profiles\<appId>`, tylko dla nazw `site-<8 hex>` z listy.

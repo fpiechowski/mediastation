@@ -1,6 +1,6 @@
 # Wpisy epiki epic-wlasne-kafelki. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-24 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (typ `website` w BrowserHost).
-# Epika stoi na biletach 1.1 i 1.4-1.7. Przed budową sprawdź podział z gotowym kodem.
+# Epika stoi na biletach 1.1 i 1.4-1.7. Podział sprawdzony z kodem 1.1 i 1.4-1.8: 2026-12-25 (auto), Sofia, ran on ALDER.
 # Tickety 7 i 8 czekają na raport `tools/probe-tiles.ps1` z UM760 (`unknown`).
 
 [[entry]]
@@ -17,15 +17,28 @@ risk = "high"
 refine = true
 
 [[entry]]
+id = 9
+type = "story"
+title = "Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasowanym znaku"
+description = "Mysz zamyka menu aplikacji bez pilota, a osoba z fizyczną klawiaturą po każdej próbie pisania kończy klawiszem Enter. Zmienia się tylko Shell."
+verify = "Testy reducera Shella, które przed poprawką padają asercją, i L3 kliku w tło menu i dialogu."
+covers = ["E02-REQ-23"]
+invariants = ["INV-8"]
+after = ["1.5", "1.7"]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
 id = 2
 type = "story"
 title = "Użytkownik dodaje stronę WWW z adresem wpisanym z pilota"
-description = "„Dodaj kafelek” i „Strona WWW” dają formularz z adresem, nazwą i zakładką, a nowy kafelek stoi od razu na ekranie głównym. Adres kafelka można potem zmienić."
+description = "„Dodaj kafelek” i „Strona WWW” dają formularz z adresem, nazwą i zakładką, a nowy kafelek stoi od razu na ekranie głównym, przez rejestr aplikacji na żywo. Adres kafelka można potem zmienić."
 verify = "Testy walidacji adresu i reducera oraz L3 formularza w obu językach przy skali 1, 1,5 i 3."
 covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-10", "E02-REQ-12", "E02-REQ-22"]
 okrs = ["OKR-1"]
 invariants = ["INV-1", "INV-2", "INV-5"]
-after = [1, "1.7"]
+after = [1, 9, "1.7"]
 hitl = false
 risk = "medium"
 refine = true
