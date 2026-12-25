@@ -1,6 +1,7 @@
 # Wpisy epiki epic-wlasne-kafelki. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-24 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (typ `website` w BrowserHost).
 # Epika stoi na biletach 1.1 i 1.4-1.7. Podział sprawdzony z kodem 1.1 i 1.4-1.8: 2026-12-25 (auto), Sofia, ran on ALDER.
+# Ticket 10 to część wycięta z ticketu 6: 2026-12-25 (auto), Sofia, ran on ALDER.
 # Tickety 7 i 8 czekają na raport `tools/probe-tiles.ps1` z UM760 (`unknown`).
 
 [[entry]]
@@ -87,14 +88,27 @@ refine = true
 id = 6
 type = "story"
 title = "Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem"
-description = "„Dodaj kafelek” i „Program Windows” pokazują zainstalowane programy z ikonami, a wybrany program dostaje kafelek. Program z prawami administratora ma ostrzeżenie."
-verify = "Testy listy programów na zapisanych danych, testy hosta ze szwem odczytu tokenu, testy Orchestratora i L3 listy w obu językach."
-covers = ["E02-REQ-12", "E02-REQ-15", "E02-REQ-16", "E02-REQ-20", "E02-REQ-22"]
+description = "„Dodaj kafelek” i „Program Windows” pokazują zainstalowane programy z ikonami, a wybrany program dostaje kafelek."
+verify = "Testy listy programów na zapisanych danych, testy kontraktu ImageRef, testy Orchestratora i L3 listy w obu językach z hostem images."
+covers = ["E02-REQ-12", "E02-REQ-15", "E02-REQ-16", "E02-REQ-22"]
 okrs = ["OKR-1"]
 invariants = ["INV-1", "INV-2", "INV-5", "INV-8"]
 after = [5]
 hitl = false
 risk = "high"
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "MediaStation ostrzega przed programem, który działa jako administrator"
+description = "Zdanie nad listą programów mówi, żeby nie dodawać programu administratora. Strona kafelka programu pokazuje ostrzeżenie po uruchomieniu z takimi prawami, także po restarcie."
+verify = "Testy hosta ze szwem odczytu tokenu, testy Orchestratora i L3 listy i strony kafelka w obu językach."
+covers = ["E02-REQ-20", "E02-REQ-22"]
+invariants = ["INV-1", "INV-5", "INV-8"]
+after = [6]
+hitl = false
+risk = "medium"
 refine = true
 
 [[entry]]

@@ -1,0 +1,60 @@
+---
+id: 10
+type: story
+title: "MediaStation czyta prawdziwe komputery z magazynu Moonlight"
+parent: epic-hosty-moonlight
+covers: [E03-REQ-19, E03-REQ-03, E03-REQ-05, E03-REQ-06]
+okrs: [OKR-2]
+invariants: [INV-4, INV-5, INV-8]
+after: [8, 6]
+hitl: false
+risk: high
+refined: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+tracker_id: "MED-214"
+remote: "nimbalyst://MED-214"
+tracker_status: backlog
+---
+
+# MediaStation czyta prawdziwe komputery z magazynu Moonlight
+
+## Description
+
+**Ten bilet czeka na raport `tools/probe-moonlight.ps1` z UM760.** Do tego czasu nikt nie zgaduje formatu.
+
+## Requirements
+
+- **E03-REQ-19 — Magazyn:** WHEN magazyn da się przeczytać, adapter shall podać nazwę, uuid, adresy, port, znak pary i `srvcert` każdego komputera.
+- **E03-REQ-19 — Nazwa produktu:** Rozpoznanie Moonlight shall używać pola i wartości zasobu wersji z raportu.
+- **E03-REQ-03 — Nieczytelny:** IF magazyn ma nieznany kształt, THEN adapter shall zgłosić nieczytelny magazyn i nie rzucić wyjątku.
+- **E03-REQ-06 — Tylko odczyt:** Adapter shall otwierać magazyn tylko do odczytu.
+- **E03-REQ-05 — Fixture:** Fixture z raportu shall mieć znaczniki zamiast nazw, adresów, uuid i certyfikatów.
+
+## Invariants & Boundaries
+
+- Binding invariants: `INV-4`, `INV-5`, `INV-8`
+- Klucz klienta, adresy i nazwy komputerów nie trafiają do logu ani do fixture'ów w repo (`E03-REQ-05`).
+- Must not change: pliki techniczne `apps.json`, `input.json`, `settings.json`; MediaStation niczego nie zapisuje w danych Moonlight.
+
+## Verification
+
+| Case / ID | Input / Condition | Expected Observable Output | Check Method |
+| --- | --- | --- | --- |
+| E03-REQ-19 | fixture z raportu | komputery z polami | L1 |
+| E03-REQ-03 | brakujące i obce wartości | nieczytelny magazyn, bez wyjątku | L1 |
+| E03-REQ-05 | przegląd fixture i logu | brak danych osobowych | test |
+
+Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: komputery autora na zakładce Game.
+
+## References
+
+- parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”)
+- instrukcja sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md
+
+## Notes
+
+- Gdy magazyn okaże się inny, zmienia się tylko adapter. Gdy nie da się go czytać wcale, potrzebna jest nowa decyzja w AD-29 (Winston).
+- Gdy bilet 3.3 nie jest porzucony: porównaj nazwy i typy `certificate` i `key` z raportem i popraw odczyt.
+- AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

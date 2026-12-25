@@ -47,7 +47,7 @@ export interface SettingsScreenProps {
   shellOsk: boolean;
   onClick?: (target: ClickTarget) => void;
   /** A physical keyboard changed the open text field. */
-  onTextInput?: (text: FieldText, inserted: boolean) => void;
+  onTextInput?: (text: FieldText) => void;
   /** The caret moved in the open text field. */
   onTextSelect?: (text: FieldText) => void;
   now?: Date;
@@ -72,7 +72,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
       text={edit.text}
       showId={edit.showId}
       error={edit.error && text(language, edit.error === 'tooLong' ? 'settings.text.tooLong' : 'settings.saveFailed')}
-      onInput={(next, inserted) => onTextInput?.(next, inserted)}
+      onInput={(next) => onTextInput?.(next)}
       onSelect={(next) => onTextSelect?.(next)}
     />
   );

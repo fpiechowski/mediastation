@@ -90,6 +90,7 @@ export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDAT
           index={Math.max(0, tiles.findIndex((app) => app.appId === focus.menu?.appId))}
           item={shellOsk ? -1 : focus.menu.item}
           onItemClick={(item) => onClick?.({ kind: 'menuItem', item })}
+          onBackdropClick={() => onClick?.({ kind: 'menuBackdrop' })}
         />
       )}
     </main>

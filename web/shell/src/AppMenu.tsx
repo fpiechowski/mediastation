@@ -9,13 +9,15 @@ interface AppMenuProps {
   /** Pozycja menu w fokusie (pigułka); `-1`, gdy fokus ma klawiatura ekranowa (`shellOsk`), więc żadna pozycja go nie ma. */
   item: number;
   onItemClick?: (item: number) => void;
+  /** A left click beside the menu: it lands on the scrim, not in the panel. */
+  onBackdropClick?: () => void;
 }
 
 /** AppMenu (DESIGN.md → appmenu): scrim na cały ekran i panel nad kafelkiem; jedyny fokus to pozycja menu (focus-pill). */
-export function AppMenu({ title, index, item, onItemClick }: AppMenuProps) {
+export function AppMenu({ title, index, item, onItemClick, onBackdropClick }: AppMenuProps) {
   return (
     <>
-      <div className="scrim" aria-hidden="true" />
+      <div className="scrim" aria-hidden="true" onClick={onBackdropClick} />
       <ul
         className="appmenu"
         role="menu"

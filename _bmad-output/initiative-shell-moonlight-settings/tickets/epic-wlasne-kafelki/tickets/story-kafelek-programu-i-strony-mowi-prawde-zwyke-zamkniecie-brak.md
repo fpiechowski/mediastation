@@ -45,7 +45,7 @@ Kafelki programów i stron pokazują, czego brakuje, a zwykłe zamknięcie progr
 
 - Binding invariants: `INV-5`, `INV-7`, `INV-8` (reszta kontraktu MVP)
 - Must not change: konfiguracja, która dziś przechodzi walidację, shall przechodzić ją dalej; stany Moonlighta.
-- Poza biletem: chipy komputerów i gier (epic-hosty-moonlight); ostrzeżenie o administratorze (ticket 6).
+- Poza biletem: chipy komputerów i gier (epic-hosty-moonlight); ostrzeżenie o administratorze (ticket 10).
 
 ## Verification
 
