@@ -3,7 +3,7 @@ title: 'Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu'
 type: bugfix
 ticket: '9'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: 'a896b75182b31c5fe01b02c68942a814b175f578'
 route: full
 route_source: pinned
@@ -175,9 +175,28 @@ return length > 0 ? Of(new string(pattern[..(length - 1)])) : Of("");
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25. Uruchomienie kończy się po planie, zgodnie z briefem. Kod i testy repo bez zmian. Sonda leży w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.9-probe/`.
+Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
+
+**Zmiana.** `WindowsClockFormat` czyta krótki wzór czasu z Windows przez `GetLocaleInfoEx`, a nie z kultury wątku. `Current()` i `Reread()` robią ten sam odczyt.
+
+**Pliki:**
+- `src/MediaStation.App/Platform/System/WindowsClockFormat.cs` -- nowy odczyt i wewnętrzne `Read(string? localeName)`.
+- `src/MediaStation.App/Platform/System/NativeMethods.txt` -- `GetLocaleInfoEx`, `LOCALE_SSHORTTIME`.
+- `tests/MediaStation.App.Tests/NativeMethods.txt` -- te same dwa symbole.
+- `tests/MediaStation.App.Tests/WindowsClockFormatTests.cs` -- pięć nowych testów, bez starego testu `ClearCachedData`.
+
+**Review (thorough, cztery soczewki):** 16 uwag. Poprawki: 1 (medium: brak testu, że odczyt daje 12 h). Odroczone: 0. Odrzucone: 15, każda z powodem w `## Review Triage Log`.
+
+**Dalszy review:** `followup_review_recommended: false`. Poprawki według oceny: medium 1.
+
+**Weryfikacja:** testy ticketu 15/15, testy .NET bez `Desktop` 6874/6874, `dotnet build` bez błędów, `tools/run-gates.ps1 -Ref 1.9` kończy się `GATE PASS`. Zapis komend jest w `## Verification`.
+
+**Ryzyka, które zostają:**
+- Nikt nie zmienił prawdziwego ustawienia Windows przy działającym MediaStation. Sprawdzi to krok U6 akceptacji epiki.
+- Gdy `GetLocaleInfoEx` nie da wzoru, zegar przechodzi na 24 h bez linii w logu. Matryca przyjmuje ten wynik.
+- `bmad-build-auto` jest przestarzały. Zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
 
 ## Verification
 
@@ -212,6 +231,26 @@ Komendy z testami trzymają mutex bramki `Local\MediaStation.Gate` od początku 
 | `git diff --stat ed0976e6 -- src tests` | `03926b82` | 0 | tylko cztery pliki z listy zadań | — |
 
 Żaden przebieg po poprawce nie ma czerwonego testu.
+
+**Bramka.** `tools/run-gates.ps1 -Ref 1.9`, commit `bde059f3`, kod 0, ostatnia linia `GATE PASS`. 24 kroki, suma 2137.7 s, czas od startu do końca około 36 min (03:27:44 do 04:03:25). Log: `1.9-dev-gate-1.log`.
+
+| Krok | Wynik | Sekundy |
+| --- | --- | --- |
+| `dotnet-test` | PASS | 140.9 |
+| `dotnet-list-desktop` | PASS | 1.5 |
+| `npm-ci`, `npm-contracts`, `npm-build-shell`, `npm-typecheck` | PASS | 2.8, 3.7, 3.9, 3.3 |
+| `npm-test`, `npm-test-edge` | PASS | 17.7, 184.2 |
+| `selftests` | PASS | 1151.5 |
+| `check-checks-module` [5.1], [7] | PASS | 161.0, 116.8 |
+| `check-run-entries` [5.1], [7] | PASS | 26.4, 23.5 |
+| `check-dpad-verdict` [5.1], [7] | PASS | 18.0, 15.6 |
+| `check-watch-keys-prompt` [5.1], [7] | PASS | 114.6, 111.6 |
+| `check-dpad-title-steps` [5.1], [7] | PASS | 6.0, 5.7 |
+| `check-dpad-login-step` [5.1], [7] | PASS | 6.9, 6.9 |
+| `check-log-append` [5.1], [7] | PASS | 5.5, 3.3 |
+| `coverage-map` | PASS | 6.4 |
+
+Liczniki bramki: `DOTNET passed=6874 failed=0 skipped=0 desktopExcluded=110`, `MAP covered=33 live-only=263 gap=0`, `DOTNET-SDK version=10.0.402`.
 
 **Live (not-applicable: live checks off):**
 - MediaStation działa przy formacie 24 h. Zmień w Windows format godziny na 12 h: zegar Shella pokazuje `AM` albo `PM` bez restartu, a log nie ma `regionChangeHandlerFailed`. Zmień z powrotem na 24 h: zegar wraca do 24 h -- `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760 (krok U6).
