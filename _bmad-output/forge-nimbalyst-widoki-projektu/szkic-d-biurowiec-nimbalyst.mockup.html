@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Szkic D: biurowiec w stylu Nimbalyst</title>
+<!--
+  Sketch D (szkic-d-biurowiec.png) with the same layout and data, drawn with
+  HTML elements in the native Nimbalyst style. No image files.
+
+  Block 1 (stand-in values) exists only for this standalone file. In the
+  extension the app supplies the --nim-* variables and the Material Symbols
+  font; blocks 2 and up use only those variables.
+-->
+<style>
+  /* 1. Stand-in values: the base light and dark theme of Nimbalyst. */
+  @font-face {
+    font-family: "Material Symbols Outlined"; /* subset: only the icons used here */
+    src: url(data:font/woff2;base64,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) format("woff2");
+  }
+  :root {
+    color-scheme: light dark;
+    --nim-bg: light-dark(#ffffff, #2d2d2d);
+    --nim-bg-secondary: light-dark(#f9fafb, #1a1a1a);
+    --nim-bg-tertiary: light-dark(#f3f4f6, #3a3a3a);
+    --nim-bg-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+    --nim-bg-selected: light-dark(rgba(59, 130, 246, 0.1), rgba(96, 165, 250, 0.15));
+    --nim-text: light-dark(#111827, #ffffff);
+    --nim-text-muted: light-dark(#6b7280, #b3b3b3);
+    --nim-text-faint: light-dark(#9ca3af, #808080);
+    --nim-border: light-dark(#e5e7eb, #4a4a4a);
+    --nim-border-focus: light-dark(#3b82f6, #60a5fa);
+    --nim-primary: light-dark(#3b82f6, #60a5fa);
+    --nim-primary-hover: light-dark(#2563eb, #3b82f6);
+    --nim-on-primary: light-dark(#ffffff, #0b1220);
+    --nim-success: light-dark(#10b981, #4ade80);
+    --nim-warning: light-dark(#f59e0b, #fbbf24);
+    --nim-error: light-dark(#ef4444, #ef4444);
+    --nim-purple: light-dark(#7c3aed, #a78bfa);
+    --nim-highlight-bg: light-dark(rgba(255, 212, 0, 0.14), rgba(255, 212, 0, 0.2));
+    --nim-highlight-border: light-dark(rgba(255, 212, 0, 0.3), rgba(255, 212, 0, 0.4));
+    --nim-text-color-red: light-dark(#c92a2a, #ff8787);
+    --nim-text-color-yellow: light-dark(#a16207, #ffd43b);
+    --nim-text-color-green: light-dark(#237a37, #69db7c);
+    --nim-text-color-blue: light-dark(#1971c2, #74c0fc);
+    --nim-text-color-purple: light-dark(#7048e8, #b197fc);
+    --nim-scrollbar-thumb: light-dark(#d1d5db, #4a4a4a);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  .material-symbols-outlined {
+    font: normal 400 18px/1 "Material Symbols Outlined";
+    letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr;
+    display: inline-block; flex-shrink: 0; font-feature-settings: "liga"; -webkit-font-smoothing: antialiased;
+  }
+
+  /* 2. Shell of the view: header, building, details. */
+  body { margin: 0; }
+  .office, .office * { box-sizing: border-box; }
+  .office {
+    display: flex; flex-direction: column; height: 100vh; min-height: 560px; overflow: hidden;
+    background: var(--nim-bg); color: var(--nim-text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    scrollbar-color: var(--nim-scrollbar-thumb) transparent; scrollbar-width: thin;
+  }
+  .office button { font: inherit; color: inherit; cursor: pointer; }
+  .office button:focus-visible { outline: 2px solid var(--nim-border-focus); outline-offset: 1px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .topbar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--nim-border); }
+  .topbar h1 { margin: 0; font-size: 13px; font-weight: 600; }
+  .topbar .project { color: var(--nim-text-muted); }
+  .topbar > .material-symbols-outlined { color: var(--nim-text-muted); }
+  .legend { display: flex; gap: 14px; margin: 0 0 0 auto; padding: 0; list-style: none; font-size: 12px; color: var(--nim-text-muted); }
+  .legend li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--nim-border); border-radius: 6px; background: var(--nim-bg-tertiary); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+  .btn .material-symbols-outlined { font-size: 16px; }
+  .btn:hover { background: var(--nim-bg-hover); }
+  .office .btn-primary { border-color: transparent; background: var(--nim-primary); color: var(--nim-on-primary); }
+  .office .btn-primary:hover { background: var(--nim-primary-hover); }
+  .office .btn[aria-pressed="true"] { border-color: var(--nim-purple); background: color-mix(in srgb, var(--nim-purple) 14%, transparent); color: var(--nim-text-color-purple); }
+  .links-toggle { margin-left: 10px; }
+
+  .building-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .building { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 100%; padding: 12px; }
+  .floor { display: grid; flex: 1 0 auto; gap: 10px; }
+  .floor-top { grid-template-columns: minmax(280px, 348fr) minmax(430px, 668fr) minmax(220px, 374fr); }
+  .floor-initiative { grid-template-columns: minmax(max-content, 348fr) minmax(max-content, 706fr) minmax(max-content, 342fr); overflow-x: auto; scrollbar-width: thin; }
+  .floor-backlog { grid-template-columns: minmax(200px, 348fr) minmax(max-content, 1054fr); }
+  .floor-closed { grid-template-columns: minmax(0, 1fr); flex-grow: 0; }
+
+  /* 3. Room: header on the wall, figures on the floor strip. */
+  .room { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--nim-border); border-radius: 10px; background: linear-gradient(to top, color-mix(in srgb, var(--nim-bg-tertiary) 70%, var(--nim-bg-secondary)) 43px, var(--nim-bg-secondary) 43px); }
+  .room-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .room-head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; }
+  .room-head .material-symbols-outlined { font-size: 16px; color: var(--nim-text-muted); }
+  .count { padding: 0 6px; border-radius: 8px; background: var(--nim-bg-tertiary); color: var(--nim-text-muted); font-size: 12px; font-weight: 600; line-height: 17px; }
+  .room-body { display: flex; flex: 1; align-items: flex-end; gap: 7px; padding: 22px 10px 8px; }
+  .room-initiative .room-body { gap: 2px; justify-content: space-between; }
+  .room[data-tone="you"] { border-color: color-mix(in srgb, var(--nim-error) 45%, var(--nim-border)); }
+  .room[data-tone="you"] .room-head > .material-symbols-outlined, .room[data-tone="you"] h2 { color: var(--nim-text-color-red); }
+  .room[data-tone="you"] .count { background: color-mix(in srgb, var(--nim-error) 16%, transparent); color: var(--nim-text-color-red); }
+  .room[data-tone="waiting"] { border-style: dashed; }
+  .room[data-tone="waiting"] h2 { color: var(--nim-text-muted); }
+
+  /* 4. Figures: a Lead has a role icon, a persona has initials. */
+  .figure { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; min-width: 52px; padding: 0 2px; border: 0; border-radius: 8px; background: none; text-align: center; }
+  .spot { position: relative; display: flex; align-items: center; }
+  .avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--avatar, var(--nim-text-muted)); color: #fff; font-size: 13px; font-weight: 700; }
+  .avatar-lead { background: color-mix(in srgb, var(--nim-purple) 18%, var(--nim-bg)); color: var(--nim-text-color-purple); }
+  .avatar-lead .material-symbols-outlined { font-size: 20px; }
+  .p-mary { --avatar: #0f766e; } .p-sofia { --avatar: #4338ca; } .p-sally { --avatar: #be185d; }
+  .p-winston { --avatar: #b45309; } .p-amelia { --avatar: #15803d; }
+  .desk { gap: 6px; padding: 4px 8px 4px 4px; border: 1px solid var(--nim-border); border-radius: 22px 8px 8px 22px; background: var(--nim-bg); }
+  .desk > .monitor { font-size: 20px; color: var(--nim-text-faint); }
+  .figure[data-state="working"] .monitor { color: var(--nim-primary); }
+  .name { margin-top: 5px; padding: 0 4px; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+  .role { min-height: 16px; font-size: 12px; line-height: 16px; color: var(--nim-text-muted); white-space: nowrap; }
+  .figure:hover .name { background: var(--nim-bg-hover); }
+  .figure[aria-pressed="true"] .name { background: var(--nim-bg-selected); color: var(--nim-text-color-blue); }
+  .figure[aria-pressed="true"] .avatar { box-shadow: 0 0 0 2px var(--nim-bg-secondary), 0 0 0 4px var(--nim-primary); }
+
+  .status, .tasks-badge, .cup { position: absolute; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; }
+  .status { top: -13px; left: 27px; width: 22px; height: 18px; border-radius: 9px 9px 9px 2px; }
+  .status .material-symbols-outlined, .key .material-symbols-outlined { font-size: 14px; }
+  .status[data-s="working"], .key[data-s="working"] { background: var(--nim-primary); color: var(--nim-on-primary); }
+  .status[data-s="waiting"], .key[data-s="waiting"] { background: color-mix(in srgb, var(--nim-warning) 24%, var(--nim-bg)); color: var(--nim-text-color-yellow); }
+  .status[data-s="you"], .key[data-s="you"] { background: var(--nim-error); color: #fff; }
+  .key[data-s="done"] { background: color-mix(in srgb, var(--nim-success) 20%, var(--nim-bg)); color: var(--nim-text-color-green); }
+  .key { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 16px; border-radius: 8px; }
+  .tasks-badge { top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--nim-border); background: var(--nim-bg); color: var(--nim-text); font-size: 12px; font-weight: 600; }
+  .cup { right: -5px; bottom: -3px; width: 17px; height: 17px; background: var(--nim-bg-tertiary); color: var(--nim-text-muted); }
+  .cup .material-symbols-outlined { font-size: 12px; }
+  .desk .cup { right: auto; left: 27px; }
+
+  /* 5. My office and the program board. */
+  .notes { display: flex; flex: 1; flex-wrap: wrap; gap: 5px; align-self: flex-start; justify-content: flex-end; }
+  .note { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 5px 6px; border: 1px solid var(--nim-highlight-border); border-radius: 6px; background: var(--nim-highlight-bg); text-align: left; font-size: 12px; }
+  .note b { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .note b .material-symbols-outlined { font-size: 14px; }
+  .note span:last-child { color: var(--nim-text-muted); white-space: nowrap; }
+  .note:hover { border-color: var(--nim-warning); }
+  .room-program .room-body { display: grid; grid-template-columns: minmax(170px, 210px) 1fr minmax(0, 120px); align-items: end; justify-items: center; }
+  .board { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; align-items: center; align-self: center; justify-self: stretch; padding: 10px 12px; border: 1px solid var(--nim-border); border-radius: 8px; background: var(--nim-bg); font-size: 12px; }
+  .meter { display: flex; height: 6px; overflow: hidden; border-radius: 3px; background: var(--nim-bg-tertiary); }
+  .meter i { background: var(--nim-success); }
+  .meter i.now { background: var(--nim-primary); }
+  .room-process .room-body, .room-backlog .room-body { justify-content: center; }
+
+  /* 6. Workstations, queue and packages. */
+  .station { display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; height: 132px; padding: 7px 6px 2px; border: 1px solid var(--nim-border); border-radius: 8px; background: var(--nim-bg); }
+  .station-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; }
+  .station-body { display: flex; align-items: flex-end; gap: 4px; }
+  .station .desk { background: var(--nim-bg-secondary); }
+  .lamps { display: flex; gap: 2px; }
+  .lamp { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 16px; border-radius: 4px; background: var(--nim-bg-tertiary); color: var(--nim-text-faint); }
+  .lamp .material-symbols-outlined { font-size: 12px; }
+  .lamp[data-s="done"] { background: color-mix(in srgb, var(--nim-success) 20%, transparent); color: var(--nim-text-color-green); }
+  .lamp[data-s="now"] { background: var(--nim-primary); color: var(--nim-on-primary); animation: lamp 2s ease-in-out infinite; }
+  @keyframes lamp { 50% { opacity: 0.55; } }
+  .gate { display: flex; flex-direction: column; gap: 6px; margin-bottom: 38px; padding: 6px 8px; border: 1px solid var(--nim-border); border-radius: 6px; background: var(--nim-bg-secondary); font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .gate .meter { height: 5px; }
+  .after { font-size: 12px; font-weight: 400; color: var(--nim-text-color-yellow); }
+  .station-empty { align-items: stretch; min-width: 122px; border-style: dashed; background: transparent; }
+  .station-empty .station-body { justify-content: center; padding-bottom: 26px; color: var(--nim-text-faint); }
+  .station-empty .station-body .material-symbols-outlined { font-size: 36px; }
+  .station-empty .station-head { flex-wrap: wrap; row-gap: 4px; max-width: 112px; }
+
+  .package { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 46px; height: 46px; border: 1px solid var(--nim-border); border-radius: 6px; background: var(--nim-bg); font-size: 12px; font-weight: 600; line-height: 14px; }
+  .package .material-symbols-outlined { font-size: 20px; color: var(--nim-text-muted); }
+  .package .ok { position: absolute; right: -5px; bottom: -5px; width: 15px; height: 15px; border-radius: 50%; background: color-mix(in srgb, var(--nim-success) 24%, var(--nim-bg)); color: var(--nim-text-color-green); font-size: 12px; line-height: 15px; text-align: center; }
+  .queue { display: flex; gap: 4px; }
+  .slot { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 28px; height: 46px; border: 1px dashed var(--nim-text-faint); border-radius: 6px; color: var(--nim-text-muted); font-size: 12px; line-height: 14px; }
+  .slot .material-symbols-outlined { font-size: 16px; color: var(--nim-text-faint); }
+  .slot-more { border-color: transparent; font-weight: 600; }
+  .room-epic .room-body > .package, .room-epic .room-body > .queue { margin-bottom: 38px; }
+  .merged { align-self: center; margin-left: 24px; }
+  .merged p { margin: 0 0 8px; font-size: 12px; color: var(--nim-text-muted); }
+  .merged-grid { display: grid; grid-template-columns: repeat(6, 46px); gap: 8px; }
+  .merged-grid .package { height: 40px; }
+
+  /* 7. Closed initiative that waits for acceptance. */
+  .doors { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 8px 10px 9px; }
+  .door { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; font-size: 12px; }
+  .door span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .door .material-symbols-outlined { color: var(--nim-text-color-green); }
+  .floor-closed .room { background: var(--nim-bg-secondary); }
+
+  /* 8. Links between sessions: only on hover, focus or the toggle. */
+  .links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .links path { fill: none; stroke: var(--nim-purple); stroke-width: 2; stroke-linejoin: round; }
+  .links .end { fill: var(--nim-purple); stroke: none; }
+
+  /* 9. Details of the selected figure. */
+  .details { display: grid; grid-template-columns: 56px minmax(190px, 320fr) minmax(280px, 600fr) minmax(200px, 284fr); gap: 20px; flex-shrink: 0; min-height: 126px; padding: 14px 16px; border-top: 1px solid var(--nim-border); background: var(--nim-bg-secondary); }
+  .details .avatar { width: 56px; height: 56px; font-size: 20px; }
+  .details .avatar .material-symbols-outlined { font-size: 28px; }
+  .details h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+  .details .who h3 { font-size: 15px; }
+  .details p { margin: 0 0 2px; font-size: 12px; color: var(--nim-text-muted); }
+  .task-list { display: grid; gap: 4px 8px; max-height: 76px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+  .task-list:has(li:nth-child(3)) { grid-template-columns: 1fr 1fr; }
+  .task-list li { min-width: 0; font-size: 12px; color: var(--nim-text-muted); }
+  .task { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 10px; border: 1px solid var(--nim-border); border-radius: 6px; background: var(--nim-bg); font-size: 12px; text-align: left; }
+  .task:hover { background: var(--nim-bg-hover); }
+  .task .material-symbols-outlined { font-size: 16px; color: var(--nim-text-color-green); }
+  .task .material-symbols-outlined[data-s="now"] { color: var(--nim-text-color-blue); }
+  .task .what { flex: 1; color: var(--nim-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task .when { flex-shrink: 0; color: var(--nim-text-muted); }
+  .actions .btn { width: 100%; }
+  .limits { display: grid; grid-template-columns: auto 1fr auto; gap: 5px 10px; align-items: center; margin-top: 12px; font-size: 12px; color: var(--nim-text-muted); }
+
+  @media (max-width: 1100px) { .legend { display: none; } .links-toggle { margin-left: auto; } }
+  @media (prefers-reduced-motion: reduce) { .lamp { animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="office" id="office">
+
+  <header class="topbar">
+    <span class="material-symbols-outlined" aria-hidden="true">apartment</span>
+    <h1>Biuro</h1><span class="project">MediaStation</span>
+    <ul class="legend" aria-label="Znaczenie znaków">
+      <li><span class="key" data-s="working"><span class="material-symbols-outlined">more_horiz</span></span>w toku</li>
+      <li><span class="key" data-s="waiting"><span class="material-symbols-outlined">hourglass_top</span></span>czeka</li>
+      <li><span class="key" data-s="you"><span class="material-symbols-outlined">priority_high</span></span>czeka na Ciebie</li>
+      <li><span class="key" data-s="done"><span class="material-symbols-outlined">check</span></span>gotowe</li>
+    </ul>
+    <button class="btn links-toggle" id="links-toggle" type="button" aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">cable</span>Linki między sesjami</button>
+  </header>
+
+  <div class="building-scroll">
+    <main class="building" id="building">
+
+      <!-- Floor 1: my office, program office, process office -->
+      <section class="floor floor-top" aria-label="Biura stałe">
+        <article class="room" id="room-me" data-tone="you">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">person</span><h2>Moje biuro</h2><span class="count num">3 sprawy</span></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="initiative-tests" data-state="you">
+              <span class="spot"><span class="avatar avatar-lead"><span class="material-symbols-outlined">flag</span></span><span class="status" data-s="you"><span class="material-symbols-outlined">priority_high</span></span></span>
+              <span class="name">Initiative Lead</span><span class="role">testy bez pulpitu</span>
+            </button>
+            <div class="notes">
+              <button class="note" type="button"><b><span class="material-symbols-outlined" aria-hidden="true">sports_esports</span>Sonda Moonlight</b><span>UM760, ok. 10 min</span></button>
+              <button class="note" type="button"><b><span class="material-symbols-outlined" aria-hidden="true">upload</span>git push</b><span>Twoja decyzja</span></button>
+            </div>
+          </div>
+        </article>
+
+        <article class="room room-program" id="room-program">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">apartment</span><h2>Biuro programu</h2></header>
+          <div class="room-body">
+            <div class="board" aria-label="Postęp">
+              <span>Epika 1</span><span class="meter" title="1 z 8 gotowy, 2 w toku"><i style="width:12.5%"></i><i class="now" style="width:25%"></i></span>
+              <span>Epika 2</span><span class="meter" title="0 z 8"></span>
+              <span>Backlog</span><span class="meter" title="11 z 13 gotowych, 1 w toku"><i style="width:84.6%"></i><i class="now" style="width:7.7%"></i></span>
+            </div>
+            <button class="figure" type="button" data-id="program" data-state="waiting">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">apartment</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="waiting"><span class="material-symbols-outlined">hourglass_top</span></span></span>
+              <span class="name">Program Lead</span><span class="role"></span>
+            </button>
+          </div>
+        </article>
+
+        <article class="room room-process" id="room-process">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">handyman</span><h2>Biuro procesu</h2></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="process" data-state="idle">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">handyman</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Process Lead</span><span class="role"></span>
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <!-- Floor 2: active initiative; more epics continue to the right -->
+      <section class="floor floor-initiative" aria-label="Inicjatywa: Ustawienia">
+        <article class="room room-initiative" id="room-initiative">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">flag</span><h2>Ustawienia: biuro inicjatywy</h2></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="initiative" data-state="waiting">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">flag</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="waiting"><span class="material-symbols-outlined">hourglass_top</span></span></span>
+              <span class="name">Initiative Lead</span><span class="role"></span>
+            </button>
+            <button class="figure" type="button" data-id="mary" data-state="idle">
+              <span class="spot"><span class="avatar p-mary">Ma</span><span class="tasks-badge num">1</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Mary</span><span class="role">Analityk</span>
+            </button>
+            <button class="figure" type="button" data-id="sofia" data-state="idle">
+              <span class="spot"><span class="avatar p-sofia">So</span><span class="tasks-badge num">4</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Sofia</span><span class="role">PO</span>
+            </button>
+            <button class="figure" type="button" data-id="sally" data-state="idle">
+              <span class="spot"><span class="avatar p-sally">Sa</span><span class="tasks-badge num">2</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Sally</span><span class="role">UX</span>
+            </button>
+            <button class="figure" type="button" data-id="winston" data-state="idle" aria-pressed="true">
+              <span class="spot"><span class="avatar p-winston">Wi</span><span class="tasks-badge num">2</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Winston</span><span class="role">Architekt</span>
+            </button>
+          </div>
+        </article>
+
+        <article class="room room-epic" id="room-epic-1">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">layers</span><h2>Epika 1: Ustawienia w aplikacji</h2><span class="count num">1/8</span></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="epic-1" data-state="working">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">layers</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="working"><span class="material-symbols-outlined">more_horiz</span></span></span>
+              <span class="name">Epic Lead</span><span class="role"></span>
+            </button>
+            <button class="figure" type="button" data-id="sofia-1" data-state="idle">
+              <span class="spot"><span class="avatar p-sofia">So</span><span class="tasks-badge num">2</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Sofia</span><span class="role">PO</span>
+            </button>
+
+            <div class="station" title="1.1 Dom autora po aktualizacji wita tak jak przedtem, a wybory trafiają do preferences.json">
+              <div class="station-head"><span class="lamps" role="img" aria-label="Plan, dev i przegląd gotowe, bramka w toku, master czeka">
+                <span class="lamp" data-s="done" title="plan"><span class="material-symbols-outlined">edit_note</span></span><span class="lamp" data-s="done" title="dev"><span class="material-symbols-outlined">code</span></span><span class="lamp" data-s="done" title="przegląd"><span class="material-symbols-outlined">rate_review</span></span><span class="lamp" data-s="now" title="bramka"><span class="material-symbols-outlined">fact_check</span></span><span class="lamp" title="master"><span class="material-symbols-outlined">merge</span></span>
+              </span><span class="num">1.1</span></div>
+              <div class="station-body">
+                <button class="figure" type="button" data-id="ticket-1-1" data-state="waiting">
+                  <span class="spot"><span class="avatar avatar-lead"><span class="material-symbols-outlined">confirmation_number</span></span></span>
+                  <span class="name">Ticket Lead</span><span class="role"></span>
+                </button>
+                <div class="gate"><span class="num">bramka 21/33 min</span><span class="meter"><i class="now" style="width:64%"></i></span></div>
+              </div>
+            </div>
+
+            <div class="station" title="1.3 Sonda okien strony WWW i programu ze Sklepu, którą użytkownik uruchamia na UM760">
+              <div class="station-head"><span class="lamps" role="img" aria-label="Plan gotowy, dev w toku, przegląd, bramka i master czekają">
+                <span class="lamp" data-s="done" title="plan"><span class="material-symbols-outlined">edit_note</span></span><span class="lamp" data-s="now" title="dev"><span class="material-symbols-outlined">code</span></span><span class="lamp" title="przegląd"><span class="material-symbols-outlined">rate_review</span></span><span class="lamp" title="bramka"><span class="material-symbols-outlined">fact_check</span></span><span class="lamp" title="master"><span class="material-symbols-outlined">merge</span></span>
+              </span><span class="num">1.3</span></div>
+              <div class="station-body">
+                <button class="figure" type="button" data-id="ticket-1-3" data-state="waiting">
+                  <span class="spot"><span class="avatar avatar-lead"><span class="material-symbols-outlined">confirmation_number</span></span></span>
+                  <span class="name">Ticket Lead</span><span class="role"></span>
+                </button>
+                <button class="figure" type="button" data-id="amelia-1-3" data-state="working">
+                  <span class="spot desk"><span class="avatar p-amelia">Am</span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="working"><span class="material-symbols-outlined">more_horiz</span></span></span>
+                  <span class="name">Amelia</span><span class="role">Dev</span>
+                </button>
+              </div>
+            </div>
+
+            <span class="package num" title="1.2 Sonda Moonlight, którą użytkownik uruchamia na UM760"><span class="material-symbols-outlined">package_2</span>1.2<span class="material-symbols-outlined ok">check</span></span>
+            <div class="queue num" aria-label="Kolejka: 5 ticketów">
+              <span class="slot" title="1.4 Bez plików technicznych MediaStation startuje na wartościach wbudowanych"><span class="material-symbols-outlined">desk</span>1.4</span>
+              <span class="slot" title="1.5 Z przycisku „Ustawienia” użytkownik pilotem ukrywa i pokazuje kafelek"><span class="material-symbols-outlined">desk</span>1.5</span>
+              <span class="slot" title="1.6 Użytkownik przestawia kafelki w zakładce pilotem"><span class="material-symbols-outlined">desk</span>1.6</span>
+              <span class="slot slot-more" title="1.7 i 1.8">+2</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="room room-epic" id="room-epic-2" data-tone="waiting">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">layers</span><h2>Epika 2: Własne kafelki</h2><span class="count num">0/8</span></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="epic-2" data-state="waiting">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">layers</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="waiting"><span class="material-symbols-outlined">hourglass_top</span></span></span>
+              <span class="name">Epic Lead</span><span class="role"></span>
+            </button>
+            <button class="figure" type="button" data-id="sofia-2" data-state="idle">
+              <span class="spot"><span class="avatar p-sofia">So</span><span class="tasks-badge num">2</span><span class="cup"><span class="material-symbols-outlined">coffee</span></span></span>
+              <span class="name">Sofia</span><span class="role">PO</span>
+            </button>
+            <div class="queue num" aria-label="Kolejka: 8 ticketów">
+              <span class="slot" title="2.1 Strona WWW wpisana do preferences.json działa jako kafelek"><span class="material-symbols-outlined">desk</span>2.1</span>
+              <span class="slot" title="2.2 Użytkownik dodaje stronę WWW z adresem wpisanym z pilota"><span class="material-symbols-outlined">desk</span>2.2</span>
+              <span class="slot" title="2.3 Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i przetrwa restart"><span class="material-symbols-outlined">desk</span>2.3</span>
+              <span class="slot" title="2.4 Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z profilem"><span class="material-symbols-outlined">desk</span>2.4</span>
+              <span class="slot slot-more" title="2.5, 2.6, 2.7 i 2.8">+4</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Floor 3: backlog office and hall -->
+      <section class="floor floor-backlog" aria-label="Backlog">
+        <article class="room room-backlog" id="room-backlog">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><h2>Biuro backlogu</h2></header>
+          <div class="room-body">
+            <button class="figure" type="button" data-id="backlog" data-state="waiting">
+              <span class="spot desk"><span class="avatar avatar-lead"><span class="material-symbols-outlined">inventory_2</span></span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="waiting"><span class="material-symbols-outlined">hourglass_top</span></span></span>
+              <span class="name">Backlog Lead</span><span class="role"></span>
+            </button>
+          </div>
+        </article>
+
+        <article class="room" id="room-hall">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">warehouse</span><h2>Hala backlogu: zostały 54 i 59</h2><span class="count num">11/13</span></header>
+          <div class="room-body">
+            <div class="station" title="54 Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, pause, action i reload">
+              <div class="station-head"><span class="lamps" role="img" aria-label="Plan gotowy, dev w toku, przegląd, bramka i master czekają">
+                <span class="lamp" data-s="done" title="plan"><span class="material-symbols-outlined">edit_note</span></span><span class="lamp" data-s="now" title="dev"><span class="material-symbols-outlined">code</span></span><span class="lamp" title="przegląd"><span class="material-symbols-outlined">rate_review</span></span><span class="lamp" title="bramka"><span class="material-symbols-outlined">fact_check</span></span><span class="lamp" title="master"><span class="material-symbols-outlined">merge</span></span>
+              </span><span class="num">54</span></div>
+              <div class="station-body">
+                <button class="figure" type="button" data-id="ticket-54" data-state="waiting">
+                  <span class="spot"><span class="avatar avatar-lead"><span class="material-symbols-outlined">confirmation_number</span></span></span>
+                  <span class="name">Ticket Lead</span><span class="role"></span>
+                </button>
+                <button class="figure" type="button" data-id="amelia-54" data-state="working">
+                  <span class="spot desk"><span class="avatar p-amelia">Am</span><span class="material-symbols-outlined monitor">desktop_windows</span><span class="status" data-s="working"><span class="material-symbols-outlined">more_horiz</span></span></span>
+                  <span class="name">Amelia</span><span class="role">Dev</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="station station-empty" title="59 Checki PowerShell wybierają cel strony CDP jedną regułą modułu">
+              <div class="station-head"><span class="lamps" role="img" aria-label="Żaden etap się nie zaczął">
+                <span class="lamp" title="plan"><span class="material-symbols-outlined">edit_note</span></span><span class="lamp" title="dev"><span class="material-symbols-outlined">code</span></span><span class="lamp" title="przegląd"><span class="material-symbols-outlined">rate_review</span></span><span class="lamp" title="bramka"><span class="material-symbols-outlined">fact_check</span></span><span class="lamp" title="master"><span class="material-symbols-outlined">merge</span></span>
+              </span><span class="num">59</span><span class="after">po 54</span></div>
+              <div class="station-body"><span class="material-symbols-outlined" aria-hidden="true">desk</span></div>
+            </div>
+
+            <div class="merged">
+              <p>Scalone w tym biegu: 11</p>
+              <div class="merged-grid num">
+                <span class="package" title="49 Problem sprzątania po ostatniej linii STEP daje krok FAIL"><span class="material-symbols-outlined">package_2</span>49<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="50 Moduł checków: zły albo brakujący powód daje FAIL"><span class="material-symbols-outlined">package_2</span>50<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="51 Wczesne wyjścia check-osk-netflix drukują linie STEP"><span class="material-symbols-outlined">package_2</span>51<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="52 Wpis logu ma pid procesu"><span class="material-symbols-outlined">package_2</span>52<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="53 Self-test check-home-s10 prowadzi prawdziwe -Restore do końca"><span class="material-symbols-outlined">package_2</span>53<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="55 Test xUnit buduje plan żywego biegu z prawdziwej mapy"><span class="material-symbols-outlined">package_2</span>55<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="56 Kopia zalogowanego profilu nie zostaje w %TEMP%"><span class="material-symbols-outlined">package_2</span>56<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="57 Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP"><span class="material-symbols-outlined">package_2</span>57<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="58 Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM"><span class="material-symbols-outlined">package_2</span>58<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="60 Testy hosta ze sztucznym zegarem nie padają na obciążonej maszynie"><span class="material-symbols-outlined">package_2</span>60<span class="material-symbols-outlined ok">check</span></span>
+                <span class="package" title="61 Krok selftests bramki mieści się w limicie także na obciążonej maszynie"><span class="material-symbols-outlined">package_2</span>61<span class="material-symbols-outlined ok">check</span></span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Floor 4: closed initiatives; the one that waits for acceptance is first -->
+      <section class="floor floor-closed" aria-label="Zamknięte inicjatywy">
+        <article class="room" id="room-tests" data-tone="you">
+          <header class="room-head"><span class="material-symbols-outlined" aria-hidden="true">flag</span><h2>Testy bez pulpitu</h2><span class="count">do odbioru</span></header>
+          <div class="doors">
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Granica checku</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Bramka i CI</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Mapa pokrycia</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Kontrakt strony</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Luki mapy</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Żywy bieg</span></span>
+            <span class="door"><span class="material-symbols-outlined" aria-hidden="true">door_front</span><span>Nocna sonda</span></span>
+          </div>
+        </article>
+      </section>
+
+      <svg class="links" id="links" aria-hidden="true"></svg>
+    </main>
+  </div>
+
+  <aside class="details" aria-live="polite" aria-label="Wybrana postać">
+    <span class="avatar p-winston" id="d-avatar">Wi</span>
+    <div class="who">
+      <h3 id="d-name">Winston, Architekt</h3>
+      <p id="d-state">Wolny. Ostatnie zadanie: 24.12</p>
+      <p id="d-room">Pokój: Ustawienia (biuro inicjatywy)</p>
+    </div>
+    <div>
+      <h3 id="d-count">Zadania w tym pokoju: 2</h3>
+      <ul class="task-list" id="d-tasks">
+        <li><button class="task" type="button"><span class="material-symbols-outlined">check</span><span class="what">Architektura: hosty Moonlight i ustawienia</span><span class="when num">24.12 00:08</span></button></li>
+        <li><button class="task" type="button"><span class="material-symbols-outlined">check</span><span class="what">Poprawki AD po UX</span><span class="when num">24.12 05:44</span></button></li>
+      </ul>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="button"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span><span id="d-open">Otwórz ostatnią sesję</span></button>
+      <div class="limits num">
+        <span>Limit 5 h</span><span class="meter"><i class="now" style="width:53%"></i></span><span>53%</span>
+        <span>Limit 7 dni</span><span class="meter"><i class="now" style="width:62%"></i></span><span>62%</span>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const $ = (id) => document.getElementById(id);
+
+  // MockupLM supplies --mockup-* values, not a theme name. Read the theme from them.
+  const syncTheme = () => {
+    const bg = getComputedStyle(root).getPropertyValue('--mockup-bg').trim();
+    if (/^#[0-9a-f]{6}$/i.test(bg)) root.dataset.theme = parseInt(bg.slice(1, 3), 16) < 128 ? 'dark' : 'light';
+  };
+  syncTheme();
+  new MutationObserver(syncTheme).observe(document.head, { childList: true, subtree: true, characterData: true });
+
+  const INITIATIVE = 'Ustawienia (biuro inicjatywy)';
+  const EPIC_1 = 'Epika 1: Ustawienia w aplikacji';
+  const EPIC_2 = 'Epika 2: Własne kafelki';
+  const HALL = 'Hala backlogu';
+  // Tasks, oldest first: [text, time, state]. State "now" means in progress.
+  const people = {
+    'initiative-tests': { name: 'Initiative Lead', state: 'Czeka na Ciebie od wczoraj', room: 'Moje biuro', tasks: [['Akceptacja: testy bez pulpitu', 'od wczoraj', 'now']] },
+    program: { name: 'Program Lead', state: 'Czeka. Następna kontrola: 13:17', room: 'Biuro programu', tasks: [['Inicjatywa: Ustawienia', 'w toku', 'now'], ['Backlog: zostały 54 i 59', 'w toku', 'now']] },
+    process: { name: 'Process Lead', state: 'Wolny', room: 'Biuro procesu', tasks: [] },
+    initiative: { name: 'Initiative Lead', state: 'Czeka na ticket 1.1', room: INITIATIVE, tasks: [[EPIC_1, 'w toku', 'now'], [EPIC_2, 'czeka na epikę 1', 'now']] },
+    mary: { name: 'Mary, Analityk', state: 'Wolna. Ostatnie zadanie: 23.12', room: INITIATIVE, tasks: [['Brief inicjatywy', '23.12 23:29']] },
+    sofia: { name: 'Sofia, PO', state: 'Wolna. Ostatnie zadanie: 24.12', room: INITIATIVE, tasks: [['Opis inicjatywy', '23.12 23:37'], ['Decyzje D12–D20 w opisie', '23.12 23:59'], ['Podział inicjatywy na 9 epik', '24.12 03:42'], ['Publikacja epik w trackerze', '24.12 03:47']] },
+    sally: { name: 'Sally, UX', state: 'Wolna. Ostatnie zadanie: 24.12', room: INITIATIVE, tasks: [['UX ustawień i Moonlight', '24.12 00:07'], ['UX zgodny z AD-24 do AD-33', '24.12 03:44']] },
+    winston: { name: 'Winston, Architekt', state: 'Wolny. Ostatnie zadanie: 24.12', room: INITIATIVE, tasks: [['Architektura: hosty Moonlight i ustawienia', '24.12 00:08'], ['Poprawki AD po UX', '24.12 05:44']] },
+    'epic-1': { name: 'Epic Lead', state: 'Pracuje: scala 1.1', room: EPIC_1, tasks: [['Ticket 1.2 na master', '24.12 07:25'], ['Ticket 1.1: bramka', '21/33 min', 'now'], ['Ticket 1.3: dev', 'w toku', 'now']] },
+    'sofia-1': { name: 'Sofia, PO', state: 'Wolna. Ostatnie zadanie: 24.12', room: EPIC_1, tasks: [['Podział epiki na 8 ticketów', '24.12 03:50'], ['Publikacja ticketów w trackerze', '24.12 03:56']] },
+    'ticket-1-1': { name: 'Ticket Lead 1.1', state: 'Czeka na bramkę: 21 z ok. 33 min', room: EPIC_1, tasks: [['Plan', '24.12 04:02'], ['Dev', '24.12 08:41'], ['Przegląd', '24.12 09:08'], ['Bramka', '21/33 min', 'now']] },
+    'ticket-1-3': { name: 'Ticket Lead 1.3', state: 'Czeka na Amelię', room: EPIC_1, tasks: [['Plan', '24.12 08:18'], ['Dev', 'w toku', 'now']] },
+    'amelia-1-3': { name: 'Amelia, Dev', state: 'Pracuje nad ticketem 1.3', room: EPIC_1, tasks: [['Dev 1.3: sonda okien strony WWW i programu ze Sklepu', 'w toku', 'now']] },
+    'epic-2': { name: 'Epic Lead', state: 'Czeka na koniec epiki 1', room: EPIC_2, tasks: [['Tickety 2.1–2.8', 'w kolejce', 'now']] },
+    'sofia-2': { name: 'Sofia, PO', state: 'Wolna. Ostatnie zadanie: 24.12', room: EPIC_2, tasks: [['Podział epiki na 8 ticketów', '24.12 06:41'], ['Publikacja ticketów w trackerze', '24.12 06:47']] },
+    backlog: { name: 'Backlog Lead', state: 'Czeka na ticket 54', room: 'Biuro backlogu', tasks: [['Ticket 54: dev', 'w toku', 'now'], ['Ticket 59', 'po 54', 'now']] },
+    'ticket-54': { name: 'Ticket Lead 54', state: 'Czeka na Amelię', room: HALL, tasks: [['Plan', 'gotowy'], ['Dev', 'w toku', 'now']] },
+    'amelia-54': { name: 'Amelia, Dev', state: 'Pracuje nad ticketem 54', room: HALL, tasks: [['Dev 54: prawdziwe teksty producentów w regułach powodów', 'w toku', 'now']] },
+  };
+
+  const figures = new Map([...document.querySelectorAll('.figure')].map((el) => [el.dataset.id, el]));
+  const icon = (name, state) => {
+    const el = document.createElement('span');
+    el.className = 'material-symbols-outlined';
+    el.textContent = name;
+    if (state) el.dataset.s = state;
+    return el;
+  };
+  const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text });
+
+  const select = (id) => {
+    const person = people[id];
+    for (const [key, el] of figures) el.setAttribute('aria-pressed', String(key === id));
+    const avatar = figures.get(id).querySelector('.avatar').cloneNode(true);
+    avatar.id = 'd-avatar';
+    $('d-avatar').replaceWith(avatar);
+    $('d-name').textContent = person.name;
+    $('d-state').textContent = person.state;
+    $('d-room').textContent = `Pokój: ${person.room}`;
+    $('d-count').textContent = `Zadania w tym pokoju: ${person.tasks.length}`;
+    $('d-open').textContent = person.tasks.some((task) => task[2]) ? 'Otwórz sesję' : 'Otwórz ostatnią sesję';
+    $('d-tasks').replaceChildren(...person.tasks.map(([text, when, state]) => {
+      const row = Object.assign(document.createElement('button'), { className: 'task', type: 'button' });
+      row.append(icon(state ? 'schedule' : 'check', state), span('what', text), span('when num', when));
+      const item = document.createElement('li');
+      item.append(row);
+      return item;
+    }));
+    if (!person.tasks.length) $('d-tasks').append(Object.assign(document.createElement('li'), { textContent: 'Brak zadań.' }));
+  };
+
+  // Links: the session that launched -> the session it launched.
+  const links = [
+    ['program', 'initiative-tests'], ['program', 'process'], ['program', 'initiative'], ['program', 'backlog'],
+    ['initiative', 'mary'], ['initiative', 'sofia'], ['initiative', 'sally'], ['initiative', 'winston'],
+    ['initiative', 'epic-1'], ['initiative', 'epic-2'],
+    ['epic-1', 'sofia-1'], ['epic-1', 'ticket-1-1'], ['epic-1', 'ticket-1-3'], ['ticket-1-3', 'amelia-1-3'],
+    ['epic-2', 'sofia-2'], ['backlog', 'ticket-54'], ['ticket-54', 'amelia-54'],
+  ];
+  let showAll = false;
+  let active = null;
+
+  const route = (from, to) => {
+    const base = $('building').getBoundingClientRect();
+    const box = (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left - base.left, top: r.top - base.top, bottom: r.bottom - base.top, mid: r.left - base.left + r.width / 2 };
+    };
+    const a = box(from.querySelector('.avatar'));
+    const b = box(to.querySelector('.avatar'));
+    const roomFrom = from.closest('.room');
+    const roomTo = to.closest('.room');
+    const end = b.top - 5;
+    if (roomFrom === roomTo) {
+      const lane = Math.min(a.top, b.top) - 18;
+      return [[a.mid, a.top - 2], [a.mid, lane], [b.mid, lane], [b.mid, end]];
+    }
+    const floors = [...document.querySelectorAll('.floor')];
+    const floorFrom = from.closest('.floor');
+    const floorTo = to.closest('.floor');
+    const below = box(floorFrom).bottom + 5;
+    const side = box(roomTo).left + 6;
+    const lane = b.top - 18;
+    const start = [[a.mid, box(from).bottom], [a.mid, below]];
+    if (floors.indexOf(floorTo) - floors.indexOf(floorFrom) > 1) {
+      const above = box(floorTo).top - 5;
+      start.push([6, below], [6, above], [side, above]);
+    } else {
+      start.push([side, below]);
+    }
+    return [...start, [side, lane], [b.mid, lane], [b.mid, end]];
+  };
+
+  const toPath = (points) => {
+    const radius = 6;
+    let d = `M${points[0]}`;
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const [p, c, n] = [points[i - 1], points[i], points[i + 1]];
+      const cut = (q) => {
+        const length = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
+        const t = Math.min(radius, length / 2) / length;
+        return [c[0] + (q[0] - c[0]) * t, c[1] + (q[1] - c[1]) * t];
+      };
+      d += `L${cut(p)}Q${c} ${cut(n)}`;
+    }
+    return `${d}L${points.at(-1)}`;
+  };
+
+  const drawLinks = () => {
+    const shown = links.filter(([a, b]) => showAll || a === active || b === active);
+    $('links').replaceChildren(...shown.flatMap(([a, b]) => {
+      const points = route(figures.get(a), figures.get(b));
+      const [x, y] = points.at(-1);
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.setAttribute('d', toPath(points));
+      const end = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      end.setAttribute('class', 'end');
+      end.setAttribute('d', `M${x - 5} ${y - 3}h10l-5 7z`);
+      return [line, end];
+    }));
+  };
+
+  for (const [id, el] of figures) {
+    if (!el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', 'false');
+    el.title = people[id].state;
+    el.addEventListener('click', () => select(id));
+    for (const type of ['pointerenter', 'focus']) el.addEventListener(type, () => { active = id; drawLinks(); });
+    for (const type of ['pointerleave', 'blur']) el.addEventListener(type, () => { active = null; drawLinks(); });
+  }
+  $('links-toggle').addEventListener('click', (event) => {
+    showAll = !showAll;
+    event.currentTarget.setAttribute('aria-pressed', String(showAll));
+    drawLinks();
+  });
+  addEventListener('resize', drawLinks);
+  document.querySelector('.floor-initiative').addEventListener('scroll', drawLinks);
+})();
+</script>
+</body>
+</html>
