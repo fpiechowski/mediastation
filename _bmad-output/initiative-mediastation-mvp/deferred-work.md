@@ -6417,7 +6417,7 @@ reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieni
 owner: backlog
 status: open
 
-### DW-NEW-epic-ustawienia-review-1: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
+### DW-598: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
 origin: review kodu 1.5, 1.7 i 1.8 (L1), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/shell/src/settingsNav.ts` (`send`, ok. :233-238; `commit`, ok. :474-476)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-z-przycisku-ustawienia-uzytkownik-pilotem-ukrywa-i-pokazuje-plan.md`
@@ -6426,7 +6426,7 @@ reason: po awarii renderera WebView2 `ShellRecovery` przeładowuje stronę i lic
 owner: backlog
 status: open
 
-### DW-NEW-epic-ustawienia-review-2: po przeładowaniu strony Shella żaden element nie ma fokusu, gdy ostatni `focusRequest` wskazuje ukryty kafelek
+### DW-599: po przeładowaniu strony Shella żaden element nie ma fokusu, gdy ostatni `focusRequest` wskazuje ukryty kafelek
 origin: review kodu 1.5, 1.7 i 1.8 (L2), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/shell/src/focus.ts` (ok. :94-105); `Orchestrator.cs` (`Snapshot()` powtarza ostatni `focusRequest`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-z-przycisku-ustawienia-uzytkownik-pilotem-ukrywa-i-pokazuje-plan.md`
