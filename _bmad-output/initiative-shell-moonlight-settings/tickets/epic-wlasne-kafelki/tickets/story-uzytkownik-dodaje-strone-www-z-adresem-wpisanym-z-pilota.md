@@ -49,6 +49,7 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 - **E02-REQ-03 — Serwis bez kafelka:** IF rejestr nie ma kafelka `web` tego serwisu, THEN Core shall pominąć `knownService`.
 - **E02-REQ-03 — Dialog:** WHEN po „Gotowe” albo po „Dodaj kafelek” adres ma `knownService` bez zgody, Shell shall pokazać po `textClose` dialog z trzema odpowiedziami i fokusem na „Pokaż wbudowany kafelek”.
 - **E02-REQ-03 — Wbudowany:** WHEN użytkownik wybierze „Pokaż wbudowany kafelek”, MediaStation shall ustawić ten kafelek jako widoczny i otworzyć jego stronę.
+- **E02-REQ-03 — Powrót z wbudowanego:** WHEN użytkownik naciśnie Wstecz na stronie kafelka, którą otworzyło „Pokaż wbudowany kafelek”, Shell shall wrócić do sekcji Kafelki z fokusem na wierszu tego kafelka (UX-39).
 - **E02-REQ-03 — Mimo to:** WHEN użytkownik wybierze „Dodaj stronę mimo to”, Shell shall wrócić do formularza z nazwą z adresu i z fokusem na „Dodaj kafelek”.
 - **E02-REQ-03 — Zgoda:** Shell shall pamiętać „mimo to” dla serwisu, a nie dla adresu, do zamknięcia formularza.
 - **E02-REQ-03 — Anuluj:** WHEN użytkownik wybierze „Anuluj” albo naciśnie Wstecz w dialogu, Shell shall zostawić adres w polu, niczego nie zapisać i postawić fokus na „Adres strony”.
@@ -85,6 +86,7 @@ Użytkownik z kanapy dodaje kafelek dowolnej strony. „Dodaj kafelek” to pier
 | E02-REQ-03 | trzy odpowiedzi; „Dodaj kafelek” po „Anuluj” i po „mimo to”; inny adres tego serwisu; inny znany serwis; nowy formularz | zgodnie z kryteriami: dialog, bez dialogu, bez dialogu, dialog, dialog | reducer, L3 |
 | E02-REQ-12 | poprawny i zły adres z `appId`; `setWebsiteUrl`; adres Netflixa | `accepted` bez zapisu; klawiatura zostaje; jeden zapis i jeden `settingResult`; bez dialogu | Orchestrator, reducer |
 | E02-REQ-03 | adres Netflixa, a `apps.json` bez kafelka Netflixa | bez `knownService`, bez dialogu | Core |
+| E02-REQ-03 | „Pokaż wbudowany kafelek”, potem Wstecz | sekcja Kafelki, fokus na wierszu wbudowanego kafelka (UX-39) | reducer, L3 |
 | E02-REQ-12 | strona kafelka strony | wiersz „Adres strony” z adresem z `settings` | Core, reducer |
 | E02-REQ-12 | nowy adres przy działającej stronie; nieudany zapis | nowy adres od następnego otwarcia; poprzedni adres i błąd | Orchestrator, reducer |
 | E02-REQ-22 | formularz i dialog w `pl` i `en` | zrzuty w trzech skalach | `npm run test:edge` |
