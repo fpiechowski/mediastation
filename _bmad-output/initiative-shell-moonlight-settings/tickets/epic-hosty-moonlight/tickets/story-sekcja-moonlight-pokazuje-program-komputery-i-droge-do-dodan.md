@@ -14,6 +14,9 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+tracker_id: "MED-212"
+remote: "nimbalyst://MED-212"
+tracker_status: backlog
 ---
 
 # Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera

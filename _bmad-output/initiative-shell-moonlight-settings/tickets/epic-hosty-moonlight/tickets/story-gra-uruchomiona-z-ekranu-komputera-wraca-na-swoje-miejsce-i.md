@@ -14,6 +14,9 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+tracker_id: "MED-210"
+remote: "nimbalyst://MED-210"
+tracker_status: backlog
 ---
 
 # Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak się skończyła
