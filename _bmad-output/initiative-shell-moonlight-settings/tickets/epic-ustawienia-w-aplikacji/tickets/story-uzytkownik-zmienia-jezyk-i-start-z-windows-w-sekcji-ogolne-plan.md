@@ -3,14 +3,14 @@ title: 'Użytkownik zmienia język i start z Windows w sekcji Ogólne'
 type: feature
 ticket: '8'
 created: '2026-12-24'
-status: in-progress
+status: in-review
 baseline_revision: 'd149ef6a6645f767f7e00eff8e5a81fd8f5a81a0'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -19,7 +19,14 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-wizard.html
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-1.8-1: ponowne uruchomienie tools/install.ps1 włącza wyłączony start z Windows.
+    evidence: |-
+      Skrypt rejestruje zadanie MediaStation od nowa (Register-ScheduledTask -Force) z włączonym wyzwalaczem „at logon”. Wpis DW-NEW-1.8-1 w deferred-work.md.
+    location: >-
+      tools/install.ps1:157
+    severity: medium
 ---
 
 <intent-contract>
@@ -198,6 +205,39 @@ Zrzuty `general`, `language`, `autostart-missing` i `artifacts/osk-panel/name-ro
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 29 findings — high 0, medium 8, low 17, false 4, maybe-false 0
+- findings:
+  - `[low]` `[reject]` blind: stan startu z Windows czytany tylko na starcie i po zmianie; po błędzie odczytu wiersz jest nieaktywny do restartu — prawda, ale rzadkie (usługa harmonogramu właśnie uruchomiła aplikację), a naprawa to nowy Intent i nowa komenda.
+  - `[medium]` `[defer]` blind: tools/install.ps1 włącza wyłączony wyzwalacz — ticket wyklucza instalator (Notes: instalator i kreator później); DW-NEW-1.8-1.
+  - `[low]` `[patch]` blind: usługa harmonogramu bez limitu czasu, a nazwa testu obiecuje więcej, niż test sprawdza — test dostał nazwę `..._holds_the_port_and_not_the_caller` i asercje dla drugiej komendy; limitu czasu nie dodano (zawieszenie COM jest rzadkie, limit to drugi wątek).
+  - `[low]` `[reject]` blind: „Spróbuj jeszcze raz” obok nieaktywnego wiersza — tylko gdy zadanie zniknie w czasie działania; powód stoi w wierszu; nowy tekst to nowy stan.
+  - `[low]` `[patch]` blind: `Reread` może czytać wartość z pamięci, a format nie ma testu — część o pamięci obalona (żaden kod nie ustawia kultury wątku; nowy test `Reread`); komentarz klasy źródła mówił o złym wątku i jest poprawiony.
+  - `[low]` `[reject]` blind: zmiana formatu między odczytem na starcie a subskrypcją ginie — okno to sekundy startu; naprawa dodaje strażnika stanu, którego nie pokazano.
+  - `[low]` `[reject]` blind: port może nie odpowiedzieć po wyjątku i mało loguje — nie ma ścieżki, która rzuca po `ReadState` i `Set` (oba łapią wyjątki); log `autostartRead` pokazuje stan.
+  - `[low]` `[reject]` blind: brak próby na prawdziwym harmonogramie — fakty o `GetTask` z ALDER są w planie; `Repoint` rejestruje tak samo w produkcji; prawdziwe zadanie sprawdzi akceptacja epiki na UM760.
+  - `[low]` `[patch]` blind: architektura mówi o 4 wyjątkach strażnika Desktop, a jest 5 — poprawione; część o „SystemEvents” obalona: to nazwa komponentu, do którego należy `AutostartPort`.
+  - `[false]` `[reject]` blind: zegar 12 h nie idzie za wzorem Windows poza 12/24 — ticket prosi o „format 12 albo 24 godzin”, a plan ustala `h:mm AM/PM`.
+  - `[low]` `[reject]` edge: brak limitu czasu harmonogramu — jak wyżej (rzadkie, drugi wątek).
+  - `[low]` `[reject]` edge: przejściowy błąd odczytu na starcie zostawia wiersz nieaktywny — jak pierwsza pozycja.
+  - `[low]` `[reject]` edge: zmiana formatu przed subskrypcją — jak pozycja blind.
+  - `[medium]` `[patch]` gap: `HostSelection` może zgubić format zegara bez czerwonego testu — test w `HostSelectionTests`.
+  - `[medium]` `[patch]` gap: nic nie sprawdza startu źródła regionu — test okablowania w `CompositionRootStartupOrderTests`.
+  - `[medium]` `[patch]` gap: żaden test nie biegnie ścieżką `Reread` — test w `WindowsClockFormatTests`.
+  - `[medium]` `[patch]` gap: drugi wybór języka w czasie zapisu bez testu — test w `OrchestratorGeneralSettingsTests`.
+  - `[medium]` `[patch]` gap: żaden test nie klika nowych wierszy ani opcji — przypadek L3 z kliknięciami.
+  - `[low]` `[reject]` intent: nieaktualny stan startu z Windows — jak pierwsza pozycja.
+  - `[false]` `[reject]` intent: w czasie zmiany wiersz pokazuje wartość z prośby — tak chce wiersz matrycy „Zmiana trwa”.
+  - `[low]` `[reject]` intent: harmonogram, który nie odpowiada — jak pozycja o limicie czasu.
+  - `[false]` `[reject]` intent: po odmowie „prawdziwy stan” zamiast „poprzedniej wartości” — E01-REQ-11 i matryca wymagają stanu z zadania („Nieznane” przy błędzie odczytu).
+  - `[medium]` `[defer]` intent: instalacja włącza start z Windows — DW-NEW-1.8-1.
+  - `[false]` `[reject]` intent: ekran błędu konfiguracji bez `SetLanguage` — tak mówi matryca; teksty tego ekranu są po polsku do epic-wersja-angielska.
+  - `[low]` `[reject]` intent: prawdziwe zadanie bez testu — jak pozycja blind; live `not-applicable`.
+  - `[medium]` `[patch]` intent: `Current()` i `Reread()` bez testu — test `Reread` (razem z pozycją gap).
+  - `[low]` `[reject]` intent: brak testu od Shella do klawiatury w jednym biegu — poziomy testów repo nie mają takiego zestawu.
+  - `[low]` `[reject]` intent: port i Orchestrator nie są połączone w jednym teście — łączą je te same typy kontraktu, obie strony mają testy.
+  - `[low]` `[patch]` intent: okablowanie sprawdzone tylko tekstem źródła — test źródła regionu (razem z pozycją gap); tekst źródła to sposób repo na okablowanie.
 
 ## Design Notes
 
