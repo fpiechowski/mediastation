@@ -4,3 +4,5 @@ build-metrics.jsonl merge=union
 # Keep deferred-work.md as LF in the index and in checkouts. With core.autocrlf=true, an edit from CRLF
 # rotated the whole file in merges and broke git blame (retro of epic-bramka-i-ci, D5, T4).
 _bmad-output/initiative-mediastation-mvp/deferred-work.md text eol=lf
+# Sessions only append to a .memlog.md; union keeps the lines of both branches (retro of epic-ustawienia-w-aplikacji, F11).
+.memlog.md merge=union
