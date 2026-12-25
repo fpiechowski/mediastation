@@ -65,7 +65,7 @@ export interface TextEdit {
   error: 'tooLong' | 'saveFailed' | null;
   /** The `changeId` of the `commitText` that waits for its result. */
   changeId: string | null;
-  /** A physical keyboard typed into the field: `textTyped` goes once for the show. */
+  /** A physical keyboard typed or deleted a character, or the full field refused one: `textTyped` goes once for the show. */
   typed: boolean;
 }
 
@@ -507,7 +507,7 @@ export function applyTextMessage(nav: SettingsNav, message: TextMessage): Settin
   if (message.type === 'textOpen') {
     if (!edit || edit.showId !== null || edit.field !== message.field) return { nav, intent: { type: 'cancelText', showId: message.showId } };
     const opened = { ...nav, edit: { ...edit, showId: message.showId } };
-    // A character of a physical keyboard came before the keyboard opened: Core hears of it now.
+    // The first change from a physical keyboard came before the keyboard opened: Core hears of it now.
     return edit.typed ? { nav: opened, intent: { type: 'textTyped', showId: message.showId } } : { nav: opened };
   }
   if (!edit || edit.showId !== message.showId) return { nav };
@@ -527,16 +527,20 @@ export function applyTextMessage(nav: SettingsNav, message: TextMessage): Settin
 }
 
 /**
- * A physical keyboard changed the <input>. `inserted` says that it typed a character, not only deleted. A text past the limit is refused.
- * The first typed character of a show goes to Core as `textTyped`, without its content.
+ * A physical keyboard changed the <input>. A text past the limit is refused. The first change of a show (a typed, a deleted or a refused
+ * character) goes to Core as `textTyped`, without its content (UX-25). A delete in an empty field changes nothing.
  */
-export function applyTextInput(nav: SettingsNav, text: FieldText, inserted: boolean): SettingsStep {
+export function applyTextInput(nav: SettingsNav, text: FieldText): SettingsStep {
   const edit = nav.edit;
   if (!edit) return { nav };
+  // A refused text is longer than the limit, so it always differs from the old one.
+  const changed = text.value !== edit.text.value;
+  const first = changed && !edit.typed;
+  const marked = { ...edit, typed: edit.typed || changed };
   // A refused text keeps the old one; the new object makes the row draw again and put the caret back.
-  if (!withinLimit(edit.text, text, TEXT_LIMITS[edit.field])) return { nav: { ...nav, edit: { ...edit, text: { ...edit.text } } } };
-  const first = inserted && !edit.typed;
-  const next = withText(nav, { ...edit, typed: edit.typed || inserted }, text);
+  const next = withinLimit(edit.text, text, TEXT_LIMITS[edit.field])
+    ? withText(nav, marked, text)
+    : { ...nav, edit: { ...marked, text: { ...edit.text } } };
   return first && edit.showId !== null ? { nav: next, intent: { type: 'textTyped', showId: edit.showId } } : { nav: next };
 }
 

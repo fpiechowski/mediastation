@@ -82,12 +82,12 @@ describe('TextRow in the DOM', () => {
   });
 
   it('reports a typed and a deleted character of a physical keyboard', () => {
-    const onInput = vi.fn<(text: FieldText, inserted: boolean) => void>();
+    const onInput = vi.fn<(text: FieldText) => void>();
     const input = draw({ onInput });
     type(input, 'Alan', 'insertText');
-    expect(onInput).toHaveBeenLastCalledWith({ value: 'Alan', start: 4, end: 4 }, true);
+    expect(onInput).toHaveBeenLastCalledWith({ value: 'Alan', start: 4, end: 4 });
     type(input, 'Al', 'deleteContentBackward');
-    expect(onInput).toHaveBeenLastCalledWith({ value: 'Al', start: 2, end: 2 }, false);
+    expect(onInput).toHaveBeenLastCalledWith({ value: 'Al', start: 2, end: 2 });
   });
 
   it('keeps the focus on a press beside the field, not on a press in it, and Tab does not move it', () => {

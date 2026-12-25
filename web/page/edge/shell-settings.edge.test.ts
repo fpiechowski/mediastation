@@ -435,6 +435,95 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it('a left click beside the open menu closes it and does nothing under it (E02-REQ-23)', async () => {
+    const current = await open('pl');
+    const failed = [{ ...APPS[0]!, state: 'failed' }, ...APPS.slice(1)];
+    await host(current, 'snapshot', snapshot(2, { apps: failed }));
+    const menu = `!!document.querySelector('.appmenu')`;
+
+    for (const beside of ['.tile:nth-child(2)', '.settings-button', '.tab:nth-child(3)', '.update-button']) {
+      await click(current, '.tile', '.appmenu');
+      expect(await evaluate(current, clickScript(beside)), beside).toMatchObject({ onElement: false, top: 'scrim' });
+      await settle(current, '.tile');
+      expect(await evaluate(current, menu), beside).toBe(false);
+      expect(await textsOf(current, '.tile--focused .tile__name'), beside).toEqual(['Netflix']);
+      expect(await textsOf(current, '.tab--active'), beside).toEqual(['Video']);
+      expect(await evaluate(current, `!!document.querySelector('.settings')`), beside).toBe(false);
+      expect(sentOf(current), beside).toEqual([]);
+    }
+
+    // The gap of the menu panel is not beside the menu: the menu stays.
+    await click(current, '.tile', '.appmenu');
+    expect(
+      await evaluate(
+        current,
+        `(() => {
+  const box = document.querySelector('.appmenu').getBoundingClientRect();
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + 2);
+  top.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  return top.className;
+})()`,
+      ),
+    ).toBe('appmenu');
+    await settle(current, '.appmenu__item--focus:nth-child(1)');
+    expect(sentOf(current)).toEqual([]);
+
+    // With the on-screen keyboard over the Shell the menu closes by itself, and a click there does nothing.
+    await host(current, 'snapshot', snapshot(3, { apps: failed, shellOsk: true }));
+    await settle(current, '.tile');
+    expect(await evaluate(current, menu)).toBe(false);
+    expect(await evaluate(current, clickScript('.tile'))).toMatchObject({ onElement: true });
+    await settle(current, '.tile');
+    expect(await evaluate(current, menu)).toBe(false);
+    expect(sentOf(current)).toEqual([]);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('a physical keyboard that deletes, or types into a full field, sends textTyped once (E02-REQ-23)', async () => {
+    const current = await open('pl');
+    await click(current, '.settings-button', '.section--focused');
+    await click(current, '.section:nth-child(2)', '.pane .setting-row--focused:nth-child(1)');
+    const field = `document.querySelector('.text-field__input')`;
+    const physical = (value: string, inputType: string) =>
+      evaluate(
+        current,
+        `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(${field}, ${JSON.stringify(value)});
+${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSON.stringify(inputType)} })); void 0`,
+      );
+    const typed = () => sentOf(current).filter((message) => message.type === 'textTyped');
+    const openName = async (showId: number) => {
+      await click(current, '.pane .setting-row:nth-child(2)', '.text-field__input');
+      await host(current, 'textOpen', { showId, field: 'userName' });
+      await settle(current, '.text-field__input');
+    };
+    const closeName = async (showId: number) => {
+      await host(current, 'textClose', { showId, reason: 'cancelled' });
+      await settle(current, '.pane .setting-row--focused');
+    };
+
+    // A delete, then one more: one textTyped.
+    await openName(1);
+    await physical('Ol', 'deleteContentBackward');
+    await physical('O', 'deleteContentBackward');
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe('O');
+    expect(typed()).toEqual([{ type: 'textTyped', payload: { showId: 1 } }]);
+    await closeName(1);
+
+    // The panel fills the name to its 20 characters; the 21st of the physical keyboard is refused.
+    await openName(2);
+    await host(current, 'textInsert', { showId: 2, text: 'a'.repeat(17) });
+    await settle(current, '.text-field__input');
+    const full = `Ola${'a'.repeat(17)}`;
+    await physical(`${full}a`, 'insertText');
+    await physical(`${full}b`, 'insertText');
+    await settle(current, '.text-field__input');
+    expect(await evaluate(current, `${field}.value`)).toBe(full);
+    expect(typed()).toEqual([1, 2].map((showId) => ({ type: 'textTyped', payload: { showId } })));
+    await closeName(2);
+    expect(current.errors).toEqual([]);
+  });
+
   it('a left click opens the list of the languages, takes a language and switches the start with Windows (E01-REQ-11)', async () => {
     const current = await open('pl');
     const changes = () => sentOf(current).map((message) => (message.payload as { change?: unknown }).change);

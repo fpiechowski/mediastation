@@ -11,8 +11,8 @@ export interface TextRowProps {
   error: string | null;
   /** The show of the keyboard: a new one puts the DOM focus on the field again. */
   showId: number | null;
-  /** A physical keyboard changed the value; `inserted` says that it typed a character. */
-  onInput: (text: FieldText, inserted: boolean) => void;
+  /** A physical keyboard changed the value. */
+  onInput: (text: FieldText) => void;
   /** The caret moved: a click in the field, or a key of a physical keyboard. */
   onSelect: (text: FieldText) => void;
 }
@@ -41,12 +41,6 @@ export function TextRow({ label, text, error, showId, onInput, onSelect }: TextR
     if (input && (input.selectionStart !== text.start || input.selectionEnd !== text.end)) input.setSelectionRange(text.start, text.end);
   }, [text]);
 
-  const change = (event: ChangeEvent<HTMLInputElement>) => {
-    const next = textOf(event.target);
-    const inputType = (event.nativeEvent as InputEvent).inputType;
-    onInput(next, inputType ? inputType.startsWith('insert') : next.value.length > text.value.length);
-  };
-
   return (
     <li className={error ? 'setting-row text-field text-field--error' : 'setting-row text-field'}>
       {error && (
@@ -65,7 +59,7 @@ export function TextRow({ label, text, error, showId, onInput, onSelect }: TextR
             autoComplete="off"
             spellCheck={false}
             value={text.value}
-            onChange={change}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => onInput(textOf(event.target))}
             onSelect={(event: SyntheticEvent<HTMLInputElement>) => onSelect(textOf(event.currentTarget))}
             onKeyDown={(event) => {
               // Tab would move the DOM focus out of the field.
