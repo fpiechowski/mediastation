@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows.Threading;
 using MediaStation.App.Platform.System;
 using MediaStation.Core.Contracts;
+using Windows.Win32;
 
 namespace MediaStation.App.Tests;
 
@@ -74,6 +75,16 @@ public class WindowsClockFormatTests
 
             Assert.Equal((windows, windows), (WindowsClockFormat.Current(), WindowsClockFormat.Reread()));
         });
+    }
+
+    // Windows gives no pattern for a locale name that it does not know. The start must not get an exception then.
+    [Fact]
+    public void The_read_gives_24_hours_when_Windows_gives_no_pattern()
+    {
+        const string unknown = "!";
+
+        Assert.Equal(0, PInvoke.GetLocaleInfoEx(unknown, PInvoke.LOCALE_SSHORTTIME, new char[80]));
+        Assert.Equal(ClockFormat.H24, WindowsClockFormat.Read(unknown));
     }
 
     // The expected format does not use the read of the production code: a new thread that does not take the culture of this one reads the culture of

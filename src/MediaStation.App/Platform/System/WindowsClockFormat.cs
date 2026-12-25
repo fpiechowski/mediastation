@@ -44,11 +44,14 @@ internal static class WindowsClockFormat
     }
 
     /// <summary>The format that Windows has now, with what the user changed in the regional settings. Gives 24 hours when Windows gives no pattern.</summary>
-    public static ClockFormat Current()
+    public static ClockFormat Current() => Read(null);
+
+    /// <summary>The read for a locale name of Windows. A null name is the locale of the user. A test gives a name that Windows does not know.</summary>
+    internal static ClockFormat Read(string? localeName)
     {
-        // The longest pattern has 80 characters with the final zero, and the returned length counts that zero. A null name is the locale of the user.
+        // The longest pattern has 80 characters with the final zero, and the returned length counts that zero.
         Span<char> pattern = stackalloc char[80];
-        var length = PInvoke.GetLocaleInfoEx(null, PInvoke.LOCALE_SSHORTTIME, pattern);
+        var length = PInvoke.GetLocaleInfoEx(localeName, PInvoke.LOCALE_SSHORTTIME, pattern);
         return Of(length > 0 ? new string(pattern[..(length - 1)]) : "");
     }
 

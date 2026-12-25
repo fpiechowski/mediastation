@@ -106,6 +106,8 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
 
 **Decyzja (2026-12-25 (auto)):** test Dispatchera sprawdza w operacji, że operacja ma kulturę z przeciwnym wzorem. Bez tego test mógłby przejść bez tej kultury.
 
+**Decyzja (2026-12-25 (auto)):** audyt matrycy pokazał, że żaden test nie dochodził do wiersza „Windows nie da wzoru”. Odczyt ma teraz wewnętrzną metodę `Read(string? localeName)`, a `Current()` woła `Read(null)`. Czwarty test, `The_read_gives_24_hours_when_Windows_gives_no_pattern`, podaje nazwę locale, której Windows nie zna. Ten test nie kompiluje się na starym kodzie, więc wynik z BUG-03 powstał przed nim.
+
 ## Plan Change Log
 
 ## Review Triage Log
