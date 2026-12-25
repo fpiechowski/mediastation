@@ -3,7 +3,7 @@ title: 'Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasow
 type: feature
 ticket: '9'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: '053de2e37c375df052230df2f331bdfbf9ef776a'
 route: full
 route_source: pinned
@@ -206,6 +206,42 @@ Komendy z testami trzymają mutex `Local\MediaStation.Gate` od początku do koń
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25. Kod się nie zmienił. Zgodnie z zapisem w tabeli Design Notes każdy z trzech przypadków biletu pada dziś na asercji: klik w tło menu, skasowany znak i odrzucony znak. `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+Etap dev na ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25. `git merge-base --is-ancestor 0cdbc89a4403f65d760f158a65a253213f5e2baf HEAD`: kod 0. Commit kodu: `17c5d26d`. `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+**Zmiana:** lewy klik w tło otwartego menu aplikacji zamyka je jak Wstecz i nie wysyła Intentu (UX-24). Skasowany i odrzucony znak z fizycznej klawiatury wysyła `textTyped` tak jak wpisany, raz na `showId` (UX-25). Zmienia się tylko Shell.
+
+**Pliki:**
+- `web/shell/src/focus.ts` -- nowy cel kliku `menuBackdrop` w `applyClick`.
+- `web/shell/src/AppMenu.tsx`, `web/shell/src/Placeholder.tsx` -- klik tła menu idzie do tego celu.
+- `web/shell/src/settingsNav.ts` -- `applyTextInput` liczy każdą zmianę i odrzucenie; bez parametru `inserted`.
+- `web/shell/src/TextRow.tsx`, `web/shell/src/SettingsScreen.tsx`, `web/shell/src/App.tsx` -- usunięty parametr `inserted`.
+- `web/shell/src/focus.test.ts`, `web/shell/src/settingsNav.test.ts`, `web/shell/src/TextRow.test.tsx`, `web/page/edge/shell-settings.edge.test.ts` -- testy.
+- `architecture-mediastation.md` -- trzy zapisy `[zbudowane, ticket 2.9, 2026-12-25 (auto)]` (AD-8, AD-26, AD-27).
+
+**Przegląd** (`thorough`, 4 soczewki, 24 znaleziska): 1 poprawka (`low`: krok `shellOsk` testu 7 sprawdza klik i to, że menu zniknęło przed nim), 0 odłożonych, 23 odrzucone. Powód każdego odrzucenia stoi w Review Triage Log. Żaden wpis DW nie powstał.
+
+**Niezależny przegląd:** nie jest zalecany (`followup_review_recommended: false`). Poprawki: high 0, medium 0, low 1.
+
+**Weryfikacja** (w `web/`, gdy nie ma innej ścieżki; logi w `%TEMP%\mediastation-briefs\`; komendy z testami pod mutexem `Local\MediaStation.Gate`):
+
+| Komenda | Kod wyjścia | Commit | Log |
+| --- | --- | --- | --- |
+| `npm run contracts`, `npm run build:shell`, `npm run build:page` przed zmianą testów | 0, 0, 0 | `053de2e3` | `2.9-dev-prebuild.log` |
+| `npx vitest run shell/src/focus.test.ts shell/src/settingsNav.test.ts` na starym kodzie | 1 (5 czerwonych: testy 1–5) | `053de2e3` + nowe testy | `2.9-dev-test-1.log` |
+| `npx vitest run --config vitest.edge.config.ts page/edge/shell-settings.edge.test.ts -t "E02-REQ-23"` na starym Shellu | 1 (2 czerwone: testy 7 i 8) | `053de2e3` + nowe testy | `2.9-dev-test-1.log` |
+| `npm run contracts`, `npm run build:shell`, obie komendy celowane, `npm run typecheck` po poprawce | 0 (139 i 2 testy) | `053de2e3` + poprawka | `2.9-dev-test-2.log` |
+| `npm test` | 0 (2625 testów) | `053de2e3` + poprawka | `2.9-dev-test-3.log` |
+| `npm run test:edge` | 0 (146 testów) | `053de2e3` + poprawka | `2.9-dev-test-4.log` |
+| te same komendy po poprawkach z przeglądu: `contracts`, `build:shell`, reducer, `typecheck`; `npm test` | 0 (139 testów; 2625 testów) | `7fee2cfc` + poprawka | `2.9-dev-test-5.log`, `2.9-dev-test-6.log` |
+| komenda L3 `-t "E02-REQ-23"` i `npm run test:edge` po poprawkach z przeglądu | 1: czerwony `a left click beside the open menu closes it and does nothing under it (E02-REQ-23)` (wiersz `.tile:nth-child(1)`, patrz Blind 4) | `7fee2cfc` + poprawka | `2.9-dev-test-5.log`, `2.9-dev-test-7.log` |
+| `npx vitest run --config vitest.edge.config.ts page/edge/shell-settings.edge.test.ts` i `npm run typecheck` po cofnięciu tego wiersza | 0 (11 testów), 0 | kod jak `17c5d26d` | `2.9-dev-test-8.log` |
+| `tools/run-gates.ps1 -Ref 2.9` (z katalogu głównego) | 0, `GATE PASS`: dotnet 6874 passed, 0 failed, 0 skipped (desktopExcluded 110); vitest 2625; L3 146; `MAP covered=33 live-only=263 gap=0` | `055444ae` | `2.9-merge-gate-1.log`, `2.9-gate-1\` |
+| `git diff --stat 0cdbc89a -- src tests tools web` | tylko 11 plików w `web/` | `055444ae` | -- |
+
+**Ryzyka i uwagi:**
+- Po skasowanym albo odrzuconym znaku panel klawiatury nie zna długości pola, tak jak dziś po wpisanym. `Aa` nie włącza się wtedy po opróżnieniu pola przyciskiem „Usuń” (App, poza biletem).
+- Komentarze w Core i App przy `textTyped` i `FocusOskDone` opisują jeszcze tylko wpisany znak (poza biletem: tylko Shell).
+- Podwójny klik na kafelku „Nie odpowiada” otwiera menu i od razu je zamyka (UX-24).
+- Punkty żywe (prawdziwa mysz i klawiatura): `not-applicable`, powód `live checks off`. Best-effort w akceptacji epiki na UM760.
