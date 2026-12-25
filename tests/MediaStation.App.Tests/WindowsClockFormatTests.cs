@@ -77,6 +77,16 @@ public class WindowsClockFormatTests
         });
     }
 
+    // On a computer with 24 hours the other reads also pass when the read always gives 24 hours. A locale that is not the locale of the user has no
+    // change of the user, so its format is known.
+    [Fact]
+    public void The_read_gives_12_hours_for_a_locale_with_12_hours()
+    {
+        var locale = CultureInfo.CurrentCulture.Name == "en-US" ? "en-CA" : "en-US";
+
+        Assert.Equal(ClockFormat.H12, WindowsClockFormat.Read(locale));
+    }
+
     // Windows gives no pattern for a locale name that it does not know. The start must not get an exception then.
     [Fact]
     public void The_read_gives_24_hours_when_Windows_gives_no_pattern()
