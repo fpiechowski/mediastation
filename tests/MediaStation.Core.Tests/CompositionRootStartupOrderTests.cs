@@ -469,6 +469,22 @@ public class CompositionRootStartupOrderTests
         Assert.True(source.IndexOf("InstallFileReader.Read(", StringComparison.Ordinal) > helper, "install.json is read only inside the helper");
     }
 
+    /// <summary>E01-REQ-13 (ticket 1.8): without the start of this source a change of the hour format in Windows never reaches the clock of the Shell.</summary>
+    [Fact]
+    public void The_region_source_posts_to_the_loop_and_starts_after_it()
+    {
+        var source = ReadCompositionRoot();
+
+        var create = source.IndexOf("new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));", StringComparison.Ordinal);
+        var loop = source.IndexOf("loop.Start();", StringComparison.Ordinal);
+        var start = source.IndexOf("regionSource.Start();", StringComparison.Ordinal);
+        var failed = source.IndexOf("\"regionSourceFailed\"", StringComparison.Ordinal);
+
+        Assert.True(create >= 0, "the source posts the format to the loop");
+        Assert.True(loop >= 0 && start > loop, "the source starts after the loop");
+        Assert.True(failed > start, "a source that cannot start is logged as regionSourceFailed");
+    }
+
     /// <summary>
     /// Ticket 14.7 (DW-40): the source of the screen change is created after the keyboard port (its first signal finds the port ready), the reporter hands the signal
     /// to <c>WindowOskPort.DisplayChanged</c> and reads the layout from the shell window, and the source is released in <c>app.Exit</c>. Without it the keyboard would stay

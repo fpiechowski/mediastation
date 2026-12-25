@@ -137,7 +137,7 @@ public class AutostartPortTests
     }
 
     [Fact]
-    public void A_scheduler_that_does_not_answer_holds_neither_the_caller_nor_the_next_command_forever()
+    public void A_scheduler_that_does_not_answer_holds_the_port_and_not_the_caller()
     {
         using var gate = new ManualResetEventSlim();
         _scheduler.Gate = gate;
@@ -150,6 +150,8 @@ public class AutostartPortTests
         Assert.False(_posted.TryTake(out _, TimeSpan.FromMilliseconds(200)));
         gate.Set();
         Assert.Equal(new AutostartRead(1, true, null), Next());
+        Assert.Equal(new AutostartRead(2, true, null), Next());
+        Assert.Equal(new CommandCompleted(2), Next());
     }
 
     [Fact]

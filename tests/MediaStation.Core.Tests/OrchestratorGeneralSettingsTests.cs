@@ -138,6 +138,24 @@ public class OrchestratorGeneralSettingsTests
     }
 
     [Fact]
+    public void A_choice_while_a_write_of_the_language_runs_is_written_too()
+    {
+        var (orchestrator, _) = Start();
+        var first = Assert.Single(Language(orchestrator, UiLanguage.En).Commands.OfType<ApplyPreferenceChange>());
+
+        // The stored value is still Polish, but the running write changes it.
+        var second = Language(orchestrator, UiLanguage.Pl, "c2");
+
+        Assert.Empty(second.SettingResults);
+        var write = Assert.Single(second.Commands.OfType<ApplyPreferenceChange>());
+        Assert.Equal(new LanguagePreference(UiLanguage.Pl), write.Change);
+        AssertOk(orchestrator.Handle(new PreferencesChanged(first.CmdId, Stored with { Language = UiLanguage.En })), "c1");
+        var last = orchestrator.Handle(new PreferencesChanged(write.CmdId, Stored));
+        AssertOk(last, "c2");
+        Assert.Equal(SettingsLanguage.Pl, last.Settings!.Language);
+    }
+
+    [Fact]
     public void A_change_of_the_start_with_Windows_answers_after_the_task_was_read()
     {
         var (orchestrator, started) = Start();

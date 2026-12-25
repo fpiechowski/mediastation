@@ -435,6 +435,27 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it('a left click opens the list of the languages, takes a language and switches the start with Windows (E01-REQ-11)', async () => {
+    const current = await open('pl');
+    const changes = () => sentOf(current).map((message) => (message.payload as { change?: unknown }).change);
+    const changed = (kind: string) =>
+      current.waitMessage((message) => message.type === 'changeSetting' && (message.payload as { change: { kind: string } }).change.kind === kind);
+
+    await click(current, '.settings-button', '.section--focused');
+    await click(current, '.section:nth-child(2)', '.pane .setting-row--focused:nth-child(1)');
+    await click(current, '.pane .setting-row:nth-child(1)', '.dialog__button--focused');
+    await click(current, '.dialog__button:last-child', '.pane .setting-row--focused:nth-child(1)');
+    await changed('setLanguage');
+    await click(current, '.pane .setting-row:nth-child(3)', '.pane .setting-row--focused:nth-child(3)');
+    await changed('setAutostart');
+
+    expect(changes()).toEqual([
+      { kind: 'setLanguage', language: 'en' },
+      { kind: 'setAutostart', enabled: false },
+    ]);
+    expect(current.errors).toEqual([]);
+  });
+
   it('a move of a tile: OK sends the order of the tab, and after the answer the home screen has it (E01-REQ-10)', async () => {
     const current = await open('pl');
     const sent = () => sentOf(current);

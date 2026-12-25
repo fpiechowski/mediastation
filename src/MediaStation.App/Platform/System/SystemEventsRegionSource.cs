@@ -8,8 +8,8 @@ namespace MediaStation.App.Platform.System;
 
 /// <summary>
 /// The signal of a change of the regional settings of Windows (E01-REQ-13): <c>SystemEvents.UserPreferenceChanged</c> of the category <c>Locale</c>,
-/// which the system raises on its own thread. Each signal gives the hour format as it is now; the Orchestrator ignores the same format. The handler
-/// swallows what it throws, so the thread of <c>SystemEvents</c> is never lost (AD-4).
+/// which comes on the thread of the subscriber when it has a synchronization context (the UI thread). Each signal gives the hour format as it is now;
+/// the Orchestrator ignores the same format. The handler swallows what it throws, so that no exception reaches that thread (AD-4).
 /// </summary>
 internal sealed class SystemEventsRegionSource(ILog log, Action<ClockFormat> changed, Func<ClockFormat>? read = null) : IDisposable
 {
