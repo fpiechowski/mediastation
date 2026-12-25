@@ -6,9 +6,12 @@ base_head: 51385f4f
 created: 2026-12-23
 status: planned
 mode: quick
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór epic-bramka-i-ci na ALDER: plan
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Odbiór drugiej epiki inicjatywy `initiative-headless-tests`: „Bramka testów i CI w GitHub Actions” (MED-18, `covers: [R7, R8, R10]`). Wszystkie 17 ticketów (2.1–2.17: dwanaście z cięcia i pięć remediacji 2.13–2.17) mają status `done` i są scalone. Retro daje werdykt maszyny `accepted-with-open-items` (close-out 2026-12-03, `master` `6a57bbf`, bramka `GATE PASS`). To nie jest odbiór użytkownika. Epika nie jest zamknięta. Zamyka ją Sofia dopiero po twoim słowie „accepted”.
 

@@ -4,9 +4,12 @@ initiative: initiative-headless-tests
 machine: ALDER
 base_head: da0f4dc2
 created: 2026-12-23
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór inicjatywy initiative-headless-tests: kolejność planów
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Ten plik mówi, w jakiej kolejności przechodzisz plany odbioru i ile czasu zajmuje każdy. Każdy plan jest szybkim odbiorem (`mode: quick`): czytasz punkty Q, uruchamiasz polecenia P i odpowiadasz, czy działa. Werdykt każdego ticketu wpisujesz w `## Werdykty` jego planu. Przygotowano 2026-12-23 na ALDER, `master` `da0f4dc2`.
 

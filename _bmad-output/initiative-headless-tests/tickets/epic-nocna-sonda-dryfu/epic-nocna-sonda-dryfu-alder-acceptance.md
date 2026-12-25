@@ -6,9 +6,12 @@ base_head: da0f4dc2
 created: 2026-12-23
 status: planned
 mode: quick
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór epic-nocna-sonda-dryfu na ALDER: plan
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Odbiór siódmej epiki inicjatywy `initiative-headless-tests`: „Nocna sonda dryfu UI Netflixa” (MED-23, `covers: [R6, R4, R11]`, `risk: high`). Wszystkie 12 ticketów (7.1–7.12) mają status `done` i są scalone na `master`. Retro daje werdykt maszyny `accepted-with-open-items` (2026-12-23, po remediacji 7.11 i 7.12). To nie jest odbiór użytkownika. Epika nie jest zamknięta. Zamyka ją Sofia dopiero po słowie „accepted” użytkownika.
 

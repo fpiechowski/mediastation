@@ -6,9 +6,12 @@ base_head: c538a80e
 created: 2026-12-22
 status: planned
 mode: quick
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór epic-zywy-bieg-raz-na-epike na ALDER: plan
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Odbiór szóstej epiki inicjatywy `initiative-headless-tests`: „Żywy bieg raz na epikę” (MED-22, `covers: [R3, R4, R5, R12]`). Wszystkie 24 tickety (6.1–6.24) mają status `done` i są scalone; `master` to `c538a80e`. Retro daje werdykt maszyny `accepted-with-open-items` (po ticketcie 6.24, merge `54e6368a`). To nie jest odbiór użytkownika. Epika nie jest zamknięta. Zamyka ją Sofia dopiero po słowie „accepted” użytkownika.
 
