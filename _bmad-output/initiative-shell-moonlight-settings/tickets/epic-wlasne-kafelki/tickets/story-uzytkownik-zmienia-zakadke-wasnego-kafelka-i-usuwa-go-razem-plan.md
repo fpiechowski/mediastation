@@ -21,7 +21,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-2.4-1: folder profilu z plikiem tylko do odczytu może nie dać się skasować.
+      DW-602: folder profilu z plikiem tylko do odczytu może nie dać się skasować.
     evidence: |-
       Directory.Delete(recursive: true) na Windows daje UnauthorizedAccessException dla pliku z atrybutem ReadOnly. Nie wiadomo, czy profil Edge ma takie pliki.
       Rozstrzyga: na UM760 policzyć pliki ReadOnly w profiles\site-… po użyciu zalogowanej strony.
@@ -207,11 +207,11 @@ Dev na ALDER (`B760 Pro RS/D4`), 2026-12-25.
   - `[low]` `[patch]` blind-hunter: brak testu, że nieudany zapis usunięcia zostawia profil, i testu `removedProfileForgetFailed`. Zrobione: dwa testy w `RemovedProfileTests`.
   - `[low]` `[patch]` blind-hunter: strażnik `IsRemoving` w `commitText` nie ma testu (ta sama przyczyna co luka verification-gap). Zrobione: test w `OrchestratorRemoveTileTests`.
   - `[low]` `[patch]` blind-hunter: `CleanListedProfiles` pomija nieczytelny plik bez wpisu w logu. Zrobione: `warn removedProfilesUnread` z powodem.
-  - `[maybe-false]` `[defer]` blind-hunter: plik tylko do odczytu w profilu zostawia profil na zawsze — rozstrzyga sprawdzenie prawdziwego profilu Edge; DW-NEW-2.4-1.
+  - `[maybe-false]` `[defer]` blind-hunter: plik tylko do odczytu w profilu zostawia profil na zawsze — rozstrzyga sprawdzenie prawdziwego profilu Edge; DW-602.
   - `[low]` `[patch]` blind-hunter: przypadek L3 cytuje zły wpis UX (`UX-38`). Zrobione: `E02-REQ-13`.
   - `[low]` `[patch]` edge-case-hunter: czekające ukrycie bez odpowiedzi po zastąpieniu usunięciem — grupa z pierwszym wierszem.
   - `[low]` `[reject]` edge-case-hunter: sonda adoptuje okno w czasie zapisu usunięcia — wymaga przeglądarki z poprzedniego biegu i usunięcia w oknie milisekund przed odpowiedzią sondy; naprawa to nowa gałąź.
-  - `[maybe-false]` `[defer]` edge-case-hunter: plik tylko do odczytu w profilu — grupa z DW-NEW-2.4-1.
+  - `[maybe-false]` `[defer]` edge-case-hunter: plik tylko do odczytu w profilu — grupa z DW-602.
   - `[medium]` `[patch]` verification-gap: żaden test nie pilnuje, że aplikacja daje Store obiekt kasujący profile; bez niego żaden profil nie znika. Zrobione: test okablowania w `CompositionRootStartupOrderTests`.
   - `[low]` `[patch]` verification-gap: brak testu `commitText` dla usuwanego kafelka. Zrobione: test w `OrchestratorRemoveTileTests`.
   - `[low]` `[patch]` verification-gap: brak testu `Dispose` w czasie przerwy między próbami. Zrobione: test w `RemovedProfileTests`.
@@ -309,7 +309,7 @@ Status: built
 - `web/shell/src/settingsNav.ts`, `focus.ts`, `bridge.ts`, `App.tsx`, `SettingsScreen.tsx`: wiersze, dialogi i fokus po usunięciu.
 - Testy: nowe `OrchestratorRemoveTileTests.cs` i `RemovedProfileTests.cs`; rozszerzone testy .NET, Shella i `shell-settings.edge.test.ts`; `MediaStation.Core.Tests.csproj`.
 - `architecture-mediastation.md`: AD-24, AD-25 i AD-26 oznaczone `[zbudowane]`; w AD-25 nazwa znika z listy po skasowaniu folderu.
-- `deferred-work.md`: `DW-NEW-2.4-1`.
+- `deferred-work.md`: `DW-602`.
 
 **Przegląd** (`thorough`, cztery soczewki): 24 znaleziska; high 0, medium 1, low 15, false 6, maybe-false 2.
 
@@ -322,7 +322,7 @@ Status: built
   - poprawny odnośnik w teście L3;
   - test `Dispose` w czasie przerwy;
   - test czekającej wartości w wierszu „Zakładka”.
-- Odłożone: 2 znaleziska o jednej przyczynie, plik tylko do odczytu w profilu (`DW-NEW-2.4-1`).
+- Odłożone: 2 znaleziska o jednej przyczynie, plik tylko do odczytu w profilu (`DW-602`).
 - Odrzucone jako `low`:
   - zmiana kolejności w czasie zapisu usunięcia zostawia nieużywane `id` w `order` (dwa znaleziska): przyjęta granica z Design Notes, naprawa to nowa gałąź;
   - wiersz kolejności nazywa starą zakładkę w czasie zmiany: wiersz jest wtedy zablokowany i trwa to do następnych `settings`;
@@ -344,5 +344,5 @@ Status: built
 **Ryzyka, które zostają:**
 
 - Usunięcie zalogowanej strony na prawdziwym Edge sprawdza dopiero akceptacja epiki na UM760.
-- `DW-NEW-2.4-1`: nie wiadomo, czy profil Edge ma pliki tylko do odczytu.
+- `DW-602`: nie wiadomo, czy profil Edge ma pliki tylko do odczytu.
 - Granice z Design Notes: nieużywane `id` w `order`, profil Edge spoza Core czeka na następny start.

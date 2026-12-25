@@ -6456,7 +6456,7 @@ reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/li
 owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
 status: open
 
-### DW-NEW-2.4-1: folder profilu z plikiem tylko do odczytu może nie dać się skasować
+### DW-602: folder profilu z plikiem tylko do odczytu może nie dać się skasować
 origin: przegląd 2.4 (blind-hunter, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Config/RemovedProfileCleaner.cs` (`TryDelete`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-zmienia-zakadke-wasnego-kafelka-i-usuwa-go-razem-plan.md`
