@@ -410,3 +410,17 @@ Status: built
 - Edge 4 (proces startowy kończy się kodem 0, a okno ma jego dziecko): host już wcześniej śledził tylko proces główny i dawał `Failed`; E02-REQ-18 mówi o kodzie 0 tego procesu.
 
 **Porażka przed poprawką:** `dotnet test tests/MediaStation.App.Tests --filter "(FullyQualifiedName~NativeExe|FullyQualifiedName~AvailabilityPort)&Category!=Desktop"`, kod 2, 10 s, 29 testów, 5 czerwonych na asercji (`Spaces_and_quotes_around_the_value_are_not_part_of_the_name` cztery razy, `Only_a_missing_file_or_a_folder_says_that_there_is_no_file`), log `2.5-review-red.log`. Po poprawce: 29/29, log `2.5-review-green.log`.
+
+**Weryfikacja po poprawkach**, ALDER (`B760 Pro RS/D4`), commit `e36aa07c` (kod z `056326c0`), logi w `%TEMP%\mediastation-briefs\`:
+
+| Komenda | Kod | Czas | Ostatnia linia | Log |
+|---|---|---|---|---|
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.5` | 0 | 2192 s | `GATE PASS` | `2.5-review-gate-1.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | 330 s | `SELFTEST PASS (55 cases)` | `2.5-review-test-1.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | 349 s | `SELFTEST PASS (55 cases)` | `2.5-review-test-2.log` |
+
+`verify` biletu przeszedł w krokach bramki, każdy raz:
+- testy .NET bez `Desktop`: `DOTNET passed=7307 failed=0 skipped=0`;
+- `npm test`: 2703, 0 czerwonych; `npm run test:edge`: 163, 0 czerwonych.
+
+Czerwonych testów nie ma. Punkty żywe: `not-applicable`, powód `live checks off`.
