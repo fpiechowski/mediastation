@@ -3,8 +3,8 @@ title: 'Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu'
 type: bugfix
 ticket: '9'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'a896b75182b31c5fe01b02c68942a814b175f578'
 route: full
 route_source: pinned
 risk: low
@@ -80,10 +80,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.App.Tests/WindowsClockFormatTests.cs` -- dodaj trzy testy z matrycy (nazwy w Design Notes) i usuń `Reread_drops_the_culture_that_the_process_keeps` -- BUG-02, BUG-03, BUG-04.
-- [ ] ten plan, `## Implementation Notes` -- uruchom nowe testy na starym kodzie produkcyjnym; zapisz nazwę każdego czerwonego testu, komunikat asercji i ścieżkę logu -- BUG-03.
-- [ ] `src/MediaStation.App/Platform/System/NativeMethods.txt`, `tests/MediaStation.App.Tests/NativeMethods.txt` -- dodaj `GetLocaleInfoEx` i `LOCALE_SSHORTTIME` do obu list -- CsWin32.
-- [ ] `src/MediaStation.App/Platform/System/WindowsClockFormat.cs` -- czytaj wzór przez `GetLocaleInfoEx`; usuń `ClearCachedData` i odczyt kultury; popraw komentarze klasy i metod -- BUG-01, BUG-02, BUG-04.
+- [x] `tests/MediaStation.App.Tests/WindowsClockFormatTests.cs` -- dodaj trzy testy z matrycy (nazwy w Design Notes) i usuń `Reread_drops_the_culture_that_the_process_keeps` -- BUG-02, BUG-03, BUG-04.
+- [x] ten plan, `## Implementation Notes` -- uruchom nowe testy na starym kodzie produkcyjnym; zapisz nazwę każdego czerwonego testu, komunikat asercji i ścieżkę logu -- BUG-03.
+- [x] `src/MediaStation.App/Platform/System/NativeMethods.txt`, `tests/MediaStation.App.Tests/NativeMethods.txt` -- dodaj `GetLocaleInfoEx` i `LOCALE_SSHORTTIME` do obu list -- CsWin32.
+- [x] `src/MediaStation.App/Platform/System/WindowsClockFormat.cs` -- czytaj wzór przez `GetLocaleInfoEx`; usuń `ClearCachedData` i odczyt kultury; popraw komentarze klasy i metod -- BUG-01, BUG-02, BUG-04.
 
 **Acceptance Criteria:**
 - BUG-01, E01-REQ-13, INV-1, OKR-1: WHEN format godziny w Windows się zmieni, MediaStation shall pokazać zegar Shella w nowym formacie bez restartu.
@@ -91,6 +91,20 @@ deferred: []
 - BUG-05, INV-8: WHEN biegną testy .NET z filtrem `Category!=Desktop`, wszystkie obecne testy `Of`, źródła regionu i Orchestratora shall przejść bez zmian w ich kodzie.
 
 ## Implementation Notes
+
+Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
+
+**Czerwony wynik na starym kodzie (BUG-03).** Nowe testy i stary kod produkcyjny (`a896b751`, kod aplikacji jak w `ed0976e6`). Kod 2, 13 testów, 3 czerwone, 10 zielonych. Log: `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/1.9-dev-test-1.log`.
+
+| Czerwony test | Komunikat asercji |
+| --- | --- |
+| `Reread_gives_the_format_of_Windows_when_the_thread_has_a_culture_of_its_own` | `Assert.Equal() Failure: Values differ`, `Expected: H24`, `Actual: H12` |
+| `Current_and_Reread_give_the_same_format_when_the_thread_has_a_culture_of_its_own` | `Assert.Equal() Failure: Values differ`, `Expected: Tuple (H24, H24)`, `Actual: Tuple (H12, H12)` |
+| `Reread_gives_the_format_of_Windows_in_a_dispatcher_operation` | `Assert.Equal() Failure: Values differ`, `Expected: H24`, `Actual: H12` |
+
+**Zmienione pliki:** `WindowsClockFormat.cs`, `WindowsClockFormatTests.cs` i oba `NativeMethods.txt`.
+
+**Decyzja (2026-12-25 (auto)):** test Dispatchera sprawdza w operacji, że operacja ma kulturę z przeciwnym wzorem. Bez tego test mógłby przejść bez tej kultury.
 
 ## Plan Change Log
 
