@@ -33,10 +33,10 @@ internal sealed partial class BrowserHost
             }
 
             // Zasoby strony czytane z dysku przy każdym starcie (hotfix drivera, AD-13); bez nich nic nie startuje.
-            // A website tile has none (AD-31).
+            // A website tile has only its script (AD-31).
             var web = app as WebApp;
-            var assets = web is null ? default : LoadPageAssets(web);
-            if (web is not null && (assets.InitScript is null || assets.Manifest is null))
+            var assets = web is null ? LoadWebsiteAssets() : LoadPageAssets(web);
+            if (assets.InitScript is null || (web is not null && assets.Manifest is null))
             {
                 FailStart(command, assets.Reason ?? "pageAssetInvalid", assets.File, assets.Detail);
                 return;
@@ -149,7 +149,7 @@ internal sealed partial class BrowserHost
             }
             else
             {
-                await ConnectWebsiteCdpAsync(command, (WebsiteApp)app, port, session, cdpToken.Token).ConfigureAwait(false);
+                await ConnectWebsiteCdpAsync(command, (WebsiteApp)app, port, assets.InitScript, session, cdpToken.Token).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -189,6 +189,19 @@ internal sealed partial class BrowserHost
 
         var initScript = BrowserLaunch.BuildInitScript(runtime, PageProtocol.BindingName, PageProtocol.DeliverEventName, app.Service, manifest.DriverVersion, app.Pointer);
         return new PageAssets(initScript, manifest, null, null, null);
+    }
+
+    /// <summary>
+    /// The script of a website tile, <c>page\website.js</c>, read from the disk at each use as the runtime of a <c>web</c> app:
+    /// no file is <c>pageAssetMissing</c>, an empty one <c>pageAssetInvalid</c>. It has no manifest (AD-31).
+    /// </summary>
+    private PageAssets LoadWebsiteAssets()
+    {
+        var path = Path.Combine(_pageDir, WebsiteScriptFileName);
+        var source = _readFile(path);
+        return string.IsNullOrWhiteSpace(source)
+            ? new PageAssets(null, null, source is null ? "pageAssetMissing" : "pageAssetInvalid", path, null)
+            : new PageAssets(BrowserLaunch.BuildWebsiteScript(source, PageProtocol.BindingName), null, null, null, null);
     }
 
     /// <summary>

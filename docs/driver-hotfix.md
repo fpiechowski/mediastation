@@ -11,6 +11,7 @@ The next update replaces the installed `page\` folder. The hotfix is then gone. 
 ## How it works
 
 - The host reads `page\runtime.js` and `page\drivers\<service>\manifest.json` from the disk at each start of a web app.
+- The host reads `page\website.js`, the script of a website tile, from the disk at each start of a website tile and when it takes over a running one after a restart of MediaStation. You can replace it in the same way. An open page keeps the old script until its next navigation.
 - "Restart" in the AppMenu stops the browser of the app and starts a new one. The new browser reads the files again.
 - Only the child process is involved. The supervisor, the instance mutex and the `MediaStation.exe` file do not change.
 

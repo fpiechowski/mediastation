@@ -1066,6 +1066,7 @@ public class ReleaseWorkflowTests
 
         Assert.Contains("$productVersion -cne $Version", script, StringComparison.Ordinal);
         Assert.Contains(@"page\runtime.js", script, StringComparison.Ordinal);
+        Assert.Contains(@"page\website.js", script, StringComparison.Ordinal);
         Assert.Contains("System.Text.UTF8Encoding($false)", script, StringComparison.Ordinal);
         Assert.Contains("Get-FileHash", script, StringComparison.Ordinal);
         Assert.Contains("$shaPath.partial", script, StringComparison.Ordinal);

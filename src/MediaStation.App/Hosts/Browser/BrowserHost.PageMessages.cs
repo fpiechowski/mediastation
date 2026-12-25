@@ -22,14 +22,10 @@ internal sealed partial class BrowserHost
             return;
         }
 
-        // A website tile has no script and no binding, so its page can send nothing that counts (AD-31).
+        // A website tile has its own, narrow path (AD-31).
         if (session.Website)
         {
-            if (method == "Runtime.bindingCalled")
-            {
-                RejectPageMessage(session, "notAllowed");
-            }
-
+            OnWebsiteEvent(session, cdp, method, parameters);
             return;
         }
 
@@ -62,23 +58,79 @@ internal sealed partial class BrowserHost
     {
         try
         {
-            await cdp.SendAsync("Runtime.addBinding", new Dictionary<string, object?> { ["name"] = PageProtocol.BindingName }).ConfigureAwait(false);
+            await AddBindingAsync(cdp, session.Website, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Zamknięta albo podmieniona sesja to nie błąd odświeżenia: jej zerwaniem zajmuje się reconnect.
             if (session.IsCurrent(cdp) && !cdp.Closed.IsCompleted)
             {
-                _log.Warn(Src, "bindingRefreshFailed", new Dictionary<string, object?>
+                var data = new Dictionary<string, object?> { ["appId"] = session.AppId };
+                if (!session.Website)
                 {
-                    ["appId"] = session.AppId,
-                    ["reason"] = ex.Message,
-                });
+                    // No exception text for a website tile: it could hold the address (AD-31).
+                    data["reason"] = ex.Message;
+                }
+
+                _log.Warn(Src, "bindingRefreshFailed", data);
             }
         }
     }
 
-    private void OnBindingCalled(Session session, CdpSession cdp, JsonElement parameters)
+    /// <summary>
+    /// The events of a website tile (AD-31): a new document of the main frame gets the binding again, and the script may send only
+    /// <c>hello</c> and <c>textFocus</c>. Nothing of the page goes to the log, not even the content of <c>hello</c>.
+    /// </summary>
+    private void OnWebsiteEvent(Session session, CdpSession cdp, string method, JsonElement parameters)
+    {
+        switch (method)
+        {
+            case "Page.frameNavigated":
+                if (IsMainFrame(parameters))
+                {
+                    session.NoteDocument(cdp);
+                    _ = RefreshBindingAsync(session, cdp);
+                }
+
+                break;
+
+            case "Runtime.bindingCalled":
+                OnWebsiteBindingCalled(session, parameters);
+                break;
+        }
+    }
+
+    private void OnWebsiteBindingCalled(Session session, JsonElement parameters)
+    {
+        var (name, payload) = BindingCall(parameters);
+
+        // Before the first new document of an adopted tile the host added no binding, so nothing that comes counts (AD-31).
+        if (session.AwaitsDocument || !string.Equals(name, PageProtocol.BindingName, StringComparison.Ordinal))
+        {
+            RejectPageMessage(session, "notAllowed");
+            return;
+        }
+
+        var parsed = PageProtocol.Parse(payload);
+        if (parsed.TextFocus is { } textFocus)
+        {
+            ReportTextFocus(session, textFocus.Active);
+            return;
+        }
+
+        if (parsed.Hello is not null)
+        {
+            _log.Info(Src, "pageHello", new Dictionary<string, object?> { ["appId"] = session.AppId });
+            ReportSessionReady(session);
+            return;
+        }
+
+        // Everything else, also another major `v`: no Event and no CDP command, and the tile does not fail (AD-31).
+        RejectPageMessage(session, "notAllowed");
+    }
+
+    /// <summary>The name and the payload of a <c>Runtime.bindingCalled</c> event.</summary>
+    private static (string? Name, string? Payload) BindingCall(JsonElement parameters)
     {
         string? name = null;
         string? payload = null;
@@ -95,6 +147,23 @@ internal sealed partial class BrowserHost
             }
         }
 
+        return (name, payload);
+    }
+
+    /// <summary>The entry has only <c>appId</c> and <c>active</c>, because the content of a field does not leave the page.</summary>
+    private void ReportTextFocus(Session session, bool active)
+    {
+        _log.Info(Src, "pageTextFocus", new Dictionary<string, object?>
+        {
+            ["appId"] = session.AppId,
+            ["active"] = active,
+        });
+        _post(new PageTextFocusReported(session.AppId, active));
+    }
+
+    private void OnBindingCalled(Session session, CdpSession cdp, JsonElement parameters)
+    {
+        var (name, payload) = BindingCall(parameters);
         if (!string.Equals(name, PageProtocol.BindingName, StringComparison.Ordinal))
         {
             RejectPageMessage(session, "binding");
@@ -143,15 +212,10 @@ internal sealed partial class BrowserHost
             return;
         }
 
-        // Bez PageAnswered, jak `screen`: fakt może przyjść ze starego dokumentu. Wpis ma tylko `appId` i `active`, bo treść pola nie wychodzi ze strony.
+        // Bez PageAnswered, jak `screen`: fakt może przyjść ze starego dokumentu.
         if (parsed.TextFocus is { } textFocus)
         {
-            _log.Info(Src, "pageTextFocus", new Dictionary<string, object?>
-            {
-                ["appId"] = session.AppId,
-                ["active"] = textFocus.Active,
-            });
-            _post(new PageTextFocusReported(session.AppId, textFocus.Active));
+            ReportTextFocus(session, textFocus.Active);
             return;
         }
 

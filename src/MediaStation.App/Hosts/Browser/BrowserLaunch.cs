@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using MediaStation.Core.Config;
@@ -221,6 +222,48 @@ internal static class BrowserLaunch
             ["pointer"] = pointer == PointerPolicy.Allowed ? "allowed" : "blocked",
         });
         return $"(function ({PageConfigParameter}) {{\n{runtimeSource}\n}})({config});";
+    }
+
+    /// <summary>
+    /// The <c>Page.addScriptToEvaluateOnNewDocument</c> source of a website tile (AD-31): <c>website.js</c> as it is, in the same
+    /// wrapper as <see cref="BuildInitScript"/>, with only the name of the binding in the config.
+    /// </summary>
+    public static string BuildWebsiteScript(string source, string binding)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(binding);
+
+        var config = JsonSerializer.Serialize(new Dictionary<string, string> { ["binding"] = binding });
+        return $"(function ({PageConfigParameter}) {{\n{source}\n}})({config});";
+    }
+
+    /// <summary>
+    /// The CDP port of the command line of a browser, for the adoption of a website tile, which has no port of its own (AD-31):
+    /// the value of the last whole <c>--remote-debugging-port=</c> token (Chromium takes the last one), or <c>null</c> when there is
+    /// none or it is no port from 1 to 65535.
+    /// </summary>
+    public static int? DebuggingPort(string? commandLine)
+    {
+        if (string.IsNullOrEmpty(commandLine))
+        {
+            return null;
+        }
+
+        const string prefix = "--remote-debugging-port=";
+        int? port = null;
+        foreach (var token in commandLine.Replace("\"", string.Empty, StringComparison.Ordinal).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            port = int.TryParse(token.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value is > 0 and <= 65535
+                ? value
+                : null;
+        }
+
+        return port;
     }
 
     /// <summary>Usuwa z adresu query, fragment i dane logowania, zostawiając cel (do logów diagnostycznych).</summary>

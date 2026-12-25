@@ -14,7 +14,7 @@
 // The output holds file names, screen names, case names of L3 and `data-uia` values: no titles, no profile names, no addresses. `detail` has addresses
 // as `<url>` and at most 500 characters.
 // Exit code: 0 `pass`, 1 `drift`, 2 `error`. A state without full proof never gives `pass` (AD-23); `error` goes before `drift`, `drift` before `pass`.
-// The tool does not commit and writes no tracked file of the repo. The writes outside `--work` are `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored),
+// The tool does not commit and writes no tracked file of the repo. The writes outside `--work` are `web/page/dist/runtime.js` and `website.js` of `build-page.mjs` (git-ignored),
 // the cache of Vitest, and the temp profile folder that the L3 harness makes in the system temp folder for each headless Edge.
 // A child that passes its time limit is killed with its whole process tree (`taskkill /T`, Windows only), so no Edge of a hung run stays.
 // It runs no live check: no CDP, no Edge with a window, no account (AD-18, AD-19, AD-21). `could-not-run` is not its result: the capture ends the run early (7.5).
