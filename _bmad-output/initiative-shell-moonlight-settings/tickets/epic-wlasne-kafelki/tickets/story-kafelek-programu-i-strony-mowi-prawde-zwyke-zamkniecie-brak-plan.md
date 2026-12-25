@@ -3,14 +3,14 @@ title: 'Kafelek programu i strony mówi prawdę: zwykłe zamknięcie, brak progr
 type: feature
 ticket: '5'
 created: '2026-12-25'
-status: in-progress
+status: in-review
 baseline_revision: '27ba4251f7f96cf6acc1ec2277d98857f218ade4'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -185,6 +185,33 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 23 findings — high 0, medium 5, low 13, false 5, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` (Blind 1) Kandydat z `PATH`, którego nie da się odczytać, wygrywa w `NativeExe.Find` -- `IsFile` daje `true` dla każdego błędu poza brakiem pliku i folderu, więc ścieżka bez pliku przesłania plik z dalszego folderu. Poprawka: pewny plik wygrywa, a nieznany kandydat jest wynikiem tylko bez pewnego.
+  - `[low]` `[patch]` (Blind 2) Gołą nazwę bez rozszerzenia `Find` próbuje dosłownie, a `CreateProcess` tego nie robi -- sonda na ALDER: plik `zzbare` bez rozszerzenia na `PATH` daje przy starcie kod 2. Poprawka: goła nazwa bez rozszerzenia szuka tylko z `.exe`.
+  - `[low]` `[reject]` (Blind 3) OK bez skutku, gdy sprawdzenie widzi plik, a start go nie uruchamia -- zdarza się tylko przy aliasie nie do uruchomienia albo dysku bez odpowiedzi (Design Notes, „Przyjęte granice”). Log ma `warn`. Naprawa wymaga `Failed` (przeciw E02-REQ-21) albo zmiany `exe` przy starcie (Never).
+  - `[low]` `[reject]` (Blind 4) `web` z `chrome` bez Edge jest „Niedostępny”, a po `CdpFailed` menu nie zamknie jego przeglądarki -- pierwsza część to wymóg intencji (AD-31). Druga wymaga kafelka `chrome`, braku Edge i awarii CDP naraz; poprawka dodaje nowy stan procesu w Core.
+  - `[low]` `[patch]` (Blind 5) AD-10 dalej mówi, że z `Failed` wychodzi się tylko przez `AppMenu` -- sprawdzenie przenosi `Failed` bez procesu w `Unavailable` (intencja). Poprawka: jedno zdanie wyjątku w AD-10.
+  - `[false]` `[reject]` (Blind 6) Dokumenty UX nie opisują nowych stanów -- `EXPERIENCE.md` (wiersze 465, 560, 562) i `DESIGN.md` (wiersz 327) tej inicjatywy mają teksty, chip i oba przypadki.
+  - `[low]` `[reject]` (Blind 7) Jedno wiszące sprawdzenie opóźnia następne bez wpisu w logu -- system kończy odczyt po swoim limicie, a stany się nie zmieniają (intencja: „dysk nie odpowiada”). Limit czasu i nowy wpis to nowy kod dla rzadkiego przypadku.
+  - `[low]` `[patch]` (Blind 8) Nowe testy czekają stały czas -- `Probe_adopts_the_live_process_of_a_relative_exe` może paść na obciążonej maszynie. Poprawka: `rig.WaitPosted(1)`. `Thread.Sleep` w teście pętli zostaje: to wzór pliku i nie daje fałszywej czerwieni.
+  - `[low]` `[patch]` (Blind 9) Żaden test nie ma klawiatury nad Shellem -- poprawka: nowy przypadek w `OrchestratorAvailabilityTests`.
+  - `[false]` `[reject]` (Blind 10) Plan nie ma dowodów po poprawce -- to znalezisko o planie, nie o kodzie. Finalize zapisuje komendy w `## Verification`.
+  - `[medium]` `[patch]` (Edge 1) Nieosiągalny wpis `PATH` daje fałszywą ścieżkę -- ta sama przyczyna i poprawka co Blind 1.
+  - `[low]` `[patch]` (Edge 2) Plik bez rozszerzenia pasuje do gołej nazwy -- ta sama przyczyna i poprawka co Blind 2.
+  - `[medium]` `[patch]` (Gap 1) Część `PATH` przeszukiwania nie ma testu -- poprawka: test prawdziwej listy folderów.
+  - `[low]` `[patch]` (Gap 2) Rytm 30 s z klawiaturą nad ekranem głównym nie ma testu -- jak Blind 9.
+  - `[medium]` `[patch]` (Gap 3) Kod wyjścia adoptowanego procesu sprawdza tylko zaślepka -- poprawka: test prawdziwego procesu przez `SystemHostProcess.Open`.
+  - `[low]` `[patch]` (Gap 4) Dwie nazwy testów mówią o „exe bez ścieżki”, a warunek to brak pliku -- poprawka: nowe nazwy.
+  - `[low]` `[patch]` (Gap, inne) Kolejność rozszerzeń różni się od `CreateProcess` -- jak Blind 2.
+  - `[medium]` `[patch]` (Intent 3.1a) `NativeExe` może wskazać inny plik niż start przez nieznanego kandydata -- jak Blind 1.
+  - `[false]` `[reject]` (Intent 3.1b) `Find` szuka ścieżki z folderem w `PATH`, a `CreateProcess` nie -- sonda na ALDER: `sub\zzsub.exe` widoczny tylko przez `PATH` startuje.
+  - `[false]` `[reject]` (Intent 3.2) Nieczytelny Edge daje `edgeMissing` -- `BrowserHost` używa tego samego `ResolveBrowser`, więc taki kafelek też nie wystartuje.
+  - `[false]` `[reject]` (Intent 3.3) `SystemResumed` jest piątym wyzwalaczem -- jedno sprawdzenie po wybudzeniu nic nie psuje i jest w Design Notes.
+  - `[low]` `[reject]` (Intent 3.4) Wolny dysk opóźnia wyniki -- jak Blind 7.
+  - `[low]` `[reject]` (Intent, powierzchnie testów) Żaden test nie łączy całej drogi od pliku do ekranu -- każdy krok ma test, a test okablowania pilnuje połączenia; test całej drogi wymaga aplikacji.
 
 ## Design Notes
 
