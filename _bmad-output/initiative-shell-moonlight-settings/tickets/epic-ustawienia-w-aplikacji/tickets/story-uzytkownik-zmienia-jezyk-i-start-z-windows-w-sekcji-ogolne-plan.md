@@ -367,7 +367,7 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-25.
 **Dalszy przegląd:** `followup_review_recommended: false`. Poprawki po przeglądzie dodały tylko testy i opisy, bez zmiany kodu produkcyjnego, więc nie ma nazwanego ryzyka do sprawdzenia.
 
 **Weryfikacja, kod z commitu `2323f003`.**
-- `tools/run-gates.ps1 -Ref 1.8`: `GATE PASS` (.NET 6870/6870 bez `Desktop`, vitest, L3 144/144, self-testy, `coverage-map`). Wyjście: `1.8-dev-gate.log`.
+- `tools/run-gates.ps1 -Ref 1.8`: `GATE PASS` (.NET 6870/6870 bez `Desktop`, vitest, L3 144/144, self-testy, `coverage-map`). Wyjście: `1.8-dev-gate.log`. Kod wyjścia 0, ostatnia linia `GATE PASS`, czas kroków 2165 s (suma linii `PASS <krok>` w logu).
 - Przed bramką: `dotnet build MediaStation.slnx` kod 0 (18 ostrzeżeń, żadne z nowych linii); `npm run contracts`, `typecheck`, `npm test` (2619/2619), `build:shell`, `test:edge` (144/144) kod 0 (`1.8-dev-test-14.log`); `git diff --exit-code c76c73c5 -- <fixtury i tools/install.ps1>` kod 0.
 - `dotnet test` po przeglądzie: log `1.8-dev-test-13.log` miał czerwony nowy test `Reread_drops_the_pattern_that_the_process_keeps` (domyślna kultura jest tylko do odczytu); test zmieniony, `1.8-dev-test-15.log` 393/393.
 - Logi: `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`. Zrzuty nowych stron i `name-row-en-1x.png` obejrzane.
