@@ -117,3 +117,4 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Decision (2026-12-24 (auto), Initiative lead, zapisała Sofia): E01-REQ-18 dostaje węższą wersję Winstona. Gdy ustawienia są zamknięte, nie ma linii o wyniku zapisu, a ekran główny pokazuje wartość z pliku. Tak działa już ticket 5.
 - Live run 2026-12-25 (auto), Epic lead: epic-ustawienia-w-aplikacji: runId none, sha 6e679ab8, verdict not-applicable (live run off).
 - Decision (2026-12-25 (auto), Sofia, ran on ALDER): review 1.5, 1.7 i 1.8 znalazło M1 (format 12/24 h nie dochodzi do zegara bez restartu). Naprawa to ticket 9. Znaleziska L1 i L2 są odroczone do backlogu w `deferred-work.md`.
+- Live run 2026-12-25 (auto), Epic lead: epic-ustawienia-w-aplikacji: runId none, sha af0477d8, verdict not-applicable (live run off).
