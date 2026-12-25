@@ -168,6 +168,20 @@ deferred: []
 
 ## Implementation Notes
 
+`2026-12-25 (auto)`, Dev, ran on ALDER (`B760 Pro RS/D4`).
+
+- **Commity:** czerwone testy `a213f56d`, kod, testy i architektura `aaaefadd`, zamknięcie DW-386 i DW-390 `5e12a19c`.
+- **Porażka przed poprawką** (`dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~NativeApp&Category!=Desktop"`, kod 2, 30 s, `27ba4251` ze zmianami testów, log `%TEMP%\mediastation-briefs\2.5-dev-red.log`; 54 testy, 3 czerwone, wszystkie na asercji):
+  - `NativeAppLoopTests.A_start_of_a_missing_exe_writes_exactly_one_warning_and_no_error`: `Assert.Single() Failure: The collection contained 3 items` (`nativeCommandFailed` na `error`, `commandFailed` i `appStateChanged` na `warn`).
+  - `NativeAppHostTests.Probe_adopts_the_live_process_of_a_relative_exe`: `Assert.Equal() Failure: Collections differ` (nic nie przyszło).
+  - `NativeAppHostTests.Start_of_a_relative_exe_with_a_live_process_starts_no_second_one`: `Assert.Empty() Failure: Collection was not empty` (drugi proces wystartował).
+- **Kontekst:** z architektury czytałem tylko fragmenty AD-10, AD-14, AD-16 i AD-31, bo plik jest bardzo duży.
+- **Nowe pliki:** `AvailabilityMessages.cs`, `Orchestrator.Availability.cs`, `AvailabilityPort.cs`, `Native/NativeExe.cs`. `AvailabilityPort.cs` i `NativeExe.cs` są linkowane tylko w `MediaStation.App.Tests`.
+- **Kod wyjścia:** sonda na ALDER pokazała, że proces otwarty przez `GetProcessById` podaje prawdziwy `ExitCode` po `WaitForExitAsync`. Adoptowana aplikacja `native` też więc podaje kod. Ścieżka `StopApp` w `ProcessAppHost` dalej wysyła `ProcessExited` bez kodu, a Orchestrator w `Stopping` kodu nie czyta.
+- **Brak pliku przy starcie:** `Process.Start` daje kod 2 także wtedy, gdy nie ma folderu roboczego (sonda na ALDER).
+- **Zmienione sygnatury:** `TeardownSequence` ma opcjonalny `availability`, `NativeAppHost` ma parametr `findExe`, `Orchestrator` ma `availabilityChecks`.
+- **Ukryty kafelek:** snapshot go nie zawiera. Test sprawdza więc powód po ponownym pokazaniu.
+
 ## Plan Change Log
 
 ## Review Triage Log

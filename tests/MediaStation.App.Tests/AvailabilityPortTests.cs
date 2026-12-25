@@ -109,12 +109,12 @@ public class AvailabilityPortTests
         using var port = Port(findEdge: () =>
         {
             entered.Set();
-            release.Wait(Wait);
+            release.Wait(Wait, TestContext.Current.CancellationToken);
             return "msedge.exe";
         });
 
         port.Check(new CheckAvailability(1));
-        Assert.True(entered.Wait(Wait));
+        Assert.True(entered.Wait(Wait, TestContext.Current.CancellationToken));
         port.Check(new CheckAvailability(2));
         port.Check(new CheckAvailability(3));
         release.Set();
