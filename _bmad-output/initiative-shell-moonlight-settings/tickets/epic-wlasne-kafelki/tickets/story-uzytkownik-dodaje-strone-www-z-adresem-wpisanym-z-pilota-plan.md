@@ -405,7 +405,7 @@ Odrzucone:
 | `npm test` | 0 | 2666 z 2666 w drugim przebiegu; pierwszy miał 1 czerwony test |
 | `npm run test:edge` | 0 | 154 z 154 |
 | `git diff --stat bd284255 -- web/page/drivers web/page/runtime` | 0 | pusty wynik |
-| `tools/run-gates.ps1 -Ref 2.2` | 0 | `GATE PASS`; `DOTNET passed=7116 failed=0 skipped=0 desktopExcluded=110` |
+| `tools/run-gates.ps1 -Ref 2.2` | 0 | `GATE PASS`; `DOTNET passed=7116 failed=0 skipped=0 desktopExcluded=110`; suma kroków 2178 s |
 | `tools/run-gates.ps1 -SelfTest`, Windows PowerShell 5.1 | 0 | `SELFTEST PASS (55 cases)` |
 | `tools/run-gates.ps1 -SelfTest`, pwsh 7 | 0 | `SELFTEST PASS (55 cases)` |
 
