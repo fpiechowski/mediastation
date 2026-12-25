@@ -461,6 +461,37 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it('cuts a long address with an ellipsis, on the page of the tile, beside its whole label (E02-REQ-12)', async () => {
+    const url = `https://example.com/${'a'.repeat(2000)}`;
+    const current = await open('pl', [{ ...tile('site-0a1b2c3d', 'video', 'website', 'Kino'), url }]);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'down', '.setting-row--focused:nth-child(3)');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    for (const row of [2, 3, 4]) await press(current, 'down', `.pane--wide .setting-row--focused:nth-child(${row})`);
+
+    const drawn = await evaluate(
+      current,
+      `(() => {
+  const row = document.querySelector('.setting-row--focused');
+  const label = row.querySelector('.setting-row__label');
+  const value = row.querySelector('.setting-row__value');
+  const chevron = row.querySelector('.material-symbols');
+  const box = (element) => element.getBoundingClientRect();
+  return {
+    label: label.textContent,
+    labelWhole: label.scrollWidth <= label.clientWidth,
+    cut: value.scrollWidth > value.clientWidth && getComputedStyle(value).textOverflow,
+    inOrder: box(label).right <= box(value).left + 0.5 && box(value).right <= box(chevron).left + 0.5 && box(chevron).right <= box(row).right,
+  };
+})()`,
+    );
+    expect(drawn).toEqual({ label: 'Adres strony', labelWhole: true, cut: 'ellipsis', inOrder: true });
+    expect(current.errors).toEqual([]);
+  });
+
   it('answers the question about a built-in tile with "Cancel", Back and "Show the built-in tile" (E02-REQ-03)', async () => {
     const current = await open('pl', [{ ...TILES[0]!, hidden: true }, ...TILES.slice(1)]);
     let showId = 0;

@@ -209,10 +209,15 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
     expect(html.match(/--focused/g)).toHaveLength(1);
   });
 
-  it('draws the empty form without the note and the button', () => {
-    const html = render(nav({ view: 'website', form }));
+  it('draws the empty form with the cursor note and "Add a tile", but not under its open address field', () => {
+    const edit: TextEdit = { field: 'siteAddress', appId: null, showId: 4, text: textAtEnd(''), error: null, changeId: null, typed: false, accepted: null };
+    const closed = render(nav({ view: 'website', form }));
+    expect(closed).toContain('Stronę obsługujesz kursorem');
+    expect(closed).toContain('class="form-button"');
+    expect(texts(closed, 'setting-row__value')).toEqual(['—', 'Video']);
+
+    const html = render(nav({ view: 'website', form, edit }));
     expect(html).toContain('<h1 class="settings__title">Nowa strona WWW</h1>');
-    expect(texts(html, 'setting-row__label')).toEqual(['Adres strony', 'Nazwa', 'Zakładka']);
     expect(texts(html, 'setting-row__value')).toEqual(['—', 'Video']);
     expect(html).not.toContain('form-button');
     expect(html).not.toContain('pane-note');

@@ -122,6 +122,28 @@ public class NativeAppHostTests
         Assert.Equal(new CommandCompleted(1), rig.Posted[1]);
     }
 
+    // AD-25: the router gives every host the whole registry, and each host takes only its own type, also from a later one.
+    [Fact]
+    public async Task The_host_takes_only_its_own_apps_from_the_whole_registry()
+    {
+        var rig = new Rig();
+        AppEntry[] others =
+        [
+            new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
+            new MoonlightApp("pc", AppCategory.Game, "PC", "pc.png"),
+            new WebsiteApp("site-0a1b2c3d", AppCategory.Video, "Kino", "https://kino.example"),
+        ];
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [.. others, Plex] });
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [.. others, Plex, new WebsiteApp("site-ffffffff", AppCategory.Audio, "Radio", "https://radio.example")] });
+
+        rig.Port.Start(new StartApp(1, "netflix"));
+        await rig.WaitPosted(1);
+        Assert.Equal(new CommandFailed(1, ErrorCode.AppNotRegistered), rig.Posted[0]);
+        await rig.StartAttached(2);
+
+        Assert.Single(rig.Starts);
+    }
+
     [Fact]
     public async Task An_unknown_app_fails_the_start_with_its_reason()
     {

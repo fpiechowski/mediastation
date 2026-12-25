@@ -104,10 +104,8 @@ export function formName(form: WebsiteForm): string | null {
   return form.ownName ?? form.suggestedName;
 }
 
-/** The rows of the form; "Add a tile" comes with the first accepted address. */
-export function formRows(form: WebsiteForm): readonly FormRow[] {
-  return form.url === null ? ['address', 'name', 'tab'] : ['address', 'name', 'tab', 'add'];
-}
+/** The rows of the form, in order. "Add a tile" is always there: without an address it opens the address field. */
+export const FORM_ROWS: readonly FormRow[] = ['address', 'name', 'tab', 'add'];
 
 /** A row that turned into a text field (AD-27). */
 export interface TextEdit {
@@ -395,9 +393,8 @@ function addKindStep(nav: SettingsNav, action: Action): SettingsStep {
 
 function formStep(nav: SettingsNav, form: WebsiteForm, action: Action): SettingsStep {
   if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'addKind', form: null } : nav };
-  const rows = formRows(form);
   if (action.kind === 'up' || action.kind === 'down') {
-    return { nav: { ...nav, form: { ...form, row: step(rows, rows.indexOf(form.row), action) } } };
+    return { nav: { ...nav, form: { ...form, row: step(FORM_ROWS, FORM_ROWS.indexOf(form.row), action) } } };
   }
   // While the tile is written, the form takes no other choice.
   if (action.kind !== 'ok' || action.phase !== 'press' || form.changeId !== null) return { nav };
@@ -415,7 +412,7 @@ function formStep(nav: SettingsNav, form: WebsiteForm, action: Action): Settings
 
 /** "Add a tile" of the form; a service with a built-in tile asks first, unless the user chose the website anyway. */
 function addWebsite(nav: SettingsNav, form: WebsiteForm): SettingsStep {
-  if (form.url === null) return { nav };
+  if (form.url === null) return openField(nav, 'siteAddress', null, '');
   if (form.knownService !== null && !form.consents.includes(form.knownService)) {
     return { nav: { ...nav, dialog: { kind: 'knownService', appId: form.knownService, option: 'show' } } };
   }

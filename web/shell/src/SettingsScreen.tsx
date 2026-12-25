@@ -210,7 +210,8 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           >
             <Chevron />
           </SettingRow>
-          {form.url !== null && (
+          {/* Not under the first address field: there the mockup shows only the three rows over the keyboard. */}
+          {(form.url !== null || nav.edit === null) && (
             <>
               <li className="pane-note pane-note--long">{text(language, 'settings.website.cursorNote')}</li>
               <li

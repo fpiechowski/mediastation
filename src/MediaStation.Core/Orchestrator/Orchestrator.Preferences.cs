@@ -45,11 +45,12 @@ public sealed partial class Orchestrator
             }
             else
             {
+                var error = LostWebsiteChange(write.Change);
                 // A new website tile: the Shell opens its page by the id (AD-26).
-                var args = write.Change is OwnWebsitePreference site && _appsById.ContainsKey(site.AppId)
+                var args = error is null && write.Change is OwnWebsitePreference site
                     ? new Dictionary<string, string> { ["appId"] = site.AppId }
                     : null;
-                answers.Add(new SettingResult(write.ChangeId, true, null, args));
+                answers.Add(new SettingResult(write.ChangeId, error is null, error, args));
             }
 
             if (write.Change is TileHiddenPreference { Hidden: true } tile
@@ -93,6 +94,18 @@ public sealed partial class Orchestrator
             TextMessages = closed.TextMessages,
             TextResultTrace = closed.TextResultTrace,
             Osk = closed.Osk,
+        };
+    }
+
+    // The write succeeded, but the file as read back has no entry for the change: a person removed the entry while the app runs. Nothing was saved then.
+    private SettingErrorCode? LostWebsiteChange(PreferenceChange change)
+    {
+        bool Has(string appId) => _preferences.OwnApps.Any(app => app.Id == appId);
+        return change switch
+        {
+            OwnWebsitePreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
+            WebsiteUrlPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
+            _ => null,
         };
     }
 

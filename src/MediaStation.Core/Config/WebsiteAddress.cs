@@ -52,7 +52,7 @@ public static partial class WebsiteAddress
     /// <summary>
     /// The address that the user typed (E02-REQ-02): outer spaces go, and <c>https://</c> is added when the text does not
     /// start with <c>http://</c> or <c>https://</c>. A start <c>letters:</c> is another scheme, unless a port stands after
-    /// the colon (<c>nas.local:8080</c>).
+    /// the colon (<c>nas.local:8080</c>). <c>http:</c> and <c>https:</c> without <c>//</c> are never a host, also before a number.
     /// </summary>
     /// <returns>The accepted address, or <c>null</c> when the text is no address.</returns>
     public static string? Accept(string? typed)
@@ -92,7 +92,7 @@ public static partial class WebsiteAddress
             : info.SubstringByTextElements(0, TextFieldRules.MaxTileTitleElements);
     }
 
-    // A scheme as in RFC 3986, but not before a port: 1 to 5 digits, then the end or "/", "?", "#".
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:(?![0-9]{1,5}(?:[/?#]|\z))")]
+    // A scheme as in RFC 3986, but not before a port: 1 to 5 digits, then the end or "/", "?", "#". "https:8443" is a cut address, not the host "https".
+    [GeneratedRegex(@"^(?:[Hh][Tt][Tt][Pp][Ss]?:|[A-Za-z][A-Za-z0-9+.\-]*:(?![0-9]{1,5}(?:[/?#]|\z)))")]
     private static partial Regex OtherScheme();
 }

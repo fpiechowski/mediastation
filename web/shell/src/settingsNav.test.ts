@@ -787,9 +787,12 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     expect(nav.pending).toEqual({});
   });
 
-  it('Back before the keyboard leaves the form without "Add a tile"', () => {
+  it('after Back before the keyboard, "Add a tile" without an address opens the address field and sends no change', () => {
     const nav = walk(asked().nav, 'back', 'down', 'down', 'down');
-    expect(nav).toMatchObject({ view: 'website', edit: null, form: { row: 'tab' } });
+    expect(nav).toMatchObject({ view: 'website', edit: null, form: { row: 'add', url: null } });
+    const again = act(nav, 'ok');
+    expect(again.intent).toEqual({ type: 'openTextField', field: 'siteAddress', appId: null, length: 0 });
+    expect(again.nav.pending).toEqual({});
     expect(walk(nav, 'back')).toMatchObject({ view: 'addKind', form: null });
   });
 

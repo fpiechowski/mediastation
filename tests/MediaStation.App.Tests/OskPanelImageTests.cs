@@ -157,6 +157,60 @@ public class OskPanelImageTests
         });
     }
 
+    // Ticket 2.2: the form of a website opens the address and then the name in the one window, in both layers. Each fill of the row gives the keys of the view, and
+    // the visuals that several rows share keep no old focus.
+    [Fact]
+    public void One_window_draws_each_row_and_layer_with_one_focus()
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            var model = new OskPanelModel();
+            var focusedStyle = window.FindResource("OskKeyFocusedStyle");
+
+            Border[] Draw(int count)
+            {
+                window.Present(model.View);
+                var host = (Border)window.FindName("ExtraRowHost");
+                Assert.Equal(Visibility.Visible, host.Visibility);
+                var keys = ((StackPanel)host.Child).Children.Cast<Border>().ToArray();
+                Assert.Equal(count, keys.Length);
+                Assert.All(model.View.ExtraKeys, key => Assert.Equal(model.Layer, key.Layer));
+                Assert.Equal(model.View.ExtraKeys.Select(key => key.Text ?? "Aa"), keys.Select(key => Assert.Single(Texts(key)).Text));
+                Assert.Equal(model.View.ExtraKeys.Select(key => key == model.View.Focus), keys.Select(key => ReferenceEquals(key.Style, focusedStyle)));
+                return keys;
+            }
+
+            void Step(ActionKind kind) => model.Apply(new Action(kind, ActionPhase.Press, ActionSource.Remote, 1));
+
+            foreach (var language in new[] { SettingsLanguage.Pl, SettingsLanguage.En, SettingsLanguage.Pl })
+            {
+                window.SetLanguage(language);
+                model.Reset(OskExtraRow.Address, length: 0, limit: 2048, language: language);
+                Draw(9);
+                Step(ActionKind.Up);
+                Assert.Contains(model.View.Focus, model.View.ExtraKeys);
+                var letters = Draw(9);
+
+                // The focus was in the row when the keyboard closed; the next show starts on a letter.
+                model.Reset(OskExtraRow.Address, length: 0, limit: 2048, language: language);
+                Assert.Equal(letters, Draw(9));
+
+                for (var i = 0; i < 12 && model.View.Focus.Kind != OskKeyKind.Layer; i++)
+                {
+                    Step(i < 3 ? ActionKind.Down : ActionKind.Left);
+                }
+
+                Step(ActionKind.Ok);
+                Assert.Equal(OskLayer.Symbols, model.Layer);
+                Assert.Empty(letters.Intersect(Draw(9)));
+
+                model.Reset(OskExtraRow.Name, length: 0, limit: 40);
+                Draw(4);
+            }
+        });
+    }
+
     [Fact]
     public void The_english_panel_is_drawn_with_Delete_Space_and_Done_inside_their_keys()
     {

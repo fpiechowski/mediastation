@@ -26,6 +26,7 @@ public sealed class WebsiteAddressTests
     [InlineData("nas.local:8080", "https://nas.local:8080")]
     [InlineData("nas.local:8080/films?q=1", "https://nas.local:8080/films?q=1")]
     [InlineData("192.168.1.2:80", "https://192.168.1.2:80")]
+    [InlineData("httpserver:8080", "https://httpserver:8080")]
     public void A_typed_address_gets_https_when_it_has_no_scheme(string typed, string expected)
     {
         Assert.Equal(expected, WebsiteAddress.Accept(typed));
@@ -46,6 +47,8 @@ public sealed class WebsiteAddressTests
     [InlineData("https://")]
     [InlineData("http:/a")]
     [InlineData("https:przyklad.pl")]
+    [InlineData("https:8443")]
+    [InlineData("HTTP:80/x")]
     [InlineData("u:p@a.example")]
     [InlineData("https://u:p@a.example")]
     public void A_typed_text_that_is_no_address_is_refused(string? typed)

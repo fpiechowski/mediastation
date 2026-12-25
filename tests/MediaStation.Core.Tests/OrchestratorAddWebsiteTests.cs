@@ -403,9 +403,63 @@ public sealed class OrchestratorAddWebsiteTests
         Assert.Empty(Change(orchestrator, new SetWebsiteUrl("site-0000abcd", Url), "s2").Commands);
     }
 
+    // A person can edit preferences.json while the app runs, and each write reads the file again (AD-24, AD-25).
+    [Fact]
+    public void An_entry_removed_by_hand_keeps_its_tile_until_the_next_start_also_in_the_next_registry()
+    {
+        var own = Named with { OwnApps = [new WebsiteApp("site-0000abcd", AppCategory.Video, "Kino", Url)] };
+        var orchestrator = Start(own);
+        var step = Change(orchestrator, new SetTileHidden("plex", true));
+
+        var stored = orchestrator.Handle(new PreferencesChanged(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()).CmdId, Named));
+
+        Assert.Empty(stored.Commands.OfType<SetAppRegistry>());
+        Assert.Contains(orchestrator.Handle(new LaunchApp("site-0000abcd")).Commands, command => command is StartApp { AppId: "site-0000abcd" });
+
+        var added = Stored(orchestrator, Change(orchestrator, new AddWebsite("nowe.example", "", AppCategory.Video), "s2"), Named);
+
+        Assert.Equal(["netflix", "plex", "site-0000abcd", "site-00000001"], Assert.IsType<SetAppRegistry>(added.Commands[0]).Entries.Select(entry => entry.Id));
+    }
+
+    [Fact]
+    public void A_name_and_a_tab_changed_by_hand_reach_the_hosts_and_the_screens_with_the_next_write()
+    {
+        var own = Named with { OwnApps = [new WebsiteApp("site-0000abcd", AppCategory.Video, "Kino", Url)] };
+        var orchestrator = Start(own);
+        var step = Change(orchestrator, new SetTileHidden("plex", true));
+        var edited = new WebsiteApp("site-0000abcd", AppCategory.Audio, "Radio", Url);
+
+        var stored = orchestrator.Handle(new PreferencesChanged(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()).CmdId, Named with { OwnApps = [edited] }));
+
+        Assert.Equal(edited, Assert.IsType<SetAppRegistry>(stored.Commands[0]).Entries[^1]);
+        var app = stored.Snapshot!.Apps.Single(app => app.AppId == "site-0000abcd");
+        Assert.Equal((AppCategory.Audio, "Radio"), (app.Category, app.Title));
+        var tile = stored.Settings!.Tiles.Single(tile => tile.AppId == "site-0000abcd");
+        Assert.Equal((AppCategory.Audio, "Radio"), (tile.Category, tile.Title));
+    }
+
+    // The write went through, but the file has no entry to hold the change, so "saved" would not be true.
+    [Fact]
+    public void A_change_that_the_file_does_not_hold_after_the_write_is_no_success()
+    {
+        var own = Named with { OwnApps = [new WebsiteApp("site-0000abcd", AppCategory.Video, "Kino", Url)] };
+        var orchestrator = Start(own);
+        var address = Assert.Single(Change(orchestrator, new SetWebsiteUrl("site-0000abcd", "nowe.example")).Commands.OfType<ApplyPreferenceChange>());
+        var page = Assert.Single(Change(orchestrator, new AddWebsite("nowe.example", "", AppCategory.Video), "s2").Commands.OfType<ApplyPreferenceChange>());
+
+        var moved = Assert.Single(orchestrator.Handle(new PreferencesChanged(address.CmdId, Named)).SettingResults);
+        var added = Assert.Single(orchestrator.Handle(new PreferencesChanged(page.CmdId, Named)).SettingResults);
+
+        Assert.Equal(new SettingResult("s1", false, SettingErrorCode.UnknownTile, null), moved);
+        Assert.Equal(new SettingResult("s2", false, SettingErrorCode.PreferencesWriteFailed, null), added);
+    }
+
     [Theory]
     [InlineData("https://netflix.com", "netflix")]
     [InlineData("https://www.netflix.com/title/1", "netflix")]
+    [InlineData("http://netflix.com", "netflix")]
+    [InlineData("HTTP://www.netflix.com/browse", "netflix")]
+    [InlineData("http://kino.example", null)]
     [InlineData("https://kino.example", null)]
     [InlineData("https://netflix.com.kino.example", null)]
     public void An_address_of_a_built_in_service_names_its_tile(string url, string? expected)

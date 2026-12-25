@@ -79,6 +79,51 @@ public partial class BrowserHostTests
         Assert.Equal("https://kino.example/", transport.Sent[^1].GetProperty("params").GetProperty("url").GetString());
     }
 
+    // INV-5, AD-25: a tile added while Netflix runs gives its host a new registry; the running session does not feel it.
+    [Fact]
+    public async Task A_new_registry_leaves_a_running_Netflix_alone()
+    {
+        using var h = new Harness();
+        h.Host.Start(new StartApp(7, AppId));
+        await h.WaitPosted(2);
+        var sent = h.Transport.Sent.Count;
+
+        h.Host.SetRegistry(new SetAppRegistry(0) { Entries = [Netflix, Site] });
+        await Task.Delay(50, Ct);
+
+        Assert.Equal(2, h.Posted.Count);
+        Assert.Equal(sent, h.Transport.Sent.Count);
+        Assert.False(h.Transport.Disposed);
+        h.Host.Renew(new RenewSession(8, AppId));
+        Assert.Equal("renewing", (await h.WaitLog("renewSession")).Data!["outcome"]);
+        h.Host.Stop(new StopApp(9, AppId));
+        await h.WaitPosted(4);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(9)], h.Posted.Skip(2));
+        Assert.Equal(1, h.Process.CloseCalls);
+        Assert.Single(h.Launcher.Starts);
+    }
+
+    // E02-REQ-12: the open page stays where it is, also when its channel comes back after the change.
+    [Fact]
+    public async Task A_new_address_does_not_navigate_the_running_page_not_even_after_a_reconnect()
+    {
+        var first = SiteTransport();
+        using var h = await StartedSite(first);
+        var second = SiteTransport();
+        h.Reconnects.Enqueue(second);
+
+        h.Host.SetRegistry(new SetAppRegistry(0) { Entries = [Site with { Url = "https://nowe.example" }] });
+        h.Host.Renew(new RenewSession(2, SiteId));
+        await h.WaitLog("renewSession");
+        await Eventually(() => h.Time.HasTimerDueAt(h.Time.GetUtcNow().AddMilliseconds(250)));
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await h.WaitSessionReady(1);
+
+        Assert.Equal(WebsiteStart, first.Methods());
+        Assert.Equal(["Page.enable"], second.Methods());
+        Assert.Single(h.Launcher.Starts);
+    }
+
     [Fact]
     public async Task The_port_of_a_website_is_none_of_apps_json_and_has_no_listener()
     {
