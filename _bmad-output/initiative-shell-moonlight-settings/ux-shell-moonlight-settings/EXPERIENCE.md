@@ -136,7 +136,15 @@ MediaStation nie blokuje takiego kafelka i nie ukrywa go. Dokumentacja (CAP-6) m
 1. Podstrona otwiera się z gotowym polem adresu i klawiaturą ekranową.
 2. „Gotowe” przyjmuje adres. MediaStation dopisuje `https://`, gdy adres nie zaczyna się od `http://` albo `https://`, i proponuje nazwę z adresu. Fokus staje na „Dodaj kafelek”.
 3. Pod formularzem stoi zdanie, że strona wymaga kursora.
-4. Adres serwisu, który ma własny sterownik (dziś Netflix), daje dialog: wbudowany kafelek działa ze strzałkami. Fokus stoi na „Pokaż wbudowany kafelek”: ustawia „Widoczny” i otwiera stronę tego kafelka. Druga odpowiedź to „Dodaj stronę mimo to”.
+4. Adres serwisu, który ma własny sterownik (dziś Netflix), daje dialog z trzema odpowiedziami: wbudowany kafelek działa ze strzałkami (UX-29).
+
+| Odpowiedź w dialogu | Co robi |
+|---|---|
+| „Pokaż wbudowany kafelek”, fokus na początku | Ustawia „Widoczny” i otwiera stronę wbudowanego kafelka |
+| „Dodaj stronę mimo to” | Dodaje stronę, choć jest wbudowany kafelek |
+| „Anuluj” | Zamyka dialog i niczego nie zapisuje. Przyjęty adres zostaje w polu, klawiatura jest zamknięta, a fokus stoi na wierszu „Adres strony” |
+
+Wstecz robi to samo, co „Anuluj”. Klik poza dialogiem nic nie robi. Po „Anuluj” przycisk „Dodaj kafelek” z tym samym adresem pokazuje dialog jeszcze raz.
 
 **Gra z Moonlight.** Wybór komputera, potem gry z listy. OK przypina grę. To druga droga obok przytrzymania OK na okładce. Bez Moonlight albo bez komputerów wiersz jest nieaktywny i podaje powód.
 
@@ -156,7 +164,7 @@ Bez Moonlight sekcja wygląda jak w kroku 4 kreatora ([key-wizard.html](mockups/
 ### Sekcja Pilot
 
 - „Naucz pilota” uruchamia [naukę](#nauka-pilota) wszystkich przycisków.
-- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu.
+- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj”.
 - Lista 8 funkcji pokazuje „Standardowy” albo „Nauczony”. OK uczy jednej funkcji.
 - Pad nie ma tu ustawień. Działa zawsze ze swoją standardową mapą.
 
@@ -407,6 +415,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Kursor | Stronę obsługujesz kursorem: pilotem z kursorem albo myszą. Strzałki mogą ją tylko przewijać, a pad jej nie steruje. Home i Wstecz działają zawsze. | You control the website with a cursor: an air remote or a mouse. Arrow keys can only scroll it, and a gamepad does not control it. Home and Back always work. |
 | Błąd adresu | To nie wygląda na adres. Przykład: przyklad.pl | This does not look like an address. Example: example.com |
 | Za długi tekst | Tekst jest za długi. Usuń kilka znaków. | The text is too long. Delete some characters. |
+| Adres znanego serwisu | Ten serwis ma już wbudowany kafelek · Wbudowany kafelek działa ze strzałkami. Strona działa tylko z kursorem. · Pokaż wbudowany kafelek · Dodaj stronę mimo to · Anuluj | This service already has a built-in tile · The built-in tile works with the arrow keys. The website works only with a cursor. · Show the built-in tile · Add the website anyway · Cancel |
 | Nauka | Naciśnij na pilocie · Nie masz takiego przycisku? Poczekaj, zostawię go bez zmiany. | Press on the remote · No such button? Wait, and it stays as it is. |
 | Nauka, przerwanie | Przytrzymaj Wstecz, żeby przerwać. | Hold Back to stop. |
 | Nauka, odpowiedzi | Ten już działa. · Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny. · Tego przycisku używa Windows. Naciśnij inny. · Przyciski bez zmian | This one already works. · This button already has a function: <function>. Press another one. · Windows uses this button. Press another one. · Buttons not changed |
@@ -448,7 +457,7 @@ Wygląd: [DESIGN.md](DESIGN.md#components). Nazwy komponentów są te same.
 | `setting-row` | OK otwiera, przełącza albo zaczyna edycję. Strzałka z prawej znaczy: otworzy się następny ekran. Nieaktywny wiersz dostaje fokus i podaje powód; OK nic nie robi |
 | `switch` | OK zmienia stan od razu. Lewo i Prawo go nie zmieniają, bo Lewo wraca na listę sekcji |
 | Wybór z listy (język, zakładka, aktualizacje) | `dialog` z opcjami jedna pod drugą. Fokus stoi na obecnej wartości, która ma znak `check`. OK wybiera i zamyka, Wstecz zamyka bez zmiany |
-| `dialog` | Otwiera się tylko, gdy skutku nie można łatwo cofnąć albo gdy MediaStation potrzebuje wyboru. Fokus stoi na bezpiecznej odpowiedzi. Wstecz znaczy „Anuluj” |
+| `dialog` | Otwiera się tylko, gdy skutku nie można łatwo cofnąć albo gdy MediaStation potrzebuje wyboru. Fokus stoi na bezpiecznej odpowiedzi. Wstecz znaczy „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany: „Anuluj”, a w wyborze z listy obecną wartość. Dlatego myszą też da się go zamknąć (UX-29) |
 | `text-field` | Patrz [Wpisywanie tekstu](#wpisywanie-tekstu) |
 | `host-tile` | OK otwiera ekran komputera w każdym stanie oprócz „Niedostępne”. Chip i linia tylko informują |
 | `pinned-tile` | Cykl życia kafelka z MVP. OK uruchamia albo wraca |
@@ -561,7 +570,7 @@ Ekran ma tekst z MVP i dwa przyciski. Fokus stoi na pierwszym. Zepsuty plik zost
 
 - Przytrzymane OK jest zawsze skrótem. Każda nowa akcja z menu ma drugą drogę: przypinanie przez „Dodaj kafelek”, odpinanie przez stronę kafelka, rozłączenie i koniec gry przez ekran komputera.
 - Wstecz idzie zawsze o jeden poziom wyżej i nigdy nie pyta „Czy na pewno?”.
-- Klik poza otwartym menu aplikacji albo gry zamyka menu, jak Wstecz. Fokus wraca na element, z którego menu się otworzyło. Element pod klikiem nic nie robi (UX-24). Klik poza dialogiem nie zamyka dialogu.
+- Klik poza otwartym menu aplikacji albo gry zamyka menu, jak Wstecz. Fokus wraca na element, z którego menu się otworzyło. Element pod klikiem nic nie robi (UX-24). Klik poza dialogiem nic nie robi, bo każdy dialog ma odpowiedź bez zmiany (UX-29).
 - Na krawędzi listy fokus staje. Nie przeskakuje na drugi koniec.
 - Fokus trzyma się klucza elementu, a nie jego miejsca na liście.
 - Gdy klawiatura ekranowa jest otwarta, klik działa tylko na jej klawiszach i w edytowanym polu (AD-26).
@@ -748,7 +757,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-28 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-29 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -780,6 +789,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a U
 | UX-26 | (auto), 2026-12-25 | UX przyjmuje teksty z biletów 1.7 i 1.8: za długi tekst, powody przy starcie z Windows i „Nieznane”. Zegar 12-godzinny ma „AM” i „PM” w obu językach | Teksty mówią, co się stało. Format godziny pochodzi z Windows, a nie z języka MediaStation |
 | UX-27 | (auto), 2026-12-25 | Po OK i po Wstecz w trybie przesuwania fokus stoi na wierszu kafelka na liście | Obie drogi kończą się w tym samym miejscu, a użytkownik widzi tam kolejność |
 | UX-28 | (auto), 2026-12-25 | Gdy klawiatura jest zamknięta, wynik zapisu stoi tylko w nagłówku otwartych ustawień, także po zapisie pola tekstowego | AD-26 i AD-27. Ekran główny nie dostaje nowego elementu dla rzadkiego przypadku |
+| UX-29 | (auto), 2026-12-25 | Dialog znanego serwisu ma trzecią odpowiedź „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany. Klik poza dialogiem nic nie robi | Poza otwartym menu mysz nie ma w MediaStation funkcji Wstecz. Widoczna odpowiedź jest pewniejsza niż klik poza oknem i działa tak samo z pilotem |
 
 ## Deferred
 
