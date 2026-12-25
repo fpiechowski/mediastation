@@ -197,6 +197,19 @@ public sealed class OrchestratorAvailabilityTests
         Assert.Equal(Failed, run.Tile(appId));
     }
 
+    // E02-REQ-19: a keyboard over the home screen does not stop the rhythm.
+    [Fact]
+    public void A_keyboard_over_the_home_screen_keeps_the_check_every_30_seconds()
+    {
+        using var run = new Run();
+
+        var opened = run.Handle(new OpenTextField(OskTextField.UserName));
+
+        Assert.Single(opened.Commands.OfType<ShowOsk>());
+        Assert.DoesNotContain(opened.Commands, command => command is CancelTimer { TimerId: AvailabilityPolicy.TimerId });
+        Assert.Equal(1, run.Advance(AvailabilityPolicy.Interval).Sum(Checks));
+    }
+
     // E02-REQ-19: the answer of the check.
     [Fact]
     public void Missing_program_makes_the_tile_unavailable_and_the_return_of_the_file_makes_it_not_running()

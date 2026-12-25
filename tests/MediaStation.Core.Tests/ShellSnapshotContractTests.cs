@@ -272,7 +272,7 @@ public class ShellSnapshotContractTests
         var app = properties["apps"]!["items"]!;
         Assert.Equal("AppSnapshot", app["title"]!.GetValue<string>());
         Assert.Equal(
-            ["appId", "category", "state", "title", "icon", "type", "contentTitle"],
+            ["appId", "category", "state", "title", "icon", "type", "contentTitle", "unavailableReason"],
             app["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         var iconTypes = app["properties"]!["icon"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
         Assert.Equal(["string", "null"], iconTypes);

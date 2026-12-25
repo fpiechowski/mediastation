@@ -43,7 +43,8 @@ public class HostSessionRaceTests
         world.Port.Stop(new StopApp(2, world.AppId));
         await world.Settled(4);
 
-        Assert.Equal(new ProcessExited(world.AppId), world.Posted[2]);
+        // The exit of a native app carries its code (ticket 2.5); Moonlight reports none here.
+        Assert.Equal(new ProcessExited(world.AppId, host == "native" ? 0 : null), world.Posted[2]);
         Assert.Equal(new CommandCompleted(2), world.Posted[3]);
         Assert.Single(world.Posted, m => m is ProcessExited);
         Assert.Equal(2L, Assert.Single(world.Log.Entries, e => e.Msg == "exitAlreadyReported").Data!["cmdId"]);

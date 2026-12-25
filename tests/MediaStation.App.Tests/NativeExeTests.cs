@@ -22,20 +22,57 @@ public class NativeExeTests
     }
 
     [Theory]
-    [InlineData("notepad.exe")]
-    [InlineData("notepad")]
+    [InlineData("where.exe")]
+    [InlineData("where")]
     public void A_bare_name_is_found_in_the_first_folder_that_has_it(string exe)
     {
         Assert.Equal(
-            @"C:\Windows\System32\notepad.exe",
-            Find(exe, @"C:\tools\notepad.exe", @"C:\Windows\System32\notepad.exe"),
+            @"C:\Windows\System32\where.exe",
+            Find(exe, @"C:\tools\where.exe", @"C:\Windows\System32\where.exe"),
             ignoreCase: true);
     }
 
     [Fact]
-    public void The_name_as_it_is_wins_over_the_name_with_exe()
+    public void A_bare_name_without_an_extension_is_searched_only_with_exe()
     {
-        Assert.Equal(@"C:\app\tool", Find("tool", @"C:\app\tool", @"C:\app\tool.exe"), ignoreCase: true);
+        Assert.Equal(@"C:\tools\tool.exe", Find("tool", @"C:\app\tool", @"C:\tools\tool.exe"), ignoreCase: true);
+        Assert.Null(Find("tool", @"C:\app\tool"));
+    }
+
+    [Fact]
+    public void A_path_without_an_extension_is_tried_as_it_is_first()
+    {
+        Assert.Equal(@"C:\Plex\Plex", Find(@"C:\Plex\Plex", @"C:\Plex\Plex", @"C:\Plex\Plex.exe"), ignoreCase: true);
+    }
+
+    [Fact]
+    public void A_file_for_sure_wins_over_a_candidate_that_cannot_be_read()
+    {
+        // The first folder is a share that does not answer.
+        static bool? IsFile(string path, string? file) => path.StartsWith(@"C:\app", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : string.Equals(path, file, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(@"C:\tools\tool.exe", NativeExe.Find("tool.exe", Folders, path => IsFile(path, @"C:\tools\tool.exe")), ignoreCase: true);
+        Assert.Equal(@"C:\app\tool.exe", NativeExe.Find("tool.exe", Folders, path => IsFile(path, null)), ignoreCase: true);
+    }
+
+    [Fact]
+    public void The_folders_of_PATH_close_the_search_without_quotes()
+    {
+        var folders = NativeExe.SearchFolders(@"C:\one; ""C:\two words"" ;;");
+
+        Assert.Equal([@"C:\one", @"C:\two words"], folders.TakeLast(2));
+        Assert.Contains(Environment.SystemDirectory, folders);
+    }
+
+    // `dotnet` runs these tests, so it is on PATH and in none of the other folders.
+    [Theory]
+    [InlineData("dotnet.exe")]
+    [InlineData("dotnet")]
+    public void A_program_of_a_PATH_folder_is_found_by_its_name(string exe)
+    {
+        Assert.EndsWith("dotnet.exe", NativeExe.Find(exe), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -53,14 +90,14 @@ public class NativeExeTests
     }
 
     [Theory]
-    [InlineData("notepad.exe")]
-    [InlineData("notepad")]
+    [InlineData("where.exe")]
+    [InlineData("where")]
     public void A_program_of_windows_is_found_by_its_name(string exe)
     {
         var found = NativeExe.Find(exe);
 
         Assert.NotNull(found);
-        Assert.EndsWith("notepad.exe", found, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("where.exe", found, StringComparison.OrdinalIgnoreCase);
         Assert.True(Path.IsPathFullyQualified(found));
     }
 
@@ -78,8 +115,8 @@ public class NativeExeTests
             Assert.False(NativeExe.IsFile(Path.Combine(folder.FullName, "gone", "program.exe")));
             Assert.False(NativeExe.IsFile(folder.FullName));
 
-            // A path that the system cannot read at all counts as present: the check never hides a tile it does not know about.
-            Assert.True(NativeExe.IsFile("C:\\a\0b.exe"));
+            // Nothing is known about a path that the system cannot read at all.
+            Assert.Null(NativeExe.IsFile("C:\\a\0b.exe"));
         }
         finally
         {

@@ -621,7 +621,7 @@ public class NativeAppHostTests
     }
 
     [Fact]
-    public async Task Probe_is_silent_for_an_exe_without_a_path_and_for_an_unknown_app()
+    public async Task Probe_is_silent_for_a_relative_exe_that_names_no_file_and_for_an_unknown_app()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
@@ -794,13 +794,45 @@ public class NativeAppHostTests
         rig.Adoptable(700);
 
         rig.Port.Probe(new ProbeExisting(5, AppId));
-        await Task.Delay(500, Ct);
+        await rig.Settled(1);
 
         Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true)], rig.Posted);
     }
 
+    /// <summary>E02-REQ-18: a process that the host opens by its PID, as at an adoption, still gives its exit code after it ends.</summary>
     [Fact]
-    public async Task Start_of_an_exe_without_a_path_does_not_search()
+    public async Task A_process_opened_by_its_pid_gives_its_exit_code()
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+        };
+        info.ArgumentList.Add("/c");
+        info.ArgumentList.Add("set /p line= & exit 3");
+        using var child = Process.Start(info)!;
+        try
+        {
+            var opened = SystemHostProcess.Open(child.Id);
+            Assert.NotNull(opened);
+
+            await child.StandardInput.WriteLineAsync();
+            await opened.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+
+            Assert.Equal(3, opened.ExitCode);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Start_of_a_relative_exe_that_names_no_file_does_not_search()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");

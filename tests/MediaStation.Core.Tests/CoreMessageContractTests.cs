@@ -1425,11 +1425,13 @@ public class CoreMessageContractTests
                 "apply-version-requested.schema.json",
                 "apps-config.schema.json",
                 "autostart-read.schema.json",
+                "availability-read.schema.json",
                 "browser-version-confirmed.schema.json",
                 "cancel-text.schema.json",
                 "cancel-timer.schema.json",
                 "cdp-lost.schema.json",
                 "change-setting.schema.json",
+                "check-availability.schema.json",
                 "check-for-update.schema.json",
                 "clear-stale-audio-mutes.schema.json",
                 "clock-format-changed.schema.json",
@@ -1696,6 +1698,8 @@ public class CoreMessageContractTests
     [InlineData("clear-stale-audio-mutes.schema.json", "ClearStaleAudioMutes", "cmdId")]
     [InlineData("apply-update.schema.json", "ApplyUpdate", "cmdId,path")]
     [InlineData("apply-version-requested.schema.json", "ApplyVersionRequested", "path")]
+    [InlineData("check-availability.schema.json", "CheckAvailability", "cmdId")]
+    [InlineData("availability-read.schema.json", "AvailabilityRead", "cmdId,edgeMissing,missingPrograms")]
     [InlineData("check-for-update.schema.json", "CheckForUpdate", "cmdId")]
     [InlineData("download-update.schema.json", "DownloadUpdate", "cmdId,version")]
     [InlineData("update-available.schema.json", "UpdateAvailable", "version")]
