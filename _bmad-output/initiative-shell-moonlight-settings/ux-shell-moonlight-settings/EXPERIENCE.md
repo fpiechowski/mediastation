@@ -2,7 +2,7 @@
 name: MediaStation — hosty Moonlight i ustawienia
 status: final
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-25
 extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -67,7 +67,7 @@ CAP-5 dotyczy każdej powierzchni z tabeli. CAP-6 (dokumentacja) i CAP-7 (repo) 
 - Aplikacja w tle działa dalej, gdy użytkownik jest w ustawieniach.
 - Powitanie bez imienia to sama pora dnia, bez avatara: „Dobry wieczór” (UX-5). Z imieniem wygląda jak dziś.
 - Gdy nie ma żadnego widocznego kafelka, fokus startowy stoi na „Ustawienia”, a pod zakładkami jest zdanie z [Voice and Tone](#voice-and-tone).
-- Zegar używa formatu godziny z Windows.
+- Zegar używa formatu godziny z Windows: 24 godziny („09:05”, „21:05”) albo 12 godzin („9:05 AM”, „9:05 PM”). Format nie zależy od języka MediaStation. Zmiana formatu w Windows działa bez restartu (UX-26).
 
 ## Ustawienia
 
@@ -79,7 +79,7 @@ Ustawienia zajmują cały ekran. Z lewej jest lista sekcji, z prawej panel. Ukł
 - Pozycja „Ekran główny” na końcu listy robi to samo, co Wstecz. Z podstrony osoba bez przycisku Wstecz wychodzi przez Home.
 - Home zamyka ustawienia z każdego miejsca i pokazuje ekran główny. Niezapisany formularz znika.
 - Panel pamięta wiersz z fokusem do zamknięcia ustawień.
-- Na podstronie cofa tylko Wstecz. Lewo nie cofa.
+- Na podstronie cofa tylko Wstecz. Lewo nie cofa. Mysz nie ma tu swojego wyjścia: także ze strony kafelka wychodzi się przez Wstecz albo Home (UX-31).
 
 ### Zapis i zastosowanie zmian
 
@@ -88,6 +88,7 @@ Ustawienia zajmują cały ekran. Z lewej jest lista sekcji, z prawej panel. Ukł
 - Język i przyciski pilota zmieniają się od razu. Kafelki i imię zmieniają się najpóźniej wtedy, gdy pojawia się ekran główny. Nowy adres i nowy program kafelka działają od jego następnego otwarcia.
 - Zmiana ustawienia nie uruchamia MediaStation od nowa (AD-25). Ekran zostaje, więc użytkownik nie widzi pulpitu. Jedyny wyjątek to [ekran błędu konfiguracji](#ekran-błędu-konfiguracji) (UX-20).
 - Nieudany zapis: wartość wraca do poprzedniej, a w miejscu „Zapisano” stoi „Nie udało się zapisać. Spróbuj jeszcze raz.”
+- Gdy użytkownik wyszedł już z ustawień, nie ma linii o wyniku. Ekran główny pokazuje zapisaną wartość: po nieudanym zapisie poprzednią (UX-28).
 - MediaStation zapisuje tylko zmienioną wartość. Pola techniczne wpisane ręcznie w pliku zostają (INV-7). Gdy plik zmienił się w tym czasie poza MediaStation, zapis bierze nową treść pliku.
 
 ### Kafelki
@@ -106,7 +107,7 @@ OK otwiera stronę kafelka:
 | Odepnij | Usuwa kafelek gry. Gra, która działa w tle, zostaje rozłączona i działa dalej na komputerze | przypięte gry |
 | Usuń kafelek | Dialog z fokusem na „Anuluj”. Usunięcie zamyka działającą aplikację. Przy stronie WWW dialog mówi, że zniknie też zalogowanie na tej stronie | własne programy i strony WWW |
 
-**Zmiana kolejności.** Wiersz jest podniesiony. Góra i Dół przesuwają go w obrębie zakładki, OK odkłada, a fokus zostaje na przesuniętym wierszu. Wstecz przywraca stare miejsce. Home też przywraca stare miejsce i pokazuje ekran główny. Ilustracja: [key-settings-tiles.html](mockups/key-settings-tiles.html), ekran 5.
+**Zmiana kolejności.** Wiersz jest podniesiony. Góra i Dół przesuwają go w obrębie zakładki. OK odkłada go, a Wstecz przywraca stare miejsce. Po OK i po Wstecz fokus stoi na tym samym wierszu na liście kafelków, a nie na stronie kafelka (UX-27). Home też przywraca stare miejsce i pokazuje ekran główny. Ilustracja: [key-settings-tiles.html](mockups/key-settings-tiles.html), ekran 5.
 
 Nowy kafelek staje zawsze na końcu zakładki. Domownicy znajdują stare kafelki tam, gdzie były (INV-5). Po usunięciu kafelka fokus staje na sąsiednim wierszu.
 
@@ -135,7 +136,22 @@ MediaStation nie blokuje takiego kafelka i nie ukrywa go. Dokumentacja (CAP-6) m
 1. Podstrona otwiera się z gotowym polem adresu i klawiaturą ekranową.
 2. „Gotowe” przyjmuje adres. MediaStation dopisuje `https://`, gdy adres nie zaczyna się od `http://` albo `https://`, i proponuje nazwę z adresu. Fokus staje na „Dodaj kafelek”.
 3. Pod formularzem stoi zdanie, że strona wymaga kursora.
-4. Adres serwisu, który ma własny sterownik (dziś Netflix), daje dialog: wbudowany kafelek działa ze strzałkami. Fokus stoi na „Pokaż wbudowany kafelek”: ustawia „Widoczny” i otwiera stronę tego kafelka. Druga odpowiedź to „Dodaj stronę mimo to”.
+4. Adres serwisu, który ma własny sterownik (dziś Netflix), daje dialog z trzema odpowiedziami: wbudowany kafelek działa ze strzałkami (UX-29).
+
+| Odpowiedź w dialogu | Co robi |
+|---|---|
+| „Pokaż wbudowany kafelek”, fokus na początku | Ustawia „Widoczny” i otwiera stronę wbudowanego kafelka |
+| „Dodaj stronę mimo to” | Zamyka dialog i wraca do formularza. Nazwa z adresu jest już wpisana, a fokus stoi na „Dodaj kafelek” (UX-30) |
+| „Anuluj” | Zamyka dialog i niczego nie zapisuje. Przyjęty adres zostaje w polu, klawiatura jest zamknięta, a fokus stoi na wierszu „Adres strony” |
+
+Wstecz robi to samo, co „Anuluj”. Klik poza dialogiem nic nie robi.
+
+| Poprzednia odpowiedź | Co dzieje się potem w tym samym formularzu |
+|---|---|
+| „Dodaj stronę mimo to” | „Dodaj kafelek” dodaje kafelek, bez dialogu. Inny adres tego samego serwisu też nie daje dialogu. Adres innego znanego serwisu daje dialog |
+| „Anuluj” | „Dodaj kafelek” z adresem znanego serwisu pokazuje dialog jeszcze raz |
+
+MediaStation pamięta odpowiedź „Dodaj stronę mimo to” do zamknięcia formularza.
 
 **Gra z Moonlight.** Wybór komputera, potem gry z listy. OK przypina grę. To druga droga obok przytrzymania OK na okładce. Bez Moonlight albo bez komputerów wiersz jest nieaktywny i podaje powód.
 
@@ -155,7 +171,7 @@ Bez Moonlight sekcja wygląda jak w kroku 4 kreatora ([key-wizard.html](mockups/
 ### Sekcja Pilot
 
 - „Naucz pilota” uruchamia [naukę](#nauka-pilota) wszystkich przycisków.
-- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu.
+- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj”.
 - Lista 8 funkcji pokazuje „Standardowy” albo „Nauczony”. OK uczy jednej funkcji.
 - Pad nie ma tu ustawień. Działa zawsze ze swoją standardową mapą.
 
@@ -166,6 +182,14 @@ Bez Moonlight sekcja wygląda jak w kroku 4 kreatora ([key-wizard.html](mockups/
 | Język | Jak w Windows (z nazwą w nawiasie), Polski, English. Zmiana działa od razu, bez zamykania ustawień |
 | Imię w powitaniu | Pole tekstowe, do 20 znaków. Puste pole znaczy „Bez imienia” |
 | Uruchamiaj razem z Windows | Przełącznik. Domyślnie włączony |
+
+**Start z Windows (UX-26).** Wiersz pokazuje stan zadania startowego w Windows. Gdy odczyt albo zmiana się nie uda, powód stoi w podpisie wiersza. Teksty powodów są w [Voice and Tone](#voice-and-tone).
+
+| Powód | Wartość | Wiersz |
+|---|---|---|
+| Zadania nie ma albo jest wyłączone | „Wyłączone” | Nieaktywny |
+| Nie udało się odczytać zadania | „Nieznane”, bez przełącznika | Nieaktywny |
+| Windows odrzucił zmianę | Stan z Windows | Aktywny, więc użytkownik może spróbować jeszcze raz. W nagłówku stoi komunikat nieudanego zapisu |
 
 ### Sekcja Wersja
 
@@ -214,14 +238,15 @@ Decyzja UX-6: MediaStation używa tej samej klawiatury ekranowej, co w Netfliksi
 - Większość ustawień nie wymaga pisania. Pola to: imię, nazwa kafelka i adres strony.
 - OK na wierszu tekstowym zmienia wiersz w pole i otwiera klawiaturę. Jedyny biały element to klawisz. Karetka stoi na końcu tekstu.
 - **„Gotowe” przyjmuje tekst. Wstecz przywraca poprzedni.** Obie drogi zamykają klawiaturę, a fokus wraca na wiersz.
+- Gdy klawiatura zamknie się w czasie zapisu, zapis trwa dalej. Wynik stoi wtedy w nagłówku ustawień. Home zamyka też ustawienia, więc po nim linii nie ma (UX-28).
 - Klawisz „Klawiatura” na pilocie działa jak Wstecz, a Home jak Wstecz i powrót na ekran główny.
 - Klawiatura z MVP ma tylko małe litery, cyfry i `@ . _ -`. W polach MediaStation dochodzi rząd nad literami.
   - Pole adresu: `.` `/` `-` `:` `?` `=` `&` `.pl` `.com`. Po angielsku ostatnie dwa to `.com` i `.net`.
   - Pole imienia i nazwy: `Aa` `-` `.` `'`. `Aa` zmienia następną literę na wielką. Na początku pola i po spacji `Aa` włącza się samo.
-- Fizyczna klawiatura pisze prosto do pola. Po pierwszej literze fokus staje na „Gotowe”, więc Enter kończy, a Esc cofa.
+- Fizyczna klawiatura pisze prosto do pola. Po pierwszym wpisanym albo skasowanym znaku fokus staje na „Gotowe”, więc Enter kończy, a Esc cofa. Tak samo działa znak, którego pełne pole już nie przyjmuje (UX-25).
 - Ekran przewija się tak, żeby edytowany wiersz stał cały nad klawiaturą.
 - Błąd zostawia tekst w polu i klawiaturę na ekranie. Treść błędu stoi w miejscu nazwy pola.
-- Imię ma do 20 znaków, a nazwa kafelka do 40. Dłuższej nazwy nie da się wpisać. Nazwa, która nie mieści się na kafelku, kończy się wielokropkiem.
+- Imię ma do 20 znaków, a nazwa kafelka do 40. Dłuższego tekstu nie da się wpisać. Gdy zapis mimo to odrzuci długość, błąd mówi „Tekst jest za długi. Usuń kilka znaków.” Nazwa, która nie mieści się na kafelku, kończy się wielokropkiem.
 
 ## Moonlight
 
@@ -336,7 +361,7 @@ Instalator to zwykłe okno Windows, bo obca osoba ufa temu, co zna. Ilustracja: 
 | MediaStation jest już zainstalowana | Tytuł „Napraw albo zaktualizuj MediaStation”. Ustawienia i zalogowania zostają |
 | Zainstalowana wersja jest nowsza niż instalator | Instalator mówi to i nic nie zmienia |
 | MediaStation działa | Instalator zamyka ją sam i mówi o tym |
-| Brak miejsca, przerwanie, błąd | Komunikat z przyczyną. Komputer wraca do stanu sprzed instalacji |
+| Brak miejsca, przerwanie, błąd | Komunikat z przyczyną. MediaStation wraca do stanu sprzed instalacji. WebView2 Runtime, który instalator dodał, zostaje, bo używają go inne programy (AD-32) |
 
 **WebView2 Runtime (UX-21).** Ten składnik Microsoft pokazuje ekrany MediaStation. Windows 11 zwykle go ma. Wiersz stoi na stronie „Zainstaluj” zawsze, pod wierszem Edge. Ilustracja: [key-installer.html](mockups/key-installer.html), ekrany 1 i 4.
 
@@ -381,9 +406,11 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Sekcje | Kafelki · Moonlight · Pilot · Ogólne · Wersja · Ekran główny | Tiles · Moonlight · Remote · General · Version · Home screen |
 | Zakładki | Video · Audio · Game | Video · Audio · Game |
 | Powitanie | Dzień dobry (5:00–17:59) · Dobry wieczór | Good morning (5:00–11:59) · Good afternoon (12:00–17:59) · Good evening |
+| Zegar, format z Windows | 21:05 albo 9:05 PM | 21:05 albo 9:05 PM |
 | Zapis | Zapisano · Nie udało się zapisać. Spróbuj jeszcze raz. | Saved · Could not save. Try again. |
 | Widoczność kafelka | Widoczny · Ukryty | Shown · Hidden |
-| Przełącznik | Włączone · Wyłączone | On · Off |
+| Przełącznik | Włączone · Wyłączone · Nieznane | On · Off · Unknown |
+| Start z Windows, powody | Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie. · Nie udało się odczytać zadania startowego z Windows. · Windows nie pozwala zmienić zadania startowego. | The startup task in Windows is missing or turned off. Install MediaStation again. · The startup task could not be read from Windows. · Windows does not allow a change of the startup task. |
 | Dodawanie | Dodaj kafelek · Program Windows · Strona WWW · Gra z Moonlight | Add a tile · Windows app · Website · Game from Moonlight |
 | Kolejność | Góra i Dół przesuwają. OK odkłada. Wstecz cofa. | Up and Down move the tile. OK puts it down. Back cancels. |
 | Ukrycie działającej aplikacji | Ukryć kafelek? <Nazwa> działa w tle. Ukrycie ją zamknie. | Hide the tile? <Name> runs in the background. Hiding the tile closes it. |
@@ -394,6 +421,8 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Program administratora, strona kafelka | Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program. | This app runs as administrator, so Home does not work over it. To go back, close the app. |
 | Kursor | Stronę obsługujesz kursorem: pilotem z kursorem albo myszą. Strzałki mogą ją tylko przewijać, a pad jej nie steruje. Home i Wstecz działają zawsze. | You control the website with a cursor: an air remote or a mouse. Arrow keys can only scroll it, and a gamepad does not control it. Home and Back always work. |
 | Błąd adresu | To nie wygląda na adres. Przykład: przyklad.pl | This does not look like an address. Example: example.com |
+| Za długi tekst | Tekst jest za długi. Usuń kilka znaków. | The text is too long. Delete some characters. |
+| Adres znanego serwisu | Ten serwis ma już wbudowany kafelek · Wbudowany kafelek działa ze strzałkami. Strona działa tylko z kursorem. · Pokaż wbudowany kafelek · Dodaj stronę mimo to · Anuluj | This service already has a built-in tile · The built-in tile works with the arrow keys. The website works only with a cursor. · Show the built-in tile · Add the website anyway · Cancel |
 | Nauka | Naciśnij na pilocie · Nie masz takiego przycisku? Poczekaj, zostawię go bez zmiany. | Press on the remote · No such button? Wait, and it stays as it is. |
 | Nauka, przerwanie | Przytrzymaj Wstecz, żeby przerwać. | Hold Back to stop. |
 | Nauka, odpowiedzi | Ten już działa. · Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny. · Tego przycisku używa Windows. Naciśnij inny. · Przyciski bez zmian | This one already works. · This button already has a function: <function>. Press another one. · Windows uses this button. Press another one. · Buttons not changed |
@@ -435,14 +464,14 @@ Wygląd: [DESIGN.md](DESIGN.md#components). Nazwy komponentów są te same.
 | `setting-row` | OK otwiera, przełącza albo zaczyna edycję. Strzałka z prawej znaczy: otworzy się następny ekran. Nieaktywny wiersz dostaje fokus i podaje powód; OK nic nie robi |
 | `switch` | OK zmienia stan od razu. Lewo i Prawo go nie zmieniają, bo Lewo wraca na listę sekcji |
 | Wybór z listy (język, zakładka, aktualizacje) | `dialog` z opcjami jedna pod drugą. Fokus stoi na obecnej wartości, która ma znak `check`. OK wybiera i zamyka, Wstecz zamyka bez zmiany |
-| `dialog` | Otwiera się tylko, gdy skutku nie można łatwo cofnąć albo gdy MediaStation potrzebuje wyboru. Fokus stoi na bezpiecznej odpowiedzi. Wstecz znaczy „Anuluj” |
+| `dialog` | Otwiera się tylko, gdy skutku nie można łatwo cofnąć albo gdy MediaStation potrzebuje wyboru. Fokus stoi na bezpiecznej odpowiedzi. Wstecz znaczy „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany: „Anuluj”, a w wyborze z listy obecną wartość. Dlatego myszą też da się go zamknąć (UX-29) |
 | `text-field` | Patrz [Wpisywanie tekstu](#wpisywanie-tekstu) |
 | `host-tile` | OK otwiera ekran komputera w każdym stanie oprócz „Niedostępne”. Chip i linia tylko informują |
 | `pinned-tile` | Cykl życia kafelka z MVP. OK uruchamia albo wraca |
 | `cover-tile` | OK uruchamia grę. Długa nazwa kończy się wielokropkiem |
 | `session-bar` | Lewo i Prawo między przyciskami, Dół do siatki. Góra z pierwszego rzędu siatki wraca na pasek |
 | `save-status`, `page-status`, `pane-note` | Tylko informacja, bez fokusu |
-| Menu gry (okładka, przypięta gra) | `appmenu` z MVP z innymi pozycjami |
+| Menu gry (okładka, przypięta gra) | `appmenu` z MVP z innymi pozycjami. Klik poza menu zamyka je (UX-24) |
 | `settings-button` · `settings-frame`, `section-item` · `wizard-frame` | Patrz [Home](#home) · [Ustawienia](#ustawienia) · [Kreator](#kreator-pierwszego-uruchomienia) |
 | `learn-prompt`, `trial-countdown` · `osk-extra-row` · `config-error-actions` | Patrz [Nauka pilota](#nauka-pilota) · [Wpisywanie tekstu](#wpisywanie-tekstu) · [Ekran błędu konfiguracji](#ekran-błędu-konfiguracji) |
 
@@ -542,12 +571,13 @@ Ekran ma tekst z MVP i dwa przyciski. Fokus stoi na pierwszym. Zepsuty plik zost
 | Ruch | Strzałki | Krzyżak, lewa gałka | Strzałki | — |
 | OK | OK | A | Enter | Lewy klik na elemencie |
 | Menu gry, kafelka | Przytrzymane OK | Przytrzymane A | Przytrzymany Enter | — |
-| Wstecz | Wstecz | B | Esc | — |
+| Wstecz | Wstecz | B | Esc | Tylko w otwartym menu: lewy klik poza nim |
 | Home | Home | View i Menu razem | Home | — |
 | Klawiatura ekranowa | Klawiatura | Y | F2 | — |
 
 - Przytrzymane OK jest zawsze skrótem. Każda nowa akcja z menu ma drugą drogę: przypinanie przez „Dodaj kafelek”, odpinanie przez stronę kafelka, rozłączenie i koniec gry przez ekran komputera.
 - Wstecz idzie zawsze o jeden poziom wyżej i nigdy nie pyta „Czy na pewno?”.
+- Klik poza otwartym menu aplikacji albo gry zamyka menu, jak Wstecz. Fokus wraca na element, z którego menu się otworzyło. Element pod klikiem nic nie robi (UX-24). Klik poza dialogiem nic nie robi, bo każdy dialog ma odpowiedź bez zmiany (UX-29).
 - Na krawędzi listy fokus staje. Nie przeskakuje na drugi koniec.
 - Fokus trzyma się klucza elementu, a nie jego miejsca na liście.
 - Gdy klawiatura ekranowa jest otwarta, klik działa tylko na jej klawiszach i w edytowanym polu (AD-26).
@@ -688,7 +718,7 @@ Pliki UX z MVP zostają bez zmian. Dla nowych biletów obowiązuje ta tabela.
 | Góra z zakładek → przycisk aktualizacji | Góra → „Ustawienia”, Lewo → „Zaktualizuj” |
 | Przycisk aktualizacji to jedyny element nagłówka z fokusem | Są dwa |
 | Stały viewport 1920×1080, weryfikacja tylko w tej rozdzielczości | Stała scena 1920×1080, skalowana. Weryfikacja też na 4K |
-| Bez myszy, kursor ukryty | Klik działa jak OK. Na stronie WWW kursor jest widoczny |
+| Bez myszy, kursor ukryty | Klik działa jak OK, a klik poza otwartym menu jak Wstecz. Na stronie WWW kursor jest widoczny |
 | Zakładka Game: jeden kafelek Moonlight | Komputery, Moonlight, przypięte gry |
 | Pusta Audio: „Muzyka dojdzie wkrótce.” | „Dodaj aplikację w ustawieniach.” |
 | Klawiatura nad ekranem Shella nie ma pola | Ma pole, gdy użytkownik edytuje tekst. Inaczej zostaje wskazówka z MVP |
@@ -734,7 +764,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, a UX-19–UX-23 z 2026-12-24, po architekturze. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-31 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -761,6 +791,14 @@ UX-1–UX-18 są z 2026-12-23, a UX-19–UX-23 z 2026-12-24, po architekturze. `
 | UX-21 | (auto), 2026-12-24 | Instalator zawsze pokazuje wiersz „WebView2 Runtime” i dodaje go sam. Porażka zatrzymuje instalację, zanim MediaStation się zmieni | Bez tego składnika nie ma żadnego ekranu MediaStation (AD-32). Jeden stały wiersz wystarcza na oba stany |
 | UX-22 | (auto), 2026-12-24 | Ostrzeżenie o programie administratora stoi nad listą programów zawsze, a na stronie kafelka po wykryciu | Przed pierwszym uruchomieniem MediaStation nie wie, który program ma te prawa (AD-31) |
 | UX-23 | (auto), 2026-12-24 | UX przyjmuje granice z AD-25 do AD-31: ustawienia działają bez restartu, nauczone strzałki i OK nie działają w każdej aplikacji, klik przy otwartej klawiaturze jest ograniczony. Dochodzą teksty dla braku zgody na listę gier i dla aplikacji, która się nie zamknęła | Bilety potrzebują tekstu dla każdego stanu, który zna architektura |
+| UX-24 | (auto), 2026-12-25 | Lewy klik poza otwartym menu aplikacji albo gry zamyka menu i nic więcej nie robi | Klik na kafelku „Nie odpowiada” otwiera menu. Bez tej reguły osoba z samą myszą musi wtedy uruchomić aplikację ponownie albo ją zamknąć |
+| UX-25 | (auto), 2026-12-25 | Na fizycznej klawiaturze fokus staje na „Gotowe” także po skasowaniu znaku i po znaku, którego pełne pole nie przyjmuje | Inaczej Enter naciska literę na klawiaturze ekranowej, a użytkownik chce skończyć |
+| UX-26 | (auto), 2026-12-25 | UX przyjmuje teksty z biletów 1.7 i 1.8: za długi tekst, powody przy starcie z Windows i „Nieznane”. Zegar 12-godzinny ma „AM” i „PM” w obu językach | Teksty mówią, co się stało. Format godziny pochodzi z Windows, a nie z języka MediaStation |
+| UX-27 | (auto), 2026-12-25 | Po OK i po Wstecz w trybie przesuwania fokus stoi na wierszu kafelka na liście | Obie drogi kończą się w tym samym miejscu, a użytkownik widzi tam kolejność |
+| UX-28 | (auto), 2026-12-25 | Gdy klawiatura jest zamknięta, wynik zapisu stoi tylko w nagłówku otwartych ustawień, także po zapisie pola tekstowego | AD-26 i AD-27. Ekran główny nie dostaje nowego elementu dla rzadkiego przypadku |
+| UX-29 | (auto), 2026-12-25 | Dialog znanego serwisu ma trzecią odpowiedź „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany. Klik poza dialogiem nic nie robi | Poza otwartym menu mysz nie ma w MediaStation funkcji Wstecz. Widoczna odpowiedź jest pewniejsza niż klik poza oknem i działa tak samo z pilotem |
+| UX-30 | (auto), 2026-12-25 | „Dodaj stronę mimo to” wraca do formularza z fokusem na „Dodaj kafelek”. Odpowiedź dotyczy serwisu, a nie adresu, i działa do zamknięcia formularza | Dialog pojawia się przed wyborem nazwy i zakładki. Pytanie mówi o wbudowanym kafelku serwisu, więc poprawka adresu tego samego serwisu nie zmienia odpowiedzi |
+| UX-31 | (auto), 2026-12-25 | Podstrona ustawień, także strona kafelka, nie ma wyjścia samą myszą. Wychodzi się przez Wstecz albo Home | Mysz jest dodatkiem. Osoba z myszą ma też pilota, pada albo klawiaturę |
 
 ## Deferred
 
