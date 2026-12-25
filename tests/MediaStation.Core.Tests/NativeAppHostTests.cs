@@ -716,6 +716,35 @@ public class NativeAppHostTests
         Assert.IsType<CommandCompleted>(rig.Posted[1]);
     }
 
+    /// <summary>DW-390: a relative <c>exe</c> of a live app is found on the disk, so OK returns to that app and starts nothing.</summary>
+    [Fact]
+    public async Task Start_of_a_relative_exe_with_a_live_process_starts_no_second_one()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+        var spare = rig.Prepare();
+        rig.AddWindow(spare.Id);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Empty(rig.Starts);
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+    }
+
+    /// <summary>DW-390: the startup probe adopts the live process of a relative <c>exe</c> too.</summary>
+    [Fact]
+    public async Task Probe_adopts_the_live_process_of_a_relative_exe()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await Task.Delay(500, Ct);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true)], rig.Posted);
+    }
+
     [Fact]
     public async Task Start_of_an_exe_without_a_path_does_not_search()
     {
@@ -867,6 +896,12 @@ public class NativeAppHostTests
         public IAppHostPort Port { get; }
 
         public volatile bool StartThrows;
+
+        /// <summary>The exception the process start throws, as <c>Process.Start</c> does for a missing file (DW-386).</summary>
+        public Exception? StartException { get; set; }
+
+        /// <summary>The full path of the file that an <c>exe</c> value names, or <c>null</c>: the file system of the rig (DW-390).</summary>
+        public Func<string, string?> FindExe { get; set; } = static _ => null;
 
         public volatile bool ImagePathsThrow;
 
@@ -1040,6 +1075,11 @@ public class NativeAppHostTests
             if (StartThrows)
             {
                 throw new InvalidOperationException("start failed");
+            }
+
+            if (StartException is { } failure)
+            {
+                throw failure;
             }
 
             if (StartDelay > TimeSpan.Zero)

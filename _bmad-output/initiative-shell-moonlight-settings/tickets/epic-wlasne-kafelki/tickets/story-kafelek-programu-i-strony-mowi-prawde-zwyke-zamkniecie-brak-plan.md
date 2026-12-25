@@ -3,8 +3,8 @@ title: 'Kafelek programu i strony mówi prawdę: zwykłe zamknięcie, brak progr
 type: feature
 ticket: '5'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '27ba4251f7f96cf6acc1ec2277d98857f218ade4'
 route: full
 route_source: pinned
 risk: medium
