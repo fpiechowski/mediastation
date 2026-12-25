@@ -60,6 +60,9 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     // Before NewInstall for the same reason.
     private static readonly IReadOnlyList<WebsiteApp> NoOwnApps = [];
 
+    // Before NewInstall for the same reason.
+    private static readonly IReadOnlyList<string> NoRemovedProfiles = [];
+
     /// <summary>The choices of an empty <c>config\</c>.</summary>
     public static Preferences NewInstall { get; } = new(UiLanguage.Auto, string.Empty, WizardPreference.Start);
 
@@ -75,6 +78,13 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<WebsiteApp> OwnApps { get; init; } = NoOwnApps;
+
+    /// <summary>
+    /// The <c>removedProfiles</c> field: the <c>appId</c> of each removed website tile whose browser profile the store still has to delete (AD-24, AD-25).
+    /// Only names of the shape of <see cref="PreferencesReader.IsSiteId"/> are read.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> RemovedProfiles { get; init; } = NoRemovedProfiles;
 
     public bool IsHidden(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden;
 
@@ -92,13 +102,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Tiles.All(pair => other.Tiles.TryGetValue(pair.Key, out var tile) && tile == pair.Value)
         && Order.Count == other.Order.Count
         && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal))
-        && OwnApps.SequenceEqual(other.OwnApps);
+        && OwnApps.SequenceEqual(other.OwnApps)
+        && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count);
 
     // The typed texts are in no ToString() (E01-REQ-12).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -111,6 +122,8 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(LanguagePreference), "setLanguage")]
 [JsonDerivedType(typeof(OwnWebsitePreference), "addWebsite")]
 [JsonDerivedType(typeof(WebsiteUrlPreference), "setWebsiteUrl")]
+[JsonDerivedType(typeof(TileRemovedPreference), "removeTile")]
+[JsonDerivedType(typeof(TileCategoryPreference), "setTileCategory")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -136,6 +149,19 @@ public sealed record WebsiteUrlPreference(string AppId, string Url) : Preference
 {
     public override string ToString() => $"WebsiteUrlPreference {{ AppId = {AppId}, UrlLength = {Url.Length} }}";
 }
+
+/// <summary>
+/// Removes an own tile in one write (AD-25): its entries of <c>ownApps</c>, <c>tiles.&lt;appId&gt;</c> and its place in each list of <c>order</c>.
+/// With <see cref="WithProfile"/> the id also goes once to <c>removedProfiles</c>, and the store deletes the profile.
+/// </summary>
+public sealed record TileRemovedPreference(string AppId, bool WithProfile) : PreferenceChange;
+
+/// <summary>
+/// Moves an own tile to the end of another tab (AD-24): it writes the <c>category</c> of the entry, removes the id from each list of <c>order</c> and writes
+/// <c>order.&lt;category&gt;</c> as the list of the file, then the ids of <see cref="Order"/> that it does not have, then the id. A file with no entry of the id
+/// stays as it is.
+/// </summary>
+public sealed record TileCategoryPreference(string AppId, AppCategory Category, IReadOnlyList<string> Order) : PreferenceChange;
 
 /// <summary>Writes <c>userName</c>; an empty value means no name. Only <c>commitText</c> makes it (AD-27).</summary>
 public sealed record UserNamePreference(string Value) : PreferenceChange

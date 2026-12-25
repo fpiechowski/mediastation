@@ -67,6 +67,12 @@ public static class SettingsReducer
                 }
 
                 break;
+            case TileRemovedPreference removed:
+                Remove(result, removed);
+                break;
+            case TileCategoryPreference moved:
+                Move(result, moved);
+                break;
             case UserNamePreference name:
                 result["userName"] = name.Value;
                 break;
@@ -86,6 +92,111 @@ public static class SettingsReducer
         }
 
         return result;
+    }
+
+    /// <summary>A new object without <paramref name="appId"/> in <c>removedProfiles</c>: the profile is gone (AD-25). <paramref name="file"/> does not change.</summary>
+    public static JsonObject ForgetProfile(JsonObject file, string appId)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(appId);
+
+        var result = (JsonObject)file.DeepClone();
+        if (result["removedProfiles"] is JsonArray list)
+        {
+            RemoveText(list, appId);
+        }
+
+        return result;
+    }
+
+    /// <summary>Whether an entry of <c>ownApps</c> has this id, also an entry that the reader skips: its profile must stay.</summary>
+    public static bool HasOwnEntry(JsonObject file, string appId)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+
+        return file["ownApps"] is JsonArray own && own.OfType<JsonObject>().Any(entry => IdOf(entry) == appId);
+    }
+
+    private static void Remove(JsonObject file, TileRemovedPreference change)
+    {
+        if (file["ownApps"] is JsonArray own)
+        {
+            for (var index = own.Count - 1; index >= 0; index--)
+            {
+                if (own[index] is JsonObject entry && IdOf(entry) == change.AppId)
+                {
+                    own.RemoveAt(index);
+                }
+            }
+        }
+
+        if (file["tiles"] is JsonObject tiles)
+        {
+            tiles.Remove(change.AppId);
+        }
+
+        RemoveFromOrder(file, change.AppId);
+        if (change.WithProfile)
+        {
+            var profiles = Array(file, "removedProfiles");
+            RemoveText(profiles, change.AppId);
+            profiles.Add((JsonNode)JsonValue.Create(change.AppId));
+        }
+    }
+
+    // The entry that is not there any more stays away, and then the order stays as it is too.
+    private static void Move(JsonObject file, TileCategoryPreference change)
+    {
+        var entries = file["ownApps"] is JsonArray own
+            ? own.OfType<JsonObject>().Where(item => IdOf(item) == change.AppId).ToList()
+            : [];
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            entry["category"] = JsonSerializer.SerializeToNode(change.Category, FileOptions);
+        }
+
+        RemoveFromOrder(file, change.AppId);
+        var tab = JsonSerializer.SerializeToNode(change.Category, FileOptions)!.GetValue<string>();
+        var list = Array(Object(file, "order"), tab);
+        var listed = list.Select(StringOf).ToHashSet(StringComparer.Ordinal);
+        foreach (var appId in change.Order.Where(appId => appId != change.AppId && listed.Add(appId)))
+        {
+            list.Add((JsonNode)JsonValue.Create(appId));
+        }
+
+        list.Add((JsonNode)JsonValue.Create(change.AppId));
+    }
+
+    private static void RemoveFromOrder(JsonObject file, string appId)
+    {
+        if (file["order"] is not JsonObject order)
+        {
+            return;
+        }
+
+        foreach (var (_, value) in order)
+        {
+            if (value is JsonArray list)
+            {
+                RemoveText(list, appId);
+            }
+        }
+    }
+
+    private static void RemoveText(JsonArray list, string text)
+    {
+        for (var index = list.Count - 1; index >= 0; index--)
+        {
+            if (StringOf(list[index]) == text)
+            {
+                list.RemoveAt(index);
+            }
+        }
     }
 
     // A file that a person made between the start and the readiness wins.
@@ -122,10 +233,12 @@ public static class SettingsReducer
         return created;
     }
 
+    private static string? IdOf(JsonObject entry) => StringOf(entry["id"]);
+
     // A string that holds half of a surrogate pair parses, but GetString throws; it matches no id.
-    private static string? IdOf(JsonObject entry)
+    private static string? StringOf(JsonNode? node)
     {
-        if (entry["id"] is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
         {
             return null;
         }

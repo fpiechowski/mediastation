@@ -554,6 +554,16 @@ public class CompositionRootStartupOrderTests
         Assert.True(start >= 0 && hubStart >= 0 && start < hubStart, "the pick start entry is logged before the hub starts");
     }
 
+    /// <summary>Ticket 2.4 (AD-25): the argument of the store is optional, so a compiler does not see a lost cleaner; then no profile goes.</summary>
+    [Fact]
+    public void The_store_of_the_app_deletes_the_profiles_of_removed_tiles()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("new RemovedProfileCleaner(Paths.Profiles, BrowserPreflight.IsProfileInUse, log, time)", source, StringComparison.Ordinal);
+        Assert.Matches(@"new PreferencesStore\([^;]*profiles: removedProfiles\);", source);
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 

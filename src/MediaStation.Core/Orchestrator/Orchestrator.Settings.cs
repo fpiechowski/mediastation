@@ -6,15 +6,15 @@ using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Orchestrator;
 
-// The settings screens (AD-26) and the change of a tile without a restart (AD-25). A hidden tile leaves the snapshot, and a new order
-// reaches it, only after the write is on disk; a running application is closed before it is hidden, on the same path as CloseApp.
+// The settings screens (AD-26) and the change of a tile without a restart (AD-25). A hidden or removed tile leaves the snapshot, and a new order
+// reaches it, only after the write is on disk; a running application is closed before it is hidden or removed, on the same path as CloseApp.
 public sealed partial class Orchestrator
 {
     private readonly string? _windowsLanguage;
     private long _settingsRev;
 
-    // appId → changeId of a hide that waits for the end of the stop.
-    private readonly Dictionary<string, string> _hideWaits = [];
+    // appId → a hide or a removal that waits for the end of the stop.
+    private readonly Dictionary<string, CloseWait> _closeWaits = [];
 
     // cmdId → the write of a setting that runs.
     private readonly Dictionary<long, SettingWrite> _settingWrites = [];
@@ -37,13 +37,15 @@ public sealed partial class Orchestrator
             SetStartWithWindows start => OnSetStartWithWindows(request.ChangeId, start),
             AddWebsite website => OnAddWebsite(request.ChangeId, website),
             SetWebsiteUrl website => OnSetWebsiteUrl(request.ChangeId, website),
+            SetTileCategory tile => OnSetTileCategory(request.ChangeId, tile),
+            RemoveTile tile => OnRemoveTile(request.ChangeId, tile),
             _ => OrchestratorResult.None,
         };
     }
 
     private OrchestratorResult OnSetTileHidden(string changeId, SetTileHidden change)
     {
-        if (!_appsById.TryGetValue(change.AppId, out var app))
+        if (!_appsById.TryGetValue(change.AppId, out var app) || IsRemoving(app.AppId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -51,11 +53,11 @@ public sealed partial class Orchestrator
         if (!change.Hidden)
         {
             // A show cancels the hide that waits; the close itself goes on.
-            _hideWaits.Remove(app.AppId);
+            _closeWaits.Remove(app.AppId);
         }
-        else if (_hideWaits.ContainsKey(app.AppId))
+        else if (_closeWaits.ContainsKey(app.AppId))
         {
-            _hideWaits[app.AppId] = changeId;
+            _closeWaits[app.AppId] = new CloseWait(changeId, CloseGoal.Hide);
             return OrchestratorResult.None;
         }
 
@@ -72,25 +74,80 @@ public sealed partial class Orchestrator
             return Answer(changeId, null);
         }
 
-        if (!change.Hidden)
+        return change.Hidden
+            ? AfterClose(changeId, app, CloseGoal.Hide)
+            : new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: false)], null);
+    }
+
+    // A removal is an own tile only. The removal replaces a hide that waits, and a second request takes the place of the first: one stop and one write.
+    private OrchestratorResult OnRemoveTile(string changeId, RemoveTile change)
+    {
+        if (!_appsById.TryGetValue(change.AppId, out var app) || !IsOwn(app))
         {
-            return new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: false)], null);
+            return Answer(changeId, SettingErrorCode.UnknownTile);
         }
 
+        if (_closeWaits.ContainsKey(app.AppId))
+        {
+            _closeWaits[app.AppId] = new CloseWait(changeId, CloseGoal.Remove);
+            return OrchestratorResult.None;
+        }
+
+        foreach (var (cmdId, write) in _settingWrites)
+        {
+            if (write.Change is TileRemovedPreference removed && removed.AppId == app.AppId)
+            {
+                _settingWrites[cmdId] = write with { ChangeId = changeId };
+                return OrchestratorResult.None;
+            }
+        }
+
+        return AfterClose(changeId, app, CloseGoal.Remove);
+    }
+
+    // While a write of the tab of this tile runs, the value on disk is not yet known, so the request writes (as the order of a tab).
+    private OrchestratorResult OnSetTileCategory(string changeId, SetTileCategory change)
+    {
+        if (!_appsById.TryGetValue(change.AppId, out var app) || !IsOwn(app) || IsRemoving(app.AppId))
+        {
+            return Answer(changeId, SettingErrorCode.UnknownTile);
+        }
+
+        var writing = _settingWrites.Values.Any(write => write.Change is TileCategoryPreference tile && tile.AppId == app.AppId);
+        if (!writing && change.Category == app.Category)
+        {
+            return Answer(changeId, null);
+        }
+
+        var order = TabIds(_preferences, change.Category).Where(appId => appId != app.AppId).ToArray();
+        return new OrchestratorResult([Write(changeId, new TileCategoryPreference(app.AppId, change.Category, order))], null);
+    }
+
+    // One switch for a hide and a removal: the write goes at once with no process, or after the confirmed end of the stop.
+    private OrchestratorResult AfterClose(string changeId, AppState app, CloseGoal goal)
+    {
         switch (app.State)
         {
             case AppLifecycleState.NotRunning or AppLifecycleState.Unavailable:
-                return new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: true)], null);
+                return new OrchestratorResult([WriteClosed(changeId, app, goal)], null);
             case AppLifecycleState.Background or AppLifecycleState.Failed when !AnotherAppIsActive(app):
-                _hideWaits.Add(app.AppId, changeId);
+                _closeWaits.Add(app.AppId, new CloseWait(changeId, goal));
                 return OnStop(app.AppId, restart: false);
             case AppLifecycleState.Stopping when FindPendingStop(app.AppId) is { } cmdId && !_pendingStops[cmdId].Restart:
-                _hideWaits.Add(app.AppId, changeId);
+                _closeWaits.Add(app.AppId, new CloseWait(changeId, goal));
                 return OrchestratorResult.None;
             default:
                 return Answer(changeId, SettingErrorCode.AppCloseFailed, TitleOf(app));
         }
     }
+
+    // Own tiles come only from ownApps, so the type of the entry says it (AD-26).
+    private static bool IsOwn(AppState app) => app.Type == AppType.Website;
+
+    // A removal of the tile waits for its stop or is on its way to the disk: no other change and no start of it is taken then.
+    private bool IsRemoving(string appId) =>
+        (_closeWaits.TryGetValue(appId, out var wait) && wait.Goal == CloseGoal.Remove)
+        || _settingWrites.Values.Any(write => write.Change is TileRemovedPreference removed && removed.AppId == appId);
 
     // The list must be the whole tab, hidden tiles too, each once: a list from before a change of the registry does not lose a tile.
     private OrchestratorResult OnSetTileOrder(string changeId, SetTileOrder change)
@@ -136,7 +193,10 @@ public sealed partial class Orchestrator
         {
             id = _newSiteId();
         }
-        while (_appsById.ContainsKey(id) || _settingWrites.Values.Any(write => write.Change is OwnWebsitePreference own && own.AppId == id));
+        // An id of a removed tile is the name of a profile that may still be on disk, so it never comes back (AD-24).
+        while (_appsById.ContainsKey(id)
+            || _preferences.RemovedProfiles.Contains(id, StringComparer.Ordinal)
+            || _settingWrites.Values.Any(write => write.Change is OwnWebsitePreference own && own.AppId == id));
 
         var preference = new OwnWebsitePreference(id, change.Category, title.Length > 0 ? title : WebsiteAddress.TitleOf(url), url);
         return new OrchestratorResult([Write(changeId, preference)], null);
@@ -145,7 +205,7 @@ public sealed partial class Orchestrator
     // While a write of this address runs, the value on disk is not yet known, so the request writes (as the order of a tab).
     private OrchestratorResult OnSetWebsiteUrl(string changeId, SetWebsiteUrl change)
     {
-        if (!_appsById.TryGetValue(change.AppId, out var app) || app.Type != AppType.Website)
+        if (!_appsById.TryGetValue(change.AppId, out var app) || app.Type != AppType.Website || IsRemoving(app.AppId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -168,39 +228,50 @@ public sealed partial class Orchestrator
         Ordered(preferences).Where(app => app.Category == tab).Select(app => app.AppId);
 
     /// <summary>
-    /// Runs after each step: a hide that waits for a stop goes on when the stop is confirmed, and fails when the application ends in any other state
-    /// (a stop timeout gives <c>Failed</c>). The state decides, so every path that ends a stop is covered.
+    /// Runs after each step: a hide or a removal that waits for a stop goes on when the stop is confirmed, and fails when the application ends in any other
+    /// state (a stop timeout gives <c>Failed</c>). The state decides, so every path that ends a stop is covered.
     /// </summary>
-    private OrchestratorResult SettleHides(OrchestratorResult result)
+    private OrchestratorResult SettleCloses(OrchestratorResult result)
     {
-        if (_hideWaits.Count == 0)
+        if (_closeWaits.Count == 0)
         {
             return result;
         }
 
         var commands = new List<Command>(result.Commands);
         var answers = new List<SettingResult>(result.SettingResults);
-        foreach (var (appId, changeId) in _hideWaits.ToArray())
+        foreach (var (appId, wait) in _closeWaits.ToArray())
         {
-            var app = _appsById[appId];
+            if (!_appsById.TryGetValue(appId, out var app))
+            {
+                _closeWaits.Remove(appId);
+                continue;
+            }
+
             if (app.State == AppLifecycleState.Stopping)
             {
                 continue;
             }
 
-            _hideWaits.Remove(appId);
+            _closeWaits.Remove(appId);
             if (app.State == AppLifecycleState.NotRunning)
             {
-                commands.Add(WriteTile(changeId, appId, hidden: true));
+                commands.Add(WriteClosed(wait.ChangeId, app, wait.Goal));
             }
             else
             {
-                answers.Add(Failure(changeId, SettingErrorCode.AppCloseFailed, TitleOf(app)));
+                answers.Add(Failure(wait.ChangeId, SettingErrorCode.AppCloseFailed, TitleOf(app)));
             }
         }
 
         return result with { Commands = commands, SettingResults = answers };
     }
+
+    // The write after the close: the hidden value, or the removal of the entry with the profile of a website (AD-25).
+    private ApplyPreferenceChange WriteClosed(string changeId, AppState app, CloseGoal goal) =>
+        goal == CloseGoal.Hide
+            ? WriteTile(changeId, app.AppId, hidden: true)
+            : Write(changeId, new TileRemovedPreference(app.AppId, WithProfile: app.Type == AppType.Website));
 
     private ApplyPreferenceChange WriteTile(string changeId, string appId, bool hidden) =>
         Write(changeId, new TileHiddenPreference(appId, hidden));
@@ -252,7 +323,7 @@ public sealed partial class Orchestrator
             LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
             _clock,
             _autostart,
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url))],
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app)))],
             _preferences.UserName);
 
     private static SettingsTileKind KindOf(AppState app) => app.Type switch
@@ -275,4 +346,12 @@ public sealed partial class Orchestrator
 
     // ShowId: the keyboard whose commitText made the write, or null for a changeSetting.
     private sealed record SettingWrite(string ChangeId, PreferenceChange Change, long? ShowId = null);
+
+    private enum CloseGoal
+    {
+        Hide,
+        Remove,
+    }
+
+    private sealed record CloseWait(string ChangeId, CloseGoal Goal);
 }

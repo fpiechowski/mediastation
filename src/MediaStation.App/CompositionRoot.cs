@@ -522,7 +522,8 @@ public static class CompositionRoot
             };
         }
 
-        var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log, time);
+        var removedProfiles = new RemovedProfileCleaner(Paths.Profiles, BrowserPreflight.IsProfileInUse, log, time);
+        var preferences = new PreferencesStore(ConfigDir, load.HasTechnicalFile, load.Loaded, loop.Post, log, time, profiles: removedProfiles);
 
         // E01-REQ-11: the start with Windows is the trigger of the task of install.json; without that file the port never calls the scheduler.
         var autostart = new AutostartPort(_install?.TaskName, loop.Post, log);

@@ -154,7 +154,8 @@ function isSettingsTile(value: unknown): boolean {
     Object.hasOwn(TILE_KINDS, tile.kind) &&
     typeof tile.title === 'string' &&
     typeof tile.hidden === 'boolean' &&
-    (tile.url === null || typeof tile.url === 'string')
+    (tile.url === null || typeof tile.url === 'string') &&
+    typeof tile.own === 'boolean'
   );
 }
 

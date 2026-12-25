@@ -19,8 +19,13 @@ import {
   type SettingsNav,
   type SettingsStep,
   type TextMessage,
+  settingsArrived,
   shownAutostart,
+  shownCategory,
   shownLanguage,
+  pageRows,
+  NEW_WEBSITE_FORM,
+  type PageRow,
 } from './settingsNav';
 import { textAtEnd } from './textField';
 
@@ -31,6 +36,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
   title: appId.toUpperCase(),
   hidden,
   url: null,
+  own: false,
 });
 
 // The message order is not the tab order: the list groups by tab.
@@ -735,7 +741,7 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
 });
 
 describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
-  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null };
+  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false };
   const known: ShellSettings = { ...values, tiles: [builtIn] };
   const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
   /** The subpage of a new tile, from the first row of the tile list. */
@@ -827,7 +833,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     expect(added(step)).toEqual({ kind: 'addWebsite', url: 'https://example.com', title: 'example.com', category: 'video' });
     expect(act(step.nav, 'ok')).toEqual({ nav: step.nav });
     const changeId = step.nav.form!.changeId!;
-    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com' };
+    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com', own: true };
     const result = { changeId, ok: true, errorCode: null, args: { appId: site.appId } } as const;
     const opened = applySettingResult(step.nav, result, { ...values, tiles: [site] });
     expect(opened).toMatchObject({ view: 'tile', row: site.appId, pageRow: 'switch', form: null, notice: { changeId, kind: 'saved' } });
@@ -903,11 +909,11 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
 });
 
 describe('the address of a website tile (E02-REQ-12)', () => {
-  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example' };
+  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example', own: true };
   const sites: ShellSettings = { ...values, tiles: [web] };
   const step = (nav: SettingsNav, kind: Action['kind']) => act(nav, kind, stopped, sites);
   const page = (): SettingsNav => (['ok', 'down', 'ok'] as const).reduce((nav, kind) => step(nav, kind).nav, list());
-  const onAddress = (): SettingsNav => (['down', 'down', 'down'] as const).reduce((nav, kind) => step(nav, kind).nav, page());
+  const onAddress = (): SettingsNav => (['down', 'down', 'down', 'down'] as const).reduce((nav, kind) => step(nav, kind).nav, page());
 
   it('is the row after "Change the order", only for a website', () => {
     expect(onAddress().pageRow).toBe('address');
@@ -949,5 +955,114 @@ describe('the address of a website tile (E02-REQ-12)', () => {
     const closed = applyTextMessage(opened, { type: 'textClose', showId: 4, reason: 'cancelled' });
     expect(closed.intent).toBeUndefined();
     expect(closed.nav.edit).toBeNull();
+  });
+});
+
+describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
+  const site = (appId: string, category: SettingsTile['category'] = 'video'): SettingsTile => ({ appId, category, kind: 'website', title: appId, hidden: false, url: `https://${appId}.example`, own: true });
+  const own: ShellSettings = { ...values, tiles: [row('netflix', 'video'), site('site-a'), site('site-b'), site('site-c', 'audio')] };
+  const step = (nav: SettingsNav, kind: Action['kind'], settings: ShellSettings = own) => act(nav, kind, stopped, settings);
+  const go = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => step(state, kind).nav, nav);
+  const pageOf = (appId: string): SettingsNav => ({ ...openSettings(initialSettingsNav), view: 'tile', row: appId });
+  const onRow = (appId: string, pageRow: PageRow): SettingsNav => ({ ...pageOf(appId), pageRow });
+  const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, own, stopped);
+
+  it('the rows of an own tile are in the order of the mockup, and a tile of apps.json has neither of the two', () => {
+    expect(pageRows(own.tiles[1]!)).toEqual(['switch', 'name', 'tab', 'order', 'address', 'remove']);
+    expect(pageRows(own.tiles[0]!)).toEqual(['switch', 'name', 'order']);
+    expect(pageRows({ own: true, url: null })).toEqual(['switch', 'name', 'tab', 'order', 'remove']);
+    expect(go(pageOf('netflix'), 'down', 'down', 'down', 'down').pageRow).toBe('order');
+    expect(go(pageOf('site-a'), 'down', 'down', 'down', 'down', 'down', 'down').pageRow).toBe('remove');
+  });
+
+  it('a tab from the list sends setTileCategory only when it differs, and the row shows it while it waits', () => {
+    const open = step(onRow('site-a', 'tab'), 'ok').nav;
+    expect(open.dialog).toEqual({ kind: 'tab', option: 'video', appId: 'site-a' });
+    expect(step(open, 'ok')).toEqual({ nav: { ...open, dialog: null } });
+    expect(step(open, 'back')).toEqual({ nav: { ...open, dialog: null } });
+    const sent = step(go(open, 'down'), 'ok');
+    expect(changeOf(sent)).toEqual({ kind: 'setTileCategory', appId: 'site-a', category: 'audio' });
+    expect(sent.nav).toMatchObject({ view: 'tile', row: 'site-a', pageRow: 'tab', dialog: null });
+    expect(shownCategory(sent.nav, own.tiles[1]!)).toBe('audio');
+    // The change that waits blocks the row of the tab and the move, not the name.
+    expect(step(sent.nav, 'ok')).toEqual({ nav: sent.nav });
+    expect(step({ ...sent.nav, pageRow: 'order' }, 'ok').nav.move).toBeNull();
+    expect(step({ ...sent.nav, pageRow: 'name' }, 'ok').intent).toMatchObject({ type: 'openTextField' });
+    // The click chooses the same way.
+    const clicked = click(open, { kind: 'tabOption', option: 'game' });
+    expect(changeOf(clicked)).toEqual({ kind: 'setTileCategory', appId: 'site-a', category: 'game' });
+    expect(click(pageOf('site-a'), { kind: 'tileTab' }).nav.dialog).toEqual({ kind: 'tab', option: 'video', appId: 'site-a' });
+  });
+
+  it('the tab of a new website still goes to the form, with no Intent', () => {
+    const form: SettingsNav = { ...openSettings(initialSettingsNav), view: 'website', form: { ...NEW_WEBSITE_FORM, url: 'https://x.example' }, dialog: { kind: 'tab', option: 'audio' } };
+    const chosen = step(form, 'ok');
+    expect(chosen.intent).toBeUndefined();
+    expect(chosen.nav.form).toMatchObject({ category: 'audio', url: 'https://x.example' });
+  });
+
+  it('"Remove the tile" asks with the focus on "Cancel"; "Cancel" and Back send nothing', () => {
+    const open = step(onRow('site-a', 'remove'), 'ok');
+    expect(open.intent).toBeUndefined();
+    expect(open.nav.dialog).toEqual({ kind: 'remove', appId: 'site-a', button: 'cancel' });
+    for (const kind of ['ok', 'back'] as const) {
+      const closed = step(open.nav, kind);
+      expect(closed.intent).toBeUndefined();
+      expect(closed.nav).toMatchObject({ dialog: null, view: 'tile', pageRow: 'remove' });
+    }
+    const clicked = click(open.nav, { kind: 'dialogButton', button: 'cancel' });
+    expect(clicked.intent).toBeUndefined();
+    expect(clicked.nav.dialog).toBeNull();
+  });
+
+  it('the consent sends one removeTile, and then OK is blocked on the whole page while Back works', () => {
+    const open = step(onRow('site-a', 'remove'), 'ok').nav;
+    const sent = step(go(open, 'down'), 'ok');
+    expect(changeOf(sent)).toEqual({ kind: 'removeTile', appId: 'site-a' });
+    expect(sent.nav.dialog).toBeNull();
+    for (const pageRow of ['switch', 'name', 'tab', 'order', 'address', 'remove'] as const) {
+      const blocked = step({ ...sent.nav, pageRow }, 'ok');
+      expect(blocked).toEqual({ nav: { ...sent.nav, pageRow } });
+    }
+    expect(step(sent.nav, 'back').nav.view).toBe('pane');
+    // A click on the confirm button sends the same.
+    expect(changeOf(click(open, { kind: 'dialogButton', button: 'confirm' }))).toEqual({ kind: 'removeTile', appId: 'site-a' });
+  });
+
+  it('a removal forgets the hide of the tile that waits, so a failed close leaves the switch free', () => {
+    const hiding: SettingsNav = { ...onRow('site-a', 'remove'), lastChange: 1, pending: { s1: { change: { kind: 'setTileHidden', appId: 'site-a', hidden: true }, quiet: false } } };
+    const sent = step(go(step(hiding, 'ok').nav, 'down'), 'ok').nav;
+    expect(Object.keys(sent.pending)).toEqual(['s2']);
+    const failed = applySettingResult(sent, { changeId: 's2', ok: false, errorCode: 'appCloseFailed', args: { name: 'site-a' } }, own);
+    expect(failed.pending).toEqual({});
+    expect(changeOf(step({ ...failed, pageRow: 'switch' }, 'ok'))).toEqual({ kind: 'setTileHidden', appId: 'site-a', hidden: true });
+  });
+
+  const without = (appId: string): ShellSettings => ({ ...own, tiles: own.tiles.filter((tile) => tile.appId !== appId) });
+
+  it.each([
+    ['site-a', 'site-b'],
+    ['site-c', 'site-b'],
+  ])('when %s goes, the list shows the focus on the neighbor %s', (gone, neighbor) => {
+    expect(settingsArrived(onRow(gone, 'remove'), own, without(gone))).toMatchObject({ view: 'pane', row: neighbor });
+  });
+
+  it('when the only tile goes, the focus is on "Add a tile"', () => {
+    const only: ShellSettings = { ...own, tiles: [site('site-a')] };
+    expect(settingsArrived(onRow('site-a', 'remove'), only, { ...only, tiles: [] })).toMatchObject({ view: 'pane', row: null });
+  });
+
+  it('a removal clears its dialog, its move and its field, and another message keeps the screen', () => {
+    const nav: SettingsNav = {
+      ...onRow('site-a', 'remove'),
+      dialog: { kind: 'remove', appId: 'site-a', button: 'cancel' },
+      edit: { field: 'tileTitle', appId: 'site-a', showId: 1, text: textAtEnd('x'), error: null, changeId: null, typed: false, accepted: null },
+      move: { category: 'video', appIds: ['netflix', 'site-a', 'site-b'] },
+    };
+    expect(settingsArrived(nav, own, without('site-a'))).toMatchObject({ view: 'pane', row: 'site-b', dialog: null, edit: null, move: null });
+    expect(settingsArrived(nav, own, own)).toBe(nav);
+    expect(settingsArrived(nav, own, without('site-b'))).toBe(nav);
+    const closed = closeSettings(nav);
+    expect(settingsArrived(closed, own, without('site-a'))).toBe(closed);
   });
 });

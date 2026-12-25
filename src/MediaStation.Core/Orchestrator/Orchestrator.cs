@@ -338,7 +338,7 @@ public sealed partial class Orchestrator
             }
         }
 
-        result = CloseText(SettleHides(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult)), textBefore);
+        result = CloseText(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult)), textBefore);
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();

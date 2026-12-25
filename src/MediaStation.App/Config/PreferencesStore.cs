@@ -17,7 +17,8 @@ namespace MediaStation.App.Config;
 /// readiness nothing in <c>config\</c> may change, because a rollback must find the config of the previous version (AD-17). A write is these steps (AD-24,
 /// ticket 1.5): read the file from disk and apply the change with <see cref="SettingsReducer"/>; write <c>.tmp</c> with a flush to disk; write the bytes it
 /// just read to <c>.bak</c>; move <c>.tmp</c> over the file in one step. The name of the file is never gone, so a write that stops leaves the whole old
-/// content or the whole new content. No value of a choice goes to the log.
+/// content or the whole new content. No value of a choice goes to the log. With a <see cref="RemovedProfileCleaner"/>, the profile of a removed website tile
+/// goes after its write, and after <see cref="OpenWrites"/> each name of <c>removedProfiles</c> on disk is tried again (AD-25).
 /// </summary>
 internal sealed class PreferencesStore : IPreferencesPort, IDisposable
 {
@@ -39,6 +40,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     private readonly ILog _log;
     private readonly TimeProvider _time;
     private readonly System.Action? _atStep;
+    private readonly RemovedProfileCleaner? _profiles;
     private readonly BlockingCollection<System.Action> _jobs = [];
     private readonly Thread _thread;
     private volatile bool _open;
@@ -46,6 +48,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
     /// <param name="loaded">The files that this start read, as bytes: the last good copy takes them, not a second read.</param>
     /// <param name="time">The clock of the pauses between the tries of the move.</param>
     /// <param name="atStep">Test seam: runs before each step of a write and after the last one.</param>
+    /// <param name="profiles">Deletes the profiles of removed tiles; the store stops it. Without it, the names stay in the file.</param>
     public PreferencesStore(
         string configDir,
         bool hasTechnicalFile,
@@ -53,7 +56,8 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         Action<IOrchestratorMessage> post,
         ILog log,
         TimeProvider time,
-        System.Action? atStep = null)
+        System.Action? atStep = null,
+        RemovedProfileCleaner? profiles = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(configDir);
         ArgumentNullException.ThrowIfNull(loaded);
@@ -70,6 +74,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         _log = log;
         _time = time;
         _atStep = atStep;
+        _profiles = profiles;
         _thread = new Thread(Run) { IsBackground = true, Name = "preferences-store" };
         _thread.Start();
     }
@@ -89,6 +94,8 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
             {
                 _lastGood.Write(file, bytes);
             }
+
+            CleanListedProfiles();
         });
     }
 
@@ -108,7 +115,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
         }
     }
 
-    /// <summary>Ends the queue and waits, with a time limit, for the queued writes.</summary>
+    /// <summary>Stops the deleting of profiles, then ends the queue and waits, with a time limit, for the queued writes.</summary>
     public void Dispose()
     {
         if (_jobs.IsAddingCompleted)
@@ -116,6 +123,7 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
             return;
         }
 
+        _profiles?.Dispose();
         _jobs.CompleteAdding();
         if (!_thread.Join(StopBudget))
         {
@@ -158,18 +166,86 @@ internal sealed class PreferencesStore : IPreferencesPort, IDisposable
             }
 
             var changed = SettingsReducer.Apply(file, command.Change, command.Initial);
-            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(SettingsReducer.Serialize(changed));
+            var bytes = Bytes(changed);
             Replace(bytes, previous);
             _atStep?.Invoke();
 
             _post(new PreferencesChanged(command.CmdId, PreferencesReader.Read(changed, _hasTechnicalFile).Preferences!));
             _lastGood.Write(Preferences.FileName, bytes);
+            if (command.Change is TileRemovedPreference { WithProfile: true } removed)
+            {
+                Clean(removed.AppId);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Fail(command.CmdId, ex.GetType().Name);
         }
     }
+
+    private void Clean(string appId) => _profiles?.Remove(appId, () => Enqueue(() => Forget(appId)));
+
+    // The names that the last starts left (AD-25), from the file on disk. A name with an entry in ownApps stays: a person put the tile back.
+    private void CleanListedProfiles()
+    {
+        if (_profiles is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (ReadFile(out _, out var error) is not { } file)
+            {
+                _log.Warn(Src, "removedProfilesUnread", new Dictionary<string, object?> { ["reason"] = error });
+                return;
+            }
+
+            foreach (var appId in PreferencesReader.Read(file, _hasTechnicalFile).Preferences!.RemovedProfiles)
+            {
+                if (!SettingsReducer.HasOwnEntry(file, appId))
+                {
+                    Clean(appId);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Warn(Src, "removedProfilesUnread", new Dictionary<string, object?> { ["reason"] = ex.GetType().Name });
+        }
+    }
+
+    // The folder is gone, so the name leaves the list (AD-25). No PreferencesChanged: no screen shows the list, and no request waits for it.
+    private void Forget(string appId)
+    {
+        try
+        {
+            if (ReadFile(out var previous, out var error) is not { } file)
+            {
+                ForgetFailed(appId, error!);
+                return;
+            }
+
+            var changed = SettingsReducer.ForgetProfile(file, appId);
+            if (JsonNode.DeepEquals(file, changed))
+            {
+                return;
+            }
+
+            var bytes = Bytes(changed);
+            Replace(bytes, previous);
+            _lastGood.Write(Preferences.FileName, bytes);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ForgetFailed(appId, ex.GetType().Name);
+        }
+    }
+
+    private void ForgetFailed(string appId, string reason) =>
+        _log.Warn(Src, "removedProfileForgetFailed", new Dictionary<string, object?> { ["appId"] = appId, ["reason"] = reason });
+
+    private static byte[] Bytes(JsonObject file) => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(SettingsReducer.Serialize(file));
 
     // The file as it is on disk now, so a change that a person made between two writes stays. A missing file is an empty object, and then there are no previous bytes.
     private JsonObject? ReadFile(out byte[]? previous, out string? error)

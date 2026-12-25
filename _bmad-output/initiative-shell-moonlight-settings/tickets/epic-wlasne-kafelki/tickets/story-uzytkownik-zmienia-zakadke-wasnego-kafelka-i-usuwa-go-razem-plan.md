@@ -188,6 +188,7 @@ Dev na ALDER (`B760 Pro RS/D4`), 2026-12-25.
 - `Orchestrator.Foreground.cs` zostaje bez zmian: odczyt `_appsById[...]` jest za `TryGetValue` z `WouldSwitch` w tym samym wywołaniu.
 - `SettingsReducer.HasOwnEntry` czyta surowe `id` z `ownApps`, także z wpisu, który czytnik pomija. Profil wtedy zostaje (ostrożniejsza strona).
 - Test „No_setting_change_ends_a_process_or_changes_a_window” i literał koperty `settings` dostały nowe rodzaje i pole `own`.
+- Po przeglądzie: `removeTile` w Shellu zapomina czekające ukrycie tego kafelka (`removeTile` w `settingsNav.ts`), a nieczytelny plik przy sprzątaniu daje `warn removedProfilesUnread`. Nowe testy są też w `CompositionRootStartupOrderTests.cs`.
 - Strona własnego kafelka `website` ma teraz wiersz zakładki, więc dwa stare testy Shella i przypadek długiego adresu w L3 idą o jeden wiersz dalej.
 
 ## Plan Change Log
@@ -197,24 +198,24 @@ Dev na ALDER (`B760 Pro RS/D4`), 2026-12-25.
 ### 2026-12-25 — Review pass
 - verdicts: 24 findings — high 0, medium 1, low 15, false 6, maybe-false 2
 - findings:
-  - `[low]` `[patch]` blind-hunter: usunięcie zastępuje czekające ukrycie, więc `setTileHidden` w Shellu nigdy nie dostaje odpowiedzi — po nieudanym zamknięciu przełącznik zostaje „Wyłączone” i nie reaguje. Poprawka: Shell przy `removeTile` zapomina czekające ukrycie tego kafelka.
+  - `[low]` `[patch]` blind-hunter: usunięcie zastępuje czekające ukrycie, więc `setTileHidden` w Shellu nigdy nie dostaje odpowiedzi — po nieudanym zamknięciu przełącznik zostaje „Wyłączone” i nie reaguje. Zrobione: Shell przy `removeTile` zapomina czekające ukrycie tego kafelka.
   - `[low]` `[reject]` blind-hunter: zmiana kolejności w czasie zapisu usunięcia może dopisać usunięte `id` do `order` — zostaje tylko nieużywany identyfikator w oknie milisekund (Design Notes: przyjęta granica); naprawa to nowa gałąź.
   - `[false]` `[reject]` blind-hunter: identyfikator może wrócić po skasowaniu profilu — wtedy profilu już nie ma, więc nowy kafelek nie dzieli żadnych danych; prawdopodobieństwo losu to 1 na 2^32.
   - `[false]` `[reject]` blind-hunter: `IsOwn` patrzy na typ, a nie na wpis — czytnik daje dziś tylko wpisy `website`, więc innego własnego kafelka nie ma; program dodaje ticket 2.6 (Design Notes).
   - `[low]` `[reject]` blind-hunter: w czasie zmiany zakładki wiersz kolejności nazywa jeszcze starą zakładkę — trwa to do następnych `settings`, a wiersz jest wtedy zablokowany; naprawa wymaga liczenia miejsca w nowej zakładce.
   - `[low]` `[reject]` blind-hunter: czekające usunięcie nie ma widocznego stanu — zamknięcie trwa zwykle chwilę, a plan i makieta nie mają takiego stanu; naprawa to nowy element ekranu.
-  - `[low]` `[patch]` blind-hunter: brak testu, że nieudany zapis usunięcia zostawia profil, i testu `removedProfileForgetFailed`. Poprawka: dwa testy w `RemovedProfileTests`.
-  - `[low]` `[patch]` blind-hunter: strażnik `IsRemoving` w `commitText` nie ma testu (ta sama przyczyna co luka verification-gap). Poprawka: test w `OrchestratorRemoveTileTests`.
-  - `[low]` `[patch]` blind-hunter: `CleanListedProfiles` pomija nieczytelny plik bez wpisu w logu. Poprawka: `warn removedProfilesUnread` z powodem.
+  - `[low]` `[patch]` blind-hunter: brak testu, że nieudany zapis usunięcia zostawia profil, i testu `removedProfileForgetFailed`. Zrobione: dwa testy w `RemovedProfileTests`.
+  - `[low]` `[patch]` blind-hunter: strażnik `IsRemoving` w `commitText` nie ma testu (ta sama przyczyna co luka verification-gap). Zrobione: test w `OrchestratorRemoveTileTests`.
+  - `[low]` `[patch]` blind-hunter: `CleanListedProfiles` pomija nieczytelny plik bez wpisu w logu. Zrobione: `warn removedProfilesUnread` z powodem.
   - `[maybe-false]` `[defer]` blind-hunter: plik tylko do odczytu w profilu zostawia profil na zawsze — rozstrzyga sprawdzenie prawdziwego profilu Edge; DW-NEW-2.4-1.
-  - `[low]` `[patch]` blind-hunter: przypadek L3 cytuje zły wpis UX (`UX-38`). Poprawka: `E02-REQ-13`.
+  - `[low]` `[patch]` blind-hunter: przypadek L3 cytuje zły wpis UX (`UX-38`). Zrobione: `E02-REQ-13`.
   - `[low]` `[patch]` edge-case-hunter: czekające ukrycie bez odpowiedzi po zastąpieniu usunięciem — grupa z pierwszym wierszem.
   - `[low]` `[reject]` edge-case-hunter: sonda adoptuje okno w czasie zapisu usunięcia — wymaga przeglądarki z poprzedniego biegu i usunięcia w oknie milisekund przed odpowiedzią sondy; naprawa to nowa gałąź.
   - `[maybe-false]` `[defer]` edge-case-hunter: plik tylko do odczytu w profilu — grupa z DW-NEW-2.4-1.
-  - `[medium]` `[patch]` verification-gap: żaden test nie pilnuje, że aplikacja daje Store obiekt kasujący profile; bez niego żaden profil nie znika. Poprawka: test okablowania w `CompositionRootStartupOrderTests`.
-  - `[low]` `[patch]` verification-gap: brak testu `commitText` dla usuwanego kafelka. Poprawka: test w `OrchestratorRemoveTileTests`.
-  - `[low]` `[patch]` verification-gap: brak testu `Dispose` w czasie przerwy między próbami. Poprawka: test w `RemovedProfileTests`.
-  - `[low]` `[patch]` verification-gap: brak testu, że wiersz „Zakładka” pokazuje czekającą wartość. Poprawka: test w `SettingsScreen.test.tsx`.
+  - `[medium]` `[patch]` verification-gap: żaden test nie pilnuje, że aplikacja daje Store obiekt kasujący profile; bez niego żaden profil nie znika. Zrobione: test okablowania w `CompositionRootStartupOrderTests`.
+  - `[low]` `[patch]` verification-gap: brak testu `commitText` dla usuwanego kafelka. Zrobione: test w `OrchestratorRemoveTileTests`.
+  - `[low]` `[patch]` verification-gap: brak testu `Dispose` w czasie przerwy między próbami. Zrobione: test w `RemovedProfileTests`.
+  - `[low]` `[patch]` verification-gap: brak testu, że wiersz „Zakładka” pokazuje czekającą wartość. Zrobione: test w `SettingsScreen.test.tsx`.
   - `[low]` `[reject]` verification-gap (inne): `OnSetTileOrder` nie sprawdza `IsRemoving` — ta sama granica co w wierszu o `order`.
   - `[false]` `[reject]` intent-alignment: własny program nie działa w Core — żaden wpis programu nie może dziś powstać; ticket 2.6 (Notes ticketu).
   - `[false]` `[reject]` intent-alignment: strona uruchamiana albo na pierwszym planie daje błąd zamiast zamknięcia — to wiersz „Zamknięcie nieudane” macierzy i droga ukrycia z AD-25.

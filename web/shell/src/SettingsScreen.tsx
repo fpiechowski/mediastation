@@ -18,6 +18,7 @@ import {
   pageRows,
   SECTIONS,
   shownAutostart,
+  shownCategory,
   shownHidden,
   shownLanguage,
   TABS,
@@ -66,10 +67,14 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
   const pageTab = page ? rows.filter((tile) => tile.category === page.category) : [];
   const hide = nav.dialog?.kind === 'hide' ? nav.dialog : null;
   const asked = rows.find((tile) => tile.appId === hide?.appId);
+  const remove = nav.dialog?.kind === 'remove' ? nav.dialog : null;
+  const removed = rows.find((tile) => tile.appId === remove?.appId);
   const choice = nav.dialog?.kind === 'language' ? nav.dialog : null;
   const tabChoice = nav.dialog?.kind === 'tab' ? nav.dialog : null;
   const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
   const form = nav.view === 'website' ? nav.form : null;
+  // The tab that the dialog marks: of the form, or of the own tile of the page.
+  const tabValue = tabChoice?.appId === undefined ? form?.category : page && shownCategory(nav, page);
   // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one. So has an open text field.
   const focus = !shellOsk && nav.dialog === null && nav.edit === null;
 
@@ -138,6 +143,16 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
               <Chevron />
             </SettingRow>
           )}
+          {page.own && (
+            <SettingRow
+              label={text(language, 'settings.website.tab')}
+              value={text(language, `tab.${shownCategory(nav, page)}`)}
+              focused={focus && nav.pageRow === 'tab'}
+              onClick={() => onClick?.({ kind: 'tileTab' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
           <SettingRow
             label={text(language, 'settings.tile.order')}
             value={text(language, 'settings.tile.place', {
@@ -150,7 +165,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           >
             <Chevron />
           </SettingRow>
-          {page.kind === 'website' &&
+          {page.url !== null &&
             (nav.edit?.field === 'siteAddress' && nav.edit.appId === page.appId ? (
               field(nav.edit, text(language, 'settings.website.address'))
             ) : (
@@ -163,6 +178,16 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
                 <Chevron />
               </SettingRow>
             ))}
+          {page.own && (
+            <SettingRow
+              label={text(language, 'settings.tile.remove')}
+              value=""
+              focused={focus && nav.pageRow === 'remove'}
+              onClick={() => onClick?.({ kind: 'remove' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
         </ul>
       ) : nav.view === 'addKind' ? (
         <ul className="pane pane--wide">
@@ -299,6 +324,15 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
         />
       )}
+      {remove && removed && (
+        <Dialog
+          title={text(language, 'dialog.remove.title')}
+          body={removed.kind === 'website' ? text(language, 'dialog.remove.website') : undefined}
+          options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.remove.${id}`) }))}
+          focused={shellOsk ? null : remove.button}
+          onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
+        />
+      )}
       {choice && values && (
         <Dialog
           title={text(language, 'settings.general.language')}
@@ -307,10 +341,10 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           onClick={(option) => onClick?.({ kind: 'languageOption', option })}
         />
       )}
-      {tabChoice && form && (
+      {tabChoice && tabValue && (
         <Dialog
           title={text(language, 'settings.website.tab')}
-          options={TABS.map((id) => ({ id, label: text(language, `tab.${id}`), checked: id === form.category }))}
+          options={TABS.map((id) => ({ id, label: text(language, `tab.${id}`), checked: id === tabValue }))}
           focused={shellOsk ? null : tabChoice.option}
           onClick={(option) => onClick?.({ kind: 'tabOption', option })}
         />

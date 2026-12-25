@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -84,11 +85,56 @@ public static partial class PreferencesReader
         var tiles = Tiles(file, ignored);
         var order = Order(file, ignored);
         var ownApps = OwnApps(file, ignored);
-        return new PreferencesRead(new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps }, ignored, null);
+        var removedProfiles = RemovedProfiles(file, ignored);
+        return new PreferencesRead(
+            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles },
+            ignored,
+            null);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> has the shape of the id of a website tile: <c>site-</c> and 8 lower-case hex digits. It is also the name of the folder of
+    /// its browser profile, so one rule decides what the reader accepts and what the store may delete (AD-25).
+    /// </summary>
+    public static bool IsSiteId(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        return OwnAppId().IsMatch(value);
     }
 
     [GeneratedRegex(@"^site-[0-9a-f]{8}\z")]
     private static partial Regex OwnAppId();
+
+    // A bad element is skipped with its place only, never its value (AD-25). A repeated name counts once.
+    private static List<string> RemovedProfiles(JsonObject file, List<string> ignored)
+    {
+        var result = new List<string>();
+        if (!file.TryGetPropertyValue("removedProfiles", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonArray list)
+        {
+            ignored.Add("$.removedProfiles");
+            return result;
+        }
+
+        for (var index = 0; index < list.Count; index++)
+        {
+            if (Text(list[index]) is not { } name || !IsSiteId(name))
+            {
+                ignored.Add($"$.removedProfiles[{index}]");
+            }
+            else if (!result.Contains(name, StringComparer.Ordinal))
+            {
+                result.Add(name);
+            }
+        }
+
+        return result;
+    }
 
     // An entry with a bad field is skipped with the path of its first bad field. The `icon` field is not read before
     // ticket 2.6, so no value of it is bad.

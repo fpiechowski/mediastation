@@ -26,9 +26,14 @@ public sealed partial class Orchestrator
         // The file now holds the start values: each successful write carries them.
         _initialPreferences = null;
 
+        // Before every difference below: a removed entry is in no comparison, and no command after SetAppRegistry names it (AD-25).
+        var removed = _settingWrites.TryGetValue(changed.CmdId, out var running) && running.Change is TileRemovedPreference gone && RemoveEntry(gone.AppId)
+            ? gone.AppId
+            : null;
+
         // First, so the SetAppRegistry is the first command of the step and a new tile is known before every command for it (AD-25).
         var commands = new List<Command>();
-        var registryChanged = RefreshRegistry();
+        var registryChanged = RefreshRegistry() || removed is not null;
         if (registryChanged)
         {
             commands.Add(new SetAppRegistry(NextCmdId()) { Entries = _entries });
@@ -85,8 +90,10 @@ public sealed partial class Orchestrator
         var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged;
         var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged) ? SettingsState() : null;
 
-        // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`.
-        var closed = accepted is null ? OrchestratorResult.None : Accept(accepted, accepted.Text!.Field, []);
+        // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`. A field of the removed tile closes as on Back.
+        var closed = accepted is not null ? Accept(accepted, accepted.Text!.Field, [])
+            : removed is not null && _osk?.Text?.TileId == removed ? CloseOsk(OskReasons.CancelText, restoreRouting: true)
+            : OrchestratorResult.None;
         return new OrchestratorResult([.. commands, .. closed.Commands], accepted is not null || changedSnapshot ? Snapshot() : null)
         {
             Settings = settings,
@@ -105,8 +112,25 @@ public sealed partial class Orchestrator
         {
             OwnWebsitePreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
             WebsiteUrlPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
+            TileCategoryPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
             _ => null,
         };
+    }
+
+    // The entry of a removed tile leaves the registry and every set that names it (AD-25). Its stop is confirmed by then, so no timer and no stop runs for it.
+    private bool RemoveEntry(string appId)
+    {
+        if (!_appsById.Remove(appId, out var app))
+        {
+            return false;
+        }
+
+        _apps.Remove(app);
+        _entries = [.. _entries.Where(entry => entry.Id != appId)];
+        _notProbed.Remove(appId);
+        _textFocusApps.Remove(appId);
+        _closeWaits.Remove(appId);
+        return true;
     }
 
     // The registry after a change of preferences.json (AD-25): an own tile takes its new values and a new one goes to the end. A tile removed from the file by

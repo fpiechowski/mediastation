@@ -50,6 +50,18 @@ public class SchemaExportTests
         }
     }
 
+    // Ticket 2.4: the Shell gets the types of the new kinds from these two schemas.
+    [Theory]
+    [InlineData("change-setting.schema.json")]
+    [InlineData("apply-preference-change.schema.json")]
+    public void The_schemas_hold_the_kinds_of_the_tab_and_of_the_removal(string file)
+    {
+        var schema = ContractJson.ExportSchemas()[file];
+
+        Assert.Contains("\"setTileCategory\"", schema, StringComparison.Ordinal);
+        Assert.Contains("\"removeTile\"", schema, StringComparison.Ordinal);
+    }
+
     // Host literals for the L3 harness (AD-19): the deliver expression around the envelope, the page part of the trusted key list
     // and the CDP list and start page of a website tile.
     // The file is not in git (web/contracts/host/ is ignored, like the schemas); types for web/ are in web/contracts/host-literals.d.ts.

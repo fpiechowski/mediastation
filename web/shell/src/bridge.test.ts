@@ -177,7 +177,7 @@ describe('settings and settingResult (AD-16)', () => {
     rev: 1,
     language: 'en',
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
-    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null }],
+    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false }],
     userName: 'Ala',
   };
 
@@ -207,7 +207,7 @@ describe('settings and settingResult (AD-16)', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
 
     // Ticket 2.1: the kind of an own website tile is a known one.
-    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null }] };
+    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true }] };
     send(site);
     expect(onSettings).toHaveBeenLastCalledWith(site);
   });
@@ -238,7 +238,7 @@ describe('settings and settingResult (AD-16)', () => {
 
 describe('the messages of a website tile (AD-26, AD-27)', () => {
   const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala' };
-  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null };
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true };
 
   it('passes the address of a tile as a string or null, and logs no bad message with it', () => {
     const { emit } = stubWebview();
@@ -257,6 +257,20 @@ describe('the messages of a website tile (AD-26, AD-27)', () => {
     expect(onSettings).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+  });
+
+  it('refuses a tile with no own flag or with one of another type (ticket 2.4)', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings);
+    const { own: _own, ...without } = { ...site };
+
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [without] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 2, tiles: [{ ...site, own: 'yes' }] } });
+    expect(onSettings).not.toHaveBeenCalled();
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 3, tiles: [{ ...site, own: false }] } });
+    expect(onSettings).toHaveBeenCalledTimes(1);
   });
 
   it('passes the check-only answers of a text field and a settingResult with invalidAddress', () => {

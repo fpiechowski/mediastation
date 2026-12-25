@@ -117,7 +117,11 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnStopped(PendingStop stop)
     {
-        var app = _appsById[stop.AppId];
+        if (!_appsById.TryGetValue(stop.AppId, out var app))
+        {
+            return OrchestratorResult.None;
+        }
+
         app.Hwnd = null;
 
         // Stop potwierdzony = proces nie żyje: dopiero teraz reguła wyciszenia może zniknąć (przed StartApp restartu).

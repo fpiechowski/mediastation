@@ -10,9 +10,9 @@ const values: ShellSettings = {
   language: 'pl',
   languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
   tiles: [
-    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null },
-    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null },
-    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null },
+    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false },
+    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null, own: false },
+    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false },
   ],
   userName: '',
 };
@@ -66,7 +66,7 @@ describe('section list with the tile list (E01-REQ-09)', () => {
 });
 
 describe('a website tile (ticket 2.1)', () => {
-  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null }] };
+  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true }] };
 
   it.each([
     ['pl', 'Strona WWW'],
@@ -249,20 +249,67 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   });
 
   it('gives a website its address on its page', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com' } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address' }), { values: { ...values, tiles: [site] } });
-    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność', 'Adres strony']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Adres strony', 'Usuń kafelek']);
     expect(texts(html, 'setting-row__value')).toContain('https://example.com');
     expect(html).toMatch(/setting-row--focused">.*?Adres strony/);
   });
 
   it('turns the address row of a website page into its field', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com' } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
     const edit: TextEdit = { field: 'siteAddress', appId: site.appId, showId: 4, text: textAtEnd(site.url), error: null, changeId: null, typed: false, accepted: null };
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address', edit }), { values: { ...values, tiles: [site] } });
     expect(html).toContain('text-field__input');
     expect(html).toContain('https://example.com');
-    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Usuń kafelek']);
+  });
+});
+
+describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
+  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true } as const;
+  const own: ShellSettings = { ...values, tiles: [...values.tiles, site, program] };
+  const page = (row: string, extra: Partial<SettingsNav> = {}) => render(nav({ view: 'tile', row, ...extra }), { values: own });
+
+  it('a tile from apps.json has neither row', () => {
+    const labels = texts(page('netflix'), 'setting-row__label');
+    expect(labels).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność']);
+  });
+
+  it('the row of the tab shows the choice that waits for its result', () => {
+    const pending = { s1: { change: { kind: 'setTileCategory', appId: site.appId, category: 'audio' }, quiet: false } } as const;
+    expect(texts(page(site.appId), 'setting-row__value')).not.toContain('Audio');
+    expect(texts(page(site.appId, { pending }), 'setting-row__value')).toContain('Audio');
+  });
+
+  it('an own program has both rows and no address', () => {
+    expect(texts(page(program.appId), 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Usuń kafelek']);
+    expect(texts(page(program.appId), 'setting-row__value')).toContain('Audio');
+  });
+
+  it.each([
+    ['pl', 'Usunąć kafelek?', 'Zniknie też zalogowanie na tej stronie.', ['Anuluj', 'Usuń kafelek']],
+    ['en', 'Remove the tile?', 'You will also be signed out of this website.', ['Cancel', 'Remove the tile']],
+  ] as const)('asks before the removal in %s, with the focus on the first answer', (language, title, body, options) => {
+    const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'remove', dialog: { kind: 'remove', appId: site.appId, button: 'cancel' } }), { language, values: own });
+    expect(texts(html, 'dialog__title')).toEqual([title]);
+    expect(texts(html, 'dialog__body')).toEqual([body]);
+    expect(texts(html, 'dialog__button dialog__button--focused')).toEqual([options[0]]);
+    expect(texts(html, 'dialog__button')).toEqual([options[1]]);
+  });
+
+  it('says nothing about a sign-in for a program', () => {
+    const html = page(program.appId, { dialog: { kind: 'remove', appId: program.appId, button: 'cancel' } });
+    expect(texts(html, 'dialog__title')).toEqual(['Usunąć kafelek?']);
+    expect(html).not.toContain('dialog__body');
+  });
+
+  it('marks the tab of the tile in the list of the tabs', () => {
+    const html = page(program.appId, { pageRow: 'tab', dialog: { kind: 'tab', option: 'game', appId: program.appId } });
+    expect(texts(html, 'dialog__title')).toEqual(['Zakładka']);
+    expect(html).toMatch(/aria-current="true"[^>]*>Audio<span/);
+    expect(texts(html, 'dialog__button dialog__button--focused')).toEqual(['Game']);
   });
 });
 
