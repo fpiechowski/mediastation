@@ -97,6 +97,8 @@ One rule for your merge checks and for the gate of a dev stage (`fp-ticket-lead`
 
 A red whose log shows no such cause is the ticket's: do not run it again.
 
+A flaky test with an open DW entry that makes a second gate red is fixed before the next ticket starts: launch no other Ticket Lead until its fix is merged (retro of epic-ustawienia-w-aplikacji, F14: one known test made 4 gates red).
+
 A known flaky test is the one exception, and it is your decision, not one more run. Merge after a red gate only when all of these hold: each red test of that gate has a DW entry for its flakiness; each passes when run alone on the same code (the command and its exit code recorded); and the branch changes nothing under `src/` and `tests/` (`git diff --name-only <base> <branch> -- src tests` prints nothing). Before the merge, write it into your scope's notes as a dated `(auto)` decision, committed by path on `master`: the ticket, each gate log with its last line, each red test with its DW entry and its alone run. A ticket that hands off `blocked` on such a red (the gate of a review stage, as 6.16) is merged only with that record; without it, it is a `blocked` handoff (below). 6.16 was merged after two red gates on DW-520 and DW-485 with no record (retro of epic-zywy-bieg-raz-na-epike, P3 and P4).
 
 ### `master` moved by files the gate does not read

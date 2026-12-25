@@ -103,7 +103,7 @@ OK otwiera stronę kafelka:
 | Nazwa | Pole tekstowe. Pusta nazwa przywraca domyślną | wszystkie oprócz komputerów |
 | Zakładka | Wybór Video, Audio albo Game | własne programy i strony WWW |
 | Zmień kolejność | Tryb przesuwania | wszystkie |
-| Program / Adres strony | Wybór programu albo pole adresu | własne programy i strony WWW |
+| Program / Adres strony | Wybór programu (UX-33) albo pole adresu | własne programy i strony WWW |
 | Odepnij | Usuwa kafelek gry. Gra, która działa w tle, zostaje rozłączona i działa dalej na komputerze | przypięte gry |
 | Usuń kafelek | Dialog z fokusem na „Anuluj”. Usunięcie zamyka działającą aplikację. Przy stronie WWW dialog mówi, że zniknie też zalogowanie na tej stronie | własne programy i strony WWW |
 
@@ -118,16 +118,29 @@ Ukrycie i usunięcie najpierw zamykają działającą aplikację. Gdy to się ni
 „Dodaj kafelek” otwiera podstronę z trzema wierszami. Po dodaniu każdego kafelka otwiera się jego strona z linią „Zapisano”. Wstecz z niej wraca do sekcji Kafelki, na wiersz nowego kafelka.
 
 **Program Windows.**
-1. Lista zainstalowanych programów w kolejności alfabetycznej, z ikoną. Prawo i Lewo skaczą do następnej i poprzedniej litery.
+1. Lista zainstalowanych programów w kolejności alfabetycznej, z ikoną. Program bez ikony ma symbol `web_asset` (UX-40). Prawo i Lewo skaczą do następnej i poprzedniej litery.
 2. OK na programie dodaje kafelek. Zakładka domyślna to Video.
-3. Program, który ma już kafelek, ma podpis „Jest już na ekranie głównym”. OK otwiera stronę tego kafelka.
+3. Program, który ma już kafelek, ma podpis z tabeli niżej. OK otwiera stronę tego kafelka (UX-32).
 4. Ostatni wiersz mówi, co zrobić, gdy programu nie ma: „Nie widzisz programu? Dodaj go do menu Start w Windows.”
+
+**Program, który ma już kafelek (UX-32, UX-33).** Ta sama lista otwiera się w „Dodaj kafelek” i z wiersza „Program” na stronie kafelka. Podpis zależy od kafelka, a działanie OK od miejsca, z którego otwarto listę.
+
+| Kafelek tego programu | Podpis | OK w „Dodaj kafelek” | OK w liście z wiersza „Program” |
+|---|---|---|---|
+| Nie ma go | Bez podpisu | Dodaje kafelek | Zmienia program kafelka |
+| Widoczny | „Jest już na ekranie głównym” | Otwiera stronę tego kafelka | Nic nie robi. Wiersz jest nieaktywny, a podpis jest powodem |
+| Ukryty | „Ma już ukryty kafelek” | Otwiera stronę tego kafelka. Kafelek zostaje ukryty | Nic nie robi. Wiersz jest nieaktywny, a podpis jest powodem |
+| Ten, z którego strony otwarto listę, widoczny albo ukryty | „Program tego kafelka” | Nie dotyczy | Wraca na stronę kafelka, na wiersz „Program”. Niczego nie zapisuje, więc nie ma linii „Zapisano” |
+
+- Strona ukrytego kafelka otwiera się z fokusem na „Pokazuj na ekranie głównym”. Następne OK pokazuje więc kafelek.
+- Wstecz ze strony kafelka, którą otworzyła lista w „Dodaj kafelek”, wraca do sekcji Kafelki, na wiersz tego kafelka. Tak samo działa Wstecz po dodaniu kafelka (UX-34).
+- W liście z wiersza „Program” fokus startowy stoi na „Program tego kafelka”. Gdy nie ma go na liście, fokus stoi na pierwszym wierszu (UX-35).
 
 **Program z prawami administratora (UX-22).** Home nad takim programem nie działa, bo MediaStation nie dostaje wtedy naciśnięć klawiszy (AD-31). MediaStation rozpoznaje taki program dopiero po jego uruchomieniu. Dlatego ostrzega w dwóch miejscach:
 
 | Miejsce | Kiedy | Tekst |
 |---|---|---|
-| Podstrona „Program Windows”, nad listą | Zawsze. Zdanie nie przewija się z listą. Ta sama lista otwiera się z wiersza „Program” na stronie kafelka | „Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa.” |
+| Podstrona „Program Windows”, nad listą | Zawsze. Zdanie nie przewija się z listą. Ta sama lista otwiera się z wiersza „Program” na stronie kafelka. Nad listą w sekcji Moonlight zdania nie ma (UX-38) | „Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa.” |
 | Strona kafelka, pod wierszami | Gdy ostatnie uruchomienie programu było z prawami administratora. Znika po wyborze innego programu | „Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program.” |
 
 MediaStation nie blokuje takiego kafelka i nie ukrywa go. Dokumentacja (CAP-6) mówi to samo, co zdanie nad listą.
@@ -140,7 +153,7 @@ MediaStation nie blokuje takiego kafelka i nie ukrywa go. Dokumentacja (CAP-6) m
 
 | Odpowiedź w dialogu | Co robi |
 |---|---|
-| „Pokaż wbudowany kafelek”, fokus na początku | Ustawia „Widoczny” i otwiera stronę wbudowanego kafelka |
+| „Pokaż wbudowany kafelek”, fokus na początku | Ustawia „Widoczny” i otwiera stronę wbudowanego kafelka. Wstecz z niej wraca do sekcji Kafelki, na wiersz tego kafelka (UX-39) |
 | „Dodaj stronę mimo to” | Zamyka dialog i wraca do formularza. Nazwa z adresu jest już wpisana, a fokus stoi na „Dodaj kafelek” (UX-30) |
 | „Anuluj” | Zamyka dialog i niczego nie zapisuje. Przyjęty adres zostaje w polu, klawiatura jest zamknięta, a fokus stoi na wierszu „Adres strony” |
 
@@ -159,12 +172,21 @@ MediaStation pamięta odpowiedź „Dodaj stronę mimo to” do zamknięcia form
 
 | Wiersz | Stan i działanie |
 |---|---|
-| Program Moonlight | „Znaleziony” z wersją. OK pozwala wskazać inny program z listy zainstalowanych. Gdy programu nie ma na liście, użytkownik dodaje go do menu Start w Windows. Inny program daje „To nie jest Moonlight. Wybierz inny program.”, a poprzedni wybór zostaje |
+| Program Moonlight | „Znaleziony” z wersją. OK pozwala wskazać inny program z listy zainstalowanych (UX-36). Gdy programu nie ma na liście, użytkownik dodaje go do menu Start w Windows. Inny program daje „To nie jest Moonlight. Wybierz inny program.”, a poprzedni wybór zostaje |
 | Komputery | Lista komputerów ze stanem. OK otwiera stronę kafelka komputera |
 | Dodaj komputer | Podstrona z trzema krokami i przyciskiem „Otwórz Moonlight” |
 | Odśwież listę | Czyta komputery od nowa. Dzieje się to też samo po powrocie z Moonlight |
 
 Bez Moonlight sekcja wygląda jak w kroku 4 kreatora ([key-wizard.html](mockups/key-wizard.html), ekran 4): informacja, „Otwórz stronę Moonlight”, „Wskaż program Moonlight”. Wersja starsza niż 6.2.0 ma wiersz „Moonlight wymaga aktualizacji” z podpisem „Potrzebna wersja 6.2.0 albo nowsza” i ten sam link (UX-18).
+
+**Lista programów w sekcji Moonlight (UX-36).** Otwiera się z wiersza „Program Moonlight” i z „Wskaż program Moonlight”. Ta lista wybiera program, a nie dodaje kafelka. Dlatego jej podpisy nie mówią o kafelkach.
+
+| Program na liście | Podpis | OK |
+|---|---|---|
+| Obecny program Moonlight, znaleziony albo wskazany | „Obecny program” | Wraca na wiersz, z którego otwarto listę. Niczego nie zapisuje, więc nie ma linii „Zapisano” |
+| Każdy inny, także program, który ma już kafelek | Bez podpisu | Wybiera ten program. Gdy to nie jest Moonlight, lista zostaje otwarta, a fokus stoi na tym samym programie. W nagłówku, w miejscu „Zapisano”, stoi „To nie jest Moonlight. Wybierz inny program.” (UX-37) |
+
+Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus stoi na pierwszym wierszu.
 
 **Dodaj komputer.** MediaStation nie paruje komputerów sama. Podstrona mówi: 1. W Moonlight wybierz komputer albo dodaj go plusem. 2. Moonlight pokaże PIN. 3. Wpisz PIN na tamtym komputerze. „Otwórz Moonlight” otwiera jego okno. Home albo zamknięcie Moonlight wraca na tę podstronę, a nowy komputer jest już na liście.
 
@@ -412,6 +434,8 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Przełącznik | Włączone · Wyłączone · Nieznane | On · Off · Unknown |
 | Start z Windows, powody | Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie. · Nie udało się odczytać zadania startowego z Windows. · Windows nie pozwala zmienić zadania startowego. | The startup task in Windows is missing or turned off. Install MediaStation again. · The startup task could not be read from Windows. · Windows does not allow a change of the startup task. |
 | Dodawanie | Dodaj kafelek · Program Windows · Strona WWW · Gra z Moonlight | Add a tile · Windows app · Website · Game from Moonlight |
+| Lista programów, podpis | Jest już na ekranie głównym · Ma już ukryty kafelek · Program tego kafelka | Already on the home screen · Already has a hidden tile · The app of this tile |
+| Lista programów w sekcji Moonlight | Obecny program · To nie jest Moonlight. Wybierz inny program. | Current app · This is not Moonlight. Choose another app. |
 | Kolejność | Góra i Dół przesuwają. OK odkłada. Wstecz cofa. | Up and Down move the tile. OK puts it down. Back cancels. |
 | Ukrycie działającej aplikacji | Ukryć kafelek? <Nazwa> działa w tle. Ukrycie ją zamknie. | Hide the tile? <Name> runs in the background. Hiding the tile closes it. |
 | Ukrycie komputera albo gry | Ukryć kafelek? Gra zostanie rozłączona i będzie działać dalej na komputerze. | Hide the tile? The game is disconnected and keeps running on its computer. |
@@ -764,7 +788,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-31 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, a UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -799,6 +823,15 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a U
 | UX-29 | (auto), 2026-12-25 | Dialog znanego serwisu ma trzecią odpowiedź „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany. Klik poza dialogiem nic nie robi | Poza otwartym menu mysz nie ma w MediaStation funkcji Wstecz. Widoczna odpowiedź jest pewniejsza niż klik poza oknem i działa tak samo z pilotem |
 | UX-30 | (auto), 2026-12-25 | „Dodaj stronę mimo to” wraca do formularza z fokusem na „Dodaj kafelek”. Odpowiedź dotyczy serwisu, a nie adresu, i działa do zamknięcia formularza | Dialog pojawia się przed wyborem nazwy i zakładki. Pytanie mówi o wbudowanym kafelku serwisu, więc poprawka adresu tego samego serwisu nie zmienia odpowiedzi |
 | UX-31 | (auto), 2026-12-25 | Podstrona ustawień, także strona kafelka, nie ma wyjścia samą myszą. Wychodzi się przez Wstecz albo Home | Mysz jest dodatkiem. Osoba z myszą ma też pilota, pada albo klawiaturę |
+| UX-32 | (auto), 2026-12-25 | W „Dodaj kafelek” program z ukrytym kafelkiem ma podpis „Ma już ukryty kafelek”. OK otwiera stronę tego kafelka, tak jak przy widocznym, i go nie pokazuje | „Jest już na ekranie głównym” jest wtedy nieprawdą. Ktoś ukrył ten kafelek celowo, a wiersz listy nie mówi „Pokaż”. Strona otwiera się na przełączniku, więc wystarcza jedno OK więcej |
+| UX-33 | (auto), 2026-12-25 | W liście z wiersza „Program” program innego kafelka jest nieaktywny, z tym samym podpisem co w UX-32. Program tego samego kafelka ma podpis „Program tego kafelka”, a OK wraca na stronę kafelka bez zapisu | Ustawienia nie tworzą dwóch kafelków z tym samym programem. Przejście na stronę innego kafelka łatwo pomylić ze zmianą programu. Wybór tego samego programu nie może usunąć ostrzeżenia o prawach administratora, bo `setProgram` je usuwa (AD-26) |
+| UX-34 | (auto), 2026-12-25 | Gdy lista w „Dodaj kafelek” otworzyła stronę istniejącego kafelka, Wstecz wraca do sekcji Kafelki, na wiersz tego kafelka | Wstecz działa tak samo dla nowego i dla istniejącego kafelka. Użytkownik widzi tam stan kafelka |
+| UX-35 | (auto), 2026-12-25 | W liście z wiersza „Program” fokus startowy stoi na programie tego kafelka, a bez niego na pierwszym wierszu | Tak działa każdy wybór z listy: fokus stoi na obecnej wartości |
+| UX-36 | (auto), 2026-12-25 | Lista programów w sekcji Moonlight ma jeden podpis: „Obecny program”. OK na nim wraca bez zapisu. Program, który ma już kafelek, nie ma podpisu i działa jak każdy inny. Fokus startowy stoi na obecnym programie, a bez niego na pierwszym wierszu | Wybór programu Moonlight nie tworzy kafelka, więc istniejący kafelek niczego nie blokuje. Zapis obecnego programu zamienia program znaleziony automatycznie na wskazany ręcznie (AD-24) |
+| UX-37 | (auto), 2026-12-25 | Po wyborze programu, który nie jest Moonlight, lista zostaje otwarta z fokusem na tym programie. Komunikat stoi w nagłówku, w miejscu „Zapisano” | Komunikat prosi o inny program, a lista jest miejscem tego wyboru |
+| UX-38 | (auto), 2026-12-25 | Nad listą w sekcji Moonlight nie ma zdania o programie administratora | Zdanie mówi „Nie dodawaj”, a ta lista niczego nie dodaje |
+| UX-39 | (auto), 2026-12-25 | Wstecz ze strony kafelka, którą otworzyło „Pokaż wbudowany kafelek”, wraca do sekcji Kafelki, na wiersz tego kafelka | Ta sama reguła co w UX-34. Formularz strony WWW nie jest już potrzebny |
+| UX-40 | (auto), 2026-12-25 | Program bez ikony ma na liście programów symbol `web_asset` | Symbol pochodzi z AD-26, „Host obrazka”. Ten sam symbol ma wiersz programu w sekcji Kafelki |
 
 ## Deferred
 
