@@ -89,7 +89,7 @@ export function App() {
   );
 
   const textInput = useCallback(
-    (text: FieldText, inserted: boolean) => runSettings(applyTextInput(focusRef.current.settings, text, inserted)),
+    (text: FieldText) => runSettings(applyTextInput(focusRef.current.settings, text)),
     [runSettings],
   );
   const textSelect = useCallback(

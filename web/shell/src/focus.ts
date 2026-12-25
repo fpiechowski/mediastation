@@ -238,6 +238,7 @@ export type ClickTarget =
   | { kind: 'tab'; category: AppCategory }
   | { kind: 'tile'; appId: string }
   | { kind: 'menuItem'; item: number }
+  | { kind: 'menuBackdrop' }
   | SettingsTarget;
 
 const PRESS: Action = { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 };
@@ -261,7 +262,8 @@ function isSettingsTarget(target: ClickTarget): target is SettingsTarget {
 
 /**
  * A left click (AD-26): the focus goes to the element, and then the same OK `press` as from the remote. An element under the menu or the
- * dialog gets nothing. With the on-screen keyboard over the Shell nothing gets a click: the keyboard has the only focus.
+ * dialog gets nothing. A click beside the open menu closes it as Back does (UX-24). With the on-screen keyboard over the Shell nothing gets a
+ * click: the keyboard has the only focus.
  */
 export function applyClick(
   state: FocusState,
@@ -276,8 +278,11 @@ export function applyClick(
     const step = applySettingsClick(state.settings, target, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };
   }
-  if (state.settings.open || (state.menu !== null) !== (target.kind === 'menuItem')) return { state };
+  // The open menu takes only its items and the area beside it; without the menu these two targets are late and do nothing.
+  if (state.settings.open || (state.menu !== null) !== (target.kind === 'menuItem' || target.kind === 'menuBackdrop')) return { state };
   switch (target.kind) {
+    case 'menuBackdrop':
+      return { state: { ...state, menu: null } };
     case 'menuItem':
       return applyAction({ ...state, menu: { ...state.menu!, item: target.item } }, apps, PRESS, update, values);
     case 'settingsButton':

@@ -574,6 +574,30 @@ describe('a left click (E01-REQ-14)', () => {
     }
   });
 
+  const withFailed = mixed.map((app) => (app.appId === 'netflix' ? { ...app, state: 'failed' as const } : app));
+  const openedMenu = (item: number): FocusState => ({ ...start(), menu: { appId: 'netflix', item } });
+
+  it('beside the open menu closes it as Back does and sends nothing (E02-REQ-23)', () => {
+    for (const item of [0, 1]) {
+      const menu = openedMenu(item);
+      const closed = click(menu, { kind: 'menuBackdrop' }, false, withFailed);
+      expect(closed).toEqual({ state: { ...menu, menu: null } });
+      expect(closed).toEqual(applyAction(menu, withFailed, action('back')));
+    }
+  });
+
+  it('beside the menu does nothing with the on-screen keyboard, in the settings and after the menu closed (E02-REQ-23)', () => {
+    const menu = openedMenu(0);
+    for (const target of [{ kind: 'menuBackdrop' }, { kind: 'menuItem', item: 1 }] as const) {
+      expect(click(menu, target, true, withFailed)).toEqual({ state: menu });
+    }
+    const settings = click(start(), { kind: 'settingsButton' }).state;
+    expect(click(settings, { kind: 'menuBackdrop' })).toEqual({ state: settings });
+    // A late click: the menu closed before the click arrived.
+    const closed = start();
+    expect(click(closed, { kind: 'menuBackdrop' })).toEqual({ state: closed });
+  });
+
   it('on the row "Change the order" of the tile page lifts the tile (ticket 1.6)', () => {
     const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }], userName: '' };
     const settings: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: 'netflix' };

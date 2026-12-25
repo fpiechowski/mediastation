@@ -567,16 +567,73 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
   });
 
   it('a physical keyboard writes into the field and sends textTyped once for the show', () => {
-    const first = applyTextInput(opened(), textAtEnd('Alan'), true);
+    const first = applyTextInput(opened(), textAtEnd('Alan'));
     expect(first.intent).toEqual({ type: 'textTyped', showId: 4 });
     expect(first.nav.edit?.text).toEqual(textAtEnd('Alan'));
-    expect(applyTextInput(first.nav, textAtEnd('Alans'), true).intent).toBeUndefined();
-    // A delete is not a typed character.
-    expect(applyTextInput(opened(), textAtEnd('Al'), false).intent).toBeUndefined();
+    expect(applyTextInput(first.nav, textAtEnd('Alans')).intent).toBeUndefined();
+  });
+
+  /** The name field with a name of 20 characters, the most it takes: before `textOpen` and after it. */
+  const fullAsked = (): SettingsNav => act(general(), 'ok', stopped, { ...values, userName: 'a'.repeat(20) }).nav;
+  /** The name field with no text: before `textOpen` and after it. */
+  const emptyAsked = (): SettingsNav => act(general(), 'ok').nav;
+  const emptyOpened = (): SettingsNav => message(emptyAsked(), { type: 'textOpen', showId: 4, field: 'userName' }).nav;
+
+  it('a deleted character of a physical keyboard sends textTyped once (E02-REQ-23)', () => {
+    const first = applyTextInput(opened(), textAtEnd('Al'));
+    expect(first.intent).toEqual({ type: 'textTyped', showId: 4 });
+    expect(first.nav.edit?.text).toEqual(textAtEnd('Al'));
+    // No second event of the show sends it again.
+    expect(applyTextInput(first.nav, textAtEnd('A')).intent).toBeUndefined();
+    expect(applyTextInput(first.nav, textAtEnd('Alx')).intent).toBeUndefined();
+    expect(applyTextInput(first.nav, textAtEnd('a'.repeat(21))).intent).toBeUndefined();
+  });
+
+  it('a character that a full field refuses sends textTyped once (E02-REQ-23)', () => {
+    // The panel fills the field: a physical keyboard would send textTyped before the field is full.
+    let full = opened();
+    for (let i = 0; i < 25; i++) full = message(full, { type: 'textInsert', showId: 4, text: 'a' }).nav;
+    const value = full.edit!.text.value;
+    expect(value).toHaveLength(20);
+    const refused = applyTextInput(full, textAtEnd(`${value}a`));
+    expect(refused.intent).toEqual({ type: 'textTyped', showId: 4 });
+    expect(refused.nav.edit?.text).toEqual(full.edit?.text);
+    expect(applyTextInput(refused.nav, textAtEnd(`${value}a`)).intent).toBeUndefined();
+    expect(applyTextInput(refused.nav, textAtEnd(value.slice(0, -1))).intent).toBeUndefined();
+  });
+
+  it('a deleted or a refused character before textOpen sends textTyped after it (E02-REQ-23)', () => {
+    for (const early of [
+      applyTextInput(asked(), textAtEnd('Al')),
+      applyTextInput(fullAsked(), textAtEnd('a'.repeat(21))),
+    ]) {
+      expect(early.intent).toBeUndefined();
+      const step = message(early.nav, { type: 'textOpen', showId: 4, field: 'userName' });
+      expect(step.intent).toEqual({ type: 'textTyped', showId: 4 });
+      expect(step.nav.edit?.text).toEqual(early.nav.edit?.text);
+    }
+  });
+
+  it('a delete in an empty field and the characters of the panel send no textTyped (E02-REQ-23)', () => {
+    const empty = applyTextInput(emptyOpened(), textAtEnd(''));
+    expect(empty.intent).toBeUndefined();
+    // The next character of the physical keyboard sends it.
+    expect(applyTextInput(empty.nav, textAtEnd('a')).intent).toEqual({ type: 'textTyped', showId: 4 });
+    const early = applyTextInput(emptyAsked(), textAtEnd(''));
+    expect(message(early.nav, { type: 'textOpen', showId: 4, field: 'userName' }).intent).toBeUndefined();
+    // The panel: in an empty field, in a field with text and in a full one.
+    let nav = emptyOpened();
+    expect(message(nav, { type: 'textDelete', showId: 4 }).intent).toBeUndefined();
+    for (let i = 0; i < 25; i++) {
+      const step = message(nav, { type: 'textInsert', showId: 4, text: 'a' });
+      expect(step.intent).toBeUndefined();
+      nav = step.nav;
+    }
+    expect(message(nav, { type: 'textDelete', showId: 4 }).intent).toBeUndefined();
   });
 
   it('a character before textOpen sends textTyped after it', () => {
-    const early = applyTextInput(asked(), textAtEnd('Alan'), true);
+    const early = applyTextInput(asked(), textAtEnd('Alan'));
     expect(early.intent).toBeUndefined();
     const step = message(early.nav, { type: 'textOpen', showId: 4, field: 'userName' });
     expect(step.intent).toEqual({ type: 'textTyped', showId: 4 });
@@ -584,11 +641,11 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
   });
 
   it('a physical keyboard does not pass the limit; the refused text gives a new object to draw again', () => {
-    const full = applyTextInput(opened(), textAtEnd('a'.repeat(20)), true).nav;
-    const refused = applyTextInput(full, textAtEnd('a'.repeat(21)), true).nav;
+    const full = applyTextInput(opened(), textAtEnd('a'.repeat(20))).nav;
+    const refused = applyTextInput(full, textAtEnd('a'.repeat(21))).nav;
     expect(refused.edit?.text).toEqual(full.edit?.text);
     expect(refused.edit?.text).not.toBe(full.edit?.text);
-    expect(applyTextInput(initialSettingsNav, textAtEnd('a'), true)).toEqual({ nav: initialSettingsNav });
+    expect(applyTextInput(initialSettingsNav, textAtEnd('a'))).toEqual({ nav: initialSettingsNav });
   });
 });
 
