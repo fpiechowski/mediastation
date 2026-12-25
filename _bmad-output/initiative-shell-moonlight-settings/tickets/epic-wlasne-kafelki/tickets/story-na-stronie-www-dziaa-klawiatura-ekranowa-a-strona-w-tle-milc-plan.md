@@ -26,6 +26,14 @@ deferred:
     location: >-
       web/page/runtime/text-focus.ts:88
     severity: medium
+  - summary: >-
+      DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge.
+    evidence: |-
+      Przy adopcji host łączy się z pierwszym celem typu page z /json/list. Przed stroną bywa edge://sync-confirmation-dialog/ (pomiar w Edge headless).
+      Właściciel: ticket 2.8 (MED-202).
+    location: >-
+      src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (AttachAdoptedCdpAsync)
+    severity: medium
 ---
 
 <intent-contract>
@@ -258,7 +266,7 @@ Live (not-applicable: live checks off):
 | `dotnet test --filter "Category!=Desktop"` | 0 | 7165/0 | `2.3-dev-test-5.log` |
 | `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test`, `npm run test:edge` (w `web/`) | 0 | `npm test` 2673/0, `test:edge` 158/0 | `2.3-dev-test-6.log` |
 | `git diff --stat 94a75b80c1cbb3c0f9585ec9426ceeca6b6acbfe -- web/page/drivers web/page/runtime tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | 0 | brak zmian | brak |
-| `tools/run-gates.ps1 -Ref 2.3` | 0 | `GATE PASS`, .NET 7165/0, pominięte 0, `MAP gap=0` | `2.3-dev-gate-1.log`, kroki w `2.3-gate\` |
+| `tools/run-gates.ps1 -Ref 2.3` | 0 | `GATE PASS`, .NET 7165/0, pominięte 0, `MAP gap=0`, czas 2075 s | `2.3-dev-gate-1.log`, kroki w `2.3-gate\` |
 
 - Commit sprawdzony: `9b65b454`. Po bramce zmienia się tylko ten plan.
 - `page\website.js` leży obok `page\runtime.js` w katalogu wyjściowym Debug.
@@ -381,9 +389,9 @@ Commit końcowy: `3f66aea5` (po `d4f5f173` zmienia tylko test L3 i `deferred-wor
 | `npm run test:edge`, na `d4f5f173` | 1 | 158 zielonych, 1 czerwony (opis wyżej) | `2.3-review-test-2.log` |
 | `dotnet build MediaStation.slnx`, na `d4f5f173` | 0 | 0 błędów | `2.3-review-test-2.log` |
 | `dotnet test --filter "Category!=Desktop"`, na `d4f5f173` | 0 | 7167/0, pominięte 0 | `2.3-review-test-2.log` |
-| `tools/run-gates.ps1 -Ref 2.3`, na `d4f5f173` | 0 | `GATE PASS`, .NET 7167/0, `MAP gap=0` | `2.3-review-gate-1.log` |
+| `tools/run-gates.ps1 -Ref 2.3`, na `d4f5f173` | 0 | `GATE PASS`, .NET 7167/0, `MAP gap=0`, czas 2209 s | `2.3-review-gate-1.log` |
 | Drugi kanał L3 w pętli: przed poprawką i po niej | 1 i 0 | 29 z 30; 60 z 60 | `2.3-review-probe-1.log`, `2.3-review-probe-2.log` |
-| `tools/run-gates.ps1 -Ref 2.3`, na `3f66aea5` | 0 | `GATE PASS`, .NET 7167/0, z zielonym `npm-test-edge` | `2.3-review-gate-2.log`, kroki w `2.3-review-gate-2\` |
+| `tools/run-gates.ps1 -Ref 2.3`, na `3f66aea5` | 0 | `GATE PASS`, .NET 7167/0, z zielonym `npm-test-edge`, czas 2222 s | `2.3-review-gate-2.log`, kroki w `2.3-review-gate-2\` |
 | `git diff --stat 94a75b80 -- web/page/drivers web/page/runtime tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | 0 | brak zmian | brak |
 
 - Punkty żywe: `not-applicable`, powód `live checks off`.
