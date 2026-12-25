@@ -68,6 +68,7 @@ Autor dodaje nową aplikację z kanapy, bez edycji pliku.
 - **E02-REQ-20 — Program administratora:** MediaStation shall ostrzegać nad listą programów zawsze, a na stronie kafelka po uruchomieniu programu z prawami administratora, także po restarcie.
 - **E02-REQ-21 — Błędy aplikacji native:** MediaStation shall dla braku pliku programu zapisać jeden wpis ostrzeżenia i shall nie uruchamiać drugiej instancji programu, którego `exe` w konfiguracji jest ścieżką względną.
 - **E02-REQ-22 — Dwa języki i ostrość:** MediaStation shall brać teksty nowych ekranów ze słowników `pl` i `en` i rysować je ostro przy skali 1, 1,5 i 3.
+- **E02-REQ-23 — Mysz i fizyczna klawiatura:** WHEN użytkownik kliknie poza otwartym menu aplikacji, MediaStation shall zamknąć menu jak po Wstecz; WHEN fizyczna klawiatura skasuje znak albo pełne pole go nie przyjmie, MediaStation shall postawić fokus na „Gotowe” jak po wpisanym znaku.
 
 ## Done when
 
@@ -108,3 +109,5 @@ Autor dodaje nową aplikację z kanapy, bez edycji pliku.
 - Decision (2026-12-24 (auto), Sofia): AD, które bilet buduje tylko w części: bilet dopisuje `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły i poprawia stare AD, jak w epic-ustawienia-w-aplikacji.
 - Decision (2026-12-24 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.
 - Decision (2026-12-24 (auto), Sofia): tickety 1–6 to jedna linia kodu (Orchestrator, hosty, słowniki, stany kafelków), więc `after` ustawia je po kolei. Ticket 7 idzie po 6, a ticket 8 po 3.
+- Decision (2026-12-25 (auto), Sofia, ran on ALDER): sprawdziłam podział 2.1–2.8 z kodem biletów 1.1 i 1.4–1.8 oraz z AD-24 do AD-28 i AD-31. Kod nie ma jeszcze `ownApps`, typu `website` ani rejestru aplikacji na żywo. Ticket 1 czyta `ownApps` przy starcie. Ticket 2 buduje rejestr na żywo (`SetAppRegistry`, AD-25), a tickety 4 i 6 go używają. Ticket 5 dodaje powód stanu do snapshotu. Ticket 6 czyta wpisy `native` z `ownApps`.
+- Decision (2026-12-25 (auto), Sofia): UX-24 i UX-25 to nowy ticket 9 (`E02-REQ-23`), tylko Shell. Stoi w kolejności po tickecie 1, przed formularzem z ticketu 2, bo oba zmieniają to samo pole tekstowe.

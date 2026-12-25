@@ -29,6 +29,10 @@ Nowy typ kafelka `website` otwiera dowolną stronę w Edge. Wpis pochodzi z `own
 ## Requirements
 
 - **E02-REQ-04 — Wpis z wyborów:** WHEN `ownApps` ma wpis `website`, MediaStation shall dodać go do rejestru aplikacji i pokazać jako kafelek na jego zakładce.
+- **E02-REQ-04 — Zła wartość:** IF wpis `website` ma identyfikator inny niż `site-<8 hex>` albo adres, którego nie przyjmuje walidacja, THEN MediaStation shall pominąć ten wpis i zapisać `warn preferenceIgnored`.
+- **E02-REQ-04 — Walidacja adresu:** Core shall sprawdzać adres jedną funkcją: `http` albo `https`, bez loginu, do 2048 znaków.
+- **E02-REQ-04 — Wybory kafelka:** MediaStation shall stosować do kafelka strony nazwę, ukrycie i kolejność z `preferences.json` tak jak do kafelków z `apps.json`.
+- **E02-REQ-04 — Rodzaj w ustawieniach:** Sekcja Kafelki shall pokazywać przy kafelku strony rodzaj „Strona WWW” w obu językach.
 - **E02-REQ-04 — Uruchomienie:** WHEN użytkownik otworzy kafelek, BrowserHost shall uruchomić Edge na pełnym ekranie z profilem `profiles\<appId>` i wolnym portem z 9220–9239, poza portami z `apps.json`.
 - **E02-REQ-04 — Kursor i klawisze:** WHILE strona jest na wierzchu, MediaStation shall pokazywać kursor i przekazywać jej strzałki, OK i litery bez zmian.
 - **E02-REQ-05 — Home:** WHEN użytkownik naciśnie Home, MediaStation shall pokazać ekran główny.
@@ -57,6 +61,9 @@ Nowy typ kafelka `website` otwiera dowolną stronę w Edge. Wpis pochodzi z `own
 | E02-REQ-10 | otwarcie strony z adresem i tytułem | log bez adresu i tytułu | test logu |
 | E02-REQ-04 | strzałki, OK i litera nad stroną; kursor | klawisze surowe do strony, bez Actions; kursor dozwolony | polityka wejścia |
 | E02-REQ-04 | wpis bez ikony | nazwa na kafelku | reducer, L3 |
+| E02-REQ-04 | wpisy: zły identyfikator, `ftp://a`, adres z loginem, dobry wpis | na ekranie tylko dobry; `preferenceIgnored` dla reszty | Core |
+| E02-REQ-04 | ukrycie, nazwa i kolejność kafelka strony | jak dla kafelka z `apps.json`; `ownApps` zostaje w pliku | Core, Store |
+| E02-REQ-04 | sekcja Kafelki w `pl` i `en` | rodzaj „Strona WWW” | L3 |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwa strona i pilot z kursorem w akceptacji epiki.
 
@@ -69,4 +76,5 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 ## Notes
 
 - Decision (2026-12-24 (auto), Sofia): na tym etapie wpis `website` powstaje ręcznie w `preferences.json`. To droga testu, nie funkcja dla użytkownika.
+- Decision (2026-12-25 (auto), Sofia): rejestr powstaje w tym bilecie tylko przy starcie. Zmianę rejestru na żywo buduje ticket 2.
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że przy pustym `ownApps` rejestr, argumenty Edge i komendy do Netflixa są takie jak przed biletem.
