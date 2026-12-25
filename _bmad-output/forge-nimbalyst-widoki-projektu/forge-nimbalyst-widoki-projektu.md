@@ -1,5 +1,5 @@
 ---
-idea: "Rozszerzenie Nimbalyst: żywe pixelartowe biuro, które pokazuje pracę Leadów i ich sesji"
+idea: "Rozszerzenie Nimbalyst: żywe biuro w natywnym stylu aplikacji, które pokazuje pracę Leadów i ich sesji"
 goal: "Ustalić, jakie problemy rozwiązuje, jakie daje widoki i jak wyglądają"
 status: hardened
 ---
@@ -8,7 +8,7 @@ status: hardened
 
 - Problem: użytkownik pyta Program Leada o status, a odpowiedź ginie w czacie pod handoffami. Widok ma stale odpowiadać na dwa równie ważne pytania: co stoi, dlaczego i czy czeka na mnie; co się teraz dzieje, ile zrobione, ile zostało.
 - To rozszerzenie Nimbalyst: jeden żywy widok na większość ekranu, osobna zakładka obok Files, Agent i Trackers.
-- Forma: pixelartowy biurowiec w przekroju, w klimacie starych jRPG i gier tycoon (szkic D: `szkic-d-biurowiec.png`). Biuro to program, wiersz to inicjatywa albo backlog, pokój to epika, stanowisko to ticket.
+- Forma: biurowiec w przekroju jako widok HTML w natywnym stylu Nimbalyst, jasny i ciemny (`szkic-d-biurowiec-nimbalyst.mockup.html`). Układ pochodzi ze szkicu D (`szkic-d-biurowiec.png`). Biuro to program, wiersz to inicjatywa albo backlog, pokój to epika, stanowisko to ticket.
 - Wiersze od góry:
   1. stały wiersz: moje biuro, biuro programu, biuro procesu;
   2. aktywne inicjatywy, po jednym wierszu: biuro inicjatywy, potem pokoje epik, aktywne od lewej, ukończone dalej w prawo, także poza ekranem;
@@ -20,7 +20,7 @@ status: hardened
 - Linki między sesjami (rury) widać tylko na żądanie: po najechaniu na postać albo po włączeniu.
 - „Moje biuro” pokazuje sprawy do użytkownika, a przy Leadzie nazwę jego zakresu. Źródłem jest książka spraw: jeden plik, do którego Program Lead wpisuje sprawę (od kogo, co zrobić, od kiedy, link) i wykreśla załatwioną. To mała zmiana w skillach `fp`. Pytania sesji, spóźnione wybudzenia i commity do `git push` widok wykrywa sam. Powód: puste biuro musi znaczyć „nic nie czeka”, a nie „nie wiem”.
 - Pierwsza wersja tylko pokazuje, a klik przenosi do sesji.
-- Grafika: gotowy zestaw pixel art.
+- Grafika: elementy HTML i CSS ze zmiennymi motywu `--nim-*`, ikony Material Symbols i avatary. Persona ma na avatarze inicjały, Lead ma ikonę roli. Nie ma plików graficznych. Decyzja użytkownika z 2026-12-25. Raport `forge-report.html` pokazuje starą, pixelartową grafikę.
 - Powstaje jako inicjatywa w mediastation. Działa z każdym projektem z Leadami `fp` (nazwa i ścieżki w ustawieniach), sprawdzane na MediaStation.
 
 ## Rejected
@@ -28,6 +28,7 @@ status: hardened
 - Diagram hierarchii jako główna forma: to samo drzewo sesji w innym kształcie. Wraca jako rury na żądanie.
 - Tor pracy jako główna forma: wchodzi do stanowisk jako lampki.
 - Mapa z góry jak w jRPG: nie daje porządku wierszy, który ułatwia nawigację.
+- Pixelartowa grafika, wybrana najpierw ze szkicem D (odrzucona 2026-12-25): użytkownik woli natywny styl Nimbalyst, a elementy HTML nie wymagają gromadzenia assetów. Układ szkicu D zostaje.
 - Wąski panel boczny jako jedyne miejsce widoku.
 - Ekran „od ostatniej wizyty” jako serce pierwszej wersji: ważniejszy jest stan na żywo.
 - Sterowanie Leadami z biura (obudzenie, wiadomość, odbiór epiki): Nimbalyst nie dokumentuje wysyłania wiadomości do dowolnej sesji z dużego panelu, a przypadkowy klik może ruszyć Leada w trakcie bramki. Lekkie działania to kandydat na drugi krok.
@@ -40,5 +41,5 @@ status: hardened
 - Na co czeka Lead, mówi wolny tekst powodu wybudzenia. Widok go pokaże, ale nie narysuje z niego pewnej strzałki.
 - Nagłówki plików stanu Leadów bywają nieaktualne, więc stan trzeba brać z bazy.
 - Książka spraw działa tylko wtedy, gdy Program Lead wpisuje i wykreśla sprawy bez wyjątku.
-- Zestaw grafiki w przekroju z postaciami, które siedzą, piszą, czekają i chodzą, nie znalazł się w szybkim wyszukiwaniu. Kandydat na wnętrza: „2D Sidescroller Office Tileset” (rixitic, itch.io, 16x16, od 1 USD, CC BY-SA 4.0), bez postaci w opisie. Persony trzeba pewnie dorysować w jego stylu.
+- Dokumentacja SDK opisuje tylko podstawowe zmienne `--nim-*` i nie opisuje komponentu ikon `MaterialSymbol` z `@nimbalyst/runtime`. Wbudowane rozszerzenia używają obu, na przykład `crew`, które ma też wzór avatara z kropką stanu. Aktualizacja Nimbalyst może je zmienić.
 - Tickety rozszerzenia dzielą z innymi inicjatywami bramkę (ok. 31 min), kolejkę i limity. Architektura ma rozstrzygnąć, czy zmiana tylko w rozszerzeniu potrzebuje pełnej bramki.
