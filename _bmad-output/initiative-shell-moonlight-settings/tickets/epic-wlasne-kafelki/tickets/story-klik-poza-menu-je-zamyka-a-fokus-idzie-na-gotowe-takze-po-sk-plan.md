@@ -3,14 +3,14 @@ title: 'Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasow
 type: feature
 ticket: '9'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '053de2e37c375df052230df2f331bdfbf9ef776a'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -79,15 +79,15 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/shell/src/focus.test.ts` -- dodaj testy 1–2 z Design Notes -- wiersze menu, dialogu, `shellOsk` i spóźnionego kliku.
-- [ ] `web/shell/src/settingsNav.test.ts` -- dodaj testy 3–6; usuń asercję „A delete is not a typed character” -- wiersze `textTyped`. Na razie podaj trzeci argument `applyTextInput` jak dziś: `false` dla kasowania, `true` dla wpisania.
-- [ ] `web/page/edge/shell-settings.edge.test.ts` -- dodaj testy 7–8 -- droga od kliku i od `<input>` do komunikatu w zbudowanym Shellu.
-- [ ] ten plan, `## Implementation Notes` -- uruchom nowe testy na starym kodzie; zapisz nazwę, komunikat asercji i log każdego czerwonego testu -- sekcja Verification biletu.
-- [ ] `web/shell/src/focus.ts` -- dodaj cel `{ kind: 'menuBackdrop' }`; przy otwartym menu zamyka je bez Intentu, bez menu nic nie robi; popraw komentarz `applyClick` -- AD-26.
-- [ ] `web/shell/src/AppMenu.tsx`, `web/shell/src/Placeholder.tsx` -- podłącz lewy klik tła menu do tego celu -- AD-26.
-- [ ] `web/shell/src/settingsNav.ts` -- w `applyTextInput` pierwsza zmiana wartości wysyła `textTyped`, także gdy limit ją odrzuca; usuń parametr `inserted`; popraw komentarze funkcji i `TextEdit.typed` -- AD-27.
-- [ ] `web/shell/src/TextRow.tsx`, `web/shell/src/SettingsScreen.tsx`, `web/shell/src/App.tsx`, `web/shell/src/TextRow.test.tsx`, `web/shell/src/settingsNav.test.ts` -- usuń `inserted` z propów, wywołań i testów -- parametr nie ma już użycia.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w trzech miejscach z Code Map zamień `[do zbudowania, epic-wlasne-kafelki]` na `[zbudowane, ticket 2.9, <data> (auto)]` i usuń zdania „Dziś taki klik nic nie robi.” oraz „Dziś idzie tylko po znaku, który pole przyjęło.” -- reguła epiki o AD. Linia „Menu gry” zostaje.
+- [x] `web/shell/src/focus.test.ts` -- dodaj testy 1–2 z Design Notes -- wiersze menu, dialogu, `shellOsk` i spóźnionego kliku.
+- [x] `web/shell/src/settingsNav.test.ts` -- dodaj testy 3–6; usuń asercję „A delete is not a typed character” -- wiersze `textTyped`. Na razie podaj trzeci argument `applyTextInput` jak dziś: `false` dla kasowania, `true` dla wpisania.
+- [x] `web/page/edge/shell-settings.edge.test.ts` -- dodaj testy 7–8 -- droga od kliku i od `<input>` do komunikatu w zbudowanym Shellu.
+- [x] ten plan, `## Implementation Notes` -- uruchom nowe testy na starym kodzie; zapisz nazwę, komunikat asercji i log każdego czerwonego testu -- sekcja Verification biletu.
+- [x] `web/shell/src/focus.ts` -- dodaj cel `{ kind: 'menuBackdrop' }`; przy otwartym menu zamyka je bez Intentu, bez menu nic nie robi; popraw komentarz `applyClick` -- AD-26.
+- [x] `web/shell/src/AppMenu.tsx`, `web/shell/src/Placeholder.tsx` -- podłącz lewy klik tła menu do tego celu -- AD-26.
+- [x] `web/shell/src/settingsNav.ts` -- w `applyTextInput` pierwsza zmiana wartości wysyła `textTyped`, także gdy limit ją odrzuca; usuń parametr `inserted`; popraw komentarze funkcji i `TextEdit.typed` -- AD-27.
+- [x] `web/shell/src/TextRow.tsx`, `web/shell/src/SettingsScreen.tsx`, `web/shell/src/App.tsx`, `web/shell/src/TextRow.test.tsx`, `web/shell/src/settingsNav.test.ts` -- usuń `inserted` z propów, wywołań i testów -- parametr nie ma już użycia.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w trzech miejscach z Code Map zamień `[do zbudowania, epic-wlasne-kafelki]` na `[zbudowane, ticket 2.9, <data> (auto)]` i usuń zdania „Dziś taki klik nic nie robi.” oraz „Dziś idzie tylko po znaku, który pole przyjęło.” -- reguła epiki o AD. Linia „Menu gry” zostaje.
 
 **Acceptance Criteria:**
 - E02-REQ-23: WHEN użytkownik kliknie lewym przyciskiem poza otwartym menu aplikacji, Shell shall pokazać ekran główny bez menu, z fokusem na kafelku menu, i nie wysłać żadnego komunikatu.
@@ -97,9 +97,62 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-12-25, na ALDER (płyta `B760 Pro RS/D4`, commit bazowy `053de2e3`).
+
+**Pliki:** `focus.ts`, `AppMenu.tsx`, `Placeholder.tsx`, `settingsNav.ts`, `TextRow.tsx`, `SettingsScreen.tsx`, `App.tsx` (kod); `focus.test.ts`, `settingsNav.test.ts`, `TextRow.test.tsx`, `shell-settings.edge.test.ts` (testy); trzy zapisy `[zbudowane, ticket 2.9, 2026-12-25 (auto)]` w architekturze.
+
+**Decyzje (2026-12-25 (auto), etap dev):**
+- `applyTextInput` liczy `changed` jako `text.value !== edit.text.value`. `TextRow` traci własną funkcję `change`, bo `inputType` nie ma już użycia.
+- Test 7 dostał dodatkowy krok: klik w odstęp panelu `appmenu` (`top.className === 'appmenu'`) nic nie zmienia. To wiersz macierzy „Klik w panelu menu obok pozycji”, którego tabela testów w Design Notes nie miała.
+- Test 4 sprawdza też, że drugi odrzucony i skasowany znak nic nie wysyłają. Test 6 sprawdza też kasowanie w pustym polu przed `textOpen`.
+
+**Czerwone na starym kodzie** (log `%TEMP%\mediastation-briefs\2.9-dev-test-1.log`, kod produkcyjny z `053de2e3`, nowe testy):
+
+| Nr | Test | Komunikat |
+| --- | --- | --- |
+| 1 | `beside the open menu closes it as Back does and sends nothing (E02-REQ-23)` | `AssertionError: expected { state: { zone: 'tiles', …(6) } } to deeply equal { state: { zone: 'tiles', …(6) } }` |
+| 2 | `beside the menu does nothing with the on-screen keyboard, in the settings and after the menu closed (E02-REQ-23)` | `AssertionError: expected undefined to deeply equal { state: { zone: 'tiles', …(6) } }` |
+| 3 | `a deleted character of a physical keyboard sends textTyped once (E02-REQ-23)` | `AssertionError: expected undefined to deeply equal { type: 'textTyped', showId: 4 }` |
+| 4 | `a character that a full field refuses sends textTyped once (E02-REQ-23)` | jak w 3 |
+| 5 | `a deleted or a refused character before textOpen sends textTyped after it (E02-REQ-23)` | jak w 3 |
+| 7 | `a left click beside the open menu closes it and does nothing under it (E02-REQ-23)` | `AssertionError: .tile:nth-child(2): expected true to be false` |
+| 8 | `a physical keyboard that deletes, or types into a full field, sends textTyped once (E02-REQ-23)` | `AssertionError: expected [] to deeply equal [ { type: 'textTyped', …(1) } ]` |
+
+Test 6 jest zielony na starym kodzie.
+
+**Niespodzianka:** plan przewidywał, że test 2 będzie zielony. Pada tylko jego ostatni wiersz (spóźniony klik): stary `applyClick` nie ma gałęzi dla celu `menuBackdrop`, którego wtedy nie ma, i zwraca `undefined`. Wiersze klawiatury i ustawień tego testu przechodzą na starym kodzie. AC3 nie obejmuje testu 2, więc nic nie zmieniamy.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 24 findings — high 0, medium 0, low 15, false 9, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: `textTyped` po skasowanym i odrzuconym znaku sprawia, że panel OSK nie zna długości pola (`OskPanelModel.FocusDone`), więc `Aa` nie włącza się po opróżnieniu pola przyciskiem „Usuń” — prawda dla wąskiej drogi (fizyczna klawiatura, potem „Usuń” z panelu); poprawka jest w App, a bilet zmienia tylko Shell; panel robi tak od 1.7 po każdym znaku z fizycznej klawiatury.
+  - `[low]` `[reject]` Blind 2: komentarze w Core i App mówią jeszcze o znaku, który trafił do pola (`TextFieldMessages.cs:54`, `OskCommands.cs:81`, `OskPanelController.cs:131`, `WindowOskPort.cs:619`, `OskPanelModel.FocusDone`) — prawda, same komentarze; bilet zabrania zmian w Core i App. Zapisane w handoffie.
+  - `[low]` `[reject]` Blind 3: podwójny klik na kafelku „Nie odpowiada” otwiera menu i od razu je zamyka — wynika z UX-24 (Design Notes); blokada czasowa to nowy warunek, a kolejny klik otwiera menu.
+  - `[low]` `[patch]` Blind 4: test L3 nie klikał kafelka, z którego menu się otworzyło — dodany `.tile:nth-child(1)` do pętli testu 7.
+  - `[low]` `[patch]` Blind 5: krok `shellOsk` testu 7 nie sprawdzał kliku ani tego, że menu zniknęło przed nim — dodane `expect(menu).toBe(false)` przed klikiem i `onElement: true`.
+  - `[low]` `[reject]` Blind 6: wpisanie tego samego znaku w miejsce zaznaczonego i Backspace na pozycji 0 nie dają `textTyped` — w pierwszym przypadku React nie zgłasza zmiany (tak samo przed biletem), w drugim nic nie jest skasowane; obsługa wymaga nowej drogi zdarzeń.
+  - `[false]` `[reject]` Blind 7: nazwa `TextEdit.typed` nie pasuje do znaczenia — jedyne dwa odczyty (`applyTextMessage`, `applyTextInput`) są poprawne, komentarz pola podaje znaczenie, a nazwa odpowiada komunikatowi `textTyped`.
+  - `[low]` `[reject]` Blind 8: brak testu odrzuconego znaku w polu `tileTitle` i pisania po zaznaczeniu w pełnym polu — kod bierze limit z `TEXT_LIMITS[edit.field]` i nie ma osobnej gałęzi dla pola; same dodatkowe testy.
+  - `[low]` `[reject]` Edge 1: podwójny klik obok menu nad kafelkiem zamyka menu, a drugi klik uruchamia aplikację — drugi klik to osobny klik na ekranie bez menu; blokada to nowy parametr kliku, mało prawdopodobny przypadek.
+  - `[low]` `[reject]` Edge 2: w oknie o innych proporcjach niż 16:9 klik w czarny pas poza sceną nie zamyka menu — prawda (`.stage`); telewizor to 16:9, a poprawka to nowy nasłuch na oknie.
+  - `[low]` `[reject]` Edge 3: ponowne wpisanie zaznaczonego tekstu nie daje `textTyped` — jak Blind 6.
+  - `[low]` `[reject]` Edge 4: komentarze kontraktu w Core opisują starą regułę — jak Blind 2.
+  - `[low]` `[reject]` Verification gap, inne: komentarz `TextTyped` w `TextFieldMessages.cs:54` opisuje starą regułę — jak Blind 2.
+  - `[false]` `[reject]` Intent 1: L3 wysyła syntetyczny klik, nie prawdziwy — granica trybu L3 (AD-19), a punkty żywe są `not-applicable`; to nie wada kodu.
+  - `[false]` `[reject]` Intent 2: L3 wysyła syntetyczne `input`, bez zdarzeń klawiszy — ta sama granica; `applyTextInput` zależy tylko od wartości pola.
+  - `[false]` `[reject]` Intent 3: testy nie pokazują, że Enter kończy pisanie — droga po `textTyped` się nie zmieniła i ma test (`OrchestratorTextFieldTests.cs:484–487`: `FocusOskDone`).
+  - `[false]` `[reject]` Intent 4: L3 przy `shellOsk` nie klika menu ani tła — menu zamyka się wtedy samo (`reconcileMenu`), więc nie ma czego kliknąć; reducer to sprawdza.
+  - `[false]` `[reject]` Intent 5: nie ma nowego testu tła dialogu — `Dialog.tsx` to jeden komponent bez zmian, a istniejący przypadek L3 klika jego tło.
+  - `[false]` `[reject]` Intent 6: przypadki przed `textOpen` i ujemne są tylko w reducerze — tak żąda tabela Verification biletu.
+  - `[low]` `[reject]` Intent 7: klik w czarny pas nie zamyka menu — jak Edge 2.
+  - `[low]` `[reject]` Intent 8: zastąpienie znaku tym samym znakiem nie jest zmianą — jak Blind 6.
+  - `[low]` `[reject]` Intent 9: wycięcie albo upuszczenie tekstu myszą też wysyła `textTyped` — skutek to tylko fokus panelu na „Gotowe”; rozróżnienie źródła wymaga nowego warunku.
+  - `[false]` `[reject]` Intent 10: połowa testu 8 o pełnym polu nie była czerwona w L3 — test 8 pada na starym kodzie asercją, a odrzucony znak ma czerwony test 4.
+  - `[false]` `[reject]` Intent 11: test 2 był czerwony, choć plan przewidywał zielony — dotyczy tylko zapisu w planie (Implementation Notes); kod nie ma wady.
 
 ## Design Notes
 
