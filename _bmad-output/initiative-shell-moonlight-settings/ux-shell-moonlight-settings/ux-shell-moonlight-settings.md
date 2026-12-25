@@ -56,6 +56,7 @@ Ekran główny dostaje przycisk „Ustawienia” i kafelki komputerów na zakła
 - Stany komputerów, list gier, brak Moonlight, brak Edge, zepsuta konfiguracja: [State Patterns](EXPERIENCE.md#state-patterns).
 - Po architekturze (2026-12-24) doszły: [Nieznany stan gry](EXPERIENCE.md#nieznany-stan-gry), [Ekran błędu konfiguracji](EXPERIENCE.md#ekran-błędu-konfiguracji), wiersz „WebView2 Runtime” w [Instalatorze](EXPERIENCE.md#instalator) i ostrzeżenie o programie administratora w [Dodawaniu kafelka](EXPERIENCE.md#dodawanie-kafelka).
 - Po epice ustawień (2026-12-25) doszły UX-24–UX-31: klik poza menu, fizyczna klawiatura w polu, teksty z biletów 1.7 i 1.8, fokus po przesuwaniu, miejsce wyniku zapisu, „Anuluj” w każdym dialogu z pytaniem, dialog znanego serwisu i wyjście z podstrony ([Decyzje](EXPERIENCE.md#decyzje)).
+- Przed biletem 2.6 (2026-12-25) doszły UX-32 i UX-33: program, który ma już kafelek, na liście w „Dodaj kafelek” i na liście z wiersza „Program” ([Dodawanie kafelka](EXPERIENCE.md#dodawanie-kafelka)).
 - Zapis bez przycisku „Zapisz”: [Zapis i zastosowanie zmian](EXPERIENCE.md#zapis-i-zastosowanie-zmian).
 
 ## Interaction and accessibility
@@ -93,7 +94,7 @@ Każda makieta ma ekrany 1920×1080 jeden pod drugim. Klawisz `L` przełącza j�
 | [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie, zatrzymana instalacja |
 
 - **Winston:** 19 potrzeb H-1–H-19 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury). Odpowiadają na nie AD-24 do AD-33.
-- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-31 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
+- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-33 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
 - **Bez makiety**, opisane tekstem i istniejącymi komponentami: „Dodaj kafelek” z listą programów, sekcje Moonlight i Wersja, dialogi wyboru, ekran błędu konfiguracji. Makietę robi epika, gdy jej potrzebuje.
 
 ## Open questions

@@ -103,7 +103,7 @@ OK otwiera stronę kafelka:
 | Nazwa | Pole tekstowe. Pusta nazwa przywraca domyślną | wszystkie oprócz komputerów |
 | Zakładka | Wybór Video, Audio albo Game | własne programy i strony WWW |
 | Zmień kolejność | Tryb przesuwania | wszystkie |
-| Program / Adres strony | Wybór programu albo pole adresu | własne programy i strony WWW |
+| Program / Adres strony | Wybór programu (UX-33) albo pole adresu | własne programy i strony WWW |
 | Odepnij | Usuwa kafelek gry. Gra, która działa w tle, zostaje rozłączona i działa dalej na komputerze | przypięte gry |
 | Usuń kafelek | Dialog z fokusem na „Anuluj”. Usunięcie zamyka działającą aplikację. Przy stronie WWW dialog mówi, że zniknie też zalogowanie na tej stronie | własne programy i strony WWW |
 
@@ -120,8 +120,19 @@ Ukrycie i usunięcie najpierw zamykają działającą aplikację. Gdy to się ni
 **Program Windows.**
 1. Lista zainstalowanych programów w kolejności alfabetycznej, z ikoną. Prawo i Lewo skaczą do następnej i poprzedniej litery.
 2. OK na programie dodaje kafelek. Zakładka domyślna to Video.
-3. Program, który ma już kafelek, ma podpis „Jest już na ekranie głównym”. OK otwiera stronę tego kafelka.
+3. Program, który ma już kafelek, ma podpis z tabeli niżej. OK otwiera stronę tego kafelka (UX-32).
 4. Ostatni wiersz mówi, co zrobić, gdy programu nie ma: „Nie widzisz programu? Dodaj go do menu Start w Windows.”
+
+**Program, który ma już kafelek (UX-32, UX-33).** Ta sama lista otwiera się w „Dodaj kafelek” i z wiersza „Program” na stronie kafelka. Podpis zależy od kafelka, a działanie OK od miejsca, z którego otwarto listę.
+
+| Kafelek tego programu | Podpis | OK w „Dodaj kafelek” | OK w liście z wiersza „Program” |
+|---|---|---|---|
+| Nie ma go | Bez podpisu | Dodaje kafelek | Zmienia program kafelka |
+| Widoczny | „Jest już na ekranie głównym” | Otwiera stronę tego kafelka | Nic nie robi. Wiersz jest nieaktywny, a podpis jest powodem |
+| Ukryty | „Ma już ukryty kafelek” | Otwiera stronę tego kafelka. Kafelek zostaje ukryty | Nic nie robi. Wiersz jest nieaktywny, a podpis jest powodem |
+| Ten, z którego strony otwarto listę, widoczny albo ukryty | „Program tego kafelka” | Nie dotyczy | Wraca na stronę kafelka, na wiersz „Program”. Niczego nie zapisuje, więc nie ma linii „Zapisano” |
+
+Strona ukrytego kafelka otwiera się z fokusem na „Pokazuj na ekranie głównym”. Następne OK pokazuje więc kafelek.
 
 **Program z prawami administratora (UX-22).** Home nad takim programem nie działa, bo MediaStation nie dostaje wtedy naciśnięć klawiszy (AD-31). MediaStation rozpoznaje taki program dopiero po jego uruchomieniu. Dlatego ostrzega w dwóch miejscach:
 
@@ -412,6 +423,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Przełącznik | Włączone · Wyłączone · Nieznane | On · Off · Unknown |
 | Start z Windows, powody | Zadania startowego nie ma albo jest wyłączone. Zainstaluj MediaStation ponownie. · Nie udało się odczytać zadania startowego z Windows. · Windows nie pozwala zmienić zadania startowego. | The startup task in Windows is missing or turned off. Install MediaStation again. · The startup task could not be read from Windows. · Windows does not allow a change of the startup task. |
 | Dodawanie | Dodaj kafelek · Program Windows · Strona WWW · Gra z Moonlight | Add a tile · Windows app · Website · Game from Moonlight |
+| Lista programów, podpis | Jest już na ekranie głównym · Ma już ukryty kafelek · Program tego kafelka | Already on the home screen · Already has a hidden tile · The app of this tile |
 | Kolejność | Góra i Dół przesuwają. OK odkłada. Wstecz cofa. | Up and Down move the tile. OK puts it down. Back cancels. |
 | Ukrycie działającej aplikacji | Ukryć kafelek? <Nazwa> działa w tle. Ukrycie ją zamknie. | Hide the tile? <Name> runs in the background. Hiding the tile closes it. |
 | Ukrycie komputera albo gry | Ukryć kafelek? Gra zostanie rozłączona i będzie działać dalej na komputerze. | Hide the tile? The game is disconnected and keeps running on its computer. |
@@ -764,7 +776,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-31 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, a UX-32 i UX-33 z 2026-12-25, przed biletem 2.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -799,6 +811,8 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a U
 | UX-29 | (auto), 2026-12-25 | Dialog znanego serwisu ma trzecią odpowiedź „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany. Klik poza dialogiem nic nie robi | Poza otwartym menu mysz nie ma w MediaStation funkcji Wstecz. Widoczna odpowiedź jest pewniejsza niż klik poza oknem i działa tak samo z pilotem |
 | UX-30 | (auto), 2026-12-25 | „Dodaj stronę mimo to” wraca do formularza z fokusem na „Dodaj kafelek”. Odpowiedź dotyczy serwisu, a nie adresu, i działa do zamknięcia formularza | Dialog pojawia się przed wyborem nazwy i zakładki. Pytanie mówi o wbudowanym kafelku serwisu, więc poprawka adresu tego samego serwisu nie zmienia odpowiedzi |
 | UX-31 | (auto), 2026-12-25 | Podstrona ustawień, także strona kafelka, nie ma wyjścia samą myszą. Wychodzi się przez Wstecz albo Home | Mysz jest dodatkiem. Osoba z myszą ma też pilota, pada albo klawiaturę |
+| UX-32 | (auto), 2026-12-25 | W „Dodaj kafelek” program z ukrytym kafelkiem ma podpis „Ma już ukryty kafelek”. OK otwiera stronę tego kafelka, tak jak przy widocznym, i go nie pokazuje | „Jest już na ekranie głównym” jest wtedy nieprawdą. Ktoś ukrył ten kafelek celowo, a wiersz listy nie mówi „Pokaż”. Strona otwiera się na przełączniku, więc wystarcza jedno OK więcej |
+| UX-33 | (auto), 2026-12-25 | W liście z wiersza „Program” program innego kafelka jest nieaktywny, z tym samym podpisem co w UX-32. Program tego samego kafelka ma podpis „Program tego kafelka”, a OK wraca na stronę kafelka bez zapisu | Ustawienia nie tworzą dwóch kafelków z tym samym programem. Przejście na stronę innego kafelka łatwo pomylić ze zmianą programu. Wybór tego samego programu nie może usunąć ostrzeżenia o prawach administratora, bo `setProgram` je usuwa (AD-26) |
 
 ## Deferred
 
