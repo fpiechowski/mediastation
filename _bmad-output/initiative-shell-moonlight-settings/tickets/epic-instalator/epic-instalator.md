@@ -69,7 +69,7 @@ Obca osoba ma MediaStation na komputerze bez PowerShell i może ją usunąć.
 ## Notes
 
 - Pierwszy bilet: spike Inno Setup (kod wyjścia `Exec`, pole wyboru przy odinstalowaniu) na runnerze (AD-32).
-- Sally: instalator potrzebuje wiersza „WebView2 Runtime” (AD-32). Inception sprawdza, czy UX go już ma.
+- Zamknięte (2026-12-25 (auto), Sofia): Sally: instalator potrzebuje wiersza „WebView2 Runtime” (AD-32). Wiersz jest w UX (UX-21, EXPERIENCE, „Instalator”) i w AD-32.
 - Open question: jaki tekst licencji i jakie informacje o cudzych bibliotekach? Epika proponuje tekst. Właściciel: autor. Termin: przed publicznym wydaniem.
 - Open question: kim są 3 osoby do próby instalacji? Właściciel: autor. Termin: przed odbiorem instalatora.
 - `release.yml` zmienia też epic-osobne-repo-wydan. To nie jest `after`: instalator nie czeka na kroki użytkownika, a bilet scalany później dopasowuje się do wcześniejszego.
