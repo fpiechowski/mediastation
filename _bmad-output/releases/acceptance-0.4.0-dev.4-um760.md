@@ -10,7 +10,7 @@ mode: quick
 
 # Odbiór wersji 0.4.0-dev.4 na UM760
 
-Jedno posiedzenie dla całej kolejki dowozów od `v0.3.0` do commita `e3d56852`: 25 merge'y produktu, 33 tickety. Czas: ok. **45–55 minut** (instalacja ok. 10 min, punkty Q ok. 35–40 min). Sondy na końcu to dodatkowe 15 minut, a powrót do 0.3.0 to 5 minut.
+Jedno posiedzenie dla całej kolejki dowozów od `v0.3.0` do commita `e3d56852`: 25 merge'y produktu, 33 tickety. Czas: ok. **45–55 minut** (aktualizacja ok. 10 min, punkty Q ok. 35–40 min). Sondy na końcu to dodatkowe 15 minut, a powrót do 0.3.0 to 5 minut.
 
 Przygotowano 2026-12-25 na ALDER. Nikt nie uruchomił tej wersji na żywo: dowodem agentów są tylko testy.
 
@@ -26,72 +26,84 @@ Jak odpowiadasz: napisz, które punkty Q działają, a które nie (i co widzisz)
 
 ## Instalacja
 
-### Przygotuj folder `C:\odbior` na UM760
+Wersja `0.4.0-dev.4` to prerelease na GitHubie (tag `v0.4.0-dev.4` na `e3d56852`). Aktualizujesz ją przyciskiem w aplikacji. Nic nie kopiujesz z ALDER.
 
-Skopiuj do niego:
+Druga droga: pobierz `MediaStation-0.4.0-dev.4-win-x64.zip` z GitHub Release i przy zatrzymanej aplikacji uruchom `install.ps1 -Package <zip>`.
 
-1. `MediaStation-0.4.0-dev.4-win-x64.zip` (paczkę buduje osobny krok na ALDER). Nie zmieniaj nazwy pliku: skrypt czyta z niej wersję.
-2. `MediaStation-0.3.0-win-x64.zip` na powrót. Jest w GitHub Release `v0.3.0`.
-3. Cały folder `tools` z repo na ALDER.
+Zanim zaczniesz, sprawdź na stronie GitHub Releases, że `v0.4.0-dev.4` istnieje i ma dwa pliki: zip i `.sha256`.
 
-### Zainstaluj (zwykła konsola PowerShell, nie administratora)
+Wszystkie polecenia uruchamiasz w zwykłej konsoli PowerShell, nie jako administrator.
 
-Zatrzymaj aplikację:
+### 1. Kopia i pliki na powrót
 
-```powershell
-Stop-ScheduledTask -TaskName MediaStation
-Get-Process MediaStation -ErrorAction SilentlyContinue | Stop-Process -Force
-Get-Process MediaStation -ErrorAction SilentlyContinue
-```
-
-Ostatnie polecenie nie drukuje nic. Gdy okno Netflixa zostaje otwarte, zamknij je (Alt+F4).
-
-Zrób kopię ustawień. Zrób ją **przed** pierwszym startem nowej wersji. Folder `C:\odbior\config-0.3.0` nie może jeszcze istnieć.
+Zrób kopię ustawień **przed** jakąkolwiek zmianą. Folder `C:\odbior\config-0.3.0` nie może jeszcze istnieć. Pobierz też od razu pliki na powrót do 0.3.0.
 
 ```powershell
+New-Item -ItemType Directory -Force C:\odbior | Out-Null
 Copy-Item -Recurse "$env:LOCALAPPDATA\MediaStation\config" C:\odbior\config-0.3.0
 Get-ChildItem C:\odbior\config-0.3.0
+$ProgressPreference = 'SilentlyContinue'
+Invoke-WebRequest https://raw.githubusercontent.com/fpiechowski/mediastation/v0.3.0/tools/install.ps1 -OutFile C:\odbior\install.ps1
+Invoke-WebRequest https://github.com/fpiechowski/mediastation/releases/download/v0.3.0/MediaStation-0.3.0-win-x64.zip -OutFile C:\odbior\MediaStation-0.3.0-win-x64.zip
 ```
 
-Zainstaluj i sprawdź wersję:
+### 2. Włącz kanał `prerelease`
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\odbior\tools\install.ps1 -Package C:\odbior\MediaStation-0.4.0-dev.4-win-x64.zip
+notepad "$env:LOCALAPPDATA\MediaStation\config\settings.json"
+```
+
+W sekcji `"update"` zmień `"channel": "release"` na `"channel": "prerelease"`. Gdy sekcji `"update"` nie ma, dodaj po pierwszym znaku `{` linię `"update": { "channel": "prerelease" },`. Zapisz plik.
+
+Zrób kopię zmienionego pliku i uruchom aplikację od nowa (kanał czyta się przy starcie):
+
+```powershell
+Copy-Item "$env:LOCALAPPDATA\MediaStation\config\settings.json" C:\odbior\settings-prerelease.json
+Stop-ScheduledTask -TaskName MediaStation
+Get-Process MediaStation -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-ScheduledTask -TaskName MediaStation
+```
+
+### 3. Zaktualizuj przyciskiem
+
+Na ekranie głównym idź Górą do przycisku „Zaktualizuj” i naciśnij OK. Aplikacja pokazuje „Pobieram aktualizację…”, potem „Uruchamiam nową wersję…” i sama startuje od nowa.
+
+Sprawdź wersję:
+
+```powershell
+(Get-Process MediaStation).Path | Sort-Object -Unique
+```
+
+Oczekiwane: ścieżka z folderem `\0.4.0-dev.4\`.
+
+- Gdy przycisku nie ma: sprawdź, czy Release istnieje i czy plik `settings.json` ma `prerelease`. Potem uruchom aplikację od nowa albo użyj drugiej drogi.
+- Gdy po aktualizacji wraca wersja 0.3.0, to automatyczny powrót po nieudanym starcie. Przerwij odbiór i podaj mi to. Aplikacja nie zaproponuje już tej wersji.
+
+Sprawdź ustawienia nową wersją (punkt **Q1**):
+
+```powershell
 $exe = "$env:LOCALAPPDATA\Programs\MediaStation\0.4.0-dev.4\MediaStation.exe"
 (& $exe --version | Out-String).Trim()
-```
-
-Oczekiwane: linia `install: registered task 'MediaStation'...` i wersja `0.4.0-dev.4`.
-
-Sprawdź ustawienia nową wersją, zanim ją uruchomisz (punkt **Q1**):
-
-```powershell
 & $exe --check-config | Out-String
 $LASTEXITCODE
 ```
 
-Uruchom aplikację:
-
-```powershell
-Start-ScheduledTask -TaskName MediaStation
-```
-
-Skrypt instalacji tylko rejestruje zadanie „przy logowaniu”. Nie zatrzymuje i nie uruchamia aplikacji. Folder wersji 0.3.0 zostaje na dysku.
+Potem zrób Q2. Polecenie P1 na końcu przywraca kanał `release`.
 
 ### Powrót do 0.3.0
 
-Zrób to po odbiorze, gdy nie chcesz zostać na wersji dev, albo od razu, gdy coś jest zepsute.
+Zrób to po odbiorze, gdy nie chcesz zostać na wersji dev, albo od razu, gdy coś jest zepsute. Aktualizacja w aplikacji nie cofa wersji sama.
 
 ```powershell
 Stop-ScheduledTask -TaskName MediaStation
 Get-Process MediaStation -ErrorAction SilentlyContinue | Stop-Process -Force
 Move-Item "$env:LOCALAPPDATA\MediaStation\config" C:\odbior\config-po-0.4
 Copy-Item -Recurse C:\odbior\config-0.3.0 "$env:LOCALAPPDATA\MediaStation\config"
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\odbior\tools\install.ps1 -Package C:\odbior\MediaStation-0.3.0-win-x64.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\odbior\install.ps1 -Package C:\odbior\MediaStation-0.3.0-win-x64.zip
 Start-ScheduledTask -TaskName MediaStation
 ```
 
-Oczekiwane: `install: version 0.3.0 already installed ...` i działająca wersja 0.3.0. Twoje zmiany z 0.4.0 znikają razem z kopią. Aktualizacja w aplikacji nie cofa wersji sama, dlatego powrót idzie tylko tym skryptem. Gdy zostajesz na 0.4.0-dev.4, nie rób nic: aplikacja zaproponuje dopiero wersję wyższą.
+Oczekiwane: `install: version 0.3.0 already installed ...` i działająca wersja 0.3.0. Twoje zmiany z 0.4.0 znikają razem z kopią. Gdy zostajesz na 0.4.0-dev.4, nie rób nic: na kanale `release` aplikacja zaproponuje dopiero wyższe wydanie.
 
 ## Czego nie licz jako błąd
 
@@ -106,8 +118,8 @@ Idź po kolei.
 
 | # | Funkcja | Jak ma działać | Jak sprawdzić | Done when |
 |---|---|---|---|---|
-| Q1 | Sprawdzenie ustawień bez uruchamiania (backlog-34) | Nowa wersja czyta twoje pliki i mówi, czy są dobre. Nie otwiera okna. | Polecenie `--check-config` z instalacji. Oczekiwane: pierwsza linia `config ok: <folder>`, potem `0`. Linie `warning:` możesz mi podać. | Kod 0 |
-| Q2 | Dom po aktualizacji jak przedtem (1.1) | Powitanie ma imię „Eliza”, teksty są po polsku, kafelki stoją jak przedtem, Netflix jest zalogowany. Twoje pliki techniczne mają tę samą treść. | Spójrz na ekran główny i otwórz Netflix. Wróć przyciskiem Home. Potem uruchom polecenie P1. Oczekiwane: trzy razy `True`; jest `preferences.json` i folder `last-good`; ostatnie polecenie nic nie drukuje. | Dom bez zmian |
+| Q1 | Sprawdzenie ustawień bez uruchamiania (backlog-34) | Nowa wersja czyta twoje pliki i mówi, czy są dobre. Nie otwiera okna. | Polecenie `--check-config` z instalacji (krok 3). Oczekiwane: pierwsza linia `config ok: <folder>`, potem `0`. Linie `warning:` możesz mi podać. | Kod 0 |
+| Q2 | Dom po aktualizacji jak przedtem (1.1) | Powitanie ma imię „Eliza”, teksty są po polsku, kafelki stoją jak przedtem, Netflix jest zalogowany. Twoje pliki techniczne mają tę samą treść. | Spójrz na ekran główny i otwórz Netflix. Wróć przyciskiem Home. Potem uruchom polecenia P1 i P1b. Oczekiwane: trzy razy `True`; jest `preferences.json` i folder `last-good`; P1b nic nie drukuje. | Dom bez zmian |
 | Q3 | Ekran „Ustawienia” pilotem (1.5) | W prawym górnym rogu jest przycisk „Ustawienia”. Po lewej są sekcje „Kafelki” i „Ogólne” oraz pozycja „Ekran główny”. Strzałki, OK, Wstecz i Home wystarczą. Zawsze widać jeden fokus. | Na ekranie głównym idź Górą do „Ustawienia” i naciśnij OK. Przejdź po sekcjach i wejdź w kafelek. Wróć Wstecz po jednym poziomie. Wejdź jeszcze raz i naciśnij Home. Popatrz z kanapy, czy tekst na telewizorze jest ostry i nieucięty. | Wejście i wyjście samym pilotem |
 | Q4 | Ukrywanie i pokazywanie kafelka (1.5) | Ukryty kafelek znika od razu, bez restartu. Gdy aplikacja działa w tle, dialog pyta o zamknięcie. Pulpit Windows nie miga. | Otwórz Netflix i wróć przyciskiem Home. Ustawienia → Kafelki → Netflix → „Pokazuj na ekranie głównym”. W dialogu „Ukryć kafelek?” wybierz „Anuluj”, potem powtórz i wybierz „Ukryj kafelek”. Sprawdź ekran główny. Pokaż kafelek z powrotem. | Kafelek znika i wraca; Netflix się zamyka |
 | Q5 | Kolejność kafelków (1.6) | Kafelek przesuwasz Górą i Dołem w jego zakładce. OK odkłada, Wstecz cofa. Ekran główny ma nową kolejność od razu. | Weź zakładkę z co najmniej dwoma kafelkami (gdy takiej nie ma, napisz `n/a`). Ustawienia → Kafelki → kafelek → „Zmień kolejność”. Przesuń i naciśnij Wstecz: kolejność jest stara. Przesuń i naciśnij OK: „Zapisano” i nowa kolejność na ekranie głównym. | Nowa kolejność bez restartu |
@@ -124,12 +136,19 @@ Idź po kolei.
 
 ```powershell
 $now = "$env:LOCALAPPDATA\MediaStation\config"
-foreach ($f in 'apps.json','input.json','settings.json') { (Get-FileHash "$now\$f").Hash -eq (Get-FileHash "C:\odbior\config-0.3.0\$f").Hash }
+foreach ($f in 'apps.json','input.json') { (Get-FileHash "$now\$f").Hash -eq (Get-FileHash "C:\odbior\config-0.3.0\$f").Hash }
+(Get-FileHash "$now\settings.json").Hash -eq (Get-FileHash C:\odbior\settings-prerelease.json).Hash
 Get-ChildItem $now
+Copy-Item C:\odbior\config-0.3.0\settings.json "$now\settings.json"
+```
+
+Potem polecenie P1b. Uruchom je jeszcze raz po Q8:
+
+```powershell
 Get-ChildItem "$env:LOCALAPPDATA\MediaStation\logs\mediastation-*.jsonl" | Select-String 'preferencesWritesHeld|preferencesWriteFailed|regionChangeHandlerFailed'
 ```
 
-Ostatnie polecenie uruchom jeszcze raz po Q8. Też nic nie drukuje. Gdy drukuje, przekaż mi te linie.
+P1b nic nie drukuje. Gdy drukuje, przekaż mi te linie.
 
 **P2** (przed Q13):
 
@@ -157,7 +176,7 @@ if (Test-Path "$env:LOCALAPPDATA\MediaStation\config-z-odbioru") {
 
 Te tickety zmieniają testy, narzędzia albo wnętrze kodu. Nie widać ich w aplikacji. Odpowiedz jednym zdaniem: „przyjmuję M”.
 
-Dowód maszynowy: bramka ostatniego merge'a (ticket 1.9, ALDER, 2026-12-25) ma `GATE PASS`, `DOTNET passed=6874 failed=0` (110 testów pulpitu pominiętych z założenia), `MAP covered=33 live-only=263 gap=0`. Po tym merge'u do `e3d56852` zmieniły się tylko pliki w `_bmad-output`. Na GitHubie nie ma biegu CI dla `e3d56852`.
+Dowód maszynowy: bramka ostatniego merge'a (ticket 1.9, ALDER, 2026-12-25) ma `GATE PASS`, `DOTNET passed=6874 failed=0` (110 testów pulpitu pominiętych z założenia), `MAP covered=33 live-only=263 gap=0`. Po tym merge'u do `e3d56852` zmieniły się tylko pliki w `_bmad-output`. Na GitHubie bieg CI `51779111288` sprawdza `e3d56852` (przy pisaniu planu jeszcze trwał). Wynik: `gh run view 51779111288` albo zakładka Actions.
 
 | Grupa | Tickety | Co to jest |
 |---|---|---|
@@ -190,6 +209,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -Manua
 Start-ScheduledTask -TaskName MediaStation
 ```
 
+Przed sondami skopiuj cały folder `tools` z repo na ALDER do `C:\odbior`.
+
 Oddaj tylko dwa pliki raportów (`*-probe-report.json`).
 
 ## Stare plany odbioru: co nie jest potrzebne do tego wydania
@@ -202,6 +223,8 @@ Plany z [indeksu inicjatywy testów](../initiative-headless-tests/initiative-hea
 | Epika 4 (kontrakt strony headless), Q1–Q9 | 12 ticketów z grupy M | żaden punkt niepotrzebny |
 | Epika 5 (luki mapy), Q1–Q7 | 5.6, 5.9 (grupa M) | żaden punkt niepotrzebny |
 | [Backlog 2026-12-23](../backlog/backlog-2026-12-23-acceptance.md), Q1–Q12 (tickety 29–48) | 34 (tu Q1), 36 (grupa M) | Q1–Q3 (29–31) to funkcje, które są już w wersji 0.3.0; Q4 pokrywa tu Q1; Q5–Q11 to testy i narzędzia |
+
+Punkty o CI na GitHubie (epika 2 Q1, epika 4 Q6, epika 5 Q4) mają teraz bieg na `e3d56852`: `51779111288`. Te plany zostają bez zmian.
 
 Uwaga: gdy później wypełnisz stary plan i dasz tam inny werdykt dla tego samego ticketu, liczy się nowszy wpis.
 
