@@ -117,6 +117,7 @@ export function App() {
         />
       ) : (
         <Placeholder
+          clock={settings?.clock}
           userName={snapshot.userName}
           apps={snapshot.apps}
           focus={focus}

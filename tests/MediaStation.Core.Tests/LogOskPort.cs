@@ -85,6 +85,19 @@ public sealed class LogOskPort : IOskPort
         _log.Info(Src, "oskCommand", Entry(command, command.ShowId));
     }
 
+    /// <inheritdoc />
+    public void SetLanguage(SetLanguage command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        _log.Info(Src, "oskCommand", new Dictionary<string, object?>
+        {
+            ["type"] = command.GetType().Name,
+            ["cmdId"] = command.CmdId,
+            ["language"] = command.Language,
+        });
+    }
+
     private static Dictionary<string, object?> Entry(Command command, long showId) => new()
     {
         ["type"] = command.GetType().Name,

@@ -46,11 +46,11 @@
                             Margin="{StaticResource OskVariantsMargin}">
                         <Canvas x:Name="VariantsCanvas" Height="{StaticResource OskKeyHeight}" />
                     </Border>
+                    <!-- The text comes from the dictionaries (AD-26): the window sets it in the current language. -->
                     <TextBlock x:Name="HintText"
                                Visibility="Collapsed"
                                Focusable="False"
-                               Style="{StaticResource OskHintStyle}"
-                               Text="Tu nie ma pola do pisania. Gotowe zamyka klawiaturę." />
+                               Style="{StaticResource OskHintStyle}" />
                 </Grid>
             </StackPanel>
         </Border>

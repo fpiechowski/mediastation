@@ -223,7 +223,8 @@ public sealed partial class Orchestrator
     /// The errors of the config, or <c>null</c> when it has none. With errors, <paramref name="config"/> is <see cref="BuiltInConfig.ErrorScreen"/>.
     /// </param>
     /// <param name="windowsLanguage">The culture name of the Windows user interface, for the language <c>auto</c> (AD-26).</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null)
+    /// <param name="clock">The hour format of Windows at the start (E01-REQ-13); later changes come as <see cref="ClockFormatChanged"/>.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -233,6 +234,7 @@ public sealed partial class Orchestrator
         _hostedTypes = hostedTypes;
         _updateChecks = updateChecks;
         _windowsLanguage = windowsLanguage;
+        _clock = clock;
         _configErrors = configErrors ?? [];
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
@@ -280,6 +282,8 @@ public sealed partial class Orchestrator
             UpdateStaged staged => OnUpdateStaged(staged),
             ReadinessReported => OnReadinessReported(),
             PreferencesChanged changed => OnPreferencesChanged(changed),
+            AutostartRead read => OnAutostartRead(read),
+            ClockFormatChanged clock => OnClockFormatChanged(clock),
             InstallUpdate => OnInstallUpdate(),
             ChangeSetting change => OnChangeSetting(change),
             OpenTextField open => OnOpenTextField(open),

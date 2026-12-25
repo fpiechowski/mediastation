@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ClockFormat } from '../../contracts/generated/shell-settings';
 import type { ClickTarget } from './focus';
 import { formatClock, greeting, initial, msToNextMinute } from './headerInfo';
 import { DEFAULT_LANGUAGE, text, type Language } from './text';
@@ -48,6 +49,7 @@ export function Header({
   focused = false,
   settingsFocused = false,
   language = DEFAULT_LANGUAGE,
+  clock,
   onClick,
 }: {
   userName: string;
@@ -57,6 +59,8 @@ export function Header({
   focused?: boolean;
   settingsFocused?: boolean;
   language?: Language;
+  /** The hour format of Windows from the `settings` message. */
+  clock?: ClockFormat;
   onClick?: (target: ClickTarget) => void;
 }) {
   const live = useNow();
@@ -91,7 +95,7 @@ export function Header({
           </span>
           <span className="settings-button__label">{text(language, 'header.settings')}</span>
         </span>
-        <time className="clock">{formatClock(time)}</time>
+        <time className="clock">{formatClock(time, clock)}</time>
       </div>
       {view !== null && <p className="update-status">{view.status}</p>}
     </header>

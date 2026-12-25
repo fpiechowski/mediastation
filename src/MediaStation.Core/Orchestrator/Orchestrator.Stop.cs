@@ -98,6 +98,11 @@ public sealed partial class Orchestrator
             return OnStopped(stopped);
         }
 
+        if (OnAutostartResult(completed.CmdId, error: null) is { } autostart)
+        {
+            return autostart;
+        }
+
         _pendingStarts.Remove(completed.CmdId);
         return OrchestratorResult.None;
     }

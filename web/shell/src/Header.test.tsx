@@ -21,6 +21,19 @@ describe('Header', () => {
   });
 });
 
+describe('Header with the hour format of Windows (E01-REQ-13)', () => {
+  it.each([
+    [undefined, '21:07'],
+    ['h24', '21:07'],
+    ['h12', '9:07 PM'],
+  ] as const)('shows the clock of %s, in each language', (clock, expected) => {
+    for (const language of ['pl', 'en'] as const) {
+      const html = renderToStaticMarkup(<Header userName="Ola" now={new Date(2026, 9, 26, 21, 7)} clock={clock} language={language} />);
+      expect(html).toContain(`<time class="clock">${expected}</time>`);
+    }
+  });
+});
+
 describe('Header without a name (AD-24)', () => {
   it('shows only the time of day, with no comma and no avatar', () => {
     const html = renderToStaticMarkup(<Header userName="" now={new Date(2026, 9, 26, 21, 7)} />);

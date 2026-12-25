@@ -6,7 +6,7 @@
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
 import type { SettingErrorCode, SettingResult } from '../../contracts/generated/setting-result';
-import type { SettingsLanguage, SettingsTileKind, ShellSettings } from '../../contracts/generated/shell-settings';
+import type { AutostartProblem, ClockFormat, SettingsLanguage, SettingsTileKind, ShellSettings, UiLanguage } from '../../contracts/generated/shell-settings';
 import type { CloseApp } from '../../contracts/generated/close-app';
 import type { InstallUpdate } from '../../contracts/generated/install-update';
 import type { CancelText } from '../../contracts/generated/cancel-text';
@@ -129,8 +129,11 @@ function isAction(value: unknown): value is Action {
 }
 
 const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
+const LANGUAGE_CHOICES: Record<UiLanguage, true> = { auto: true, pl: true, en: true };
+const CLOCK_FORMATS: Record<ClockFormat, true> = { h24: true, h12: true };
+const AUTOSTART_PROBLEMS: Record<AutostartProblem, true> = { taskUnavailable: true, unreadable: true, changeRefused: true };
 const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true };
-const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true, textTooLong: true };
+const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true, textTooLong: true, autostartFailed: true };
 const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true };
 const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };
 
@@ -147,6 +150,15 @@ function isSettingsTile(value: unknown): boolean {
   );
 }
 
+function isAutostart(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { enabled, problem } = value as Record<string, unknown>;
+  return (
+    (enabled === null || typeof enabled === 'boolean') &&
+    (problem === null || (typeof problem === 'string' && Object.hasOwn(AUTOSTART_PROBLEMS, problem)))
+  );
+}
+
 function isSettings(value: unknown): value is ShellSettings {
   if (typeof value !== 'object' || value === null) return false;
   const s = value as Record<string, unknown>;
@@ -154,6 +166,13 @@ function isSettings(value: unknown): value is ShellSettings {
     typeof s.rev === 'number' &&
     typeof s.language === 'string' &&
     Object.hasOwn(LANGUAGES, s.language) &&
+    typeof s.languageChoice === 'string' &&
+    Object.hasOwn(LANGUAGE_CHOICES, s.languageChoice) &&
+    typeof s.windowsLanguage === 'string' &&
+    Object.hasOwn(LANGUAGES, s.windowsLanguage) &&
+    typeof s.clock === 'string' &&
+    Object.hasOwn(CLOCK_FORMATS, s.clock) &&
+    isAutostart(s.autostart) &&
     Array.isArray(s.tiles) &&
     s.tiles.every(isSettingsTile) &&
     typeof s.userName === 'string'

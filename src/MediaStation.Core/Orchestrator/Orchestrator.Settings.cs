@@ -33,6 +33,8 @@ public sealed partial class Orchestrator
         {
             SetTileHidden tile => OnSetTileHidden(request.ChangeId, tile),
             SetTileOrder order => OnSetTileOrder(request.ChangeId, order),
+            SetLanguageChoice language => OnSetLanguageChoice(request.ChangeId, language),
+            SetStartWithWindows start => OnSetStartWithWindows(request.ChangeId, start),
             _ => OrchestratorResult.None,
         };
     }
@@ -103,6 +105,15 @@ public sealed partial class Orchestrator
         return !writing && change.AppIds.SequenceEqual(current, StringComparer.Ordinal)
             ? Answer(changeId, null)
             : new OrchestratorResult([Write(changeId, new TileOrderPreference(change.Category, [.. change.AppIds]))], null);
+    }
+
+    // While a write of the language runs, the value on disk is not yet known, so the request writes (as the order of a tab).
+    private OrchestratorResult OnSetLanguageChoice(string changeId, SetLanguageChoice change)
+    {
+        var writing = _settingWrites.Values.Any(write => write.Change is LanguagePreference);
+        return !writing && change.Language == _preferences.Language
+            ? Answer(changeId, null)
+            : new OrchestratorResult([Write(changeId, new LanguagePreference(change.Language))], null);
     }
 
     private IEnumerable<AppState> Ordered(Preferences preferences) =>
@@ -192,6 +203,10 @@ public sealed partial class Orchestrator
         new(
             ++_settingsRev,
             LanguageRule.Resolve(_preferences.Language, _windowsLanguage),
+            _preferences.Language,
+            LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
+            _clock,
+            _autostart,
             [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId)))],
             _preferences.UserName);
 

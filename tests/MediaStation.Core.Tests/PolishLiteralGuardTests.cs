@@ -26,8 +26,6 @@ public class PolishLiteralGuardTests
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ś"),
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ź"),
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ż"),
-        ("src/MediaStation.App/Shell/OskWindow.xaml", "Tu nie ma pola do pisania. Gotowe zamyka klawiaturę."),
-        ("src/MediaStation.App/Shell/OskWindow.xaml.cs", "Usuń"),
         ("web/shell/src/ConfigErrorScreen.tsx", "Coś nie gra w konfiguracji"),
         ("web/shell/src/bridge.ts", "bridge: brak window.chrome.webview — shell działa poza WebView2, snapshot nie przyjdzie."),
         ("web/shell/src/configErrors.ts", "błąd"),

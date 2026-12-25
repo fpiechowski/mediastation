@@ -88,6 +88,99 @@ public class OskPanelImageTests
     }
 
     [Fact]
+    public void The_english_panel_is_drawn_with_Delete_Space_and_Done_inside_their_keys()
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            window.SetLanguage(SettingsLanguage.En);
+            var model = new OskPanelModel();
+            model.Reset(OskExtraRow.Name, length: 0, limit: 20);
+            window.Present(model.View);
+
+            var content = (FrameworkElement)window.Content;
+            content.Measure(new Size(PanelWidth, PanelHeight));
+            content.Arrange(new Rect(0, 0, PanelWidth, PanelHeight));
+            content.UpdateLayout();
+
+            var texts = Texts(content).ToArray();
+            foreach (var word in new[] { "Delete", "Space", "Done" })
+            {
+                var label = Assert.Single(texts, text => text.Text == word);
+                var key = KeyOf(label);
+                var bounds = label.TransformToAncestor(key).TransformBounds(new Rect(new Point(), label.RenderSize));
+                Assert.True(
+                    bounds.Left >= 0 && bounds.Right <= key.ActualWidth && label.DesiredSize.Width <= key.ActualWidth,
+                    $"{word} is {bounds.Width} wide at {bounds.Left} in a key of {key.ActualWidth}");
+            }
+
+            Assert.DoesNotContain(texts, text => text.Text is "Usuń" or "Spacja" or "Gotowe");
+
+            var bitmap = new RenderTargetBitmap(PanelWidth, PanelHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(content);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(Folder(), "name-row-en-1x.png"));
+            encoder.Save(file);
+        });
+    }
+
+    [Fact]
+    public void The_hint_and_the_labels_change_in_place_with_the_language()
+    {
+        StaThread.Run(() =>
+        {
+            var window = new OskWindow(new RecordingLog());
+            window.Present(new OskPanelModel().View);
+            var hint = (TextBlock)window.FindName("HintText");
+            var content = (FrameworkElement)window.Content;
+            content.Measure(new Size(PanelWidth, double.PositiveInfinity));
+            content.Arrange(new Rect(content.DesiredSize));
+            content.UpdateLayout();
+            var before = Texts(content).ToArray();
+            Assert.Equal("Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.", hint.Text);
+
+            window.SetLanguage(SettingsLanguage.En);
+
+            Assert.Equal("There is no text field here. Done closes the keyboard.", hint.Text);
+            // The same elements: only their texts change.
+            Assert.Equal(before, Texts(content).ToArray());
+            Assert.Contains("Delete", Labels(content));
+            window.SetLanguage(SettingsLanguage.Pl);
+            Assert.Contains("Usuń", Labels(content));
+        });
+    }
+
+    private static IEnumerable<TextBlock> Texts(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock text)
+            {
+                yield return text;
+            }
+
+            foreach (var found in Texts(child))
+            {
+                yield return found;
+            }
+        }
+    }
+
+    /// <summary>The key that holds a label: the nearest <see cref="Border"/> above it.</summary>
+    private static Border KeyOf(DependencyObject label)
+    {
+        var parent = VisualTreeHelper.GetParent(label);
+        while (parent is not Border)
+        {
+            parent = VisualTreeHelper.GetParent(parent!);
+        }
+
+        return (Border)parent;
+    }
+
+    [Fact]
     public void The_labels_follow_Aa_and_the_variants_row_over_a_field_does_not_make_the_panel_taller()
     {
         StaThread.Run(() =>

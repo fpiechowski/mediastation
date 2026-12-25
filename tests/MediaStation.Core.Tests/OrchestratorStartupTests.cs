@@ -40,7 +40,9 @@ public class OrchestratorStartupTests
                 command),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
             command => Assert.Equal(new ProbeExisting(3, "plex"), command),
-            command => Assert.Equal(StaleMuteCheckAt(10), command));
+            command => Assert.Equal(StaleMuteCheckAt(10), command),
+            command => Assert.Equal(new SetLanguage(0, SettingsLanguage.En), command),
+            command => Assert.Equal(new ReadAutostart(0), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(1, snapshot.Rev);
         Assert.Equal(ShellScreen.Placeholder, snapshot.Screen);
@@ -83,7 +85,9 @@ public class OrchestratorStartupTests
                 command),
             command => Assert.Equal(new ProbeExisting(2, "netflix"), command),
             command => Assert.Equal(new ProbeExisting(3, "plex"), command),
-            command => Assert.Equal(StaleMuteCheckAt(10), command));
+            command => Assert.Equal(StaleMuteCheckAt(10), command),
+            command => Assert.Equal(new SetLanguage(0, SettingsLanguage.En), command),
+            command => Assert.Equal(new ReadAutostart(0), command));
 
         // The second start plans no second cleanup: the command goes once per process (AD-5).
         Assert.Collection(
@@ -92,7 +96,9 @@ public class OrchestratorStartupTests
                 new SetInputRouting(4, InputMode.Shell, null, PointerPolicy.Blocked, 2),
                 command),
             command => Assert.Equal(new ProbeExisting(5, "netflix"), command),
-            command => Assert.Equal(new ProbeExisting(6, "plex"), command));
+            command => Assert.Equal(new ProbeExisting(6, "plex"), command),
+            command => Assert.Equal(new SetLanguage(0, SettingsLanguage.En), command),
+            command => Assert.Equal(new ReadAutostart(0), command));
     }
 
     /// <summary>

@@ -21,6 +21,12 @@
     <AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>
 
+  <!-- The dictionaries of the Shell are also the texts of C# (AD-26): UiStrings reads them from the assembly. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Strings\strings.pl.json" LogicalName="MediaStation.Core.Strings.pl" WithCulture="false" />
+    <EmbeddedResource Include="Strings\strings.en.json" LogicalName="MediaStation.Core.Strings.en" WithCulture="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="MediaStation.Core.Tests" />
   </ItemGroup>

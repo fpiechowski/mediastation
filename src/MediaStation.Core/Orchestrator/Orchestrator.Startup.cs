@@ -48,6 +48,11 @@ public sealed partial class Orchestrator
             commands.Add(ScheduleStaleMuteCheck(StaleMuteCleanupPolicy.FirstCheck));
         }
 
+        // The keyboard and the settings start with the values of this run (AD-25, AD-32). No answer of them is matched with a command, so they
+        // take no number, like the first update check.
+        commands.Add(new SetLanguage(0, LanguageRule.Resolve(_preferences.Language, _windowsLanguage)));
+        commands.Add(new ReadAutostart(0));
+
         AddUpdateStart(commands);
 
         return OnDefaultFocus(commands) with { Settings = SettingsState() };

@@ -5,7 +5,7 @@ import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { SettingResult } from '../../contracts/generated/setting-result';
 import type { ShellSettings, SettingsTile } from '../../contracts/generated/shell-settings';
-import type { SettingChange } from '../../contracts/generated/change-setting';
+import type { SettingChange, UiLanguage } from '../../contracts/generated/change-setting';
 import type { TextClose } from '../../contracts/generated/text-close';
 import type { TextDelete } from '../../contracts/generated/text-delete';
 import type { TextFinish } from '../../contracts/generated/text-finish';
@@ -22,6 +22,16 @@ export type Section = (typeof SECTIONS)[number];
 const GROUPS: readonly SettingsTile['category'][] = ['video', 'audio', 'game'];
 
 export type DialogButton = 'cancel' | 'confirm';
+
+/** The rows of the general section, in order. */
+export const GENERAL_ROWS = ['language', 'userName', 'autostart'] as const;
+export type GeneralRow = (typeof GENERAL_ROWS)[number];
+
+/** The options of the language dialog, in order. */
+export const LANGUAGE_OPTIONS: readonly UiLanguage[] = ['auto', 'pl', 'en'];
+
+/** The question before the close of a tile that runs in the background, or the choice of the language. */
+export type SettingsDialog = { kind: 'hide'; appId: string; button: DialogButton } | { kind: 'language'; option: UiLanguage };
 
 export type Notice =
   | { changeId: string; kind: 'saved' | 'saveFailed' }
@@ -73,7 +83,9 @@ export interface SettingsNav {
   section: Section;
   /** `appId` of the focused (and remembered) row of the tile list; the tile page shows this tile. */
   row: string | null;
-  dialog: { appId: string; button: DialogButton } | null;
+  dialog: SettingsDialog | null;
+  /** The focused (and remembered) row of the general section. */
+  generalRow: GeneralRow;
   /** The focused row of the tile page. The page always opens on the switch. */
   pageRow: PageRow;
   /** The move mode of the pane: the list shows only the tab of the moved tile. */
@@ -93,6 +105,7 @@ export const initialSettingsNav: SettingsNav = {
   section: 'tiles',
   row: null,
   dialog: null,
+  generalRow: 'language',
   pageRow: 'switch',
   move: null,
   edit: null,
@@ -120,8 +133,11 @@ export type SettingsTarget =
   | { kind: 'switch' }
   | { kind: 'name' }
   | { kind: 'order' }
+  | { kind: 'language' }
   | { kind: 'userName' }
-  | { kind: 'dialogButton'; button: DialogButton };
+  | { kind: 'autostart' }
+  | { kind: 'dialogButton'; button: DialogButton }
+  | { kind: 'languageOption'; option: UiLanguage };
 
 /** The hidden value of the tile that waits for its result, or `undefined`. */
 function waitingHidden(nav: Pick<SettingsNav, 'pending'>, appId: string): boolean | undefined {
@@ -139,6 +155,39 @@ function waitingOrder(nav: Pick<SettingsNav, 'pending'>, category: SettingsTile[
     if (change.kind === 'setTileOrder' && change.category === category) appIds = change.appIds;
   }
   return appIds;
+}
+
+/** The language choice that waits for its result, or `undefined`. */
+function waitingLanguage(nav: Pick<SettingsNav, 'pending'>): UiLanguage | undefined {
+  let language: UiLanguage | undefined;
+  for (const { change } of Object.values(nav.pending)) {
+    if (change.kind === 'setLanguage') language = change.language;
+  }
+  return language;
+}
+
+/** The start with Windows that waits for its result, or `undefined`. */
+function waitingAutostart(nav: Pick<SettingsNav, 'pending'>): boolean | undefined {
+  let enabled: boolean | undefined;
+  for (const { change } of Object.values(nav.pending)) {
+    if (change.kind === 'setAutostart') enabled = change.enabled;
+  }
+  return enabled;
+}
+
+/** The language choice that the screen shows: the change that waits, else the value of the message. */
+export function shownLanguage(nav: SettingsNav, values: ShellSettings): UiLanguage {
+  return waitingLanguage(nav) ?? values.languageChoice;
+}
+
+/** The start with Windows that the screen shows; `null` before the first read and for a task that cannot be read. */
+export function shownAutostart(nav: SettingsNav, values: ShellSettings): boolean | null {
+  return waitingAutostart(nav) ?? values.autostart.enabled;
+}
+
+/** The row takes OK only with a value from the task. A refused change leaves it active, so the user can try again. */
+export function autostartActive({ enabled, problem }: ShellSettings['autostart']): boolean {
+  return enabled !== null && (problem === null || problem === 'changeRefused');
 }
 
 /** A stable sort as in Core: a tile that the list does not have goes to the end. */
@@ -190,7 +239,25 @@ function send(nav: SettingsNav, change: SettingChange): SettingsStep {
   };
 }
 
-function dialogStep(nav: SettingsNav, dialog: NonNullable<SettingsNav['dialog']>, action: Action): SettingsStep {
+/** The list of the languages: Up and Down stop at the ends, OK takes the choice and closes, Back closes without a change. */
+function languageStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'language' }>, action: Action, values: ShellSettings | null): SettingsStep {
+  switch (action.kind) {
+    case 'up':
+    case 'down':
+      return { nav: { ...nav, dialog: { ...dialog, option: step(LANGUAGE_OPTIONS, LANGUAGE_OPTIONS.indexOf(dialog.option), action) } } };
+    case 'back':
+      return action.phase === 'press' ? { nav: { ...nav, dialog: null } } : { nav };
+    case 'ok':
+      if (action.phase !== 'press') return { nav };
+      return values && dialog.option !== shownLanguage(nav, values)
+        ? send(nav, { kind: 'setLanguage', language: dialog.option })
+        : { nav: { ...nav, dialog: null } };
+    default:
+      return { nav };
+  }
+}
+
+function hideStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hide' }>, action: Action): SettingsStep {
   switch (action.kind) {
     case 'up':
       return { nav: { ...nav, dialog: { ...dialog, button: 'cancel' } } };
@@ -244,7 +311,7 @@ function openField(nav: SettingsNav, field: OskTextField, appId: string | null, 
   return { nav: { ...nav, edit }, intent: { type: 'openTextField', field, appId } };
 }
 
-/** Into the rows of the section: the remembered row, else the first. `general` has one row; `home` and an empty list have none. */
+/** Into the rows of the section: the remembered row, else the first. `home` and an empty tile list have none. */
 function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav {
   if (nav.section === 'general') return { ...nav, view: 'pane' };
   const row = rows.find((tile) => tile.appId === nav.row) ?? rows[0];
@@ -255,6 +322,25 @@ function step<T>(list: readonly T[], index: number, action: Action): T {
   return list[Math.min(list.length - 1, Math.max(0, index + (action.kind === 'up' ? -1 : 1)))]!;
 }
 
+/** The rows of the general section. A change that waits blocks its own row. */
+function generalStep(nav: SettingsNav, action: Action, values: ShellSettings | null): SettingsStep {
+  if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
+  if (action.kind === 'up' || action.kind === 'down') {
+    return { nav: { ...nav, generalRow: step(GENERAL_ROWS, GENERAL_ROWS.indexOf(nav.generalRow), action) } };
+  }
+  if (action.kind !== 'ok' || action.phase !== 'press' || !values) return { nav };
+  switch (nav.generalRow) {
+    case 'language':
+      return waitingLanguage(nav) === undefined ? { nav: { ...nav, dialog: { kind: 'language', option: values.languageChoice } } } : { nav };
+    case 'userName':
+      return openField(nav, 'userName', null, values.userName);
+    case 'autostart':
+      return waitingAutostart(nav) === undefined && autostartActive(values.autostart)
+        ? send(nav, { kind: 'setAutostart', enabled: !values.autostart.enabled })
+        : { nav };
+  }
+}
+
 /** One Action while the settings are open. `apps` are the tiles of the snapshot: a tile that runs in the background asks before it is hidden. */
 export function applySettingsAction(nav: SettingsNav, action: Action, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
   if (action.kind === 'home') return action.phase === 'press' ? { nav: closeSettings(nav) } : { nav };
@@ -262,7 +348,9 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (nav.edit !== null) {
     return { nav: nav.edit.showId === null && action.kind === 'back' && action.phase === 'press' ? { ...nav, edit: null } : nav };
   }
-  if (nav.dialog !== null) return dialogStep(nav, nav.dialog, action);
+  if (nav.dialog !== null) {
+    return nav.dialog.kind === 'language' ? languageStep(nav, nav.dialog, action, values) : hideStep(nav, nav.dialog, action);
+  }
   if (nav.move !== null) return moveStep(nav, nav.move, action, values);
   const rows = tileRows(values, nav);
   const press = action.phase === 'press';
@@ -289,10 +377,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
     return { nav: press ? { ...nav, view: nav.view === 'tile' ? 'pane' : 'list' } : nav };
   }
 
-  if (nav.view === 'pane' && nav.section === 'general') {
-    if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
-    return action.kind === 'ok' && press && values ? openField(nav, 'userName', null, values.userName) : { nav };
-  }
+  if (nav.view === 'pane' && nav.section === 'general') return generalStep(nav, action, values);
 
   if (nav.view === 'pane') {
     switch (action.kind) {
@@ -321,7 +406,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (tile.hidden) return send(nav, { kind: 'setTileHidden', appId: tile.appId, hidden: false });
   const background = apps.some((app) => app.appId === tile.appId && app.state === 'background');
   return background
-    ? { nav: { ...nav, dialog: { appId: tile.appId, button: 'cancel' } } }
+    ? { nav: { ...nav, dialog: { kind: 'hide', appId: tile.appId, button: 'cancel' } } }
     : send(nav, { kind: 'setTileHidden', appId: tile.appId, hidden: true });
 }
 
@@ -330,8 +415,9 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
  * gets a click, because the focus cannot leave it.
  */
 export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
-  // A click beside an open field does nothing: the field keeps the focus.
-  if (!nav.open || nav.edit !== null || (nav.dialog !== null) !== (target.kind === 'dialogButton')) return { nav };
+  // A click beside an open field does nothing: the field keeps the focus. A dialog takes only the clicks on its own elements.
+  const dialogKind = target.kind === 'dialogButton' ? 'hide' : target.kind === 'languageOption' ? 'language' : null;
+  if (!nav.open || nav.edit !== null || (nav.dialog?.kind ?? null) !== dialogKind) return { nav };
   if (nav.move !== null && !(target.kind === 'row' && target.appId === nav.row)) return { nav };
   const focused = ((): SettingsNav => {
     switch (target.kind) {
@@ -343,10 +429,14 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
       case 'name':
       case 'order':
         return { ...nav, pageRow: target.kind };
+      case 'language':
       case 'userName':
-        return { ...nav, view: 'pane', section: 'general' };
+      case 'autostart':
+        return { ...nav, view: 'pane', section: 'general', generalRow: target.kind };
       case 'dialogButton':
-        return { ...nav, dialog: { ...nav.dialog!, button: target.button } };
+        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' }>), button: target.button } };
+      case 'languageOption':
+        return { ...nav, dialog: { kind: 'language', option: target.option } };
     }
   })();
   return applySettingsAction(focused, { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 }, values, apps);

@@ -402,7 +402,7 @@ public class CommandRouterTests
         var osk = new FakeOskPort();
         var (router, hosts, window, input, keyInjection, timers, log, audio) = CreateRouter(osk);
         var action = new Contracts.Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Remote, 5);
-        Command[] commands = [new ShowOsk(1, OskTarget.Web("netflix"), 1), new SendOskAction(2, 1, action), new FocusOskDone(3, 1), new HideOsk(4, 1)];
+        Command[] commands = [new ShowOsk(1, OskTarget.Web("netflix"), 1), new SendOskAction(2, 1, action), new FocusOskDone(3, 1), new SetLanguage(5, SettingsLanguage.En), new HideOsk(4, 1)];
 
         router.Dispatch(commands);
 
@@ -488,7 +488,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null, IAutostartPort? autostart = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -519,7 +519,8 @@ public class CommandRouterTests
             log,
             update,
             updater,
-            preferences);
+            preferences,
+            autostart);
         return (router, hosts, window, input, keyInjection, timers, log, audio);
     }
 
@@ -583,6 +584,23 @@ public class CommandRouterTests
 
         Assert.Equal([change], preferences.Applied);
         Assert.Equal("commandWithoutPort", Assert.Single(bare.Log.Entries).Msg);
+    }
+
+    [Fact]
+    public void The_autostart_commands_go_to_the_autostart_port_and_without_it_are_warnings()
+    {
+        var autostart = new FakeAutostartPort();
+        Command[] commands = [new ReadAutostart(1), new SetAutostart(2, false)];
+
+        var wired = CreateRouter(autostart: autostart);
+        wired.Router.Dispatch(commands);
+        var bare = CreateRouter();
+        bare.Router.Dispatch(commands);
+
+        Assert.Equal(commands, autostart.Executed);
+        Assert.Empty(wired.Log.Entries);
+        Assert.Equal(["ReadAutostart", "SetAutostart"], bare.Log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
+        Assert.All(bare.Log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
     }
 
     private sealed class FakePreferencesPort : IPreferencesPort
@@ -749,6 +767,17 @@ public class CommandRouterTests
         public void Deliver(SendOskAction command) => Executed.Add(command);
 
         public void FocusDone(FocusOskDone command) => Executed.Add(command);
+
+        public void SetLanguage(SetLanguage command) => Executed.Add(command);
+    }
+
+    private sealed class FakeAutostartPort : IAutostartPort
+    {
+        public List<Command> Executed { get; } = [];
+
+        public void Read(ReadAutostart command) => Executed.Add(command);
+
+        public void Set(SetAutostart command) => Executed.Add(command);
     }
 
     private sealed class FakeTimerPort : ITimerPort

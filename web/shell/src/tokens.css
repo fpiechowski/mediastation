@@ -746,7 +746,8 @@ body {
   list-style: none;
 }
 
-/* The move mode: the hint stays at the top, and the list of the tab moves under it. */
+/* The rows of a section stand with the row gap (`.pane--rows`). The move mode: the hint stays at the top, and the list of the tab moves under it. */
+.pane--rows,
 .pane--move {
   display: flex;
   flex-direction: column;
@@ -835,6 +836,15 @@ body {
 
 .setting-row--focused .setting-row__sub,
 .setting-row--focused .setting-row__value {
+  color: var(--focus-ink-2);
+}
+
+/* components.setting-row-disabled: the label is dimmed; on the white fill of the focus it takes the second ink, which can be read there. */
+.setting-row--disabled .setting-row__label {
+  color: var(--text-3);
+}
+
+.setting-row--focused.setting-row--disabled .setting-row__label {
   color: var(--focus-ink-2);
 }
 
@@ -994,4 +1004,10 @@ body {
 .dialog__button--focused {
   background: var(--focus);
   color: var(--focus-ink);
+}
+
+/* The current value of a list of options. */
+.dialog__check {
+  margin-left: auto;
+  font-size: var(--icon-size);
 }

@@ -53,6 +53,8 @@ public class DesktopTraitGuardTests
             "2026-12-03 (auto), Plan 2.16, DW-411: SetProcessShutdownParameters of the test process and SystemEvents driven by reflection; no window of its own, no input, no foreground, so no interactive session is needed"),
         new("SystemEventsDisplayChangeSourceTests.cs", "SystemEventsDisplayChangeSourceTests",
             "2026-12-03 (auto), Plan 2.16, DW-411: SystemEvents driven by reflection; the screen is not touched, no window, no input, no foreground, so no interactive session is needed"),
+        new("SystemEventsRegionSourceTests.cs", "SystemEventsRegionSourceTests",
+            "2026-12-25 (auto), ticket 1.8: SystemEvents driven by reflection, as SystemEventsDisplayChangeSourceTests; no setting changes, no window, no input, no foreground, so no interactive session is needed"),
         new("Win32MonitorLookupTests.cs", "Win32MonitorLookupTests",
             "2026-12-03 (auto), Plan 2.16, DW-411: reads system metrics and the primary monitor only; null without a display; the guard does not catch it today, the entry records the review of DW-411"),
     ];
@@ -223,10 +225,10 @@ public class DesktopTraitGuardTests
     }
 
     [Fact]
-    public void The_exception_list_of_the_repo_has_the_four_classes_of_DW_411()
+    public void The_exception_list_of_the_repo_has_the_classes_of_DW_411_and_of_ticket_1_8()
     {
         Assert.Equal(
-            ["PowerNotificationsHarnessTests", "SessionEndSignalSourceTests", "SystemEventsDisplayChangeSourceTests", "Win32MonitorLookupTests"],
+            ["PowerNotificationsHarnessTests", "SessionEndSignalSourceTests", "SystemEventsDisplayChangeSourceTests", "SystemEventsRegionSourceTests", "Win32MonitorLookupTests"],
             DesktopTraitExceptions.Select(e => e.Class).Order(StringComparer.Ordinal).ToArray());
     }
 

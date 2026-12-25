@@ -136,7 +136,7 @@ public class MoonlightFailedStartLoopTests
                 new SilentKeyInjection(),
                 _timers,
                 new LogOskPort(Rig.Log),
-                Rig.Log);
+                Rig.Log, autostart: new SilentAutostartPort());
             _loop = new OrchestratorLoop(new CoreOrchestrator(config, Rig.Time), router.Dispatch, _published.Enqueue, _ => { }, Rig.Log);
             Rig.Forward = message => _loop?.Post(message);
             _loop.Start();

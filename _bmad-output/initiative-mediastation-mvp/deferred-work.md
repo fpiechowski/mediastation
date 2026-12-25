@@ -6407,3 +6407,12 @@ severity: low
 reason: `Wait-CdpPage` bierze pierwszy cel `type` równy `page` z `webSocketDebuggerUrl`, więc na świeżym profilu Edge 158 może wziąć `edge://sync-confirmation-dialog/` (DW-409). Plik nie jest checkiem, więc reguła `own-page-filter` go nie czyta. Naprawa: `Select-CdpPageTarget` albo `Select-SinglePageTarget` modułu.
 owner: backlog
 status: open
+
+### DW-NEW-1.8-1: Ponowne uruchomienie `tools/install.ps1` włącza wyłączony start z Windows
+origin: Dev 1.8 (przegląd), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-ScheduledTask -Force`, ok. :157)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
+severity: medium
+reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
+owner: backlog
+status: open

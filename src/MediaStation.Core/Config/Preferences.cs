@@ -97,6 +97,7 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(TileOrderPreference), "setTileOrder")]
 [JsonDerivedType(typeof(UserNamePreference), "setUserName")]
 [JsonDerivedType(typeof(TileTitlePreference), "setTileTitle")]
+[JsonDerivedType(typeof(LanguagePreference), "setLanguage")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -107,6 +108,9 @@ public sealed record TileHiddenPreference(string AppId, bool Hidden) : Preferenc
 
 /// <summary>Writes the whole list of one tab to <c>order.&lt;category&gt;</c>; the other tabs and unknown fields stay.</summary>
 public sealed record TileOrderPreference(AppCategory Category, IReadOnlyList<string> AppIds) : PreferenceChange;
+
+/// <summary>Writes <c>language</c>; the other fields stay.</summary>
+public sealed record LanguagePreference(UiLanguage Language) : PreferenceChange;
 
 /// <summary>Writes <c>userName</c>; an empty value means no name. Only <c>commitText</c> makes it (AD-27).</summary>
 public sealed record UserNamePreference(string Value) : PreferenceChange

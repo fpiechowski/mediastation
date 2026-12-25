@@ -11,7 +11,8 @@ namespace MediaStation.App.Orchestrator;
 /// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z configu, komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
-/// <see cref="SendOskAction"/> i <see cref="FocusOskDone"/> do <see cref="IOskPort"/>, a <see cref="SetInputRouting"/>
+/// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
+/// do <see cref="IAutostartPort"/>, a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// </summary>
@@ -30,6 +31,7 @@ public sealed class CommandRouter
     private readonly IUpdatePort? _update;
     private readonly IUpdaterPort? _updater;
     private readonly IPreferencesPort? _preferences;
+    private readonly IAutostartPort? _autostart;
     private readonly ILog _log;
 
     public CommandRouter(
@@ -44,7 +46,8 @@ public sealed class CommandRouter
         ILog log,
         IUpdatePort? update = null,
         IUpdaterPort? updater = null,
-        IPreferencesPort? preferences = null)
+        IPreferencesPort? preferences = null,
+        IAutostartPort? autostart = null)
     {
         ArgumentNullException.ThrowIfNull(appTypes);
         ArgumentNullException.ThrowIfNull(hosts);
@@ -67,6 +70,7 @@ public sealed class CommandRouter
         _update = update;
         _updater = updater;
         _preferences = preferences;
+        _autostart = autostart;
         _log = log;
     }
 
@@ -174,6 +178,15 @@ public sealed class CommandRouter
                     break;
                 case FocusOskDone focusDone:
                     _osk.FocusDone(focusDone);
+                    break;
+                case SetLanguage language:
+                    _osk.SetLanguage(language);
+                    break;
+                case ReadAutostart read when _autostart is not null:
+                    _autostart.Read(read);
+                    break;
+                case SetAutostart set when _autostart is not null:
+                    _autostart.Set(set);
                     break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);

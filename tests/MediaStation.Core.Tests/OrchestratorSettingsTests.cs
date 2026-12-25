@@ -642,7 +642,13 @@ public class OrchestratorSettingsTests
     [Fact]
     public void No_setting_change_ends_a_process_or_changes_a_window()
     {
-        var samples = new SettingChange[] { new SetTileHidden("netflix", true), new SetTileOrder(AppCategory.Video, ["plex", "netflix"]) };
+        var samples = new SettingChange[]
+        {
+            new SetTileHidden("netflix", true),
+            new SetTileOrder(AppCategory.Video, ["plex", "netflix"]),
+            new SetLanguageChoice(UiLanguage.En),
+            new SetStartWithWindows(true),
+        };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));
 
@@ -650,7 +656,8 @@ public class OrchestratorSettingsTests
         {
             var result = Start().Handle(new ChangeSetting("c1", sample));
 
-            Assert.All(result.Commands, command => Assert.IsType<ApplyPreferenceChange>(command));
+            // A write of the choices or of the trigger of the task, and nothing that touches a process or a window.
+            Assert.All(result.Commands, command => Assert.True(command is ApplyPreferenceChange or SetAutostart, command.GetType().Name));
         }
     }
 }

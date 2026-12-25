@@ -91,6 +91,11 @@
     <Compile Include="..\..\src\MediaStation.App\Supervise\VersionFolderStore.cs" Link="App\VersionFolderStore.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessImagePaths.cs" Link="App\ProcessImagePaths.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskAction.cs" Link="App\ScheduledTaskAction.cs" />
+    <!-- Ticket 1.8: the start with Windows on a fake Task Scheduler, the hour format and its source of changes. -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskTrigger.cs" Link="App\ScheduledTaskTrigger.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\AutostartPort.cs" Link="App\AutostartPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\WindowsClockFormat.cs" Link="App\WindowsClockFormat.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\SystemEventsRegionSource.cs" Link="App\SystemEventsRegionSource.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ReadinessSignal.cs" Link="App\ReadinessSignal.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyUpdateExecutor.cs" Link="App\ApplyUpdateExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionRequestWatcher.cs" Link="App\ApplyVersionRequestWatcher.cs" />
