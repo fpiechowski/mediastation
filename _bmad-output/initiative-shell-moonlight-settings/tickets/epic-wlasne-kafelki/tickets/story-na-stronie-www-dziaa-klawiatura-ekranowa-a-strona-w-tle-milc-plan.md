@@ -19,7 +19,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-2.3-1: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo.
+      DW-600: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo.
     evidence: |-
       watchTextFocus słucha focusin na window, a zdarzenie z shadow root ma tam cel = host shadow, który nie jest polem.
       Przycisk „Klawiatura” otwiera klawiaturę z celem foreground, więc tekst da się wpisać.
@@ -27,7 +27,7 @@ deferred:
       web/page/runtime/text-focus.ts:88
     severity: medium
   - summary: >-
-      DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge.
+      DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge.
     evidence: |-
       Przy adopcji host łączy się z pierwszym celem typu page z /json/list. Przed stroną bywa edge://sync-confirmation-dialog/ (pomiar w Edge headless).
       Właściciel: ticket 2.8 (MED-202).
@@ -183,7 +183,7 @@ Dev na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25.
 ### 2026-12-25 — Review pass
 - verdicts: 31 findings — high 0, medium 4, low 22, false 5, maybe-false 0
 - findings:
-  - `[medium]` `[defer]` BH-1: pole w shadow DOM nie otwiera klawiatury — listener na `window` w `web/page/runtime/text-focus.ts:88` widzi hosta shadow zamiast pola; przycisk „Klawiatura” działa. Watcher jest sprzed zmiany, a plan każe go współdzielić bez zmian w `page/runtime`. DW-NEW-2.3-1.
+  - `[medium]` `[defer]` BH-1: pole w shadow DOM nie otwiera klawiatury — listener na `window` w `web/page/runtime/text-focus.ts:88` widzi hosta shadow zamiast pola; przycisk „Klawiatura” działa. Watcher jest sprzed zmiany, a plan każe go współdzielić bez zmian w `page/runtime`. DW-600.
   - `[low]` `[reject]` BH-2: stałe 500 ms po powrocie z bfcache — host dodaje binding od razu po `frameNavigated`; 500 ms to duży zapas, a utrata kończy się z następną nawigacją. Naprawa dodaje ponowienia.
   - `[low]` `[reject]` BH-3: strona może zalać hosta przez `focus`/`blur` — strona ma tę moc także bez skryptu w naszym świecie tylko dla własnych pól; adres dodaje użytkownik. Limit to nowy stan.
   - `[false]` `[reject]` BH-4: bez `hwnd` klawiatura ze wskazówką „nie ma pola” — wiersz macierzy „Fokus pola” każe: bez `hwnd` cel `none`, jak przy przycisku.
@@ -198,7 +198,7 @@ Dev na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25.
   - `[low]` `[reject]` BH-13: brak testu `PageSessionReady` przy otwartej klawiaturze — `Orchestrator.Leave.cs:168` wysyła `SendPageOsk` tylko dla `AppType.Web`, a pauzę tylko dla `web`; strona nic nie dostaje.
   - `[false]` `[reject]` BH-14: plan i kod różnią się przy braku skryptu — wiersz mówi „jak dla `web`”: start kafelka jak `web` daje `browserStartFailed` `pageAssetMissing` bez Edge, a adopcja `cdpUnavailable` bez CDP; zapis w Implementation Notes, testy obu dróg.
   - `[low]` `[reject]` EC-1: binding później niż 500 ms po bfcache — jak BH-2.
-  - `[medium]` `[defer]` EC-2: pole w shadow root — jak BH-1, DW-NEW-2.3-1.
+  - `[medium]` `[defer]` EC-2: pole w shadow root — jak BH-1, DW-600.
   - `[low]` `[reject]` EC-3: syntetyczne `focusin`/`pageshow` strony — strona może otworzyć klawiaturę także zwykłym `focus()`; `pageshow` tylko powtarza `hello`. Filtr niczego nie zamyka.
   - `[low]` `[reject]` EC-4: adoptowana strona na `about:blank` zostaje pusta — poza zakresem: intencja zakazuje `Page.navigate` przy adopcji strony.
   - `[low]` `[patch]` VG-1: brak testu `browserProbeFailed` dla strony — dodany `A_probe_of_a_website_that_fails_logs_no_text_of_the_error`.
@@ -207,7 +207,7 @@ Dev na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25.
   - `[low]` `[patch]` VG-4: asercja `dispatchedKeys` strony nie może paść — usunięta.
   - `[low]` `[patch]` VG-5: `docs/release.md` bez `website.js` — jak BH-9.
   - `[false]` `[reject]` IA-1: brak skryptu przy starcie inaczej niż w wierszu — jak BH-14.
-  - `[medium]` `[defer]` IA-2: pola w shadow DOM — jak BH-1, DW-NEW-2.3-1.
+  - `[medium]` `[defer]` IA-2: pola w shadow DOM — jak BH-1, DW-600.
   - `[low]` `[reject]` IA-3: `false` po przejściu do `iframe` zamyka też klawiaturę z przycisku — jak BH-5.
   - `[low]` `[reject]` IA-4: żaden test nie łączy prawdziwego okna z klawiaturą — poza zakresem: żywe checki wyłączone; sprawdza to akceptacja epiki.
   - `[low]` `[patch]` IA-5: reconnect i adopcja przez dwie sesje tylko na atrapie — przypadek L3 z BH-7 mierzy drugą sesję na żywym dokumencie.
@@ -293,14 +293,14 @@ Kafelek `website` dostał klawiaturę ekranową i adopcję swojej przeglądarki 
 - `tests/MediaStation.Core.Tests/`: testy hosta, adopcji (nowy `BrowserHostTests.WebsiteAdoption.cs`), Orchestratora, `CdpMethods`, pakietu i schematów.
 - `tools/package.ps1`, `tools/check-release-package.ps1`, `tools/coverage-map.json`: pakiet pilnuje `page\website.js`.
 - `docs/release.md`, `docs/driver-hotfix.md`, `architecture-mediastation.md`: opis `website.js` i typu `website`.
-- `deferred-work.md`: `DW-NEW-2.3-1`.
+- `deferred-work.md`: `DW-600`.
 
 ### Review
 
 31 znalezisk z czterech soczewek: 0 high, 4 medium, 22 low, 5 false. Pełne uzasadnienia są w `## Review Triage Log`.
 
 - **Poprawione (10: 1 medium, 9 low):** BH-7, BH-8, BH-9, VG-1, VG-2 (medium), VG-3, VG-4, VG-5, IA-5, IA-7.
-- **Odłożone (3 znaleziska medium, jeden wpis `DW-NEW-2.3-1`):** BH-1, EC-2, IA-2.
+- **Odłożone (3 znaleziska medium, jeden wpis `DW-600`):** BH-1, EC-2, IA-2.
 - **Odrzucone (18: 13 low, 5 false):**
   - BH-2, EC-1: 500 ms po bfcache to duży zapas; następna nawigacja naprawia utratę.
   - BH-3: limit `focus`/`blur` to nowy stan, a adres dodaje użytkownik.
@@ -320,7 +320,7 @@ Kafelek `website` dostał klawiaturę ekranową i adopcję swojej przeglądarki 
 
 ### Rekomendacja follow-up review
 
-`followup_review_recommended: true`. Liczby poprawek same dają `false` (1 medium, 0 high). Powód to zachowanie zmienionego kodu, którego nie uruchamia żaden test ani self-test: nowy skrypt `website.js` przy polu tekstowym w shadow DOM (nie wysyła `textFocus`, działa tylko przycisk „Klawiatura”; `DW-NEW-2.3-1`).
+`followup_review_recommended: true`. Liczby poprawek same dają `false` (1 medium, 0 high). Powód to zachowanie zmienionego kodu, którego nie uruchamia żaden test ani self-test: nowy skrypt `website.js` przy polu tekstowym w shadow DOM (nie wysyła `textFocus`, działa tylko przycisk „Klawiatura”; `DW-600`).
 
 ### Weryfikacja
 
@@ -328,7 +328,7 @@ Wszystkie komendy z `## Verification` mają kod wyjścia 0 na kodzie z commita `
 
 ### Ryzyka pozostałe
 
-- Pole w shadow DOM nie otwiera klawiatury samo (`DW-NEW-2.3-1`).
+- Pole w shadow DOM nie otwiera klawiatury samo (`DW-600`).
 - Wpisywanie do prawdziwego okna strony i adopcja po prawdziwym restarcie nie były sprawdzone na żywo (`live checks off`); sprawdza je akceptacja epiki na UM760.
 
 Uwaga: `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
@@ -348,11 +348,11 @@ Niezależny przegląd `bmad-review`, 2026-12-25 (auto), ran on ALDER (płyta `B7
 - VG-3 (low): brak testu, że bez okna fakt nie zmienia otwartej klawiatury bez celu. Dodany.
 - VG-4 (medium): nic nie wiązało opakowania skryptu w hoście z kopią w harnessie L3. Dodane porównanie z tekstem wzorcowym testu hosta.
 - ADV-14 (low): trzy komentarze narzędzi i `docs/driver-hotfix.md` nie mówiły o `website.js` i o odczycie przy adopcji. Poprawione.
-- ADV-7, EC-3 (low), część: wpis `DW-NEW-2.3-1` nie mówił, że przejście do pola w shadow DOM albo `iframe` zamyka otwartą klawiaturę. Wpis uzupełniony; naprawa zostaje w nim (defer).
+- ADV-7, EC-3 (low), część: wpis `DW-600` nie mówił, że przejście do pola w shadow DOM albo `iframe` zamyka otwartą klawiaturę. Wpis uzupełniony; naprawa zostaje w nim (defer).
 
 **Defer (2 znaleziska, jeden nowy wpis):**
 
-- ADV-10, EC-6 (medium): adopcja bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge. Pomiar niżej: `edge://sync-confirmation-dialog/` bywa przed stroną. `DW-NEW-2.3-2`, właściciel: ticket 2.8. Część o porcie spoza 9220–9239 i obcym procesie odrzucona: port pochodzi z linii poleceń procesu z naszym profilem.
+- ADV-10, EC-6 (medium): adopcja bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge. Pomiar niżej: `edge://sync-confirmation-dialog/` bywa przed stroną. `DW-601`, właściciel: ticket 2.8. Część o porcie spoza 9220–9239 i obcym procesie odrzucona: port pochodzi z linii poleceń procesu z naszym profilem.
 
 **Reject (19):**
 
@@ -370,11 +370,11 @@ Niezależny przegląd `bmad-review`, 2026-12-25 (auto), ran on ALDER (płyta `B7
 - ADV-12: `setupFailed` bez szczegółu. Macierz wymaga braku tekstu wyjątku, a powód odróżnia setup od braku portu i połączenia.
 - ADV-13: test bundla pisze do `page/dist`. Oba budowania dają te same pliki z tych samych źródeł, a kroki bramki idą po kolei pod mutexem.
 
-`also_consider`: shadow DOM ma wpis `DW-NEW-2.3-1`; brak pliku skryptu rozstrzyga EC-11. We wspólnych drogach z Netflixem (adopcja, reconnect, renew, komunikaty) żadna soczewka nie znalazła zmiany zachowania `web`.
+`also_consider`: shadow DOM ma wpis `DW-600`; brak pliku skryptu rozstrzyga EC-11. We wspólnych drogach z Netflixem (adopcja, reconnect, renew, komunikaty) żadna soczewka nie znalazła zmiany zachowania `web`.
 
 ### Czerwony test L3 w czasie weryfikacji
 
-`npm run test:edge` na `d4f5f173` miał jeden czerwony test: `website.edge.test.ts > a new channel gets the facts of the open document, without a navigation` (`expected [] to deeply equal [ …(2) ]`). Test pochodzi z tego biletu (commit `9b65b454`). Pętla 30 przebiegów dała ten sam błąd raz: test brał pierwszy cel `page` z `/json/list`, a był nim `edge://sync-confirmation-dialog/` (DW-409). Binding i skrypt działały. Commit `3f66aea5` wybiera cel po adresie strony; pętla 60 przebiegów jest zielona. Produkt przy adopcji ma tę samą regułę wyboru, więc pomiar jest w `DW-NEW-2.3-2`.
+`npm run test:edge` na `d4f5f173` miał jeden czerwony test: `website.edge.test.ts > a new channel gets the facts of the open document, without a navigation` (`expected [] to deeply equal [ …(2) ]`). Test pochodzi z tego biletu (commit `9b65b454`). Pętla 30 przebiegów dała ten sam błąd raz: test brał pierwszy cel `page` z `/json/list`, a był nim `edge://sync-confirmation-dialog/` (DW-409). Binding i skrypt działały. Commit `3f66aea5` wybiera cel po adresie strony; pętla 60 przebiegów jest zielona. Produkt przy adopcji ma tę samą regułę wyboru, więc pomiar jest w `DW-601`.
 
 ### Weryfikacja
 

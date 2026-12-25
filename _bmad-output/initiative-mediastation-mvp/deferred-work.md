@@ -6438,7 +6438,7 @@ reason: aplikacja kończy się na pierwszym planie, fokus wraca na jej kafelek, 
 owner: backlog
 status: open
 
-### DW-NEW-2.3-1: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo
+### DW-600: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo
 origin: przegląd kodu 2.3 (blind-hunter, edge-case-hunter, intent-alignment), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/website/main.ts`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
@@ -6447,7 +6447,7 @@ reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, 
 owner: backlog
 status: open
 
-### DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
+### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`AttachAdoptedCdpAsync`); `src/MediaStation.App/Hosts/Browser/CdpTargets.cs` (`PageWebSocketUrl`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
