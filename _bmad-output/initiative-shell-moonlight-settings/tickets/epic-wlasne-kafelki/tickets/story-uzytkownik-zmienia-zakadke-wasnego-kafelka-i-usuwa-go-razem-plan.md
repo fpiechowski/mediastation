@@ -3,7 +3,7 @@ title: 'Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z prof
 type: feature
 ticket: '4'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: 'dbde883bcccb6b8599c0c9f1c44a4c275e5773d9'
 route: full
 route_source: pinned
@@ -271,12 +271,78 @@ Live (not-applicable: live checks off):
 - Usunięcie strony, która działa w Edge z oknem: `not-applicable`, powód `live checks off`; dowodem są testy Orchestratora i Store z zajętym `lockfile`.
 - Netflix nadal zalogowany po usunięciu strony: `not-applicable`, powód `live checks off`; dowodem są test groźnych wartości i `WebsiteRegressionTests`.
 
+**Zapis devu** (ALDER, `2026-12-25`). Zapis do scalenia to bieg na commicie `ad1d5d4d`, z ostatnim kodem po przeglądzie. Testy biegły pod mutexem `Local\MediaStation.Gate`. Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod wyjścia | Czas | Commit | Wynik |
+|---|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | 11 s | `ad1d5d4d` | 0 błędów; żadne ostrzeżenie nie jest z plików tego ticketu (`2.4-dev-build-2.log`, build przyrostowy) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 157 s | `ad1d5d4d` | 7221 z 7221, pominięte 0 (`2.4-dev-test-2.log`) |
+| `npm run contracts` | 0 | 4 s | `ad1d5d4d` | |
+| `npm run build:shell` | 0 | 4 s | `ad1d5d4d` | |
+| `npm run typecheck` | 0 | 3 s | `ad1d5d4d` | |
+| `npm test` | 0 | 17 s | `ad1d5d4d` | 72 pliki, 2694 z 2694 (`2.4-dev-test-2-web.log`) |
+| `npm run test:edge` | 0 | 276 s | `ad1d5d4d` | 11 plików, 161 z 161, Edge headless 159.0.4402.78 (`2.4-dev-test-2-edge.log`) |
+| `git diff --stat dbde883bcccb6b8599c0c9f1c44a4c275e5773d9 -- web/page/drivers web/page/runtime` | 0 | | `ad1d5d4d` | pusty wynik |
+| `tools/run-gates.ps1 -Ref 2.4` | 0 | 2197 s | `ad1d5d4d` | ostatnia linia `GATE PASS`; .NET 7221, 0 błędów, 0 pominiętych; `CHECKS runs=14 failed=0 desktopExcluded=20`; `MAP covered=33 live-only=263 gap=0` (`2.4-dev-gate-1.log`) |
+
+- Żaden test nie był czerwony w zapisanych biegach.
+- Wcześniejszy bieg przed poprawkami z przeglądu (`32fce318` i `01321806` z kodem jeszcze bez commita): te same komendy od `build` do `test:edge` z kodem 0 (`2.4-dev-test-1.log`, `2.4-dev-test-1-web.log`, `2.4-dev-test-1-edge.log`).
+- Bramka biegła raz, po ostatniej zmianie kodu.
+- Zrzuty: obejrzałem 18 nowych zrzutów z biegu przed poprawkami (`pl` i `en`, skale 1, 1,5 i 3). Wiersze stoją w kolejności makiety, dialog zakładki ma znak przy obecnej zakładce, dialog usuwania ma fokus na „Anuluj” i zdanie o zalogowaniu, wszystko mieści się na ekranie. Poprawki po przeglądzie nie zmieniły układu ekranu; `test:edge` i bramka na `ad1d5d4d` przeszły.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-**Etap planu**, `2026-12-25`, maszyna ALDER. Plan spełnia standard READY FOR DEVELOPMENT. Bieg zatrzymał się po planowaniu, jak każe wywołanie.
+**Etap dev**, `2026-12-25`, maszyna ALDER (`B760 Pro RS/D4`).
 
-- **Zmienione pliki:** tylko ten plan.
-- **Testy, build i bramki:** nie biegły w tym etapie.
-- **Otwarte pytania:** brak. Decyzje `(auto)` są w `## Design Notes`.
+**Zmiana:** strona własnego kafelka ma wiersze „Zakładka” i „Usuń kafelek”. Zmiana zakładki stawia kafelek na końcu nowej zakładki. Usunięcie zamyka aplikację, zapisuje jeden zapis i wyjmuje kafelek z rejestru. Store kasuje potem folder profilu, a nieudane kasowanie ponawia przy następnym starcie.
+
+**Zmienione pliki:**
+
+- `Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs`: lista `removedProfiles`, reguła nazwy profilu, zmiany usunięcia i zakładki.
+- `Core/Contracts/ShellSettings.cs`: pole `own`, `setTileCategory`, `removeTile`.
+- `Core/Orchestrator/Orchestrator*.cs`: czekanie na zamknięcie z celem, usunięcie wpisu z rejestru, ochrona przed późnymi timerami i Eventami.
+- `App/Config/RemovedProfileCleaner.cs` (nowy): kasowanie folderu profilu w tle.
+- `App/Config/PreferencesStore.cs`, `App/CompositionRoot.cs`: zlecanie kasowania i okablowanie.
+- `Core/Strings/strings.pl.json`, `strings.en.json`: nowe teksty.
+- `web/shell/src/settingsNav.ts`, `focus.ts`, `bridge.ts`, `App.tsx`, `SettingsScreen.tsx`: wiersze, dialogi i fokus po usunięciu.
+- Testy: nowe `OrchestratorRemoveTileTests.cs` i `RemovedProfileTests.cs`; rozszerzone testy .NET, Shella i `shell-settings.edge.test.ts`; `MediaStation.Core.Tests.csproj`.
+- `architecture-mediastation.md`: AD-24, AD-25 i AD-26 oznaczone `[zbudowane]`; w AD-25 nazwa znika z listy po skasowaniu folderu.
+- `deferred-work.md`: `DW-NEW-2.4-1`.
+
+**Przegląd** (`thorough`, cztery soczewki): 24 znaleziska; high 0, medium 1, low 15, false 6, maybe-false 2.
+
+- Poprawione: 10 znalezisk (medium 1, low 9), czyli 8 różnych poprawek:
+  - test okablowania kasowania profili (medium);
+  - `removeTile` w Shellu zapomina czekające ukrycie;
+  - testy nieudanego zapisu i `removedProfileForgetFailed`;
+  - test strażnika `commitText`;
+  - `warn removedProfilesUnread`;
+  - poprawny odnośnik w teście L3;
+  - test `Dispose` w czasie przerwy;
+  - test czekającej wartości w wierszu „Zakładka”.
+- Odłożone: 2 znaleziska o jednej przyczynie, plik tylko do odczytu w profilu (`DW-NEW-2.4-1`).
+- Odrzucone jako `low`:
+  - zmiana kolejności w czasie zapisu usunięcia zostawia nieużywane `id` w `order` (dwa znaleziska): przyjęta granica z Design Notes, naprawa to nowa gałąź;
+  - wiersz kolejności nazywa starą zakładkę w czasie zmiany: wiersz jest wtedy zablokowany i trwa to do następnych `settings`;
+  - czekające usunięcie nie ma widocznego stanu: makieta go nie ma, a naprawa to nowy element ekranu;
+  - sonda adoptuje okno w czasie zapisu usunięcia: okno liczone w milisekundach, naprawa to nowa gałąź;
+  - żaden test nie łączy Orchestratora z Shellem ani nie kasuje prawdziwego profilu Edge: żywe checki są wyłączone, punkt na akceptację UM760.
+- Odrzucone jako `false`:
+  - identyfikator wraca po skasowaniu profilu: profilu już nie ma, więc nowy kafelek nie dzieli danych;
+  - `own` z typu wpisu pomija inne własne kafelki: dziś istnieją tylko strony, program dodaje ticket 2.6;
+  - własny program nie działa w Core: taki wpis nie może dziś powstać (ticket 2.6);
+  - strona uruchamiana albo na pierwszym planie daje błąd: tak mówi macierz i AD-25;
+  - rejestr zmienia się dopiero po zapisie: tak mówi AD-25;
+  - po 10 próbach kasowanie czeka na następny start: tak mówi wymaganie o ponowieniu.
+
+**Ponowny przegląd:** `followup_review_recommended: false`. Poprawione w tym przebiegu: high 0, medium 1, low 9. Żadne ryzyko nie nazywa zachowania, którego nie uruchamia test ani symulator (procesy potomne Edge symuluje zajęty `lockfile`).
+
+**Weryfikacja:** tabela „Zapis devu” w `## Verification`; bramka `GATE PASS` na `ad1d5d4d`. Punkty żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają:**
+
+- Usunięcie zalogowanej strony na prawdziwym Edge sprawdza dopiero akceptacja epiki na UM760.
+- `DW-NEW-2.4-1`: nie wiadomo, czy profil Edge ma pliki tylko do odczytu.
+- Granice z Design Notes: nieużywane `id` w `order`, profil Edge spoza Core czeka na następny start.
