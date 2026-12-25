@@ -40,7 +40,7 @@ deferred: []
 - `hitl` zostaje `false`. Testy .NET idą tylko z filtrem `Category!=Desktop`.
 
 **Never:**
-- Formularz, `SetAppRegistry` na żywo i pole `url` w ustawieniach (2.2).
+- Własny obrazek kafelka z `data\images\` i host obrazka (AD-26 „Host obrazka”, 2.6). na żywo i pole `url` w ustawieniach (2.2).
 - Skrypt strony (`hello`, `textFocus`), izolowany świat, klawiatura ekranowa z pola, adopcja po restarcie (2.3).
 - Edycja, usuwanie, `removedProfiles` i pole `own` (2.4); chip „Niedostępne” i `edgeMissing` (2.5); wpis `native` w `ownApps` (2.6); nowe okna, `Page.close` i metody `Browser.*Window*` (2.8).
 - `Page.reload`, `Runtime.evaluate` i `Input.*` dla `website`.
@@ -57,7 +57,7 @@ deferred: []
 | E02-REQ-04 | Zły typ, zakładka albo nazwa | `type: native`, nieznany `category`, pusty `title` albo `title` ponad 40 elementów tekstu | Wpis pominięty | `path: $.ownApps[i].<pole>` |
 | E02-REQ-04 | Zła lista albo element | `ownApps` nie jest listą; element nie jest obiektem | Pusta lista; element pominięty | `$.ownApps`; `$.ownApps[i]` |
 | E02-REQ-04 | Powtórzony identyfikator | Dwa wpisy z tym samym `id` albo `id` zajęte w `apps.json` | Zostaje pierwszy wpis; `apps.json` wygrywa | `$.ownApps[i].id`; przy kolizji z `apps.json` `$.ownApps` i `appId` |
-| E02-REQ-04 | Ikona | Brak `icon`, `null` albo brak pliku | Kafelek pokazuje nazwę | Zła nazwa pliku: `$.ownApps[i].icon`, wpis zostaje; brak pliku: `appIconMissing` jak dziś |
+| E02-REQ-04 | Ikona | `icon` w `ownApps`: brak, `null`, `kino.png`, także gdy taki plik jest w `config\icons\`, albo wartość złego typu | Snapshot ma `icon: null`, kafelek pokazuje nazwę; pole zostaje w pliku | Pole nie jest czytane: bez `preferenceIgnored` i bez `appIconMissing` |
 | E02-REQ-04 | Wybór portu | Porty z `apps.json`: 9224; zajęty 9220 | Edge dostaje 9221 | Brak wolnego portu: `browserStartFailed`, `reason: noFreePort`, `CommandFailed(PortInUse)`, proces nie startuje |
 | E02-REQ-04 | Dwa starty naraz | Dwie strony startują, zanim Edge otworzy port | Dwa różne porty | Brak |
 | E02-REQ-05 | Wstecz ma dokąd wrócić | Historia `about:blank`, A, B; bieżąca B | Strona A; aplikacja zostaje na wierzchu | Brak |
@@ -76,7 +76,7 @@ deferred: []
 - `src/MediaStation.Core/Config/AppsConfig.cs` -- `AppEntry` (polimorfizm JSON) i `AppTypeOf` (rzuca dla nieznanego typu). Nowy rekord `WebsiteApp` nie dostaje `JsonDerivedType`, więc `apps.json` i jego schemat się nie zmieniają.
 - `src/MediaStation.Core/Config/PreferencesReader.cs` -- wzór pobłażliwego odczytu: `Order`, `Tiles`, `Text(node)`, `ignored.Add(path)`. Nazwę sprawdza `TextFieldRules.Accept(OskTextField.TileTitle, …)`.
 - `src/MediaStation.Core/Config/Preferences.cs` -- ręczne `Equals`, `GetHashCode`, `ToString`; uwaga na kolejność pól statycznych przed `NewInstall`. Rekord jest w kontrakcie przez `InitializePreferences`.
-- `src/MediaStation.Core/Config/ConfigValidation.cs` -- `CdpPortMin`, `CdpPortMax`, `InvalidIconChars` w `CheckTitleAndIcon`, `LoadedConfig.IconOf`.
+- `src/MediaStation.Core/Config/ConfigValidation.cs` -- `CdpPortMin`, `CdpPortMax`, `LoadedConfig.IconOf` (z niej biorą ikonę pierwszy snapshot i Orchestrator).
 - `src/MediaStation.Core/Config/SettingsReducer.cs` -- pracuje na `JsonObject`, więc `ownApps` zostaje w pliku. Bez zmian, tylko test.
 - `src/MediaStation.App/Config/ConfigLoader.cs` -- `WithPreferences` to miejsce złożenia rejestru: po odczycie, przed `LogOverriddenOrder` i sprawdzeniem ikon. `AppIcons.FindMissing` jest w `src/MediaStation.App/Config/AppIcons.cs`.
 - `ShellSnapshotFactory`, Orchestrator, `CompositionRoot` i smoke czytają `config.Apps.Apps`, więc dostają złożony rejestr bez osobnej zmiany.
@@ -110,9 +110,9 @@ Najpierw, na kodzie sprzed zmiany:
 
 Rejestr:
 - [ ] `src/MediaStation.Core/Config/WebsiteAddress.cs` -- Dodaj jedną czystą funkcję `TryParse(string? text, out string url)`: bezwzględny `http` albo `https`, niepusty host, bez loginu (także bez pustego `@` przed hostem), bez białych i sterujących znaków, wejście do 2048 znaków. Wynik to `Uri.AbsoluteUri` -- jedna reguła dla odczytu i dla formularza z 2.2.
-- [ ] `src/MediaStation.Core/Contracts/SetInputRouting.cs`, `src/MediaStation.Core/Config/AppsConfig.cs` -- Dodaj `AppType.Website` i rekord `WebsiteApp(Id, Category, Title, Icon, Url)` z `PointerPolicy.Allowed`, gałęzią w `AppTypeOf` i `ToString()` bez adresu i nazwy -- typ istnieje tylko poza `apps.json`.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `ConfigValidation.cs` -- Dodaj `OwnApps` (`[JsonIgnore]`, udział w `Equals`, w `ToString()` sama liczba) i odczyt według macierzy. Regułę nazwy pliku ikony wydziel do wspólnej funkcji. `IconOf` daje `null` dla pustej ikony -- adres nie wchodzi do kontraktu komendy.
-- [ ] `src/MediaStation.Core/Config/AppRegistry.cs`, `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/AppIcons.cs` -- Dodaj czystą funkcję, która dokłada strony po wpisach `apps.json` i zwraca `appId` pominięte przez kolizję. Wołaj ją w `WithPreferences`. `FindMissing` pomija wpis bez ikony. Przy pustej liście zwróć ten sam obiekt `AppsConfig` -- jeden rejestr dla wszystkich czytelników.
+- [ ] `src/MediaStation.Core/Contracts/SetInputRouting.cs`, `src/MediaStation.Core/Config/AppsConfig.cs` -- Dodaj `AppType.Website` i rekord `WebsiteApp(Id, Category, Title, Url)` z pustą ikoną w `AppEntry`, `PointerPolicy.Allowed`, gałęzią w `AppTypeOf` i `ToString()` bez adresu i nazwy -- typ istnieje tylko poza `apps.json`.
+- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `ConfigValidation.cs` -- Dodaj `OwnApps` (`[JsonIgnore]`, udział w `Equals`, w `ToString()` sama liczba) i odczyt według macierzy. Pola `icon` nie czytaj. `IconOf` daje `null` dla każdego `WebsiteApp` -- adres nie wchodzi do kontraktu komendy, a Shell nie szuka własnego obrazka w hoście `icons`.
+- [ ] `src/MediaStation.Core/Config/AppRegistry.cs`, `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/AppIcons.cs` -- Dodaj czystą funkcję, która dokłada strony po wpisach `apps.json` i zwraca `appId` pominięte przez kolizję. Wołaj ją w `WithPreferences`. `FindMissing` pomija `WebsiteApp`. Przy pustej liście zwróć ten sam obiekt `AppsConfig` -- jeden rejestr dla wszystkich czytelników.
 
 Orchestrator i wejście:
 - [ ] `src/MediaStation.Core/Contracts/AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Hosts/MissingHostPort.cs`, `ProcessAppHost.cs` -- Dodaj komendę `NavigateBack(CmdId, AppId)`, metodę portu i trasę. Odpowiedzią jest istniejące `PageBackAnswered`, a `handled: false` znaczy pierwszą stronę -- bez drugiego Eventu o tym samym znaczeniu.
@@ -133,7 +133,7 @@ Shell i dokumenty:
 - [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- Oznacz zbudowane punkty `[zbudowane, ticket 2.1, <data> (auto)]`: AD-24 (wiersz `ownApps` dla `website`, identyfikator `site-`), AD-26 („Rodzaj kafelka strony”), AD-31 (typ, port, profil, klawisze, kursor, log, Wstecz, dwie z pięciu metod). Popraw noty w AD-1, AD-5 i AD-6, wiersz `native` tabeli AD-8 oraz listę rekordów z `NavigateBack`. Punkty z 2.3 i 2.8 zostają `[do zbudowania]`.
 
 Testy:
-- [ ] `tests/MediaStation.Core.Tests/WebsiteAddressTests.cs`, `OwnAppsTests.cs`, `ConfigLoaderDefaultsTests.cs`, `ConfigValidationTests.cs`, `SchemaExportTests.cs` -- Wiersze macierzy o wpisie; `type: website` w `apps.json` jest błędem; schemat `apps.json` nie ma słowa `website`; schemat `InitializePreferences` nie ma `ownApps`.
+- [ ] `tests/MediaStation.Core.Tests/WebsiteAddressTests.cs`, `OwnAppsTests.cs`, `ConfigLoaderDefaultsTests.cs`, `ConfigValidationTests.cs`, `SchemaExportTests.cs` -- Wiersze macierzy o wpisie. Wpis z `icon: "kino.png"` i plikiem o tej nazwie w katalogu ikon daje `icon: null` w pierwszym snapshocie i w snapshocie Orchestratora, bez `appIconMissing`. `type: website` w `apps.json` jest błędem; schemat `apps.json` nie ma słowa `website`; schemat `InitializePreferences` nie ma `ownApps`.
 - [ ] `tests/MediaStation.Core.Tests/TilePreferencesTests.cs`, `TileOrderTests.cs`, `PreferencesStoreTests.cs` -- Ukrycie, nazwa i kolejność kafelka strony. Po zapisie każdego z tych wyborów `ownApps` w pliku jest takie samo, także z nieznanymi polami.
 - [ ] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `BackPolicyTests.cs`, `OrchestratorSettingsTests.cs`, `InputPolicyTests.cs`, `GamepadPolicyTests.cs` -- Home, Wstecz, termin na sztucznym czasie, brak `pause`, kursor, klawisze surowe. Test rodzaju przechodzi po każdej wartości `AppType`.
 - [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs`, `CdpMethodsTests.cs`, `HostSelectionTests.cs`, `CommandRouterTests.cs`, `MissingHostPortTests.cs`, `CoreMessageContractTests.cs` -- Start, port, Wstecz, odrzucone komunikaty, reconnect bez reloadu, log. Obie listy metod są porównane osobno z literałem w teście, a każda metoda wysyłana w `Hosts/Browser` jest na jednej z nich.
@@ -149,7 +149,7 @@ Testy:
 - E02-REQ-04: WHEN użytkownik otworzy kafelek strony, the system shall uruchomić Edge z `--kiosk`, `--user-data-dir` równym `profiles\<appId>` i `--remote-debugging-port` z 9220–9239, którego nie ma w `apps.json`.
 - E02-REQ-04: WHEN Edge zakończy nawigację na adres wpisu, the system shall zakończyć start bez żadnego komunikatu ze strony.
 - E02-REQ-04: WHILE strona jest na wierzchu, the system shall przepuszczać strzałki, OK i litery bez Actions i mieć politykę kursora `allowed`.
-- E02-REQ-04: WHILE kafelek strony nie ma ikony, the system shall pokazywać na nim nazwę.
+- E02-REQ-04: The system shall podawać w każdym snapshocie `icon: null` dla kafelka `website`, także gdy wpis ma pole `icon`, i pokazywać na kafelku nazwę.
 - E02-REQ-05: WHEN użytkownik naciśnie Home nad stroną, the system shall wyciszyć i zminimalizować jej okno i pokazać ekran główny, bez `SendPagePause`.
 - E02-REQ-05: WHEN użytkownik naciśnie Wstecz na drugiej stronie, the system shall wrócić na pierwszą stronę i zostawić aplikację na wierzchu.
 - E02-REQ-05: WHEN użytkownik naciśnie Wstecz na pierwszej stronie, the system shall zrobić to, co po Home: wyciszyć i zminimalizować okno strony, pokazać ekran główny i dać routing `shell`.
