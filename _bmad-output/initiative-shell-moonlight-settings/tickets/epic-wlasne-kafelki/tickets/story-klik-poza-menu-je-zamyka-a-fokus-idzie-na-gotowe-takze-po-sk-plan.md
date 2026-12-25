@@ -237,7 +237,7 @@ Etap dev na ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta `B760 Pro RS/D4`), 2026
 | te same komendy po poprawkach z przeglądu: `contracts`, `build:shell`, reducer, `typecheck`; `npm test` | 0 (139 testów; 2625 testów) | `7fee2cfc` + poprawka | `2.9-dev-test-5.log`, `2.9-dev-test-6.log` |
 | komenda L3 `-t "E02-REQ-23"` i `npm run test:edge` po poprawkach z przeglądu | 1: czerwony `a left click beside the open menu closes it and does nothing under it (E02-REQ-23)` (wiersz `.tile:nth-child(1)`, patrz Blind 4) | `7fee2cfc` + poprawka | `2.9-dev-test-5.log`, `2.9-dev-test-7.log` |
 | `npx vitest run --config vitest.edge.config.ts page/edge/shell-settings.edge.test.ts` i `npm run typecheck` po cofnięciu tego wiersza | 0 (11 testów), 0 | kod jak `17c5d26d` | `2.9-dev-test-8.log` |
-| `tools/run-gates.ps1 -Ref 2.9` (z katalogu głównego) | 0, `GATE PASS`: dotnet 6874 passed, 0 failed, 0 skipped (desktopExcluded 110); vitest 2625; L3 146; `MAP covered=33 live-only=263 gap=0` | `055444ae` | `2.9-merge-gate-1.log`, `2.9-gate-1\` |
+| `tools/run-gates.ps1 -Ref 2.9` (z katalogu głównego) | 0, `GATE PASS`: dotnet 6874 passed, 0 failed, 0 skipped (desktopExcluded 110); vitest 2625; L3 146; `MAP covered=33 live-only=263 gap=0`; suma czasów kroków 2149,4 s (z logu) | `055444ae` | `2.9-merge-gate-1.log`, `2.9-gate-1\` |
 | `git diff --stat 0cdbc89a -- src tests tools web` | tylko 11 plików w `web/` | `055444ae` | -- |
 
 **Ryzyka i uwagi:**
