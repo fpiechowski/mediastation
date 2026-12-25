@@ -24,7 +24,7 @@ risk: medium
 
 ## Description
 
-Komplet angielskich tekstów dla starych ekranów MVP i klawiatury ekranowej, błędy z kodem i parametrami oraz strażnik literałów (AD-26). Nowe ekrany mają oba języki już od swoich biletów, a instalator ma je z epic-instalator.
+Komplet angielskich tekstów dla starych ekranów MVP, błędy z kodem i parametrami oraz strażnik literałów (AD-26). Nowe ekrany mają oba języki już od swoich biletów, a instalator ma je z epic-instalator.
 
 ## Outcome
 
@@ -64,3 +64,5 @@ Obca osoba bez znajomości polskiego używa MediaStation po angielsku.
 ## Notes
 
 - Open question: co pokazuje wiersz „Do oceny” po angielsku? Filmweb jest polski. Właściciel: Sofia. Termin: inception tej epiki.
+- Decision (2026-12-25 (auto), Sofia; retro epic-ustawienia-w-aplikacji, W3): napisy klawiatury ekranowej nie należą do zakresu tej epiki. Od biletu 1.8 są w obu językach: „Usuń” (Delete), „Spacja” (Space), „Gotowe” (Done) i wskazówka „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.” (klucze `osk.*`). „Done when” 1 nadal je sprawdza.
+- Note (2026-12-25 (auto), Sofia): do końca tej epiki nowa instalacja na angielskim Windows pokazuje stare teksty po polsku, a nowe po angielsku.
