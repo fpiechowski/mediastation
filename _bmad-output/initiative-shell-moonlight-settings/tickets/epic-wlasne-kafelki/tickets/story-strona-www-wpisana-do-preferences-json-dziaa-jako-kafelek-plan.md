@@ -3,7 +3,7 @@ title: 'Strona WWW wpisana do preferences.json działa jako kafelek'
 type: feature
 ticket: '1'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: '6c50ab7aa4b7a92968b821a3f8ba0ebe743a33a9'
 route: full
 route_source: pinned
@@ -256,6 +256,36 @@ Przed bramką albo pełnym przebiegiem testów wywołaj `list_queued_prompts` dl
 - `pwsh -NoProfile -File tools/run-gates.ps1`, w tle, z limitem 60 min albo więcej -- expected: ostatnia linia `GATE PASS`
 - `git diff --stat 0cdbc89a4403f65d760f158a65a253213f5e2baf -- web/page/drivers web/page/runtime` -- expected: brak zmian
 
+**Wyniki etapu dev (maszyna ALDER).** `git merge-base --is-ancestor 0cdbc89a4403f65d760f158a65a253213f5e2baf HEAD`: kod 0. Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs`.
+
+| Komenda | Commit | Kod | Wynik | Log |
+| --- | --- | --- | --- | --- |
+| test regresji na kopii `git archive 6c50ab7a`, drugi przebieg z literałami | 6c50ab7a | 0 | 2/2 | `2.1-dev-targeted-baseline-2.log` |
+| `npm test` | 6c50ab7a + zmiany | 1 | 1 czerwony | `2.1-dev-test-1.log` |
+| `npm run test:edge` | 6c50ab7a + zmiany | 1 | 14 czerwonych (brak `web/shell/dist`) | `2.1-dev-test-2.log` |
+| `npm test` | 6c50ab7a + zmiany | 0 | zielone | `2.1-dev-test-3.log` |
+| `npm run test:edge` | 6c50ab7a + zmiany | 0 | zielone | `2.1-dev-test-4.log` |
+| `dotnet test --filter "Category!=Desktop"` | 6c50ab7a + zmiany | 2 | 9 czerwonych z 7016 | `2.1-dev-test-5.log` |
+| `dotnet test --filter "Category!=Desktop"` | 6c50ab7a + zmiany | 0 | 7016/7016 | `2.1-dev-test-6.log` |
+| `dotnet test --filter "Category!=Desktop"` | bb190459 | 0 | 7017/7017, 146 s | `2.1-dev-test-7.log` |
+| `npm ci` w `web/` | bb190459 | 0 | 3 s | `2.1-npmci.log` |
+| `npm run contracts` | bb190459 | 0 | 4 s | `2.1-web-contracts.log` |
+| `npm run build:shell` | bb190459 | 0 | 4 s | `2.1-web-build-shell.log` |
+| `npm test` | bb190459 | 0 | 2629/2629 | `2.1-dev-test-8.log` |
+| `npm run test:edge` | bb190459 | 0 | 148/148, Edge headless | `2.1-dev-test-9.log` |
+| `git diff --stat 0cdbc89a… -- web/page/drivers web/page/runtime` | bb190459 | 0 | brak zmian | — |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.1 -LogDir …\2.1-gate-1` | bb190459 | 0 | ostatnia linia `GATE PASS`, 2160 s | `2.1-merge-gate-1.log` |
+
+Czerwone testy w przebiegach przed poprawkami:
+
+- `2.1-dev-test-1.log`: `bridge.test.ts` „passes a good settings message, and rejects an older rev and a bad one”.
+- `2.1-dev-test-2.log`: `harness.edge.test.ts` „gives a fixture its own window after openShell…”; `shell-long-title.edge.test.ts` (2 testy elipsy); `shell-settings.edge.test.ts` (11 testów: lewy klik ×2, przeniesienie kafelka, język i start z Windows, strony en i pl w trzech skalach, wiersz kafelka strony en i pl, nazwa z elipsą, fokus na długiej liście, pole nazwy).
+- `2.1-dev-test-5.log`: `BrowserHostTests` (trzy testy literałów metod CDP i `The_first_page_has_no_step`), `CoreMessageContractTests` (trzy testy rejestru i schematów), `OrchestratorWebsiteTests.A_close_stops_the_browser_without_a_message_to_the_page`, `ShellSnapshotContractTests.Schema_describes_apps_and_focus_request`.
+
+Kilka celowanych przebiegów `vitest` (pliki `tileView`, `bridge`, `SettingsScreen` i dwa przypadki `shell-settings`) poszło poza mutexem bramki. Żadna bramka na tym nie ucierpiała.
+
+Pięć punktów żywych niżej: `not-applicable`, powód `live checks off`.
+
 **Live (not-applicable: live checks off):**
 - Na UM760: wpisz do `preferences.json` prawdziwą stronę, uruchom MediaStation i otwórz kafelek. Strona ma być na pełnym ekranie, a kursor widoczny.
 - Na UM760: przejdź pilotem z kursorem na drugą stronę i naciśnij Wstecz dwa razy. Najpierw ma być pierwsza strona, potem ekran główny.
@@ -265,6 +295,36 @@ Przed bramką albo pełnym przebiegiem testów wywołaj `list_queued_prompts` dl
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu na maszynie ALDER. Kod produkcyjny i testy bez zmian. Testów i bramki w tym etapie nie uruchomiono.
+Etap dev na maszynie ALDER. Commity: `4d399f2d` (triage), `bb190459` (kod).
+
+**Zmiana.** Wpis `website` w `ownApps` z `preferences.json` daje kafelek. Strona ma własny profil Edge i wolny port CDP z zakresu 9220–9239. Dostaje strzałki, OK, litery i kursor. Nie ma sterownika, skryptu ani mostu. Wstecz idzie po historii przeglądarki, a na pierwszej stronie i po 500 ms bez odpowiedzi daje ekran główny. Log ma tylko `appId`.
+
+**Pliki.**
+
+- `src/MediaStation.Core/Config/`: nowe `WebsiteAddress.cs` i `AppRegistry.cs`; odczyt `ownApps` i typ `WebsiteApp`.
+- `src/MediaStation.Core/{Contracts,Input,Orchestrator,Ports,Strings}`: typ `website`, `NavigateBack`, reguły klawiszy, pada i Wstecz, napisy pl i en.
+- `src/MediaStation.App/Hosts/Browser/`: nowe `BrowserHost.Website.cs` i `CdpMethods.cs`; ścieżka strony bez skryptu i bindingu; `CdpSession` odrzuca metodę spoza listy typu.
+- `src/MediaStation.App/` (reszta): rejestr, wybór hosta (`HostSelection.BrowserApps`), ikony, router komend.
+- `tests/MediaStation.Core.Tests/`: nowe testy adresu, rejestru, Orchestratora, hosta, list metod i regresji `web`.
+- `web/`: typ `website` w Shellu (`bridge.ts`, `SettingsScreen.tsx`), harness i test L3 strony.
+- Architektura: AD-1, AD-5, AD-6, AD-8, AD-24, AD-26, AD-31.
+
+**Review** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 31 znalezisk, high 0, medium 2, low 17, false 12. Wiersze są w `## Review Triage Log`.
+
+- Poprawki: 1 wpis `medium` (VG1, IA-a: filtr hosta przeglądarki ma test) i 4 wpisy `low` (B5+B6: granice w AD-31; B7+VG3+IA-b: tytuł testu L3; B8: `dropInitScript` w `openWebsite`; B13: nagłówek w AD-5).
+- Odroczone: brak.
+- Odrzucone `false`: B1, E3 (pad nie steruje stroną z założenia), B4, E7 (limit dotyczy adresu z pliku), B10 (strażniki są wyżej), B12 (literały regresji są celem), IA-c–IA-h (brak złego skutku).
+- Odrzucone `low`: B2, E1, VG2 (wybudzenie nie odnawia sesji strony, a loopback łączy się sam), B3, E6 (wysłanego kroku nie da się cofnąć), B9 (wspólne gałęzie bez reguły `website`), B11 (wąski wyścig portu), E2 (adopcja poza zakresem), E4 (przyjęte w planie), E5 (okno `beforeunload` obsługuje użytkownik).
+
+**Follow-up review:** `false`. Poprawione: 1 wpis `medium`, 4 wpisy `low`, 0 `high`.
+
+**Weryfikacja** (`## Verification`): na `bb190459` `dotnet test` 7017/7017, `npm test` 2629/2629, `npm run test:edge` 148/148, bramka `GATE PASS` (kod 0, 2160 s). Punkty żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka.**
+
+- Prawdziwych stron i UM760 nikt nie sprawdził.
+- Po wybudzeniu `RenewSession` idzie tylko do `web`. Ścieżka `website` w `BrowserHost.Renew` jest nieosiągalna.
+- Do czasu adopcji restart MediaStation zostawia Edge ze stroną: kafelek daje „Nie odpowiada”, a dźwięk strony może wrócić. Plan przyjął to, bo wpis powstaje ręcznie. Formularz dodawania strony (ticket 2.2) usuwa ten argument, jeśli wejdzie przed adopcją.
+- Strona, która po Wstecz sama przekierowuje dalej, wraca na to samo miejsce. Działa Home.
