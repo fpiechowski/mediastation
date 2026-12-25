@@ -3,7 +3,7 @@ title: 'Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasow
 type: feature
 ticket: '9'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: '053de2e37c375df052230df2f331bdfbf9ef776a'
 route: full
 route_source: pinned
