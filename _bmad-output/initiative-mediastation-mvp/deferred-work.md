@@ -6263,7 +6263,7 @@ Update 2026-12-24 (auto), Sofia (dokumenty epiki po AD-24), ran on ALDER (B760 P
 origin: niezależny przegląd ticketu 1.1 (adversarial), 2026-12-24 (auto), ran on ALDER
 location: src/MediaStation.Core/Supervise/SupervisorRun.cs (`WaitForChildAsync`)
 severity: low
-reason: Wyścig istniał przed ticketem 1.1. Supervisor sprawdza `readiness.IsSet`, a potem zabija dziecko i liczy nieudany start, także gdy gotowość przyszła w tym krótkim oknie. Od ticketu 1.1 dziecko może wtedy zacząć kopię `last-good\` albo zapis `preferences.json`, więc rollback zastaje zmieniony `config\`. Starsza wersja nie czyta tych plików. Naprawa: ponowne sprawdzenie `IsSet` po `Kill()` i test z dzieckiem, które zgłasza gotowość w czasie `Kill()`; to zmienia regułę AD-17.
+reason: Wyścig istniał przed ticketem 1.1. Supervisor sprawdza `readiness.IsSet`, a potem zabija dziecko i liczy nieudany start, także gdy gotowość przyszła w tym krótkim oknie. Od ticketu 1.1 dziecko może wtedy zacząć kopię `last-good\` albo zapis `preferences.json`, więc rollback zastaje zmieniony `config\`. Starsza wersja nie czyta tych plików. Naprawa: ponowne sprawdzenie `IsSet` po końcu dziecka i test z dzieckiem, które zgłasza gotowość w czasie `Kill()`; regułę daje AD-17, „Gotowość w czasie zabijania dziecka”.
 owner: backlog
 status: open
 
