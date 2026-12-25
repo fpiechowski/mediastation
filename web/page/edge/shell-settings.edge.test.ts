@@ -1,4 +1,4 @@
-// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7 and 1.8, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7, 1.8, 2.1 and 2.9, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
@@ -442,8 +442,10 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     const current = await open(language, [tile('site-0a1b2c3d', 'video', 'website', 'Kino')]);
     // The tile of the home screen has no icon (ticket 2.6) and shows the name.
     await host(current, 'snapshot', snapshot(2, { apps: [app('site-0a1b2c3d', 'video', 'notRunning', 'website', 'Kino')] }));
-    await settle(current, '.tile--focused');
+    await settle(current, '.tile--focused:only-child');
     expect(await textsOf(current, '.tile__name')).toEqual(['Kino']);
+    expect(await textsOf(current, '.tile__mark')).toEqual(['Kino']);
+    expect(await textsOf(current, '.tile__icon')).toEqual([]);
     await press(current, 'up', '.tab--focused');
     await press(current, 'up', '.settings-button--focused');
     await press(current, 'ok', '.section--focused');
@@ -451,8 +453,11 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
 
     expect(await textsOf(current, '.setting-row__label')).toEqual(['Kino']);
     expect(await textsOf(current, '.setting-row__sub')).toEqual([kind]);
+    expect(await textsOf(current, '.setting-row--focused .material-symbols')).toEqual(['language', 'chevron_right']);
     // The ligature is one glyph, not the word "language".
-    expect(await evaluate(current, `document.querySelector('.setting-row--focused .material-symbols').getBoundingClientRect().width`)).toBeLessThan(48);
+    const iconWidth = await evaluate<number>(current, `document.querySelector('.setting-row--focused .material-symbols').getBoundingClientRect().width`);
+    expect(iconWidth).toBeGreaterThan(0);
+    expect(iconWidth).toBeLessThan(48);
     expect(current.errors).toEqual([]);
   });
 
