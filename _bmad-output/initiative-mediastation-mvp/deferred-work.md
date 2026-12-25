@@ -4264,9 +4264,11 @@ source_spec: epic-moonlight-native, tickets 10.1, 10.4 (retro, F4)
 severity: low
 reason: Jedna porażka daje dwa ostrzeżenia. Wpis Moonlighta 10.4 zszedł na `info` z tego powodu, a wpis `native` nie.
 owner: epic-wlasne-kafelki
-status: open
+status: done 2026-12-25
+resolution: ticket 2.5 (`aaaefadd`): `NativeAppHost` rozpoznaje `Win32Exception` 2 i 3 i wysyła `CommandFailed{clientNotFound}` z jednym wpisem `info nativeStartFailed {reason: exeNotFound}`; Orchestrator daje `Unavailable` z powodem `programMissing` bez `Failed`, a jedyny `warn` to `commandFailed` z pętli. Testy `NativeAppLoopTests.A_start_of_a_missing_exe_writes_exactly_one_warning_and_no_error` (padał przed poprawką) i `NativeAppHostTests.Start_error_of_windows_tells_a_missing_file_from_another_error`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
 Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
+Update 2026-12-25 (auto), Dev 2.5 (MED-199), ran on ALDER (B760 Pro RS/D4): zamknięte; kontrola na żywo `not-applicable` (live checks off).
 
 
 ### DW-387: `Process.Kill(entireProcessTree: true)` rzuca `AggregateException`, którego `KillTree` nie łapie, choć jego kontrakt mówi „nie rzuca”, więc Stop ucieka do `Fail` bez `ProcessExited`.
@@ -4307,9 +4309,11 @@ source_spec: epic-moonlight-native, tickets 10.1, 10.7 (retro, F8)
 severity: low
 reason: Dla Moonlighta walidacja wymaga ścieżki bezwzględnej (`ConfigValidation.cs:605`), a dla `native` nie.
 owner: epic-wlasne-kafelki
-status: open
+status: done 2026-12-25
+resolution: ticket 2.5 (`aaaefadd`): `NativeExe.Find` rozwiązuje względny `exe` i gołą nazwę jak `CreateProcess`, a sonda i start `NativeAppHost` porównują z tą ścieżką obraz żywego procesu; wartości w konfiguracji, komenda startu i walidacja bez zmian. Testy `NativeAppHostTests.Probe_adopts_the_live_process_of_a_relative_exe` i `Start_of_a_relative_exe_with_a_live_process_starts_no_second_one` (padały przed poprawką) oraz `NativeExeTests`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
 Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
+Update 2026-12-25 (auto), Dev 2.5 (MED-199), ran on ALDER (B760 Pro RS/D4): zamknięte; kontrola na żywo `not-applicable` (live checks off).
 
 
 ### DW-391: `IHostProcess` nie jest `IDisposable`, więc opakowane obiekty `Process` (proces `quit`, kandydat adopcji) nie są zwalniane aż do GC.
