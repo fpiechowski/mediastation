@@ -126,6 +126,37 @@ public class AvailabilityPortTests
     }
 
     [Fact]
+    public async Task A_check_that_does_not_answer_does_not_hold_the_exit()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var port = Port(findEdge: () =>
+        {
+            entered.Set();
+            release.Wait(TestContext.Current.CancellationToken);
+            return "msedge.exe";
+        });
+
+        try
+        {
+            port.Check(new CheckAvailability(1));
+            Assert.True(entered.Wait(Wait, TestContext.Current.CancellationToken));
+
+            await Task.Run(port.Dispose, TestContext.Current.CancellationToken).WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+            Assert.False(release.IsSet);
+            Assert.Equal(LogLevel.Warn, Assert.Single(_log.Entries, entry => entry.Msg == "availabilityStopTimeout").Level);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        // The late answer ends the thread, so the events above are free to go.
+        Assert.Equal(1, Next().CmdId);
+    }
+
+    [Fact]
     public void A_check_after_the_dispose_does_nothing()
     {
         var port = Port();

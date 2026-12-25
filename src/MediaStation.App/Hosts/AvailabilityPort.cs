@@ -19,7 +19,8 @@ internal sealed class AvailabilityPort : IAvailabilityPort, IDisposable
 {
     public const string Src = "host";
 
-    private static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(5);
+    // Short: the check only reads, and nobody needs its answer at the exit.
+    private static readonly TimeSpan StopBudget = TimeSpan.FromMilliseconds(500);
 
     private readonly Func<string?> _findEdge;
     private readonly Func<string, string?> _findExe;

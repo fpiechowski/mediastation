@@ -62,8 +62,11 @@ public class NativeExeTests
     {
         var folders = NativeExe.SearchFolders(@"C:\one; ""C:\two words"" ;;");
 
-        Assert.Equal([@"C:\one", @"C:\two words"], folders.TakeLast(2));
-        Assert.Contains(Environment.SystemDirectory, folders);
+        // The whole list, in the order of CreateProcess: another order would find another file than the start runs.
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        Assert.Equal(
+            [AppContext.BaseDirectory, Environment.CurrentDirectory, Environment.SystemDirectory, Path.Combine(windows, "System"), windows, @"C:\one", @"C:\two words"],
+            folders);
     }
 
     // `dotnet` runs these tests, so it is on PATH and in none of the other folders.
@@ -81,8 +84,21 @@ public class NativeExeTests
         Assert.Equal(@"C:\tools\sub\a.exe", Find(@"sub\a.exe", @"C:\tools\sub\a.exe"), ignoreCase: true);
     }
 
+    // INV-7: `Process.Start` cuts the spaces at the ends and takes a value that is already in quotes, so such a configuration starts today.
+    [Theory]
+    [InlineData(" where.exe ", @"C:\Windows\System32\where.exe")]
+    [InlineData("\"where.exe\"", @"C:\Windows\System32\where.exe")]
+    [InlineData(@"  C:\Plex\Plex.exe", @"C:\Plex\Plex.exe")]
+    [InlineData(" \"C:\\Plex\\Plex.exe\" ", @"C:\Plex\Plex.exe")]
+    public void Spaces_and_quotes_around_the_value_are_not_part_of_the_name(string exe, string expected)
+    {
+        Assert.Equal(expected, Find(exe, @"C:\Windows\System32\where.exe", @"C:\Plex\Plex.exe"), ignoreCase: true);
+    }
+
     [Theory]
     [InlineData("")]
+    [InlineData("\"")]
+    [InlineData("\"\"")]
     [InlineData("missing.exe")]
     public void A_name_without_a_file_gives_null(string exe)
     {
@@ -115,7 +131,13 @@ public class NativeExeTests
             Assert.False(NativeExe.IsFile(Path.Combine(folder.FullName, "gone", "program.exe")));
             Assert.False(NativeExe.IsFile(folder.FullName));
 
-            // Nothing is known about a path that the system cannot read at all.
+            // No file can have such a name; a bad entry in PATH must not make each missing program look present.
+            Assert.False(NativeExe.IsFile(@"C:\bad|folder\program.exe"));
+
+            // Nothing is known about a share that does not answer, or about a path that the system cannot read at all.
+            const string share = @"\\localhost\mediastation-no-such-share\program.exe";
+            Assert.IsType<IOException>(Record.Exception(() => File.GetAttributes(share)));
+            Assert.Null(NativeExe.IsFile(share));
             Assert.Null(NativeExe.IsFile("C:\\a\0b.exe"));
         }
         finally
