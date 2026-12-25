@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { Language } from './text';
 import { iconUrl, tileStatus } from './tileView';
 
 interface TileProps {
   app: AppSnapshot;
   focused: boolean;
+  language: Language;
   onClick?: () => void;
 }
 
@@ -12,10 +14,10 @@ interface TileProps {
  * Kafelek aplikacji (DESIGN.md → Tile): 544×306 z ikoną albo samym tytułem jako znakiem, chip stanu w lewym dolnym rogu,
  * pod spodem nazwa i linia stanu. Brak ikony (`icon: null`) i błąd ładowania `<img>` dają ten sam fallback.
  */
-export function Tile({ app, focused, onClick }: TileProps) {
+export function Tile({ app, focused, language, onClick }: TileProps) {
   // Ikona, która nie załadowała się; inna ikona w kolejnym snapshocie dostaje nową szansę.
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
-  const { chip, line } = tileStatus(app);
+  const { chip, line } = tileStatus(app, language);
   const showIcon = app.icon !== null && app.icon !== failedIcon;
 
   return (

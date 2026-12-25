@@ -49,6 +49,7 @@ const app = (appId: string, category: string, state: string, type: string, title
   icon: null,
   type,
   contentTitle: null,
+  unavailableReason: null,
 });
 
 const APPS = [

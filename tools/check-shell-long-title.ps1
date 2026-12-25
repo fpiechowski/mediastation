@@ -203,8 +203,8 @@ $longTitle = ('Long synthetic title ' + ('x' * 120)).Substring(0, 120)
 $snapshotJson = @{
     rev = 1; screen = 'placeholder'; configErrors = @(); focusRequest = @{ target = 'default'; seq = 1 }; shellOsk = $false; update = @{ available = $false; version = $null; phase = 'idle' }; userName = 'Ola'
     apps = @(
-        @{ appId = 'titled'; category = 'video'; state = 'background'; title = 'Titled'; icon = $null; type = 'web'; contentTitle = $longTitle },
-        @{ appId = 'untitled'; category = 'video'; state = 'background'; title = 'Untitled'; icon = $null; type = 'web'; contentTitle = $null }
+        @{ appId = 'titled'; category = 'video'; state = 'background'; title = 'Titled'; icon = $null; type = 'web'; contentTitle = $longTitle; unavailableReason = $null },
+        @{ appId = 'untitled'; category = 'video'; state = 'background'; title = 'Untitled'; icon = $null; type = 'web'; contentTitle = $null; unavailableReason = $null }
     )
 } | ConvertTo-Json -Compress -Depth 6
 $fakeBridge = @"

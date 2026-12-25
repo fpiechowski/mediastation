@@ -822,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1352,6 +1352,22 @@ public class CoreMessageContractTests
             events.Select(@event => ContractJson.SerializeEnvelope<Event>(@event)).ToArray());
         Assert.All(commands, command => Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(ContractJson.SerializeEnvelope<Command>(command))));
         Assert.All(events, @event => Assert.Equal(@event, ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope<Event>(@event))));
+    }
+
+    // Ticket 2.5: the check of the Edge and of the programs of the tiles (AD-31).
+    [Fact]
+    public void The_records_of_the_availability_check_have_their_envelopes()
+    {
+        var check = ContractJson.SerializeEnvelope<Command>(new CheckAvailability(5));
+        var read = ContractJson.SerializeEnvelope<Event>(new AvailabilityRead(5, true, ["app-1a2b3c4d"]));
+
+        Assert.Equal("""{"v":1,"type":"checkAvailability","payload":{"cmdId":5}}""", check);
+        Assert.Equal("""{"v":1,"type":"availabilityRead","payload":{"cmdId":5,"edgeMissing":true,"missingPrograms":["app-1a2b3c4d"]}}""", read);
+        Assert.Equal(new CheckAvailability(5), ContractJson.DeserializeEnvelope<Command>(check));
+        var back = Assert.IsType<AvailabilityRead>(ContractJson.DeserializeEnvelope<Event>(read));
+        Assert.Equal(5, back.CmdId);
+        Assert.True(back.EdgeMissing);
+        Assert.Equal(["app-1a2b3c4d"], back.MissingPrograms);
     }
 
     [Fact]

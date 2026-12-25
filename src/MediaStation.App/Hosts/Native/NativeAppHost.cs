@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -17,8 +18,8 @@ namespace MediaStation.App.Hosts.Native;
 /// Host of <c>native</c> apps (AD-4, AD-10, AD-11, ticket 10.1): starts the entry's <c>exe</c> with its <c>args</c>, finds the main window of
 /// the process tree with the helper shared with the Moonlight and browser hosts (<see cref="WindowTreePicker"/>) and reports
 /// <see cref="AppWindowAttached"/>; on <see cref="StopApp"/> it posts <c>WM_CLOSE</c> to the attached window, kills the tree after a grace
-/// period and reports <see cref="ProcessExited"/>. <see cref="ProbeExisting"/> adopts a live process with the same absolute <c>exe</c> path and
-/// stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
+/// period and reports <see cref="ProcessExited"/> with the exit code of the process. <see cref="ProbeExisting"/> adopts a live process of the file that
+/// the entry's <c>exe</c> names (<see cref="NativeExe"/>, also a relative value) and stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
 /// The host reports facts and never raises a window itself (AD-14, AD-15): the WindowManager does that after the Orchestrator's command.
 /// Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
 /// The session code (registration, stop, exit watcher, adoption, the wait for the window) is the base <see cref="ProcessAppHost{TSession}"/> shared
@@ -27,7 +28,7 @@ namespace MediaStation.App.Hosts.Native;
 /// <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/>
 /// (a start by this instance is <c>false</c>, a found process <c>true</c>).
 /// <para>
-/// A <see cref="StartApp"/> first looks for a live process of the entry's absolute <c>exe</c> (F1): the session an earlier probe adopted, or a process
+/// A <see cref="StartApp"/> first looks for a live process of the entry's <c>exe</c> (F1): the session an earlier probe adopted, or a process
 /// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
 /// its root would exit before a window). The wait for the window counts from the arrival of the command and ends in time for
 /// <see cref="ErrorCode.WindowNotFound"/> to come before the <c>Starting</c> deadline, with one last search of the window (F2, <see cref="HostWindow.Timeout"/>).
@@ -38,10 +39,15 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     /// <summary>Source of the host's log entries.</summary>
     public const string Src = HostSource;
 
+    // Win32 codes of CreateProcess for a file that does not exist.
+    private const int ErrorFileNotFound = 2;
+    private const int ErrorPathNotFound = 3;
+
     // The native entries of the registry (AD-25); SetRegistry replaces the whole map in one reference.
     private volatile IReadOnlyDictionary<string, NativeApp> _apps = new Dictionary<string, NativeApp>(StringComparer.Ordinal);
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
+    private readonly Func<string, string?> _findExe;
 
     internal NativeAppHost(
         ILog log,
@@ -53,7 +59,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
         TimeProvider time,
-        TimeSpan windowTimeout)
+        TimeSpan windowTimeout,
+        Func<string, string?> findExe)
         : base(
             log,
             post,
@@ -67,9 +74,11 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     {
         ArgumentNullException.ThrowIfNull(imagePaths);
         ArgumentNullException.ThrowIfNull(startProcess);
+        ArgumentNullException.ThrowIfNull(findExe);
 
         _imagePaths = imagePaths;
         _startProcess = startProcess;
+        _findExe = findExe;
     }
 
     public override void SetRegistry(SetAppRegistry command)
@@ -80,6 +89,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
 
     /// <summary>A native app's main window has any class.</summary>
     protected override string? WindowClass => null;
+
+    /// <summary>The exit code goes into <see cref="ProcessExited"/>: code 0 after a window is a normal end (AD-31).</summary>
+    protected override int? ExitCodeOf(HostSession session, IHostProcess process) => process.ExitCode;
 
     protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(HostSession session, StopApp command)
     {
@@ -96,7 +108,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             return;
         }
 
-        if (!_apps.TryGetValue(command.AppId, out var entry) || !TryAbsoluteExe(entry, out var exePath))
+        if (!_apps.TryGetValue(command.AppId, out var entry) || !TryExePath(entry, out var exePath))
         {
             return;
         }
@@ -109,11 +121,18 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     }
 
     /// <summary>
-    /// The full path of the entry's <c>exe</c> when it is absolute. Without an absolute path there is nothing to compare an image path with, so the host
-    /// cannot tell whose process it is, and it neither adopts nor looks for a live process at a start.
+    /// The path the image of a live process of the entry has: the file that <c>exe</c> names (<see cref="NativeExe"/>), else the absolute path of the
+    /// value. Without either there is nothing to compare an image path with, so the host cannot tell whose process it is, and it neither adopts nor looks
+    /// for a live process at a start.
     /// </summary>
-    private static bool TryAbsoluteExe(NativeApp entry, out string exePath)
+    private bool TryExePath(NativeApp entry, out string exePath)
     {
+        if (_findExe(entry.Exe) is { } found)
+        {
+            exePath = found;
+            return true;
+        }
+
         exePath = string.Empty;
         return ProcessRoots.TryFullPath(entry.Exe, out exePath) && Path.IsPathFullyQualified(entry.Exe);
     }
@@ -161,7 +180,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             }
 
             // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
-            if (TryAbsoluteExe(app, out var exePath) && TryReportExisting(command, report => TryAdopt(app, exePath, "start", report)))
+            if (TryExePath(app, out var exePath) && TryReportExisting(command, report => TryAdopt(app, exePath, "start", report)))
             {
                 return;
             }
@@ -188,6 +207,18 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             try
             {
                 started = _startProcess(info);
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode is ErrorFileNotFound or ErrorPathNotFound)
+            {
+                // A missing program is a state of the tile, not a failure of the host: one info entry here, and the one warning comes from the loop (DW-386).
+                _log.Info(Src, "nativeStartFailed", new Dictionary<string, object?>
+                {
+                    ["cmdId"] = command.CmdId,
+                    ["appId"] = command.AppId,
+                    ["reason"] = "exeNotFound",
+                });
+                _post(new CommandFailed(command.CmdId, ErrorCode.ClientNotFound));
+                return;
             }
             finally
             {

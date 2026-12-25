@@ -1,5 +1,6 @@
 // Widok stanu kafelka bez DOM (DESIGN.md → Components → „Stany kafelka: chip + linia stanu”).
-import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { AppSnapshot, UnavailableReason } from '../../contracts/generated/shell-snapshot';
+import { text, type Language } from './text';
 
 /** Origin ikon kafelków: host mapuje `config/icons/` na ten adres (AD-11); CSP przepuszcza `img-src` tylko stąd. */
 export const ICONS_ORIGIN = 'https://icons.mediastation.example';
@@ -32,8 +33,17 @@ function pausedLine(contentTitle: string | null): TileLine {
   return { text: `${titled.lead}${titled.title}${titled.tail}`, dot: true, titled };
 }
 
+/** The line that says what a tile misses (AD-31). */
+const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 'tile.line.edgeMissing'> = {
+  programMissing: 'tile.line.programMissing',
+  edgeMissing: 'tile.line.edgeMissing',
+};
+
 /** Chip i linia stanu ze `state` i `type`; `notRunning` i `foreground` nie mają żadnego z nich. Tytuł treści wchodzi tylko do linii `web` w tle. */
-export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle'>): TileStatus {
+export function tileStatus(
+  app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason'>,
+  language: Language,
+): TileStatus {
   switch (app.state) {
     case 'starting':
       return {
@@ -53,10 +63,14 @@ export function tileStatus(app: Pick<AppSnapshot, 'state' | 'type' | 'contentTit
         line: { text: 'Coś się zacięło. Wciśnij OK', dot: false },
       };
     case 'unavailable':
-      // The app type has no host in this version (AD-10): a plain statement, not a failure, and no hint to press OK.
+      // A plain statement, not a failure, and no hint to press OK: the program or the browser is missing (AD-31), or the app type has no host in this
+      // version (AD-10, no reason).
       return {
-        chip: { icon: 'block', label: 'Niedostępne' },
-        line: { text: 'Jeszcze nie w tej wersji', dot: false },
+        chip: { icon: 'block', label: text(language, 'tile.chip.unavailable') },
+        line: {
+          text: app.unavailableReason === null ? 'Jeszcze nie w tej wersji' : text(language, UNAVAILABLE_LINES[app.unavailableReason]),
+          dot: false,
+        },
       };
     default:
       return NONE;

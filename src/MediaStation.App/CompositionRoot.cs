@@ -528,6 +528,9 @@ public static class CompositionRoot
         // E01-REQ-11: the start with Windows is the trigger of the task of install.json; without that file the port never calls the scheduler.
         var autostart = new AutostartPort(_install?.TaskName, loop.Post, log);
 
+        // AD-31: the tiles say at once that a program or Edge is missing; the checks run on a thread of their own.
+        var availability = new AvailabilityPort(() => BrowserPlatform.ResolveBrowser(BrowserKind.Edge), NativeExe.Find, loop.Post, log);
+
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
 
@@ -551,7 +554,8 @@ public static class CompositionRoot
             updater,
             preferences,
             autostart,
-            loop.Post);
+            loop.Post,
+            availability);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -606,7 +610,8 @@ public static class CompositionRoot
             inputQueue,
             preferences,
             regionSource,
-            autostart).Dispose();
+            autostart,
+            availability).Dispose();
 
         try
         {
@@ -710,7 +715,7 @@ public static class CompositionRoot
             MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
     }
 
-    /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop.</summary>
+    /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop; <see cref="NativeExe"/> finds the file of a live process (DW-390).</summary>
     private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
         return new NativeAppHost(
@@ -723,7 +728,8 @@ public static class CompositionRoot
             SystemHostProcess.Open,
             WindowClose.Post,
             time,
-            HostWindow.Timeout(config.Settings.StartingTimeout));
+            HostWindow.Timeout(config.Settings.StartingTimeout),
+            NativeExe.Find);
     }
 
     // Set once the AudioRouter exists; a crash before that has nothing muted to undo.

@@ -28,10 +28,11 @@ public sealed partial class Orchestrator
             return Ignored(intent, appId, "nieznany appId");
         }
 
-        // Unavailable has no process to stop: close goes back to NotRunning with no commands, restart changes nothing (AD-10).
+        // Unavailable has no process to stop: close of a type without a host goes back to NotRunning with no commands, restart changes nothing (AD-10).
         if (app.State == AppLifecycleState.Unavailable)
         {
-            if (restart)
+            // With a reason the tile goes back only when the check finds the program or the browser (AD-31).
+            if (restart || app.UnavailableReason is not null)
             {
                 return OrchestratorResult.None;
             }

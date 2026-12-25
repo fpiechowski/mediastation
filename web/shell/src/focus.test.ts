@@ -32,6 +32,7 @@ const tile = (
   icon: null,
   type: 'web',
   contentTitle: null,
+  unavailableReason: null,
 });
 
 const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], rev = 1): ShellSnapshot => ({

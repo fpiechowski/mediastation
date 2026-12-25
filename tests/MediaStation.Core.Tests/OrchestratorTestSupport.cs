@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Orchestrator;
@@ -88,6 +89,20 @@ internal static class OrchestratorTestSupport
         Assert.Equal(epoch, managed.Epoch);
         Assert.Null(managed.OskHwnd);
         Assert.Equal(apps.Select(app => new ManagedWindow(app.Hwnd, app.RootPid)), managed.Apps);
+    }
+
+    /// <summary>
+    /// A snapshot recorded before ticket 2.5 has no <c>unavailableReason</c>: a snapshot with no reason compares with it after each app loses the field,
+    /// which has to be <c>null</c>.
+    /// </summary>
+    internal static void RemoveNullUnavailableReasons(JsonNode snapshot)
+    {
+        foreach (var app in snapshot["apps"]!.AsArray().Select(node => node!.AsObject()))
+        {
+            Assert.True(app.ContainsKey("unavailableReason"));
+            Assert.Null(app["unavailableReason"]);
+            app.Remove("unavailableReason");
+        }
     }
 
     internal static AppLifecycleState StateOf(ShellSnapshot snapshot, string appId) =>

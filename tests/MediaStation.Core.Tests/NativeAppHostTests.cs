@@ -401,9 +401,63 @@ public class NativeAppHostTests
         process.Exit();
         await rig.Settled(3);
 
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
         Assert.Equal("exit", exited.Data!["cause"]);
+    }
+
+    /// <summary>Ticket 2.5 (AD-31): the exit code goes into the fact, so a normal end is told from a failure; an adopted process reports it too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_exit_fact_carries_the_exit_code_of_the_process(bool adopted)
+    {
+        var rig = new Rig();
+        FakeProcess process;
+        if (adopted)
+        {
+            process = rig.Adoptable(700);
+            rig.Port.Probe(new ProbeExisting(1, AppId));
+        }
+        else
+        {
+            process = rig.Prepare();
+            rig.AddWindow(process.Id);
+            rig.Port.Start(new StartApp(1, AppId));
+        }
+
+        await rig.WaitPosted(adopted ? 1 : 2);
+
+        process.Code = 7;
+        process.Exit();
+        await rig.WaitPosted(adopted ? 2 : 3);
+
+        Assert.Equal(new ProcessExited(AppId, 7), rig.Posted[^1]);
+    }
+
+    /// <summary>Ticket 2.5 (DW-386): a missing file is a state of the tile with one info entry; every other error of the start stays a failure.</summary>
+    [Theory]
+    [InlineData(2, ErrorCode.ClientNotFound)]
+    [InlineData(3, ErrorCode.ClientNotFound)]
+    [InlineData(5, ErrorCode.Unexpected)]
+    public async Task Start_error_of_windows_tells_a_missing_file_from_another_error(int win32Error, ErrorCode expected)
+    {
+        var rig = new Rig { StartException = new System.ComponentModel.Win32Exception(win32Error) };
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, expected), Assert.Single(rig.Posted));
+        if (expected == ErrorCode.ClientNotFound)
+        {
+            var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
+            Assert.Equal((LogLevel.Info, "exeNotFound"), (entry.Level, entry.Data!["reason"]));
+            Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
+        else
+        {
+            Assert.Contains(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
     }
 
     [Fact]
@@ -432,7 +486,7 @@ public class NativeAppHostTests
         var first = await rig.StartAttached(1);
         first.Exit();
         await rig.WaitPosted(3);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         await rig.StartAttached(2);
 
         rig.Port.Stop(new StopApp(3, AppId));
@@ -507,7 +561,7 @@ public class NativeAppHostTests
 
         root.Exit();
         await rig.Settled(2);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[1]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[1]);
     }
 
     [Fact]
@@ -868,7 +922,8 @@ public class NativeAppHostTests
                 OpenProcess,
                 PostClose,
                 Time,
-                windowTimeout ?? HostWindow.Timeout(30));
+                windowTimeout ?? HostWindow.Timeout(30),
+                exe => FindExe(exe));
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [app ?? Plex] });
         }
 
@@ -1146,7 +1201,10 @@ public class NativeAppHostTests
 
         public bool HasExited => _exited.Task.IsCompleted;
 
-        public int? ExitCode => HasExited ? 0 : null;
+        /// <summary>The code the process ends with.</summary>
+        public int Code { get; set; }
+
+        public int? ExitCode => HasExited ? Code : null;
 
         public int CloseCalls => Volatile.Read(ref _closeCalls);
 

@@ -17,7 +17,7 @@ import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ShellSnapshot, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { AppType, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
 import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
@@ -50,6 +50,7 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 
 // Rekord po kluczach typu z generated: nowy `AppType` bez wpisu tutaj nie przejdzie typechecku.
 const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true, website: true };
+const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true };
 
 function isAppSnapshot(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
@@ -62,7 +63,9 @@ function isAppSnapshot(value: unknown): boolean {
     (app.icon === null || typeof app.icon === 'string') &&
     typeof app.type === 'string' &&
     Object.hasOwn(APP_TYPES, app.type) &&
-    (app.contentTitle === null || typeof app.contentTitle === 'string')
+    (app.contentTitle === null || typeof app.contentTitle === 'string') &&
+    (app.unavailableReason === null ||
+      (typeof app.unavailableReason === 'string' && Object.hasOwn(UNAVAILABLE_REASONS, app.unavailableReason)))
   );
 }
 

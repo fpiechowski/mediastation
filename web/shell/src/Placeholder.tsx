@@ -78,6 +78,7 @@ export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDAT
             <Tile
               key={app.appId}
               app={app}
+              language={language}
               focused={!shellOsk && focus.zone === 'tiles' && focus.menu === null && app.appId === focus.focusedAppId}
               onClick={() => onClick?.({ kind: 'tile', appId: app.appId })}
             />

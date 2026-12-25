@@ -95,6 +95,10 @@ public class NativeAppLoopTests
         Assert.Equal("commandFailed", warning.Msg);
         Assert.Equal(LogLevel.Warn, warning.Level);
         Assert.Equal(ErrorCode.ClientNotFound, warning.Data!["errorCode"]);
+        Assert.Equal(["starting", "unavailable"], fixture.StateTrail());
+        Assert.Equal(AppLifecycleState.Unavailable, fixture.LastState);
+        var transition = Assert.Single(rig.Log.Entries, e => e.Msg == "appStateChanged" && Equals(e.Data!["to"], AppLifecycleState.Unavailable));
+        Assert.Equal((LogLevel.Info, "programMissing"), (transition.Level, transition.Data!["reason"]));
     }
 
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>

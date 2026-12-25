@@ -30,7 +30,9 @@ public sealed partial class Orchestrator
 
         // Adopcję rozpoznaje sam stan: `StartApp` ustawia `Starting` synchronicznie w tym samym handlerze,
         // więc `NotRunning` znaczy brak startu w locie i brak terminu `Starting` do skorelowania.
-        if (app.State == AppLifecycleState.NotRunning)
+        // A live window also wins over a missing program or browser (AD-31): the process runs, so it is adopted.
+        if (app.State == AppLifecycleState.NotRunning
+            || app is { State: AppLifecycleState.Unavailable, UnavailableReason: not null })
         {
             return OnAdopt(app, attached.Hwnd, attached.RootPid, attached.Adopted);
         }

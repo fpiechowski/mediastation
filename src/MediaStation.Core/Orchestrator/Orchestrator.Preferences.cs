@@ -60,7 +60,7 @@ public sealed partial class Orchestrator
 
             if (write.Change is TileHiddenPreference { Hidden: true } tile
                 && _appsById.TryGetValue(tile.AppId, out var hidden)
-                && hidden.State == AppLifecycleState.Unavailable)
+                && hidden is { State: AppLifecycleState.Unavailable, UnavailableReason: null })
             {
                 hidden.State = AppLifecycleState.NotRunning;
             }
