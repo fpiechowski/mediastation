@@ -55,8 +55,8 @@ id = 4
 type = "story"
 title = "Ekran komputera pokazuje gry z okładkami"
 description = "OK na kafelku komputera otwiera siatkę jego gier z okładkami, także z pamięci, i mówi wprost, czemu listy brakuje. Z tego ekranu można otworzyć okno Moonlight i wrócić przez Home."
-verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach."
-covers = ["E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-04", "E03-REQ-23"]
+verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach. Testy Orchestratora odczytu stanu dla widoku ekranu komputera, te same co dla zakładki Game."
+covers = ["E03-REQ-02", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-04", "E03-REQ-23"]
 okrs = ["OKR-2"]
 invariants = ["INV-1", "INV-4", "INV-8"]
 after = [2, "2.6"]
@@ -64,7 +64,7 @@ hitl = false
 risk = "medium"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#ekran-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-kafelka-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-komputera-z-grami", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-26 „Komunikaty” i „Obrazki”, AD-25 „Wpisy wewnętrzne”, AD-30 „Okno Moonlight”)"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#ekran-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-kafelka-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-komputera-z-grami", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-26 „Komunikaty” i „Obrazki”, AD-25 „Wpisy wewnętrzne”, AD-30 „Okno Moonlight”)", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”)"]
 
 [[entry]]
 id = 5
