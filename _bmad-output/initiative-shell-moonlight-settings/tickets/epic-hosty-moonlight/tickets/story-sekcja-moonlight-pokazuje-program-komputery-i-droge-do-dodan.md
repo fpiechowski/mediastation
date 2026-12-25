@@ -6,7 +6,7 @@ parent: epic-hosty-moonlight
 covers: [E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-23]
 okrs: [OKR-1, OKR-2]
 invariants: [INV-1, INV-2, INV-4, INV-5, INV-7]
-after: [4, '2.1', '2.6']
+after: [4, '1.1', '1.5', '2.1', '2.6', '2.10']
 hitl: false
 risk: medium
 refined: true
@@ -43,7 +43,9 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a sekcja shall być ostra przy skali 1, 1,5 i 3.
 - **E03-REQ-10 — Sekcja bez Moonlight:** IF brakuje Moonlight, THEN sekcja shall pokazać informację, „Otwórz stronę Moonlight” i „Wskaż program Moonlight”.
 - **E03-REQ-10 — Wiersz starej wersji:** IF wersja jest stara, THEN sekcja shall mieć wiersz „Moonlight wymaga aktualizacji” z linkiem.
-- **E03-REQ-11 — Stan w sekcji:** WHILE lista komputerów w sekcji jest widoczna, MediaStation shall trzymać ich stan nie starszy niż 30 s.
+- **E03-REQ-11 — Stan w sekcji:** WHILE lista komputerów w sekcji jest widoczna, MediaStation shall trzymać ich stan nie starszy niż 30 s drogą odczytu z biletu 3.2.
+- **E03-REQ-11 — Widok sekcji:** Shell shall wysyłać `viewChanged` z `view: moonlightSection`, gdy na ekranie jest panel Moonlight z listą komputerów, z fokusem na liście sekcji albo w panelu; dialog nad panelem nie zmienia widoku, a „Dodaj komputer”, lista programów, strona kafelka i panel bez Moonlight to inne widoki.
+- **E03-REQ-11 — Powrót przez Home:** WHEN użytkownik wróci z okna Moonlight przez Home, MediaStation shall przeczytać sam magazyn, bez sieci, także gdy okno działa dalej w tle.
 - **E03-REQ-10 — Lista wyboru (UX-36):** Lista programów w sekcji Moonlight shall mieć tylko podpis „Obecny program”, fokus startowy na nim i OK, które wraca bez zapisu.
 - **E03-REQ-10 — Komunikat na liście (UX-37):** IF wybrany program nie jest Moonlight, THEN lista shall zostać otwarta z fokusem na nim, a komunikat shall stać w nagłówku.
 - **E03-REQ-10 — Bez zdania o administratorze (UX-38):** Lista w sekcji Moonlight shall nie mieć zdania o programie administratora.
@@ -68,6 +70,9 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 | E03-REQ-11 | „Otwórz Moonlight” i Home; link | powrót na podstronę; wpis `link` | Orchestrator, L3 |
 | E03-REQ-10 | znaleziony i wskazany; inna wielkość liter; dwie pozycje z tym `exe`; brak na liście; brak Moonlight | właściwy klucz albo `null` | Orchestrator, `CoreMessageContractTests`, `bridge.test.ts`, `settingsNav.test.ts` |
 | E03-REQ-10 | program na liście bez ikony | wiersz z symbolem `web_asset` | L3 |
+| Stan w sekcji (E03-REQ-11) | sztuczny czas; fokus na liście sekcji i w panelu; podstrony; aplikacja na wierzchu; wygaszenie | rundy w 0, 20 i 40 s; `moonlightSection` tylko przy widocznej liście; po wyjściu zero zapytań przez 60 s | Orchestrator, host na loopbacku, `settingsNav.test.ts` |
+| E03-REQ-11 | wiersz ze stanem `checking` | nazwa komputera i „Sprawdzam…” | `SettingsScreen.test.tsx` |
+| E03-REQ-11 | „Otwórz Moonlight”, nowy komputer w katalogu, Home | magazyn przeczytany, komputer na liście, na „Dodaj komputer” bez rundy | Orchestrator |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 6 epiki w akceptacji.
 
@@ -78,7 +83,7 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#pozostałe-stany
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#voice-and-tone
 - design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Rozpoznanie Moonlight” i „Brak Moonlight”, AD-26, AD-31, AD-24, AD-25)
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”, AD-29 „Rozpoznanie Moonlight” i „Brak Moonlight”, AD-26, AD-31, AD-24, AD-25)
 
 ## Notes
 

@@ -33,6 +33,7 @@ Vibepollo po HTTP zawsze mówi, że nic nie działa. Prawdę daje tylko HTTPS sp
 - **E03-REQ-12 — Odczyt:** WHEN komputer jest włączony i sparowany, MediaStation shall czytać działającą grę z `GET https://<adres>:47984/serverinfo` z certyfikatem klienta Moonlight.
 - **E03-REQ-12 — Certyfikat serwera:** IF certyfikat serwera różni się od `srvcert` komputera, THEN MediaStation shall zerwać połączenie i nie użyć odpowiedzi.
 - **E03-REQ-12 — Zapas:** IF odczyt przez HTTPS się nie uda, THEN MediaStation shall użyć `currentgame` z HTTP, a gdy ono nie rozstrzyga, wartości `unknown`.
+- **E03-REQ-12 — Termin:** Odczyt przez HTTPS shall mieścić się razem z odczytem HTTP w terminie 5 s na komputer; IF HTTPS nie zdąży, THEN MediaStation shall przerwać go i użyć zapasu.
 - **E03-REQ-05 — Klucz:** MediaStation shall trzymać klucz tylko na czas połączenia i nie zapisywać go w logu ani w swoich plikach.
 - **E03-REQ-05 — Tylko serverinfo:** MediaStation shall nie używać klucza do `launch`, `resume`, `cancel` ani parowania.
 
@@ -49,6 +50,7 @@ Vibepollo po HTTP zawsze mówi, że nic nie działa. Prawdę daje tylko HTTPS sp
 | E03-REQ-12 | Vibepollo: HTTP 0, HTTPS gra 7 | `game(7)` i chip | host na loopbacku |
 | E03-REQ-12 | zły certyfikat; brak klucza; HTTP 0 po raz pierwszy | `unknown` | host na loopbacku |
 | E03-REQ-05 | udany i nieudany odczyt | brak klucza w logu i w plikach | test logu i folderu |
+| E03-REQ-12 | HTTPS nie odpowiada, HTTP odpowiada wolno; sztuczny czas | wynik z zapasu najpóźniej po 5 s od początku odczytu | host na loopbacku |
 
 Verify: Testy .NET bez `Desktop` przechodzą na obu zestawach fixture'ów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: gra uruchomiona z innego urządzenia na Vibepollo daje chip „W grze” (po biletach 3.10).
 
@@ -56,7 +58,7 @@ Verify: Testy .NET bez `Desktop` przechodzą na obu zestawach fixture'ów. Punkt
 
 - parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Działająca gra” i „Odczyt przez HTTPS”, AD-18)
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”, AD-29 „Działająca gra” i „Odczyt przez HTTPS”, AD-18)
 - spike — bilet 3.1, sekcja Notes
 
 ## Notes
