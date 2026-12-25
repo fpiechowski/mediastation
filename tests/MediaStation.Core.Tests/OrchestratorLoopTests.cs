@@ -76,7 +76,7 @@ public class OrchestratorLoopTests
         lock (order)
         {
             Assert.Equal(
-                ["dispatch:SetInputRouting", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "dispatch:ScheduleTimer", "dispatch:SetLanguage", "dispatch:ReadAutostart", "publish"],
+                ["dispatch:SetInputRouting", "dispatch:SetAppRegistry", "dispatch:ProbeExisting", "dispatch:ProbeExisting", "dispatch:ScheduleTimer", "dispatch:SetLanguage", "dispatch:ReadAutostart", "publish"],
                 order);
         }
     }
@@ -89,12 +89,12 @@ public class OrchestratorLoopTests
         WaitFor(() => published.Count >= 1);
 
         loop.Post(new LaunchApp("netflix"));
-        WaitFor(() => dispatched.Count >= 8);
+        WaitFor(() => dispatched.Count >= 9);
         WaitFor(() => published.Count >= 2);
 
-        // Index 3 is the check of the end of the adoption window that the start plans (AD-5); 4 and 5 are the language and the read of the task.
-        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(6));
-        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(7));
+        // Index 1 is the registry; 4 is the check of the end of the adoption window that the start plans (AD-5); 5 and 6 are the language and the read of the task.
+        Assert.Equal(new StartApp(4, "netflix"), dispatched.ElementAt(7));
+        Assert.Equal(new ScheduleTimer(5, 1, "netflix", T0.AddSeconds(30)), dispatched.ElementAt(8));
         Assert.Equal(
             AppLifecycleState.Starting,
             published.ElementAt(1).Apps.Single(app => app.AppId == "netflix").State);
@@ -1144,11 +1144,6 @@ public class OrchestratorLoopTests
             [AppType.Native] = new MissingHostPort(log, message => postsTo?.Post(message)),
         };
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal)
-            {
-                ["netflix"] = AppType.Web,
-                ["plex"] = AppType.Native,
-            },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1207,12 +1202,6 @@ public class OrchestratorLoopTests
             [AppType.Native] = new MissingHostPort(log, message => postsTo?.Post(message)),
         };
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal)
-            {
-                ["netflix"] = AppType.Web,
-                ["moonlight-pc"] = AppType.Moonlight,
-                ["plex"] = AppType.Native,
-            },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1278,7 +1267,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1323,7 +1311,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1380,7 +1367,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1502,7 +1488,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1575,7 +1560,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1681,7 +1665,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1755,11 +1738,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal)
-            {
-                ["netflix"] = AppType.Web,
-                ["moonlight-pc"] = AppType.Moonlight,
-            },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1833,11 +1811,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal)
-            {
-                ["netflix"] = AppType.Web,
-                ["plex"] = AppType.Native,
-            },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -1909,7 +1882,6 @@ public class OrchestratorLoopTests
         };
         using var timers = new TimerScheduler(time, message => postsTo?.Post(message));
         var router = new CommandRouter(
-            new Dictionary<string, AppType>(StringComparer.Ordinal) { ["netflix"] = AppType.Web },
             hosts,
             new LogWindowManagerPort(log),
             new FakeAudioRouter(),
@@ -2285,6 +2257,10 @@ public class OrchestratorLoopTests
     {
         public List<RenewSession> Renewed { get; } = [];
 
+        public void SetRegistry(SetAppRegistry command)
+        {
+        }
+
         public void Start(StartApp command)
         {
         }
@@ -2334,6 +2310,10 @@ public class OrchestratorLoopTests
         {
             _hwnd = hwnd;
             _post = post;
+        }
+
+        public void SetRegistry(SetAppRegistry command)
+        {
         }
 
         public void Start(StartApp command)

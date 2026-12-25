@@ -2,7 +2,7 @@
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 
 /** The most text elements that a field takes; Core checks the same limits (`TextFieldRules`). */
-export const TEXT_LIMITS: Record<OskTextField, number> = { userName: 20, tileTitle: 40 };
+export const TEXT_LIMITS: Record<OskTextField, number> = { userName: 20, tileTitle: 40, siteAddress: 2048 };
 
 const segmenter = new Intl.Segmenter();
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Platform.Window;
@@ -84,8 +85,8 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
 
     private readonly ILog _log;
     private readonly Action<IOrchestratorMessage> _post;
-    /// <summary>The <c>web</c> apps and the own website tiles.</summary>
-    private readonly IReadOnlyDictionary<string, AppEntry> _apps;
+    /// <summary>The <c>web</c> apps and the own website tiles of the last <see cref="SetRegistry"/>; replaced as a whole, never changed.</summary>
+    private volatile IReadOnlyDictionary<string, AppEntry> _apps = new Dictionary<string, AppEntry>(StringComparer.Ordinal);
     private readonly string _profilesDir;
     private readonly string _pageDir;
     private readonly TimeSpan _cdpConnectTimeout;
@@ -124,7 +125,6 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
     internal BrowserHost(
         ILog log,
         Action<IOrchestratorMessage> post,
-        IEnumerable<AppEntry> apps,
         string profilesDir,
         string pageDir,
         TimeSpan cdpConnectTimeout,
@@ -144,7 +144,6 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(post);
-        ArgumentNullException.ThrowIfNull(apps);
         ArgumentException.ThrowIfNullOrWhiteSpace(profilesDir);
         ArgumentException.ThrowIfNullOrWhiteSpace(pageDir);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(cdpConnectTimeout, TimeSpan.Zero);
@@ -162,20 +161,8 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         ArgumentNullException.ThrowIfNull(openProcess);
         ArgumentNullException.ThrowIfNull(time);
 
-        var byId = new Dictionary<string, AppEntry>(StringComparer.Ordinal);
-        foreach (var app in apps)
-        {
-            if (app is not (WebApp or WebsiteApp))
-            {
-                throw new ArgumentException($"The BrowserHost has no app of the type {app.GetType().Name}.", nameof(apps));
-            }
-
-            byId.Add(app.Id, app);
-        }
-
         _log = log;
         _post = post;
-        _apps = byId;
         _profilesDir = profilesDir;
         _pageDir = pageDir;
         _cdpConnectTimeout = cdpConnectTimeout;
@@ -192,6 +179,13 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         _commandLines = commandLines;
         _openProcess = openProcess;
         _time = time;
+    }
+
+    /// <summary>Takes the <c>web</c> and <c>website</c> entries of the registry (AD-25). A running session keeps its own type.</summary>
+    public void SetRegistry(SetAppRegistry command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        _apps = command.Entries.Where(static app => app is WebApp or WebsiteApp).ToDictionary(static app => app.Id, StringComparer.Ordinal);
     }
 
     /// <summary>Zleca start w tle; wynik wraca jako Events z tym samym <c>cmdId</c>.</summary>

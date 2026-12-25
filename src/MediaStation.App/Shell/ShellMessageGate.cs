@@ -71,7 +71,7 @@ public sealed class ShellMessageGate
             "restartApp" => ParseIntent<RestartApp>(envelope, static intent => intent.AppId),
             "closeApp" => ParseIntent<CloseApp>(envelope, static intent => intent.AppId),
             "installUpdate" => ParseIntent<InstallUpdate>(envelope, static _ => "-"),
-            "changeSetting" => ParseIntent<ChangeSetting>(envelope, static intent => intent.ChangeId, "empty changeId"),
+            "changeSetting" => ParseIntent<ChangeSetting>(envelope, static intent => intent.ChangeId, "empty changeId", quiet: true),
             "openTextField" => ParseIntent<OpenTextField>(envelope, static intent => intent.Field.ToString()),
             "commitText" => ParseIntent<CommitText>(envelope, static intent => intent.ChangeId, "empty changeId", quiet: true),
             "cancelText" => ParseIntent<CancelText>(envelope, static intent => intent.ShowId.ToString(CultureInfo.InvariantCulture)),
@@ -80,7 +80,7 @@ public sealed class ShellMessageGate
         };
     }
 
-    // quiet: the payload carries the typed text, so the reason of a rejection is a constant without the message of the exception (E01-REQ-12).
+    // quiet: the payload carries the typed text, or a name or address of a tile, so the reason of a rejection is a constant without the message of the exception (E01-REQ-12, AD-27).
     private static ShellMessage ParseIntent<TIntent>(Envelope<JsonElement?> envelope, Func<TIntent, string?> key, string emptyKey = "pusty appId", bool quiet = false)
         where TIntent : Intent
     {

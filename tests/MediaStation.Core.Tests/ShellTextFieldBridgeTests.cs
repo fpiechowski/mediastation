@@ -76,7 +76,7 @@ public class ShellTextFieldBridgeTests
     [Theory]
     [InlineData("""{"showId":4,"changeId":"","field":"userName","value":"Zosia"}""")]
     [InlineData("""{"showId":"4","changeId":"s1","field":"userName","value":"Zosia"}""")]
-    [InlineData("""{"showId":4,"changeId":"s1","field":"siteAddress","value":"Zosia"}""")]
+    [InlineData("""{"showId":4,"changeId":"s1","field":"password","value":"Zosia"}""")]
     [InlineData("""{"showId":4,"changeId":"s1","field":"userName","value":"Zosia\uD800"}""")]
     public void A_bad_commit_is_rejected_with_no_value_in_the_log(string payload)
     {

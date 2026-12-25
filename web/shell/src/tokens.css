@@ -765,10 +765,43 @@ body {
   color: var(--text-2);
 }
 
+/* The note under the form of a new website: more than one line. */
+.pane-note--long {
+  height: auto;
+  max-width: 1180px;
+}
+
 .pane__view {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* components.button (mockup key-text-entry.html): the button that ends a form. */
+.form-button {
+  align-self: flex-start;
+  flex: none;
+  height: 56px;
+  margin-top: var(--space-3);
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-radius: 9999px;
+  font-size: var(--button-size);
+  font-weight: var(--button-weight);
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.form-button .material-symbols {
+  font-size: var(--icon-size);
+}
+
+.form-button--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
 }
 
 /* components.setting-group-label */
@@ -823,6 +856,9 @@ body {
 }
 
 .setting-row__value {
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--row-sub-size);
   line-height: var(--row-sub-line);
   white-space: nowrap;

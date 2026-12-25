@@ -17,7 +17,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-196"
 remote: "nimbalyst://MED-196"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Użytkownik dodaje stronę WWW z adresem wpisanym z pilota

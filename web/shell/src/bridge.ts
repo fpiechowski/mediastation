@@ -133,8 +133,15 @@ const LANGUAGE_CHOICES: Record<UiLanguage, true> = { auto: true, pl: true, en: t
 const CLOCK_FORMATS: Record<ClockFormat, true> = { h24: true, h12: true };
 const AUTOSTART_PROBLEMS: Record<AutostartProblem, true> = { taskUnavailable: true, unreadable: true, changeRefused: true };
 const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true };
-const ERROR_CODES: Record<SettingErrorCode, true> = { preferencesWriteFailed: true, appCloseFailed: true, unknownTile: true, textTooLong: true, autostartFailed: true };
-const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true };
+const ERROR_CODES: Record<SettingErrorCode, true> = {
+  preferencesWriteFailed: true,
+  appCloseFailed: true,
+  unknownTile: true,
+  textTooLong: true,
+  autostartFailed: true,
+  invalidAddress: true,
+};
+const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true, siteAddress: true };
 const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };
 
 function isSettingsTile(value: unknown): boolean {
@@ -146,8 +153,13 @@ function isSettingsTile(value: unknown): boolean {
     typeof tile.kind === 'string' &&
     Object.hasOwn(TILE_KINDS, tile.kind) &&
     typeof tile.title === 'string' &&
-    typeof tile.hidden === 'boolean'
+    typeof tile.hidden === 'boolean' &&
+    (tile.url === null || typeof tile.url === 'string')
   );
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'string';
 }
 
 function isAutostart(value: unknown): boolean {
@@ -189,7 +201,12 @@ const TEXT_GUARDS: Record<TextMessage['type'], (payload: Record<string, unknown>
   textInsert: (p) => typeof p.text === 'string',
   textDelete: () => true,
   textFinish: () => true,
-  textResult: (p) => typeof p.ok === 'boolean' && isErrorCode(p.errorCode),
+  textResult: (p) =>
+    typeof p.ok === 'boolean' &&
+    isErrorCode(p.errorCode) &&
+    isOptionalString(p.url) &&
+    isOptionalString(p.suggestedTitle) &&
+    isOptionalString(p.knownService),
   textClose: (p) => typeof p.reason === 'string' && Object.hasOwn(CLOSE_REASONS, p.reason),
 };
 
@@ -248,7 +265,11 @@ export function sendFocusIntent(intent: FocusIntent): void {
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
       break;
     case 'openTextField':
-      sendIntent('openTextField', { field: intent.field, ...(intent.appId !== null && { appId: intent.appId }) });
+      sendIntent('openTextField', {
+        field: intent.field,
+        ...(intent.appId !== null && { appId: intent.appId }),
+        ...(intent.length !== undefined && { length: intent.length }),
+      });
       break;
     case 'commitText': {
       const { showId, changeId, field, appId, value } = intent;
@@ -301,7 +322,8 @@ export function connectBridge(
     }
     if (message.type === 'settings') {
       if (!isSettings(message.payload)) {
-        console.warn('bridge: niepoprawne settings', message.payload);
+        // The values hold the addresses of the websites of the user, which are in no log (E02-REQ-10).
+        console.warn('bridge: niepoprawne settings');
         return;
       }
       if (message.payload.rev < lastSettingsRev) return;

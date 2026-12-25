@@ -10,9 +10,9 @@ const values: ShellSettings = {
   language: 'pl',
   languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
   tiles: [
-    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false },
-    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true },
-    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false },
+    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null },
+    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null },
+    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null },
   ],
   userName: '',
 };
@@ -45,7 +45,7 @@ describe('section list with the tile list (E01-REQ-09)', () => {
     expect(html).toContain('Kafelki');
     expect(html).toContain('Ekran główny');
     expect(texts(html, 'setting-group')).toEqual(['Video', 'Game']);
-    expect(texts(html, 'setting-row__label')).toEqual(['Netflix', 'Plex', 'Moonlight']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Dodaj kafelek', 'Netflix', 'Plex', 'Moonlight']);
     expect(texts(html, 'setting-row__sub')).toEqual(['Serwis sterowany strzałkami', 'Program Windows', 'Cała aplikacja Moonlight']);
     expect(texts(html, 'setting-row__value')).toEqual(['Widoczny', 'Ukryty', 'Widoczny']);
     expect(html).not.toContain('setting-row--focused');
@@ -66,7 +66,7 @@ describe('section list with the tile list (E01-REQ-09)', () => {
 });
 
 describe('a website tile (ticket 2.1)', () => {
-  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false }] };
+  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null }] };
 
   it.each([
     ['pl', 'Strona WWW'],
@@ -148,7 +148,7 @@ describe('the move mode (E01-REQ-10)', () => {
   it('keeps the order that waits for its result in the list and on the tile page', () => {
     const change = { kind: 'setTileOrder' as const, category: 'video' as const, appIds: ['plex', 'netflix'] };
     const pending = { s1: { change, quiet: false } };
-    expect(texts(render(nav({ view: 'pane', row: 'netflix', pending })), 'setting-row__label')).toEqual(['Plex', 'Netflix', 'Moonlight']);
+    expect(texts(render(nav({ view: 'pane', row: 'netflix', pending })), 'setting-row__label')).toEqual(['Dodaj kafelek', 'Plex', 'Netflix', 'Moonlight']);
     expect(texts(render(nav({ view: 'tile', row: 'netflix', pageRow: 'order', pending })), 'setting-row__value')).toEqual([
       'Włączone',
       'Netflix',
@@ -198,6 +198,74 @@ describe('language (E01-REQ-13)', () => {
   });
 });
 
+describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-REQ-02, E02-REQ-12)', () => {
+  const form = { url: null, ownName: null, suggestedName: null, category: 'video', row: 'address', knownService: null, consents: [], changeId: null } as const;
+  const filled = { ...form, url: 'https://example.com', suggestedName: 'example.com', row: 'add' } as const;
+
+  it('offers "Website" on the subpage of a new tile, with one focus', () => {
+    const html = render(nav({ view: 'addKind' }));
+    expect(html).toContain('<h1 class="settings__title">Dodaj kafelek</h1>');
+    expect(texts(html, 'setting-row__label')).toEqual(['Strona WWW']);
+    expect(html.match(/--focused/g)).toHaveLength(1);
+  });
+
+  it('draws the empty form with the cursor note and "Add a tile", but not under its open address field', () => {
+    const edit: TextEdit = { field: 'siteAddress', appId: null, showId: 4, text: textAtEnd(''), error: null, changeId: null, typed: false, accepted: null };
+    const closed = render(nav({ view: 'website', form }));
+    expect(closed).toContain('Stronę obsługujesz kursorem');
+    expect(closed).toContain('class="form-button"');
+    expect(texts(closed, 'setting-row__value')).toEqual(['—', 'Video']);
+
+    const html = render(nav({ view: 'website', form, edit }));
+    expect(html).toContain('<h1 class="settings__title">Nowa strona WWW</h1>');
+    expect(texts(html, 'setting-row__value')).toEqual(['—', 'Video']);
+    expect(html).not.toContain('form-button');
+    expect(html).not.toContain('pane-note');
+  });
+
+  it('draws the address, the suggested name, the cursor note and "Add a tile" after the first address', () => {
+    const html = render(nav({ view: 'website', form: filled }));
+    expect(texts(html, 'setting-row__value')).toEqual(['https://example.com', 'example.com', 'Video']);
+    expect(html).toContain('Stronę obsługujesz kursorem');
+    expect(html).toContain('form-button form-button--focused');
+    expect(html.match(/--focused/g)).toHaveLength(1);
+  });
+
+  it('shows the error of a refused address in place of its name', () => {
+    const edit: TextEdit = { field: 'siteAddress', appId: null, showId: 4, text: textAtEnd('example com'), error: 'invalidAddress', changeId: null, typed: false, accepted: null };
+    expect(render(nav({ view: 'website', form, edit }))).toContain('To nie wygląda na adres. Przykład: przyklad.pl');
+    expect(render(nav({ view: 'website', form, edit }), { language: 'en' })).toContain('This does not look like an address. Example: example.com');
+  });
+
+  it('asks about a built-in tile with the three answers, and offers the tabs', () => {
+    const known = render(nav({ view: 'website', form: filled, dialog: { kind: 'knownService', appId: 'netflix', option: 'show' } }));
+    expect(known).toContain('Ten serwis ma już wbudowany kafelek');
+    expect(known).toContain('Pokaż wbudowany kafelek');
+    expect(known).toContain('Dodaj stronę mimo to');
+    expect(known).toContain('Anuluj');
+    const tabs = render(nav({ view: 'website', form: filled, dialog: { kind: 'tab', option: 'audio' } }), { language: 'en' });
+    expect(tabs).toContain('>Tab</h2>');
+    expect(tabs).not.toMatch(/[ąćęłńóśźż]/i);
+  });
+
+  it('gives a website its address on its page', () => {
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com' } as const;
+    const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address' }), { values: { ...values, tiles: [site] } });
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność', 'Adres strony']);
+    expect(texts(html, 'setting-row__value')).toContain('https://example.com');
+    expect(html).toMatch(/setting-row--focused">.*?Adres strony/);
+  });
+
+  it('turns the address row of a website page into its field', () => {
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com' } as const;
+    const edit: TextEdit = { field: 'siteAddress', appId: site.appId, showId: 4, text: textAtEnd(site.url), error: null, changeId: null, typed: false, accepted: null };
+    const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address', edit }), { values: { ...values, tiles: [site] } });
+    expect(html).toContain('text-field__input');
+    expect(html).toContain('https://example.com');
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zmień kolejność']);
+  });
+});
+
 describe('the general section and the text field (E01-REQ-09, E01-REQ-12, INV-2)', () => {
   const general = (extra: Partial<SettingsNav> = {}) => nav({ section: 'general', view: 'pane', ...extra });
   const edit = (field: 'userName' | 'tileTitle', value: string, error: TextEdit['error'] = null): TextEdit => ({
@@ -208,6 +276,7 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, INV-2)
     error,
     changeId: null,
     typed: false,
+    accepted: null,
   });
   const screens = (language: 'pl' | 'en') => ({
     noName: render(general(), { language }),

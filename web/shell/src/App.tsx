@@ -67,7 +67,7 @@ export function App() {
           settingsRef.current = next;
           setSettings(next);
         },
-        (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result) }),
+        (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result, settingsRef.current) }),
         (message) => runSettings(applyTextMessage(focusRef.current.settings, message)),
       ),
     [run, runSettings, show],

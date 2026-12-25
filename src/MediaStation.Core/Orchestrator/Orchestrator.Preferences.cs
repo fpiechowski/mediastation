@@ -26,6 +26,14 @@ public sealed partial class Orchestrator
         // The file now holds the start values: each successful write carries them.
         _initialPreferences = null;
 
+        // First, so the SetAppRegistry is the first command of the step and a new tile is known before every command for it (AD-25).
+        var commands = new List<Command>();
+        var registryChanged = RefreshRegistry();
+        if (registryChanged)
+        {
+            commands.Add(new SetAppRegistry(NextCmdId()) { Entries = _entries });
+        }
+
         var answers = new List<SettingResult>();
         OskSession? accepted = null;
         if (_settingWrites.Remove(changed.CmdId, out var write))
@@ -37,7 +45,12 @@ public sealed partial class Orchestrator
             }
             else
             {
-                answers.Add(new SettingResult(write.ChangeId, true, null, null));
+                var error = LostWebsiteChange(write.Change);
+                // A new website tile: the Shell opens its page by the id (AD-26).
+                var args = error is null && write.Change is OwnWebsitePreference site
+                    ? new Dictionary<string, string> { ["appId"] = site.AppId }
+                    : null;
+                answers.Add(new SettingResult(write.ChangeId, error is null, error, args));
             }
 
             if (write.Change is TileHiddenPreference { Hidden: true } tile
@@ -48,7 +61,6 @@ public sealed partial class Orchestrator
             }
         }
 
-        var commands = new List<Command>();
         foreach (var app in _apps)
         {
             if (!_preferences.IsHidden(app.AppId) && _notProbed.Remove(app.AppId))
@@ -70,7 +82,7 @@ public sealed partial class Orchestrator
 
         var nameChanged = previous.UserName != _preferences.UserName;
         var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app));
-        var changedSnapshot = nameChanged || titlesChanged || tilesChanged || orderChanged;
+        var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged;
         var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged) ? SettingsState() : null;
 
         // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`.
@@ -83,5 +95,53 @@ public sealed partial class Orchestrator
             TextResultTrace = closed.TextResultTrace,
             Osk = closed.Osk,
         };
+    }
+
+    // The write succeeded, but the file as read back has no entry for the change: a person removed the entry while the app runs. Nothing was saved then.
+    private SettingErrorCode? LostWebsiteChange(PreferenceChange change)
+    {
+        bool Has(string appId) => _preferences.OwnApps.Any(app => app.Id == appId);
+        return change switch
+        {
+            OwnWebsitePreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
+            WebsiteUrlPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
+            _ => null,
+        };
+    }
+
+    // The registry after a change of preferences.json (AD-25): an own tile takes its new values and a new one goes to the end. A tile removed from the file by
+    // hand stays until the next start. An entry of apps.json keeps its id (AD-24).
+    private bool RefreshRegistry()
+    {
+        if (_configErrors.Count > 0)
+        {
+            return false;
+        }
+
+        var own = _preferences.OwnApps.ToDictionary(app => app.Id, StringComparer.Ordinal);
+        List<AppEntry> entries =
+        [
+            .. _entries.Select(entry => entry is WebsiteApp && own.TryGetValue(entry.Id, out var changed) ? changed : entry),
+            .. _preferences.OwnApps.Where(app => !_appsById.ContainsKey(app.Id)),
+        ];
+        if (entries.SequenceEqual(_entries))
+        {
+            return false;
+        }
+
+        _entries = entries;
+        foreach (var entry in entries)
+        {
+            if (!_appsById.TryGetValue(entry.Id, out var state))
+            {
+                AddApp(entry, icon: null);
+            }
+            else if (entry is WebsiteApp website)
+            {
+                (state.Category, state.Title, state.Url) = (website.Category, website.Title, website.Url);
+            }
+        }
+
+        return true;
     }
 }

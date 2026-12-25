@@ -194,7 +194,7 @@ internal sealed partial class BrowserHost
     private CdpSession CreateCdp(Session session, ICdpTransport transport)
     {
         CdpSession? cdp = null;
-        var methods = _apps.GetValueOrDefault(session.AppId) is WebsiteApp ? CdpMethods.Website : CdpMethods.Web;
+        var methods = session.Website ? CdpMethods.Website : CdpMethods.Web;
         cdp = new CdpSession(transport, methods, (method, parameters) => OnCdpEvent(session, cdp!, method, parameters));
         return cdp;
     }

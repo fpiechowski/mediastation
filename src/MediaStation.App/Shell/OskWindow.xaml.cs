@@ -37,7 +37,10 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private readonly DispatcherTimer _holdTimer = new(DispatcherPriority.Normal);
     private readonly Dictionary<OskKey, KeyVisual> _keys = [];
     private readonly Dictionary<OskLayer, List<StackPanel>> _layerRows = [];
-    private readonly Dictionary<OskLayer, StackPanel> _extraRows = [];
+    // The one panel of the extra row, filled with the keys of the view. The signs of an address are equal keys in both languages, so they share their visual,
+    // and a visual has one parent: a second panel could not take it.
+    private readonly StackPanel _extraRow = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+    private IReadOnlyList<OskKey>? _extraRowKeys;
     private readonly Dictionary<Border, OskKey> _keyOfRoot = [];
     private OskWindowChrome? _chrome;
     private OskLayer _layer = OskLayer.Letters;
@@ -476,16 +479,6 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             }
 
             _layerRows.Add(layer, panels);
-
-            var extra = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            foreach (var key in OskPanelModel.ExtraRowOf(OskExtraRow.Name, layer))
-            {
-                var visual = new KeyVisual(this, key);
-                _keys.Add(key, visual);
-                extra.Children.Add(visual.Root);
-            }
-
-            _extraRows.Add(layer, extra);
         }
 
         ShowLayer(OskLayer.Letters);
@@ -504,9 +497,33 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
             Rows.Children.Add(row);
         }
 
-        ExtraRowHost.Child = _extraRows[layer];
-
         _layer = layer;
+    }
+
+    /// <summary>The panel of the extra row with <paramref name="keys"/>; filled again only when the keys of the row change.</summary>
+    private StackPanel ExtraRowPanel(IReadOnlyList<OskKey> keys)
+    {
+        if (ReferenceEquals(keys, _extraRowKeys))
+        {
+            return _extraRow;
+        }
+
+        _extraRow.Children.Clear();
+        foreach (var key in keys)
+        {
+            if (!_keys.TryGetValue(key, out var visual))
+            {
+                visual = new KeyVisual(this, key);
+                _keys.Add(key, visual);
+            }
+
+            // A row filled after a change of the layer or of the language starts without focus and with the current capital.
+            Draw(visual, key);
+            _extraRow.Children.Add(visual.Root);
+        }
+
+        _extraRowKeys = keys;
+        return _extraRow;
     }
 
     /// <summary>Opens, fills or closes the variants row and the hint as <paramref name="view"/> says; the window changes height when the slot above the keys opens or closes.</summary>
@@ -542,6 +559,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         var extra = view.ExtraRow != OskExtraRow.None;
         VariantsHost.Padding = (Thickness)FindResource(extra ? "OskExtraRowPadding" : "OskVariantsPadding");
         VariantsHost.Margin = (Thickness)FindResource(extra ? "OskExtraRowMargin" : "OskVariantsMargin");
+        ExtraRowHost.Child = extra ? ExtraRowPanel(view.ExtraKeys) : null;
         ExtraRowHost.Visibility = extra && !open ? Visibility.Visible : Visibility.Collapsed;
 
         // The hint (AD-9, "Wskazówka bez pola") sits in the slot of the variants row and gives way to it; both are the same height, so opening a row over the hint

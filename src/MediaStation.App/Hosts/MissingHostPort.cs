@@ -33,6 +33,12 @@ public sealed class MissingHostPort : IAppHostPort
         _post = post;
     }
 
+    /// <summary>No host, no entries to keep.</summary>
+    public void SetRegistry(SetAppRegistry command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+    }
+
     /// <summary>Loguje jawny fakt braku hosta startu i wkłada wynik komendy do kolejki Orchestratora; nie rzuca.</summary>
     public void Start(StartApp command)
     {

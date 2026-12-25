@@ -254,6 +254,12 @@ const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
   language: true,
   autostart: true,
   languageOption: true,
+  addTile: true,
+  websiteKind: true,
+  formRow: true,
+  address: true,
+  knownOption: true,
+  tabOption: true,
 };
 
 function isSettingsTarget(target: ClickTarget): target is SettingsTarget {

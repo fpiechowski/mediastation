@@ -1,4 +1,4 @@
-// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7, 1.8, 2.1 and 2.9, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
+// L3 cases of the settings screens of the BUILT Shell (tickets 1.5, 1.6, 1.7, 1.8, 2.1, 2.2 and 2.9, AD-19, AD-26, AD-27): the bundle of `web/shell/dist` (`npm run build:shell`)
 // in a real headless Edge, with no host, no app, no window and no account. A fake `window.chrome.webview` gives the Shell the `snapshot`
 // and the `settings` (as in shell-long-title.edge.test.ts) and lets the test send more messages of the host.
 //
@@ -69,7 +69,7 @@ const snapshot = (rev: number, extra: object = {}) => ({
   ...extra,
 });
 
-const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden });
+const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null });
 
 const TILES = [
   tile('netflix', 'video', 'service', 'Netflix'),
@@ -178,7 +178,7 @@ async function click(current: EdgeRun, selector: string, expected: string): Prom
 }
 
 /** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
-const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .dialog, .settings-status')]
+const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .form-button, .pane-note, .dialog, .settings-status')]
   .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
   .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
 
@@ -226,6 +226,21 @@ const EXPECTED: Record<Language, { button: string; title: string; dialog: string
   },
 };
 
+const WEBSITE: Record<Language, { addKind: string; title: string; invalid: string; known: string }> = {
+  pl: {
+    addKind: 'Dodaj kafelek',
+    title: 'Nowa strona WWW',
+    invalid: 'To nie wygląda na adres. Przykład: przyklad.pl',
+    known: 'Ten serwis ma już wbudowany kafelek',
+  },
+  en: {
+    addKind: 'Add a tile',
+    title: 'New website',
+    invalid: 'This does not look like an address. Example: example.com',
+    known: 'This service already has a built-in tile',
+  },
+};
+
 /** The whole field stands above the on-screen keyboard: its bottom edge is 12 px or more above the line at 610 px of the 1080 px screen. */
 const ABOVE_KEYBOARD = `(() => {
   const screen = document.querySelector('.screen').getBoundingClientRect();
@@ -263,6 +278,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'ok', '.setting-row--focused');
       await shoot(current, name('pane'), size);
 
+      // The first row adds a tile; the row of Netflix is under it.
+      await press(current, 'down', '.setting-row--focused:nth-child(3)');
       await press(current, 'ok', '.pane--wide .setting-row--focused');
       await shoot(current, name('tile'), size);
 
@@ -345,10 +362,188 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  it.each(['pl', 'en'] as const)('draws the screens of a new website tile in %s at the three scales (E02-REQ-01..03, E02-REQ-12)', async (language) => {
+    mkdirSync(SHOTS_DIR, { recursive: true });
+    const current = await open(language);
+    const words = WEBSITE[language];
+    const site = { ...tile('site-0a1b2c3d', 'video', 'website', 'example.com'), url: 'https://example.com' };
+    let rev = 1;
+    let showId = 0;
+    let changes = 0;
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+
+    /** OK in the keyboard: the Shell sends `commitText` with the next changeId, and the host answers. */
+    const answer = async (result: object, expected: string) => {
+      await host(current, 'textFinish', { showId });
+      const changeId = `s${++changes}`;
+      await current.waitMessage((message) => message.type === 'commitText' && (message.payload as { changeId: string }).changeId === changeId);
+      await host(current, 'textResult', { showId, ...result });
+      await settle(current, expected);
+    };
+    const accept = async (url: string, knownService: string | null, expected: string) => {
+      await answer({ ok: true, errorCode: null, url, suggestedTitle: new URL(url).host, knownService }, '.text-field__input');
+      await host(current, 'textClose', { showId, reason: 'accepted' });
+      await settle(current, expected);
+    };
+    const openAddress = async () => {
+      await settle(current, '.text-field__input');
+      await host(current, 'textOpen', { showId: ++showId, field: 'siteAddress' });
+      await settle(current, '.text-field__input');
+    };
+    const type = async (text: string) => {
+      for (const character of text) await host(current, 'textInsert', { showId, text: character });
+      await settle(current, '.text-field__input');
+    };
+
+    for (const size of SCALES) {
+      await current.cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: false });
+      const name = (page: string) => `${language}-${page}-${size.scale}`;
+      await settle(current, '.settings-button--focused');
+      await press(current, 'ok', '.section--focused');
+      await press(current, 'ok', '.setting-row--focused');
+      await press(current, 'ok', '.pane .setting-row--focused');
+      expect(await textsOf(current, '.settings__title')).toEqual([words.addKind]);
+      await shoot(current, name('add-kind'), size);
+
+      // The form opens with the keyboard on the address.
+      await press(current, 'ok', '.text-field__input');
+      await openAddress();
+      await type('example com');
+      expect(await evaluate(current, ABOVE_KEYBOARD)).toBe(true);
+      await shoot(current, name('website-address'), size);
+
+      await answer({ ok: false, errorCode: 'invalidAddress', url: null, suggestedTitle: null, knownService: null }, '.text-field--error');
+      expect(await textsOf(current, '.text-field .setting-row__sub')).toEqual([words.invalid]);
+      await shoot(current, name('website-error'), size);
+
+      await accept('https://example.com', null, '.form-button--focused');
+      expect(await textsOf(current, '.settings__title')).toEqual([words.title]);
+      expect(await textsOf(current, '.setting-row__value')).toEqual(['https://example.com', 'example.com', 'Video']);
+      await shoot(current, name('website-form'), size);
+
+      // The same address, now for a service with a built-in tile: the question comes after the keyboard.
+      await press(current, 'up', '.setting-row--focused');
+      await press(current, 'up', '.setting-row--focused');
+      await press(current, 'up', '.setting-row--focused');
+      await press(current, 'ok', '.text-field__input');
+      await openAddress();
+      await accept('https://example.com', 'netflix', '.dialog__button--focused');
+      expect(await textsOf(current, '.dialog__title')).toEqual([words.known]);
+      await shoot(current, name('website-known'), size);
+      await press(current, 'down', '.dialog__button--focused:nth-child(2)');
+      await press(current, 'ok', '.form-button--focused');
+
+      await press(current, 'up', '.setting-row--focused');
+      await press(current, 'ok', '.dialog__button--focused');
+      await shoot(current, name('website-tab'), size);
+      await press(current, 'back', '.setting-row--focused');
+      await press(current, 'down', '.form-button--focused');
+
+      await evaluate(current, `window.__host('action', { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 1 })`);
+      const changeId = `s${++changes}`;
+      const added = await current.waitMessage((message) => message.type === 'changeSetting' && (message.payload as { changeId: string }).changeId === changeId);
+      expect(added.payload).toEqual({ changeId, change: { kind: 'addWebsite', url: 'https://example.com', title: 'example.com', category: 'video' } });
+      await host(current, 'settings', settings(++rev, language, [...TILES, site]));
+      await host(current, 'settingResult', { changeId, ok: true, errorCode: null, args: { appId: site.appId } });
+      await settle(current, '.settings-status');
+      expect(await textsOf(current, '.settings__title')).toEqual(['example.com']);
+      expect(await textsOf(current, '.setting-row__value')).toContain('https://example.com');
+      await shoot(current, name('website-tile'), size);
+
+      // Back from the new page is its row of the tile list (UX-34).
+      await press(current, 'back', '.pane:not(.pane--wide) .setting-row--focused');
+      expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['example.com']);
+      await press(current, 'home', '.settings-button--focused');
+      await host(current, 'settings', settings(++rev, language));
+    }
+
+    expect(current.errors).toEqual([]);
+  });
+
+  it('cuts a long address with an ellipsis, on the page of the tile, beside its whole label (E02-REQ-12)', async () => {
+    const url = `https://example.com/${'a'.repeat(2000)}`;
+    const current = await open('pl', [{ ...tile('site-0a1b2c3d', 'video', 'website', 'Kino'), url }]);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'down', '.setting-row--focused:nth-child(3)');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    for (const row of [2, 3, 4]) await press(current, 'down', `.pane--wide .setting-row--focused:nth-child(${row})`);
+
+    const drawn = await evaluate(
+      current,
+      `(() => {
+  const row = document.querySelector('.setting-row--focused');
+  const label = row.querySelector('.setting-row__label');
+  const value = row.querySelector('.setting-row__value');
+  const chevron = row.querySelector('.material-symbols');
+  const box = (element) => element.getBoundingClientRect();
+  return {
+    label: label.textContent,
+    labelWhole: label.scrollWidth <= label.clientWidth,
+    cut: value.scrollWidth > value.clientWidth && getComputedStyle(value).textOverflow,
+    inOrder: box(label).right <= box(value).left + 0.5 && box(value).right <= box(chevron).left + 0.5 && box(chevron).right <= box(row).right,
+  };
+})()`,
+    );
+    expect(drawn).toEqual({ label: 'Adres strony', labelWhole: true, cut: 'ellipsis', inOrder: true });
+    expect(current.errors).toEqual([]);
+  });
+
+  it('answers the question about a built-in tile with "Cancel", Back and "Show the built-in tile" (E02-REQ-03)', async () => {
+    const current = await open('pl', [{ ...TILES[0]!, hidden: true }, ...TILES.slice(1)]);
+    let showId = 0;
+    let changes = 0;
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'ok', '.pane .setting-row--focused');
+    await press(current, 'ok', '.text-field__input');
+
+    /** The open address field takes an address of Netflix, and the question follows the keyboard. */
+    const askNetflix = async () => {
+      await host(current, 'textOpen', { showId: ++showId, field: 'siteAddress' });
+      await host(current, 'textFinish', { showId });
+      const changeId = `s${++changes}`;
+      await current.waitMessage((message) => message.type === 'commitText' && (message.payload as { changeId: string }).changeId === changeId);
+      await host(current, 'textResult', { showId, ok: true, errorCode: null, url: 'https://netflix.com', suggestedTitle: 'netflix.com', knownService: 'netflix' });
+      await host(current, 'textClose', { showId, reason: 'accepted' });
+      await settle(current, '.dialog__button--focused:nth-child(1)');
+    };
+    const sentBefore = () => sentOf(current).filter((message) => message.type === 'changeSetting');
+
+    // Back is "Cancel": the focus is on the address, and nothing is sent.
+    await askNetflix();
+    await press(current, 'back', '.setting-row--focused');
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Adres strony']);
+    await press(current, 'ok', '.text-field__input');
+    await askNetflix();
+    await press(current, 'down', '.dialog__button--focused:nth-child(2)');
+    await press(current, 'down', '.dialog__button--focused:nth-child(3)');
+    await press(current, 'ok', '.setting-row--focused');
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Adres strony']);
+    expect(sentBefore()).toEqual([]);
+
+    // "Show the built-in tile" shows the hidden tile and opens its page; Back goes to its row.
+    await press(current, 'ok', '.text-field__input');
+    await askNetflix();
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    expect(await textsOf(current, '.settings__title')).toEqual(['Netflix']);
+    await current.waitMessage((message) => message.type === 'changeSetting');
+    expect(sentBefore().map((message) => (message.payload as { change: unknown }).change)).toEqual([{ kind: 'setTileHidden', appId: 'netflix', hidden: false }]);
+    await press(current, 'back', '.pane:not(.pane--wide) .setting-row--focused');
+    expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Netflix']);
+    expect(current.errors).toEqual([]);
+  });
+
   it('a left click does what OK does, and nothing under the dialog or with the on-screen keyboard (E01-REQ-14, E01-REQ-18)', async () => {
     const current = await open('pl');
     const sent = () => sentOf(current);
-    const netflixRow = '.pane:not(.pane--wide) .setting-row';
+    // The first row of the list adds a tile, then the label of the group.
+    const netflixRow = '.pane:not(.pane--wide) .setting-row:nth-child(3)';
     const switchRow = '.pane--wide .setting-row';
 
     await click(current, '.settings-button', '.section--focused');
@@ -451,8 +646,9 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await press(current, 'ok', '.section--focused');
     await press(current, 'ok', '.setting-row--focused');
 
-    expect(await textsOf(current, '.setting-row__label')).toEqual(['Kino']);
+    expect(await textsOf(current, '.setting-row__label')).toEqual([language === 'pl' ? 'Dodaj kafelek' : 'Add a tile', 'Kino']);
     expect(await textsOf(current, '.setting-row__sub')).toEqual([kind]);
+    await press(current, 'down', '.setting-row--focused:nth-child(3)');
     expect(await textsOf(current, '.setting-row--focused .material-symbols')).toEqual(['language', 'chevron_right']);
     // The ligature is one glyph, not the word "language".
     const iconWidth = await evaluate<number>(current, `document.querySelector('.setting-row--focused .material-symbols').getBoundingClientRect().width`);
@@ -581,6 +777,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
     await press(current, 'up', '.settings-button--focused');
     await press(current, 'ok', '.section--focused');
     await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'down', '.setting-row--focused:nth-child(3)');
     await press(current, 'ok', '.pane--wide .setting-row--focused');
     expect(await textsOf(current, '.setting-row__value')).toEqual(['Włączone', 'Netflix', '1 z 2 w zakładce Video']);
 
@@ -599,7 +796,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
     const change = { kind: 'setTileOrder', category: 'video', appIds: ['plex', 'netflix'] };
     expect(sent()).toEqual([{ type: 'changeSetting', payload: { changeId: 's1', change } }]);
     // The new order waits in the list, with the focus on the moved tile.
-    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+    expect((await textsOf(current, rows)).slice(1, 3)).toEqual(['Plex', 'Netflix']);
     expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Netflix']);
 
     // The host answers as the Orchestrator loop does: the snapshot, the settings, then the result.
@@ -610,7 +807,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
     await evaluate(current, `window.__host('settingResult', { changeId: 's1', ok: true, errorCode: null, args: null })`);
     await settle(current, '.settings-status');
     expect(await textsOf(current, '.settings-status')).toEqual(['Zapisano']);
-    expect((await textsOf(current, rows)).slice(0, 2)).toEqual(['Plex', 'Netflix']);
+    expect((await textsOf(current, rows)).slice(1, 3)).toEqual(['Plex', 'Netflix']);
 
     await press(current, 'home', '.settings-button--focused');
     expect(await textsOf(current, videoNames)).toEqual(['Plex', 'Netflix']);
@@ -630,14 +827,16 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
   const pane = document.querySelector('.pane').getBoundingClientRect();
   return row.top >= pane.top - 0.5 && row.bottom <= pane.bottom + 0.5;
 })()`;
+    // 15 rows: "Add a tile" and the 14 tiles.
     for (const kind of ['down', 'up']) {
-      for (let step = 0; step < 13; step++) {
+      for (let step = 0; step < 14; step++) {
         await press(current, kind, '.setting-row--focused');
         expect(await evaluate(current, whole), `${kind} ${step}`).toBe(true);
       }
     }
 
     // The same list in the move mode: the lifted row goes to the last place and back, whole under the hint all the way.
+    await press(current, 'down', '.setting-row--focused:nth-child(3)');
     await press(current, 'ok', '.pane--wide .setting-row--focused');
     await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(2)');
     await press(current, 'down', '.pane--wide .setting-row--focused:nth-child(3)');

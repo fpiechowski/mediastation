@@ -177,7 +177,7 @@ describe('settings and settingResult (AD-16)', () => {
     rev: 1,
     language: 'en',
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
-    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false }],
+    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null }],
     userName: 'Ala',
   };
 
@@ -207,7 +207,7 @@ describe('settings and settingResult (AD-16)', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
 
     // Ticket 2.1: the kind of an own website tile is a known one.
-    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false }] };
+    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null }] };
     send(site);
     expect(onSettings).toHaveBeenLastCalledWith(site);
   });
@@ -233,6 +233,49 @@ describe('settings and settingResult (AD-16)', () => {
     const change = { kind: 'setTileHidden', appId: 'netflix', hidden: true } as const;
     sendFocusIntent({ type: 'changeSetting', changeId: 's1', change });
     expect(postMessage).toHaveBeenCalledExactlyOnceWith({ v: 1, type: 'changeSetting', payload: { changeId: 's1', change } });
+  });
+});
+
+describe('the messages of a website tile (AD-26, AD-27)', () => {
+  const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala' };
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null };
+
+  it('passes the address of a tile as a string or null, and logs no bad message with it', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings);
+
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...site, url: 'https://example.com' }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 2, tiles: [{ ...site, url: null }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 3, tiles: [{ ...site, url: 'https://secret.example', hidden: 'no' }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 4, tiles: [{ ...site, url: 7 }] } });
+    // The contract writes an explicit null: a tile with no url field is refused (AD-26).
+    const { url: _url, ...without } = { ...site };
+    emit({ v: 1, type: 'settings', payload: { ...settings, rev: 5, tiles: [without] } });
+
+    expect(onSettings).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+  });
+
+  it('passes the check-only answers of a text field and a settingResult with invalidAddress', () => {
+    const { emit } = stubWebview();
+    const onText = vi.fn();
+    const onResult = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, () => {}, onResult, onText);
+    const answer = { showId: 4, ok: true, errorCode: null, url: 'https://netflix.com', suggestedTitle: 'netflix.com', knownService: 'netflix' };
+
+    emit({ v: 1, type: 'textOpen', payload: { showId: 4, field: 'siteAddress' } });
+    emit({ v: 1, type: 'textResult', payload: answer });
+    emit({ v: 1, type: 'textResult', payload: { showId: 4, ok: false, errorCode: 'invalidAddress', url: null, suggestedTitle: null, knownService: null } });
+    emit({ v: 1, type: 'textResult', payload: { ...answer, url: 1 } });
+    emit({ v: 1, type: 'settingResult', payload: { changeId: 's1', ok: false, errorCode: 'invalidAddress', args: null } });
+
+    expect(onText).toHaveBeenCalledTimes(3);
+    expect(onText).toHaveBeenNthCalledWith(2, { ...answer, type: 'textResult' });
+    expect(onResult).toHaveBeenCalledOnce();
   });
 });
 
@@ -273,6 +316,7 @@ describe('the messages of a text field (AD-27)', () => {
     const { postMessage } = stubWebview();
     sendFocusIntent({ type: 'openTextField', field: 'userName', appId: null });
     sendFocusIntent({ type: 'openTextField', field: 'tileTitle', appId: 'plex' });
+    sendFocusIntent({ type: 'openTextField', field: 'siteAddress', appId: null, length: 12 });
     sendFocusIntent({ type: 'commitText', showId: 4, changeId: 's1', field: 'userName', appId: null, value: 'Ala' });
     sendFocusIntent({ type: 'commitText', showId: 5, changeId: 's2', field: 'tileTitle', appId: 'plex', value: 'Kino' });
     sendFocusIntent({ type: 'cancelText', showId: 4 });
@@ -280,6 +324,7 @@ describe('the messages of a text field (AD-27)', () => {
     expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
       ['openTextField', { field: 'userName' }],
       ['openTextField', { field: 'tileTitle', appId: 'plex' }],
+      ['openTextField', { field: 'siteAddress', length: 12 }],
       ['commitText', { showId: 4, changeId: 's1', field: 'userName', value: 'Ala' }],
       ['commitText', { showId: 5, changeId: 's2', field: 'tileTitle', value: 'Kino', appId: 'plex' }],
       ['cancelText', { showId: 4 }],

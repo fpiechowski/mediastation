@@ -49,10 +49,12 @@ export function fieldShift(rowTop: number): number {
 
 /**
  * The vertical shift (px, zero or negative) of the tile list that keeps the focused row in the pane. `groups` is the number of rows of each
- * group with its label; `index` counts the rows through all groups. `height` is the height that the list has in the pane.
+ * group with its label; `index` counts the rows through all groups, and a negative one is a row above them. `height` is the height that the
+ * list has in the pane, and `lead` the number of rows above the first group.
  */
-export function listOffset(groups: readonly number[], index: number, height: number = PANE_HEIGHT): number {
-  let top = 0;
+export function listOffset(groups: readonly number[], index: number, height: number = PANE_HEIGHT, lead = 0): number {
+  if (index < 0) return 0;
+  let top = lead * (ROW_HEIGHT + ROW_GAP);
   let row = 0;
   for (const count of groups) {
     top += GROUP_LABEL_HEIGHT + ROW_GAP;

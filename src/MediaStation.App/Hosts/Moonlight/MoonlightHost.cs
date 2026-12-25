@@ -67,7 +67,8 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// <summary>The worst case of one stop: <c>quit</c> limit, <c>WM_CLOSE</c> grace and the wait after the kill. It must stay below <c>stoppingTimeout</c> (default 45 s).</summary>
     internal static TimeSpan StopBudget => QuitTimeout + GracefulCloseTimeout + HostTimes.KillExit;
 
-    private readonly IReadOnlyDictionary<string, MoonlightApp> _apps;
+    // The moonlight entries of the registry (AD-25); SetRegistry replaces the whole map in one reference.
+    private volatile IReadOnlyDictionary<string, MoonlightApp> _apps = new Dictionary<string, MoonlightApp>(StringComparer.Ordinal);
     private readonly Func<string?> _configuredExe;
     private readonly string _programFiles;
     private readonly Func<string, bool> _fileExists;
@@ -80,7 +81,6 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     internal MoonlightHost(
         ILog log,
         Action<IOrchestratorMessage> post,
-        IReadOnlyDictionary<string, MoonlightApp> apps,
         IWindowApi windows,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
         Func<string?> configuredExe,
@@ -106,7 +106,6 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             windowTimeout,
             new HostEntryNames("moonlightProbeFailed", "moonlightWatchFailed", "moonlightCommandFailed", "moonlightAdoptionSearchFailed"))
     {
-        ArgumentNullException.ThrowIfNull(apps);
         ArgumentNullException.ThrowIfNull(configuredExe);
         ArgumentException.ThrowIfNullOrWhiteSpace(programFiles);
         ArgumentNullException.ThrowIfNull(fileExists);
@@ -116,7 +115,6 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         ArgumentNullException.ThrowIfNull(clientLogLines);
         ArgumentNullException.ThrowIfNull(quitLogLines);
 
-        _apps = apps;
         _configuredExe = configuredExe;
         _programFiles = programFiles;
         _fileExists = fileExists;
@@ -141,6 +139,12 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 
         /// <summary>Which window the last close of the session targeted: <c>qt</c> (the Qt main window) or <c>session</c> (the attached window); <c>null</c> before a close.</summary>
         public volatile string? CloseTargetKind;
+    }
+
+    public override void SetRegistry(SetAppRegistry command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        _apps = command.Entries.OfType<MoonlightApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
     }
 
     /// <summary>The stream window, not the Qt connection window that shows first (DW-47, bug 5.8).</summary>
@@ -333,7 +337,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         {
             if (!_apps.TryGetValue(command.AppId, out var app))
             {
-                FailWith(command, "unknownApp");
+                FailWith(command, "unknownApp", errorCode: ErrorCode.AppNotRegistered);
                 return;
             }
 
@@ -774,7 +778,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     private Task KillTreeAndWaitAsync(IHostProcess process) =>
         ProcessTreeStop.KillTreeAndWaitAsync(process, _time, _log, Src, HostTimes.KillExit);
 
-    private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null)
+    private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null, ErrorCode? errorCode = null)
     {
         var data = new Dictionary<string, object?>
         {
@@ -793,7 +797,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         // Info, not warn: the Orchestrator loop logs the one `warn` of the attempt (`commandFailed {cmdId, errorCode}`), and this entry only carries
         // the diagnostics (ticket 10.4, AD-10).
         _log.Info(Src, "moonlightStartFailed", data);
-        var code = reason switch
+        var code = errorCode ?? reason switch
         {
             "clientNotFound" => ErrorCode.ClientNotFound,
             "windowTimeout" or "exitedBeforeWindow" => ErrorCode.WindowNotFound,

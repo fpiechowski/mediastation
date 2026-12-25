@@ -65,7 +65,7 @@ internal sealed partial class BrowserHost
             var confirmed = await ConfirmVersionAsync(cdp, app.Id, session, token).ConfigureAwait(false);
 
             // As for a web app, the navigation does not count against the CDP deadline.
-            var navigated = await cdp.SendAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = app.Url }, session.StopToken).ConfigureAwait(false);
+            var navigated = await cdp.SendAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = new Uri(app.Url).AbsoluteUri }, session.StopToken).ConfigureAwait(false);
             if (navigated.ValueKind == JsonValueKind.Object
                 && navigated.TryGetProperty("errorText", out var errorText)
                 && errorText.ValueKind == JsonValueKind.String

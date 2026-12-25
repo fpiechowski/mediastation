@@ -56,11 +56,12 @@ public enum SettingsTileKind
     Website,
 }
 
-/// <summary>One tile of the settings, hidden or not.</summary>
-public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden)
+/// <summary>One tile of the settings, hidden or not. <see cref="Url"/> is the address of a website tile, and <c>null</c> for every other kind.</summary>
+public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url)
 {
-    // A name the user typed is in no ToString() (E01-REQ-12).
-    public override string ToString() => $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden} }}";
+    // A name the user typed and an address are in no ToString() (E01-REQ-12, E02-REQ-10).
+    public override string ToString() =>
+        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0} }}";
 }
 
 /// <summary>
@@ -90,6 +91,8 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(SetTileOrder), "setTileOrder")]
 [JsonDerivedType(typeof(SetLanguageChoice), "setLanguage")]
 [JsonDerivedType(typeof(SetStartWithWindows), "setAutostart")]
+[JsonDerivedType(typeof(AddWebsite), "addWebsite")]
+[JsonDerivedType(typeof(SetWebsiteUrl), "setWebsiteUrl")]
 public abstract record SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
@@ -104,6 +107,18 @@ public sealed record SetLanguageChoice(UiLanguage Language) : SettingChange;
 /// <summary>Turn the "at logon" trigger of the scheduled task on or off (E01-REQ-11, AD-32).</summary>
 public sealed record SetStartWithWindows(bool Enabled) : SettingChange;
 
+/// <summary>Add a website tile at the end of its tab (E02-REQ-01). An empty <see cref="Title"/> means the name from the address.</summary>
+public sealed record AddWebsite(string Url, string Title, AppCategory Category) : SettingChange
+{
+    public override string ToString() => $"AddWebsite {{ UrlLength = {Url.Length}, TitleLength = {Title.Length}, Category = {Category} }}";
+}
+
+/// <summary>Change the address of a website tile (E02-REQ-12); it takes effect at the next start of the tile.</summary>
+public sealed record SetWebsiteUrl(string AppId, string Url) : SettingChange
+{
+    public override string ToString() => $"SetWebsiteUrl {{ AppId = {AppId}, UrlLength = {Url.Length} }}";
+}
+
 /// <summary>Why a change did not happen. The Shell makes the sentence from the code and <see cref="SettingResult.Args"/>.</summary>
 public enum SettingErrorCode
 {
@@ -116,6 +131,9 @@ public enum SettingErrorCode
 
     /// <summary>The scheduled task does not say what the user asked for (E01-REQ-11); <see cref="AutostartSettings.Problem"/> says why.</summary>
     AutostartFailed,
+
+    /// <summary>The text is no address of a website (E02-REQ-02).</summary>
+    InvalidAddress,
 }
 
 /// <summary>The one answer to <see cref="ChangeSetting"/>: Core → Shell, sent once.</summary>

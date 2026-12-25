@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Platform.System;
@@ -37,14 +38,14 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     /// <summary>Source of the host's log entries.</summary>
     public const string Src = HostSource;
 
-    private readonly IReadOnlyDictionary<string, NativeApp> _apps;
+    // The native entries of the registry (AD-25); SetRegistry replaces the whole map in one reference.
+    private volatile IReadOnlyDictionary<string, NativeApp> _apps = new Dictionary<string, NativeApp>(StringComparer.Ordinal);
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
 
     internal NativeAppHost(
         ILog log,
         Action<IOrchestratorMessage> post,
-        IReadOnlyDictionary<string, NativeApp> apps,
         IWindowApi windows,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
         Func<IReadOnlyList<KeyValuePair<int, string>>> imagePaths,
@@ -64,13 +65,17 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             windowTimeout,
             new HostEntryNames("nativeProbeFailed", "nativeWatchFailed", "nativeCommandFailed", "nativeAdoptionSearchFailed"))
     {
-        ArgumentNullException.ThrowIfNull(apps);
         ArgumentNullException.ThrowIfNull(imagePaths);
         ArgumentNullException.ThrowIfNull(startProcess);
 
-        _apps = apps;
         _imagePaths = imagePaths;
         _startProcess = startProcess;
+    }
+
+    public override void SetRegistry(SetAppRegistry command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        _apps = command.Entries.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
     }
 
     /// <summary>A native app's main window has any class.</summary>
@@ -151,7 +156,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         {
             if (!_apps.TryGetValue(command.AppId, out var app))
             {
-                FailWith(command, "unknownApp");
+                FailWith(command, "unknownApp", ErrorCode.AppNotRegistered);
                 return;
             }
 
@@ -231,7 +236,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         }
     }
 
-    private void FailWith(StartApp command, string reason)
+    private void FailWith(StartApp command, string reason, ErrorCode? errorCode = null)
     {
         _log.Warn(Src, "nativeStartFailed", new Dictionary<string, object?>
         {
@@ -239,6 +244,6 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             ["appId"] = command.AppId,
             ["reason"] = reason,
         });
-        _post(new CommandFailed(command.CmdId, reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected));
+        _post(new CommandFailed(command.CmdId, errorCode ?? (reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected)));
     }
 }

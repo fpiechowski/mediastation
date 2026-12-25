@@ -35,6 +35,36 @@ public class HostSelectionTests
         Assert.Equal(["netflix", "site-0a1b2c3d"], HostSelection.BrowserApps(config).Select(app => app.Id));
     }
 
+    // Ticket 2.2: the manifests of the built-in services, for the question about a built-in tile; a bad one is a warn and no question.
+    [Theory]
+    [InlineData(null, "missing")]
+    [InlineData("{", null)]
+    public void A_service_without_a_good_manifest_is_a_warn_and_gives_no_manifest(string? manifest, string? reason)
+    {
+        var log = new RecordingLog();
+        var config = new AppsConfig([new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222)]);
+        var asked = new List<string>();
+
+        var manifests = HostSelection.ReadServiceManifests(
+            config,
+            "page",
+            file =>
+            {
+                asked.Add(file);
+                return manifest;
+            },
+            log);
+
+        Assert.Empty(manifests);
+        Assert.Equal([Path.Combine("page", "drivers", "netflix", "manifest.json")], asked);
+        var warn = Assert.Single(log.Entries);
+        Assert.Equal(("driverManifestUnreadable", "netflix"), (warn.Msg, warn.Data!["service"]));
+        if (reason is not null)
+        {
+            Assert.Equal(reason, warn.Data["reason"]);
+        }
+    }
+
     [Fact]
     public void Moonlight_gets_its_production_host() =>
         Assert.Equal(HostChoice.Moonlight, HostSelection.For(AppType.Moonlight));

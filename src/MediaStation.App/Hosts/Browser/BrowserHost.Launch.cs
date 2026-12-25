@@ -21,7 +21,7 @@ internal sealed partial class BrowserHost
         {
             if (!_apps.TryGetValue(command.AppId, out var app))
             {
-                FailStart(command, "unknownApp");
+                FailStart(command, "unknownApp", errorCode: ErrorCode.AppNotRegistered);
                 return;
             }
 
@@ -53,7 +53,7 @@ internal sealed partial class BrowserHost
 
             // Sesja jest zarejestrowana przed startem procesu, więc Stop z luki nie ginie; ponowny start najpierw
             // zamyka poprzednią sesję, zamiast ją osierocić.
-            var session = new Session(app.Id) { CdpPort = web?.CdpPort ?? 0 };
+            var session = new Session(app.Id) { CdpPort = web?.CdpPort ?? 0, Website = web is null };
             Session? previous;
             lock (_gate)
             {

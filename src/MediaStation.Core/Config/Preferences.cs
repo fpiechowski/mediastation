@@ -109,6 +109,8 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(UserNamePreference), "setUserName")]
 [JsonDerivedType(typeof(TileTitlePreference), "setTileTitle")]
 [JsonDerivedType(typeof(LanguagePreference), "setLanguage")]
+[JsonDerivedType(typeof(OwnWebsitePreference), "addWebsite")]
+[JsonDerivedType(typeof(WebsiteUrlPreference), "setWebsiteUrl")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -122,6 +124,18 @@ public sealed record TileOrderPreference(AppCategory Category, IReadOnlyList<str
 
 /// <summary>Writes <c>language</c>; the other fields stay.</summary>
 public sealed record LanguagePreference(UiLanguage Language) : PreferenceChange;
+
+/// <summary>Adds a website entry at the end of <c>ownApps</c> (AD-24); the other entries and unknown fields stay.</summary>
+public sealed record OwnWebsitePreference(string AppId, AppCategory Category, string Title, string Url) : PreferenceChange
+{
+    public override string ToString() => $"OwnWebsitePreference {{ AppId = {AppId}, Category = {Category}, TitleLength = {Title.Length}, UrlLength = {Url.Length} }}";
+}
+
+/// <summary>Writes the <c>url</c> of the entry <see cref="AppId"/> of <c>ownApps</c>; its other fields stay.</summary>
+public sealed record WebsiteUrlPreference(string AppId, string Url) : PreferenceChange
+{
+    public override string ToString() => $"WebsiteUrlPreference {{ AppId = {AppId}, UrlLength = {Url.Length} }}";
+}
 
 /// <summary>Writes <c>userName</c>; an empty value means no name. Only <c>commitText</c> makes it (AD-27).</summary>
 public sealed record UserNamePreference(string Value) : PreferenceChange

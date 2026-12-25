@@ -73,6 +73,33 @@ public class OskPanelTests
 
     private static string? Typed(OskPanelModel model) => model.Apply(Act(ActionKind.Ok)).Text;
 
+    // Ticket 2.2 (E02-REQ-01-H): the signs of an address, with the endings of the language, in both layers; no "Aa" and no length.
+    [Theory]
+    [InlineData(SettingsLanguage.Pl, ".pl", ".com")]
+    [InlineData(SettingsLanguage.En, ".com", ".net")]
+    public void The_address_row_has_nine_signs_with_the_endings_of_the_language(SettingsLanguage language, string first, string second)
+    {
+        foreach (var layer in new[] { OskLayer.Letters, OskLayer.Symbols })
+        {
+            var row = OskPanelModel.ExtraRowOf(OskExtraRow.Address, layer, language);
+            Assert.Equal([".", "/", "-", ":", "?", "=", "&", first, second], row.Select(key => key.Text));
+            Assert.All(row, key => Assert.Equal((OskKeyKind.Symbol, layer, OskPanelModel.ExtraRowIndex), (key.Kind, key.Layer, key.Row)));
+        }
+
+        var model = new OskPanelModel();
+        model.Reset(OskExtraRow.Address, limit: 2048, language: language);
+        Assert.False(model.View.Caps);
+        Assert.Equal("q", model.Apply(Act(ActionKind.Ok)).Text);
+        Feed(model, ActionKind.Up);
+        Assert.Equal(OskPanelModel.ExtraRowIndex, model.Focus.Row);
+        for (var i = 0; i < 9; i++)
+        {
+            Feed(model, ActionKind.Right);
+        }
+
+        Assert.Equal(second, model.Apply(Act(ActionKind.Ok)).Text);
+    }
+
     [Fact]
     public void The_name_row_stands_above_the_letters_of_both_layers_and_Up_from_the_first_letter_reaches_Aa()
     {

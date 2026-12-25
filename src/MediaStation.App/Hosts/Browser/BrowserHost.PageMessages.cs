@@ -23,7 +23,7 @@ internal sealed partial class BrowserHost
         }
 
         // A website tile has no script and no binding, so its page can send nothing that counts (AD-31).
-        if (_apps.GetValueOrDefault(session.AppId) is WebsiteApp)
+        if (session.Website)
         {
             if (method == "Runtime.bindingCalled")
             {
