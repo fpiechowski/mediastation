@@ -12,6 +12,9 @@ after: ['1.5', '1.7']
 refined: true
 hitl: false
 risk: low
+tracker_id: "MED-204"
+remote: "nimbalyst://MED-204"
+tracker_status: backlog
 ---
 
 # Klik poza menu je zamyka, a fokus idzie na „Gotowe” także po skasowanym znaku
