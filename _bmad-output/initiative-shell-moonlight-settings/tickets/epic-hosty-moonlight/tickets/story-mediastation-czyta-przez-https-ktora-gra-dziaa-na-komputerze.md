@@ -14,8 +14,8 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
-tracker_id: "MED-207"
-remote: "nimbalyst://MED-207"
+tracker_id: "MED-208"
+remote: "nimbalyst://MED-208"
 tracker_status: backlog
 ---
 

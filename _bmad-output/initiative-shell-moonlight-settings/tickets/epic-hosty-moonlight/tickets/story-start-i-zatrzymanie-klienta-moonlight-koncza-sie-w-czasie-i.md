@@ -11,8 +11,8 @@ risk: medium
 refined: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
-tracker_id: "MED-209"
-remote: "nimbalyst://MED-209"
+tracker_id: "MED-207"
+remote: "nimbalyst://MED-207"
 tracker_status: backlog
 ---
 
