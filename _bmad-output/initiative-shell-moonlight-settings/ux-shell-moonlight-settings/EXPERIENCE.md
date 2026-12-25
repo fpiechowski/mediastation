@@ -79,7 +79,7 @@ Ustawienia zajmują cały ekran. Z lewej jest lista sekcji, z prawej panel. Ukł
 - Pozycja „Ekran główny” na końcu listy robi to samo, co Wstecz. Z podstrony osoba bez przycisku Wstecz wychodzi przez Home.
 - Home zamyka ustawienia z każdego miejsca i pokazuje ekran główny. Niezapisany formularz znika.
 - Panel pamięta wiersz z fokusem do zamknięcia ustawień.
-- Na podstronie cofa tylko Wstecz. Lewo nie cofa.
+- Na podstronie cofa tylko Wstecz. Lewo nie cofa. Mysz nie ma tu swojego wyjścia: także ze strony kafelka wychodzi się przez Wstecz albo Home (UX-31).
 
 ### Zapis i zastosowanie zmian
 
@@ -141,10 +141,17 @@ MediaStation nie blokuje takiego kafelka i nie ukrywa go. Dokumentacja (CAP-6) m
 | Odpowiedź w dialogu | Co robi |
 |---|---|
 | „Pokaż wbudowany kafelek”, fokus na początku | Ustawia „Widoczny” i otwiera stronę wbudowanego kafelka |
-| „Dodaj stronę mimo to” | Dodaje stronę, choć jest wbudowany kafelek |
+| „Dodaj stronę mimo to” | Zamyka dialog i wraca do formularza. Nazwa z adresu jest już wpisana, a fokus stoi na „Dodaj kafelek” (UX-30) |
 | „Anuluj” | Zamyka dialog i niczego nie zapisuje. Przyjęty adres zostaje w polu, klawiatura jest zamknięta, a fokus stoi na wierszu „Adres strony” |
 
-Wstecz robi to samo, co „Anuluj”. Klik poza dialogiem nic nie robi. Po „Anuluj” przycisk „Dodaj kafelek” z tym samym adresem pokazuje dialog jeszcze raz.
+Wstecz robi to samo, co „Anuluj”. Klik poza dialogiem nic nie robi.
+
+| Poprzednia odpowiedź | Co dzieje się potem w tym samym formularzu |
+|---|---|
+| „Dodaj stronę mimo to” | „Dodaj kafelek” dodaje kafelek, bez dialogu. Inny adres tego samego serwisu też nie daje dialogu. Adres innego znanego serwisu daje dialog |
+| „Anuluj” | „Dodaj kafelek” z adresem znanego serwisu pokazuje dialog jeszcze raz |
+
+MediaStation pamięta odpowiedź „Dodaj stronę mimo to” do zamknięcia formularza.
 
 **Gra z Moonlight.** Wybór komputera, potem gry z listy. OK przypina grę. To druga droga obok przytrzymania OK na okładce. Bez Moonlight albo bez komputerów wiersz jest nieaktywny i podaje powód.
 
@@ -757,7 +764,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-29 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a UX-24–UX-31 z 2026-12-25, po epice ustawień. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -790,6 +797,8 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, a U
 | UX-27 | (auto), 2026-12-25 | Po OK i po Wstecz w trybie przesuwania fokus stoi na wierszu kafelka na liście | Obie drogi kończą się w tym samym miejscu, a użytkownik widzi tam kolejność |
 | UX-28 | (auto), 2026-12-25 | Gdy klawiatura jest zamknięta, wynik zapisu stoi tylko w nagłówku otwartych ustawień, także po zapisie pola tekstowego | AD-26 i AD-27. Ekran główny nie dostaje nowego elementu dla rzadkiego przypadku |
 | UX-29 | (auto), 2026-12-25 | Dialog znanego serwisu ma trzecią odpowiedź „Anuluj”. Każdy dialog ma odpowiedź, która zamyka go bez zmiany. Klik poza dialogiem nic nie robi | Poza otwartym menu mysz nie ma w MediaStation funkcji Wstecz. Widoczna odpowiedź jest pewniejsza niż klik poza oknem i działa tak samo z pilotem |
+| UX-30 | (auto), 2026-12-25 | „Dodaj stronę mimo to” wraca do formularza z fokusem na „Dodaj kafelek”. Odpowiedź dotyczy serwisu, a nie adresu, i działa do zamknięcia formularza | Dialog pojawia się przed wyborem nazwy i zakładki. Pytanie mówi o wbudowanym kafelku serwisu, więc poprawka adresu tego samego serwisu nie zmienia odpowiedzi |
+| UX-31 | (auto), 2026-12-25 | Podstrona ustawień, także strona kafelka, nie ma wyjścia samą myszą. Wychodzi się przez Wstecz albo Home | Mysz jest dodatkiem. Osoba z myszą ma też pilota, pada albo klawiaturę |
 
 ## Deferred
 
