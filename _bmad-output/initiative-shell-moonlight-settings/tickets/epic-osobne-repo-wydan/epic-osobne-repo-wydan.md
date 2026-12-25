@@ -69,4 +69,4 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 - Kroki 1 i 8 zespołu nie czekają na użytkownika. Epika nie ma `after`, więc może ruszyć wcześniej niż wskazuje kolejność.
 - Open question: nazwa publicznego repo (propozycja `fpiechowski/mediastation-releases`)? Właściciel: autor. Termin: przed krokiem 2.
 - Open question: CI ponad pulę minut: plan Free bez płatności (domyślnie, biegi stoją do końca miesiąca) albo płatnie? Właściciel: autor. Termin: przed krokiem 9.
-- Przed krokiem 9 trzeba zmienić `update_source` modułów `fp-*`, który wskazuje repo z kodem (handoff Winstona, `process:`). Właściciel: Process Lead.
+- Przed krokiem 9 trzeba zmienić `update_source` modułów `fp-*`, który wskazuje repo z kodem (handoff Winstona, `process:`). Właściciel: Process Lead. Zrobione (2026-12-25 (auto), Sofia): commit `fee12c2d`, źródło to `file:.agents/skills`.

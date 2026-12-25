@@ -6378,8 +6378,9 @@ origin: decyzje AD-24 (Winston), dopisane przez Sofię, 2026-12-24 (auto), ran o
 location: src/MediaStation.App/Calibration/InputConfigFile.cs
 severity: low
 reason: `File.Replace` może zostawić folder bez `input.json`, z treścią tylko w `input.json.bak`. Od ticketu 1.4 brak pliku technicznego nie jest błędem configu, więc start bierze mapę bazową i pisze tylko `configFileDefaulted`. AD-24 ma to jako ryzyko przyjęte. Naprawa: ta sama reguła co dla `preferences.json` (kopia do `.bak`, potem jedno `File.Move`).
-owner: backlog
+owner: epic-pilot-wersja-i-naprawa
 status: open
+note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D4).
 
 ### DW-594: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
 origin: Dev 1.4, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6387,8 +6388,9 @@ location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderS
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`
 severity: medium
 reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
-owner: backlog
+owner: epic-pilot-wersja-i-naprawa
 status: open
+note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D2).
 
 ### DW-595: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6414,8 +6416,9 @@ location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-Sc
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
-owner: backlog
+owner: epic-instalator
 status: open
+note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
 ### DW-598: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
 origin: review kodu 1.5, 1.7 i 1.8 (L1), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
