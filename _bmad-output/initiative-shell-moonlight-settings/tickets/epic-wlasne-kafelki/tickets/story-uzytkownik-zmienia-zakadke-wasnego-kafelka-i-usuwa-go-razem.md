@@ -17,7 +17,7 @@ hitl: false
 risk: high
 tracker_id: "MED-198"
 remote: "nimbalyst://MED-198"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z profilem

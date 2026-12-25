@@ -3,7 +3,7 @@ title: 'Użytkownik zmienia zakładkę własnego kafelka i usuwa go razem z prof
 type: feature
 ticket: '4'
 created: '2026-12-25'
-status: built
+status: done
 baseline_revision: 'dbde883bcccb6b8599c0c9f1c44a4c275e5773d9'
 route: full
 route_source: pinned
