@@ -16,7 +16,7 @@ companions:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 after: [epic-ustawienia-w-aplikacji, epic-wlasne-kafelki]
-refined: false
+refined: true
 risk: high
 ---
 
@@ -34,8 +34,8 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | Bez plików | Każda zmiana ustawień to edycja pliku | 0 otwarć pliku config przez 2 tygodnie codziennego używania | nie określono | nie określono | Relacja autora po 2 tygodniach | — (przed podziałem) |
-| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | — (przed podziałem) |
+| OKR-1 | Bez plików | Każda zmiana ustawień to edycja pliku | 0 otwarć pliku config przez 2 tygodnie codziennego używania | nie określono | nie określono | Relacja autora po 2 tygodniach | 3.8, 3.9 |
+| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | 3.2–3.4, 3.6–3.11 |
 
 ## Invariants
 
@@ -44,6 +44,32 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - **INV-4 — Granie bez listy hostów:** IF MediaStation nie umie odczytać hostów z Moonlight, THEN kafelek całej aplikacji Moonlight shall nadal pozwalać grać.
 - **INV-5 — Domownicy:** IF aplikacja się aktualizuje, THEN MediaStation shall zachować kafelki i logowanie do Netflixa bez zmian.
 - **INV-8 — Reszta kontraktu MVP:** Każde dziecko tej inicjatywy shall spełniać linie Constraints specu MVP, których ta inicjatywa nie zmienia.
+
+## Requirements
+
+- **E03-REQ-01 — Komputery na zakładce Game:** MediaStation shall pokazywać na zakładce Game kafelek każdego komputera znanego Moonlight i usuwać go, gdy komputer zniknie z Moonlight.
+- **E03-REQ-02 — Stan komputera:** WHILE komputery są widoczne, MediaStation shall pokazywać stan nie starszy niż 30 s, a bez widocznych komputerów shall nie pytać sieci.
+- **E03-REQ-03 — Nieczytelna lista:** IF MediaStation nie umie odczytać listy komputerów, THEN shall zostawić zapamiętane komputery i pokazać kafelek całej aplikacji Moonlight.
+- **E03-REQ-04 — Pamięć:** MediaStation shall pokazywać ostatni dobry odczyt komputerów, gier i okładek od razu.
+- **E03-REQ-05 — Dane prywatne:** MediaStation shall nie zapisywać klucza klienta, adresów ani nazw komputerów w logu ani w fixture'ach repo.
+- **E03-REQ-06 — Tylko odczyt:** MediaStation shall nie zapisywać niczego w danych Moonlight i nie parować komputerów.
+- **E03-REQ-07 — Ekran komputera:** WHEN użytkownik otworzy komputer, MediaStation shall pokazać jego gry z okładkami w kolejności z Moonlight, bez ukrytych.
+- **E03-REQ-08 — Stany listy gier:** IF listy nie da się pokazać, THEN MediaStation shall nazwać powód i dać drogę dalej.
+- **E03-REQ-09 — Okno Moonlight:** WHEN użytkownik otworzy okno Moonlight z ekranu komputera albo z ustawień, Home i zamknięcie okna shall wracać w to miejsce.
+- **E03-REQ-10 — Program Moonlight:** MediaStation shall znaleźć Moonlight albo przyjąć program wskazany z listy, a brak i wersję starszą niż 6.2.0 shall pokazać jasnym tekstem.
+- **E03-REQ-11 — Sekcja Moonlight:** Sekcja shall pokazywać komputery, kroki dodania komputera, „Odśwież listę” i link do strony Moonlight.
+- **E03-REQ-12 — Działająca gra:** MediaStation shall podawać działającą grę jako `game`, `none` albo `unknown` i nigdy nie traktować `unknown` jak `none`.
+- **E03-REQ-13 (OKR-2) — Granie z pilota:** WHEN użytkownik wybierze grę, MediaStation shall uruchomić ją albo do niej wrócić samym pilotem, bez listy komputerów w oknie Moonlight.
+- **E03-REQ-14 — Koniec gry:** MediaStation shall odróżnić zwykły koniec, rozłączenie, zerwanie i nieudany start w zakresie, na który pozwala stan komputera, i wrócić na ekran, z którego gra ruszyła.
+- **E03-REQ-15 — Jeden klient:** MediaStation shall mieć najwyżej jednego klienta Moonlight, także po własnym restarcie.
+- **E03-REQ-16 — Rozłącz i zakończ:** MediaStation shall dawać „Rozłącz” i „Zakończ grę” jako osobne akcje i pytać przed zakończeniem cudzej albo poprzedniej gry.
+- **E03-REQ-17 (OKR-1) — Przypinanie:** MediaStation shall pozwalać przypiąć i odpiąć grę bez edycji pliku.
+- **E03-REQ-18 — Przypięta gra:** WHEN użytkownik naciśnie OK na przypiętej grze, która może ruszyć, MediaStation shall uruchomić ją od razu i pokazywać na kafelku jej stan.
+- **E03-REQ-19 — Prawdziwy magazyn:** MediaStation shall czytać komputery z magazynu klienta Moonlight w formacie potwierdzonym raportem sondy.
+- **E03-REQ-20 — Prawdziwa lista i argument:** MediaStation shall czytać gry z `list --csv` i podawać klientowi argument hosta potwierdzony raportem sondy.
+- **E03-REQ-21 — Vibepollo i Sunshine:** Testy katalogu shall biec na fixture'ach obu hostów.
+- **E03-REQ-22 — Spłacony dług hosta:** MediaStation shall usunąć wady z DW-304, DW-305, DW-307, DW-320, DW-385, DW-387, DW-389 i DW-391 (DW-308 zamyka `E03-REQ-15`).
+- **E03-REQ-23 — Dwa języki i ostrość:** MediaStation shall brać teksty nowych ekranów ze słowników `pl` i `en` i rysować je ostro przy skali 1, 1,5 i 3.
 
 ## Done when
 
@@ -77,3 +103,11 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Open question: kto da dowód dla Sunshine: drugi komputer przy akceptacji albo jedna z 3 osób z OKR-4? Bez dowodu dokumentacja mówi „sprawdzone tylko w testach”. Właściciel: autor. Termin: przed akceptacją tej epiki.
 - DW-304, DW-305, DW-307, DW-308, DW-320, DW-385, DW-387, DW-389 i DW-391 należą do tej epiki.
 - Cięcie, gdy epika musi zmaleć (UX): skok po literach, zapamiętana lista gier.
+- Decision (2026-12-25 (auto), Sofia): epika bez osobnego `prd-epic`, `ux-epic` i `arch-epic`. Zachowanie i reguły opisują UX inicjatywy, AD-29 i AD-30.
+- Decision (2026-12-25 (auto), Sofia, ran on ALDER): 11 biletów w `tickets/tickets.toml`. 3.1 to spike HTTPS, 3.2 to tracer. Tickety 3.10 i 3.11 czekają na raport `tools/probe-moonlight.ps1` (`unknown`, `refined: false`); reszta powstaje na sztucznych danych i na nie nie czeka.
+- Decision (2026-12-25 (auto), Sofia): do biletu 3.10 adapter produkcyjny nie ma czytnika, więc wydanie z biletami 3.2–3.9 nie pokazuje domownikom komputerów i nie zmienia ich ekranu (INV-5).
+- Decision (2026-12-25 (auto), Sofia): czytanie certyfikatu i klucza klienta jest tylko w bilecie 3.3. Cofnięcie decyzji AD-29: porzuć 3.3, usuń `3` z `after` biletu 3.6, a AD-29 zmieni Winston. Spike 3.1 zostaje jako zapis wiedzy.
+- Decision (2026-12-25 (auto), Sofia): dowód dla Sunshine nie ma biletu. Fixture'y robią bilety 3.2, 3.3 i 3.11, a próba na prawdziwym Sunshine należy do akceptacji epiki.
+- Decision (2026-12-25 (auto), Sofia): wpisy deferred work. DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391: bilet 3.5. DW-308: bilet 3.6. DW-307: bilet 3.7.
+- Decision (2026-12-25 (auto), Sofia): podział stoi na kryteriach biletów 2.1, 2.2, 2.5 i 2.6, które dopiero powstają. Przed budową sprawdź go jeszcze raz z gotowym kodem.
+- Decision (2026-12-25 (auto), Sofia): `live_run` jest `false`. Punkty żywe w planach to `not-applicable`, powód `live checks off`; UM760 to best-effort w `verify` i akceptacja epiki.

@@ -1,0 +1,180 @@
+# Wpisy epiki epic-hosty-moonlight. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-25 (auto), Sofia, ran on ALDER. Spike HTTPS przed sesją; tracer bullet: ticket 2.
+# Tickety 10 i 11 czekają na raport `tools/probe-moonlight.ps1` z UM760 (`unknown`).
+# Ticket 3 to jedyna droga z kluczem klienta: porzucenie = ten bilet i `3` w `after` biletu 6.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Czy MediaStation odczyta działającą grę przez HTTPS z kluczem tylko w pamięci?"
+description = "Spike sprawdza na danych testowych, czy SChannel przyjmuje certyfikat i klucz klienta bez zapisu na stałe i co zostaje po awarii. Wynik mówi, jak bilet 3.3 łączy się z komputerem, albo że droga HTTPS odpada."
+verify = "Prototyp i test przeciw serwerowi HTTPS na loopbacku z wymaganym certyfikatem klienta; wynik i decyzja zapisane w bilecie."
+covers = ["E03-REQ-12"]
+invariants = ["INV-8"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Odczyt przez HTTPS”, AD-30, AD-18 L1)"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Komputery z katalogu Moonlight stoją na zakładce Game"
+description = "Każdy komputer z katalogu ma kafelek na zakładce Game ze stanem, także wyłączony, a kafelek całej aplikacji Moonlight zostaje drogą do gry, gdy lista jest nieczytelna. Źródłem listy jest sztuczny katalog za portem `IMoonlightCatalog`; czytnik magazynu daje bilet 3.10."
+verify = "Testy Core i Orchestratora ze sztucznym katalogiem, testy `serverinfo` na fałszywym komputerze z fixture'ami Vibepollo i Sunshine, test logu i L3 kafelków w obu językach."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-12", "E03-REQ-21", "E03-REQ-23"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-4", "INV-5", "INV-8"]
+after = ["2.2", "2.5"]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#zakładka-game", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-kafelka-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#pozostałe-stany", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-25 „Wpisy wewnętrzne”, AD-26 „Komunikaty”, AD-24, AD-5, AD-18)"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "MediaStation czyta przez HTTPS, która gra działa na komputerze"
+description = "Na sparowanym komputerze MediaStation czyta działającą grę przez HTTPS certyfikatem klienta Moonlight, więc chip „W grze” z biletu 3.2 działa także na Vibepollo. To jedyny bilet, który czyta klucz klienta: porzucenie go usuwa całą tę drogę."
+verify = "Testy L1 na fałszywym komputerze HTTP i HTTPS z fixture'ami obu hostów: zły certyfikat serwera, brak klucza, log bez klucza."
+covers = ["E03-REQ-12", "E03-REQ-05", "E03-REQ-21"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-8"]
+after = [1, 2]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Działająca gra” i „Odczyt przez HTTPS”, AD-18)", "spike — bilet 3.1, sekcja Notes"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Ekran komputera pokazuje gry z okładkami"
+description = "OK na kafelku komputera otwiera siatkę jego gier z okładkami, także z pamięci, i mówi wprost, czemu listy brakuje. Z tego ekranu można otworzyć okno Moonlight i wrócić przez Home."
+verify = "Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach."
+covers = ["E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-04", "E03-REQ-23"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-4", "INV-8"]
+after = [2, "2.6"]
+hitl = false
+risk = "medium"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#ekran-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-kafelka-komputera", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-komputera-z-grami", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-26 „Komunikaty” i „Obrazki”, AD-25 „Wpisy wewnętrzne”, AD-30 „Okno Moonlight”)"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwym wpisem"
+description = "Nieudany start i zamknięcie Moonlight mieszczą się w terminach z konfiguracji, nie rzucają i nie kłamią w logu. Zamyka DW-304, DW-305, DW-320, DW-385, DW-387, DW-389 i DW-391 przed przebudową sesji."
+verify = "Testy hosta z zaślepkami procesu i sztucznym czasem, po jednym czerwonym przypadku na każdy wpis DW."
+covers = ["E03-REQ-22"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10, AD-30)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391)"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak się skończyła"
+description = "OK na okładce uruchamia grę, Home zostawia ją w tle, powrót i koniec trafiają na ekran, z którego ruszyła, a zerwanie i nieudany start mają komunikat. Działa jeden klient Moonlight naraz, także po restarcie MediaStation (DW-308)."
+verify = "Test tabel końca sesji z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno, i L3 paska sesji."
+covers = ["E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-23"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [3, 4, 5]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)"]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Użytkownik rozłącza albo kończy grę, a druga gra pyta o zgodę"
+description = "Z paska sesji użytkownik rozłącza obraz albo kończy grę na komputerze, a wybór innej gry daje dialog. Okno procesu `quit` nie zasłania ekranu (DW-307)."
+verify = "Testy Orchestratora i hosta z zastępczym `Moonlight.exe` oraz L3 obu dialogów w obu językach."
+covers = ["E03-REQ-16", "E03-REQ-22", "E03-REQ-23"]
+okrs = ["OKR-2"]
+invariants = ["INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#ekran-komputera", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-29 „Różnice hostów”, AD-15)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-307)"]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera"
+description = "W ustawieniach użytkownik widzi wersję Moonlight albo wskazuje go z listy programów, przechodzi do komputerów i otwiera okno Moonlight, żeby dodać nowy. Brak Moonlight i stara wersja mają jasny komunikat i link."
+verify = "Testy wykrywania na zapisanych danych, testy Orchestratora i L3 sekcji oraz stanów braku i starej wersji w obu językach."
+covers = ["E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-23"]
+okrs = ["OKR-1", "OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-4", "INV-5", "INV-7"]
+after = [4, "2.1", "2.6"]
+hitl = false
+risk = "medium"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#sekcja-moonlight", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#pozostałe-stany", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#voice-and-tone", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Rozpoznanie Moonlight” i „Brak Moonlight”, AD-26, AD-31, AD-24, AD-25)"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Przypięta gra stoi na zakładce Game i startuje jednym OK"
+description = "Użytkownik przypina grę z okładki albo przez „Dodaj kafelek”, a kafelek uruchamia ją od razu i pokazuje jej stan. Menu pozwala ją odpiąć, rozłączyć i zakończyć."
+verify = "Testy reducera wyborów i Orchestratora dla każdego stanu przypiętej gry oraz L3 menu i przytrzymania OK w obu językach."
+covers = ["E03-REQ-17", "E03-REQ-18", "E03-REQ-23"]
+okrs = ["OKR-1", "OKR-2"]
+invariants = ["INV-1", "INV-5"]
+after = [7, 8, "2.2"]
+hitl = false
+risk = "medium"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#zakładka-game", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#dodawanie-kafelka", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-24 `pinnedGames`, AD-26 `pinGame`, AD-29, AD-30)"]
+
+[[entry]]
+id = 10
+type = "story"
+title = "MediaStation czyta prawdziwe komputery z magazynu Moonlight"
+description = "Czytnik magazynu Moonlight daje prawdziwe komputery za portem katalogu, a raport sondy trafia do repo jako fixture bez danych osobowych. Bilet czeka na raport."
+verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy."
+covers = ["E03-REQ-19", "E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [8, 6]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”)", "instrukcja sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md"]
+unknown = "Czy jest raport tools/probe-moonlight.ps1 z UM760 (uruchamia go tylko użytkownik) i jaki ma format magazynu Moonlight?"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta"
+description = "Parser CSV daje prawdziwe gry z `list`, a `list`, `stream` i `quit` dostają argument, który klient przyjmuje. Bilet czeka na raport sondy."
+verify = "Testy L1 parsera na CSV z raportu i na fixture'ach obu hostów oraz test linii poleceń `list`, `stream` i `quit`."
+covers = ["E03-REQ-20", "E03-REQ-21"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-8"]
+after = [7, 10]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Tolerancja CSV”, „Argument hosta”, AD-30)"]
+unknown = "Czy jest raport tools/probe-moonlight.ps1 z UM760 (uruchamia go tylko użytkownik) z wynikiem `list <host> --csv` i argumentem hosta?"

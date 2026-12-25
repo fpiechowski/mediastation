@@ -1,0 +1,74 @@
+---
+id: 8
+type: story
+title: "Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera"
+parent: epic-hosty-moonlight
+covers: [E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-23]
+okrs: [OKR-1, OKR-2]
+invariants: [INV-1, INV-2, INV-4, INV-5, INV-7]
+after: [4, '2.1', '2.6']
+hitl: false
+risk: medium
+refined: true
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+---
+
+# Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera
+
+## Description
+
+Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
+
+- **Program:** wykrycie, wersja, wybór z listy programów z biletu 2.6.
+- **Komputery:** lista, „Dodaj komputer”, „Odśwież listę”.
+
+## Requirements
+
+- **E03-REQ-10 — Rozpoznanie:** MediaStation shall szukać Moonlight kolejno: wybór użytkownika, `settings.json`, „Aplikacje” w `HKLM` i `HKCU`, folder domyślny.
+- **E03-REQ-10 — Wskazanie:** WHEN użytkownik wybierze program z listy, MediaStation shall zapisać `moonlight.program` i użyć go od następnego startu klienta.
+- **E03-REQ-10 — Nie Moonlight:** IF wybrany program nie jest Moonlight, THEN MediaStation shall pokazać „To nie jest Moonlight. Wybierz inny program.” i zostawić poprzedni wybór.
+- **E03-REQ-10 — Stara wersja:** IF wersja jest niższa niż 6.2.0, THEN sekcja i ekran komputera shall prosić o aktualizację, a MediaStation shall nie wołać `list`.
+- **E03-REQ-10 — Brak:** IF MediaStation nigdy nie widziała Moonlight, THEN snapshot shall nie mieć kafelków komputerów ani wbudowanego kafelka całej aplikacji.
+- **E03-REQ-10 — Zniknął:** IF Moonlight był i zniknął, THEN jego kafelki shall mieć stan „Niedostępne” z powodem `moonlightMissing`.
+- **E03-REQ-11 — Lista:** Sekcja shall pokazywać komputery ze stanem, a OK shall otwierać stronę kafelka komputera.
+- **E03-REQ-11 — Dodaj komputer:** Podstrona shall pokazywać trzy kroki i „Otwórz Moonlight”, a Home i zamknięcie okna shall wracać na nią.
+- **E03-REQ-11 — Odświeżenie:** WHEN użytkownik wybierze „Odśwież listę” albo wróci z Moonlight, MediaStation shall przeczytać komputery od nowa.
+- **E03-REQ-11 — Link:** WHEN użytkownik wybierze „Otwórz stronę Moonlight”, MediaStation shall otworzyć stałą stronę `moonlightDownload` jako wpis `link` z kursorem.
+- **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a sekcja shall być ostra przy skali 1, 1,5 i 3.
+- **E03-REQ-10 — Sekcja bez Moonlight:** IF brakuje Moonlight, THEN sekcja shall pokazać informację, „Otwórz stronę Moonlight” i „Wskaż program Moonlight”.
+- **E03-REQ-10 — Wiersz starej wersji:** IF wersja jest stara, THEN sekcja shall mieć wiersz „Moonlight wymaga aktualizacji” z linkiem.
+- **E03-REQ-11 — Stan w sekcji:** WHILE lista komputerów w sekcji jest widoczna, MediaStation shall trzymać ich stan nie starszy niż 30 s.
+
+## Invariants & Boundaries
+
+- Binding invariants: `INV-1`, `INV-2`, `INV-4`, `INV-5`, `INV-7`
+- Klucz klienta, adresy i nazwy komputerów nie trafiają do logu ani do fixture'ów w repo (`E03-REQ-05`).
+- Must not change: pliki techniczne `apps.json`, `input.json`, `settings.json`; MediaStation niczego nie zapisuje w danych Moonlight.
+
+## Verification
+
+| Case / ID | Input / Condition | Expected Observable Output | Check Method |
+| --- | --- | --- | --- |
+| E03-REQ-10 | zapisane dane: brak, 6.1.0, 6.2.0, obcy program | właściwy stan i tekst | Core, App na zapisanych danych |
+| E03-REQ-10 | Moonlight nigdy i zniknął | brak kafelków; „Niedostępne” | Orchestrator |
+| E03-REQ-11 | „Otwórz Moonlight” i Home; link | powrót na podstronę; wpis `link` | Orchestrator, L3 |
+
+Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 6 epiki w akceptacji.
+
+## References
+
+- parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements
+- experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#sekcja-moonlight
+- experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#pozostałe-stany
+- experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#voice-and-tone
+- design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Rozpoznanie Moonlight” i „Brak Moonlight”, AD-26, AD-31, AD-24, AD-25)
+
+## Notes
+
+- Assumption: program to Moonlight, gdy zasób wersji pliku ma jego nazwę produktu (AD-29). Wartość potwierdza bilet 3.10 z raportu sondy.
+- Gdy bilet 3.2 lub 3.4 pokazuje brak Moonlight jeszcze po staremu, ten bilet to zmienia.
+- AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
