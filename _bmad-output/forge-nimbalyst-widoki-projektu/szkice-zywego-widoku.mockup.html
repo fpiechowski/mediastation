@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Szkice żywego widoku: diagram, biuro, tor pracy</title>
+<style>
+  :root {
+    --bg: #17191d; --panel: #1f2227; --raised: #292d34; --line: #3a3f48;
+    --text: #e6e8eb; --muted: #9aa1ac;
+    --work: #58c58a; --wait: #d9a441; --you: #ef6a5b; --done: #6f7885; --info: #6fa8e8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  .lead { color: var(--muted); margin: 0 0 14px; max-width: 900px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 0 0 20px; color: var(--muted); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .variant { width: 388px; }
+  .variant h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .variant > p { color: var(--muted); margin: 2px 0 10px; min-height: 36px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .you { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .you b { color: var(--you); }
+  .you ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .you li { padding: 3px 0; display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+  .you li span { color: var(--muted); white-space: nowrap; }
+  .foot { padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); display: flex; justify-content: space-between; }
+  svg { display: block; width: 100%; }
+  .n { cursor: pointer; }
+  .n rect { fill: var(--raised); stroke: var(--line); }
+  .n text { fill: var(--text); font-size: 12px; font-weight: 600; }
+  .n text.s { fill: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .n.work rect { stroke: var(--work); stroke-width: 2; }
+  .n.work text.s { fill: var(--work); }
+  .n.wait rect { stroke: var(--wait); stroke-dasharray: 4 3; }
+  .n.wait text.s { fill: var(--wait); }
+  .n.you-n rect { stroke: var(--you); stroke-width: 2; }
+  .n.you-n text.s { fill: var(--you); }
+  .edge { stroke: var(--done); fill: none; stroke-width: 1.2; }
+  .block { stroke: var(--wait); fill: none; stroke-width: 1.2; stroke-dasharray: 3 3; }
+  .px { shape-rendering: crispEdges; }
+  .px text { font-family: Consolas, monospace; font-size: 5px; fill: #c9ced6; }
+  .px .room { fill: #2a2e36; stroke: #4a505b; }
+  .px .floor { fill: #343a44; }
+  .px .t { font-size: 5.4px; fill: #fff; }
+  .group { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .group:last-of-type { border-bottom: 0; }
+  .gh { display: flex; justify-content: space-between; font-weight: 600; }
+  .gh span { color: var(--muted); font-weight: 400; }
+  .bar { height: 6px; background: var(--raised); border-radius: 3px; margin: 6px 0 8px; display: flex; overflow: hidden; }
+  .bar i { background: var(--work); } .bar u { background: var(--info); }
+  .cols, .tk { display: grid; grid-template-columns: 34px repeat(5, 1fr); gap: 4px; align-items: center; }
+  .cols { color: var(--muted); font-size: 12px; text-align: center; margin-bottom: 3px; }
+  .tk { margin: 4px 0; cursor: pointer; }
+  .tk b { font-size: 12px; }
+  .c { height: 24px; border-radius: 4px; background: var(--raised); font-size: 12px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .c.p { background: #2e4a3c; color: #a9dfc2; }
+  .c.w { background: var(--work); color: #10251a; font-weight: 600; }
+  .c.q { border: 1px dashed var(--wait); color: var(--wait); background: none; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1>Trzy szkice tego samego żywego widoku</h1>
+<p class="lead">Dane: 24.12.2026, godz. 12:50. Szerokość odpowiada wąskiemu panelowi obok sesji. Każdy element prowadzi po kliknięciu do swojej sesji. Lista „Czeka na Ciebie” pochodzi ze statusu Program Leada z godz. 09:52.</p>
+<div class="legend">
+  <div><span class="dot" style="background:var(--work)"></span>pracuje</div>
+  <div><span class="dot" style="background:var(--wait)"></span>czeka na inną sesję lub bramkę</div>
+  <div><span class="dot" style="background:var(--you)"></span>czeka na Ciebie</div>
+</div>
+
+<div class="row">
+
+  <section class="variant" id="variant-a">
+    <h2>A. Diagram zespołu</h2>
+    <p>Pokazuje, kto kim kieruje i gdzie praca stoi. Skończone sesje znikają.</p>
+    <div class="panel">
+      <div class="you"><b>Czeka na Ciebie: 3</b>
+        <ul>
+          <li>Akceptacja: testy bez pulpitu <span>od wczoraj</span></li>
+          <li>Sonda Moonlight na UM760 <span>ok. 10 min</span></li>
+          <li>git push <span>Twoja decyzja</span></li>
+        </ul>
+      </div>
+      <svg viewBox="0 0 396 372" role="img" aria-label="Diagram Leadów i sesji">
+        <path class="edge" d="M198 52V66M112 66H336M112 66V80M224 66V80M336 66V80M112 120V134M60 134H176M60 134V148M176 134V148M60 188V202M46 202H142M46 202V216M142 202V216M142 256V284M336 120V148M336 188V216"/>
+        <g class="n wait"><rect x="132" y="12" width="132" height="40" rx="6"/><text x="142" y="29">Program Lead</text><text class="s" x="142" y="44">kontrola 13:17</text></g>
+        <g class="n wait"><rect x="52" y="80" width="120" height="40" rx="6"/><text x="62" y="97">Initiative Lead</text><text class="s" x="62" y="112">czeka na 1.1</text></g>
+        <g class="n"><rect x="184" y="80" width="86" height="40" rx="6"/><text x="194" y="97">Process Lead</text><text class="s" x="194" y="112">wolny</text></g>
+        <g class="n wait"><rect x="284" y="80" width="104" height="40" rx="6"/><text x="294" y="97">Backlog Lead</text><text class="s" x="294" y="112">czeka na 54</text></g>
+        <g class="n work"><rect x="8" y="148" width="108" height="40" rx="6"/><text x="18" y="165">Epic 1: Ustaw.</text><text class="s" x="18" y="180">scala 1.1</text></g>
+        <g class="n wait"><rect x="126" y="148" width="108" height="40" rx="6"/><text x="136" y="165">Epic 2: Kafelki</text><text class="s" x="136" y="180">czeka na epikę 1</text></g>
+        <g class="n"><rect x="284" y="148" width="104" height="40" rx="6"/><text x="294" y="165">Ticket 54</text><text class="s" x="294" y="180">etap: dev</text></g>
+        <g class="n work"><rect x="8" y="216" width="80" height="60" rx="6"/><text x="17" y="233">Ticket 1.1</text><text class="s" x="17" y="248">bramka</text><text class="s" x="17" y="263">21/33 min</text></g>
+        <g class="n"><rect x="96" y="216" width="96" height="40" rx="6"/><text x="106" y="233">Ticket 1.3</text><text class="s" x="106" y="248">etap: dev</text></g>
+        <g class="n work"><rect x="96" y="284" width="96" height="40" rx="6"/><text x="106" y="301">Dev 1.3</text><text class="s" x="106" y="316">pracuje</text></g>
+        <g class="n work"><rect x="284" y="216" width="104" height="40" rx="6"/><text x="294" y="233">Dev 54</text><text class="s" x="294" y="248">pracuje</text></g>
+        <text x="12" y="356" style="fill:var(--muted);font-size:12px">Epika 1: 1 z 8 ticketów · Epika 2: 0 z 8 · Backlog: zostały 54 i 59</text>
+      </svg>
+      <div class="foot"><span>Limit 5 h: 53%</span><span>Limit 7 dni: 62%, reset 16:00</span></div>
+    </div>
+  </section>
+
+  <section class="variant" id="variant-b">
+    <h2>B. Biuro zespołu</h2>
+    <p>Pixelartowe pokoje. Widać, kto siedzi przy pracy, kto śpi i kto stoi pod Twoimi drzwiami.</p>
+    <div class="panel">
+      <svg class="px" viewBox="0 0 198 262" role="img" aria-label="Pixelartowe biuro zespołu agentów">
+        <defs>
+          <symbol id="man" viewBox="0 0 12 16" width="12" height="16">
+            <rect x="3" y="0" width="6" height="2" style="fill:var(--h,#3a2a20)"/><rect x="3" y="2" width="6" height="5" style="fill:var(--k,#d9a57c)"/>
+            <rect x="4" y="4" width="1" height="1" fill="#1a1a1a"/><rect x="7" y="4" width="1" height="1" fill="#1a1a1a"/>
+            <rect x="2" y="7" width="8" height="6" style="fill:var(--c,#6fa8e8)"/><rect x="3" y="13" width="2" height="3" fill="#23262c"/><rect x="7" y="13" width="2" height="3" fill="#23262c"/>
+          </symbol>
+          <symbol id="desk" viewBox="0 0 24 12" width="24" height="12">
+            <rect x="12" y="0" width="10" height="6" fill="#14161a"/><rect x="13" y="1" width="8" height="4" style="fill:var(--m,#2f3540)"/>
+            <rect x="0" y="6" width="24" height="2" fill="#9a6b43"/><rect x="1" y="8" width="2" height="4" fill="#6e4a2d"/><rect x="21" y="8" width="2" height="4" fill="#6e4a2d"/>
+          </symbol>
+        </defs>
+
+        <rect class="room" x="2" y="2" width="194" height="46"/><rect class="floor" x="3" y="36" width="192" height="11"/>
+        <text class="t" x="6" y="10" style="fill:#ef6a5b">TWOJE DRZWI: 3 sprawy</text>
+        <rect x="8" y="16" width="16" height="22" fill="#7a5233"/><rect x="20" y="27" width="2" height="2" fill="#e5c469"/>
+        <use href="#man" x="32" y="22" style="--c:#ef6a5b;--h:#1d1a18;--k:#8a5a3c"/><rect x="36" y="13" width="4" height="8" fill="#ef6a5b"/><rect x="37" y="14" width="2" height="4" fill="#fff"/><rect x="37" y="19" width="2" height="1" fill="#fff"/>
+        <text x="48" y="25">Initiative Lead</text><text x="48" y="31">akceptacja testów</text>
+        <rect x="112" y="14" width="36" height="16" fill="#e5c469"/><text x="115" y="21" style="fill:#2b2410">Sonda</text><text x="115" y="27" style="fill:#2b2410">Moonlight</text>
+        <rect x="154" y="14" width="32" height="16" fill="#e5c469"/><text x="157" y="24" style="fill:#2b2410">git push</text>
+
+        <rect class="room" x="2" y="52" width="110" height="52"/><rect class="floor" x="3" y="86" width="108" height="17"/>
+        <text class="t" x="6" y="60">PROGRAM</text>
+        <use href="#man" x="14" y="72" style="--c:#8d7bd6;--h:#5a3a22"/><use href="#desk" x="12" y="82"/><text x="8" y="100">Program: czeka</text><text x="28" y="70" style="fill:#d9a441">z z</text>
+        <use href="#man" x="68" y="72" style="--c:#7f8a99;--k:#8a5a3c;--h:#1d1a18"/><use href="#desk" x="66" y="82"/><text x="62" y="100">Process: wolny</text>
+
+        <rect class="room" x="116" y="52" width="80" height="52"/><rect class="floor" x="117" y="86" width="78" height="17"/>
+        <text class="t" x="120" y="60">WŁASNE KAFELKI 0/8</text>
+        <use href="#man" x="142" y="72" style="--c:#4fa3a5;--k:#b57a52"/><use href="#desk" x="140" y="82"/><text x="122" y="100">Epic: czeka na ep. 1</text><text x="156" y="70" style="fill:#d9a441">z z</text>
+
+        <rect class="room" x="2" y="108" width="194" height="92"/><rect class="floor" x="3" y="142" width="192" height="57"/>
+        <text class="t" x="6" y="116">USTAWIENIA W APLIKACJI 1/8</text>
+        <use href="#man" x="14" y="126" style="--c:#c77fb0;--k:#e8bd98;--h:#a0522d"/><use href="#desk" x="12" y="136"/><text x="6" y="154">Initiative: czeka</text><text x="28" y="124" style="fill:#d9a441">z z</text>
+        <use href="#man" x="78" y="126" style="--c:#4fa3a5;--k:#8a5a3c;--h:#1d1a18"/><use href="#desk" x="76" y="136" style="--m:#58c58a"/><text x="70" y="154" style="fill:#58c58a">Epic: scala 1.1</text>
+        <use href="#man" x="14" y="166" style="--c:#6fa8e8"/><use href="#desk" x="12" y="176"/><text x="10" y="194">Ticket 1.3</text>
+        <use href="#man" x="62" y="166" style="--c:#58c58a;--k:#e8bd98;--h:#d8b25a"/><use href="#desk" x="60" y="176" style="--m:#58c58a"/><text x="56" y="194" style="fill:#58c58a">Dev: pracuje</text>
+        <rect x="128" y="158" width="4" height="30" fill="#c9ced6"/><rect x="132" y="166" width="44" height="4" fill="#ef6a5b"/><rect x="140" y="166" width="6" height="4" fill="#fff"/><rect x="154" y="166" width="6" height="4" fill="#fff"/><rect x="168" y="166" width="6" height="4" fill="#fff"/>
+        <use href="#man" x="112" y="172" style="--c:#6fa8e8;--k:#b57a52"/>
+        <text class="t" x="128" y="154">BRAMKA 1.1</text><rect x="136" y="176" width="48" height="5" fill="#14161a"/><rect x="136" y="176" width="31" height="5" fill="#58c58a"/><text x="136" y="188">21 z ok. 33 min</text>
+
+        <rect class="room" x="2" y="204" width="194" height="56"/><rect class="floor" x="3" y="238" width="192" height="21"/>
+        <text class="t" x="6" y="212">BACKLOG: zostały 54 i 59</text>
+        <use href="#man" x="14" y="222" style="--c:#d9a441;--h:#1d1a18;--k:#8a5a3c"/><use href="#desk" x="12" y="232"/><text x="6" y="252">Backlog: czeka</text><text x="28" y="220" style="fill:#d9a441">z z</text>
+        <use href="#man" x="80" y="222" style="--c:#6fa8e8"/><use href="#desk" x="78" y="232"/><text x="76" y="252">Ticket 54</text>
+        <use href="#man" x="142" y="222" style="--c:#58c58a;--h:#a0522d;--k:#e8bd98"/><use href="#desk" x="140" y="232" style="--m:#58c58a"/><text x="136" y="252" style="fill:#58c58a">Dev: pracuje</text>
+      </svg>
+      <div class="foot"><span>Limit 5 h: 53%</span><span>Limit 7 dni: 62%, reset 16:00</span></div>
+    </div>
+  </section>
+
+  <section class="variant" id="variant-c">
+    <h2>C. Tor pracy</h2>
+    <p>Pokazuje, na jakim etapie jest każdy ticket i ile zostało. Leady są w tle.</p>
+    <div class="panel">
+      <div class="you"><b>Czeka na Ciebie: 3</b>
+        <ul>
+          <li>Akceptacja: testy bez pulpitu <span>od wczoraj</span></li>
+          <li>Sonda Moonlight na UM760 <span>ok. 10 min</span></li>
+          <li>git push <span>Twoja decyzja</span></li>
+        </ul>
+      </div>
+      <div class="group">
+        <div class="gh">Ustawienia w aplikacji <span>1 z 8 gotowy, 2 w toku</span></div>
+        <div class="bar"><i style="width:12.5%"></i><u style="width:25%"></u></div>
+        <div class="cols"><div></div><div>plan</div><div>dev</div><div>przegląd</div><div>bramka</div><div>master</div></div>
+        <div class="tk"><b>1.1</b><div class="c p">✓</div><div class="c p">✓</div><div class="c p">✓</div><div class="c w">21 min</div><div class="c"></div></div>
+        <div class="tk"><b>1.2</b><div class="c p">✓</div><div class="c p">✓</div><div class="c p">–</div><div class="c p">✓</div><div class="c p">✓</div></div>
+        <div class="tk"><b>1.3</b><div class="c p">✓</div><div class="c w">Dev</div><div class="c"></div><div class="c q">po 1.1</div><div class="c"></div></div>
+        <div class="note">5 ticketów w kolejce</div>
+      </div>
+      <div class="group">
+        <div class="gh">Własne kafelki <span>0 z 8</span></div>
+        <div class="bar"></div>
+        <div class="note" style="color:var(--wait)">Czeka na koniec epiki „Ustawienia w aplikacji”</div>
+      </div>
+      <div class="group">
+        <div class="gh">Backlog <span>zostały 2 tickety</span></div>
+        <div class="tk" style="margin-top:8px"><b>54</b><div class="c p">✓</div><div class="c w">Dev</div><div class="c"></div><div class="c"></div><div class="c"></div></div>
+        <div class="tk"><b>59</b><div class="c q">po 54</div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div></div>
+      </div>
+      <div class="foot"><span>Limit 5 h: 53%</span><span>Limit 7 dni: 62%, reset 16:00</span></div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
