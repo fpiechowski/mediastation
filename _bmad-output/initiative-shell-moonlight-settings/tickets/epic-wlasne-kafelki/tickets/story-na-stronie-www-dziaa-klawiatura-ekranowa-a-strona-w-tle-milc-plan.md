@@ -3,7 +3,7 @@ title: 'Na stronie WWW działa klawiatura ekranowa, a strona w tle milczy i prze
 type: feature
 ticket: '3'
 created: '2026-12-25'
-status: in-review
+status: built
 baseline_revision: '70b3e9c55c779e609fb466173151e737f860da62'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -249,10 +249,78 @@ Live (not-applicable: live checks off):
 - Home nad stroną z dźwiękiem na UM760: dźwięk milknie, okno się minimalizuje, kafelek ma „Wyciszony”. `not-applicable`, powód `live checks off`; dowodem są testy Orchestratora.
 - Restart MediaStation przy działającej stronie na UM760: strona się nie przeładowuje, OK na kafelku pokazuje to samo okno. `not-applicable`, powód `live checks off`; dowodem są testy hosta z fałszywym CDP.
 
+**Przebieg dev (ALDER, płyta `B760 Pro RS/D4`, 2026-12-25).** Logi w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod | Wynik | Log |
+| --- | --- | --- | --- |
+| `git merge-base --is-ancestor 94a75b80c1cbb3c0f9585ec9426ceeca6b6acbfe HEAD` | 0 | worktree na bazie | brak |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 19 ostrzeżeń, wszystkie w niezmienionych liniach | `2.3-dev-build-2.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7165/0 | `2.3-dev-test-5.log` |
+| `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test`, `npm run test:edge` (w `web/`) | 0 | `npm test` 2673/0, `test:edge` 158/0 | `2.3-dev-test-6.log` |
+| `git diff --stat 94a75b80c1cbb3c0f9585ec9426ceeca6b6acbfe -- web/page/drivers web/page/runtime tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | 0 | brak zmian | brak |
+| `tools/run-gates.ps1 -Ref 2.3` | 0 | `GATE PASS`, .NET 7165/0, pominięte 0, `MAP gap=0` | `2.3-dev-gate-1.log`, kroki w `2.3-gate\` |
+
+- Commit sprawdzony: `9b65b454`. Po bramce zmienia się tylko ten plan.
+- `page\website.js` leży obok `page\runtime.js` w katalogu wyjściowym Debug.
+- Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Plan powstał na ALDER (płyta `B760 Pro RS/D4`) z commita `94a75b80c1cbb3c0f9585ec9426ceeca6b6acbfe`. Etap planu tylko czytał kod: nie uruchomił testów, bramki, builda ani Edge i nie zmienił kodu produktu.
+Dev na ALDER (płyta `B760 Pro RS/D4`), 2026-12-25. Commity: `c02db1ef`, `00405dd3`, `9b65b454` i commit zamykający plan.
 
-Niesprawdzone założenie: `executionContextName` bez zwykłego bindingu w tej samej sesji. Sprawdza je L3 w pierwszej grupie zadań.
+### Co zrobiono
+
+Kafelek `website` dostał klawiaturę ekranową i adopcję swojej przeglądarki po restarcie MediaStation. W tle strona milknie i minimalizuje się, bez pauzy. Klawiatura i pauza w Netfliksie oraz adopcja typu `web` działają jak przedtem.
+
+### Zmienione pliki
+
+- `web/page/website/main.ts` (nowy): mały skrypt świata izolowanego `__msWebsite`; wysyła tylko `hello` i `textFocus`.
+- `web/page/website/bundle.test.ts` (nowy), `web/page/edge/website.edge.test.ts`, `web/page/edge/harness.ts`: testy bundla i L3 na headless Edge.
+- `web/scripts/build-page.mjs`, `web/tsconfig.json`, `web/contracts/host-literals.d.ts`, `web/contracts/host-literals.test.ts`: budowanie `website.js` i kontrakt.
+- `src/MediaStation.App/Hosts/Browser/`: `BrowserHost.cs`, `.Cdp.cs`, `.Launch.cs`, `.PageMessages.cs`, `.Probe.cs`, `.Reconnect.cs`, `.Renew.cs`, `.Session.cs`, `.Website.cs`, `BrowserLaunch.cs`, `CdpMethods.cs`: binding w świecie izolowanym, start, adopcja i reconnect strony.
+- `src/MediaStation.App/MediaStation.App.csproj`: `website.js` w wyjściu i błąd budowania bez niego.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.TextFocus.cs`, `Orchestrator.Osk.cs`: fakt o polu i cel klawiatury dla `website`.
+- `tests/MediaStation.Core.Tests/`: testy hosta, adopcji (nowy `BrowserHostTests.WebsiteAdoption.cs`), Orchestratora, `CdpMethods`, pakietu i schematów.
+- `tools/package.ps1`, `tools/check-release-package.ps1`, `tools/coverage-map.json`: pakiet pilnuje `page\website.js`.
+- `docs/release.md`, `docs/driver-hotfix.md`, `architecture-mediastation.md`: opis `website.js` i typu `website`.
+- `deferred-work.md`: `DW-NEW-2.3-1`.
+
+### Review
+
+31 znalezisk z czterech soczewek: 0 high, 4 medium, 22 low, 5 false. Pełne uzasadnienia są w `## Review Triage Log`.
+
+- **Poprawione (10: 1 medium, 9 low):** BH-7, BH-8, BH-9, VG-1, VG-2 (medium), VG-3, VG-4, VG-5, IA-5, IA-7.
+- **Odłożone (3 znaleziska medium, jeden wpis `DW-NEW-2.3-1`):** BH-1, EC-2, IA-2.
+- **Odrzucone (18: 13 low, 5 false):**
+  - BH-2, EC-1: 500 ms po bfcache to duży zapas; następna nawigacja naprawia utratę.
+  - BH-3: limit `focus`/`blur` to nowy stan, a adres dodaje użytkownik.
+  - BH-4 (false): bez `hwnd` cel `none` jest zgodny z macierzą.
+  - BH-5, IA-3: przejście fokusu do `iframe` zamyka klawiaturę; przycisk otwiera ją znowu.
+  - BH-6: powrót z bfcache i stary skrypt nie dają złego skutku.
+  - BH-10: oba budowania dają te same pliki, a kroki bramki idą po kolei.
+  - BH-11: intencja zabrania tekstu wyjątku w nowych wpisach logu.
+  - BH-12 (false): strona nie ma bindingu, więc `hello` wysyła tylko nasz skrypt.
+  - BH-13: `SendPageOsk` i pauza idą tylko do typu `web`.
+  - BH-14, IA-1 (false): brak skryptu działa „jak dla `web`”; testy obu dróg.
+  - EC-3: strona może otworzyć klawiaturę także zwykłym `focus()`.
+  - EC-4: intencja zakazuje `Page.navigate` przy adopcji strony.
+  - IA-4: żywe checki są wyłączone; sprawdza to akceptacja epiki.
+  - IA-6: jsdom sprawdza opóźnienie, a L3 sprawdza „Back”.
+  - IA-8 (false): `AssertWentHome` już wyklucza termin pauzy.
+
+### Rekomendacja follow-up review
+
+`followup_review_recommended: true`. Liczby poprawek same dają `false` (1 medium, 0 high). Powód to zachowanie zmienionego kodu, którego nie uruchamia żaden test ani self-test: nowy skrypt `website.js` przy polu tekstowym w shadow DOM (nie wysyła `textFocus`, działa tylko przycisk „Klawiatura”; `DW-NEW-2.3-1`).
+
+### Weryfikacja
+
+Wszystkie komendy z `## Verification` mają kod wyjścia 0 na kodzie z commita `9b65b454`: build, testy .NET (7165/0), testy web (`npm test` 2673/0, `test:edge` 158/0) i bramka (`GATE PASS`). Pełny zapis jest w `## Verification`, w części „Przebieg dev”.
+
+### Ryzyka pozostałe
+
+- Pole w shadow DOM nie otwiera klawiatury samo (`DW-NEW-2.3-1`).
+- Wpisywanie do prawdziwego okna strony i adopcja po prawdziwym restarcie nie były sprawdzone na żywo (`live checks off`); sprawdza je akceptacja epiki na UM760.
+
+Uwaga: `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
