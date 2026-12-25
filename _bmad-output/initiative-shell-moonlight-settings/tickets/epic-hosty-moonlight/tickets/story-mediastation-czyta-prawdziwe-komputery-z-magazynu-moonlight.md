@@ -27,6 +27,7 @@ tracker_status: backlog
 
 - **E03-REQ-19 — Magazyn:** WHEN magazyn da się przeczytać, adapter shall podać nazwę, uuid, adresy, port, znak pary i `srvcert` każdego komputera.
 - **E03-REQ-19 — Nazwa produktu:** Rozpoznanie Moonlight shall używać pola i wartości zasobu wersji z raportu.
+- **E03-REQ-19 — Chwila zapisu:** MediaStation shall pokazać komputer dodany w oknie Moonlight po powrocie przez Home, gdy okno działa dalej; to stoi na założeniu z AD-29 „Stan, gdy widać komputery”, że Moonlight zapisuje komputer w magazynie przed zamknięciem okna.
 - **E03-REQ-03 — Nieczytelny:** IF magazyn ma nieznany kształt, THEN adapter shall zgłosić nieczytelny magazyn i nie rzucić wyjątku.
 - **E03-REQ-06 — Tylko odczyt:** Adapter shall otwierać magazyn tylko do odczytu.
 - **E03-REQ-05 — Fixture:** Fixture z raportu shall mieć znaczniki zamiast nazw, adresów, uuid i certyfikatów.
@@ -44,13 +45,15 @@ tracker_status: backlog
 | E03-REQ-19 | fixture z raportu | komputery z polami | L1 |
 | E03-REQ-03 | brakujące i obce wartości | nieczytelny magazyn, bez wyjątku | L1 |
 | E03-REQ-05 | przegląd fixture i logu | brak danych osobowych | test |
+| E03-REQ-19 | raport sondy: miejsce i kształt magazynu | Notes mówią, czy założenie o chwili zapisu ma dowód | przegląd raportu |
+| E03-REQ-19 | użytkownik na UM760 dodaje komputer i naciska Home przy otwartym oknie | komputer na liście; inaczej wynik do Initiative Leada | próba użytkownika w akceptacji epiki |
 
 Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: komputery autora na zakładce Game.
 
 ## References
 
 - parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”)
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”, „Stan, gdy widać komputery”)
 - instrukcja sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md
 
 ## Notes
@@ -58,3 +61,5 @@ Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, po
 - Gdy magazyn okaże się inny, zmienia się tylko adapter. Gdy nie da się go czytać wcale, potrzebna jest nowa decyzja w AD-29 (Winston).
 - Gdy bilet 3.3 nie jest porzucony: porównaj nazwy i typy `certificate` i `key` z raportem i popraw odczyt.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
+- Założenie o chwili zapisu (AD-29 „Stan, gdy widać komputery”). W raporcie sondy szukaj: gdzie leży magazyn i jak wygląda wpis sparowanego komputera. Raport nie mierzy chwili zapisu, bo sonda nie dodaje komputera, więc sam nie potwierdza założenia.
+- Próba użytkownika na UM760, w akceptacji epiki: w sekcji Moonlight wybierz „Dodaj komputer” i „Otwórz Moonlight”, dodaj komputer, naciśnij Home bez zamykania okna i sprawdź listę. Potem zamknij okno i sprawdź listę jeszcze raz. Gdy komputer pojawia się dopiero po zamknięciu, założenie jest fałszywe i AD-29 zmienia Winston.

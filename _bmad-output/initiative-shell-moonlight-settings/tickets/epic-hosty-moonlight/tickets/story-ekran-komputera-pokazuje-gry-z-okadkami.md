@@ -3,7 +3,7 @@ id: 4
 type: story
 title: "Ekran komputera pokazuje gry z okładkami"
 parent: epic-hosty-moonlight
-covers: [E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-04, E03-REQ-23]
+covers: [E03-REQ-02, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-04, E03-REQ-23]
 okrs: [OKR-2]
 invariants: [INV-1, INV-4, INV-8]
 after: [2, '2.6']
@@ -30,6 +30,8 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 
 ## Requirements
 
+- **E03-REQ-02 — Ekran komputera w drodze odczytu:** WHILE ekran komputera jest widoczny, żadna aplikacja nie ma stanu `Foreground` i ekran nie jest wygaszony, MediaStation shall czytać stan drogą z biletu 3.2, z tym samym warunkiem, timerem, portem, terminami i regułą „Sprawdzam…”.
+- **E03-REQ-02 — Widok komputera:** Shell shall wysyłać `viewChanged` z widokiem ekranu komputera i `hostId`.
 - **E03-REQ-07 — Wejście:** WHEN użytkownik naciśnie OK na kafelku komputera, Shell shall otworzyć ekran komputera, a Wstecz shall wrócić na ten kafelek.
 - **E03-REQ-07 — Siatka:** Ekran shall pokazywać gry z okładkami w kolejności z katalogu, bez ukrytych, z nazwą oczyszczoną z niewidocznych znaków.
 - **E03-REQ-07 — Brak okładki:** IF gra nie ma okładki, THEN Shell shall pokazać tytuł na gradiencie.
@@ -65,6 +67,7 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 | E03-REQ-09 | „Otwórz Moonlight”, potem Home i zamknięcie | powrót na ekran komputera | Orchestrator |
 | E03-REQ-04 | drugi odczyt tej samej listy gier; usunięta gra | zero plików dodanych i usuniętych | test App na folderze tymczasowym |
 | E03-REQ-07 | okładka z pliku, brak pliku, obrazek bez hosta i z nieznanym hostem | okładka, tytuł na gradiencie, odrzucony komunikat | `bridge.test.ts`, L3 z CSP |
+| E03-REQ-02 | ekran komputera; sztuczny czas; wyjście z widoku; aplikacja na wierzchu; wygaszenie; powrót przed 20 s i po 20 s | rundy w 0, 20 i 40 s; brak rundy; ostatni stan, potem `checking` | Orchestrator, te same testy co dla zakładki Game |
 
 Verify: Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\images`; log podaje średni rozmiar okładki. Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwe okładki po biletach 3.10 i 3.11.
 
@@ -75,7 +78,7 @@ Verify: Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-kafelka-komputera
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#stany-komputera-z-grami
 - design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-26 „Komunikaty” i „Obrazki”, AD-25 „Wpisy wewnętrzne”, AD-30 „Okno Moonlight”)
+- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29, AD-29 „Stan, gdy widać komputery”, AD-14, AD-26 „Komunikaty” i „Obrazki”, AD-25 „Wpisy wewnętrzne”, AD-30 „Okno Moonlight”)
 
 ## Notes
 
