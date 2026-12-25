@@ -10,11 +10,13 @@ headless: true
 
 Bieg: `bmad-retrospective -H`, maszyna ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-25. Worktree `subtle-lake`, gałąź `doc/epic-ustawienia-w-aplikacji-retro`, baza `master` `4325f411`. Retro czyta pliki, git, plany, metryki, handoffy i logi bramek. Retro nie uruchamia aplikacji, Edge, Moonlight, testów, bramki ani żadnego `tools/check-*`. Werdykt retro to werdykt maszyny, nie odbiór użytkownika.
 
+Uzupełnienie 2026-12-25, ALDER, główny checkout, `master` `891f0f58`: przegląd niezależny (D5), ticket 1.9 i stan pozycji akcji. Retro nie było robione od nowa. Ustalenia F1–F19 opisują stan po 1.8, chyba że wiersz mówi inaczej.
+
 Skróty: `briefs` to `%TEMP%\mediastation-briefs\`. „Plan 1.n” to plik `*-plan.md` ticketu w `tickets/`. ARCH to `architecture-mediastation.md`.
 
 ## Epic summary
 
-`tickets.py status`: 8 wpisów, wszystkie `done`. Żaden nie stoi na `built`. `pending_tickets` jest puste.
+`tickets.py status`: 9 wpisów, wszystkie `done`. Żaden nie stoi na `built`. `pending_tickets` jest puste.
 
 | Ticket | Merge | Zmiana (bez `_bmad-output/`) | Przegląd niezależny | Czas wall | Koszt |
 |---|---|---|---|---|---|
@@ -26,12 +28,35 @@ Skróty: `briefs` to `%TEMP%\mediastation-briefs\`. „Plan 1.n” to plik `*-pl
 | 1.6 kolejność kafelków | `fe9e7ddb` | 30 plików, +1338 −120 | nie | 76,4 min | 13,78 USD |
 | 1.7 pole tekstowe, imię i nazwa | `dc2b5e24` | 81 plików, +4661 −189 | nie | 113,5 min | 28,92 USD |
 | 1.8 język i start z Windows | `02c01a1a` | 81 plików, +2690 −171 | nie | 132,1 min | 20,60 USD |
+| 1.9 format zegara 12/24 h (naprawa po przeglądzie) | `8e4228c0` | 4 pliki, +121 −16 | nie | 64,8 min | 6,47 USD |
 
-Razem: 169,92 USD (plan 45,50; dev 98,09; review 14,84; Ticket Leady 11,49). Pierwszy ticket ruszył 2026-12-24 ok. 04:00, a ostatni merge jest z 2026-12-25 02:42. Liczby są z ostatniego wiersza każdego ticketu w `build-metrics.jsonl`.
+Razem: 176,39 USD (plan 48,16; dev 101,04; review 14,84; Ticket Leady 12,35), bez kosztu przeglądu D5. Pierwszy ticket ruszył 2026-12-24 ok. 04:00, a ostatni merge (1.9) jest z 2026-12-25 05:00. Liczby są z ostatniego wiersza każdego ticketu w `build-metrics.jsonl`.
 
-Bramka ostatniego merge (`briefs\1.8-merge-gate.log`): `GATE PASS`, `DOTNET passed=6870 failed=0 skipped=0 desktopExcluded=110`, vitest 2618, vitest-edge 144, node 394, selftest 5572, `MAP covered=33 live-only=263 gap=0`. Self-test bramki: 55 przypadków PASS w 5.1 i w pwsh 7. Czas bramki wzrósł w epice o 82 s (Notes epiki), czyli mniej niż limit 2 min.
+Bramka ostatniego merge (`briefs\1.9-merge-gate.log`): `GATE PASS`, `DOTNET passed=6874 failed=0 skipped=0 desktopExcluded=110`, vitest 2618, vitest-edge 144, node 394, selftest 5572, `MAP covered=33 live-only=263 gap=0`. Self-test bramki: 55 przypadków PASS w 5.1 i w pwsh 7. Czas bramki wzrósł do 1.8 o 82 s (Notes epiki), czyli mniej niż limit 2 min. Suma kroków po 1.9 to 2114,1 s, a po 1.8 było 2120,8 s.
 
-Źródła: plik epiki i `tickets.toml`; 8 planów (wyniki, weryfikacja, przeglądy); 8 handoffów `briefs\1.<n>-ticket-handoff.md`; stan Epic Leada; `build-metrics.jsonl`; logi bramek; `deferred-work.md` (DW-576, DW-590 do DW-594, DW-597); historia git; kod na `master` w miejscach nazwanych niżej; skille `fp-*`, `_bmad/custom/`, `AGENTS.md`.
+Źródła: plik epiki i `tickets.toml`; 9 planów (wyniki, weryfikacja, przeglądy); 9 handoffów `briefs\1.<n>-ticket-handoff.md`; raport przeglądu `briefs\epic-ustawienia-w-aplikacji-review.md`; stan Epic Leada; `build-metrics.jsonl`; logi bramek; `deferred-work.md` (DW-576, DW-590 do DW-594, DW-597 do DW-599); historia git; kod na `master` w miejscach nazwanych niżej; skille `fp-*`, `_bmad/custom/`, `AGENTS.md`.
+
+## Przegląd niezależny i ticket 1.9
+
+**Przegląd (D5, zrobiony 2026-12-25, ALDER).** `bmad-review` z trzema soczewkami (adversarial, edge-case-hunter, verification-gap) przeczytał scalony kod 1.5, 1.7 i 1.8. Przegląd tylko czytał: nie uruchomił testów ani aplikacji. Wynik: high 0, medium 1, low 2. Żadne znalezisko nie łamie `Done when`. Raport: `briefs\epic-ustawienia-w-aplikacji-review.md`.
+
+| # | Znalezisko | Stan |
+|---|---|---|
+| F20 | **M1 (medium, 1.8): zegar Shella nie zmieniał formatu 12/24 h bez restartu.** Odczyt brał wzór z kultury wątku, a WPF trzyma w operacji Dispatchera stary obiekt kultury. To łamało E01-REQ-13 i AD-26. Przegląd w etapie dev 1.8 odrzucił tę obawę na podstawie błędnego zdania „żaden kod nie ustawia kultury wątku”. | naprawione: ticket 1.9 |
+| F21 | **L1 (low, 1.5 i 1.7): po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę.** Zapisane wartości są dobre. | defer: DW-598 (D6) |
+| F22 | **L2 (low, 1.5): po przeładowaniu strony żaden element nie ma fokusu, gdy ostatni `focusRequest` wskazuje ukryty kafelek.** Lewo, Prawo albo Góra przywraca fokus. | defer: DW-599 (D7) |
+
+F21 i F22 wymagają awarii procesu renderera WebView2.
+
+**Ticket 1.9 (merge `8e4228c0`).** `WindowsClockFormat` czyta krótki wzór czasu prosto z Windows (`GetLocaleInfoEx`). Start i sygnał zmiany używają tego samego odczytu.
+
+- Dowód błędu: trzy nowe testy dały na starym kodzie czerwoną asercję (`Expected: H24`, `Actual: H12`). Jeden z nich czyta format w operacji Dispatchera.
+- Dowód naprawy: testy ticketu 15/15, `GATE PASS` w etapie dev (`briefs\1.9-dev-gate-1.log`) i przy merge (`briefs\1.9-merge-gate.log`).
+- Przegląd w etapie dev: 16 uwag, 1 poprawka `medium` (brak testu odczytu 12 h), 0 odroczonych. Osobnego przeglądu nie było (`followup_review_recommended: false`).
+- Granica dowodu: nikt nie zmienił prawdziwego ustawienia Windows przy działającej aplikacji. To sprawdza U6.
+- Ryzyko przyjęte: gdy Windows nie poda wzoru, zegar ma format 24 h, a log nie ma o tym wpisu.
+
+Wniosek: przegląd znalazł błąd, który przeszedł testy, bramkę i przegląd `thorough` ticketu 1.8. To kolejny dowód dla F13 i P3.
 
 ## Findings
 
@@ -58,28 +83,28 @@ Zamknięte w trakcie epiki, bez dalszej pracy: DW-576, DW-590 i DW-591; kursor z
 |---|---|---|---|
 | F11 | **Konflikty w pliku `.memlog.md`, do którego sesje tylko dopisują.** Pięć z ośmiu ticketów wróciło do Ticket Leada z konfliktem scalenia. W 1.2, 1.3 i 1.6 jedynym plikiem był `.memlog.md` architektury; w 1.4 był jednym z trzech. Każdy powrót to nowa sesja dev. Retro powtórzyło te 4 scalenia przez `git merge-file --union`: wynik jest za każdym razem identyczny z ręcznym. | merge `fe110b09`, `04a161ef`, `cc67b986`, `b9a075cb`; `.gitattributes` ma `merge=union` tylko dla `build-metrics.jsonl` | fix now (P1) |
 | F12 | **Polski cudzysłów ucina tekst w PowerShell.** Skrypt ticketu 1.7 uciął po cichu dwa zdania w AD-9 i AD-27. PowerShell czyta `„` i `”` jak zwykły `"`, więc tekst w cudzysłowie podwójnym kończy się na `„`. Retro potwierdziło to parserem PowerShell. Znalazł to dopiero przegląd. Poprzednia epika miała podobną szkodę przez backtick (jej X5). | plan 1.7, Implementation Notes; `briefs\1.7-arch.ps1`; commit `9a501239` | fix now (P2) |
-| F13 | **Plan 1.7 ominął przegląd niezależny mimo 11 poprawek `medium`.** Reguła mówi: dwie poprawki `medium` dają `true`, chyba że nie da się nazwać niesprawdzonego ryzyka. Plany 1.5 (4), 1.7 (11) i 1.8 (5) wzięły ten wyjątek. Ich powód: poprawki to głównie nowe testy, a testy i bramka po nich przeszły. Ten powód dotyczy poprawek, nie całej zmiany: plan 1.7 w „Ryzyka i uwagi” sam nazywa niesprawdzony fokus WebView2. Dwa przeglądy, które się odbyły, znalazły prawdziwe błędy po przeglądzie `thorough` etapu dev: 1.1 gubił zapis bez wpisu w logu, wywracał start na połówce pary surrogate i przywracał stary `.bak`; 1.3 dawał PASS bez pomiaru. | `step-04-review.md` („Follow-up review recommendation”); plany 1.1 i 1.3, „Independent review”; plan 1.7, „Follow-up review” | fix now dla reguły (P3); defer dla kodu (D5) |
+| F13 | **Plan 1.7 ominął przegląd niezależny mimo 11 poprawek `medium`.** Reguła mówi: dwie poprawki `medium` dają `true`, chyba że nie da się nazwać niesprawdzonego ryzyka. Plany 1.5 (4), 1.7 (11) i 1.8 (5) wzięły ten wyjątek. Ich powód: poprawki to głównie nowe testy, a testy i bramka po nich przeszły. Ten powód dotyczy poprawek, nie całej zmiany: plan 1.7 w „Ryzyka i uwagi” sam nazywa niesprawdzony fokus WebView2. Dwa przeglądy, które się odbyły, znalazły prawdziwe błędy po przeglądzie `thorough` etapu dev: 1.1 gubił zapis bez wpisu w logu, wywracał start na połówce pary surrogate i przywracał stary `.bak`; 1.3 dawał PASS bez pomiaru. | `step-04-review.md` („Follow-up review recommendation”); plany 1.1 i 1.3, „Independent review”; plan 1.7, „Follow-up review” | fix now dla reguły (P3); kod: przegląd D5 zrobiony, F20–F22 |
 | F14 | **Cztery czerwone bramki na jednym znanym teście.** `TestWaitTests` (DW-494) zaczerwienił bramki 1.1 (trzy razy) i 1.2 (raz). Naprawa była znana z poprzedniego retro (R2), ale weszła dopiero w południe 2026-12-24 (backlog-60, merge `7009d9dd`). Potem żadna bramka tej epiki nie była czerwona z tego powodu. | plan 1.1, Verification; stan Epic Leada, 05:51; DW-494 | accept: naprawione. Wniosek w P6 |
 | F15 | **Log czerwonej bramki został nadpisany.** Plan 1.1 podaje `1.1-merge-gate.log` jako dowód `GATE FAIL`, a plik ma dziś `GATE PASS` z późniejszego biegu. Tak samo zniknął log pierwszej bramki merge 1.2. Lista `merge_checks` ma jedną nazwę pliku na ticket. | plan 1.1, „Independent review”; `briefs\1.1-merge-gate.log`; `fp-lead-core.toml:55` | fix now (P4) |
 | F16 | **`dotnet build` łamie regułę bramki.** Budowa rozwiązania uruchamia test `SchemaExport` i typecheck (`MediaStation.App.csproj:87-91`). Dev 1.7 zrobił to dwa razy przy zajętym mutexie. Reguła mówi tylko o testach i self-testach. | plan 1.7, „Naruszenia reguły bramki”; `fp-ticket-lead/SKILL.md:50` | fix now (P5) |
 | F17 | **Sesja etapu pod `/goal` czyta polecenie Leada dopiero po turze.** „Master wolny” dla 1.5 czekało w kolejce, a nowa reguła mutexu nie dotarła do Dev 1.7 na czas. Dev 1.5 sam znalazł obejście: `list_queued_prompts`. | handoffy dev 1.5 i ticket 1.7; `sessions.md:124` | fix now (P5) |
-| F18 | **Etapy używają wycofywanego skilla.** `bmad-build-auto` ma opis „Deprecated in favor of bmad-agent-dev”. Zgłosiły to 1.4, 1.7 i 1.8. | handoffy 1.4, 1.7, 1.8; `fp-ticket-lead/SKILL.md:32-33` | defer (P7) |
-| F19 | **Czekanie na mutex rozciągnęło 1.1 i 1.3.** W epice ruszyły 23 bramki. Od 1.5 każdy ticket miał dwie: jedną w etapie dev i jedną przy merge, po ok. 35 min. Wspólna bramka 1.3 i 1.4 oszczędziła jedną. | logi bramek; stan Epic Leada; plan 1.1 (pauza 09:03–10:42) | accept: tak każe reguła z `da0f4dc2`. Pomiar jest w P6 |
+| F18 | **Etapy używają wycofywanego skilla.** `bmad-build-auto` ma opis „Deprecated in favor of bmad-agent-dev”. Zgłosiły to 1.4, 1.7, 1.8 i 1.9. | handoffy 1.4, 1.7, 1.8, 1.9; `fp-ticket-lead/SKILL.md:32-33` | defer (P7) |
+| F19 | **Czekanie na mutex rozciągnęło 1.1 i 1.3.** Do 1.8 ruszyły w epice 23 bramki, a 1.9 dodał dwie. Od 1.5 każdy ticket miał dwie: jedną w etapie dev i jedną przy merge, po ok. 35 min. Wspólna bramka 1.3 i 1.4 oszczędziła jedną. | logi bramek; stan Epic Leada; plan 1.1 (pauza 09:03–10:42) | accept: tak każe reguła z `da0f4dc2`. Pomiar jest w P6 |
 
 ## Behavior verification
 
-Działanie na żywo **nie było sprawdzone**. Zapis żywego biegu: `runId none, sha 6e679ab8, verdict not-applicable (live run off)` (Notes epiki). Powód: przełącznik `live_run` jest wyłączony. Najmocniejszy dowód to testy w bramce 1.8 i headless Edge na zbudowanym Shellu.
+Działanie na żywo **nie było sprawdzone**. Ostatni zapis żywego biegu, po 1.9: `runId none, sha af0477d8, verdict not-applicable (live run off)` (Notes epiki). Wcześniejszy zapis, po 1.8, ma sha `6e679ab8` i ten sam wynik. Powód: przełącznik `live_run` jest wyłączony. Najmocniejszy dowód to testy w bramce merge 1.9 i headless Edge na zbudowanym Shellu.
 
 | `Done when` | Co sprawdzono i co widać | Czego nie sprawdzono |
 |---|---|---|
 | 1. Pilotem ukrywa, przestawia i nazywa kafelek, bez restartu | Testy Orchestratora, np. `Hide_of_an_idle_tile_writes_first_and_changes_the_home_screen_after_the_write`, `A_new_order_writes_first_and_reaches_the_screens_after_the_write`, `A_name_of_a_tile_reaches_the_snapshot_and_the_settings`. L3 na zbudowanym Shellu: „a move of a tile…”, „walks with the remote to the name field…” | prawdziwy pilot, zamknięcie prawdziwego Edge, brak widoku pulpitu |
-| 2. Imię, język, start z Windows; puste imię | L3 „changes the language and the start with Windows with the remote alone…”; `A_name_of_spaces_writes_an_empty_name`; `ScheduledTaskTriggerTests` na zaślepce harmonogramu | prawdziwe zadanie, restart Windows, zmiana formatu godziny |
+| 2. Imię, język, start z Windows; puste imię | L3 „changes the language and the start with Windows with the remote alone…”; `A_name_of_spaces_writes_an_empty_name`; `ScheduledTaskTriggerTests` na zaślepce harmonogramu | prawdziwe zadanie, restart Windows, zmiana formatu godziny w prawdziwym Windows (U6) |
 | 3. Dom z `v0.3.0` bez zmian | `The_first_start_after_the_update_writes_the_three_values_once_and_keeps_the_technical_files`, `The_home_screen_after_the_migration_is_the_one_from_before_the_change`, `The_config_of_v030_keeps_its_tiles_and_takes_no_built_in_value` (fixture `config-v0.3.0`) | aktualizacja domu autora i logowanie do Netflixa |
 | 4. Nieudany start nie zmienia `config\` | `Three_failed_starts_of_a_child_that_tries_to_write_leave_the_config_folder_byte_for_byte`, `A_child_on_probation_with_a_failed_signal_writes_nothing_and_is_rolled_back` (sztuczne dziecko) | rollback zainstalowanej aplikacji; wyścig z F4 |
 | 5. Sondy i instrukcje gotowe | Self-testy w 5.1 i pwsh 7 (59 i 69 przypadków); `sonda-moonlight-um760.md`, `sonda-kafelkow-um760.md`; kroki wysłane w górę (`needs-user`, 2026-12-24) | bieg na UM760 |
 | 6. Ostrość przy skali 1, 1,5 i 3 | L3 robi zrzuty przy trzech skalach (`shell-settings.edge.test.ts:21-25`), a `OskPanelImageTests` obrazy klawiatury; sesje dev obejrzały wybrane zrzuty | telewizor 4K. Zrzuty zniknęły razem z worktree ticketów; bramka tworzy je od nowa |
 
-Wymagania E01-REQ-01 do E01-REQ-18 mają dowód w testach albo w L3. Żadne nie jest bez dowodu.
+Wymagania E01-REQ-01 do E01-REQ-18 mają dowód w testach albo w L3. Żadne nie jest bez dowodu. Dowód dla zegara (E01-REQ-13) był po 1.8 błędny (F20). Od 1.9 daje go `WindowsClockFormatTests`, m.in. `Reread_gives_the_format_of_Windows_in_a_dispatcher_operation`. Prawdziwej zmiany formatu w Windows nikt nie sprawdził (U6).
 
 ## Previous-retro follow-through
 
@@ -105,29 +130,35 @@ To pierwsza epika tej inicjatywy. Ostatnie retro projektu przed nią to `epic-no
 
 ## Action items
 
-Wszystkie pozycje to propozycje. Retro nic nie zastosowało.
+Retro nic nie zastosowało. Stan na 2026-12-25 po 1.9: W1–W3, D1, D2 i D4 przejął Initiative Lead i są scalone, a D5 jest zrobione. D3, D6 i D7 czekają w backlogu. P1–P8 to dalej propozycje.
 
 ### `remediation`: nowe tickety tej epiki
 
-`none`. Każdy punkt `Done when` ma dowód w zakresie bez żywego biegu, a żaden znany defekt go nie łamie. Najpoważniejszy otwarty defekt (F2, DW-597) dotyczy skryptu instalacji, którego 1.8 celowo nie zmieniał.
+| # | Pozycja | Właściciel | Stan | Źródło |
+|---|---|---|---|---|
+| A1 | Zegar zmienia format 12/24 h bez restartu (ticket 1.9). | Epic Lead | zrobione, merge `8e4228c0` | F20 |
+
+Innych pozycji nie ma. Każdy punkt `Done when` ma dowód w zakresie bez żywego biegu, a żaden znany defekt go nie łamie. Najpoważniejszy otwarty defekt (F2, DW-597) dotyczy skryptu instalacji, którego 1.8 celowo nie zmieniał.
 
 ### `document`: zmiany ponad epiką
 
-| # | Zmiana | Właściciel | Skill | Źródło |
-|---|---|---|---|---|
-| W1 | EXPERIENCE: reguła kliku poza menu aplikacji; Enter po samym kasowaniu; teksty `textTooLong` i `taskUnavailable`, „Nieznane”, zegar 12 h; fokus po Wstecz w trybie przesuwania. Gdy (a) albo (b) zmieni zachowanie, trzeba też ticketu. | Sally, przez Initiative Leada | `bmad-agent-ux-designer` | F6 |
-| W2 | AD-26: usunąć `setTileTitle` i `setUserName` z listy zmian albo zapisać, kto ich użyje (np. kreator). Rozstrzygnąć też regułę dla DW-594 (AD-17 i AD-24) i DW-592 (AD-17). | Winston, przez Initiative Leada | `bmad-agent-architect` | F3, F4, F7 |
-| W3 | epic-wersja-angielska: usunąć z opisu napisy klawiatury ekranowej (zrobione w 1.8). | Sofia, przez Initiative Leada | `bmad-agent-po` | F8 |
+| # | Zmiana | Właściciel | Skill | Źródło | Stan |
+|---|---|---|---|---|---|
+| W1 | EXPERIENCE: reguła kliku poza menu aplikacji; Enter po samym kasowaniu; teksty `textTooLong` i `taskUnavailable`, „Nieznane”, zegar 12 h; fokus po Wstecz w trybie przesuwania. Gdy (a) albo (b) zmieni zachowanie, trzeba też ticketu. | Sally, przez Initiative Leada | `bmad-agent-ux-designer` | F6 | scalone, merge `83bb1ca0` (UX-24 do UX-28). Zmianę zachowania (a) i (b) buduje ticket 2.9 w epic-wlasne-kafelki |
+| W2 | AD-26: usunąć `setTileTitle` i `setUserName` z listy zmian albo zapisać, kto ich użyje (np. kreator). Rozstrzygnąć też regułę dla DW-594 (AD-17 i AD-24) i DW-592 (AD-17). | Winston, przez Initiative Leada | `bmad-agent-architect` | F3, F4, F7 | scalone, merge `376abbf8`: obie zmiany zniknęły z listy, a AD-17 ma reguły dla DW-592 i DW-594 |
+| W3 | epic-wersja-angielska: usunąć z opisu napisy klawiatury ekranowej (zrobione w 1.8). | Sofia, przez Initiative Leada | `bmad-agent-po` | F8 | scalone, merge `b88ccc84` |
 
 ### `deferred`
 
-| # | Pozycja | Właściciel | Źródło |
-|---|---|---|---|
-| D1 | DW-597: zmienić właściciela z `backlog` na `epic-instalator`. Jego `Done when` 3 mówi, że naprawa zachowuje ustawienia, a EXPERIENCE:352 każe pokazać obecną wartość. Gdy autor ma reinstalować skryptem wcześniej, zrobić to w backlogu. | Sofia | F2 |
-| D2 | DW-594: zmienić właściciela na `epic-pilot-wersja-i-naprawa`, po decyzji z W2. Ta epika buduje naprawę configu jednym przyciskiem, więc trafi na tę samą listę odrzuconych. | Sofia | F3 |
-| D3 | DW-592: zostaje w backlogu, po decyzji z W2. | backlog | F4 |
-| D4 | DW-593: zmienić właściciela na `epic-pilot-wersja-i-naprawa`, bo nauka pilota będzie zapisywać mapę wejścia. | Sofia | F5 |
-| D5 | Jeden przegląd niezależny (`bmad-review`) scalonego kodu 1.5, 1.7 i 1.8, najlepiej przed odbiorem na UM760. To 11 872 dodane linie bez drugiego czytelnika, w tym oba duże tickety ekranów z ryzykiem `high`. Nie blokuje werdyktu. | Epic Lead decyduje; inaczej backlog | F13 |
+| # | Pozycja | Właściciel | Źródło | Stan |
+|---|---|---|---|---|
+| D1 | DW-597: zmienić właściciela z `backlog` na `epic-instalator`. Jego `Done when` 3 mówi, że naprawa zachowuje ustawienia, a EXPERIENCE:352 każe pokazać obecną wartość. Gdy autor ma reinstalować skryptem wcześniej, zrobić to w backlogu. | Sofia | F2 | scalone, merge `b88ccc84` |
+| D2 | DW-594: zmienić właściciela na `epic-pilot-wersja-i-naprawa`, po decyzji z W2. Ta epika buduje naprawę configu jednym przyciskiem, więc trafi na tę samą listę odrzuconych. | Sofia | F3 | scalone, merge `b88ccc84` |
+| D3 | DW-592: zostaje w backlogu, po decyzji z W2. | backlog | F4 | otwarte; regułę daje AD-17 (W2) |
+| D4 | DW-593: zmienić właściciela na `epic-pilot-wersja-i-naprawa`, bo nauka pilota będzie zapisywać mapę wejścia. | Sofia | F5 | scalone, merge `b88ccc84` |
+| D5 | Jeden przegląd niezależny (`bmad-review`) scalonego kodu 1.5, 1.7 i 1.8, najlepiej przed odbiorem na UM760. To 11 872 dodane linie bez drugiego czytelnika, w tym oba duże tickety ekranów z ryzykiem `high`. Nie blokuje werdyktu. | Epic Lead | F13 | zrobione 2026-12-25: high 0, medium 1, low 2 |
+| D6 | DW-598: losowy przedrostek strony w `changeId`. | backlog | F21 | otwarte |
+| D7 | DW-599: reguła `default`, gdy celu fokusu nie ma. | backlog | F22 | otwarte |
 
 ### `process`: do Process Leada
 
@@ -170,7 +201,7 @@ Punkty, które sprawdza tylko użytkownik na UM760. Najpierw kandydat do instala
 | U3 | Zostaw Netflix w tle i ukryj jego kafelek. Potem pokaż go. | Dialog pyta o zamknięcie. Netflix się zamyka, kafelek znika, a pulpit Windows nie miga. Kafelek wraca na swoje miejsce. |
 | U4 | Przestaw kafelek i nadaj mu nazwę. | Ekran główny zmienia się od razu, bez restartu. Log nie ma nowego wpisu `start`. |
 | U5 | Zmień imię klawiaturą ekranową, a potem je usuń. Powtórz zmianę fizyczną klawiaturą. | „Gotowe” zapisuje, Wstecz cofa. Puste imię daje powitanie bez imienia. Litery z fizycznej klawiatury trafiają do pola. Log ma `textCommitted` bez wpisanego tekstu. |
-| U6 | Zmień język na English i z powrotem. Zmień format godziny w Windows. | Nowe ekrany i klawisze ekranowe zmieniają język od razu. Zegar zmienia format bez restartu. Stare ekrany zostają po polsku (to jest plan). |
+| U6 | Zmień język na English i z powrotem. Potem, przy działającej MediaStation, zmień w Windows format godziny z 24 h na 12 h i z powrotem. | Nowe ekrany i klawisze ekranowe zmieniają język od razu. Zegar pokazuje `AM` albo `PM` bez restartu, a potem wraca do 24 h (naprawa z 1.9). Log nie ma `regionChangeHandlerFailed`. Stare ekrany zostają po polsku (to jest plan). |
 | U7 | Wyłącz start z Windows i uruchom komputer ponownie. Włącz go i powtórz. Nie uruchamiaj między tymi krokami `install.ps1` (DW-597). | Po wyłączeniu MediaStation nie startuje sama, a po włączeniu startuje. |
 | U8 | Uruchom obie sondy według `sonda-moonlight-um760.md` i `sonda-kafelkow-um760.md`. | Powstają dwa raporty. Kod 0 albo 1 z raportem to dobry wynik. Oddaj tylko pliki raportów. Od nich zależą epic-hosty-moonlight i epic-wlasne-kafelki. |
 | U9 | Kliknij kafelek, przełącznik i klawisz ekranowy pilotem z kursorem albo myszą. | Klik działa jak OK. Kursor znika po 3 s. Znana luka: menu aplikacji zamkniesz tylko wyborem pozycji albo przyciskiem Wstecz. |
@@ -193,10 +224,12 @@ Decyzje `(auto)`, które użytkownik może cofnąć przy odbiorze:
 
 **accepted-with-open-items** (werdykt maszyny, kryteria zadeklarowane w `Done when` 1–6).
 
-- `pending_tickets` jest puste: 8 z 8 `done`. Ostatnia bramka jest zielona na drzewie ze wszystkimi ticketami.
+- `pending_tickets` jest puste: 9 z 9 `done`. Ostatnia bramka jest zielona na drzewie ze wszystkimi ticketami.
 - `Done when` 1–6 są spełnione w zakresie testów, headless Edge i atrap. `Done when` 5 jest spełnione w całości.
-- Otwarte zostaje działanie na prawdziwym sprzęcie (F1; U1–U11), decyzje W1–W3 i wpisy DW-592, DW-593, DW-594 i DW-597.
-- Remediacja nie jest potrzebna przed odbiorem.
+- Przegląd niezależny nie znalazł błędu `high`. Jedyny błąd `medium` (F20) naprawił ticket 1.9.
+- Otwarte zostaje działanie na prawdziwym sprzęcie (F1; U1–U11) i wpisy DW-592, DW-593, DW-594, DW-597, DW-598 i DW-599. Każdy wpis ma właściciela.
+- Dalsza remediacja nie jest potrzebna przed odbiorem.
+- Uzupełnienie po 1.9 nie zmienia werdyktu.
 - Epikę zamyka dopiero „accepted” od użytkownika.
 
 ## Assumptions
@@ -204,6 +237,6 @@ Decyzje `(auto)`, które użytkownik może cofnąć przy odbiorze:
 - Zakres to folder epiki z briefu. Diffy merge'y mierzone są wobec pierwszego rodzica. Zakres `ae7ce439..HEAD` ma też tickety backlogu, więc liczba 255 plików w F1 nie jest liczbą samej epiki.
 - Wyłączony żywy bieg nie obniża werdyktu do `rejected`. Tak samo liczyło poprzednie retro, a `AGENTS.md` każe wtedy oprzeć się na testach.
 - Za poprzednie retro przyjęto `epic-nocna-sonda-dryfu`, bo ta inicjatywa nie ma wcześniejszej epiki.
-- Liczba 23 bramek (F19) pochodzi z logów i stanu Epic Leada. Obejmuje bramkę bazową i biegi zatrzymane.
+- Liczba 23 bramek do 1.8 (F19) pochodzi z logów i stanu Epic Leada. Obejmuje bramkę bazową i biegi zatrzymane.
 - Retro nie robiło przeglądu kodu. Ustalenia o kodzie pochodzą z planów, wpisów DW i z miejsc, które retro samo przeczytało.
-- Pozycje zapisane tylko jako propozycje: zmiana właścicieli DW (D1, D2, D4), przegląd D5 i wszystkie P. Nowych wpisów `DW-NEW-retro-ustawienia-<k>` nie ma, bo każda odroczona wada ma już swój wpis.
+- Retro zapisało pozycje akcji tylko jako propozycje. Inne sesje wykonały potem W1–W3, D1, D2, D4 i D5. Nowych wpisów `DW-NEW-retro-ustawienia-<k>` nie ma, bo każda odroczona wada ma już swój wpis, także F21 i F22.
