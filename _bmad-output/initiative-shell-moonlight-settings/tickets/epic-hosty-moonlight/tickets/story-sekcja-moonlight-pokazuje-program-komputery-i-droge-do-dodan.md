@@ -41,6 +41,9 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 - **E03-REQ-10 — Sekcja bez Moonlight:** IF brakuje Moonlight, THEN sekcja shall pokazać informację, „Otwórz stronę Moonlight” i „Wskaż program Moonlight”.
 - **E03-REQ-10 — Wiersz starej wersji:** IF wersja jest stara, THEN sekcja shall mieć wiersz „Moonlight wymaga aktualizacji” z linkiem.
 - **E03-REQ-11 — Stan w sekcji:** WHILE lista komputerów w sekcji jest widoczna, MediaStation shall trzymać ich stan nie starszy niż 30 s.
+- **E03-REQ-10 — Lista wyboru (UX-36):** Lista programów w sekcji Moonlight shall mieć tylko podpis „Obecny program”, fokus startowy na nim i OK, które wraca bez zapisu.
+- **E03-REQ-10 — Komunikat na liście (UX-37):** IF wybrany program nie jest Moonlight, THEN lista shall zostać otwarta z fokusem na nim, a komunikat shall stać w nagłówku.
+- **E03-REQ-10 — Bez zdania o administratorze (UX-38):** Lista w sekcji Moonlight shall nie mieć zdania o programie administratora.
 
 ## Invariants & Boundaries
 
