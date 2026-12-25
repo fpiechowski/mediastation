@@ -6447,11 +6447,11 @@ reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, 
 owner: backlog
 status: open
 
-### DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę
+### DW-NEW-2.3-2: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`AttachAdoptedCdpAsync`); `src/MediaStation.App/Hosts/Browser/CdpTargets.cs` (`PageWebSocketUrl`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
-severity: low
-reason: gdy strona ma otwarte drugie okno (np. logowanie) w chwili restartu MediaStation, host łączy się z pierwszym celem typu `page` z `/json/list`. Jeśli to okno potomne, skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Kolejność celów nie jest zmierzona; dowód z kodu. Naprawa: wybór celu głównego okna razem z obsługą nowych okien.
+severity: medium
+reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/list` (pomija tylko `devtools://`). Gdy to okno potomne strony (np. logowanie), skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Gdy to `edge://sync-confirmation-dialog/`, klawiatura sama się nie otwiera także po nawigacji strony, a Wstecz nie cofa strony. Pomiar (Edge 159.0.4402.78, `--headless=new`, świeży profil): w działającej przeglądarce ze stroną ten cel był pierwszy na liście przed stroną w 1 z 30 przebiegów (`2.3-review-probe-1.log`; ten sam cel co w DW-409). Dla Edge z oknem i `--kiosk` nikt tego nie zmierzył. Typ `web` ma tę samą regułę, a przy adopcji dokument spoza aplikacji dostaje nawigację na `startUrl`. Naprawa: wybór celu głównego okna strony (bez `edge://` dla `website`) razem z obsługą nowych okien.
 owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
 status: open

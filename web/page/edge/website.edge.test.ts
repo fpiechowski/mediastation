@@ -86,8 +86,9 @@ function expectOnlyWebsiteMethods(edge: EdgeRun, methods: readonly string[]): vo
  * sends for a website tile, plus the focus emulation and the reads of this test, and keeps the messages of its binding.
  */
 async function openChannel(edge: EdgeRun): Promise<{ send: (method: string, params?: object) => Promise<unknown>; messages: PageMessage[]; close: () => void }> {
-  const targets = (await (await fetch(`http://127.0.0.1:${edge.port}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
-  const socket = new WebSocket(targets.find((target) => target.type === 'page')!.webSocketDebuggerUrl);
+  const targets = (await (await fetch(`http://127.0.0.1:${edge.port}/json/list`)).json()) as Array<{ type: string; url: string; webSocketDebuggerUrl: string }>;
+  // By the address, not the first page: the list can start with `edge://sync-confirmation-dialog/` (DW-409; 1 of 30 runs, ticket 2.3).
+  const socket = new WebSocket(targets.find((target) => target.type === 'page' && target.url.startsWith(SITE_ORIGIN))!.webSocketDebuggerUrl);
   await new Promise((opened, failed) => {
     socket.addEventListener('open', opened, { once: true });
     socket.addEventListener('error', failed, { once: true });
