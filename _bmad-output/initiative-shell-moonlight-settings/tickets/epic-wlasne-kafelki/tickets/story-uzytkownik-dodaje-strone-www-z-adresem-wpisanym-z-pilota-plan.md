@@ -3,14 +3,14 @@ title: 'Użytkownik dodaje stronę WWW z adresem wpisanym z pilota'
 type: feature
 ticket: '2'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '52d301c8f7e9c30d4d8054aa34e97fcea4481e1e'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -195,9 +195,68 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, `2026-12-25`. Maszyna: **ALDER** (`$env:COMPUTERNAME` = `ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). `live_run` = false: bez live checków, sond, aplikacji i Edge z oknem.
+
+**Przeczytane:** z architektury (ok. 750 KB) tylko AD-24, AD-25, AD-26, AD-27 i AD-31, a do tego sekcje EXPERIENCE i DESIGN o formularzu i klawiaturze oraz mockup z listy `context`. Reszty architektury ta sesja nie czytała.
+
+**Decyzje, wszystkie `2026-12-25 (auto)`:**
+
+- Port po nazwie hosta nie jest schematem (`nas.local:8080`); tę regułę ma tylko `WebsiteAddress.Accept`.
+- Pola formularza wysyłają `length` w `openTextField`, bo Core nie zna treści niezapisanego formularza.
+- Zatwierdzenie pola „tylko sprawdza” nie daje linii „Zapisano”.
+- Formularz pomija OK, dopóki `addWebsite` nie ma wyniku.
+- `SettingsTile.Url` nie ma wartości domyślnej, więc kontrakt TS ma `url: string | null`, a Shell odrzuca kafelek bez `url` (AD-26).
+- `applySettingResult` otwiera stronę nowego kafelka tylko wtedy, gdy `appId` jest w ostatnim `settings`; inaczej pokazuje listę Kafelki z „Zapisano” (AD-26).
+- `MoonlightHost` i `NativeAppHost` nie biorą już listy aplikacji w konstruktorze. `BrowserApps` zostaje tylko dla licznika w logu.
+
+**Zmienione obszary:** Core (`Config/`, `Contracts/`, `Orchestrator/`, `Ports/`, `Strings/`, nowy `Config/KnownServices.cs`), App (`Hosts/`, `Orchestrator/CommandRouter.cs`, `CompositionRoot.cs`, `Shell/`, `Platform/Window/WindowOskPort.cs`), Shell (`web/shell/src/`), testy .NET (nowy `OrchestratorAddWebsiteTests.cs`), testy web i L3, znaczniki w architekturze.
+
+**Niespodzianki:**
+
+- `ConfigLoader` składa `ownApps` do rejestru, więc test Orchestratora musi użyć `AppRegistry.Compose`, żeby wpis z pliku był w rejestrze.
+- Nowy pierwszy wiersz „Dodaj kafelek” zmienił kroki 30 starych testów Shella i testów L3.
+- Przegląd własny po zielonych testach znalazł dwie luki wobec AD-26 (brak sprawdzenia `appId` w `settings` i kafelek bez `url` przyjęty przez most); obie są poprawione i mają testy.
+- Test L3 wymaga `npm run build:page` (plik `web/page/dist/runtime.js`); `test:edge` robi to sam.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 32 findings — high 4, medium 8, low 14, false 6, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` (blind) `MoonlightHost.FailWith` pomija `errorCode`, więc nieznana aplikacja daje `Unexpected` — `FailWith` bierze teraz `errorCode`; test oczekuje `AppNotRegistered`.
+  - `[high]` `[patch]` (blind) Rząd adresu po zmianie języka rzuca wyjątek: siedem równych klawiszy miało jeden obraz i dwa panele — okno ma jeden panel rzędu i wypełnia go od nowa; test STA `pl` → `en` → `pl` w jednym oknie.
+  - `[medium]` `[patch]` (blind) Nietknięta nazwa z adresu staje się nazwą użytkownika — `formAnswer` porównuje z `suggestedName`; test Shella.
+  - `[low]` `[reject]` (blind) Strona kafelka pokazuje stary adres w czasie zapisu — zapis pliku trwa milisekundy, a otwarcie pola i „Gotowe” trwa sekundy; nakładka oczekującej wartości dodaje stan.
+  - `[low]` `[reject]` (blind) Długi adres ucina wielokropek, więc dwa długie adresy mogą wyglądać tak samo — plan wymaga wielokropka; pełny adres wymaga nowego układu wiersza.
+  - `[low]` `[patch]` (blind) Komentarz w `bridge.ts` podaje E02-REQ-14 zamiast E02-REQ-10 — poprawiony.
+  - `[false]` `[reject]` (blind) Ostrzeżenie o złej kopercie może zapisać adresy — w `src/` nic nie czyta konsoli WebView2 Shella, więc ten tekst nie trafia do logu MediaStation.
+  - `[false]` `[reject]` (blind) Strażnik `textResult` jest luźniejszy niż kontrakt — wygenerowany `web/contracts/generated/text-result.ts` ma `url?`, `suggestedTitle?`, `knownService?`, a host wysyła jawne `null`.
+  - `[low]` `[reject]` (blind) „Pokaż wbudowany kafelek” bierze pierwszy wpis `web` serwisu, także ukryty — wymaga dwóch kafelków jednego serwisu w ręcznie zmienionym `apps.json`; wybór po widoczności dodaje regułę.
+  - `[low]` `[reject]` (blind) `quiet` w `changeSetting` ukrywa przyczynę odrzucenia każdego rodzaju — plan wymaga `quiet`; przyczyna potrzebna jest tylko przy błędzie kontraktu, a podział po rodzaju dodaje parsowanie.
+  - `[low]` `[patch]` (blind) Ręczne przycięcie indeksu w `settingsNav.ts` powtarza `step()` — użyte `step()`.
+  - `[high]` `[patch]` (edge) Równe `OskKey` w rzędzie `pl` i `en` dają `InvalidOperationException` — ta sama poprawka co wyżej.
+  - `[medium]` `[patch]` (edge) `MoonlightHost` odpowiada `Unexpected` dla nieznanej aplikacji (E02-REQ-01-G) — ta sama poprawka co wyżej.
+  - `[medium]` `[patch]` (edge) Nietknięta nazwa z adresu zostaje przy następnym adresie — ta sama poprawka co wyżej.
+  - `[low]` `[reject]` (edge) Wpis skasowany ręcznie z pliku i zmiana jego adresu daje „Zapisano” bez zapisu — wymaga ręcznej zmiany pliku w czasie pracy; błąd zapisu z reducera dodaje nową ścieżkę.
+  - `[false]` `[reject]` (edge) „Pokaż wbudowany kafelek” nie wysyła `setTileHidden` dla widocznego kafelka — kafelek jest już widoczny i Shell otwiera jego stronę, więc wymaganie jest spełnione; test pilnuje obu przypadków.
+  - `[medium]` `[patch]` (verification-gap) Test Moonlight oczekuje starego kodu — asercja poprawiona razem z kodem.
+  - `[high]` `[patch]` (verification-gap) Brak testu rzędu adresu w dwóch językach w jednym oknie — test dodany.
+  - `[medium]` `[patch]` (verification-gap) Nic nie sprawdza, że `HostSelection.CreateOrchestrator` przekazuje manifesty — test w `OrchestratorAddWebsiteTests` buduje Orchestrator tą drogą.
+  - `[low]` `[patch]` (verification-gap) Rejestr hosta w `--smoke` bez testu — asercja na źródle w `CompositionRootStartupOrderTests`.
+  - `[low]` `[patch]` (verification-gap) Druga zmiana adresu w czasie zapisu bez testu — test dodany.
+  - `[low]` `[patch]` (verification-gap) Pole adresu na stronie kafelka bez testu widoku i kliknięcia — dwa testy dodane.
+  - `[medium]` `[patch]` (verification-gap, inne) `FailWith` ma nieużyty `errorCode` — ta sama poprawka co wyżej.
+  - `[high]` `[patch]` (verification-gap, inne) `ExtraRowPanel` dodaje obraz klawisza do drugiego panelu — ta sama poprawka co wyżej.
+  - `[medium]` `[patch]` (intent) Nietknięta nazwa z adresu staje się nazwą użytkownika — ta sama poprawka co wyżej.
+  - `[low]` `[patch]` (intent) Nieudany zapis adresu na stronie kafelka bez testu Shella — test dodany.
+  - `[low]` `[patch]` (intent) Koniec zakładki z kolejnością użytkownika tylko częściowo sprawdzony — test z zapisaną kolejnością.
+  - `[low]` `[patch]` (intent) `length` przy polu `userName` bez testu — test dodany.
+  - `[false]` `[reject]` (intent) Droga użytkownika sprawdzona tylko kawałkami — `Verify` biletu żąda właśnie tych warstw, a punkty żywe są `not-applicable`.
+  - `[low]` `[patch]` (intent) Złe identyfikatory wymagań w komentarzach (`bridge.ts`, test Netflixa) — E02-REQ-10 i INV-5.
+  - `[false]` `[reject]` (intent) Błąd „ponad 2048 znaków” widać tylko przy granicy — reguła Core działa, a pole Shella ma limit jak każde pole.
+  - `[false]` `[reject]` (intent) Dodatkowa zmiana znaczników architektury — zadanie planu jej wymaga.
 
 ## Design Notes
 
