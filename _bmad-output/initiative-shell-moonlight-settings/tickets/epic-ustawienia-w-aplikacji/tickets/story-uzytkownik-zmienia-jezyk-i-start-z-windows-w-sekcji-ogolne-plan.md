@@ -3,7 +3,7 @@ title: 'Użytkownik zmienia język i start z Windows w sekcji Ogólne'
 type: feature
 ticket: '8'
 created: '2026-12-24'
-status: in-review
+status: built
 baseline_revision: 'd149ef6a6645f767f7e00eff8e5a81fd8f5a81a0'
 route: full
 route_source: pinned
@@ -345,7 +345,34 @@ Komendy z testami trzymają mutex bramki `Local\MediaStation.Gate` od początku 
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-24. Kod bez zmian. Testów ani budowy nie uruchomiono.
-- Do decyzji poza ticketem: opis epic-wersja-angielska wymienia napisy klawiatury, które robi ten ticket; `tools/install.ps1` rejestruje zadanie od nowa i włącza wyłączony wyzwalacz; teksty powodów, „Nieznane” i zegar „9:05 PM” nie mają wzoru w EXPERIENCE.
+Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-25.
+
+**Zmiana.** Sekcja Ogólne ma wiersze „Język”, „Imię w powitaniu” i „Uruchamiaj razem z Windows”. Język idzie do `preferences.json`, do Shella i do klawiatury ekranowej. Start z Windows to stan wyzwalacza „at logon” zadania `MediaStation`, czytany z zadania na starcie i po każdej zmianie. Zegar bierze format 12 albo 24 godzin z Windows i zmienia się bez restartu.
+
+**Pliki.**
+- `src/MediaStation.Core`: kontrakty `settings`, `setLanguage`, `setAutostart`, `SetLanguage`, `ReadAutostart`, `SetAutostart`, `AutostartRead`, `ClockFormatChanged`; Orchestrator (język, start z Windows, zegar); `UiStrings` i nowe teksty w obu słownikach.
+- `src/MediaStation.App`: `AutostartPort`, `ScheduledTaskTrigger`, `WindowsClockFormat`, `SystemEventsRegionSource`; wspólne otwarcie harmonogramu w `ScheduledTaskAction`; napisy klawiatury z języka; okablowanie.
+- `web/shell`: trzy wiersze sekcji, dialog języka, wiersz nieaktywny z powodem, zegar 12 h, strażnicy nowych pól; `web/page/edge/shell-settings.edge.test.ts`: nowe strony i przypadki.
+- Testy .NET w `tests/`; architektura i `.memlog.md`: znaczniki `[zbudowane, ticket 1.8]`; `deferred-work.md`: DW-NEW-1.8-1.
+
+**Decyzje etapu (auto).** Komendy ze startu mają `cmdId` 0. Tekst PL powodu `taskUnavailable` skrócony o „w Windows”, żeby mieścił się w wierszu. Sekcja Ogólne dostała odstęp 12 px między wierszami.
+
+**Przegląd.** 29 znalezisk: medium 8, low 17, false 4. Wpisy i powody są w `## Review Triage Log`.
+- Poprawione (tylko testy, komentarz i architektura): medium 5 (format zegara przez `HostSelection`, start źródła regionu, `Reread`, drugi wybór języka, kliknięcia w L3), low 3 (nazwa i asercje testu portu, komentarz źródła regionu, liczba wyjątków strażnika).
+- Odłożone: DW-NEW-1.8-1 (`tools/install.ps1` włącza wyłączony wyzwalacz), właściciel `backlog`.
+- Odrzucone: brak limitu czasu harmonogramu; stan czytany tylko na starcie i po zmianie; „Spróbuj jeszcze raz” przy znikniętym zadaniu; zmiana formatu w sekundach startu; logowanie portu; brak próby na prawdziwym harmonogramie; brak testów od Shella do klawiatury i portu z Orchestratorem (low); wzór zegara poza 12/24, wartość w czasie zmiany, „prawdziwy stan” po odmowie, klawiatura na ekranie błędu (false).
+
+**Dalszy przegląd:** `followup_review_recommended: false`. Poprawki po przeglądzie dodały tylko testy i opisy, bez zmiany kodu produkcyjnego, więc nie ma nazwanego ryzyka do sprawdzenia.
+
+**Weryfikacja, kod z commitu `2323f003`.**
+- `tools/run-gates.ps1 -Ref 1.8`: `GATE PASS` (.NET 6870/6870 bez `Desktop`, vitest, L3 144/144, self-testy, `coverage-map`). Wyjście: `1.8-dev-gate.log`.
+- Przed bramką: `dotnet build MediaStation.slnx` kod 0 (18 ostrzeżeń, żadne z nowych linii); `npm run contracts`, `typecheck`, `npm test` (2619/2619), `build:shell`, `test:edge` (144/144) kod 0 (`1.8-dev-test-14.log`); `git diff --exit-code c76c73c5 -- <fixtury i tools/install.ps1>` kod 0.
+- `dotnet test` po przeglądzie: log `1.8-dev-test-13.log` miał czerwony nowy test `Reread_drops_the_pattern_that_the_process_keeps` (domyślna kultura jest tylko do odczytu); test zmieniony, `1.8-dev-test-15.log` 393/393.
+- Logi: `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`. Zrzuty nowych stron i `name-row-en-1x.png` obejrzane.
+
+**Ryzyka i sprawy poza ticketem.**
+- Prawdziwe zadanie harmonogramu, restart Windows i zmiana formatu godziny nie były sprawdzone: live `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki na UM760.
+- Opis epic-wersja-angielska wymienia napisy klawiatury, które zrobił ten ticket.
+- Teksty powodów, „Nieznane” i zegar „9:05 PM” nie mają wzoru w EXPERIENCE.
