@@ -10,14 +10,22 @@ route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.3-1: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo.
+    evidence: |-
+      watchTextFocus słucha focusin na window, a zdarzenie z shadow root ma tam cel = host shadow, który nie jest polem.
+      Przycisk „Klawiatura” otwiera klawiaturę z celem foreground, więc tekst da się wpisać.
+    location: >-
+      web/page/runtime/text-focus.ts:88
+    severity: medium
 ---
 
 <intent-contract>
@@ -163,6 +171,41 @@ Dev na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-25.
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 31 findings — high 0, medium 4, low 22, false 5, maybe-false 0
+- findings:
+  - `[medium]` `[defer]` BH-1: pole w shadow DOM nie otwiera klawiatury — listener na `window` w `web/page/runtime/text-focus.ts:88` widzi hosta shadow zamiast pola; przycisk „Klawiatura” działa. Watcher jest sprzed zmiany, a plan każe go współdzielić bez zmian w `page/runtime`. DW-NEW-2.3-1.
+  - `[low]` `[reject]` BH-2: stałe 500 ms po powrocie z bfcache — host dodaje binding od razu po `frameNavigated`; 500 ms to duży zapas, a utrata kończy się z następną nawigacją. Naprawa dodaje ponowienia.
+  - `[low]` `[reject]` BH-3: strona może zalać hosta przez `focus`/`blur` — strona ma tę moc także bez skryptu w naszym świecie tylko dla własnych pól; adres dodaje użytkownik. Limit to nowy stan.
+  - `[false]` `[reject]` BH-4: bez `hwnd` klawiatura ze wskazówką „nie ma pola” — wiersz macierzy „Fokus pola” każe: bez `hwnd` cel `none`, jak przy przycisku.
+  - `[low]` `[reject]` BH-5: fokus z pola do pola w `iframe` zamyka klawiaturę — prawda (`focusout` z `relatedTarget` `null`); przy OSK fokus przenosi tylko kursor, a przycisk otwiera ją znowu. Naprawa dodaje warunek w watcherze.
+  - `[low]` `[reject]` BH-6: dziury w bramce „pierwszy nowy dokument” — powrót z bfcache też jest `frameNavigated`, a skrypt starszej MediaStation ma ten sam protokół i te dwa typy; dokument bez skryptu nic nie wysyła. Żadnego złego skutku.
+  - `[low]` `[patch]` BH-7: reconnect strony tylko na fałszywym transporcie — zmierzone w headless Edge: druga sesja CDP dostaje `textFocus` z istniejącego dokumentu, więc obawa o niemą stronę nie zachodzi. Dodany stały przypadek L3 „a new channel gets the facts of the open document”.
+  - `[low]` `[patch]` BH-8: architektura dalej mówi „inny typ niż `web`” — poprawione oba zdania AD-7 (`textFocus` ignorowany, `pageTextFocusHandled.ignored`).
+  - `[low]` `[patch]` BH-9: `docs/release.md` i `docs/driver-hotfix.md` bez `website.js` — dopisany plik w obu dokumentach.
+  - `[low]` `[reject]` BH-10: test bundla pisze do `page/dist` — oba budowania dają te same pliki z tych samych źródeł, a kroki bramki idą po kolei. Naprawa dodaje opcję do `build-page.mjs`.
+  - `[low]` `[reject]` BH-11: błędy strony bez diagnostyki w logu — intencja: nowe wpisy bez tekstu wyjątku, a `bindingRefreshFailed` ma tylko `appId`.
+  - `[false]` `[reject]` BH-12: host nie sprawdza `service` w `hello` — strona nie ma bindingu (świat izolowany, przypadek L3 izolacji), więc `hello` wysyła tylko nasz skrypt.
+  - `[low]` `[reject]` BH-13: brak testu `PageSessionReady` przy otwartej klawiaturze — `Orchestrator.Leave.cs:168` wysyła `SendPageOsk` tylko dla `AppType.Web`, a pauzę tylko dla `web`; strona nic nie dostaje.
+  - `[false]` `[reject]` BH-14: plan i kod różnią się przy braku skryptu — wiersz mówi „jak dla `web`”: start kafelka jak `web` daje `browserStartFailed` `pageAssetMissing` bez Edge, a adopcja `cdpUnavailable` bez CDP; zapis w Implementation Notes, testy obu dróg.
+  - `[low]` `[reject]` EC-1: binding później niż 500 ms po bfcache — jak BH-2.
+  - `[medium]` `[defer]` EC-2: pole w shadow root — jak BH-1, DW-NEW-2.3-1.
+  - `[low]` `[reject]` EC-3: syntetyczne `focusin`/`pageshow` strony — strona może otworzyć klawiaturę także zwykłym `focus()`; `pageshow` tylko powtarza `hello`. Filtr niczego nie zamyka.
+  - `[low]` `[reject]` EC-4: adoptowana strona na `about:blank` zostaje pusta — poza zakresem: intencja zakazuje `Page.navigate` przy adopcji strony.
+  - `[low]` `[patch]` VG-1: brak testu `browserProbeFailed` dla strony — dodany `A_probe_of_a_website_that_fails_logs_no_text_of_the_error`.
+  - `[medium]` `[patch]` VG-2: zawieszony setup adopcji strony bez testu — dodany `An_adopted_website_whose_setup_hangs_is_cdp_lost_at_the_connect_deadline`.
+  - `[low]` `[patch]` VG-3: brak asercji powodu w `bindingRefreshFailed` typu `web` — dodana asercja kluczy `appId`, `reason`.
+  - `[low]` `[patch]` VG-4: asercja `dispatchedKeys` strony nie może paść — usunięta.
+  - `[low]` `[patch]` VG-5: `docs/release.md` bez `website.js` — jak BH-9.
+  - `[false]` `[reject]` IA-1: brak skryptu przy starcie inaczej niż w wierszu — jak BH-14.
+  - `[medium]` `[defer]` IA-2: pola w shadow DOM — jak BH-1, DW-NEW-2.3-1.
+  - `[low]` `[reject]` IA-3: `false` po przejściu do `iframe` zamyka też klawiaturę z przycisku — jak BH-5.
+  - `[low]` `[reject]` IA-4: żaden test nie łączy prawdziwego okna z klawiaturą — poza zakresem: żywe checki wyłączone; sprawdza to akceptacja epiki.
+  - `[low]` `[patch]` IA-5: reconnect i adopcja przez dwie sesje tylko na atrapie — przypadek L3 z BH-7 mierzy drugą sesję na żywym dokumencie.
+  - `[low]` `[reject]` IA-6: opóźnienie bfcache poza kontraktem, L3 przyjmuje oba powroty — jsdom sprawdza opóźnienie, a bez niego L3 „Back” nie przechodził przy powrocie z bfcache.
+  - `[low]` `[patch]` IA-7: słaba asercja `dispatchedKeys` — jak VG-4.
+  - `[false]` `[reject]` IA-8: „bez terminu pauzy” bez asercji — `AssertWentHome` wymaga `MuteProcessTree` i `MinimizeWindow` w tym samym wyniku, a z terminem pauzy przyszłyby po nim (przypadek `web`).
 
 ## Design Notes
 

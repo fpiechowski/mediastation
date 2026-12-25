@@ -6437,3 +6437,12 @@ severity: low
 reason: aplikacja kończy się na pierwszym planie, fokus wraca na jej kafelek, a użytkownik ukrywa ten kafelek. Po przeładowaniu strony cel nie jest w `apps` i nie jest `default`, więc strefa `tiles` nie ma kafelka, a OK i Dół nic nie robią (E01-REQ-09). Lewo, Prawo albo Góra przywraca fokus. Naprawa: gdy celu nie ma i nic nie ma fokusu, użyć reguły `default`. Dowód z kodu.
 owner: backlog
 status: open
+
+### DW-NEW-2.3-1: pole tekstowe w shadow DOM strony WWW nie otwiera klawiatury samo
+origin: przegląd kodu 2.3 (blind-hunter, edge-case-hunter, intent-alignment), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/website/main.ts`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
+severity: medium
+reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Naprawa: cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
+owner: backlog
+status: open
