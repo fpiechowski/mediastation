@@ -7,9 +7,12 @@ created: 2026-12-02
 status: in-progress
 mode: quick
 tickets: [bug-w-netflixie-podczas-odtwarzania-widac-scrollbar-przegladarki.md, story-kalibracja-zapisuje-wybrany-przycisk-klawiatura-do-input-json.md, bug-window-command-result-loss-unblocks-evaluation.md, story-wspolny-modul-skryptow-smoke-browserhost.md, bug-w-netflixie-po-wyborze-profilu-nie-da-sie-go-zmienic-d-pad-n.md, bug-na-tv-4k-przy-skalowaniu-300-ui-mediastation-jest-rozmyte.md, story-nawigacja-d-pad-w-pasku-odtwarzacza-netflixa-przechodzi-tez.md]
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór zadań z backlogu (7 ticketów) na UM760: plan i scenariusz
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Plan odbioru siedmiu zadań z `_bmad-output/backlog/`, które Backlog Lead zbudował i scalił na `master` (HEAD planu: `0a97028`). Plan przygotowano na ALDER 2026-12-02 (sesja `Acceptance: backlog`, start briefu 2026-12-01; polecenie identyfikacji z `AGENTS.md` pokazuje `alder`). Rozszerzenie o tickety 26, 27 i 28 (części 5–7) napisała sesja `Acceptance: backlog (extend)` tego samego dnia, także na ALDER. Odbiór wykonuje użytkownik na UM760. Sesja odbioru powtarza identyfikację maszyny w P0.1. Nazwa pliku nie ma członu maszyny, bo tak ustalił brief Backlog Leada.
 
