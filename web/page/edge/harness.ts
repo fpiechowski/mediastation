@@ -18,8 +18,12 @@
 // `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
 // `https://shell.l3.invalid`, at 1920x1080 and scale 1; the test brings its own bridge script and no page bundle runs in that document.
 // `openFixture` drops the script of an earlier open of the run and, after an `openShell`, the override of the window (ticket 4.23).
-// A run with `website: true` (ticket 2.1, AD-31) is the browser of an own website tile: no binding, at the start or after a
-// navigation, and no script. `openWebsite` serves the pages that the test gives as text under `https://site.l3.invalid`.
+// A run with `website: true` (tickets 2.1 and 2.3, AD-31) is the browser of an own website tile: no bundle, and `openWebsite`
+// registers the small script `web/page/dist/website.js` in the isolated world `website.worldName`, with the binding in that world
+// (`executionContextName`), as the host does, and serves the pages that the test gives as text under `https://site.l3.invalid`.
+// With `registerAfterLoad` the script comes after the first load, without the binding, as at the adoption of a running tile.
+// A website run also turns on the focus emulation of the page: a headless page has no window focus, so `focus()` gives no focus events,
+// while the window of a tile is in the foreground. It is a step of the harness, not a command of the host.
 // The harness records the file of every fixture whose document it fulfilled (`servedFixtures`, `takeServedFixtures`); `fixtureCase`
 // compares that record with the files that a case declares (ticket 4.23).
 //
@@ -49,7 +53,7 @@ export interface EdgeLaunchOptions {
   loadTimeoutMs?: number;
   exitTimeoutMs?: number;
   processesTimeoutMs?: number;
-  /** The browser of a website tile (AD-31): the run adds no binding. Only such a run has `openWebsite`. */
+  /** The browser of a website tile (AD-31): the binding of the run is the one of the isolated world. Only such a run has `openWebsite`. */
   website?: boolean;
 }
 
@@ -58,6 +62,8 @@ export interface OpenWebsiteOptions {
   pages: Readonly<Record<string, string>>;
   /** The page to open first. */
   path: string;
+  /** As the adoption of the host: the script is registered only after the first load, and the binding only after the next navigation. */
+  registerAfterLoad?: boolean;
 }
 
 export interface OpenFixtureOptions {
@@ -179,6 +185,7 @@ const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: t
 const DRIVERS_DIR = fileURLToPath(new URL('../drivers/', import.meta.url));
 const HOST_LITERALS_FILE = fileURLToPath(new URL('../../contracts/host/host-literals.json', import.meta.url));
 const RUNTIME_FILE = fileURLToPath(new URL('../dist/runtime.js', import.meta.url));
+const WEBSITE_FILE = fileURLToPath(new URL('../dist/website.js', import.meta.url));
 
 /** `PageProtocol.BindingName` of the host (`PageMessages.cs`). A test of the sources checks that the two agree. */
 export const BINDING_NAME = '__msBridge';
@@ -305,6 +312,17 @@ export function readRuntimeSource(path: string = RUNTIME_FILE): string {
   return readFileSync(path, 'utf8');
 }
 
+/** The script of a website tile, as `npm run build:page` writes it. A missing file is an error that names the file and the command. */
+export function readWebsiteSource(path: string = WEBSITE_FILE): string {
+  if (!existsSync(path)) throw new Error(`website.js not found: ${path}; run \`npm run build:page\` in web/`);
+  return readFileSync(path, 'utf8');
+}
+
+/** The source of `Page.addScriptToEvaluateOnNewDocument` of a website tile: the same text as `BrowserLaunch.BuildWebsiteScript`. */
+export function buildWebsiteScript(source: string): string {
+  return `(function (${PAGE_CONFIG_PARAMETER}) {\n${source}\n})(${JSON.stringify({ binding: BINDING_NAME })});`;
+}
+
 /** `index.html` of the built Shell. A missing file is an error that names the file and the command, never a skip. */
 export function readShellIndex(dir: string = SHELL_DIR): string {
   const path = join(dir, 'index.html');
@@ -369,9 +387,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const edgePath = options.edgePath === undefined ? findEdge() : options.edgePath;
   if (!existsSync(edgePath)) throw new Error(`msedge.exe not found: ${edgePath}`);
   // The files of the host and of the bundle are read before Edge starts: a missing one fails here, with nothing to clean up.
-  const { deliver: deliverLiterals, trustedPageKeys } = readHostLiterals();
+  const { deliver: deliverLiterals, trustedPageKeys, website: websiteLiterals } = readHostLiterals();
   const { prefix: deliverPrefix, suffix: deliverSuffix } = deliverLiterals;
   const runtimeSource = readRuntimeSource();
+  const websiteSource = options.website === true ? readWebsiteSource() : '';
 
   const runDir = mkdtempSync(join(options.tempRoot ?? tmpdir(), 'ms-l3-edge-'));
   const profileDir = join(runDir, 'profile');
@@ -398,6 +417,9 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   // The pages of `openWebsite`; never set together with `fixture` or `shell`.
   let site: Readonly<Record<string, string>> | null = null;
   const website = options.website === true;
+  // Whether the binding of a website tile goes to every new document: `false` until `openWebsite` adds it or, after
+  // `registerAfterLoad`, until the script is registered (the host adds no binding before the first navigation of an adopted tile).
+  let websiteBinding = false;
   const sentMethods: string[] = [];
   let initScriptId: string | null = null;
   // Whether `openShell` set the override of the window and no `openFixture` cleared it since.
@@ -600,6 +622,9 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       });
     };
 
+    // The binding of a website tile: only in the isolated world of its script (AD-31).
+    const websiteBindingParams = { name: BINDING_NAME, executionContextName: websiteLiterals.worldName };
+
     // Listeners first, before the command that the events answer.
     client.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
       // Two requests of the page get an answer: the document of the fixture and, when the folder has one, its sheet.
@@ -665,6 +690,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       if (sessionId !== undefined || params.frame?.parentId !== undefined) return;
       if (navigation !== null && navigation.stage !== NO_REQUEST && params.frame?.url === navigation.url) navigation.stage = COMMITTED;
       if (!website) track(client.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
+      else if (websiteBinding) track(client.send('Runtime.addBinding', websiteBindingParams, callLimit), 'addBinding after navigation');
     });
     // A message of the page. The record of a `trustedKey` (the key sent or rejected) is made here, in the listener, before the keys
     // are sent, so a test that waits for the message finds the record. A key of the list gets its `keyDown` and `keyUp` one after the other.
@@ -683,7 +709,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         return;
       }
       messages.push(parsed);
-      if (parsed.type === 'trustedKey') {
+      // The host sends no key for a website tile (AD-31), whatever its script says.
+      if (parsed.type === 'trustedKey' && !website) {
         const key = parsed.payload?.key;
         if (typeof key === 'string' && Object.hasOwn(trustedPageKeys, key)) {
           const { keyDown, keyUp } = trustedPageKeys[key]!;
@@ -738,7 +765,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     await client.send('Target.setDiscoverTargets', { discover: true }, startLimit);
     await client.send('Target.setAutoAttach', AUTO_ATTACH, startLimit);
     // The order of the host (`BrowserHost.Cdp.cs`): the binding, then `Page.enable`, then the script (in `openFixture`).
-    // The browser of a website tile gets no binding (AD-31).
+    // The browser of a website tile gets its binding in `openWebsite` (AD-31).
     if (!website) await client.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
     await client.send('Page.enable', {}, startLimit);
     const product = (await client.send('Browser.getVersion', {}, startLimit)).product as string;
@@ -835,15 +862,31 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return url;
     };
 
-    const openWebsite = async ({ pages, path }: OpenWebsiteOptions): Promise<string> => {
-      if (!website) throw new Error('openWebsite needs a run with website: true; this run adds the binding');
+    const openWebsite = async ({ pages, path, registerAfterLoad = false }: OpenWebsiteOptions): Promise<string> => {
+      if (!website) throw new Error('openWebsite needs a run with website: true; this run has the binding of the bundle');
       fixture = null;
       shell = null;
       site = pages;
-      // The script of an earlier `openFixture` goes first: a website tile has no script (AD-31).
+      // The script of an earlier `openFixture` or `openWebsite` goes first, so no document gets two of them.
       await dropInitScript();
+      websiteBinding = false;
+      await client.send('Emulation.setFocusEmulationEnabled', { enabled: true }, callLimit);
       const url = new URL(path, SITE_ORIGIN).href;
-      await navigateAndLoad(url);
+      const register = async (): Promise<void> => {
+        const params = { source: buildWebsiteScript(websiteSource), worldName: websiteLiterals.worldName };
+        initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', params, callLimit)).identifier as string;
+      };
+      if (registerAfterLoad) {
+        await navigateAndLoad(url);
+        await register();
+        websiteBinding = true;
+      } else {
+        await client.send('Runtime.addBinding', websiteBindingParams, callLimit);
+        await register();
+        // As the host: every navigation of the main frame adds the binding again, the first one too.
+        websiteBinding = true;
+        await navigateAndLoad(url);
+      }
       return url;
     };
 

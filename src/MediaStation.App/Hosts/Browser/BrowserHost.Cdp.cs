@@ -121,9 +121,40 @@ internal sealed partial class BrowserHost
     /// </summary>
     private static async Task InstallAsync(CdpSession cdp, string initScript, CancellationToken token)
     {
-        await cdp.SendAsync("Runtime.addBinding", new Dictionary<string, object?> { ["name"] = PageProtocol.BindingName }, token).ConfigureAwait(false);
+        await AddBindingAsync(cdp, website: false, token).ConfigureAwait(false);
         await cdp.SendAsync("Page.enable", null, token).ConfigureAwait(false);
         await cdp.SendAsync("Page.addScriptToEvaluateOnNewDocument", new Dictionary<string, object?> { ["source"] = initScript }, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The set-up of a website tile (AD-31), in the order of <see cref="InstallAsync"/>: the binding, <c>Page.enable</c> and the
+    /// script, the binding and the script in the isolated world <see cref="WebsiteWorldName"/>. An adopted tile gets no binding
+    /// before its first new document (<paramref name="addBinding"/> is <c>false</c>).
+    /// </summary>
+    private static async Task InstallWebsiteAsync(CdpSession cdp, string script, bool addBinding, CancellationToken token)
+    {
+        if (addBinding)
+        {
+            await AddBindingAsync(cdp, website: true, token).ConfigureAwait(false);
+        }
+
+        await cdp.SendAsync("Page.enable", null, token).ConfigureAwait(false);
+        await cdp.SendAsync(
+            "Page.addScriptToEvaluateOnNewDocument",
+            new Dictionary<string, object?> { ["source"] = script, ["worldName"] = WebsiteWorldName },
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>The binding of the page (AD-7); for a website tile only in the isolated world of its script (AD-31).</summary>
+    private static Task AddBindingAsync(CdpSession cdp, bool website, CancellationToken token)
+    {
+        var parameters = new Dictionary<string, object?> { ["name"] = PageProtocol.BindingName };
+        if (website)
+        {
+            parameters["executionContextName"] = WebsiteWorldName;
+        }
+
+        return cdp.SendAsync("Runtime.addBinding", parameters, token);
     }
 
     /// <summary>

@@ -5,7 +5,7 @@
 // (e) after each CLI case of (c) and (d) on the real repo, `git status` of the repo and the bytes of the probe fixtures are as before; after each case on a
 // stub repo, the files of the stub repo and their bytes are as before.
 // The integration cases need `npm ci` and `npm run contracts` in `web/` and Edge. The dumps, the work folders and the reports are in its own temp
-// folder; the only write in the repo is `web/page/dist/runtime.js` of `build-page.mjs` (git-ignored).
+// folder; the only writes in the repo are `web/page/dist/runtime.js` and `website.js` of `build-page.mjs` (git-ignored).
 //   node --test tools/drift-probe-assess.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

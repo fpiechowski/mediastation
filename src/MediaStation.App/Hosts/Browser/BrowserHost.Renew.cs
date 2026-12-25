@@ -57,9 +57,9 @@ internal sealed partial class BrowserHost
                 outcome = "renewing";
             }
 
-            // A web session reconnects with its script; a website tile has none (AD-31).
+            // A ready session reconnects with its script, a website tile with its small one (AD-31).
             var initScript = session?.InitScript;
-            if (old is null || session is null || app is null || (app is WebApp && initScript is null))
+            if (old is null || session is null || app is null || initScript is null)
             {
                 LogRenew(command.AppId, outcome);
                 return;

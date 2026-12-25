@@ -7,7 +7,10 @@ using static MediaStation.Core.Tests.OrchestratorTestSupport;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>Ticket 2.1: an own website tile in the Orchestrator (AD-26, AD-31): the path of a native app with a Back in its browser.</summary>
+/// <summary>
+/// Tickets 2.1 and 2.3: an own website tile in the Orchestrator (AD-26, AD-31): the path of a native app with a Back in its browser,
+/// with the keyboard of a text field of its page (AD-7, AD-8, AD-9).
+/// </summary>
 public sealed class OrchestratorWebsiteTests
 {
     private const string SiteId = "site-0a1b2c3d";
@@ -149,5 +152,139 @@ public sealed class OrchestratorWebsiteTests
 
         Assert.Equal(SiteId, Assert.Single(close.Commands.OfType<StopApp>()).AppId);
         Assert.DoesNotContain(close.Commands, c => c is SendPagePrepareClose or SendPagePause);
+    }
+
+    private static PageTextFocusReported Focus(bool active = true) => new(SiteId, active);
+
+    private static ShowOsk AssertOpened(OrchestratorResult result)
+    {
+        var show = Assert.Single(result.Commands.OfType<ShowOsk>());
+        Assert.Equal(InputMode.Osk, Assert.Single(result.Commands.OfType<SetInputRouting>()).Mode);
+        Assert.Empty(result.Commands.OfType<SendPageOsk>());
+        return show;
+    }
+
+    private static void AssertClosed(OrchestratorResult result)
+    {
+        Assert.Single(result.Commands.OfType<HideOsk>());
+        Assert.Equal(InputMode.App, Assert.Single(result.Commands.OfType<SetInputRouting>()).Mode);
+        Assert.Empty(result.Commands.OfType<SendPageOsk>());
+        Assert.Equal(OskReasons.TextFocusLost, result.Osk!.Reason);
+    }
+
+    [Fact]
+    public void A_text_field_opens_the_keyboard_that_types_into_the_window_and_its_end_closes_it()
+    {
+        var orchestrator = InForeground();
+
+        var opened = orchestrator.Handle(Focus());
+        var closed = orchestrator.Handle(Focus(active: false));
+
+        Assert.Equal(OskTarget.Foreground(Hwnd), AssertOpened(opened).Target);
+        AssertClosed(closed);
+    }
+
+    [Fact]
+    public void Without_a_window_a_text_field_opens_a_keyboard_without_a_target()
+    {
+        var orchestrator = Start();
+        Foreground(orchestrator, SiteId, 0);
+
+        var opened = orchestrator.Handle(Focus());
+
+        Assert.Equal(OskTarget.None, AssertOpened(opened).Target);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Keyboard_button_types_into_the_window_with_and_without_a_field(bool field)
+    {
+        var orchestrator = InForeground();
+        if (field)
+        {
+            orchestrator.Handle(Focus());
+            Press(orchestrator, ActionKind.Keyboard);
+        }
+
+        var opened = Press(orchestrator, ActionKind.Keyboard);
+
+        Assert.Equal(OskTarget.Foreground(Hwnd), AssertOpened(opened).Target);
+    }
+
+    [Fact]
+    public void A_field_that_loses_focus_closes_the_keyboard_of_the_button()
+    {
+        var orchestrator = InForeground();
+        Press(orchestrator, ActionKind.Keyboard);
+
+        AssertClosed(orchestrator.Handle(Focus(active: false)));
+    }
+
+    [Fact]
+    public void A_field_after_a_keyboard_without_a_target_gives_it_the_window()
+    {
+        var orchestrator = Start();
+        Foreground(orchestrator, SiteId, 0);
+        var shown = AssertOpened(Press(orchestrator, ActionKind.Keyboard));
+        Assert.Equal(OskTarget.None, shown.Target);
+        orchestrator.Handle(new AppWindowAttached(SiteId, Hwnd, 4321, Adopted: false));
+
+        var result = orchestrator.Handle(Focus());
+
+        var target = Assert.IsType<SetOskTarget>(Assert.Single(result.Commands));
+        Assert.Equal((shown.ShowId, OskTarget.Foreground(Hwnd)), (target.ShowId, target.Target));
+    }
+
+    // The script tells each field that gets the focus: the keyboard that the user closed over one field opens for the next one.
+    [Fact]
+    public void The_next_field_opens_the_keyboard_again_after_the_user_closed_it_and_changes_nothing_while_it_is_open()
+    {
+        var orchestrator = InForeground();
+        AssertOpened(orchestrator.Handle(Focus()));
+
+        Assert.Empty(orchestrator.Handle(Focus()).Commands);
+        Press(orchestrator, ActionKind.Keyboard);
+
+        Assert.Equal(OskTarget.Foreground(Hwnd), AssertOpened(orchestrator.Handle(Focus())).Target);
+    }
+
+    // `SetOskTarget` removes the hint of the panel, so it must not go without a window to type into.
+    [Fact]
+    public void Without_a_window_a_field_does_not_change_an_open_keyboard_without_a_target()
+    {
+        var orchestrator = Start();
+        Foreground(orchestrator, SiteId, 0);
+        AssertOpened(Press(orchestrator, ActionKind.Keyboard));
+
+        var result = orchestrator.Handle(Focus());
+
+        Assert.Empty(result.Commands);
+        Assert.True(orchestrator.HasTextFocus(SiteId));
+    }
+
+    [Fact]
+    public void A_field_of_a_website_in_the_background_is_only_remembered()
+    {
+        var orchestrator = InForeground();
+        Press(orchestrator, ActionKind.Home);
+
+        var reported = orchestrator.Handle(Focus());
+        var back = orchestrator.Handle(new LaunchApp(SiteId));
+
+        Assert.Empty(reported.Commands);
+        Assert.True(orchestrator.HasTextFocus(SiteId));
+        Assert.Equal(AppLifecycleState.Foreground, StateOf(back.Snapshot!, SiteId));
+        Assert.DoesNotContain(back.Commands, c => c is ShowOsk);
+    }
+
+    [Fact]
+    public void An_adopted_website_goes_to_the_background_muted_and_minimized()
+    {
+        var orchestrator = Start();
+
+        var adopted = orchestrator.Handle(new AppWindowAttached(SiteId, Hwnd, 4321, Adopted: true));
+
+        AssertWentHome(adopted);
     }
 }

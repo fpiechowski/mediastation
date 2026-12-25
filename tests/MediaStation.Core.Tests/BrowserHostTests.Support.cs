@@ -83,6 +83,7 @@ public partial class BrowserHostTests
             IReadOnlyList<AppEntry>? apps = null)
         {
             Files[RuntimePath] = "(config) => {}";
+            Files[WebsiteScriptPath] = "(config) => {}";
             Files[ManifestPath] = ManifestJson;
             Launcher = new FakeLauncher(Process);
             bool HasWindow(int pid) =>

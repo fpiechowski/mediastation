@@ -33,3 +33,4 @@ Verify: Testy hosta z fałszywym CDP na celach i historii z raportu sondy kafelk
 
 - Unknown: Czy raport tools/probe-tiles.ps1 z UM760 potwierdza, że lista celów i Browser.setWindowBounds wystarczą przy --kiosk?
 - Decision (2026-12-24 (auto), Sofia): gdy raport tego nie potwierdza, zmiana AD-31 należy do Winstona, a bilet czeka.
+- Decision (2026-12-25 (auto), Epic Lead): ten bilet naprawia też DW-601 (z biletu 2.3): adopcja strony po restarcie bierze pierwszy cel `page`, a przy nowym oknie może to być zły cel.
