@@ -40,7 +40,8 @@ deferred: []
 - `hitl` zostaje `false`. Testy .NET idą tylko z filtrem `Category!=Desktop`.
 
 **Never:**
-- Własny obrazek kafelka z `data\images\` i host obrazka (AD-26 „Host obrazka”, 2.6). na żywo i pole `url` w ustawieniach (2.2).
+- Własny obrazek kafelka z `data\images\` i host obrazka (AD-26 „Host obrazka”, 2.6).
+- Formularz, `SetAppRegistry` na żywo i pole `url` w ustawieniach (2.2).
 - Skrypt strony (`hello`, `textFocus`), izolowany świat, klawiatura ekranowa z pola, adopcja po restarcie (2.3).
 - Edycja, usuwanie, `removedProfiles` i pole `own` (2.4); chip „Niedostępne” i `edgeMissing` (2.5); wpis `native` w `ownApps` (2.6); nowe okna, `Page.close` i metody `Browser.*Window*` (2.8).
 - `Page.reload`, `Runtime.evaluate` i `Input.*` dla `website`.
@@ -191,6 +192,7 @@ Plan powstał na maszynie **ALDER** (host `ALDER`, płyta `B760 Pro RS/D4`), na 
 7. **Restart MediaStation.** Do 2.3 host nie przejmuje działającego Edge ze stroną. Ponowny start kafelka daje wtedy `ProfileInUse`, czyli „Nie odpowiada”, a „Zamknij” z menu nie zna tego procesu. To przyjęte na czas epiki, bo wpis powstaje tylko ręcznie.
 8. **Identyfikator** ma tylko małe cyfry szesnastkowe. `AppIdRule` nie dopuszcza wielkich liter, a `appId` jest nazwą katalogu.
 9. **Wspólny kod startu.** `website` używa tej samej ścieżki startu co `web`, z rozgałęzieniem w trzech miejscach: zasoby, port, cel nawigacji. Osobny host powtórzyłby okno, wyjście procesu, stop i reconnect.
+10. **Ikona zawsze `null`** (decyzja Initiative Lead). Do 2.6 Shell zna tylko host obrazków `icons`, a własny obrazek leży w `data\images\`. Pełną regułę (AD-26 „Host obrazka”) buduje 2.6.
 
 **Przyjęte ograniczenie:** strona, która sama od razu przekierowuje dalej, może po Wstecz wrócić na to samo miejsce. Home zawsze działa.
 
