@@ -3,14 +3,14 @@ title: 'Strona WWW wpisana do preferences.json działa jako kafelek'
 type: feature
 ticket: '1'
 created: '2026-12-25'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '6c50ab7aa4b7a92968b821a3f8ba0ebe743a33a9'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -107,40 +107,40 @@ deferred: []
 **Execution:**
 
 Najpierw, na kodzie sprzed zmiany:
-- [ ] `tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- Jedno sprawdzenie ponad kryteria: zapisz w teście literały rejestru, linii poleceń Edge, ciągu metod CDP i ciągu komend do Netflixa (start, Wstecz, Home, zamknięcie) przy braku i przy pustym `ownApps`. Uruchom test na niezmienionym kodzie, a potem po zmianie -- dowód, że bilet nie rusza Netflixa.
+- [x] `tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- Jedno sprawdzenie ponad kryteria: zapisz w teście literały rejestru, linii poleceń Edge, ciągu metod CDP i ciągu komend do Netflixa (start, Wstecz, Home, zamknięcie) przy braku i przy pustym `ownApps`. Uruchom test na niezmienionym kodzie, a potem po zmianie -- dowód, że bilet nie rusza Netflixa.
 
 Rejestr:
-- [ ] `src/MediaStation.Core/Config/WebsiteAddress.cs` -- Dodaj jedną czystą funkcję `TryParse(string? text, out string url)`: bezwzględny `http` albo `https`, niepusty host, bez loginu (także bez pustego `@` przed hostem), bez białych i sterujących znaków, wejście do 2048 znaków. Wynik to `Uri.AbsoluteUri` -- jedna reguła dla odczytu i dla formularza z 2.2.
-- [ ] `src/MediaStation.Core/Contracts/SetInputRouting.cs`, `src/MediaStation.Core/Config/AppsConfig.cs` -- Dodaj `AppType.Website` i rekord `WebsiteApp(Id, Category, Title, Url)` z pustą ikoną w `AppEntry`, `PointerPolicy.Allowed`, gałęzią w `AppTypeOf` i `ToString()` bez adresu i nazwy -- typ istnieje tylko poza `apps.json`.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `ConfigValidation.cs` -- Dodaj `OwnApps` (`[JsonIgnore]`, udział w `Equals`, w `ToString()` sama liczba) i odczyt według macierzy. Pola `icon` nie czytaj. `IconOf` daje `null` dla każdego `WebsiteApp` -- adres nie wchodzi do kontraktu komendy, a Shell nie szuka własnego obrazka w hoście `icons`.
-- [ ] `src/MediaStation.Core/Config/AppRegistry.cs`, `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/AppIcons.cs` -- Dodaj czystą funkcję, która dokłada strony po wpisach `apps.json` i zwraca `appId` pominięte przez kolizję. Wołaj ją w `WithPreferences`. `FindMissing` pomija `WebsiteApp`. Przy pustej liście zwróć ten sam obiekt `AppsConfig` -- jeden rejestr dla wszystkich czytelników.
+- [x] `src/MediaStation.Core/Config/WebsiteAddress.cs` -- Dodaj jedną czystą funkcję `TryParse(string? text, out string url)`: bezwzględny `http` albo `https`, niepusty host, bez loginu (także bez pustego `@` przed hostem), bez białych i sterujących znaków, wejście do 2048 znaków. Wynik to `Uri.AbsoluteUri` -- jedna reguła dla odczytu i dla formularza z 2.2.
+- [x] `src/MediaStation.Core/Contracts/SetInputRouting.cs`, `src/MediaStation.Core/Config/AppsConfig.cs` -- Dodaj `AppType.Website` i rekord `WebsiteApp(Id, Category, Title, Url)` z pustą ikoną w `AppEntry`, `PointerPolicy.Allowed`, gałęzią w `AppTypeOf` i `ToString()` bez adresu i nazwy -- typ istnieje tylko poza `apps.json`.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `ConfigValidation.cs` -- Dodaj `OwnApps` (`[JsonIgnore]`, udział w `Equals`, w `ToString()` sama liczba) i odczyt według macierzy. Pola `icon` nie czytaj. `IconOf` daje `null` dla każdego `WebsiteApp` -- adres nie wchodzi do kontraktu komendy, a Shell nie szuka własnego obrazka w hoście `icons`.
+- [x] `src/MediaStation.Core/Config/AppRegistry.cs`, `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/AppIcons.cs` -- Dodaj czystą funkcję, która dokłada strony po wpisach `apps.json` i zwraca `appId` pominięte przez kolizję. Wołaj ją w `WithPreferences`. `FindMissing` pomija `WebsiteApp`. Przy pustej liście zwróć ten sam obiekt `AppsConfig` -- jeden rejestr dla wszystkich czytelników.
 
 Orchestrator i wejście:
-- [ ] `src/MediaStation.Core/Contracts/AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Hosts/MissingHostPort.cs`, `ProcessAppHost.cs` -- Dodaj komendę `NavigateBack(CmdId, AppId)`, metodę portu i trasę. Odpowiedzią jest istniejące `PageBackAnswered`, a `handled: false` znaczy pierwszą stronę -- bez drugiego Eventu o tym samym znaczeniu.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Home.cs`, `BackPolicy.cs` -- Dodaj `website` do `Describe` i `OnPress`; `OnBackPress` wysyła dla tego typu `NavigateBack` zamiast `SendPageBack`, z tym samym terminem i tą samą korelacją.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs` -- `SendPagePause` po `PageSessionReady` wysyłaj tylko do typu `web` -- strona nie ma pauzy.
-- [ ] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- Dodaj `SettingsTileKind.Website`. `KindOf` wymienia każdy typ osobno i rzuca `InvalidOperationException` dla nieznanego (AD-26).
-- [ ] `src/MediaStation.Core/Input/InputPolicy.cs`, `GamepadPolicy.cs` -- Traktuj `website` jak `native`.
+- [x] `src/MediaStation.Core/Contracts/AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Hosts/MissingHostPort.cs`, `ProcessAppHost.cs` -- Dodaj komendę `NavigateBack(CmdId, AppId)`, metodę portu i trasę. Odpowiedzią jest istniejące `PageBackAnswered`, a `handled: false` znaczy pierwszą stronę -- bez drugiego Eventu o tym samym znaczeniu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Home.cs`, `BackPolicy.cs` -- Dodaj `website` do `Describe` i `OnPress`; `OnBackPress` wysyła dla tego typu `NavigateBack` zamiast `SendPageBack`, z tym samym terminem i tą samą korelacją.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs` -- `SendPagePause` po `PageSessionReady` wysyłaj tylko do typu `web` -- strona nie ma pauzy.
+- [x] `src/MediaStation.Core/Contracts/ShellSettings.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- Dodaj `SettingsTileKind.Website`. `KindOf` wymienia każdy typ osobno i rzuca `InvalidOperationException` dla nieznanego (AD-26).
+- [x] `src/MediaStation.Core/Input/InputPolicy.cs`, `GamepadPolicy.cs` -- Traktuj `website` jak `native`.
 
 Host:
-- [ ] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `CdpSession.cs` -- Dodaj dwie zamknięte listy, `Web` (10 metod z AD-1) i `Website` (5 metod z Design Notes). Sesja CDP dostaje listę swojego typu i rzuca przed wysłaniem metody spoza niej -- granica działa w kodzie, nie tylko w teście.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.cs`, `BrowserHost.Session.cs`, `BrowserHost.Launch.cs`, `BrowserHost.Cdp.cs` -- Przyjmij `IEnumerable<AppEntry>` i zapisuj port w sesji. Dla `website`: bez zasobów strony, Edge, wolny port, `Page.enable`, `Browser.getVersion`, `Page.navigate` na adres wpisu, potem `CommandCompleted`. `cdpConnected`, `pageNavigateFailed` i `cdpUnavailable` nie mają dla tego typu adresu, tytułu ani tekstu wyjątku.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Website.cs` -- Dodaj wybór portu i `NavigateBack` według Design Notes.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `BrowserHost.Reconnect.cs`, `BrowserHost.Probe.cs`, `BrowserHost.Renew.cs` -- Dla `website`: odrzuć każdy `Runtime.bindingCalled` przed `Parse`, nie ponawiaj bindingu, po reconnekcie uznaj sesję za gotową bez drzewa ramek, reloadu i czekania na `hello`, a sondę zakończ wpisem `probeExisting` z `outcome: notSupported`.
-- [ ] `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/CompositionRoot.cs` -- `For(Website)` daje `Browser`, a `BuildHosts` tworzy jeden host przeglądarki dla obu typów. `CreateWebHost` przekazuje wpisy `WebApp` i `WebsiteApp`.
+- [x] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `CdpSession.cs` -- Dodaj dwie zamknięte listy, `Web` (10 metod z AD-1) i `Website` (5 metod z Design Notes). Sesja CDP dostaje listę swojego typu i rzuca przed wysłaniem metody spoza niej -- granica działa w kodzie, nie tylko w teście.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.cs`, `BrowserHost.Session.cs`, `BrowserHost.Launch.cs`, `BrowserHost.Cdp.cs` -- Przyjmij `IEnumerable<AppEntry>` i zapisuj port w sesji. Dla `website`: bez zasobów strony, Edge, wolny port, `Page.enable`, `Browser.getVersion`, `Page.navigate` na adres wpisu, potem `CommandCompleted`. `cdpConnected`, `pageNavigateFailed` i `cdpUnavailable` nie mają dla tego typu adresu, tytułu ani tekstu wyjątku.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Website.cs` -- Dodaj wybór portu i `NavigateBack` według Design Notes.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `BrowserHost.Reconnect.cs`, `BrowserHost.Probe.cs`, `BrowserHost.Renew.cs` -- Dla `website`: odrzuć każdy `Runtime.bindingCalled` przed `Parse`, nie ponawiaj bindingu, po reconnekcie uznaj sesję za gotową bez drzewa ramek, reloadu i czekania na `hello`, a sondę zakończ wpisem `probeExisting` z `outcome: notSupported`.
+- [x] `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/CompositionRoot.cs` -- `For(Website)` daje `Browser`, a `BuildHosts` tworzy jeden host przeglądarki dla obu typów. `CreateWebHost` przekazuje wpisy `WebApp` i `WebsiteApp`.
 
 Shell i dokumenty:
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json`, `web/shell/src/bridge.ts`, `web/shell/src/SettingsScreen.tsx` -- Dodaj rodzaj `website`: „Strona WWW” i „Website”, ikona `language`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- Oznacz zbudowane punkty `[zbudowane, ticket 2.1, <data> (auto)]`: AD-24 (wiersz `ownApps` dla `website`, identyfikator `site-`), AD-26 („Rodzaj kafelka strony”), AD-31 (typ, port, profil, klawisze, kursor, log, Wstecz, dwie z pięciu metod). Popraw noty w AD-1, AD-5 i AD-6, wiersz `native` tabeli AD-8 oraz listę rekordów z `NavigateBack`. Punkty z 2.3 i 2.8 zostają `[do zbudowania]`.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json`, `web/shell/src/bridge.ts`, `web/shell/src/SettingsScreen.tsx` -- Dodaj rodzaj `website`: „Strona WWW” i „Website”, ikona `language`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- Oznacz zbudowane punkty `[zbudowane, ticket 2.1, <data> (auto)]`: AD-24 (wiersz `ownApps` dla `website`, identyfikator `site-`), AD-26 („Rodzaj kafelka strony”), AD-31 (typ, port, profil, klawisze, kursor, log, Wstecz, dwie z pięciu metod). Popraw noty w AD-1, AD-5 i AD-6, wiersz `native` tabeli AD-8 oraz listę rekordów z `NavigateBack`. Punkty z 2.3 i 2.8 zostają `[do zbudowania]`.
 
 Testy:
-- [ ] `tests/MediaStation.Core.Tests/WebsiteAddressTests.cs`, `OwnAppsTests.cs`, `ConfigLoaderDefaultsTests.cs`, `ConfigValidationTests.cs`, `SchemaExportTests.cs` -- Wiersze macierzy o wpisie. Wpis z `icon: "kino.png"` i plikiem o tej nazwie w katalogu ikon daje `icon: null` w pierwszym snapshocie i w snapshocie Orchestratora, bez `appIconMissing`. `type: website` w `apps.json` jest błędem; schemat `apps.json` nie ma słowa `website`; schemat `InitializePreferences` nie ma `ownApps`.
-- [ ] `tests/MediaStation.Core.Tests/TilePreferencesTests.cs`, `TileOrderTests.cs`, `PreferencesStoreTests.cs` -- Ukrycie, nazwa i kolejność kafelka strony. Po zapisie każdego z tych wyborów `ownApps` w pliku jest takie samo, także z nieznanymi polami.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `BackPolicyTests.cs`, `OrchestratorSettingsTests.cs`, `InputPolicyTests.cs`, `GamepadPolicyTests.cs` -- Home, Wstecz, termin na sztucznym czasie, brak `pause`, kursor, klawisze surowe. Test rodzaju przechodzi po każdej wartości `AppType`.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs`, `CdpMethodsTests.cs`, `HostSelectionTests.cs`, `CommandRouterTests.cs`, `MissingHostPortTests.cs`, `CoreMessageContractTests.cs` -- Start, port, Wstecz, odrzucone komunikaty, reconnect bez reloadu, log. Obie listy metod są porównane osobno z literałem w teście, a każda metoda wysyłana w `Hosts/Browser` jest na jednej z nich.
-- [ ] `tests/MediaStation.Core.Tests/SchemaExportTests.cs`, `web/contracts/host-literals.d.ts`, `web/contracts/host-literals.test.ts` -- Wyeksportuj `website: { methods, initialUrl }` z hosta.
-- [ ] `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` -- Dodaj start bez bindingu i `openWebsite` ze stronami podanymi jako tekst pod `https://site.l3.invalid`. Harness wysyła dla strony tylko metody z `website.methods` (poza bramką `Fetch` i odczytami testu). Przypadki: druga strona i Wstecz dwa razy, strona, która próbuje wysłać `trustedKey`, `playback` i `action`.
-- [ ] `web/shell/src/bridge.test.ts`, `web/shell/src/SettingsScreen.test.tsx`, `web/page/edge/shell-settings.edge.test.ts` -- Shell przyjmuje `website`, sekcja Kafelki pokazuje rodzaj w `pl` i `en`, a kafelek strony z `icon: null` pokazuje nazwę.
+- [x] `tests/MediaStation.Core.Tests/WebsiteAddressTests.cs`, `OwnAppsTests.cs`, `ConfigLoaderDefaultsTests.cs`, `ConfigValidationTests.cs`, `SchemaExportTests.cs` -- Wiersze macierzy o wpisie. Wpis z `icon: "kino.png"` i plikiem o tej nazwie w katalogu ikon daje `icon: null` w pierwszym snapshocie i w snapshocie Orchestratora, bez `appIconMissing`. `type: website` w `apps.json` jest błędem; schemat `apps.json` nie ma słowa `website`; schemat `InitializePreferences` nie ma `ownApps`.
+- [x] `tests/MediaStation.Core.Tests/TilePreferencesTests.cs`, `TileOrderTests.cs`, `PreferencesStoreTests.cs` -- Ukrycie, nazwa i kolejność kafelka strony. Po zapisie każdego z tych wyborów `ownApps` w pliku jest takie samo, także z nieznanymi polami.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `BackPolicyTests.cs`, `OrchestratorSettingsTests.cs`, `InputPolicyTests.cs`, `GamepadPolicyTests.cs` -- Home, Wstecz, termin na sztucznym czasie, brak `pause`, kursor, klawisze surowe. Test rodzaju przechodzi po każdej wartości `AppType`.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Website.cs`, `CdpMethodsTests.cs`, `HostSelectionTests.cs`, `CommandRouterTests.cs`, `MissingHostPortTests.cs`, `CoreMessageContractTests.cs` -- Start, port, Wstecz, odrzucone komunikaty, reconnect bez reloadu, log. Obie listy metod są porównane osobno z literałem w teście, a każda metoda wysyłana w `Hosts/Browser` jest na jednej z nich.
+- [x] `tests/MediaStation.Core.Tests/SchemaExportTests.cs`, `web/contracts/host-literals.d.ts`, `web/contracts/host-literals.test.ts` -- Wyeksportuj `website: { methods, initialUrl }` z hosta.
+- [x] `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` -- Dodaj start bez bindingu i `openWebsite` ze stronami podanymi jako tekst pod `https://site.l3.invalid`. Harness wysyła dla strony tylko metody z `website.methods` (poza bramką `Fetch` i odczytami testu). Przypadki: druga strona i Wstecz dwa razy, strona, która próbuje wysłać `trustedKey`, `playback` i `action`.
+- [x] `web/shell/src/bridge.test.ts`, `web/shell/src/SettingsScreen.test.tsx`, `web/page/edge/shell-settings.edge.test.ts` -- Shell przyjmuje `website`, sekcja Kafelki pokazuje rodzaj w `pl` i `en`, a kafelek strony z `icon: null` pokazuje nazwę.
 
 **Acceptance Criteria:**
 - E02-REQ-04: WHEN MediaStation startuje z poprawnym wpisem `website` w `ownApps`, the system shall podać kafelek tej strony w pierwszym snapshocie i w `settings`, na zakładce z wpisu.
@@ -163,9 +163,55 @@ Testy:
 
 ## Implementation Notes
 
+Etap dev biegł na maszynie **ALDER** (płyta `B760 Pro RS/D4`), od rewizji `6c50ab7aa4b7a92968b821a3f8ba0ebe743a33a9`. Baza z briefu `0cdbc89a4403f65d760f158a65a253213f5e2baf` jest jej przodkiem.
+
+- **Test regresji (INV-8)** stoi w `WebsiteRegressionTests.cs` jako część `BrowserHostTests`, bo używa jego harnessu. Literały nagrał kod sprzed biletu: kopia `git archive 6c50ab7a` poza worktree z dodanym tylko tym testem. Ten sam plik przeszedł na tej kopii drugi raz z literałami.
+- **Druga lista typów w Shellu.** Plan nie wymieniał `APP_TYPES` w `web/shell/src/bridge.ts`. Bez wpisu `website` Shell odrzucałby cały snapshot z kafelkiem strony. Wykrył to `typecheck`. Test w `bridge.test.ts` pilnuje, że snapshot z takim kafelkiem przechodzi.
+- **`errorText` innego kształtu niż `net::ERR_*`:** wpis `pageNavigateFailed` powstaje, ale bez pola `errorText`.
+- **Reconnect strony** wysyła tylko `Page.enable`. Nie czyta drzewa ramek.
+- **Wybór portu** biegnie po zatrzymaniu poprzedniej sesji i po sprawdzeniu profilu.
+- **Powody `navigateBackDropped`:** `noSession`, `noChannel`, `badReply`, `sendFailed`, `timeout`.
+- **Ukrycie, nazwę i kolejność** kafelka strony sprawdza `PreferencesStoreTests.cs` (plan wymieniał też `TilePreferencesTests.cs` i `TileOrderTests.cs`; zostały bez zmian).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+
+- verdicts: 31 findings — high 0, medium 2, low 17, false 12, maybe-false 0
+- findings:
+  - `[false]` `[reject]` B1: pad nie porusza fokusu i nie wybiera na stronie — `EXPERIENCE.md` mówi, że stronę obsługujesz kursorem, a pad nią nie steruje; Home i Wstecz działają.
+  - `[low]` `[reject]` B2: po wybudzeniu `RenewSession` idzie tylko do `web`, więc ścieżka `website` w `BrowserHost.Renew` jest nieosiągalna — prawda; zerwany kanał na loopbacku i tak łączy się sam (`WatchCdp`), a strona nie ma bindingu do odnowienia; poprawka zmienia regułę wybudzenia albo usuwa ścieżkę, o którą prosi plan.
+  - `[low]` `[reject]` B3: odpowiedź `navigateToHistoryEntry` po 500 ms daje krok wstecz i ekran główny — krok jest już wysłany i nie da się go cofnąć bez nowego kodu; odpowiedź tej metody przychodzi od razu.
+  - `[false]` `[reject]` B4: `AbsoluteUri` dłuższy niż 2048 nie przejdzie ponownej walidacji — `WebsiteAddress.TryParse` woła tylko `PreferencesReader`, na tekście z pliku; postaci kanonicznej nikt nie zapisuje i nie sprawdza drugi raz, a Edge przyjmuje dłuższe adresy.
+  - `[low]` `[patch]` B5: AD-31 nie mówi, że do adopcji restart MediaStation zostawia Edge ze stroną — dopisane zdanie w „Stan po tickecie 2.1” AD-31.
+  - `[low]` `[patch]` B6: AD-31 nie mówi o stronie, która po Wstecz sama przekierowuje z powrotem — dopisane w tym samym miejscu.
+  - `[low]` `[patch]` B7: test L3 „Back twice” woła `back()` raz — zmieniony tytuł i komentarz na to, co test sprawdza.
+  - `[low]` `[patch]` B8: test L3 bez mostu nie wykonuje kodu produktu, a `openWebsite` nie woła `dropInitScript()` — stronę hosta pokrywają testy jednostkowe (lista wysłanych metod, odrzucony `bindingCalled`); dodane `dropInitScript()` w `openWebsite`.
+  - `[low]` `[reject]` B9: brak testów `website` dla klawiatury `foreground(hwnd)`, wybudzenia, przełączenia z Netflix i `CdpLost` — to gałęzie wspólne z `native` i `web`, niezmienione; klawiatura na stronie należy do następnego ticketu; testy dodałyby kod bez reguły `website`.
+  - `[false]` `[reject]` B10: brak strażnika w `SendAction`/`SendBack` i w `DeliverAsync` — Orchestrator wysyła `SendPageAction`, `SendPageBack`, `SendPagePause` i `SendPageOsk` tylko do `web`; `CdpSession` odrzuca metodę spoza listy typu (test `A_session_of_a_website_refuses_a_method_outside_its_list_before_it_sends`).
+  - `[low]` `[reject]` B11: port zajęty między wyborem a startem Edge daje `portInUse` zamiast następnego portu — bardzo wąski wyścig, ponowne OK wybiera port od nowa; poprawka to pętla ponowień.
+  - `[false]` `[reject]` B12: test regresji jest kruchy — literały są celem testu INV-8; zmiana sekwencji `web` ma go zatrzymać.
+  - `[low]` `[patch]` B13: nagłówek uwagi w AD-5 mówi „do zbudowania”, a ostatnie zdanie jest zbudowane — nagłówek zmieniony na „częściowo zbudowane”.
+  - `[low]` `[reject]` E1: wybudzenie nie odnawia sesji strony — jak B2.
+  - `[low]` `[reject]` E2: po restarcie MediaStation sprzątanie wyciszeń może odciszyć nieadoptowaną stronę w tle — prawda; adopcja `website` jest poza zakresem ticketu (ticket 3 epiki), a plan przyjął restart jako ograniczenie (Design Notes 7); przypadek opisany w AD-31 razem z B5.
+  - `[false]` `[reject]` E3: pad nie steruje stroną — jak B1.
+  - `[low]` `[reject]` E4: pętla przekierowań unieważnia Wstecz — przyjęte w planie (Design Notes, „Przyjęte ograniczenie”), Home działa; poprawka to heurystyka historii; zapis w AD-31 jak B6.
+  - `[low]` `[reject]` E5: okno `beforeunload` wstrzymuje krok wstecz, a host daje `handled: true` — użytkownik odpowiada na okno kursorem albo strzałkami i OK, Home działa; poprawka to obsługa dialogów.
+  - `[low]` `[reject]` E6: spóźniony `navigateToHistoryEntry` — jak B3.
+  - `[false]` `[reject]` E7: długość adresu po kanonizacji — jak B4; limit dotyczy adresu z pliku.
+  - `[medium]` `[patch]` VG1: filtr `WebApp or WebsiteApp` w `CompositionRoot.CreateWebHost` nie ma testu — filtr przeniesiony do `HostSelection.BrowserApps`, z testem czterech typów wpisu.
+  - `[low]` `[reject]` VG2: wznowienie bez `RenewSession` dla `website` — jak B2.
+  - `[low]` `[patch]` VG3: test L3 robi jeden krok wstecz — jak B7.
+  - `[medium]` `[patch]` IA-a: brak testu całego łańcucha, w tym filtra `CompositionRoot` — filtr jak VG1; reszty łańcucha nie da się uruchomić bez aplikacji (żywy przebieg).
+  - `[low]` `[patch]` IA-b: L3 robi jeden Wstecz własnym kodem TS — jak B7.
+  - `[false]` `[reject]` IA-c: odrzucenie w L3 jest syntetyczne — L3 pokazuje, że Edge bez bindingu nie daje stronie mostu; odrzucenie przez host pokrywają testy jednostkowe.
+  - `[false]` `[reject]` IA-d: test sprawdza `.tile__name`, nie `.tile__mark` — `Tile.test.tsx` pokrywa znak z tytułem przy `icon: null`.
+  - `[false]` `[reject]` IA-e: brak testu tytułu strony — host nie czyta tytułu (`BrowserHost.Website.cs`).
+  - `[false]` `[reject]` IA-f: brak testu liter — litera nie jest `ActionKind`, więc polityka jej nie połyka w żadnym wierszu; kursor sprawdza `OrchestratorWebsiteTests`.
+  - `[false]` `[reject]` IA-g: `web` ma teraz kontrolę metod w runtime — lista `web` to lista AD-1, a test źródeł sprawdza każdą metodę hosta; literały regresji są z kopii bazy.
+  - `[false]` `[reject]` IA-h: dodatkowe walidacje adresu i gałąź klawiatury — są ostrzejsze od tekstu i zgodne z AD-31; żaden zły skutek.
 
 ## Design Notes
 
