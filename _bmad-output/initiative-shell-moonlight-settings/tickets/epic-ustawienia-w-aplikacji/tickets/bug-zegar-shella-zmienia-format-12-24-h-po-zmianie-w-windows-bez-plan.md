@@ -3,14 +3,14 @@ title: 'Zegar Shella zmienia format 12/24 h po zmianie w Windows bez restartu'
 type: bugfix
 ticket: '9'
 created: '2026-12-25'
-status: in-progress
+status: in-review
 baseline_revision: 'a896b75182b31c5fe01b02c68942a814b175f578'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -108,9 +108,31 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-25.
 
 **Decyzja (2026-12-25 (auto)):** audyt matrycy pokazał, że żaden test nie dochodził do wiersza „Windows nie da wzoru”. Odczyt ma teraz wewnętrzną metodę `Read(string? localeName)`, a `Current()` woła `Read(null)`. Czwarty test, `The_read_gives_24_hours_when_Windows_gives_no_pattern`, podaje nazwę locale, której Windows nie zna. Ten test nie kompiluje się na starym kodzie, więc wynik z BUG-03 powstał przed nim.
 
+**Powtórzenie czerwonego wyniku:** plik testów z commita `d9ad9717` na kodzie aplikacji z `a896b751`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-25 — Review pass
+- verdicts: 16 findings — high 0, medium 1, low 10, false 5, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: żaden test nie zmienia wzoru między dwoma odczytami, więc pamięć podręczna w `Current()` przeszłaby testy — kod nie ma pamięci podręcznej; test wymaga nowego szwu albo zmiany ustawień Windows, której intencja zabrania.
+  - `[low]` `[reject]` Blind 2: żaden test nie sprawdza, że odczyt bierze zmianę użytkownika — odczyt nie podaje `LOCALE_NOUSEROVERRIDE`; dowód wymaga zmiany ustawień Windows, a to jest krok U6 akceptacji.
+  - `[low]` `[reject]` Blind 3a: żaden test nie uruchamia `SystemEventsRegionSource` z domyślnym odczytem — tej linii zmiana nie rusza; test wymaga nowego szwu dla `SystemEvents`.
+  - `[low]` `[reject]` Blind 3b: test Dispatchera ustawia jawną kulturę i nie odtwarza starego obiektu WPF — stary wzór wymaga zmiany ustawień Windows; nowy odczyt nie czyta żadnej kultury.
+  - `[false]` `[reject]` Blind 3c: test `Current_and_Reread_...` nie może paść inaczej niż test `Reread` — test pilnuje BUG-04 i padnie, gdy odczyt startu i odczyt sygnału się rozejdą.
+  - `[low]` `[reject]` Blind 4: nieudany odczyt po sygnale po cichu daje 24 h — udokumentowane błędy `GetLocaleInfoEx` to zły argument albo za mały bufor, a argumenty są stałe i bufor ma maksimum 80 znaków; matryca każe dać 24 h bez wyjątku; log wymaga nowej gałęzi.
+  - `[low]` `[reject]` Blind 5: plan zapisuje tylko czerwony przebieg — uwaga o pliku planu bez wady w kodzie; wyniki zielone zapisuje `## Verification` przy Finalize.
+  - `[low]` `[reject]` Blind 6: plan nie pasuje do kodu (czwarty test, `Read`) i czerwony przebieg trudno powtórzyć — uwaga o pliku planu; decyzja jest w `## Implementation Notes`, dopisano tam commit pliku testów.
+  - `[medium]` `[patch]` Verification gap 1: żaden test nie sprawdza, że odczyt daje `H12` z prawdziwego wzoru Windows; na maszynie z 24 h odczyt, który zawsze daje 24 h, przeszedłby testy — dodać test `Read` dla locale z 12 h, innej niż locale użytkownika.
+  - `[low]` `[reject]` Intent 1: testy kończą się na wyniku odczytu, a BUG-01 mówi o zegarze Shella — dalsze ogniwa zmiana nie rusza i mają własne testy; cała droga wymaga działającej aplikacji (live, U6).
+  - `[low]` `[reject]` Intent 2: testy nie zmieniają Windows, więc nie pokazują nowej wartości po prawdziwej zmianie — intencja zabrania zmiany ustawień i daje ten dowód akceptacji epiki (U6).
+  - `[low]` `[reject]` Intent 3: test Dispatchera nie pokazuje, że WPF sam tworzy i trzyma obiekt kultury — ten dowód daje sonda z Design Notes; nowy odczyt nie czyta kultury.
+  - `[false]` `[reject]` Intent 4: BUG-04 ma dowód tylko na poziomie funkcji, a równość wynika z budowy — BUG-04 wymaga tego samego formatu na starcie i po sygnale, a to jest ten sam odczyt.
+  - `[false]` `[reject]` Intent 5: oczekiwana wartość testu używa produkcyjnego `Of` — `Of` się nie zmienia i ma testy z literałami.
+  - `[false]` `[reject]` Intent 6: dodatki poza intencją (`Read`, czwarty test, brak logu) — `Read` jest `internal`, test pokrywa wiersz matrycy, a matryca każe dać 24 h bez wyjątku.
+  - `[false]` `[reject]` Intent 7: plan nie zapisuje zielonych przebiegów w Implementation Notes — miejscem na te wyniki jest `## Verification`, i tam są przy Finalize.
 
 ## Design Notes
 
