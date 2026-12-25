@@ -14,6 +14,9 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+tracker_id: "MED-209"
+remote: "nimbalyst://MED-209"
+tracker_status: backlog
 ---
 
 # Ekran komputera pokazuje gry z okładkami
@@ -78,5 +81,5 @@ Verify: Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data
 
 - Obrazki idą przez `data\images\` i virtual host z biletu 2.6 (AD-26).
 - To pierwszy bilet, który zapisuje okładki. Na sztucznym katalogu średnia nic nie mówi o prawdziwych okładkach; prawdziwą liczbę daje bilet 3.11 i akceptacja na UM760. Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`.
-- Kształt obrazka i host `images` ma AD-26 „Host obrazka” (gałąź `doc/initiative-shell-moonlight-settings-arch-7`); host buduje bilet 2.6.
+- Kształt obrazka i host `images` ma AD-26 „Host obrazka”; host buduje bilet 2.6.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

@@ -11,6 +11,9 @@ risk: high
 refined: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+tracker_id: "MED-205"
+remote: "nimbalyst://MED-205"
+tracker_status: backlog
 ---
 
 # Czy MediaStation odczyta działającą grę przez HTTPS z kluczem tylko w pamięci?
