@@ -44,8 +44,9 @@ context:
 | --- | --- | --- | --- |
 | E03-REQ-20 | CSV z raportu, zły wiersz, pusty wynik | gry; pominięty wiersz; stara lista | L1 |
 | E03-REQ-20 | linie `list`, `stream`, `quit`, adopcja | ten sam argument | Core |
+| E03-REQ-20 | drugi odczyt tej samej listy z okładkami z Moonlight | zero plików dodanych i usuniętych; średni rozmiar w logu | L1 i test App |
 
-Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 2 epiki na hoście Vibepollo.
+Verify: Drugi odczyt nie dodaje ani nie usuwa pliku w `data\images`; plan zapisuje średni rozmiar prawdziwych okładek albo to, że zmierzy go akceptacja na UM760. Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 2 epiki na hoście Vibepollo.
 
 ## References
 
@@ -55,4 +56,5 @@ Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, po
 ## Notes
 
 - Zgłoszenie #2039 (start streamu w 6.2.0) ocenia raport z pięciu startów sondy. Gdy się powtarza, zgłoś to Epic Leadowi.
+- Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`. Best-effort na UM760: odczytaj liczbę i średni rozmiar okładek z logu i wpisz do planu odbioru.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

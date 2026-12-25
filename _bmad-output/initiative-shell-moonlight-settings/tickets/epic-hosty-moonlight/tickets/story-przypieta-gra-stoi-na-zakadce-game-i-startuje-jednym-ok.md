@@ -39,6 +39,7 @@ Ulubiona gra jest o jedno OK od ekranu głównego.
 - **E03-REQ-17 — Ukrycie:** WHEN użytkownik potwierdzi ukrycie przypiętej gry w tle, MediaStation shall tylko ją rozłączyć.
 - **E03-REQ-18 — Klik poza menu:** WHEN użytkownik kliknie poza menu gry, Shell shall je zamknąć.
 - **E03-REQ-18 — Moonlight zniknął:** IF Moonlight był i zniknął, THEN kafelek shall mieć „Niedostępne” z powodem `moonlightMissing`.
+- **E03-REQ-18 — Okładka kafelka:** Snapshot shall nieść okładkę przypiętej gry w `icon` jako `ImageRef` z hostem `images`, a bez pliku `null` i Shell shall pokazać tytuł na gradiencie.
 
 ## Invariants & Boundaries
 
@@ -53,6 +54,7 @@ Ulubiona gra jest o jedno OK od ekranu głównego.
 | E03-REQ-17 | przypięcie, restart, odpięcie | kafelek zostaje po restarcie, potem znika | reducer, Orchestrator |
 | E03-REQ-18 | każdy stan z tabeli | właściwe OK i menu | Orchestrator, reducer |
 | E03-REQ-18 | menu przytrzymanym OK i myszą | menu i zamknięcie | L3 |
+| E03-REQ-18 | przypięta gra z okładką i bez pliku | host `images`; tytuł na gradiencie | `ShellSnapshotContractTests`, L3 |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 3 epiki.
 
@@ -67,4 +69,5 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 ## Notes
 
 - Log ma tylko `appId` kafelka `game-…`, bez tytułu gry i nazwy komputera.
+- Kształt obrazka ma AD-26 „Host obrazka”. Odpięcie nie usuwa pliku okładki (AD-26, „Bez sprzątania data\images”).
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

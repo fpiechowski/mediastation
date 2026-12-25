@@ -41,6 +41,11 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 - **E03-REQ-08 — Utrata odpowiedzi:** WHEN komputer przestanie odpowiadać przy otwartej siatce, ekran shall zmienić tylko linię pod nazwą.
 - **E03-REQ-08 — Sprawdź ponownie:** WHEN użytkownik wybierze „Sprawdź ponownie”, MediaStation shall zapytać komputer i pokazać „Sprawdzam…”.
 - **E03-REQ-07 — Znikający fokus:** WHEN element z fokusem zniknie, Shell shall przenieść fokus według EXPERIENCE i pomijać OK przez 500 ms.
+- **E03-REQ-07 — Okładka jako obrazek:** Komunikat `moonlight` shall nieść okładkę jako `ImageRef` z hostem `images` albo `null`, a na dysku shall być sama nazwa pliku.
+- **E03-REQ-07 — Plik okładki:** App shall podać nazwę okładki tylko wtedy, gdy plik jest na dysku; IF plik zniknie później, THEN Shell shall pokazać tytuł na gradiencie i nie prosić o ten adres drugi raz.
+- **E03-REQ-04 — Zapis okładek:** MediaStation shall zapisywać okładki z katalogu w `data\images\`, a ten sam obrazek shall mieć zawsze tę samą nazwę.
+- **E03-REQ-04 — Bez sprzątania:** MediaStation shall nie usuwać żadnego pliku z `data\images\`.
+- **E03-REQ-04 — Rozmiar okładek:** WHEN MediaStation zapisze okładki, log shall podać ich liczbę i średni rozmiar w bajtach.
 
 ## Invariants & Boundaries
 
@@ -55,8 +60,10 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 | E03-REQ-07 | lista z pozycją ukrytą i bez okładki | siatka bez ukrytej, tytuł na gradiencie | reducer, L3 |
 | E03-REQ-08 | błąd, pusta, `114514`, wyłączony | właściwy stan i przyciski | Core, L3 |
 | E03-REQ-09 | „Otwórz Moonlight”, potem Home i zamknięcie | powrót na ekran komputera | Orchestrator |
+| E03-REQ-04 | drugi odczyt tej samej listy gier; usunięta gra | zero plików dodanych i usuniętych | test App na folderze tymczasowym |
+| E03-REQ-07 | okładka z pliku, brak pliku, obrazek bez hosta i z nieznanym hostem | okładka, tytuł na gradiencie, odrzucony komunikat | `bridge.test.ts`, L3 z CSP |
 
-Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwe okładki po biletach 3.10 i 3.11.
+Verify: Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\images`; log podaje średni rozmiar okładki. Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; plan podaje ścieżki zrzutów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwe okładki po biletach 3.10 i 3.11.
 
 ## References
 
@@ -70,4 +77,6 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą; 
 ## Notes
 
 - Obrazki idą przez `data\images\` i virtual host z biletu 2.6 (AD-26).
+- To pierwszy bilet, który zapisuje okładki. Na sztucznym katalogu średnia nic nie mówi o prawdziwych okładkach; prawdziwą liczbę daje bilet 3.11 i akceptacja na UM760. Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`.
+- Kształt obrazka i host `images` ma AD-26 „Host obrazka” (gałąź `doc/initiative-shell-moonlight-settings-arch-7`); host buduje bilet 2.6.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

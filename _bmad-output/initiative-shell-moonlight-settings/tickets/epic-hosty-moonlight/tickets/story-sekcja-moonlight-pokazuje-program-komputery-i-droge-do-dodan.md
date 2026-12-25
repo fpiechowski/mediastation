@@ -44,6 +44,10 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 - **E03-REQ-10 — Lista wyboru (UX-36):** Lista programów w sekcji Moonlight shall mieć tylko podpis „Obecny program”, fokus startowy na nim i OK, które wraca bez zapisu.
 - **E03-REQ-10 — Komunikat na liście (UX-37):** IF wybrany program nie jest Moonlight, THEN lista shall zostać otwarta z fokusem na nim, a komunikat shall stać w nagłówku.
 - **E03-REQ-10 — Bez zdania o administratorze (UX-38):** Lista w sekcji Moonlight shall nie mieć zdania o programie administratora.
+- **E03-REQ-10 — Obecny program na liście:** Komunikat `programs` shall mieć wymagane pole `moonlightProgramKey`: `programKey` obecnego programu Moonlight albo jawne `null`.
+- **E03-REQ-10 — Która pozycja:** Core shall porównywać samo `exe` bez różnicy wielkości liter i z kilku pasujących pozycji brać tę bez `args`, a bez niej pierwszą.
+- **E03-REQ-10 — Świeżość:** Core shall liczyć to pole przy każdej odpowiedzi, a nieudane `setMoonlightProgram` shall go nie zmieniać.
+- **E03-REQ-10 — Null:** WHEN pole jest `null`, lista shall nie mieć podpisu, a fokus startowy shall stać na pierwszym wierszu.
 
 ## Invariants & Boundaries
 
@@ -58,6 +62,7 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 | E03-REQ-10 | zapisane dane: brak, 6.1.0, 6.2.0, obcy program | właściwy stan i tekst | Core, App na zapisanych danych |
 | E03-REQ-10 | Moonlight nigdy i zniknął | brak kafelków; „Niedostępne” | Orchestrator |
 | E03-REQ-11 | „Otwórz Moonlight” i Home; link | powrót na podstronę; wpis `link` | Orchestrator, L3 |
+| E03-REQ-10 | znaleziony i wskazany; inna wielkość liter; dwie pozycje z tym `exe`; brak na liście; brak Moonlight | właściwy klucz albo `null` | Orchestrator, `CoreMessageContractTests`, `bridge.test.ts`, `settingsNav.test.ts` |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 6 epiki w akceptacji.
 
@@ -74,4 +79,5 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 
 - Assumption: program to Moonlight, gdy zasób wersji pliku ma jego nazwę produktu (AD-29). Wartość potwierdza bilet 3.10 z raportu sondy.
 - Gdy bilet 3.2 lub 3.4 pokazuje brak Moonlight jeszcze po staremu, ten bilet to zmienia.
+- Pole `moonlightProgramKey` opisuje AD-26 „Obecny program Moonlight” (gałąź `doc/initiative-shell-moonlight-settings-arch-7`). Bilet 2.6 go nie buduje.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
