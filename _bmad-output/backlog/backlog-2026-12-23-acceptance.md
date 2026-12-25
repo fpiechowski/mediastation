@@ -7,9 +7,12 @@ created: 2026-12-23
 status: planned
 mode: quick
 tickets: [story-dugie-wcisniecie-home-wysya-klawisz-windows.md, story-kafelek-pc-otwiera-aplikacje-moonlight-zamiast-streamu-na-st.md, story-kana-aktualizacji-release-albo-prerelease-w-settings-json.md, bug-testy-moonlighthosttests-bywaja-czerwone-na-runnerze-ci.md, story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow.md, story-sprawdzenie-configu-kandydata-wydania-check-config.md, bug-test-kill-w-supervisestartinfotests-bywa-czerwony-na-runnerze-ci.md, bug-testy-l3-edge-login-html-sa-czerwone-na-runnerze-ci.md, bug-bramka-ci-pada-na-strazniku-edge-version-i-nie-zostawia-logu-po-limicie-60-min.md, story-limit-joba-ci-i-wydania-timeout-minutes-z-60-na-90-min.md, story-skrypt-biegu-porazka-przygotowania-drzewa-daje-prepare-failed.md, story-mapa-znane-czerwone-kroki-osk-f5-i-dpad-17-maja-pole-exclude.md, story-mapa-pozycja-check-netflix-dpad-15-i-inne-kroki-przeacznikow.md, story-wczesne-wyjscia-check-netflix-dpad-check-browserhost-e2e-i-c.md, story-hak-ll-skryptu-biegu-offsety-i-bity-flag-sprawdzone-bez-pulp.md, bug-test-browserhosttests-foreigndocument-without-hello-close-fr.md, story-krotszy-self-test-skryptu-biegu-co-najmniej-200-s-mniej-czas.md, story-check-browserhost-cdp-reset-tylko-odmowa-uac-daje-needs-pers.md, story-modu-checkow-jeden-szew-wyniku-kroku-i-jeden-porzadek-po-bie.md, story-pomoc-check-netflix-dpad-mowi-prawde-o-polu-excluded-mapy.md]
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór zadań z backlogu (tickety 29–48) na ALDER: plan szybki
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Plan odbioru dwudziestu zadań z `_bmad-output/backlog/` (id 29–48). Backlog Lead zbudował je i scalił na `master` między 2026-12-03 a 2026-12-23. Ostatni merge to `11aecb9e` (backlog-47); `master` przy przygotowaniu to `3b1f8319`. Żadne z tych zadań nie jest w planie `backlog-2026-12-01-acceptance.md`. Tamten plan obejmuje tickety 25, 4, 15, 21, 26, 27 i 28 i dalej czeka na twój werdykt. Ten plan go nie zmienia.
 

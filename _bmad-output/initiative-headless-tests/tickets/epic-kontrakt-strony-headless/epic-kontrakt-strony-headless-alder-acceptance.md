@@ -6,9 +6,12 @@ base_head: 51385f4f
 created: 2026-12-23
 status: planned
 mode: quick
+superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 ---
 
 # Odbiór epic-kontrakt-strony-headless na ALDER: plan
+
+> **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md).
 
 Odbiór czwartej epiki inicjatywy `initiative-headless-tests`: „Kontrakt strony w headless Edge” (MED-20, `covers: [R9]`). Wszystkie 26 ticketów (4.1–4.26) mają status `done` i są scalone. 4.1–4.19 to tickety z cięcia. 4.20–4.24 to remediacja z retro (R1–R5). 4.25 i 4.26 dodano w czasie remediacji. Retro daje werdykt maszyny `accepted-with-open-items` (domknięcie 2026-12-11, ostatni merge `031efe47`). To nie jest odbiór użytkownika. Epika nie jest zamknięta. Zamyka ją Sofia dopiero po słowie „accepted” użytkownika.
 
