@@ -3,14 +3,14 @@ title: 'Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem'
 type: feature
 ticket: '4'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '05f580106992acc5af17962883e98fb744b65ee1'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -174,6 +174,39 @@ Zrzuty `pl` i `en` w `artifacts/l3-config-error/` obejrzałem: przyciski leżą 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 29 findings — high 0, medium 5, low 17, false 7, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Zdanie o restarcie i odstęp przycisków nie mają tokenów z DESIGN; komentarz CSS mówi o 5 błędach — potwierdzone w `tokens.css` i `config-error-actions`: `gap` jest teraz `--space-3`, kolor zdania `--text-2`, komentarz mówi o 4 błędach.
+  - `[low]` `[reject]` Bez supervisora ekran mówi „Uruchamiam się od nowa”, a proces tylko się kończy — prawda, i tak mówi Design Notes. Instalacja startuje zawsze pod supervisorem (skrót ma `--launch`), więc to dotyczy tylko ręcznego startu exe. Naprawa wymaga nowego tekstu albo nowego stanu ekranu.
+  - `[low]` `[reject]` DW-594 ma `done`, a ręczne usunięcie pliku i utrata znacznika w pamięci zostawiają listę — architektura przyjmuje oba skutki (AD-24, „Usunięcie pliku też nie”; znacznik w pamięci), a `resolution` mówi o ręcznej naprawie. Naprawa wymaga nowej reguły i trwałego stanu.
+  - `[low]` `[reject]` `restore` i `startOver` nie sprawdzają plików ponownie przed działaniem — plan powstaje raz, przy starcie (intent: jeden plan dla przycisku i operacji). Poprawka zrobiona ręcznie zostaje pod `.broken-…`. Ponowne sprawdzenie to nowa gałąź i inny plan niż na przycisku.
+  - `[low]` `[reject]` Czekanie na koniec operacji nie ma limitu — AD-24 każe kończyć proces po końcu operacji. Zawieszenie operacji na lokalnym dysku nie zdarza się w zwykłym użyciu, a limit to drugi timer. `Thread.Start` rzuca tu w praktyce tylko `OutOfMemoryException`.
+  - `[medium]` `[patch]` Zepsuty plik tylko do odczytu zatrzymuje `restore` przy każdej próbie — potwierdzone sondą w folderze tymczasowym (`File.Move` z nadpisaniem: `UnauthorizedAccessException`). `ConfigRepair` zdejmuje atrybut w kroku `replace`; test `ConfigRepairTests.A_read_only_broken_file_is_repaired`.
+  - `[low]` `[reject]` Tylko przeniesienie ma trzy próby — macierz i Design Notes dają próby przeniesieniu. Po błędzie odczytu start wraca do tego samego ekranu i użytkownik próbuje ponownie. Ponowienia odczytu i zapisu to nowa logika.
+  - `[low]` `[reject]` W okresie próbnym przyciski wyglądają na czynne i nic nie robią, także przy nieczytelnym `probation.json` — tak mówi wiersz E04-REQ-21 („przyciski zostają”), a Design Notes nazywa ryzyko. Nieczytelny plik próby razem z zepsutym configiem to podwójna awaria.
+  - `[false]` `[reject]` Log nie mówi, że wybrano `retry` — `restore` i `startOver` piszą `configRepaired` albo `configRepairFailed` przed `configRestartRequested`, bo restart czeka na odpowiedź. `configRestartRequested` bez tych wpisów to `retry`.
+  - `[medium]` `[patch]` Okablowania produkcyjnego nie pilnuje żaden test — nowy test `CompositionRootStartupOrderTests.The_config_error_screen_gets_the_probation_the_context_and_the_end_of_the_process`.
+  - `[low]` `[reject]` Bez supervisora kod 19 zamyka MediaStation — ten sam fakt co w wierszu 2, z tym samym powodem.
+  - `[medium]` `[patch]` Zepsuty plik tylko do odczytu albo bez prawa odczytu zatrzymuje `restore` — część o atrybucie naprawiona jak w wierszu 6. Plik, którego nie da się przeczytać, kończy operację błędem z decyzji planu (Design Notes, „Kroki `restore`”): treść musi mieć kopię `.broken-…`, a nazwa pliku nie może zniknąć.
+  - `[low]` `[reject]` Folder w miejscu pliku configu daje ekran błędu po każdej naprawie — ktoś musi ręcznie utworzyć folder o nazwie pliku. Naprawa to zmiana nazwy folderu użytkownika, a tego plan nie ma.
+  - `[low]` `[reject]` `RepairConfig` bez odpowiedzi zostawia zdanie o restarcie na zawsze — jak w wierszu 5.
+  - `[low]` `[reject]` Nieudany odczyt albo zapis listy przy pierwszej gotowości gubi znacznik naprawy — DW-594 i wiersz E04-REQ-19 dają znacznik tylko pierwszej gotowości, a nieudany zapis działa „jak dziś” (`superviseRejectClearFailed`).
+  - `[medium]` `[patch]` Nic nie pilnuje, że korzeń daje `recovery?.Context` Orchestratorowi i `app.Shutdown(code)` wykonawcy — ten sam nowy test co w wierszu 10.
+  - `[medium]` `[patch]` Nic nie pilnuje, że korzeń daje ekranowi błędu wersję z instalacji i plik próby — ten sam nowy test.
+  - `[low]` `[patch]` Komentarz w `tokens.css` mówi o 5 błędach — poprawiony jak w wierszu 1.
+  - `[false]` `[reject]` Ekran pokazuje cztery błędy, a E04-REQ-13 mówi o pięciu — kryterium żąda przycisków w title-safe przy pięciu błędach; test L3 ma pięć błędów, cztery widoczne i linię „…i jeszcze 1 błąd”. Limit 4 jest w zadaniu i w Design Notes.
+  - `[low]` `[patch]` Komentarz w `tokens.css` mówi o 5 błędach — poprawiony jak w wierszu 1.
+  - `[low]` `[reject]` Wpis DW-594 jest szerszy niż naprawa — jak w wierszu 3.
+  - `[false]` `[reject]` Test przerwania nie sprawdza, że naprawiony dom nie ma wartości migracji — przy `restore` bez `preferences.json` wartości z tabeli startu to dom sprzed awarii (Design Notes). E04-REQ-18 mówi o przerwaniu, a test porównuje stan po przerwaniu.
+  - `[false]` `[reject]` Brakujący `preferences.json` z dobrą kopią nie wraca — AD-24: `restore` przywraca tylko zepsute pliki, a brak pliku nie jest błędem.
+  - `[false]` `[reject]` W okresie próbnym `startOver` przy ekranie z `restore` daje `notOffered`, nie `probation` — Shell nie wysyła tej akcji, a `config\` i tak się nie zmienia. To wiersz E04-REQ-17 („obca akcja”).
+  - `[low]` `[reject]` Odczyt w `writeBroken` nie ma ponowień — jak w wierszu 7.
+  - `[low]` `[reject]` Bez supervisora ekran obiecuje restart — jak w wierszu 2.
+  - `[low]` `[reject]` Drogę ekran → pliki → kod 19 → dziecko testy sprawdzają w częściach — każde ogniwo ma test, a okablowanie ma teraz test z wiersza 10. Cała droga wymaga żywego biegu (`live checks off`).
+  - `[false]` `[reject]` E04-REQ-15 sprawdza `ConfigLoader.Load`, nie snapshot ekranu głównego — start z `Config` różnym od `null` i bez błędów pokazuje ekran główny, a to sprawdzają testy startu.
+  - `[false]` `[reject]` Brak nowego testu trzech startów z ekranem błędu — `SupervisorRunConfigErrorsTests.Three_config_error_codes_on_probation_roll_back_and_reject_the_version_with_the_reason_config_errors` i test z eventem `ConfigBlocked` to sprawdzają, a ten bilet nie zmienia tej drogi.
 
 ## Design Notes
 

@@ -82,7 +82,14 @@ internal sealed class ConfigRepair(string configDir, TimeProvider time, System.A
             }
 
             Do(file, "writeCopy", () => AtomicFile.WriteTemporary(path, copies[file]));
-            Do(file, "replace", () => Move(copyTemporary, path, overwrite: true));
+            Do(
+                file,
+                "replace",
+                () =>
+                {
+                    ClearReadOnly(path);
+                    Move(copyTemporary, path, overwrite: true);
+                });
         }
         catch (ConfigRepairException)
         {
@@ -124,6 +131,16 @@ internal sealed class ConfigRepair(string configDir, TimeProvider time, System.A
             {
                 Task.Delay(MovePause, time).GetAwaiter().GetResult();
             }
+        }
+    }
+
+    // Windows does not let a move replace a read-only file. The content is already under the .broken name, and the attribute is not content.
+    private static void ClearReadOnly(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.Exists && file.IsReadOnly)
+        {
+            file.IsReadOnly = false;
         }
     }
 

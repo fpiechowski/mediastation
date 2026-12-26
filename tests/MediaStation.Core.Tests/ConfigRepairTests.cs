@@ -257,6 +257,19 @@ public sealed class ConfigRepairTests : IDisposable
         Assert.Empty(_home.Load().Result.Errors);
     }
 
+    [Fact]
+    public void A_read_only_broken_file_is_repaired()
+    {
+        _home.Break("apps.json");
+        File.SetAttributes(_home.Path("apps.json"), FileAttributes.ReadOnly);
+
+        Repair(ConfigRecoveryAction.Restore);
+
+        Assert.Empty(_home.Load().Result.Errors);
+        var aside = Assert.Single(Directory.GetFiles(_home.Config, "apps.json.broken-*"));
+        Assert.Equal("{", File.ReadAllText(aside));
+    }
+
     private static (UiLanguage, string, WizardPreference) Choices(ConfigLoad load) =>
         (load.Result.Config!.Preferences.Language, load.Result.Config.Preferences.UserName, load.Result.Config.Preferences.Wizard);
 

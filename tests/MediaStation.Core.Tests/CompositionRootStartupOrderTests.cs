@@ -197,6 +197,21 @@ public class CompositionRootStartupOrderTests
     }
 
     /// <summary>
+    /// AD-24: the buttons of the config error screen work only with these four links. Each parameter is optional or a delegate, so a compiler does
+    /// not see a lost or a wrong one.
+    /// </summary>
+    [Fact]
+    public void The_config_error_screen_gets_the_probation_the_context_and_the_end_of_the_process()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Matches(@"ConfigRecoverySource\.Read\(ConfigDir, load, _install\?\.CurrentVersion, new ProbationFileStore\(Paths\.Probation\)\.Read, CultureInfo\.CurrentUICulture\.Name\)", source);
+        Assert.Matches(@"ShellSnapshotFactory\.FromConfig\(result, rev: 0, recovery\?\.Context\.Snapshot\(restarting: false\)\);", source);
+        Assert.Matches(@"HostSelection\.ReadServiceManifests\([^\r\n]*\),\s+recovery\?\.Context\),", source);
+        Assert.Matches(@"new ConfigRecoveryExecutor\(\s+new ConfigRepair\(ConfigDir, time\),\s+recovery\.Plan,\s+recovery\.Copies,\s+loop\.Post,\s+code => app\.Dispatcher\.BeginInvoke\(\(\) => app\.Shutdown\(code\)\),\s+log\)", source);
+    }
+
+    /// <summary>
     /// Ticket 2.11: the adoption of a native program needs the real process list, the split of a command line and what belongs to somebody else. A test
     /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources.
     /// </summary>
