@@ -3,8 +3,8 @@ title: 'Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu b
 type: bugfix
 ticket: '63'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '95a89dd6ab22e1b901b388aa9f0c8ad896629cb2'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'
@@ -88,6 +88,13 @@ Numery linii są z Base `1a5f6e48`.
 - BUG-08: WHEN wpis DW o kodach ANSI jest w `master` na końcu budowy, the implementer shall zamknąć go z datą, dowodem i odnośnikiem do backlog-63.
 
 ## Implementation Notes
+
+- Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home), odczytane ponownie poleceniem z `AGENTS.md`.
+- Pliki: `tools/check-checks-module.ps1` (`Remove-AnsiCode`, `Test-ChildErrorText`, przypadek `child-error-text-rule`, wywołania w `Invoke-ListInterceptor`, w `fetch-interceptor-missing-body-file-throws-at-once`, w pętli `$newTabRows` i w `missing-module`, jedno zdanie pomocy). Edycje zrobił skrypt, który zachowuje CRLF.
+- Czerwony bieg (BUG-04, zadanie 3): `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` na `95a89dd6` z niezacommitowanymi zadaniami 1 i 2 (stara logika), `Test-Path Env:NO_COLOR` = `False`, 2026-12-26 22:19:44-22:22:00, kod 1, 484 PASS, 2 FAIL, 10 SKIP. Log: `%TEMP%\mediastation-briefs\backlog-63-dev-test-1.log`.
+  - `CASE FAIL child-error-text-rule` -- `misjudged: colour codes in the reason | colour codes in a path`
+  - `CASE FAIL fetch-interceptor-refuses-the-new-tab-without-the-switch` -- `thrown 'Start-FetchInterceptor: not ready within 15 s on port 53556 (ready True, exited True): ...'`; kody ANSI stoją między `(0 pages` i `outside edge:// and devtools://)`.
+- Przed tym biegiem mutex `Local\MediaStation.Gate` trzymała bramka `3.5-merge`; bieg czekał na jej koniec.
 
 ## Plan Change Log
 
