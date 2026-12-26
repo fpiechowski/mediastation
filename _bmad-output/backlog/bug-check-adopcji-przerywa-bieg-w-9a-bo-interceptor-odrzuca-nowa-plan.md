@@ -247,6 +247,30 @@ Na tym samym kodzie: `git grep -n "IncludeNewTab" -- tools`, kod 0, poza modułe
 
 Pełna bramka: gate not run: lead queues it.
 
+### Merge of master 2026-12-26
+
+Etap dev, próba 3 (merge), ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+Commit merge: `cf754ba205b1ee5c67be826c1dae6f6030cc5c66` (rodzice: gałąź `6fcdf6f574d2286a0c0945281720ddd9643b7baf`, `master` `cfcce70bf675802290963422fad9fde909d52c49`).
+
+**Konflikt.** Jeden plik: `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Obie strony dopisały wpisy na końcu pliku. Rozwiązanie zachowuje wszystkie wpisy: najpierw DW-610 i DW-611 z `master` bez zmian, potem `DW-NEW-backlog-62-1` z gałęzi (numer dalej tymczasowy). DW-595 pozostaje zamknięty.
+
+**Przegląd.** Nie biegł, bo konflikt był tylko pod `_bmad-output/`.
+
+**Testy.** Długich self-testów nie powtórzono (decyzja Backlog Leada, 2026-12-26): merge nie przyniósł z `master` zmian w `tools/`. Poza `_bmad-output/` merge przyniósł tylko `.agents/skills/fp-ticket-lead/SKILL.md` i pięć plików w `tests/MediaStation.App.Tests/`; na tym etapie nie biegł dla nich żaden test.
+
+| Polecenie | Commit (HEAD) | Kod | Wynik |
+|---|---|---|---|
+| `git merge-base --is-ancestor 0a1fa56ebc287d0d4752fe9d1acbe4c460196bde HEAD` | `6fcdf6f5` | 0 | baza jest przodkiem |
+| `git merge --no-edit master` | `6fcdf6f5` | 1 | jeden konflikt (wyżej) |
+| `git diff --name-only --diff-filter=U` | `6fcdf6f5`, po `git add` | 0 | brak wyjścia |
+| `git diff --check` | `6fcdf6f5`, po `git add` | 0 | brak wyjścia |
+| `git grep -n -E "^(<<<<<<<\|=======\|>>>>>>>)( \|$)" -- <deferred-work.md>` | `6fcdf6f5`, po `git add` | 1 | brak trafień |
+| `git commit --no-edit` | `6fcdf6f5` | 0 | commit merge `cf754ba2` |
+| `git diff HEAD^1 HEAD -- tools` | `cf754ba2` | 0 | brak wyjścia |
+
+Pełna bramka: gate not run: lead queues it.
+
 ## Earlier dev attempt 1
 
 Etap dev, próba 1, 2026-12-26, ran on ALDER. Wynik próby: `blocked`, powód `gate mutex busy: patch verification not run`. Kod i poprawki z przeglądu były zacommitowane (`bc39501e`, `d1933e36`, `c20df136`, `f3c9ddfa`). Mutex `Local\MediaStation.Gate` był zajęty 60 min, więc na `c20df136` nie pobiegło żadne polecenie. Ticket Lead zdecydował o drugim biegu i o powrocie planu do `in-review` (2026-12-26 (auto)).
