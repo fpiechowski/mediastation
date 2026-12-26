@@ -222,27 +222,27 @@ Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus sto
 | Pomoc i zgłoszenia | Kod QR i adres publicznego repo, w którym są dokumentacja i zgłoszenia. Kod zawiera tylko adres |
 | Licencje | Tekst licencji i lista użytych bibliotek. Góra i Dół przewijają |
 
-Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny. W jego podpisie stoi zawsze „Ta kopia MediaStation nie aktualizuje się sama.”, ten sam tekst dla każdego powodu. Tekst znika dopiero po starcie kopii, która obsługuje aktualizacje (UX-42).
+Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny. W jego podpisie stoi zawsze „Ta kopia MediaStation nie aktualizuje się sama.”, ten sam tekst dla każdego powodu. Tekst znika dopiero po starcie kopii, która obsługuje aktualizacje (UX-42). Wiersz wersji pokazuje wtedy tylko numer, bez wyniku sprawdzenia. OK na nim nic nie robi i nie pyta sieci (UX-44).
 
 ## Nauka pilota
 
-MediaStation pyta po kolei o 8 funkcji: OK, Wstecz, Home, Klawiatura, Góra, Dół, Lewo, Prawo. Ilustracja: [key-settings-remote.html](mockups/key-settings-remote.html).
+„Naucz pilota” pyta po kolei o 8 funkcji: OK, Wstecz, Home, Klawiatura, Góra, Dół, Lewo, Prawo. OK na funkcji z listy w sekcji Pilot pyta tylko o tę jedną funkcję (UX-43). Ilustracja: [key-settings-remote.html](mockups/key-settings-remote.html).
 
 **Krok.** Ekran mówi „Naciśnij na pilocie” i nazwę funkcji. Użytkownik ma 10 s.
 
-| Co się dzieje | Reakcja |
-|---|---|
-| Nowy przycisk | Funkcja jest nauczona. Następny krok |
-| Przycisk, który ma już tę funkcję | „Ten już działa”. Następny krok |
-| Przycisk innej funkcji | „Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny.” Czas liczy się od nowa |
-| Przycisk, którego potrzebuje Windows albo pole tekstowe (głośność, zasilanie, klawisz Windows, litery, cyfry) | „Tego przycisku używa Windows. Naciśnij inny.” Czas liczy się od nowa |
-| Brak naciśnięcia przez 10 s | Funkcja zostaje bez zmiany. Następny krok |
-| Trzy kroki z rzędu bez naciśnięcia | Nauka się kończy i zachowuje to, co już wie |
-| Przytrzymane Wstecz (także Esc i B na padzie) | Nauka się kończy bez zmian. Ekran kroku mówi o tym wyjściu |
+| Co się dzieje | „Naucz pilota” (8 funkcji) | Nauka jednej funkcji |
+|---|---|---|
+| Nowy przycisk | Funkcja jest nauczona. Następny krok | Funkcja jest nauczona. Zaczyna się próba |
+| Przycisk, który ma już tę funkcję | „Ten już działa”. Następny krok | „Ten już działa”. Nauka się kończy bez zmian i bez próby |
+| Przycisk innej funkcji | „Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny.” Czas liczy się od nowa | Tak samo |
+| Przycisk, którego potrzebuje Windows albo pole tekstowe (głośność, zasilanie, klawisz Windows, litery, cyfry) | „Tego przycisku używa Windows. Naciśnij inny.” Czas liczy się od nowa | Tak samo |
+| Brak naciśnięcia przez 10 s | Funkcja zostaje bez zmiany. Następny krok | „Przyciski bez zmian”. Nauka się kończy bez próby |
+| Trzy kroki z rzędu bez naciśnięcia | Nauka się kończy i zachowuje to, co już wie | Nie dotyczy |
+| Przytrzymane Wstecz (także Esc i B na padzie) | Nauka się kończy bez zmian. Ekran kroku mówi o tym wyjściu | Tak samo |
 
 To jedyne miejsce, w którym krótkie Wstecz i Home nie wychodzą z ekranu: są odpowiedzią na pytanie.
 
-**Próba.** Po nauce nowe przyciski działają na próbę przez 20 s. Fokus stoi na „Cofnij”. „Zostaw” wymaga strzałki i OK, więc samo zatwierdzenie dowodzi, że strzałki i OK działają. Bez zatwierdzenia wracają poprzednie przyciski. Wstecz, Home i Klawiatura niczego wtedy nie zamykają: ekran pokazuje „Działa: <funkcja>”, a czas biegnie dalej. Gdy nauka nic nie zmieniła, próby nie ma, a linia mówi „Przyciski bez zmian”.
+**Próba.** Po nauce nowe przyciski działają na próbę przez 20 s. Fokus stoi na „Cofnij”. „Zostaw” wymaga strzałki i OK, więc samo zatwierdzenie dowodzi, że strzałki i OK działają. Bez zatwierdzenia wracają poprzednie przyciski. Wstecz, Home i Klawiatura niczego wtedy nie zamykają: ekran pokazuje „Działa: <funkcja>”, a czas biegnie dalej. Gdy nauka nic nie zmieniła, próby nie ma, a linia mówi „Przyciski bez zmian”. Wyjątek: gdy naukę jednej funkcji kończy przycisk, który ma już tę funkcję, ta sama linia mówi „Ten już działa” (UX-43).
 
 **Pięć zabezpieczeń (UX-7).** Użytkownik nie może odciąć sobie sterowania:
 1. Standardowe klawisze (strzałki, Enter, Esc, Home) i cały pad działają zawsze. Nauka tylko dodaje przyciski i nie może ich odebrać.
@@ -790,7 +790,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41 i UX-42 z 2026-12-26, przed biletami 4.1 i 4.3. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41–UX-44 z 2026-12-26, przed biletami 4.1 i 4.3. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -836,6 +836,8 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-40 | (auto), 2026-12-25 | Program bez ikony ma na liście programów symbol `web_asset` | Symbol pochodzi z AD-26, „Host obrazka”. Ten sam symbol ma wiersz programu w sekcji Kafelki |
 | UX-41 | (auto), 2026-12-26 | Dialog z sekcji Pilot mówi: „Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać.” [Anuluj] [Przywróć]. Pojawia się po każdym OK na „Przywróć standardowe przyciski”. Znika po odpowiedzi, Wstecz albo Home. Przyciski zmienia tylko „Przywróć” | Podpis wiersza mówi już, że MediaStation usunie przyciski. Dialog mówi skutek: użytkownik może stracić przycisk, którym teraz steruje. Dlatego „przestaną działać” zastępuje „znikną” z biletu 4.1 |
 | UX-42 | (auto), 2026-12-26 | Powód nieaktywnego wiersza „Aktualizacje” to „Ta kopia MediaStation nie aktualizuje się sama.” Stoi w podpisie wiersza zawsze, gdy ta instalacja nie obsługuje aktualizacji. Znika dopiero po starcie kopii, która je obsługuje. UX przyjmuje tekst z biletu 4.3 bez zmian | Tekst jest prawdą dla każdego powodu technicznego, a dokładny powód jest w logu. Nie radzi ponownej instalacji, bo ona nie usuwa każdego powodu |
+| UX-43 | (auto), 2026-12-26 | Przy nauce jednej funkcji „Ten już działa” i 10 s ciszy kończą naukę, bez próby. Linia mówi wtedy „Ten już działa” albo „Przyciski bez zmian”. W „Naucz pilota” po obu idzie następny krok | Nauka jednej funkcji nie ma następnego kroku. „Ten już działa” mówi więcej niż „Przyciski bez zmian”: użytkownik wie, że jego przycisk jest dobry |
+| UX-44 | (auto), 2026-12-26 | Gdy ta instalacja nie obsługuje aktualizacji, wiersz wersji pokazuje tylko numer. OK na nim nic nie robi i nie pyta sieci | MediaStation nie może zainstalować znalezionej wersji, więc wynik sprawdzenia nic nie daje. Powód stoi w wierszu „Aktualizacje” (UX-42) |
 
 ## Deferred
 
