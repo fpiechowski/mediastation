@@ -6559,3 +6559,12 @@ severity: medium
 reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
 owner: backlog
 status: open
+
+### DW-NEW-backlog-62-1: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
+origin: Dev backlog-62, przegląd, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-browserhost-adopt.ps1` (przypadek 9a), `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor -IncludeNewTab`)
+source_spec: `_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa-plan.md`
+severity: medium (unverified)
+reason: self-testy kończą się na wyborze celu i na `ConnectAsync` do zamkniętego portu albo używają atrapy. Żaden nie pokazuje, że sesja CDP na celu `edge://newtab/` przyjmie `Fetch.enable` i utrzyma przechwytywanie po nawigacji na stronę startową. Rozstrzygnie to krok 9 w żywym biegu: `STEP 9 PASS` i jedno przytrzymane żądanie w `fetch-holds-9a.jsonl`.
+owner: backlog
+status: open

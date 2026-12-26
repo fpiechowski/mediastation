@@ -3,7 +3,7 @@ title: 'Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Ed
 type: bugfix
 ticket: '62'
 created: '2026-12-26'
-status: in-review
+status: blocked
 baseline_revision: '8737048c89f0c1710ca2be0d4d17de051e439d24'
 route: 'full'
 route_source: 'pinned'
@@ -30,6 +30,8 @@ deferred:
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1155
     severity: low
+blocked_at: "2026-12-26"
+blocked_reason: "gate mutex busy: patch verification not run"
 ---
 
 <intent-contract>
@@ -84,11 +86,11 @@ Linie na Base `0a1fa56ebc287d0d4752fe9d1acbe4c460196bde`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- dodaj `[switch]$IncludeNewTab` do `Invoke-ListInterceptor` (przekaż go do `Start-FetchInterceptor`) i pięć przypadków z Design Notes; dopisz je do pomocy `:128-132` -- BUG-01 do BUG-04, BUG-07
-- [ ] `tools/check-browserhost-adopt.ps1` -- dodaj do `Invoke-SelfTest` przypadek z Design Notes; dopisz go do `.PARAMETER SelfTest` -- BUG-05, BUG-06, BUG-07
-- [ ] ten plan -- uruchom nowe przypadki na niezmienionym module i niezmienionym 9a; zapisz polecenie, kod wyjścia, nazwy i komunikaty czerwonych przypadków -- dowód BUG-07
-- [ ] `tools/MediaStation.Checks.psm1` -- dodaj `[switch]$IncludeNewTab` do `Start-FetchInterceptor` i do skryptu potomnego; podaj go w argumentach procesu tylko wtedy, gdy jest ustawiony; z przełącznikiem wybierz jedyną stronę z `Select-PageTargets -IncludeNewTab`, a inna liczba stron to błąd; popraw komentarz funkcji -- BUG-01 do BUG-04
-- [ ] `tools/check-browserhost-adopt.ps1` -- dodaj `[switch]$IncludeNewTab` do `Start-HoldingInterceptor` i przekaż go (`-IncludeNewTab:$IncludeNewTab`); podaj go tylko w 9a -- BUG-05, BUG-06
+- [x] `tools/check-checks-module.ps1` -- dodaj `[switch]$IncludeNewTab` do `Invoke-ListInterceptor` (przekaż go do `Start-FetchInterceptor`) i pięć przypadków z Design Notes; dopisz je do pomocy `:128-132` -- BUG-01 do BUG-04, BUG-07
+- [x] `tools/check-browserhost-adopt.ps1` -- dodaj do `Invoke-SelfTest` przypadek z Design Notes; dopisz go do `.PARAMETER SelfTest` -- BUG-05, BUG-06, BUG-07
+- [x] ten plan -- uruchom nowe przypadki na niezmienionym module i niezmienionym 9a; zapisz polecenie, kod wyjścia, nazwy i komunikaty czerwonych przypadków -- dowód BUG-07
+- [x] `tools/MediaStation.Checks.psm1` -- dodaj `[switch]$IncludeNewTab` do `Start-FetchInterceptor` i do skryptu potomnego; podaj go w argumentach procesu tylko wtedy, gdy jest ustawiony; z przełącznikiem wybierz jedyną stronę z `Select-PageTargets -IncludeNewTab`, a inna liczba stron to błąd; popraw komentarz funkcji -- BUG-01 do BUG-04
+- [x] `tools/check-browserhost-adopt.ps1` -- dodaj `[switch]$IncludeNewTab` do `Start-HoldingInterceptor` i przekaż go (`-IncludeNewTab:$IncludeNewTab`); podaj go tylko w 9a -- BUG-05, BUG-06
 - [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-595 ustaw `status: closed` i dodaj na końcu wpisu linię `resolution: <data> (auto), Dev backlog-62, ran on <maszyna>:` z dowodem, commitem kodu i odnośnikiem do backlog-62 -- BUG-08
 - [ ] ten plan -- zapisz zielone biegi z `## Verification`: polecenie, kod wyjścia, commit, maszyna -- dowód
 
@@ -196,8 +198,68 @@ Po zmianie, w tej kolejności:
 
 **Ryzyko:** self-testy nie sprawdzają, czy sesja CDP interceptora przeżyje na żywym Edge nawigację z `edge://newtab/` na stronę startową. To pokaże tylko krok 9 w żywym biegu.
 
+### Zapis biegów etapu dev (2026-12-26, ran on ALDER, `B760 Pro RS/D4`, Windows 11 Home)
+
+Każdy blok biegł w tle pod mutexem `Local\MediaStation.Gate`. Skrypty i logi: `%TEMP%\mediastation-briefs\backlog-62-work\`.
+
+**Przygotowanie** (HEAD `8737048c89f0c1710ca2be0d4d17de051e439d24`): `npm run contracts` w `web/`, kod 0; `dotnet build MediaStation.slnx`, kod 0.
+
+**Czerwony bieg** (HEAD `8737048c`, w drzewie tylko nowe przypadki, moduł i 9a bez zmian):
+
+| Polecenie | Kod |
+|---|---|
+| `pwsh -NoProfile -File tools/check-browserhost-adopt.ps1 -SelfTest` | 1 |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` | 1 |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 1 |
+
+Czerwone przypadki i komunikaty:
+
+- `step 9: only the interceptor of 9a takes the new tab page`: `got [9a=False 9b=False 9c=False 9e=False]` (84 przypadki PASS, 1 FAIL; powtórzone w obu edycjach po zmianie atrap).
+- `fetch-interceptor-new-tab-takes-the-new-tab`: `no single page target on port 63301: Select-SinglePageTarget: no single page target among 1 targets (0 pages outside edge:// and devtools://)`.
+- `fetch-interceptor-new-tab-refuses-two-pages`: interceptor wziął stronę `https://` i padł na `ConnectAsync` (`Unable to connect to the remote server`).
+- `single-source` i `browserhost-copies`: skutek pierwszej wersji atrap (Plan Change Log), nie starej logiki.
+
+**Zielony bieg** (HEAD `bc39501e522100c2d198035ad4e3ac17a6c6bd51`, kod przed poprawkami z przeglądu):
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| `pwsh -NoProfile -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 0 | `SELFTESTS PASS: 29 checks x 2 editions + node --test (10 files), 1128.2 s (0 failed runs)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.` |
+
+**Po poprawkach z przeglądu** (HEAD `c20df1363ebb633e59c190fe2074251efaf86a03`): żadne polecenie nie pobiegło. Mutex był zajęty przez 60 min (16:22:50 do 17:22:50) przez bramki i weryfikacje innych biegów; blok skończył się kodem 3 z `gate mutex busy`. Przypadek `fetch-interceptor-new-tab-waits-for-the-list-to-settle`, nowe asercje powodu i nowy komunikat błędu nie są uruchomione ani razu.
+
+`git grep -n "IncludeNewTab" -- tools` (przed commitem `bc39501e`): kod 0; poza modułem i `check-checks-module.ps1` tylko `check-browserhost-adopt.ps1` (`Get-PageTarget`, `Start-HoldingInterceptor`, self-test, przypadek 9a).
+
+Pełna bramka: gate not run: lead queues it.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: blocked
 
-Etap planu zakończony (`Halt after planning`), 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Kod bez zmian. Fakty z ticketu sprawdzone na Base `0a1fa56ebc287d0d4752fe9d1acbe4c460196bde`: przyczyna się potwierdza. `tools/check-browserhost-adopt.ps1 -SelfTest` przed zmianą: kod 0, 84 przypadki, w 5.1 i w pwsh 7. Pełna bramka: gate not run: lead queues it.
+Blocking condition: gate mutex busy: patch verification not run
+
+Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+**Zmiana.** `Start-FetchInterceptor` ma przełącznik `-IncludeNewTab` i podaje go skryptowi potomnemu; z nim wybiera jedyną stronę z `Select-PageTargets -IncludeNewTab`. Tylko przypadek 9a go używa. Commity: `bc39501e` (zmiana i testy), `d1933e36` (triage przeglądu), `c20df136` (poprawki z przeglądu).
+
+**Pliki.**
+- `tools/MediaStation.Checks.psm1`: przełącznik i wybór celu.
+- `tools/check-browserhost-adopt.ps1`: `Start-HoldingInterceptor -IncludeNewTab`, 9a, przypadek self-testu, pomoc 9a.
+- `tools/check-checks-module.ps1`: sześć przypadków `fetch-interceptor-*`.
+- `tools/check-self-test-stubs.psd1`: wpis dla atrapy `Start-FetchInterceptor`.
+- `deferred-work.md`: DW-NEW-backlog-62-1.
+
+**Zostało.**
+1. Na `c20df136` uruchomić pod mutexem, w tej kolejności, pięć poleceń z tabeli „Zielony bieg” (około 25 min biegu).
+2. Po zieleni: zamknąć DW-595 (BUG-08; wpis ma dalej `status: open`), odznaczyć dwa ostatnie zadania i wykonać Finalize z step-04.
+3. W Finalize ustawić `followup_review_recommended: true` (reguła 2026-12-25): żaden test nie uruchamia nawigacji z `edge://newtab/` na stronę startową pod interceptorem na żywym Edge.
+
+**Przegląd** (20 uwag z czterech soczewek).
+- Poprawione: 1 `medium` (przypadek z listą, która ustala się później, z `-IncludeNewTab`), 4 `low` (powód w przypadkach odmowy, komunikat błędu, pomoc 9a; zamknięcie DW-595 czeka, punkt 2).
+- Odłożone: DW-NEW-backlog-62-1 (`medium (unverified)`), nieaktualna architektura (`low`).
+- Odrzucone, z powodami w Review Triage Log: blind 2, 3, 5, 7; intent 2, 3, 5, 6, 7.
+
+**Weryfikacja:** zapis pod `## Verification`. Punkt żywy: `not-applicable`, `live checks off`. Pełna bramka: gate not run: lead queues it.
