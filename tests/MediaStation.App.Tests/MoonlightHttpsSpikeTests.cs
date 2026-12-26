@@ -72,6 +72,8 @@ public class MoonlightHttpsSpikeTests
 
             Assert.IsType<AuthenticationException>(error.InnerException);
             await ConnectionEndedAsync(host);
+            // .NET checks the server after the TLS handshake, so the server has the public certificate of the client, and no request.
+            Assert.Contains(LoopbackTlsServer.ClientCertificateEvent, host.Events);
             Assert.DoesNotContain(LoopbackTlsServer.RequestEvent, host.Events);
         }
 
@@ -138,6 +140,8 @@ public class MoonlightHttpsSpikeTests
         // The public modulus is in the file, so this is the file of this key and the search can find a number.
         Assert.True(Holds(bytes, parameters.Modulus!), "The container file does not hold the public modulus.");
         Assert.False(Holds(bytes, parameters.P!), "The container file holds the prime P in plain text.");
+        Assert.False(Holds(bytes, parameters.Q!), "The container file holds the prime Q in plain text.");
+        Assert.False(Holds(bytes, parameters.D!), "The container file holds the private exponent D in plain text.");
         Assert.Equal(CngExportPolicies.None, container.ExportPolicy);
     }
 
@@ -175,7 +179,11 @@ public class MoonlightHttpsSpikeTests
                     () => child.HasExited || silent.Events.Contains(LoopbackTlsServer.RequestEvent),
                     () => "The server got no request from the client process. Events: " + string.Join(", ", silent.Events),
                     ct: Ct);
-                Assert.False(child.HasExited, "The client process ended before the test killed it.");
+                if (child.HasExited)
+                {
+                    Assert.Fail($"The client process ended with code {child.ExitCode} before the test killed it. Events: {string.Join(", ", silent.Events)}");
+                }
+
                 Assert.True(CngKey.Exists(name));
 
                 child.Kill(entireProcessTree: false);
@@ -267,9 +275,43 @@ public class MoonlightHttpsSpikeTests
         }
     }
 
+    /// <summary>The recipe for ticket 3.3: a mismatched pair fails, and no container with the private key stays.</summary>
+    [Fact]
+    public void A_key_that_does_not_fit_the_certificate_throws_and_leaves_no_container()
+    {
+        var name = NewContainerName();
+        try
+        {
+            Assert.ThrowsAny<ArgumentException>(() => TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
+            Assert.False(CngKey.Exists(name));
+        }
+        finally
+        {
+            TransientClientKey.Sweep(name);
+        }
+    }
+
+    /// <summary>A crash can leave a container, and ticket 3.3 uses one fixed name: a new key must replace the old one.</summary>
+    [Fact]
+    public async Task A_new_key_replaces_a_container_that_has_the_name()
+    {
+        var name = NewContainerName();
+        using var server = NewKey(NewPair(ServerSubject), NewContainerName());
+        using (var leftover = NewKey(NewPair(ClientSubject), name))
+        {
+            using var key = NewKey(NewPair(ClientSubject), name);
+            await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
+            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+
+            Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
+        }
+
+        Assert.False(CngKey.Exists(name));
+    }
+
     /// <summary>
     /// The next round of ticket 3.3 makes the container again in the same process, with the same name and certificate, after the last one was deleted.
-    /// .NET keeps TLS credentials for a certificate, so this must be a fact and not a guess.
+    /// .NET keeps TLS credentials for a certificate, so this must be a fact and not a guess. The server does not let a session resume.
     /// </summary>
     [Fact]
     public async Task The_same_name_and_certificate_connect_again_after_Dispose()
@@ -292,7 +334,7 @@ public class MoonlightHttpsSpikeTests
 
     private static string NewContainerName() => $"MediaStation.Test.{Guid.NewGuid():N}";
 
-    /// <summary>A self-signed certificate and its RSA key as PEM, in the form that Moonlight stores them.</summary>
+    /// <summary>A self-signed certificate and its RSA key as PEM text.</summary>
     private static (string Certificate, string Key) NewPair(string subject, int keySize = 2048)
     {
         using var rsa = RSA.Create(keySize);

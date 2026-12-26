@@ -51,6 +51,7 @@ internal sealed class TransientClientKey : IDisposable
         creation.Parameters.Add(new CngProperty(PrivateBlobFormat.Format, blob, CngPropertyOptions.None));
 
         using var key = CngKey.Create(CngAlgorithm.Rsa, name, creation);
+        CryptographicOperations.ZeroMemory(blob);
         try
         {
             using var rsa = new RSACng(key);
@@ -82,9 +83,9 @@ internal sealed class TransientClientKey : IDisposable
             return;
         }
 
-        _disposed = true;
         Certificate.Dispose();
         Sweep(_name);
+        _disposed = true; // Only after the delete, so a caller can try again when the delete throws.
     }
 
     private static byte[]? PrivateBlob(string keyPem)

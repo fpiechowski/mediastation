@@ -51,6 +51,7 @@ internal sealed class LoopbackTlsServer : IAsyncDisposable
             ServerCertificate = certificate,
             ClientCertificateRequired = true,
             EnabledSslProtocols = protocols,
+            AllowTlsResume = false, // Each connection is a full handshake, so the client must sign with the key of its container.
             CertificateChainPolicy = TlsClientStandIn.OfflineChainPolicy(),
             RemoteCertificateValidationCallback = (_, presented, _, _) =>
             {
@@ -96,7 +97,7 @@ internal sealed class LoopbackTlsServer : IAsyncDisposable
             {
                 client = await _listener.AcceptTcpClientAsync(_stop.Token);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException && _stop.IsCancellationRequested)
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException or InvalidOperationException && _stop.IsCancellationRequested)
             {
                 return;
             }
