@@ -3,8 +3,8 @@ title: 'Czy MediaStation odczyta działającą grę przez HTTPS z kluczem tylko 
 type: chore
 ticket: '1'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'f82da111fe2597828d5efba3b8314bce19c165dc'
 route: full
 route_source: pinned
 risk: high

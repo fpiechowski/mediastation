@@ -50,3 +50,48 @@ Pytanie: czy .NET na Windows (SChannel) zrobi `GET /serverinfo` przez HTTPS z ce
 
 - Spike pracuje tylko na danych testowych. Nie czyta magazynu Moonlight i nie łączy się z komputerem w sieci. Klucz klienta, adresy i nazwy komputerów nie trafiają do logu ani do fixture'ów w repo (`E03-REQ-05`).
 - Właścicielem zatwierdzenia jest sesja Epic Lead (auto). Cofnięcie czytania klucza należy do autora.
+
+### Wynik spike'a
+
+Próba: 2026-12-26, ran on ALDER (płyta `B760 Pro RS/D4`, Windows `10.0.26300`, SDK `10.0.402`), dane sztuczne, RSA 2048, serwer na loopbacku.
+
+| Wariant | Działa w TLS 1.2 i 1.3 | Co zostaje po `Dispose` | Co zostaje po zabiciu procesu |
+| --- | --- | --- | --- |
+| bez certyfikatu klienta (kontrola) | nie, serwer odrzuca | nic (nie ma klucza) | nie sprawdzono, bo nie działa |
+| klucz efemeryczny z PEM | nie, `0x8009030D` | nic | nie sprawdzono, bo nie działa |
+| PFX z `EphemeralKeySet` | nie, `0x8009030D` | nic | nie sprawdzono, bo nie działa |
+| PFX bez `PersistKeySet` | tak | nic | plik klucza z losową nazwą |
+| PFX z `PersistKeySet` | tak | plik klucza | plik klucza |
+| nazwany kontener CNG | tak | nic (po `CngKey.Delete`) | plik klucza pod znaną nazwą |
+
+- Nazwany kontener z całym żądaniem zajmuje ok. 10 ms. Plik kontenera leży w `%APPDATA%\Microsoft\Crypto\Keys` i nie ma w nim jawnej liczby pierwszej P.
+- Przy złym certyfikacie serwera serwer dostaje certyfikat klienta (część jawną), bo .NET sprawdza serwer po uzgodnieniu TLS. Żądania HTTP i klucza prywatnego nie dostaje.
+- Wybrany wariant sprawdzają testy `tests/MediaStation.App.Tests/MoonlightHttpsSpikeTests.cs`, także RSA 4096. Prototyp dla biletu 3.3: `TransientClientKey` i `TlsClientStandIn.CreateClient` w tym samym projekcie.
+
+### Decyzja (2026-12-26 (auto), sesja dev biletu 3.1, ran on ALDER)
+
+Klucz tylko w pamięci nie działa w SChannel. Droga HTTPS zostaje z nazwanym kontenerem CNG w magazynie kluczy użytkownika, na czas połączenia. Stała nazwa wygrywa z PFX bez `PersistKeySet`, bo po awarii program znajduje swój kontener po nazwie i nie przegląda cudzych kluczy.
+
+### Przepis dla biletu 3.3
+
+**Klucz.** `RSACng` czyta PEM (`ImportFromPem`) i daje blob `RSAFULLPRIVATEBLOB`. `CngKey.Create` dostaje ten blob jako `CngProperty`, dostawcę `MicrosoftSoftwareKeyStorageProvider`, `ExportPolicy = None` i `OverwriteExistingKey`. Potem `CopyWithPrivateKey` łączy klucz z certyfikatem.
+
+**Połączenie.** `SocketsHttpHandler`: bez proxy, bez przekierowań, bez trzymania połączeń, certyfikat klienta z `LocalCertificateSelectionCallback`. `RemoteCertificateValidationCallback` porównuje cały DER z `srvcert`. `CertificateChainPolicy` ma `DisableCertificateDownloads` i `NoCheck`, żeby budowa łańcucha nie szła do sieci.
+
+**Sprzątanie.**
+
+1. Jedna stała nazwa kontenera w produkcie, np. `MediaStation.MoonlightClient`. Moonlight ma jedną parę klienta dla wszystkich komputerów.
+2. Kontener ma jednego właściciela. Usuwa go dopiero koniec ostatniego połączenia, bo runda i „Sprawdź ponownie” mogą biec naraz. Usunięcie jest w `finally`, także po terminie i anulowaniu.
+3. Ta sama nazwa i ten sam certyfikat działają ponownie po usunięciu, w tym samym procesie (test: trzy rundy).
+
+**Po awarii.** Sprzątanie po nazwie (`CngKey.Exists`, `CngKey.Open`, `Delete`) biegnie przy starcie aplikacji i przed utworzeniem kontenera. Do następnego startu klucz leży na dysku. To przyjęte ryzyko: plik chroni Windows, a ten sam klucz leży już w magazynie Moonlight u tego samego użytkownika.
+
+**Błędy.** Klucz inny niż RSA, brak klucza, para niezgodna z certyfikatem i błąd magazynu (`ArgumentException`, `CryptographicException`) kończą odczyt HTTPS. Dalej działa zapas z biletu 3.3: wartość z HTTP, a gdy ona nie rozstrzyga, `unknown`. Moonlight 6.1.0 i 6.2.0 tworzy RSA 2048, a `master` RSA 4096 (źródła, odczyt 2026-12-26). EC wymaga zmiennej środowiska.
+
+**Niesparowany klient.** Sunshine odpowiada mu po udanym TLS treścią z `status_code="401"` w elemencie `root`. Adapter sprawdza ten atrybut i przechodzi na ten sam zapas. Brak `currentgame` w tej treści nie znaczy `none` (źródło Sunshine, odczyt 2026-12-26; Vibepollo nie sprawdzono).
+
+**Log.** Log dostaje tylko kod. Tekst `HttpRequestException` może mieć adres komputera.
+
+### Próba u użytkownika
+
+Nie jest potrzebna. Wariant klucza zależy od Windows, a nie od hosta. Odpowiedź prawdziwego Vibepollo sprawdza akceptacja epiki na UM760, po biletach 3.3 i 3.10. Nieudany odczyt HTTPS uruchamia zapas i niczego nie psuje. Osobny skrypt musiałby czytać prawdziwy klucz bez zysku dla decyzji.
