@@ -388,6 +388,30 @@ Zielone już na kodzie z kroku 1, zgodnie z planem (straże): `A_client_log_that
 
 **Bramka (ALDER, commit `58a9a40b`):** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.5`, kod wyjścia 0, ostatnia linia `GATE PASS`. `DOTNET passed=7555 failed=0 skipped=0`, `CHECKS runs=14 failed=0`, `MAP covered=33 live-only=263 gap=0`. Logi kroków: `%TEMP%\mediastation-briefs\3.5-gate\`; wyjście bramki: `%TEMP%\mediastation-briefs\3.5-dev-gate-1.log`. Żaden krok nie był czerwony. Czas kroków: 2299 s.
 
+### Merge of master 2026-12-26
+
+ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), etap dev #2. Commit scalający: `4b81cb99` (rodzice `207ab02f` i `master` `40fff832`).
+
+**Pliki z konfliktem** (`%TEMP%\mediastation-briefs\3.5-dev-2-conflicts.txt`):
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, dwa miejsca:
+  - DW-607: zostało zamknięcie z gałęzi (`status: done 2026-12-26` z `resolution`). Zmiana z `master` (`owner: ticket 3.5`) jest w tym wpisie.
+  - Koniec pliku: najpierw DW-610 i DW-611 z `master` bez zmian (DW-611, `owner: epic-instalator`), potem `DW-NEW-3.5-1` do `DW-NEW-3.5-3` z gałęzi.
+  - Kontrola po scaleniu: żaden wpis nie zginął. DW-304, 305, 320, 385, 387, 389, 391 i 607 mają dalej `status: done 2026-12-26`.
+
+`build-metrics.jsonl` scalił się bez konfliktu i ma wiersze obu stron (po jednym). Przed commitem `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` znaczników konfliktu nie dały wyniku.
+
+**Przegląd scalenia: nie biegł.** Jedyny plik z konfliktem jest w `_bmad-output/`. Poza `_bmad-output/` scalenie wnosi tylko pięć plików w `tests/MediaStation.App.Tests/`, których ten ticket nie zmienił.
+
+**Biegi** (commit `4b81cb99`, całe wyjście w `%TEMP%\mediastation-briefs\`; scalenie nie zmieniło lockfile w `web/`, więc `npm ci` nie biegł):
+
+| Polecenie | Commit | Kod wyjścia | Wynik | Wyjście |
+| --- | --- | --- | --- | --- |
+| `dotnet test tests/MediaStation.Core.Tests` z filtrem: klasy testów biletu, `MoonlightCliTests`, `TestWaitTests`, `CompositionRootStartupOrderTests`, `Category!=Desktop` | `4b81cb99` | 0 | 466 testów, 0 czerwonych | `3.5-dev-2-test-1.log` |
+| `dotnet build MediaStation.slnx` | `4b81cb99` | 0 | 0 błędów, 11 ostrzeżeń, żadne w zmienionych plikach | `3.5-dev-2-build-1.log` |
+| `dotnet test --filter "Category!=Desktop"` | `4b81cb99` | 0 | 7588 testów, 0 czerwonych, 0 pominiętych | `3.5-dev-2-test-2.log` |
+
+Pełna bramka nie biegła w tym etapie (brief).
+
 ## Auto Run Result
 
 Status: built
