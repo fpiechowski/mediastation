@@ -17,7 +17,7 @@ hitl: false
 risk: high
 tracker_id: "MED-225"
 remote: "nimbalyst://MED-225"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Tag publikuje wydanie także w publicznym repo z wydaniami
