@@ -86,7 +86,7 @@ Verify: L3 przechodzi sekcję Pilot, krok, próbę z „Zostaw” i próbę bez 
 
 ## Notes
 
-- Decision (2026-12-26 (auto), Sofia): przy nauce jednej funkcji „Ten już działa” i cisza kończą naukę, bo nie ma następnego kroku.
-- Decision (2026-12-26 (auto), Sofia): dialog przywracania mówi „Przywrócić standardowe przyciski? Nauczone przyciski znikną.” [Anuluj] [Przywróć]; po angielsku „Restore the standard buttons? Learned buttons will be removed.” [Cancel] [Restore].
+- Decision (2026-12-26 (auto), Sofia): przy nauce jednej funkcji „Ten już działa” i cisza kończą naukę, bo nie ma następnego kroku (UX-43). Po „Ten już działa” nie ma tekstu „Przyciski bez zmian”.
+- Decision (2026-12-26 (auto), Sofia): dialog przywracania mówi „Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać.” [Anuluj] [Przywróć]; po angielsku „Restore the standard buttons? Learned buttons will stop working.” [Cancel] [Restore] (UX-41).
 - Ryzyko wysokie: zła mapa może odciąć sterowanie. Dodatkowe sprawdzenie: test, który po każdej ścieżce nauki (także przerwanej) przechodzi ekran ustawień samą mapą bazową.
 - Drugi pilot działa bez osobnego kodu (AD-28). Gdy epika musi zmaleć, odpada tylko dowód z drugim urządzeniem.
