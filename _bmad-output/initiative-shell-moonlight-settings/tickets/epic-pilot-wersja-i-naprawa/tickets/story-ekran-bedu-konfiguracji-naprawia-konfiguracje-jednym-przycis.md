@@ -27,10 +27,12 @@ Dziś ekran „Coś nie gra w konfiguracji” nie ma akcji i każe poprawić pli
 
 ## Requirements
 
-- **E04-REQ-13 — Przyciski:** WHEN ekran błędu się pokaże i każdy zepsuty plik ma kopię w `config\last-good\`, MediaStation shall pokazać „Przywróć poprzednie ustawienia” i „Spróbuj jeszcze raz” z fokusem na pierwszym.
-- **E04-REQ-13 — Bez kopii:** IF któryś zepsuty plik nie ma kopii, THEN MediaStation shall pokazać „Zacznij od nowa” zamiast „Przywróć poprzednie ustawienia”.
+- **E04-REQ-13 — Przyciski:** WHEN ekran błędu się pokaże, MediaStation shall pokazać „Przywróć poprzednie ustawienia” i „Spróbuj jeszcze raz” z fokusem na pierwszym.
+- **E04-REQ-13 — Od nowa:** IF `preferences.json` jest zepsuty i nie ma dobrej kopii, albo pliku `preferences.json` nie ma, a zepsuty plik techniczny nie ma dobrej kopii, THEN MediaStation shall pokazać „Zacznij od nowa” zamiast „Przywróć poprzednie ustawienia”.
+- **E04-REQ-13 — Dobra kopia:** IF kopii w `config\last-good\` nie da się przeczytać albo nie przechodzi ona walidacji startu, THEN MediaStation shall traktować ją jak brak kopii.
 - **E04-REQ-13 — Obsługa:** MediaStation shall obsługiwać te przyciski strzałkami, OK i kliknięciem.
-- **E04-REQ-14 — Przywrócenie:** WHEN użytkownik wybierze „Przywróć poprzednie ustawienia”, MediaStation shall odłożyć każdy zepsuty plik jako `<nazwa>.broken-<rrrrMMdd-GGmmss>` i przywrócić jego kopię jednym przeniesieniem.
+- **E04-REQ-14 — Przywrócenie:** WHEN użytkownik wybierze „Przywróć poprzednie ustawienia”, MediaStation shall odłożyć każdy zepsuty plik jako `<nazwa>.broken-<rrrrMMdd-GGmmss>` i przywrócić jego dobrą kopię, gdy ona jest, jednym przeniesieniem.
+- **E04-REQ-14 — Plik techniczny bez dobrej kopii:** IF zepsuty plik techniczny nie ma dobrej kopii, THEN MediaStation shall tylko odłożyć go jako `.broken-…` i od następnego startu stosować jego wartość wbudowaną.
 - **E04-REQ-14 — Pozostałe pliki:** WHILE trwa przywracanie, MediaStation shall nie zmieniać plików, które nie są zepsute.
 - **E04-REQ-15 — Od nowa:** WHEN użytkownik wybierze „Zacznij od nowa”, MediaStation shall zmienić nazwy plików technicznych, potem `preferences.json`, na `.broken-…` i zostawić profile i `data\`.
 - **E04-REQ-15 — Widok po restarcie:** WHEN MediaStation startuje po „Zacznij od nowa”, MediaStation shall pokazać ekran główny na wartościach wbudowanych.
@@ -55,7 +57,8 @@ Dziś ekran „Coś nie gra w konfiguracji” nie ma akcji i każe poprawić pli
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E04-REQ-13 | Zepsuty plik z kopią i bez kopii | Właściwa para przycisków | Testy Orchestratora i L3 |
+| E04-REQ-13 | Zepsuty plik z kopią i bez kopii; dwa zepsute pliki z jedną kopią (trzy wiersze tabeli z AD-24); zła kopia; brak `preferences.json` | Właściwa para przycisków | Testy L0 planu, Orchestratora i L3 |
+| E04-REQ-14 | Zepsuty plik techniczny bez dobrej kopii | Plik odłożony; działa wartość wbudowana; reszta bajt w bajt bez zmian | Testy L1 |
 | E04-REQ-14, -15, -16 | Każda akcja na folderze tymczasowym | Opisane nazwy i treści plików | Testy L1 |
 | E04-REQ-18 | Zatrzymanie przed każdym krokiem `restore` i `startOver` | Start na kopii folderu nie daje wartości migracji | Test L1 z szwem |
 | E04-REQ-17 | Operacja trwa 0 s i 5 s; drugi klik | Kod 19 po max(3 s, operacja), jedna operacja | Test ze sztucznym czasem |
@@ -75,7 +78,7 @@ Verify: na folderze tymczasowym z zepsutym `apps.json` i kopią `restore` przywr
 
 ## Notes
 
-- Decision (2026-12-26 (auto), Sofia): AD-24 nie mówi, co robi `restore`, gdy zepsuty plik nie ma kopii. Wtedy ekran pokazuje „Zacznij od nowa”. Samo odłożenie `preferences.json` obok plików technicznych dałoby wartości migracji, czego AD-24 zabrania.
+- Decision (2026-12-26 (auto), Sofia): o tym, który przycisk jest pierwszy, decyduje AD-24, „Kiedy jest `restore`”, i UX-45. Ta decyzja unieważnia wcześniejszą decyzję (auto), że `restore` wymaga kopii każdego zepsutego pliku.
 - Ryzyko wysokie: zła naprawa gubi konfigurację. Dodatkowe sprawdzenie: test, że po każdej akcji każda treść sprzed akcji nadal leży w `config\` pod nazwą pliku, `.broken-…` albo w `last-good\`.
 - O okresie próbnym dziecko wie z pliku próby (`probation.json`), tak jak w AD-24, „Nieudany sygnał gotowości”.
 - Smoke akceptacyjny na UM760 sprawdza restart pod prawdziwym supervisorem (UX-20).
