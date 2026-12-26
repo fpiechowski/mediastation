@@ -6478,7 +6478,7 @@ reason: dotyczy tylko `exe` bez pełnej ścieżki, gdy programu nie ma w żadnym
 owner: backlog
 status: open
 
-### DW-NEW-2.6-1: adopcja programu native patrzy tylko na ścieżkę exe
+### DW-604: adopcja programu native patrzy tylko na ścieżkę exe
 origin: plan 2.6, Design Notes, i przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (adopcja działającego procesu)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
@@ -6487,7 +6487,7 @@ reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. O
 owner: backlog
 status: open
 
-### DW-NEW-2.6-2: odczyt listy programów nie ma limitu czasu
+### DW-605: odczyt listy programów nie ma limitu czasu
 origin: przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` (`_programsCmdId`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
@@ -6496,7 +6496,7 @@ reason: Core czeka na `ProgramsRead` bez timera. Jeśli odczyt powłoki Windows 
 owner: backlog
 status: open
 
-### DW-NEW-2.6-3: start z kafelka różni się od startu ze skrótu
+### DW-606: start z kafelka różni się od startu ze skrótu
 origin: niezależny przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs` (`SplitArguments`) i `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`

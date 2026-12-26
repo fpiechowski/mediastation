@@ -20,7 +20,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-2.6-1: adopcja programu native patrzy tylko na ścieżkę exe.
+      DW-604: adopcja programu native patrzy tylko na ścieżkę exe.
     evidence: |-
       `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Dwa programy z listy z tym samym `exe` i różnymi
       `args` mogą dzielić okno, a kafelek Edge albo innego programu, który MediaStation już uruchomiło, może przejąć i zamknąć
@@ -30,7 +30,7 @@ deferred:
       src/MediaStation.App/Hosts/Native/NativeAppHost.cs
     severity: high
   - summary: >-
-      DW-NEW-2.6-2: odczyt listy programów nie ma limitu czasu.
+      DW-605: odczyt listy programów nie ma limitu czasu.
     evidence: |-
       Core czeka na `ProgramsRead` bez timera; zawieszony odczyt powłoki Windows zostawia „Szukam programów…” do restartu.
       Nie wiadomo, czy taki odczyt może się zdarzyć; rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie.
@@ -38,7 +38,7 @@ deferred:
       src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs
     severity: medium (unverified)
   - summary: >-
-      DW-NEW-2.6-3: start z kafelka różni się od startu ze skrótu.
+      DW-606: start z kafelka różni się od startu ze skrótu.
     evidence: |-
       App dzieli argumenty skrótu na listę, a host składa je od nowa, więc program, który sam czyta linię poleceń, może dostać
       inny tekst. Folder „Rozpocznij w” ginie. Intencja biletu wyklucza zmianę startu procesu.
@@ -204,7 +204,7 @@ Shell:
 
 Dokumenty:
 - [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz zbudowane części AD-16, AD-24, AD-25, AD-26 i AD-31 znacznikiem `[zbudowane, ticket 2.6, <data> (auto)]`; części z 2.7, 2.10 i epic-hosty-moonlight zostaw jako `[do zbudowania]` -- dokument mówi prawdę o kodzie.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-NEW-2.6-1: adopcja programu native nie patrzy na args`, severity medium, owner `backlog`; dodaj ten sam wpis do `deferred` w planie -- opis w Design Notes.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-604: adopcja programu native nie patrzy na args`, severity medium, owner `backlog`; dodaj ten sam wpis do `deferred` w planie -- opis w Design Notes.
 
 **Acceptance Criteria:**
 - **E02-REQ-15-A:** WHEN użytkownik naciśnie OK na „Program Windows”, Shell shall od razu pokazać „Szukam programów…” i wysłać jeden `requestPrograms`.
@@ -261,20 +261,20 @@ Dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
 - verdicts: 41 findings — high 0, medium 8, low 28, false 2, maybe-false 3
 - findings:
   - `[low]` `[patch]` BH1: `appLaunch` i błąd startu logują ścieżkę i argumenty — `appLaunch` zostaje jak dziś, bo tak każe kontrakt intencji (Boundaries); błąd startu to istniejąca droga hosta. Wadą jest komentarz przy `NativeApp.ToString`, który obiecuje więcej; komentarz poprawiony.
-  - `[medium]` `[defer]` BH2: program z listy (Edge, MediaStation) może przejąć proces innego kafelka — potwierdzone: `NativeAppHost.MatchingRoots` porównuje tylko ścieżkę `exe`. Intencja wyklucza zmianę adopcji; dopisane do `DW-NEW-2.6-1`.
+  - `[medium]` `[defer]` BH2: program z listy (Edge, MediaStation) może przejąć proces innego kafelka — potwierdzone: `NativeAppHost.MatchingRoots` porównuje tylko ścieżkę `exe`. Intencja wyklucza zmianę adopcji; dopisane do `DW-604`.
   - `[low]` `[reject]` BH3: mysz nie przewinie listy programów — listy Shella przesuwają się fokusem, sterowaniem jest pilot i klawiatura (EXPERIENCE); obsługa kółka to nowy mechanizm.
-  - `[maybe-false]` `[defer]` BH4: lista może zostać na „Szukam programów…” — kod nie ma limitu czasu (decyzja w Design Notes); nie wiadomo, czy odczyt powłoki Windows może się zawiesić. Rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie. `DW-NEW-2.6-2`.
+  - `[maybe-false]` `[defer]` BH4: lista może zostać na „Szukam programów…” — kod nie ma limitu czasu (decyzja w Design Notes); nie wiadomo, czy odczyt powłoki Windows może się zawiesić. Rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie. `DW-605`.
   - `[medium]` `[patch]` BH5: jedna dziwna pozycja menu Start kasuje całą listę — potwierdzone: rzutowanie na `IShellItem2` i odczyt nazwy nie mają osłony na każdy wyjątek. Błąd pozycji pomija teraz tylko tę pozycję.
   - `[low]` `[reject]` BH6: obiekty COM nie są zwalniane jawnie — zwalnia je GC; brak skutku widocznego dla użytkownika.
   - `[low]` `[reject]` BH7: ponowny wybór tego samego programu nie odświeża ikony — intencja każe `settingResult{ ok }` bez zapisu; brakujący plik po restarcie wraca.
   - `[low]` `[reject]` BH8: nieudany adres obrazka jest zablokowany na całą sesję — tego wymaga wiersz macierzy „Plik znika później” (brak drugiego żądania, nowy adres ładowany).
   - `[low]` `[reject]` BH9: długa nazwa programu a limit 40 pola nazwy — pole pozwala kasować tekst ponad limit (`withinLimit`), a niezmieniony tekst jest przyjęty; kafelek tnie nazwę wielokropkiem.
-  - `[low]` `[reject]` BH10: kafelki Moonlight nie są rozpoznane na liście — `moonlightProgramKey` i wpisy Moonlight są poza intencją (epic-hosty-moonlight); adopcję obejmuje `DW-NEW-2.6-1`.
+  - `[low]` `[reject]` BH10: kafelki Moonlight nie są rozpoznane na liście — `moonlightProgramKey` i wpisy Moonlight są poza intencją (epic-hosty-moonlight); adopcję obejmuje `DW-604`.
   - `[low]` `[reject]` BH11: folder „Rozpocznij w” ze skrótu ginie — intencja wyklucza zmianę startu procesu (przyjęta granica w Design Notes); rzadkie.
   - `[low]` `[reject]` BH12: filtr odinstalatorów za wąski i za szeroki — reguła zgodna z Design Notes; poszerzenie to nowe reguły. Licznik pominiętych przeczy „bez wpisu w logu”.
   - `[false]` `[reject]` BH13: test menu Start zależy od maszyny — każda instalacja Windows ma skróty do `.exe` (np. Windows PowerShell); test tylko czyta.
-  - `[medium]` `[defer]` EC1: Edge, Moonlight albo `explorer.exe` adoptowane i zamykane — ta sama przyczyna co BH2 (adopcja po ścieżce); `DW-NEW-2.6-1`.
-  - `[maybe-false]` `[defer]` EC2: brak `ProgramsRead` po zawieszeniu odczytu — ta sama przyczyna co BH4; `DW-NEW-2.6-2`.
+  - `[medium]` `[defer]` EC1: Edge, Moonlight albo `explorer.exe` adoptowane i zamykane — ta sama przyczyna co BH2 (adopcja po ścieżce); `DW-604`.
+  - `[maybe-false]` `[defer]` EC2: brak `ProgramsRead` po zawieszeniu odczytu — ta sama przyczyna co BH4; `DW-605`.
   - `[medium]` `[patch]` EC3: wyjątek jednej pozycji opróżnia listę — ta sama przyczyna co BH5; osłona na pozycję.
   - `[low]` `[patch]` EC4: `exe` w cudzysłowie albo ze spacjami w `apps.json` nie pasuje do pozycji listy — potwierdzone: `NativeExe.Find` przyjmuje taki tekst, a `IsProgramOf` nie. Porównanie obcina spacje i parę cudzysłowów.
   - `[medium]` `[patch]` VG1: brak testu, że pętla przekazuje `programs` do Shella — dodany test w `OrchestratorLoopTests`.
@@ -289,8 +289,8 @@ Dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
   - `[low]` `[patch]` VG10: `Uninstall`, `/uninstall` i `-uninstall` bez testu — dodane wiersze.
   - `[low]` `[patch]` VG11: nazwa folderu `data\images\` i jej podłączenie bez testu — dodane asercje.
   - `[low]` `[patch]` VG12: kliknięcie wiersza listy bez testu w DOM — dodany krok w teście L3.
-  - `[medium]` `[defer]` IA1: to samo `exe` z innymi `args` może dzielić okno — `DW-NEW-2.6-1`.
-  - `[maybe-false]` `[defer]` IA2: zawieszony odczyt — `DW-NEW-2.6-2`.
+  - `[medium]` `[defer]` IA1: to samo `exe` z innymi `args` może dzielić okno — `DW-604`.
+  - `[maybe-false]` `[defer]` IA2: zawieszony odczyt — `DW-605`.
   - `[low]` `[reject]` IA3: pamięć nieudanych adresów na poziomie strony — jak BH8, zgodnie z macierzą.
   - `[low]` `[reject]` IA4: dowód „dodaj i uruchom” w częściach — części łączą się (rejestr z Orchestratora, odczyt pliku, start hosta); całość sprawdza akceptacja epiki na UM760, bo live checki są wyłączone.
   - `[medium]` `[patch]` IA5: przekazanie listy przez pętlę sprawdzone tylko tekstem źródła — jak VG1.
@@ -364,7 +364,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.6.
 - Ten sam program wpisany ręcznie w `apps.json` daje dwa kafelki (Notes biletu, 2026-12-25).
 - DW-248 zostaje `open`, bo ta budowa nie ma dowodu z Plexa.
 
-**`DW-NEW-2.6-1`.** NativeAppHost adoptuje działający proces po samej ścieżce `exe`. Gdy dwa kafelki mają to samo `exe` i różne `args` (aplikacje z przeglądarki), drugi może przejąć okno pierwszego i nie wystartować ze swoimi `args`. Zmiana adopcji dotyka każdego wpisu `native`, więc jest poza biletem. Właściciel: `backlog`.
+**`DW-604`.** NativeAppHost adoptuje działający proces po samej ścieżce `exe`. Gdy dwa kafelki mają to samo `exe` i różne `args` (aplikacje z przeglądarki), drugi może przejąć okno pierwszego i nie wystartować ze swoimi `args`. Zmiana adopcji dotyka każdego wpisu `native`, więc jest poza biletem. Właściciel: `backlog`.
 
 ## Verification
 
@@ -437,9 +437,9 @@ Etap dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Wi
 - `src/MediaStation.App/Shell/` (`ShellBridge`, `ShellOutbox`, `ShellMessageGate`, `ShellOrigin`, `ShellWindow.xaml.cs`) — komunikaty i host obrazków.
 - `web/shell/src/` (`settingsNav`, `SettingsScreen`, `SettingRow`, `Tile`, `useImage`, `tileView`, `bridge`, `App`, `focus`, `layout`, `tokens.css`), `index.html`, `vite.config.ts` — lista programów, ikony i CSP.
 - `web/page/edge/` (`shell-programs.edge.test.ts`, `shell-steps.ts`, `shell-settings.edge.test.ts`, `harness.ts`) i `tests/` — testy.
-- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `deferred-work.md` — zbudowane części AD-16, AD-24, AD-25, AD-26, AD-31; `DW-NEW-2.6-1` i `DW-NEW-2.6-2`.
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `deferred-work.md` — zbudowane części AD-16, AD-24, AD-25, AD-26, AD-31; `DW-604` i `DW-605`.
 
-**Przegląd (4 soczewki, 41 ustaleń).** Poprawki: 17 wpisów, w tym medium 3 (błąd jednej pozycji menu Start kasował listę; brak testu przekazania listy przez pętlę; brak testu `args`, `exe` i klucza z pozycji) i low 14; high 0. Odłożone: `DW-NEW-2.6-1` (medium: adopcja po samej ścieżce `exe`, także cudzego procesu) i `DW-NEW-2.6-2` (medium, niezweryfikowane: odczyt listy bez limitu czasu). Odrzucone, z powodami jak w Review Triage Log:
+**Przegląd (4 soczewki, 41 ustaleń).** Poprawki: 17 wpisów, w tym medium 3 (błąd jednej pozycji menu Start kasował listę; brak testu przekazania listy przez pętlę; brak testu `args`, `exe` i klucza z pozycji) i low 14; high 0. Odłożone: `DW-604` (medium: adopcja po samej ścieżce `exe`, także cudzego procesu) i `DW-605` (medium, niezweryfikowane: odczyt listy bez limitu czasu). Odrzucone, z powodami jak w Review Triage Log:
 - BH3 mysz i przewijanie — sterowaniem jest pilot i klawiatura.
 - BH6 obiekty COM — zwalnia je GC.
 - BH7 ikona po ponownym wyborze — intencja każe `ok` bez zapisu.
@@ -478,9 +478,9 @@ Review 2.6 (`bmad-review`), 2026-12-26 (auto), ALDER (płyta `B760 Pro RS/D4`, m
 - `[low]` V8: dane testów miały własny program bez `programName`, a Core takiego nie wysyła; dane poprawione.
 
 **Defer:**
-- `[high]` A1, E8: adopcja po samej ścieżce `exe`: `DW-NEW-2.6-1`, severity podniesione z medium na high. Menu Start na ALDER ma 13 pozycji z `cmd.exe`, 1 z `explorer.exe` i 1 z `msedge.exe`. Zamknięcie takiego kafelka może zakończyć drzewo cudzego procesu, także sesji Netflixa albo pulpitu. Intencja wyklucza zmianę adopcji.
-- `[medium, unverified]` A4, E2: odczyt listy bez limitu czasu: istniejący `DW-NEW-2.6-2`.
-- `[medium]` A2, A3: argumenty dzielone i składane od nowa oraz utracony folder „Rozpocznij w”: nowy `DW-NEW-2.6-3`.
+- `[high]` A1, E8: adopcja po samej ścieżce `exe`: `DW-604`, severity podniesione z medium na high. Menu Start na ALDER ma 13 pozycji z `cmd.exe`, 1 z `explorer.exe` i 1 z `msedge.exe`. Zamknięcie takiego kafelka może zakończyć drzewo cudzego procesu, także sesji Netflixa albo pulpitu. Intencja wyklucza zmianę adopcji.
+- `[medium, unverified]` A4, E2: odczyt listy bez limitu czasu: istniejący `DW-605`.
+- `[medium]` A2, A3: argumenty dzielone i składane od nowa oraz utracony folder „Rozpocznij w”: nowy `DW-606`.
 
 **Reject:**
 - A7: wybór tego samego programu nie odświeża ikony. Macierz w kontrakcie intencji każe `settingResult{ ok }` bez zapisu.
