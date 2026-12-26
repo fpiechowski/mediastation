@@ -1,7 +1,7 @@
 # Wpisy epiki epic-hosty-moonlight. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-25 (auto), Sofia, ran on ALDER. Spike HTTPS przed sesją; tracer bullet: ticket 2.
 # Tickety 10 i 11 czekają na raport `tools/probe-moonlight.ps1` z UM760 (`unknown`).
-# Ticket 3 to jedyna droga z kluczem klienta: porzucenie = ten bilet i `3` w `after` biletu 6.
+# Ticket 3 to jedyna droga z kluczem klienta: porzucenie = tylko ten bilet; bilet 6 na niego nie czeka.
 
 [[entry]]
 id = 1
@@ -39,7 +39,7 @@ id = 3
 type = "story"
 title = "MediaStation czyta przez HTTPS, która gra działa na komputerze"
 description = "Na sparowanym komputerze MediaStation czyta działającą grę przez HTTPS certyfikatem klienta Moonlight, więc chip „W grze” z biletu 3.2 działa także na Vibepollo. To jedyny bilet, który czyta klucz klienta: porzucenie go usuwa całą tę drogę."
-verify = "Testy L1 na fałszywym komputerze HTTP i HTTPS z fixture'ami obu hostów: zły certyfikat serwera, brak klucza, log bez klucza. Odczyt HTTP i HTTPS razem kończy się w 5 s."
+verify = "Testy L1 na fałszywym komputerze HTTP i HTTPS z fixture'ami obu hostów: zły certyfikat serwera, brak klucza, log bez klucza. Odczyt HTTP i HTTPS razem kończy się w 5 s. Kontener klucza znika po każdym odczycie i przy starcie po awarii, a log mówi, czy wartość przyszła z HTTPS."
 covers = ["E03-REQ-12", "E03-REQ-05", "E03-REQ-21"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-8"]
@@ -49,6 +49,7 @@ risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
 references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Działająca gra” i „Odczyt przez HTTPS”, AD-18)", "spike — bilet 3.1, sekcja Notes", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”)"]
+unknown = "Czy użytkownik zgadza się, żeby MediaStation używała klucza Moonlight (AD-29 „Zgoda użytkownika”)?"
 
 [[entry]]
 id = 4
@@ -90,7 +91,7 @@ verify = "Test tabel końca sesji z fałszywymi portami i zastępczym `Moonlight
 covers = ["E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-23"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
-after = [3, 4, 5, "1.5"]
+after = [4, 5, "1.5"]
 hitl = false
 risk = "high"
 refine = true
@@ -166,7 +167,7 @@ id = 10
 type = "story"
 title = "MediaStation czyta prawdziwe komputery z magazynu Moonlight"
 description = "Czytnik magazynu Moonlight daje prawdziwe komputery za portem katalogu, a raport sondy trafia do repo jako fixture bez danych osobowych. Bilet czeka na raport."
-verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Raport i próba użytkownika na UM760 sprawdzają chwilę zapisu nowego komputera w magazynie."
+verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Raport i próba użytkownika na UM760 sprawdzają chwilę zapisu nowego komputera w magazynie. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo."
 covers = ["E03-REQ-19", "E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
