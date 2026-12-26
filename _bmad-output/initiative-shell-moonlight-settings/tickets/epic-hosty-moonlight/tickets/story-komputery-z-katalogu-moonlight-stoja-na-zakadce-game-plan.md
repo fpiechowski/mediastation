@@ -3,14 +3,14 @@ title: 'Komputery z katalogu Moonlight stoją na zakładce Game'
 type: feature
 ticket: '2'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '1d7a6e6fb4e22cebcf70f0890b6868a6510596fc'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -151,9 +151,72 @@ deferred: []
 
 ## Implementation Notes
 
+**Etap dev** (2026-12-26, maszyna ALDER: `COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`).
+
+**Decyzje:**
+- Reguła kolejności i ukrywania aplikacji i komputerów jest w jednym miejscu, `Config/TileLayout.cs`. Używają jej Orchestrator i `ShellSnapshotFactory` (pierwszy snapshot, `rev` 0).
+- `TilePreference.Hidden` ma trzy wartości. `null` oznacza brak wyboru, a `IsHidden(appId, byDefault)` daje wtedy wartość domyślną wpisu.
+- Testy kontraktów starych domów usuwają z JSON tylko puste nowe pola (`OrchestratorTestSupport.RemoveEmptyComputerMembers`). Niepuste pole dalej daje czerwony test.
+- Testy Edge, które liczą Intenty Shella, pomijają `viewChanged`. Ten komunikat sprawdzają `shell-computers.edge.test.ts` i `App.test.tsx`.
+
+**Pliki poza Code Map:** `Config/TileLayout.cs` (nowy), `web/shell/src/useImage.test.tsx`, `ConfigErrorScreen.test.tsx`, `web/page/edge/shell-steps.ts`, `shell-long-title.edge.test.ts`, `shell-tile-states.edge.test.ts` (nowe pola w sztucznych snapshotach).
+
+**Niespodzianki:**
+- Klient strumienia, który wychodzi sam z `Foreground`, daje stan `Failed`. Testy Orchestratora zamykają go więc przed `ProcessExited`.
+- Store ticketów to Nimbalyst, więc `tickets.py note` odmawia zapisu („add the note through the store”). Brief zakazuje `tracker_*`. Notatkę dla 3.10 przekazuje handoff (`Open`).
+- ALDER zrestartował się o 13:48. Przerwane komendy zostały uruchomione ponownie.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 44 findings — high 0, medium 17, low 17, false 10, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Blind 1: nowy test `HostSelectionTests` nie może przejść — czekał na `ReadMoonlightStore(0)`, a `ReadStore` numeruje od 1; test sprawdza teraz typ komendy.
+  - `[low]` `[patch]` Blind 2: nieudany zapis pamięci nie jest ponawiany — potwierdzone w `Remember`; adapter pamięta nieudany zapis i pisze przy następnym odczycie magazynu.
+  - `[medium]` `[patch]` Blind 3: `Save` przyjmuje dane, które `Load` odrzuca — pusty adres albo port 0 z czytnika usuwałby całą pamięć po restarcie; `Remember` odrzuca złe adresy i komputery bez uuid.
+  - `[low]` `[patch]` Blind 4: zły port jednego adresu kończy wszystkie pytania komputera — taki adres może dojść tylko z czytnika; `Remember` go teraz odrzuca, a `Load` odrzucał go wcześniej.
+  - `[low]` `[patch]` Blind 5: tytuły gier bez czyszczenia i niezgodny dopisek architektury — niewidoczne znaki nie zmieniają obrazu, a czyszczenie to E03-REQ-07 (bilet 3.3); dopisek „bez gier i okładek” był błędny i jest poprawiony; punkt „Stan…” słusznie ma dwa znaczniki (reszta to 3.4 i 3.8).
+  - `[medium]` `[patch]` Blind 6: brak testu miejsca komputerów przy wbudowanym rejestrze — dodany test Orchestratora i pierwszego snapshotu oraz asercje `AppsBuiltIn` w `ConfigLoaderDefaultsTests`.
+  - `[medium]` `[patch]` Blind 7: inne nowe zachowania bez testu (kolizja id, pokazanie wpisu wewnętrznego, wpisy logu z pętli; odczyt z `cmdId` 1000 w teście prywatności jest pomijany) — dodane testy rejestru, ustawień i `OrchestratorLoopTests` (klucze danych wpisów).
+  - `[low]` `[reject]` Blind 8: odsłonięty kafelek zostaje, gdy aplikacja ma `Failed` bez procesu — tylko przy awarii Moonlight i naraz znów czytelnym magazynie; kafelek pokazuje wtedy błąd i pozwala go zamknąć; poprawka to nowy warunek.
+  - `[low]` `[reject]` Blind 9: ukrycie odsłoniętego kafelka wygląda na błąd — E03-REQ-03 wymaga, żeby kafelek był widoczny; wyjaśnienie w Ustawieniach wymaga nowego tekstu UX.
+  - `[low]` `[patch]` Blind 10: pierwszy snapshot i Orchestrator mają różne reguły dla komputera o id wpisu rejestru — `ShellSnapshotFactory` pomija teraz taki komputer tak jak Orchestrator.
+  - `[false]` `[reject]` Blind 11: kontrakt `viewChanged` jest luźny — Shell wysyła `home` zawsze z zakładką, a `home` bez zakładki daje tylko brak rund; AD-26 ma `{ view, tab? }`.
+  - `[false]` `[reject]` Blind 12: stałe `+ 140px` w `.tiles-note` — nazwa i linia stanu to po jednym wierszu z wielokropkiem; zrzuty `pl` i `en` w skalach 1, 1,5 i 3 nie mają nakładania.
+  - `[medium]` `[patch]` Edge 1: rundy idą, gdy wszystkie kafelki komputerów są ukryte — AD-29 „bez widocznych komputerów nie ma ruchu w sieci”; warunek wymaga teraz widocznego komputera; dodany test.
+  - `[low]` `[reject]` Edge 2: kafelek po `Failed` bez procesu — jak Blind 8.
+  - `[low]` `[patch]` Edge 3: nieudany zapis pamięci — jak Blind 2.
+  - `[low]` `[patch]` Edge 4: dwa wpisy z tym samym uuid w pliku pamięci dają dwa kafelki z jednym id — `Load` odrzuca taki plik (`badJson`); dodany przypadek testu.
+  - `[low]` `[patch]` Edge 5: zdublowany `appId` w pierwszym snapshocie — jak Blind 10.
+  - `[medium]` `[patch]` Edge 6: test czeka na `CmdId` 0 — jak Blind 1.
+  - `[medium]` `[patch]` Edge 7: ukryte komputery dalej pytane — jak Edge 1.
+  - `[low]` `[reject]` Edge 8: przy wpisie aplikacji w kategorii innej niż `game` zakładka Game nie ma kafelka — wymaga ręcznej zmiany kategorii w `apps.json`; kafelek jest dostępny na swojej zakładce; poprawka przenosi kafelki między zakładkami.
+  - `[medium]` `[patch]` Gap 1: domyślne miejsce komputerów bez testu — dodany test całej listy zakładki Game (Orchestrator i fabryka).
+  - `[medium]` `[patch]` Gap 2: kolejność przy wbudowanym rejestrze bez testu — jak Blind 6.
+  - `[medium]` `[patch]` Gap 3: pamięć w pierwszym snapshocie przez `CompositionRoot` bez testu — dodany test kolejności źródła w `CompositionRootStartupOrderTests`.
+  - `[medium]` `[patch]` Gap 4: wpisy `moonlightStoreUnreadable` i `computerStateChanged` bez testu — dodany test w `OrchestratorLoopTests`.
+  - `[medium]` `[patch]` Gap 5: nieczytelna lista przy widocznym kafelku Moonlight bez testu — dodany test, z powrotem do czytelnej.
+  - `[medium]` `[patch]` Gap 6: pokazanie ukrytego wpisu wewnętrznego bez testu — dodany test.
+  - `[low]` `[patch]` Gap 7: odczyt magazynu a znak `SawRunningGame` bez testu — dodany test.
+  - `[medium]` `[patch]` Gap 8: lista programów przy komputerach bez testu — dodany test.
+  - `[medium]` `[patch]` Gap 9: „dokładnie jeden wpis” bez testu wprost — dodany test `AppRegistry.WithMoonlightApp` z kolizją id.
+  - `[low]` `[patch]` Gap 10: termin 2 s sprawdzany tylko do 5 s — dodana asercja `AskTimeout`.
+  - `[low]` `[patch]` Gap 11: `EverListed` po opróżnieniu listy bez testu — dodany test.
+  - `[low]` `[reject]` Intent 1: brak testu od czytnika do Shella — to wymaga uruchomienia aplikacji; adapter z Orchestratorem i snapshot z Shellem mają osobne testy.
+  - `[medium]` `[patch]` Intent 2: brak testu zachowania dla E03-REQ-04 przez `CompositionRoot` — jak Gap 3.
+  - `[medium]` `[patch]` Intent 3: wpisy logu pętli bez testu — jak Gap 4.
+  - `[false]` `[reject]` Intent 4: dowód na loopbacku jest podzielony — adapter daje brak odpowiedzi trzech komputerów w jednej rundzie, Orchestrator daje z niego „Wyłączony”, a bez `AskMoonlightComputers` nie ma połączenia.
+  - `[false]` `[reject]` Intent 5: ostrość bez asercji — plan sprawdza ją na zrzutach; zrzuty w skalach 1, 1,5 i 3 są ostre.
+  - `[false]` `[reject]` Intent 6: nowy ukryty wiersz w Ustawieniach — wymagają go E03-REQ-03 i AD-25 (decyzja planu 7).
+  - `[low]` `[reject]` Intent 7: nowy kafelek WWW w Game bez zapisanej kolejności staje przed komputerami — rzadkie (WWW w Game) i poprawka wymaga zapisu kolejności przy dodaniu; ten sam problem ma bilet 3.9 (przypięte gry), więc idzie do `Open`.
+  - `[false]` `[reject]` Intent 8: termin 5 s spełniony tylko przez HTTP — HTTPS to bilet 3.3.
+  - `[false]` `[reject]` Intent 9: brak „Odśwież listę” i „Sprawdź ponownie” — to bilety 3.4 i 3.8.
+  - `[false]` `[reject]` Intent 10: „katalog zapisuje wynik” — stan trzyma Orchestrator (późna odpowiedź go zmienia), a plik pamięci ma odczyt magazynu i znak `SawRunningGame`.
+  - `[false]` `[reject]` Intent 11: `viewChanged` po pierwszym snapshocie, a nie przy samym `ready` — „raz po `ready`” jest spełnione.
+  - `[false]` `[reject]` Intent 12: OK na komputerze nic nie robi — ekran komputera to bilet 3.4; tak mówi macierz planu.
+  - `[low]` `[patch]` Intent 13: dopisek „bez gier i okładek” — jak Blind 5.
 
 ## Design Notes
 
