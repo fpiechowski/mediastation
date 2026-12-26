@@ -6428,8 +6428,9 @@ location: `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor`, `Select-Si
 source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`
 severity: medium
 reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy żadnego adresu `edge://`. Gdy `/json/list` podaje w 9a `edge://newtab/` (widziane na UM760, 2026-11-11), bieg kończy się błędem `no single page target`. Dowód z kodu i z przypadku `select-single-page-target-only-edge-pages`; bieg na żywo `not-applicable` (live checks off). Naprawa: interceptor checku adopcji dostaje wybór z `Select-PageTargets -IncludeNewTab` albo 9a startuje interceptor przed przejściem na nową kartę.
-owner: backlog
+owner: backlog-62 (`_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa.md`)
 status: open
+note: 2026-12-26 (auto), Sofia, ran on ALDER: właściciel zmieniony z `backlog`; ticket MED-222.
 
 ### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
