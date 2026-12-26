@@ -2,7 +2,7 @@
 name: MediaStation — hosty Moonlight i ustawienia
 status: final
 created: 2026-12-23
-updated: 2026-12-25
+updated: 2026-12-26
 extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -193,7 +193,7 @@ Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus sto
 ### Sekcja Pilot
 
 - „Naucz pilota” uruchamia [naukę](#nauka-pilota) wszystkich przycisków.
-- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj”.
+- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj” (UX-41). Dialog otwiera się po każdym OK na tym wierszu. „Anuluj” i Wstecz zamykają go bez zmiany. „Przywróć” zamyka go, a każda funkcja ma wtedy „Standardowy”. Potem fokus stoi na tym samym wierszu.
 - Lista 8 funkcji pokazuje „Standardowy” albo „Nauczony”. OK uczy jednej funkcji.
 - Pad nie ma tu ustawień. Działa zawsze ze swoją standardową mapą.
 
@@ -222,7 +222,7 @@ Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus sto
 | Pomoc i zgłoszenia | Kod QR i adres publicznego repo, w którym są dokumentacja i zgłoszenia. Kod zawiera tylko adres |
 | Licencje | Tekst licencji i lista użytych bibliotek. Góra i Dół przewijają |
 
-Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny i podaje powód.
+Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny. W jego podpisie stoi zawsze „Ta kopia MediaStation nie aktualizuje się sama.”, ten sam tekst dla każdego powodu. Tekst znika dopiero po starcie kopii, która obsługuje aktualizacje (UX-42).
 
 ## Nauka pilota
 
@@ -452,6 +452,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Nauka, odpowiedzi | Ten już działa. · Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny. · Tego przycisku używa Windows. Naciśnij inny. · Przyciski bez zmian | This one already works. · This button already has a function: <function>. Press another one. · Windows uses this button. Press another one. · Buttons not changed |
 | Nieznany pilot | Nie znam tych przycisków. Nauczmy się ich. | I do not know these buttons. Let us learn them. |
 | Próba | Wypróbuj nowe przyciski · Cofnij · Zostaw · Wróciły poprzednie przyciski | Try the new buttons · Undo · Keep · The previous buttons are back |
+| Przywrócenie przycisków | Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać. · Anuluj · Przywróć | Restore the standard buttons? Learned buttons will stop working. · Cancel · Restore |
 | Stan komputera | Sprawdzam… · Włączony · W grze · Wyłączony · Niesparowany | Checking… · On · In game · Off · Not paired |
 | Linia komputera | Działa: <gra> · Nie odpowiada w sieci domowej · Sparuj w oknie Moonlight | Running: <game> · Not answering on the home network · Pair it in the Moonlight window |
 | Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane | Back to the game · Disconnect · End the game · The connection to the game was lost |
@@ -475,6 +476,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Restart po błędzie konfiguracji | Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj. | I am restarting. You will see the desktop for a moment. Do not press anything. |
 | Kanał | Stabilne · Testowe | Stable · Test |
 | Kanał testowy | Wersje testowe wychodzą wcześniej i mogą mieć błędy. Powrót do stabilnych nie cofa wersji. | Test versions come out earlier and can have errors. Going back to stable keeps the version you have. |
+| Instalacja bez aktualizacji | Ta kopia MediaStation nie aktualizuje się sama. | This copy of MediaStation does not update itself. |
 | Instalator | Uruchamiaj MediaStation razem z Windows | Start MediaStation with Windows |
 | Odinstalowanie | Usuń też moje ustawienia i zalogowania | Also remove my settings and sign-ins |
 | Stany kafelka z MVP | Uruchamiam… · Chwilka… · Wstrzymane · Wyciszony · Zamykam… · Nie odpowiada · Coś się zacięło. Wciśnij OK · Niedostępne | Starting… · Just a moment… · Paused · Muted · Closing… · Not responding · Something got stuck. Press OK · Unavailable |
@@ -788,7 +790,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, a UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41 i UX-42 z 2026-12-26, przed biletami 4.1 i 4.3. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -832,6 +834,8 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-38 | (auto), 2026-12-25 | Nad listą w sekcji Moonlight nie ma zdania o programie administratora | Zdanie mówi „Nie dodawaj”, a ta lista niczego nie dodaje |
 | UX-39 | (auto), 2026-12-25 | Wstecz ze strony kafelka, którą otworzyło „Pokaż wbudowany kafelek”, wraca do sekcji Kafelki, na wiersz tego kafelka | Ta sama reguła co w UX-34. Formularz strony WWW nie jest już potrzebny |
 | UX-40 | (auto), 2026-12-25 | Program bez ikony ma na liście programów symbol `web_asset` | Symbol pochodzi z AD-26, „Host obrazka”. Ten sam symbol ma wiersz programu w sekcji Kafelki |
+| UX-41 | (auto), 2026-12-26 | Dialog z sekcji Pilot mówi: „Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać.” [Anuluj] [Przywróć]. Pojawia się po każdym OK na „Przywróć standardowe przyciski”. Znika po odpowiedzi, Wstecz albo Home. Przyciski zmienia tylko „Przywróć” | Podpis wiersza mówi już, że MediaStation usunie przyciski. Dialog mówi skutek: użytkownik może stracić przycisk, którym teraz steruje. Dlatego „przestaną działać” zastępuje „znikną” z biletu 4.1 |
+| UX-42 | (auto), 2026-12-26 | Powód nieaktywnego wiersza „Aktualizacje” to „Ta kopia MediaStation nie aktualizuje się sama.” Stoi w podpisie wiersza zawsze, gdy ta instalacja nie obsługuje aktualizacji. Znika dopiero po starcie kopii, która je obsługuje. UX przyjmuje tekst z biletu 4.3 bez zmian | Tekst jest prawdą dla każdego powodu technicznego, a dokładny powód jest w logu. Nie radzi ponownej instalacji, bo ona nie usuwa każdego powodu |
 
 ## Deferred
 
