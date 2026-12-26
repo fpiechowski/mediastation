@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-206"
 remote: "nimbalyst://MED-206"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Komputery z katalogu Moonlight stoją na zakładce Game
