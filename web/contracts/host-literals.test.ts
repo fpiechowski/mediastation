@@ -25,10 +25,13 @@ describe('host literals (AD-19)', () => {
     expect(literals.trustedPageKeys).not.toHaveProperty('Backspace');
   });
 
-  it('a website tile gets the seven methods of AD-31, starts on the blank page and has its own world', () => {
+  it('a website tile gets the ten methods of AD-31, starts on the blank page and has its own world', () => {
     expect([...literals.website.methods].sort()).toEqual([
       'Browser.getVersion',
+      'Browser.getWindowForTarget',
+      'Browser.setWindowBounds',
       'Page.addScriptToEvaluateOnNewDocument',
+      'Page.close',
       'Page.enable',
       'Page.getNavigationHistory',
       'Page.navigate',

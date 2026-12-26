@@ -48,6 +48,7 @@ internal sealed partial class BrowserHost
 
                 // Po ProcessExited: zamknięte CDP i anulowane łączenie albo reconnect odpowiedzą dopiero teraz.
                 cdp?.Dispose();
+                ReleaseWindows(session);
                 session.CancelStart();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -106,6 +107,7 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// Zamknięcie CDP, łagodne zamknięcie okna głównego (do 3 s), potem zabicie całego drzewa procesów i czekanie do 5 s
     /// na wyjście korzenia, żeby kontrola profilu i portu ponownego startu nie widziała starej przeglądarki.
+    /// A website tile with more than one window gets <c>WM_CLOSE</c> on each of them instead (AD-31).
     /// </summary>
     private async Task StopSessionAsync(Session session)
     {
@@ -113,12 +115,24 @@ internal sealed partial class BrowserHost
         var cdp = session.MarkStopping();
         session.CancelStart();
         cdp?.Dispose();
+        ReleaseWindows(session);
         if (session.Process is not { } process)
         {
             return;
         }
 
-        process.CloseMainWindow();
+        if (session.Website && ReadWindows(process.Id) is { Count: > 1 } windows)
+        {
+            foreach (var hwnd in windows)
+            {
+                _closeWindow(hwnd);
+            }
+        }
+        else
+        {
+            process.CloseMainWindow();
+        }
+
         using (var grace = new CancellationTokenSource(GracefulCloseTimeout, _time))
         {
             try

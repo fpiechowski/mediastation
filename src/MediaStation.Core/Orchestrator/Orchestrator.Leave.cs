@@ -44,9 +44,19 @@ public sealed partial class Orchestrator
         if (app.Hwnd is { } hwnd)
         {
             commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+            AddMinimize(commands, app.OtherHwnds);
         }
 
         return commands;
+    }
+
+    /// <summary>One <see cref="MinimizeWindow"/> for each of the other windows of an app (AD-31): all of its windows go with it.</summary>
+    private void AddMinimize(List<Command> commands, IReadOnlyList<long>? others)
+    {
+        foreach (var other in others ?? [])
+        {
+            commands.Add(new MinimizeWindow(NextCmdId(), other));
+        }
     }
 
     /// <summary>

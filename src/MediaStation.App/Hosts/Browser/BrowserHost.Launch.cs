@@ -140,6 +140,11 @@ internal sealed partial class BrowserHost
                 ["class"] = window.ClassName,
                 ["rootPid"] = process.Id,
             });
+            lock (_gate)
+            {
+                session.Windows.Start(window.Hwnd);
+            }
+
             _post(new AppWindowAttached(app.Id, window.Hwnd, process.Id, Adopted: false));
             WatchExit(session, process);
 

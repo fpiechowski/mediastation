@@ -35,7 +35,7 @@ public sealed partial class Orchestrator
             || app is { State: AppLifecycleState.Unavailable, UnavailableReason: not null })
         {
             TakeElevated(app, attached);
-            return OnAdopt(app, attached.Hwnd, attached.RootPid, attached.Adopted);
+            return OnAdopt(app, attached.Hwnd, attached.OtherHwnds, attached.RootPid, attached.Adopted);
         }
 
         if (app.State == AppLifecycleState.Failed)
@@ -52,15 +52,22 @@ public sealed partial class Orchestrator
         // AD-15, "Zmiana okna": a fact of the same process with another window is a change of window inside the process (Moonlight in app mode:
         // the Qt list of hosts and the SDL stream window). Only `Hwnd` moves; `SetManagedWindows` follows from `WithManagedWindows`. No window
         // command, no state change, no sound: Moonlight raises its own window. Another `rootPid` or the same `hwnd` changes nothing.
+        // A website tile is the exception (AD-31, `OnWebsiteWindows`).
         if (app.State is AppLifecycleState.Foreground or AppLifecycleState.Background)
         {
-            if (app.RootPid == attached.RootPid)
+            if (app.RootPid != attached.RootPid)
             {
-                // A repeated fact can raise `elevated` of the run (AD-26), also with the same window.
-                TakeElevated(app, attached);
-                app.Hwnd = attached.Hwnd;
+                return OrchestratorResult.None;
             }
 
+            // A repeated fact can raise `elevated` of the run (AD-26), also with the same window.
+            TakeElevated(app, attached);
+            if (app.Type == AppType.Website)
+            {
+                return OnWebsiteWindows(app, attached);
+            }
+
+            app.Hwnd = attached.Hwnd;
             return OrchestratorResult.None;
         }
 
@@ -71,6 +78,7 @@ public sealed partial class Orchestrator
 
         TakeElevated(app, attached);
         app.Hwnd = attached.Hwnd;
+        app.OtherHwnds = attached.OtherHwnds ?? [];
         app.RootPid = attached.RootPid;
         if (app.ForegroundTransition != _transitionId)
         {
@@ -80,6 +88,7 @@ public sealed partial class Orchestrator
                 new MuteProcessTree(NextCmdId(), attached.RootPid),
                 new MinimizeWindow(NextCmdId(), attached.Hwnd),
             };
+            AddMinimize(compensating, attached.OtherHwnds);
             if (CancelStartTimeout(app.AppId) is { } staleTimer)
             {
                 compensating.Add(staleTimer);
@@ -115,6 +124,48 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
+    /// The windows of a running website tile changed (AD-31): <c>Hwnd</c> is the current window, the newest window that the page opened or else the
+    /// main one, and <c>OtherHwnds</c> are the rest. Unlike AD-15 the tile raises its current window itself: after Home and a return the older
+    /// window is minimized and Edge does not restore it when the newer one closes. In <c>Foreground</c> another <c>Hwnd</c> gives
+    /// <see cref="ActivateWindow"/>. In <c>Background</c> a window that the tile did not have gets <see cref="MinimizeWindow"/>, and then
+    /// <see cref="ShowShell"/> when no app is active. No state change, no snapshot and no sound command.
+    /// </summary>
+    private OrchestratorResult OnWebsiteWindows(AppState app, AppWindowAttached attached)
+    {
+        var previous = app.Hwnd;
+        var known = new HashSet<long>(app.OtherHwnds);
+        if (previous is { } current)
+        {
+            known.Add(current);
+        }
+
+        app.Hwnd = attached.Hwnd;
+        app.OtherHwnds = attached.OtherHwnds ?? [];
+        var commands = new List<Command>();
+        if (app.State == AppLifecycleState.Foreground)
+        {
+            if (previous != attached.Hwnd)
+            {
+                commands.Add(new ActivateWindow(NextCmdId(), attached.Hwnd));
+            }
+        }
+        else
+        {
+            foreach (var hwnd in app.OtherHwnds.Prepend(attached.Hwnd).Where(hwnd => !known.Contains(hwnd)))
+            {
+                commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+            }
+
+            if (commands.Count > 0 && !AnotherAppIsActive(app))
+            {
+                commands.Add(new ShowShell(NextCmdId()));
+            }
+        }
+
+        return commands.Count == 0 ? OrchestratorResult.None : new OrchestratorResult(commands, null);
+    }
+
+    /// <summary>
     /// Spóźnione okno po timeoucie <c>Starting</c> (DW-4): host nie minimalizuje okien (AD-14/15), więc Orchestrator
     /// chowa je raz, w kolejności z <see cref="OnAdopt"/> (AD-5): <see cref="MuteProcessTree"/>,
     /// <see cref="MinimizeWindow"/> i <see cref="ShowShell"/> tylko wtedy, gdy inna aplikacja nie jest aktywna.
@@ -130,6 +181,7 @@ public sealed partial class Orchestrator
             new MuteProcessTree(NextCmdId(), attached.RootPid),
             new MinimizeWindow(NextCmdId(), attached.Hwnd),
         };
+        AddMinimize(commands, attached.OtherHwnds);
         if (!AnotherAppIsActive(app))
         {
             commands.Add(new ShowShell(NextCmdId()));
@@ -147,9 +199,10 @@ public sealed partial class Orchestrator
     /// wyborze kafelka. Aplikacja <c>web</c> dostaje od razu termin i <see cref="ShowShell"/>, a wyciszenie i minimalizacja czekają na wynik <c>pause</c>, które pójdzie po
     /// <see cref="PageSessionReady"/>, bo adoptowany odcinek może grać, a strona nie jest jeszcze pod CDP.
     /// </summary>
-    private OrchestratorResult OnAdopt(AppState app, long hwnd, int rootPid, bool adopted)
+    private OrchestratorResult OnAdopt(AppState app, long hwnd, IReadOnlyList<long>? others, int rootPid, bool adopted)
     {
         app.Hwnd = hwnd;
+        app.OtherHwnds = others ?? [];
         app.RootPid = rootPid;
         app.State = AppLifecycleState.Background;
 

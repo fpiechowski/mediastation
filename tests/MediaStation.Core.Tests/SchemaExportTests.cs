@@ -62,6 +62,16 @@ public class SchemaExportTests
         Assert.Contains("\"removeTile\"", schema, StringComparison.Ordinal);
     }
 
+    // Ticket 2.8: the other windows of an app are an optional list of the window fact.
+    [Fact]
+    public void The_window_fact_has_an_optional_list_of_other_windows()
+    {
+        var schema = JsonNode.Parse(ContractJson.ExportSchemas()["app-window-attached.schema.json"])!.AsObject();
+
+        Assert.True(schema["properties"]!.AsObject().ContainsKey("otherHwnds"));
+        Assert.DoesNotContain("otherHwnds", schema["required"]!.AsArray().Select(name => name!.GetValue<string>()));
+    }
+
     // Host literals for the L3 harness (AD-19): the deliver expression around the envelope, the page part of the trusted key list
     // and the CDP list and start page of a website tile.
     // The file is not in git (web/contracts/host/ is ignored, like the schemas); types for web/ are in web/contracts/host-literals.d.ts.

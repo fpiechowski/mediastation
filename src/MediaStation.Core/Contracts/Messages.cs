@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Config;
 
@@ -113,7 +114,11 @@ public sealed record UpdateStaged(string Version, string Path) : Event;
 /// Whether the process that owns the window runs as administrator (AD-26, UX-22): <c>true</c> also when Windows refuses the read, <c>null</c> when the
 /// read failed in another way or the host does not read it. Only NativeAppHost reads it; within one run its value goes only from <c>false</c> to <c>true</c>.
 /// </param>
-public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null) : Event;
+/// <param name="OtherHwnds">
+/// The other windows of the app besides <see cref="Hwnd"/> (AD-31, the windows that a website tile opens), or <c>null</c> when there are none. Only BrowserHost
+/// sends it, for a website tile; Home minimizes all of them. <c>null</c> rather than an empty list, because the record compares the list by reference.
+/// </param>
+public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null, IReadOnlyList<long>? OtherHwnds = null) : Event;
 
 /// <summary>
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania

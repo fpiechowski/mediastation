@@ -6493,7 +6493,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: medium
 reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/list` (pomija tylko `devtools://`). Gdy to okno potomne strony (np. logowanie), skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Gdy to `edge://sync-confirmation-dialog/`, klawiatura sama się nie otwiera także po nawigacji strony, a Wstecz nie cofa strony. Pomiar (Edge 159.0.4402.78, `--headless=new`, świeży profil): w działającej przeglądarce ze stroną ten cel był pierwszy na liście przed stroną w 1 z 30 przebiegów (`2.3-review-probe-1.log`; ten sam cel co w DW-409). Dla Edge z oknem i `--kiosk` nikt tego nie zmierzył. Typ `web` ma tę samą regułę, a przy adopcji dokument spoza aplikacji dostaje nawigację na `startUrl`. Naprawa: wybór celu głównego okna strony (bez `edge://` dla `website`) razem z obsługą nowych okien.
 owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
-status: open
+status: done 2026-12-26
+resolution: ticket 2.8 wybiera przy adopcji `website` stronę główną (bez `edge://`; przy kilku stronach tę, której historia zaczyna się od `about:blank`, inaczej ostatnią na liście); test `BrowserHostTests.The_adoption_takes_the_main_page_and_not_a_new_window_or_an_edge_dialog`, który przed regułą był czerwony. Typ `web` działa jak dotąd.
 
 ### DW-602: folder profilu z plikiem tylko do odczytu może nie dać się skasować
 origin: przegląd 2.4 (blind-hunter, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

@@ -95,17 +95,18 @@ internal sealed partial class BrowserHost
                 break;
 
             case "Runtime.bindingCalled":
-                OnWebsiteBindingCalled(session, parameters);
+                OnWebsiteBindingCalled(session, page: null, session.AwaitsDocument, parameters);
                 break;
         }
     }
 
-    private void OnWebsiteBindingCalled(Session session, JsonElement parameters)
+    /// <summary>A call of the binding of the main page (<paramref name="page"/> is <c>null</c>) or of a page that the tile opened.</summary>
+    private void OnWebsiteBindingCalled(Session session, SiteWindow? page, bool awaitsDocument, JsonElement parameters)
     {
         var (name, payload) = BindingCall(parameters);
 
         // Before the first new document of an adopted tile the host added no binding, so nothing that comes counts (AD-31).
-        if (session.AwaitsDocument || !string.Equals(name, PageProtocol.BindingName, StringComparison.Ordinal))
+        if (awaitsDocument || !string.Equals(name, PageProtocol.BindingName, StringComparison.Ordinal))
         {
             RejectPageMessage(session, "notAllowed");
             return;
@@ -114,14 +115,20 @@ internal sealed partial class BrowserHost
         var parsed = PageProtocol.Parse(payload);
         if (parsed.TextFocus is { } textFocus)
         {
-            ReportTextFocus(session, textFocus.Active);
+            ReportWindowTextFocus(session, page, textFocus.Active);
             return;
         }
 
         if (parsed.Hello is not null)
         {
             _log.Info(Src, "pageHello", new Dictionary<string, object?> { ["appId"] = session.AppId });
-            ReportSessionReady(session);
+
+            // A new document of another page than the current one must not forget the field of the current one.
+            if (IsCurrentPage(session, page))
+            {
+                ReportSessionReady(session);
+            }
+
             return;
         }
 

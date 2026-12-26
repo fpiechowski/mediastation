@@ -100,6 +100,7 @@ internal sealed partial class BrowserHost
         session.MarkReady(script);
         _post(new CommandCompleted(command.CmdId));
         WatchCdp(session, app, script, cdp);
+        _ = ObserveSiteWindowsAsync(session);
     }
 
     /// <summary>
@@ -158,11 +159,13 @@ internal sealed partial class BrowserHost
         });
         session.MarkReady(script);
         WatchCdp(session, app, script, cdp);
+        _ = ObserveSiteWindowsAsync(session);
     }
 
     /// <summary>
-    /// Goes one entry back in the history (AD-31), fire-and-forget: <see cref="PageBackAnswered"/> with <c>handled: true</c> after the
-    /// step, with <c>handled: false</c> on the first page. Without an answer within <see cref="BackPolicy.PageAnswerTimeout"/> the
+    /// Goes one entry back in the history of the current page (AD-31), fire-and-forget: <see cref="PageBackAnswered"/> with <c>handled: true</c> after the
+    /// step, with <c>handled: false</c> on the first page of the main window. On the first page of a page that the tile opened, Back closes it
+    /// and answers <c>handled: true</c>. Without an answer within <see cref="BackPolicy.PageAnswerTimeout"/> the
     /// Orchestrator goes home, and a late history does not move the page.
     /// </summary>
     public void NavigateBack(NavigateBack command)
@@ -195,7 +198,8 @@ internal sealed partial class BrowserHost
                 return;
             }
 
-            if (session.Channel is not { } cdp)
+            var (page, channel) = BackTarget(session);
+            if (channel is not { } cdp)
             {
                 DropNavigateBack(command, "noChannel");
                 return;
@@ -218,8 +222,13 @@ internal sealed partial class BrowserHost
                     linked.Token.ThrowIfCancellationRequested();
                     await cdp.SendAsync("Page.navigateToHistoryEntry", new Dictionary<string, object?> { ["entryId"] = entryId }, linked.Token).ConfigureAwait(false);
                 }
+                else if (page is not null)
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    await ClosePageAsync(session, page, cdp, linked.Token).ConfigureAwait(false);
+                }
 
-                _post(new PageBackAnswered(command.AppId, command.CmdId, step.EntryId is not null));
+                _post(new PageBackAnswered(command.AppId, command.CmdId, step.EntryId is not null || page is not null));
             }
             catch (CdpException)
             {

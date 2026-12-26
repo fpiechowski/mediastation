@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -26,6 +27,93 @@ public partial class BrowserHostTests
         h.Host.Probe(new ProbeExisting(1, SiteId));
         await h.WaitLog("probeExisting");
         return orphan;
+    }
+
+    private const string Sign = "https://login.example/";
+    private const string StartsBlank = """{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://kino.example/start"}]}""";
+
+    private static string PageTarget(string url, string id) =>
+        $$"""{"type":"page","url":"{{url}}","webSocketDebuggerUrl":"ws://127.0.0.1:9231/devtools/page/{{id}}"}""";
+
+    /// <summary>
+    /// A website tile whose browser has the page list <paramref name="targets"/> (the newest first, as <c>/json/list</c> of Edge). Each
+    /// connection to a page gets a new transport with the history of the page.
+    /// </summary>
+    private static (Harness Harness, ConcurrentQueue<FakeTransport> Opened) SiteWithPages(string[] targets, params (string Id, string History)[] histories)
+    {
+        var json = "[" + string.Join(',', targets) + "]";
+        var opened = new ConcurrentQueue<FakeTransport>();
+        FakeTransport Open(Uri uri)
+        {
+            var history = histories.FirstOrDefault(h => h.Id == uri.Segments[^1]).History ?? OnePage;
+            var transport = new FakeTransport { Endpoint = uri, HistoryResult = history };
+            opened.Enqueue(transport);
+            return transport;
+        }
+
+        Harness? harness = null;
+        harness = new Harness(
+            connect: (port, _) => Task.FromResult<ICdpTransport?>(Open(CdpTargets.PageWebSocketUrl(json, port, harness!.ConnectedWebsite)!)),
+            reconnect: (uri, _) => Task.FromResult<ICdpTransport?>(Open(uri)),
+            apps: [Site]);
+        harness.Pages = port => CdpTargets.WebsitePages(json, port);
+        return (harness, opened);
+    }
+
+    /// <summary>The page that holds the adopted channel: the only one that got the script.</summary>
+    private static string AdoptedPage(IEnumerable<FakeTransport> opened) =>
+        Assert.Single(opened, t => t.Methods().Contains("Page.addScriptToEvaluateOnNewDocument")).Endpoint.Segments[^1];
+
+    // E02-REQ-09, DW-601: the list of Edge has the newest target first, and an Edge dialog may stand before the page of the tile.
+    [Fact]
+    public async Task The_adoption_takes_the_main_page_and_not_a_new_window_or_an_edge_dialog()
+    {
+        var (harness, opened) = SiteWithPages(
+            [PageTarget(Sign, "NEW"), PageTarget("edge://sync-confirmation-dialog/", "EDGE"), PageTarget("https://kino.example/start", "MAIN")],
+            ("MAIN", StartsBlank));
+        using var h = harness;
+
+        await AdoptSite(h);
+
+        Assert.Equal("MAIN", AdoptedPage(opened));
+        Assert.DoesNotContain(opened, t => t.Endpoint.Segments[^1] == "EDGE");
+        Assert.Equal([SiteOrphanAttached], h.Posted.Take(1));
+        Assert.DoesNotContain(h.Log.Entries, e => e.Level is LogLevel.Warn or LogLevel.Error);
+        AssertNoAddressOrName(h);
+    }
+
+    // E02-REQ-09: the main page is the only one whose history starts with about:blank; without one such page, the last on the list.
+    [Theory]
+    [InlineData("NEW,MAIN", "MAIN", "MAIN")]
+    [InlineData("MAIN,NEW", "MAIN", "MAIN")]
+    [InlineData("NEW,MAIN", "", "MAIN")]
+    [InlineData("MAIN,NEW", "", "NEW")]
+    [InlineData("NEW,MAIN", "NEW,MAIN", "MAIN")]
+    public async Task The_adoption_takes_the_page_that_started_blank_else_the_last_of_the_list(string list, string blank, string expected)
+    {
+        var (harness, opened) = SiteWithPages(
+            list.Split(',').Select(id => PageTarget(Sign, id)).ToArray(),
+            blank.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(id => (id, StartsBlank)).ToArray());
+        using var h = harness;
+
+        await AdoptSite(h);
+
+        Assert.Equal(expected, AdoptedPage(opened));
+        Assert.All(
+            opened.Where(t => !t.Methods().Contains("Page.addScriptToEvaluateOnNewDocument")),
+            t => Assert.Equal(["Page.getNavigationHistory"], t.Methods()));
+    }
+
+    // E02-REQ-09: with one page the adoption reads no history.
+    [Fact]
+    public async Task The_adoption_of_one_page_reads_no_history()
+    {
+        var (harness, opened) = SiteWithPages([PageTarget("https://kino.example/start", "MAIN")]);
+        using var h = harness;
+
+        await AdoptSite(h);
+
+        Assert.Equal(SiteAdoptSetup, Assert.Single(opened).Methods());
     }
 
     [Fact]

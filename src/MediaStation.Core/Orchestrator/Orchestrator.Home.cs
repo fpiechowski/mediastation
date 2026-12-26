@@ -228,6 +228,7 @@ public sealed partial class Orchestrator
             if (background.Hwnd is { } backgroundHwnd)
             {
                 commands.Add(new MinimizeWindow(NextCmdId(), backgroundHwnd));
+                AddMinimize(commands, background.OtherHwnds);
             }
         }
 

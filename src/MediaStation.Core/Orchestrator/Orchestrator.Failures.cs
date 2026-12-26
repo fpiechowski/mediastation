@@ -209,6 +209,7 @@ public sealed partial class Orchestrator
     private OrchestratorResult EnterFailed(AppState app, bool wasForeground, bool processAlive)
     {
         var hwnd = app.Hwnd;
+        var others = app.OtherHwnds;
         var wasStopping = app.State == AppLifecycleState.Stopping;
         app.Hwnd = null;
         app.State = AppLifecycleState.Failed;
@@ -228,6 +229,7 @@ public sealed partial class Orchestrator
         {
             commands.Add(new MuteProcessTree(NextCmdId(), app.RootPid));
             commands.Add(new MinimizeWindow(NextCmdId(), liveHwnd));
+            AddMinimize(commands, others);
         }
         else if (wasStopping && app.RootPid > 0)
         {

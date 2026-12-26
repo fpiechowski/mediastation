@@ -3,8 +3,8 @@ title: 'Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez
 type: feature
 ticket: '8'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'f4e973febef7faa81c542c8a9723321da0d531c0'
 route: full
 route_source: pinned
 risk: high
@@ -168,6 +168,17 @@ deferred: []
 - INV-8, OKR-1: WHEN użytkownik otworzy stronę z oknem logowania, zaloguje się i naciśnie Home, MediaStation shall pokazać ekran główny bez dotykania klawiatury i myszy komputera (punkt żywy, niżej).
 
 ## Implementation Notes
+
+Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
+
+- **DW-601, czerwony test.** Po szwach, z dawną regułą w `AttachAdoptedCdpAsync` (pierwsza strona z listy), test `BrowserHostTests.The_adoption_takes_the_main_page_and_not_a_new_window_or_an_edge_dialog` był czerwony: `Assert.Equal() Failure: Strings differ; Expected: "MAIN"; Actual: "NEW"` (log `2.8-dev-red.log`). Z nową regułą jest zielony.
+- **Nowy plik hosta:** `BrowserHost.Windows.cs`. Projekt testów dołącza pliki hosta po jednym, więc `MediaStation.Core.Tests.csproj` dostał jeszcze ten plik.
+- (auto) Okno w stanie `maximized` dostaje najpierw `normal`, a potem `fullscreen`, bo przeglądarka odmawia pełnego ekranu dla okna zmaksymalizowanego.
+- (auto) Cele o tym samym `windowId` to karty jednego okna: uchwyt bierze tylko najstarszy z nich, a okno główne daje swój uchwyt wszystkim swoim kartom.
+- (auto) Po adopcji z kilkoma oknami okno główne bierze najstarszy uchwyt, który zostaje po parach.
+- (auto) Wstecz działa tylko na stronie, której kanał ma już skrypt kafelka (`Installed`). Strona w trakcie ponownego łączenia ma kanał bez skryptu, więc Wstecz idzie do strony pod nią.
+- `AppWindowAttached` serializuje `otherHwnds: null` obok `elevated: null`, więc test `App_window_attached_event_envelope_serializes_exactly_and_round_trips` ma nowy tekst.
+- L3: `harness.ts` ma opcję `keepOpenedPages` i metodę `attachOpened`. Drugi kanał to klient `Cdp` w trybie `fixture`, więc ma tę samą bramkę AD-19.
 
 ## Plan Change Log
 
