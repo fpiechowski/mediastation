@@ -1,0 +1,214 @@
+---
+title: 'MediaStation ostrzega przed programem, który działa jako administrator'
+type: feature
+ticket: '10'
+created: '2026-12-26'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E02-REQ-20, E02-REQ-22, INV-1, INV-5, INV-8
+
+**Problem:** Home nie działa nad programem, który działa jako administrator. Użytkownik nie wie o tym ani przed wyborem programu, ani po jego uruchomieniu, więc nie wie, jak wrócić.
+
+**Approach:** Shell zawsze pokazuje jedno zdanie nad listą programów. NativeAppHost czyta token procesu, do którego należy okno, i podaje `elevated` w `AppWindowAttached`. Orchestrator pamięta `true` w `tiles.<appId>.elevated`, a strona kafelka pokazuje wtedy ostrzeżenie, także po restarcie.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-1, INV-5, INV-8. Reguły AD-15, AD-16, AD-24, AD-25, AD-26, AD-27 i AD-31 z `master` obowiązują bez zmian.
+- `elevated` hosta ma trzy wartości. `true`: token ma prawa administratora albo Windows odmówił dostępu do procesu lub tokenu. `false`: token nie ma tych praw. `null`: każdy inny błąd; `null` niczego nie zmienia.
+- W jednym uruchomieniu programu wartość hosta zmienia się tylko z `false` na `true`.
+- `preferences.json` pisze tylko Store, przez `ApplyPreferenceChange`. Zapis `elevated` powstaje tylko w Orchestratorze, tylko po `ReadinessReported` i tylko przy zmianie wartości.
+- Nieudany zapis `elevated` zostawia starą wartość do następnego uruchomienia programu. Nie daje komunikatu na ekranie, `settingResult` ani ponowienia.
+- `setProgram` usuwa `elevated` w tym samym zapisie co nowy program.
+- Wpis logu `warn programElevated` ma `appId`, a nie ma ścieżki, argumentów ani nazwy programu.
+- Zdanie nad listą stoi poza przewijaną częścią i jest widoczne też przy „Szukam programów…” i przy pustej liście.
+- Każdy nowy tekst jest w `pl` i `en`. `hitl` zostaje `false`. Testy .NET idą tylko z filtrem `Category!=Desktop`.
+
+**Never:**
+- `elevated` w unii `change` ani w innym komunikacie od Shella.
+- Blokada albo ukrycie kafelka. Osobny tekst dla programu, który bez praw administratora nie rusza: kończy się on stanem `Failed`, jak dziś.
+- Zmiana reguł adopcji procesu (DW-604, osobny bilet) i startu procesu (DW-606).
+- Nowy obserwator okien dla typu `native`. Odczyt manifestu pliku `exe`.
+- Programy ze Sklepu (2.7), nowe okna strony (2.8), zdanie na liście w sekcji Moonlight (UX-38, epic-hosty-moonlight).
+- Zmiany w `web/page/drivers/`, `web/page/runtime/` i `src/MediaStation.App/Hosts/Browser/`.
+- Live checki, sondy, start aplikacji, Edge z oknem i konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E02-REQ-20 | Program administratora | Start, okno, token `true` | Fakt `elevated: true`, `warn programElevated`, zapis `true`, nowe `settings`, ostrzeżenie na stronie kafelka | — |
+| E02-REQ-20 | Odmowa dostępu | Błąd 5 przy otwarciu procesu albo tokenu | Jak `true` | — |
+| E02-REQ-20 | Inny błąd odczytu | Np. błąd 87 (procesu już nie ma) albo wyjątek szwu | Fakt `elevated: null`; plik i ostrzeżenie bez zmian; start się udaje | Host łapie wyjątek |
+| E02-REQ-20 | Adopcja | Program z zapisaną wartością działa przy starcie MediaStation | Fakt czeka na `ReadinessReported`, potem jeden zapis przy różnicy | — |
+| E02-REQ-20 | Brak gotowości | `ReadinessReported` nie przyszło | Brak zapisu `elevated` | — |
+| E02-REQ-20 | Drugie okno `false`, potem `true` | To samo uruchomienie | `true`, jeden wpis `programElevated` | — |
+| E02-REQ-20 | Drugie okno `true`, potem `false` albo `null` | To samo uruchomienie | `true` zostaje, bez drugiego wpisu | — |
+| E02-REQ-20 | Restart MediaStation | W pliku jest `elevated: true` | Ostrzeżenie na stronie kafelka, także dla wpisu z `apps.json` | — |
+| E02-REQ-20 | Program bez praw | Zapisane `true`, nowy start, token `false` | Zapis usuwa pole; ostrzeżenie znika | — |
+| E02-REQ-20 | `setProgram` | Zapisane `true` | Jeden zapis: nowy `program`, bez `elevated` | Nieudany zapis zostawia oba |
+| E02-REQ-20 | `setProgram` na ten sam program | Zapisane `true` | `ok` bez zapisu, ostrzeżenie zostaje (UX-33) | — |
+| E02-REQ-20 | Stare okno | Po `setProgram` działa stary program i daje fakt `true` | Brak zapisu `elevated`; następny `StartApp` liczy fakty znowu | — |
+| E02-REQ-20 | Fakt w trakcie `setProgram` | `true` przychodzi przed wynikiem zapisu | Udany zapis kasuje fakt; po nieudanym fakt idzie do zapisu | — |
+| E02-REQ-20 | `removeTile` | Zapisane `true` | Cały wpis `tiles.<appId>` znika; fakt w trakcie usuwania nie daje zapisu | — |
+| E02-REQ-20 | Nieudany zapis `elevated` | Store odpowiada `CommandFailed` | Stara wartość, bez komunikatu i bez ponowienia | Następne uruchomienie próbuje znowu |
+| E02-REQ-20 | Nieznany `appId` | `tiles.<nieznany>.elevated: true` w pliku | MediaStation startuje, kafelki jak bez wpisu | — |
+| E02-REQ-20 | Zły typ | `tiles.kodi.elevated: "tak"` | Pole pominięte, reszta wpisu działa | `preferenceIgnored` ze ścieżką `$.tiles.kodi.elevated` |
+| E02-REQ-20 | Inny typ kafelka | `tiles.netflix.elevated: true` ręcznie | `settings` ma `false`, brak ostrzeżenia | — |
+| E02-REQ-20 | Lista programów | „Dodaj kafelek” i wiersz „Program”: czekanie, lista, koniec listy, pusta lista | Zdanie zawsze w tym samym miejscu nad listą | — |
+| E02-REQ-22 | Języki i skale | `pl` i `en`; skala 1, 1,5 i 3 | Zrzuty listy i strony kafelka bez uciętego tekstu | — |
+| INV-5 | Stary plik | `preferences.json` bez `elevated` | Te same kafelki; plik bez zapisu `elevated: false` | — |
+
+</intent-contract>
+
+## Code Map
+
+**Core**
+- `src/MediaStation.Core/Contracts/Messages.cs:112` -- `AppWindowAttached`. Dodaj na końcu `bool? Elevated = null`. Wzór pola opcjonalnego: `ProcessExited.ExitCode` (:126). Około 210 użyć w testach zostaje bez zmian.
+- `src/MediaStation.Core/Contracts/ShellSettings.cs` -- `SettingsTile`: nowe pole `bool Elevated`, zawsze w komunikacie. Konstruktor woła `Orchestrator.Settings.cs:368` (`SettingsState`) i testy.
+- `src/MediaStation.Core/Config/Preferences.cs:41` -- `TilePreference(Hidden, Title)`, metody `IsHidden` i `TitleOf`, unia `PreferenceChange` z listą `JsonDerivedType`.
+- `src/MediaStation.Core/Config/PreferencesReader.cs:341-396` -- `Tiles()`: pole `hidden` to wzór dla `elevated`. Nieznany `appId` już dziś nie szkodzi.
+- `src/MediaStation.Core/Config/SettingsReducer.cs` -- `ProgramPreference`, pusty tytuł (usuwa pole i nie tworzy wpisu), `TileRemovedPreference` (już usuwa cały `tiles.<id>`; bez zmian).
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Attach.cs` -- `OnAppWindowAttached`: miejsca, w których Orchestrator przyjmuje okno.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- `Handle()` (kroki po każdym komunikacie) i `AppState`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs` -- `OnReadinessReported`, `OnPreferencesChanged` (warunek `settings`).
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- `_settingWrites`, `Write` (dokłada `_initialPreferences`, DW-590), `IsRemoving`, `OnSettingWriteFailed`, `SettleCloses` (wzór kroku po `Handle`).
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs:66-69`, `Orchestrator.Stop.cs:148-157` -- jedyne dwa miejsca `StartApp`. `Orchestrator.Failures.cs` -- `OnCommandFailed`.
+- `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- słowniki.
+
+**App**
+- `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- pięć miejsc z `new AppWindowAttached`: `ReportStarted`, domknięcie w `TryReportExisting`, `TryReportWindowChange` (tylko Moonlight), `ProbeOwnSession`, `ReportAdoptedSession`. `TryAdopt` ma `Action<WindowInfo, int> report`.
+- `src/MediaStation.App/Hosts/Native/NativeAppHost.cs:120` i `Hosts/Moonlight/MoonlightHost.cs:331, 355, 447` -- domknięcia `report`. `Hosts/HostSession.cs` -- stan uruchomienia.
+- `src/MediaStation.App/Platform/Window/WindowInfo.cs` -- `Pid` to właściciel okna. Czytaj ten proces, a nie `rootPid`.
+- `src/MediaStation.App/Platform/System/Win32ProcessIdentity.cs`, `NativeMethods.txt` -- wzór uchwytu z ograniczonym prawem. Są `OpenProcess`, `CloseHandle`, `PROCESS_ACCESS_RIGHTS`, `WIN32_ERROR`; nie ma `OpenProcessToken` ani `GetTokenInformation`.
+- `src/MediaStation.App/CompositionRoot.cs:726-740` -- `CreateNativeHost`: tu wchodzi szew.
+- Tylko do odczytu: `Hosts/SystemHostProcess.cs`, `Platform/System/ProcessImagePaths.cs` (adopcja), `Config/PreferencesStore.cs` (jedna kolejka zapisów).
+
+**Shell**
+- `web/shell/src/SettingsScreen.tsx` -- strona kafelka (:132-209), notatka formularza (:264, wzór `pane-note pane-note--long`), `ProgramList` (:519-564, gałąź czekania i gałąź listy).
+- `web/shell/src/tokens.css` -- `.pane`, `.pane-note--long`, `.update-status` (:282), `--update-status-top: 116px`, `--gutter`. `web/shell/src/bridge.ts:163-177` -- `isSettingsTile`.
+- `web/shell/src/layout.ts` (`rowsOffset`) i `settingsNav.ts` -- bez zmian: zdanie stoi poza `.pane`, a notatka nie jest wierszem.
+
+**Testy**
+- `tests/MediaStation.Core.Tests/`: `NativeAppHostTests.cs` (Rig około :1000), `MoonlightHostTests.cs`, `ProgramRunTests.cs` (cała droga Shell → Store → host), `OrchestratorProgramsTests.cs` (klasa `Run` z plikiem w pamięci), `OrchestratorRemoveTileTests.cs`, `OrchestratorSettingsTests.cs:87-90`, `TilePreferencesTests.cs`, `CoreMessageContractTests.cs` (:450, :1297, :1688, :1739), `TextFieldPrivacyTests.cs:343, 355`.
+- `tests/MediaStation.App.Tests/`: `Win32ProcessIdentityTests.cs` (wzór), `NativeMethods.txt:138`, csproj (dołącza pliki App po jednym).
+- `web/page/edge/`: `shell-steps.ts` (`tile()`, `OUTSIDE`), `shell-programs.edge.test.ts` (`CUT`, asercja `.pane-note` równa `[loading]`, nazwy zrzutów).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Contracts/Messages.cs`, `ShellSettings.cs` -- dodaj `AppWindowAttached.Elevated` i `SettingsTile.Elevated` (też w `ToString()`) -- fakt hosta i pole strony kafelka.
+- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `TilePreference.Elevated`, `IsElevated(appId)`, wewnętrzną zmianę `TileElevatedPreference(AppId, Elevated)` i jej zapis; `ProgramPreference` usuwa też `tiles.<id>.elevated` -- jeden zapis, bez wpisu `false` w pliku.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Elevated.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.Failures.cs` -- zbuduj reguły z Design Notes „Orchestrator” -- pamięć, gotowość, stare okno, cichy błąd.
+- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj dwa teksty z tabeli w Design Notes -- E02-REQ-22.
+- [ ] `src/MediaStation.App/Platform/System/ProcessElevation.cs` (nowy), `NativeMethods.txt` -- odczyt `TokenElevation` według Design Notes „Odczyt tokenu” -- trzy wartości.
+- [ ] `src/MediaStation.App/Hosts/HostSession.cs`, `ProcessAppHost.cs`, `Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`, `CompositionRoot.cs` -- twórz `AppWindowAttached` w jednym miejscu bazy, dodaj szew `Func<int, bool?>` do NativeAppHost i wpis `programElevated` -- E02-REQ-20; Moonlight zawsze daje `null`.
+- [ ] `web/shell/src/bridge.ts`, `SettingsScreen.tsx`, `tokens.css` -- wymagaj `elevated` typu `boolean`; narysuj zdanie nad listą i ostrzeżenie na stronie kafelka -- AD-26, UX-22.
+- [ ] `tests/MediaStation.App.Tests/ProcessElevationTests.cs` (nowy), `NativeMethods.txt`, csproj -- własny proces daje tę samą wartość co `WindowsPrincipal.IsInRole(Administrator)`; pid, którego nie ma, daje `null`; błąd 5 daje `true`, a inny kod `null` w czystej funkcji mapowania -- odczyt bez podnoszenia praw.
+- [ ] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `MoonlightHostTests.cs` -- wiersze macierzy o hoście: start, adopcja, powtórzony raport, oba kierunki, wyjątek szwu, pid okna różny od `rootPid`, jeden wpis logu z samym `appId` -- E02-REQ-20.
+- [ ] `tests/MediaStation.Core.Tests/OrchestratorElevatedTests.cs` (nowy), `TilePreferencesTests.cs`, `OrchestratorRemoveTileTests.cs`, `ProgramRunTests.cs` -- wiersze macierzy o zapisie; w `ProgramRunTests` cała droga: fakt, plik, restart, `settings`, `setProgram` -- E02-REQ-20, INV-1, INV-5.
+- [ ] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs`, `OrchestratorSettingsTests.cs`, `TextFieldPrivacyTests.cs`, `ShellSettingsBridgeTests.cs` -- nowe pola kontraktu; `changeSetting` z `setTileElevated` jest odrzucony -- granica Shella.
+- [ ] `web/shell/src/bridge.test.ts`, `focus.test.ts`, `settingsNav.test.ts`, `SettingsScreen.test.tsx` -- nowe pole w danych testów; zdanie w obu listach i w czekaniu; ostrzeżenie tylko przy `true` -- E02-REQ-20.
+- [ ] `web/page/edge/shell-steps.ts`, `shell-programs.edge.test.ts` -- dodaj `elevated` do `tile()`, `.page-status` do `OUTSIDE` i `CUT`; sprawdź, że zdanie nie rusza się przy przewijaniu i nie zachodzi na `.pane` ani `.settings-status`; zrób zrzuty -- E02-REQ-22.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.10, <data> (auto)]` w tabeli AD-24, w AD-26 „Program administratora (UX-22)” i w AD-31 -- część UX-38 zostaje do zbudowania w epic-hosty-moonlight.
+
+**Acceptance Criteria:**
+- E02-REQ-20-A: WHILE lista programów jest otwarta z „Dodaj kafelek” albo z wiersza „Program”, Shell shall pokazywać zdanie nad listą w tym samym miejscu, także po przewinięciu do końca.
+- E02-REQ-20-B: WHEN program uruchomi się z prawami administratora, strona jego kafelka shall pokazać ostrzeżenie pod ostatnim wierszem bez ponownego otwarcia ustawień.
+- E02-REQ-20-C: WHEN MediaStation uruchomi się ponownie z zapisanym `elevated: true`, strona kafelka shall pokazać ostrzeżenie bez uruchomienia programu.
+- E02-REQ-20-D: WHEN Shell wyśle zmianę z `elevated`, MediaStation shall jej nie zastosować.
+- E02-REQ-22-A: Oba teksty shall być po polsku i po angielsku, bez uciętego tekstu, przy skali 1, 1,5 i 3.
+- INV-1-A: WHEN zapis `elevated` się uda, Shell shall dostać nowe `settings` bez restartu MediaStation.
+- INV-8-A: Foldery `web/page/drivers/`, `web/page/runtime/` i `src/MediaStation.App/Hosts/Browser/` shall nie mieć zmian względem bazy.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home). Baza biletu: `b826312594c4abbec355564e601d311474d56ba9`.
+
+**Teksty** (EXPERIENCE, „Dodawanie kafelka” i „Voice and Tone”)
+
+| Klucz | pl | en |
+| --- | --- | --- |
+| `settings.programs.adminNote` | Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa. | Do not add an app that runs as administrator. Home does not work over it. |
+| `settings.tile.adminNote` | Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program. | This app runs as administrator, so Home does not work over it. To go back, close the app. |
+
+**Odczyt tokenu.** `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, potem `OpenProcessToken(TOKEN_QUERY)`, potem `GetTokenInformation(TokenElevation)`. Błąd 5 (`ERROR_ACCESS_DENIED`) w którymkolwiek z dwóch otwarć daje `true`, każdy inny błąd `null`. Pomiar tylko do odczytu na ALDER, z PowerShell bez praw administratora: własny proces dał `false`; odmowa 5 wystąpiła przy otwarciu procesu i, dla innych procesów, przy otwarciu tokenu; pid, którego nie ma, dał błąd 87. Dlatego oba otwarcia mapują odmowę tak samo.
+
+**Host**
+- Baza ma jedną metodę, która tworzy fakt okna. Baza daje `Elevated = null`, a NativeAppHost ją nadpisuje. Pięć powtórzonych miejsc konsoliduje się tu, bo inaczej każde musiałoby znać regułę.
+- Sesja pamięta wartość: `session.Elevated = session.Elevated == true ? true : odczyt ?? session.Elevated`. Fakt niesie wartość sesji. Dwa raporty mogą biec naraz (sonda i start), więc zmiana wartości i decyzja o wpisie logu idą w jednej sekcji pod blokadą; sam odczyt Win32 idzie poza nią.
+- `warn programElevated {appId}` powstaje raz na sesję, gdy wartość pierwszy raz staje się `true`.
+- „Kolejne okno” host widzi w dzisiejszych miejscach raportu: start, adopcja, ponowna sonda i powtórzony raport. Zmianę okna w trakcie pracy raportuje dziś tylko Moonlight (AD-15), więc ten bilet nie dodaje obserwatora.
+
+**Orchestrator**
+- Stan aplikacji dostaje oczekujący fakt (`bool?`) i flagę „działa program sprzed zmiany”. Fakt zapisuje się tylko tam, gdzie Orchestrator przyjmuje okno, tylko dla typu `native`, tylko dla wartości innej niż `null` i tylko bez tej flagi.
+- Jeden krok po każdym `Handle` (jak `SettleCloses`) uzgadnia fakt z `_preferences`. Działa po `ReadinessReported`, bez błędów konfiguracji i poza usuwaniem kafelka. Gdy biegnie zapis `elevated` albo programu tego kafelka, fakt czeka. Równa wartość kasuje fakt; inna daje jeden `ApplyPreferenceChange` i też go kasuje. Zapis niesie `_initialPreferences`, jak `Write`.
+- Zapisy `elevated` mają własną korelację po `cmdId`, bez `changeId`. `CommandFailed` tylko usuwa korelację, więc pętla zapisów nie powstaje.
+- Udany zapis `ProgramPreference` kasuje fakt i, gdy program ma uruchomienie (stan inny niż `NotRunning` i `Unavailable`), ustawia flagę. Flagę zdejmuje każdy `StartApp`, a krok po `Handle` zdejmuje ją w stanie `NotRunning` (stan ustawia kilka miejsc, więc nie powtarzaj tego w każdym).
+- `OnPreferencesChanged` wysyła `settings` także wtedy, gdy zmieniło się `elevated` kafelka. Snapshot ekranu głównego nie jest do tego potrzebny.
+- `SettingsTile.Elevated` jest `true` tylko dla typu `native` z zapisaną wartością.
+
+**Shell**
+- Zdanie nad listą to element `.page-status` (DESIGN `page-status`): góra 116 px, od lewego marginesu, typ `body`, kolor `text-2`. Stoi obok `.pane`, więc geometria i przewijanie listy zostają bez zmian. Nie używa klasy `.pane-note`, bo testy Edge czekają na nią jako na tekst „Szukam programów…”. Jego szerokość kończy się przed `.settings-status` („Zapisano”), które stoi na tej samej wysokości po prawej.
+- Ostrzeżenie to `<li class="pane-note pane-note--long">` po ostatnim wierszu strony kafelka. Nie jest celem fokusu.
+
+**Przyjęte granice**
+- Adopcja procesu, którego Windows nie pozwala otworzyć, zwykle nie zachodzi już dziś: ścieżka procesu jest wtedy pusta. Zapisana wartość trzyma ostrzeżenie. Adopcję zmienia tylko bilet DW-604.
+- `exe` zmienione ręcznie w `apps.json` zostawia starą wartość do następnego uruchomienia programu.
+- Odpowiedź sondy o starym programie może przyjść tuż po `setProgram` w stanie `NotRunning` i zostać przyjęta jako nowe uruchomienie. Okno trwa milisekundy, a następny start poprawia wartość.
+- Program, którego launcher prosi o prawa i kończy się przed oknem, kończy start stanem `Failed` jak dziś, a pole się nie zmienia.
+
+## Verification
+
+**Commands:**
+- `dotnet build MediaStation.slnx` -- expected: kod 0, bez nowych ostrzeżeń.
+- `dotnet test --filter "Category!=Desktop"` -- expected: 0 błędów; całe wyjście w `%TEMP%\mediastation-briefs\2.10-dev-test-<k>.log`.
+- W `web/`, po kolei: `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test`, `npm run test:edge` -- expected: kod 0 w każdym kroku.
+- `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- expected: puste wyjście.
+- `tools/run-gates.ps1 -Ref 2.10`, w tle, z limitem co najmniej 60 min -- expected: ostatnia linia `GATE PASS`.
+
+**Manual checks (if no CLI):**
+- Obejrzyj zrzuty z `npm run test:edge` w `artifacts/l3-settings/`: `<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<1|1.5|3>.png`, `<pl|en>-programs-end-<1|1.5|3>.png`, `<pl|en>-program-choice-<1|1.5|3>.png` i nowy `<pl|en>-program-elevated-<1|1.5|3>.png`. Zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
+
+**Live (not-applicable: live checks off):**
+- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka prawdziwy program administratora; strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
+- `not-applicable`, `live checks off`: naciśnij Home nad tym programem; Home nie działa, a zamknięcie programu wraca do MediaStation.
+- `not-applicable`, `live checks off`: uruchom ponownie MediaStation; ostrzeżenie zostaje.
+- `not-applicable`, `live checks off`: uruchom ten sam program bez praw administratora; ostrzeżenie znika.
+
+Te cztery punkty są best-effort w akceptacji epiki na UM760.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Etap: plan (`2.10 full. Halt after planning.`), 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home).
+- Baza `b826312594c4abbec355564e601d311474d56ba9` jest przodkiem `HEAD`, a `d9d120a2` (reguły AD-26 i AD-27) też (`git merge-base --is-ancestor`, kod 0).
+- Etap planu nie zmienił kodu i nie uruchomił builda, testów repo ani bramki. Zrobił jeden pomiar tylko do odczytu: tokeny procesów na ALDER (Design Notes, „Odczyt tokenu”).
+- Nie ma luki w intencji ani nowego wpisu DW.
