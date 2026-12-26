@@ -3,7 +3,7 @@ name: MediaStation — hosty Moonlight i ustawienia
 description: Delta wizualna do DESIGN.md z MVP. Dodaje ustawienia, kreator, kafelki komputerów, okładki gier i pole tekstowe. Paleta, font i fokus zostają z MVP.
 status: final
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-26
 extends: ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
 sources:
   - ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
@@ -323,7 +323,7 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | Komputer w grze | `chip-game-running` „W grze” | „Działa: <gra>” |
 | Komputer wyłączony | `chip-host-off` „Wyłączony” | „Nie odpowiada w sieci domowej” |
 | Komputer niesparowany | `chip-host-unpaired` „Niesparowany” | „Sparuj w oknie Moonlight” |
-| Gra z MediaStation w tle | `chip-background-muted` z MVP | Komputer: `state-dot` i „W tle · <gra>”. Przypięta gra: linia z MVP „W tle · wyciszony” |
+| Gra z MediaStation w tle | `chip-background-muted` z MVP | Komputer: `state-dot` i „W tle · <gra>”. Przypięta gra: linia z MVP „W tle · wyciszony”. Gdy gry na komputerze już nie ma, komputer też ma linię „W tle · wyciszony” |
 | Czegoś brakuje w systemie | `chip-unavailable` z MVP | „Nie ma tego programu” / „Nie ma tego komputera w Moonlight” / „Zainstaluj Moonlight” / „Zainstaluj Microsoft Edge” |
 
 Zerwane połączenie i nieudany start przypiętej gry używają `chip-failed` z MVP. Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).
