@@ -434,18 +434,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         try
         {
-            // One read of the session map decides whether a session exists. A session that a probe registers after this read is handled by the
-            // fallback below; a second decision read in between would let that probe's session look like an own or starting one.
-            bool hasSession;
-            lock (_gate)
-            {
-                hasSession = _sessions.ContainsKey(command.AppId);
-            }
-
-            if (hasSession)
+            // One read of the session map gives the session. A session that a probe registers after this read is handled by the fallback below; a
+            // second read in between would let that probe's session look like an own or starting one, and would miss a session a Stop took meanwhile.
+            if (CurrentSession(command.AppId) is { } session)
             {
                 // An adopted session is reported; another kind (own, starting, stopping) is closed by the regular start, as before.
-                return ReportAdoptedSession(command);
+                return ReportAdoptedSession(command, session);
             }
 
             if (adopt(() => _post(new CommandCompleted(command.CmdId))))
@@ -460,14 +454,14 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
 
         // The search lost the registration to a probe that adopted the same process a moment earlier.
-        try
+        return CurrentSession(command.AppId) is { } registered && ReportAdoptedSession(command, registered);
+    }
+
+    private TSession? CurrentSession(string appId)
+    {
+        lock (_gate)
         {
-            return ReportAdoptedSession(command);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            LogSearchFailed(command.AppId, ex);
-            return false;
+            return _sessions.GetValueOrDefault(appId);
         }
     }
 
@@ -711,30 +705,32 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     }
 
     /// <summary>
-    /// Reports the live adopted session of the app with its window; <c>false</c> when there is none or its window is gone. A Stop or a newer start
-    /// that takes the session meanwhile ends this start (<see cref="FailStoppedStart"/>, <c>true</c>), so it launches no client (DW-320).
+    /// Reports <paramref name="session"/> with its window when it is a live adopted one; <c>false</c> when it is not, its window is gone or the read of
+    /// the window throws (logged). A Stop or a newer start that takes the session meanwhile ends this start (<see cref="FailStoppedStart"/>,
+    /// <c>true</c>), so it launches no client (DW-320).
     /// </summary>
-    private bool ReportAdoptedSession(StartApp command)
+    private bool ReportAdoptedSession(StartApp command, TSession session)
     {
-        TSession? session;
-        lock (_gate)
-        {
-            _sessions.TryGetValue(command.AppId, out session);
-        }
-
         if (session is not { Adopted: true, Process: { } process })
         {
             return false;
         }
 
-        if (!process.HasExited && FindWindow(command.AppId, process.Id) is { } window)
+        try
         {
-            var elevated = TryReadElevated(command.AppId, window.Pid);
-            if (TryPostWindow(
-                command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+            if (!process.HasExited && FindWindow(command.AppId, process.Id) is { } window)
             {
-                return true;
+                var elevated = TryReadElevated(command.AppId, window.Pid);
+                if (TryPostWindow(
+                    command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+                {
+                    return true;
+                }
             }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogSearchFailed(command.AppId, ex);
         }
 
         if (!session.StopRequested)

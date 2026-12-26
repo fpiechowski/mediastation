@@ -158,6 +158,31 @@ public class MoonlightQuitLoopTests
         Assert.Equal(1, process.KillCalls);
     }
 
+    /// <summary>Ticket 3.5 review (DW-385): a slow read of the log of <c>quit</c> counts against the limit of <c>quit</c> at once, not one poll later.</summary>
+    [Fact]
+    public void A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline()
+    {
+        using var fixture = new Fixture(stoppingTimeout: 5);
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        fixture.Rig.IgnoreClose = true;
+        fixture.Rig.QuitLogDelay = TimeSpan.FromSeconds(3);
+        fixture.ToBackground();
+        var deadline = fixture.Rig.Time.GetUtcNow() + TimeSpan.FromSeconds(5);
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.Rig.Time.StepUntil(
+            () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+            deadline,
+            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+
+        Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.True(fixture.Rig.Time.GetUtcNow() < deadline, $"the stop ended at {fixture.Rig.Time.GetUtcNow()}, the deadline is {deadline}");
+    }
+
     /// <summary>Ticket 3.5 (DW-385): the window goes and the client stays; a short deadline shortens the wait for it and the wait after the kill.</summary>
     [Theory]
     [InlineData(false)]

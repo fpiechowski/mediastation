@@ -379,6 +379,32 @@ public class MoonlightCliTests
         Assert.Null(MoonlightCli.LatestLogFile([]));
     }
 
+    /// <summary>Ticket 3.5 review, on real files: the log of a client started after the failure is not read, although it is the newest one.</summary>
+    [Fact]
+    public void ReadClientLogLines_reads_the_newest_log_created_up_to_the_failure()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-cli-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var failedAt = new DateTime(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
+            foreach (var (name, created, written) in new[] { ("older", -60, -50), ("failed", -8, -1), ("restarted", 1, 3) })
+            {
+                var path = Path.Combine(directory, $"Moonlight-{name}.log");
+                File.WriteAllText(path, $"Warning: {name}\n");
+                File.SetCreationTimeUtc(path, failedAt.AddSeconds(created));
+                File.SetLastWriteTimeUtc(path, failedAt.AddSeconds(written));
+            }
+
+            Assert.Equal(["Warning: failed"], MoonlightCli.ReadClientLogLines(directory, new DateTimeOffset(failedAt)));
+            Assert.Empty(MoonlightCli.ReadClientLogLines(directory, new DateTimeOffset(failedAt.AddMinutes(-5))));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // --- The answer of the host to `quit` and the log of that `quit` (ticket 10.13, DW-309) ---
 
     [Theory]

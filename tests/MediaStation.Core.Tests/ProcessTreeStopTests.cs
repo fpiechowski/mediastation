@@ -159,6 +159,27 @@ public class ProcessTreeStopTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    /// <summary>Ticket 3.5 review (DW-385): the time a slow tree kill takes comes out of the wait after it.</summary>
+    [Fact]
+    public async Task A_slow_tree_kill_shortens_the_wait_after_it()
+    {
+        var rig = new Rig();
+        rig.Process.OnKill = () => rig.Time.Advance(TimeSpan.FromSeconds(3));
+        var start = rig.Time.GetTimestamp();
+
+        var stop = ProcessTreeStop.CloseThenKillAsync(
+            rig.Process, Hwnd, _ => true, rig.Time, rig.Log, Src, Grace, () => Grace + KillWait - rig.Time.GetElapsedTime(start));
+        await rig.Process.WaitingAsync(1, Ct);
+        rig.Time.Advance(Grace);
+        await rig.Process.WaitingAsync(2, Ct);
+        rig.Time.Advance(KillWait);
+        await stop.WaitAsync(Ct);
+
+        var entry = Assert.Single(rig.Log.Entries);
+        Assert.Equal("processKillTimedOut", entry.Msg);
+        Assert.Equal((KillWait - TimeSpan.FromSeconds(3)).TotalSeconds, entry.Data?["timeoutSeconds"]);
+    }
+
     private sealed class Rig
     {
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
@@ -208,6 +229,9 @@ public class ProcessTreeStopTests
         /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
         public Exception? KillThrows { get; set; }
 
+        /// <summary>Runs inside the tree kill (a slow kill moves the clock).</summary>
+        public System.Action? OnKill { get; set; }
+
         public void Dispose()
         {
         }
@@ -248,6 +272,7 @@ public class ProcessTreeStopTests
         public void KillTree()
         {
             Interlocked.Increment(ref _killCalls);
+            OnKill?.Invoke();
             if (KillThrows is { } failure)
             {
                 throw failure;

@@ -911,6 +911,9 @@ public class MoonlightHostTests
         var process = rig.Prepare();
         rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
         rig.Windows.Add(new WindowInfo(950, process.Id + 999, SdlClass, Visible: true, HasOwner: false));
+
+        // The windows of the client go with its processes, so the diagnostics must read them before the kill.
+        process.OnKill = () => rig.Windows.Remove(901);
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitLog("appLaunch");
 
@@ -1041,6 +1044,7 @@ public class MoonlightHostTests
         var rig = new Rig();
         var process = rig.Prepare();
         rig.Windows.Add(new WindowInfo(901, process.Id, SdlClass, Visible: false, HasOwner: false));
+        process.OnKill = () => rig.Windows.Remove(901);
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitLog("appLaunch");
 
@@ -2394,6 +2398,34 @@ public class MoonlightHostTests
         Assert.True((long)data["diagnosticsMs"]! >= 3000, $"diagnosticsMs {data["diagnosticsMs"]}");
     }
 
+    /// <summary>
+    /// Ticket 3.5 review: the log is read after the failure is out, so a fast restart may have made a newer one by then. The host accepts only a log
+    /// created between the start and the moment before the fact.
+    /// </summary>
+    [Fact]
+    public async Task The_log_of_a_client_started_after_the_failure_does_not_count_for_the_failure_entry()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(1));
+        rig.Prepare();
+        DateTimeOffset? postedAt = null;
+        rig.Forward = message =>
+        {
+            if (message is CommandFailed)
+            {
+                postedAt = rig.Time.GetUtcNow();
+                rig.Time.Advance(TimeSpan.FromSeconds(5));
+            }
+        };
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+
+        Assert.NotNull(postedAt);
+        Assert.NotNull(rig.ClientLogUntil);
+        Assert.InRange(rig.ClientLogUntil.Value, rig.Started + TimeSpan.FromSeconds(1), postedAt.Value);
+    }
+
     [Theory]
     [InlineData("clientNotFound")]
     [InlineData("unknownApp")]
@@ -2653,11 +2685,18 @@ public class MoonlightHostTests
         /// <summary>Fake time the read of the client's log takes (a full <c>%TEMP%</c>, a slow disk), advanced inside the log seam.</summary>
         public TimeSpan ClientLogDelay { get; set; }
 
+        /// <summary>Fake time each read of the log of <c>quit</c> takes, advanced inside the log seam.</summary>
+        public TimeSpan QuitLogDelay { get; set; }
+
         /// <summary>The read of the client's log throws.</summary>
         public volatile bool ClientLogThrows;
 
-        private IReadOnlyList<string> ReadClientLog()
+        /// <summary>The latest creation time the host accepted for the client's log at its last read.</summary>
+        public DateTimeOffset? ClientLogUntil { get; private set; }
+
+        private IReadOnlyList<string> ReadClientLog(DateTimeOffset until)
         {
+            ClientLogUntil = until;
             if (ClientLogDelay > TimeSpan.Zero)
             {
                 Time.Advance(ClientLogDelay);
@@ -3058,6 +3097,11 @@ public class MoonlightHostTests
             lock (_gate)
             {
                 _quitLogSince.Add(since);
+            }
+
+            if (QuitLogDelay > TimeSpan.Zero)
+            {
+                Time.Advance(QuitLogDelay);
             }
 
             if (QuitLogThrows)
