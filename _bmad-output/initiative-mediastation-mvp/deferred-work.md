@@ -6478,11 +6478,20 @@ reason: dotyczy tylko `exe` bez pełnej ścieżki, gdy programu nie ma w żadnym
 owner: backlog
 status: open
 
-### DW-NEW-2.6-1: adopcja programu native nie patrzy na args
-origin: plan 2.6, Design Notes, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+### DW-NEW-2.6-1: adopcja programu native patrzy tylko na ścieżkę exe
+origin: plan 2.6, Design Notes, i przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (adopcja działającego procesu)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
 severity: medium
-reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Naprawa porównuje w adopcji także argumenty procesu; dotyka każdego wpisu `native`, więc jest poza biletem 2.6.
+reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Może też dodać Edge, Moonlight, `explorer.exe` albo MediaStation: taki kafelek przejmie proces, który należy do innego hosta, a zamknięcie kafelka go zabije. Naprawa porównuje w adopcji także argumenty procesu i pomija procesy innych hostów; dotyka każdego wpisu `native`, więc jest poza biletem 2.6.
+owner: backlog
+status: open
+
+### DW-NEW-2.6-2: odczyt listy programów nie ma limitu czasu
+origin: przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` (`_programsCmdId`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
+severity: medium (unverified)
+reason: Core czeka na `ProgramsRead` bez timera. Jeśli odczyt powłoki Windows zawiśnie, Shell pokazuje „Szukam programów…” do restartu aplikacji, a kolejne prośby są pomijane; Wstecz działa. Plan 2.6 przyjął tę granicę, bo limit czasu dałby pustą listę na wolnym dysku. Nie wiadomo, czy taki odczyt może się zdarzyć; rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie.
 owner: backlog
 status: open

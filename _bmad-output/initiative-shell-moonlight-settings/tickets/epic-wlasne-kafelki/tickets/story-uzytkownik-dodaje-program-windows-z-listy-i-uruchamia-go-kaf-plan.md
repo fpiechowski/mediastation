@@ -3,14 +3,14 @@ title: 'Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem'
 type: feature
 ticket: '6'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '54a08743e6a43f10c09d24c6172ce2bebf19161b'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -20,13 +20,22 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-2.6-1: adopcja programu native nie patrzy na args.
+      DW-NEW-2.6-1: adopcja programu native patrzy tylko na ścieżkę exe.
     evidence: |-
       `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Dwa programy z listy z tym samym `exe` i różnymi
-      `args` mogą dzielić okno. Zmiana adopcji dotyka każdego wpisu `native`, więc jest poza biletem.
+      `args` mogą dzielić okno, a kafelek Edge albo innego programu, który MediaStation już uruchomiło, może przejąć i zamknąć
+      cudzy proces. Zmiana adopcji dotyka każdego wpisu `native`, a intencja biletu ją wyklucza.
     location: >-
       src/MediaStation.App/Hosts/Native/NativeAppHost.cs
     severity: medium
+  - summary: >-
+      DW-NEW-2.6-2: odczyt listy programów nie ma limitu czasu.
+    evidence: |-
+      Core czeka na `ProgramsRead` bez timera; zawieszony odczyt powłoki Windows zostawia „Szukam programów…” do restartu.
+      Nie wiadomo, czy taki odczyt może się zdarzyć; rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -236,6 +245,51 @@ Dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 41 findings — high 0, medium 8, low 28, false 2, maybe-false 3
+- findings:
+  - `[low]` `[patch]` BH1: `appLaunch` i błąd startu logują ścieżkę i argumenty — `appLaunch` zostaje jak dziś, bo tak każe kontrakt intencji (Boundaries); błąd startu to istniejąca droga hosta. Wadą jest komentarz przy `NativeApp.ToString`, który obiecuje więcej; komentarz poprawiony.
+  - `[medium]` `[defer]` BH2: program z listy (Edge, MediaStation) może przejąć proces innego kafelka — potwierdzone: `NativeAppHost.MatchingRoots` porównuje tylko ścieżkę `exe`. Intencja wyklucza zmianę adopcji; dopisane do `DW-NEW-2.6-1`.
+  - `[low]` `[reject]` BH3: mysz nie przewinie listy programów — listy Shella przesuwają się fokusem, sterowaniem jest pilot i klawiatura (EXPERIENCE); obsługa kółka to nowy mechanizm.
+  - `[maybe-false]` `[defer]` BH4: lista może zostać na „Szukam programów…” — kod nie ma limitu czasu (decyzja w Design Notes); nie wiadomo, czy odczyt powłoki Windows może się zawiesić. Rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie. `DW-NEW-2.6-2`.
+  - `[medium]` `[patch]` BH5: jedna dziwna pozycja menu Start kasuje całą listę — potwierdzone: rzutowanie na `IShellItem2` i odczyt nazwy nie mają osłony na każdy wyjątek. Błąd pozycji pomija teraz tylko tę pozycję.
+  - `[low]` `[reject]` BH6: obiekty COM nie są zwalniane jawnie — zwalnia je GC; brak skutku widocznego dla użytkownika.
+  - `[low]` `[reject]` BH7: ponowny wybór tego samego programu nie odświeża ikony — intencja każe `settingResult{ ok }` bez zapisu; brakujący plik po restarcie wraca.
+  - `[low]` `[reject]` BH8: nieudany adres obrazka jest zablokowany na całą sesję — tego wymaga wiersz macierzy „Plik znika później” (brak drugiego żądania, nowy adres ładowany).
+  - `[low]` `[reject]` BH9: długa nazwa programu a limit 40 pola nazwy — pole pozwala kasować tekst ponad limit (`withinLimit`), a niezmieniony tekst jest przyjęty; kafelek tnie nazwę wielokropkiem.
+  - `[low]` `[reject]` BH10: kafelki Moonlight nie są rozpoznane na liście — `moonlightProgramKey` i wpisy Moonlight są poza intencją (epic-hosty-moonlight); adopcję obejmuje `DW-NEW-2.6-1`.
+  - `[low]` `[reject]` BH11: folder „Rozpocznij w” ze skrótu ginie — intencja wyklucza zmianę startu procesu (przyjęta granica w Design Notes); rzadkie.
+  - `[low]` `[reject]` BH12: filtr odinstalatorów za wąski i za szeroki — reguła zgodna z Design Notes; poszerzenie to nowe reguły. Licznik pominiętych przeczy „bez wpisu w logu”.
+  - `[false]` `[reject]` BH13: test menu Start zależy od maszyny — każda instalacja Windows ma skróty do `.exe` (np. Windows PowerShell); test tylko czyta.
+  - `[medium]` `[defer]` EC1: Edge, Moonlight albo `explorer.exe` adoptowane i zamykane — ta sama przyczyna co BH2 (adopcja po ścieżce); `DW-NEW-2.6-1`.
+  - `[maybe-false]` `[defer]` EC2: brak `ProgramsRead` po zawieszeniu odczytu — ta sama przyczyna co BH4; `DW-NEW-2.6-2`.
+  - `[medium]` `[patch]` EC3: wyjątek jednej pozycji opróżnia listę — ta sama przyczyna co BH5; osłona na pozycję.
+  - `[low]` `[patch]` EC4: `exe` w cudzysłowie albo ze spacjami w `apps.json` nie pasuje do pozycji listy — potwierdzone: `NativeExe.Find` przyjmuje taki tekst, a `IsProgramOf` nie. Porównanie obcina spacje i parę cudzysłowów.
+  - `[medium]` `[patch]` VG1: brak testu, że pętla przekazuje `programs` do Shella — dodany test w `OrchestratorLoopTests`.
+  - `[medium]` `[patch]` VG2: brak testu `args`, `exe` i klucza z pozycji menu Start do `ProgramEntry` — dodana asercja w teście portu.
+  - `[low]` `[patch]` VG3: rozmiar 256 px ikony z Windows bez asercji — dodana w teście prawdziwego menu Start.
+  - `[low]` `[patch]` VG4: `setProgram` na własnej stronie WWW bez testu — dodany własny wpis `site-…` do testu złego celu.
+  - `[low]` `[patch]` VG5: drugi `setProgram` w czasie zapisu bez testu — dodany test.
+  - `[low]` `[patch]` VG6: wpis usunięty ręcznie w czasie zapisu programu bez testu — dodany test.
+  - `[low]` `[patch]` VG7: zmiana zakładki własnego programu bez testu — dodany test.
+  - `[low]` `[patch]` VG8: wiersz „Program” przy zmienionej nazwie kafelka bez testu — dodany test.
+  - `[low]` `[patch]` VG9: skok po literach w `pl` i grupy bez wielkości liter bez testu — dodane asercje z przykładem z intencji.
+  - `[low]` `[patch]` VG10: `Uninstall`, `/uninstall` i `-uninstall` bez testu — dodane wiersze.
+  - `[low]` `[patch]` VG11: nazwa folderu `data\images\` i jej podłączenie bez testu — dodane asercje.
+  - `[low]` `[patch]` VG12: kliknięcie wiersza listy bez testu w DOM — dodany krok w teście L3.
+  - `[medium]` `[defer]` IA1: to samo `exe` z innymi `args` może dzielić okno — `DW-NEW-2.6-1`.
+  - `[maybe-false]` `[defer]` IA2: zawieszony odczyt — `DW-NEW-2.6-2`.
+  - `[low]` `[reject]` IA3: pamięć nieudanych adresów na poziomie strony — jak BH8, zgodnie z macierzą.
+  - `[low]` `[reject]` IA4: dowód „dodaj i uruchom” w częściach — części łączą się (rejestr z Orchestratora, odczyt pliku, start hosta); całość sprawdza akceptacja epiki na UM760, bo live checki są wyłączone.
+  - `[medium]` `[patch]` IA5: przekazanie listy przez pętlę sprawdzone tylko tekstem źródła — jak VG1.
+  - `[low]` `[reject]` IA6: mapowanie hosta `images` w WebView2 sprawdzone tylko tekstem źródła — prawdziwy WebView2 wymaga startu aplikacji (live checks off); ta sama konwencja co dla `icons`.
+  - `[low]` `[patch]` IA7: brak ucięć sprawdzony tylko na jednym ekranie — dodane sprawdzenia w teście L3.
+  - `[low]` `[patch]` IA8: rozmiar ikony sprawdzony na sztucznych PNG — jak VG3.
+  - `[low]` `[patch]` IA9: test kolejności sortuje oczekiwaną tablicę ponownie — asercja na tablicach wprost.
+  - `[low]` `[reject]` IA10: dwa odczyty listy sprawdzone na stałych danych — pomiar na ALDER dał te same nazwy plików w dwóch odczytach (Implementation Notes).
+  - `[low]` `[patch]` IA11: zły cel dla strony WWW sprawdzony tylko na wpisie z `apps.json` — jak VG4.
+  - `[false]` `[reject]` IA12: testy zależą od maszyny i startują PowerShell bez cechy `Desktop` — kopia startuje z `CreateNoWindow`, a odczyt menu Start nie otwiera okna.
 
 ## Design Notes
 
