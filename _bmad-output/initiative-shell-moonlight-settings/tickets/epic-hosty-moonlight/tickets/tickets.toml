@@ -49,7 +49,6 @@ risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
 references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Działająca gra” i „Odczyt przez HTTPS”, AD-18)", "spike — bilet 3.1, sekcja Notes", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”)"]
-unknown = "Czy użytkownik zgadza się, żeby MediaStation używała klucza Moonlight (AD-29 „Zgoda użytkownika”)?"
 
 [[entry]]
 id = 4
