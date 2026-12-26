@@ -352,7 +352,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new ApplyPreferenceChange(2, new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker)),
             new ProgramEntry("k", Marker, Marker, [Marker], Marker),
             new ProgramsRead(1) { Programs = [new ProgramEntry("k", Marker, Marker, [Marker], Marker)] },
-            new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, null, true, Marker),
+            new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, Marker, true, Marker),
             new SetAppRegistry(2) { Entries = [program] },
         ];
         string[] ids = ["AppId", "Id", "ChangeId", "KnownService", "Icon", "ProgramKey"];
