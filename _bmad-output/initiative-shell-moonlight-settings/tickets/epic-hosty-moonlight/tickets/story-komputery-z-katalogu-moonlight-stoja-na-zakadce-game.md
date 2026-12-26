@@ -53,6 +53,8 @@ Zakładka Game pokazuje komputery, które zna Moonlight. To pierwsza pełna drog
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a kafelki shall być ostre przy skali 1, 1,5 i 3.
 - **E03-REQ-03 — Pusta i nieczytelna:** IF lista jest nieczytelna i nie ma zapamiętanych komputerów, THEN zakładka Game shall pokazać „Nie widzę listy komputerów. Wybierz grę w Moonlight.”
 - **E03-REQ-01 — Strona kafelka komputera:** Strona kafelka komputera shall nie mieć wiersza „Nazwa”.
+- **E03-REQ-01 — Kiedy czytać magazyn:** MediaStation shall czytać magazyn przy starcie i po każdym końcu Moonlight, także gdy żaden widok nie pokazuje komputerów; odczyt magazynu nie pyta sieci.
+- **E03-REQ-02 — Nowy komputer:** WHEN magazyn poda nowy komputer, gdy warunek odczytu jest spełniony, MediaStation shall od razu zapytać tylko ten komputer.
 
 ## Invariants & Boundaries
 
@@ -72,6 +74,7 @@ Zakładka Game pokazuje komputery, które zna Moonlight. To pierwsza pełna drog
 | E03-REQ-02 | 60 s sztucznego czasu poza widokiem; trzy komputery bez odpowiedzi | zero zapytań; trzy stany „Wyłączony” po jednej rundzie | host na loopbacku |
 | E03-REQ-02 | stany ekranu 0, 1, 2 i notyfikacja po rejestracji | `false`, `true`, `true`; brak wybudzenia | `PowerSignalRouterTests` |
 | E03-REQ-02 | start Shella | jeden `viewChanged` po `ready` | test Shella |
+| E03-REQ-01 | start MediaStation; koniec kafelka całej aplikacji poza widokiem z komputerami; nowy komputer przy widocznej zakładce | magazyn przeczytany, zero zapytań poza widokiem; jedno zapytanie do nowego | Orchestrator |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: nic przed biletem 3.10.
 

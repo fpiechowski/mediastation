@@ -55,7 +55,7 @@ id = 4
 type = "story"
 title = "Ekran komputera pokazuje gry z okładkami"
 description = "OK na kafelku komputera otwiera siatkę jego gier z okładkami, także z pamięci, i mówi wprost, czemu listy brakuje. Z tego ekranu można otworzyć okno Moonlight i wrócić przez Home."
-verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach. Testy Orchestratora odczytu stanu dla widoku ekranu komputera, te same co dla zakładki Game."
+verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach. Testy Orchestratora odczytu stanu dla widoku ekranu komputera, te same co dla zakładki Game. „Sprawdź ponownie” wysyła `refreshHosts` z `hostId`, nie dodaje drugiego zapytania i zostawia przyciski."
 covers = ["E03-REQ-02", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-04", "E03-REQ-23"]
 okrs = ["OKR-2"]
 invariants = ["INV-1", "INV-4", "INV-8"]
@@ -70,7 +70,7 @@ references = ["parent — _bmad-output/initiative-shell-moonlight-settings/ticke
 id = 5
 type = "story"
 title = "Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwym wpisem"
-description = "Nieudany start i zamknięcie Moonlight mieszczą się w terminach z konfiguracji, nie rzucają i nie kłamią w logu. Zamyka DW-304, DW-305, DW-320, DW-385, DW-387, DW-389 i DW-391 przed przebudową sesji."
+description = "Nieudany start i zamknięcie Moonlight mieszczą się w terminach z konfiguracji, nie rzucają i nie kłamią w logu. Zamyka DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391 i DW-607 przed przebudową sesji."
 verify = "Testy hosta z zaślepkami procesu i sztucznym czasem, po jednym czerwonym przypadku na każdy wpis DW."
 covers = ["E03-REQ-22"]
 invariants = ["INV-5", "INV-7", "INV-8"]
@@ -79,7 +79,7 @@ hitl = false
 risk = "medium"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10, AD-30)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391)"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10, AD-30)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391, DW-607)"]
 
 [[entry]]
 id = 6
