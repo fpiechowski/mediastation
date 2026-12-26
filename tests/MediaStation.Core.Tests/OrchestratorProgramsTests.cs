@@ -148,7 +148,7 @@ public sealed class OrchestratorProgramsTests
 
     [Theory]
     [InlineData("pl", new[] { "Czat", "Ćma", "Lato", "łuk", "Zoom", "Żabka" })]
-    [InlineData("en", new[] { "Czat", "Ćma", "Lato", "łuk", "Żabka", "Zoom" })]
+    [InlineData("en", new[] { "Ćma", "Czat", "Lato", "łuk", "Żabka", "Zoom" })]
     public void The_list_has_the_order_of_the_language_of_the_texts(string language, string[] expected)
     {
         var run = new Run();
