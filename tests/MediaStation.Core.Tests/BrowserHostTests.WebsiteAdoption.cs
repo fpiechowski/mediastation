@@ -47,6 +47,11 @@ public partial class BrowserHostTests
         {
             var history = histories.FirstOrDefault(h => h.Id == uri.Segments[^1]).History ?? OnePage;
             var transport = new FakeTransport { Endpoint = uri, HistoryResult = history };
+            if (uri.Segments[^1] == "NEW")
+            {
+                transport.WindowResult = WindowReply(PopupWindow, "normal");
+            }
+
             opened.Enqueue(transport);
             return transport;
         }
@@ -102,6 +107,70 @@ public partial class BrowserHostTests
         Assert.All(
             opened.Where(t => !t.Methods().Contains("Page.addScriptToEvaluateOnNewDocument")),
             t => Assert.Equal(["Page.getNavigationHistory"], t.Methods()));
+    }
+
+    // E02-REQ-09: one page of the site beside an Edge dialog: the channel goes to the page, not to the dialog.
+    [Fact]
+    public async Task The_adoption_of_one_page_beside_an_edge_dialog_connects_to_the_page()
+    {
+        var (harness, opened) = SiteWithPages(
+            [PageTarget("edge://sync-confirmation-dialog/", "EDGE"), PageTarget("https://kino.example/start", "MAIN")]);
+        using var h = harness;
+
+        await AdoptSite(h);
+
+        Assert.True(h.ConnectedWebsite);
+        Assert.Equal("MAIN", AdoptedPage(opened));
+    }
+
+    // E02-REQ-09, E02-REQ-11: an adopted tile with a second window. The first fact has both windows; the observer connects the other
+    // page without a binding, puts its window in full screen and makes it current; a new start reuses that view.
+    [Fact]
+    public async Task An_adopted_website_with_two_windows_connects_the_new_one_and_makes_it_current()
+    {
+        var (harness, opened) = SiteWithPages(
+            [PageTarget(Sign, "NEW"), PageTarget("https://kino.example/start", "MAIN")],
+            ("MAIN", StartsBlank));
+        using var h = harness;
+        h.Windows = _ => [PopupHandle, Harness.OrphanHwnd];
+        await AdoptSite(h);
+        var first = Assert.IsType<AppWindowAttached>(h.Posted[0]);
+        Assert.Equal((Harness.OrphanHwnd, true), (first.Hwnd, first.Adopted));
+        Assert.Equal([PopupHandle], first.OtherHwnds!);
+
+        await ReadOnce(h);
+        await Eventually(() => h.Posted.OfType<AppWindowAttached>().Count() == 2);
+
+        var current = h.Posted.OfType<AppWindowAttached>().Last();
+        Assert.Equal((PopupHandle, true), (current.Hwnd, current.Adopted));
+        Assert.Equal([Harness.OrphanHwnd], current.OtherHwnds!);
+        var popup = opened.Last(t => t.Endpoint.Segments[^1] == "NEW");
+        Assert.Equal(
+            ["Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Browser.getWindowForTarget", "Browser.setWindowBounds"],
+            popup.Methods());
+        popup.Push(SiteNavigated);
+        await Eventually(() => popup.Methods().Contains("Runtime.addBinding"));
+
+        h.Host.Start(new StartApp(7, SiteId));
+        await Eventually(() => h.Posted.OfType<CommandCompleted>().Any(done => done.CmdId == 7));
+
+        var reused = h.Posted.OfType<AppWindowAttached>().Last();
+        Assert.Equal((PopupHandle, true), (reused.Hwnd, reused.Adopted));
+        Assert.Equal([Harness.OrphanHwnd], reused.OtherHwnds!);
+        Assert.Empty(h.Launcher.Starts);
+    }
+
+    // E02-REQ-09: without CDP the first fact already names every window of the tile.
+    [Fact]
+    public async Task An_adopted_website_without_cdp_still_names_every_window()
+    {
+        using var h = new Harness(connect: (_, _) => Task.FromResult<ICdpTransport?>(null), apps: [Site]);
+        h.Windows = _ => [SecondHandle, Harness.OrphanHwnd];
+
+        await AdoptSite(h);
+
+        var first = Assert.IsType<AppWindowAttached>(h.Posted[0]);
+        Assert.Equal([SecondHandle], first.OtherHwnds!);
     }
 
     // E02-REQ-09: with one page the adoption reads no history.

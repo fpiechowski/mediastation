@@ -83,12 +83,8 @@ public sealed partial class Orchestrator
         if (app.ForegroundTransition != _transitionId)
         {
             app.State = AppLifecycleState.Background;
-            var compensating = new List<Command>
-            {
-                new MuteProcessTree(NextCmdId(), attached.RootPid),
-                new MinimizeWindow(NextCmdId(), attached.Hwnd),
-            };
-            AddMinimize(compensating, attached.OtherHwnds);
+            var compensating = new List<Command> { new MuteProcessTree(NextCmdId(), attached.RootPid) };
+            AddMinimize(compensating, attached.Hwnd, attached.OtherHwnds);
             if (CancelStartTimeout(app.AppId) is { } staleTimer)
             {
                 compensating.Add(staleTimer);
@@ -151,7 +147,7 @@ public sealed partial class Orchestrator
         }
         else
         {
-            foreach (var hwnd in app.OtherHwnds.Prepend(attached.Hwnd).Where(hwnd => !known.Contains(hwnd)))
+            foreach (var hwnd in app.OtherHwnds.Append(attached.Hwnd).Where(hwnd => !known.Contains(hwnd)))
             {
                 commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
             }
@@ -176,12 +172,8 @@ public sealed partial class Orchestrator
     {
         app.LateWindowExpected = false;
         app.RootPid = attached.RootPid;
-        var commands = new List<Command>
-        {
-            new MuteProcessTree(NextCmdId(), attached.RootPid),
-            new MinimizeWindow(NextCmdId(), attached.Hwnd),
-        };
-        AddMinimize(commands, attached.OtherHwnds);
+        var commands = new List<Command> { new MuteProcessTree(NextCmdId(), attached.RootPid) };
+        AddMinimize(commands, attached.Hwnd, attached.OtherHwnds);
         if (!AnotherAppIsActive(app))
         {
             commands.Add(new ShowShell(NextCmdId()));

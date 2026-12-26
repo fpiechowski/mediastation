@@ -49,14 +49,7 @@ internal static class BrowserPlatform
     public static Func<int, IReadOnlyList<long>> WindowLister(IWindowApi windows)
     {
         ArgumentNullException.ThrowIfNull(windows);
-        return rootPid =>
-        {
-            var tree = WindowTreePicker.Descendants(rootPid, Win32ProcessSnapshot.ParentMap());
-            return windows.EnumerateTopLevel()
-                .Where(window => window.Visible && !window.HasOwner && window.ClassName == WindowTreePicker.BrowserWindowClass && tree.Contains(window.Pid))
-                .Select(window => window.Hwnd)
-                .ToArray();
-        };
+        return rootPid => WindowTreePicker.AllInTree(windows.EnumerateTopLevel(), Win32ProcessSnapshot.ParentMap(), rootPid);
     }
 }
 

@@ -317,7 +317,7 @@ public sealed class OrchestratorWebsiteTests
         Assert.Equal(Hwnd, Assert.Single(closed.Commands.OfType<ActivateWindow>()).Hwnd);
     }
 
-    // E02-REQ-08: one mute of the tree and one minimize for each window; a window that is gone changes nothing.
+    // E02-REQ-08: one mute of the tree and one minimize for each window, the current one last; a window that is gone changes nothing.
     [Fact]
     public void Home_with_two_windows_mutes_once_and_minimizes_each_and_the_return_activates_the_current_one()
     {
@@ -328,7 +328,7 @@ public sealed class OrchestratorWebsiteTests
 
         AssertWentHome(home);
         Assert.Single(home.Commands.OfType<MuteProcessTree>());
-        Assert.Equal([Popup, Hwnd], Minimized(home));
+        Assert.Equal([Hwnd, Popup], Minimized(home));
         var gone = orchestrator.Handle(new CommandFailed(home.Commands.OfType<MinimizeWindow>().Last().CmdId, ErrorCode.WindowNotFound));
         Assert.Empty(gone.Commands);
         Assert.Null(gone.Snapshot);
@@ -373,7 +373,7 @@ public sealed class OrchestratorWebsiteTests
 
         AssertWentHome(adopted);
         Assert.Single(adopted.Commands.OfType<MuteProcessTree>());
-        Assert.Equal([Popup, Hwnd], Minimized(adopted));
+        Assert.Equal([Hwnd, Popup], Minimized(adopted));
         Assert.Single(adopted.Commands.OfType<ShowShell>());
     }
 
@@ -386,8 +386,33 @@ public sealed class OrchestratorWebsiteTests
         var failed = orchestrator.Handle(new CdpLost(SiteId));
 
         Assert.Equal(AppLifecycleState.Failed, StateOf(failed.Snapshot!, SiteId));
-        Assert.Equal([Popup, Hwnd], Minimized(failed));
+        Assert.Equal([Hwnd, Popup], Minimized(failed));
         Assert.Single(failed.Commands.OfType<MuteProcessTree>());
+    }
+
+    // E02-REQ-08: Home from the shell puts every window of a background tile down again.
+    [Fact]
+    public void A_second_Home_from_the_shell_minimizes_each_window_again()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+        Press(orchestrator, ActionKind.Home);
+
+        Assert.Equal([Hwnd, Popup], Minimized(Press(orchestrator, ActionKind.Home)));
+    }
+
+    // E02-REQ-08: a resume from standby with two windows.
+    [Fact]
+    public void A_resume_with_two_windows_mutes_once_and_minimizes_each()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+
+        var resumed = orchestrator.Handle(new SystemResumed("powerModes"));
+
+        Assert.Single(resumed.Commands.OfType<MuteProcessTree>());
+        Assert.Equal([Hwnd, Popup], Minimized(resumed));
+        Assert.Single(resumed.Commands.OfType<ShowShell>());
     }
 
     // A close forgets the windows: the next start of the tile has one window again.

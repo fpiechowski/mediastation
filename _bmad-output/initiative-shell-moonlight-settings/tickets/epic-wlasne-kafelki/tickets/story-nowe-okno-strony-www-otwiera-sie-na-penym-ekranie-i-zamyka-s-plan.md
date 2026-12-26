@@ -3,14 +3,14 @@ title: 'Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez
 type: feature
 ticket: '8'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: 'f4e973febef7faa81c542c8a9723321da0d531c0'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -23,7 +23,14 @@ context:
   - src/MediaStation.App/Hosts/Browser/CdpTargets.cs
   - src/MediaStation.App/Hosts/ProcessAppHost.cs
 warnings: []
-deferred: []
+deferred:
+  - summary: |-
+      DW-NEW-2.8-1: błędna para strona–uchwyt okna nie jest poprawiana (medium, niesprawdzone).
+    evidence: |-
+      BrowserHost.Windows.cs, `Pair`: strona, która ma już uchwyt, trzyma go, aż uchwyt zniknie. Uchwyt dostaje strona w kolejności pojawiania się, a po adopcji w kolejności Z. Okno spoza listy celów (np. DevTools albo dialog `edge://` z klasą `Chrome_WidgetWin_1`) może dostać parę ze stroną. Nie zmierzono, czy Edge z `--kiosk` otwiera takie okna.
+    location: |-
+      src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs (`Pair`)
+    severity: medium
 ---
 
 <intent-contract>
@@ -183,6 +190,55 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 45 findings — high 0, medium 7, low 27, false 9, maybe-false 2
+- findings:
+  - `[low]` `[patch]` (blind) Nowe okno, które wczytało dokument przed rejestracją skryptu, nie otwiera klawiatury samo; AD-31 tego nie mówi — zachowanie wyklucza Intent (przycisk Klawiatura, jak przy adopcji); dopisane zdanie w AD-31 „Budowa”
+  - `[medium]` `[patch]` (blind) Gdy strona sama zamknie nowe okno po Home i powrocie, okno główne jest zminimalizowane, więc shell może wejść na pierwszy plan i ustalić się (300 ms) przed odczytem obserwatora (do 500 ms) – kafelek zejdzie na ekran główny — z kodu: `Orchestrator.Foreground.cs` i obserwator; zachowania Windows przy zminimalizowanym oknie głównym nie zmierzono. Zamknięcie kanału strony bieżącej budzi obserwatora (najwyżej raz na 500 ms); test `A_closed_channel_of_the_current_window_reads_at_once`
+  - `[low]` `[reject]` (blind) Okno otwarte przez kafelek w tle dostaje pełny ekran przed minimalizacją — Edge blokuje okna bez gestu użytkownika, a kafelek w tle gestu nie dostaje; naprawa wymaga nowego stanu w hoście
+  - `[low]` `[reject]` (blind) Obserwator działa dalej po `CdpLost` — po `CdpLost` użytkownik zamyka kafelek; obserwator kończy się ze stopem; naprawa to nowa reguła życia sesji
+  - `[false]` `[reject]` (blind) Wstecz działa na stronie pod spodem, gdy nowe okno nie ma kanału — matrix intent-contract wymaga: Wstecz idzie do ostatniego okna z kanałem
+  - `[false]` `[reject]` (blind) Przy kartach najnowsza strona może nie być widoczną kartą — Intent: okno bieżące to najnowsza otwarta strona
+  - `[maybe-false]` `[defer]` (blind) Błędna para strona–uchwyt nie jest nigdy poprawiana (okno `edge://` albo DevTools, kolejność Z po restarcie) — nie zmierzono, czy takie okna powstają; DW-NEW-2.8-1
+  - `[false]` `[reject]` (blind) Przy kilku stronach `about:blank` adopcja bierze ostatnią na liście, nie ostatnią pustą — matrix: „dwa znaczniki → ostatni na liście”
+  - `[false]` `[reject]` (blind) Historia 50 wpisów gubi `about:blank` strony głównej — wtedy host bierze ostatni na liście, a strona główna jest najstarsza, więc ostatnia
+  - `[low]` `[reject]` (blind) Przy jednej stronie połączenie czyta listę drugi raz i okno otwarte pomiędzy może ją przejąć — okno czasowe kilku ms przy adopcji; naprawa wymaga połączenia po adresie celu zamiast `_connect` (plan)
+  - `[low]` `[reject]` (blind) Ponowienia co 500 ms; ścieżka ogólna pisze `browserWatchFailed` przy każdej próbie — ponowienia to wymóg intentu; ścieżka ogólna wymaga błędu, którego nie znamy
+  - `[low]` `[reject]` (blind) Jeden nieoczekiwany wyjątek kończy obserwację; `ReadWindows` połyka błędy — błędy odczytu nic nie zmieniają z założenia; wyjątek spoza oczekiwanych to błąd programu i ma wpis w logu
+  - `[low]` `[patch]` (blind) Nowy `HttpClient` i nowe połączenie dwa razy na sekundę — jeden statyczny klient dla `ListPagesAsync`
+  - `[low]` `[reject]` (blind) Dialog `beforeunload` jest ukryty przez 2 s — rzadkie; notatka projektowa planu; po 2 s okno jest znowu bieżące
+  - `[medium]` `[patch]` (blind) Brak testu hosta dla adopcji z kilkoma oknami — testy `An_adopted_website_with_two_windows_connects_the_new_one_and_makes_it_current` i `An_adopted_website_without_cdp_still_names_every_window`
+  - `[low]` `[reject]` (blind) Asercje „nic nie przyszło” stoją na prawdziwym czekaniu — wzorzec repo; naprawa to nowa infrastruktura testów
+  - `[low]` `[patch]` (blind) AD-31 ma dalej [ZAŁOŻENIE], a opis Wstecz pomija uchwyt i skrypt — sonda UM760 2026-12-26 potwierdziła `setWindowBounds`; AD-31 poprawione
+  - `[medium]` `[patch]` (edge) Home przy dwóch oknach: druga minimalizacja kasuje `_handoffFrom` przed `ShowShell` — potwierdzone w `WindowCommandExecutor.Execute`; Orchestrator minimalizuje pozostałe okna najpierw, a bieżące na końcu; testy kolejności i `Show_shell_after_the_minimizes_of_two_windows_waits_for_the_one_on_top_that_went_last`
+  - `[low]` `[patch]` (edge) `textFocus` strony, która potem nawiguje, otwiera klawiaturę po przełączeniu — `page.TextFocus` czyszczony przy nawigacji głównej ramki; test `A_field_of_an_earlier_document_is_forgotten`
+  - `[low]` `[reject]` (edge) Fokus pola strony głównej w < 500 ms po zamknięciu okna ginie — naprawa dodaje stan; użytkownik ma przycisk Klawiatura
+  - `[low]` `[reject]` (edge) Odczyt listy drugi raz przy jednej stronie — jak wyżej (blind B8c)
+  - `[low]` `[reject]` (edge) Adopcja łączy wybraną stronę jedną próbą — nieudana próba daje `CdpLost` jak dotąd (ticket 2.3); ponowienia to zmiana reguły adopcji
+  - `[low]` `[patch]` (edge) `TryReuseAdopted` wysyła fakt bez ponownego sprawdzenia, że sesja żyje — sprawdzenie `IsLive` w tej samej sekcji `_gate`
+  - `[medium]` `[patch]` (edge) Brak testu dwóch minimalizacji i `ShowShell` — test executora jak przy E1
+  - `[medium]` `[patch]` (verification-gap) Obserwator na adoptowanym kafelku bez testu — test adopcji z dwoma oknami (skrypt bez bindingu, pełny ekran, `Adopted`, binding po nawigacji)
+  - `[low]` `[patch]` (verification-gap) Pierwszy fakt po adopcji przy błędzie CDP z kilkoma oknami bez testu — test `An_adopted_website_without_cdp_still_names_every_window`
+  - `[low]` `[patch]` (verification-gap) `TryReuseAdopted` z bieżącym nowym oknem bez testu — start w teście adopcji z dwoma oknami
+  - `[low]` `[patch]` (verification-gap) Brak asercji połączenia w trybie `website` i adopcji obok dialogu `edge://` — `ConnectedWebsite` w teście uruchomienia; test `The_adoption_of_one_page_beside_an_edge_dialog_connects_to_the_page`
+  - `[low]` `[patch]` (verification-gap) Prawdziwy `CdpConnector` z `edge://` na początku listy bez testu — test loopback `The_real_connector_of_a_website_skips_an_edge_dialog_and_lists_the_page`
+  - `[low]` `[patch]` (verification-gap) `ListPagesAsync` bez testu — ten sam test i `The_page_list_of_an_unused_loopback_port_is_a_failed_read`
+  - `[low]` `[patch]` (verification-gap) Filtr `WindowLister` bez testu — filtr przeniesiony do `WindowTreePicker.AllInTree` z testem
+  - `[low]` `[patch]` (verification-gap) Drugie Home z shella przy dwóch oknach bez testu — test `A_second_Home_from_the_shell_minimizes_each_window_again`
+  - `[low]` `[patch]` (verification-gap) Wybudzenie przy dwóch oknach bez testu — test `A_resume_with_two_windows_mutes_once_and_minimizes_each`
+  - `[low]` `[patch]` (verification-gap) Karta w nowym oknie bez testu — test `A_tab_of_a_new_window_shares_its_handle_and_takes_Back`
+  - `[low]` `[patch]` (verification-gap) Nieudane `Page.close` bez testu — test `A_window_that_refuses_to_close_gets_Page_close_again_with_the_next_Back`
+  - `[false]` `[reject]` (intent-alignment) Kilka `about:blank` → ostatni na liście — jak blind B8a: matrix tego wymaga
+  - `[false]` `[reject]` (intent-alignment) Wstecz omija okno bez kanału — jak blind B5: matrix tego wymaga
+  - `[maybe-false]` `[defer]` (intent-alignment) Para strona–uchwyt jest regułą, nie pomiarem — DW-NEW-2.8-1
+  - `[false]` `[reject]` (intent-alignment) Dodatkowe zachowanie: `ShowShell` w tle i `ActivateWindow` na pierwszym planie — wymagane i opisane w `OnWebsiteWindows`
+  - `[medium]` `[patch]` (intent-alignment) Brak dowodu obserwatora po adopcji — test adopcji z dwoma oknami (V1)
+  - `[medium]` `[patch]` (intent-alignment) Brak dowodu po stronie WindowManager — test executora dwóch minimalizacji (E7)
+  - `[low]` `[patch]` (intent-alignment) Prawdziwe adaptery nie są ćwiczone — testy loopback i `AllInTree` (V5–V7)
+  - `[low]` `[reject]` (intent-alignment) L3 nie uruchamia hosta C# ani okna, które ładuje stronę wprost — AD-19 stawia granicę L3; zachowanie klawiatury jak w blind B1
+  - `[false]` `[reject]` (intent-alignment) „W ciągu 2 s” mierzone na sztucznym zegarze — test liczy czas okresów obserwatora, a prawdziwy czas CDP należy do akceptacji UM760
+  - `[false]` `[reject]` (intent-alignment) Brak dowodu na żywo, a AD-31 ma [zbudowane] — `live_run` = false: live checks off; [zbudowane] znaczy kod i testy
 
 ## Design Notes
 

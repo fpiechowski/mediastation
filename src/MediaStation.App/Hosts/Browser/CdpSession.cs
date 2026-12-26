@@ -370,6 +370,9 @@ internal static class CdpConnector
         return null;
     }
 
+    /// <summary>One client for the repeated reads of <see cref="ListPagesAsync"/>, so its connection is used again.</summary>
+    private static readonly HttpClient ListClient = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = RequestTimeout };
+
     /// <summary>
     /// One read of the page targets of a website tile (<see cref="CdpTargets.WebsitePages"/>); <c>null</c> when the read failed. Never throws.
     /// </summary>
@@ -377,8 +380,7 @@ internal static class CdpConnector
     {
         try
         {
-            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = RequestTimeout };
-            var json = await http.GetStringAsync(CdpTargets.ListUri(cdpPort), cancellationToken).ConfigureAwait(false);
+            var json = await ListClient.GetStringAsync(CdpTargets.ListUri(cdpPort), cancellationToken).ConfigureAwait(false);
             return CdpTargets.WebsitePages(json, cdpPort);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or IOException)

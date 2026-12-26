@@ -144,8 +144,7 @@ public sealed partial class Orchestrator
             else
             {
                 commands.Add(new MuteProcessTree(NextCmdId(), foreground.RootPid));
-                commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
-                AddMinimize(commands, foreground.OtherHwnds);
+                AddMinimize(commands, hwnd, foreground.OtherHwnds);
             }
 
             commands.Add(new ShowShell(NextCmdId()));

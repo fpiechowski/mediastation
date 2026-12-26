@@ -363,6 +363,26 @@ public class WindowCommandExecutorTests
         Assert.Equal("direct", rig.Log.Entries[2].Data!["unlock"]);
     }
 
+    // AD-31: the Orchestrator minimizes the other windows of a website tile first and the one on top last, so the handoff is not dropped.
+    [Fact]
+    public void Show_shell_after_the_minimizes_of_two_windows_waits_for_the_one_on_top_that_went_last()
+    {
+        var rig = new Rig();
+        var delays = new List<TimeSpan>();
+        var executor = new WindowCommandExecutor(rig.Api, rig.Log, rig.Posted.Add, () => rig.Shell, delays.Add);
+        rig.Api.Alive.Add(300);
+        rig.Api.PollsUntilMinimized = 3;
+        rig.Api.MinimizeHandsOverTo = 200;
+
+        executor.Execute(new MinimizeWindow(1, 300));
+        executor.Execute(new MinimizeWindow(2, 100));
+        executor.Execute(new ShowShell(3));
+
+        Assert.Equal(["show:MinimizeNoActivate", "show:Minimize", "handoff", "show:Show", "raise"], rig.Api.Calls);
+        Assert.Equal(2, delays.Count);
+        Assert.Equal("handoff", rig.Log.Entries[2].Data!["unlock"]);
+    }
+
     [Fact]
     public void Activate_right_after_a_foreground_minimize_still_waits_for_it()
     {

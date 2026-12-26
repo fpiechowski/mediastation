@@ -98,6 +98,14 @@ internal sealed partial class BrowserHost
 
         public IReadOnlyList<long> ReportedOthers { get; set; } = [];
 
+        /// <summary>Completes when the channel of the current page closes, so the next read comes at once.</summary>
+        public TaskCompletionSource Wake { get; set; } = NewWake();
+
+        /// <summary>The time of the last early read; at most one comes in each poll interval.</summary>
+        public DateTimeOffset WokenAt { get; set; }
+
+        public static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>A started browser: its one window is the main one.</summary>
         public void Start(long hwnd)
         {
@@ -262,7 +270,7 @@ internal sealed partial class BrowserHost
             var token = session.StopToken;
             while (!session.Stopping)
             {
-                await Task.Delay(WindowPoll, _time, token).ConfigureAwait(false);
+                await WaitForReadAsync(session, token).ConfigureAwait(false);
                 if (await _listPages(session.CdpPort, token).ConfigureAwait(false) is not { } targets
                     || ReadWindows(process.Id) is not { } handles)
                 {
@@ -328,6 +336,47 @@ internal sealed partial class BrowserHost
         {
             // Only the type of the error: its text could hold the address (AD-31).
             _log.Warn(Src, "browserWatchFailed", new Dictionary<string, object?> { ["appId"] = session.AppId, ["error"] = ex.GetType().Name });
+        }
+    }
+
+    /// <summary>The wait before the next read: <see cref="WindowPoll"/>, or less when <see cref="WakeObserver"/> ends it.</summary>
+    private async Task WaitForReadAsync(Session session, CancellationToken token)
+    {
+        Task woken;
+        lock (_gate)
+        {
+            woken = session.Windows.Wake.Task;
+        }
+
+        using var nap = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await Task.WhenAny(Task.Delay(WindowPoll, _time, nap.Token), woken).ConfigureAwait(false);
+        await nap.CancelAsync().ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (woken.IsCompleted)
+        {
+            lock (_gate)
+            {
+                session.Windows.Wake = SiteWindows.NewWake();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The channel of a page closed. For the current page the read comes at once: after Home and a return the main window is minimized, so
+    /// the shell takes the foreground when the page closes its window, and the Orchestrator must get the current window before the
+    /// foreground settles (AD-15, AD-31).
+    /// </summary>
+    private void WakeObserver(Session session, SiteWindow page)
+    {
+        lock (_gate)
+        {
+            var windows = session.Windows;
+            var now = _time.GetUtcNow();
+            if (ReferenceEquals(windows.ReportedPage, page) && now - windows.WokenAt >= WindowPoll)
+            {
+                windows.WokenAt = now;
+                windows.Wake.TrySetResult();
+            }
         }
     }
 
@@ -552,6 +601,7 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
+        _ = cdp.Closed.ContinueWith(_ => WakeObserver(session, page), TaskScheduler.Default);
         return cdp;
     }
 
@@ -636,6 +686,9 @@ internal sealed partial class BrowserHost
             if (method == "Page.frameNavigated" && IsMainFrame(parameters))
             {
                 page.AwaitsDocument = false;
+
+                // The field of the earlier document is gone with it.
+                page.TextFocus = null;
             }
 
             awaitsDocument = page.AwaitsDocument;

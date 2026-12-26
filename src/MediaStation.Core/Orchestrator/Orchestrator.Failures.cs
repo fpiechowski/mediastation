@@ -228,8 +228,7 @@ public sealed partial class Orchestrator
         else if (wasForeground && hwnd is { } liveHwnd)
         {
             commands.Add(new MuteProcessTree(NextCmdId(), app.RootPid));
-            commands.Add(new MinimizeWindow(NextCmdId(), liveHwnd));
-            AddMinimize(commands, others);
+            AddMinimize(commands, liveHwnd, others);
         }
         else if (wasStopping && app.RootPid > 0)
         {

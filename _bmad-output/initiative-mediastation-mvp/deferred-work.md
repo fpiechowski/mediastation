@@ -6659,3 +6659,12 @@ severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
 status: open
+
+### DW-NEW-2.8-1: błędna para strona–okno nowego okna strony nie jest poprawiana
+origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`Pair`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: medium
+reason: Strona, która ma uchwyt okna, trzyma go, aż uchwyt zniknie. Uchwyt dostaje strona w kolejności pojawiania się, a po adopcji w kolejności Z. Okno bez celu (np. DevTools albo dialog `edge://`) może dostać parę ze stroną. Wtedy Orchestrator aktywuje inne okno niż to, które dostaje Wstecz. Nie zmierzono, czy Edge z `--kiosk` otwiera takie okna. Sprawdzić na UM760 przy akceptacji epiki, czy kolejność okien i celów się zgadza.
+owner: backlog
+status: open

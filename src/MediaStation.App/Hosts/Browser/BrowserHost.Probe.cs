@@ -60,6 +60,11 @@ internal sealed partial class BrowserHost
         // Under the gate: the current view of the windows of a website tile, in order with the facts of its observer.
         lock (_gate)
         {
+            if (!IsLive(session))
+            {
+                return false;
+            }
+
             var others = session.Windows.ReportedOthers;
             var hwnd = session.Website ? session.Windows.ReportedHwnd : session.Hwnd;
             _post(new AppWindowAttached(app.Id, hwnd, process.Id, Adopted: true, OtherHwnds: others.Count == 0 ? null : others));

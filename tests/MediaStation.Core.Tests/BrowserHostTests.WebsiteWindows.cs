@@ -104,15 +104,8 @@ public partial class BrowserHostTests
 
         public void Add(Popup popup) => _popups[popup.Uri] = popup;
 
-        /// <summary>One read of the observer: waits for its timer, moves the clock 500 ms and waits for the next timer.</summary>
-        public async Task Tick()
-        {
-            var step = TimeSpan.FromMilliseconds(500);
-            await Eventually(() => H.Time.HasActiveTimerDueAt(H.Time.GetUtcNow() + step));
-            var reads = H.PageReads;
-            H.Time.Advance(step);
-            await Eventually(() => H.PageReads > reads && H.Time.HasActiveTimerDueAt(H.Time.GetUtcNow() + step));
-        }
+        /// <summary>One read of the observer (<see cref="ReadOnce"/>).</summary>
+        public Task Tick() => ReadOnce(H);
 
         /// <summary>
         /// The page opens <paramref name="popup"/> in a window with <paramref name="handle"/> (0: a tab, without a window of its own) and the
@@ -154,6 +147,16 @@ public partial class BrowserHostTests
         public void Dispose() => H.Dispose();
     }
 
+    /// <summary>One read of the observer: waits for its timer, moves the clock 500 ms and waits for the next timer.</summary>
+    private static async Task ReadOnce(Harness h)
+    {
+        var step = TimeSpan.FromMilliseconds(500);
+        await Eventually(() => h.Time.HasActiveTimerDueAt(h.Time.GetUtcNow() + step));
+        var reads = h.PageReads;
+        h.Time.Advance(step);
+        await Eventually(() => h.PageReads > reads && h.Time.HasActiveTimerDueAt(h.Time.GetUtcNow() + step));
+    }
+
     private static void AssertWindows(AppWindowAttached attached, long hwnd, params long[] others)
     {
         Assert.Equal((SiteId, hwnd, 4242, false), (attached.AppId, attached.Hwnd, attached.RootPid, attached.Adopted));
@@ -189,6 +192,7 @@ public partial class BrowserHostTests
         await Eventually(() => scene.Attached.Count == 2);
 
         Assert.True(scene.H.Time.GetUtcNow() - opened <= TimeSpan.FromSeconds(2));
+        Assert.True(scene.H.ConnectedWebsite);
         var transport = popup.Transport;
         Assert.Equal(
             ["Runtime.addBinding", "Page.enable", "Page.addScriptToEvaluateOnNewDocument", "Browser.getWindowForTarget", "Browser.setWindowBounds"],
@@ -363,6 +367,89 @@ public partial class BrowserHostTests
         Assert.Equal(new PageTextFocusReported(SiteId, false), scene.H.Posted[^2]);
         Assert.DoesNotContain(scene.H.Posted, message => message is CdpLost or ProcessExited or PageBackAnswered);
         Assert.Single(scene.H.Log.Entries, e => e.Msg == "pageWindowClosed");
+    }
+
+    // E02-REQ-11: after Home and a return the main window is minimized, so the shell takes the foreground when the page closes its
+    // window. The close of the channel reads at once, before the foreground settles; the clock does not move here.
+    [Fact]
+    public async Task A_closed_channel_of_the_current_window_reads_at_once()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1");
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+        var now = scene.H.Time.GetUtcNow();
+
+        scene.Remove(popup, PopupHandle);
+        popup.Transport.Close();
+        await Eventually(() => scene.Attached.Count == 3);
+
+        Assert.Equal(now, scene.H.Time.GetUtcNow());
+        AssertWindows(scene.Last, MainHandle);
+    }
+
+    // E02-REQ-11: a tab of a new window keeps its handle, takes Back, and takes the window over when the first page of it goes.
+    [Fact]
+    public async Task A_tab_of_a_new_window_shares_its_handle_and_takes_Back()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { State = "fullscreen" };
+        var tab = new Popup("T1", PopupWindow, "fullscreen");
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+
+        await scene.Open(tab, 0);
+        await Eventually(() => scene.Attached.Count == 3);
+        AssertWindows(scene.Last, PopupHandle, MainHandle);
+
+        scene.Remove(popup);
+        await scene.Tick();
+        await scene.Tick();
+        AssertWindows(scene.Last, PopupHandle, MainHandle);
+
+        await Back(scene, 9);
+        Assert.Single(Sent(tab.Transport, "Page.close"));
+        Assert.Empty(Sent(popup.Transport, "Page.close"));
+    }
+
+    // E02-REQ-11: a window that refuses to close stays current, and the next Back tries it again.
+    [Fact]
+    public async Task A_window_that_refuses_to_close_gets_Page_close_again_with_the_next_Back()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { State = "fullscreen" };
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+        popup.Transport.FailMethod = "Page.close";
+
+        scene.H.Host.NavigateBack(new NavigateBack(9, SiteId));
+        await scene.H.WaitLog("navigateBackDropped");
+        scene.H.Host.NavigateBack(new NavigateBack(10, SiteId));
+        await Eventually(() => Sent(popup.Transport, "Page.close").Length == 2);
+
+        Assert.Equal(2, scene.Attached.Count);
+        Assert.Empty(Sent(scene.Main, "Page.getNavigationHistory"));
+    }
+
+    // E02-REQ-07: a field of a document that the page left does not open the keyboard when the window becomes current.
+    [Fact]
+    public async Task A_field_of_an_earlier_document_is_forgotten()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { State = "fullscreen" };
+        scene.Add(popup);
+        scene.Targets = [popup.Uri, MainPage];
+        scene.Handles = [PopupHandle, MainHandle];
+        await scene.Tick();
+        await Eventually(() => popup.Opened.Count == 1 && popup.Transport.Methods().Contains("Browser.getWindowForTarget"));
+
+        popup.Transport.PushBinding("__msBridge", SiteTextFocus);
+        popup.Transport.Push(SiteNavigated);
+        await Eventually(() => Sent(popup.Transport, "Runtime.addBinding").Length == 2);
+        await scene.Tick();
+        await Eventually(() => scene.Attached.Count == 2);
+
+        Assert.DoesNotContain(scene.H.Posted.OfType<PageTextFocusReported>(), fact => fact.Active);
     }
 
     // E02-REQ-11, the older of two windows goes: the current one stays and only the other windows change.
