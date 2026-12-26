@@ -3,7 +3,7 @@ title: 'Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu b
 type: bugfix
 ticket: '63'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '95a89dd6ab22e1b901b388aa9f0c8ad896629cb2'
 route: 'full'
 route_source: 'pinned'
@@ -195,12 +195,36 @@ Każdy bieg jest w tle, w bloku mutexa z briefu, a całe wyjście idzie do `%TEM
 - `git diff --stat 1a5f6e48691b5088005e94e0ab4afc9ff5730677` (przed scaleniem `master`): tylko `tools/check-checks-module.ps1` i plan.
 - `npm run contracts` i `dotnet build` nie biegły: self-test ich nie potrzebował.
 - Gate not run: lead queues it. `run-gates.ps1 -SelfTest` nie był potrzebny (brama bez zmian). `run-all-check-selftests.ps1` nie biegł (ticket nie zmienia innego pliku w `tools/`).
+- Po przeglądzie (poprawka tylko w `deferred-work.md`, kod bez zmian, więc biegi testów nie były powtarzane), 23:20, `HEAD` `6383d396`: oba polecenia `git grep -n -F` (kod 0, po jednej linii, `:475` i `:481`), `git show master:...deferred-work.md | grep -n ...` (`master` `6b6ecde8`, kod 0, linia 6627), `git diff --stat ec4f6764 HEAD -- tools` (kod 0, pusto), `git diff --stat 6b6ecde8 HEAD` (kod 0: tylko `check-checks-module.ps1`, plan i `deferred-work.md`).
 
 **Live (not-applicable: live checks off):**
 - Brak punktów żywych. Zmiana dotyczy tylko self-testu.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Plan jest gotowy, kod bez zmian. Self-test repo nie biegł w tym etapie. Biegły tylko dwie sondy spoza repo: `draft.ps1` (nowa i stara logika na danych macierzy, obie edycje) i `probe-missing.ps1` (wyjście procesów potomnych z `NO_COLOR` i bez), obie w `%TEMP%\mediastation-briefs\backlog-63-work\`.
+Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
+
+**Zmiana.** `check-checks-module.ps1` usuwa kody ANSI w jednej funkcji i dopiero potem porównuje tekst błędu procesu potomnego. Stały przypadek `child-error-text-rule` sprawdza to porównanie na tekście zapisanym w teście.
+
+**Pliki.**
+- `tools/check-checks-module.ps1` -- `Remove-AnsiCode`, `Test-ChildErrorText`, przypadek `child-error-text-rule`, wywołania w `fetch-interceptor-*` i `missing-module`, jedno zdanie pomocy.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-616` zamknięty, `owner` backlog-63. Nowego wpisu DW nie ma.
+- ten plan.
+
+**Commity.** `ec4f6764` (naprawa), `6914ed6e` (merge `master` `6b6ecde8`), `ea98d3bf`, `6383d396` i commit z tym wynikiem.
+
+**Przegląd** (`thorough`: blind-hunter, edge-case-hunter, verification-gap, intent-alignment). 12 uwag: 0 high, 0 medium, 6 low, 6 false.
+- Poprawione (2 low): `resolution:` w `DW-616` podaje oba dowody osobno i wymienia `missing-module`.
+- Odłożone (1 low): opis porażki `missing-module` drukuje surowe kody ANSI (`deferred` w tym planie; low, bez wpisu DW).
+- Odrzucone (3 low): brak stałego przypadku dla miejsc wywołania (dwie uwagi; naprawa to nowa reguła AST); `Test-ChildErrorText` przyjmuje pusty powód (dziś żadne wywołanie go nie podaje; naprawa to nowy warunek).
+- Odrzucone (6 false): powody stoją w `## Review Triage Log`.
+
+**Przegląd niezależny:** `followup_review_recommended: false`. Poprawki: 0 high, 0 medium, 2 low. Plan nie ma sekcji ryzyk, a każde zmienione zachowanie biegnie w self-teście.
+
+**Weryfikacja.** Czerwony bieg na starej logice: kod 1, czerwone `child-error-text-rule` i `fetch-interceptor-refuses-the-new-tab-without-the-switch`. Na `ec4f6764` `check-checks-module.ps1 -NoDesktop` ma 486 PASS i 0 FAIL w pwsh 7 z `NO_COLOR=1`, w pwsh 7 bez tej zmiennej i w Windows PowerShell 5.1. Pełne polecenia: `## Verification`. Gate not run: lead queues it. Punkty żywe: brak (`live checks off`).
+
+**Ryzyka, które zostają.**
+- Pełna bramka bez `NO_COLOR` nie biegła w tej budowie. Uruchamia ją Backlog Lead przed scaleniem.
+- W `missing-module` przyszła edycja może przywrócić porównanie bez usuwania kodów, a przy `NO_COLOR=1` żaden przypadek tego nie pokaże.
