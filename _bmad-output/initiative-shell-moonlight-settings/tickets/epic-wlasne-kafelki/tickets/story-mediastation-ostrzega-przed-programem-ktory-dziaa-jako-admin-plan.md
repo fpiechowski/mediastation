@@ -225,7 +225,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro
 - Ostrzeżenie to `<li class="pane-note pane-note--long">` po ostatnim wierszu strony kafelka. Nie jest celem fokusu.
 
 **Przyjęte granice**
-- Adopcja procesu, którego Windows nie pozwala otworzyć, zwykle nie zachodzi już dziś: ścieżka procesu jest wtedy pusta. Zapisana wartość trzyma ostrzeżenie. Adopcję zmienia tylko bilet DW-604.
+- Adopcja procesu, którego Windows nie pozwala otworzyć, zwykle nie zachodzi już dziś: ścieżka procesu jest wtedy pusta. Zapisana wartość trzyma ostrzeżenie do następnego startu z kafelka: ten start uruchamia nową kopię i jej odczyt `false` kasuje pole. Adopcję zmienia tylko bilet DW-604.
 - `exe` zmienione ręcznie w `apps.json` zostawia starą wartość do następnego uruchomienia programu.
 - Odpowiedź sondy o starym programie może przyjść tuż po `setProgram` w stanie `NotRunning` i zostać przyjęta jako nowe uruchomienie. Okno trwa milisekundy, a następny start poprawia wartość.
 - Program, którego launcher prosi o prawa i kończy się przed oknem, kończy start stanem `Failed` jak dziś, a pole się nie zmienia.
@@ -243,7 +243,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro
 - Obejrzyj zrzuty z `npm run test:edge` w `artifacts/l3-settings/`: `<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<1|1.5|3>.png`, `<pl|en>-programs-end-<1|1.5|3>.png`, `<pl|en>-program-choice-<1|1.5|3>.png` i nowy `<pl|en>-program-elevated-<1|1.5|3>.png`. Zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
 
 **Live (not-applicable: live checks off):**
-- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka prawdziwy program administratora, który sam prosi o prawa po starcie (program z manifestem `requireAdministrator` nie ruszy); strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
+- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka program, którego pierwszy proces żyje, a okno należy do jego procesu potomnego z prawami administratora (program z manifestem `requireAdministrator` nie ruszy, a program, który po prośbie o prawa kończy pierwszy proces, daje `Failed` bez ostrzeżenia: DW-NEW-2.10-3); strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
 - `not-applicable`, `live checks off`: naciśnij Home nad tym programem; Home nie działa, a zamknięcie programu wraca do MediaStation.
 - `not-applicable`, `live checks off`: uruchom ponownie MediaStation; ostrzeżenie zostaje.
 - `not-applicable`, `live checks off`: uruchom ten sam program bez praw administratora; ostrzeżenie znika.

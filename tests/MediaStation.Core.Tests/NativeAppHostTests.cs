@@ -1045,6 +1045,39 @@ public class NativeAppHostTests
         AssertElevatedEntries(rig, entries);
     }
 
+    // The slow report read `false` before the fast one read `true`; its fact goes out last and must not take the value back.
+    [Fact]
+    public async Task A_slow_report_that_read_false_does_not_take_back_the_value_of_a_faster_one()
+    {
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var reads = 0;
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.ReadElevated = _ =>
+        {
+            if (Interlocked.Increment(ref reads) > 1)
+            {
+                return true;
+            }
+
+            entered.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
+            return false;
+        };
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30), Ct));
+        rig.Port.Probe(new ProbeExisting(6, AppId));
+        await rig.Settled(3);
+        release.Set();
+        await rig.Settled(4);
+
+        var fact = new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, true);
+        Assert.Equal([fact, fact], rig.Posted.Skip(2));
+        AssertElevatedEntries(rig, 1);
+    }
+
     [Fact]
     public async Task A_read_of_the_token_that_throws_gives_no_value_and_the_start_succeeds()
     {

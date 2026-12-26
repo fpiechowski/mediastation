@@ -468,7 +468,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// <summary>
     /// The one place that posts the fact of a window. <c>elevated</c> of the session goes only from <c>false</c> to <c>true</c>, and the first
     /// <c>true</c> gives one <c>programElevated</c> entry. A probe and a start can report at once, so the change of the value and the post are one
-    /// section; the read of the process is outside it.
+    /// section under the lock of the session; the read of the process is outside that lock. <see cref="TryReportWindowChange"/> calls this under the gate, so
+    /// a host that reads and also watches its window must read before it takes the gate.
     /// </summary>
     private void PostWindow(string appId, TSession session, WindowInfo window, int rootPid, bool adopted)
     {

@@ -544,6 +544,9 @@ public sealed partial class Orchestrator
         /// </summary>
         public bool IgnoresElevated { get; set; }
 
+        /// <summary>The number of <see cref="StartApp"/> commands so far: a write of <c>elevated</c> that fails late belongs to the run that made it.</summary>
+        public int ElevatedRun { get; set; }
+
         /// <summary>
         /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may
         /// not answer yet (the wait for <c>hello</c> after the one <c>Page.navigate</c>, the adoption question, the DW-56 reload).

@@ -259,6 +259,48 @@ public sealed class OrchestratorElevatedTests
         Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
     }
 
+    // The Orchestrator does not take these windows, so it does not take their value either.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_fact_of_another_process_changes_nothing(bool stored)
+    {
+        var run = new Run(stored ? Tiles(Own) : null);
+        run.Launch(Own);
+        run.Window(Own, stored);
+
+        run.Handle(new AppWindowAttached(Own, 9100, 501, false, !stored));
+
+        Assert.Empty(run.Elevated);
+        Assert.Equal(stored, run.SettingsElevated(Own));
+    }
+
+    [Fact]
+    public void A_fact_after_a_failed_start_changes_nothing()
+    {
+        var run = new Run();
+        var start = run.Launch(Own);
+        run.Handle(new CommandFailed(start.CmdId, ErrorCode.WindowNotFound));
+
+        run.Window(Own, true);
+
+        Assert.Empty(run.Elevated);
+    }
+
+    [Fact]
+    public void A_fact_during_the_stop_changes_nothing()
+    {
+        var run = new Run();
+        run.Launch(Own);
+        run.Window(Own, false);
+        run.Handle(new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        Assert.Single(run.Handle(new RestartApp(Own)).Commands.OfType<StopApp>());
+
+        run.Window(Own, true);
+
+        Assert.Empty(run.Elevated);
+    }
+
     [Fact]
     public void A_second_window_without_a_value_changes_nothing()
     {
@@ -373,6 +415,27 @@ public sealed class OrchestratorElevatedTests
         Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
     }
 
+    // The old program has no window yet when the tile gets the new one: it still starts, or its start timed out.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_first_window_of_the_old_program_after_the_change_does_not_set_the_value(bool timedOut)
+    {
+        var run = new Run();
+        run.ReadPrograms();
+        var launch = run.Handle(new LaunchApp(Own));
+        if (timedOut)
+        {
+            run.Elapse(Assert.Single(launch.Commands.OfType<ScheduleTimer>()));
+        }
+
+        run.Stored(run.Change(new SetProgram(Own, "v")));
+        run.Window(Own, true);
+
+        Assert.Empty(run.Elevated);
+        Assert.False(run.SettingsElevated(Own));
+    }
+
     [Fact]
     public void A_restart_of_the_tile_reads_the_new_program_again()
     {
@@ -450,6 +513,18 @@ public sealed class OrchestratorElevatedTests
     }
 
     [Fact]
+    public void A_fact_during_a_failed_removal_of_the_tile_is_written()
+    {
+        var run = new Run();
+        var step = run.Change(new RemoveTile(Own));
+        run.Window(Own, true, adopted: true);
+
+        run.Failed(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()));
+
+        Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
+    }
+
+    [Fact]
     public void A_failed_write_keeps_the_old_value_with_no_answer_and_no_second_try_until_the_next_run()
     {
         var run = new Run();
@@ -470,6 +545,35 @@ public sealed class OrchestratorElevatedTests
         run.Window(Own, true);
 
         Assert.Equal(2, run.Elevated.Count);
+    }
+
+    // A locked file fails only after some tries, so the program can end and start again before the answer comes.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_write_of_the_last_run_that_fails_late_does_not_silence_the_new_run(bool windowFirst)
+    {
+        var run = new Run();
+        run.Launch(Own);
+        run.Window(Own, true);
+        var old = Assert.Single(run.Elevated);
+        run.Handle(new ProcessExited(Own, 0));
+        run.Launch(Own);
+
+        if (windowFirst)
+        {
+            run.Window(Own, true);
+            Assert.Single(run.Elevated);
+            run.Failed(old);
+        }
+        else
+        {
+            run.Failed(old);
+            run.Window(Own, true);
+        }
+
+        Assert.Equal(2, run.Elevated.Count);
+        Assert.Equal(new TileElevatedPreference(Own, true), run.Elevated[^1].Change);
     }
 
     [Fact]

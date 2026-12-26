@@ -9,11 +9,18 @@ namespace MediaStation.Core.Orchestrator;
 // until it can go to preferences.json: after the first readiness, only when it differs from the file, and with no answer to the Shell.
 public sealed partial class Orchestrator
 {
-    // cmdId → appId of a write of `elevated` that runs. It has no changeId: the Shell asked for nothing.
-    private readonly Dictionary<long, string> _elevatedWrites = [];
+    // cmdId → tile and run of a write of `elevated` that is not answered yet. It has no changeId: the Shell asked for nothing.
+    private readonly Dictionary<long, (string AppId, int Run)> _elevatedWrites = [];
 
     // Whether ReadinessReported came: before it nothing is written (AD-24).
     private bool _ready;
+
+    // Called with every StartApp: the window that comes is of the program that the tile has now.
+    private static void StartElevatedRun(AppState app)
+    {
+        app.ElevatedRun++;
+        app.IgnoresElevated = false;
+    }
 
     // Called only where the Orchestrator takes the window of the fact.
     private static void TakeElevated(AppState app, AppWindowAttached attached)
@@ -34,15 +41,16 @@ public sealed partial class Orchestrator
         }
     }
 
-    // The old value stays until the next run: no sentence on the screen and no second try (AD-26).
+    // The old value stays until the next run: no sentence on the screen and no second try (AD-26). The answer can come when the next run is there
+    // already, because a locked file fails only after some tries; the fact of that run stays.
     private OrchestratorResult? OnElevatedWriteFailed(CommandFailed failed)
     {
-        if (!_elevatedWrites.Remove(failed.CmdId, out var appId))
+        if (!_elevatedWrites.Remove(failed.CmdId, out var write))
         {
             return null;
         }
 
-        if (_appsById.TryGetValue(appId, out var app))
+        if (_appsById.TryGetValue(write.AppId, out var app) && app.ElevatedRun == write.Run)
         {
             app.PendingElevated = null;
             app.IgnoresElevated = true;
@@ -72,7 +80,7 @@ public sealed partial class Orchestrator
                 || !_ready
                 || _configErrors.Count > 0
                 || IsRemoving(app.AppId)
-                || _elevatedWrites.ContainsValue(app.AppId)
+                || _elevatedWrites.Values.Any(write => write.AppId == app.AppId)
                 || _settingWrites.Values.Any(write => write.Change is ProgramPreference program && program.AppId == app.AppId))
             {
                 continue;
@@ -86,7 +94,7 @@ public sealed partial class Orchestrator
 
             // DW-590: while no write succeeded, each change takes the start values with it.
             var write = new ApplyPreferenceChange(NextCmdId(), new TileElevatedPreference(app.AppId, elevated), _initialPreferences?.Preferences);
-            _elevatedWrites.Add(write.CmdId, app.AppId);
+            _elevatedWrites.Add(write.CmdId, (app.AppId, app.ElevatedRun));
             (writes ??= []).Add(write);
         }
 

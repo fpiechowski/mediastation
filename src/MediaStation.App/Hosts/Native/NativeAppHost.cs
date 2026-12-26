@@ -141,7 +141,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     }
 
     /// <summary>
-    /// Adopts the first live process of the entry's <c>exe</c> that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, Action{WindowInfo, int})"/>);
+    /// Adopts the first live process of the entry's <c>exe</c> that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, global::System.Action)"/>);
     /// a root without a window or that cannot be opened is skipped without an entry.
     /// </summary>
     private bool TryAdopt(NativeApp entry, string exePath, string trigger, global::System.Action? reported)

@@ -262,6 +262,37 @@ describe('L3 Shell: the program list in the built Shell', () => {
     expect(current.errors).toEqual([]);
   });
 
+  // A tile that hides closes its program first. The answer can come when the list is open, and it names the program with up to 40 characters.
+  it.each(['pl', 'en'] as const)('keeps the sentence over the list clear of the line of a failed close with a long name, in %s (UX-22)', async (language) => {
+    const words = WORDS[language];
+    const current = await open(language, TILES, undefined, IMAGE_FILES);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await host(current, 'settings', settings(2, language, TILES));
+    await press(current, 'ok', '.section--focused');
+    for (const kind of ['ok', 'down', 'down', 'ok']) await press(current, kind, '.setting-row--focused');
+    expect(await textsOf(current, '.settings__title')).toEqual(['Radio']);
+    await press(current, 'ok', '.setting-row--focused');
+    const sent = await current.waitMessage((message) => message.type === 'changeSetting');
+    for (let step = 0; step < 4; step++) await press(current, 'down', '.setting-row--focused');
+    expect(await focusedLabel(current)).toBe(words.row);
+    await press(current, 'ok', '.pane-note');
+    await host(current, 'programs', { programs: PROGRAMS });
+    const name = 'Bardzo długa nazwa programu do telewizji';
+    await host(current, 'settingResult', { changeId: (sent.payload as { changeId: string }).changeId, ok: false, errorCode: 'appCloseFailed', args: { name } });
+    await settle(current, '.settings-status');
+    expect((await textsOf(current, '.settings-status'))[0]).toContain(name);
+
+    for (const size of SCALES) {
+      await resize(current, size);
+      await settle(current, '.settings-status');
+      expect(await textsOf(current, '.page-status')).toEqual([words.adminList]);
+      expect(await evaluate(current, OVER_SENTENCE), `${language}-${size.scale}`).toEqual([]);
+      await shoot(current, `${language}-programs-close-failed-${size.scale}`, size);
+    }
+    expect(current.errors).toEqual([]);
+  });
+
   it('takes a program with a click of the mouse on its row', async () => {
     const current = await open('pl', TILES, undefined, IMAGE_FILES);
     await press(current, 'up', '.tab--focused');

@@ -532,6 +532,9 @@ describe('the program list and the row "App" (E02-REQ-15, E02-REQ-16, E02-REQ-12
     expect(page(true).indexOf('pane-note--long')).toBeGreaterThan(page(true).lastIndexOf('setting-row__label'));
     expect(page(true).match(/--focused/g)).toHaveLength(1);
     expect(page(false)).not.toContain('pane-note');
+    // A program tile of apps.json (`own: false`) warns too.
+    const builtIn = values.tiles.map((tile) => (tile.appId === 'plex' ? { ...tile, elevated: true } : tile));
+    expect(texts(render(nav({ view: 'tile', row: 'plex' }), { language, values: { ...values, tiles: builtIn } }), 'pane-note pane-note--long')).toEqual([sentence]);
   });
 
   it('gives an own program the row "App" on its page, with the name of the program', () => {
