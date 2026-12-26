@@ -281,7 +281,7 @@ Maszyna planu: ALDER. Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomi
 | `dotnet build MediaStation.slnx` | 0 | `75fe450f` | 0 błędów, 19 ostrzeżeń, żadne w zmienionych plikach (`2.11-dev-build-2.log`) |
 | `dotnet test --filter "Category!=Desktop"` | 0 | `75fe450f` | 7496/7496 (`2.11-dev-test-10.log`) |
 | `git diff --stat 0b120d323c090436328a96fb01cf26ba79dcee9b -- src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/ProcessAppHost.cs src/MediaStation.Core web` | 0 | `75fe450f` | puste wyjście |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `89ab1f4f` | `GATE PASS`, 37 min (`2.11-dev-gate-1.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `89ab1f4f` | `GATE PASS`, 37 min wall, 2240 s kroków (`2.11-dev-gate-1.log`) |
 
 **Live (not-applicable: live checks off):**
 - `not-applicable`, `live checks off`: na UM760 dodaj z listy dwa programy z tym samym `exe` i różnymi argumentami, uruchom pierwszy, potem drugi. Drugi kafelek nie pokazuje okna pierwszego, a zamknięcie drugiego nie zamyka pierwszego.
@@ -369,7 +369,7 @@ Etap dev, 2026-12-26, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4
 | `dotnet build MediaStation.slnx` | 0 | 0 błędów, żadnego ostrzeżenia w zmienionych plikach (`2.11-review-build-1.log`) |
 | `dotnet test --filter "Category!=Desktop"` | 0 | 7500/7500 (`2.11-review-test-5.log`) |
 | `git diff --stat 0b120d32… -- Hosts/Browser Hosts/Moonlight ProcessAppHost.cs MediaStation.Core web` | 0 | puste wyjście |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `GATE PASS` (`2.11-review-gate-2.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `GATE PASS`, 2250 s wall, 2248 s kroków (`2.11-review-gate-2.log`) |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (5.1) | 0 | `SELFTEST PASS (55 cases)` (`2.11-review-gate-selftest-51.log`) |
 | `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (7) | 0 | `SELFTEST PASS (55 cases)` (`2.11-review-gate-selftest-7.log`) |
 
