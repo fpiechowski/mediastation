@@ -2063,12 +2063,14 @@ flowchart LR
       - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza.
 
       Test sprzątania w `--unregister` należy do epiki instalatora.
+    - **Zgoda użytkownika:** bilet 3.3 nie rusza bez jego odpowiedzi, a brak odpowiedzi nie znaczy zgody. Powód: kopia klucza może zostać na dysku. Do odpowiedzi obowiązuje droga C [2026-12-26 (auto), Initiative Lead].
     - **Odmowa użytkownika** zostawia drogę C i usuwa jeden bilet, 3.3. Tylko on czyta `certificate` i `key`, tworzy kontener i ma funkcję sprzątania.
       - Bilet 3.6 traci `3` z `after`. Jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
       - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
       - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
       - Odmowa po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
     - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia.
+    - **Odrzucone:** HTTPS tylko wtedy, gdy HTTP nie rozstrzyga [2026-12-26 (auto), Initiative Lead; powody: Winston]. Gdy użytkownik zamieni Sunshine na Vibepollo, a komputer zachowa uuid, zero po HTTP dalej znaczyłoby `none`, a bez HTTPS nic by tego nie poprawiło. Log potrzebowałby też trzeciego przypadku: HTTP bez próby HTTPS.
   - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
   - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
@@ -2244,7 +2246,7 @@ flowchart LR
     | --- | --- |
     | `--shutdown` | kończy supervisory i dziecko (punkt „Zamykanie”); uruchomione aplikacje działają dalej, jak przy aktualizacji |
     | `--register [--check] [--data-root <katalog>] [--task-name <nazwa>] [--autostart on\|off]` | katalogi danych, `install.json`, wpis „Aplikacje”, skrót w menu Start, na końcu zadanie; `--check` tylko porównuje wersje i niczego nie zmienia |
-    | `--unregister [--delete-data]` | `--shutdown`, zamknięcie Edge z profilami MediaStation i klienta Moonlight, potem zadanie, skrót, logi i `staging\`; z `--delete-data` także dane |
+    | `--unregister [--delete-data]` | `--shutdown`, zamknięcie Edge z profilami MediaStation i klienta Moonlight, potem zadanie, skrót, kontener klucza klienta Moonlight (AD-29, „Reguły dla biletu 3.3”) [2026-12-26 (auto), Winston], logi i `staging\`; z `--delete-data` także dane |
     | `--launch` | uruchamia zadanie `MediaStation`; ten tryb ma skrót w menu Start |
 
     Nowe kody wyjścia: `NewerInstalled` (20), `ShutdownFailed` (21), `RegisterFailed` (22), `UnregisterIncomplete` (23).
