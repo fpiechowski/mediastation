@@ -20,7 +20,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      Brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w PATH jest nieosiągalny udział (DW-NEW-2.5-1).
+      Brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w PATH jest nieosiągalny udział (DW-603).
     evidence: |-
       Niezależny przegląd 2.5 (Adversarial 1, Edge 1, Edge 10): udział daje wynik „nie wiadomo”, a plan liczy go jako obecny plik; po OK powód tylko miga.
     location: >-
@@ -400,7 +400,7 @@ Status: built
 - `low` (Gap 3) Nowy test zamyka port w czasie sprawdzenia, które nie odpowiada.
 
 **Defer:**
-- `low` (Adversarial 1, reszta; Edge 1; Edge 10) Nieosiągalny udział w `PATH` i brak programu podanego gołą nazwą: powód tylko miga po OK. Reguła „nie wiadomo znaczy obecny” jest w kontrakcie intencji, a naprawa zmienia kontrakt `AvailabilityRead`: `DW-NEW-2.5-1`. Adversarial 1 liczę raz, w patch.
+- `low` (Adversarial 1, reszta; Edge 1; Edge 10) Nieosiągalny udział w `PATH` i brak programu podanego gołą nazwą: powód tylko miga po OK. Reguła „nie wiadomo znaczy obecny” jest w kontrakcie intencji, a naprawa zmienia kontrakt `AvailabilityRead`: `DW-603`. Adversarial 1 liczę raz, w patch.
 
 **Reject:**
 - Adversarial 2 (host szuka procesu po niepewnej ścieżce): dzieje się tylko bez pewnego pliku, a wtedy start też nie uruchamia programu, więc drugiej instancji nie ma.

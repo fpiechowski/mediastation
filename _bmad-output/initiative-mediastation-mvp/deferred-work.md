@@ -6469,7 +6469,7 @@ reason: `Directory.Delete(recursive: true)` na Windows daje `UnauthorizedAccessE
 owner: backlog
 status: open
 
-### DW-NEW-2.5-1: brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w `PATH` jest nieosiągalny udział
+### DW-603: brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w `PATH` jest nieosiągalny udział
 origin: niezależny przegląd 2.5 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeExe.cs` (`Find`, `IsFile`); `src/MediaStation.App/Hosts/AvailabilityPort.cs` (`Run`); `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (`OnAvailabilityRead`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-kafelek-programu-i-strony-mowi-prawde-zwyke-zamkniecie-brak-plan.md`
