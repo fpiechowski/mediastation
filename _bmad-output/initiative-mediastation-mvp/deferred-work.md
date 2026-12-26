@@ -6482,8 +6482,8 @@ status: open
 origin: plan 2.6, Design Notes, i przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (adopcja działającego procesu)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
-severity: medium
-reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Może też dodać Edge, Moonlight, `explorer.exe` albo MediaStation: taki kafelek przejmie proces, który należy do innego hosta, a zamknięcie kafelka go zabije. Naprawa porównuje w adopcji także argumenty procesu i pomija procesy innych hostów; dotyka każdego wpisu `native`, więc jest poza biletem 2.6.
+severity: high
+reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Może też dodać Edge, Moonlight, `explorer.exe` albo MediaStation: taki kafelek przejmie proces, który należy do innego hosta, a zamknięcie kafelka go zabije. Naprawa porównuje w adopcji także argumenty procesu i pomija procesy innych hostów; dotyka każdego wpisu `native`, więc jest poza biletem 2.6. Niezależny przegląd 2.6 (2026-12-26, ALDER) podniósł severity z medium na high. Menu Start na ALDER ma pozycje z `explorer.exe`, `msedge.exe` i wiele pozycji z `cmd.exe`. Zamknięcie, ukrycie albo usunięcie takiego kafelka zamyka przejęty proces, a potem kończy całe jego drzewo (`CloseAndKillAsync`). Dla `msedge.exe` to może być sesja Netflixa, a dla `explorer.exe` pulpit Windows. Wniosek jest z kodu; nikt nie uruchomił tego na żywo.
 owner: backlog
 status: open
 
@@ -6493,5 +6493,14 @@ location: `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` (`_progr
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
 severity: medium (unverified)
 reason: Core czeka na `ProgramsRead` bez timera. Jeśli odczyt powłoki Windows zawiśnie, Shell pokazuje „Szukam programów…” do restartu aplikacji, a kolejne prośby są pomijane; Wstecz działa. Plan 2.6 przyjął tę granicę, bo limit czasu dałby pustą listę na wolnym dysku. Nie wiadomo, czy taki odczyt może się zdarzyć; rozstrzygnie to zawieszenie zaobserwowane na prawdziwej maszynie.
+owner: backlog
+status: open
+
+### DW-NEW-2.6-3: start z kafelka różni się od startu ze skrótu
+origin: niezależny przegląd 2.6, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs` (`SplitArguments`) i `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
+severity: medium
+reason: App dzieli tekst argumentów skrótu na listę, a host składa z listy nową linię poleceń. Program, który sam czyta swoją linię poleceń, może dostać inny tekst: `/name="a b"` staje się `"/name=a b"`, a `"C:\Kits\10\"` dostaje cudzysłów na końcu ścieżki. Ginie też folder „Rozpocznij w” ze skrótu: host zawsze ustawia folder pliku `exe`. Menu Start na ALDER ma takie skróty. Plan 2.6 zapisuje `args` jako listę tekstów i nie zmienia startu procesu, więc naprawa jest poza biletem 2.6. Naprawa zapisuje surowy tekst argumentów i folder startowy we wpisie własnego programu.
 owner: backlog
 status: open

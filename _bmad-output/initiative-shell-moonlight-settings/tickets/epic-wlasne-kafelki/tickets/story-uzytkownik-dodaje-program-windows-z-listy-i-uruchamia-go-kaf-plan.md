@@ -24,10 +24,11 @@ deferred:
     evidence: |-
       `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Dwa programy z listy z tym samym `exe` i różnymi
       `args` mogą dzielić okno, a kafelek Edge albo innego programu, który MediaStation już uruchomiło, może przejąć i zamknąć
-      cudzy proces. Zmiana adopcji dotyka każdego wpisu `native`, a intencja biletu ją wyklucza.
+      cudzy proces. Zmiana adopcji dotyka każdego wpisu `native`, a intencja biletu ją wyklucza. Niezależny przegląd podniósł
+      severity na high: zamknięcie takiego kafelka kończy drzewo cudzego procesu (Edge, `explorer.exe`).
     location: >-
       src/MediaStation.App/Hosts/Native/NativeAppHost.cs
-    severity: medium
+    severity: high
   - summary: >-
       DW-NEW-2.6-2: odczyt listy programów nie ma limitu czasu.
     evidence: |-
@@ -36,6 +37,14 @@ deferred:
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs
     severity: medium (unverified)
+  - summary: >-
+      DW-NEW-2.6-3: start z kafelka różni się od startu ze skrótu.
+    evidence: |-
+      App dzieli argumenty skrótu na listę, a host składa je od nowa, więc program, który sam czyta linię poleceń, może dostać
+      inny tekst. Folder „Rozpocznij w” ginie. Intencja biletu wyklucza zmianę startu procesu.
+    location: >-
+      src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -325,7 +334,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.6.
 - Komunikat `programs` działa tylko przy otwartym widoku. Fokus trzyma się klucza.
 - W czasie zapisu OK jest zablokowany. Wynik z innym numerem niczego nie zmienia.
 - Gdy kafelek, z którego otwarto listę, zniknie, `settingsArrived` zamyka widok i wraca do sekcji Kafelki.
-- `tileAppId`, którego nie ma w `settings`, daje wiersz bez podpisu, a OK na nim nic nie robi.
+- `tileAppId`, którego nie ma w `settings`, to kafelek usunięty po odczycie listy: wiersz nie ma podpisu, a OK działa jak na programie bez kafelka (zmiana 2026-12-26 (auto), Review 2.6; wcześniej OK nic nie robiło).
 - Litery grupuje `Intl.Collator(język, { sensitivity: 'base' })` po pierwszym znaku.
 - Wiersz „Program” stoi na stronie kafelka tam, gdzie „Adres strony” u stron WWW.
 - Lista ma nawet kilkaset wierszy: wiersze są `memo`, a obrazki mają `loading="lazy"` i `decoding="async"`. Przewijanie używa `--list-offset`, z funkcją dla listy bez podpisów grup.
