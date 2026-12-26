@@ -573,10 +573,12 @@ MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest p
 
 Ekran ma tekst z MVP i dwa przyciski. Fokus stoi na pierwszym. Zepsuty plik zostaje obok z inną nazwą.
 
+Wybory użytkownika są w `preferences.json`. Pliki techniczne to `apps.json`, `input.json` i `settings.json`. Dobra kopia to kopia, którą MediaStation umie przeczytać i przyjąć przy starcie (AD-24).
+
 | Przycisk | Kiedy jest | Co robi | Co widać po restarcie |
 |---|---|---|---|
-| „Przywróć poprzednie ustawienia” | Pierwszy, gdy jest ostatnia dobra kopia | Wczytuje tę kopię | Ekran główny, jak po zwykłym starcie |
-| „Zacznij od nowa” | Pierwszy, gdy nie ma kopii | Odkłada całą konfigurację razem z nauczonymi przyciskami. Zalogowania zostają | Powitanie kreatora |
+| „Przywróć poprzednie ustawienia” | Pierwszy, oprócz dwóch przypadków z następnego wiersza (UX-45) | Odkłada każdy zepsuty plik i przywraca jego dobrą kopię. Zepsuty plik techniczny bez dobrej kopii tylko odkłada, a wtedy działa wartość wbudowana. Pozostałe pliki zostają bez zmian | Ekran główny, jak po zwykłym starcie |
+| „Zacznij od nowa” | Pierwszy tylko w dwóch przypadkach: 1. `preferences.json` jest zepsuty i nie ma dobrej kopii. 2. Pliku `preferences.json` nie ma, a zepsuty plik techniczny nie ma dobrej kopii | Odkłada całą konfigurację, wszystkie cztery pliki, razem z nauczonymi przyciskami. Zalogowania zostają | Powitanie kreatora |
 | „Spróbuj jeszcze raz” | Drugi, zawsze | Czyta pliki od nowa i niczego w nich nie zmienia | Ekran główny, a gdy błąd został, ten sam ekran błędu |
 
 **Pulpit przez około 3 s (UX-20).** Każdy z tych przycisków uruchamia MediaStation od nowa. Żadna zmiana w ustawieniach i żaden krok kreatora nie pokazuje pulpitu, więc ten wyjątek dotyczy tylko tego ekranu (AD-24, AD-25). Aktualizacja wersji działa dalej tak, jak w MVP.
@@ -790,7 +792,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41–UX-44 z 2026-12-26, przed biletami 4.1 i 4.3. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -838,6 +840,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-42 | (auto), 2026-12-26 | Powód nieaktywnego wiersza „Aktualizacje” to „Ta kopia MediaStation nie aktualizuje się sama.” Stoi w podpisie wiersza zawsze, gdy ta instalacja nie obsługuje aktualizacji. Znika dopiero po starcie kopii, która je obsługuje. UX przyjmuje tekst z biletu 4.3 bez zmian | Tekst jest prawdą dla każdego powodu technicznego, a dokładny powód jest w logu. Nie radzi ponownej instalacji, bo ona nie usuwa każdego powodu |
 | UX-43 | (auto), 2026-12-26 | Przy nauce jednej funkcji „Ten już działa” i 10 s ciszy kończą naukę, bez próby. Linia mówi wtedy „Ten już działa” albo „Przyciski bez zmian”. W „Naucz pilota” po obu idzie następny krok | Nauka jednej funkcji nie ma następnego kroku. „Ten już działa” mówi więcej niż „Przyciski bez zmian”: użytkownik wie, że jego przycisk jest dobry |
 | UX-44 | (auto), 2026-12-26 | Gdy ta instalacja nie obsługuje aktualizacji, wiersz wersji pokazuje tylko numer. OK na nim nic nie robi i nie pyta sieci | MediaStation nie może zainstalować znalezionej wersji, więc wynik sprawdzenia nic nie daje. Powód stoi w wierszu „Aktualizacje” (UX-42) |
+| UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
 
 ## Deferred
 
