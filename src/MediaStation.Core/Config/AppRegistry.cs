@@ -8,6 +8,31 @@ namespace MediaStation.Core.Config;
 public static class AppRegistry
 {
     /// <summary>
+    /// The registry has exactly one tile of the whole Moonlight application (AD-25). When the <c>apps.json</c> of the user has no <c>moonlight</c> entry in app
+    /// mode, this appends the internal one and gives its id; the tile is hidden by default, and it shows when the store of Moonlight cannot be read (AD-29).
+    /// With such an entry, <paramref name="apps"/> comes back with a <c>null</c> id.
+    /// </summary>
+    public static (AppsConfig Registry, string? AddedId) WithMoonlightApp(AppsConfig apps, IReadOnlyList<AppEntry> ownApps)
+    {
+        ArgumentNullException.ThrowIfNull(apps);
+        ArgumentNullException.ThrowIfNull(ownApps);
+
+        if (apps.Apps.Any(static app => app is MoonlightApp { IsAppMode: true }))
+        {
+            return (apps, null);
+        }
+
+        var taken = new HashSet<string>(apps.Apps.Concat(ownApps).Select(static app => app.Id), StringComparer.Ordinal);
+        var id = BuiltInConfig.MoonlightAppId;
+        for (var i = 2; taken.Contains(id); i++)
+        {
+            id = $"{BuiltInConfig.MoonlightAppId}-{i}";
+        }
+
+        return (new AppsConfig([.. apps.Apps, BuiltInConfig.MoonlightTile(id)]), id);
+    }
+
+    /// <summary>
     /// Appends <paramref name="ownApps"/> after the entries of <paramref name="apps"/>. An own tile whose id
     /// <c>apps.json</c> already takes is left out, and its id is in <c>Skipped</c>. When no tile is added, the registry
     /// is <paramref name="apps"/> itself.

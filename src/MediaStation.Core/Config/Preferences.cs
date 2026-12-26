@@ -35,10 +35,11 @@ public sealed record WizardPreference(WizardState State, string? Step)
 }
 
 /// <summary>
-/// The choice of one tile in <c>tiles.&lt;appId&gt;</c>. A tile without a choice is visible. <see cref="Title"/> is the name the user typed, or <c>null</c>
+/// The choice of one tile in <c>tiles.&lt;appId&gt;</c>. <see cref="Hidden"/> is <c>null</c> when the user did not choose: the tile is then visible, unless its
+/// entry is hidden by default (AD-25). <see cref="Title"/> is the name the user typed, or <c>null</c>
 /// for the name of the registry. <see cref="Elevated"/> is no choice but a fact of the last run of a program: it ran as administrator (AD-26, UX-22).
 /// </summary>
-public sealed record TilePreference(bool Hidden, string? Title = null, bool Elevated = false)
+public sealed record TilePreference(bool? Hidden, string? Title = null, bool Elevated = false)
 {
     // The typed text is in no ToString() (E01-REQ-12).
     public override string ToString() => $"TilePreference {{ Hidden = {Hidden}, TitleLength = {Title?.Length ?? 0}, Elevated = {Elevated} }}";
@@ -86,7 +87,8 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     [JsonIgnore]
     public IReadOnlyList<string> RemovedProfiles { get; init; } = NoRemovedProfiles;
 
-    public bool IsHidden(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden;
+    /// <summary>The choice of the user for the tile, or <paramref name="byDefault"/> without one.</summary>
+    public bool IsHidden(string appId, bool byDefault = false) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden is { } hidden ? hidden : byDefault;
 
     /// <summary>Whether the last run of the program of the tile was as administrator (AD-26).</summary>
     public bool IsElevated(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Elevated;

@@ -13,6 +13,7 @@
   --tile-mark: #e6e8eb;
   --tile-gradient-top: #2a2d33;
   --scrim: #0f1012b8;
+  --surface-dim: #1a1c20;
   --surface: #1e2024;
   --surface-2: #26292e;
   --line: #33363c;
@@ -43,6 +44,10 @@
   --tile-mark-weight: 650;
   --tile-mark-tracking: -0.02em;
   --tile-name-size: 30px;
+  --host-mark-size: 44px;
+  --host-mark-weight: 650;
+  --host-mark-tracking: -0.01em;
+  --host-icon-size: 64px;
   --chip-size: 24px;
   --chip-weight: 400;
   --button-size: 26px;
@@ -439,6 +444,49 @@ body {
   letter-spacing: var(--tile-mark-tracking);
   line-height: 1.1;
   color: var(--tile-mark);
+}
+
+/* components.host-tile (DESIGN.md of shell-moonlight-settings): the icon of a computer over its name, one line with an ellipsis. */
+.tile--computer .tile__card {
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tile__card .tile__computer {
+  font-size: var(--host-icon-size);
+  color: var(--text-2);
+}
+
+.tile__host {
+  max-width: calc(100% - 2 * var(--space-4));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--host-mark-size);
+  font-weight: var(--host-mark-weight);
+  letter-spacing: var(--host-mark-tracking);
+  color: var(--tile-mark);
+}
+
+/* components.host-tile-off: a computer that does not answer. */
+.tile--off .tile__card {
+  background: var(--surface-dim);
+}
+
+.tile--off .tile__computer,
+.tile--off .tile__host {
+  color: var(--text-3);
+}
+
+/* One sentence under the tiles of the Game tab, when the list of the computers cannot be read. */
+.tiles-note {
+  position: absolute;
+  top: calc(var(--apps-top) + var(--tile-height) + var(--meta-gap) + 140px);
+  left: var(--gutter);
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  line-height: var(--body-line);
+  color: var(--text-2);
 }
 
 /* components.chip: pigułka w lewym dolnym rogu, inset 24px. */

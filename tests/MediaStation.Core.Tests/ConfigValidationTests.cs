@@ -1422,12 +1422,14 @@ public class ConfigValidationTests
     }
 
     /// <summary>Brak dolnej relacji do 30 s limitu <c>quit</c> Moonlighta: limit żyje w hoście, nie w walidacji.</summary>
-    [Fact]
-    public void Stopping_timeout_needs_no_relation_to_moonlight_quit_limit()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    public void Stopping_timeout_needs_no_relation_to_moonlight_quit_limit(int seconds)
     {
-        var config = Loaded(settings: """{ "stoppingTimeout": 10 }""");
+        var config = Loaded(settings: $$"""{ "stoppingTimeout": {{seconds}} }""");
 
-        Assert.Equal(10, config.Settings.StoppingTimeout);
+        Assert.Equal(seconds, config.Settings.StoppingTimeout);
         Assert.Equal(30, config.Settings.StartingTimeout);
     }
 

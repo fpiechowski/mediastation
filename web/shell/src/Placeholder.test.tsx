@@ -16,6 +16,7 @@ const app = (appId: string, category: AppSnapshot['category'], state: AppSnapsho
   type: 'web',
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
 });
 
 const DOT = 'tab-running-dot';
@@ -68,6 +69,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       shellOsk: false,
       update: { available: false, version: null, phase: 'idle' },
     userName: 'Ola',
+    computersUnreadable: false,
     });
     const html = renderToStaticMarkup(<Placeholder userName="Ola" apps={apps} focus={focus} shellOsk={false} />);
 
@@ -86,6 +88,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       shellOsk: false,
       update: { available: false, version: null, phase: 'idle' },
     userName: 'Ola',
+    computersUnreadable: false,
     });
     const html = renderToStaticMarkup(<Placeholder userName="Ola" apps={apps} focus={focus} shellOsk={false} />);
 
@@ -231,9 +234,11 @@ describe('update button in the Home header', () => {
 describe('tabs and tiles as before the settings (INV-5)', () => {
   const recorded = JSON.parse(snapshotBefore) as ShellSnapshot;
   // The fixture has the icon as the name of a file of config/icons/; since ticket 2.6 it is an image of the host "icons" (AD-26).
+  // Since ticket 3.2 each tile says whether it is a computer (AD-29); the recorded home has none.
   const snapshot: ShellSnapshot = {
     ...recorded,
-    apps: recorded.apps.map((tile) => ({ ...tile, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
+    computersUnreadable: false,
+    apps: recorded.apps.map((tile) => ({ ...tile, computer: null, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
   };
   const focus = applyFocusRequest(initialFocusState, { ...snapshot, focusRequest: { target: 'default', seq: 1 } });
 
@@ -268,5 +273,19 @@ describe('tabs and tiles as before the settings (INV-5)', () => {
     expect(html).toContain('Unavailable');
     expect(html).toContain('Install Microsoft Edge');
     expect(html).not.toContain('Niedostępne');
+  });
+});
+
+describe('the list of computers cannot be read (AD-29)', () => {
+  const html = (activeTab: AppSnapshot['category'], computersUnreadable: boolean) =>
+    renderToStaticMarkup(
+      <Placeholder userName="Ola" apps={[app('moonlight-app', 'game', 'notRunning')]} focus={{ ...initialFocusState, activeTab }} shellOsk={false} computersUnreadable={computersUnreadable} />,
+    );
+  const note = '<p class="tiles-note">Nie widzę listy komputerów. Wybierz grę w Moonlight.</p>';
+
+  it('says so under the tiles of the Game tab only', () => {
+    expect(html('game', true)).toContain(`</ul>${note}`);
+    expect(html('video', true)).not.toContain('tiles-note');
+    expect(html('game', false)).not.toContain('tiles-note');
   });
 });

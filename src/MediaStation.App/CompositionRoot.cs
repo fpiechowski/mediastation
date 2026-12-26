@@ -8,6 +8,7 @@ using MediaStation.App.Config;
 using MediaStation.App.Diagnostics;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Hosts.Catalog;
 using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Hosts.Native;
 using MediaStation.App.Hosts.Programs;
@@ -306,6 +307,14 @@ public static class CompositionRoot
         var load = LoadConfig(log, checkIcons: true);
         var result = load.Result;
 
+        // AD-29: the computers of the last run are in the first snapshot, before any read of the store and any question to the network.
+        var moonlightMemory = result.Config is null ? CatalogMemory.Empty : MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log);
+        if (result.Config is { } withoutComputers)
+        {
+            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer())] } };
+            Config = result.Config;
+        }
+
         // Bootstrap ma rev 0 i nie jest logowany: pierwszy snapshot z Orchestratora ma rev 1.
         var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0);
 
@@ -536,6 +545,9 @@ public static class CompositionRoot
         // AD-31: the program list and its icons are read on a thread of their own.
         var programList = new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time);
 
+        // AD-29: the computers of Moonlight. This build has no reader of the store yet (ticket 3.10), so the home screen of the user stays as it is.
+        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log);
+
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
 
@@ -561,7 +573,8 @@ public static class CompositionRoot
             autostart,
             loop.Post,
             availability,
-            programList);
+            programList,
+            moonlightCatalog);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -618,7 +631,8 @@ public static class CompositionRoot
             regionSource,
             autostart,
             availability,
-            programList).Dispose();
+            programList,
+            moonlightCatalog).Dispose();
 
         try
         {
@@ -719,7 +733,8 @@ public static class CompositionRoot
             MoonlightCli.ReadClientLogLines,
             MoonlightCli.ReadClientLogLinesSince,
             time,
-            MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
+            MoonlightCli.WindowTimeout(config.Settings.StartingTimeout),
+            TimeSpan.FromSeconds(config.Settings.StoppingTimeout));
     }
 
     /// <summary>
@@ -741,6 +756,7 @@ public static class CompositionRoot
             WindowClose.Post,
             time,
             HostWindow.Timeout(config.Settings.StartingTimeout),
+            TimeSpan.FromSeconds(config.Settings.StoppingTimeout),
             WindowsCommandLine.Arguments,
             new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,

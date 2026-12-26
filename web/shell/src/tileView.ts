@@ -42,11 +42,41 @@ const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 
   edgeMissing: 'tile.line.edgeMissing',
 };
 
+/** The chip and the line of a computer of Moonlight (AD-29, DESIGN.md `host-tile`). A computer that is on has no chip, unless a game runs. */
+function computerStatus(computer: NonNullable<AppSnapshot['computer']>, language: Language): TileStatus {
+  const line = (value: string): TileLine => ({ text: value, dot: false });
+  switch (computer.state) {
+    case 'checking':
+      return { chip: null, line: line(text(language, 'tile.line.checking')) };
+    case 'off':
+      return {
+        chip: { icon: 'power_settings_new', label: text(language, 'tile.chip.computerOff') },
+        line: line(text(language, 'tile.line.computerOff')),
+      };
+    case 'unpaired':
+      return {
+        chip: { icon: 'link_off', label: text(language, 'tile.chip.unpaired') },
+        line: line(text(language, 'tile.line.unpaired')),
+      };
+    case 'on': {
+      const on = line(text(language, 'tile.line.computerOn'));
+      if (computer.game === null) return { chip: null, line: on };
+      const chip = { icon: 'play_arrow', label: text(language, 'tile.chip.gameRunning') };
+      const title = computer.game.title;
+      if (title === null) return { chip, line: on };
+      // Only the title of the game is cut: the words before it stay visible.
+      const [lead = '', tail = ''] = text(language, 'tile.line.running', { game: '\0' }).split('\0');
+      return { chip, line: { text: `${lead}${title}${tail}`, dot: false, titled: { lead, title, tail } } };
+    }
+  }
+}
+
 /** Chip i linia stanu ze `state` i `type`; `notRunning` i `foreground` nie mają żadnego z nich. Tytuł treści wchodzi tylko do linii `web` w tle. */
 export function tileStatus(
-  app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason'>,
+  app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason' | 'computer'>,
   language: Language,
 ): TileStatus {
+  if (app.computer !== null) return computerStatus(app.computer, language);
   switch (app.state) {
     case 'starting':
       return {

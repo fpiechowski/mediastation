@@ -123,6 +123,10 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramRules.cs" Link="App\ProgramRules.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramImages.cs" Link="App\ProgramImages.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramListPort.cs" Link="App\ProgramListPort.cs" />
+    <!-- Ticket 3.2: the Moonlight catalog with a fake store reader and fake computers on the loopback. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeMode.cs" Link="App\SmokeMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeRunner.cs" Link="App\SmokeRunner.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />

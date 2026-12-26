@@ -54,6 +54,7 @@ const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): Shel
   type: 'native',
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
 });
 const stopped = [app('netflix', 'notRunning'), app('plex', 'notRunning')];
 const background = [app('netflix', 'background'), app('plex', 'notRunning')];
@@ -975,7 +976,7 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
   it('the rows of an own tile are in the order of the mockup, and a tile of apps.json has neither of the two', () => {
     expect(pageRows(own.tiles[1]!)).toEqual(['switch', 'name', 'tab', 'order', 'address', 'remove']);
     expect(pageRows(own.tiles[0]!)).toEqual(['switch', 'name', 'order']);
-    expect(pageRows({ own: true, programName: 'Radio', url: null })).toEqual(['switch', 'name', 'tab', 'order', 'program', 'remove']);
+    expect(pageRows({ kind: 'program', own: true, programName: 'Radio', url: null })).toEqual(['switch', 'name', 'tab', 'order', 'program', 'remove']);
     expect(go(pageOf('netflix'), 'down', 'down', 'down', 'down').pageRow).toBe('order');
     expect(go(pageOf('site-a'), 'down', 'down', 'down', 'down', 'down', 'down').pageRow).toBe('remove');
   });
@@ -1230,5 +1231,19 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
     expect(click(onPage(radio.appId), { kind: 'program' }).intent).toEqual({ type: 'requestPrograms' });
     expect(changeOf(click(added(), { kind: 'programRow', key: 'key-Amp' }))).toEqual({ kind: 'addProgram', programKey: 'key-Amp' });
     expect(click(added(), { kind: 'programRow', key: null }).nav.picker).toMatchObject({ key: null, changeId: null });
+  });
+});
+
+describe('the page of a computer of Moonlight (AD-29)', () => {
+  const computer: SettingsTile = { appId: 'host-1', category: 'game', kind: 'computer', title: 'TEST-PC-1', hidden: false, url: null, own: false, programName: null, elevated: false };
+  const settings: ShellSettings = { ...values, tiles: [...values.tiles, computer] };
+  const page: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: 'host-1' };
+  const go = (...kinds: Action['kind'][]) => kinds.reduce((nav, kind) => act(nav, kind, stopped, settings).nav, page);
+
+  it('has the switch and the order, and no name', () => {
+    expect(pageRows(computer)).toEqual(['switch', 'order']);
+    expect(go('down').pageRow).toBe('order');
+    expect(go('down', 'down').pageRow).toBe('order');
+    expect(go('down', 'up').pageRow).toBe('switch');
   });
 });

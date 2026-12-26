@@ -401,7 +401,7 @@ public static partial class PreferencesReader
 
             if (isHidden is not null || title is not null || isElevated)
             {
-                result[appId] = new TilePreference(isHidden ?? false, title, isElevated);
+                result[appId] = new TilePreference(isHidden, title, isElevated);
             }
         }
 

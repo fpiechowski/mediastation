@@ -19,7 +19,12 @@ namespace MediaStation.App.Hosts;
 /// <para>
 /// DW-58: the decision, the <see cref="HostSession.ExitReported"/> flag, the deregistration and <see cref="ProcessExited"/> are one section under the gate;
 /// <see cref="ProcessExited"/> goes out at most once per process, and the previous session of a restart is marked <see cref="HostSession.Stopping"/> in the
-/// section that removes it. The posts under the lock only enqueue to the Orchestrator loop.
+/// section that removes it, by a restart and by a stop. The posts under the lock only enqueue to the Orchestrator loop.
+/// </para>
+/// <para>
+/// DW-320, DW-607: the fact of a window goes out in one section under the gate (<see cref="TryPostWindow"/>), which checks that the session is still the
+/// app's, is not stopping and has no reported exit. DW-385: the stages of a stop take their limits from what is left of <c>stoppingTimeout</c>
+/// (<see cref="HostStopBudget"/>). DW-391: the process object of a rejected adoption candidate is disposed; the one of a live session stays with its watcher.
 /// </para>
 /// </summary>
 internal abstract class ProcessAppHost<TSession> : IAppHostPort
@@ -36,6 +41,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     protected readonly Func<long, bool> _postClose;
     protected readonly TimeProvider _time;
     protected readonly TimeSpan _windowTimeout;
+    protected readonly TimeSpan _stoppingTimeout;
 
     private readonly HostEntryNames _names;
     private readonly object _gate = new();
@@ -53,6 +59,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         Func<long, bool> postClose,
         TimeProvider time,
         TimeSpan windowTimeout,
+        TimeSpan stoppingTimeout,
         HostEntryNames names)
     {
         ArgumentNullException.ThrowIfNull(log);
@@ -63,6 +70,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         ArgumentNullException.ThrowIfNull(postClose);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(windowTimeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(stoppingTimeout, TimeSpan.Zero);
         ArgumentNullException.ThrowIfNull(names);
 
         _log = log;
@@ -73,6 +81,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         _postClose = postClose;
         _time = time;
         _windowTimeout = windowTimeout;
+        _stoppingTimeout = stoppingTimeout;
         _names = names;
     }
 
@@ -86,10 +95,14 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     protected abstract void ProbeCore(ProbeExisting command);
 
     /// <summary>
-    /// The stop of a session that <c>Stop</c> took out of the map: the host marks it with <see cref="MarkStopping"/>, closes the process and returns
-    /// the fields of the <c>appStopped</c> entry that follow <c>appId</c> and <c>cmdId</c>.
+    /// The stop of a session that <c>Stop</c> took out of the map and marked as stopping: the host closes the process and returns the fields of the
+    /// <c>appStopped</c> entry that follow <c>appId</c> and <c>cmdId</c>. <paramref name="left"/> gives the time left for the stages at the moment it
+    /// is called (<see cref="HostStopBudget.Left"/>).
     /// </summary>
-    protected abstract Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(TSession session, StopApp command);
+    protected abstract Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(TSession session, StopApp command, Func<TimeSpan> left);
+
+    /// <summary>The failure of a start that a Stop or a newer start ended: the host's entry with the reason <c>stoppedDuringStart</c>, then the fact.</summary>
+    protected abstract void FailStoppedStart(StartApp command);
 
     /// <summary>Takes the entries of this host from the registry (AD-25).</summary>
     public abstract void SetRegistry(SetAppRegistry command);
@@ -120,9 +133,11 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        // The Stopping deadline counts from here, where the command arrives (DW-385).
+        var received = _time.GetTimestamp();
         try
         {
-            _ = Task.Run(() => StopCoreAsync(command));
+            _ = Task.Run(() => StopCoreAsync(command, received));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -225,21 +240,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     {
     }
 
-    /// <summary>Marks the session as being closed; under the gate, because the watcher decides on the report in a section under the same lock.</summary>
-    protected void MarkStopping(TSession session)
-    {
-        lock (_gate)
-        {
-            session.Stopping = true;
-            session.StopRequested = true;
-        }
-    }
-
     /// <summary>
     /// Registers <paramref name="session"/> before the process starts, so a Stop from the gap is not lost, and closes the previous session of the app
-    /// (<c>WM_CLOSE</c>, then a kill) instead of orphaning it.
+    /// (<c>WM_CLOSE</c>, then a kill) instead of orphaning it. That close belongs to the <c>Starting</c> deadline, so it gets what is left of the window
+    /// limit counted from <paramref name="received"/> (DW-385).
     /// </summary>
-    protected async Task RegisterForStartAsync(string appId, TSession session)
+    protected async Task RegisterForStartAsync(string appId, TSession session, long received)
     {
         TSession? previous;
         lock (_gate)
@@ -261,7 +267,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         if (previous is not null)
         {
-            await CloseAndKillAsync(previous).ConfigureAwait(false);
+            await CloseAndKillAsync(previous, () => _windowTimeout - _time.GetElapsedTime(received)).ConfigureAwait(false);
 
             // The close may end inside a timer callback (the grace period of the close runs on a timer). The rest of the start blocks in the wait for
             // the window, so it moves to the pool instead of holding the thread of the timer.
@@ -283,9 +289,10 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
     /// <summary>
     /// Graceful close (<c>WM_CLOSE</c> to the attached window, up to 5 s for the root to exit), then killing the whole process tree and waiting up
-    /// to 5 s for the root. The caller has marked the session as stopping.
+    /// to 5 s for the root. The caller has marked the session as stopping. <paramref name="left"/> gives the time the caller still has; with less than
+    /// the two limits together each of them shrinks in proportion (DW-385).
     /// </summary>
-    protected async Task<StopOutcome> CloseAndKillAsync(TSession session)
+    protected async Task<StopOutcome> CloseAndKillAsync(TSession session, Func<TimeSpan> left)
     {
         if (session.Process is not { } process)
         {
@@ -293,7 +300,14 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
 
         var graceful = await ProcessTreeStop.CloseThenKillAsync(
-            process, CloseTarget(session), _postClose, _time, _log, HostSource, HostTimes.GracefulClose, HostTimes.KillExit).ConfigureAwait(false);
+            process,
+            CloseTarget(session),
+            _postClose,
+            _time,
+            _log,
+            HostSource,
+            HostStopBudget.Limit(HostTimes.GracefulClose, HostTimes.GracefulClose + HostTimes.KillExit, left()),
+            () => HostStopBudget.Limit(HostTimes.KillExit, HostTimes.KillExit, left())).ConfigureAwait(false);
         return graceful ? new StopOutcome(true, "close") : new StopOutcome(false, "kill");
     }
 
@@ -320,15 +334,20 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         return window;
     }
 
-    /// <summary>Reports the window of a process this instance started: the fact, <see cref="CommandCompleted"/> and the exit watcher.</summary>
-    protected void ReportStarted(StartApp command, TSession session, IHostProcess process, WindowInfo window)
+    /// <summary>
+    /// Reports the window of a process this instance started: the fact, <see cref="CommandCompleted"/> and the exit watcher. <c>false</c> when a Stop
+    /// or a newer start took the session before the report (DW-320): nothing goes out, and the caller fails the start as <c>stoppedDuringStart</c>.
+    /// </summary>
+    protected bool TryReportStarted(StartApp command, TSession session, IHostProcess process, WindowInfo window)
     {
-        session.Hwnd = window.Hwnd;
-        LogAttached(command.AppId, window, process.Id, adopted: false);
-        PostWindow(command.AppId, session, window, process.Id, adopted: false);
-        _post(new CommandCompleted(command.CmdId));
+        var elevated = TryReadElevated(command.AppId, window.Pid);
+        if (!TryPostWindow(command.AppId, session, window, process.Id, adopted: false, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+        {
+            return false;
+        }
 
         WatchExit(command.AppId, session, process);
+        return true;
     }
 
     /// <summary>
@@ -368,23 +387,29 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
             var adopted = createSession();
             adopted.Process = process;
-            adopted.Hwnd = window.Hwnd;
             adopted.Adopted = true;
+            var elevated = TryReadElevated(appId, window.Pid);
+            bool registered;
+
+            // The registration and the facts are one section, so no Stop falls between them (DW-320).
             lock (_gate)
             {
-                if (_sessions.ContainsKey(appId))
+                registered = !_sessions.ContainsKey(appId);
+                if (registered)
                 {
-                    return false;
+                    // A new session process: an old exit report must not silence its ProcessExited.
+                    _exitsReported.Remove(appId);
+                    _sessions[appId] = adopted;
+                    TryPostWindow(appId, adopted, window, pid, adopted: true, elevated, logAttached: true, reported);
                 }
-
-                // A new session process: an old exit report must not silence its ProcessExited.
-                _exitsReported.Remove(appId);
-                _sessions[appId] = adopted;
             }
 
-            LogAttached(appId, window, pid, adopted: true);
-            PostWindow(appId, adopted, window, pid, adopted: true);
-            reported?.Invoke();
+            if (!registered)
+            {
+                process.Dispose();
+                return false;
+            }
+
             WatchExit(appId, adopted, process);
             return true;
         }
@@ -409,18 +434,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         try
         {
-            // One read of the session map decides whether a session exists. A session that a probe registers after this read is handled by the
-            // fallback below; a second decision read in between would let that probe's session look like an own or starting one.
-            bool hasSession;
-            lock (_gate)
-            {
-                hasSession = _sessions.ContainsKey(command.AppId);
-            }
-
-            if (hasSession)
+            // One read of the session map gives the session. A session that a probe registers after this read is handled by the fallback below; a
+            // second read in between would let that probe's session look like an own or starting one, and would miss a session a Stop took meanwhile.
+            if (CurrentSession(command.AppId) is { } session)
             {
                 // An adopted session is reported; another kind (own, starting, stopping) is closed by the regular start, as before.
-                return ReportAdoptedSession(command);
+                return ReportAdoptedSession(command, session);
             }
 
             if (adopt(() => _post(new CommandCompleted(command.CmdId))))
@@ -435,28 +454,39 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
 
         // The search lost the registration to a probe that adopted the same process a moment earlier.
-        try
+        return CurrentSession(command.AppId) is { } registered && ReportAdoptedSession(command, registered);
+    }
+
+    private TSession? CurrentSession(string appId)
+    {
+        lock (_gate)
         {
-            return ReportAdoptedSession(command);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            LogSearchFailed(command.AppId, ex);
-            return false;
+            return _sessions.GetValueOrDefault(appId);
         }
     }
 
-    /// <summary>The process of <paramref name="pid"/> when it can be opened and is still alive; <c>null</c> otherwise (also when reading its state throws).</summary>
+    /// <summary>
+    /// The process of <paramref name="pid"/> when it can be opened and is still alive; <c>null</c> otherwise (also when reading its state throws), and
+    /// the object of a process that is not taken is disposed (DW-391).
+    /// </summary>
     protected IHostProcess? OpenCandidate(int pid)
     {
+        IHostProcess? process = null;
         try
         {
-            return _openProcess(pid) is { HasExited: false } process ? process : null;
+            process = _openProcess(pid);
+            if (process is { HasExited: false })
+            {
+                return process;
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return null;
+            // A process whose state cannot be read is no candidate.
         }
+
+        process?.Dispose();
+        return null;
     }
 
     /// <summary>
@@ -466,23 +496,45 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     protected virtual bool? ReadElevated(int pid) => null;
 
     /// <summary>
-    /// The one place that posts the fact of a window. <c>elevated</c> of the session goes only from <c>false</c> to <c>true</c>, and the first
-    /// <c>true</c> gives one <c>programElevated</c> entry. A probe and a start can report at once, so the change of the value and the post are one
-    /// section under the lock of the session; the read of the process is outside that lock. <see cref="TryReportWindowChange"/> calls this under the gate, so
-    /// a host that reads and also watches its window must read before it takes the gate.
+    /// The one place that posts the fact of a window (DW-320, DW-607). The check and the post are one section under the gate, like the exit watcher's:
+    /// nothing goes out for a session that is stopping, whose exit was reported or that is no longer the app's (<c>false</c>). So no fact of a window
+    /// follows the <see cref="ProcessExited"/> of the same process, and no Stop falls between the window of the session and its fact.
+    /// <c>elevated</c> of the session goes only from <c>false</c> to <c>true</c>, and the first <c>true</c> gives one <c>programElevated</c> entry; the
+    /// caller reads <paramref name="elevated"/> before, because the host reads no process under the gate. <paramref name="completed"/> runs in the same
+    /// section, after the fact.
     /// </summary>
-    private void PostWindow(string appId, TSession session, WindowInfo window, int rootPid, bool adopted)
+    private bool TryPostWindow(
+        string appId,
+        TSession session,
+        WindowInfo window,
+        int rootPid,
+        bool adopted,
+        bool? elevated,
+        bool logAttached,
+        global::System.Action? completed)
     {
-        var read = TryReadElevated(appId, window.Pid);
-        lock (session)
+        lock (_gate)
         {
-            if (session.Elevated != true && read == true)
+            if (session.Stopping || session.ExitReported || !_sessions.TryGetValue(appId, out var current) || !ReferenceEquals(current, session))
+            {
+                return false;
+            }
+
+            session.Hwnd = window.Hwnd;
+            if (logAttached)
+            {
+                LogAttached(appId, window, rootPid, adopted);
+            }
+
+            if (session.Elevated != true && elevated == true)
             {
                 _log.Warn(HostSource, "programElevated", new Dictionary<string, object?> { ["appId"] = appId });
             }
 
-            session.Elevated = session.Elevated == true ? true : read ?? session.Elevated;
+            session.Elevated = session.Elevated == true ? true : elevated ?? session.Elevated;
             _post(new AppWindowAttached(appId, window.Hwnd, rootPid, adopted, session.Elevated));
+            completed?.Invoke();
+            return true;
         }
     }
 
@@ -582,24 +634,21 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
     /// <summary>
     /// Reports a change of the window of a live session of the same process (AD-15, "Zmiana okna"): the session gets <paramref name="window"/> and
-    /// <see cref="AppWindowAttached"/> goes out with the session's <c>adopted</c> flag. The check and the post are one section under the gate, like the
-    /// exit watcher's, so no fact of a window follows the <see cref="ProcessExited"/> of the same process. Returns the previous handle of the session, or
+    /// <see cref="AppWindowAttached"/> goes out with the session's <c>adopted</c> flag, by the rule of <see cref="TryPostWindow"/>. Returns the previous handle of the session, or
     /// <c>null</c> when nothing was reported (the session is stopping, its exit was reported, a newer session replaced it, or the window is the one it has).
     /// </summary>
     protected long? TryReportWindowChange(string appId, TSession session, int rootPid, WindowInfo window)
     {
+        var elevated = TryReadElevated(appId, window.Pid);
         lock (_gate)
         {
-            if (session.Stopping || session.ExitReported || session.Hwnd == window.Hwnd
-                || !_sessions.TryGetValue(appId, out var current) || !ReferenceEquals(current, session))
+            if (session.Hwnd == window.Hwnd)
             {
                 return null;
             }
 
             var previous = session.Hwnd;
-            session.Hwnd = window.Hwnd;
-            PostWindow(appId, session, window, rootPid, session.Adopted);
-            return previous;
+            return TryPostWindow(appId, session, window, rootPid, session.Adopted, elevated, logAttached: false, completed: null) ? previous : null;
         }
     }
 
@@ -648,36 +697,52 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         if (session.Process is { } own && !own.HasExited && FindWindow(command.AppId, own.Id) is { } ownWindow)
         {
             // The session keeps the window it reported, so the close target and the observer of the window agree with the Orchestrator.
-            session.Hwnd = ownWindow.Hwnd;
-            PostWindow(command.AppId, session, ownWindow, own.Id, session.Adopted);
+            var elevated = TryReadElevated(command.AppId, ownWindow.Pid);
+            TryPostWindow(command.AppId, session, ownWindow, own.Id, session.Adopted, elevated, logAttached: false, completed: null);
         }
 
         return true;
     }
 
-    /// <summary>Reports the live adopted session of the app with its window; <c>false</c> when there is none or its window is gone.</summary>
-    private bool ReportAdoptedSession(StartApp command)
+    /// <summary>
+    /// Reports <paramref name="session"/> with its window when it is a live adopted one; <c>false</c> when it is not, its window is gone or the read of
+    /// the window throws (logged). A Stop or a newer start that takes the session meanwhile ends this start (<see cref="FailStoppedStart"/>,
+    /// <c>true</c>), so it launches no client (DW-320).
+    /// </summary>
+    private bool ReportAdoptedSession(StartApp command, TSession session)
     {
-        TSession? session;
-        lock (_gate)
-        {
-            _sessions.TryGetValue(command.AppId, out session);
-        }
-
-        if (session is not { Adopted: true, Stopping: false, Process: { } process } || process.HasExited
-            || FindWindow(command.AppId, process.Id) is not { } window)
+        if (session is not { Adopted: true, Process: { } process })
         {
             return false;
         }
 
-        session.Hwnd = window.Hwnd;
-        LogAttached(command.AppId, window, process.Id, adopted: true);
-        PostWindow(command.AppId, session, window, process.Id, adopted: true);
-        _post(new CommandCompleted(command.CmdId));
+        try
+        {
+            if (!process.HasExited && FindWindow(command.AppId, process.Id) is { } window)
+            {
+                var elevated = TryReadElevated(command.AppId, window.Pid);
+                if (TryPostWindow(
+                    command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogSearchFailed(command.AppId, ex);
+        }
+
+        if (!session.StopRequested)
+        {
+            return false;
+        }
+
+        FailStoppedStart(command);
         return true;
     }
 
-    private async Task StopCoreAsync(StopApp command)
+    private async Task StopCoreAsync(StopApp command, long received)
     {
         try
         {
@@ -685,13 +750,20 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             bool exitReported;
             lock (_gate)
             {
-                _sessions.Remove(command.AppId, out session);
+                // Marked in the section that removes it: from here on the session gets no fact of a window (DW-320) and no exit of the watcher.
+                if (_sessions.Remove(command.AppId, out session))
+                {
+                    session.Stopping = true;
+                    session.StopRequested = true;
+                }
+
                 exitReported = _exitsReported.Remove(command.AppId);
             }
 
             if (session is not null)
             {
-                var fields = await StopSessionAsync(session, command).ConfigureAwait(false);
+                var fields = await StopSessionAsync(session, command, () => HostStopBudget.Left(_stoppingTimeout, _time.GetElapsedTime(received)))
+                    .ConfigureAwait(false);
                 var data = new Dictionary<string, object?>
                 {
                     ["appId"] = command.AppId,

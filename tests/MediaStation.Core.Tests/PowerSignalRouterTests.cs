@@ -414,6 +414,38 @@ public class PowerSignalRouterTests
         Assert.Empty(posted);
     }
 
+    [Theory]
+    [InlineData(0, false)] // off
+    [InlineData(1, true)] // on
+    [InlineData(2, true)] // dimmed
+    public void Every_valid_notification_reports_the_screen_state_and_the_echo_is_no_wake(byte data0, bool on)
+    {
+        var posted = new List<IOrchestratorMessage>();
+        var time = new FakeTimeProvider(T0);
+        var router = new PowerSignalRouter(new PowerSignalReporter(new RecordingLog(), new WakeSignalGate(time), posted.Add), time);
+        router.BeginRegistration();
+        router.OnDisplayStateChanged(Payload(ConsoleDisplayStateBytes, DataLengthDword, data0), ConsoleDisplayState);
+        router.CompleteRegistration(displayState: true, windowHook: true, powerModeChanged: true);
+
+        Assert.Equal([new DisplayStateChanged(on)], posted);
+    }
+
+    [Fact]
+    public void A_foreign_or_malformed_notification_reports_no_screen_state()
+    {
+        var posted = new List<IOrchestratorMessage>();
+        var time = new FakeTimeProvider(T0);
+        var router = new PowerSignalRouter(new PowerSignalReporter(new RecordingLog(), new WakeSignalGate(time), posted.Add), time);
+        Registered(router);
+        posted.Clear();
+
+        router.OnDisplayStateChanged(Payload(OtherSettingBytes, DataLengthDword, data0: 0), ConsoleDisplayState);
+        router.OnDisplayStateChanged(Payload(ConsoleDisplayStateBytes, DataLengthZero, data0: 0), ConsoleDisplayState);
+        router.OnDisplayStateChanged(Payload(ConsoleDisplayStateBytes, DataLengthDword, data0: 3), ConsoleDisplayState);
+
+        Assert.Empty(posted);
+    }
+
     /// <summary>Udana rejestracja bez echa: router czeka na echo.</summary>
     private static void RegisteredAwaitingEcho(PowerSignalRouter router)
     {
@@ -453,7 +485,14 @@ public class PowerSignalRouterTests
         var log = new RecordingLog();
         var posted = new List<IOrchestratorMessage>();
         var time = new FakeTimeProvider(T0);
-        var reporter = new PowerSignalReporter(log, new WakeSignalGate(time), posted.Add);
+        // The screen state (AD-29) has its own tests above; the other tests look at the wake signals only.
+        var reporter = new PowerSignalReporter(log, new WakeSignalGate(time), message =>
+        {
+            if (message is not DisplayStateChanged)
+            {
+                posted.Add(message);
+            }
+        });
         return (new PowerSignalRouter(reporter, time), log, posted, time);
     }
 }

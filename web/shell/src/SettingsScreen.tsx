@@ -46,6 +46,7 @@ const KIND_ICONS: Record<SettingsTileKind, string> = {
   moonlightApp: 'sports_esports',
   moonlightGame: 'push_pin',
   website: 'language',
+  computer: 'computer',
 };
 
 export interface SettingsScreenProps {
@@ -139,7 +140,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           >
             <Switch on={!shownHidden(nav, page)} />
           </SettingRow>
-          {nav.edit?.field === 'tileTitle' && nav.edit.appId === page.appId ? (
+          {page.kind === 'computer' ? null : nav.edit?.field === 'tileTitle' && nav.edit.appId === page.appId ? (
             field(nav.edit, text(language, 'settings.tile.name'))
           ) : (
             <SettingRow

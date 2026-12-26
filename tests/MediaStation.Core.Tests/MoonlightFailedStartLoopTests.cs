@@ -37,6 +37,7 @@ public class MoonlightFailedStartLoopTests
         Assert.Equal("commandFailed", warning.Msg);
         Assert.Equal(ErrorCode.ClientNotFound, warning.Data!["errorCode"]);
         Assert.Equal(nameof(CommandFailed), fixture.Transition("starting", "failed")!.Data!["cause"]);
+        fixture.WaitForLog("moonlightStartFailed");
         var hostEntry = Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal(LogLevel.Info, hostEntry.Level);
         Assert.Equal("clientNotFound", hostEntry.Data!["reason"]);
@@ -79,6 +80,7 @@ public class MoonlightFailedStartLoopTests
         Assert.Equal("commandFailed", warning.Msg);
         Assert.Equal(ErrorCode.WindowNotFound, warning.Data!["errorCode"]);
         Assert.Equal(nameof(CommandFailed), fixture.Transition("starting", "failed")!.Data!["cause"]);
+        fixture.WaitForLog("moonlightStartFailed");
         Assert.Equal(LogLevel.Info, Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Level);
         Assert.Equal(1, process.KillCalls);
 
@@ -88,6 +90,35 @@ public class MoonlightFailedStartLoopTests
         Assert.Equal(elapsed, fixture.Elapsed);
         Assert.Equal(2, fixture.WarningsAndErrors().Count);
         Assert.Equal(["starting", "failed", "stopping", "notRunning"], fixture.StateTrail());
+    }
+
+    /// <summary>
+    /// Ticket 3.5 (DW-304, DW-305): the shortest deadlines and a client log that takes longer to read than the margin. The clock moves only to the
+    /// timers of the host, so only the delay of the log seam can carry it past the <c>Starting</c> deadline.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(10)]
+    public void A_slow_client_log_does_not_hide_the_cause_of_a_failed_start(int startingTimeout)
+    {
+        using var fixture = new Fixture(startingTimeout);
+        fixture.Rig.ClientLogDelay = TimeSpan.FromSeconds(3);
+        var process = fixture.Rig.Prepare();
+        fixture.Rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitForLog("appLaunch");
+        fixture.Rig.Time.StepUntil(
+            () => fixture.Rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed") && fixture.Rig.Log.Entries.Any(e => e.Msg == "commandFailed"),
+            fixture.Rig.Started + TimeSpan.FromSeconds(startingTimeout),
+            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+        fixture.WaitForState(AppLifecycleState.Failed);
+
+        Assert.Equal(nameof(CommandFailed), fixture.Transition("starting", "failed")!.Data!["cause"]);
+        var warning = fixture.CommandFailedWarning();
+        Assert.Equal(ErrorCode.WindowNotFound, warning.Data!["errorCode"]);
+        Assert.Equal(1, process.KillCalls);
     }
 
     [Fact]

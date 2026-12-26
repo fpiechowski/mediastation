@@ -20,8 +20,8 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnTimerElapsed(TimerElapsed elapsed)
     {
-        // The check itself is the last part of the step (PlanAvailabilityCheck).
-        if (elapsed.TimerId == AvailabilityPolicy.TimerId)
+        // The check and the round are the last parts of the step (PlanAvailabilityCheck, PlanMoonlight).
+        if (elapsed.TimerId is AvailabilityPolicy.TimerId or MoonlightPolicy.TimerId)
         {
             return OrchestratorResult.None;
         }

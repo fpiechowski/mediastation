@@ -36,6 +36,32 @@ public enum UnavailableReason
     EdgeMissing,
 }
 
+/// <summary>The state of a computer of Moonlight as its tile shows it (AD-29).</summary>
+public enum ComputerState
+{
+    /// <summary>No answer yet, or a question runs after a break.</summary>
+    Checking,
+
+    /// <summary>The computer answered, and Moonlight is paired with it.</summary>
+    On,
+
+    /// <summary>The computer does not answer on the home network.</summary>
+    Off,
+
+    /// <summary>The computer answered, but Moonlight is not paired with it.</summary>
+    Unpaired,
+}
+
+/// <summary>A game runs on the computer; <see cref="Title"/> is <c>null</c> when the list of its games does not have it.</summary>
+public sealed record ComputerGame(string? Title)
+{
+    // A title is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"ComputerGame {{ TitleLength = {Title?.Length ?? 0} }}";
+}
+
+/// <summary>The part of a tile that only a computer has; <see cref="Game"/> is <c>null</c> when no running game is known.</summary>
+public sealed record ComputerSnapshot(ComputerState State, ComputerGame? Game);
+
 /// <summary>
 /// Kafelek aplikacji w snapshocie; <see cref="AppId"/> jest stabilnym kluczem fokusu UI (AD-16),
 /// a <see cref="Title"/> to podpis kafelka z <c>apps.json</c>. <see cref="Icon"/> is the picture with its host (AD-26), or <c>null</c> when there is none
@@ -43,6 +69,8 @@ public enum UnavailableReason
 /// chipa i linii stanu (np. „Wstrzymane” tylko dla <c>web</c>). <see cref="ContentTitle"/> to tytuł z ostatniego faktu <c>playback</c> (AD-7, R14)
 /// albo <c>null</c>, gdy go nie ma; wchodzi tylko do linii <c>web</c> w <c>background</c>, a strona go podaje, więc nie trafia do logu pętli.
 /// <see cref="UnavailableReason"/> is the reason of <see cref="AppLifecycleState.Unavailable"/> and <c>null</c> in every other state and for a type without a host.
+/// <see cref="Computer"/> is set only for the tile of a computer that Moonlight knows (AD-29): its <see cref="AppId"/> is the host id, its
+/// <see cref="Title"/> the name of the computer and its <see cref="State"/> always <see cref="AppLifecycleState.NotRunning"/>.
 /// </summary>
 public sealed record AppSnapshot(
     string AppId,
@@ -52,7 +80,8 @@ public sealed record AppSnapshot(
     ImageRef? Icon,
     AppType Type,
     string? ContentTitle,
-    UnavailableReason? UnavailableReason)
+    UnavailableReason? UnavailableReason,
+    ComputerSnapshot? Computer)
 {
     // A name the user typed is in no ToString() (E01-REQ-12).
     public override string ToString() => $"AppSnapshot {{ AppId = {AppId}, Category = {Category}, State = {State}, TitleLength = {Title.Length}, Type = {Type} }}";
@@ -91,6 +120,7 @@ public sealed record UpdateSnapshot(bool Available, string? Version, UpdatePhase
 /// Pełny snapshot widoku wysyłany z Core do Shell (AD-16). UI odrzuca snapshot ze starszym <see cref="Rev"/>.
 /// Kolejność pól jest kontraktem JSON i schematu. <see cref="ShellOsk"/> is <c>true</c> while the on-screen keyboard is open over the home screen
 /// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one. <see cref="Update"/> is the offer and the phase of the update (ticket 11.13). <see cref="UserName"/> is the name of the greeting (AD-24); empty means no name.
+/// <see cref="ComputersUnreadable"/> is <c>true</c> when the store of Moonlight cannot be read and no computer is known (AD-29).
 /// </summary>
 public sealed record ShellSnapshot(
     long Rev,
@@ -100,7 +130,8 @@ public sealed record ShellSnapshot(
     FocusRequest? FocusRequest,
     bool ShellOsk,
     UpdateSnapshot Update,
-    string UserName)
+    string UserName,
+    bool ComputersUnreadable)
 {
     // The typed texts are in no ToString() (E01-REQ-12).
     public override string ToString() =>

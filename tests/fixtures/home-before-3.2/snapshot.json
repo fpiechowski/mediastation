@@ -1,0 +1,57 @@
+{
+  "rev": 1,
+  "screen": "placeholder",
+  "configErrors": [],
+  "apps": [
+    {
+      "appId": "netflix",
+      "category": "video",
+      "state": "notRunning",
+      "title": "Netflix",
+      "icon": {
+        "host": "icons",
+        "file": "netflix.png"
+      },
+      "type": "web",
+      "contentTitle": null,
+      "unavailableReason": null
+    },
+    {
+      "appId": "moonlight-pc",
+      "category": "game",
+      "state": "notRunning",
+      "title": "PC",
+      "icon": {
+        "host": "icons",
+        "file": "pc.png"
+      },
+      "type": "moonlight",
+      "contentTitle": null,
+      "unavailableReason": null
+    },
+    {
+      "appId": "plex",
+      "category": "video",
+      "state": "notRunning",
+      "title": "Plex",
+      "icon": {
+        "host": "icons",
+        "file": "plex.png"
+      },
+      "type": "native",
+      "contentTitle": null,
+      "unavailableReason": null
+    }
+  ],
+  "focusRequest": {
+    "target": "default",
+    "seq": 1
+  },
+  "shellOsk": false,
+  "update": {
+    "available": false,
+    "version": null,
+    "phase": "idle"
+  },
+  "userName": "Eliza"
+}

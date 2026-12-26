@@ -5,7 +5,7 @@ namespace MediaStation.App;
 
 /// <summary>
 /// Kolejność zwalniania adapterów przy wyjściu z aplikacji (DW-5): hub wejścia, pompa Actions, pompa wstrzyknięć,
-/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, źródło zmian ustawień regionalnych, scheduler timerów, pętla Orchestratora, `PreferencesStore` i port zadania harmonogramu (oba kończą zaczętą pracę), a na końcu port sprawdzenia dostępności i port listy programów. Composition root zna tę kolejność, ale typ jest wolny od
+/// port OSK (przestaje przyjmować komendy, zanim WindowManager zniknie), ujście tekstu `foreground` (porzuca niewysłane znaki), wspólna kolejka `SendInput` (jedno czekanie na wątek, z `warn` przy przekroczeniu; producenci porzucili już swoje pozycje), WindowManager, AudioRouter (odcisza to, co wyciszył), adapter power, źródło zmian ustawień regionalnych, scheduler timerów, pętla Orchestratora, `PreferencesStore` i port zadania harmonogramu (oba kończą zaczętą pracę), a na końcu port sprawdzenia dostępności, port listy programów i katalog Moonlight. Composition root zna tę kolejność, ale typ jest wolny od
 /// WPF/Win32, więc testy Core linkują go tak jak <c>UiHang.cs</c> i <c>ClipCursorGate.cs</c>.
 /// </summary>
 /// <remarks>
@@ -33,6 +33,7 @@ internal sealed class TeardownSequence : IDisposable
     private readonly IDisposable? _autostart;
     private readonly IDisposable? _availability;
     private readonly IDisposable? _programList;
+    private readonly IDisposable? _moonlightCatalog;
 
     /// <summary>
     /// Sloty opcjonalne (<c>null</c>) odpowiadają adapterom, których start padł albo jeszcze się nie odbył; pola
@@ -55,7 +56,8 @@ internal sealed class TeardownSequence : IDisposable
         IDisposable? regionSource = null,
         IDisposable? autostart = null,
         IDisposable? availability = null,
-        IDisposable? programList = null)
+        IDisposable? programList = null,
+        IDisposable? moonlightCatalog = null)
     {
         ArgumentNullException.ThrowIfNull(keyInjection);
         ArgumentNullException.ThrowIfNull(timers);
@@ -78,6 +80,7 @@ internal sealed class TeardownSequence : IDisposable
         _autostart = autostart;
         _availability = availability;
         _programList = programList;
+        _moonlightCatalog = moonlightCatalog;
     }
 
     /// <summary>
@@ -114,6 +117,7 @@ internal sealed class TeardownSequence : IDisposable
         // After the loop too: a late answer of a check or of a program read goes to a disposed loop, which drops it.
         Release(_availability, ref first);
         Release(_programList, ref first);
+        Release(_moonlightCatalog, ref first);
 
         first?.Throw();
     }

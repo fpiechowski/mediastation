@@ -60,6 +60,15 @@ internal sealed class PowerSignalReporter : IDisposable
         _post(new SystemResumed(source));
     }
 
+    /// <summary>Puts the state of the screen in the queue of the Orchestrator (AD-29); it is no wake signal and it has no log entry.</summary>
+    public void ReportDisplayState(bool on)
+    {
+        if (!_disposed)
+        {
+            _post(new DisplayStateChanged(on));
+        }
+    }
+
     /// <summary>
     /// Jedna linia <c>powerSignalsRegistered</c> po starcie adaptera. Niepełna rejestracja to <c>warn</c>,
     /// a nie błąd: pozostałe źródła nadal działają (np. padnięte <c>RegisterPowerSettingNotification</c>).

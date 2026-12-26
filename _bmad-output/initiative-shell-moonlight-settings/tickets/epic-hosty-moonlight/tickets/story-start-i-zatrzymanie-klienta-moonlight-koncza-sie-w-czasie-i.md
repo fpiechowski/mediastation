@@ -13,7 +13,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 tracker_id: "MED-207"
 remote: "nimbalyst://MED-207"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwym wpisem

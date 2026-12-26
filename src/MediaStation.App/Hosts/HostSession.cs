@@ -27,7 +27,7 @@ internal class HostSession
 
     /// <summary>
     /// The <see cref="MediaStation.Core.Contracts.AppWindowAttached.Elevated"/> of this run so far: it goes only from <c>false</c> to <c>true</c>. Read
-    /// and set under the lock of the session.
+    /// and set under the host's gate.
     /// </summary>
     public bool? Elevated;
 }

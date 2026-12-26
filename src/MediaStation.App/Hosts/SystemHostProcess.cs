@@ -72,27 +72,26 @@ internal sealed class SystemHostProcess(Process process) : IHostProcess
 
     public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
 
-    public void CloseMainWindow()
-    {
-        try
-        {
-            process.CloseMainWindow();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-        {
-            // The process has already exited or has no window: the tree kill is left.
-        }
-    }
+    public void Dispose() => process.Dispose();
 
-    public void KillTree()
+    // The process has already exited or has no window: the tree kill is left.
+    public void CloseMainWindow() => IgnoreRefusal(() => process.CloseMainWindow());
+
+    // The process has already exited (stop is idempotent), or Windows refuses a process of the tree (DW-387).
+    public void KillTree() => IgnoreRefusal(() => process.Kill(entireProcessTree: true));
+
+    /// <summary>
+    /// Runs an operation on a process and swallows what Windows throws for one that has ended or that it refuses: also the
+    /// <see cref="AggregateException"/> of a tree kill with a process that could not be killed (DW-387).
+    /// </summary>
+    internal static void IgnoreRefusal(System.Action operation)
     {
         try
         {
-            process.Kill(entireProcessTree: true);
+            operation();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
         {
-            // The process has already exited: stop is idempotent.
         }
     }
 }

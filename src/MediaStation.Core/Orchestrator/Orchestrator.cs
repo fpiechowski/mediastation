@@ -77,6 +77,12 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>A change of the update state, or an <see cref="InstallUpdate"/> that was ignored (<c>updateState</c> or <c>installUpdateIgnored</c> in the log, ticket 11.13), or <c>null</c>.</summary>
     public UpdateTrace? Update { get; init; }
+
+    /// <summary>The computers of Moonlight whose settled state changed in this step (<c>computerStateChanged</c> in the log, AD-29). Never a name or an address.</summary>
+    public IReadOnlyList<ComputerStateChange> ComputerStateChanges { get; init; } = Array.Empty<ComputerStateChange>();
+
+    /// <summary>A read of the store of Moonlight failed in this step (<c>moonlightStoreUnreadable</c> in the log), or <c>null</c>.</summary>
+    public MoonlightStoreError? MoonlightStoreUnreadable { get; init; }
 }
 
 /// <summary>
@@ -237,7 +243,8 @@ public sealed partial class Orchestrator
     /// <param name="newSiteId">The id of a new website tile; <c>site-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
     /// <param name="availabilityChecks">Whether the Orchestrator asks for the missing programs and for Edge (AD-31); production turns it on.</param>
     /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null)
+    /// <param name="moonlightCatalog">Whether the Orchestrator reads the computers of Moonlight and asks them for their state (AD-29); production turns it on.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -269,6 +276,10 @@ public sealed partial class Orchestrator
 
         _preferences = config.Preferences;
         _initialPreferences = config.InitialPreferences;
+        _moonlightCatalog = moonlightCatalog;
+        _builtInRegistry = config.AppsBuiltIn;
+        _internalMoonlightId = config.InternalMoonlightAppId;
+        _computers = config.Computers.Where(computer => !_appsById.ContainsKey(computer.HostId)).Select(computer => new Computer(computer)).ToList();
     }
 
     /// <summary>
@@ -283,6 +294,7 @@ public sealed partial class Orchestrator
         var transitionBefore = _transitionId;
         var textBefore = _osk is { Text: not null } ? _osk.ShowId : (long?)null;
         var startingBefore = StartingApps();
+        var moonlightBefore = MoonlightClients();
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
         var leaveCommands = EndLeavesBeforeDecision(message);
@@ -328,6 +340,10 @@ public sealed partial class Orchestrator
             CommandFailed failed => OnCommandFailed(failed),
             ForegroundChanged changed => OnForegroundChanged(changed),
             OskCloseRequested closeRequested => OnOskCloseRequested(closeRequested),
+            ViewChanged view => OnViewChanged(view),
+            DisplayStateChanged display => OnDisplayStateChanged(display),
+            MoonlightStoreRead read => OnMoonlightStoreRead(read),
+            MoonlightComputerRead read => OnMoonlightComputerRead(read),
             _ => OrchestratorResult.None,
         };
 
@@ -356,8 +372,8 @@ public sealed partial class Orchestrator
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
 
-        // Last, so it sees the states and the input mode of the whole step.
-        return PlanAvailabilityCheck(result, message, startingBefore);
+        // Last, so they see the states and the input mode of the whole step.
+        return PlanMoonlight(PlanAvailabilityCheck(result, message, startingBefore), message, moonlightBefore);
     }
 
     /// <summary>
@@ -379,12 +395,7 @@ public sealed partial class Orchestrator
         var onErrorScreen = _configErrors.Count > 0;
         AppSnapshot[] apps = onErrorScreen
             ? []
-            :
-            [
-                .. Ordered(_preferences)
-                    .Where(app => !_preferences.IsHidden(app.AppId))
-                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason)),
-            ];
+            : [.. Ordered(_preferences).Where(tile => !IsHidden(tile.AppId)).Select(TileSnapshot)];
 
         return new ShellSnapshot(
             _rev,
@@ -394,7 +405,8 @@ public sealed partial class Orchestrator
             _focus,
             _osk is { AppId: null },
             _update,
-            _preferences.UserName);
+            _preferences.UserName,
+            !onErrorScreen && ComputersUnreadable);
     }
 
     private long NextCmdId() => ++_cmdId;

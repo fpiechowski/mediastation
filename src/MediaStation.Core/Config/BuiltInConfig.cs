@@ -13,6 +13,12 @@ namespace MediaStation.Core.Config;
 /// </summary>
 public static class BuiltInConfig
 {
+    /// <summary>The id of the tile of the whole Moonlight application (AD-25), in the built-in registry and as the internal entry.</summary>
+    public const string MoonlightAppId = "moonlight-app";
+
+    /// <summary>The entry of the whole Moonlight application: a <c>moonlight</c> entry in app mode.</summary>
+    public static MoonlightApp MoonlightTile(string id) => new(id, AppCategory.Game, "Moonlight", "moonlight.png");
+
     /// <summary>
     /// The registry without <c>apps.json</c>: Netflix and the whole Moonlight application. <c>netflix</c> and its port are those of the sample
     /// config, so a user who deletes <c>apps.json</c> keeps the profile and the login; <c>moonlight-app</c> is the id of AD-25.
@@ -20,7 +26,7 @@ public static class BuiltInConfig
     public static AppsConfig Apps { get; } = new(
     [
         new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9224),
-        new MoonlightApp("moonlight-app", AppCategory.Game, "Moonlight", "moonlight.png"),
+        MoonlightTile(MoonlightAppId),
     ]);
 
     /// <summary>The input without <c>input.json</c>: the base map (AD-28) for each keyboard, and Back with Start as Home of the gamepad.</summary>
