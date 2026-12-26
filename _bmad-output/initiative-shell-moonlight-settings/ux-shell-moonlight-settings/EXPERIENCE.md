@@ -289,6 +289,7 @@ W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają
 | Nie działa | Uruchamia grę | „Odepnij” |
 | Działa na komputerze, ale nie w MediaStation. Chip „W grze” | Wraca do gry | „Zakończ grę”, „Odepnij” |
 | W tle | Wraca do gry | „Rozłącz”, „Zakończ grę”, „Odepnij” |
+| W tle, a gry na komputerze już nie ma | Uruchamia grę od nowa | „Rozłącz”, „Odepnij” |
 | Failed | Otwiera menu, jak w MVP | „Uruchom ponownie” (fokus), „Odepnij” |
 | Komputer wyłączony albo niesparowany. Chip i linia jak na kafelku komputera | Otwiera ekran komputera z komunikatem. Nie uruchamia gry | „Odepnij” |
 | Niedostępna | Nic | „Odepnij” |
@@ -300,7 +301,7 @@ W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają
 Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3–6.
 
 - Nagłówek ma nazwę komputera, a pod nią stan i liczbę gier.
-- Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Bez działającej gry stoi tam podpowiedź o przypinaniu.
+- Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] z fokusem startowym i [Rozłącz] (UX-46). Gdy „Zakończ grę” znika z fokusem, fokus staje na „Rozłącz”. Bez działającej gry i bez obrazu w tle stoi tam podpowiedź o przypinaniu.
 - Siatka pokazuje okładki w kolejności z Moonlight. Pozycje ukryte w Moonlight są ukryte także tutaj.
 - Fokus startowy: „Wróć do gry”, gdy gra działa; inaczej ostatnio wybrana gra; inaczej pierwsza okładka.
 - Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
@@ -317,6 +318,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 | OK na grze, a komputer nie odpowiada albo nie jest sparowany | Gra się nie uruchamia. Ekran komputera pokazuje komunikat tego stanu |
 | Home w trakcie gry | Ekran główny z fokusem na kafelku, z którego gra ruszyła. Gra działa dalej i jest wyciszona, jak w MVP |
 | Gra się skończyła | Powrót na ekran, z którego gra ruszyła, z fokusem na tej grze. Bez komunikatu |
+| Gra się skończyła, a obraz z komputera został | MediaStation nie zamyka obrazu. Użytkownik wraca przez Home. Obraz zamyka „Rozłącz” |
 | Użytkownik rozłączył się w Moonlight | Powrót na ten sam ekran. Pasek mówi „Działa: <gra>”, fokus stoi na „Wróć do gry” |
 | Połączenie zerwane w trakcie gry | Powrót na ekran, z którego gra ruszyła. W pasku stoi „Połączenie z grą zostało przerwane” i [Wróć do gry] z fokusem. Przypięta gra używa stanu Failed |
 | Koniec albo zerwanie, gdy gra jest w tle | Zmienia się tylko kafelek i pasek. Fokus zostaje |
@@ -455,7 +457,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Przywrócenie przycisków | Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać. · Anuluj · Przywróć | Restore the standard buttons? Learned buttons will stop working. · Cancel · Restore |
 | Stan komputera | Sprawdzam… · Włączony · W grze · Wyłączony · Niesparowany | Checking… · On · In game · Off · Not paired |
 | Linia komputera | Działa: <gra> · Nie odpowiada w sieci domowej · Sparuj w oknie Moonlight | Running: <game> · Not answering on the home network · Pair it in the Moonlight window |
-| Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane | Back to the game · Disconnect · End the game · The connection to the game was lost |
+| Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane · Obraz z tego komputera jest w tle · Wróć do obrazu | Back to the game · Disconnect · End the game · The connection to the game was lost · The picture from this computer is in the background · Back to the picture |
 | Podpowiedź | Przytrzymaj OK na grze, żeby ją przypiąć na zakładce Game. | Hold OK on a game to pin it to the Game tab. |
 | Koniec gry | Zakończyć grę? Niezapisany postęp przepadnie. | End the game? Unsaved progress will be lost. |
 | Inna gra działa | Na tym komputerze działa <gra>. · Wróć do działającej gry · Zakończ i uruchom nową | <Game> is running on this computer. · Back to the running game · End it and start the new one |
@@ -510,6 +512,7 @@ Gdy pasuje więcej niż jeden stan, obowiązuje pierwszy z listy.
 | Stan | Kiedy | Co widać na ekranie komputera po OK |
 |---|---|---|
 | W tle | Gra z MediaStation działa w tle | Pasek sesji, fokus na „Wróć do gry” |
+| W tle, bez gry | Obraz z komputera jest w tle, a gry na nim już nie ma | Pasek sesji, fokus na „Wróć do obrazu” |
 | Niesparowany | Moonlight zna komputer, ale nie ma pary | Instrukcja i „Otwórz Moonlight” |
 | Wyłączony | Komputer nie odpowiada | Komunikat, „Sprawdź ponownie”, „Otwórz Moonlight” |
 | W grze | Na tym komputerze działa gra. Nie ma znaczenia, z jakiego urządzenia ktoś ją uruchomił | Pasek sesji, fokus na „Wróć do gry” |
@@ -792,7 +795,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, a UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26, przed biletem 3.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -841,6 +844,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-43 | (auto), 2026-12-26 | Przy nauce jednej funkcji „Ten już działa” i 10 s ciszy kończą naukę, bez próby. Linia mówi wtedy „Ten już działa” albo „Przyciski bez zmian”. W „Naucz pilota” po obu idzie następny krok | Nauka jednej funkcji nie ma następnego kroku. „Ten już działa” mówi więcej niż „Przyciski bez zmian”: użytkownik wie, że jego przycisk jest dobry |
 | UX-44 | (auto), 2026-12-26 | Gdy ta instalacja nie obsługuje aktualizacji, wiersz wersji pokazuje tylko numer. OK na nim nic nie robi i nie pyta sieci | MediaStation nie może zainstalować znalezionej wersji, więc wynik sprawdzenia nic nie daje. Powód stoi w wierszu „Aktualizacje” (UX-42) |
 | UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
+| UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
 
 ## Deferred
 
