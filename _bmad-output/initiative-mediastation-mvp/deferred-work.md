@@ -6249,7 +6249,8 @@ location: web/shell/src/ConfigErrorScreen.tsx
 severity: low
 reason: Użytkownik dostaje złą ścieżkę do naprawy. Ekran przebudowuje epika, która dodaje mu akcje (AD-24).
 owner: ticket 4.4
-status: open
+status: done 2026-12-27
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): snapshot ekranu błędu niesie prawdziwy folder `config\` (`configRecovery.folder`), a ekran pokazuje go we wskazówce (commit `38a8f2f3`). Testy: `ConfigRecoveryStartTests.The_first_snapshot_and_every_next_one_have_the_same_language_and_folder` i `web/page/edge/shell-config-error.edge.test.ts`.
 
 ### DW-574: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-2); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
@@ -6426,8 +6427,9 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-usta
 severity: medium
 reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
 owner: ticket 4.4
-status: open
+status: done 2026-12-27
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D2).
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): po akcji na ekranie błędu proces kończy się kodem 19, a pierwsza gotowość potem usuwa wpisy `configErrors` z listy (`reason: configRecovered`), także po `retry` (commit `38a8f2f3`). Ręczna naprawa bez ekranu błędu działa jak przed biletem. Testy: `SupervisorRunTests.The_first_readiness_after_code_19_removes_the_config_errors_entries_of_other_versions` i `RejectedVersionsTests.ClearOnReady_after_a_repair_removes_every_config_errors_entry_and_keeps_not_ready`. Zachowanie pod prawdziwym supervisorem: `not-applicable`, `live checks off`.
 
 ### DW-595: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

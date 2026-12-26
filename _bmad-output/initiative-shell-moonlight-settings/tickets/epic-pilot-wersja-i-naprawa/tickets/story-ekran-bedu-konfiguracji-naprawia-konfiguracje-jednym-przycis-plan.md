@@ -3,8 +3,8 @@ title: 'Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem'
 type: feature
 ticket: '4'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '05f580106992acc5af17962883e98fb744b65ee1'
 route: full
 route_source: pinned
 risk: high
@@ -115,19 +115,19 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Config/ConfigRecoveryPlan.cs` (nowy) i `tests/MediaStation.Core.Tests/ConfigRecoveryPlanTests.cs` (nowy) -- czysta funkcja: stan czterech plików (dobry, zepsuty, brak) i dobra kopia tak albo nie → pierwsza akcja i uporządkowane kroki `restore` i `startOver`; test na każdej kombinacji -- przycisk i operacja mają jeden plan.
-- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `Messages.cs`, `AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` -- ostatnie pole snapshotu `configRecovery` (`null` albo `{ language, folder, firstAction, restarting }`), Intent `ConfigRecovery{ action }`, Commands `RepairConfig{ action }` i `RequestRestart`, `ErrorCode.ConfigRepairFailed`, `RestartRequested = 19` -- kontrakt całej drogi.
-- [ ] `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/ConfigRecoverySource.cs` (nowy) -- przy błędach configu: stan plików, wybór języka z czytelnego `preferences.json`, odczyt i walidacja kopii, plan i sprawdzone bajty kopii -- jedyne miejsce, które czyta `last-good\`.
-- [ ] `src/MediaStation.App/Config/ConfigRepair.cs` (nowy), `src/MediaStation.App/Config/ConfigRecoveryExecutor.cs` (nowy) -- kroki planu na plikach ze szwem przed każdym krokiem, na własnym wątku; jedna odpowiedź na `RepairConfig`; `RequestRestart` woła `shutdown(19)`; log ma nazwę pliku, krok i typ wyjątku, bez ścieżki -- operacja nie blokuje kolejki Orchestratora.
-- [ ] `src/MediaStation.App/Config/ReadinessGate.cs`, `src/MediaStation.App/Config/ProbationReader.cs` (nowy) -- wydziel odczyt pliku próby -- ekran błędu i bramka gotowości mają jedną regułę.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Timers.cs` -- Intent, cisza na początku `Handle`, timer -5, koniec operacji, `RequestRestart` raz, pole w snapshocie; parametr konstruktora z językiem, folderem, pierwszą akcją i powodem blokady -- decyzje i czas są w Core.
-- [ ] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Shell/ShellMessageGate.cs`, `src/MediaStation.App/CompositionRoot.cs` -- okablowanie; plik próby czytany raz, tylko przy błędach configu -- droga działa w produkcji.
-- [ ] `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `SupervisorRun.cs`, `SupervisorBackoff.cs` (komentarz) -- `ClearOnReady(…, configRecovered)`, powód `configRecovered`, znacznik w `RunState` do pierwszej gotowości, start od razu po kodzie 19 poza okresem próbnym -- DW-594.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes -- E04-REQ-20.
-- [ ] `web/shell/src/configErrorNav.ts` (nowy), `ConfigErrorScreen.tsx`, `configErrors.ts`, `App.tsx`, `bridge.ts`, `tokens.css` -- fokus dwóch przycisków, OK i klik, zdanie w miejscu przycisków, folder i język ze snapshotu, `MAX_VISIBLE_ERRORS` = 4, żeby przyciski mieściły się w title-safe -- E04-REQ-13, DW-573.
-- [ ] `tests/MediaStation.Core.Tests/ConfigRepairTests.cs`, `OrchestratorConfigRecoveryTests.cs`, `ConfigRecoveryStartTests.cs` (nowe) oraz istniejące `OrchestratorConfigErrorTests.cs`, `ConfigErrorStartTests.cs`, `RejectedVersionsTests.cs`, `SupervisorRunConfigErrorsTests.cs`, `ReadinessGateTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `CoreMessageContractTests.cs`, `ShellSnapshotContractTests.cs`, `ShellSnapshotFactoryTests.cs`, `ExitCodeTests.cs`, `PolishLiteralGuardTests.cs` (usuń wyjątek dla `ConfigErrorScreen.tsx`), `OrchestratorTestSupport.cs`, `MediaStation.Core.Tests.csproj` -- pokryj każdy wiersz macierzy dla .NET, test zachowania treści i test z linii `Verify` biletu -- ryzyko wysokie.
-- [ ] `web/shell/src/configErrorNav.test.ts` (nowy), `ConfigErrorScreen.test.tsx`, `App.test.tsx`, `bridge.test.ts` i literały snapshotu w testach `web/shell/src/` i `web/page/edge/`; `web/page/edge/shell-config-error.edge.test.ts` (nowy) -- wiersze Shella; L3 z `restore`, `startOver` i zdaniem, w `pl` i `en`, w trzech skalach, z długą ścieżką i pięcioma błędami; zrzuty w `artifacts/l3-config-error/` -- wygląd i obsługa na prawdziwym buildzie Shella.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-573 i DW-594: `status: done <data>` i `resolution` z commitem i nazwami testów -- oba wpisy należą do tego biletu.
+- [x] `src/MediaStation.Core/Config/ConfigRecoveryPlan.cs` (nowy) i `tests/MediaStation.Core.Tests/ConfigRecoveryPlanTests.cs` (nowy) -- czysta funkcja: stan czterech plików (dobry, zepsuty, brak) i dobra kopia tak albo nie → pierwsza akcja i uporządkowane kroki `restore` i `startOver`; test na każdej kombinacji -- przycisk i operacja mają jeden plan.
+- [x] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `Messages.cs`, `AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` -- ostatnie pole snapshotu `configRecovery` (`null` albo `{ language, folder, firstAction, restarting }`), Intent `ConfigRecovery{ action }`, Commands `RepairConfig{ action }` i `RequestRestart`, `ErrorCode.ConfigRepairFailed`, `RestartRequested = 19` -- kontrakt całej drogi.
+- [x] `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/ConfigRecoverySource.cs` (nowy) -- przy błędach configu: stan plików, wybór języka z czytelnego `preferences.json`, odczyt i walidacja kopii, plan i sprawdzone bajty kopii -- jedyne miejsce, które czyta `last-good\`.
+- [x] `src/MediaStation.App/Config/ConfigRepair.cs` (nowy), `src/MediaStation.App/Config/ConfigRecoveryExecutor.cs` (nowy) -- kroki planu na plikach ze szwem przed każdym krokiem, na własnym wątku; jedna odpowiedź na `RepairConfig`; `RequestRestart` woła `shutdown(19)`; log ma nazwę pliku, krok i typ wyjątku, bez ścieżki -- operacja nie blokuje kolejki Orchestratora.
+- [x] `src/MediaStation.App/Config/ReadinessGate.cs`, `src/MediaStation.App/Config/ProbationReader.cs` (nowy) -- wydziel odczyt pliku próby -- ekran błędu i bramka gotowości mają jedną regułę.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Timers.cs` -- Intent, cisza na początku `Handle`, timer -5, koniec operacji, `RequestRestart` raz, pole w snapshocie; parametr konstruktora z językiem, folderem, pierwszą akcją i powodem blokady -- decyzje i czas są w Core.
+- [x] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Shell/ShellMessageGate.cs`, `src/MediaStation.App/CompositionRoot.cs` -- okablowanie; plik próby czytany raz, tylko przy błędach configu -- droga działa w produkcji.
+- [x] `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `SupervisorRun.cs`, `SupervisorBackoff.cs` (komentarz) -- `ClearOnReady(…, configRecovered)`, powód `configRecovered`, znacznik w `RunState` do pierwszej gotowości, start od razu po kodzie 19 poza okresem próbnym -- DW-594.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes -- E04-REQ-20.
+- [x] `web/shell/src/configErrorNav.ts` (nowy), `ConfigErrorScreen.tsx`, `configErrors.ts`, `App.tsx`, `bridge.ts`, `tokens.css` -- fokus dwóch przycisków, OK i klik, zdanie w miejscu przycisków, folder i język ze snapshotu, `MAX_VISIBLE_ERRORS` = 4, żeby przyciski mieściły się w title-safe -- E04-REQ-13, DW-573.
+- [x] `tests/MediaStation.Core.Tests/ConfigRepairTests.cs`, `OrchestratorConfigRecoveryTests.cs`, `ConfigRecoveryStartTests.cs` (nowe) oraz istniejące `OrchestratorConfigErrorTests.cs`, `ConfigErrorStartTests.cs`, `RejectedVersionsTests.cs`, `SupervisorRunConfigErrorsTests.cs`, `ReadinessGateTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `CoreMessageContractTests.cs`, `ShellSnapshotContractTests.cs`, `ShellSnapshotFactoryTests.cs`, `ExitCodeTests.cs`, `PolishLiteralGuardTests.cs` (usuń wyjątek dla `ConfigErrorScreen.tsx`), `OrchestratorTestSupport.cs`, `MediaStation.Core.Tests.csproj` -- pokryj każdy wiersz macierzy dla .NET, test zachowania treści i test z linii `Verify` biletu -- ryzyko wysokie.
+- [x] `web/shell/src/configErrorNav.test.ts` (nowy), `ConfigErrorScreen.test.tsx`, `App.test.tsx`, `bridge.test.ts` i literały snapshotu w testach `web/shell/src/` i `web/page/edge/`; `web/page/edge/shell-config-error.edge.test.ts` (nowy) -- wiersze Shella; L3 z `restore`, `startOver` i zdaniem, w `pl` i `en`, w trzech skalach, z długą ścieżką i pięcioma błędami; zrzuty w `artifacts/l3-config-error/` -- wygląd i obsługa na prawdziwym buildzie Shella.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-573 i DW-594: `status: done <data>` i `resolution` z commitem i nazwami testów -- oba wpisy należą do tego biletu.
 
 **Acceptance Criteria:**
 - E04-REQ-13: WHEN ekran błędu się pokaże, MediaStation shall pokazać dwa przyciski pod listą błędów, z fokusem na pierwszym, a oba shall mieścić się w title-safe przy pięciu błędach z powodami w dwóch liniach.
@@ -141,6 +141,35 @@ deferred: []
 - INV-8, OKR-1: Dom bez błędów configu shall mieć snapshot jak przed biletem, poza nowym polem `configRecovery: null`.
 
 ## Implementation Notes
+
+Etap dev, 2026-12-26, maszyna ALDER (`B760 Pro RS/D4`), baza `05f580106992acc5af17962883e98fb744b65ee1`. Ten etap pracował w jednej sesji, bez subagentów implementacji.
+
+**Decyzje (auto), 2026-12-26.**
+
+- Plik zepsuty to plik z błędem wczytania. Ekran i naprawa mają więc jedną regułę.
+- Kopię z `last-good\` czytam tylko dla zepsutych plików.
+- `startOver` ma krok dla każdego z trzech plików technicznych, także dla brakującego. Krok dla brakującego pliku nic nie robi. Plik, który pojawi się po wczytaniu, też więc odchodzi.
+- Dodałem `ErrorCode.ConfigRepairFailed`. To odpowiedź na `RepairConfig`, gdy krok się nie uda.
+- `intentIgnored` z ekranu błędu ma `appId` `-`.
+- Do `ReadinessGateTests.cs` nie dodałem testu. Reguła odczytu pliku próby przeszła do `ProbationReader.cs` bez zmiany i ma testy bramki.
+
+**Pliki wspólne z innymi epikami (małe zmiany):** `CompositionRoot.cs`, `Orchestrator.cs`, `ShellSnapshot.cs`, `Messages.cs`, `MessageTypes.cs`, `AppCommands.cs`, `CommandRouter.cs`, `strings.pl.json`, `strings.en.json`.
+
+**Nowe pliki testów:** `ConfigRecoveryPlanTests.cs`, `ConfigRepairTests.cs`, `OrchestratorConfigRecoveryTests.cs`, `ConfigRecoveryStartTests.cs`, `ConfigHome.cs`, `configErrorNav.test.ts`, `shell-config-error.edge.test.ts`.
+
+**Weryfikacja przed review**, maszyna ALDER, kod commita `38a8f2f3`.
+
+| Polecenie | Kod wyjścia | Wynik | Zapis |
+| --- | --- | --- | --- |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7783 zielone, 0 czerwonych | `%TEMP%\mediastation-briefs\4.4-dev-test-3.log` |
+| `npm ci`, `npm run contracts` | 0 | | `4.4-dev-test-4.log` |
+| `npm run typecheck`, `npm test` | 0 | 2783 zielone | sesja dev |
+| `npm run contracts`, `npm run build:shell`, `npm run test:edge` | 0 | 175 zielonych | `4.4-dev-test-5.log` |
+| `npx vitest run --config vitest.edge.config.ts shell-config-error` | 0 | po wydłużeniu powodów do dwóch linii | `4.4-dev-test-6.log` |
+
+Czerwone po drodze: `4.4-dev-test-1.log` to błąd kompilacji nowego testu `ConfigRecoveryStartTests.cs`. `4.4-dev-test-2.log` ma 10 czerwonych testów ze starymi listami kontraktu: `SupervisorBackoffTests.Every_exit_code_has_a_restart_decision`, `TilePreferencesTests.Without_a_hidden_tile_the_first_snapshot_is_the_one_from_before_the_change`, trzy testy `CoreMessageContractTests` (`Export_schemas…`, `Command_failed_schema…`, `Registry_names…`), `ShellSnapshotContractTests.Schema_requires…`, dwa testy `CompositionRootStartupOrderTests`, `PreferencesStoreTests.The_home_screen_after_the_migration…` i `MoonlightHomeRegressionTests.The_home_screen_of_a_home_without_computers…`. Poprawiłem testy, nie zachowanie. W `4.4-dev-test-4.log` typecheck miał 3 błędy typów, a `npm test` 3 czerwone testy ze starym limitem pięciu błędów.
+
+Zrzuty `pl` i `en` w `artifacts/l3-config-error/` obejrzałem: przyciski leżą w title-safe.
 
 ## Plan Change Log
 
