@@ -16,7 +16,7 @@ hitl: false
 risk: high
 tracker_id: "MED-200"
 remote: "nimbalyst://MED-200"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem
