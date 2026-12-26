@@ -1,0 +1,192 @@
+---
+title: 'Tag publikuje wydanie także w publicznym repo z wydaniami'
+type: feature
+ticket: '1'
+created: '2026-12-26'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - .github/workflows/release.yml
+  - docs/release.md
+  - tools/package.ps1
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E05-REQ-01, E05-REQ-02, E05-REQ-03, E05-REQ-04, E05-REQ-05, E05-REQ-06, INV-6, INV-8, INV-9, OKR-5
+
+**Problem:** Workflow wydania publikuje tylko w repo z kodem, z opisem z `--generate-notes`, a paczka ma pliki `.pdb`. Bez publikacji w drugim, publicznym repo nie można zamknąć repo z kodem.
+
+**Approach:** Nowy skrypt `tools/publish-release.ps1` publikuje zamkniętą listę plików do jednego albo dwóch repo: najpierw szkice we wszystkich, potem widoczność. `release.yml` tylko go woła. `package.ps1` usuwa symbole, a `check-release-package.ps1` odrzuca paczkę z symbolami albo źródłami.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-6: wydanie nigdy nie wychodzi, gdy domyślnego `update.repo` z kodu nie ma wśród repo docelowych.
+- INV-8: bez zmian zostają nazwy zip i `.sha256`, sprawdzenie tagu na `master` albo `release/**`, bramka przed paczką i reguła, że `releases/latest` wskazuje tylko wydanie stabilne.
+- INV-9: skrypt nie zmienia widoczności żadnego repo. Repo z kodem dostaje wydania, dopóki jest publiczne.
+- Nazwa repo z wydaniami to tylko wartość `RELEASES_REPO`. Nie ma jej w kodzie, w skrypcie ani w testach jako stałej produktu.
+- `RELEASES_TOKEN` żyje tylko w env kroku publikacji. Skrypt nie wypisuje go, nie zapisuje do pliku i nie daje go w argumentach. Dostają go tylko wywołania `gh` dla repo z wydaniami, przez `GH_TOKEN`.
+- Każda kontrola idzie przed pierwszą zmianą na GitHubie. Każdy błąd `gh` kończy skrypt kodem 1.
+- Testy wywołują tylko zaślepkę `gh`. Bramka i testy biegną z `NO_COLOR=1`.
+
+**Never:**
+- `git push`, tag, prawdziwe `gh`, zmiana na GitHubie, live check, aplikacja, Edge z oknem, konto Netflix.
+- `ci.yml`, `tools/run-gates.ps1`, nowy krok bramki, nowy czysty check, pominięcie bramki w `release.yml`, opis publikacji lokalnej (bilet 5.2).
+- `Settings.cs`, Updater, przykładowy config, nowy adres domyślny (bilet 5.3).
+- Budowa instalatora i `MediaStation-Setup.exe` (epic-instalator); treść `docs/user/` (epic-dokumentacja-uzytkownika).
+- `--generate-notes`, `--clobber`, `gh release upload`, automatyczne usuwanie szkiców, zmiana DW-616.
+
+## I/O & Edge-Case Matrix
+
+`KOD` to repo z kodem, `WYD` to repo z `RELEASES_REPO`. „Brak publikacji” znaczy: w dzienniku zaślepki nie ma żadnego wywołania, które zmienia GitHub.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E05-REQ-01 | Dwa repo | Zmienna i sekret, `KOD` publiczne, domyślny adres = `KOD`, `1.2.3` | Szkic w `KOD`, szkic w `WYD`, potem widoczne `KOD`, widoczne `WYD`; oba z `--latest` | brak |
+| E05-REQ-01 | Repo z kodem prywatne | Jak wyżej, `KOD` prywatne, domyślny adres = `WYD` | Szkic i wydanie tylko w `WYD` | brak |
+| E05-REQ-01 | Wersja testowa | `1.2.3-rc.1`, dwa repo | `--prerelease` w obu repo, nigdzie `--latest` | brak |
+| E05-REQ-02 | Bez ustawień | Brak zmiennej i sekretu (też pusty tekst) | Tylko `KOD`; brak pytania o widoczność | brak |
+| E05-REQ-02 | Połowa ustawień | Tylko zmienna albo tylko sekret | Brak publikacji | Kod 1, nazwa brakującego elementu |
+| E05-REQ-02 | Zła zmienna | `RELEASES_REPO` nie ma formy `owner/name` albo wskazuje `KOD` (bez względu na wielkość liter) | Brak publikacji | Kod 1, nazwa zmiennej |
+| E05-REQ-03 | Adres spoza listy | Domyślny adres nie jest w repo docelowych; też gdy nie ma ustawień | Brak publikacji | Kod 1, adres i lista repo |
+| E05-REQ-03 | Adres nieczytelny | `Settings.cs` nie ma dokładnie jednej linii z domyślnym `Repo` | Brak publikacji | Kod 1 |
+| E05-REQ-04 | Błąd w drugim repo | `gh release create` dla `WYD` kończy się błędem | Zero `gh release edit`; żadne wydanie nie jest widoczne | Kod 1, lista repo ze szkicem, odesłanie do `docs/release.md` |
+| E05-REQ-04 | Wydanie już jest | `KOD` albo `WYD` ma wydanie albo szkic tego tagu, też na drugiej stronie listy | Brak publikacji w obu repo | Kod 1, nazwa repo |
+| E05-REQ-04 | Puste repo | `WYD` nie ma commita | Brak publikacji | Kod 1, potrzebny co najmniej jeden commit |
+| E05-REQ-04 | Błąd przy widoczności | `gh release edit` dla `WYD` zawodzi po widocznym `KOD` | Reszta kroków nie biegnie | Kod 1, które repo ma wydanie widoczne, a które szkic |
+| E05-REQ-05 | Zamknięta lista | Folder ma też `publish-1.2.3/`, `notes.pdb`, `MediaStation-Setup.exe` | Wysłane tylko: zip, `.sha256`, `MediaStation-Setup.exe` | brak |
+| E05-REQ-05 | Brak instalatora | Folder ma tylko zip i `.sha256` | Wysłane dwa pliki | brak |
+| E05-REQ-05 | Brak pliku | Nie ma zip albo `.sha256` | Brak publikacji | Kod 1, nazwa pliku |
+| E05-REQ-05 | Zły opis | Brak `docs/release-notes.md`, plik pusty albo z nazwą `KOD` | Brak publikacji | Kod 1, przyczyna |
+| E05-REQ-05 | Czysta paczka | Wpisy zip z `.pdb`, `.map` albo plikiem źródłowym | `STEP 3 FAIL` | Kod 1, nazwa wpisu |
+| E05-REQ-06 | Stabilne z dokumentacją | `docs/user/` ma pliki w git; `WYD` ma tam stary plik i własny README | Jeden commit w `WYD`: pliki skopiowane bajt w bajt, stary plik usunięty, README bez zmian | brak |
+| E05-REQ-06 | Bez kopii | Wersja testowa; brak plików w `docs/user/`; brak `WYD`; dokumentacja już taka sama | Brak zmiany gałęzi w `WYD` | brak |
+| E05-REQ-06 | Błąd kopii | Błąd przed widocznością (blob, tree, commit) | Zero `gh release edit` | Kod 1 |
+| E05-REQ-06 | Błąd ostatniego kroku | Zmiana gałęzi zawodzi po publikacji | Wydania zostają widoczne | Kod 1; tekst mówi, że wydania są, a dokumentacji nie ma, i podaje SHA commita |
+
+</intent-contract>
+
+## Code Map
+
+- `.github/workflows/release.yml` -- ostatni krok „Publish the GitHub Release” (l. 116–126) ma własne `gh release create ... --generate-notes`. Zastąp go wywołaniem skryptu. Nagłówek (l. 1–5) opisuje jedno repo. Reszta kroków bez zmian; jest ich 11.
+- `tools/publish-release.ps1` -- NOWY. Wzór stylu: `tools/package.ps1` (nagłówek pomocy, `Stop-Package` z jednym zdaniem na stderr i kodem 1).
+- `tools/package.ps1` -- l. 63–70 publish i asercje, l. 86 zip z całego `$publishDir`. Usuń symbole między asercjami a otwarciem zip. `ReleaseWorkflowTests` (l. 1063–1137) pilnuje tekstu tego pliku: `EnumerateFiles($publishDir`, brak `Get-ChildItem -LiteralPath $publishDir`, kolejność asercji i zip.
+- `tools/check-release-package.ps1` -- `Get-ZipEntryProblems` (l. 103), krok 3 (l. 244–248), przypadki `entries:` (l. 350–355), `New-FakeIo` i `Assert-Steps` (l. 361–411). Nagłówek podaje liczbę przypadków kroków 2 i 3 („seventeen”).
+- `tools/coverage-map.json` -- pozycja `check-release-package#3` (l. 29–37) wymienia przypadki po nazwie. Plik jest w ASCII, bez BOM.
+- `src/MediaStation.Core/Config/Settings.cs:47` -- `public string Repo { get; init; } = "fpiechowski/mediastation";`. Tylko odczyt.
+- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły jako funkcje na tekście (`Rules`, `Break`, `Expect`), pomocniki `WriteStepScript`, `RunnerArguments`, `RunProcess`, `Git`, `DeleteDirectory`. Do zmiany: `LatestLine`, reguła `Latest`, wiersze `stable-no-latest`, `latest-on-suffix`, `latest-false`, test `The_publish_step_has_both_assets...`, test z zaślepką `gh.cmd` (l. 389–450), `OrderProblems` (szuka `gh release`), `No_script_holds_an_expression_and_no_secret_is_read`, `The_publish_never_overwrites...`.
+- `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- wzór testu prawdziwego skryptu na kopii w folderze tymczasowym.
+- `docs/release.md` -- l. 3–5, 124, 162, 194–195, 201–237, 373–379 opisują stary krok publikacji.
+- Dowód stanu paczki (odczyt 2026-12-26, ALDER, `MediaStation-0.4.0-win-x64.zip`): ma `MediaStation.pdb` i `MediaStation.Core.pdb`, zero `.map`, zero plików źródłowych. Bundle JS nie mają `sourceMappingURL`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/publish-release.ps1`, `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs`, `docs/release-notes.md` -- pierwszy cienki przebieg: skrypt bez ustawień publikuje w jednym repo (kontrole, szkic, widoczność), a test biegnie z zaślepką `gh`. `docs/release-notes.md` po angielsku, prawdziwy dla każdej wersji, bez linków do kodu -- najcieńsza droga przez skrypt i test
+- [ ] `tools/publish-release.ps1` -- dodaj ustawienia, dwa repo i tokeny, kontrolę adresu, kontrolę istniejących wydań, zamkniętą listę, wszystkie szkice przed pierwszą widocznością i kopię `docs/user/**` (Design Notes) -- E05-REQ-01 do 06
+- [ ] `.github/workflows/release.yml` -- krok publikacji woła skrypt (Design Notes); popraw nagłówek i komentarz kroku -- E05-REQ-01, 02
+- [ ] `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs` -- pokryj każdy wiersz macierzy E05-REQ-01 do 04, 05 (lista, brak pliku, opis) i 06. Test bierze `run` prawdziwego kroku z `release.yml`. Sprawdza pełną kolejność wywołań, token każdego wywołania i brak obu tokenów na stdout i stderr -- jedyny dowód dla drogi, która nie biegnie w teście
+- [ ] `tools/package.ps1` -- usuń z folderu publikacji pliki `.pdb` i `.map` przed zip; popraw nagłówek -- czysta paczka
+- [ ] `tools/check-release-package.ps1` -- dodaj czystą funkcję `Get-ZipForbiddenEntryProblems -Names` z listą rozszerzeń w środku i wołaj ją w kroku 3. Dodaj przypadki self-testu: `.pdb`, `.map` (wielkie litery), plik źródłowy, czysta lista, oraz `steps:` z `.pdb`, który daje kod 1 i nazwę wpisu -- test paczki
+- [ ] `tools/coverage-map.json` -- dopisz nowe przypadki `entries:` do `check-release-package#3` -- mapa wymienia dowody kroku
+- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- regułę `Latest` zastąp regułą `Publish` (dokładny `run`, dokładne klucze i env kroku, `secrets.` i `vars.` tylko tam, brak `env` na poziomie workflow i joba, brak `gh` w innych krokach). `Order` odrzuca krok spoza listy 11 kroków. Usuń test z `gh.cmd` i stare wiersze. Dodaj zepsute kopie: dodatkowy przełącznik, brak linii kodu wyjścia, `continue-on-error`, sekret w innym kroku, sekret w env joba, stała nazwa repo zamiast `vars.`, własne `gh release create`, krok spoza listy -- lista dozwolonych elementów (AD-20)
+- [ ] `docs/release.md` -- opisz dwa repo i ustawienia, nowy krok 7, zamkniętą listę, `docs/release-notes.md` (popraw przed tagiem), kopię `docs/user/`, sekcję „Clean up after an interrupted publication” (stan po błędzie, usunięcie szkiców i wydania w każdym repo, tag w każdym repo, dokończenie widoczności, ponowny bieg). Popraw wszystkie wzmianki o `--generate-notes` i starym `gh release create` -- E05-REQ-04 „Sprzątanie”
+
+**Acceptance Criteria:**
+- E05-REQ-01, E05-REQ-04: WHEN krok publikacji z `release.yml` biegnie z dwoma repo, the system shall utworzyć szkice ze wszystkimi plikami w obu repo przed pierwszym wywołaniem, które pokazuje wydanie.
+- E05-REQ-01: WHEN skrypt woła `gh` dla repo z wydaniami, the system shall dać temu wywołaniu `RELEASES_TOKEN`; każde inne wywołanie shall dostać token repo z kodem.
+- E05-REQ-02, INV-8: IF workflow nie ma ani zmiennej, ani sekretu, THEN the system shall opublikować zip i `.sha256` pod dzisiejszymi nazwami w repo z kodem, z dzisiejszym tytułem i flagą.
+- E05-REQ-03, INV-6: WHEN test porównuje adres odczytany przez skrypt z `new UpdateSettings().Repo`, the system shall dać tę samą wartość.
+- E05-REQ-05: The system shall wysłać opis z `docs/release-notes.md` bez `--generate-notes` w każdym repo.
+- E05-REQ-05: WHEN `tools/package.ps1` zbuduje paczkę, the system shall dać zip bez `.pdb`, `.map` i plików źródłowych.
+- E05-REQ-05: IF zip ma taki plik, THEN `tools/check-release-package.ps1` shall skończyć kodem 1 i podać nazwę wpisu.
+- E05-REQ-04: The system shall opisać w `docs/release.md` sprzątanie w każdym repo po przerwanej publikacji.
+- E05-REQ-01 do 06: IF kopia `release.yml` ma element spoza listy dozwolonych, THEN `ReleaseWorkflowTests` shall być czerwone.
+- INV-9: The system shall nie mieć w skrypcie żadnego wywołania, które zmienia ustawienia albo widoczność repo.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Krok workflow.** Dokładnie dwie linie `run` i cztery zmienne env:
+
+```yaml
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./tools/publish-release.ps1 -Version $env:VERSION -CodeRepo $env:GITHUB_REPOSITORY -AssetsDir artifacts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+```
+
+**Kolejność skryptu** (PowerShell 7, `#Requires -Version 7.0`; tag to `v<Version>`; root repo to folder nad `tools/`):
+1. Kontrole lokalne: wersja, ustawienia, pliki, opis, domyślny adres z `Settings.cs`.
+2. Repo docelowe. Przy obu ustawieniach `gh api repos/<KOD>` daje pole `private`. Błąd odczytu kończy skrypt. Kolejność celów: `KOD`, `WYD`.
+3. Odczyt: `gh api --paginate --slurp "repos/<repo>/releases?per_page=100"` dla każdego celu, a dla `WYD` także `repos/<WYD>/commits?per_page=1` (SHA commita i tree).
+4. `gh release create <tag> <pliki> --repo <repo> --draft --title "MediaStation <Version>" --notes-file docs/release-notes.md`, dla wersji testowej `--prerelease`, dla `KOD` także `--verify-tag`.
+5. Obiekty dokumentacji (niżej), jeszcze niewidoczne.
+6. `gh release edit <tag> --repo <repo> --draft=false` z `--latest` albo `--prerelease`.
+7. Zmiana gałęzi `WYD` na nowy commit dokumentacji.
+
+**Dlaczego własna kontrola istniejących wydań.** `gh release create --draft` nie sprawdza, czy wydanie tagu już jest, i zostawia szkic po błędzie wysłania (źródło `create.go`, odczyt 2026-12-26). Szkic też liczy się jako istniejące wydanie. `--latest` jest dopiero w kroku 6, bo API nie pozwala na „latest” dla szkicu.
+
+**Dokumentacja przez API, nie przez `git push`.** Token nie trafia do adresu ani do konfiguracji git, a zaślepka `gh` widzi każdą zmianę. Pliki daje `git -c core.quotepath=false ls-files -- docs/user`, więc przypadkowy plik z dysku nie wychodzi. Kroki: `git/trees/<sha>?recursive=1` (błąd, gdy `truncated`), blob base64 na plik, tree z `base_tree` i z `sha: null` dla starych plików pod `docs/user/`, commit, a na końcu `PATCH git/refs/heads/<default_branch>` z `force: false`. Gdy nowe tree ma ten sam SHA co obecne, commita nie ma. Treść żądań idzie przez `--input <plik tymczasowy>`; plik nie ma tokena. Ustaw `[Console]::OutputEncoding` na UTF-8, bo nazwy plików mogą mieć polskie litery.
+
+**Zaślepka.** Plik `gh.ps1` w pierwszym folderze `PATH` zastępuje `gh` (sprawdzone 2026-12-26, ALDER). Argumenty z `?` i `=` przechodzą bez zmian, kod wyjścia działa, a zaślepka biegnie w tym samym procesie. Zapisuje argumenty, `GH_TOKEN` i treść `--input`, a odpowiada ze scenariusza testu. Ustaw `GH_HOST=stub.invalid`, jak dzisiejszy test. Folder tymczasowy ma kopię skryptu, `Settings.cs` i `docs/`. W kopii `Settings.cs` test wpisuje adres scenariusza, więc bilet 5.3 nie psuje tych testów. Tylko test zgodności adresu czyta prawdziwy plik.
+
+**Decyzje (2026-12-26 (auto), Plan 5.1, ran on ALDER):**
+- Kopia `docs/user/` to lustro: strona usunięta w repo z kodem znika też w repo z wydaniami. Powód: AD-33 mówi, że źródło jest w repo z kodem. Pliki poza `docs/user/` zostają.
+- Skrypt nie usuwa szkiców sam. Bilet każe opisać sprzątanie, a usuwanie w błędnym stanie jest ryzykowne.
+- Nazwa instalatora to `MediaStation-Setup.exe` (AD-32).
+- „Link do kodu” w opisie to każde wystąpienie pełnej nazwy `KOD` jako osobnej nazwy. `KOD-releases` nie jest takim wystąpieniem.
+- Rozszerzenia plików źródłowych: `.cs .csproj .props .targets .resx .sln .slnx .xaml .ts .tsx .mts .cts .jsx .mjs .ps1 .psm1 .psd1`, bez względu na wielkość liter.
+- `package.ps1` tylko usuwa symbole. Źródeł nie usuwa po cichu, bo ich obecność to błąd, który ma pokazać test paczki.
+- Skutek: ślady stosu w logu zainstalowanej aplikacji nie mają numerów linii. Wynika to wprost z E05-REQ-05.
+
+**Ryzyka:** prawdziwe `gh` i API GitHub nie biegną w żadnym teście. Dowodem jest odbiór epiki (kroki 5–7 i 10 z AD-33). Między dwoma wywołaniami z kroku 6 jest krótka chwila, w której wydanie widać tylko w jednym repo.
+
+## Verification
+
+**Commands:** (PowerShell, root worktree, najpierw `$env:NO_COLOR = '1'`)
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~PublishReleaseScriptTests|FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~CoverageMapTestScriptTests)"` -- expected: kod 0, zero czerwonych
+- `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` i to samo przez `powershell -NoProfile -ExecutionPolicy Bypass -File` -- expected: `SELFTEST PASS`, kod 0 w obu edycjach
+- `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.51 -OutDir $env:TEMP\ms-pkg-5.1` -- expected: kod 0, ostatnia linia to ścieżka zip
+- Reguła paczki na tym zip, bez live checku: wczytaj `Get-ZipForbiddenEntryProblems` z `tools/check-release-package.ps1` przez `[System.Management.Automation.Language.Parser]::ParseFile` i `Invoke-Expression`, podaj nazwy wpisów z `ZipFile.OpenRead`, potem te same nazwy z dodanym `MediaStation.pdb` -- expected: zero problemów, a potem jeden problem z `MediaStation.pdb`; na końcu usuń `$env:TEMP\ms-pkg-5.1`
+- `git grep -n -e "generate-notes" -e "gh release create" -- .github docs tools/publish-release.ps1` -- expected: brak `--generate-notes` jako używanej flagi; `gh release create` tylko w skrypcie i w jego opisie
+- `git diff --stat` -- expected: tylko pliki z listy zadań, bez całych plików zmienionych przez końce linii
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref ticket-5.1` w tle, limit co najmniej 60 min -- expected: `GATE PASS`
+
+**Live (not-applicable: live checks off):**
+- `tools/check-release-package.ps1 -Version 0.0.0-test.51 -Zip <zip>` pod `tools/live-run.ps1` -- expected: `VERDICT PASS`, `STEP 1` do `STEP 6` PASS
+- Kopia tego zip z dodanym `MediaStation.pdb` (z nowym `.sha256`) -- expected: `STEP 3 FAIL`, nazwa `MediaStation.pdb`, kod 1
+
+**Manual checks (if no CLI):**
+- Przegląd kodu: `RELEASES_TOKEN` nie trafia do logu, pliku, argumentu ani artefaktu (decyzja z Notes biletu, wysokie ryzyko).
+- Prawdziwe wydania w obu repo sprawdza użytkownik w odbiorze epiki (kroki 5–7 i 10 z AD-33).
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4). Zmiana to tylko ten plik. Nie było pełnego przebiegu testów, budowy paczki ani wywołania `gh`. Zaślepka `gh.ps1` na `PATH` i odczyt reguły paczki przez parser PowerShell są sprawdzone małą próbą. Stan paczki pochodzi z odczytu istniejącego zip 0.4.0.
