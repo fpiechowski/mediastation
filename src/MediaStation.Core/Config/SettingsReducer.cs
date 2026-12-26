@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -67,6 +68,40 @@ public static class SettingsReducer
                 }
 
                 break;
+            case OwnProgramPreference program:
+                var added = new JsonObject
+                {
+                    ["id"] = program.AppId,
+                    ["type"] = "native",
+                    ["category"] = JsonSerializer.SerializeToNode(program.Category, FileOptions),
+                    ["title"] = program.Title,
+                };
+                if (program.Icon is not null)
+                {
+                    added["icon"] = program.Icon;
+                }
+
+                added["program"] = Program(program.Exe, program.Args);
+                Array(result, "ownApps").Add((JsonNode)added);
+                break;
+            case ProgramPreference program:
+                foreach (var own in Array(result, "ownApps").OfType<JsonObject>().Where(item => IdOf(item) == program.AppId))
+                {
+                    own["title"] = program.Title;
+                    own["program"] = Program(program.Exe, program.Args);
+                    if (program.Icon is null)
+                    {
+                        own.Remove("icon");
+                    }
+                    else
+                    {
+                        own["icon"] = program.Icon;
+                    }
+                }
+
+                // The fact of the old program goes in the same write (AD-26).
+                DropTileField(result, program.AppId, "elevated");
+                break;
             case TileRemovedPreference removed:
                 Remove(result, removed);
                 break;
@@ -77,15 +112,17 @@ public static class SettingsReducer
                 result["userName"] = name.Value;
                 break;
             case TileTitlePreference { Value.Length: 0 } cleared:
-                // Only the title goes; an entry that is not there stays away.
-                if (result["tiles"] is JsonObject tiles && tiles[cleared.AppId] is JsonObject entry)
-                {
-                    entry.Remove("title");
-                }
-
+                DropTileField(result, cleared.AppId, "title");
                 break;
             case TileTitlePreference titled:
                 Object(Object(result, "tiles"), titled.AppId)["title"] = titled.Value;
+                break;
+            case TileElevatedPreference { Elevated: true } elevated:
+                Object(Object(result, "tiles"), elevated.AppId)["elevated"] = true;
+                break;
+            case TileElevatedPreference cleared:
+                // The file holds no `elevated: false`.
+                DropTileField(result, cleared.AppId, "elevated");
                 break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
@@ -143,6 +180,22 @@ public static class SettingsReducer
             profiles.Add((JsonNode)JsonValue.Create(change.AppId));
         }
     }
+
+    // Only this field of the tile goes; an entry that is not there stays away.
+    private static void DropTileField(JsonObject file, string appId, string field)
+    {
+        if (file["tiles"] is JsonObject tiles && tiles[appId] is JsonObject entry)
+        {
+            entry.Remove(field);
+        }
+    }
+
+    private static JsonObject Program(string exe, IReadOnlyList<string> args) =>
+        new()
+        {
+            ["exe"] = exe,
+            ["args"] = new JsonArray([.. args.Select(arg => (JsonNode)JsonValue.Create(arg))]),
+        };
 
     // The entry that is not there any more stays away, and then the order stays as it is too.
     private static void Move(JsonObject file, TileCategoryPreference change)

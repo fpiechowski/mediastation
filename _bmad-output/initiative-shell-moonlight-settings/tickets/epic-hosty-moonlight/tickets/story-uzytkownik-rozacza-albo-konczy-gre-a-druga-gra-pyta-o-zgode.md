@@ -37,6 +37,8 @@ tracker_status: backlog
 - **E03-REQ-16 — Inna gra:** IF na komputerze działa inna gra, THEN Shell shall pokazać dialog „Wróć do działającej gry”, „Zakończ i uruchom nową”, „Anuluj”.
 - **E03-REQ-16 — Zamiana:** WHEN użytkownik wybierze „Zakończ i uruchom nową”, MediaStation shall uruchomić nową grę dopiero po udanym zakończeniu.
 - **E03-REQ-22 — Okno quit (DW-307):** WHILE działa proces `quit`, ekran MediaStation shall zostawać na wierzchu najpóźniej 2 s po wyborze.
+- **E03-REQ-16 — Bez gry na komputerze:** WHILE sesja ma `gameEnded`, pasek shall mieć [Rozłącz] i nie mieć [Zakończ grę].
+- **E03-REQ-16 — Gra skończyła się wcześniej:** IF po `quit` stan to `none`, THEN MediaStation shall zamknąć klienta i uznać zakończenie za udane przy każdym kodzie wyjścia.
 
 ## Invariants & Boundaries
 
@@ -51,6 +53,7 @@ tracker_status: backlog
 | E03-REQ-16 | `none`, `unknown` z kodem 0 i 1, inna gra | sukces, sukces, komunikat, dialog | Orchestrator |
 | E03-REQ-16 | dialogi w `pl` i `en` | fokus na bezpiecznej odpowiedzi | L3 |
 | DW-307 | `quit` z zastępczym oknem | shell na wierzchu | host z zaślepką okien |
+| E03-REQ-16 | żywy klient, `none` i kod `quit` 1 | `ok: true`, klient zamknięty, bez komunikatu | Orchestrator |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwy `quit` i okno Qt (DW-307).
 

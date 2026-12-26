@@ -83,6 +83,72 @@ public class TilePreferencesTests
         AssertJson("""{ "schemaVersion": 1, "language": "pl", "userName": "Ola", "wizard": { "state": "done" }, "tiles": { "a": { "hidden": true } } }""", changed);
     }
 
+    // ── elevated of a program (ticket 2.10, E02-REQ-20) ───────────────────────
+
+    [Fact]
+    public void The_reader_takes_elevated_and_ignores_a_bad_one_with_its_path()
+    {
+        var read = PreferencesReader.Read(
+            Json("""{ "tiles": { "a": { "elevated": true }, "b": { "elevated": false }, "kodi": { "elevated": "tak", "hidden": true }, "c": { "hidden": true, "title": "Kino" } } }"""),
+            hasTechnicalFile: true);
+
+        Assert.True(read.Preferences!.IsElevated("a"));
+        Assert.False(read.Preferences!.IsElevated("b"));
+        Assert.False(read.Preferences!.IsElevated("kodi"));
+        Assert.True(read.Preferences!.IsHidden("kodi"));
+        Assert.False(read.Preferences!.IsElevated("c"));
+        Assert.Equal(["$.tiles.kodi.elevated"], read.Ignored);
+    }
+
+    [Fact]
+    public void Preferences_that_differ_only_in_elevated_are_not_equal()
+    {
+        var with = PreferencesReader.Read(Json("""{ "tiles": { "a": { "hidden": false, "elevated": true } } }"""), true).Preferences!;
+        var without = PreferencesReader.Read(Json("""{ "tiles": { "a": { "hidden": false } } }"""), true).Preferences!;
+
+        Assert.NotEqual(with, without);
+    }
+
+    [Theory]
+    [InlineData(true, """{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "elevated": true, "order": 3 } } }""")]
+    [InlineData(false, """{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "order": 3 } } }""")]
+    public void A_change_of_elevated_writes_only_true_and_keeps_the_other_fields(bool elevated, string expected)
+    {
+        var file = Json("""{ "schemaVersion": 1, "tiles": { "a": { "hidden": true, "order": 3, "elevated": true } } }""");
+
+        var changed = SettingsReducer.Apply(file, new TileElevatedPreference("a", elevated));
+
+        AssertJson(expected, changed);
+    }
+
+    [Theory]
+    [InlineData("""{ "schemaVersion": 1 }""")]
+    [InlineData("""{ "schemaVersion": 1, "tiles": { "b": { "hidden": true } } }""")]
+    public void No_change_writes_elevated_false(string file)
+    {
+        var changed = SettingsReducer.Apply(Json(file), new TileElevatedPreference("a", false));
+
+        AssertJson(file, changed);
+    }
+
+    [Fact]
+    public void A_new_program_removes_elevated_of_its_tile_in_the_same_write()
+    {
+        var file = Json("""
+            { "schemaVersion": 1, "ownApps": [ { "id": "program-0000abcd", "title": "Kodi", "program": { "exe": "a.exe", "args": [] } } ],
+              "tiles": { "program-0000abcd": { "title": "Kino", "elevated": true }, "plex": { "elevated": true } } }
+            """);
+
+        var changed = SettingsReducer.Apply(file, new ProgramPreference("program-0000abcd", "VLC", "v.exe", [], null));
+
+        AssertJson(
+            """
+            { "schemaVersion": 1, "ownApps": [ { "id": "program-0000abcd", "title": "VLC", "program": { "exe": "v.exe", "args": [] } } ],
+              "tiles": { "program-0000abcd": { "title": "Kino" }, "plex": { "elevated": true } } }
+            """,
+            changed);
+    }
+
     // ── The name of a tile (ticket 1.7) ───────────────────────────────────────
 
     [Fact]
@@ -173,7 +239,10 @@ public class TilePreferencesTests
         var snapshot = ShellSnapshotFactory.FromConfig(new ConfigResult(LoadV030(), []), rev: 0);
 
         var expected = JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.5", "snapshot.json")))!;
-        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ContractJson.Serialize(snapshot))), ContractJson.Serialize(snapshot));
+        OrchestratorTestSupport.IconsAsImageRefs(expected);
+        var node = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
+        OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
+        Assert.True(JsonNode.DeepEquals(expected, node), node.ToJsonString());
     }
 
     [Fact]

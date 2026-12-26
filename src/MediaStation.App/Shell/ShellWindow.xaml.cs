@@ -18,16 +18,18 @@ public partial class ShellWindow : Window
     private readonly ShellRecovery _recovery;
     private readonly string _userDataDir;
     private readonly string _iconsDir;
+    private readonly string _imagesDir;
     private readonly ILog _log;
     private readonly bool _supervised;
     private bool _exiting;
 
-    public ShellWindow(ShellBridge bridge, ShellRecovery recovery, string userDataDir, string iconsDir, ILog log, bool supervised)
+    public ShellWindow(ShellBridge bridge, ShellRecovery recovery, string userDataDir, string iconsDir, string imagesDir, ILog log, bool supervised)
     {
         _bridge = bridge;
         _recovery = recovery;
         _userDataDir = userDataDir;
         _iconsDir = iconsDir;
+        _imagesDir = imagesDir;
         _log = log;
         _supervised = supervised;
         InitializeComponent();
@@ -52,6 +54,8 @@ public partial class ShellWindow : Window
             core.Settings.IsSwipeNavigationEnabled = false;
             Directory.CreateDirectory(_iconsDir);
             core.SetVirtualHostNameToFolderMapping(ShellOrigin.IconsHost, _iconsDir, CoreWebView2HostResourceAccessKind.DenyCors);
+            Directory.CreateDirectory(_imagesDir);
+            core.SetVirtualHostNameToFolderMapping(ShellOrigin.ImagesHost, _imagesDir, CoreWebView2HostResourceAccessKind.DenyCors);
 #if !SHELL_DEV_SERVER
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;

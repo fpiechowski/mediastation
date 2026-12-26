@@ -14,7 +14,7 @@ namespace MediaStation.App.Orchestrator;
 /// z mapy <c>appId → AppType</c> z ostatniego <see cref="SetAppRegistry"/> (AD-25), komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
 /// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
-/// do <see cref="IAutostartPort"/>, a <see cref="SetInputRouting"/>
+/// do <see cref="IAutostartPort"/>, <see cref="ReadPrograms"/> do <see cref="IProgramListPort"/>, <see cref="CheckAvailability"/> to <see cref="IAvailabilityPort"/> (which also takes each <see cref="SetAppRegistry"/>), a <see cref="SetInputRouting"/>
 /// do <see cref="IInputRoutingPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// <see cref="SetAppRegistry"/> goes once to each distinct host. An app command with an unknown <c>appId</c> is also answered with
@@ -37,6 +37,8 @@ public sealed class CommandRouter
     private readonly IUpdaterPort? _updater;
     private readonly IPreferencesPort? _preferences;
     private readonly IAutostartPort? _autostart;
+    private readonly IAvailabilityPort? _availability;
+    private readonly IProgramListPort? _programs;
     private readonly Action<IOrchestratorMessage>? _post;
     private readonly ILog _log;
 
@@ -53,7 +55,9 @@ public sealed class CommandRouter
         IUpdaterPort? updater = null,
         IPreferencesPort? preferences = null,
         IAutostartPort? autostart = null,
-        Action<IOrchestratorMessage>? post = null)
+        Action<IOrchestratorMessage>? post = null,
+        IAvailabilityPort? availability = null,
+        IProgramListPort? programs = null)
     {
         ArgumentNullException.ThrowIfNull(hosts);
         ArgumentNullException.ThrowIfNull(windowManager);
@@ -75,6 +79,8 @@ public sealed class CommandRouter
         _updater = updater;
         _preferences = preferences;
         _autostart = autostart;
+        _availability = availability;
+        _programs = programs;
         _post = post;
         _log = log;
     }
@@ -203,6 +209,12 @@ public sealed class CommandRouter
                 case SetAutostart set when _autostart is not null:
                     _autostart.Set(set);
                     break;
+                case CheckAvailability check when _availability is not null:
+                    _availability.Check(check);
+                    break;
+                case ReadPrograms programs when _programs is not null:
+                    _programs.Read(programs);
+                    break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);
                     break;
@@ -235,6 +247,7 @@ public sealed class CommandRouter
         }
 
         _appTypes = appTypes;
+        _availability?.SetRegistry(registry);
         foreach (var host in _hosts.Values.Distinct())
         {
             host.SetRegistry(registry);

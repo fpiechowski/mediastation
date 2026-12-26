@@ -15,6 +15,9 @@ public sealed class DataPaths(string root)
     /// <summary>Tile icons (<c>icon</c> in <c>apps.json</c> is a file name here); the shell reads them through <c>ShellOrigin.IconsHost</c>.</summary>
     public string Icons { get; } = Path.Combine(root, "config", "icons");
 
+    /// <summary>The icons of the program list (AD-26), written by MediaStation; the shell reads them through <c>ShellOrigin.ImagesHost</c>.</summary>
+    public string Images { get; } = Path.Combine(root, "data", "images");
+
     public string Logs { get; } = Path.Combine(root, "logs");
 
     public string Profiles { get; } = Path.Combine(root, "profiles");

@@ -15,7 +15,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-216"
 remote: "nimbalyst://MED-216"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # MediaStation ostrzega przed programem, który działa jako administrator

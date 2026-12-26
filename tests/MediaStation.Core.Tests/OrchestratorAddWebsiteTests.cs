@@ -57,7 +57,7 @@ public sealed class OrchestratorAddWebsiteTests
         var changed = write.Change switch
         {
             OwnWebsitePreference site => previous with { OwnApps = [.. previous.OwnApps, new WebsiteApp(site.AppId, site.Category, site.Title, site.Url)] },
-            WebsiteUrlPreference site => previous with { OwnApps = [.. previous.OwnApps.Select(app => app.Id == site.AppId ? app with { Url = site.Url } : app)] },
+            WebsiteUrlPreference site => previous with { OwnApps = [.. previous.OwnApps.Select(app => app is WebsiteApp own && own.Id == site.AppId ? own with { Url = site.Url } : app)] },
             var other => throw new InvalidOperationException(other.GetType().Name),
         };
         return orchestrator.Handle(new PreferencesChanged(write.CmdId, changed));

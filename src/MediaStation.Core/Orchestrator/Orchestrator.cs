@@ -24,6 +24,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>The new values of the settings screens (AD-26) or <c>null</c>; the loop publishes it after the snapshot.</summary>
     public ShellSettings? Settings { get; init; }
 
+    /// <summary>The answer to <see cref="RequestPrograms"/> or <c>null</c>; the loop publishes it after <see cref="Settings"/> and before <see cref="SettingResults"/>.</summary>
+    public ShellPrograms? Programs { get; init; }
+
     /// <summary>The answers to <see cref="ChangeSetting"/>; the loop publishes them after <see cref="Settings"/>.</summary>
     public IReadOnlyList<SettingResult> SettingResults { get; init; } = Array.Empty<SettingResult>();
 
@@ -164,6 +167,7 @@ public sealed partial class Orchestrator
     private IReadOnlyList<AppEntry> _entries;
     private readonly IReadOnlyDictionary<string, DriverManifest> _manifests;
     private readonly Func<string> _newSiteId;
+    private readonly Func<string> _newProgramId;
     private readonly Dictionary<long, string> _pendingStarts = [];
     private readonly Dictionary<long, PendingStop> _pendingStops = [];
     private readonly Dictionary<long, string> _startTimers = [];
@@ -231,7 +235,9 @@ public sealed partial class Orchestrator
     /// <param name="clock">The hour format of Windows at the start (E01-REQ-13); later changes come as <see cref="ClockFormatChanged"/>.</param>
     /// <param name="manifests">The driver manifest of each service of the <c>web</c> apps, to know a website that has a tile already (AD-31).</param>
     /// <param name="newSiteId">The id of a new website tile; <c>site-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null)
+    /// <param name="availabilityChecks">Whether the Orchestrator asks for the missing programs and for Edge (AD-31); production turns it on.</param>
+    /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -240,6 +246,7 @@ public sealed partial class Orchestrator
         _foreground = foreground;
         _hostedTypes = hostedTypes;
         _updateChecks = updateChecks;
+        _availabilityChecks = availabilityChecks;
         _windowsLanguage = windowsLanguage;
         _clock = clock;
         _configErrors = configErrors ?? [];
@@ -251,12 +258,13 @@ public sealed partial class Orchestrator
         _adoptionWindow = TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout + (3 * config.Settings.CdpReconnectTimeout));
         _manifests = manifests ?? new Dictionary<string, DriverManifest>(StringComparer.Ordinal);
         _newSiteId = newSiteId ?? (static () => "site-" + Guid.NewGuid().ToString("N")[..8]);
+        _newProgramId = newProgramId ?? (static () => "program-" + Guid.NewGuid().ToString("N")[..8]);
         _entries = config.Apps.Apps;
         _apps = new List<AppState>(config.Apps.Apps.Count);
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
         foreach (var app in config.Apps.Apps)
         {
-            AddApp(app, config.IconOf(app));
+            AddApp(app, config.IconOf(app), config.IsOwn(app));
         }
 
         _preferences = config.Preferences;
@@ -274,6 +282,7 @@ public sealed partial class Orchestrator
 
         var transitionBefore = _transitionId;
         var textBefore = _osk is { Text: not null } ? _osk.ShowId : (long?)null;
+        var startingBefore = StartingApps();
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
         var leaveCommands = EndLeavesBeforeDecision(message);
@@ -287,6 +296,7 @@ public sealed partial class Orchestrator
             ReadinessReported => OnReadinessReported(),
             PreferencesChanged changed => OnPreferencesChanged(changed),
             AutostartRead read => OnAutostartRead(read),
+            AvailabilityRead read => OnAvailabilityRead(read),
             ClockFormatChanged clock => OnClockFormatChanged(clock),
             InstallUpdate => OnInstallUpdate(),
             ChangeSetting change => OnChangeSetting(change),
@@ -294,6 +304,8 @@ public sealed partial class Orchestrator
             CommitText commit => OnCommitText(commit),
             CancelText cancel => OnCancelText(cancel),
             TextTyped typed => OnTextTyped(typed),
+            RequestPrograms => OnRequestPrograms(),
+            ProgramsRead read => OnProgramsRead(read),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),
@@ -338,11 +350,14 @@ public sealed partial class Orchestrator
             }
         }
 
-        result = CloseText(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult)), textBefore);
+        // SettleElevated after SettleCloses, so it sees a removal that starts in this step.
+        result = CloseText(SettleElevated(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult))), textBefore);
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
-        return result;
+
+        // Last, so it sees the states and the input mode of the whole step.
+        return PlanAvailabilityCheck(result, message, startingBefore);
     }
 
     /// <summary>
@@ -368,7 +383,7 @@ public sealed partial class Orchestrator
             [
                 .. Ordered(_preferences)
                     .Where(app => !_preferences.IsHidden(app.AppId))
-                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle)),
+                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason)),
             ];
 
         return new ShellSnapshot(
@@ -418,13 +433,15 @@ public sealed partial class Orchestrator
         return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
     }
 
-    private void AddApp(AppEntry app, string? icon)
+    private void AddApp(AppEntry app, ImageRef? icon, bool own)
     {
         var (type, pointer, back) = Describe(app);
-        var state = new AppState(app.Id, app.Category, app.Title, icon, type, pointer, back)
+        var state = new AppState(app.Id, app.Category, app.Title, type, pointer, back)
         {
             MoonlightAppMode = app is MoonlightApp { IsAppMode: true },
             Url = (app as WebsiteApp)?.Url,
+            Icon = icon,
+            Own = own,
         };
         _apps.Add(state);
         _appsById.Add(state.AppId, state);
@@ -440,7 +457,7 @@ public sealed partial class Orchestrator
         _ => throw new InvalidOperationException($"Nieznany typ aplikacji {app.GetType().FullName}."),
     };
 
-    private sealed class AppState(string appId, AppCategory category, string title, string? icon, AppType type, PointerPolicy pointer, BackAction? back)
+    private sealed class AppState(string appId, AppCategory category, string title, AppType type, PointerPolicy pointer, BackAction? back)
     {
         public string AppId { get; } = appId;
 
@@ -451,7 +468,11 @@ public sealed partial class Orchestrator
         /// <summary>The address of a <c>website</c> tile; <c>null</c> for every other entry.</summary>
         public string? Url { get; set; }
 
-        public string? Icon { get; } = icon;
+        /// <summary>The picture of the snapshot (AD-26); a new program of an own tile gives it a new one.</summary>
+        public ImageRef? Icon { get; set; }
+
+        /// <summary>The entry comes from <c>ownApps</c> (AD-26): only such a tile changes its tab, its program or is removed.</summary>
+        public bool Own { get; init; }
 
         public AppType Type { get; } = type;
 
@@ -477,8 +498,14 @@ public sealed partial class Orchestrator
                 {
                     ContentTitle = null;
                 }
+
+                // A reason belongs to Unavailable only; the code that enters that state sets it after the state.
+                UnavailableReason = null;
             }
         } = AppLifecycleState.NotRunning;
+
+        /// <summary>Why the app is <see cref="AppLifecycleState.Unavailable"/> (AD-31), or <c>null</c> for a type without a host and in every other state.</summary>
+        public UnavailableReason? UnavailableReason { get; set; }
 
         /// <summary>Tytuł z ostatniego faktu <c>playback</c> albo <c>null</c> (AD-7, R14); fakt w <c>Starting</c> go ustawia, a wejście w <c>Foreground</c> zostawia.</summary>
         public string? ContentTitle { get; set; }
@@ -507,6 +534,18 @@ public sealed partial class Orchestrator
         /// znika też przy stopie z <c>Failed</c> i przy <see cref="ProcessExited"/> w <c>Failed</c>.
         /// </summary>
         public bool LateWindowExpected { get; set; }
+
+        /// <summary>The <c>elevated</c> fact of the host that the file does not have yet (AD-26), or <c>null</c>. <see cref="SettleElevated"/> writes it.</summary>
+        public bool? PendingElevated { get; set; }
+
+        /// <summary>
+        /// This run gives no <c>elevated</c> fact any more: the window is of the program from before <c>setProgram</c>, or the write of this run failed
+        /// (AD-26). Every <see cref="StartApp"/> lowers it, and so does a step that ends with no run (<c>NotRunning</c> or <c>Unavailable</c>).
+        /// </summary>
+        public bool IgnoresElevated { get; set; }
+
+        /// <summary>The number of <see cref="StartApp"/> commands so far: a write of <c>elevated</c> that fails late belongs to the run that made it.</summary>
+        public int ElevatedRun { get; set; }
 
         /// <summary>
         /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may

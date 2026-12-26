@@ -38,12 +38,12 @@ describe('bridge', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
-  it('przyjmuje snapshot z icon (string albo null) i type, a odrzuca bez type lub z icon innego typu', () => {
+  it('takes a snapshot with an image or null as icon and with type, and drops one without them', () => {
     const { emit } = stubWebview();
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: 'netflix.png', type: 'web', contentTitle: null };
+    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: { host: 'icons', file: 'netflix.png' }, type: 'web', contentTitle: null, unavailableReason: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -57,6 +57,11 @@ describe('bridge', () => {
     const { type: _type, ...withoutType } = app;
     emit(snapshot([withoutType], 3));
     emit(snapshot([{ ...app, icon: 5 }], 4));
+    emit(snapshot([{ ...app, icon: 'netflix.png' }], 4));
+    emit(snapshot([{ ...app, icon: { host: 'other', file: 'netflix.png' } }], 4));
+    emit(snapshot([{ ...app, icon: { host: 'images' } }], 4));
+    emit(snapshot([{ ...app, icon: { file: 'netflix.png' } }], 4));
+    emit(snapshot([{ ...app, icon: { host: 'covers', file: 'netflix.png' } }], 4));
     emit(snapshot([{ ...app, icon: undefined }], 5));
     emit(snapshot([{ ...app, type: 'foo' }], 6));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
@@ -124,7 +129,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X' };
+    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -139,6 +144,31 @@ describe('bridge', () => {
     emit(snapshot([withoutTitle], 3));
     emit(snapshot([{ ...app, contentTitle: 5 }], 4));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a snapshot with a known unavailableReason or null, and rejects one without the field or with another value', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing' };
+    const snapshot = (apps: unknown[], rev: number) => ({
+      v: 1,
+      type: 'snapshot',
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' },
+    });
+
+    emit(snapshot([app], 1));
+    emit(snapshot([{ ...app, unavailableReason: 'programMissing' }], 2));
+    emit(snapshot([{ ...app, unavailableReason: null }], 3));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
+
+    const { unavailableReason: _reason, ...withoutReason } = app;
+    emit(snapshot([withoutReason], 4));
+    emit(snapshot([{ ...app, unavailableReason: 'hostMissing' }], 5));
+    emit(snapshot([{ ...app, unavailableReason: 'toString' }], 6));
+    emit(snapshot([{ ...app, unavailableReason: 1 }], 7));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
   });
 
   it('sendIntent wysyła kopertę launchApp', () => {
@@ -177,7 +207,7 @@ describe('settings and settingResult (AD-16)', () => {
     rev: 1,
     language: 'en',
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
-    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false }],
+    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false }],
     userName: 'Ala',
   };
 
@@ -207,7 +237,7 @@ describe('settings and settingResult (AD-16)', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
 
     // Ticket 2.1: the kind of an own website tile is a known one.
-    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true }] };
+    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false }] };
     send(site);
     expect(onSettings).toHaveBeenLastCalledWith(site);
   });
@@ -238,7 +268,7 @@ describe('settings and settingResult (AD-16)', () => {
 
 describe('the messages of a website tile (AD-26, AD-27)', () => {
   const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala' };
-  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true };
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false };
 
   it('passes the address of a tile as a string or null, and logs no bad message with it', () => {
     const { emit } = stubWebview();
@@ -343,6 +373,85 @@ describe('the messages of a text field (AD-27)', () => {
       ['commitText', { showId: 5, changeId: 's2', field: 'tileTitle', value: 'Kino', appId: 'plex' }],
       ['cancelText', { showId: 4 }],
       ['textTyped', { showId: 4 }],
+    ]);
+  });
+});
+
+describe('the program list (AD-26)', () => {
+  const amp = { programKey: 'a', name: 'Secret amp', icon: { host: 'images', file: 'abc.png' }, tileAppId: null };
+
+  it('passes a good programs message and rejects a bad one, and logs no name', () => {
+    const { emit } = stubWebview();
+    const onPrograms = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, onPrograms);
+    const send = (payload: unknown) => emit({ v: 1, type: 'programs', payload });
+
+    send({ programs: [amp, { ...amp, icon: null, tileAppId: 'program-0a1b2c3d' }] });
+    send({ programs: [] });
+    expect(onPrograms).toHaveBeenCalledTimes(2);
+
+    for (const bad of [
+      null,
+      { programs: null },
+      { programs: [{ ...amp, programKey: 1 }] },
+      { programs: [{ ...amp, name: null }] },
+      { programs: [{ ...amp, icon: 'abc.png' }] },
+      { programs: [{ ...amp, icon: { host: 'covers', file: 'abc.png' } }] },
+      { programs: [{ ...amp, icon: { file: 'abc.png' } }] },
+      { programs: [{ ...amp, icon: { host: 'images' } }] },
+      { programs: [{ ...amp, tileAppId: undefined }] },
+    ]) {
+      send(bad);
+    }
+    expect(onPrograms).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('Secret');
+  });
+
+  it('refuses settings without programName and takes the error unknownProgram', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    const onResult = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings, onResult);
+    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
+    const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false };
+
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, programName: undefined }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, programName: 5 }] } });
+    expect(onSettings).not.toHaveBeenCalled();
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [tile] } });
+    expect(onSettings).toHaveBeenCalledOnce();
+
+    emit({ v: 1, type: 'settingResult', payload: { changeId: 's1', ok: false, errorCode: 'unknownProgram', args: null } });
+    expect(onResult).toHaveBeenCalledOnce();
+  });
+
+  it('refuses settings whose tile has no boolean elevated', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings, () => {});
+    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
+    const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: true };
+
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: undefined }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: null }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: 'true' }] } });
+    expect(onSettings).not.toHaveBeenCalled();
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [tile] } });
+    expect(onSettings).toHaveBeenCalledOnce();
+  });
+
+  it('sends requestPrograms with an empty payload, and the two changes of a program', () => {
+    const { postMessage } = stubWebview();
+    sendFocusIntent({ type: 'requestPrograms' });
+    sendFocusIntent({ type: 'changeSetting', changeId: 's1', change: { kind: 'addProgram', programKey: 'a' } });
+    sendFocusIntent({ type: 'changeSetting', changeId: 's2', change: { kind: 'setProgram', appId: 'program-0a1b2c3d', programKey: 'a' } });
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['requestPrograms', {}],
+      ['changeSetting', { changeId: 's1', change: { kind: 'addProgram', programKey: 'a' } }],
+      ['changeSetting', { changeId: 's2', change: { kind: 'setProgram', appId: 'program-0a1b2c3d', programKey: 'a' } }],
     ]);
   });
 });

@@ -16,6 +16,7 @@ import {
   TITLE_SAFE_X,
   fieldShift,
   listOffset,
+  rowsOffset,
   rowOffset,
 } from './layout';
 
@@ -113,5 +114,13 @@ describe('fieldShift (E01-REQ-12: the field stays above the keyboard at 610 px)'
     const low = PANE_TOP + GROUP_LABEL_HEIGHT + ROW_GAP + 3 * (ROW_HEIGHT + ROW_GAP);
     expect(fieldShift(low)).toBe(-50);
     expect(low + fieldShift(low) + ROW_HEIGHT).toBe(KEYBOARD_TOP - FIELD_GAP);
+  });
+});
+
+describe('rowsOffset', () => {
+  it('moves a list without group captions only when the row would leave the pane', () => {
+    expect(rowsOffset(0)).toBe(0);
+    expect(rowsOffset(7)).toBe(0);
+    expect(rowsOffset(8)).toBe(PANE_HEIGHT - (8 * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT));
   });
 });

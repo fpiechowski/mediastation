@@ -175,7 +175,8 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
             var gate = new ReadinessGate(static () => true, installedVersion: null, static () => null, _log);
             gate.Attach(store.OpenWrites, message =>
             {
-                foreach (var command in orchestrator.Handle(message).Commands)
+                // The first home screen also asks for the availability of the programs; that writes nothing.
+                foreach (var command in orchestrator.Handle(message).Commands.Where(c => c is not (CheckAvailability or ScheduleTimer)))
                 {
                     store.Apply(Assert.IsType<ApplyPreferenceChange>(command));
                 }
@@ -187,6 +188,33 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
         var written = Files().Keys.ToArray();
         Assert.Contains("preferences.json", written);
         Assert.All(written, path => Assert.StartsWith("preferences.json", Path.GetFileName(path), StringComparison.Ordinal));
+    }
+
+    // Ticket 2.6 (AD-26): the picture of an own program is looked for in data\images\ only.
+    [Fact]
+    public void A_missing_picture_of_an_own_program_gives_one_warning_and_no_icon()
+    {
+        var icons = Path.Combine(Config, "icons");
+        var images = Path.Combine(_root, "data", "images");
+        Directory.CreateDirectory(icons);
+        Directory.CreateDirectory(images);
+        var file = new string('a', 64) + ".png";
+        File.WriteAllText(Path.Combine(icons, file), "png");
+        File.WriteAllText(
+            Path.Combine(Config, "preferences.json"),
+            $$"""
+            { "schemaVersion": 1, "wizard": { "state": "done" }, "ownApps": [
+              { "id": "program-0a1b2c3d", "type": "native", "category": "video", "title": "Kodi", "icon": "{{file}}", "program": { "exe": "C:\\Kodi\\kodi.exe" } }
+            ] }
+            """);
+
+        var load = ConfigLoader.Load(Config, _log, iconsDir: icons, imagesDir: images);
+
+        var config = load.Result.Config!;
+        var tile = Assert.IsType<NativeApp>(config.Apps.Apps.Single(a => a.Id == "program-0a1b2c3d"));
+        Assert.Null(config.IconOf(tile));
+        var warning = Assert.Single(_log.Entries, e => e.Msg == "appIconMissing" && (string)e.Data!["appId"]! == "program-0a1b2c3d");
+        Assert.Equal(file, warning.Data!["icon"]);
     }
 
     // Ticket 2.1 (E02-REQ-04): the own tiles of preferences.json join the registry of the start.

@@ -1,7 +1,8 @@
 // The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
 // UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
 // state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
-// of the settings (an older `rev` is dropped), `settingResult` (AD-26) and the messages of a text field (`textOpen` …, AD-27).
+// of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26) and the messages of a text field
+// (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
@@ -17,7 +18,9 @@ import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ShellSnapshot, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { AppType, ImageHost, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { ShellPrograms } from '../../contracts/generated/shell-programs';
+import type { RequestPrograms } from '../../contracts/generated/request-programs';
 import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
@@ -50,6 +53,16 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 
 // Rekord po kluczach typu z generated: nowy `AppType` bez wpisu tutaj nie przejdzie typechecku.
 const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true, website: true };
+const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true };
+
+const IMAGE_HOSTS: Record<ImageHost, true> = { icons: true, images: true };
+
+function isImageRef(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const image = value as Record<string, unknown>;
+  return typeof image.host === 'string' && Object.hasOwn(IMAGE_HOSTS, image.host) && typeof image.file === 'string';
+}
 
 function isAppSnapshot(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
@@ -59,10 +72,12 @@ function isAppSnapshot(value: unknown): boolean {
     typeof app.category === 'string' &&
     typeof app.state === 'string' &&
     typeof app.title === 'string' &&
-    (app.icon === null || typeof app.icon === 'string') &&
+    isImageRef(app.icon) &&
     typeof app.type === 'string' &&
     Object.hasOwn(APP_TYPES, app.type) &&
-    (app.contentTitle === null || typeof app.contentTitle === 'string')
+    (app.contentTitle === null || typeof app.contentTitle === 'string') &&
+    (app.unavailableReason === null ||
+      (typeof app.unavailableReason === 'string' && Object.hasOwn(UNAVAILABLE_REASONS, app.unavailableReason)))
   );
 }
 
@@ -140,6 +155,7 @@ const ERROR_CODES: Record<SettingErrorCode, true> = {
   textTooLong: true,
   autostartFailed: true,
   invalidAddress: true,
+  unknownProgram: true,
 };
 const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true, siteAddress: true };
 const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };
@@ -155,7 +171,9 @@ function isSettingsTile(value: unknown): boolean {
     typeof tile.title === 'string' &&
     typeof tile.hidden === 'boolean' &&
     (tile.url === null || typeof tile.url === 'string') &&
-    typeof tile.own === 'boolean'
+    (tile.programName === null || typeof tile.programName === 'string') &&
+    typeof tile.own === 'boolean' &&
+    typeof tile.elevated === 'boolean'
   );
 }
 
@@ -233,7 +251,25 @@ function isSettingResult(value: unknown): value is SettingResult {
   );
 }
 
+function isProgram(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const program = value as Record<string, unknown>;
+  return (
+    typeof program.programKey === 'string' &&
+    typeof program.name === 'string' &&
+    isImageRef(program.icon) &&
+    (program.tileAppId === null || typeof program.tileAppId === 'string')
+  );
+}
+
+function isPrograms(value: unknown): value is ShellPrograms {
+  if (typeof value !== 'object' || value === null) return false;
+  const { programs } = value as Record<string, unknown>;
+  return Array.isArray(programs) && programs.every(isProgram);
+}
+
 type IntentPayloads = {
+  requestPrograms: RequestPrograms;
   launchApp: LaunchApp;
   restartApp: RestartApp;
   closeApp: CloseApp;
@@ -260,7 +296,8 @@ export function sendIntent<TType extends keyof IntentPayloads>(type: TType, payl
 export function sendFocusIntent(intent: FocusIntent): void {
   switch (intent.type) {
     case 'installUpdate':
-      sendIntent('installUpdate', {});
+    case 'requestPrograms':
+      sendIntent(intent.type, {});
       break;
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
@@ -288,7 +325,8 @@ export function sendFocusIntent(intent: FocusIntent): void {
 
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
- * settings to `onSettings`, the results of changes to `onSettingResult` and, once each, the messages of a text field to `onText`.
+ * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText` and the
+ * program lists to `onPrograms`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -297,6 +335,7 @@ export function connectBridge(
   onSettings: (settings: ShellSettings) => void = () => {},
   onSettingResult: (result: SettingResult) => void = () => {},
   onText: (message: TextMessage) => void = () => {},
+  onPrograms: (programs: ShellPrograms) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -338,6 +377,12 @@ export function connectBridge(
         return;
       }
       onSettingResult(message.payload);
+      return;
+    }
+    if (message.type === 'programs') {
+      // The names of the programs are in no log (AD-26).
+      if (!isPrograms(message.payload)) console.warn('bridge: invalid programs');
+      else onPrograms(message.payload);
       return;
     }
     if (isTextType(message.type)) {

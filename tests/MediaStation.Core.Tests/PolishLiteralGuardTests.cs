@@ -34,7 +34,6 @@ public class PolishLiteralGuardTests
         ("web/shell/src/headerInfo.ts", "Dzień dobry"),
         ("web/shell/src/headerInfo.ts", "Dobry wieczór"),
         ("web/shell/src/tileView.ts", "Coś się zacięło. Wciśnij OK"),
-        ("web/shell/src/tileView.ts", "Niedostępne"),
         ("web/shell/src/updateButton.ts", "Pobieram aktualizację…"),
         ("web/shell/src/updateButton.ts", "Uruchamiam nową wersję…"),
         ("web/shell/src/updateButton.ts", "Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz."),

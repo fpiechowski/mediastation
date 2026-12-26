@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Contracts;
 
@@ -103,11 +104,25 @@ public sealed record NativeApp(
     public string Back { get; init; } = "home";
 
     public PointerPolicy Pointer { get; init; } = PointerPolicy.Allowed;
+
+    // Equal by value, with the arguments one by one: a second read of the same file gives no new registry (AD-25).
+    public bool Equals(NativeApp? other) =>
+        other is not null
+        && base.Equals(other)
+        && Exe == other.Exe
+        && (ReferenceEquals(Args, other.Args) || (Args is not null && other.Args is not null && Args.SequenceEqual(other.Args, StringComparer.Ordinal)))
+        && Back == other.Back
+        && Pointer == other.Pointer;
+
+    public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Exe, Args?.Count ?? 0, Back, Pointer);
+
+    // A record that goes into a log line shows no path, argument or name (AD-31). The `appLaunch` entry of the host logs the command line on purpose.
+    public override string ToString() => $"NativeApp {{ Id = {Id}, Category = {Category} }}";
 }
 
 /// <summary>
 /// An own website tile from <c>preferences.json</c> (AD-24, AD-26, AD-31). It is never in <c>apps.json</c>, so it is no
-/// derived type of the file. It has no icon until ticket 2.6 builds the image host.
+/// derived type of the file. It has no icon: a website has no picture file (AD-26).
 /// </summary>
 /// <param name="Url">The accepted address, as it is (<see cref="WebsiteAddress"/>).</param>
 public sealed record WebsiteApp(

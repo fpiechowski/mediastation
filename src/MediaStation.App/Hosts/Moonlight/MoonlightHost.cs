@@ -324,11 +324,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             return;
         }
 
-        TryAdopt(
-            app,
-            exe,
-            "probe",
-            (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true)));
+        TryAdopt(app, exe, "probe", reported: null);
     }
 
     protected override async Task StartCoreAsync(StartApp command, long received)
@@ -352,7 +348,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             }
 
             // A client that still streams this entry (left by a previous MediaStation instance) is reported, not started a second time.
-            if (TryReportExisting(command, report => TryAdopt(app, exe, "start", report)))
+            if (TryReportExisting(command, reported => TryAdopt(app, exe, "start", reported)))
             {
                 return;
             }
@@ -438,19 +434,18 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     }
 
     /// <summary>
-    /// Finds a live client of the entry that has a stream window and no owner here, registers it as the session and calls
-    /// <paramref name="report"/> with its window and root pid (after the <c>appWindowAttached</c> entry with <c>adopted: true</c>, before the exit watcher
-    /// starts). A candidate without a stream window or that cannot be opened is skipped with a <c>moonlightAdoptionSkipped</c> info entry; the first
+    /// Finds a live client of the entry that has a stream window and no owner here, registers it as the session, posts the fact of its window and calls
+    /// <paramref name="reported"/>, before the exit watcher starts. A candidate without a stream window or that cannot be opened is skipped with a <c>moonlightAdoptionSkipped</c> info entry; the first
     /// candidate in pid order that qualifies wins. Returns <c>false</c> when nothing was adopted, also when an app that got a session meanwhile
     /// keeps it (the first registration wins). Slow (WMI): off the Orchestrator loop.
     /// </summary>
-    private bool TryAdopt(MoonlightApp app, string exe, string trigger, Action<WindowInfo, int> report)
+    private bool TryAdopt(MoonlightApp app, string exe, string trigger, global::System.Action? reported)
     {
         var parents = _processParents();
         var roots = app.IsAppMode
             ? MoonlightCli.AppModeAdoptionRoots(_processes(), parents, exe)
             : MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host!, app.App!);
-        return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode }, report);
+        return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode }, reported);
     }
 
     protected override void OnAdoptionSkipped(string appId, int pid, string reason, string trigger)

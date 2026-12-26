@@ -10,9 +10,9 @@ const values: ShellSettings = {
   language: 'pl',
   languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
   tiles: [
-    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false },
-    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null, own: false },
-    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false },
+    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false },
+    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null, own: false, programName: null, elevated: false },
+    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false, programName: null, elevated: false },
   ],
   userName: '',
 };
@@ -66,7 +66,7 @@ describe('section list with the tile list (E01-REQ-09)', () => {
 });
 
 describe('a website tile (ticket 2.1)', () => {
-  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true }] };
+  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false }] };
 
   it.each([
     ['pl', 'Strona WWW'],
@@ -202,11 +202,13 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   const form = { url: null, ownName: null, suggestedName: null, category: 'video', row: 'address', knownService: null, consents: [], changeId: null } as const;
   const filled = { ...form, url: 'https://example.com', suggestedName: 'example.com', row: 'add' } as const;
 
-  it('offers "Website" on the subpage of a new tile, with one focus', () => {
+  it('offers "Windows app" and "Website" on the subpage of a new tile, with one focus', () => {
     const html = render(nav({ view: 'addKind' }));
     expect(html).toContain('<h1 class="settings__title">Dodaj kafelek</h1>');
-    expect(texts(html, 'setting-row__label')).toEqual(['Strona WWW']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Program Windows', 'Strona WWW']);
     expect(html.match(/--focused/g)).toHaveLength(1);
+    expect(html).toMatch(/setting-row--focused">.*?Program Windows/);
+    expect(render(nav({ view: 'addKind', kindRow: 'website' }))).toMatch(/setting-row--focused">.*?Strona WWW/);
   });
 
   it('draws the empty form with the cursor note and "Add a tile", but not under its open address field', () => {
@@ -249,7 +251,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   });
 
   it('gives a website its address on its page', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address' }), { values: { ...values, tiles: [site] } });
     expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Adres strony', 'Usuń kafelek']);
     expect(texts(html, 'setting-row__value')).toContain('https://example.com');
@@ -257,7 +259,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   });
 
   it('turns the address row of a website page into its field', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
     const edit: TextEdit = { field: 'siteAddress', appId: site.appId, showId: 4, text: textAtEnd(site.url), error: null, changeId: null, typed: false, accepted: null };
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address', edit }), { values: { ...values, tiles: [site] } });
     expect(html).toContain('text-field__input');
@@ -267,8 +269,8 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
 });
 
 describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
-  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true } as const;
-  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true } as const;
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
+  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false } as const;
   const own: ShellSettings = { ...values, tiles: [...values.tiles, site, program] };
   const page = (row: string, extra: Partial<SettingsNav> = {}) => render(nav({ view: 'tile', row, ...extra }), { values: own });
 
@@ -283,8 +285,8 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
     expect(texts(page(site.appId, { pending }), 'setting-row__value')).toContain('Audio');
   });
 
-  it('an own program has both rows and no address', () => {
-    expect(texts(page(program.appId), 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Usuń kafelek']);
+  it('an own program has both rows, the row of its program and no address', () => {
+    expect(texts(page(program.appId), 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Program', 'Usuń kafelek']);
     expect(texts(page(program.appId), 'setting-row__value')).toContain('Audio');
   });
 
@@ -454,5 +456,91 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
     }
     // The name of the Polish language is in Polish in both dictionaries.
     expect(html.replaceAll('>Polski<', '><')).not.toMatch(/[ąćęłńóśźż]/i);
+  });
+});
+
+describe('the program list and the row "App" (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
+  const radio = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'My radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false } as const;
+  const player = { appId: 'program-11111111', category: 'video', kind: 'program', title: 'Player', hidden: true, url: null, own: true, programName: 'Player', elevated: false } as const;
+  const own: ShellSettings = { ...values, tiles: [...values.tiles, radio, player] };
+  const programs = [
+    { programKey: 'a', name: 'Amp', icon: { host: 'images', file: 'abc.png' }, tileAppId: null },
+    { programKey: 'p', name: 'Player', icon: null, tileAppId: player.appId },
+    { programKey: 'r', name: 'Radio', icon: null, tileAppId: radio.appId },
+  ] as const;
+  const picker = { appId: null, list: programs, key: 'a', changeId: null } as const;
+  const list = (extra: Partial<NonNullable<SettingsNav['picker']>> = {}, options: { language?: 'pl' | 'en' } = {}) =>
+    render(nav({ view: 'programs', picker: { ...picker, ...extra } }), { values: own, ...options });
+
+  it.each([
+    ['pl', 'Program Windows', 'Szukam programów…'],
+    ['en', 'Windows app', 'Looking for apps…'],
+  ] as const)('says in %s that Core reads, with no row', (language, title, line) => {
+    const html = list({ list: null, key: null }, { language });
+    expect(html).toContain(`<h1 class="settings__title">${title}</h1>`);
+    expect(html).toContain(line);
+    expect(html).not.toContain('setting-row');
+  });
+
+  it('draws the programs with their picture or the symbol, then the row that says where to add one', () => {
+    const html = list();
+    expect(texts(html, 'setting-row__label')).toEqual(['Amp', 'Player', 'Radio', 'Nie widzisz programu? Dodaj go do menu Start w Windows.']);
+    expect(html).toContain('src="https://images.mediastation.example/abc.png"');
+    expect(html.match(/<img[^>]*loading="lazy"[^>]*>/g)).toHaveLength(1);
+    expect(html.match(/>web_asset</g)).toHaveLength(2);
+    expect(texts(html, 'setting-row__sub')).toEqual(['Ma już ukryty kafelek', 'Jest już na ekranie głównym']);
+    expect(html).not.toContain('setting-row--disabled');
+    expect(html.match(/--focused/g)).toHaveLength(1);
+    expect(html).not.toMatch(/tabindex|<button|<a /);
+  });
+
+  it('in the list of a tile page, names its program and dims the program of another tile', () => {
+    const html = list({ appId: radio.appId, key: 'r' });
+    expect(texts(html, 'setting-row__sub')).toEqual(['Ma już ukryty kafelek', 'Program tego kafelka']);
+    expect(html.match(/setting-row--disabled/g)).toHaveLength(1);
+    expect(html).toMatch(/setting-row--focused">.*?Radio/);
+  });
+
+  it('focuses the last row without a program, and moves the list to keep it in the pane', () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({ programKey: `k${index}`, name: `App ${index}`, icon: null, tileAppId: null }));
+    const html = list({ list: many, key: null });
+    expect(html).toMatch(/setting-row--focused">(?:(?!<\/li>).)*Nie widzisz/);
+    expect(html).toContain('--list-offset:-2482px');
+  });
+
+  it.each([
+    ['pl', 'Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa.'],
+    ['en', 'Do not add an app that runs as administrator. Home does not work over it.'],
+  ] as const)('says in %s above both lists that Home does not work over an administrator program (UX-22)', (language, sentence) => {
+    for (const extra of [{}, { appId: radio.appId, key: 'r' }, { list: null, key: null }, { list: [], key: null }]) {
+      const html = list(extra, { language });
+      expect(texts(html, 'page-status')).toEqual([sentence]);
+      // Outside the pane, so the scroll of the list does not move it.
+      expect(html.indexOf('class="page-status"')).toBeLessThan(html.indexOf('class="pane '));
+    }
+    expect(render(nav({ view: 'tile', row: radio.appId }), { language, values: own })).not.toContain('page-status');
+  });
+
+  it.each([
+    ['pl', 'Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program.'],
+    ['en', 'This app runs as administrator, so Home does not work over it. To go back, close the app.'],
+  ] as const)('warns in %s on the page of a program only when it runs as administrator (E02-REQ-20)', (language, sentence) => {
+    const page = (elevated: boolean) =>
+      render(nav({ view: 'tile', row: radio.appId, pageRow: 'remove' }), { language, values: { ...values, tiles: [{ ...radio, elevated }] } });
+    expect(texts(page(true), 'pane-note pane-note--long')).toEqual([sentence]);
+    // Below the last row, and no focus target.
+    expect(page(true).indexOf('pane-note--long')).toBeGreaterThan(page(true).lastIndexOf('setting-row__label'));
+    expect(page(true).match(/--focused/g)).toHaveLength(1);
+    expect(page(false)).not.toContain('pane-note');
+    // A program tile of apps.json (`own: false`) warns too.
+    const builtIn = values.tiles.map((tile) => (tile.appId === 'plex' ? { ...tile, elevated: true } : tile));
+    expect(texts(render(nav({ view: 'tile', row: 'plex' }), { language, values: { ...values, tiles: builtIn } }), 'pane-note pane-note--long')).toEqual([sentence]);
+  });
+
+  it('gives an own program the row "App" on its page, with the name of the program', () => {
+    const html = render(nav({ view: 'tile', row: radio.appId, pageRow: 'program' }), { values: own });
+    expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Program', 'Usuń kafelek']);
+    expect(html).toMatch(/setting-row--focused">(?:(?!<\/li>).)*Program(?:(?!<\/li>).)*Radio/);
+    expect(texts(render(nav({ view: 'tile', row: radio.appId }), { language: 'en', values: own }), 'setting-row__label')).toContain('App');
   });
 });

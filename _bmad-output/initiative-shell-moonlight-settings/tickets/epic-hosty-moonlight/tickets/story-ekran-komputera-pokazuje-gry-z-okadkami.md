@@ -44,7 +44,10 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a okładki shall być ostre przy skali 1, 1,5 i 3.
 - **E03-REQ-08 — Zmiana stanu na otwartym ekranie:** WHEN komputer odpowie, ekran shall zastąpić komunikat siatką z fokusem na pierwszej okładce.
 - **E03-REQ-08 — Utrata odpowiedzi:** WHEN komputer przestanie odpowiadać przy otwartej siatce, ekran shall zmienić tylko linię pod nazwą.
-- **E03-REQ-08 — Sprawdź ponownie:** WHEN użytkownik wybierze „Sprawdź ponownie”, MediaStation shall zapytać komputer i pokazać „Sprawdzam…”.
+- **E03-REQ-08 — Sprawdź ponownie:** WHEN użytkownik wybierze „Sprawdź ponownie”, Shell shall wysłać `refreshHosts` z `hostId` tego komputera, a MediaStation shall zapytać tylko ten komputer, bez odczytu magazynu i bez przesuwania następnej rundy.
+- **E03-REQ-08 — Zapytanie w toku:** IF komputer ma już zapytanie w toku, THEN MediaStation shall nie wysłać drugiego i poczekać na jego wynik.
+- **E03-REQ-08 — Czekanie na wynik:** WHILE MediaStation czeka na wynik po „Sprawdź ponownie”, linia pod nazwą shall mówić „Sprawdzam…”, a przyciski shall zostawać.
+- **E03-REQ-07 — Gry przy otwarciu:** WHEN użytkownik otworzy ekran komputera, MediaStation shall przeczytać jego gry z katalogu.
 - **E03-REQ-07 — Znikający fokus:** WHEN element z fokusem zniknie, Shell shall przenieść fokus według EXPERIENCE i pomijać OK przez 500 ms.
 - **E03-REQ-07 — Okładka jako obrazek:** Komunikat `moonlight` shall nieść okładkę jako `ImageRef` z hostem `images` albo `null`, a na dysku shall być sama nazwa pliku.
 - **E03-REQ-07 — Plik okładki:** App shall podać nazwę okładki tylko wtedy, gdy plik jest na dysku; IF plik zniknie później, THEN Shell shall pokazać tytuł na gradiencie i nie prosić o ten adres drugi raz.
@@ -64,6 +67,7 @@ Ekran komputera zastępuje listę hostów w oknie Moonlight.
 | --- | --- | --- | --- |
 | E03-REQ-07 | lista z pozycją ukrytą i bez okładki | siatka bez ukrytej, tytuł na gradiencie | reducer, L3 |
 | E03-REQ-08 | błąd, pusta, `114514`, wyłączony | właściwy stan i przyciski | Core, L3 |
+| E03-REQ-08 | „Sprawdź ponownie” wolny, przy zapytaniu w toku i dwa razy pod rząd | `refreshHosts` z `hostId`; jedno zapytanie w toku; „Sprawdzam…” i te same przyciski; runda w swoim czasie | Orchestrator, L3 |
 | E03-REQ-09 | „Otwórz Moonlight”, potem Home i zamknięcie | powrót na ekran komputera | Orchestrator |
 | E03-REQ-04 | drugi odczyt tej samej listy gier; usunięta gra | zero plików dodanych i usuniętych | test App na folderze tymczasowym |
 | E03-REQ-07 | okładka z pliku, brak pliku, obrazek bez hosta i z nieznanym hostem | okładka, tytuł na gradiencie, odrzucony komunikat | `bridge.test.ts`, L3 z CSP |
@@ -83,6 +87,7 @@ Verify: Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data
 ## Notes
 
 - Obrazki idą przez `data\images\` i virtual host z biletu 2.6 (AD-26).
+- Zbudowane w 2.6: `ImageRef`, host `images` i zapis pliku o nazwie z jego treści (`Hosts/Programs/ProgramImages.cs`). Okładki używają tej samej reguły, bez drugiej kopii kodu.
 - To pierwszy bilet, który zapisuje okładki. Na sztucznym katalogu średnia nic nie mówi o prawdziwych okładkach; prawdziwą liczbę daje bilet 3.11 i akceptacja na UM760. Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`.
 - Kształt obrazka i host `images` ma AD-26 „Host obrazka”; host buduje bilet 2.6.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

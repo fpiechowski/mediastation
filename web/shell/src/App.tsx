@@ -11,6 +11,7 @@ import {
   applyTextMessage,
   applyTextSelect,
   expireSaved,
+  programsArrived,
   settingsArrived,
   type SettingsStep,
 } from './settingsNav';
@@ -18,6 +19,7 @@ import { SettingsScreen } from './SettingsScreen';
 import { DEFAULT_LANGUAGE } from './text';
 import type { FieldText } from './textField';
 import { NO_UPDATE } from './updateButton';
+import { forgetFailedImages } from './useImage';
 
 /** How long the line "saved" stays (AD-26). */
 const SAVED_MS = 3000;
@@ -72,6 +74,10 @@ export function App() {
         },
         (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result, settingsRef.current) }),
         (message) => runSettings(applyTextMessage(focusRef.current.settings, message)),
+        (programs) => {
+          forgetFailedImages();
+          show({ ...focusRef.current, settings: programsArrived(focusRef.current.settings, programs) });
+        },
       ),
     [run, runSettings, show],
   );

@@ -9,13 +9,14 @@ const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   category: 'video',
   state: 'notRunning',
   title: 'Netflix',
-  icon: 'netflix.png',
+  icon: { host: 'icons', file: 'netflix.png' },
   type: 'web',
   contentTitle: null,
+  unavailableReason: null,
   ...overrides,
 });
 
-const html = (a: AppSnapshot, focused = false) => renderToStaticMarkup(<Tile app={a} focused={focused} />);
+const html = (a: AppSnapshot, focused = false, language: 'pl' | 'en' = 'pl') => renderToStaticMarkup(<Tile app={a} focused={focused} language={language} />);
 
 /** Blok reguły z `tokens.css`, od selektora do klamry. */
 const rule = (selector: string): string => {
@@ -35,6 +36,16 @@ describe('Tile', () => {
     expect(out).toContain('<img');
     expect(out).toContain('src="https://icons.mediastation.example/netflix.png"');
     expect(out).not.toContain('tile__mark');
+  });
+
+  it('draws the icon of a program from the images host, at most 128 px (AD-26)', () => {
+    const out = html(app({ icon: { host: 'images', file: 'abc.png' }, type: 'native' }));
+
+    expect(out).toContain('class="tile__icon tile__icon--program"');
+    expect(out).toContain('src="https://images.mediastation.example/abc.png"');
+    expect(rule('.tile__icon--program')).toContain('max-width: 128px');
+    expect(rule('.tile__icon--program')).toContain('max-height: 128px');
+    expect(html(app())).not.toContain('tile__icon--program');
   });
 
   it('bez ikony (icon: null) pokazuje sam tytuł jako znak, bez <img>', () => {
@@ -99,6 +110,20 @@ describe('Tile', () => {
     expect(out).toContain('<span class="chip"><span class="material-symbols" aria-hidden="true">block</span>Niedostępne</span>');
     expect(lineText(out)).toBe('Jeszcze nie w tej wersji');
     expect(out).not.toContain('state-dot');
+  });
+
+  it.each([
+    ['pl', 'Niedostępne', ['Nie ma tego programu', 'Zainstaluj Microsoft Edge', 'Jeszcze nie w tej wersji']],
+    ['en', 'Unavailable', ['This app is not installed', 'Install Microsoft Edge', 'Jeszcze nie w tej wersji']],
+  ] as const)('unavailable in %s: each reason has its own line under the chip „%s”', (language, chip, lines) => {
+    const reasons = ['programMissing', 'edgeMissing', null] as const;
+
+    const outs = reasons.map((unavailableReason) => html(app({ state: 'unavailable', unavailableReason }), false, language));
+
+    expect(outs.map(lineText)).toEqual(lines);
+    for (const out of outs) {
+      expect(out).toContain(`>block</span>${chip}</span>`);
+    }
   });
 
   it('znaczniki w tytule to tekst, nie element', () => {

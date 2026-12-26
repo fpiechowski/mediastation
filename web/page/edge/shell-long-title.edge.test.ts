@@ -57,8 +57,8 @@ const SNAPSHOT = {
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
   apps: [
-    { appId: 'titled', category: 'video', state: 'background', title: 'Titled', icon: null, type: 'web', contentTitle: LONG_TITLE },
-    { appId: 'untitled', category: 'video', state: 'background', title: 'Untitled', icon: null, type: 'web', contentTitle: null },
+    { appId: 'titled', category: 'video', state: 'background', title: 'Titled', icon: null, type: 'web', contentTitle: LONG_TITLE, unavailableReason: null },
+    { appId: 'untitled', category: 'video', state: 'background', title: 'Untitled', icon: null, type: 'web', contentTitle: null, unavailableReason: null },
   ],
 };
 

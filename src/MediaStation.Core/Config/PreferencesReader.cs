@@ -106,6 +106,13 @@ public static partial class PreferencesReader
     [GeneratedRegex(@"^site-[0-9a-f]{8}\z")]
     private static partial Regex OwnAppId();
 
+    [GeneratedRegex(@"^program-[0-9a-f]{8}\z")]
+    private static partial Regex ProgramId();
+
+    // The name that App gives an icon in data\images\: the SHA-256 of its bytes (AD-26). No other shape is read, so no path comes out of the file.
+    [GeneratedRegex(@"^[0-9a-f]{64}\.png\z")]
+    private static partial Regex ImageFile();
+
     // A bad element is skipped with its place only, never its value (AD-25). A repeated name counts once.
     private static List<string> RemovedProfiles(JsonObject file, List<string> ignored)
     {
@@ -136,11 +143,11 @@ public static partial class PreferencesReader
         return result;
     }
 
-    // An entry with a bad field is skipped with the path of its first bad field. The `icon` field is not read before
-    // ticket 2.6, so no value of it is bad.
-    private static List<WebsiteApp> OwnApps(JsonObject file, List<string> ignored)
+    // An entry with a bad field is skipped with the path of its first bad field. A `website` entry has no icon, so its `icon` field is not read. A bad
+    // `icon` of a `native` entry is reported, and the tile stays without a picture.
+    private static List<AppEntry> OwnApps(JsonObject file, List<string> ignored)
     {
-        var result = new List<WebsiteApp>();
+        var result = new List<AppEntry>();
         if (!file.TryGetPropertyValue("ownApps", out var node))
         {
             return result;
@@ -170,13 +177,20 @@ public static partial class PreferencesReader
                 "game" => AppCategory.Game,
                 _ => null,
             };
-            var title = Text(entry["title"]) is { } typed ? TextFieldRules.Accept(OskTextField.TileTitle, typed) : null;
+            // The shape of the id says the type: a site is a website, a program is a native entry.
+            var isProgram = id is not null && ProgramId().IsMatch(id);
+            // A program keeps the name that Windows gave it, of any length; a typed name of a website has the limit of its field.
+            var title = Text(entry["title"]) is not { } typed ? null
+                : isProgram ? typed.Trim()
+                : TextFieldRules.Accept(OskTextField.TileTitle, typed);
             var url = string.Empty;
-            if (id is null || !OwnAppId().IsMatch(id))
+            var exe = string.Empty;
+            string[] args = [];
+            if (id is null || (!isProgram && !OwnAppId().IsMatch(id)))
             {
                 bad = "id";
             }
-            else if (Text(entry["type"]) != "website")
+            else if (Text(entry["type"]) != (isProgram ? "native" : "website"))
             {
                 bad = "type";
             }
@@ -188,9 +202,13 @@ public static partial class PreferencesReader
             {
                 bad = "title";
             }
-            else if (!WebsiteAddress.TryParse(Text(entry["url"]), out url))
+            else if (!isProgram && !WebsiteAddress.TryParse(Text(entry["url"]), out url))
             {
                 bad = "url";
+            }
+            else if (isProgram && !TryReadProgram(entry["program"], out exe, out args))
+            {
+                bad = "program";
             }
             else if (!seen.Add(id))
             {
@@ -204,10 +222,65 @@ public static partial class PreferencesReader
                 continue;
             }
 
-            result.Add(new WebsiteApp(id!, category!.Value, title!, url));
+            if (!isProgram)
+            {
+                result.Add(new WebsiteApp(id!, category!.Value, title!, url));
+                continue;
+            }
+
+            var icon = string.Empty;
+            if (entry.TryGetPropertyValue("icon", out var iconNode) && iconNode is not null)
+            {
+                if (Text(iconNode) is { } name && ImageFile().IsMatch(name))
+                {
+                    icon = name;
+                }
+                else
+                {
+                    ignored.Add($"$.ownApps[{index}].icon");
+                }
+            }
+
+            result.Add(new NativeApp(id!, category!.Value, title!, icon, exe) { Args = args });
         }
 
         return result;
+    }
+
+    // `program: { exe, args? }` (AD-31): an exe that is not empty and, when there, a list of texts. A program of the Store (`aumid`) comes later.
+    private static bool TryReadProgram(JsonNode? node, out string exe, out string[] args)
+    {
+        exe = string.Empty;
+        args = [];
+        if (node is not JsonObject program || Text(program["exe"]) is not { } path || string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        exe = path;
+        if (!program.TryGetPropertyValue("args", out var list))
+        {
+            return true;
+        }
+
+        if (list is not JsonArray items)
+        {
+            return false;
+        }
+
+        var texts = new string[items.Count];
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (Text(items[index]) is not { } text)
+            {
+                return false;
+            }
+
+            texts[index] = text;
+        }
+
+        args = texts;
+        return true;
     }
 
     // A tab that this version does not know is skipped without an entry: a newer version may have it.
@@ -313,9 +386,22 @@ public static partial class PreferencesReader
                 }
             }
 
-            if (isHidden is not null || title is not null)
+            var isElevated = false;
+            if (entry.TryGetPropertyValue("elevated", out var elevated))
             {
-                result[appId] = new TilePreference(isHidden ?? false, title);
+                if (elevated is JsonValue flag && flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                {
+                    isElevated = flag.GetValueKind() == JsonValueKind.True;
+                }
+                else
+                {
+                    ignored.Add($"$.tiles.{appId}.elevated");
+                }
+            }
+
+            if (isHidden is not null || title is not null || isElevated)
+            {
+                result[appId] = new TilePreference(isHidden ?? false, title, isElevated);
             }
         }
 

@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-178"
 remote: "nimbalyst://MED-178"
-tracker_status: backlog
+tracker_status: done
 title: "Kafelki i ogólne ustawienia zmienia się w aplikacji"
 parent: initiative-shell-moonlight-settings
 covers: [CAP-1]
@@ -18,6 +18,7 @@ companions:
 after: []
 refined: true
 risk: high
+status: done
 ---
 
 # Kafelki i ogólne ustawienia zmienia się w aplikacji
@@ -118,3 +119,7 @@ Autor zmienia kafelki, imię, język i start z Windows samym pilotem, a jego dom
 - Live run 2026-12-25 (auto), Epic lead: epic-ustawienia-w-aplikacji: runId none, sha 6e679ab8, verdict not-applicable (live run off).
 - Decision (2026-12-25 (auto), Sofia, ran on ALDER): review 1.5, 1.7 i 1.8 znalazło M1 (format 12/24 h nie dochodzi do zegara bez restartu). Naprawa to ticket 9. Znaleziska L1 i L2 są odroczone do backlogu w `deferred-work.md`.
 - Live run 2026-12-25 (auto), Epic lead: epic-ustawienia-w-aplikacji: runId none, sha af0477d8, verdict not-applicable (live run off).
+- Odbiór użytkownika (2026-12-26, UM760, 0.4.0-dev.4, `e3d56852`): `accepted`, tickety 1.1–1.9 `accepted`. Plan: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/epic-ustawienia-w-aplikacji-um760-acceptance.md`; wyniki punktów: `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md`. Słowa użytkownika: „Odbiór zakończony.” Decyzje (auto) D1–D5 zostają.
+- Zamknięcie (2026-12-26 (auto), Sofia, ran on ALDER): epika i MED-178 `done`. `Done when` 1–6 mają dowód w retrospektywie (testy, headless Edge) i w odbiorze na UM760 (Q2–Q10, Q15, Q16, MB). Sonda kafelków biegła na UM760 (8 kroków `PASS`), a sonda Moonlight nie biegła; `Done when` 5 żąda tylko gotowych skryptów i instrukcji. OKR-5 potwierdza Q2. OKR-1 mierzy się po 2 tygodniach używania, więc nie ma jeszcze wyniku.
+- Decision (2026-12-26 (auto), Sofia): uwaga z Q10 (trzymane OK na „+10 s” przewija tylko raz) jest odrzucona jako defekt. To zachowanie zgodne z AD-7 („`ok` idzie tylko z `press`”), a użytkownik przyjął punkt. Uwaga z Q13 (dwa kafelki o id `moonlight-pc`) jest odrzucona: błąd aplikacji był poprawny, a kolizję dała instrukcja P2 planu odbioru (backlog-30).
+- Decision (2026-12-26 (auto), Sofia): otwarte wpisy `deferred-work.md` z tej epiki mają właściciela, więc nowego wpisu nie ma: DW-592, DW-598, DW-599 — `backlog`; DW-594 — ticket 4.4; DW-597 — epic-instalator. Epika nie ma otwartego wpisu z `owner: epic-ustawienia-w-aplikacji`.

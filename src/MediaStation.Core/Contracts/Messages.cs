@@ -109,7 +109,11 @@ public sealed record UpdateStaged(string Version, string Path) : Event;
 /// <c>false</c> after a start by this instance. The same value as <c>adopted</c> in the host's <c>appWindowAttached</c> entry. For a <c>web</c> app the
 /// Orchestrator raises the adoption window (<c>AdoptionPending</c>, AD-14) on the first applied fact with <c>true</c>. Required by the contract (AD-16).
 /// </param>
-public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted) : Event;
+/// <param name="Elevated">
+/// Whether the process that owns the window runs as administrator (AD-26, UX-22): <c>true</c> also when Windows refuses the read, <c>null</c> when the
+/// read failed in another way or the host does not read it. Only NativeAppHost reads it; within one run its value goes only from <c>false</c> to <c>true</c>.
+/// </param>
+public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null) : Event;
 
 /// <summary>
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania
@@ -297,7 +301,11 @@ public enum ErrorCode
     /// <summary>Usługa audio systemu jest niedostępna (enumeracja urządzeń rzuca); stan reguły AudioRoutera zostaje (AD-4, AD-15).</summary>
     AudioUnavailable,
 
-    /// <summary>The client executable the host would start (today only <c>Moonlight.exe</c>, from MoonlightHost) does not exist: a configuration problem the host reports, distinct from <see cref="Unexpected"/>; the tile still enters <c>Failed</c> with the loop's warn (AD-4, AD-10, DW-36).</summary>
+    /// <summary>
+    /// The program the host would start does not exist: a configuration problem the host reports, distinct from <see cref="Unexpected"/> (AD-4). From
+    /// MoonlightHost (<c>Moonlight.exe</c>) the tile enters <c>Failed</c> with the loop's warn (AD-10, DW-36); from NativeAppHost (the entry's <c>exe</c>)
+    /// the tile goes to <c>Unavailable</c> with <see cref="UnavailableReason.ProgramMissing"/> (AD-31).
+    /// </summary>
     ClientNotFound,
 
     /// <summary>The target of an <see cref="ApplyUpdate"/> was rejected (not an installed version folder, no <c>install.json</c>, not supervised or the request could not be written); the process keeps running (AD-17).</summary>

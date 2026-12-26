@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
+using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Hosts.Native;
+using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -74,6 +77,75 @@ public class NativeAppHostTests
         Assert.Equal(process.Id, attached.Data!["rootPid"]);
         Assert.Equal(false, attached.Data["adopted"]);
         Assert.Equal(AppId, attached.Data["appId"]);
+    }
+
+    /// <summary>
+    /// Ticket 2.6 (E02-REQ-16): the program of the list reaches the start of the host as it is, through the change that <c>addProgram</c> asks to write
+    /// (<c>OrchestratorProgramsTests</c>), the file of the preferences and its reader.
+    /// </summary>
+    [Fact]
+    public async Task A_program_of_the_list_starts_with_its_exe_and_args_after_a_write_and_a_read()
+    {
+        string[] args = ["one", "two words", @"--path=C:\a b\", "say \"hi\""];
+        var file = SettingsReducer.Apply([], new OwnProgramPreference("program-00000001", AppCategory.Video, "Plex", Exe, args, null));
+        var read = PreferencesReader.Read(file.ToJsonString(), hasTechnicalFile: true);
+        var entry = Assert.IsType<NativeApp>(Assert.Single(read.Preferences!.OwnApps));
+        var rig = new Rig(entry with { Id = AppId });
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(Exe, info.FileName);
+        Assert.Equal(args, info.ArgumentList);
+    }
+
+    /// <summary>Ticket 2.6 (E02-REQ-12): after <c>setProgram</c> the registry has another program under the same id, and the next start runs it.</summary>
+    [Fact]
+    public async Task A_new_program_of_a_known_tile_is_the_one_that_starts()
+    {
+        var rig = new Rig();
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [Plex with { Exe = @"C:\Apps\VLC\vlc.exe", Args = ["-f"] }] });
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(@"C:\Apps\VLC\vlc.exe", info.FileName);
+        Assert.Equal(["-f"], info.ArgumentList);
+    }
+
+    /// <summary>
+    /// Ticket 2.6 (E02-REQ-16): the program gets exactly the arguments of the entry, also with spaces, quotes and backslashes in them. The start of the
+    /// host runs a real process without a window: a copy of Windows PowerShell in a folder with a space, which writes its command line to a file.
+    /// </summary>
+    [Fact]
+    public async Task The_program_gets_exactly_the_arguments_of_the_entry()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "ms args " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var exe = Path.Combine(folder, "powershell.exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), exe);
+            var script = Path.Combine(folder, "args.ps1");
+            File.WriteAllText(script, "[IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'args.txt'), [Environment]::GetCommandLineArgs())");
+            string[] asked = ["one", "two words", @"--path=C:\a b\", "say \"hi\""];
+            var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Args", string.Empty, exe)
+            {
+                Args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, .. asked],
+            });
+            await rig.StartAttached(1);
+            var info = Assert.Single(rig.Starts);
+            info.CreateNoWindow = true;
+
+            using var process = Process.Start(info)!;
+            await process.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+
+            Assert.Equal(asked, File.ReadAllLines(Path.Combine(folder, "args.txt"))[^asked.Length..]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]
@@ -401,9 +473,63 @@ public class NativeAppHostTests
         process.Exit();
         await rig.Settled(3);
 
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
         Assert.Equal("exit", exited.Data!["cause"]);
+    }
+
+    /// <summary>Ticket 2.5 (AD-31): the exit code goes into the fact, so a normal end is told from a failure; an adopted process reports it too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_exit_fact_carries_the_exit_code_of_the_process(bool adopted)
+    {
+        var rig = new Rig();
+        FakeProcess process;
+        if (adopted)
+        {
+            process = rig.Adoptable(700);
+            rig.Port.Probe(new ProbeExisting(1, AppId));
+        }
+        else
+        {
+            process = rig.Prepare();
+            rig.AddWindow(process.Id);
+            rig.Port.Start(new StartApp(1, AppId));
+        }
+
+        await rig.WaitPosted(adopted ? 1 : 2);
+
+        process.Code = 7;
+        process.Exit();
+        await rig.WaitPosted(adopted ? 2 : 3);
+
+        Assert.Equal(new ProcessExited(AppId, 7), rig.Posted[^1]);
+    }
+
+    /// <summary>Ticket 2.5 (DW-386): a missing file is a state of the tile with one info entry; every other error of the start stays a failure.</summary>
+    [Theory]
+    [InlineData(2, ErrorCode.ClientNotFound)]
+    [InlineData(3, ErrorCode.ClientNotFound)]
+    [InlineData(5, ErrorCode.Unexpected)]
+    public async Task Start_error_of_windows_tells_a_missing_file_from_another_error(int win32Error, ErrorCode expected)
+    {
+        var rig = new Rig { StartException = new System.ComponentModel.Win32Exception(win32Error) };
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, expected), Assert.Single(rig.Posted));
+        if (expected == ErrorCode.ClientNotFound)
+        {
+            var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
+            Assert.Equal((LogLevel.Info, "exeNotFound"), (entry.Level, entry.Data!["reason"]));
+            Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
+        else
+        {
+            Assert.Contains(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
     }
 
     [Fact]
@@ -432,7 +558,7 @@ public class NativeAppHostTests
         var first = await rig.StartAttached(1);
         first.Exit();
         await rig.WaitPosted(3);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         await rig.StartAttached(2);
 
         rig.Port.Stop(new StopApp(3, AppId));
@@ -493,7 +619,7 @@ public class NativeAppHostTests
     {
         var rig = new Rig();
         var root = rig.Adoptable(700, withWindow: false);
-        rig.Images.Add(new(701, Exe));
+        rig.AddProcess(701);
         rig.Parents.Add(new(701, 700));
         rig.Windows.Add(new WindowInfo(7010, 701, "PlexWindow", Visible: true, HasOwner: false));
 
@@ -507,7 +633,7 @@ public class NativeAppHostTests
 
         root.Exit();
         await rig.Settled(2);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[1]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[1]);
     }
 
     [Fact]
@@ -542,7 +668,7 @@ public class NativeAppHostTests
     public async Task Probe_is_silent_without_a_live_process_of_that_path()
     {
         var rig = new Rig();
-        rig.Images.Add(new(700, @"C:\Other\Plex.exe"));
+        rig.AddProcess(700, @"C:\Other\Plex.exe");
         rig.Windows.Add(new WindowInfo(7000, 700, "Other", Visible: true, HasOwner: false));
 
         rig.Port.Probe(new ProbeExisting(5, AppId));
@@ -556,8 +682,8 @@ public class NativeAppHostTests
     public async Task Probe_is_silent_when_the_matching_process_has_no_window_or_cannot_be_opened()
     {
         var rig = new Rig();
-        rig.Images.Add(new(700, Exe));
-        rig.Images.Add(new(710, Exe));
+        rig.AddProcess(700);
+        rig.AddProcess(710);
         rig.Windows.Add(new WindowInfo(7100, 710, "Plex", Visible: true, HasOwner: false));
 
         rig.Port.Probe(new ProbeExisting(5, AppId));
@@ -567,7 +693,7 @@ public class NativeAppHostTests
     }
 
     [Fact]
-    public async Task Probe_is_silent_for_an_exe_without_a_path_and_for_an_unknown_app()
+    public async Task Probe_is_silent_for_a_relative_exe_that_names_no_file_and_for_an_unknown_app()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
@@ -716,8 +842,69 @@ public class NativeAppHostTests
         Assert.IsType<CommandCompleted>(rig.Posted[1]);
     }
 
+    /// <summary>DW-390: a relative <c>exe</c> of a live app is found on the disk, so OK returns to that app and starts nothing.</summary>
     [Fact]
-    public async Task Start_of_an_exe_without_a_path_does_not_search()
+    public async Task Start_of_a_relative_exe_with_a_live_process_starts_no_second_one()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+        var spare = rig.Prepare();
+        rig.AddWindow(spare.Id);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Empty(rig.Starts);
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+    }
+
+    /// <summary>DW-390: the startup probe adopts the live process of a relative <c>exe</c> too.</summary>
+    [Fact]
+    public async Task Probe_adopts_the_live_process_of_a_relative_exe()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true)], rig.Posted);
+    }
+
+    /// <summary>E02-REQ-18: a process that the host opens by its PID, as at an adoption, still gives its exit code after it ends.</summary>
+    [Fact]
+    public async Task A_process_opened_by_its_pid_gives_its_exit_code()
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+        };
+        info.ArgumentList.Add("/c");
+        info.ArgumentList.Add("set /p line= & exit 3");
+        using var child = Process.Start(info)!;
+        try
+        {
+            var opened = SystemHostProcess.Open(child.Id);
+            Assert.NotNull(opened);
+
+            await child.StandardInput.WriteLineAsync();
+            await opened.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+
+            Assert.Equal(3, opened.ExitCode);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Start_of_a_relative_exe_that_names_no_file_does_not_search()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
@@ -803,15 +990,433 @@ public class NativeAppHostTests
         }
     }
 
+    // Ticket 2.10 (E02-REQ-20): `elevated` of the fact, read from the process that owns the window, only from false to true within one run.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task The_start_reports_elevated_of_the_process_of_the_window(bool? elevated)
+    {
+        var rig = new Rig { ReadElevated = _ => elevated };
+
+        var process = await rig.StartAttached(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, elevated), new CommandCompleted(1)], rig.Posted);
+        AssertElevatedEntries(rig, elevated == true ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task The_adoption_reads_the_process_of_the_window_and_not_the_root()
+    {
+        var read = new List<int>();
+        var rig = new Rig();
+        rig.ReadElevated = pid =>
+        {
+            read.Add(pid);
+            return pid == 701;
+        };
+        rig.Adoptable(700, withWindow: false);
+        rig.Parents.Add(new(701, 700));
+        rig.Windows.Add(new WindowInfo(7011, 701, "PlexWindow", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7011, 700, Adopted: true, true)], rig.Posted);
+        Assert.Equal([701], read);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, 1)]
+    [InlineData(null, true, true, 1)]
+    [InlineData(true, false, true, 1)]
+    [InlineData(true, null, true, 1)]
+    [InlineData(false, null, false, 0)]
+    public async Task A_repeated_report_of_the_run_changes_elevated_only_from_false_to_true(bool? first, bool? second, bool reported, int entries)
+    {
+        var next = first;
+        var rig = new Rig { ReadElevated = _ => next };
+        var process = await rig.StartAttached(1);
+        next = second;
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, reported), rig.Posted[2]);
+        AssertElevatedEntries(rig, entries);
+    }
+
+    // The slow report read `false` before the fast one read `true`; its fact goes out last and must not take the value back.
+    [Fact]
+    public async Task A_slow_report_that_read_false_does_not_take_back_the_value_of_a_faster_one()
+    {
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var reads = 0;
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.ReadElevated = _ =>
+        {
+            if (Interlocked.Increment(ref reads) > 1)
+            {
+                return true;
+            }
+
+            entered.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
+            return false;
+        };
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30), Ct));
+        rig.Port.Probe(new ProbeExisting(6, AppId));
+        await rig.Settled(3);
+        release.Set();
+        await rig.Settled(4);
+
+        var fact = new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, true);
+        Assert.Equal([fact, fact], rig.Posted.Skip(2));
+        AssertElevatedEntries(rig, 1);
+    }
+
+    [Fact]
+    public async Task A_read_of_the_token_that_throws_gives_no_value_and_the_start_succeeds()
+    {
+        var rig = new Rig { ReadElevated = static _ => throw new InvalidOperationException("token read failed") };
+
+        var process = await rig.StartAttached(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+        AssertElevatedEntries(rig, 0);
+        var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "elevationReadFailed");
+        Assert.Equal(AppId, entry.Data!["appId"]);
+    }
+
+    [Fact]
+    public async Task A_new_start_reads_elevated_again()
+    {
+        var next = true;
+        var rig = new Rig { ReadElevated = _ => next };
+        await rig.StartAttached(1);
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.WaitCompleted(2);
+        next = false;
+
+        var process = await rig.StartAttached(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, false), rig.Posted[^2]);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    // A start of a live program has two paths: the start finds it, or an earlier probe adopted it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_start_that_finds_a_live_program_reports_elevated_of_it(bool probedFirst)
+    {
+        var rig = new Rig { ReadElevated = _ => true };
+        rig.Adoptable(700);
+        if (probedFirst)
+        {
+            rig.Port.Probe(new ProbeExisting(5, AppId));
+            await rig.Settled(1);
+        }
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(probedFirst ? 3 : 2);
+
+        Assert.Equal(
+            [new AppWindowAttached(AppId, 7001, 700, Adopted: true, true), new CommandCompleted(1)],
+            rig.Posted.TakeLast(2));
+        Assert.Empty(rig.Starts);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    // The entry names the app only: no path, arguments or name of the program.
+    private static void AssertElevatedEntries(Rig rig, int count)
+    {
+        var entries = rig.Log.Entries.Where(e => e.Msg == "programElevated").ToArray();
+        Assert.Equal(count, entries.Length);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LogLevel.Warn, entry.Level);
+            Assert.Equal(NativeAppHost.Src, entry.Src);
+            Assert.Equal([new KeyValuePair<string, object?>("appId", AppId)], entry.Data!);
+        });
+    }
+
+    // Ticket 2.11 (BUG-01, BUG-05): a tile adopts only the process with its own arguments, the same ones in the same order.
+    [Theory]
+    [InlineData("--fullscreen|--tv", "--profile x")]
+    [InlineData("--fullscreen|--tv", "--tv --fullscreen")]
+    [InlineData("--fullscreen|--tv", "--Fullscreen --tv")]
+    [InlineData("--fullscreen|--tv", "")]
+    [InlineData("", "--fullscreen --tv")]
+    public async Task Probe_leaves_a_process_with_other_arguments_alone(string entryArgs, string processArgs)
+    {
+        var rig = new Rig(Program(Exe, entryArgs.Split('|', StringSplitOptions.RemoveEmptyEntries)));
+        rig.Adoptable(700, commandLine: $"\"{Exe}\" {processArgs}");
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task Start_beside_a_process_with_other_arguments_starts_the_program()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700, commandLine: $"\"{Exe}\" --profile x");
+
+        var process = await rig.StartAttached(1);
+
+        Assert.Single(rig.Starts);
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+    }
+
+    // E02-REQ-13: a tile that did not adopt the process closes nothing of it.
+    [Fact]
+    public async Task Stop_does_not_close_a_process_with_other_arguments()
+    {
+        var rig = new Rig();
+        var other = rig.Adoptable(700, commandLine: $"\"{Exe}\" --profile x");
+        await rig.ProbeAndSearch();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.WaitCompleted(2);
+
+        Assert.Empty(rig.PostedCloses);
+        Assert.False(other.HasExited);
+        Assert.Equal(0, other.KillCalls);
+    }
+
+    // Without the quotes, "two words" is two arguments: the first process has another list, although its line has the same text.
+    [Fact]
+    public async Task The_process_with_the_same_arguments_with_spaces_and_quotes_is_the_one_adopted()
+    {
+        var rig = new Rig(Program(Exe, "two words", "say \"hi\""));
+        rig.Adoptable(700, commandLine: $"\"{Exe}\" two words \"say \\\"hi\\\"\"");
+        rig.Adoptable(710, commandLine: $"\"{Exe}\" \"two words\" \"say \\\"hi\\\"\"");
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7101, 710, Adopted: true), new CommandCompleted(1)], rig.Posted);
+        Assert.Empty(rig.Starts);
+    }
+
+    // BUG-02: with no arguments in the entry, a line that reads as "no arguments" by mistake would be a match.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_process_without_a_readable_command_line_is_not_adopted(bool blankLine)
+    {
+        var rig = new Rig(Program(Exe));
+        if (!blankLine)
+        {
+            rig.SplitArguments = static _ => null;
+        }
+
+        rig.Adoptable(700, commandLine: blankLine ? string.Empty : $"\"{Exe}\"");
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // BUG-02: WMI leaves out a process whose command line it cannot read; its window alone makes it no candidate.
+    [Fact]
+    public async Task A_process_missing_from_the_process_list_is_not_adopted()
+    {
+        var rig = new Rig(Program(Exe));
+        rig.Adoptable(700);
+        rig.Processes.Clear();
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // BUG-03: the browser of a page tile and of Netflix is one of these; the entry has the very same arguments.
+    [Theory]
+    [InlineData(@"--user-data-dir=C:\MS\data\profiles\netflix")]
+    [InlineData(@"--User-Data-Dir=c:\ms\DATA\Profiles\site-0a1b2c3d\")]
+    [InlineData(@"--user-data-dir=C:\MS\data\other\..\profiles\netflix")]
+    [InlineData(@"--user-data-dir=C:\MS\data\profiles")]
+    public async Task A_browser_with_a_profile_of_MediaStation_is_not_adopted(string profile)
+    {
+        const string Edge = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        var rig = new Rig(Program(Edge, profile));
+        rig.Adoptable(700, Edge);
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task The_Moonlight_client_is_not_adopted_while_the_registry_has_a_moonlight_entry()
+    {
+        // The entry names the client in another letter case than the settings do.
+        var client = Program(Rig.MoonlightClient.ToUpperInvariant());
+        var rig = new Rig(client);
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [client, new MoonlightApp("moonlight", AppCategory.Game, "PC", "pc.png")] });
+        rig.Adoptable(700, Rig.MoonlightClient);
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // BUG-04: a stop of the desktop would take the taskbar with it. Without a known desktop no explorer.exe is safe.
+    [Theory]
+    [InlineData(@"C:\Windows\explorer.exe", 700)]
+    [InlineData(@"C:\Windows\explorer.exe", null)]
+    [InlineData(@"C:\WINDOWS\Explorer.EXE", null)]
+    public async Task The_desktop_is_not_adopted(string exe, int? desktopShellPid)
+    {
+        var rig = new Rig(Program(exe)) { DesktopShellPid = desktopShellPid };
+        rig.Adoptable(700, @"C:\WINDOWS\Explorer.EXE");
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // BUG-04: a stop kills the tree, so a program that started the desktop again would take it with it.
+    [Fact]
+    public async Task A_program_that_started_the_desktop_is_not_adopted()
+    {
+        var rig = new Rig(Program(Exe)) { DesktopShellPid = 3000 };
+        rig.Parents.Add(new(3000, 700));
+        rig.Adoptable(700);
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Theory]
+    [InlineData("own process", Exe, Rig.OwnPid, "")]
+    [InlineData("MediaStation of another folder", @"D:\Old\MediaStation.exe", 700, "")]
+    [InlineData("MediaStation in another letter case", @"D:\Old\mediastation.EXE", 700, "")]
+    [InlineData("parent", Exe, 700, "4000>700")]
+    [InlineData("grandparent", Exe, 700, "4000>650 650>700")]
+    [InlineData("parents in a loop", Exe, 700, "4000>700 700>4000")]
+    public async Task MediaStation_and_its_ancestors_are_not_adopted(string who, string exe, int pid, string parents)
+    {
+        var rig = new Rig(Program(exe));
+        foreach (var pair in parents.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var ids = pair.Split('>');
+            rig.Parents.Add(new(int.Parse(ids[0], CultureInfo.InvariantCulture), int.Parse(ids[1], CultureInfo.InvariantCulture)));
+        }
+
+        rig.Adoptable(pid, exe);
+
+        await rig.ProbeAndSearch();
+
+        Assert.True(rig.Posted.Count == 0, $"{who}: {string.Join(", ", rig.Posted)}");
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // BUG-06: what the rules above must not take away.
+    [Theory]
+    [InlineData("Edge with another profile", @"C:\Edge\msedge.exe", @"--user-data-dir=C:\Other\profile", false)]
+    [InlineData("Edge with a folder beside the profiles", @"C:\Edge\msedge.exe", @"--user-data-dir=C:\MS\data\profiles-old\netflix", false)]
+    [InlineData("Moonlight without an entry", Rig.MoonlightClient, "", false)]
+    [InlineData("Moonlight after the entry left the registry", Rig.MoonlightClient, "", true)]
+    [InlineData("an explorer.exe that is not the desktop", @"C:\Windows\explorer.exe", "", false)]
+    public async Task A_process_that_belongs_to_nobody_else_is_adopted(string what, string exe, string argument, bool hadMoonlightEntry)
+    {
+        var entry = Program(exe, argument.Length == 0 ? [] : [argument]);
+        var rig = new Rig(entry);
+        if (hadMoonlightEntry)
+        {
+            rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [entry, new MoonlightApp("moonlight", AppCategory.Game, "PC", "pc.png")] });
+            rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [entry] });
+        }
+
+        rig.Adoptable(700, exe);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.True(rig.Starts.Count == 0, what);
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+    }
+
+    // A helper of the same file has other arguments, so only the root matches; its window is in the tree.
+    [Fact]
+    public async Task The_root_is_adopted_when_its_helper_has_other_arguments()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700, withWindow: false);
+        rig.AddProcess(701, commandLine: $"\"{Exe}\" --type=renderer");
+        rig.Parents.Add(new(701, 700));
+        rig.Windows.Add(new WindowInfo(7010, 701, "PlexWindow", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7010, 700, Adopted: true)], rig.Posted);
+    }
+
+    private static NativeApp Program(string exe, params string[] args) =>
+        new(AppId, AppCategory.Video, "Program", "program.png", exe) { Args = args };
+
     [Fact]
     public void Matching_roots_are_the_matching_pids_whose_parent_does_not_match()
     {
-        KeyValuePair<int, string>[] images = [new(10, Exe), new(11, Exe.ToUpperInvariant()), new(12, Exe), new(20, @"C:\Other.exe")];
-        KeyValuePair<int, int>[] parents = [new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
+        ProcessCommandLine[] processes =
+        [
+            new(10, Exe, $"\"{Exe}\""),
+            new(11, Exe.ToUpperInvariant(), $"\"{Exe}\""),
+            new(12, Exe, $"\"{Exe}\""),
+            new(20, @"C:\Other.exe", @"C:\Other.exe"),
+        ];
+        KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, 1), new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => null);
 
-        var roots = NativeAppHost.MatchingRoots(images, parents, Exe);
+        var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
         Assert.Equal([10, 12], roots);
+    }
+
+    // Win32ProcessSnapshot gives an empty map when the snapshot fails: nobody knows then whether MediaStation or the desktop is below the candidate.
+    [Fact]
+    public void Without_the_process_tree_there_are_no_roots()
+    {
+        ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\"")];
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
+
+        Assert.Equal([700], NativeAdoption.Roots(processes, [new(Rig.OwnPid, 1)], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
+        Assert.Empty(NativeAdoption.Roots(processes, [], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
+    }
+
+    // The root 700 belongs to somebody else, so its helper 701 with the same command line does too: it does not become a root in its place.
+    [Theory]
+    [InlineData("above MediaStation", Rig.OwnPid)]
+    [InlineData("above the desktop", 3000)]
+    [InlineData("the desktop", 700)]
+    public void A_helper_of_a_foreign_root_is_not_a_root(string what, int foreignPid)
+    {
+        ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\""), new(701, Exe, $"\"{Exe}\"")];
+        KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, foreignPid == Rig.OwnPid ? 700 : 1), new(3000, foreignPid == 3000 ? 700 : 1), new(701, 700)];
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
+
+        var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
+
+        Assert.True(roots.Count == 0, $"{what}: {string.Join(", ", roots)}");
     }
 
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, a window of the root.</summary>
@@ -825,22 +1430,37 @@ public class NativeAppHostTests
         private readonly List<FakeProcess> _all = [];
         private int _nextPid = FirstPid;
         private FakeProcess? _pendingStart;
+        private readonly NativeApp _app;
+
+        /// <summary>The folder of the browser profiles of MediaStation in the rig (ticket 2.11).</summary>
+        public const string ProfilesDir = @"C:\MS\data\profiles";
+
+        /// <summary>The Moonlight client in the rig.</summary>
+        public const string MoonlightClient = @"C:\Program Files\Moonlight Game Streaming\Moonlight.exe";
+
+        /// <summary>The pid of MediaStation in the rig.</summary>
+        public const int OwnPid = 4000;
 
         public Rig(NativeApp? app = null, TimeSpan? windowTimeout = null)
         {
+            _app = app ?? Plex;
             Started = Time.GetUtcNow();
             Port = new NativeAppHost(
                 Log,
                 Post,
                 Windows,
                 () => Parents.ToArray(),
-                ImagePaths,
+                ListProcesses,
                 StartProcess,
                 OpenProcess,
                 PostClose,
                 Time,
-                windowTimeout ?? HostWindow.Timeout(30));
-            Port.SetRegistry(new SetAppRegistry(0) { Entries = [app ?? Plex] });
+                windowTimeout ?? HostWindow.Timeout(30),
+                line => SplitArguments(line),
+                new ForeignProcesses(ProfilesDir, MoonlightClient, OwnPid, () => DesktopShellPid),
+                exe => FindExe(exe),
+                pid => ReadElevated(pid));
+            Port.SetRegistry(new SetAppRegistry(0) { Entries = [_app] });
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
@@ -860,13 +1480,33 @@ public class NativeAppHostTests
 
         public FakeWindows Windows { get; } = new();
 
-        public List<KeyValuePair<int, int>> Parents { get; } = [];
+        /// <summary>The pairs <c>(pid, parent pid)</c> of the process snapshot; a snapshot that succeeded always has MediaStation in it.</summary>
+        public List<KeyValuePair<int, int>> Parents { get; } = [new(OwnPid, 1)];
 
-        public List<KeyValuePair<int, string>> Images { get; } = [];
+        /// <summary>The running processes with their command lines: the WMI list of the rig.</summary>
+        public List<ProcessCommandLine> Processes { get; } = [];
+
+        /// <summary>The split of a command line without its program. Production uses <c>CommandLineToArgvW</c>, which the App tests run.</summary>
+        public Func<string, IReadOnlyList<string>?> SplitArguments { get; set; } = Split;
+
+        /// <summary>The pid of the desktop process, or <c>null</c> when Windows names none.</summary>
+        public int? DesktopShellPid { get; set; } = 3000;
+
+        public static IReadOnlyList<string>? Split(string commandLine) =>
+            MoonlightCli.SplitCommandLine(commandLine) is { Count: > 0 } parts ? parts.Skip(1).ToList() : null;
 
         public IAppHostPort Port { get; }
 
         public volatile bool StartThrows;
+
+        /// <summary>The exception the process start throws, as <c>Process.Start</c> does for a missing file (DW-386).</summary>
+        public Exception? StartException { get; set; }
+
+        /// <summary>The full path of the file that an <c>exe</c> value names, or <c>null</c>: the file system of the rig (DW-390).</summary>
+        public Func<string, string?> FindExe { get; set; } = static _ => null;
+
+        /// <summary>Whether a process runs as administrator (AD-26), by pid; <c>null</c> in the rig without a test that says otherwise.</summary>
+        public Func<int, bool?> ReadElevated { get; set; } = static _ => null;
 
         public volatile bool ImagePathsThrow;
 
@@ -880,7 +1520,7 @@ public class NativeAppHostTests
         /// <summary>Fake time the process start takes (a slow <c>Process.Start</c>), advanced inside the start seam.</summary>
         public TimeSpan StartDelay { get; set; }
 
-        /// <summary>How many times the host took the process image paths (the search for a live process).</summary>
+        /// <summary>How many times the host took the process list (the search for a live process).</summary>
         public int ImagePathCalls => Volatile.Read(ref _imagePathCalls);
 
         /// <summary>When set, the first call of the image paths blocks until <see cref="ReleaseImagePaths"/> (a probe held at the snapshot).</summary>
@@ -950,8 +1590,24 @@ public class NativeAppHostTests
             return process;
         }
 
+        /// <summary>A process of <paramref name="image"/> in the list; without <paramref name="commandLine"/> it has the arguments of the entry of the rig.</summary>
+        public void AddProcess(int pid, string image = Exe, string? commandLine = null) =>
+            Processes.Add(new ProcessCommandLine(pid, image, commandLine ?? CommandLineOf(image, _app.Args ?? [])));
+
+        // None of the arguments of the rig's entries ends in a backslash or holds a quote when this builds their line.
+        private static string CommandLineOf(string image, IReadOnlyList<string> args) =>
+            string.Join(' ', new[] { $"\"{image}\"" }.Concat(args.Select(argument => argument.Contains(' ') ? $"\"{argument}\"" : argument)));
+
+        /// <summary>A probe of the tile, awaited until it has taken the process list and had the time for a fact (a silent probe posts nothing to wait for).</summary>
+        public async Task ProbeAndSearch()
+        {
+            Port.Probe(new ProbeExisting(5, AppId));
+            await TestWait.UntilAsync(() => ImagePathCalls > 0, () => "The probe did not take the process list.", WallClock, ct: Ct);
+            await Task.Delay(150, Ct);
+        }
+
         /// <summary>A live process of <paramref name="image"/> with a window: the probe can open and adopt it.</summary>
-        public FakeProcess Adoptable(int pid, string image = Exe, bool withWindow = true)
+        public FakeProcess Adoptable(int pid, string image = Exe, bool withWindow = true, string? commandLine = null)
         {
             var process = new FakeProcess(pid);
             lock (_gate)
@@ -960,7 +1616,7 @@ public class NativeAppHostTests
                 _all.Add(process);
             }
 
-            Images.Add(new(pid, image));
+            AddProcess(pid, image, commandLine);
             if (withWindow)
             {
                 Windows.Add(new WindowInfo((pid * 10) + 1, pid, "PlexWindow", Visible: true, HasOwner: false));
@@ -1018,7 +1674,7 @@ public class NativeAppHostTests
             Forward?.Invoke(message);
         }
 
-        private IReadOnlyList<KeyValuePair<int, string>> ImagePaths()
+        private IReadOnlyList<ProcessCommandLine> ListProcesses()
         {
             var call = Interlocked.Increment(ref _imagePathCalls);
             if (BlockFirstImagePaths && call == 1)
@@ -1032,7 +1688,7 @@ public class NativeAppHostTests
                 throw new InvalidOperationException("wmi failed");
             }
 
-            return Images.ToArray();
+            return Processes.ToArray();
         }
 
         private IHostProcess? StartProcess(ProcessStartInfo info)
@@ -1040,6 +1696,11 @@ public class NativeAppHostTests
             if (StartThrows)
             {
                 throw new InvalidOperationException("start failed");
+            }
+
+            if (StartException is { } failure)
+            {
+                throw failure;
             }
 
             if (StartDelay > TimeSpan.Zero)
@@ -1106,7 +1767,10 @@ public class NativeAppHostTests
 
         public bool HasExited => _exited.Task.IsCompleted;
 
-        public int? ExitCode => HasExited ? 0 : null;
+        /// <summary>The code the process ends with.</summary>
+        public int Code { get; set; }
+
+        public int? ExitCode => HasExited ? Code : null;
 
         public int CloseCalls => Volatile.Read(ref _closeCalls);
 

@@ -55,7 +55,7 @@ id = 4
 type = "story"
 title = "Ekran komputera pokazuje gry z okładkami"
 description = "OK na kafelku komputera otwiera siatkę jego gier z okładkami, także z pamięci, i mówi wprost, czemu listy brakuje. Z tego ekranu można otworzyć okno Moonlight i wrócić przez Home."
-verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach. Testy Orchestratora odczytu stanu dla widoku ekranu komputera, te same co dla zakładki Game."
+verify = "Drugi odczyt tej samej listy gier nie dodaje ani nie usuwa pliku w `data\\images`; log podaje średni rozmiar okładki. Testy Orchestratora ze sztucznym katalogiem i zastępczym `Moonlight.exe`, testy reducera Shella i L3 każdego stanu listy w obu językach. Testy Orchestratora odczytu stanu dla widoku ekranu komputera, te same co dla zakładki Game. „Sprawdź ponownie” wysyła `refreshHosts` z `hostId`, nie dodaje drugiego zapytania i zostawia przyciski."
 covers = ["E03-REQ-02", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-04", "E03-REQ-23"]
 okrs = ["OKR-2"]
 invariants = ["INV-1", "INV-4", "INV-8"]
@@ -70,7 +70,7 @@ references = ["parent — _bmad-output/initiative-shell-moonlight-settings/ticke
 id = 5
 type = "story"
 title = "Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwym wpisem"
-description = "Nieudany start i zamknięcie Moonlight mieszczą się w terminach z konfiguracji, nie rzucają i nie kłamią w logu. Zamyka DW-304, DW-305, DW-320, DW-385, DW-387, DW-389 i DW-391 przed przebudową sesji."
+description = "Nieudany start i zamknięcie Moonlight mieszczą się w terminach z konfiguracji, nie rzucają i nie kłamią w logu. Zamyka DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391 i DW-607 przed przebudową sesji."
 verify = "Testy hosta z zaślepkami procesu i sztucznym czasem, po jednym czerwonym przypadku na każdy wpis DW."
 covers = ["E03-REQ-22"]
 invariants = ["INV-5", "INV-7", "INV-8"]
@@ -79,13 +79,13 @@ hitl = false
 risk = "medium"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10, AD-30)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391)"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10, AD-30)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-304, DW-305, DW-320, DW-385, DW-387, DW-389, DW-391, DW-607)"]
 
 [[entry]]
 id = 6
 type = "story"
 title = "Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak się skończyła"
-description = "OK na okładce uruchamia grę, Home zostawia ją w tle, powrót i koniec trafiają na ekran, z którego ruszyła, a zerwanie i nieudany start mają komunikat. Działa jeden klient Moonlight naraz, także po restarcie MediaStation (DW-308)."
+description = "OK na okładce uruchamia grę, Home zostawia ją w tle, powrót i koniec trafiają na ekran, z którego ruszyła, a zerwanie i nieudany start mają komunikat. Żywy obraz zostaje sesją także wtedy, gdy gry na komputerze już nie ma."
 verify = "Test tabel końca sesji z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno, i L3 paska sesji."
 covers = ["E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-23"]
 okrs = ["OKR-2"]
@@ -95,7 +95,23 @@ hitl = false
 risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)"]
+
+[[entry]]
+id = 12
+type = "story"
+title = "MediaStation ma najwyżej jednego klienta Moonlight, także po restarcie"
+description = "Gra, kafelek programu z `Moonlight.exe` i klient sprzed restartu MediaStation nie działają obok siebie (DW-308)."
+verify = "Testy Orchestratora z fałszywymi portami i testy hosta z zastępczym `Moonlight.exe`: kafelek programu i gra w obie strony, termin `Stopping`, adopcja i obcy klient."
+covers = ["E03-REQ-15"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)"]
 
 [[entry]]
 id = 7
@@ -154,7 +170,7 @@ verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na
 covers = ["E03-REQ-19", "E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
-after = [8, 6]
+after = [8, 6, 12]
 hitl = false
 risk = "high"
 refine = true

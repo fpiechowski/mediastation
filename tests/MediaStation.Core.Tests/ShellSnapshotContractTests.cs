@@ -20,7 +20,7 @@ public class ShellSnapshotContractTests
         1,
         ShellScreen.Placeholder,
         [],
-        [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", "netflix.png", AppType.Web, null)],
+        [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", new ImageRef(ImageHost.Icons, "netflix.png"), AppType.Web, null, null)],
         new FocusRequest(FocusRequest.DefaultTarget, 1),
         false,
         UpdateSnapshot.None,
@@ -68,7 +68,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(PlaceholderSnapshot);
 
         Assert.Equal(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}""",
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}""",
             json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
@@ -84,28 +84,28 @@ public class ShellSnapshotContractTests
     {
         var snapshot = PlaceholderSnapshot with
         {
-            Apps = [new AppSnapshot("plex", AppCategory.Game, AppLifecycleState.Background, "Plex", null, AppType.Native, null)],
+            Apps = [new AppSnapshot("plex", AppCategory.Game, AppLifecycleState.Background, "Plex", null, AppType.Native, null, null)],
         };
 
         var json = ContractJson.Serialize(snapshot);
 
-        Assert.Contains("\"title\":\"Plex\",\"icon\":null,\"type\":\"native\",\"contentTitle\":null}", json);
+        Assert.Contains("\"title\":\"Plex\",\"icon\":null,\"type\":\"native\",\"contentTitle\":null,\"unavailableReason\":null}", json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
         Assert.Equal(snapshot.Apps, back.Apps);
     }
 
     [Fact]
-    public void Content_title_is_the_last_field_of_the_app_and_round_trips()
+    public void Content_title_is_followed_by_the_unavailable_reason_and_round_trips()
     {
         var snapshot = PlaceholderSnapshot with
         {
-            Apps = [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.Background, "Netflix", "netflix.png", AppType.Web, "Serial")],
+            Apps = [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.Background, "Netflix", new ImageRef(ImageHost.Icons, "netflix.png"), AppType.Web, "Serial", null)],
         };
 
         var json = ContractJson.Serialize(snapshot);
 
-        Assert.Contains("\"type\":\"web\",\"contentTitle\":\"Serial\"}", json);
+        Assert.Contains("\"type\":\"web\",\"contentTitle\":\"Serial\",\"unavailableReason\":null}", json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
         Assert.Equal(snapshot.Apps, back.Apps);
@@ -118,13 +118,38 @@ public class ShellSnapshotContractTests
             """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":null,"type":"web"}],"focusRequest":null,"shellOsk":false}"""));
     }
 
+    [Theory]
+    [InlineData(UnavailableReason.ProgramMissing, "programMissing")]
+    [InlineData(UnavailableReason.EdgeMissing, "edgeMissing")]
+    public void Unavailable_reason_serializes_as_camel_case_and_round_trips(UnavailableReason reason, string expected)
+    {
+        var snapshot = PlaceholderSnapshot with
+        {
+            Apps = [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.Unavailable, "Netflix", null, AppType.Web, null, reason)],
+        };
+
+        var json = ContractJson.Serialize(snapshot);
+
+        Assert.Contains($"\"contentTitle\":null,\"unavailableReason\":\"{expected}\"}}", json);
+        Assert.Equal(snapshot.Apps, ContractJson.Deserialize<ShellSnapshot>(json)!.Apps);
+        var schema = ContractJson.ExportSchema();
+        Assert.Contains($"\"{expected}\"", schema, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void App_without_unavailable_reason_is_rejected()
+    {
+        Assert.Throws<JsonException>(() => ContractJson.Deserialize<ShellSnapshot>(
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":null,"type":"web","contentTitle":null}],"focusRequest":null,"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":""}"""));
+    }
+
     [Fact]
     public void Envelope_wraps_snapshot()
     {
         var json = ContractJson.Serialize(Envelope.Snapshot(PlaceholderSnapshot));
 
         Assert.Equal(
-            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}}""",
+            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}}""",
             json);
     }
 
@@ -247,10 +272,12 @@ public class ShellSnapshotContractTests
         var app = properties["apps"]!["items"]!;
         Assert.Equal("AppSnapshot", app["title"]!.GetValue<string>());
         Assert.Equal(
-            ["appId", "category", "state", "title", "icon", "type", "contentTitle"],
+            ["appId", "category", "state", "title", "icon", "type", "contentTitle", "unavailableReason"],
             app["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
-        var iconTypes = app["properties"]!["icon"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-        Assert.Equal(["string", "null"], iconTypes);
+        var icon = app["properties"]!["icon"]!;
+        Assert.Equal(["object", "null"], icon["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["host", "file"], icon["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["icons", "images"], icon["properties"]!["host"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         var contentTitleTypes = app["properties"]!["contentTitle"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
         Assert.Equal(["string", "null"], contentTitleTypes);
         var appType = app["properties"]!["type"]!;

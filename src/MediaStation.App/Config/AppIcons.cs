@@ -9,8 +9,12 @@ namespace MediaStation.App.Config;
 /// </summary>
 public static class AppIcons
 {
-    /// <summary>Wpisy, dla których <paramref name="exists"/> nie widzi pliku <c>iconsDir/icon</c>, w kolejności configu.</summary>
-    public static IReadOnlyList<AppEntry> FindMissing(IEnumerable<AppEntry> apps, string iconsDir, Func<string, bool> exists)
+    /// <summary>
+    /// Wpisy, dla których <paramref name="exists"/> nie widzi pliku <c>icon</c> w folderze jego źródła, w kolejności configu: <paramref name="imagesDir"/> dla
+    /// wpisu, o którym <paramref name="isOwn"/> mówi prawdę, a <paramref name="iconsDir"/> dla innych (AD-26). Wpis bez <c>icon</c> nie ma czego zgubić.
+    /// </summary>
+    public static IReadOnlyList<AppEntry> FindMissing(
+        IEnumerable<AppEntry> apps, string iconsDir, Func<string, bool> exists, string? imagesDir = null, Func<AppEntry, bool>? isOwn = null)
     {
         ArgumentNullException.ThrowIfNull(apps);
         ArgumentNullException.ThrowIfNull(iconsDir);
@@ -19,8 +23,14 @@ public static class AppIcons
         var missing = new List<AppEntry>();
         foreach (var app in apps)
         {
-            // An own website tile has no icon file (ticket 2.6), so there is nothing to miss.
-            if (app is not WebsiteApp && !exists(Path.Combine(iconsDir, app.Icon)))
+            // A website has no picture file and an own program can have none, so there is nothing to miss.
+            if (app is WebsiteApp || app.Icon.Length == 0)
+            {
+                continue;
+            }
+
+            var folder = isOwn?.Invoke(app) == true ? imagesDir : iconsDir;
+            if (folder is not null && !exists(Path.Combine(folder, app.Icon)))
             {
                 missing.Add(app);
             }

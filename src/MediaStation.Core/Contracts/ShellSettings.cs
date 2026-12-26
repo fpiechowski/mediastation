@@ -58,13 +58,15 @@ public enum SettingsTileKind
 
 /// <summary>
 /// One tile of the settings, hidden or not. <see cref="Url"/> is the address of a website tile, and <c>null</c> for every other kind. <see cref="Own"/> says
-/// that the user added the tile (an entry of <c>ownApps</c>): only such a tile changes its tab or is removed (AD-26).
+/// that the user added the tile (an entry of <c>ownApps</c>): only such a tile changes its tab or is removed (AD-26). <see cref="ProgramName"/> is the
+/// name of the program of an own <c>native</c> tile, never its path, and <c>null</c> for every other tile. <see cref="Elevated"/> says that the last run of
+/// the program of a <c>native</c> tile was as administrator (AD-26, UX-22); it is <c>false</c> for every other kind.
 /// </summary>
-public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url, bool Own)
+public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url, bool Own, string? ProgramName, bool Elevated)
 {
-    // A name the user typed and an address are in no ToString() (E01-REQ-12, E02-REQ-10).
+    // A name the user typed, an address and a name of a program are in no ToString() (E01-REQ-12, E02-REQ-10).
     public override string ToString() =>
-        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0}, Own = {Own} }}";
+        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0}, Own = {Own}, ProgramNameLength = {ProgramName?.Length ?? 0}, Elevated = {Elevated} }}";
 }
 
 /// <summary>
@@ -98,6 +100,8 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(SetWebsiteUrl), "setWebsiteUrl")]
 [JsonDerivedType(typeof(SetTileCategory), "setTileCategory")]
 [JsonDerivedType(typeof(RemoveTile), "removeTile")]
+[JsonDerivedType(typeof(AddProgram), "addProgram")]
+[JsonDerivedType(typeof(SetProgram), "setProgram")]
 public abstract record SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
@@ -130,6 +134,15 @@ public sealed record SetTileCategory(string AppId, AppCategory Category) : Setti
 /// <summary>Remove an own tile (E02-REQ-13). A running application is closed first (AD-25).</summary>
 public sealed record RemoveTile(string AppId) : SettingChange;
 
+/// <summary>
+/// Add a tile for a program of the last <c>programs</c> list at the end of Video (E02-REQ-16). <see cref="ProgramKey"/> is its key, so the Shell never
+/// sends a path.
+/// </summary>
+public sealed record AddProgram(string ProgramKey) : SettingChange;
+
+/// <summary>Give an own program tile another program of the last list (E02-REQ-12); it takes effect at the next start of the tile.</summary>
+public sealed record SetProgram(string AppId, string ProgramKey) : SettingChange;
+
 /// <summary>Why a change did not happen. The Shell makes the sentence from the code and <see cref="SettingResult.Args"/>.</summary>
 public enum SettingErrorCode
 {
@@ -145,6 +158,9 @@ public enum SettingErrorCode
 
     /// <summary>The text is no address of a website (E02-REQ-02).</summary>
     InvalidAddress,
+
+    /// <summary>The key is not on the last list of programs (E02-REQ-16).</summary>
+    UnknownProgram,
 }
 
 /// <summary>The one answer to <see cref="ChangeSetting"/>: Core → Shell, sent once.</summary>

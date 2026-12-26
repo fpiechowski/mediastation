@@ -2,7 +2,8 @@
 # Cięcie: 2026-12-24 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (typ `website` w BrowserHost).
 # Epika stoi na biletach 1.1 i 1.4-1.7. Podział sprawdzony z kodem 1.1 i 1.4-1.8: 2026-12-25 (auto), Sofia, ran on ALDER.
 # Ticket 10 to część wycięta z ticketu 6: 2026-12-25 (auto), Sofia, ran on ALDER.
-# Tickety 7 i 8 czekają na raport `tools/probe-tiles.ps1` z UM760 (`unknown`).
+# Ticket 11 naprawia DW-604 przed akceptacją: 2026-12-26 (auto), Epic Lead; zapis Sofia, ran on ALDER.
+# Tickety 7 i 8 dopracowane po raporcie sondy z UM760: 2026-12-26 (auto), Sofia, ran on ALDER.
 
 [[entry]]
 id = 1
@@ -112,6 +113,20 @@ risk = "medium"
 refine = true
 
 [[entry]]
+id = 11
+type = "bug"
+title = "Kafelek programu przejmuje i zamyka cudzy proces z tym samym plikiem exe"
+description = "Kafelek programu przejmuje działający proces tylko wtedy, gdy zgadzają się też argumenty, a proces nie należy do innego hosta, do MediaStation ani do pulpitu Windows. Dzisiaj wystarcza sama ścieżka exe, więc zamknięcie kafelka może zakończyć sesję Netflixa albo pulpit (DW-604)."
+verify = "Testy NativeAppHost z zaślepkami listy procesów, które przed poprawką padają asercją, i test argumentów na prawdziwym procesie bez okna."
+covers = ["E02-REQ-13", "E02-REQ-16"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision (2026-12-26 (auto), Epic Lead): naprawa DW-604 wchodzi do tej epiki, przed akceptacją na UM760."]
+
+[[entry]]
 id = 7
 type = "story"
 title = "Lista programów pokazuje i uruchamia także programy ze Sklepu"
@@ -119,13 +134,12 @@ description = "Program ze Sklepu jest na liście, ma kafelek i jego okno MediaSt
 verify = "Testy listy i WindowManagera na danych z raportu sondy kafelków."
 covers = ["E02-REQ-17"]
 okrs = ["OKR-1"]
-invariants = ["INV-8"]
+invariants = ["INV-1", "INV-5", "INV-8"]
 after = [6, "1.3"]
 hitl = false
 risk = "medium"
 refine = true
-unknown = "Czy raport tools/probe-tiles.ps1 z UM760 potwierdza, że okno programu ze Sklepu da się rozpoznać po AppUserModel.ID?"
-notes = ["Decision (2026-12-24 (auto), Sofia): gdy raport tego nie potwierdza, bilet jest do porzucenia, a lista pokazuje tylko programy z `exe` (AD-31)."]
+notes = ["Decision (2026-12-26 (auto), Sofia): raport sondy kafelków z UM760 potwierdza założenie AD-31; bilet jest dopracowany."]
 
 [[entry]]
 id = 8
@@ -135,10 +149,9 @@ description = "Okno otwarte przez stronę, na przykład logowanie, należy do te
 verify = "Testy hosta z fałszywym CDP na celach i historii z raportu sondy kafelków."
 covers = ["E02-REQ-11"]
 okrs = ["OKR-1"]
-invariants = ["INV-8"]
+invariants = ["INV-5", "INV-8"]
 after = [3, "1.3"]
 hitl = false
 risk = "medium"
 refine = true
-unknown = "Czy raport tools/probe-tiles.ps1 z UM760 potwierdza, że lista celów i Browser.setWindowBounds wystarczą przy --kiosk?"
-notes = ["Decision (2026-12-24 (auto), Sofia): gdy raport tego nie potwierdza, zmiana AD-31 należy do Winstona, a bilet czeka."]
+notes = ["Decision (2026-12-26 (auto), Sofia): raport sondy kafelków z UM760 potwierdza założenie AD-31; bilet jest dopracowany."]

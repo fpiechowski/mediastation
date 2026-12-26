@@ -1,18 +1,20 @@
 // The settings screens (AD-26): the section list with the tile list (also in the move mode) or the general rows, the page of one tile, the
-// subpage of a new tile and the form of a new website. They only draw: the navigation is in settingsNav.ts, and each value comes from the
+// subpage of a new tile, the program list and the form of a new website. They only draw: the navigation is in settingsNav.ts, and each value comes from the
 // `settings` message. An open text field (AD-27) is the one exception, with the values of the form: they show what the user types.
-import { Fragment, type CSSProperties } from 'react';
+import { Fragment, memo, type CSSProperties } from 'react';
 import type { ShellSettings, SettingsTile, SettingsTileKind, UiLanguage } from '../../contracts/generated/shell-settings';
+import type { ShellProgram } from '../../contracts/generated/shell-programs';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
-import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT } from './layout';
+import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT, rowsOffset } from './layout';
 import { SettingRow } from './SettingRow';
 import {
   autostartActive,
   formName,
   GENERAL_ROWS,
+  KIND_ROWS,
   KNOWN_OPTIONS,
   LANGUAGE_OPTIONS,
   pageRows,
@@ -22,9 +24,11 @@ import {
   shownHidden,
   shownLanguage,
   TABS,
+  tileOfProgram,
   tileRows,
   type FormRow,
   type GeneralRow,
+  type ProgramPicker,
   type Section,
   type SettingsNav,
   type TextEdit,
@@ -73,6 +77,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
   const tabChoice = nav.dialog?.kind === 'tab' ? nav.dialog : null;
   const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
   const form = nav.view === 'website' ? nav.form : null;
+  const picker = nav.view === 'programs' ? nav.picker : null;
   // The tab that the dialog marks: of the form, or of the own tile of the page.
   const tabValue = tabChoice?.appId === undefined ? form?.category : page && shownCategory(nav, page);
   // With the on-screen keyboard over the Shell no focus is drawn: the keyboard has the only one. So has an open text field.
@@ -107,7 +112,10 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
         <h1 className="settings__title">
           {page
             ? page.title
-            : text(language, form ? 'settings.website.title' : nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title')}
+            : text(
+                language,
+                form ? 'settings.website.title' : picker ? 'settings.kind.program' : nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title',
+              )}
         </h1>
         <div className="header__right">
           <time className="clock">{formatClock(now ?? clock, values?.clock)}</time>
@@ -178,6 +186,16 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
                 <Chevron />
               </SettingRow>
             ))}
+          {page.programName !== null && (
+            <SettingRow
+              label={text(language, 'settings.tile.program')}
+              value={page.programName}
+              focused={focus && nav.pageRow === 'program'}
+              onClick={() => onClick?.({ kind: 'program' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
           {page.own && (
             <SettingRow
               label={text(language, 'settings.tile.remove')}
@@ -188,19 +206,30 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
               <Chevron />
             </SettingRow>
           )}
+          {/* A program that runs as administrator (UX-22): Home does not work over it. No focus target. */}
+          {page.elevated && <li className="pane-note pane-note--long">{text(language, 'settings.tile.adminNote')}</li>}
         </ul>
       ) : nav.view === 'addKind' ? (
         <ul className="pane pane--wide">
-          <SettingRow
-            label={text(language, 'settings.kind.website')}
-            icon={KIND_ICONS.website}
-            value=""
-            focused={focus}
-            onClick={() => onClick?.({ kind: 'websiteKind' })}
-          >
-            <Chevron />
-          </SettingRow>
+          {KIND_ROWS.map((row) => (
+            <SettingRow
+              key={row}
+              label={text(language, `settings.kind.${row}`)}
+              icon={KIND_ICONS[row]}
+              value=""
+              focused={focus && nav.kindRow === row}
+              onClick={() => onClick?.({ kind: `${row}Kind` })}
+            >
+              <Chevron />
+            </SettingRow>
+          ))}
         </ul>
+      ) : picker ? (
+        <>
+          {/* Beside the pane, so it stays in its place while the list scrolls and also while Core reads it (UX-22). */}
+          <p className="page-status">{text(language, 'settings.programs.adminNote')}</p>
+          <ProgramList language={language} nav={nav} picker={picker} tiles={values?.tiles ?? []} focus={focus} onClick={onClick} />
+        </>
       ) : form ? (
         <ul className="pane pane--wide" style={shiftStyle}>
           {nav.edit?.field === 'siteAddress' ? (
@@ -482,6 +511,89 @@ function TileList({ language, rows, nav, focusedRow, onClick }: TileListProps) {
     <div className="pane">{list}</div>
   );
 }
+
+interface ProgramListProps {
+  language: Language;
+  nav: SettingsNav;
+  picker: ProgramPicker;
+  tiles: readonly SettingsTile[];
+  focus: boolean;
+  onClick?: (target: ClickTarget) => void;
+}
+
+/** The installed programs, then the row that says where to add a missing one. While Core reads, only the line that says so. */
+function ProgramList({ language, nav, picker, tiles, focus, onClick }: ProgramListProps) {
+  const { list, appId, key } = picker;
+  if (list === null) {
+    return (
+      <ul className="pane pane--wide">
+        <li className="pane-note" role="status">
+          {text(language, 'settings.programs.loading')}
+        </li>
+      </ul>
+    );
+  }
+
+  // The same fallback as the navigation: the last row without a program, and for a program that is not in the list.
+  const found = list.findIndex((program) => program.programKey === key);
+  const at = key === null || found < 0 ? list.length : found;
+  const caption = (program: ShellProgram) => {
+    const tile = tileOfProgram(program, tiles);
+    if (!tile) return undefined;
+    if (tile.appId === appId) return text(language, 'settings.programs.thisTile');
+    return text(language, shownHidden(nav, tile) ? 'settings.programs.hiddenTile' : 'settings.programs.onHome');
+  };
+
+  return (
+    <div className="pane pane--wide">
+      <ul className="pane__list" style={{ '--list-offset': `${rowsOffset(at)}px` } as CSSProperties}>
+        {list.map((program, index) => (
+          <ProgramRow
+            key={program.programKey}
+            program={program}
+            sub={caption(program)}
+            // In the list of a tile page, the program of another tile is inactive, and the caption is the reason (UX-33).
+            disabled={appId !== null && program.tileAppId !== appId && tileOfProgram(program, tiles) !== undefined}
+            focused={focus && index === at}
+            onClick={onClick}
+          />
+        ))}
+        <SettingRow
+          label={text(language, 'settings.programs.missing')}
+          value=""
+          focused={focus && at === list.length}
+          onClick={() => onClick?.({ kind: 'programRow', key: null })}
+        />
+      </ul>
+    </div>
+  );
+}
+
+interface ProgramRowProps {
+  program: ShellProgram;
+  sub: string | undefined;
+  disabled: boolean;
+  focused: boolean;
+  onClick?: (target: ClickTarget) => void;
+}
+
+/** One program. A list has some hundreds of rows, so a step of the focus draws only the two rows that change. */
+const ProgramRow = memo(function ProgramRow({ program, sub, disabled, focused, onClick }: ProgramRowProps) {
+  return (
+    <SettingRow
+      label={program.name}
+      sub={sub}
+      icon={KIND_ICONS.program}
+      image={program.icon}
+      value=""
+      disabled={disabled}
+      focused={focused}
+      onClick={() => onClick?.({ kind: 'programRow', key: program.programKey })}
+    >
+      {!disabled && <Chevron />}
+    </SettingRow>
+  );
+});
 
 /** The arrow of a row that OK opens. */
 function Chevron() {

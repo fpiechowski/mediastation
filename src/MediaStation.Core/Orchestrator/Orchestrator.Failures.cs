@@ -22,6 +22,11 @@ public sealed partial class Orchestrator
             return update;
         }
 
+        if (OnElevatedWriteFailed(failed) is { } elevatedWrite)
+        {
+            return elevatedWrite;
+        }
+
         if (OnSettingWriteFailed(failed) is { } settingWrite)
         {
             return settingWrite;
@@ -36,6 +41,12 @@ public sealed partial class Orchestrator
             && _appsById.TryGetValue(appId, out var app)
             && app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background)
         {
+            // A missing program is not a failure of the app: the tile says what is missing, with one warning only (AD-31, DW-386).
+            if (app is { State: AppLifecycleState.Starting, Type: AppType.Native } && failed.ErrorCode == ErrorCode.ClientNotFound)
+            {
+                return EnterProgramMissing(app);
+            }
+
             return EnterFailed(app, wasForeground: app.State == AppLifecycleState.Foreground, processAlive: true);
         }
 
@@ -43,11 +54,29 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
+    /// The start of a <c>native</c> app whose program file is gone (AD-31): the tile goes to <c>Unavailable</c> with the reason, the start correlation and the
+    /// deadline go away, and the focus and the input mode stay, because the home screen never left.
+    /// </summary>
+    private OrchestratorResult EnterProgramMissing(AppState app)
+    {
+        app.State = AppLifecycleState.Unavailable;
+        app.UnavailableReason = UnavailableReason.ProgramMissing;
+        DropPendingStarts(app.AppId);
+        var commands = new List<Command>();
+        if (CancelStartTimeout(app.AppId) is { } cancel)
+        {
+            commands.Add(cancel);
+        }
+
+        return new OrchestratorResult(commands, Snapshot());
+    }
+
+    /// <summary>
     /// Zakończony proces domyka <c>Stopping</c> tak samo jak potwierdzony <see cref="StopApp"/>.
     /// W żywym cyklu (<c>Starting</c>, <c>Foreground</c>, <c>Background</c>) fakt jest awarią i prowadzi w <c>Failed</c>;
     /// <c>NotRunning</c>, <c>Failed</c> i <c>Stopping</c> bez korelacji stopu ignorują go, bo spóźniony fakt nie może
-    /// wskrzesić kafelka. Wyjątek (AD-10): kafelek <c>moonlight</c> w trybie aplikacji z kodem wyjścia 0 w <c>Foreground</c> albo
-    /// <c>Background</c> wraca do <c>NotRunning</c> (<see cref="EnterNotRunning"/>).
+    /// wskrzesić kafelka. Wyjątek (AD-10, AD-31): kafelek <c>native</c> i kafelek <c>moonlight</c> w trybie aplikacji z kodem wyjścia 0 w <c>Foreground</c> albo
+    /// <c>Background</c> wracają do <c>NotRunning</c> (<see cref="EnterNotRunning"/>).
     /// </summary>
     private OrchestratorResult OnProcessExited(ProcessExited exited)
     {
@@ -82,8 +111,9 @@ public sealed partial class Orchestrator
                 : OrchestratorResult.None;
         }
 
-        // AD-10: the client of a tile in app mode that ends with code 0 (the user closed the Moonlight window) is a normal end, not a failure.
-        if (app.MoonlightAppMode && exited.ExitCode == 0
+        // AD-10, AD-31: a program that had a window and ends with code 0 (the user closed it) is a normal end, not a failure: a native app, and the client
+        // of a Moonlight tile in app mode.
+        if ((app.Type == AppType.Native || app.MoonlightAppMode) && exited.ExitCode == 0
             && app.State is AppLifecycleState.Foreground or AppLifecycleState.Background)
         {
             return EnterNotRunning(app, wasForeground: app.State == AppLifecycleState.Foreground);
@@ -95,7 +125,7 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// Czysty koniec procesu aplikacji <c>moonlight</c> w trybie aplikacji (AD-10): kod wyjścia 0 w <c>Foreground</c> albo <c>Background</c>.
+    /// Czysty koniec procesu aplikacji <c>native</c> albo <c>moonlight</c> w trybie aplikacji (AD-10, AD-31): kod wyjścia 0 w <c>Foreground</c> albo <c>Background</c>.
     /// Kolejność jak w <see cref="EnterFailed"/> po śmierci procesu: <c>Hwnd</c> znika, stan <c>NotRunning</c> (bez <c>LateWindowExpected</c>),
     /// korelacje startu i stopu przepadają, potem <see cref="ForgetProcessTree"/>. Na pierwszym planie dalej: nowe <c>transitionId</c>,
     /// <see cref="ShowShell"/>, routing <c>shell</c> i fokus z nowym <c>seq</c> na kafelku (AD-5, AD-16). W tle zostaje samo <see cref="ForgetProcessTree"/>.

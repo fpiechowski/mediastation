@@ -2,7 +2,7 @@
 type: initiative
 tracker_id: "MED-16"
 remote: "nimbalyst://MED-16"
-tracker_status: backlog
+tracker_status: done
 title: "Testy bez pulpitu i nocne smoke testy adapterów"
 parent: none
 sources:
@@ -13,6 +13,7 @@ companions:
 after: [initiative-mediastation-mvp]
 assignee: ""
 risk: medium
+status: done
 ---
 
 # Testy bez pulpitu i nocne smoke testy adapterów
@@ -92,3 +93,5 @@ Granica: testy, CI, sonda i flow żywych checków. Poza zakresem: różnice sprz
 - Open question (użytkownik): włączenie przełącznika `live_run`. Decyzja użytkownika, nie agenta; potrzebna przed pierwszym żywym biegiem (epika 6).
 - Open question (użytkownik): ustawienia nocy na ALDER (sen, wygaszacz, blokada) dla nocnej sondy i żywego biegu bez nadzoru (epiki 6 i 7).
 - Decision (2026-12-02 (user)): użytkownik potwierdził „Done when” 1–5 bez zmian, po cięciu na 7 epik (commit 5a05f52). Jego słowa: „1. Ok”. Linie „Done when” z `(auto)` zachowują znaczniki; użytkownik potwierdził je tym wpisem.
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): inicjatywa zamknięta, `status: done`. 7 epik jest `done`; tickety 3.25 i 3.26 są porzucone. Użytkownik odebrał epiki 2–7 na UM760 (`_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md`), epikę 1 wcześniej.
+- Decision (2026-12-26 (auto), Sofia, sprawdzenie zamknięcia, ran on ALDER): „Done when” 1, 3 i 4 mają dowód w repo. „Done when” 2 i 5 oraz część R4, R5, R6 i R11 stoją tylko na przyjęciu bez próby (A4–A8): żaden żywy bieg nie wystartował (`live_run = false`), pomiar ekranów nie biegł, zadanie sondy nie jest zarejestrowane i nie przeszła żadna noc. Te kroki należą do użytkownika i nie blokują zamknięcia: włączenie `live_run`, ustawienia nocy i profil Netflixa na ALDER, pomiar ekranów, okno sondy i rejestracja zadania. Zastępują one pytania otwarte wyżej. Regresja z pierwszego żywego biegu dostaje ticket w `backlog`. Otwarte wpisy `deferred-work.md` z właścicielem tej inicjatywy albo jej epik mają teraz właściciela `backlog`.

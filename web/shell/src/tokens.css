@@ -419,6 +419,12 @@ body {
   object-fit: contain;
 }
 
+/* The icon of a Windows program: at most 128 px of the scene. */
+.tile__icon--program {
+  max-width: 128px;
+  max-height: 128px;
+}
+
 .tile__mark {
   /* A name that does not fit ends with an ellipsis (EXPERIENCE.md: up to 40 characters). */
   display: -webkit-box;
@@ -706,6 +712,14 @@ body {
   font-size: var(--icon-size);
 }
 
+/* The icon of a program, at the place and at the size of the symbol of a row. */
+.setting-row__image {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex: none;
+  object-fit: contain;
+}
+
 .section--active {
   background: var(--surface-2);
   color: var(--text);
@@ -769,6 +783,25 @@ body {
 .pane-note--long {
   height: auto;
   max-width: 1180px;
+}
+
+/* components.page-status: one line under the title, from the left margin, beside the pane. It is on the line of `.settings-status` at the right edge. */
+.page-status {
+  position: absolute;
+  top: var(--update-status-top);
+  left: var(--gutter);
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  line-height: var(--body-line);
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+/* Beside the sentence the line of a change gets the rest of the width (1696px less the longest sentence and a gap): the name in "Could not close" has up to 40 characters. */
+.header:has(~ .page-status) .settings-status {
+  max-width: 820px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pane__view {

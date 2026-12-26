@@ -84,10 +84,10 @@ public class OrchestratorSettingsTests
         Assert.Equal(SettingsLanguage.Pl, settings.Language);
         Assert.Equal(
             [
-                new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false),
-                new SettingsTile("moonlight-pc", AppCategory.Game, SettingsTileKind.MoonlightGame, "PC", false, null, false),
-                new SettingsTile("moonlight", AppCategory.Game, SettingsTileKind.MoonlightApp, "Moonlight", false, null, false),
-                new SettingsTile("plex", AppCategory.Video, SettingsTileKind.Program, "Plex", true, null, false),
+                new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null, false),
+                new SettingsTile("moonlight-pc", AppCategory.Game, SettingsTileKind.MoonlightGame, "PC", false, null, false, null, false),
+                new SettingsTile("moonlight", AppCategory.Game, SettingsTileKind.MoonlightApp, "Moonlight", false, null, false, null, false),
+                new SettingsTile("plex", AppCategory.Video, SettingsTileKind.Program, "Plex", true, null, false, null, false),
             ],
             settings.Tiles);
         Assert.Equal(["netflix", "moonlight-pc", "moonlight"], Ids(started.Snapshot!));
@@ -669,6 +669,8 @@ public class OrchestratorSettingsTests
             new SetWebsiteUrl("netflix", "https://kino.example"),
             new SetTileCategory("netflix", AppCategory.Audio),
             new RemoveTile("netflix"),
+            new AddProgram("k"),
+            new SetProgram("plex", "k"),
         };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));
