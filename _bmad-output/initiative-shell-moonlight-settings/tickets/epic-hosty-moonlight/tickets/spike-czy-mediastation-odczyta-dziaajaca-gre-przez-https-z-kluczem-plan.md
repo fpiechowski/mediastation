@@ -3,14 +3,14 @@ title: 'Czy MediaStation odczyta działającą grę przez HTTPS z kluczem tylko 
 type: chore
 ticket: '1'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: 'f82da111fe2597828d5efba3b8314bce19c165dc'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,21 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem.md
   - tests/MediaStation.App.Tests/adr-supervisor-stand-in-startup-hook.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-3.1-1: test usuwania profilu w użyciu ma własny limit 10 s i padł w pełnym przebiegu testów.
+    evidence: |-
+      `dotnet test --filter "Category!=Desktop"` na 07af0f54: 1 czerwony z 7517, `the store did not get there in time`. Bilet 3.1 nie zmienia tego testu ani jego kodu.
+    location: >-
+      tests/MediaStation.Core.Tests/RemovedProfileTests.cs
+    severity: medium
+  - summary: >-
+      AD-29 i ADR o hooku startowym testów nie opisują wyniku spike'a 3.1.
+    evidence: |-
+      AD-29 mówi, że klucz jest w pamięci na czas połączenia, i trzyma założenie o SChannel; wynik to nazwany kontener CNG, który po awarii leży na dysku. `adr-supervisor-stand-in-startup-hook.md` mówi, że hook woła tylko `SupervisorStandIn.Start`.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29); tests/MediaStation.App.Tests/adr-supervisor-stand-in-startup-hook.md
+    severity: low
 ---
 
 <intent-contract>
@@ -76,11 +90,11 @@ Wiersze E03-REQ-12 a, b i c biegną osobno dla TLS 1.2 i TLS 1.3.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.App.Tests/TransientClientKey.cs` -- dodaj pomocnika: `Create(certPem, keyPem, name)` daje certyfikat z kluczem w nazwanym kontenerze użytkownika, `Dispose` usuwa kontener, `Sweep(name)` usuwa kontener po awarii -- to prototyp, który bilet 3.3 przeniesie do `src/`; komentarz mówi to wprost.
-- [ ] `tests/MediaStation.App.Tests/LoopbackTlsServer.cs` -- dodaj serwer (`TcpListener` i `SslStream`) z wymaganym certyfikatem klienta, wyborem wersji TLS, zapisem zdarzeń i trybem bez odpowiedzi -- .NET nie ma gotowego serwera bez nowego odwołania. Klucz serwera też wymaga kontenera: użyj `TransientClientKey` z osobną nazwą.
-- [ ] `tests/MediaStation.App.Tests/TlsClientStandIn.cs` i `StartupHook.cs` -- dodaj rolę klienta, którą włącza `MEDIASTATION_TEST_TLS_CLIENT` z folderem testu; bez zmiennej nic nie robi; proces kończy się sam najpóźniej po 60 s -- test potrzebuje procesu, który może zabić.
-- [ ] `tests/MediaStation.App.Tests/MoonlightHttpsSpikeTests.cs` -- dodaj po jednym teście na każdy wiersz macierzy -- to dowód kryterium 2.
-- [ ] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem.md` -- uruchom próbę jeszcze raz i dopisz w `## Notes`: tabelę wariantów, decyzję z datą i `(auto)`, przepis dla 3.3 oraz zdanie o próbie u użytkownika (Design Notes) -- to wynik spike'a. Zmień tylko `## Notes`: front matter i inne sekcje zostają.
+- [x] `tests/MediaStation.App.Tests/TransientClientKey.cs` -- dodaj pomocnika: `Create(certPem, keyPem, name)` daje certyfikat z kluczem w nazwanym kontenerze użytkownika, `Dispose` usuwa kontener, `Sweep(name)` usuwa kontener po awarii -- to prototyp, który bilet 3.3 przeniesie do `src/`; komentarz mówi to wprost.
+- [x] `tests/MediaStation.App.Tests/LoopbackTlsServer.cs` -- dodaj serwer (`TcpListener` i `SslStream`) z wymaganym certyfikatem klienta, wyborem wersji TLS, zapisem zdarzeń i trybem bez odpowiedzi -- .NET nie ma gotowego serwera bez nowego odwołania. Klucz serwera też wymaga kontenera: użyj `TransientClientKey` z osobną nazwą.
+- [x] `tests/MediaStation.App.Tests/TlsClientStandIn.cs` i `StartupHook.cs` -- dodaj rolę klienta, którą włącza `MEDIASTATION_TEST_TLS_CLIENT` z folderem testu; bez zmiennej nic nie robi; proces kończy się sam najpóźniej po 60 s -- test potrzebuje procesu, który może zabić.
+- [x] `tests/MediaStation.App.Tests/MoonlightHttpsSpikeTests.cs` -- dodaj po jednym teście na każdy wiersz macierzy -- to dowód kryterium 2.
+- [x] `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem.md` -- uruchom próbę jeszcze raz i dopisz w `## Notes`: tabelę wariantów, decyzję z datą i `(auto)`, przepis dla 3.3 oraz zdanie o próbie u użytkownika (Design Notes) -- to wynik spike'a. Zmień tylko `## Notes`: front matter i inne sekcje zostają.
 
 **Acceptance Criteria:**
 - E03-REQ-12 (kryterium 1): Bilet 3.1 shall mieć w `## Notes` tabelę sześciu wariantów z kolumnami: działa w TLS 1.2 i 1.3, co zostaje po `Dispose`, co zostaje po zabiciu procesu.
@@ -92,9 +106,52 @@ Wiersze E03-REQ-12 a, b i c biegną osobno dla TLS 1.2 i TLS 1.3.
 
 ## Implementation Notes
 
+Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
+
+- Pliki: cztery nowe w `tests/MediaStation.App.Tests/` (`TransientClientKey.cs`, `LoopbackTlsServer.cs`, `TlsClientStandIn.cs`, `MoonlightHttpsSpikeTests.cs`), zmiana `StartupHook.cs`, `## Notes` biletu 3.1.
+- Kolekcja xUnit `TlsSpike` z `DisableParallelization = true`: test zabicia startuje drugi proces exe testów, a `SupervisorKillTests` liczy wszystkie takie procesy.
+- Jeden test ponad macierz: `The_same_name_and_certificate_connect_again_after_Dispose` (trzy rundy). Przepis dla 3.3 tworzy kontener od nowa w tym samym procesie, a .NET trzyma poświadczenia TLS dla certyfikatu. Test przeszedł.
+- Czytnik żądania w serwerze testowym zgłasza `request` po pierwszym bajcie HTTP, więc wiersz E03-REQ-12 b jest ostrzejszy niż „cały nagłówek”.
+- Próba wariantów z etapu planu biegła jeszcze raz (log `%TEMP%\mediastation-briefs\3.1-dev-probe.log`, kod 0, na `f82da111`): wynik zgodny z tabelą, `store` same zera.
+- Pełny `dotnet test` na `07af0f54` dał 1 czerwony test spoza biletu: `MediaStation.Core.Tests.RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go` (`DW-NEW-3.1-1`). Stąd zmiana w `deferred-work.md`, której nie ma w oczekiwaniu `git diff --stat`.
+- Bramka biegnie po przeglądzie, na końcowym kodzie, i jest też jednym ponownym biegiem po czerwonym teście.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 29 findings — high 0, medium 5, low 22, false 2, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` blind 1: test trzech rund może przejść przez wznowienie sesji TLS; inne testy tylko z `SslProtocols.None` — serwer testowy domyślnie pozwala wznawiać; poprawka: `AllowTlsResume = false` w `LoopbackTlsServer`. Wersje TLS dla `Dispose`, awarii i pięciu żądań: macierz ich nie wymaga, a kontener nie zależy od wersji TLS.
+  - `[medium]` `[patch]` blind 2: ścieżka pary niezgodnej z certyfikatem nie ma testu — dodany test; puste i publiczne PEM idą tą samą gałęzią co klucz EC.
+  - `[low]` `[patch]` blind 3: nadpisanie pozostałego kontenera nie ma testu — dodany test `Create` na zajętej nazwie.
+  - `[low]` `[patch]` blind 4: reguła jednego właściciela jest tylko tekstem, a sprzątanie przy starcie przed blokadą jednej instancji usunęłoby cudzy klucz — Notes: sprzątanie po blokadzie jednej instancji i bez otwartego połączenia.
+  - `[low]` `[patch]` blind 5: `Dispose` ustawia `_disposed` przed `Sweep`, a Notes nie mówią o nieudanym usunięciu — kolejność zmieniona; Notes: błąd sprzątania nie zatrzymuje startu.
+  - `[low]` `[patch]` blind 6: po awarii i odinstalowaniu kopia klucza zostaje w magazynie — zdanie w Notes; to część przyjętego ryzyka.
+  - `[low]` `[defer]` blind 7: AD-29 i ADR `adr-supervisor-stand-in-startup-hook.md` nie opisują wyniku — intencja zakazuje zmiany architektury; idzie pod `Open` handoffu.
+  - `[low]` `[patch]` blind 8: przepis nie mówi o terminie, rozmiarze odpowiedzi, `EnabledSslProtocols` i o `TestWait` w `CreateClient` — zdanie w Notes; termin i limit należą do 3.3.
+  - `[low]` `[reject]` blind 9: plan nie ma wyników weryfikacji — dotyczy tylko pliku planu; zapisuje je Finalize.
+  - `[low]` `[patch]` blind 10: dowód wariantów odrzuconych jest tylko w `%TEMP%` — Notes dostały budowę każdego wariantu i tekst błędu.
+  - `[low]` `[patch]` blind 11: test złego certyfikatu nie sprawdza, że serwer dostał certyfikat klienta — dodana asercja.
+  - `[low]` `[patch]` blind 12: test pliku kontenera szuka tylko P — dodane Q i D.
+  - `[low]` `[patch]` blind 13: nieudany test zabicia nie pokazuje kodu wyjścia; limit 60 s obejmuje tylko żądanie — kod wyjścia w komunikacie; osobnego limitu procesu nie ma, bo poza żądaniem proces nie czeka.
+  - `[low]` `[reject]` blind 14: cała klasa nie biegnie równolegle — koszt ok. 3 s; osobna klasa to przebudowa bez zysku.
+  - `[low]` `[patch]` blind 15: blob klucza prywatnego nie jest zerowany — `ZeroMemory` po `CngKey.Create`.
+  - `[low]` `[patch]` edge 1: `Stop()` między `accept` a kolejnym `AcceptTcpClientAsync` daje `InvalidOperationException` — filtr wyjątku łapie ten typ (obejmuje `ObjectDisposedException`).
+  - `[low]` `[patch]` edge 2: wyjątek `Sweep` w `Dispose` po `_disposed = true` — ta sama zmiana co blind 5.
+  - `[medium]` `[patch]` edge 3: przepis sprawdza tylko `401`, więc inna treść bez `currentgame` może dać `none` — Notes: tylko `status_code="200"` z `currentgame` daje odpowiedź.
+  - `[medium]` `[patch]` verification 1: test ponownego połączenia może przejść bez użycia nowego klucza — ta sama zmiana co blind 1.
+  - `[medium]` `[patch]` verification 2: brak testu sprzątania pary niezgodnej — ta sama zmiana co blind 2.
+  - `[low]` `[patch]` verification 3: brak testu `OverwriteExistingKey` — ta sama zmiana co blind 3.
+  - `[low]` `[patch]` intent a: porównania wariantów nie ma w repo — zgodnie z planem test ma tylko wybrany wariant; Notes dostały budowę wariantów (jak blind 10).
+  - `[low]` `[reject]` intent b: przepis mówi więcej niż testy — to reguły dla 3.3, które 3.3 buduje i sprawdza; para niezgodna ma już test.
+  - `[low]` `[patch]` intent c: pomiar jest z ALDER, nie z UM760 — zdanie w Notes.
+  - `[low]` `[patch]` intent d: komentarz `NewPair` mówi, jak Moonlight przechowuje parę, a tego nikt nie zmierzył — komentarz poprawiony.
+  - `[low]` `[defer]` intent e: klucz po awarii leży na dysku, a AD-29 mówi „na czas połączenia” — jak blind 7.
+  - `[low]` `[reject]` intent f: brak wyniku `certutil` w Implementation Notes — dotyczy tylko pliku planu.
+  - `[false]` `[reject]` intent g: nazwa `ALDER` w repo łamie INV-8 — kryterium mówi o komputerach w sieci, a `AGENTS.md` wymaga nazwy maszyny w planie i biletach.
+  - `[false]` `[reject]` intent h: dodatki ponad intencję (wpis DW, jeden test, kolekcja) — żaden nie jest wadą; wszystkie są w Implementation Notes.
 
 ## Design Notes
 
