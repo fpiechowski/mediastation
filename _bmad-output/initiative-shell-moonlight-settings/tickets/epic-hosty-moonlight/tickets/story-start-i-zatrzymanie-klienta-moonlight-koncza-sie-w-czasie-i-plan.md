@@ -3,7 +3,7 @@ title: 'Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwy
 type: bugfix
 ticket: '5'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '8e74251d4787dc05b345263049bdef951219ecac'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -165,6 +165,8 @@ Dev, ALDER (płyta `B760 Pro RS/D4`), baza `8e74251d`.
 - Testy `MoonlightHostTests` i `MoonlightFailedStartLoopTests`, które czytają `moonlightStartFailed` po `CommandFailed`, czekają teraz na ten wpis.
 - Wiersz `stoppingTimeout` 40 w `MoonlightQuitLoopTests` przechodził też na kodzie z kroku 1, bo stary stop kończy się po 35 s. Tabela w Design Notes oznaczała go jako czerwony. To straż, nie dowód błędu.
 - W `MediaStation.Core` jest kontrakt `Action`, więc osłona w `SystemHostProcess` ma parametr `System.Action`.
+- Po przeglądzie: `ReportAdoptedSession` kończy powodem `stoppedDuringStart` start, któremu Stop zabrał przejętą sesję (nowa metoda `FailStoppedStart` w obu hostach). Bez tego start uruchamiał nowego klienta po Stop.
+- Po przeglądzie: etap `none` obejmuje też tryb aplikacji. To odstępstwo od Design Notes („tylko w ścieżce strumienia”), bo E03-REQ-22-H nie ogranicza trybu.
 
 **Pliki:** `Hosts/HostProcess.cs`, `HostSession.cs`, `HostTimes.cs`, `ProcessAppHost.cs`, `ProcessTreeStop.cs`, `SystemHostProcess.cs`, `Moonlight/MoonlightCli.cs`, `Moonlight/MoonlightHost.cs`, `Native/NativeAppHost.cs`, `CompositionRoot.cs` (tylko dwa argumenty `stoppingTimeout`), testy w `tests/MediaStation.Core.Tests/` i jeden argument w `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`.
 
@@ -363,11 +365,52 @@ Czerwone przed poprawkami:
 
 Zielone już na kodzie z kroku 1, zgodnie z planem (straże): `A_client_log_that_throws_after_the_failure_posts_no_second_failure`, `A_released_process_keeps_running_and_its_wrapper_does_not_throw`. Poza planem zielony był też `stoppingTimeout` 40 (patrz Implementation Notes). Testy nowych funkcji (`HostStopBudget`, osłona procesu) powstały w kroku 3 i nie mają czerwonego biegu.
 
+**Bramka (ALDER, commit `58a9a40b`):** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.5`, kod wyjścia 0, ostatnia linia `GATE PASS`. `DOTNET passed=7555 failed=0 skipped=0`, `CHECKS runs=14 failed=0`, `MAP covered=33 live-only=263 gap=0`. Logi kroków: `%TEMP%\mediastation-briefs\3.5-gate\`; wyjście bramki: `%TEMP%\mediastation-briefs\3.5-dev-gate-1.log`. Żaden krok nie był czerwony.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu na ALDER, baza `5dafeba86acd77acb67f160f6fe3d1cc958dffe8`. Ten etap nie zmienił kodu i nie uruchomił builda, testów ani bramki.
-- Plan spełnia standard „Ready for Development”. Bramka dodała jedno zdanie: nieudany start nie czeka na koniec procesu po zabiciu drzewa.
-- Decyzje `(auto)` są w `## Design Notes`.
-- Do decyzji Ticket Leada: AD-10 podaje dla `quit` stały limit 30 s. Po zmianie krótszy `stoppingTimeout` skraca ten limit. Plan nie ma zadania dla architektury.
+**Zmiana (ALDER).** Host Moonlight wysyła przyczynę nieudanego startu przed czytaniem logu klienta, a `moonlightStartFailed` ma `diagnosticsMs`. Fakt okna wychodzi w jednej sekcji pod `_gate`. Limity stopu kurczą się przy krótkim `stoppingTimeout`. Stop kończy się także po wyjątku z zabicia drzewa. Martwy proces daje etap `none`. Host zwalnia proces `quit` i odrzuconego kandydata. Stop w czasie zgłaszania przejętej sesji nie uruchamia już nowego klienta.
+
+**Commity:** `c56852f5` (zmiana), `ebc69edd` (poprawki z przeglądu) i commity `docs(3.5)`.
+
+**Pliki:**
+- `Hosts/ProcessAppHost.cs` -- jedna sekcja faktu okna, budżet stopu, zwalnianie kandydata, koniec startu po Stop.
+- `Hosts/Moonlight/MoonlightHost.cs` -- kolejność nieudanego startu, `diagnosticsMs`, limity `quit`, etap `none`, zwolnienie `quit`.
+- `Hosts/Native/NativeAppHost.cs` -- ten sam kontrakt startu i stopu.
+- `Hosts/HostTimes.cs`, `Moonlight/MoonlightCli.cs` -- czekanie na okno dla 1–2 s i `HostStopBudget`.
+- `Hosts/ProcessTreeStop.cs`, `SystemHostProcess.cs`, `HostProcess.cs`, `HostSession.cs` -- wyjątek zabicia drzewa, `Dispose`, opisy.
+- `CompositionRoot.cs` -- tylko dwa argumenty `stoppingTimeout` (ticket 3.2 zmienia ten plik równolegle).
+- `tests/MediaStation.Core.Tests/` -- testy i nowy zegar `SteppedTime.cs`; `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- jeden argument.
+- `deferred-work.md` -- DW-304, 305, 320, 385, 387, 389, 391 i DW-607 mają `status: done 2026-12-26`.
+
+**Przegląd (thorough, cztery soczewki):** 33 znaleziska; 16 wierszy `patch`, 2 `defer`, 15 `reject`. Poprawione wpisy: 1 `medium`, 6 `low`.
+- Poprawki: start po Stop przy przejętej sesji (`medium`); etap `none` w trybie aplikacji; opis klasy `ProcessAppHost`; testy restartu, `StepUntil`, DW-320 dla Moonlighta i ścieżki „okno znikło”.
+- Odłożone (`low`, jeden wpis w `deferred`): tekst AD-10 o nowych limitach.
+- Odrzucone `low`:
+  - zabicie bez czekania przy zużytym terminie (dwa razy): plan mówi „nie mniej niż 0”;
+  - uparta poprzednia sesja zużywa limit okna: start kończy się przyczyną przed terminem;
+  - odmowa zabicia bez śladu w logu: plan nie chce nowego wpisu, DW-608 i DW-609;
+  - reszty DW-304 i DW-305 bez wpisu: brief każe zapisać je w `resolution`;
+  - log nowszego klienta we wpisie (dwa razy): ryzyko z Design Notes, poprawka dodaje złożoność;
+  - odczyty i `KillTree` przed `CommandFailed`: decyzja planu;
+  - DW-387 sprawdzony częściami i zmiana w `BrowserHost`: prawdziwy wyjątek wymaga wyższych praw;
+  - tryb aplikacji i „proces przeżywa zabicie” tylko na poziomie hosta: live checki są wyłączone.
+- Odrzucone `false`:
+  - zwolniony wrapper mówi, że proces się skończył: nikt nie czyta zwolnionego wrappera;
+  - niepełny zapis weryfikacji: uwaga o planie, bez wady kodu;
+  - punkty żywe niesprawdzone: intencja oznacza je `not-applicable`;
+  - brak czerwonego biegu dla budżetu i osłony: to nowy kod;
+  - sekcja faktu okna nie czyta `HasExited`: `ExitReported` i `ProcessExited` powstają w jednej sekcji.
+
+**Niezależny przegląd: zalecany** (`followup_review_recommended: true`). Same liczby poprawek go nie wymagają. Powodem są dwa zachowania z ryzyk planu, których żaden test nie uruchamia:
+- praca Windows bez limitu (lista procesów z WMI, start procesu, zabicie drzewa) przy krótkim terminie; testy mają tylko sztuczny czas;
+- szybkie ponowne uruchomienie w czasie wolnego czytania logu; wpis może wtedy wziąć wskazówki z logu nowego klienta.
+
+**Weryfikacja:** pełny zapis w `## Verification`. Build bez błędów, 7555 testów .NET bez `Desktop` bez czerwonego, `GATE PASS`. Punkty żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka i sprawy otwarte:**
+- AD-10 dalej podaje stały limit 30 s dla `quit` i stare czasy. Ticket prosi też o `[zbudowane, ...]` w AD. Brief zostawia architekturę warstwie nad biletem, więc ten build jej nie zmienił.
+- Wariant żywy M2 i `-MinSeconds` w `tools/check-moonlight-host.ps1` nie są objęte (DW-304).
+- `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
