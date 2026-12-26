@@ -21,21 +21,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-3.2-1: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu.
+      DW-617: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu.
     evidence: |-
       `Load` daje pustą pamięć także dla zablokowanego pliku i nowszego `schemaVersion`, a następny dobry odczyt nadpisuje plik.
     location: >-
       src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs (Load), MoonlightCatalog.cs (Remember)
     severity: low
   - summary: >-
-      DW-NEW-3.2-2: czytnik magazynu, który zawiśnie, blokuje każdy następny odczyt.
+      DW-618: czytnik magazynu, który zawiśnie, blokuje każdy następny odczyt.
     evidence: |-
       Core czeka na `MoonlightStoreRead` bez terminu.
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs (ReadStore), src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs (Read)
     severity: low
   - summary: >-
-      DW-NEW-3.2-3: nowy kafelek WWW na zakładce Game staje przed komputerami.
+      DW-619: nowy kafelek WWW na zakładce Game staje przed komputerami.
     evidence: |-
       Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru.
     location: >-
@@ -299,7 +299,7 @@ Commit scalenia: `3ec7ea93`. Rodzice: `791767b0` (gałąź) i `408e0b49` (`maste
 
 **Konflikty** (lista w `%TEMP%\mediastation-briefs\3.2-dev-2-conflicts.txt`). W obu plikach zostały obie strony.
 - `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (dwa bloki). Z gałęzi zostały dopiski `[zbudowane, ticket 3.2, …]` w punktach „Pamięć”, „Nieczytelny magazyn”, „Kafelek komputera”, „Stan, gdy widać komputery” i „Działająca gra”. Z `master` zostały zdanie o rundzie i sesji Moonlight w punkcie „Kiedy czytać” (AD-30) i nowa treść punktu „Odczyt przez HTTPS”.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (jeden blok). Wpisy DW-610–DW-616 z `master` są bez zmian. Po nich stoją wpisy gałęzi `DW-NEW-3.2-1`, `DW-NEW-3.2-2` i `DW-NEW-3.2-3`. Wobec `master` plik ma 27 linii dodanych i 0 usuniętych.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (jeden blok). Wpisy DW-610–DW-616 z `master` są bez zmian. Po nich stoją wpisy gałęzi `DW-617`, `DW-618` i `DW-619`. Wobec `master` plik ma 27 linii dodanych i 0 usuniętych.
 
 Przed commitem `git diff --name-only --diff-filter=U`, `git diff --check` i szukanie markerów w obu plikach nie dały żadnego wyniku.
 
@@ -402,9 +402,9 @@ Wynik: 13 `patch`, 5 `defer`, 12 `reject`.
 - Verification 6 (`medium`): zmiana samej pary albo samych gier a plik pamięci bez testu; dodany.
 
 **Defer** (wpisy w `deferred-work.md` inicjatywy MVP, jedynym takim pliku):
-- Adversarial 2 i Edge 4: `DW-NEW-3.2-1`, właściciel 3.10. Bez czytnika nic nie zapisuje pliku.
-- Edge 1: `DW-NEW-3.2-2`, właściciel 3.10. Limit czasu należy do czytnika.
-- Edge 6: `DW-NEW-3.2-3`, właściciel 3.9. Bilet 3.9 ma tę samą regułę końca zakładki.
+- Adversarial 2 i Edge 4: `DW-617`, właściciel 3.10. Bez czytnika nic nie zapisuje pliku.
+- Edge 1: `DW-618`, właściciel 3.10. Limit czasu należy do czytnika.
+- Edge 6: `DW-619`, właściciel 3.9. Bilet 3.9 ma tę samą regułę końca zakładki.
 - Adversarial 13: brak wartości „nie ma Moonlight” w porcie. To zakres biletu 3.8 (AD-29, „Brak Moonlight”), więc bez wpisu DW; punkt idzie do `Open`.
 
 **Reject:**

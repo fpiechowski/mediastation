@@ -6632,7 +6632,7 @@ reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy 
 owner: backlog
 status: open
 
-### DW-NEW-3.2-1: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
+### DW-617: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`) i `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Remember`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
@@ -6641,7 +6641,7 @@ reason: `Load` daje pustą pamięć także wtedy, gdy plik jest tylko chwilowo z
 owner: 3.10
 status: open
 
-### DW-NEW-3.2-2: czytnik magazynu Moonlight, który zawiśnie, blokuje każdy następny odczyt
+### DW-618: czytnik magazynu Moonlight, który zawiśnie, blokuje każdy następny odczyt
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`ReadStore`) i `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Read`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
@@ -6650,7 +6650,7 @@ reason: Core czeka na `MoonlightStoreRead` bez terminu. Gdy `IMoonlightStoreRead
 owner: 3.10
 status: open
 
-### DW-NEW-3.2-3: nowy kafelek WWW na zakładce Game staje przed komputerami
+### DW-619: nowy kafelek WWW na zakładce Game staje przed komputerami
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Config/TileLayout.cs` (`Arrange`) i `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` (`OnAddWebsite`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
