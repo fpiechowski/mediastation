@@ -11,6 +11,7 @@ import {
   applyTextMessage,
   applyTextSelect,
   expireSaved,
+  programsArrived,
   settingsArrived,
   type SettingsStep,
 } from './settingsNav';
@@ -72,6 +73,7 @@ export function App() {
         },
         (result) => show({ ...focusRef.current, settings: applySettingResult(focusRef.current.settings, result, settingsRef.current) }),
         (message) => runSettings(applyTextMessage(focusRef.current.settings, message)),
+        (programs) => show({ ...focusRef.current, settings: programsArrived(focusRef.current.settings, programs) }),
       ),
     [run, runSettings, show],
   );

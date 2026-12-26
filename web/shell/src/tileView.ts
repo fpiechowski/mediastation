@@ -1,9 +1,12 @@
 // Widok stanu kafelka bez DOM (DESIGN.md → Components → „Stany kafelka: chip + linia stanu”).
-import type { AppSnapshot, UnavailableReason } from '../../contracts/generated/shell-snapshot';
+import type { AppSnapshot, ImageHost, ImageRef, UnavailableReason } from '../../contracts/generated/shell-snapshot';
 import { text, type Language } from './text';
 
-/** Origin ikon kafelków: host mapuje `config/icons/` na ten adres (AD-11); CSP przepuszcza `img-src` tylko stąd. */
-export const ICONS_ORIGIN = 'https://icons.mediastation.example';
+/** The origins of the images, as the host maps them (AD-11, AD-26): `config/icons/` and `data/images/`. The CSP allows `img-src` from them only. */
+export const IMAGE_ORIGINS: Record<ImageHost, string> = {
+  icons: 'https://icons.mediastation.example',
+  images: 'https://images.mediastation.example',
+};
 
 export interface TileChip {
   /** Nazwa ligatury z Material Symbols Rounded. */
@@ -77,7 +80,7 @@ export function tileStatus(
   }
 }
 
-/** Adres ikony kafelka; `icon` to sama nazwa pliku z `config/icons/`. */
-export function iconUrl(icon: string): string {
-  return `${ICONS_ORIGIN}/${encodeURIComponent(icon)}`;
+/** The address of an image; `file` is only the name of a file in the folder of its host. */
+export function imageUrl(image: NonNullable<ImageRef>): string {
+  return `${IMAGE_ORIGINS[image.host]}/${encodeURIComponent(image.file)}`;
 }

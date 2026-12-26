@@ -96,6 +96,11 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\AutostartPort.cs" Link="App\AutostartPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\AvailabilityPort.cs" Link="App\AvailabilityPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeExe.cs" Link="App\NativeExe.cs" />
+    <!-- Ticket 2.6: the program list, its icon folder, its port and the read of shell:AppsFolder. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramRules.cs" Link="App\ProgramRules.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramImages.cs" Link="App\ProgramImages.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramListPort.cs" Link="App\ProgramListPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\AppsFolderReader.cs" Link="App\AppsFolderReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\WindowsClockFormat.cs" Link="App\WindowsClockFormat.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\SystemEventsRegionSource.cs" Link="App\SystemEventsRegionSource.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ReadinessSignal.cs" Link="App\ReadinessSignal.cs" />

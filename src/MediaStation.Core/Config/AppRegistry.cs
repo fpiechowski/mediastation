@@ -12,13 +12,13 @@ public static class AppRegistry
     /// <c>apps.json</c> already takes is left out, and its id is in <c>Skipped</c>. When no tile is added, the registry
     /// is <paramref name="apps"/> itself.
     /// </summary>
-    public static (AppsConfig Registry, IReadOnlyList<string> Skipped) Compose(AppsConfig apps, IReadOnlyList<WebsiteApp> ownApps)
+    public static (AppsConfig Registry, IReadOnlyList<string> Skipped) Compose(AppsConfig apps, IReadOnlyList<AppEntry> ownApps)
     {
         ArgumentNullException.ThrowIfNull(apps);
         ArgumentNullException.ThrowIfNull(ownApps);
 
         var taken = new HashSet<string>(apps.Apps.Select(static app => app.Id), StringComparer.Ordinal);
-        var added = new List<WebsiteApp>(ownApps.Count);
+        var added = new List<AppEntry>(ownApps.Count);
         var skipped = new List<string>();
         foreach (var app in ownApps)
         {

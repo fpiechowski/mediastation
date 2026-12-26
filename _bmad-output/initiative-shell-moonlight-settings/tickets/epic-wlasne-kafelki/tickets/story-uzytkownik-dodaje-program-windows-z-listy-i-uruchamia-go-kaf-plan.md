@@ -3,8 +3,8 @@ title: 'Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem'
 type: feature
 ticket: '6'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '54a08743e6a43f10c09d24c6172ce2bebf19161b'
 route: full
 route_source: pinned
 risk: high
@@ -18,7 +18,15 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.6-1: adopcja programu native nie patrzy na args.
+    evidence: |-
+      `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Dwa programy z listy z tym samym `exe` i różnymi
+      `args` mogą dzielić okno. Zmiana adopcji dotyka każdego wpisu `native`, więc jest poza biletem.
+    location: >-
+      src/MediaStation.App/Hosts/Native/NativeAppHost.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -139,46 +147,46 @@ deferred: []
 **Execution:** (ścieżka, której nie ma w repo, to nowy plik)
 
 Core, model i kontrakty:
-- [ ] `src/MediaStation.Core/Contracts/ImageRef.cs` -- dodaj `ImageRef(ImageHost Host, string File)` i `ImageHost { Icons, Images }` -- jeden kształt obrazka w każdym komunikacie.
-- [ ] `src/MediaStation.Core/Config/AppsConfig.cs` -- daj `NativeApp` równość po wartości, z `Args` przez `SequenceEqual` -- ponowny odczyt pliku nie może dać fałszywego `SetAppRegistry`.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs` -- zmień `OwnApps` na `IReadOnlyList<AppEntry>`; dodaj zmiany `addProgram` (AppId, Category, Title, Exe, Args, Icon) i `setProgram` (AppId, Title, Exe, Args, Icon) z redagowanym `ToString` -- wpis `native` obok `website`.
-- [ ] `src/MediaStation.Core/Config/PreferencesReader.cs` -- czytaj wpis `native` według macierzy: identyfikator `^program-[0-9a-f]{8}\z` zgodny z typem, wymagane `program.exe`, opcjonalne `args`, `icon` tylko w kształcie `<64 hex>.png`, `title` niepusty bez limitu 40 -- zły wpis nie psuje reszty.
-- [ ] `src/MediaStation.Core/Config/SettingsReducer.cs` -- zapisz `addProgram` jako `{ id, type: native, category, title, icon?, program: { exe, args } }`; `setProgram` wymienia całe `program`, `title` i `icon` (bez ikony usuwa pole), a inne pola zostawia -- jeden zapis na zmianę.
-- [ ] `src/MediaStation.Core/Config/AppRegistry.cs`, `ConfigValidation.cs`, `ShellSnapshotFactory.cs` -- przyjmij `AppEntry` w `Compose`; `IconOf` zwraca `ImageRef?` ze źródła wpisu -- host wybiera Core.
-- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs` -- `Icon` jako `ImageRef?`; `SettingsTile.ProgramName`; zmiany `addProgram{ programKey }` i `setProgram{ appId, programKey }`; `UnknownProgram` na końcu `SettingErrorCode` -- kontrakt dla Shella bez ścieżki.
-- [ ] `src/MediaStation.Core/Contracts/ProgramMessages.cs`, `Messages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs`, `Ports/Ports.cs` -- dodaj Intent `requestPrograms`, komendę `ReadPrograms`, Event `ProgramsRead` z `[JsonIgnore]` na liście, komunikat `programs` i `IProgramListPort` -- pary i rejestr typów jak w `AvailabilityMessages`.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z tabeli w Design Notes -- E02-REQ-22.
+- [x] `src/MediaStation.Core/Contracts/ImageRef.cs` -- dodaj `ImageRef(ImageHost Host, string File)` i `ImageHost { Icons, Images }` -- jeden kształt obrazka w każdym komunikacie.
+- [x] `src/MediaStation.Core/Config/AppsConfig.cs` -- daj `NativeApp` równość po wartości, z `Args` przez `SequenceEqual` -- ponowny odczyt pliku nie może dać fałszywego `SetAppRegistry`.
+- [x] `src/MediaStation.Core/Config/Preferences.cs` -- zmień `OwnApps` na `IReadOnlyList<AppEntry>`; dodaj zmiany `addProgram` (AppId, Category, Title, Exe, Args, Icon) i `setProgram` (AppId, Title, Exe, Args, Icon) z redagowanym `ToString` -- wpis `native` obok `website`.
+- [x] `src/MediaStation.Core/Config/PreferencesReader.cs` -- czytaj wpis `native` według macierzy: identyfikator `^program-[0-9a-f]{8}\z` zgodny z typem, wymagane `program.exe`, opcjonalne `args`, `icon` tylko w kształcie `<64 hex>.png`, `title` niepusty bez limitu 40 -- zły wpis nie psuje reszty.
+- [x] `src/MediaStation.Core/Config/SettingsReducer.cs` -- zapisz `addProgram` jako `{ id, type: native, category, title, icon?, program: { exe, args } }`; `setProgram` wymienia całe `program`, `title` i `icon` (bez ikony usuwa pole), a inne pola zostawia -- jeden zapis na zmianę.
+- [x] `src/MediaStation.Core/Config/AppRegistry.cs`, `ConfigValidation.cs`, `ShellSnapshotFactory.cs` -- przyjmij `AppEntry` w `Compose`; `IconOf` zwraca `ImageRef?` ze źródła wpisu -- host wybiera Core.
+- [x] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs` -- `Icon` jako `ImageRef?`; `SettingsTile.ProgramName`; zmiany `addProgram{ programKey }` i `setProgram{ appId, programKey }`; `UnknownProgram` na końcu `SettingErrorCode` -- kontrakt dla Shella bez ścieżki.
+- [x] `src/MediaStation.Core/Contracts/ProgramMessages.cs`, `Messages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs`, `Ports/Ports.cs` -- dodaj Intent `requestPrograms`, komendę `ReadPrograms`, Event `ProgramsRead` z `[JsonIgnore]` na liście, komunikat `programs` i `IProgramListPort` -- pary i rejestr typów jak w `AvailabilityMessages`.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z tabeli w Design Notes -- E02-REQ-22.
 
 Core, Orchestrator:
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` -- nowy plik: prośba o listę, łączenie próśb, ostatnia lista w pamięci, sortowanie i `tileAppId` -- lista ma jedno miejsce.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- przyjmij `newProgramId`; dodaj `Programs` do wyniku kroku; `AppState` dostaje `Own` i zmienną `Icon` -- kafelek `native` ma dwa źródła.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- obsłuż `addProgram` i `setProgram`; `IsOwn` czyta `Own`; `programName` w `SettingsState()` -- własny program zachowuje się jak własny kafelek z 2.4.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs` -- `RefreshRegistry` dla obu typów, tylko dla wpisów, które się zmieniły; `args.appId` także dla `addProgram`; ogólna reguła utraconej zmiany -- brakująca ikona nie wraca po cudzym zapisie.
-- [ ] `tests/MediaStation.Core.Tests/` -- testy Core i Orchestratora dla wierszy macierzy: odczyt wpisu, kolejność, `tileAppId`, dodanie, zmiana, usunięcie, błędy, `ImageRef`, prywatność `ToString` i schematów -- dowód bez okna.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` -- nowy plik: prośba o listę, łączenie próśb, ostatnia lista w pamięci, sortowanie i `tileAppId` -- lista ma jedno miejsce.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- przyjmij `newProgramId`; dodaj `Programs` do wyniku kroku; `AppState` dostaje `Own` i zmienną `Icon` -- kafelek `native` ma dwa źródła.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` -- obsłuż `addProgram` i `setProgram`; `IsOwn` czyta `Own`; `programName` w `SettingsState()` -- własny program zachowuje się jak własny kafelek z 2.4.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Preferences.cs` -- `RefreshRegistry` dla obu typów, tylko dla wpisów, które się zmieniły; `args.appId` także dla `addProgram`; ogólna reguła utraconej zmiany -- brakująca ikona nie wraca po cudzym zapisie.
+- [x] `tests/MediaStation.Core.Tests/` -- testy Core i Orchestratora dla wierszy macierzy: odczyt wpisu, kolejność, `tileAppId`, dodanie, zmiana, usunięcie, błędy, `ImageRef`, prywatność `ToString` i schematów -- dowód bez okna.
 
 App:
-- [ ] `src/MediaStation.App/Hosts/Programs/ProgramRules.cs` -- czysta reguła listy: filtr, powtórzenia, klucz, nazwa pliku ikony -- test na zapisanych danych bez COM.
-- [ ] `src/MediaStation.App/Hosts/Programs/ProgramImages.cs` -- zapisz PNG przez `AtomicFile` pod nazwą z SHA-256 treści, tylko gdy pliku nie ma; błąd daje `null` -- dwa odczyty nie zmieniają folderu.
-- [ ] `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs`, `Platform/System/NativeMethods.txt` -- odczytaj `shell:AppsFolder` i ikony 256 px przez COM; podziel argumenty przez `CommandLineToArgvW` -- źródło listy z AD-31.
-- [ ] `src/MediaStation.App/Hosts/Programs/ProgramListPort.cs` -- jeden wątek tła STA z kolejką; zawsze odpowiada; `warn programListFailed` albo `info programListRead { count, ms }` -- „Szukam programów…” nie może zostać po błędzie.
-- [ ] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `CompositionRoot.cs`, `TeardownSequence.cs` -- podłącz port, generator identyfikatora i zamknięcie portu -- jak `AvailabilityPort`.
-- [ ] `src/MediaStation.App/DataPaths.cs`, `Config/AppIcons.cs`, `Config/ConfigLoader.cs` -- dodaj ścieżkę `data\images\`; sprawdzaj ikonę w folderze jej źródła; wpis bez `icon` nie daje ostrzeżenia -- `appIconMissing` według hosta.
-- [ ] `src/MediaStation.App/Shell/ShellMessageGate.cs`, `ShellOutbox.cs`, `ShellBridge.cs`, `Orchestrator/OrchestratorLoop.cs` -- przepuść `requestPrograms` i wyślij `programs` po `settings`, a przed `settingResult`; przed `ready` odrzuć go z wpisem w logu -- znane reguły mostu.
-- [ ] `src/MediaStation.App/Shell/ShellOrigin.cs`, `Shell/ShellWindow.xaml.cs` -- dodaj `ImagesHost`; utwórz oba foldery i zmapuj oba hosty z `DenyCors` -- AD-26, „Host obrazka”.
-- [ ] `tests/MediaStation.Core.Tests/`, `tests/MediaStation.App.Tests/` -- testy reguły listy, portu, folderu ikon, `AppIconsTests`, mostu, kolejności startu i zamknięcia oraz startu z argumentami -- także prawdziwy proces bez okna, bez cechy `Desktop`.
+- [x] `src/MediaStation.App/Hosts/Programs/ProgramRules.cs` -- czysta reguła listy: filtr, powtórzenia, klucz, nazwa pliku ikony -- test na zapisanych danych bez COM.
+- [x] `src/MediaStation.App/Hosts/Programs/ProgramImages.cs` -- zapisz PNG przez `AtomicFile` pod nazwą z SHA-256 treści, tylko gdy pliku nie ma; błąd daje `null` -- dwa odczyty nie zmieniają folderu.
+- [x] `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs`, `Platform/System/NativeMethods.txt` -- odczytaj `shell:AppsFolder` i ikony 256 px przez COM; podziel argumenty przez `CommandLineToArgvW` -- źródło listy z AD-31.
+- [x] `src/MediaStation.App/Hosts/Programs/ProgramListPort.cs` -- jeden wątek tła STA z kolejką; zawsze odpowiada; `warn programListFailed` albo `info programListRead { count, ms }` -- „Szukam programów…” nie może zostać po błędzie.
+- [x] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `CompositionRoot.cs`, `TeardownSequence.cs` -- podłącz port, generator identyfikatora i zamknięcie portu -- jak `AvailabilityPort`.
+- [x] `src/MediaStation.App/DataPaths.cs`, `Config/AppIcons.cs`, `Config/ConfigLoader.cs` -- dodaj ścieżkę `data\images\`; sprawdzaj ikonę w folderze jej źródła; wpis bez `icon` nie daje ostrzeżenia -- `appIconMissing` według hosta.
+- [x] `src/MediaStation.App/Shell/ShellMessageGate.cs`, `ShellOutbox.cs`, `ShellBridge.cs`, `Orchestrator/OrchestratorLoop.cs` -- przepuść `requestPrograms` i wyślij `programs` po `settings`, a przed `settingResult`; przed `ready` odrzuć go z wpisem w logu -- znane reguły mostu.
+- [x] `src/MediaStation.App/Shell/ShellOrigin.cs`, `Shell/ShellWindow.xaml.cs` -- dodaj `ImagesHost`; utwórz oba foldery i zmapuj oba hosty z `DenyCors` -- AD-26, „Host obrazka”.
+- [x] `tests/MediaStation.Core.Tests/`, `tests/MediaStation.App.Tests/` -- testy reguły listy, portu, folderu ikon, `AppIconsTests`, mostu, kolejności startu i zamknięcia oraz startu z argumentami -- także prawdziwy proces bez okna, bez cechy `Desktop`.
 
 Shell:
-- [ ] `web/shell/index.html`, `web/shell/vite.config.ts`, `web/shell/src/tileView.ts` -- dopuść host `images` w `img-src`; dodaj `imageUrl(ImageRef)` z `Record<ImageHost, string>` i pamięć nieudanych adresów -- jedna funkcja adresu.
-- [ ] `web/shell/src/bridge.ts` -- sprawdzaj `ImageRef` w `snapshot` i w `programs`; dodaj Intent `requestPrograms`, nowe zmiany i kod `unknownProgram` -- zły obrazek odrzuca komunikat.
-- [ ] `web/shell/src/Tile.tsx`, `SettingRow.tsx`, style -- obrazek z pamięcią adresu; wiersz z obrazkiem albo ligaturą; ikona z hosta `images` ma na kafelku najwyżej 128 px sceny -- ostrość 2× z pliku 256 px.
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts`, `App.tsx` -- dwa wiersze na podstronie rodzaju, widok `programs`, skok po literach, wiersz strony `program`, wyniki zmian i kliki -- UX-32 do UX-35.
-- [ ] `web/shell/src/SettingsScreen.tsx`, `layout.ts` -- narysuj listę z przewijaniem, podpisami i ostatnim wierszem; tekst czekania; wiersz „Program” z `programName` -- E02-REQ-15 i E02-REQ-12.
-- [ ] `web/shell/src/*.test.ts(x)`, `web/shell/src/imageHosts.test.ts` -- testy reducera, wierszy, mostu i adresu; test źródła porównuje hosty w `ShellOrigin.cs`, obu CSP i mapie Shella -- wiersze macierzy po stronie Shella.
-- [ ] `web/page/edge/harness.ts`, `web/page/edge/shell-settings.edge.test.ts`, `web/page/edge/shell-programs.edge.test.ts` -- podaj plik testowy pod adresem `images`, tylko gdy test o to prosi; dodaj testy L3 i zrzuty z sekcji Verification -- domyślnie harness dalej odrzuca obce żądania.
+- [x] `web/shell/index.html`, `web/shell/vite.config.ts`, `web/shell/src/tileView.ts` -- dopuść host `images` w `img-src`; dodaj `imageUrl(ImageRef)` z `Record<ImageHost, string>` i pamięć nieudanych adresów -- jedna funkcja adresu.
+- [x] `web/shell/src/bridge.ts` -- sprawdzaj `ImageRef` w `snapshot` i w `programs`; dodaj Intent `requestPrograms`, nowe zmiany i kod `unknownProgram` -- zły obrazek odrzuca komunikat.
+- [x] `web/shell/src/Tile.tsx`, `SettingRow.tsx`, style -- obrazek z pamięcią adresu; wiersz z obrazkiem albo ligaturą; ikona z hosta `images` ma na kafelku najwyżej 128 px sceny -- ostrość 2× z pliku 256 px.
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts`, `App.tsx` -- dwa wiersze na podstronie rodzaju, widok `programs`, skok po literach, wiersz strony `program`, wyniki zmian i kliki -- UX-32 do UX-35.
+- [x] `web/shell/src/SettingsScreen.tsx`, `layout.ts` -- narysuj listę z przewijaniem, podpisami i ostatnim wierszem; tekst czekania; wiersz „Program” z `programName` -- E02-REQ-15 i E02-REQ-12.
+- [x] `web/shell/src/*.test.ts(x)`, `web/shell/src/imageHosts.test.ts` -- testy reducera, wierszy, mostu i adresu; test źródła porównuje hosty w `ShellOrigin.cs`, obu CSP i mapie Shella -- wiersze macierzy po stronie Shella.
+- [x] `web/page/edge/harness.ts`, `web/page/edge/shell-settings.edge.test.ts`, `web/page/edge/shell-programs.edge.test.ts` -- podaj plik testowy pod adresem `images`, tylko gdy test o to prosi; dodaj testy L3 i zrzuty z sekcji Verification -- domyślnie harness dalej odrzuca obce żądania.
 
 Dokumenty:
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz zbudowane części AD-16, AD-24, AD-25, AD-26 i AD-31 znacznikiem `[zbudowane, ticket 2.6, <data> (auto)]`; części z 2.7, 2.10 i epic-hosty-moonlight zostaw jako `[do zbudowania]` -- dokument mówi prawdę o kodzie.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-NEW-2.6-1: adopcja programu native nie patrzy na args`, severity medium, owner `backlog`; dodaj ten sam wpis do `deferred` w planie -- opis w Design Notes.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz zbudowane części AD-16, AD-24, AD-25, AD-26 i AD-31 znacznikiem `[zbudowane, ticket 2.6, <data> (auto)]`; części z 2.7, 2.10 i epic-hosty-moonlight zostaw jako `[do zbudowania]` -- dokument mówi prawdę o kodzie.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dodaj `### DW-NEW-2.6-1: adopcja programu native nie patrzy na args`, severity medium, owner `backlog`; dodaj ten sam wpis do `deferred` w planie -- opis w Design Notes.
 
 **Acceptance Criteria:**
 - **E02-REQ-15-A:** WHEN użytkownik naciśnie OK na „Program Windows”, Shell shall od razu pokazać „Szukam programów…” i wysłać jeden `requestPrograms`.
@@ -208,6 +216,22 @@ Dokumenty:
 - **OKR-1-A:** Użytkownik shall dodać i otworzyć program samymi klawiszami pilota, bez pliku i bez restartu; dowodem jest ścieżka L3 od sekcji Kafelki do strony nowego kafelka i test Orchestratora ze startem.
 
 ## Implementation Notes
+
+Dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
+
+**Decyzje w budowie (2026-12-26, auto, Dev 2.6):**
+- `addProgram{ programKey }` nie ma pola `category`: Core daje zakładkę Video. AD-26 miał to pole; dokument mówi teraz, jak jest.
+- Ikonę pozycji czytnik bierze z tego samego `IShellItem`, który dał nazwę. `SHCreateItemFromParsingName` na nazwie `SIGDN_DESKTOPABSOLUTEPARSING` dawał dla części pozycji `FileNotFound`.
+- Testy L3 ustawień i listy programów dzielą pomocniki: przeniosłem je z `shell-settings.edge.test.ts` do nowego `web/page/edge/shell-steps.ts`.
+- Nowy plik `web/shell/src/useImage.ts` trzyma pamięć nieudanych adresów dla kafelka i wiersza.
+
+**Pomiar czytnika na ALDER** (tymczasowa diagnostyka w teście, potem usunięta; tylko odczyt): 348 pozycji, 208 programów po regule listy, 53 z argumentami, ikona dla 208, te same nazwy w dwóch odczytach dla 208, największy PNG 144 KB, czas 3,3 s.
+
+**Niespodzianki:**
+- CsWin32 generuje dla funkcji Shell sygnatury ze wskaźnikami (`PCWSTR`, `Guid*`, `out void*`).
+- Nagranie `home-before-1.5/snapshot.json` ma ikony jako tekst. Test zamienia je na `ImageRef{ icons }`; pliki nagrań są bez zmian.
+
+**Poza planowaną listą plików:** `web/page/edge/shell-steps.ts`, `web/shell/src/useImage.ts`.
 
 ## Plan Change Log
 

@@ -50,11 +50,15 @@ public sealed partial class Orchestrator
             }
             else
             {
-                var error = LostWebsiteChange(write.Change);
-                // A new website tile: the Shell opens its page by the id (AD-26).
-                var args = error is null && write.Change is OwnWebsitePreference site
-                    ? new Dictionary<string, string> { ["appId"] = site.AppId }
-                    : null;
+                var error = LostOwnChange(write.Change);
+                // A new own tile: the Shell opens its page by the id (AD-26).
+                var newId = write.Change switch
+                {
+                    OwnWebsitePreference site => site.AppId,
+                    OwnProgramPreference program => program.AppId,
+                    _ => null,
+                };
+                var args = error is null && newId is not null ? new Dictionary<string, string> { ["appId"] = newId } : null;
                 answers.Add(new SettingResult(write.ChangeId, error is null, error, args));
             }
 
@@ -105,13 +109,15 @@ public sealed partial class Orchestrator
     }
 
     // The write succeeded, but the file as read back has no entry for the change: a person removed the entry while the app runs. Nothing was saved then.
-    private SettingErrorCode? LostWebsiteChange(PreferenceChange change)
+    private SettingErrorCode? LostOwnChange(PreferenceChange change)
     {
         bool Has(string appId) => _preferences.OwnApps.Any(app => app.Id == appId);
         return change switch
         {
             OwnWebsitePreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
+            OwnProgramPreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
             WebsiteUrlPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
+            ProgramPreference changed when !Has(changed.AppId) => SettingErrorCode.UnknownTile,
             TileCategoryPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
             _ => null,
         };
@@ -143,9 +149,11 @@ public sealed partial class Orchestrator
         }
 
         var own = _preferences.OwnApps.ToDictionary(app => app.Id, StringComparer.Ordinal);
+        var previous = _entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
         List<AppEntry> entries =
         [
-            .. _entries.Select(entry => entry is WebsiteApp && own.TryGetValue(entry.Id, out var changed) ? changed : entry),
+            // An equal entry keeps its record; a changed own one takes its new values.
+            .. _entries.Select(entry => _appsById[entry.Id].Own && own.TryGetValue(entry.Id, out var changed) && !changed.Equals(entry) ? changed : entry),
             .. _preferences.OwnApps.Where(app => !_appsById.ContainsKey(app.Id)),
         ];
         if (entries.SequenceEqual(_entries))
@@ -156,16 +164,26 @@ public sealed partial class Orchestrator
         _entries = entries;
         foreach (var entry in entries)
         {
+            var icon = entry is NativeApp { Icon.Length: > 0 } ? new ImageRef(ImageHost.Images, entry.Icon) : null;
             if (!_appsById.TryGetValue(entry.Id, out var state))
             {
-                AddApp(entry, icon: null);
+                AddApp(entry, icon, own: true);
             }
-            else if (entry is WebsiteApp website)
+            else if (state.Own && !ReferenceEquals(entry, previous[entry.Id]))
             {
-                (state.Category, state.Title, state.Url) = (website.Category, website.Title, website.Url);
+                (state.Category, state.Title, state.Url) = (entry.Category, entry.Title, (entry as WebsiteApp)?.Url);
+
+                // The icon changes only with its file or the program, so a missing icon does not come back with a write of something else.
+                if (entry is NativeApp program && previous[entry.Id] is NativeApp old && !SamePicture(old, program))
+                {
+                    state.Icon = icon;
+                }
             }
         }
 
         return true;
     }
+
+    private static bool SamePicture(NativeApp old, NativeApp changed) =>
+        old.Icon == changed.Icon && old.Exe == changed.Exe && old.Args.SequenceEqual(changed.Args, StringComparer.Ordinal);
 }

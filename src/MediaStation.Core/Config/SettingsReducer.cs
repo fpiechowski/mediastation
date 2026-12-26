@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -64,6 +65,38 @@ public static class SettingsReducer
                 foreach (var own in Array(result, "ownApps").OfType<JsonObject>().Where(item => IdOf(item) == website.AppId))
                 {
                     own["url"] = website.Url;
+                }
+
+                break;
+            case OwnProgramPreference program:
+                var added = new JsonObject
+                {
+                    ["id"] = program.AppId,
+                    ["type"] = "native",
+                    ["category"] = JsonSerializer.SerializeToNode(program.Category, FileOptions),
+                    ["title"] = program.Title,
+                };
+                if (program.Icon is not null)
+                {
+                    added["icon"] = program.Icon;
+                }
+
+                added["program"] = Program(program.Exe, program.Args);
+                Array(result, "ownApps").Add((JsonNode)added);
+                break;
+            case ProgramPreference program:
+                foreach (var own in Array(result, "ownApps").OfType<JsonObject>().Where(item => IdOf(item) == program.AppId))
+                {
+                    own["title"] = program.Title;
+                    own["program"] = Program(program.Exe, program.Args);
+                    if (program.Icon is null)
+                    {
+                        own.Remove("icon");
+                    }
+                    else
+                    {
+                        own["icon"] = program.Icon;
+                    }
                 }
 
                 break;
@@ -143,6 +176,13 @@ public static class SettingsReducer
             profiles.Add((JsonNode)JsonValue.Create(change.AppId));
         }
     }
+
+    private static JsonObject Program(string exe, IReadOnlyList<string> args) =>
+        new()
+        {
+            ["exe"] = exe,
+            ["args"] = new JsonArray([.. args.Select(arg => (JsonNode)JsonValue.Create(arg))]),
+        };
 
     // The entry that is not there any more stays away, and then the order stays as it is too.
     private static void Move(JsonObject file, TileCategoryPreference change)

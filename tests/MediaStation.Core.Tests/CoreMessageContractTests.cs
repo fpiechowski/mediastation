@@ -822,7 +822,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1294,12 +1294,12 @@ public class CoreMessageContractTests
             SettingsLanguage.En,
             ClockFormat.H12,
             new AutostartSettings(false, AutostartProblem.TaskUnavailable),
-            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false)],
+            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null)],
             "");
         var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
 
         Assert.Equal(
-            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null,"own":false}],"userName":""}}""",
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null,"own":false,"programName":null}],"userName":""}}""",
             ContractJson.Serialize(Envelope.Settings(settings)));
         Assert.Equal(
             """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",
@@ -1481,10 +1481,13 @@ public class CoreMessageContractTests
                 "preferences-changed.schema.json",
                 "probe-existing.schema.json",
                 "process-exited.schema.json",
+                "programs-read.schema.json",
                 "read-autostart.schema.json",
+                "read-programs.schema.json",
                 "readiness-reported.schema.json",
                 "renew-session.schema.json",
                 "report-foreground.schema.json",
+                "request-programs.schema.json",
                 "restart-app.schema.json",
                 "schedule-timer.schema.json",
                 "send-key.schema.json",
@@ -1502,6 +1505,7 @@ public class CoreMessageContractTests
                 "set-osk-target.schema.json",
                 "setting-result.schema.json",
                 "settings.schema.json",
+                "shell-programs.schema.json",
                 "shell-settings.schema.json",
                 "shell-snapshot.schema.json",
                 "show-osk.schema.json",

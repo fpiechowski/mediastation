@@ -501,7 +501,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null, IAutostartPort? autostart = null, IAvailabilityPort? availability = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null, IAutostartPort? autostart = null, IAvailabilityPort? availability = null, IProgramListPort? programs = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -529,7 +529,8 @@ public class CommandRouterTests
             updater,
             preferences,
             autostart,
-            availability: availability);
+            availability: availability,
+            programs: programs);
         router.Dispatch([Registry(new Dictionary<string, AppType>
         {
             ["netflix"] = AppType.Web,
@@ -665,6 +666,28 @@ public class CommandRouterTests
         Assert.Equal([new CheckAvailability(3)], availability.Checks);
         Assert.Empty(wired.Log.Entries);
         Assert.Equal("commandWithoutPort", Assert.Single(bare.Log.Entries).Msg);
+    }
+
+    [Fact]
+    public void The_read_of_the_programs_goes_to_the_program_list_port()
+    {
+        var programs = new FakeProgramListPort();
+        var wired = CreateRouter(programs: programs);
+        var bare = CreateRouter();
+
+        wired.Router.Dispatch([new ReadPrograms(4)]);
+        bare.Router.Dispatch([new ReadPrograms(4)]);
+
+        Assert.Equal([new ReadPrograms(4)], programs.Reads);
+        Assert.Empty(wired.Log.Entries);
+        Assert.Equal("commandWithoutPort", Assert.Single(bare.Log.Entries).Msg);
+    }
+
+    private sealed class FakeProgramListPort : IProgramListPort
+    {
+        public List<ReadPrograms> Reads { get; } = [];
+
+        public void Read(ReadPrograms command) => Reads.Add(command);
     }
 
     private sealed class FakeAvailabilityPort : IAvailabilityPort

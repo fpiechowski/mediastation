@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
-import { iconUrl, tileStatus } from './tileView';
+import { imageUrl, tileStatus } from './tileView';
 
 const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web', contentTitle: string | null = null) =>
   tileStatus({ state, type, contentTitle, unavailableReason: null }, 'pl');
@@ -97,9 +97,10 @@ describe('tileStatus unavailable', () => {
   });
 });
 
-describe('iconUrl', () => {
-  it('buduje adres z hosta ikon i zakodowanej nazwy pliku', () => {
-    expect(iconUrl('netflix.png')).toBe('https://icons.mediastation.example/netflix.png');
-    expect(iconUrl('plex htpc#1.png')).toBe('https://icons.mediastation.example/plex%20htpc%231.png');
+describe('imageUrl', () => {
+  it('builds the address from the host of the image and the encoded file name', () => {
+    expect(imageUrl({ host: 'icons', file: 'netflix.png' })).toBe('https://icons.mediastation.example/netflix.png');
+    expect(imageUrl({ host: 'icons', file: 'plex htpc#1.png' })).toBe('https://icons.mediastation.example/plex%20htpc%231.png');
+    expect(imageUrl({ host: 'images', file: 'a1.png' })).toBe('https://images.mediastation.example/a1.png');
   });
 });

@@ -6477,3 +6477,12 @@ severity: low
 reason: dotyczy tylko `exe` bez pełnej ścieżki, gdy programu nie ma w żadnym folderze, a `PATH` ma udział, który nie odpowiada. Udział daje wynik „nie wiadomo”, a plan 2.5 liczy go jako obecny plik. Kafelek nie ma więc chipa. Po OK start daje kod 2 i „Niedostępne”, a następne sprawdzenie od razu wraca do `NotRunning`, więc powód tylko miga. Pomiar na ALDER: `File.GetAttributes` dla nieznanego hosta daje błąd 53 po 2,7 s, a dla nieznanego udziału błąd 67. Naprawa: port podaje trzy wyniki (jest, brak, nie wiadomo), a „nie wiadomo” nie zdejmuje powodu `programMissing`, który dał nieudany start. To zmienia kontrakt `AvailabilityRead`.
 owner: backlog
 status: open
+
+### DW-NEW-2.6-1: adopcja programu native nie patrzy na args
+origin: plan 2.6, Design Notes, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (adopcja działającego procesu)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
+severity: medium
+reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Naprawa porównuje w adopcji także argumenty procesu; dotyka każdego wpisu `native`, więc jest poza biletem 2.6.
+owner: backlog
+status: open

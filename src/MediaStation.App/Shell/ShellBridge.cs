@@ -132,6 +132,15 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
+    /// <summary>Keeps the newest program list (AD-26) and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
+    public void PublishPrograms(ShellPrograms programs)
+    {
+        if (_outbox.PublishPrograms(programs))
+        {
+            ScheduleFlush();
+        }
+    }
+
     /// <summary>Adds the answer to one <c>changeSetting</c> and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
     public void PublishSettingResult(SettingResult result)
     {
@@ -206,7 +215,7 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
-    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem), <c>settings</c>, <c>settingResult</c> i Actions; wyjątek wysyłki nie przerywa reszty.</summary>
+    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem), <c>settings</c>, <c>programs</c>, <c>settingResult</c> i Actions; wyjątek wysyłki nie przerywa reszty.</summary>
     private void Flush()
     {
         foreach (var delivery in _outbox.Drain())
@@ -222,6 +231,17 @@ public sealed class ShellBridge : IShellTextSink
                     break;
                 case ShellDelivery.SettingsDelivery { Settings: var values }:
                     TrySend(ContractJson.Serialize(Envelope.Settings(values)), Envelope.SettingsType, values.Rev, null);
+                    break;
+                case ShellDelivery.ProgramsDelivery { Programs: var list }:
+                    TrySend(ContractJson.Serialize(Envelope.Programs(list)), Envelope.ProgramsType, null, null);
+                    break;
+                case ShellDelivery.DroppedPrograms { Programs: var unsent }:
+                    // Only the number: the names of the programs stay out of the log (E02-REQ-12).
+                    _log.Warn(Src, "shellProgramsDropped", new Dictionary<string, object?>
+                    {
+                        ["count"] = unsent.Programs.Count,
+                        ["reason"] = ShellOutbox.NotReady,
+                    });
                     break;
                 case ShellDelivery.SettingResultDelivery { Result: var answer }:
                     TrySend(ContractJson.Serialize(Envelope.SettingResult(answer)), Envelope.SettingResultType, null, null);

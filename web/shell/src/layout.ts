@@ -47,6 +47,11 @@ export function fieldShift(rowTop: number): number {
   return Math.min(0, KEYBOARD_TOP - FIELD_GAP - (rowTop + ROW_HEIGHT));
 }
 
+/** The vertical shift (px, zero or negative) of a list without group captions that keeps the row `index` in the pane. */
+export function rowsOffset(index: number, height: number = PANE_HEIGHT): number {
+  return Math.min(0, height - (index * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT));
+}
+
 /**
  * The vertical shift (px, zero or negative) of the tile list that keeps the focused row in the pane. `groups` is the number of rows of each
  * group with its label; `index` counts the rows through all groups, and a negative one is a row above them. `height` is the height that the

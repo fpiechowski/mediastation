@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import type { ImageRef } from '../../contracts/generated/shell-snapshot';
+import { useImage } from './useImage';
 
 export interface SettingRowProps {
   label: string;
@@ -6,6 +8,8 @@ export interface SettingRowProps {
   sub?: string;
   /** A Material Symbols ligature at the start of the row. */
   icon?: string;
+  /** A picture at the start of the row, in place of `icon`; `icon` stands there when the picture does not load. */
+  image?: ImageRef;
   value: string;
   /** components.setting-row-disabled: the row takes the focus and OK does nothing; it has no chevron. */
   disabled?: boolean;
@@ -20,17 +24,22 @@ export interface SettingRowProps {
 }
 
 /** components.setting-row of DESIGN.md: an inverted fill marks the focus, with no scale and no shadow. */
-export function SettingRow({ label, sub, icon, value, disabled, reason, children, focused, moving, onClick }: SettingRowProps) {
+export function SettingRow({ label, sub, icon, image, value, disabled, reason, children, focused, moving, onClick }: SettingRowProps) {
+  const [src, onImageError] = useImage(image ?? null);
   const className = ['setting-row', focused && 'setting-row--focused', focused && moving && 'setting-row--moving', disabled && 'setting-row--disabled']
     .filter(Boolean)
     .join(' ');
   const second = reason ?? sub;
   return (
     <li className={className} aria-disabled={disabled || undefined} onClick={onClick}>
-      {icon && (
-        <span className="material-symbols" aria-hidden="true">
-          {icon}
-        </span>
+      {src !== null ? (
+        <img className="setting-row__image" src={src} alt="" loading="lazy" decoding="async" onError={onImageError} />
+      ) : (
+        icon && (
+          <span className="material-symbols" aria-hidden="true">
+            {icon}
+          </span>
+        )
       )}
       <span className="setting-row__text">
         <span className="setting-row__label">{label}</span>

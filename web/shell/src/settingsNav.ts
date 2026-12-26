@@ -4,6 +4,7 @@
 import type { Action } from '../../contracts/generated/action';
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { ShellProgram, ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { SettingResult } from '../../contracts/generated/setting-result';
 import type { ShellSettings, SettingsTile } from '../../contracts/generated/shell-settings';
 import type { SettingChange, UiLanguage } from '../../contracts/generated/change-setting';
@@ -64,14 +65,15 @@ export interface PendingChange {
 }
 
 /** A row of the tile page. */
-export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'remove';
+export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'program' | 'remove';
 
-/** The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address has that row. */
-export function pageRows(tile: Pick<SettingsTile, 'own' | 'url'>): readonly PageRow[] {
+/** The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address or a program has that row. */
+export function pageRows(tile: Pick<SettingsTile, 'own' | 'url' | 'programName'>): readonly PageRow[] {
   const rows: PageRow[] = ['switch', 'name'];
   if (tile.own) rows.push('tab');
   rows.push('order');
   if (tile.url !== null) rows.push('address');
+  if (tile.programName !== null) rows.push('program');
   if (tile.own) rows.push('remove');
   return rows;
 }
@@ -113,6 +115,22 @@ export function formName(form: WebsiteForm): string | null {
 /** The rows of the form, in order. "Add a tile" is always there: without an address it opens the address field. */
 export const FORM_ROWS: readonly FormRow[] = ['address', 'name', 'tab', 'add'];
 
+/** The rows of the subpage of a new tile, in the order of the UX. */
+export const KIND_ROWS = ['program', 'website'] as const;
+export type KindRow = (typeof KIND_ROWS)[number];
+
+/** The program list (AD-26): the same view for "Add a tile" and for the row "App" of a tile page. */
+export interface ProgramPicker {
+  /** The tile whose row "App" opened the list; `null` for "Add a tile". */
+  appId: string | null;
+  /** From `programs`; `null` while Core reads. */
+  list: readonly ShellProgram[] | null;
+  /** `programKey` of the focused row; `null` for the last row, which says where to add a missing program. */
+  key: string | null;
+  /** The `addProgram` or `setProgram` that waits for its result. */
+  changeId: string | null;
+}
+
 /** A row that turned into a text field (AD-27). */
 export interface TextEdit {
   field: OskTextField;
@@ -139,8 +157,12 @@ export interface TileMove {
 
 export interface SettingsNav {
   open: boolean;
-  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile. */
-  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website';
+  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile; `programs`: the program list. */
+  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website' | 'programs';
+  /** The focused (and remembered) row of the subpage of a new tile. */
+  kindRow: KindRow;
+  /** The program list while `view` is `programs`. */
+  picker: ProgramPicker | null;
   section: Section;
   /** `appId` of the focused (and remembered) row of the tile list, `null` for "Add a tile", its first row; the tile page shows this tile. */
   row: string | null;
@@ -165,6 +187,8 @@ export interface SettingsNav {
 export const initialSettingsNav: SettingsNav = {
   open: false,
   view: 'list',
+  kindRow: 'program',
+  picker: null,
   section: 'tiles',
   row: null,
   dialog: null,
@@ -183,7 +207,8 @@ export type SettingIntent =
   | { type: 'openTextField'; field: OskTextField; appId: string | null; length?: number }
   | { type: 'commitText'; showId: number; changeId: string; field: OskTextField; appId: string | null; value: string }
   | { type: 'cancelText'; showId: number }
-  | { type: 'textTyped'; showId: number };
+  | { type: 'textTyped'; showId: number }
+  | { type: 'requestPrograms' };
 
 export interface SettingsStep {
   nav: SettingsNav;
@@ -195,7 +220,10 @@ export type SettingsTarget =
   | { kind: 'section'; section: Section }
   | { kind: 'row'; appId: string }
   | { kind: 'addTile' }
+  | { kind: 'programKind' }
   | { kind: 'websiteKind' }
+  | { kind: 'programRow'; key: string | null }
+  | { kind: 'program' }
   | { kind: 'formRow'; row: FormRow }
   | { kind: 'address' }
   | { kind: 'knownOption'; option: KnownOption }
@@ -419,11 +447,100 @@ function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav
   return nav.section === 'tiles' ? { ...nav, view: 'pane', row } : nav;
 }
 
-/** The subpage of a new tile: its one row opens the form of a website with the address field and the keyboard (UX, "Dodawanie kafelka"). */
+/** The subpage of a new tile (UX, "Dodawanie kafelka"): the program list, or the form of a website with the address field and the keyboard. */
 function addKindStep(nav: SettingsNav, action: Action): SettingsStep {
   if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'pane', row: null } : nav };
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, kindRow: step(KIND_ROWS, KIND_ROWS.indexOf(nav.kindRow), action) } };
   if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
-  return openField({ ...nav, view: 'website', form: NEW_WEBSITE_FORM, notice: null }, 'siteAddress', null, '');
+  return nav.kindRow === 'program'
+    ? openPrograms(nav, null)
+    : openField({ ...nav, view: 'website', form: NEW_WEBSITE_FORM, notice: null }, 'siteAddress', null, '');
+}
+
+/** Opens the list and asks Core to read it; "Back" works while it reads. */
+function openPrograms(nav: SettingsNav, appId: string | null): SettingsStep {
+  return {
+    nav: { ...nav, view: 'programs', notice: null, picker: { appId, list: null, key: null, changeId: null } },
+    intent: { type: 'requestPrograms' },
+  };
+}
+
+/** The first row of each group of letters. The names that do not start with a letter form one group. */
+export function letterStarts(names: readonly string[], language: ShellSettings['language']): number[] {
+  const collator = new Intl.Collator(language, { sensitivity: 'base' });
+  const letter = (name: string) => {
+    const first = [...name][0] ?? '';
+    return /^\p{L}/u.test(first) ? first : '';
+  };
+  return names.flatMap((name, index) => (index === 0 || collator.compare(letter(name), letter(names[index - 1]!)) !== 0 ? [index] : []));
+}
+
+/** OK on a program: the page of its tile, the way back to the tile page, or the change (UX-32, UX-33). */
+function chooseProgram(nav: SettingsNav, picker: ProgramPicker, program: ShellProgram, values: ShellSettings | null): SettingsStep {
+  if (program.tileAppId !== null && program.tileAppId === picker.appId) return { nav: { ...nav, view: 'tile', pageRow: 'program', picker: null } };
+  if (program.tileAppId !== null) {
+    const tile = values?.tiles.find((candidate) => candidate.appId === program.tileAppId);
+    // In the list of a tile page, the row of another tile is inactive; a tile that the settings do not have gives a row that does nothing.
+    if (picker.appId !== null || !tile) return { nav };
+    return { nav: { ...nav, view: 'tile', section: 'tiles', row: tile.appId, pageRow: 'switch', notice: null, picker: null } };
+  }
+  const change: SettingChange =
+    picker.appId === null
+      ? { kind: 'addProgram', programKey: program.programKey }
+      : { kind: 'setProgram', appId: picker.appId, programKey: program.programKey };
+  const sent = send(nav, change);
+  return { ...sent, nav: { ...sent.nav, picker: { ...picker, changeId: `s${sent.nav.lastChange}` } } };
+}
+
+/**
+ * The program list: Up and Down move through the programs and the last row, Left and Right jump to the previous and the next letter, and all stop at
+ * the ends. Back closes the list, also while Core reads. While a change waits, OK does nothing.
+ */
+function programsStep(nav: SettingsNav, picker: ProgramPicker, action: Action, values: ShellSettings | null): SettingsStep {
+  if (action.kind === 'back') {
+    if (action.phase !== 'press') return { nav };
+    return {
+      nav: picker.appId === null ? { ...nav, view: 'addKind', kindRow: 'program', picker: null } : { ...nav, view: 'tile', pageRow: 'program', picker: null },
+    };
+  }
+  const list = picker.list;
+  if (list === null) return { nav };
+  const found = list.findIndex((program) => program.programKey === picker.key);
+  const at = picker.key === null || found < 0 ? list.length : found;
+  const focus = (index: number): SettingsStep => ({ nav: { ...nav, picker: { ...picker, key: list[index]?.programKey ?? null } } });
+  switch (action.kind) {
+    case 'up':
+    case 'down':
+      return focus(step([...list.keys(), list.length], at, action));
+    case 'left':
+    case 'right': {
+      const starts = letterStarts(
+        list.map((program) => program.name),
+        values?.language ?? 'pl',
+      );
+      // From the last row, Left goes to the last letter and Right goes nowhere.
+      const group = at === list.length ? starts.length : starts.filter((start) => start <= at).length - 1;
+      const next = starts[group + (action.kind === 'left' ? -1 : 1)];
+      return next === undefined ? { nav } : focus(next);
+    }
+    case 'ok':
+      return action.phase === 'press' && picker.changeId === null && at < list.length ? chooseProgram(nav, picker, list[at]!, values) : { nav };
+    default:
+      return { nav };
+  }
+}
+
+/**
+ * A `programs` message: it counts only while the list is open. The focus stays on its program; a new list opens on the program of the tile whose
+ * page opened it, else on the first row (UX-35).
+ */
+export function programsArrived(nav: SettingsNav, programs: ShellPrograms): SettingsNav {
+  const picker = nav.picker;
+  if (!nav.open || nav.view !== 'programs' || picker === null) return nav;
+  const list = programs.programs;
+  const kept = picker.list !== null && (picker.key === null || list.some((program) => program.programKey === picker.key));
+  const first = list.find((program) => picker.appId !== null && program.tileAppId === picker.appId) ?? list[0];
+  return { ...nav, picker: { ...picker, list, key: kept ? picker.key : (first?.programKey ?? null) } };
 }
 
 function formStep(nav: SettingsNav, form: WebsiteForm, action: Action): SettingsStep {
@@ -569,6 +686,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
 
   if (nav.view === 'addKind') return addKindStep(nav, action);
   if (nav.view === 'website') return nav.form ? formStep(nav, nav.form, action) : { nav };
+  if (nav.view === 'programs') return nav.picker ? programsStep(nav, nav.picker, action, values) : { nav };
 
   const tile = rows.find((row) => row.appId === nav.row) ?? rows[0];
   if (action.kind === 'back') {
@@ -590,7 +708,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
         return { nav: { ...nav, view: 'list' } };
       case 'ok':
         if (!press) return { nav };
-        return { nav: row === null ? { ...nav, view: 'addKind', row: null } : { ...nav, view: 'tile', row, pageRow: 'switch' } };
+        return { nav: row === null ? { ...nav, view: 'addKind', row: null, kindRow: 'program' } : { ...nav, view: 'tile', row, pageRow: 'switch' } };
       default:
         return { nav };
     }
@@ -605,6 +723,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (action.kind !== 'ok' || !press || !tile || waitingRemove(nav, tile.appId)) return { nav };
   if (nav.pageRow === 'name') return openField(nav, 'tileTitle', tile.appId, tile.title);
   if (nav.pageRow === 'address') return openField(nav, 'siteAddress', tile.appId, tile.url ?? '');
+  if (nav.pageRow === 'program') return openPrograms(nav, tile.appId);
   if (nav.pageRow === 'remove') return { nav: { ...nav, dialog: { kind: 'remove', appId: tile.appId, button: 'cancel' } } };
   if (nav.pageRow === 'tab') {
     return waitingCategory(nav, tile.appId) === undefined
@@ -652,8 +771,14 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
         return { ...nav, view: 'pane', section: 'tiles', row: target.appId };
       case 'addTile':
         return { ...nav, view: 'pane', section: 'tiles', row: null };
+      case 'programKind':
+        return { ...nav, view: 'addKind', kindRow: 'program' };
       case 'websiteKind':
-        return { ...nav, view: 'addKind' };
+        return { ...nav, view: 'addKind', kindRow: 'website' };
+      case 'programRow':
+        return { ...nav, picker: nav.picker && { ...nav.picker, key: target.key } };
+      case 'program':
+        return { ...nav, pageRow: 'program' };
       case 'formRow':
         return { ...nav, form: nav.form && { ...nav.form, row: target.row } };
       case 'address':
@@ -694,7 +819,8 @@ export function settingsArrived(nav: SettingsNav, previous: ShellSettings | null
   const rows = [null, ...tileRows(next, nav).map((tile) => tile.appId)];
   return {
     ...nav,
-    view: nav.view === 'tile' ? 'pane' : nav.view,
+    view: nav.view === 'tile' || nav.view === 'programs' ? 'pane' : nav.view,
+    picker: null,
     row: rows[Math.min(at, rows.length - 1)] ?? null,
     dialog: nav.dialog && 'appId' in nav.dialog && nav.dialog.appId === gone ? null : nav.dialog,
     move: null,
@@ -720,6 +846,19 @@ export function applySettingResult(nav: SettingsNav, result: SettingResult, valu
         : { ...added, view: 'pane', row: null };
     }
     nav = { ...nav, form: { ...nav.form, changeId: null } };
+  }
+  const picker = nav.picker;
+  if (picker !== null && picker.changeId === result.changeId) {
+    const appId = picker.appId ?? result.args?.appId;
+    // A new tile opens its page on the switch (UX-34); a new program of a tile goes back to the row "App" with the new name.
+    if (result.ok && appId) {
+      const notice: Notice = { changeId: result.changeId, kind: 'saved' };
+      const done = { ...nav, pending, notice, section: 'tiles', picker: null, dialog: null } as const;
+      return values?.tiles.some((tile) => tile.appId === appId)
+        ? { ...done, view: 'tile', row: appId, pageRow: picker.appId === null ? 'switch' : 'program' }
+        : { ...done, view: 'pane', row: null };
+    }
+    nav = { ...nav, picker: { ...picker, changeId: null } };
   }
   const notice: Notice = result.ok
     ? { changeId: result.changeId, kind: 'saved' }

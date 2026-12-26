@@ -20,7 +20,7 @@ public class OrchestratorStartupTests
 
         var (_, started) = OrchestratorTestSupport.StartedWith(config);
 
-        Assert.Equal("netflix.png", started.Apps[0].Icon);
+        Assert.Equal(new ImageRef(ImageHost.Icons, "netflix.png"), started.Apps[0].Icon);
         Assert.Equal(AppType.Web, started.Apps[0].Type);
         Assert.Null(started.Apps[1].Icon);
         Assert.Equal(AppType.Moonlight, started.Apps[1].Type);

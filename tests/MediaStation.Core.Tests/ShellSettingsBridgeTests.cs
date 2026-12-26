@@ -137,6 +137,56 @@ public class ShellSettingsBridgeTests
         Assert.Empty(outbox.Drain());
     }
 
+    // Ticket 2.6 (AD-26): the program list comes after the settings and before the results, and is not kept before ready.
+    [Fact]
+    public void The_drain_gives_the_program_list_between_the_settings_and_the_results()
+    {
+        var outbox = new ShellOutbox(Snap(0), () => 100);
+        outbox.MarkReady();
+
+        Assert.True(outbox.PublishSettingResult(Answer("c1")));
+        Assert.False(outbox.PublishPrograms(new ShellPrograms([])));
+        Assert.False(outbox.PublishSettings(Values(1)));
+
+        Assert.Collection(
+            outbox.Drain(),
+            delivery => Assert.IsType<ShellDelivery.SettingsDelivery>(delivery),
+            delivery => Assert.IsType<ShellDelivery.ProgramsDelivery>(delivery),
+            delivery => Assert.IsType<ShellDelivery.SettingResultDelivery>(delivery));
+        Assert.Empty(outbox.Drain());
+    }
+
+    [Fact]
+    public void A_program_list_before_ready_is_logged_without_names_and_one_after_ready_is_sent()
+    {
+        var (bridge, view, log) = Bridge();
+        var list = new ShellPrograms([new ShellProgram("k", "Secret name", new ImageRef(ImageHost.Images, "a.png"), null)]);
+
+        bridge.PublishPrograms(list);
+        Assert.Empty(view.Sent);
+        var dropped = Assert.Single(log.Entries, entry => entry.Msg == "shellProgramsDropped");
+        Assert.Equal(1, dropped.Data!["count"]);
+        Assert.DoesNotContain(dropped.Data.Values, value => value?.ToString()?.Contains("Secret", StringComparison.Ordinal) == true);
+
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+        bridge.PublishPrograms(list);
+
+        Assert.Equal(["snapshot", "programs"], Types(view));
+        Assert.Equal(
+            """{"v":1,"type":"programs","payload":{"programs":[{"programKey":"k","name":"Secret name","icon":{"host":"images","file":"a.png"},"tileAppId":null}]}}""",
+            view.Sent[1]);
+    }
+
+    [Fact]
+    public void A_request_for_the_programs_from_the_shell_is_accepted()
+    {
+        var gate = new ShellMessageGate(ShellOrigin.Uri);
+
+        var accepted = Assert.IsType<ShellMessage.IntentAccepted>(gate.Evaluate("""{"v":1,"type":"requestPrograms","payload":{}}""", ShellUri));
+
+        Assert.IsType<RequestPrograms>(accepted.Intent);
+    }
+
     // ── Bridge ────────────────────────────────────────────────────────────────
 
     private sealed class FakeView : IShellView

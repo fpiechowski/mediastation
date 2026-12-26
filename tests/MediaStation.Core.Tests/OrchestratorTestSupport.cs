@@ -105,6 +105,18 @@ internal static class OrchestratorTestSupport
         }
     }
 
+    /// <summary>A snapshot recorded before ticket 2.6 has the file name of an icon; each one is now an image of the <c>icons</c> host (AD-26).</summary>
+    internal static void IconsAsImageRefs(JsonNode snapshot)
+    {
+        foreach (var app in snapshot["apps"]!.AsArray().Select(node => node!.AsObject()))
+        {
+            if (app["icon"]?.GetValue<string>() is { } file)
+            {
+                app["icon"] = new JsonObject { ["host"] = "icons", ["file"] = file };
+            }
+        }
+    }
+
     internal static AppLifecycleState StateOf(ShellSnapshot snapshot, string appId) =>
         Assert.Single(snapshot.Apps, app => app.AppId == appId).State;
 

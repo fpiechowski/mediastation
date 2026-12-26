@@ -26,7 +26,10 @@ import {
   pageRows,
   NEW_WEBSITE_FORM,
   type PageRow,
+  letterStarts,
+  programsArrived,
 } from './settingsNav';
+import type { ShellProgram } from '../../contracts/generated/shell-programs';
 import { textAtEnd } from './textField';
 
 const row = (appId: string, category: SettingsTile['category'], hidden = false): SettingsTile => ({
@@ -36,7 +39,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
   title: appId.toUpperCase(),
   hidden,
   url: null,
-  own: false,
+  own: false, programName: null,
 });
 
 // The message order is not the tab order: the list groups by tab.
@@ -742,13 +745,13 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
 });
 
 describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
-  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false };
+  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null };
   const known: ShellSettings = { ...values, tiles: [builtIn] };
   const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
   /** The subpage of a new tile, from the first row of the tile list. */
   const addKind = (): SettingsNav => walk(list(), 'ok', 'ok');
-  /** The form with its address field asked for. */
-  const asked = (): SettingsStep => act(addKind(), 'ok');
+  /** The form with its address field asked for: "Website" is the row under "Windows app". */
+  const asked = (): SettingsStep => act(walk(addKind(), 'down'), 'ok');
 
   /** The field of `step` takes `value` and Core accepts it with `answer`; the step of `textClose`. */
   const accept = (step: SettingsStep, value: string, answer: Partial<Extract<TextMessage, { type: 'textResult' }>> = {}): SettingsStep => {
@@ -769,7 +772,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
   it('OK on "Add a tile" opens the kinds; Back returns to that row', () => {
     expect(addKind()).toMatchObject({ view: 'addKind', row: null, form: null });
     expect(walk(addKind(), 'back')).toMatchObject({ view: 'pane', row: null });
-    expect(walk(addKind(), 'left', 'up', 'down')).toEqual(addKind());
+    expect(walk(addKind(), 'left', 'up', 'right')).toEqual(addKind());
   });
 
   it('OK on "Website" opens the form with the address field and asks for its keyboard with the length', () => {
@@ -834,7 +837,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     expect(added(step)).toEqual({ kind: 'addWebsite', url: 'https://example.com', title: 'example.com', category: 'video' });
     expect(act(step.nav, 'ok')).toEqual({ nav: step.nav });
     const changeId = step.nav.form!.changeId!;
-    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com', own: true };
+    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com', own: true, programName: null };
     const result = { changeId, ok: true, errorCode: null, args: { appId: site.appId } } as const;
     const opened = applySettingResult(step.nav, result, { ...values, tiles: [site] });
     expect(opened).toMatchObject({ view: 'tile', row: site.appId, pageRow: 'switch', form: null, notice: { changeId, kind: 'saved' } });
@@ -851,7 +854,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     expect(audio.form).toMatchObject({ category: 'audio' });
     const out = act(audio, 'back');
     expect(out.intent).toBeUndefined();
-    expect(act(walk(out.nav, 'back', 'ok'), 'ok').nav.form).toMatchObject({ url: null, ownName: null, category: 'video', consents: [] });
+    expect(act(walk(out.nav, 'back', 'ok', 'down'), 'ok').nav.form).toMatchObject({ url: null, ownName: null, category: 'video', consents: [] });
     // Home closes the settings, and the form goes with them.
     expect(openSettings(closeSettings(audio))).toMatchObject({ view: 'list', form: null, edit: null, dialog: null });
   });
@@ -900,6 +903,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, known, stopped);
     expect(click(walk(list(), 'ok'), { kind: 'addTile' }).nav).toMatchObject({ view: 'addKind' });
     expect(click(addKind(), { kind: 'websiteKind' }).intent).toMatchObject({ field: 'siteAddress' });
+    expect(click(addKind(), { kind: 'programKind' }).intent).toEqual({ type: 'requestPrograms' });
     expect(added(click(filled().nav, { kind: 'formRow', row: 'add' }))).toMatchObject({ kind: 'addWebsite' });
     const dialog = filled(netflix).nav;
     expect(click(dialog, { kind: 'formRow', row: 'add' })).toEqual({ nav: dialog });
@@ -910,7 +914,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
 });
 
 describe('the address of a website tile (E02-REQ-12)', () => {
-  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example', own: true };
+  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example', own: true, programName: null };
   const sites: ShellSettings = { ...values, tiles: [web] };
   const step = (nav: SettingsNav, kind: Action['kind']) => act(nav, kind, stopped, sites);
   const page = (): SettingsNav => (['ok', 'down', 'ok'] as const).reduce((nav, kind) => step(nav, kind).nav, list());
@@ -960,7 +964,7 @@ describe('the address of a website tile (E02-REQ-12)', () => {
 });
 
 describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
-  const site = (appId: string, category: SettingsTile['category'] = 'video'): SettingsTile => ({ appId, category, kind: 'website', title: appId, hidden: false, url: `https://${appId}.example`, own: true });
+  const site = (appId: string, category: SettingsTile['category'] = 'video'): SettingsTile => ({ appId, category, kind: 'website', title: appId, hidden: false, url: `https://${appId}.example`, own: true, programName: null });
   const own: ShellSettings = { ...values, tiles: [row('netflix', 'video'), site('site-a'), site('site-b'), site('site-c', 'audio')] };
   const step = (nav: SettingsNav, kind: Action['kind'], settings: ShellSettings = own) => act(nav, kind, stopped, settings);
   const go = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => step(state, kind).nav, nav);
@@ -971,7 +975,8 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
   it('the rows of an own tile are in the order of the mockup, and a tile of apps.json has neither of the two', () => {
     expect(pageRows(own.tiles[1]!)).toEqual(['switch', 'name', 'tab', 'order', 'address', 'remove']);
     expect(pageRows(own.tiles[0]!)).toEqual(['switch', 'name', 'order']);
-    expect(pageRows({ own: true, url: null })).toEqual(['switch', 'name', 'tab', 'order', 'remove']);
+    expect(pageRows({ own: true, programName: null, url: null })).toEqual(['switch', 'name', 'tab', 'order', 'remove']);
+    expect(pageRows({ own: true, programName: 'Radio', url: null })).toEqual(['switch', 'name', 'tab', 'order', 'program', 'remove']);
     expect(go(pageOf('netflix'), 'down', 'down', 'down', 'down').pageRow).toBe('order');
     expect(go(pageOf('site-a'), 'down', 'down', 'down', 'down', 'down', 'down').pageRow).toBe('remove');
   });
@@ -1065,5 +1070,160 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
     expect(settingsArrived(nav, own, without('site-b'))).toBe(nav);
     const closed = closeSettings(nav);
     expect(settingsArrived(closed, own, without('site-a'))).toBe(closed);
+  });
+});
+
+describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
+  const program = (name: string, tileAppId: string | null = null): ShellProgram => ({ programKey: `key-${name}`, name, icon: null, tileAppId });
+  const own = (appId: string, programName: string, hidden = false): SettingsTile => ({ appId, category: 'video', kind: 'program', title: programName, hidden, url: null, own: true, programName });
+  const radio = own('program-0a1b2c3d', 'Radio');
+  const player = own('program-11111111', 'Player', true);
+  const known: ShellSettings = { ...values, tiles: [row('netflix', 'video'), radio, player] };
+  const installed = [program('7-Zip'), program('Ala'), program('Amp'), program('Ćma'), program('Player', player.appId), program('Radio', radio.appId), program('Zed')];
+
+  const step = (nav: SettingsNav, kind: Action['kind'], phase: Action['phase'] = 'press', settings: ShellSettings = known) =>
+    applySettingsAction(nav, action(kind, phase), settings, stopped);
+  const go = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => step(state, kind).nav, nav);
+  /** The subpage of a new tile. */
+  const addKind = (): SettingsNav => go(list(), 'ok', 'ok');
+  /** The list of "Add a tile", while Core reads. */
+  const loading = (): SettingsNav => go(addKind(), 'ok');
+  const added = (): SettingsNav => programsArrived(loading(), { programs: installed });
+  const onPage = (appId: string): SettingsNav => ({ ...openSettings(initialSettingsNav), view: 'tile', row: appId, pageRow: 'program' });
+  const changed = (appId: string): SettingsNav => programsArrived(go(onPage(appId), 'ok'), { programs: installed });
+  const onKey = (nav: SettingsNav, name: string): SettingsNav => ({ ...nav, picker: { ...nav.picker!, key: `key-${name}` } });
+  const focusedName = (nav: SettingsNav): string | null => installed.find((candidate) => candidate.programKey === nav.picker?.key)?.name ?? null;
+
+  it('the subpage of a new tile starts on "Windows app", and Up and Down stop at its two rows', () => {
+    expect(addKind().kindRow).toBe('program');
+    expect(go(addKind(), 'down').kindRow).toBe('website');
+    expect(go(addKind(), 'down', 'down').kindRow).toBe('website');
+    expect(go(addKind(), 'down', 'up', 'up').kindRow).toBe('program');
+  });
+
+  it('OK on "Windows app" asks Core for the list, and only Back works while Core reads', () => {
+    const asked = step(addKind(), 'ok');
+    expect(asked.intent).toEqual({ type: 'requestPrograms' });
+    expect(asked.nav).toMatchObject({ view: 'programs', picker: { appId: null, list: null, key: null, changeId: null } });
+    for (const kind of ['up', 'down', 'left', 'right', 'ok'] as const) expect(step(asked.nav, kind)).toEqual({ nav: asked.nav });
+    expect(go(asked.nav, 'back')).toMatchObject({ view: 'addKind', kindRow: 'program', picker: null });
+  });
+
+  it('a list opens on its first row; a second list keeps the focus on its program', () => {
+    expect(focusedName(added())).toBe('7-Zip');
+    const onAmp = go(added(), 'down', 'down');
+    expect(focusedName(programsArrived(onAmp, { programs: [program('Aaa'), ...installed] }))).toBe('Amp');
+    expect(focusedName(programsArrived(onAmp, { programs: [program('Zed')] }))).toBe('Zed');
+    expect(programsArrived(added(), { programs: [] }).picker).toMatchObject({ list: [], key: null });
+  });
+
+  it('a list that comes after the list is closed changes nothing', () => {
+    const closed = go(loading(), 'back');
+    expect(programsArrived(closed, { programs: installed })).toBe(closed);
+    const home = closeSettings(loading());
+    expect(programsArrived(home, { programs: installed })).toBe(home);
+  });
+
+  it('Up and Down move through the programs and the last row, and stop at the ends', () => {
+    expect(focusedName(go(added(), 'up'))).toBe('7-Zip');
+    const last = go(added(), ...Array<Action['kind']>(20).fill('down'));
+    expect(last.picker!.key).toBeNull();
+    expect(focusedName(go(last, 'up'))).toBe('Zed');
+    expect(step(last, 'ok')).toEqual({ nav: last });
+  });
+
+  it('Right and Left jump to the first row of the next and of the previous letter', () => {
+    expect(letterStarts(installed.map((candidate) => candidate.name), 'pl')).toEqual([0, 1, 3, 4, 5, 6]);
+    // Without the Polish alphabet, the same letter with a mark is the same letter.
+    expect(letterStarts(['Cel', 'Çedille', 'dom'], 'en')).toEqual([0, 2]);
+    expect(focusedName(go(added(), 'right'))).toBe('Ala');
+    expect(focusedName(go(added(), 'right', 'right'))).toBe('Ćma');
+    expect(focusedName(go(onKey(added(), 'Amp'), 'right'))).toBe('Ćma');
+    expect(focusedName(go(onKey(added(), 'Amp'), 'left'))).toBe('7-Zip');
+    expect(focusedName(go(added(), 'left'))).toBe('7-Zip');
+    expect(focusedName(go(onKey(added(), 'Zed'), 'right'))).toBe('Zed');
+    const last: SettingsNav = { ...added(), picker: { ...added().picker!, key: null } };
+    expect(focusedName(go(last, 'left'))).toBe('Zed');
+    expect(go(last, 'right').picker!.key).toBeNull();
+  });
+
+  it('OK on a program without a tile sends one addProgram, and no second one while it waits', () => {
+    const sent = step(onKey(added(), 'Amp'), 'ok');
+    expect(changeOf(sent)).toEqual({ kind: 'addProgram', programKey: 'key-Amp' });
+    expect(sent.nav.picker!.changeId).toBe(sent.intent?.type === 'changeSetting' ? sent.intent.changeId : '');
+    expect(step(sent.nav, 'ok')).toEqual({ nav: sent.nav });
+    // A held OK and a late long press add nothing.
+    for (const phase of ['repeat', 'long'] as const) expect(step(onKey(added(), 'Amp'), 'ok', phase).intent).toBeUndefined();
+  });
+
+  it('the result of addProgram opens the page of the new tile on the switch, with "saved"', () => {
+    const sent = step(onKey(added(), 'Amp'), 'ok').nav;
+    const changeId = sent.picker!.changeId!;
+    const tile = own('program-22222222', 'Amp');
+    const result = { changeId, ok: true, errorCode: null, args: { appId: tile.appId } } as const;
+    const opened = applySettingResult(sent, result, { ...known, tiles: [...known.tiles, tile] });
+    expect(opened).toMatchObject({ view: 'tile', section: 'tiles', row: tile.appId, pageRow: 'switch', picker: null, notice: { changeId, kind: 'saved' } });
+    expect(go(opened, 'back')).toMatchObject({ view: 'pane', row: tile.appId });
+    // A tile that the last settings do not have: the list of the tiles, with the line.
+    expect(applySettingResult(sent, result, known)).toMatchObject({ view: 'pane', row: null, picker: null, notice: { kind: 'saved' } });
+  });
+
+  it('a refused change keeps the list and says so', () => {
+    const sent = step(onKey(added(), 'Amp'), 'ok').nav;
+    const changeId = sent.picker!.changeId!;
+    const failed = applySettingResult(sent, { changeId, ok: false, errorCode: 'unknownProgram', args: null }, known);
+    expect(failed).toMatchObject({ view: 'programs', picker: { changeId: null, key: 'key-Amp' }, notice: { changeId, kind: 'saveFailed' } });
+    expect(changeOf(step(failed, 'ok'))).toEqual({ kind: 'addProgram', programKey: 'key-Amp' });
+  });
+
+  it('OK on a program that has a tile opens that tile, and a hidden one stays hidden', () => {
+    for (const [name, tile] of [['Radio', radio], ['Player', player]] as const) {
+      const opened = step(onKey(added(), name), 'ok');
+      expect(opened.intent).toBeUndefined();
+      expect(opened.nav).toMatchObject({ view: 'tile', row: tile.appId, pageRow: 'switch', picker: null });
+      expect(go(opened.nav, 'back')).toMatchObject({ view: 'pane', row: tile.appId });
+    }
+    // A tile that the settings do not have gives a row that does nothing.
+    const unknown = programsArrived(loading(), { programs: [program('Ghost', 'program-99999999')] });
+    expect(step(unknown, 'ok')).toEqual({ nav: unknown });
+  });
+
+  it('the row "App" of a tile page opens the list on the program of the tile, and Back returns to that row', () => {
+    const asked = step(onPage(radio.appId), 'ok');
+    expect(asked.intent).toEqual({ type: 'requestPrograms' });
+    expect(asked.nav).toMatchObject({ view: 'programs', picker: { appId: radio.appId } });
+    expect(go(asked.nav, 'back')).toMatchObject({ view: 'tile', row: radio.appId, pageRow: 'program', picker: null });
+    expect(focusedName(changed(radio.appId))).toBe('Radio');
+    // Without its program in the list, the first row.
+    expect(focusedName(programsArrived(asked.nav, { programs: [program('Ala')] }))).toBe('Ala');
+  });
+
+  it('in the list of a tile page, its own program returns without a change, and the program of another tile does nothing', () => {
+    const same = step(changed(radio.appId), 'ok');
+    expect(same.intent).toBeUndefined();
+    expect(same.nav).toMatchObject({ view: 'tile', row: radio.appId, pageRow: 'program', picker: null, notice: null });
+    const other = onKey(changed(radio.appId), 'Player');
+    expect(step(other, 'ok')).toEqual({ nav: other });
+  });
+
+  it('another program sends setProgram, and its result returns to the row "App"', () => {
+    const sent = step(onKey(changed(radio.appId), 'Zed'), 'ok');
+    expect(changeOf(sent)).toEqual({ kind: 'setProgram', appId: radio.appId, programKey: 'key-Zed' });
+    const changeId = sent.nav.picker!.changeId!;
+    const saved = applySettingResult(sent.nav, { changeId, ok: true, errorCode: null, args: null }, known);
+    expect(saved).toMatchObject({ view: 'tile', row: radio.appId, pageRow: 'program', picker: null, notice: { changeId, kind: 'saved' } });
+  });
+
+  it('a removed tile closes its list', () => {
+    const open = changed(radio.appId);
+    const gone = settingsArrived(open, known, { ...known, rev: 2, tiles: [row('netflix', 'video'), player] });
+    expect(gone).toMatchObject({ view: 'pane', picker: null });
+  });
+
+  it('clicks do what OK does on the same elements', () => {
+    const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, known, stopped);
+    expect(click(onPage(radio.appId), { kind: 'program' }).intent).toEqual({ type: 'requestPrograms' });
+    expect(changeOf(click(added(), { kind: 'programRow', key: 'key-Amp' }))).toEqual({ kind: 'addProgram', programKey: 'key-Amp' });
+    expect(click(added(), { kind: 'programRow', key: null }).nav.picker).toMatchObject({ key: null, changeId: null });
   });
 });

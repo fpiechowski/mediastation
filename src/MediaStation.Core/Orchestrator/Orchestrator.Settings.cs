@@ -39,6 +39,8 @@ public sealed partial class Orchestrator
             SetWebsiteUrl website => OnSetWebsiteUrl(request.ChangeId, website),
             SetTileCategory tile => OnSetTileCategory(request.ChangeId, tile),
             RemoveTile tile => OnRemoveTile(request.ChangeId, tile),
+            AddProgram program => OnAddProgram(request.ChangeId, program),
+            SetProgram program => OnSetProgram(request.ChangeId, program),
             _ => OrchestratorResult.None,
         };
     }
@@ -141,8 +143,8 @@ public sealed partial class Orchestrator
         }
     }
 
-    // Own tiles come only from ownApps, so the type of the entry says it (AD-26).
-    private static bool IsOwn(AppState app) => app.Type == AppType.Website;
+    // Own tiles come only from ownApps (AD-26). A native entry of apps.json is no own tile.
+    private static bool IsOwn(AppState app) => app.Own;
 
     // A removal of the tile waits for its stop or is on its way to the disk: no other change and no start of it is taken then.
     private bool IsRemoving(string appId) =>
@@ -219,6 +221,46 @@ public sealed partial class Orchestrator
         return !writing && url == app.Url
             ? Answer(changeId, null)
             : new OrchestratorResult([Write(changeId, new WebsiteUrlPreference(app.AppId, url))], null);
+    }
+
+    // One write gives the tile at the end of Video (E02-REQ-16); it appears only with PreferencesChanged.
+    private OrchestratorResult OnAddProgram(string changeId, AddProgram change)
+    {
+        if (ProgramOf(change.ProgramKey) is not { } program)
+        {
+            return Answer(changeId, SettingErrorCode.UnknownProgram);
+        }
+
+        string id;
+        do
+        {
+            id = _newProgramId();
+        }
+        while (_appsById.ContainsKey(id) || _settingWrites.Values.Any(write => write.Change is OwnProgramPreference own && own.AppId == id));
+
+        var preference = new OwnProgramPreference(id, AppCategory.Video, program.Name, program.Exe, program.Args, program.Icon);
+        return new OrchestratorResult([Write(changeId, preference)], null);
+    }
+
+    // The program, the name and the icon go in one write. A window of the old program stays; the next start runs the new one (AD-25). While a write of
+    // the program of this tile runs, the value on disk is not yet known, so the request writes.
+    private OrchestratorResult OnSetProgram(string changeId, SetProgram change)
+    {
+        if (!_appsById.TryGetValue(change.AppId, out var app) || !IsOwn(app) || app.Type != AppType.Native || IsRemoving(app.AppId))
+        {
+            return Answer(changeId, SettingErrorCode.UnknownTile);
+        }
+
+        if (ProgramOf(change.ProgramKey) is not { } program)
+        {
+            return Answer(changeId, SettingErrorCode.UnknownProgram);
+        }
+
+        var writing = _settingWrites.Values.Any(write => write.Change is ProgramPreference own && own.AppId == app.AppId);
+        var current = _entries.OfType<NativeApp>().First(entry => entry.Id == app.AppId);
+        return !writing && IsProgramOf(current, program)
+            ? Answer(changeId, null)
+            : new OrchestratorResult([Write(changeId, new ProgramPreference(app.AppId, program.Name, program.Exe, program.Args, program.Icon))], null);
     }
 
     private IEnumerable<AppState> Ordered(Preferences preferences) =>
@@ -323,8 +365,11 @@ public sealed partial class Orchestrator
             LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
             _clock,
             _autostart,
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app)))],
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app), ProgramNameOf(app)))],
             _preferences.UserName);
+
+    // The title of an own program entry is the name of its program (AD-26); a name of the user lies in `tiles` and does not touch it.
+    private static string? ProgramNameOf(AppState app) => app.Own && app.Type == AppType.Native ? app.Title : null;
 
     private static SettingsTileKind KindOf(AppState app) => app.Type switch
     {

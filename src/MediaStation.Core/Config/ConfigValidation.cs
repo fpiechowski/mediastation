@@ -24,14 +24,26 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
     /// <summary>The change that App writes after the first readiness; <c>null</c> when <c>preferences.json</c> exists.</summary>
     public InitializePreferences? InitialPreferences { get; init; }
 
-    /// <summary>Nazwa pliku ikony do snapshotu albo <c>null</c>, gdy pliku brak.</summary>
-    public string? IconOf(AppEntry entry)
+    /// <summary>
+    /// The picture of the tile in the snapshot, or <c>null</c> when the entry has none or its file is missing. The source of the entry picks the host
+    /// (AD-26): an entry of <c>ownApps</c> gives <see cref="ImageHost.Images"/>, one of <c>apps.json</c> or of the built-in registry gives
+    /// <see cref="ImageHost.Icons"/>.
+    /// </summary>
+    public ImageRef? IconOf(AppEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        // An own website tile has no icon until ticket 2.6.
-        return entry is WebsiteApp || MissingIcons.Contains(entry.Id) ? null : entry.Icon;
+        // A website has no picture file (AD-26).
+        return entry is WebsiteApp || entry.Icon.Length == 0 || MissingIcons.Contains(entry.Id)
+            ? null
+            : new ImageRef(IsOwn(entry) ? ImageHost.Images : ImageHost.Icons, entry.Icon);
     }
+
+    /// <summary>
+    /// Whether <paramref name="entry"/> comes from <c>ownApps</c>. By reference: the registry holds the very records of <see cref="Preferences.OwnApps"/>, and
+    /// an <c>apps.json</c> entry with the same id wins over an own one.
+    /// </summary>
+    public bool IsOwn(AppEntry entry) => Preferences.OwnApps.Any(own => ReferenceEquals(own, entry));
 }
 
 /// <summary>Wynik walidacji: <see cref="Config"/> jest różny od <c>null</c> wtedy i tylko wtedy, gdy <see cref="Errors"/> jest puste.</summary>

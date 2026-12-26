@@ -419,6 +419,12 @@ body {
   object-fit: contain;
 }
 
+/* The icon of a Windows program: at most 128 px of the scene. */
+.tile__icon--program {
+  max-width: 128px;
+  max-height: 128px;
+}
+
 .tile__mark {
   /* A name that does not fit ends with an ellipsis (EXPERIENCE.md: up to 40 characters). */
   display: -webkit-box;
@@ -704,6 +710,14 @@ body {
 .section .material-symbols,
 .setting-row .material-symbols {
   font-size: var(--icon-size);
+}
+
+/* The icon of a program, at the place and at the size of the symbol of a row. */
+.setting-row__image {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex: none;
+  object-fit: contain;
 }
 
 .section--active {

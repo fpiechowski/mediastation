@@ -6,201 +6,9 @@
 // of 1080p at 100%, and a TV of 4K at 150% and 300% of Windows. The clicks of the second case are DOM events on the element that
 // `elementFromPoint` gives (E01-REQ-14): the client of this mode refuses `Input.dispatchMouseEvent` (AD-19), so what Windows does with a
 // real mouse is not checked here.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
-import { BINDING_NAME, SHELL_DIR, launchEdge, type EdgeRun } from './harness';
-
-const SHOTS_DIR = fileURLToPath(new URL('../../../artifacts/l3-settings/', import.meta.url));
-/** The upper limit, in the page, for the fonts and the animations. */
-const SETTLE_LIMIT_MS = 15_000;
-
-/** The window in CSS pixels and its scale: the two last ones are a 4K screen at 150% and at 300%. */
-const SCALES = [
-  { width: 1920, height: 1080, scale: 1 },
-  { width: 2560, height: 1440, scale: 1.5 },
-  { width: 1280, height: 720, scale: 3 },
-] as const;
-
-let run: EdgeRun | null = null;
-const roots: string[] = [];
-
-afterEach(async () => {
-  const current = run;
-  run = null;
-  try {
-    if (current !== null) await current.close();
-  } finally {
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-  }
-});
-
-// --- the state of the Shell -----------------------------------------------------------------------------------------------------------------
-
-type Language = 'pl' | 'en';
-
-const app = (appId: string, category: string, state: string, type: string, title: string) => ({
-  appId,
-  category,
-  state,
-  title,
-  icon: null,
-  type,
-  contentTitle: null,
-  unavailableReason: null,
-});
-
-const APPS = [
-  app('netflix', 'video', 'background', 'web', 'Netflix'),
-  app('plex', 'video', 'notRunning', 'native', 'Plex'),
-  app('moonlight', 'game', 'failed', 'moonlight', 'Moonlight'),
-];
-
-const snapshot = (rev: number, extra: object = {}) => ({
-  rev,
-  screen: 'placeholder',
-  configErrors: [],
-  focusRequest: { target: 'default', seq: 1 },
-  shellOsk: false,
-  update: { available: true, version: '1.4.0', phase: 'idle' },
-  userName: 'Ola',
-  apps: APPS,
-  ...extra,
-});
-
-const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null, own: false });
-
-const TILES = [
-  tile('netflix', 'video', 'service', 'Netflix'),
-  tile('plex', 'video', 'program', 'Plex'),
-  tile('radio', 'audio', 'program', 'Radio', true),
-  tile('moonlight', 'game', 'moonlightApp', 'Moonlight'),
-  tile('pc', 'game', 'moonlightGame', 'SALON-PC'),
-];
-
-const settings = (rev: number, language: Language, tiles: object[] = TILES, userName = 'Ola', extra: object = {}) => ({
-  rev,
-  language,
-  languageChoice: language,
-  windowsLanguage: 'pl',
-  clock: 'h24',
-  autostart: { enabled: true, problem: null },
-  tiles,
-  userName,
-  ...extra,
-});
-
-/** The fake `window.chrome.webview`: `ready` gets the snapshot and the settings; `window.__host` sends one more message of the host. */
-function bridgeScript(language: Language, tiles?: object[], extra?: object): string {
-  return `(() => {
-  const listeners = [];
-  window.__host = (type, payload) => listeners.forEach((listener) => listener({ data: { v: 1, type, payload } }));
-  window.chrome = { webview: {
-    addEventListener: (_type, listener) => listeners.push(listener),
-    removeEventListener: () => {},
-    postMessage: (message) => {
-      window.${BINDING_NAME}(JSON.stringify(message));
-      if (message.type !== 'ready') return;
-      setTimeout(() => {
-        window.__host('snapshot', ${JSON.stringify(snapshot(1))});
-        window.__host('settings', ${JSON.stringify(settings(1, language, tiles, 'Ola', extra))});
-      }, 0);
-    },
-  } };
-})();`;
-}
-
-// --- the page -------------------------------------------------------------------------------------------------------------------------------
-
-async function evaluate<T = any>(current: EdgeRun, expression: string): Promise<T> {
-  const reply = await current.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { timeoutMs: SETTLE_LIMIT_MS + 10_000 });
-  if (reply.exceptionDetails) throw new Error(`Runtime.evaluate threw in the page: ${reply.exceptionDetails.exception?.description?.slice(0, 300) ?? reply.exceptionDetails.text}`);
-  return reply.result.value as T;
-}
-
-/** Waits until the selector gives an element, the fonts are `loaded` and no animation runs (the transitions of the focus and of the list). */
-async function settle(current: EdgeRun, selector: string): Promise<void> {
-  const state = await evaluate(
-    current,
-    `(async () => {
-  const deadline = Date.now() + ${SETTLE_LIMIT_MS};
-  const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
-  const read = () => ({ found: !!document.querySelector(${JSON.stringify(selector)}), fonts: document.fonts.status, animations: document.getAnimations().filter((a) => a.playState !== 'finished').length });
-  while (Date.now() < deadline) {
-    await frame();
-    await frame();
-    if (!read().found) continue;
-    await document.fonts.ready;
-    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
-    await frame();
-    const now = read();
-    if (now.found && now.fonts === 'loaded' && now.animations === 0) return { ok: true, now };
-  }
-  return { ok: false, now: read() };
-})()`,
-  );
-  if (!state.ok) throw new Error(`the page did not settle on ${selector}: ${JSON.stringify(state.now)}`);
-}
-
-async function open(language: Language, tiles?: object[], extra?: object): Promise<EdgeRun> {
-  const root = mkdtempSync(join(tmpdir(), 'ms-l3-settings-'));
-  roots.push(root);
-  const current = await launchEdge({ tempRoot: root });
-  run = current;
-  await current.openShell({ dir: SHELL_DIR, bridge: bridgeScript(language, tiles, extra) });
-  await current.waitMessage((message) => message.type === 'ready');
-  await settle(current, '.tile--focused');
-  return current;
-}
-
-/** One Action of the remote, then the state that must follow. */
-async function press(current: EdgeRun, kind: string, expected: string): Promise<void> {
-  await evaluate(current, `window.__host('action', { kind: ${JSON.stringify(kind)}, phase: 'press', source: 'keyboard', tsMono: 1 })`);
-  await settle(current, expected);
-}
-
-/** A left click at the centre of the element: a DOM event on the element that is on top at that point. */
-function clickScript(selector: string, event = 'click'): string {
-  return `(() => {
-  const found = document.querySelector(${JSON.stringify(selector)});
-  if (!found) return null;
-  const box = found.getBoundingClientRect();
-  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  top.dispatchEvent(new MouseEvent(${JSON.stringify(event)}, { bubbles: true, cancelable: true, button: ${event === 'click' ? 0 : 2} }));
-  return { onElement: found.contains(top), top: top.className };
-})()`;
-}
-
-async function click(current: EdgeRun, selector: string, expected: string): Promise<void> {
-  expect(await evaluate(current, clickScript(selector)), selector).toMatchObject({ onElement: true });
-  await settle(current, expected);
-}
-
-/** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
-const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .form-button, .pane-note, .dialog, .settings-status')]
-  .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
-  .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
-
-/** Saves the screenshot of the page and checks its size: the window times the scale. */
-async function shoot(current: EdgeRun, name: string, size: (typeof SCALES)[number]): Promise<void> {
-  expect(await evaluate(current, OUTSIDE), name).toEqual([]);
-  const reply = await current.cdp.send('Page.captureScreenshot', { format: 'png' }, { timeoutMs: SETTLE_LIMIT_MS });
-  const png = Buffer.from(reply.data as string, 'base64');
-  writeFileSync(join(SHOTS_DIR, `${name}.png`), png);
-  // The header chunk of a PNG: the width and the height are at bytes 16 and 20.
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([size.width * size.scale, size.height * size.scale]);
-}
-
-/** One more message of the host. */
-const host = (current: EdgeRun, type: string, payload: object) => evaluate(current, `window.__host(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
-
-/** The messages of the Shell after `ready`, without their envelope. */
-const sentOf = (current: EdgeRun) => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
-
-const textsOf = (current: EdgeRun, selector: string) =>
-  evaluate<string[]>(current, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((element) => element.textContent)`);
+import { mkdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { SHOTS_DIR, SCALES, type Language, app, APPS, snapshot, tile, TILES, settings, evaluate, settle, open, press, clickScript, click, OUTSIDE, shoot, host, sentOf, textsOf } from './shell-steps';
 
 // --- the cases -----------------------------------------------------------------------------------------------------------------------------
 
@@ -431,7 +239,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       expect(await textsOf(current, '.settings__title')).toEqual([words.addKind]);
       await shoot(current, name('add-kind'), size);
 
-      // The form opens with the keyboard on the address.
+      // "Website" is the row under "Windows app". The form opens with the keyboard on the address.
+      await press(current, 'down', '.setting-row--focused:nth-child(2)');
       await press(current, 'ok', '.text-field__input');
       await openAddress();
       await type('example com');
@@ -622,6 +431,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
     await press(current, 'ok', '.section--focused');
     await press(current, 'ok', '.setting-row--focused');
     await press(current, 'ok', '.pane .setting-row--focused');
+    await press(current, 'down', '.setting-row--focused:nth-child(2)');
     await press(current, 'ok', '.text-field__input');
 
     /** The open address field takes an address of Netflix, and the question follows the keyboard. */

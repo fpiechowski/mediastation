@@ -229,7 +229,12 @@ describe('update button in the Home header', () => {
 
 // The fixtures were captured on the code before ticket 1.5. Empty choices must not change the home screen (INV-5).
 describe('tabs and tiles as before the settings (INV-5)', () => {
-  const snapshot = JSON.parse(snapshotBefore) as ShellSnapshot;
+  const recorded = JSON.parse(snapshotBefore) as ShellSnapshot;
+  // The fixture has the icon as the name of a file of config/icons/; since ticket 2.6 it is an image of the host "icons" (AD-26).
+  const snapshot: ShellSnapshot = {
+    ...recorded,
+    apps: recorded.apps.map((tile) => ({ ...tile, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
+  };
   const focus = applyFocusRequest(initialFocusState, { ...snapshot, focusRequest: { target: 'default', seq: 1 } });
 
   it('draws the same HTML for each tab, but for the text of an empty tab', () => {
