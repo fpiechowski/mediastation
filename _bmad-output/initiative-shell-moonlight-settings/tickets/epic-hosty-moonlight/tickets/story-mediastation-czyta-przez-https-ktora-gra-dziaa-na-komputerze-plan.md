@@ -21,6 +21,13 @@ context:
 warnings: []
 deferred:
   - summary: >-
+      DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta.
+    evidence: |-
+      Dwa pełne biegi na ALDER miały czerwone testy z 3.2 z limitem czasu; te same 36 testów osobno przeszło w 5 s. Szczegóły w deferred-work.md.
+    location: >-
+      tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs
+    severity: medium
+  - summary: >-
       Komputer, który magazyn zna tylko po nazwie hosta, może nie odpowiedzieć w limicie 2 s po HTTP, gdy pierwszy adres tej nazwy odmawia połączenia.
     evidence: |-
       Na ALDER adres `localhost` z serwerem tylko na 127.0.0.1 nie dał odpowiedzi HTTP w 2 s, bo odmowa na `::1` trwa ok. 2 s. To zachowanie pytania HTTP z 3.2, nie zmiana 3.3. Nie sprawdzono, jakie nazwy trzyma prawdziwy magazyn; adresy liczbowe tego samego komputera biegną równolegle i wygrywają.

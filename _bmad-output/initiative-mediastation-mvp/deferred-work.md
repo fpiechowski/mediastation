@@ -6659,11 +6659,11 @@ reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisa
 owner: 3.9
 status: open
 
-### DW-NEW-3.3-1: test terminu trzech milczących komputerów trwał 19 s zamiast 2 s w pełnym biegu
+### DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta
 origin: etap dev 3.3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
-location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`Next`, `A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`), `tests/MediaStation.Core.Tests/MoonlightPrivacyTests.cs` (`Next`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
-severity: low
-reason: log `dotnet test --filter "Category!=Desktop"` na `aa152c71`: `set: "vibepollo"`, `Assert.InRange() Failure: Value not in range`, zakres 1,5–5 s, wynik `00:00:19.1822660`. Test mierzy zegarem limit HTTP 2 s. Bilet 3.3 zmienił na tej drodze tylko sposób ustawienia tego samego timera (`TimeProvider.System`), a poprzedni pełny bieg na tym samym kodzie tej drogi był zielony. Przyczyna to prawdopodobnie opóźniony timer pod obciążeniem (zajęta pula wątków); nie jest potwierdzona. Naprawa: test liczy termin na sztucznym zegarze.
+severity: medium
+reason: dwa pełne biegi `dotnet test --filter "Category!=Desktop"` miały czerwone testy Moonlight z 3.2. Na `aa152c71`: `A_silent_computer_is_no_answer…(set: "vibepollo")`, `Actual: 00:00:19.1822660` przy zakresie 1,5–5 s. Na `95193ed1`: ten test (`set: "sunshine"`, 23 s) i `No_name_address_or_title_reaches_the_log_or_a_text` (36 s), oba z `System.TimeoutException : The catalog posted nothing.`. Test prywatności stanął na kroku bez timera i bez HTTP: `Task.Run` z odczytem magazynu nie ruszył przez 20 s. Te same 36 testów Moonlight uruchomione osobno na `95193ed1` przeszło w 5 s. Przyczyna: testy czekają zablokowanym wątkiem (`BlockingCollection.TryTake`), a pod obciążeniem (inna sesja robiła w tym czasie `npm run test:edge`) pula wątków nie nadąża. Naprawa: testy czekają asynchronicznie, a test terminu liczy czas na sztucznym zegarze.
 owner: backlog
 status: open
