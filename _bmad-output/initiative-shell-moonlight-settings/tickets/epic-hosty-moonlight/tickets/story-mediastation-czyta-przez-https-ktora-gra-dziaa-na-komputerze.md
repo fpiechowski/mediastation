@@ -26,7 +26,7 @@ tracker_status: backlog
 Vibepollo po HTTP zawsze mówi, że nic nie działa. Prawdę daje tylko HTTPS sparowanemu klientowi.
 
 - **Zakres:** odczyt `certificate` i `key` klienta, połączenie, pierwszeństwo HTTPS przed wartością z HTTP. Wartości `game`, `none`, `unknown` i chip są z biletu 3.2.
-- **Decyzja właściciela:** użytkownik może cofnąć czytanie klucza. Wtedy ten bilet odpada, a reszta działa z `unknown`.
+- **Decyzja właściciela:** użytkownik zgodził się na czytanie klucza (2026-12-26, `Notes`). Gdy cofnie zgodę, ten bilet odpada albo jego odczyt klucza znika według AD-29 „Odmowa użytkownika”, a reszta działa z `unknown`.
 
 ## Requirements
 
@@ -73,7 +73,7 @@ Verify: Testy .NET bez `Desktop` przechodzą na obu zestawach fixture'ów. Punkt
 ## Notes
 
 - Assumption: nazwy `certificate` i `key` w magazynie Moonlight pochodzą ze źródeł klienta, nie z raportu. Testy używają sztucznej pary kluczy. Kto porównuje je z raportem sondy, mówi linia „Kolejność” niżej.
-- Open question: czy MediaStation może używać klucza Moonlight (AD-29 „Zgoda użytkownika”)? Właściciel: autor. Bilet nie rusza bez odpowiedzi, a brak odpowiedzi nie znaczy zgody (decyzja 2026-12-26 (auto), Initiative Lead). Odmowa: porzuć ten bilet. Reguły zostają według AD-29 „Odmowa użytkownika”.
+- Decision (2026-12-26, użytkownik, przekazana przez Program Leada i Initiative Leada): TAK, MediaStation może czytać certyfikat i klucz klienta Moonlight i używać ich tylko do pytania o działającą grę (AD-29). Użytkownik wie, że klucz nie trafia do danych ani logów MediaStation, na czas połączenia stoi w nazwanym kontenerze CNG na jego koncie, a po awarii zostaje tam do następnego startu. Klucz nie uruchamia ani nie kończy gier. Szersze użycie wymaga nowej zgody. Zamyka to pytanie o klucz; ten bilet może ruszyć.
 - Kolejność (AD-29 „Kolejność”): bilet 3.6 nie czeka na ten bilet. Gdy bilet 3.10 jest już zbudowany, ten bilet porównuje nazwy i typy `certificate` i `key` z raportem sondy. Gdy `--unregister` jest już zbudowany, ten bilet dodaje do niego sprzątanie kontenera i test.
 - Reguły kontenera, logu i testów: AD-29 „Reguły dla biletu 3.3” i „Testy biletu 3.3”. Budowa klucza, ustawienia połączenia i ocena odpowiedzi: Notes biletu 3.1. Prototyp do przeniesienia: `tests/MediaStation.App.Tests/TransientClientKey.cs`.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
