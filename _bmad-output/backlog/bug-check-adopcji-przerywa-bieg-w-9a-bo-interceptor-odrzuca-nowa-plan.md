@@ -3,7 +3,7 @@ title: 'Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Ed
 type: bugfix
 ticket: '62'
 created: '2026-12-26'
-status: blocked
+status: built
 baseline_revision: '8737048c89f0c1710ca2be0d4d17de051e439d24'
 route: 'full'
 route_source: 'pinned'
@@ -12,7 +12,7 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred:
@@ -30,8 +30,6 @@ deferred:
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1155
     severity: low
-blocked_at: "2026-12-26"
-blocked_reason: "gate mutex busy: patch verification not run"
 ---
 
 <intent-contract>
@@ -91,8 +89,8 @@ Linie na Base `0a1fa56ebc287d0d4752fe9d1acbe4c460196bde`.
 - [x] ten plan -- uruchom nowe przypadki na niezmienionym module i niezmienionym 9a; zapisz polecenie, kod wyjścia, nazwy i komunikaty czerwonych przypadków -- dowód BUG-07
 - [x] `tools/MediaStation.Checks.psm1` -- dodaj `[switch]$IncludeNewTab` do `Start-FetchInterceptor` i do skryptu potomnego; podaj go w argumentach procesu tylko wtedy, gdy jest ustawiony; z przełącznikiem wybierz jedyną stronę z `Select-PageTargets -IncludeNewTab`, a inna liczba stron to błąd; popraw komentarz funkcji -- BUG-01 do BUG-04
 - [x] `tools/check-browserhost-adopt.ps1` -- dodaj `[switch]$IncludeNewTab` do `Start-HoldingInterceptor` i przekaż go (`-IncludeNewTab:$IncludeNewTab`); podaj go tylko w 9a -- BUG-05, BUG-06
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-595 ustaw `status: closed` i dodaj na końcu wpisu linię `resolution: <data> (auto), Dev backlog-62, ran on <maszyna>:` z dowodem, commitem kodu i odnośnikiem do backlog-62 -- BUG-08
-- [ ] ten plan -- zapisz zielone biegi z `## Verification`: polecenie, kod wyjścia, commit, maszyna -- dowód
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- w DW-595 ustaw `status: closed` i dodaj na końcu wpisu linię `resolution: <data> (auto), Dev backlog-62, ran on <maszyna>:` z dowodem, commitem kodu i odnośnikiem do backlog-62 -- BUG-08
+- [x] ten plan -- zapisz zielone biegi z `## Verification`: polecenie, kod wyjścia, commit, maszyna -- dowód
 
 **Acceptance Criteria:**
 - BUG-01: WHEN interceptor startuje z `-IncludeNewTab` i lista ma jedną stronę `edge://newtab/`, the interceptor shall połączyć się z tą stroną.
@@ -229,37 +227,60 @@ Czerwone przypadki i komunikaty:
 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.` |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.` |
 
-**Po poprawkach z przeglądu** (HEAD `c20df1363ebb633e59c190fe2074251efaf86a03`): żadne polecenie nie pobiegło. Mutex był zajęty przez 60 min (16:22:50 do 17:22:50) przez bramki i weryfikacje innych biegów; blok skończył się kodem 3 z `gate mutex busy`. Przypadek `fetch-interceptor-new-tab-waits-for-the-list-to-settle`, nowe asercje powodu i nowy komunikat błędu nie są uruchomione ani razu.
+**Po poprawkach z przeglądu, próba 1** (HEAD `c20df1363ebb633e59c190fe2074251efaf86a03`): żadne polecenie nie pobiegło. Mutex był zajęty przez 60 min (16:22:50 do 17:22:50) przez bramki i weryfikacje innych biegów; blok skończył się kodem 3 z `gate mutex busy`. Przypadek `fetch-interceptor-new-tab-waits-for-the-list-to-settle`, nowe asercje powodu i nowy komunikat błędu nie są uruchomione ani razu.
 
 `git grep -n "IncludeNewTab" -- tools` (przed commitem `bc39501e`): kod 0; poza modułem i `check-checks-module.ps1` tylko `check-browserhost-adopt.ps1` (`Get-PageTarget`, `Start-HoldingInterceptor`, self-test, przypadek 9a).
 
+**Zielony bieg po poprawkach z przeglądu** (próba 2 etapu dev, 2026-12-26, ran on ALDER, `B760 Pro RS/D4`, Windows 11 Home; HEAD `f3c9ddfaa19b3b9734a639a0c877c737ad80b593`, kod jak w `c20df1363ebb633e59c190fe2074251efaf86a03`, bo `f3c9ddfa` zmienia tylko plan i `deferred-work.md`; mutex wzięty za pierwszym startem, 17:49:01 do 18:12:58):
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| `pwsh -NoProfile -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS, 0 FAIL |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS, 0 FAIL |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 0 | `SELFTESTS PASS: 29 checks x 2 editions + node --test (10 files), 1129.0 s (0 failed runs)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 485 PASS, 0 FAIL |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 485 PASS, 0 FAIL |
+
+Logi: `%TEMP%\mediastation-briefs\backlog-62-work\green2-<adopt-pwsh|adopt-ps51|all-selftests|module-pwsh|module-ps51>.log`, podsumowanie `green2-summary.txt`. Czerwonych przypadków nie ma.
+
+Na tym samym kodzie: `git grep -n "IncludeNewTab" -- tools`, kod 0, poza modułem i `check-checks-module.ps1` tylko `check-browserhost-adopt.ps1`; `git diff --stat 0a1fa56ebc287d0d4752fe9d1acbe4c460196bde`, kod 0, tylko pliki z zadań, `check-self-test-stubs.psd1` (Plan Change Log) i plik planu.
+
 Pełna bramka: gate not run: lead queues it.
+
+## Earlier dev attempt 1
+
+Etap dev, próba 1, 2026-12-26, ran on ALDER. Wynik próby: `blocked`, powód `gate mutex busy: patch verification not run`. Kod i poprawki z przeglądu były zacommitowane (`bc39501e`, `d1933e36`, `c20df136`, `f3c9ddfa`). Mutex `Local\MediaStation.Gate` był zajęty 60 min, więc na `c20df136` nie pobiegło żadne polecenie. Ticket Lead zdecydował o drugim biegu i o powrocie planu do `in-review` (2026-12-26 (auto)).
 
 ## Auto Run Result
 
-Status: blocked
-
-Blocking condition: gate mutex busy: patch verification not run
+Status: built
 
 Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 
-**Zmiana.** `Start-FetchInterceptor` ma przełącznik `-IncludeNewTab` i podaje go skryptowi potomnemu; z nim wybiera jedyną stronę z `Select-PageTargets -IncludeNewTab`. Tylko przypadek 9a go używa. Commity: `bc39501e` (zmiana i testy), `d1933e36` (triage przeglądu), `c20df136` (poprawki z przeglądu).
+**Zmiana.** `Start-FetchInterceptor` ma przełącznik `-IncludeNewTab` i podaje go skryptowi potomnemu. Z przełącznikiem skrypt wybiera jedyną stronę z `Select-PageTargets -IncludeNewTab`. Przełącznik podaje tylko przypadek 9a. DW-595 jest zamknięty. Commity: `bc39501e` (zmiana i testy), `d1933e36` (triage przeglądu), `c20df136` (poprawki z przeglądu).
 
 **Pliki.**
 - `tools/MediaStation.Checks.psm1`: przełącznik i wybór celu.
-- `tools/check-browserhost-adopt.ps1`: `Start-HoldingInterceptor -IncludeNewTab`, 9a, przypadek self-testu, pomoc 9a.
-- `tools/check-checks-module.ps1`: sześć przypadków `fetch-interceptor-*`.
+- `tools/check-browserhost-adopt.ps1`: `Start-HoldingInterceptor -IncludeNewTab`, przypadek 9a, przypadek self-testu, pomoc 9a.
+- `tools/check-checks-module.ps1`: sześć przypadków `fetch-interceptor-*` i pomoc.
 - `tools/check-self-test-stubs.psd1`: wpis dla atrapy `Start-FetchInterceptor`.
-- `deferred-work.md`: DW-NEW-backlog-62-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-595 zamknięty, nowy DW-NEW-backlog-62-1.
 
-**Zostało.**
-1. Na `c20df136` uruchomić pod mutexem, w tej kolejności, pięć poleceń z tabeli „Zielony bieg” (około 25 min biegu).
-2. Po zieleni: zamknąć DW-595 (BUG-08; wpis ma dalej `status: open`), odznaczyć dwa ostatnie zadania i wykonać Finalize z step-04.
-3. W Finalize ustawić `followup_review_recommended: true` (reguła 2026-12-25): żaden test nie uruchamia nawigacji z `edge://newtab/` na stronę startową pod interceptorem na żywym Edge.
+**Przegląd** (próba 1; 20 uwag z czterech soczewek; wiersze w Review Triage Log).
+- Poprawione: 1 `medium` (przypadek z listą, która ustala się później, z `-IncludeNewTab`) i 4 `low` (powód w przypadkach odmowy, komunikat błędu, pomoc 9a, zamknięcie DW-595).
+- Odłożone: DW-NEW-backlog-62-1 (`medium (unverified)`) i nieaktualna architektura (`low`).
+- Odrzucone:
+  - blind 2: uwaga tylko o planie; dowody i odstępstwa są w planie.
+  - blind 3: wpis atrap dla całego pliku to przyjęty mechanizm repo, a alias ukryłby atrapę przed regułą.
+  - blind 5: skrypt potomny nie ma własnego filtra; tę listę sprawdza `select-page-targets-sync-dialog-and-new-tab`.
+  - blind 7 i intent 2: dziś nie ma bezpośredniego wywołania z `-IncludeNewTab` poza `Start-HoldingInterceptor`; naprawa to druga reguła AST.
+  - intent 3 (`false`): obie połowy BUG-05 mają czerwony przypadek.
+  - intent 5 (`false`): wpisu w `check-self-test-stubs.psd1` wymaga reguła `single-source`.
+  - intent 6 (`false`): `Set-CheckContext` w tym checku nie ustawia `NoteFile`.
+  - intent 7: uwaga tylko o planie; dowód BUG-07 jest w Verification.
 
-**Przegląd** (20 uwag z czterech soczewek).
-- Poprawione: 1 `medium` (przypadek z listą, która ustala się później, z `-IncludeNewTab`), 4 `low` (powód w przypadkach odmowy, komunikat błędu, pomoc 9a; zamknięcie DW-595 czeka, punkt 2).
-- Odłożone: DW-NEW-backlog-62-1 (`medium (unverified)`), nieaktualna architektura (`low`).
-- Odrzucone, z powodami w Review Triage Log: blind 2, 3, 5, 7; intent 2, 3, 5, 6, 7.
+**Follow-up review: `true`.** Liczba poprawek daje `false` (high 0, medium 1, low 4). Reguła z 2026-12-25 daje `true`: żaden test, self-test ani symulator nie uruchamia przechwytywania `Start-FetchInterceptor -IncludeNewTab` po nawigacji z `edge://newtab/` na stronę startową. Na żywym Edge sesja CDP może tego nie utrzymać, wtedy krok 9 będzie czerwony.
 
-**Weryfikacja:** zapis pod `## Verification`. Punkt żywy: `not-applicable`, `live checks off`. Pełna bramka: gate not run: lead queues it.
+**Weryfikacja.** Pięć poleceń na kodzie `c20df136`: wszystkie kod 0 (tabela pod `## Verification`). Punkt żywy: `not-applicable`, `live checks off`. Pełna bramka: gate not run: lead queues it.
+
+**Ryzyka.** Zachowanie z akapitu „Follow-up review” (DW-NEW-backlog-62-1). Architektura opisuje stan sprzed zmiany (`architecture-mediastation.md`, linie 1155, 1156, 1158).
