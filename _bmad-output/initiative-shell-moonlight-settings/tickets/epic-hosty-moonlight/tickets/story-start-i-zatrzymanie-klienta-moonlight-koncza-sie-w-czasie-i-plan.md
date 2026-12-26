@@ -3,14 +3,14 @@ title: 'Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwy
 type: bugfix
 ticket: '5'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '8e74251d4787dc05b345263049bdef951219ecac'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -111,24 +111,24 @@ Numery linii są z bazy `5dafeba8`.
 **Execution:** (kolejność jest ważna)
 
 Krok 1, szwy bez zmiany zachowania:
-- [ ] `src/MediaStation.App/Hosts/HostProcess.cs`, `SystemHostProcess.cs` -- `IHostProcess : IDisposable`; `Dispose` zwalnia `Process`, a proces działa dalej; po nim właściwości i `KillTree` nie rzucają -- DW-391.
-- [ ] `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `Moonlight/MoonlightHost.cs`, `Native/NativeAppHost.cs` -- dodaj parametr konstruktora `TimeSpan stoppingTimeout` zaraz po `windowTimeout`, z tą samą kontrolą `> 0`; jeszcze go nie używaj -- host zna swój termin.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- w obu hostach podaj `TimeSpan.FromSeconds(config.Settings.StoppingTimeout)` zaraz po limicie okna -- to jedyne źródło wartości.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `NativeAppHostTests.cs`, `ProcessTreeStopTests.cs`, `BrowserHostTests.Support.cs`, `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- zaślepki dostają `Dispose` (z licznikiem `DisposeCalls` w dwóch pierwszych) i `KillThrows` (wyjątek z `KillTree`); `Rig` dostaje `stoppingTimeout` (domyślnie 45 s), a rig Moonlight `ClientLogDelay` (przesuwa `Time` w szwie logu); `FakeWindows` hosta `native` dostaje `OnNextEnumeration` -- szwy z biletu.
+- [x] `src/MediaStation.App/Hosts/HostProcess.cs`, `SystemHostProcess.cs` -- `IHostProcess : IDisposable`; `Dispose` zwalnia `Process`, a proces działa dalej; po nim właściwości i `KillTree` nie rzucają -- DW-391.
+- [x] `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `Moonlight/MoonlightHost.cs`, `Native/NativeAppHost.cs` -- dodaj parametr konstruktora `TimeSpan stoppingTimeout` zaraz po `windowTimeout`, z tą samą kontrolą `> 0`; jeszcze go nie używaj -- host zna swój termin.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- w obu hostach podaj `TimeSpan.FromSeconds(config.Settings.StoppingTimeout)` zaraz po limicie okna -- to jedyne źródło wartości.
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `NativeAppHostTests.cs`, `ProcessTreeStopTests.cs`, `BrowserHostTests.Support.cs`, `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- zaślepki dostają `Dispose` (z licznikiem `DisposeCalls` w dwóch pierwszych) i `KillThrows` (wyjątek z `KillTree`); `Rig` dostaje `stoppingTimeout` (domyślnie 45 s), a rig Moonlight `ClientLogDelay` (przesuwa `Time` w szwie logu); `FakeWindows` hosta `native` dostaje `OnNextEnumeration` -- szwy z biletu.
 
 Krok 2, testy czerwone:
-- [ ] Pliki testów z tabeli w Design Notes -- dodaj testy z tabeli; dostosuj cztery dotychczasowe miejsca opisane pod tabelą -- wiersze macierzy.
-- [ ] Ten plan, `## Verification` -- uruchom nowe testy na kodzie z kroku 1; zapisz nazwę i komunikat asercji każdego czerwonego testu -- wymaga tego `Verify` biletu.
+- [x] Pliki testów z tabeli w Design Notes -- dodaj testy z tabeli; dostosuj cztery dotychczasowe miejsca opisane pod tabelą -- wiersze macierzy.
+- [x] Ten plan, `## Verification` -- uruchom nowe testy na kodzie z kroku 1; zapisz nazwę i komunikat asercji każdego czerwonego testu -- wymaga tego `Verify` biletu.
 
 Krok 3, poprawki:
-- [ ] `src/MediaStation.App/Hosts/HostTimes.cs`, `Moonlight/MoonlightCli.cs` -- `HostWindow.Timeout`: dla 1 i 2 s połowa terminu, dla reszty `min(s − 2, 20)`; dodaj czyste funkcje budżetu stopu (Design Notes, „Budżet stopu”); popraw opisy -- DW-304, DW-385.
-- [ ] `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `HostSession.cs` -- jedna sekcja faktu okna, oznaczenie sesji w sekcji jej usunięcia, budżet w `CloseAndKillAsync` i `RegisterForStartAsync`, zwalnianie kandydata (Design Notes) -- DW-320, DW-385, DW-391, DW-607.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- kolejność nieudanego startu, `diagnosticsMs`, limity `quit` z budżetu, etap `none`, zwolnienie `quit` w `finally`; popraw opis klasy i `StopBudget` -- DW-304, DW-305, DW-385, DW-389, DW-391.
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- użyj nowych metod bazy w Stop i w starcie -- ten sam kontrakt w obu hostach.
-- [ ] `src/MediaStation.App/Hosts/SystemHostProcess.cs`, `ProcessTreeStop.cs` -- `AggregateException` nie wychodzi z `SystemHostProcess.KillTree`, a `KillTreeAndWaitAsync` po wyjątku z `KillTree` (`AggregateException`, `InvalidOperationException`, `Win32Exception`) dalej czeka na korzeń; bez nowego wpisu w logu -- DW-387.
+- [x] `src/MediaStation.App/Hosts/HostTimes.cs`, `Moonlight/MoonlightCli.cs` -- `HostWindow.Timeout`: dla 1 i 2 s połowa terminu, dla reszty `min(s − 2, 20)`; dodaj czyste funkcje budżetu stopu (Design Notes, „Budżet stopu”); popraw opisy -- DW-304, DW-385.
+- [x] `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `HostSession.cs` -- jedna sekcja faktu okna, oznaczenie sesji w sekcji jej usunięcia, budżet w `CloseAndKillAsync` i `RegisterForStartAsync`, zwalnianie kandydata (Design Notes) -- DW-320, DW-385, DW-391, DW-607.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- kolejność nieudanego startu, `diagnosticsMs`, limity `quit` z budżetu, etap `none`, zwolnienie `quit` w `finally`; popraw opis klasy i `StopBudget` -- DW-304, DW-305, DW-385, DW-389, DW-391.
+- [x] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- użyj nowych metod bazy w Stop i w starcie -- ten sam kontrakt w obu hostach.
+- [x] `src/MediaStation.App/Hosts/SystemHostProcess.cs`, `ProcessTreeStop.cs` -- `AggregateException` nie wychodzi z `SystemHostProcess.KillTree`, a `KillTreeAndWaitAsync` po wyjątku z `KillTree` (`AggregateException`, `InvalidOperationException`, `Win32Exception`) dalej czeka na korzeń; bez nowego wpisu w logu -- DW-387.
 
 Krok 4, dokumenty:
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- osiem wpisów: `status: done <data>` i `resolution` z commitem i nazwami testów; DW-607 ma też właściciela `ticket 3.5`; w DW-304 zapisz, że wariant żywy M2 nie biegł (`live checks off`) -- wzór: DW-604.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- osiem wpisów: `status: done <data>` i `resolution` z commitem i nazwami testów; DW-607 ma też właściciela `ticket 3.5`; w DW-304 zapisz, że wariant żywy M2 nie biegł (`live checks off`) -- wzór: DW-604.
 
 **Acceptance Criteria:**
 - **E03-REQ-22-A (DW-304, DW-305):** IF okno strumienia nie powstanie, THEN MoonlightHost shall wysłać `CommandFailed{windowNotFound}` przed terminem `Starting`, także gdy czytanie logu klienta trwa dłużej niż zapas.
@@ -144,6 +144,22 @@ Krok 4, dokumenty:
 - **INV-8:** WHILE czasy są domyślne, host shall zachować dotychczasowe limity startu i stopu.
 
 ## Implementation Notes
+
+Dev, ALDER (płyta `B760 Pro RS/D4`), baza `8e74251d`.
+
+**Decyzje (auto):**
+- `HostStopBudget` (`Hosts/HostTimes.cs`) ma dwie czyste funkcje: `Left` (czas na etapy) i `Limit` (limit jednego etapu). Testy tabeli są w `MoonlightCliTests`.
+- Testy krótkiego terminu używają nowego zegara `SteppedTime` (`tests/MediaStation.Core.Tests/SteppedTime.cs`). `StepUntil` przesuwa zegar tylko do timerów kodu przed terminem. Stałe kroki `TestWait.AdvanceUntil` są za duże dla terminu 1 s.
+- Nieudany start strumienia ma jedną metodę `MoonlightHost.FailStartedProcess`. `FailWith` zostaje dla startu bez diagnostyki (`diagnosticsMs: 0`).
+- `ProcessTreeStop.CloseThenKillAsync` ma drugie przeciążenie z `Func<TimeSpan>` na czekanie po zabiciu. `BrowserHost` woła stare przeciążenie, więc jego plik się nie zmienia.
+
+**Odstępstwa od planu i niespodzianki:**
+- Zaślepka `IHostProcess` w `BrowserHostTests.Support.cs` dostała tylko pusty `Dispose`. Żaden test przeglądarki nie potrzebuje `KillThrows`.
+- Testy `MoonlightHostTests` i `MoonlightFailedStartLoopTests`, które czytają `moonlightStartFailed` po `CommandFailed`, czekają teraz na ten wpis.
+- Wiersz `stoppingTimeout` 40 w `MoonlightQuitLoopTests` przechodził też na kodzie z kroku 1, bo stary stop kończy się po 35 s. Tabela w Design Notes oznaczała go jako czerwony. To straż, nie dowód błędu.
+- W `MediaStation.Core` jest kontrakt `Action`, więc osłona w `SystemHostProcess` ma parametr `System.Action`.
+
+**Pliki:** `Hosts/HostProcess.cs`, `HostSession.cs`, `HostTimes.cs`, `ProcessAppHost.cs`, `ProcessTreeStop.cs`, `SystemHostProcess.cs`, `Moonlight/MoonlightCli.cs`, `Moonlight/MoonlightHost.cs`, `Native/NativeAppHost.cs`, `CompositionRoot.cs` (tylko dwa argumenty `stoppingTimeout`), testy w `tests/MediaStation.Core.Tests/` i jeden argument w `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`.
 
 ## Plan Change Log
 
@@ -246,6 +262,44 @@ Maszyna planu: ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, mode
 - `not-applicable`, `live checks off`: przy domyślnych czasach zamknij działający strumień. `appStopped` ma `stage: quit`.
 
 Te punkty są best-effort w akceptacji epiki na UM760.
+
+**Zapis biegów (ALDER, kod jak w commicie `c56852f5`; biegi poszły na `8e74251d` z niezatwierdzonymi zmianami, przed commitem):**
+
+| Polecenie | Kod wyjścia | Wynik | Całe wyjście w `%TEMP%\mediastation-briefs\` |
+| --- | --- | --- | --- |
+| Filtr z pierwszego polecenia plus `MoonlightCliTests`, pierwszy bieg po kroku 3 | 1 | błąd kompilacji testu (`Win32Exception`), żaden test nie biegł | `3.5-dev-test-2.log` |
+| To samo po poprawce `using` | 1 | błędy kompilacji (`System.Action`, `HostStopBudget`), żaden test nie biegł | `3.5-dev-test-3.log` |
+| To samo po poprawkach | 0 | 412 testów, 0 czerwonych | `3.5-dev-test-4.log` |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 11 ostrzeżeń, żadne w zmienionych plikach | `3.5-dev-build-1.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7547 testów, 0 czerwonych | `3.5-dev-test-5.log` |
+| `git diff --stat 5dafeba8… -- src/MediaStation.App/Hosts/Browser src/MediaStation.Core web` | 0 | puste wyjście | — |
+| `git diff 5dafeba8… -- src/MediaStation.App/CompositionRoot.cs` | 0 | tylko dwa argumenty `stoppingTimeout` | — |
+
+**Audyt macierzy I/O:** każdy wiersz ma test, który biegł i przeszedł. Domyślny termin (zabicie po 35 s) sprawdzają dotychczasowe testy w `MoonlightHostTests` i `MoonlightQuitLoopTests`. Wiersz „Stop po znalezieniu okna” ma bezpośredni test tylko dla hosta `native`; hosty mają tę samą metodę `TryReportStarted`.
+
+**Czerwony bieg (kod z kroku 1 i testy z kroku 2):** ALDER, commit `8e74251d` z niezatwierdzonymi zmianami, filtr z pierwszego polecenia plus `MoonlightCliTests`. Kod wyjścia 2: 401 testów, 33 czerwone, 368 zielonych. Całe wyjście: `%TEMP%\mediastation-briefs\3.5-dev-test-1.log`. Testy są w `MediaStation.Core.Tests`.
+
+| Test (wiersze) | Komunikat asercji |
+| --- | --- |
+| `ProcessTreeStopTests.A_tree_kill_that_throws_still_waits_for_the_root` (3 typy) | `the tree kill threw out of the wait: <typ>` |
+| `MoonlightCliTests.The_window_timeout_ends_before_the_starting_deadline_and_within_twenty_seconds` (1, 0.5) | `Expected: 00:00:00.5000000`, `Actual: 00:00:01` |
+| `MoonlightHostTests.A_root_that_already_exited_at_stop_gets_no_quit_and_the_stop_has_no_stage` | `Expected: none`, `Actual: quit` |
+| `HostSessionRaceTests.A_kill_that_throws_still_ends_the_stop_with_the_exit` (`native`, `moonlight`) | `Assert.DoesNotContain()`: jest `CommandFailed { CmdId = 2, Unexpected }` |
+| `HostSessionRaceTests.An_exit_during_a_probe_leaves_no_window_fact_after_the_exit` (oba) | `Expected: 3`, `Actual: 4` |
+| `HostSessionRaceTests.A_stop_during_a_probe_leaves_no_window_fact_after_the_exit` (oba) | `Assert.Equal()`: kolekcje różne, dodatkowy `AppWindowAttached` po `ProcessExited` |
+| `HostSessionRaceTests.An_exit_during_a_start_that_adopts_starts_a_new_process` (oba) | `Assert.Equal()`: kolekcje różne, jest `AppWindowAttached` z `RootPid = 700`, `Adopted = True` |
+| `NativeAppHostTests.A_stop_between_the_window_and_its_report_leaves_no_window_fact` | `Assert.DoesNotContain()`: jest `AppWindowAttached` po `ProcessExited` |
+| `MoonlightFailedStartLoopTests.A_slow_client_log_does_not_hide_the_cause_of_a_failed_start` (1, 2, 10) | `Expected: CommandFailed`, `Actual: TimerElapsed` |
+| `NativeAppLoopTests.A_short_stopping_timeout_ends_the_stop_with_the_exit_before_the_deadline` (1, 5) | `Expected: NotRunning`, `Actual: Failed` |
+| `MoonlightQuitLoopTests.A_short_stopping_timeout_ends_the_stop_with_the_exit_before_the_deadline` (1, 5, 10) | `Expected: NotRunning`, `Actual: Failed` |
+| `MoonlightHostTests.A_root_that_survives_the_kill_still_ends_a_short_stop_in_time` | `The condition did not hold by the deadline; log: appLaunch, appWindowAttached, moonlightQuit.` |
+| `MoonlightHostTests.A_rejected_adoption_candidate_is_released` (2) | `The rejected candidate was not released.` |
+| `MoonlightHostTests.The_quit_process_is_released_when_the_stop_ends` (2) | `Expected: 1`, `Actual: 0` |
+| `MoonlightHostTests.The_start_failure_entry_says_how_long_the_diagnostics_took` | `Assert.Contains()`: brak `diagnosticsMs` |
+| `MoonlightHostTests.A_start_failure_without_diagnostics_reports_zero` (4) | `Assert.Contains()`: brak `diagnosticsMs` |
+| `MoonlightHostTests.App_mode_stop_with_a_short_stopping_timeout_reports_the_exit_before_the_deadline` | `ProcessExited came 00:00:00 after the deadline` |
+
+Zielone już na kodzie z kroku 1, zgodnie z planem (straże): `A_client_log_that_throws_after_the_failure_posts_no_second_failure`, `A_released_process_keeps_running_and_its_wrapper_does_not_throw`. Poza planem zielony był też `stoppingTimeout` 40 (patrz Implementation Notes). Testy nowych funkcji (`HostStopBudget`, osłona procesu) powstały w kroku 3 i nie mają czerwonego biegu.
 
 ## Auto Run Result
 
