@@ -124,3 +124,4 @@ Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
   - Ocena: 5.1 i 5.2 można budować obok każdej epiki 2, 3 i 4. 5.3 można budować obok 4.1; z 4.3 nie scalaj jednocześnie, a drugi z nich bierze `master` i bramkę od nowa.
 - DW-417 (dwie bramki na jeden commit w pull requeście) należy do biletu 5.2.
 - Bez dowodu z żywego biegu: `live_run` jest `false`. Prawdziwe wydania, aktualizację i prywatne repo sprawdza użytkownik w akceptacji epiki.
+- Decision (2026-12-26 (auto), Epic Lead, ran on ALDER): bilet 5.1 nie dodaje nowego kroku do `tools/run-gates.ps1`. Jego testy wchodzą do istniejących kroków (testy .NET, self-test `tools/check-release-package.ps1`). Nowy krok albo czysty check to osobna decyzja Epic Leada (czas bramki, AD-20).
