@@ -19,7 +19,28 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-3.2-1: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu.
+    evidence: |-
+      `Load` daje pustą pamięć także dla zablokowanego pliku i nowszego `schemaVersion`, a następny dobry odczyt nadpisuje plik.
+    location: >-
+      src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs (Load), MoonlightCatalog.cs (Remember)
+    severity: low
+  - summary: >-
+      DW-NEW-3.2-2: czytnik magazynu, który zawiśnie, blokuje każdy następny odczyt.
+    evidence: |-
+      Core czeka na `MoonlightStoreRead` bez terminu.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs (ReadStore), src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs (Read)
+    severity: low
+  - summary: >-
+      DW-NEW-3.2-3: nowy kafelek WWW na zakładce Game staje przed komputerami.
+    evidence: |-
+      Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru.
+    location: >-
+      src/MediaStation.Core/Config/TileLayout.cs (Arrange), Orchestrator.Settings.cs (OnAddWebsite)
+    severity: low
 ---
 
 <intent-contract>
@@ -131,7 +152,7 @@ deferred: []
 - [x] `tests/fixtures/moonlight/` (`sunshine/`, `vibepollo/`, `README.md` z commitami) i `tests/MediaStation.Core.Tests/`: `FakeMoonlightHost.cs`, `OrchestratorMoonlightTests.cs`, `MoonlightCatalogTests.cs`, `ServerInfoReplyTests.cs`, `MoonlightPrivacyTests.cs`; rozszerz `PowerSignalRouterTests.cs`, `PowerSignalReporterTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `TeardownSequenceTests.cs`, `HostSelectionTests.cs`, testy kontraktów i preferencji -- pokryj każdy wiersz macierzy; testy katalogu jako `[Theory]` na obu zestawach.
 - [x] `web/shell/src/App.test.tsx` (nowy), `bridge.test.ts`, `focus.test.ts`, `tileView.test.ts`, `Tile.test.tsx`, `Placeholder.test.tsx`, `settingsNav.test.ts`, `SettingsScreen.test.tsx`, `web/page/edge/shell-computers.edge.test.ts` (nowy) -- wiersze Shella z macierzy i zrzuty w `artifacts/l3-computers/`.
 - [x] `architecture-mediastation.md` (AD-24, AD-25, AD-26, AD-29) -- tylko dopisek `[zbudowane, ticket 3.2, <data> (auto)]` przy zbudowanych punktach -- stan dokumentu zgodny z kodem.
-- [ ] `tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md`, tylko komendą `tickets.py note` dla wpisu 3.10 -- notatka: gdzie podłączyć `IMoonlightStoreReader` i jakie kody powodu już są -- następny bilet nie szuka miejsca.
+- `tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md`, tylko komendą `tickets.py note` dla wpisu 3.10 -- notatka: gdzie podłączyć `IMoonlightStoreReader` i jakie kody powodu już są -- następny bilet nie szuka miejsca. **Nie wykonane w tym bilecie** (auto, Ticket Lead, 2026-12-26): store Nimbalyst odrzuca `tickets.py note`, a `tracker_*` jest zakazane; treść notatki (`Ryzyka i braki`) idzie do Epic Leada.
 
 **Acceptance Criteria:**
 - E03-REQ-01: WHEN katalog poda komputer, snapshot shall mieć na zakładce Game kafelek `host-<uuid>` z jego nazwą; nowy komputer stoi na końcu zakładki, a kolejność przy pierwszym uruchomieniu daje decyzja planu 5.
@@ -381,7 +402,7 @@ Wynik: 13 `patch`, 5 `defer`, 12 `reject`.
 | `npm run contracts`, `npm run typecheck`, `npm test` | 0 | `241e6ff5` + zmiany | 2761/2761, `3.2-review-test-1.log` |
 | `dotnet test` trzech klas testów Moonlight | 0 | `241e6ff5` + zmiany | 76/76 po poprawce testu, `3.2-review-test-2.log` |
 | ten sam przebieg bez reguły restartu | 2 | mutacja, cofnięta | czerwony tylko test restartu, więc test łapie błąd |
-| `tools/run-gates.ps1 -Ref 3.2` | 0 | `7ad30f4c` | `GATE PASS`, `3.2-review-gate-1.log` |
+| `tools/run-gates.ps1 -Ref 3.2` | 0 | `7ad30f4c` | `GATE PASS`; 2379 s z czekaniem na mutex, kroki razem 2276 s, `3.2-review-gate-1.log` |
 | `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh 7 | 0 i 0 | `7ad30f4c` | `SELFTEST PASS (55 cases)` w obu, `3.2-review-selftest-51.log` i `3.2-review-selftest-7.log` |
 
 Bramka: .NET 7610 zielonych, 0 pominiętych, 110 `Desktop` wykluczonych; `vitest-edge` 173; `CHECKS failed=0`; `MAP gap=0`. Punkty żywe: `not-applicable`, powód `live checks off`.
