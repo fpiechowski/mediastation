@@ -3,7 +3,7 @@ title: 'Moduł checków: zły albo brakujący powód daje FAIL, a sprzątanie i 
 type: bugfix
 ticket: '50'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 'f7f8b8376adb06f5d0b5af6f75c42458894ba89e'
 route: 'full'
 route_source: 'pinned'

@@ -3,7 +3,7 @@ title: 'Problem sprzątania po ostatniej linii STEP daje krok FAIL w checkach br
 type: bugfix
 ticket: '49'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'fe10742c13ea6a1e2ec09dcf916fb426fa81969d'
 route: 'full'
 route_source: 'pinned'

@@ -2,7 +2,7 @@
 name: MediaStation — hosty Moonlight i ustawienia
 status: final
 created: 2026-12-23
-updated: 2026-12-25
+updated: 2026-12-26
 extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -193,7 +193,7 @@ Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus sto
 ### Sekcja Pilot
 
 - „Naucz pilota” uruchamia [naukę](#nauka-pilota) wszystkich przycisków.
-- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj”.
+- „Przywróć standardowe przyciski” usuwa nauczone przyciski po jednym dialogu z fokusem na „Anuluj” (UX-41). Dialog otwiera się po każdym OK na tym wierszu. „Anuluj” i Wstecz zamykają go bez zmiany. „Przywróć” zamyka go, a każda funkcja ma wtedy „Standardowy”. Potem fokus stoi na tym samym wierszu.
 - Lista 8 funkcji pokazuje „Standardowy” albo „Nauczony”. OK uczy jednej funkcji.
 - Pad nie ma tu ustawień. Działa zawsze ze swoją standardową mapą.
 
@@ -222,27 +222,27 @@ Fokus startowy stoi na „Obecny program”. Gdy nie ma go na liście, fokus sto
 | Pomoc i zgłoszenia | Kod QR i adres publicznego repo, w którym są dokumentacja i zgłoszenia. Kod zawiera tylko adres |
 | Licencje | Tekst licencji i lista użytych bibliotek. Góra i Dół przewijają |
 
-Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny i podaje powód.
+Gdy ta instalacja nie obsługuje aktualizacji, wiersz „Aktualizacje” jest nieaktywny. W jego podpisie stoi zawsze „Ta kopia MediaStation nie aktualizuje się sama.”, ten sam tekst dla każdego powodu. Tekst znika dopiero po starcie kopii, która obsługuje aktualizacje (UX-42). Wiersz wersji pokazuje wtedy tylko numer, bez wyniku sprawdzenia. OK na nim nic nie robi i nie pyta sieci (UX-44).
 
 ## Nauka pilota
 
-MediaStation pyta po kolei o 8 funkcji: OK, Wstecz, Home, Klawiatura, Góra, Dół, Lewo, Prawo. Ilustracja: [key-settings-remote.html](mockups/key-settings-remote.html).
+„Naucz pilota” pyta po kolei o 8 funkcji: OK, Wstecz, Home, Klawiatura, Góra, Dół, Lewo, Prawo. OK na funkcji z listy w sekcji Pilot pyta tylko o tę jedną funkcję (UX-43). Ilustracja: [key-settings-remote.html](mockups/key-settings-remote.html).
 
 **Krok.** Ekran mówi „Naciśnij na pilocie” i nazwę funkcji. Użytkownik ma 10 s.
 
-| Co się dzieje | Reakcja |
-|---|---|
-| Nowy przycisk | Funkcja jest nauczona. Następny krok |
-| Przycisk, który ma już tę funkcję | „Ten już działa”. Następny krok |
-| Przycisk innej funkcji | „Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny.” Czas liczy się od nowa |
-| Przycisk, którego potrzebuje Windows albo pole tekstowe (głośność, zasilanie, klawisz Windows, litery, cyfry) | „Tego przycisku używa Windows. Naciśnij inny.” Czas liczy się od nowa |
-| Brak naciśnięcia przez 10 s | Funkcja zostaje bez zmiany. Następny krok |
-| Trzy kroki z rzędu bez naciśnięcia | Nauka się kończy i zachowuje to, co już wie |
-| Przytrzymane Wstecz (także Esc i B na padzie) | Nauka się kończy bez zmian. Ekran kroku mówi o tym wyjściu |
+| Co się dzieje | „Naucz pilota” (8 funkcji) | Nauka jednej funkcji |
+|---|---|---|
+| Nowy przycisk | Funkcja jest nauczona. Następny krok | Funkcja jest nauczona. Zaczyna się próba |
+| Przycisk, który ma już tę funkcję | „Ten już działa”. Następny krok | „Ten już działa”. Nauka się kończy bez zmian i bez próby |
+| Przycisk innej funkcji | „Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny.” Czas liczy się od nowa | Tak samo |
+| Przycisk, którego potrzebuje Windows albo pole tekstowe (głośność, zasilanie, klawisz Windows, litery, cyfry) | „Tego przycisku używa Windows. Naciśnij inny.” Czas liczy się od nowa | Tak samo |
+| Brak naciśnięcia przez 10 s | Funkcja zostaje bez zmiany. Następny krok | „Przyciski bez zmian”. Nauka się kończy bez próby |
+| Trzy kroki z rzędu bez naciśnięcia | Nauka się kończy i zachowuje to, co już wie | Nie dotyczy |
+| Przytrzymane Wstecz (także Esc i B na padzie) | Nauka się kończy bez zmian. Ekran kroku mówi o tym wyjściu | Tak samo |
 
 To jedyne miejsce, w którym krótkie Wstecz i Home nie wychodzą z ekranu: są odpowiedzią na pytanie.
 
-**Próba.** Po nauce nowe przyciski działają na próbę przez 20 s. Fokus stoi na „Cofnij”. „Zostaw” wymaga strzałki i OK, więc samo zatwierdzenie dowodzi, że strzałki i OK działają. Bez zatwierdzenia wracają poprzednie przyciski. Wstecz, Home i Klawiatura niczego wtedy nie zamykają: ekran pokazuje „Działa: <funkcja>”, a czas biegnie dalej. Gdy nauka nic nie zmieniła, próby nie ma, a linia mówi „Przyciski bez zmian”.
+**Próba.** Po nauce nowe przyciski działają na próbę przez 20 s. Fokus stoi na „Cofnij”. „Zostaw” wymaga strzałki i OK, więc samo zatwierdzenie dowodzi, że strzałki i OK działają. Bez zatwierdzenia wracają poprzednie przyciski. Wstecz, Home i Klawiatura niczego wtedy nie zamykają: ekran pokazuje „Działa: <funkcja>”, a czas biegnie dalej. Gdy nauka nic nie zmieniła, próby nie ma, a linia mówi „Przyciski bez zmian”. Wyjątek: gdy naukę jednej funkcji kończy przycisk, który ma już tę funkcję, ta sama linia mówi „Ten już działa” (UX-43).
 
 **Pięć zabezpieczeń (UX-7).** Użytkownik nie może odciąć sobie sterowania:
 1. Standardowe klawisze (strzałki, Enter, Esc, Home) i cały pad działają zawsze. Nauka tylko dodaje przyciski i nie może ich odebrać.
@@ -289,6 +289,7 @@ W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają
 | Nie działa | Uruchamia grę | „Odepnij” |
 | Działa na komputerze, ale nie w MediaStation. Chip „W grze” | Wraca do gry | „Zakończ grę”, „Odepnij” |
 | W tle | Wraca do gry | „Rozłącz”, „Zakończ grę”, „Odepnij” |
+| W tle, a gry na komputerze już nie ma | Uruchamia grę od nowa | „Rozłącz”, „Odepnij” |
 | Failed | Otwiera menu, jak w MVP | „Uruchom ponownie” (fokus), „Odepnij” |
 | Komputer wyłączony albo niesparowany. Chip i linia jak na kafelku komputera | Otwiera ekran komputera z komunikatem. Nie uruchamia gry | „Odepnij” |
 | Niedostępna | Nic | „Odepnij” |
@@ -300,7 +301,7 @@ W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają
 Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3–6.
 
 - Nagłówek ma nazwę komputera, a pod nią stan i liczbę gier.
-- Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Bez działającej gry stoi tam podpowiedź o przypinaniu.
+- Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] z fokusem startowym i [Rozłącz] (UX-46). Gdy „Zakończ grę” znika z fokusem, fokus staje na „Rozłącz”. Bez działającej gry i bez obrazu w tle stoi tam podpowiedź o przypinaniu.
 - Siatka pokazuje okładki w kolejności z Moonlight. Pozycje ukryte w Moonlight są ukryte także tutaj.
 - Fokus startowy: „Wróć do gry”, gdy gra działa; inaczej ostatnio wybrana gra; inaczej pierwsza okładka.
 - Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
@@ -317,6 +318,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 | OK na grze, a komputer nie odpowiada albo nie jest sparowany | Gra się nie uruchamia. Ekran komputera pokazuje komunikat tego stanu |
 | Home w trakcie gry | Ekran główny z fokusem na kafelku, z którego gra ruszyła. Gra działa dalej i jest wyciszona, jak w MVP |
 | Gra się skończyła | Powrót na ekran, z którego gra ruszyła, z fokusem na tej grze. Bez komunikatu |
+| Gra się skończyła, a obraz z komputera został | MediaStation nie zamyka obrazu. Użytkownik wraca przez Home. Obraz zamyka „Rozłącz” |
 | Użytkownik rozłączył się w Moonlight | Powrót na ten sam ekran. Pasek mówi „Działa: <gra>”, fokus stoi na „Wróć do gry” |
 | Połączenie zerwane w trakcie gry | Powrót na ekran, z którego gra ruszyła. W pasku stoi „Połączenie z grą zostało przerwane” i [Wróć do gry] z fokusem. Przypięta gra używa stanu Failed |
 | Koniec albo zerwanie, gdy gra jest w tle | Zmienia się tylko kafelek i pasek. Fokus zostaje |
@@ -452,9 +454,10 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Nauka, odpowiedzi | Ten już działa. · Ten przycisk ma już funkcję: <funkcja>. Naciśnij inny. · Tego przycisku używa Windows. Naciśnij inny. · Przyciski bez zmian | This one already works. · This button already has a function: <function>. Press another one. · Windows uses this button. Press another one. · Buttons not changed |
 | Nieznany pilot | Nie znam tych przycisków. Nauczmy się ich. | I do not know these buttons. Let us learn them. |
 | Próba | Wypróbuj nowe przyciski · Cofnij · Zostaw · Wróciły poprzednie przyciski | Try the new buttons · Undo · Keep · The previous buttons are back |
+| Przywrócenie przycisków | Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać. · Anuluj · Przywróć | Restore the standard buttons? Learned buttons will stop working. · Cancel · Restore |
 | Stan komputera | Sprawdzam… · Włączony · W grze · Wyłączony · Niesparowany | Checking… · On · In game · Off · Not paired |
 | Linia komputera | Działa: <gra> · Nie odpowiada w sieci domowej · Sparuj w oknie Moonlight | Running: <game> · Not answering on the home network · Pair it in the Moonlight window |
-| Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane | Back to the game · Disconnect · End the game · The connection to the game was lost |
+| Pasek sesji | Wróć do gry · Rozłącz · Zakończ grę · Połączenie z grą zostało przerwane · Obraz z tego komputera jest w tle · Wróć do obrazu | Back to the game · Disconnect · End the game · The connection to the game was lost · The picture from this computer is in the background · Back to the picture |
 | Podpowiedź | Przytrzymaj OK na grze, żeby ją przypiąć na zakładce Game. | Hold OK on a game to pin it to the Game tab. |
 | Koniec gry | Zakończyć grę? Niezapisany postęp przepadnie. | End the game? Unsaved progress will be lost. |
 | Inna gra działa | Na tym komputerze działa <gra>. · Wróć do działającej gry · Zakończ i uruchom nową | <Game> is running on this computer. · Back to the running game · End it and start the new one |
@@ -475,6 +478,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Restart po błędzie konfiguracji | Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj. | I am restarting. You will see the desktop for a moment. Do not press anything. |
 | Kanał | Stabilne · Testowe | Stable · Test |
 | Kanał testowy | Wersje testowe wychodzą wcześniej i mogą mieć błędy. Powrót do stabilnych nie cofa wersji. | Test versions come out earlier and can have errors. Going back to stable keeps the version you have. |
+| Instalacja bez aktualizacji | Ta kopia MediaStation nie aktualizuje się sama. | This copy of MediaStation does not update itself. |
 | Instalator | Uruchamiaj MediaStation razem z Windows | Start MediaStation with Windows |
 | Odinstalowanie | Usuń też moje ustawienia i zalogowania | Also remove my settings and sign-ins |
 | Stany kafelka z MVP | Uruchamiam… · Chwilka… · Wstrzymane · Wyciszony · Zamykam… · Nie odpowiada · Coś się zacięło. Wciśnij OK · Niedostępne | Starting… · Just a moment… · Paused · Muted · Closing… · Not responding · Something got stuck. Press OK · Unavailable |
@@ -508,6 +512,7 @@ Gdy pasuje więcej niż jeden stan, obowiązuje pierwszy z listy.
 | Stan | Kiedy | Co widać na ekranie komputera po OK |
 |---|---|---|
 | W tle | Gra z MediaStation działa w tle | Pasek sesji, fokus na „Wróć do gry” |
+| W tle, bez gry | Obraz z komputera jest w tle, a gry na nim już nie ma | Pasek sesji, fokus na „Wróć do obrazu” |
 | Niesparowany | Moonlight zna komputer, ale nie ma pary | Instrukcja i „Otwórz Moonlight” |
 | Wyłączony | Komputer nie odpowiada | Komunikat, „Sprawdź ponownie”, „Otwórz Moonlight” |
 | W grze | Na tym komputerze działa gra. Nie ma znaczenia, z jakiego urządzenia ktoś ją uruchomił | Pasek sesji, fokus na „Wróć do gry” |
@@ -571,10 +576,12 @@ MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest p
 
 Ekran ma tekst z MVP i dwa przyciski. Fokus stoi na pierwszym. Zepsuty plik zostaje obok z inną nazwą.
 
+Wybory użytkownika są w `preferences.json`. Pliki techniczne to `apps.json`, `input.json` i `settings.json`. Dobra kopia to kopia, którą MediaStation umie przeczytać i przyjąć przy starcie (AD-24).
+
 | Przycisk | Kiedy jest | Co robi | Co widać po restarcie |
 |---|---|---|---|
-| „Przywróć poprzednie ustawienia” | Pierwszy, gdy jest ostatnia dobra kopia | Wczytuje tę kopię | Ekran główny, jak po zwykłym starcie |
-| „Zacznij od nowa” | Pierwszy, gdy nie ma kopii | Odkłada całą konfigurację razem z nauczonymi przyciskami. Zalogowania zostają | Powitanie kreatora |
+| „Przywróć poprzednie ustawienia” | Pierwszy, oprócz dwóch przypadków z następnego wiersza (UX-45) | Odkłada każdy zepsuty plik i przywraca jego dobrą kopię. Zepsuty plik techniczny bez dobrej kopii tylko odkłada, a wtedy działa wartość wbudowana. Pozostałe pliki zostają bez zmian | Ekran główny, jak po zwykłym starcie |
+| „Zacznij od nowa” | Pierwszy tylko w dwóch przypadkach: 1. `preferences.json` jest zepsuty i nie ma dobrej kopii. 2. Pliku `preferences.json` nie ma, a zepsuty plik techniczny nie ma dobrej kopii | Odkłada całą konfigurację, wszystkie cztery pliki, razem z nauczonymi przyciskami. Zalogowania zostają | Powitanie kreatora |
 | „Spróbuj jeszcze raz” | Drugi, zawsze | Czyta pliki od nowa i niczego w nich nie zmienia | Ekran główny, a gdy błąd został, ten sam ekran błędu |
 
 **Pulpit przez około 3 s (UX-20).** Każdy z tych przycisków uruchamia MediaStation od nowa. Żadna zmiana w ustawieniach i żaden krok kreatora nie pokazuje pulpitu, więc ten wyjątek dotyczy tylko tego ekranu (AD-24, AD-25). Aktualizacja wersji działa dalej tak, jak w MVP.
@@ -788,7 +795,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, a UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26, przed biletem 3.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -832,6 +839,12 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-38 | (auto), 2026-12-25 | Nad listą w sekcji Moonlight nie ma zdania o programie administratora | Zdanie mówi „Nie dodawaj”, a ta lista niczego nie dodaje |
 | UX-39 | (auto), 2026-12-25 | Wstecz ze strony kafelka, którą otworzyło „Pokaż wbudowany kafelek”, wraca do sekcji Kafelki, na wiersz tego kafelka | Ta sama reguła co w UX-34. Formularz strony WWW nie jest już potrzebny |
 | UX-40 | (auto), 2026-12-25 | Program bez ikony ma na liście programów symbol `web_asset` | Symbol pochodzi z AD-26, „Host obrazka”. Ten sam symbol ma wiersz programu w sekcji Kafelki |
+| UX-41 | (auto), 2026-12-26 | Dialog z sekcji Pilot mówi: „Przywrócić standardowe przyciski? Nauczone przyciski przestaną działać.” [Anuluj] [Przywróć]. Pojawia się po każdym OK na „Przywróć standardowe przyciski”. Znika po odpowiedzi, Wstecz albo Home. Przyciski zmienia tylko „Przywróć” | Podpis wiersza mówi już, że MediaStation usunie przyciski. Dialog mówi skutek: użytkownik może stracić przycisk, którym teraz steruje. Dlatego „przestaną działać” zastępuje „znikną” z biletu 4.1 |
+| UX-42 | (auto), 2026-12-26 | Powód nieaktywnego wiersza „Aktualizacje” to „Ta kopia MediaStation nie aktualizuje się sama.” Stoi w podpisie wiersza zawsze, gdy ta instalacja nie obsługuje aktualizacji. Znika dopiero po starcie kopii, która je obsługuje. UX przyjmuje tekst z biletu 4.3 bez zmian | Tekst jest prawdą dla każdego powodu technicznego, a dokładny powód jest w logu. Nie radzi ponownej instalacji, bo ona nie usuwa każdego powodu |
+| UX-43 | (auto), 2026-12-26 | Przy nauce jednej funkcji „Ten już działa” i 10 s ciszy kończą naukę, bez próby. Linia mówi wtedy „Ten już działa” albo „Przyciski bez zmian”. W „Naucz pilota” po obu idzie następny krok | Nauka jednej funkcji nie ma następnego kroku. „Ten już działa” mówi więcej niż „Przyciski bez zmian”: użytkownik wie, że jego przycisk jest dobry |
+| UX-44 | (auto), 2026-12-26 | Gdy ta instalacja nie obsługuje aktualizacji, wiersz wersji pokazuje tylko numer. OK na nim nic nie robi i nie pyta sieci | MediaStation nie może zainstalować znalezionej wersji, więc wynik sprawdzenia nic nie daje. Powód stoi w wierszu „Aktualizacje” (UX-42) |
+| UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
+| UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
 
 ## Deferred
 

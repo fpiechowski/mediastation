@@ -3,7 +3,7 @@ title: 'Wczesne wyjścia check-osk-netflix drukują linie STEP'
 type: bugfix
 ticket: '51'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: '828cd76119c23f7d1c1a9b4a095d06ebb4f4c8f1'
 route: full
 route_source: pinned

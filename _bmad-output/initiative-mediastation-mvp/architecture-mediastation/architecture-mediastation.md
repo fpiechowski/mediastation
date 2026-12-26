@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-12-25'
+updated: '2026-12-26'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests, initiative-shell-moonlight-settings]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -973,7 +973,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Ryzyka:** `release.yml` tworzy wydanie razem z zasobami jednym `gh release create`, ale wydanie bez zasobów (np. utworzone ręcznie) jest pomijane, więc instancja może dostać niższe wydanie, które przeszło, a wyższe później; przyjęte, bo nie łamie reguły „bez cofania”. Instancja na kanale `prerelease` dostaje każdy prerelease z repo, także testowy; o tym, co jest wydane jako prerelease, decyduje autor tagiem. Aktualizację z prawdziwego prerelease sprawdza odbiór na UM760.
   - **Pobranie wyprzedza sprawdzenie [zbudowane, ticket 14.5, DW-380, 2026-11-29 (auto); wpisy logu: 2026-11-30 (auto), Winston, retro epic-daily-use D1]:** sprawdzenie i pobranie nie biegną razem, a każde z nich biegnie najwyżej raz naraz.
     - `CheckForUpdate` w czasie sprawdzenia albo pobrania nic nie robi (`info updateCheckSkipped {reason: busy}`).
-    - `DownloadUpdate` w czasie sprawdzenia anuluje sprawdzenie, bo pobranie samo pyta o najnowsze wydanie (`info updateCheckCancelled {reason: download}`). Sprawdzenie anulowane w czasie zapytania kończy się bez wpisu porażki. Sprawdzenie, które ma już ofertę i widzi anulowanie przed jej wysłaniem, nie wysyła Eventu `UpdateAvailable` (`info updateCheckDropped {version, reason}`; `reason`: `download` albo `disposed` przy końcu App). Wąskie okno wyścigu tuż przed wysłaniem Eventu zostaje (plan 14.5, ryzyko przyjęte).
+    - `DownloadUpdate` w czasie sprawdzenia anuluje sprawdzenie, bo pobranie samo pyta o najnowsze wydanie (`info updateCheckCancelled {reason: download}`). Sprawdzenie anulowane w czasie zapytania kończy się bez wpisu porażki. Sprawdzenie, które ma już ofertę i widzi anulowanie przed jej wysłaniem, nie wysyła Eventu `UpdateAvailable` (`info updateCheckDropped {version, reason}`; `reason`: `download` albo `disposed` przy końcu App). Wąskie okno wyścigu tuż przed wysłaniem Eventu zostaje (plan 14.5, ryzyko przyjęte). Od biletu sekcji Wersja trwające sprawdzenie anuluje też zmiana kanału (AD-25, „Zmiana kanału w trakcie sprawdzenia”).
     - `DownloadUpdate` w czasie pobrania to `CommandFailed{ UpdateDownloadFailed }` z powodem `busy` w logu.
     - Skutek: jedno OK przycisku daje pobranie także w czasie dobowego sprawdzenia (EXPERIENCE, „Przycisk aktualizacji”).
   - Snapshot niesie `update{ available: bool, version, phase: idle|downloading|applying|failed }`. Shell pokazuje przycisk aktualizacji wyłącznie przy `available:true` (EXPERIENCE.md).
@@ -1072,7 +1072,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Budowa:** wpis 11.1 zostaje cienki, z domyślnym data rootem i bez `install.json`. Jego kontrola czyta log użytkownika od znacznika czasu, jak inne kontrole, a pochodzenie dziecka bierze z `Win32_Process.ParentProcessId`, bez `parentPid` w logu. `install.json`, `-DataRoot`, `InstallInvalid` i izolację kontroli buduje wpis 11.2, bo to pierwsza kontrola, która potrzebuje własnego configu (kafelek stand-inu `native`) i zabija procesy pod supervisorem.
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje:
     - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-33);
-    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25);
+    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25). Prerelease, którego pobieranie trwało przy powrocie na `release`, nie dostaje wtedy `ApplyUpdate` (AD-25, „Zmiana kanału w trakcie pobierania”);
     - lista odrzuconych: przed ticketem 1.1 czyściła ją każda zmiana w `config\`. Od ticketu 1.1 liczą się tylko trzy pliki techniczne (AD-24) [zbudowane, ticket 1.1, 2026-12-24 (auto)]. Naprawa z ekranu błędu configu też ją czyści (wyżej, „Po naprawie z ekranu błędu”, DW-594) [do zbudowania, epic-pilot-wersja-i-naprawa];
     - plik próby: obok supervisora czyta go też dziecko, ale tylko z `install.json` i tylko po nieudanym sygnale gotowości (AD-24, „Nieudany sygnał gotowości”). Dziecko nigdy go nie pisze i nie usuwa [zbudowane, ticket 1.5, 2026-12-24 (auto)];
     - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-24), oraz 20–23 trybów instalacji (AD-32);
@@ -1604,16 +1604,35 @@ flowchart LR
     Imię „Eliza” jest odtąd tylko w stałej tej migracji. Pilnuje tego test literału w `src` i `web/shell/src`.
   - **Brak pliku technicznego nie jest błędem:** [zbudowane, ticket 1.4, 2026-12-24 (auto)] App bierze wartość wbudowaną i pisze `info configFileDefaulted {file}`. Wbudowany rejestr to Netflix i kafelek całej aplikacji Moonlight, wbudowane wejście to mapa bazowa (AD-28), a wbudowane ustawienia to domyślne wartości rekordów. Wartości wbudowane są rekordami w Core, a test sprawdza, że przechodzą walidację plików. `--calibrate-input` czyta pliki ściśle jak dotąd: brak pliku to `configError` i kod 6.
   - **Ostatnia dobra kopia:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] po gotowości App kopiuje pliki techniczne, z których wystartowała, i `preferences.json` do `config\last-good\`. Po każdym udanym zapisie wyborów odświeża tam `preferences.json`. Kopia powstaje przez podmianę pliku, a jej błąd to `warn lastGoodCopyFailed {file}`.
-  - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych [zbudowane, ticket 1.4, 2026-12-24 (auto)], a gdy `preferences.json` jest czytelny, także z nauczonymi przyciskami i językiem (H-16) [do zbudowania]. Żadna aplikacja nie startuje, nic nie jest sondowane i nic nie pisze w `config\` [zbudowane, ticket 1.4, 2026-12-24 (auto)]. Ekran ma dwa przyciski: pierwszy to `restore`, a bez ostatniej dobrej kopii `startOver`; drugi to `retry`. Akcję niesie jeden Intent `configRecovery{ action }`:
-    - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca kopia z `last-good\`;
+  - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych [zbudowane, ticket 1.4, 2026-12-24 (auto)], a gdy `preferences.json` jest czytelny, także z nauczonymi przyciskami i językiem (H-16) [do zbudowania]. Żadna aplikacja nie startuje, nic nie jest sondowane i nic nie pisze w `config\` [zbudowane, ticket 1.4, 2026-12-24 (auto)]. Ekran ma dwa przyciski: pierwszy to `restore` albo `startOver` („Kiedy jest `restore`” niżej), drugi to `retry`. Akcję niesie jeden Intent `configRecovery{ action }`:
+    - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca dobra kopia z `last-good\`. Plik techniczny bez dobrej kopii tylko dostaje tę nazwę. Pliki, które nie są zepsute, zostają bez zmian;
     - `startOver`: wszystkie cztery pliki dostają taką nazwę i startuje kreator. Profile i `data\` zostają;
     - `retry`: pliki zostają bez zmian.
 
     To jedyne miejsce, w którym App zmienia nazwę pliku technicznego. Treści nie zmienia nigdy.
+  - **Kiedy jest `restore`** [do zbudowania, epic-pilot-wersja-i-naprawa]; decyzja 2026-12-26 (auto), Winston. Zmienia decyzję (auto) z podziału epiki, według której `restore` wymagało kopii każdego zepsutego pliku.
+    - **Reguła:** pierwszy przycisk to `restore`. `startOver` zastępuje go tylko w dwóch przypadkach:
+      - `preferences.json` jest zepsuty i nie ma dobrej kopii;
+      - pliku `preferences.json` nie ma, a zepsuty plik techniczny nie ma dobrej kopii.
+    - **Dobra kopia** to plik w `last-good\`, który da się przeczytać i który przechodzi tę samą walidację co plik przy starcie. Zła kopia liczy się jak brak kopii. Inaczej `restore` wstawiałoby zły plik, ekran błędu wracałby z tym samym przyciskiem, a `startOver` nigdy by się nie pokazało.
+    - **Plik techniczny bez dobrej kopii:** `restore` odkłada go jednym `File.Move` pod nazwę `.broken-…`. Od następnego startu działa wartość wbudowana tego pliku.
+    - **Dwa zepsute pliki i jedna dobra kopia:**
+
+      | Zepsute pliki | Dobra kopia | Pierwszy przycisk | Wynik |
+      | --- | --- | --- | --- |
+      | `apps.json` i `input.json` (`preferences.json` jest dobry) | `apps.json` | `restore` | `apps.json` wraca z kopii. `input.json` jest odłożony i działa mapa bazowa. Pozostałe dwa pliki są bez zmian |
+      | `apps.json` i `preferences.json` | `preferences.json` | `restore` | `preferences.json` wraca z kopii. `apps.json` jest odłożony i działa wbudowany rejestr |
+      | `apps.json` i `preferences.json` | `apps.json` | `startOver` | Wszystkie cztery pliki są odłożone. Kopia `apps.json` zostaje w `last-good\`, ale `startOver` jej nie używa |
+
+    - **Powód:** po każdej gotowości App kopiuje do `last-good\` pliki, które przeczytała przy starcie. Plik techniczny bez kopii powstał więc zwykle po ostatnim dobrym starcie, np. nowy `settings.json` z literówką w instalacji bez plików technicznych. Wartość wbudowana jest wtedy poprzednim stanem. `startOver` daje temu plikowi tę samą wartość, ale odkłada też imię, własne kafelki i nauczone przyciski. Pliku `preferences.json` nie można odłożyć samego, bo jego brak obok pliku technicznego daje wartości migracji (tabela startu). Gdy `preferences.json` nie ma wcale, nie ma też śladu dobrego startu, więc bez kopii nie ma czego przywracać.
+    - **Gdzie:** plan naprawy liczy jedna czysta funkcja w Core ze stanu czterech plików i ich kopii. Przycisk i operacja na plikach biorą ten sam plan. App czyta kopie tylko wtedy, gdy start ma błędy configu.
+    - **Dowód:** nowy test L0 planu: każdy plik dobry, zepsuty i nieobecny, z kopią dobrą, złą i bez kopii. L1 na folderze tymczasowym dla każdego wiersza tabeli: po `restore` `ConfigLoader.Load` nie ma błędów, treść obu zepsutych plików leży pod nazwami `.broken-…`, a pozostałe pliki są bajt w bajt takie same. L3 ekranu błędu: pierwszy przycisk dla `restore` i dla `startOver`.
+    - **Odrzucone:** `restore` tylko z kopią każdego zepsutego pliku (literówka w jednym nowym pliku odkłada całą konfigurację); trzeci przycisk dla naprawy części plików (użytkownik nie zna tych plików).
+    - **Ryzyko przyjęte:** gdy kopii nie ma, bo jej zapis się nie udał (`lastGoodCopyFailed`), `restore` daje wartość wbudowaną zamiast poprzedniej. Treść zostaje pod nazwą `.broken-…`, a następny start pisze `configFileDefaulted {file}`.
   - **Zdanie przed restartem (UX-20)** [2026-12-24 (auto), Winston]; buduje je epic-pilot-wersja-i-naprawa razem z przyciskami. Do tej pory ekran błędu nie ma ani przycisków, ani zdania.
     - Po `configRecovery` Orchestrator od razu zleca operację na plikach i wysyła snapshot, w którym ekran błędu ma `restarting: true`. Shell pokazuje wtedy w miejscu przycisków zdanie „Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj.” Tekst w obu językach idzie ze słownika Core (AD-26).
     - Dziecko kończy się kodem 19 dopiero wtedy, gdy minęły 3 s od tego snapshotu i skończyła się operacja na plikach, udana albo nie. Czas mierzy Orchestrator (AD-14). 3 s to stała w Core, a nie pole w `settings.json`.
-    - `restore` podlega tej samej regule co zapis („Podmiana jednym przeniesieniem”, DW-591) [do zbudowania, epic-pilot-wersja-i-naprawa; zmiana 2026-12-24 (auto), Winston, przedtem `File.Replace`]. Dla każdego zepsutego pliku App robi kolejno: kopię zepsutego pliku pod nazwą `.broken-…`; kopię z `last-good\` do `<nazwa>.tmp`, obie z `Flush(true)`; jedno `File.Move` na właściwą nazwę, do trzech prób. Po błędzie albo przerwaniu każdego kroku pod właściwą nazwą stoi plik zepsuty albo przywrócony. Następny start pokazuje więc ten sam ekran błędu albo przywrócony dom, a nie wartości wbudowane ani wartości migracji.
+    - `restore` podlega tej samej regule co zapis („Podmiana jednym przeniesieniem”, DW-591) [do zbudowania, epic-pilot-wersja-i-naprawa; zmiana 2026-12-24 (auto), Winston, przedtem `File.Replace`]. Dla każdego zepsutego pliku z dobrą kopią App robi kolejno: kopię zepsutego pliku pod nazwą `.broken-…`; kopię z `last-good\` do `<nazwa>.tmp`, obie z `Flush(true)`; jedno `File.Move` na właściwą nazwę, do trzech prób. Po błędzie albo przerwaniu każdego kroku pod właściwą nazwą stoi plik zepsuty albo przywrócony. Następny start pokazuje więc ekran błędu albo przywrócony dom, a nie wartości migracji. Wartość wbudowaną dostaje tylko plik techniczny bez dobrej kopii („Kiedy jest `restore`”) [2026-12-26 (auto), Winston].
     - `startOver` zmienia nazwy plików technicznych przed `preferences.json` [do zbudowania, epic-pilot-wersja-i-naprawa; 2026-12-24 (auto), Winston]. Przerwana operacja nie zostawia więc samych plików technicznych, które tabela startu czyta jako dom sprzed zmiany.
     - W tym czasie Orchestrator pomija każdą Action, także Home, i każdy następny `configRecovery`. Klik nie ma na czym zadziałać, bo przycisków już nie ma.
     - Dowód: testy Orchestratora ze sztucznym czasem (koniec po 3 s i po operacji, pominięte Actions), L1 `restore` i `startOver` przerwanych po każdym kroku (dom z `preferences.json`; start na kopii folderu nigdy nie daje wartości migracji) i L3 ekranu błędu ze zdaniem w obu językach.
@@ -1647,11 +1666,43 @@ flowchart LR
     | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
     | dodanie kafelka i adres [zbudowane, ticket 2.2, 2026-12-25 (auto)]; usunięcie kafelka i zakładka [zbudowane, ticket 2.4, 2026-12-25 (auto)]; program [zbudowane, ticket 2.6, 2026-12-26 (auto)] | `SetAppRegistry`, potem snapshot | od razu; działające okno od następnego startu |
     | program Moonlight | MoonlightHost i katalog Moonlight (AD-29) | następny start klienta |
-    | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu |
+    | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu; trwające sprawdzenie jest anulowane; w trakcie pobierania `CheckForUpdate` czeka na jego koniec |
     | ręczne sprawdzenie wersji | Intent `checkForUpdate`; stan `checking`, `current`, `available` albo `failed` w komunikacie `settings` | od razu |
     | start z Windows [zbudowane, ticket 1.8, 2026-12-25 (auto)] | `SetAutostart` do SystemEvents, potem odczyt stanu zadania | od razu |
 
-    Oferta wersji znaleziona na starym kanale znika przy zmianie kanału.
+    Oferta wersji znaleziona na starym kanale znika przy zmianie kanału. Trwające sprawdzenie, pobieranie i instalację opisują dwa następne punkty.
+  - **Zmiana kanału w trakcie sprawdzenia** [do zbudowania, epic-pilot-wersja-i-naprawa]; decyzja 2026-12-26 (auto), Initiative Lead; szczegóły: Winston.
+    - **Reguła:** `SetUpdateChannel` ustawia kanał i anuluje trwające sprawdzenie w jednym kroku, pod tą samą blokadą co `DownloadUpdate` (AD-17, DW-380). Zaraz po nim `CheckForUpdate` zaczyna nowe sprawdzenie na nowym kanale.
+    - **Nowe sprawdzenie nie jest `busy`:** anulowane sprawdzenie przestaje się liczyć jako trwające już w chwili anulowania. Dziś Updater zwalnia miejsce dopiero po jego końcu, więc `CheckForUpdate` zaraz po anulowaniu by przepadło.
+    - **Kanał raz na sprawdzenie:** sprawdzenie bierze kanał na początku, tak jak pobranie.
+    - **Anulowane sprawdzenie nie daje wyniku:** ani oferty, ani „Masz najnowszą wersję”, ani błędu. Wiersz wersji zostaje w `checking` do wyniku nowego sprawdzenia. Log: `info updateCheckCancelled {reason: channel}`, a przy znalezionej już wersji `info updateCheckDropped {version, reason: channel}`.
+    - **Wynik wysłany tuż przed anulowaniem:** każdy wynik sprawdzenia, także `UpdateAvailable`, niesie swój kanał. Orchestrator pomija wynik z kanału innego niż obecny.
+    - **Powód:** bez anulowania nowe sprawdzenie przepadłoby jako `busy`, a następne jest dopiero po dobie (AD-17). Spóźniona odpowiedź pokazałaby też wersję testową po powrocie na `release`.
+    - **Dowód:** `UpdaterTests`, zapytanie wstrzymane, potem `SetUpdateChannel` i `CheckForUpdate`: nowe pyta źródło nowego kanału i nie jest `busy`, a stare nie wysyła wyniku, także gdy jego odpowiedź przyjdzie po anulowaniu. `OrchestratorUpdateTests`: zmiana kanału daje `SetUpdateChannel`, potem jedno `CheckForUpdate`, a spóźnione `UpdateAvailable` starego kanału nie daje oferty.
+    - **Odrzucone:** czekanie na koniec starego sprawdzenia (użytkownik czeka na odpowiedź, której nikt nie użyje).
+  - **Zmiana kanału w trakcie pobierania** [do zbudowania, epic-pilot-wersja-i-naprawa]; decyzja 2026-12-26 (auto), Winston. Potwierdza decyzję (auto) z biletu 4.3, że pobieranie trwa dalej, i dodaje regułę jego końca.
+    - **Pobieranie trwa dalej** na kanale, na którym się zaczęło. Wybór zapisuje się od razu, a `SetUpdateChannel` działa dla następnych operacji. Updater bierze więc kanał raz, na początku pobrania. Dziś czyta `_channel` osobno dla adresu, kształtu odpowiedzi i reguły oferty, więc zmiana w środku pomieszałaby listę wydań z `releases/latest`.
+    - **Koniec pobierania** ocenia Orchestrator według kanału, który działa w chwili wyniku:
+
+      | Kanał od `DownloadUpdate` | Wynik | Co robi Orchestrator |
+      | --- | --- | --- |
+      | ten sam, także po zmianie i powrocie | każdy | jak dziś |
+      | `release` → `prerelease` | `UpdateStaged` | `ApplyUpdate`, jak dziś |
+      | `prerelease` → `release` | `UpdateStaged`, wersja stabilna | `ApplyUpdate`, jak dziś |
+      | `prerelease` → `release` | `UpdateStaged`, wersja testowa | nie wysyła `ApplyUpdate`; oferta znika, potem `CheckForUpdate` |
+      | inny niż na początku | `CommandFailed` pobrania albo `ApplyUpdate` | oferta znika zamiast stanu `failed`, potem `CheckForUpdate` |
+
+      Wersja testowa to wersja z `-` w nazwie, np. `1.4.0-rc1`. Tak samo rozpoznaje ją `release.yml`.
+    - **Pobrana wersja testowa, której Orchestrator nie zastosował:**
+      - **oferta:** kanał `release` jej nie oferuje, bo odrzuca prerelease (AD-17). Po powrocie na `prerelease` jest zwykłą ofertą, a OK pobiera ją od nowa i zastępuje katalog;
+      - **instalacja:** nie ma jej, bo handoff rusza tylko po `ApplyUpdate`;
+      - **usunięcie:** nie od razu. Katalog zostaje jak każda rozpakowana i niezastosowana aktualizacja. Usuwa go sprzątanie supervisora według swojej reguły (AD-17), najwcześniej wtedy, gdy działa wersja od niego wyższa.
+    - **Bez cofania wersji:** granicą jest tylko wersja, która działa. Pobrana i niezastosowana wersja tej granicy nie podnosi: instancja na `1.3.0` z pobranym `1.4.0-rc1` dostaje na `release` wersję `1.3.1`. Gdy wersja testowa już działa, stabilna musi być od niej wyższa (AD-17). Tak samo jest po zmianie kanału w stanie `applying`: `ApplyUpdate` jest już wysłane, więc wersja testowa wchodzi.
+    - **Kolejność w Updaterze:** Updater kończy pobranie po sprzątnięciu plików, a przed wysłaniem wyniku. Dziś wysyła wynik w `DownloadCoreAsync`, a blokadę zdejmuje dopiero potem (`EndDownload`), więc `CheckForUpdate` zaraz po wyniku mogłoby przepaść jako `busy`.
+    - **Powód:** instalacji nie da się cofnąć, a użytkownik wybrał wersje stabilne i czyta wtedy „Zostaje obecna wersja.” (EXPERIENCE, „Sekcja Wersja”). Samo pobranie nie zmienia działającej wersji, więc nie trzeba go przerywać.
+    - **Dowód:** `OrchestratorUpdateTests`: każdy wiersz tabeli, zmiana w `applying` i jedno `CheckForUpdate`, dopiero po końcu pobierania. `UpdaterTests`: `SetUpdateChannel` w trakcie pobrania (w czasie jego zapytania o wydanie i w czasie pobierania pliku) nie zmienia źródła ani wyniku, a `CheckForUpdate` wysłane przy odbiorze wyniku nie jest `busy`. `UpdateLogicTests`: na `release` wersja `1.3.0` dostaje `1.3.1` i nie dostaje `1.4.0-rc1`, a wersja `1.4.0-rc1` nie dostaje `1.3.1`. Katalog wyższej wersji zostaje: sprawdza to już `VersionCleanupTests`.
+    - **Odrzucone:** instalacja mimo wyboru `release` (zakaz cofania zostawia wtedy wersję testową do następnej wyższej stabilnej); przerwanie pobierania (nowa droga anulowania w Updaterze, a wynik wysłany chwilę wcześniej i tak trzeba obsłużyć); usunięcie katalogu od razu (drugie miejsce, które usuwa katalogi wersji, bez osłon sprzątania).
+    - **Ryzyko przyjęte:** `UpdateStaged`, które przyjdzie przed `PreferencesChanged`, stosuje wersję według starego kanału. Sprzątanie może też wziąć nieużyty katalog za poprzednią wersję i usunąć tę, która naprawdę działała. Rollback na tym nie traci, bo sprzątanie działa po pierwszej gotowości, a rollback tylko przed nią.
   - **Wartości plików technicznych** działają od następnego startu MediaStation, jak dziś. UI ich nie zmienia.
   - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli; test, że żadna `change` nie prowadzi do końca procesu; test wątku Input na podmianę mapy przy wciśniętym klawiszu.
   - **Odrzucone:** restart dziecka z oknem zasłony (drugi proces z oknem wbrew AD-2, a pulpit widać, gdy zasłona zginie); restart raz po wyjściu z ustawień (UX go dopuszcza, ale nie jest potrzebny).
@@ -1920,7 +1971,7 @@ flowchart LR
 ### AD-29: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
 
 - **Binds:** MoonlightHost, `IMoonlightCatalog` (nowy port), Orchestrator, Shell UI, Config, dokumentacja użytkownika
-- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu albo na dysku MediaStation; kod zbudowany na zgadniętym formacie
+- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu, w danych MediaStation albo na stałe w magazynie kluczy Windows; kod zbudowany na zgadniętym formacie
 - **Rule:**
   - **Jeden port, jeden adapter:** `IMoonlightCatalog` daje komputery, gry i stan. Tylko jego adapter zna magazyn Moonlight, format CSV i protokół hosta. Adapter niczego nie zapisuje w danych Moonlight i nie paruje komputerów.
   - **Źródła:**
@@ -1936,7 +1987,7 @@ flowchart LR
   - **Pamięć:** ostatni dobry odczyt leży w `data\moonlight-catalog.json` (`schemaVersion`, zapis atomowy), a okładki w `data\images\`. Shell dostaje pamięć od razu, ze stanem `checking`. Okładka idzie do niego jako `ImageRef` z hostem `images` (AD-26, „Host obrazka”) [2026-12-25 (auto), Winston].
   - **Nieczytelny magazyn (INV-4):** kafelki zapamiętanych komputerów zostają, a kafelek całej aplikacji Moonlight staje się widoczny, także gdy użytkownik go ukrył. Log ma `warn moonlightStoreUnreadable {reason}`. Zakładka Game nigdy nie zostaje bez drogi do gry, gdy Moonlight jest zainstalowany.
   - **Kafelek komputera** ma `appId` `host-<uuid>`. Nie ma wpisu w `preferences.json`, dopóki użytkownik go nie ukryje ani nie przesunie. Komputer usunięty w Moonlight znika z ekranu, a jego wpis `tiles` zostaje na wypadek powrotu.
-  - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight, po powrocie z jego okna przez Home i na „Odśwież listę”. Stan co 20 s, tylko gdy widać komputery (punkt „Stan, gdy widać komputery” niżej), oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Poza tym bez widocznych komputerów nie ma żadnego ruchu w sieci.
+  - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight, po powrocie z jego okna przez Home i na „Odśwież listę”. Stan co 20 s, tylko gdy widać komputery (punkt „Stan, gdy widać komputery” niżej), oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Poza tym bez widocznych komputerów nie ma żadnego ruchu w sieci. Runda nigdy nie kończy sesji Moonlight (AD-30, „Co kończy sesję”) [2026-12-26 (auto), Winston].
   - **Stan, gdy widać komputery** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-25 (auto), Winston: komputery widać na zakładce Game, na ekranie komputera i w sekcji Moonlight. Te trzy widoki mają jedną drogę odczytu: jeden warunek, jeden timer Orchestratora (`TimerElapsed`, AD-14) i jeden port. Drogę buduje bilet 3.2, razem z zakładką Game. Bilet 3.4 dodaje do niej ekran komputera i „Sprawdź ponownie”, a bilet 3.8 widok sekcji i odczyt magazynu po powrocie przez Home.
     - **Warunek** jest spełniony, gdy trzy fakty są prawdziwe naraz: ostatni `viewChanged` mówi o jednym z tych widoków, żadna aplikacja nie ma stanu `Foreground`, a ekran nie jest wygaszony.
     - **Runda** to jedno pytanie o stan do każdego komputera, do wszystkich naraz. Komputer, który ma zapytanie w toku, nie dostaje drugiego. Odczyt jednego komputera, HTTP i HTTPS razem, ma termin 5 s. Stan na ekranie ma więc najwyżej 25 s, a limit to 30 s.
@@ -1969,11 +2020,59 @@ flowchart LR
     - Vibepollo ma uprawnienia per klient. Klient bez prawa listy dostaje jeden sztuczny wpis o id `114514`: adapter go odrzuca i daje stan `listDenied`. Klient bez prawa startu dostaje 403 przy starcie i przy zakończeniu gry. To przypadek „Nie udało się połączyć z grą”, a powód i naprawę podaje dokumentacja.
     - Nazwy gier mogą mieć niewidoczne znaki do sortowania. Shell pokazuje nazwę oczyszczoną, a `stream` dostaje surową.
   - **Działająca gra** ma trzy wartości: `game(<id>)`, `none` i `unknown`. HTTPS daje `game` albo `none`. HTTP daje `game` przy wartości różnej od 0. Zero po HTTP znaczy `none` tylko na komputerze, który już kiedyś podał po HTTP wartość różną od 0; w innym razie `unknown`. Chip „W grze” przy `unknown` widać tylko dla gry, którą uruchomiła ta MediaStation. Żadna reguła nie traktuje `unknown` jak `none`.
-  - **Odczyt przez HTTPS:** adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany.
-    - Certyfikat serwera musi być równy `srvcert` z magazynu. Inny kończy połączenie.
-    - Klucz jest w pamięci na czas połączenia. MediaStation nigdy go nie loguje, nie kopiuje do swoich plików i nie używa do `launch`, `resume`, `cancel` ani parowania.
-    - [ZAŁOŻENIE: SChannel nie przyjmuje klucza tylko z pamięci, więc .NET może na czas połączenia użyć magazynu kluczy użytkownika; spike sprawdza to i sprzątanie po awarii.]
-    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia. Gdy spike pokaże, że się nie da, zostają wiersze `unknown` w AD-30, a UX traci na Vibepollo „W grze” dla gry z innego urządzenia.
+  - **Odczyt przez HTTPS** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany. Na czas połączenia klucz stoi w nazwanym kontenerze CNG na koncie użytkownika.
+    - **Fakt:** SChannel nie przyjmuje klucza klienta, który jest tylko w pamięci (`0x8009030D`). Z nazwanym kontenerem połączenie działa w TLS 1.2 i 1.3 [zbudowane w teście, ticket 3.1].
+    - **Certyfikat serwera** musi być równy `srvcert` z magazynu. Inny kończy połączenie. Taki serwer dostaje przedtem jawny certyfikat klienta, ale nie dostaje klucza ani żądania HTTP [zbudowane w teście, ticket 3.1].
+    - **Granica użycia:** MediaStation nigdy nie loguje klucza, nie zapisuje go w data root i nie używa go do `launch`, `resume`, `cancel` ani parowania.
+    - **Wybór drogi:**
+
+      | Droga | Zysk | Koszt i ryzyko | Wynik |
+      | --- | --- | --- | --- |
+      | A. nazwany kontener CNG | Działa bez nowej biblioteki. Poprawki TLS przychodzą z Windows | Po awarii klucz leży na dysku do następnego startu. Potrzebne jest sprzątanie po użyciu, przy starcie i przy odinstalowaniu | przyjęta |
+      | B. TLS poza SChannel, np. BouncyCastle.Cryptography 2.7.0 | MediaStation nie zapisuje klucza na dysku | Licencja MIT pozwala na zamknięty kod (AD-33), ale paczka musi mieć jej tekst. Pakiet NuGet ma 8,33 MB (NuGet, odczyt 2026-12-26). Zespół sam śledzi luki tej biblioteki i pisze most między nią a klientem HTTP. Nikt nie sprawdził jej z Sunshine ani z Vibepollo. OpenSSL ma te same koszty i dodaje bibliotekę natywną | odrzucona: ten sam klucz i tak leży stale na dysku jawnym tekstem, w magazynie Moonlight |
+      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: nie ma „W grze” dla gry z innego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo | droga do odpowiedzi użytkownika i po odmowie |
+
+    - **Gdzie leży klucz:**
+
+      | Pytanie | Magazyn Moonlight, także bez MediaStation | Kontener MediaStation |
+      | --- | --- | --- |
+      | Miejsce | wartość `key` w `HKCU\Software\Moonlight Game Streaming Project\Moonlight` [ZAŁOŻENIE: domyślne miejsce QSettings; raport sondy] | plik w `%APPDATA%\Microsoft\Crypto\Keys` [zbudowane w teście, ticket 3.1] |
+      | Ochrona | bez szyfrowania: PEM bez hasła (źródła Moonlight 6.1.0 i `master`, odczyt 2026-12-26) | plik nie ma jawnych liczb klucza, a eksport jest wyłączony [zbudowane w teście, ticket 3.1]. [ZAŁOŻENIE: plik szyfruje DPAPI konta] |
+      | Kto ma dostęp | każdy program na koncie użytkownika, SYSTEM i administrator [ZAŁOŻENIE: domyślne prawa `HKCU`] | prawa folderu mają tylko użytkownik, SYSTEM i administratorzy (odczyt na ALDER, 2026-12-26). [ZAŁOŻENIE: program na tym samym koncie może użyć klucza po nazwie kontenera] |
+      | Jak długo | stale | od pierwszego do ostatniego połączenia: w teście ok. 10 ms, a jeden odczyt trwa najwyżej 5 s |
+      | Po awarii | bez zmian | plik zostaje [zbudowane w teście, ticket 3.1] do następnego startu MediaStation. Po awarii App robi go zwykle od razu supervisor (AD-2) |
+      | Po zaniku prądu | bez zmian | jak po awarii, ale do ręcznego albo automatycznego startu po włączeniu komputera [ZAŁOŻENIE: zanik prądu zostawia to samo co zabicie procesu] |
+      | Po odinstalowaniu MediaStation | bez zmian (AD-32) | nic. Gdy Windows nie pozwoli usunąć kontenera, plik zostaje, a tryb mówi to kodem 23 |
+
+      Kontener nie daje więc obcemu programowi niczego, czego nie ma on już w magazynie Moonlight. Wyjątek: użytkownik usunął dane Moonlight, a MediaStation skończyła się awarią i nikt jej potem nie uruchomił. [ZAŁOŻENIE: usunięcie kontenera nie zaciera bajtów na dysku; odzyskany plik ma tę samą ochronę co kontener.]
+    - **Reguły dla biletu 3.3** (budowa klucza, ustawienia połączenia i ocena odpowiedzi: Notes biletu 3.1):
+      - **Właściciel:** jest jeden kontener, `MediaStation.MoonlightClient`, i jeden jego właściciel w adapterze `IMoonlightCatalog`, w procesie z mutexem instancji (AD-2). Runda, „Sprawdź ponownie” i odczyt przed startem gry dzielą ten kontener. Tworzy go pierwsze połączenie, a usuwa koniec ostatniego, także po terminie, błędzie i anulowaniu. Tworzenie i usuwanie idą pod jedną blokadą.
+      - **Kiedy powstaje:** dopiero dla sparowanego komputera, który odpowiedział po HTTP, i tylko z kluczem RSA zgodnym z certyfikatem.
+      - **Zakres:** `ExportPolicy = None`, magazyn kluczy użytkownika, nigdy magazyn całego komputera (`MachineKeySet`). Certyfikat nie trafia do magazynów `My`, `CA` i `Root`.
+      - **Sprzątanie po nazwie:** po ostatnim połączeniu; przy starcie trybu głównego, po wzięciu mutexu i przed pierwszym połączeniem; w `--unregister` po `--shutdown`, także bez `--delete-data` (AD-32). MediaStation nigdy nie przegląda innych kluczy użytkownika.
+      - **Błąd sprzątania** nie zmienia wyniku odczytu i nie zatrzymuje startu. Log ma `warn moonlightKeySweepFailed{ at, code }`, gdzie `at` to `read`, `start` albo `uninstall`. Następne sprzątanie próbuje znowu. W `--unregister` błąd daje kod 23, a okno nie podaje folderu, bo leżą w nim klucze innych programów.
+      - **Droga odczytu w logu:** `info moonlightGameSource{ appId, source, reason }` ma `source` `https` albo `http`. Wpis powstaje po pierwszym odczycie gry ze sparowanego komputera od startu i po każdej zmianie `source` albo `reason`, a nie co rundę. `reason` jest tylko przy `http`: `noKey`, `keyRejected` (inny niż RSA albo niezgodny z certyfikatem), `keyStore` (błąd magazynu Windows), `serverCertificate`, `connect`, `timeout` albo `response` (także `status_code` 401).
+      - **Czego log nie ma:** klucza, certyfikatu, nazwy i adresu komputera, ścieżki pliku kontenera i tekstu wyjątku, bo ten może mieć adres.
+      - **Dowód w odbiorze:** zapas ukrywa błąd HTTPS, więc odbiór epiki na UM760 szuka w logu `source: https` dla komputera z Vibepollo.
+    - **Testy biletu 3.3** (L1, serwer HTTPS na loopbacku, sztuczne klucze, kontenery `MediaStation.Test.<guid>`):
+      - po udanym odczycie i po każdym `reason` kontenera nie ma, a wynik to HTTPS albo zapas;
+      - dwa odczyty naraz: koniec pierwszego nie psuje drugiego, a kontener znika po drugim;
+      - zabity proces zostawia kontener, start go usuwa, a sąsiedni kontener zostaje;
+      - nieudane usunięcie nie zmienia wyniku, daje `moonlightKeySweepFailed`, a następne sprzątanie usuwa kontener;
+      - klucza nie da się wyeksportować, a serwer widzi tylko `GET /serverinfo`;
+      - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza.
+
+      Test sprzątania w `--unregister` należy do epiki instalatora albo do 3.3 (punkt „Kolejność”).
+    - **Zgoda użytkownika:** bilet 3.3 nie rusza bez jego odpowiedzi, a brak odpowiedzi nie znaczy zgody. Powód: kopia klucza może zostać na dysku. Do odpowiedzi obowiązuje droga C [2026-12-26 (auto), Initiative Lead].
+    - **Odmowa użytkownika** zostawia drogę C i usuwa jeden bilet, 3.3. Tylko on czyta `certificate` i `key`, tworzy kontener i ma funkcję sprzątania.
+      - Bilet 3.6 na niego nie czeka, a jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
+      - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
+      - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
+      - Odmowa po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
+    - **Kolejność:** bilet sesji Moonlight (3.6) nie czeka na bilet 3.3 [2026-12-26 (auto), Initiative Lead]. Bez 3.3 sesja działa na `unknown`. Bilet 3.3 dodaje potem pewny stan na Vibepollo i nie zmienia reguł AD-30. Dwa zadania robi ten bilet, który idzie później [2026-12-26 (auto), Winston]:
+      - sprzątanie w `--unregister` i jego test: 3.3 albo bilet epiki instalatora;
+      - porównanie nazw i typów `certificate` i `key` z raportem sondy: 3.3 albo 3.10.
+    - **Odrzucone:** HTTPS tylko wtedy, gdy HTTP nie rozstrzyga [2026-12-26 (auto), Initiative Lead; powody: Winston]. Gdy użytkownik zamieni Sunshine na Vibepollo, a komputer zachowa uuid, zero po HTTP dalej znaczyłoby `none`, a bez HTTPS nic by tego nie poprawiło. Log potrzebowałby też trzeciego przypadku: HTTP bez próby HTTPS.
   - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
   - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
@@ -1990,7 +2089,7 @@ flowchart LR
     Bez dowodu 2 albo 3 dokumentacja mówi „Sunshine: sprawdzone tylko w testach”. Zmiana samej obietnicy należy do użytkownika.
   - **Dowód bez żywego biegu:** testy L1 adaptera na fixture'ach obu hostów, fałszywy host na loopbacku z HTTP i HTTPS (AD-18, L1), test, że klucz i adres nie trafiają do logu.
   - **Odrzucone:** własna lista komputerów w ustawieniach (decyzja użytkownika D8, R7); mDNS (nie mówi, z czym Moonlight jest sparowany); własny klient protokołu do startu i kończenia gry (druga implementacja Moonlight); czytanie okna Moonlight przez UI Automation (kruche, wymaga pulpitu).
-  - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. Użycie klucza innego programu tego samego użytkownika jest odczytem lokalnym, ale użytkownik może tę drogę wyłączyć decyzją: zapas zostaje.
+  - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. MediaStation używa klucza innego programu tego samego użytkownika, a po awarii jego chroniona kopia leży na dysku do następnego startu. Użytkownik może tę drogę wyłączyć decyzją: zapas zostaje („Odczyt przez HTTPS”, „Odmowa użytkownika”) [2026-12-26 (auto), Winston].
 
 ### AD-30: Jedna sesja Moonlight i rozpoznanie jej końca [do zbudowania]
 
@@ -1999,7 +2098,24 @@ flowchart LR
 - **Rule:**
   - **Jedno miejsce na sesję:** rejestr ma stały wpis `moonlight-session` (typ `moonlight`) ze zmiennym celem `{ hostId, gameId, origin }`. Kafelek komputera i przypięta gra nie są procesami: ich stan wynika z porównania z celem sesji i ze stanem katalogu.
   - **Po restarcie MediaStation** adopcja rozpoznaje proces `Moonlight.exe` z linią `stream <uuid> <gra>` i odtwarza z niej cel sesji przez katalog. Pasującą przypiętą grę widać wtedy jako „W tle”. `origin` jest pusty, więc powrót prowadzi na ekran główny. Linia, której katalog nie zna, dalej jest klientem Moonlight: następny start go zamyka.
-  - **Jeden klient naraz:** start czegokolwiek z Moonlight (gra, kafelek całej aplikacji, dawny wpis z `host` i `app`) najpierw zamyka poprzedniego klienta bez `quit` i czeka na `ProcessExited`. Gra na tamtym komputerze działa dalej.
+  - **Jeden klient naraz:** start czegokolwiek z Moonlight (gra, kafelek całej aplikacji, dawny wpis z `host` i `app`, kafelek programu z `Moonlight.exe`) najpierw zamyka poprzedniego klienta bez `quit` i czeka na `ProcessExited`. Gra na tamtym komputerze działa dalej.
+    - **Kafelek programu z `Moonlight.exe`** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: reguła obejmuje też wpis `native`, własny (AD-31) i z `apps.json`.
+      - **Kto jest klientem:** każdy wpis `moonlight` i każdy wpis `native`, którego `exe` to program Moonlight. Core porównuje pełną ścieżkę bez różnicy wielkości liter, a argumenty się nie liczą. Program Moonlight to ta sama ścieżka, którą App daje MoonlightHost i regule adopcji `native` (AD-10, „Adopcja sierot przy starcie”): najpierw z `settings.json` albo z folderu domyślnego, a od biletu sekcji Moonlight z „Rozpoznanie Moonlight” (AD-29).
+      - **Kto zamyka:** Orchestrator, a nie host. Wysyła `StopApp` do wpisu, który ma klienta, czeka na jego `ProcessExited` i dopiero potem wysyła `StartApp`. Każdy host zamyka więc tylko swoją sesję. MoonlightHost szuka klienta spoza rejestru dopiero przy tym `StartApp`, gdy żaden wpis nie ma już klienta. Home w czasie czekania anuluje start, jak przy `RestartApp`.
+      - **Skutek:**
+
+        | Działa w tle | Użytkownik uruchamia | Co się dzieje |
+        | --- | --- | --- |
+        | kafelek programu z `Moonlight.exe` | grę z ekranu komputera albo przypiętą | Najpierw decyduje tabela „Przed startem”. Gdy wynik to `stream`, klient kafelka kończy się, kafelek ma `NotRunning`, a potem rusza gra. Gdy startu nie ma (`conflict`, komputer wyłączony albo bez pary), kafelek działa dalej |
+        | gra z ekranu komputera albo przypięta | kafelek programu z `Moonlight.exe` | Sesja kończy się z wynikiem oczekiwanym, bez komunikatu. Gra na komputerze działa dalej. Potem rusza program |
+        | kafelek programu z `Moonlight.exe` | kafelek całej aplikacji, „Otwórz Moonlight” albo dawny wpis | Klient kafelka programu kończy się, potem rusza nowy. Bez tego MoonlightHost przejąłby proces kafelka i dwa wpisy miałyby jeden proces |
+        | kafelek całej aplikacji albo dawny wpis | kafelek programu z `Moonlight.exe` | Poprzedni klient kończy się, potem rusza program |
+
+      - **Nieudane zamknięcie** (termin `Stopping`): nowy klient nie startuje. Poprzedni wpis ma `Failed`, a gra dostaje `gameResult{ ok: false, errorCode: appCloseFailed }`.
+      - **Po restarcie MediaStation** kafelek programu nie odzyskuje swojego klienta, bo host `native` go nie przejmuje (AD-10). Klient bez argumentów należy wtedy do wpisu całej aplikacji, a klient z linią `stream <uuid> <gra>` do sesji. Start kafelka programu zamyka go jak każdego innego klienta.
+      - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli: `StartApp` wychodzi dopiero po `ProcessExited` poprzedniego wpisu, a `quit` nie ma. Przy `conflict` nie ma `StopApp`, a po terminie `Stopping` nie ma `StartApp`. Ścieżka z inną wielkością liter i wpis z argumentami to klient, a inny plik nim nie jest. Brak adopcji przez host `native` sprawdza już `NativeAppHostTests`.
+      - **Odrzucone:** `Moonlight.exe` ukryty na liście programów (nie obejmuje wpisu z `apps.json`); start kafelka programu jako wpisu całej aplikacji (dwa kafelki z jednym stanem, a argumenty wpisu przepadają); zamykanie w hoście przez szukanie procesów (host zamykałby proces innego hosta, a Orchestrator o tym nie wie).
+      - **Ryzyko przyjęte:** wpisu z innym plikiem Moonlight niż ten program albo z samą nazwą pliku w `apps.json` reguła nie rozpoznaje, więc taki klient działa obok. Klienta, którego użytkownik uruchomił poza MediaStation, zamyka dopiero start przez MoonlightHost, a nie start kafelka programu.
   - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
   - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s:
 
@@ -2015,15 +2131,60 @@ flowchart LR
 
     | Fakty | Wynik | Skutek |
     | --- | --- | --- |
-    | użytkownik wybrał „Rozłącz” albo „Zakończ grę” | oczekiwany | bez komunikatu |
+    | użytkownik wybrał „Rozłącz” albo „Zakończ grę” albo uruchomił innego klienta Moonlight | oczekiwany | bez komunikatu |
     | okna streamu nie było do terminu `Starting` albo proces skończył się przed nim | `startFailed` | „Nie udało się połączyć z grą” |
     | okno było, proces skończył się, gra dalej działa | `disconnected` | pasek „Działa: <gra>” |
-    | okno było, stan gry to `none` | `ended` | cichy powrót |
+    | okno było, stan gry to `none` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót |
     | okno zniknęło na 3 s, proces żyje, gra dalej działa | `lost` | „Połączenie z grą zostało przerwane” |
-    | okno było, komputer nie odpowiada | `lost` | jak wyżej |
+    | okno było, komputer nie odpowiada (proces skończony albo bez okna streamu przez 3 s) | `lost` | jak wyżej |
     | okno było, komputer odpowiada, stan gry to `unknown` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót; na Vibepollo bez HTTPS zerwanie i rozłączenie wyglądają wtedy jak koniec gry |
 
     Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome }` komunikatu `moonlight`, do następnego startu gry.
+    - **Co kończy sesję** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: tylko zdarzenie klienta albo wybór użytkownika. Stan gry nigdy nie kończy sesji. Nazywa tylko wynik sesji, która już się skończyła.
+      - **Wyzwalacze oceny:** koniec procesu, brak okna streamu przez 3 s, termin `Starting` i wybór użytkownika z pierwszego wiersza tabeli. Okno zminimalizowane po Home dalej jest oknem streamu.
+      - **Stan do oceny:** Core pyta komputer po wyzwalaczu. Odczyt, który zaczął się wcześniej, się nie liczy. „Gra dalej działa” znaczy grę tej sesji, a `game` innej gry ocenia się jak `none`.
+      - **Żywy klient z oknem streamu to dalej sesja**, na pierwszym planie i w tle, przy każdym stanie komputera: `none`, `unknown` i bez odpowiedzi. Gdy gra jest na pierwszym planie, Core nie czyta stanu (AD-29). Użytkownik wychodzi przez Home, „Rozłącz” albo „Zakończ grę”.
+      - **Znacznik `gameEnded`** mówi, że sesja żyje, a jej gry na komputerze już nie ma.
+        - Na początku sesji ma wartość `false`. Zmienia go tylko pewny odczyt: `none` albo `game` innej gry daje `true`, a gra tej sesji daje `false`. `unknown` i brak odpowiedzi zostawiają poprzednią wartość.
+        - Liczy się tylko odczyt, który zaczął się po pokazaniu okna streamu. Ostatni stan sprzed startu to zwykle `none`, więc bez tej reguły gra miałaby po szybkim Home fałszywy znacznik.
+        - Core liczy znacznik raz i podaje go w `moonlight` przy sesji oraz w snapshocie na kafelkach `host-…` i `game-…` celu. Shell nie wyprowadza go ze stanu komputera.
+      - **Co widać, gdy żywa sesja jest w tle:**
+
+        | Miejsce | `gameEnded: false` | `gameEnded: true` |
+        | --- | --- | --- |
+        | kafelek komputera | „Wyciszony”, „W tle · <gra>” | „Wyciszony”, „W tle · wyciszony”, bez nazwy gry |
+        | przypięta gra | „Wyciszony”, „W tle · wyciszony”; menu „Rozłącz”, „Zakończ grę”, „Odepnij” | ten sam chip i ta sama linia; menu „Rozłącz”, „Odepnij” |
+        | pasek sesji | „Działa: <gra>”, [Wróć do gry], [Rozłącz], [Zakończ grę] | „Obraz z tego komputera jest w tle”, [Wróć do obrazu], [Rozłącz] |
+        | OK na tej grze (okładka albo przypięta gra) | powrót do okna od razu, bez odczytu stanu i bez nowego klienta | nowy start według tabeli „Przed startem”; przy `none` stary klient kończy się bez `quit`, potem rusza `stream` |
+
+        Gdy świeży stan przed nowym startem to znowu gra tej sesji, Core wraca do okna i nie uruchamia drugiego `stream`. Linia „W tle · wyciszony” mówi o obrazie w MediaStation, a nie o grze, więc jest prawdą w obu kolumnach.
+      - **„Zakończ grę”, gdy gry już nie ma:** przy `gameEnded` nie ma tego przycisku. Użytkownik może go nacisnąć przed następną rundą albo przy `unknown`. Droga jest wtedy ta sama: `quit`, a potem odczyt stanu.
+        - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje.
+        - Core nie pomija `quit` z powodu `none`. Bez gry `quit` nie ma czego zakończyć, a przy fałszywym `none` sama utrata klienta zostawiłaby grę na komputerze.
+        - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown`. Sprawdza to odbiór na UM760.]
+      - **Skąd reguła:** fakt od użytkownika (2026-12-26, UM760, host Vibepollo): po zamknięciu aplikacji Steam Big Picture na komputerze stream trwał dalej. To jedna obserwacja, dla launchera. Zapis nie mówi, jaki stan gry podawał wtedy komputer.
+      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem. Bilety 3.6 i 3.7 na nią nie czekają.
+
+        | Po zamknięciu gry z jej menu | Skutek |
+        | --- | --- |
+        | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje |
+        | obraz zostaje, a komputer dalej podaje tę grę jako działającą | reguła zostaje, bo zamykanie po rundach `none` też by tu nie zadziałało |
+        | obraz zostaje, a komputer podaje po HTTPS `none` | nowa decyzja w tym AD, a buduje ją bilet 3.11 albo, gdy 3.3 przyjdzie po nim, nowy bilet; liczyłoby się tylko `none` z HTTPS |
+
+        Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery, a pięć startów sondy ocenia już dziś. Ostatni wiersz da się ocenić dopiero po bilecie 3.3, a ten nie musi być przed 3.11 (AD-29, „Kolejność”). Gdy 3.3 jeszcze nie ma, reguła zostaje, 3.11 się nie zatrzymuje, a ocena tego wiersza wraca po 3.3 [2026-12-26 (auto), Winston].
+      - **Dowód:** testy Orchestratora z fałszywymi portami:
+        - sesja w tle i trzy rundy `none`: nie ma `StopApp`, a sesja trwa; potem koniec procesu daje wynik z odczytu po końcu;
+        - gra na pierwszym planie przez 60 s sztucznego czasu: zero odczytów stanu;
+        - `none` sprzed startu i Home przed pierwszą rundą: `gameEnded` jest `false`; runda `none` daje `true`, `unknown` nic nie zmienia, a runda z grą sesji daje `false`;
+        - OK na grze sesji w obu kolumnach tabeli;
+        - „Zakończ grę” przy `none` i kodzie `quit` 1: `ok: true` i zamknięty klient.
+
+        Testy L3 paska sesji, kafelka komputera i menu przypiętej gry przy `gameEnded`, w obu językach.
+      - **Odrzucone:**
+        - odczyt stanu w trakcie gry i zamknięcie klienta po N rundach `none`: dodaje ruch w sieci w czasie gry, zamyka obraz, którego użytkownik może używać (pulpit komputera po launcherze), a fałszywe `none` po HTTP zamknęłoby działającą grę;
+        - to samo tylko dla sesji w tle: ma tę samą wadę z fałszywym `none`, a obraz znika bez działania użytkownika;
+        - przypięta gra bez chipa przy `gameEnded`: gdy kafelek komputera jest ukryty, nic nie pokazuje żywego klienta.
+      - **Koszt przyjęty:** klient zapomniany w tle dalej odbiera obraz, dopóki użytkownik go nie rozłączy albo nie uruchomi czegoś z Moonlight. Przy `unknown` linia „W tle · <gra>” może nazwać grę, która już się skończyła, bo MediaStation tego nie wie.
   - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-26). Koniec w tle nie zmienia fokusu.
   - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-25), także gdy jego kafelek jest ukryty. Powrót opisuje AD-26.
   - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
@@ -2087,7 +2248,7 @@ flowchart LR
     | --- | --- |
     | `--shutdown` | kończy supervisory i dziecko (punkt „Zamykanie”); uruchomione aplikacje działają dalej, jak przy aktualizacji |
     | `--register [--check] [--data-root <katalog>] [--task-name <nazwa>] [--autostart on\|off]` | katalogi danych, `install.json`, wpis „Aplikacje”, skrót w menu Start, na końcu zadanie; `--check` tylko porównuje wersje i niczego nie zmienia |
-    | `--unregister [--delete-data]` | `--shutdown`, zamknięcie Edge z profilami MediaStation i klienta Moonlight, potem zadanie, skrót, logi i `staging\`; z `--delete-data` także dane |
+    | `--unregister [--delete-data]` | `--shutdown`, zamknięcie Edge z profilami MediaStation i klienta Moonlight, potem zadanie, skrót, kontener klucza klienta Moonlight (AD-29, „Reguły dla biletu 3.3”) [2026-12-26 (auto), Winston], logi i `staging\`; z `--delete-data` także dane |
     | `--launch` | uruchamia zadanie `MediaStation`; ten tryb ma skrót w menu Start |
 
     Nowe kody wyjścia: `NewerInstalled` (20), `ShutdownFailed` (21), `RegisterFailed` (22), `UnregisterIncomplete` (23).
@@ -2398,7 +2559,7 @@ flowchart TB
 **Otwarte pytania z miejscem rozstrzygnięcia:**
 - **Założenia initiative-shell-moonlight-settings [2026-12-24 (auto), Winston]:** każde ma bilet, który je sprawdza, przed kodem zależnym od wyniku:
   - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-29);
-  - działająca gra na Vibepollo przez HTTPS i los klucza w SChannel: spike w epice Moonlight, przed biletem sesji (AD-29);
+  - działająca gra na Vibepollo przez HTTPS: los klucza w SChannel rozstrzygnął spike [zbudowane w teście, ticket 3.1], a odpowiedź prawdziwego Vibepollo sprawdza odbiór epiki na UM760 (AD-29) [2026-12-26 (auto), Winston];
   - nowe okna strony przy `--kiosk` i okna programów ze Sklepu: sonda kafelków; uruchamia ją użytkownik, najlepiej razem z sondą Moonlight (AD-31);
   - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-32);
   - czas bramki na 2 rdzeniach: bilet CI (AD-33).

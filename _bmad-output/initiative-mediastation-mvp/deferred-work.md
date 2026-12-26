@@ -4465,6 +4465,7 @@ reason: Każdy z 15 plików otwiera własne połączenie `ClientWebSocket` do po
 owner: initiative-headless-tests (epic-kontrakt-strony-headless: strażnik listy i klient; migracja plików przy okazji zmian innych ticketów)
 status: open
 Update 2026-12-06 (auto), Dev 4.13 (epic-kontrakt-strony-headless), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): the L0 guard `BrowserAutomationGuardTests.No_new_ClientWebSocket_file_in_tools_outside_the_DW_404_list` (`tests/MediaStation.Core.Tests/BrowserAutomationGuardTests.cs`) keeps this list closed: a file of `tools/` (`.ps1`, `.psm1`, `.psd1`, `.cs`) with `ClientWebSocket` that is not on the list fails the gate with its name. The list can only shrink: a file that moves to the shared client may leave it, and the guard does not fail when it does. The one named exception is `tools/MediaStation.Checks.psm1` (the shared client). Files migrate when another ticket changes them; no file was migrated by 4.13. Status stays `open`, the owner does not change.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-405: `MoonlightHostTests.The_answer_of_the_host_kills_quit_at_once_and_a_client_that_waited_for_it_ends_the_stop_at_the_quit_stage` bywa czerwony w pełnym `dotnet test`, bo zegar testu przesuwa się o 0,1 s.
 origin: retro epic-granica-zywego-checku, P2 i A3, 2026-12-02 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4497,6 +4498,7 @@ owner: initiative-headless-tests (epic-bramka-i-ci: Epic Lead decyduje przy dopr
 status: open
 Update 2026-12-03 (auto), Dev 2.16 (epic-bramka-i-ci): lista `DesktopApis` dostała trzy API Win32 (`SystemEvents`, `RegisterPowerSettingNotification`, okno message-only) z jawną listą wyjątków `DesktopTraitExceptions` (DW-411); pomocnik `MessageOnlyWindow` z punktu (1) jest teraz znany po nazwie (plik bez klasy testowej nadal nie daje naruszenia). Pozostałe punkty (1) do (7) otwarte.
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Cecha `Desktop`”) opisuje teraz dwie listy API strażnika (API pulpitu bez wyjątku; API obiektów Win32 z cechą albo wpisem `DesktopTraitExceptions` z powodem `(auto)`) i wskazuje ten wpis jako listę luk kontraktu. Zmiana kontraktu strażnika w punktach (1) do (7) nie wymaga nowej decyzji architektury, o ile zostają obie listy i zasada „pominięcie i `Explicit` tylko w klasie `Desktop`”. Nowa cecha `Desktop` (wzrost `desktopExcluded`) to decyzja Epic Leada w `Notes` epiki. Status i właściciel bez zmian.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-408: Sonda adopcji, która kończy się po `CommandCompleted` startu, może ścigać się ze `Stop` tej samej sesji (`ProcessAppHost`).
 origin: Dev 2.12 (epic-bramka-i-ci), 2026-12-02 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home); decyzja Ticket Leada: poza zakresem ticketu 2.12
@@ -4506,6 +4508,7 @@ severity: low (nieodtworzone na żywo ani w teście; wniosek z czytania planu: w
 reason: Po poprawce DW-395 (`424e2e0`) start czyta mapę sesji raz, ale sonda adopcji nadal może zarejestrować sesję albo zgłosić `AppWindowAttached` po `CommandCompleted` startu. Gdy w tym czasie przychodzi `Stop` tej samej aplikacji, droga sonda kontra stop nie ma kolejności ani sygnału końca sondy. Dlatego test wyścigu nie robi już `Stop` (czekanie na koniec sondy byłoby czekaniem na czas); stop adoptowanej sesji pokrywa `An_adopted_session_stops_like_a_started_one`. Możliwa poprawka: ustalić, czy sonda po adopcji sesji w trakcie `Stop` zostawia sesję w stanie `Stopping` albo ją odtwarza, dodać test z `BlockFirstImagePaths` i `Stop` w trakcie sondy, a w razie błędu zawęzić rejestrację w `TryAdopt` do sesji bez `Stopping`. Ten sam kształt (`Task.Delay(20)` i `Stop` w teście wyścigu) ma bliźniaczy `MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start`, którego ticket 2.12 nie zmienia (reguła planu): przy poprawce zastosować do niego to samo.
 owner: epic-bramka-i-ci (Epic Lead decyduje przy dopracowaniu epiki)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-409: Filtr celu CDP `type -eq 'page'` bez `devtools://` widzi w Edge 158 headless dwie strony (`edge://sync-confirmation-dialog/` i `about:blank`), więc `fetch-interceptor-live` w `check-checks-module.ps1` jest czerwony.
 origin: Plan 2.6 (sonda), potem Dev 2.6 (epic-bramka-i-ci), 2026-12-03 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home); decyzja Ticket Leada: wpis bez naprawy
@@ -4529,6 +4532,7 @@ status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Czas bramki”, „Zmiany CI po pierwszym biegu na GitHubie”) daje regułę: skrypt ma jeden budżet całego biegu (seed: `-GateBudgetMinutes`, wartość domyślna w skrypcie); po budżecie każdy następny krok to FAIL z powodem `gate budget`, a raport i `GATE FAIL` skrypt pisze zawsze. `timeout-minutes` w `ci.yml` to budżet plus 10 min, a w `release.yml` budżet plus czas paczki i publikacji plus 10 min; testy workflowów czytają budżet ze skryptu. Do budżetu domyślny `-StepTimeoutMinutes` to najwyżej `timeout-minutes` minus 30. Workflowy dalej przekazują tylko `-Ref`, więc nic nie idzie przez parametr w `GateCall`. Wartość budżetu ustala ticket po U1, bez nowej decyzji architektury. Status i właściciel bez zmian.
 Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-493).
 Update 2026-12-13 (auto), Dev backlog-38, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja użytkownika 2026-12-13 (user): `timeout-minutes` = 90 w obu workflowach; `-StepTimeoutMinutes` zostaje 30 (reguła dopuszcza teraz do 60). Wzorem DW-493 mieści się 6 zawieszonych kroków w najgorszej kolejności (5102,6 s), 7 nie (5417,6 s). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`); tekst AD-20 (60 min) aktualizuje Winston.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest` i, od ticketu 2.9 (`94dfe47`), także w `release.yml`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4559,6 +4563,7 @@ reason: Cache `setup-node` nie trzyma `web/node_modules`, więc oba `npm ci` bie
 owner: epic-bramka-i-ci (Epic Lead decyduje przy dopracowaniu epiki)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Jeden skrypt bramki”) mówi teraz, że kolejność kroków wybiera skrypt w granicach zależności danych (test mapy ostatni), więc `npm-ci` przed `dotnet-test` nie wymaga architektury. Status i właściciel bez zmian.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-414: `MoonlightQuitLoopTests` (4 testy) mają ten sam wyścig co DW-405: `AdvanceUntil` zaraz po `CloseApp`, zanim wątek `Stop` odczyta czas startu `quit`; `An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second` jest czerwony w pełnej bramce na `master`.
 origin: retro epic-bramka-i-ci, D15 i T5, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4600,6 +4605,7 @@ reason: Wyzwalacze `push` na wszystkich gałęziach i `pull_request` dają dwa b
 owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”): pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. `ci.yml` dostaje `push` tylko na `master` plus `pull_request` oraz `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`; test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem. Kiedy ticket biegnie, decyduje Epic Lead po U1; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
 origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4653,6 +4659,7 @@ severity: low (powód `FAIL gate-logdir` nazywa folder i mówi, co zrobić)
 reason: `FAIL gate-logdir` to problem środowiska (obcy folder, plik zajęty), nie czerwony krok, i nie ma po nim linii `DOTNET` ani `CHECKS`. Bez wytycznej agent może wpisać fałszywy wpis DW albo zablokować merge. Na ALDER jest 17 starych folderów `<ref>-gate` bez znacznika, więc bieg z takim `-Ref` da ten FAIL (zamierzone, Design Notes planu). Możliwa poprawka: jedno zdanie w obu plikach: `FAIL gate-logdir` to could-not-run; użyj innego `-Ref` albo usuń stary folder bramki ręcznie. Brief przeglądu zabrania zmian w `fp-lead-core.toml`.
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana w `_bmad/custom` i w skillu `fp`)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-422: W Windows PowerShell 5.1 `Remove-Item -Recurse` może wejść w dowiązanie (junction, symlink) w folderze `-LogDir` i usunąć pliki celu.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewki edge-case-hunter (4) i adversarial (6), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4662,6 +4669,7 @@ severity: low (bramka nie tworzy dowiązań; dowiązanie musi wstawić ktoś rę
 reason: Skutek byłby poza folderem bramki. Możliwa poprawka: dziecko z atrybutem `ReparsePoint` usuwać jako samo dowiązanie (`[System.IO.Directory]::Delete($path)` bez rekursji), a `-LogDir`, który sam jest dowiązaniem, odrzucać z `FAIL gate-logdir`; przypadek self-testu z junction.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-423: Okno ponowień usuwania w `Initialize-GateLogDir` to około 1 s (3 próby co 500 ms); skan antywirusa świeżych plików TRX może trwać dłużej.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewka adversarial (16), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4671,6 +4679,7 @@ severity: low (nie zaobserwowano; wynik to `FAIL gate-logdir`, nie fałszywy `GA
 reason: Bieg zaraz po innym biegu z tym samym `-LogDir` może dostać fałszywy `FAIL gate-logdir`. Możliwa poprawka: dłuższe okno (np. narastające przerwy do 5-10 s) w zmiennej skryptu, którą self-test może zmienić. Do zrobienia, gdy FAIL się pojawi.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-424: `tools/check-update.ps1` ma stand-in tylko dla `releases/latest`, więc żaden live check nie biegnie na kanale `prerelease` (lista `releases?per_page=30`).
 origin: backlog-31 (kanał aktualizacji `update.channel`), 2026-12-03 (auto), Dev backlog-31; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4699,6 +4708,7 @@ severity: low
 reason: Test wymaga `SELFTEST PASS: <n> cases` z `n >= 58`. Gdy ktoś zastąpi przypadek ujemny trywialnym przypadkiem o innej nazwie, liczba zostaje i test przechodzi. AC 2 planu mówi o linii `PASS <case>` dla każdej nazwy macierzy. Lista nazw w C# powiela listę ze skryptu, więc to decyzja o koszcie utrzymania, nie poprawka przeglądu. Zakres poprawki: lista nazw przypadków w teście xUnit (albo plik z listą czytany przez skrypt i test) i asercja linii `PASS <case>` dla każdej nazwy.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-427: Wynik parsowania checków w teście mapy zależy od edycji PowerShell, w której biegnie bramka.
 origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4708,6 +4718,7 @@ severity: low
 reason: Krok `coverage-map` biegnie w hoście bramki. Check ze składnią tylko z PowerShell 7 daje `FAIL <check>: the file has a syntax error` tylko w 5.1, więc ten sam commit ma inny werdykt bramki w pwsh i w 5.1. Dziś bramka biegnie w pwsh 7 (brief, merge checks), a checki biegną w obu edycjach. Zakres poprawki: zdanie w `.DESCRIPTION` i w schemacie, że werdykt kroku zależy od hosta bramki, albo bieg testu mapy w obu edycjach (dwa kroki, jak czyste checki).
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-428: Nic nie sprawdza, że linie `CASE SKIP` zgadzają się z `NODESKTOP excluded=<n>` i z gałęziami bez Edge i bez pwsh.
 origin: 3.4 (`Write-CaseResult`), 2026-12-04 (auto), Review 3.4; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4727,6 +4738,7 @@ severity: low
 reason: Macierz ticketu przypina 9 nowych przypadków i liczby `SELFTEST PASS (43 cases)` i `(86 cases)`, więc review nie dodał przypadków. Bez przypadku zostają: test Vitest ze statusem `failed` (liczba `failed=1`, rekord `FAIL`), plik testowy poza `web/`, raport JSON bez `testResults` albo nie-JSON, `<testcase>` bez `file`, `<failure>` i `<error>` w raporcie `node`, zagnieżdżone `<testsuite>`, nazwa powtórzona w raporcie (`rows=2`, PASS, FAIL i SKIP scalone), `CASE SKIP` z niedozwolonym powodem (`msedge.exe not found`) w samym `check-checks-module` i `CASE SKIP ...: -NoDesktop` w innym checku. Mutacja któregokolwiek z tych strażników nie zmienia wyniku self-testu. Prawdziwy bieg bramki (2452 nazwy Vitest przy 2453 testach, 44 testy `node`) potwierdza ścieżkę zieloną i jedną powtórzoną nazwę. Zakres poprawki: osobne przypadki w `run-gates.ps1 -SelfTest` i podniesienie `MinimumCases` w `RunGatesSelfTestTests`.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-430: Prawdziwe wyjście obu reporterów (Vitest JSON, `node --test` JUnit) sprawdza tylko pełny bieg bramki, nie test automatyczny.
 origin: 3.6 (inwentarz Vitest i `node --test`, liczenie pominięć), 2026-12-04 (auto), Dev 3.6, review (Verification Gap, Blind Hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4736,6 +4748,7 @@ severity: low
 reason: Zaślepki self-testu bramki piszą raporty ręcznie w kształcie, który parser czyta. Zmiana flag reportera, nazwy pliku `node-test.junit.xml` albo wersji Node lub Vitest (pole `file`, `ancestorTitles`, `--outputFile.json`) nie zmieni zielonego self-testu i wyjdzie dopiero w pełnym biegu bramki jako `FAIL npm-test` (`no Vitest JSON report`) albo `FAIL selftests` (`no node --test report`). Błąd jest głośny, nie cichy. Zakres poprawki: test xUnit, który uruchamia `run-all-check-selftests.ps1 -ToolsDir <folder tymczasowy z jednym checkiem z [switch]$SelfTest i jednym *.test.mjs> -OutputDir <folder>` i czyta `node-test.junit.xml`, oraz przypadek bramki z zapisanym prawdziwym raportem Vitest JSON.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-431: Żywa ścieżka checku bez szwu `-Io` (od 3.7: trzy checki browserhosta) nie ma biegu na fałszywych faktach dla linii `STEP` w ścieżkach `PASS`, `FAIL`, `run aborted` i `lock`.
 origin: 3.7 (kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect), 2026-12-04 (auto), Dev 3.7; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5140,9 +5153,10 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: medium (unverified)
 reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień wchodzi na następną akcję i nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM. W L3 dawał to arkusz fixture'u, który przychodził późno (usunięte w 4.26 w harnessie). Na serwisie OK dodałby wtedy tytuł do listy zamiast go włączyć. Rozstrzygnie obserwacja na żywym koncie (odbiór na UM760): otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”. Żywe checki są teraz wyłączone.
 owner: odbiór użytkownika na UM760 (U6 retro epic-kontrakt-strony-headless)
-status: open
+status: done 2026-12-26
 Update 2026-12-11 (auto), Retro (domknięcie epic-kontrakt-strony-headless, C2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel „Epic Lead (do przypisania)” → `epic-luki-mapy`. Obserwacja na żywym koncie należy do odbioru użytkownika na UM760 (U6 retro), dopóki żywe checki są wyłączone.
 Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwacja wymaga żywego konta, więc żaden ticket epic-luki-mapy jej nie zbuduje. Status bez zmian.
+resolution: Odbiór użytkownika na UM760 (0.4.0-dev.4, `e3d56852`), punkt Q10 planu `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md`: „Działa”, bez uwag do ramki w oknie tytułu. Strony `/title/` na wolnym łączu nikt osobno nie sprawdził. Zamknął Sofia, 2026-12-26.
 
 ### DW-474: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
 origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
@@ -5371,6 +5385,7 @@ reason: Przy wyłączonych żywych checkach self-testy są jedynym dowodem. Zmia
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięta część: prawdziwe teksty nowych wierszy `Get-StopReason` (`MediaStation.exe not found`, `msedge.exe not found`, `Moonlight.exe not found`, `no moonlight entry`, `elevation refused`, `expected one MediaStation process, found N`) są w przypadku `get-stop-reason-table` z tekstami dodatnimi i ujemnymi, a stopy checków pilnuje `reason-stop-wiring`. Zostają: `$h2Code` w supervise, catch instalacji audio-tiles, teksty preflightu e2e (`Get-PreflightStepReason` ma przypadki na kopiach tekstów), stop z tekstem w zmiennej.
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-499: Stopy środowiska i sprzętu (brak builda, brak klienta Moonlight, cdp-reset, `-InjectHome` z edge) dają FAIL każdego kroku
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5402,6 +5417,7 @@ severity: low
 reason: AD-22 definiuje `no-build` jako brak wyjścia builda, którego check potrzebuje (np. `MediaStation.exe not found`). 6.23 dało ten powód tylko tekstowi `MediaStation.exe not found` (plan 6.23, Never: stopy spoza tabeli zostają `FAIL`). Ta sama przyczyna (niepełny publish z kroku 4 żywego biegu) daje więc `COULD-NOT-RUN no-build` albo `FAIL`, zależnie od tego, którego pliku brak pierwszego; `FAIL` wygląda jak regres produktu. Na maszynie bez klienta Moonlight i bez builda moonlight-return daje `NOT-APPLICABLE no-hardware:moonlight-client` i ukrywa błąd ścieżki builda. Naprawa: wiersze `Get-StopReason` (albo `-StepReason 'no-build'`) dla tych tekstów z przypadkami w `get-stop-reason-table` i reguła `reason-stop-wiring` dla nich; test `MediaStation.exe` jako pierwszy w każdym preflighcie (jak w moonlight-host). Zmiana tekstów stopu nie jest potrzebna.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-502: AD-22 do wyjaśnienia: `no-content` z okna skanu w dpad 15 i `foreground-refused` dla okien, które otwiera produkt (osk F1, M1)
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5411,6 +5427,7 @@ severity: medium
 reason: (1) AD-22 podaje „odcinek nie ma intro (luka przy `-EpisodePrompts`)” jako `no-content`, ale też mówi, że `no-content` nigdy nie pochodzi z upływu czasu ani z braku reakcji produktu. Luka intro to brak przycisku w oknie skanu; check nie czyta z serwisu, że odcinek nie ma intro, a gdy przewinięcie nie wyląduje (`readyState` < 3), luka mówi to samo. Produkt, który ukryje nakładkę, daje więc `NOT-APPLICABLE no-content` bez ponowienia i bez ticketu naprawczego. Przegląd poprawił tylko odcinek za krótki na skan (tekst bez powodu, `FAIL`). (2) AD-22 wymienia F1 i M1 przy `foreground-refused` i jednocześnie wyklucza okno, które według kroku podnosi produkt; w F1 i M1 okno uruchamia kafelek MediaStation. Pytanie do Winstona: czy luka intro wymaga faktu z serwisu (np. znaczników intro w API odtwarzacza) albo próbek z wylądowanym przewinięciem, oraz czy F1 i M1 to `FAIL`. Do decyzji kod zostaje jak w 6.23.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-503: Znane czerwone kroki po 6.23 bez pola `excluded`: osk F5 (`managed=false`, AD-8) i dpad 17 (DW-113)
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5495,6 +5512,7 @@ evidence: wiek katalogu to `Now - data z nazwy runId` (AD-22, „Raport”); `No
 reason: reguła jest zgodna z AD-22 i ticketem 6.8, a zły zegar psuje też inne rzeczy (czasy UTC raportu, `runId`). Strata dotyczy tylko starych raportów, nie produktu. Możliwa ochrona: pominąć retencję i zapisać błąd `clock` w zdarzeniu `retention`, gdy `Now` jest późniejszy niż najnowszy `runId` plus 90 dni, albo usuwać najwyżej N katalogów w jednym biegu.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-508: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją
 origin: Dev 6.10, 2026-12-13 (auto), Plan 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5505,6 +5523,7 @@ evidence: pomiar planu 6.10 na ALDER bez sesji klienta: proces `sunshine` (pid 5
 reason: `StreamSession` to `true`, gdy proces hosta ma punkt UDP (`Get-NetUDPEndpoint -OwningProcess`) na jednym z portów z `udpPorts`. Założenie, że aktywna sesja otwiera punkt UDP na 47998-48000 (wideo, sterowanie, audio), wynika z dokumentacji Sunshine i z pomiaru bez sesji, nie z pomiaru z sesją. Jeśli sesja nie ma punktu UDP na tych portach, `process` jest `idle` przy trwającym streamie i bieg żywy startuje pod użytkownikiem; `display-required` i `xinput` łapią wtedy tylko część takich przypadków. Sprawdzić w pierwszym żywym biegu albo w odbiorze epiki: w czasie sesji Moonlight `sunshine` ma punkt UDP na 47998-48000, po niej nie ma. Poprawka, gdy założenie nie trzyma: inne porty w `udpPorts` albo inny sygnał sesji.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-509: Pad leżący bez dotyku może zmieniać `dwPacketNumber` i blokować każdy bieg sygnałem `xinput`
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5515,6 +5534,7 @@ evidence: `dwPacketNumber` rośnie przy każdej zmianie stanu pada, a XInput nie
 reason: AD-21 i ticket mówią, że zmiana `dwPacketNumber` to `busy`; zmiana reguły (porównanie stanu z martwą strefą `XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE`) to decyzja architektury. Skutek jest bezpieczny (fałszywe `busy`, nie fałszywe `idle`), ale pad z dryfem gałki zatrzyma każdy bieg z powodem `xinput`. Sprawdzić w pierwszym żywym biegu z podłączonym padem; jeśli `xinput` jest `changed` bez dotyku, dodać martwą strefę.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-510: `display-required` z `SystemExecutionState` nie jest zmierzony przy odtwarzaczu, który używa `PowerSetRequest`
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5525,6 +5545,7 @@ evidence: pomiar planu i dev na ALDER tylko bez odtwarzacza: stan `0x00000001`, 
 reason: pomiar wymaga odtwarzacza albo gry, a żywe checki są wyłączone. Jeśli `SystemExecutionState` nie pokazuje żądań `PowerSetRequest`, sygnał `display-required` jest `idle` przy filmie, a bieg zależy od pozostałych sygnałów (`input`, `notification` 3 przy pełnym ekranie). Sprawdzić w pierwszym żywym biegu albo w odbiorze: film w Edge na pełnym ekranie i `powercfg /requests` obok odczytu `DisplayRequired`; jeśli się różnią, czytać aktywne żądania mocy.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-511: Kontrakt werdyktu między pozycjami dla wpisu 11: własna aktywność pozycji i lock po werdykcie
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5546,6 +5567,7 @@ evidence: `Get-IdleFacts` bierze pidy hosta po nazwie procesu. W przypadku testu
 reason: bramka i przebiegi review na ALDER są zielone; poprawka wymaga hosta o unikalnej nazwie, który sam wiąże gniazdo UDP (kopia programu pod nazwą tymczasową), czyli przebudowy przypadku. Jeśli przypadek zrobi się niestabilny, to jest ten wpis, a nie regresja kodu.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-513: Realne wejście nie zatrzymuje procesu checku; zatrzymanie należy do invokera wpisu 17
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 1, intent-alignment); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5567,6 +5589,7 @@ evidence: między wywołaniami pomijany jest tylko sygnał `lock` (AD-21 dosłow
 reason: decyzja (a) DW-511: skrypt nie zamyka tego, co otworzyło wywołanie, bo tego nie wie; fałszywe `busy` jest ponawiane przez Leada, a fałszywe `idle` dałoby bieg przy użytkowniku. Nie ma pomiaru, które checki zostawiają stan (żywe checki są wyłączone). Sprawdzić w pierwszym żywym biegu (po wpisie 17 i `live_run = true`); naprawa to sprzątanie w checku, który zostawia stan, a nie zmiana potoku.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-515: Hak LL nie ma testu na pulpicie: offsety flag, flagi `SendInput` i ruch kursora przez `SetCursorPos` są niezweryfikowane
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (edge-case-hunter 3, verification-gap 4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5604,6 +5627,7 @@ reason: skrypt zakłada trzy rzeczy, których nikt nie zmierzył: (1) niewybrany
 Update 2026-12-22 (auto), Dev (ticket 6.24), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): kształt TRX z runnera MTP (układ `per-module`) jest zmierzony na prawdziwych plikach bramki 6.24: `%TEMP%\mediastation-briefs\6.24-gate\trx\MediaStation.App.Tests\net10.0-windows_x64\<user>_ALDER_2026-12-22_01_06_49.030522.trx` i `%TEMP%\mediastation-briefs\6.24-gate\trx\MediaStation.Core.Tests\net10.0_x64\<user>_ALDER_2026-12-22_01_06_49.023714.trx`. `Read-LiveRunTrx` na tym folderze daje `Files` 2, `Rows` 6441 (wszystkie `Passed`) i `Problems` 0, czyli tyle, ile `DOTNET passed=6441` tej bramki. Polecenie L5 ma teraz formę MTP kroku `dotnet-test` (`--report-xunit-trx --results-directory <dir> --results-directory-layout per-module`), a przypadek `l5-dotnet-real-command-runs-under-mtp` biegnie w bramce na pustym filtrze (kod 8, 2 pliki TRX bez wierszy; linia `L5-PROBE exit=8`). Reszta (wiersze prawdziwego biegu `Category=Desktop`, np. pominięcia DW-310 i DW-311) czeka na pierwszy żywy bieg; status `open` bez zmian.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-518: Czekanie skryptu biegu na mutex bramki to jedno `WaitOne` do 60 min, którego nie da się przerwać, a skrypt trzyma w tym czasie foreground.lock
 origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 3 i 4, edge-case-hunter 3); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6047,6 +6071,7 @@ reason: zawieszony `tonight` albo ocena zużywa okno nocy i trzyma lock dłużej
 owner: backlog (po epice nocna-sonda-dryfu; decyzja (auto) 2026-12-23, Epic Lead; sonda i kroki użytkownika w Notes epiki)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis nie miał linii `status:`; dopisano `status: open`. Właściciel bez zmiany (decyzja Epic Leada).
+Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 
 ### DW-549: Gdy `SetCursorPos` nie ma flagi wstrzyknięcia, przypadek pulpitu `input-hook-setcursorpos-injected` zatrzymuje cały żywy bieg w L5, a jego linie `info:` i `CASE` zależą od czasu
 origin: Review backlog-43, 2026-12-22 (auto), niezależny przegląd gałęzi ticketu backlog-43 (adversarial 1 i 3, edge-case-hunter 1, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6223,7 +6248,7 @@ origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-1); podz
 location: web/shell/src/ConfigErrorScreen.tsx
 severity: low
 reason: Użytkownik dostaje złą ścieżkę do naprawy. Ekran przebudowuje epika, która dodaje mu akcje (AD-24).
-owner: epic-pilot-wersja-i-naprawa
+owner: ticket 4.4
 status: open
 
 ### DW-574: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
@@ -6390,8 +6415,9 @@ location: src/MediaStation.App/Calibration/InputConfigFile.cs
 severity: low
 reason: `File.Replace` może zostawić folder bez `input.json`, z treścią tylko w `input.json.bak`. Od ticketu 1.4 brak pliku technicznego nie jest błędem configu, więc start bierze mapę bazową i pisze tylko `configFileDefaulted`. AD-24 ma to jako ryzyko przyjęte. Naprawa: ta sama reguła co dla `preferences.json` (kopia do `.bak`, potem jedno `File.Move`).
 owner: epic-pilot-wersja-i-naprawa
-status: open
+status: closed
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D4).
+resolution: 2026-12-26 (auto), Sofia, ran on ALDER: bez zmiany kodu. AD-24 („Ryzyka”) przyjmuje to ryzyko, a AD-28 („Logi”) zostawia `--calibrate-input` bez zmian. `InputConfigFile` woła tylko `--calibrate-input`, a nauka pilota nie pisze `input.json`.
 
 ### DW-594: usunięcie zepsutego pliku technicznego naprawia config, ale nie czyści listy odrzuconych wersji
 origin: Dev 1.4, przegląd, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6399,7 +6425,7 @@ location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderS
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-bez-plikow-technicznych-mediastation-startuje-na-wartosciach-plan.md`
 severity: medium
 reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
-owner: epic-pilot-wersja-i-naprawa
+owner: ticket 4.4
 status: open
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D2).
 
@@ -6409,8 +6435,9 @@ location: `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor`, `Select-Si
 source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cdp-jedna-regua-moduu-plan.md`
 severity: medium
 reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy żadnego adresu `edge://`. Gdy `/json/list` podaje w 9a `edge://newtab/` (widziane na UM760, 2026-11-11), bieg kończy się błędem `no single page target`. Dowód z kodu i z przypadku `select-single-page-target-only-edge-pages`; bieg na żywo `not-applicable` (live checks off). Naprawa: interceptor checku adopcji dostaje wybór z `Select-PageTargets -IncludeNewTab` albo 9a startuje interceptor przed przejściem na nową kartę.
-owner: backlog
+owner: backlog-62 (`_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa.md`)
 status: open
+note: 2026-12-26 (auto), Sofia, ran on ALDER: właściciel zmieniony z `backlog`; ticket MED-222.
 
 ### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6539,6 +6566,24 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: medium
 reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
 owner: backlog
+status: open
+
+### DW-610: test usuwania profilu w użyciu ma własny limit 10 s i padł na zielonym kodzie
+origin: etap dev 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/RemovedProfileTests.cs` (`Patience`, `WaitFor`, `A_profile_in_use_is_deleted_when_the_browser_lets_go`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
+severity: medium
+reason: pełny `dotnet test --filter "Category!=Desktop"` na `07af0f54` dał jeden czerwony test z 7517: `the store did not get there in time` (czas testu 15 s; log `%TEMP%\mediastation-briefs\3.1-dev-test-2.log`). Bilet 3.1 nie zmienia kodu ani projektu tego testu. Test czeka na wątek sprzątacza najwyżej 10 s czasu zegarowego (`Patience`), a `TestWait.HangGuard` daje dla takiego czekania 30 s, żeby obciążona maszyna nie dawała czerwonego testu. Przyczyna jest wywnioskowana z kodu testu; obciążenia maszyny w tej chwili nikt nie mierzył. Naprawa: czekać przez `TestWait.Until`.
+owner: backlog
+status: open
+
+### DW-611: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
+origin: osobny przegląd 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
+severity: low
+reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
+owner: epic-instalator
 status: open
 
 ### DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu

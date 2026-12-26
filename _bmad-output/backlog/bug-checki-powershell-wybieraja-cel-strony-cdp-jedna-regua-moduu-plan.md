@@ -3,7 +3,7 @@ title: 'Checki PowerShell wybierają cel strony CDP jedną regułą modułu'
 type: bugfix
 ticket: '59'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 'd06a106d19d06a6903d12fb8c1ac3a0645d3f936'
 route: 'full'
 route_source: 'pinned'
