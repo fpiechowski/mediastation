@@ -6484,7 +6484,7 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (adopcja działaj
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-dodaje-program-windows-z-listy-i-uruchamia-go-kaf-plan.md`
 severity: high
 reason: `NativeAppHost` adoptuje działający proces po samej ścieżce `exe`. Od ticketu 2.6 użytkownik może dodać z listy dwa programy z tym samym `exe` i różnymi `args` (na przykład dwie aplikacje z przeglądarki). Drugi kafelek może wtedy przejąć okno pierwszego i nie wystartować ze swoimi `args`. Może też dodać Edge, Moonlight, `explorer.exe` albo MediaStation: taki kafelek przejmie proces, który należy do innego hosta, a zamknięcie kafelka go zabije. Naprawa porównuje w adopcji także argumenty procesu i pomija procesy innych hostów; dotyka każdego wpisu `native`, więc jest poza biletem 2.6. Niezależny przegląd 2.6 (2026-12-26, ALDER) podniósł severity z medium na high. Menu Start na ALDER ma pozycje z `explorer.exe`, `msedge.exe` i wiele pozycji z `cmd.exe`. Zamknięcie, ukrycie albo usunięcie takiego kafelka zamyka przejęty proces, a potem kończy całe jego drzewo (`CloseAndKillAsync`). Dla `msedge.exe` to może być sesja Netflixa, a dla `explorer.exe` pulpit Windows. Wniosek jest z kodu; nikt nie uruchomił tego na żywo.
-owner: backlog
+owner: ticket 2.11 (epic-wlasne-kafelki, MED-217)
 status: open
 
 ### DW-605: odczyt listy programów nie ma limitu czasu
