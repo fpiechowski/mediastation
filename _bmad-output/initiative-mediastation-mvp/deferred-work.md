@@ -6532,3 +6532,30 @@ severity: medium
 reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
 owner: backlog
 status: open
+
+### DW-NEW-3.2-1: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
+origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`) i `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Remember`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: low
+reason: `Load` daje pustą pamięć także wtedy, gdy plik jest tylko chwilowo zablokowany albo ma nowszy `schemaVersion`. Następny dobry odczyt magazynu zapisuje wtedy nowy plik na miejscu starego. Ginie znak `SawRunningGame`, więc zero po HTTP znowu znaczy `unknown`. Każdy komputer dostaje znak `Leading`, więc przy wbudowanym rejestrze i bez kolejności użytkownika komputery mogą zmienić miejsce. Dziś produkcja nie ma czytnika magazynu, więc nic nie zapisuje pliku. Naprawa: ponowić odczyt zablokowanego pliku, a plik z innym `schemaVersion` odłożyć pod inną nazwą przed zapisem.
+owner: 3.10
+status: open
+
+### DW-NEW-3.2-2: czytnik magazynu Moonlight, który zawiśnie, blokuje każdy następny odczyt
+origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`ReadStore`) i `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Read`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: low
+reason: Core czeka na `MoonlightStoreRead` bez terminu. Gdy `IMoonlightStoreReader.Read` nie wróci, koniec Moonlight tylko prosi o następny odczyt, a ten nie rusza do restartu aplikacji. Nieczytelny magazyn nie odsłania wtedy kafelka Moonlight. Dziś nie ma czytnika, więc to się nie zdarza. Naprawa: czytnik z 3.10 dostaje limit czasu, a po nim adapter odpowiada `unreadable` z kodem `readFailed`.
+owner: 3.10
+status: open
+
+### DW-NEW-3.2-3: nowy kafelek WWW na zakładce Game staje przed komputerami
+origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Config/TileLayout.cs` (`Arrange`) i `src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs` (`OnAddWebsite`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: low
+reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
+owner: 3.9
+status: open
