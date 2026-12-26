@@ -6575,5 +6575,5 @@ location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
 severity: low
 reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
-owner: backlog
+owner: epic-instalator
 status: open
