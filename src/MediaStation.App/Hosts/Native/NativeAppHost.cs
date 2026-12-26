@@ -265,6 +265,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         }
     }
 
+    protected override void FailStoppedStart(StartApp command) => FailWith(command, "stoppedDuringStart");
+
     private void FailWith(StartApp command, string reason, ErrorCode? errorCode = null)
     {
         _log.Warn(Src, "nativeStartFailed", new Dictionary<string, object?>

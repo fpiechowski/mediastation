@@ -298,7 +298,10 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         if (session.AppMode)
         {
             // No `quit` (AD-10): MediaStation does not know the host, and the session on the host stays. `WM_CLOSE` to the Qt window, then a kill.
-            var closed = await CloseAndKillAsync(session, left).ConfigureAwait(false);
+            // A root that is already dead was closed by nobody (DW-389).
+            var closed = session.Process is { HasExited: true }
+                ? new StopOutcome(true, "none")
+                : await CloseAndKillAsync(session, left).ConfigureAwait(false);
             return new Dictionary<string, object?>
             {
                 ["graceful"] = closed.Graceful,
@@ -819,6 +822,8 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// <summary>Kills the whole tree of the root and waits up to <paramref name="wait"/> for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
     private Task KillTreeAndWaitAsync(IHostProcess process, TimeSpan wait) =>
         ProcessTreeStop.KillTreeAndWaitAsync(process, _time, _log, Src, wait);
+
+    protected override void FailStoppedStart(StartApp command) => FailWith(command, "stoppedDuringStart");
 
     /// <summary>A start that fails without diagnostics: the entry, then the fact.</summary>
     private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null, ErrorCode? errorCode = null)

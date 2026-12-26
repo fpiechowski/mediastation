@@ -24,7 +24,7 @@ namespace MediaStation.App.Hosts;
 /// <para>
 /// DW-320, DW-607: the fact of a window goes out in one section under the gate (<see cref="TryPostWindow"/>), which checks that the session is still the
 /// app's, is not stopping and has no reported exit. DW-385: the stages of a stop take their limits from what is left of <c>stoppingTimeout</c>
-/// (<see cref="HostStopBudget"/>). DW-391: a process object that the host does not keep is disposed; the one of a live session stays with its watcher.
+/// (<see cref="HostStopBudget"/>). DW-391: the process object of a rejected adoption candidate is disposed; the one of a live session stays with its watcher.
 /// </para>
 /// </summary>
 internal abstract class ProcessAppHost<TSession> : IAppHostPort
@@ -100,6 +100,9 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// is called (<see cref="HostStopBudget.Left"/>).
     /// </summary>
     protected abstract Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(TSession session, StopApp command, Func<TimeSpan> left);
+
+    /// <summary>The failure of a start that a Stop or a newer start ended: the host's entry with the reason <c>stoppedDuringStart</c>, then the fact.</summary>
+    protected abstract void FailStoppedStart(StartApp command);
 
     /// <summary>Takes the entries of this host from the registry (AD-25).</summary>
     public abstract void SetRegistry(SetAppRegistry command);
@@ -707,7 +710,10 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         return true;
     }
 
-    /// <summary>Reports the live adopted session of the app with its window; <c>false</c> when there is none or its window is gone.</summary>
+    /// <summary>
+    /// Reports the live adopted session of the app with its window; <c>false</c> when there is none or its window is gone. A Stop or a newer start
+    /// that takes the session meanwhile ends this start (<see cref="FailStoppedStart"/>, <c>true</c>), so it launches no client (DW-320).
+    /// </summary>
     private bool ReportAdoptedSession(StartApp command)
     {
         TSession? session;
@@ -716,15 +722,28 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             _sessions.TryGetValue(command.AppId, out session);
         }
 
-        if (session is not { Adopted: true, Stopping: false, Process: { } process } || process.HasExited
-            || FindWindow(command.AppId, process.Id) is not { } window)
+        if (session is not { Adopted: true, Process: { } process })
         {
             return false;
         }
 
-        var elevated = TryReadElevated(command.AppId, window.Pid);
-        return TryPostWindow(
-            command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId)));
+        if (!process.HasExited && FindWindow(command.AppId, process.Id) is { } window)
+        {
+            var elevated = TryReadElevated(command.AppId, window.Pid);
+            if (TryPostWindow(
+                command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+            {
+                return true;
+            }
+        }
+
+        if (!session.StopRequested)
+        {
+            return false;
+        }
+
+        FailStoppedStart(command);
+        return true;
     }
 
     private async Task StopCoreAsync(StopApp command, long received)

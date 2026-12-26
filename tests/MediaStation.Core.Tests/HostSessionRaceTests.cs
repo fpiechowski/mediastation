@@ -192,6 +192,28 @@ public class HostSessionRaceTests
         Assert.False(fresh.HasExited);
     }
 
+    /// <summary>Ticket 3.5 (DW-320): a Stop while a start reports the adopted session: the start fails and runs no new process.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_stop_during_a_start_that_adopts_fails_the_start_and_starts_nothing(string host)
+    {
+        var world = World.Create(host);
+        await world.Adopt();
+        world.Prepare(withWindow: true);
+        world.OnNextWindowRead(() =>
+        {
+            world.Port.Stop(new StopApp(2, world.AppId));
+            TestWait.Until(() => world.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+        });
+
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => world.Posted.Any(m => m is CommandCompleted { CmdId: 3 } or CommandFailed { CmdId: 3 }));
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2), new CommandFailed(3, ErrorCode.Unexpected)], world.Posted.Skip(1));
+        Assert.DoesNotContain(world.Log.Entries, e => e.Msg == "appLaunch");
+    }
+
     /// <summary>Ticket 3.5 (DW-387): a tree kill that throws does not cut the stop short of its facts.</summary>
     [Theory]
     [MemberData(nameof(Hosts))]

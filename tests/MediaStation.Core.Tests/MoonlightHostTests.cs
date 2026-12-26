@@ -2533,6 +2533,53 @@ public class MoonlightHostTests
         Assert.DoesNotContain(rig.Posted, m => m is AppWindowAttached { Adopted: true });
     }
 
+    [Fact]
+    public async Task App_mode_stop_of_a_root_that_already_exited_has_no_stage()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        process.ExitWithoutNotice();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.PostedCloses);
+        Assert.Equal(0, process.KillCalls);
+        Assert.Equal("none", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_stop_between_the_window_and_its_report_fails_the_start()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        // The Stop lands inside the first read of the windows after the launch, the one that finds the stream window.
+        void StopOnceLaunched()
+        {
+            if (!rig.Log.Entries.Any(e => e.Msg == "appLaunch"))
+            {
+                rig.Windows.OnNextEnumeration(StopOnceLaunched);
+                return;
+            }
+
+            rig.Port.Stop(new StopApp(2, AppId));
+            TestWait.Until(() => rig.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+        }
+
+        rig.Windows.OnNextEnumeration(StopOnceLaunched);
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+        await rig.Settled(3);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2), new CommandFailed(1, ErrorCode.Unexpected)], rig.Posted);
+        Assert.Equal("stoppedDuringStart", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.True(process.HasExited);
+    }
+
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, an SDL window of the root.</summary>
     internal sealed class Rig
     {

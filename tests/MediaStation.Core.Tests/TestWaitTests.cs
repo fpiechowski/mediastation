@@ -19,6 +19,18 @@ public class TestWaitTests
     }
 
     [Fact]
+    public void StepUntil_goes_to_the_deadline_after_the_guard_and_fails_when_the_condition_never_holds()
+    {
+        var time = new SteppedTime(new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero));
+        var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(1);
+
+        var failure = Assert.Throws<Xunit.Sdk.FailException>(() => time.StepUntil(() => false, deadline, () => "never held condition", JumpingClock()));
+
+        Assert.Contains("never held condition", failure.Message);
+        Assert.Equal(deadline, time.GetUtcNow());
+    }
+
+    [Fact]
     public void The_hang_guard_of_a_wait_for_real_work_is_not_shorter_than_30_seconds()
     {
         Assert.True(TestWait.HangGuard >= TimeSpan.FromSeconds(30));

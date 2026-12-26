@@ -323,6 +323,25 @@ public class NativeAppHostTests
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
     }
 
+    /// <summary>Ticket 3.5 (DW-385): a restart closes a stubborn old session within the window limit, so a short limit still leaves time for the new window.</summary>
+    [Fact]
+    public async Task A_restart_with_a_short_window_limit_shortens_the_close_of_the_old_session()
+    {
+        var rig = new Rig(windowTimeout: TimeSpan.FromSeconds(4));
+        var first = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+        var second = rig.Prepare();
+        rig.AddWindow(second.Id);
+        var deadline = rig.Time.GetUtcNow() + TimeSpan.FromSeconds(4);
+
+        rig.Port.Start(new StartApp(2, AppId));
+        rig.Time.StepUntil(() => rig.Posted.Contains(new CommandCompleted(2)), deadline, () => $"facts: {string.Join(", ", rig.Posted)}.");
+
+        Assert.True(rig.Time.GetUtcNow() < deadline, "the restart passed the window limit");
+        Assert.Equal(1, first.KillCalls);
+        Assert.False(second.HasExited);
+    }
+
     /// <summary>F2: a window that is there when the wait runs out is attached by the last search, not killed as <c>windowTimeout</c>.</summary>
     [Fact]
     public async Task A_window_present_when_the_wait_runs_out_is_attached_and_not_killed()

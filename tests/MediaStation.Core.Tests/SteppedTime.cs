@@ -5,8 +5,8 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// A fake clock that knows the timers of the code under test, for a deadline too short for the fixed steps of <see cref="TestWait.AdvanceUntil"/>
-/// (ticket 3.5): <see cref="StepUntil"/> moves the clock only to a timer that somebody waits on, so a slow machine cannot carry it past a deadline
-/// while the code still computes.
+/// (ticket 3.5): <see cref="StepUntil"/> moves the clock from timer to timer, and to the deadline only when no earlier timer came for
+/// <see cref="TestWait.HangGuard"/>.
 /// </summary>
 internal sealed class SteppedTime(DateTimeOffset start) : FakeTimeProvider(start)
 {
@@ -25,9 +25,10 @@ internal sealed class SteppedTime(DateTimeOffset start) : FakeTimeProvider(start
     /// clock: only when no earlier timer came for <see cref="TestWait.HangGuard"/> the clock goes to the deadline, so code that waits past it shows
     /// what happens then. It fails when another <see cref="TestWait.HangGuard"/> passes after that.
     /// </summary>
-    public void StepUntil(Func<bool> done, DateTimeOffset deadline, Func<string> failure)
+    public void StepUntil(Func<bool> done, DateTimeOffset deadline, Func<string> failure, Func<DateTime>? wallClock = null)
     {
-        var quietSince = DateTime.UtcNow;
+        var wall = wallClock ?? (() => DateTime.UtcNow);
+        var quietSince = wall();
         while (!done())
         {
             var now = GetUtcNow();
@@ -35,9 +36,9 @@ internal sealed class SteppedTime(DateTimeOffset start) : FakeTimeProvider(start
             if (next != default)
             {
                 Advance(next - now);
-                quietSince = DateTime.UtcNow;
+                quietSince = wall();
             }
-            else if (DateTime.UtcNow - quietSince > TestWait.HangGuard)
+            else if (wall() - quietSince > TestWait.HangGuard)
             {
                 if (now >= deadline)
                 {
@@ -45,7 +46,7 @@ internal sealed class SteppedTime(DateTimeOffset start) : FakeTimeProvider(start
                 }
 
                 Advance(deadline - now);
-                quietSince = DateTime.UtcNow;
+                quietSince = wall();
             }
 
             Thread.Sleep(5);
