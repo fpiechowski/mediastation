@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-224"
 remote: "nimbalyst://MED-224"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu błędu nie usuwa kodów ANSI
