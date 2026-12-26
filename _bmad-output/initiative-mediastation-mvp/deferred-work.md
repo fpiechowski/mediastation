@@ -6565,7 +6565,8 @@ status: open
 origin: Dev backlog-62, przegląd, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-adopt.ps1` (przypadek 9a), `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor -IncludeNewTab`)
 source_spec: `_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa-plan.md`
-severity: medium (unverified)
+severity: low
 reason: self-testy kończą się na wyborze celu i na `ConnectAsync` do zamkniętego portu albo używają atrapy. Żaden nie pokazuje, że sesja CDP na celu `edge://newtab/` przyjmie `Fetch.enable` i utrzyma przechwytywanie po nawigacji na stronę startową. Rozstrzygnie to krok 9 w żywym biegu: `STEP 9 PASS` i jedno przytrzymane żądanie w `fetch-holds-9a.jsonl`.
 owner: backlog
 status: open
+note: 2026-12-26 (auto), Review backlog-62, ran on ALDER: próba w headless Edge 159 (`--headless=new`, profil tymczasowy, bez konta) uruchomiła prawdziwy `Start-FetchInterceptor -IncludeNewTab`. W pwsh 7 i w Windows PowerShell 5.1 `/json/list` podawał `edge://newtab/`: bez przełącznika interceptor odmówił, a z przełącznikiem przyjął `Fetch.enable`, przeżył nawigację na stronę startową i przytrzymał dokładnie jedno żądanie (`fulfilled`, 1022 i 1017 ms). Waga zmieniona z `medium (unverified)` na `low`. Zostaje: Edge z oknem i adopcja przez MediaStation (krok 9 w żywym biegu). Stałego testu w bramce nie ma: adres celu zależy od sieci i chwili (`edge://newtab/`, `https://ntp.msn.com/…` albo bez sieci `chrome-search://local-ntp/…`).
