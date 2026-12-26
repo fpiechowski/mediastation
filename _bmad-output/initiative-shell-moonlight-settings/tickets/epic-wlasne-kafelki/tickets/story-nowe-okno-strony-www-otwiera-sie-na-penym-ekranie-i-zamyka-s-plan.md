@@ -1,0 +1,218 @@
+---
+title: 'Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez Wstecz'
+type: feature
+ticket: '8'
+created: '2026-12-26'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-mediastation-mvp/deferred-work.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/sonda-kafelkow-um760.md
+  - tools/probe-tiles.mjs
+  - src/MediaStation.App/Hosts/Browser/BrowserHost.Website.cs
+  - src/MediaStation.App/Hosts/Browser/CdpTargets.cs
+  - src/MediaStation.App/Hosts/ProcessAppHost.cs
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E02-REQ-11, OKR-1, INV-5, INV-8. Bilet domyka dla nowych okien także E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10 i E02-REQ-13.
+
+**Problem:** MediaStation zna tylko jedno okno kafelka strony WWW. Okno logowania otwiera się więc w połowie ekranu, a Wstecz i klawiatura działają na oknie pod nim. Po restarcie adopcja bierze pierwszy cel z listy, czyli często to nowe okno (DW-601).
+
+**Approach:** BrowserHost obserwuje listę celów i okna procesu, przyjmuje nowe okna i podaje Orchestratorowi okno bieżące razem z pozostałymi. Orchestrator kieruje foreground, Wstecz i klawiaturę do okna bieżącego, a w tle minimalizuje wszystkie. Adopcja wybiera cel główny po historii, która zaczyna się od `about:blank`.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-5, INV-8. Reguły AD-1, AD-5, AD-8, AD-9, AD-10, AD-15, AD-26, AD-27 i AD-31 obowiązują. AD-15 i AD-31 dostają tylko zmiany z tego planu.
+- „Nowe okno” to każdy nowy cel `page` poza `devtools://` i `edge://`: osobne okno albo karta w oknie głównym. „Okno bieżące” to najnowsze otwarte nowe okno, a bez nich okno główne.
+- Typ `web` ma ten sam wybór celu, listę metod, adopcję i stop. `WebsiteRegressionTests.cs` przechodzi bez zmian.
+- Lista metod `website` rośnie tylko o `Page.close`, `Browser.getWindowForTarget` i `Browser.setWindowBounds`.
+- Skrypt strony przyjmuje w każdym oknie tylko `hello` i `textFocus`. Każdy inny komunikat to `notAllowed`.
+- `windowId` jest liczbą `long`. Komenda `setWindowBounds` nie idzie nigdy z `windowId` okna głównego.
+- Log ma tylko `appId`, `hwnd` i nazwy stanów. Nie ma adresu, tytułu, identyfikatora celu ani tekstu wyjątku.
+- Po `ProcessExited` host nie wysyła już `AppWindowAttached` tej sesji.
+- `hitl` zostaje `false`. Testy .NET idą tylko z filtrem `Category!=Desktop`.
+
+**Never:**
+- `Runtime.enable`, `Target.*`, `Page.bringToFront`, `Page.reload` albo `Page.navigate` w nowym oknie lub przy adopcji.
+- Reguła oparta na wysokości okna głównego (2159 px) albo na samej kolejności listy, gdy jest znacznik `about:blank`.
+- Zmiany w `web/page/website/`, `web/page/runtime/`, `web/page/drivers/`, `apps.json` i manifeście Netflixa.
+- Programy ze Sklepu i AUMID (2.7). Pola tekstowe w shadow DOM (DW-600).
+- Żywe checki, sondy, start aplikacji, Edge z oknem, konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E02-REQ-11 | Osobne okno | Lista `[nowe, edge://, główne]`, stan `normal`, `windowId` 4294967301 | Jedno `setWindowBounds { windowId: 4294967301, bounds: { windowState: fullscreen } }` w ciągu 2 s, potem `AppWindowAttached` z nowym `Hwnd`, tym samym `rootPid` i `OtherHwnds = [główne]` | Brak |
+| E02-REQ-11 | Karta | Nowy cel z `windowId` okna głównego | Bez `setWindowBounds`; Wstecz idzie do karty; `Hwnd` bez zmian | Brak |
+| E02-REQ-11 | Obce cele | `edge://`, `devtools://`, `background_page`, `service_worker` | Bez połączenia i bez komend | Brak |
+| E02-REQ-11 | Wstecz: pierwsza strona | Nowe okno: 1 wpis; `about:blank` i 1 strona | `Page.close`, `PageBackAnswered { handled: true }`, bez Home | Kanał zamknięty w trakcie `Page.close` to sukces |
+| E02-REQ-11 | Wstecz: dalsza strona | Nowe okno: 2 strony | `Page.navigateToHistoryEntry` w tym oknie | Termin 500 ms i `navigateBackDropped`, jak dziś |
+| E02-REQ-11 | Dwa szybkie Wstecz | Drugie naciśnięcie, zanim cel zniknie z listy | Drugie działa na poprzednim oknie | Cel nadal na liście po 2 s: okno znów jest bieżące |
+| E02-REQ-11 | Strona zamyka okno | Cel znika z listy | Poprzednie okno jest bieżące; bez `CdpLost`, bez zmiany stanu i bez Shella | Brak |
+| E02-REQ-11 | Znika starsze z dwóch | Lista bez starszego nowego okna | Bieżące zostaje; zmienia się tylko `OtherHwnds` | Brak |
+| E02-REQ-11 | Błąd listy | Odczyt się nie udał | Nic się nie zmienia; następny odczyt za 500 ms | Brak |
+| E02-REQ-11 | Okno bez CDP | Brak połączenia, błąd komendy albo brak odpowiedzi w 2 s | Kafelek działa; Wstecz idzie do ostatniego okna z kanałem; host próbuje dalej | Jeden `warn pageWindowFailed` na okno |
+| E02-REQ-07 | Pole w nowym oknie | `textFocus{true}` okna bieżącego | `ShowOsk` z celem `foreground(hwnd nowego okna)` | Fakt sprzed zmiany okna bieżącego host oddaje zaraz po niej |
+| E02-REQ-07 | Pole w innym oknie | `textFocus` okna, które nie jest bieżące | Bez Eventu | Brak |
+| E02-REQ-07 | Zmiana okna z klawiaturą | Nowe okno, karta albo zamknięcie, klawiatura otwarta polem lub przyciskiem | `PageTextFocusReported(false)`, potem `AppWindowAttached`; klawiatura się zamyka | Brak |
+| E02-REQ-07 | Dokument sprzed skryptu | Okno wczytane przed rejestracją | Klawiaturę otwiera przycisk; pole od następnego dokumentu | Brak |
+| E02-REQ-06 | Zakazany komunikat | `trustedKey` albo `playback` z nowego okna | `notAllowed`, bez Eventu i komendy | `warn` jak dziś |
+| E02-REQ-08 | Home z dwoma oknami | `Foreground`, `Hwnd` i `OtherHwnds` | Jedno `MuteProcessTree(rootPid)` i `MinimizeWindow` dla każdego okna | Okno już zniknęło: `CommandFailed`, stan bez zmian |
+| E02-REQ-08 | Okno otwarte w tle | Nowy fakt w `Background` | `MinimizeWindow` tylko dla nieznanych uchwytów i `ShowShell`, gdy żadna aplikacja nie jest aktywna | Brak |
+| E02-REQ-08 | Adopcja dwóch okien | Dwa okna procesu, CDP działa albo nie | Pierwszy `AppWindowAttached` ma oba uchwyty; oba okna zminimalizowane, drzewo wyciszone | Bez CDP: `cdpUnavailable` i `CdpLost`, jak dziś |
+| E02-REQ-08 | Powrót, potem Wstecz | Okno główne zminimalizowane, nowe okno zamknięte w `Foreground` | Powrót aktywuje okno bieżące; po zamknięciu `ActivateWindow(główne)` | Brak |
+| E02-REQ-13 | Zamknięcie | `StopApp` z dwoma oknami | `WM_CLOSE` do każdego okna, potem `ProcessExited` | Po 3 s zabicie drzewa, jak dziś |
+| E02-REQ-09 | DW-601 | `[nowe, edge://, główne]`; `[główne, nowe]`; główne zaczyna się od `about:blank` | Cel główny to ten z `about:blank`; drugi jest nowym oknem | Nieczytelna historia znaczy brak znacznika |
+| E02-REQ-09 | Bez znacznika | Żaden cel albo dwa cele z `about:blank` | Ostatni pasujący na liście | Brak |
+| E02-REQ-09 | Jeden cel | Jeden pasujący cel | Ten cel, bez odczytu historii; CDP tylko `Page.enable` i rejestracja skryptu | Jak dziś |
+| E02-REQ-10 | Log | Pełny przebieg i każdy błąd z adresem w tekście | Żaden wpis nie ma adresu ani tytułu | Brak |
+| INV-5 | Netflix | Start, adopcja, stop typu `web` | Bez odczytu listy przez obserwatora i bez nowych komend | Brak |
+
+</intent-contract>
+
+## Code Map
+
+**Host (`src/MediaStation.App/Hosts/Browser/`)**
+- `CdpMethods.cs` -- `Website` ma 7 metod; dojdą trzy.
+- `CdpTargets.cs` -- `PageWebSocketUrl` bierze pierwszy cel `page` i zostaje bez zmian dla `web`. `LoopbackWebSocket` użyj dla każdego celu.
+- `CdpSession.cs:332` -- `CdpConnector.ConnectAsync(port)` odpytuje co 250 ms. `ReconnectAsync(endpoint)` łączy dokładny cel.
+- `BrowserHost.cs` -- konstruktor i szwy. Kolejność blokad: `_gate` hosta, potem `_gate` sesji.
+- `BrowserHost.Website.cs` -- `ConnectWebsiteCdpAsync`, `AdoptWebsiteCdpAsync`, `NavigateBackAsync`, `PreviousPage` (`EntryId` równe `null` to pierwsza strona).
+- `BrowserHost.Probe.cs` -- `ProbeCoreAsync` wysyła pierwszy fakt; `TryReuseAdopted` powtarza `session.Hwnd`; `AttachAdoptedCdpAsync` woła `_connect(port)`, i to jest błąd DW-601.
+- `BrowserHost.Launch.cs:143` -- pierwszy fakt po starcie. `BrowserHost.Cdp.cs` -- `InstallWebsiteAsync(cdp, script, addBinding, token)`, `CreateCdp`.
+- `BrowserHost.PageMessages.cs` -- `OnWebsiteEvent`, `OnWebsiteBindingCalled`, `RefreshBindingAsync`, `ReportTextFocus`.
+- `BrowserHost.Session.cs` -- jeden `_cdp`, `Hwnd` tylko do odczytu (0 po starcie), `Endpoint`, `AwaitsDocument`, `StopToken`, `MarkReady`.
+- `BrowserHost.Stop.cs:121` -- `CloseMainWindow`, 3 s, `KillTree`. `WatchExit` wysyła `ProcessExited` pod `_gate` hosta.
+- `BrowserProcess.cs:37` -- `WindowFinder`. `src/MediaStation.App/CompositionRoot.cs:684` -- podpięcie szwów.
+
+**Wzory poza przeglądarką (nie zmieniaj)**
+- `Hosts/ProcessAppHost.cs` -- `TryPostWindow` i `TryReportWindowChange`: sprawdzenie sesji i wysłanie faktu w jednej sekcji pod `_gate`.
+- `Hosts/Moonlight/MoonlightHost.cs` -- `ObserveWindowAsync`: pętla obserwatora i dwa zgodne odczyty.
+- `Platform/Window/WindowTreePicker.cs` -- `FindInTree`, `Descendants`, `BrowserWindowClass`. `Platform/Window/WindowClose.cs` -- `Post(hwnd)`.
+
+**Core (`src/MediaStation.Core/`)**
+- `Contracts/Messages.cs:123` -- `AppWindowAttached(AppId, Hwnd, RootPid, Adopted, Elevated = null)`.
+- `Orchestrator/Orchestrator.Attach.cs` -- `OnAppWindowAttached` (zmiana okna: linie 53-66), `OnLateWindow`, `OnAdopt`.
+- `Hwnd` zeruje się w `Orchestrator.Failures.cs:136,213` i `Orchestrator.Stop.cs:126`. Okna minimalizują: `Leave.cs:41` (`HideCommands`), `Home.cs:228`, `Startup.cs:136`, `Failures.cs:229`, `Attach.cs:81,131`.
+- `Orchestrator.TextFocus.cs` -- `active: false` zamyka klawiaturę z celem `foreground` nad stroną, także otwartą przyciskiem.
+- Bez zmian: `ForegroundOwnerResolver.cs` i `Orchestrator.ManagedWindows.cs` rozpoznają drugie okno po `rootPid`; dźwięk idzie po `rootPid`.
+
+**Testy**
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- `Harness`, `FakeTransport` (`HistoryResult`, `FailMethod`, `HoldMethod`), `FakeProcess`, `Reconnects`, `AddOrphan`.
+- `BrowserHostTests.Website.cs` (`SiteHarness`, `SiteTransport`), `BrowserHostTests.WebsiteAdoption.cs` (`SiteAdoptSetup`), `CdpMethodsTests.cs:19`, `OrchestratorWebsiteTests.cs`, `SchemaExportTests.cs`, `WindowCommandExecutorTests.cs`.
+- `web/contracts/host-literals.test.ts:28` -- „seven methods”. `web/page/edge/harness.ts` -- obsługa `Target.targetCreated` zamyka każdy obcy cel; bramka `Fetch` podaje strony tylko sesji głównej. `web/page/edge/website.edge.test.ts` -- przypadki strony.
+
+## Tasks & Acceptance
+
+**Execution:**
+
+*Kontrakt i Orchestrator*
+- [ ] `src/MediaStation.Core/Contracts/Messages.cs` i `SchemaExportTests.cs` -- dodaj do `AppWindowAttached` opcjonalne `IReadOnlyList<long>? OtherHwnds = null`: pozostałe okna aplikacji. Host daje `null`, gdy ich nie ma, bo równość rekordu porównuje listę przez referencję. -- Home musi znać wszystkie okna.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Leave.cs`, `Orchestrator.Home.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Failures.cs`, `Orchestrator.Stop.cs` -- trzymaj `OtherHwnds` obok `Hwnd` i zeruj je razem. Każde miejsce, które minimalizuje `Hwnd`, minimalizuje potem pozostałe okna. Zmiana okna kafelka `website` w `Foreground` z innym `Hwnd` daje `ActivateWindow`. W `Background` daje `MinimizeWindow` dla nieznanych uchwytów i `ShowShell`, gdy żadna aplikacja nie jest aktywna. Inne typy działają jak dziś. -- E02-REQ-08 i „Okno bieżące”.
+- [ ] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `WindowCommandExecutorTests.cs` -- wiersze macierzy E02-REQ-07 i E02-REQ-08; Home, powrót, Wstecz, `CloseApp`, adopcja i `Failed` z dwoma oknami; `moonlight` bez nowych komend przy zmianie okna.
+
+*Lista celów i DW-601*
+- [ ] `src/MediaStation.App/Hosts/Browser/CdpTargets.cs`, `CdpSession.cs`, `BrowserHost.cs`, `BrowserProcess.cs`, `src/MediaStation.App/CompositionRoot.cs`, `BrowserHostTests.Support.cs` -- dodaj szwy: odczyt listy (`null` to nieudany odczyt), wszystkie widoczne okna `Chrome_WidgetWin_1` drzewa bez właściciela i zamknięcie okna po `hwnd`. Szew `_connect` dostaje informację, czy to `website`. Dodaj czystą funkcję z listą celów `page` dla `website`, w kolejności listy, bez `devtools://` i `edge://`. Domyślna lista w `Harness` ma jeden cel z adresem `FakeTransport`. -- testy sterują listą i oknami.
+- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteAdoption.cs` -- napisz test DW-601 (`[nowe, edge://, główne]`) po szwach, a przed regułą. Uruchom go i zapisz w Implementation Notes czerwoną asercję. Potem dodaj resztę wierszy E02-REQ-09.
+- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs`, `BrowserHost.Website.cs` -- wybór celu głównego według Design Notes 5.
+
+*Nowe okna w hoście*
+- [ ] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `CdpMethodsTests.cs`, `web/contracts/host-literals.test.ts` -- trzy nowe metody; lista `web` bez zmian.
+- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (nowy), `BrowserHost.Session.cs`, `BrowserHost.Launch.cs`, `BrowserHost.Probe.cs` -- obserwator, przyjęcie okna, para celu z uchwytem i raport (Design Notes 1-4). `TryReuseAdopted` podaje obecny widok okien.
+- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `BrowserHost.Website.cs` -- komunikaty z kanału każdego okna; `textFocus` tylko z bieżącego; Wstecz w oknie bieżącym.
+- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` -- zamknięcie wszystkich okien i zwolnienie ich kanałów przy stopie i wyjściu procesu (Design Notes 7).
+- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteWindows.cs` (nowy) -- wiersze macierzy E02-REQ-06, 07, 10, 11 i 13 z `FakeTimeProvider`. Dodaj: brak `AppWindowAttached` po `ProcessExited`; ponowne podpięcie okna z zerwanym kanałem; jeden `warn` przy wielu próbach.
+
+*L3 i dokumenty*
+- [ ] `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` -- opcja przebiegu `website`, która zostawia okno otwarte przez stronę, z bramką `Fetch` na jego kanale. Przypadek: strona otwiera `about:blank` jako popup, test łączy się z jego celem i rejestruje skrypt z bindingiem, a okno przechodzi na stronę fixture. Sprawdź `textFocus` pola, brak bindingu w świecie strony (`trustedKey` nie wychodzi), krok wstecz i zniknięcie celu po `Page.close`. Bez tej opcji harness działa jak dziś.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-31: „Adopcja `website`” (reguła `about:blank`), „Nowe okno strony” (okno bieżące, minimalizacja i zamknięcie kilku okien), „Metody CDP tylko dla `website`”, „Stan po tickecie 2.1” (nowe okna są zbudowane). AD-1: trzy metody. AD-15 „Zmiana okna”: wyjątek dla `website` i pole `OtherHwnds`. Każda zmiana ma znacznik `[zbudowane, ticket 2.8, <data> (auto)]`.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-601 z commitem i nazwą testu.
+
+**Acceptance Criteria:**
+- E02-REQ-11: WHEN strona kafelka `website` otworzy nowe okno, BrowserHost shall przejąć je z listy celów i ustawić mu `windowState: fullscreen` w ciągu 2 s.
+- E02-REQ-11: BrowserHost shall nie wysyłać `Browser.setWindowBounds` do okna głównego.
+- E02-REQ-11: MediaStation shall kierować foreground, Wstecz i klawiaturę ekranową do okna bieżącego.
+- E02-REQ-11: WHEN użytkownik naciśnie Wstecz na pierwszej stronie nowego okna, BrowserHost shall zamknąć je przez `Page.close`, a kafelek shall zostać na pierwszym planie.
+- E02-REQ-11: WHEN użytkownik naciśnie Wstecz poza pierwszą stroną okna bieżącego, BrowserHost shall cofnąć to okno.
+- E02-REQ-11: WHEN nowe okno zniknie, MediaStation shall uznać poprzednie za bieżące bez `CdpLost` i bez wyjścia na ekran główny.
+- E02-REQ-11: IF nowe okno nie przyjmie połączenia albo komendy CDP, THEN BrowserHost shall zapisać `warn` i zostawić kafelek działający.
+- E02-REQ-07: WHEN pole tekstowe głównej ramki nowego okna wyśle `textFocus`, MediaStation shall otworzyć klawiaturę dla tego okna.
+- E02-REQ-07: WHEN okno bieżące się zmieni przy otwartej klawiaturze, MediaStation shall zamknąć klawiaturę.
+- E02-REQ-06: BrowserHost shall stosować do nowego okna te same reguły wiadomości i metod CDP co do okna głównego.
+- E02-REQ-08: WHILE kafelek jest w tle, MediaStation shall mieć wszystkie jego okna zminimalizowane i wyciszone.
+- E02-REQ-13: WHEN MediaStation zamyka kafelek, BrowserHost shall zamknąć wszystkie jego okna i zakończyć proces Edge.
+- E02-REQ-09: WHEN MediaStation adoptuje kafelek, BrowserHost shall wziąć za główny cel, którego historia zaczyna się od `about:blank`.
+- E02-REQ-09: IF żaden albo więcej niż jeden cel ma taką historię, THEN BrowserHost shall wziąć ostatni pasujący na liście.
+- E02-REQ-09: BrowserHost shall nie brać celu `devtools://` ani `edge://` za okno kafelka `website`.
+- E02-REQ-09: WHEN adopcja znajdzie inne cele `page`, BrowserHost shall przyjąć je jako nowe okna.
+- E02-REQ-10: MediaStation shall nie zapisywać w logu adresu ani tytułu nowego okna.
+- INV-5: WHILE działa kafelek typu `web`, BrowserHost shall wysyłać te same komendy CDP i te same Eventy co przed zmianą.
+- INV-8, OKR-1: WHEN użytkownik otworzy stronę z oknem logowania, zaloguje się i naciśnie Home, MediaStation shall pokazać ekran główny bez dotykania klawiatury i myszy komputera (punkt żywy, niżej).
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `8c45eb0cebf5b192ce6715b28ccc093b9bc3a93f`. Wszystkie decyzje niżej są `(auto)`, 2026-12-26.
+
+1. **Obserwator.** Działa tylko dla sesji `website`, od `MarkReady` do `StopToken`. Co 500 ms czyta listę celów i okna drzewa. Dwa odczyty mieszczą się w 2 s. Każda komenda CDP nowego okna ma termin 2 s i nie zatrzymuje obserwacji innych okien. Główny kanał zostaje w `Session` z obecnym reconnectem. Nowe okna mają osobny, mały zbiór w sesji. Tożsamość okna to adres WebSocket celu. Okno znika, gdy nie ma go na liście z udanego odczytu. Zerwany kanał celu, który jest na liście, host podpina ponownie.
+2. **Przyjęcie okna.** Kolejność: `_reconnect(adres celu)`, `InstallWebsiteAsync`, `Browser.getWindowForTarget`, porównanie z `windowId` okna głównego (czytanym raz, głównym kanałem). Ten sam `windowId` to karta i uchwyt okna głównego. Inny `windowId` w stanie innym niż `fullscreen` i `minimized` dostaje `setWindowBounds`. Okno `minimized` czeka na powrót kafelka. Nieudany pełny ekran nie blokuje roli okna bieżącego. Okna z pierwszego odczytu po adopcji czekają z bindingiem na nowy dokument (`AwaitsDocument`), jak okno główne.
+3. **Para celu z uchwytem.** CDP nie zna `hwnd`. Nowe cele bez uchwytu biorą go od najnowszego: ten, który pojawił się ostatnio i nie ma pary, a przy remisie najwyższy w Z-order. Po adopcji okno główne dostaje uchwyt, który zostaje. Okno bez uchwytu nie jest jeszcze bieżące. Uchwyt, który zniknął, traci parę.
+4. **Raport.** Jedna funkcja pod `_gate` hosta sprawdza, że sesja jest zarejestrowana i nie jest zatrzymywana. Przy zmianie okna bieżącego wysyła `PageTextFocusReported(false)`, potem `AppWindowAttached` z tym samym `rootPid` i `adopted`. `false` zamyka klawiaturę także przy karcie, gdzie `Hwnd` się nie zmienia. Gdy nowe okno zgłosiło już `textFocus{true}`, host oddaje ten fakt po zmianie. Nie robi tego dla okna, które wraca jako bieżące. Zmiana samego zbioru pozostałych okien daje tylko `AppWindowAttached`. `OtherHwnds` pochodzi z okien drzewa z dwóch zgodnych odczytów, więc Home chowa też okno bez CDP. Wyjątek: pierwszy fakt adopcji ma `OtherHwnds` od razu, z jednego odczytu okien, bo bez CDP obserwator nie rusza.
+5. **Cel główny przy adopcji.** Host czyta listę co 250 ms, aż ma pasujący cel albo minie `cdpConnectTimeout`. Przy jednym celu woła `_connect`, jak dziś. Przy kilku otwiera krótkie kanały, czyta `Page.getNavigationHistory` (termin 2 s na cel), zamyka je i łączy wybrany cel przez `_reconnect`. Znacznik to pierwszy wpis równy `about:blank`. Start kafelka `website` też pomija `edge://`.
+6. **Wstecz.** Cel to okno bieżące z żywym kanałem. Po `Page.close` okno przez 2 s nie jest bieżące, więc następne Wstecz trafia do poprzedniego. Strona z pytaniem `beforeunload` może zostać otwarta; wtedy okno wraca do roli bieżącego. Na pierwszej stronie okna głównego odpowiedź to `handled: false`, jak dziś.
+7. **Zamknięcie.** Przy więcej niż jednym oknie host wysyła `WM_CLOSE` do każdego uchwytu z drzewa. Przy jednym zostaje `CloseMainWindow`. Potem jest obecne czekanie 3 s i zabicie drzewa, więc proces kończy się zawsze.
+8. **Dlaczego `ActivateWindow`.** AD-15 mówi, że MediaStation nie wynosi nowego okna. Po Home i powrocie okno główne jest jednak zminimalizowane. Gdy użytkownik zamknie nowe okno, Edge sam go nie przywróci. Dlatego `website` ma wyjątek, a Moonlight zostaje bez zmian.
+9. **Log.** `info pageWindowOpened` i `info pageWindowClosed` mają `appId` i `hwnd`. `warn pageWindowFailed` ma `appId` i `reason` z zamkniętej listy (`notConnected`, `setupFailed`, `boundsFailed`).
+
+**Odrzucone:** `Target.setDiscoverTargets` (metoda spoza listy AD-31); jeden wspólny kanał przeglądarki (inny model sesji niż AD-1); minimalizacja przez `setWindowBounds` (okna w tle chowa WindowManager, AD-15); druga sesja hosta dla nowego okna (daje fałszywe `ProcessExited` i `CdpLost`).
+
+**Ryzyka:**
+- `risk` jest `high`, a nie `medium`: zmiana dotyka sesji, adopcji i stopu wspólnych z Netflixem oraz kontraktu `AppWindowAttached`.
+- Para celu z uchwytem jest regułą, a nie pomiarem. Błąd jest możliwy przy kilku oknach naraz po adopcji. Home, wyciszenie i zamknięcie działają wtedy dalej, bo używają wszystkich uchwytów.
+- Okno otwarte w tle może na chwilę wziąć foreground, zanim host je zgłosi. Sprawdza to tylko akceptacja na UM760.
+- Gdy zniknie cel główny, a nowe okno zostanie, obowiązuje obecna reguła `CdpLost`.
+
+## Verification
+
+**Commands:**
+- `dotnet build MediaStation.slnx` -- expected: 0 błędów i 0 ostrzeżeń.
+- `dotnet test --filter "Category!=Desktop"` -- expected: wszystkie zielone; całe wyjście w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.8-dev-test-<k>.log`.
+- w `web/`, po kolei: `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test`, `npm run test:edge` -- expected: kod 0.
+- `git diff --stat 8c45eb0cebf5b192ce6715b28ccc093b9bc3a93f -- web/page/drivers web/page/runtime web/page/website tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- expected: puste wyjście.
+- `NO_COLOR=1`, potem `tools/run-gates.ps1 -Ref 2.8` w tle, z limitem co najmniej 60 min -- expected: `GATE PASS`.
+
+**Live (not-applicable: live checks off)**
+- UM760: strona z oknem logowania otwiera je na całym ekranie, a pole otwiera klawiaturę. Wstecz zamyka okno i wraca do strony. `not-applicable`, powód `live checks off`.
+- UM760: Home przy otwartym oknie logowania chowa i wycisza oba okna, a OK na kafelku wraca do okna logowania. `not-applicable`, powód `live checks off`.
+- UM760: Zamknij z dwoma oknami kończy proces Edge tego profilu. `not-applicable`, powód `live checks off`.
+- UM760: restart MediaStation z dwoma oknami; Wstecz działa na oknie logowania, a po jego zamknięciu na stronie. `not-applicable`, powód `live checks off`.
+- UM760: `log\` po tych krokach nie ma adresu ani tytułu strony. `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, 2026-12-26, na ALDER. Plan jest gotowy do budowy. Etap nie zmienił kodu i nie uruchomił testów ani buildów.
