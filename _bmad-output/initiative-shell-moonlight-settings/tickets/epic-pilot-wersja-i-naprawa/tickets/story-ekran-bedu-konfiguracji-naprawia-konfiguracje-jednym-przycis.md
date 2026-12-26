@@ -16,7 +16,7 @@ hitl: false
 risk: high
 tracker_id: "MED-220"
 remote: "nimbalyst://MED-220"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem
