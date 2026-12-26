@@ -3,8 +3,8 @@ title: 'MediaStation czyta przez HTTPS, która gra działa na komputerze'
 type: feature
 ticket: '3'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '7295f631ae8767b635b8f3ab3324700aab880f3a'
 route: full
 route_source: pinned
 risk: high
@@ -109,19 +109,19 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.App/Hosts/Catalog/TransientClientKey.cs` -- przenieś plik z testów przez `git mv`, zmień przestrzeń nazw i komentarz „Prototype”; błąd odczytu PEM klucza albo certyfikatu i niezgodna para dają jeden wynik „odrzucony”, a błąd `Export` i `CngKey.Create` rzuca `CryptographicException` -- `keyRejected` i `keyStore` to różne kody.
-- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- dodaj `StoredClient(CertificatePem, KeyPem)` z `ToString()` bez danych, `StoreRead.Client` (może być `null`) i `StoredComputer.ServerCertificatePem` (może być `null`) -- czytnik z 3.10 poda te wartości.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightClientKey.cs` (nowy) -- właściciel kontenera: nazwa z konstruktora i stała `MediaStation.MoonlightClient`; licznik połączeń, tworzenie i usuwanie pod jedną blokadą; `SweepAtStart`; `Dispose` usuwa kontener od razu i zamyka drogę do nowego; błąd usunięcia daje `warn moonlightKeySweepFailed` z `at` (`read` albo `start`) i `code` (HRESULT jako `0x…`) -- jeden właściciel z AD-29.
-- [ ] `src/MediaStation.Core/Moonlight/ServerInfoReply.cs`, `RunningGame.cs` -- dodaj `HttpsPort` (1–65535, inaczej `null`) i osobną regułę HTTPS: liczba większa od 0 to `game`, 0 to `none` -- reguła zera po HTTPS stoi w jednym miejscu.
-- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightHttps.cs` (nowy) -- interfejs jednego pytania HTTPS, wynik (odpowiedź albo `reason`) i zamknięta lista siedmiu kodów `reason` -- katalog i testy Core kompilują się bez CNG.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightHttps.cs` (nowy) -- prawdziwa droga HTTPS: ustawienia połączenia z przepisu biletu 3.1, `ConnectCallback` z gniazdem związanym z terminem i mapowanie błędów na `reason` -- `Design Notes`, decyzje 4 i 6.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- dodaj wymagany parametr `IMoonlightHttps` i opcjonalny `TimeProvider`; termin 5 s na komputer obok limitu 2 s dla HTTP, oba na tym `TimeProvider`; klucz i `srvcert` z ostatniego dobrego odczytu tylko w pamięci procesu; czekanie na trwający odczyt magazynu; zapas; wpis `moonlightGameSource`; wspólne żądanie `serverinfo` dla obu dróg -- cała decyzja o drodze w jednym adapterze.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- przed katalogiem utwórz `MoonlightClientKey` i wywołaj `SweepAtStart()`; podaj katalogowi `MoonlightHttps` i `time` -- sprzątanie po mutexie i przed pierwszym połączeniem, także na ekranie błędu konfiguracji.
-- [ ] `tests/fixtures/moonlight/{sunshine,vibepollo}/serverinfo-https-idle.xml`, `serverinfo-https-running.xml`, `serverinfo-https-refused.xml` i `README.md` -- zmyślone wartości, pola i kolejność ze źródeł; README mówi, że Vibepollo daje grę tylko klientowi, który ją uruchomił -- E03-REQ-21.
-- [ ] `tests/MediaStation.App.Tests/LoopbackTlsServer.cs`, `TlsClientStandIn.cs`, `MoonlightHttpsSpikeTests.cs`, `MediaStation.App.Tests.csproj`, `tests/MediaStation.Core.Tests/FakeMoonlightHost.cs` -- serwer przyjmuje treść i status, zapisuje linie żądań i umie milczeć przed TLS; `FakeMoonlightHost` umie wstrzymać odpowiedź i sam szuka katalogu repo; rola potomna i testy spike'a używają kodu z `src/`; linki do nowych plików -- jedna kopia kodu połączenia.
-- [ ] `tests/MediaStation.App.Tests/MoonlightHttpsCatalogTests.cs`, `MoonlightClientKeyTests.cs` (nowe) -- pokryj każdy wiersz macierzy prawdziwym katalogiem, HTTP i HTTPS na loopbacku; testy, które czytają odpowiedź, jako `[Theory]` na obu zestawach; test zabicia w kolekcji `TlsSpike` -- `Design Notes`, „Testy”.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs`, `MoonlightPrivacyTests.cs`, `ServerInfoReplyTests.cs`, `CompositionRootStartupOrderTests.cs`, `MediaStation.Core.Tests.csproj` -- sztuczna droga HTTPS w starych testach, `HttpsPort` i reguła HTTPS, kolejność w `CompositionRoot` (sprzątanie przed katalogiem, stała nazwa kontenera) -- stare zachowanie zostaje.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-29) -- tylko dopisek `[zbudowane, ticket 3.3, <data> (auto)]` przy zbudowanych punktach -- Notes biletu; treści reguł nie zmieniaj.
+- [x] `src/MediaStation.App/Hosts/Catalog/TransientClientKey.cs` -- przenieś plik z testów przez `git mv`, zmień przestrzeń nazw i komentarz „Prototype”; błąd odczytu PEM klucza albo certyfikatu i niezgodna para dają jeden wynik „odrzucony”, a błąd `Export` i `CngKey.Create` rzuca `CryptographicException` -- `keyRejected` i `keyStore` to różne kody.
+- [x] `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- dodaj `StoredClient(CertificatePem, KeyPem)` z `ToString()` bez danych, `StoreRead.Client` (może być `null`) i `StoredComputer.ServerCertificatePem` (może być `null`) -- czytnik z 3.10 poda te wartości.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightClientKey.cs` (nowy) -- właściciel kontenera: nazwa z konstruktora i stała `MediaStation.MoonlightClient`; licznik połączeń, tworzenie i usuwanie pod jedną blokadą; `SweepAtStart`; `Dispose` usuwa kontener od razu i zamyka drogę do nowego; błąd usunięcia daje `warn moonlightKeySweepFailed` z `at` (`read` albo `start`) i `code` (HRESULT jako `0x…`) -- jeden właściciel z AD-29.
+- [x] `src/MediaStation.Core/Moonlight/ServerInfoReply.cs`, `RunningGame.cs` -- dodaj `HttpsPort` (1–65535, inaczej `null`) i osobną regułę HTTPS: liczba większa od 0 to `game`, 0 to `none` -- reguła zera po HTTPS stoi w jednym miejscu.
+- [x] `src/MediaStation.App/Hosts/Catalog/IMoonlightHttps.cs` (nowy) -- interfejs jednego pytania HTTPS, wynik (odpowiedź albo `reason`) i zamknięta lista siedmiu kodów `reason` -- katalog i testy Core kompilują się bez CNG.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightHttps.cs` (nowy) -- prawdziwa droga HTTPS: ustawienia połączenia z przepisu biletu 3.1, `ConnectCallback` z gniazdem związanym z terminem i mapowanie błędów na `reason` -- `Design Notes`, decyzje 4 i 6.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- dodaj wymagany parametr `IMoonlightHttps` i opcjonalny `TimeProvider`; termin 5 s na komputer obok limitu 2 s dla HTTP, oba na tym `TimeProvider`; klucz i `srvcert` z ostatniego dobrego odczytu tylko w pamięci procesu; czekanie na trwający odczyt magazynu; zapas; wpis `moonlightGameSource`; wspólne żądanie `serverinfo` dla obu dróg -- cała decyzja o drodze w jednym adapterze.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- przed katalogiem utwórz `MoonlightClientKey` i wywołaj `SweepAtStart()`; podaj katalogowi `MoonlightHttps` i `time` -- sprzątanie po mutexie i przed pierwszym połączeniem, także na ekranie błędu konfiguracji.
+- [x] `tests/fixtures/moonlight/{sunshine,vibepollo}/serverinfo-https-idle.xml`, `serverinfo-https-running.xml`, `serverinfo-https-refused.xml` i `README.md` -- zmyślone wartości, pola i kolejność ze źródeł; README mówi, że Vibepollo daje grę tylko klientowi, który ją uruchomił -- E03-REQ-21.
+- [x] `tests/MediaStation.App.Tests/LoopbackTlsServer.cs`, `TlsClientStandIn.cs`, `MoonlightHttpsSpikeTests.cs`, `MediaStation.App.Tests.csproj`, `tests/MediaStation.Core.Tests/FakeMoonlightHost.cs` -- serwer przyjmuje treść i status, zapisuje linie żądań i umie milczeć przed TLS; `FakeMoonlightHost` umie wstrzymać odpowiedź i sam szuka katalogu repo; rola potomna i testy spike'a używają kodu z `src/`; linki do nowych plików -- jedna kopia kodu połączenia.
+- [x] `tests/MediaStation.App.Tests/MoonlightHttpsCatalogTests.cs`, `MoonlightClientKeyTests.cs` (nowe) -- pokryj każdy wiersz macierzy prawdziwym katalogiem, HTTP i HTTPS na loopbacku; testy, które czytają odpowiedź, jako `[Theory]` na obu zestawach; test zabicia w kolekcji `TlsSpike` -- `Design Notes`, „Testy”.
+- [x] `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs`, `MoonlightPrivacyTests.cs`, `ServerInfoReplyTests.cs`, `CompositionRootStartupOrderTests.cs`, `MediaStation.Core.Tests.csproj` -- sztuczna droga HTTPS w starych testach, `HttpsPort` i reguła HTTPS, kolejność w `CompositionRoot` (sprzątanie przed katalogiem, stała nazwa kontenera) -- stare zachowanie zostaje.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-29) -- tylko dopisek `[zbudowane, ticket 3.3, <data> (auto)]` przy zbudowanych punktach -- Notes biletu; treści reguł nie zmieniaj.
 
 **Acceptance Criteria:**
 - E03-REQ-12: WHEN sparowany komputer z Vibepollo poda po HTTP 0, a po HTTPS 7, snapshot Orchestratora shall mieć przy tym komputerze stan `on` i działającą grę.
@@ -135,6 +135,24 @@ deferred: []
 - INV-8: Build bez czytnika magazynu shall nie otworzyć żadnego połączenia i nie zapisać wpisu `moonlightGameSource`.
 
 ## Implementation Notes
+
+2026-12-26, maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta `B760 Pro RS/D4`).
+
+**Co powstało:**
+- `Hosts/Catalog/TransientClientKey.cs` przeszedł z testów do `src/` przez `git mv`. `Create` daje `null` dla pary odrzuconej i rzuca `CryptographicException`, gdy Windows nie zapisze klucza.
+- `Hosts/Catalog/MoonlightClientKey.cs` jest jedynym właścicielem kontenera `MediaStation.MoonlightClient`.
+- `Hosts/Catalog/IMoonlightHttps.cs` i `MoonlightHttps.cs` mają jedno pytanie HTTPS i siedem kodów `reason`.
+- `MoonlightCatalog.cs` ma termin 5 s na komputer, klucze z ostatniego dobrego odczytu w pamięci, czekanie na odczyt magazynu, zapas i wpis `moonlightGameSource`.
+- `StoredClient`, `StoreRead.Client` i `StoredComputer.ServerCertificatePem` czekają na czytnik z 3.10.
+
+**Wybory w kodzie:**
+- `MoonlightHttps.CreateClient` przyjmuje certyfikat serwera jako bajty DER. Testy spike'a i serwer testowy używają tej samej drogi i tej samej polityki łańcucha.
+- `TlsClientStandIn` ma już tylko rolę procesu potomnego. Proces pyta kodem produktu.
+- Stare testy katalogu w projekcie Core dostają `FakeMoonlightHttps` z wynikiem `connect`.
+- `FakeMoonlightHost` sam szuka katalogu repo, bo projekt App linkuje tylko ten plik.
+- W AD-29 doszły same dopiski `[zbudowane, ticket 3.3, 2026-12-26 (auto)]` przy 12 punktach. Część punktów jest zbudowana częściowo i dopisek to mówi.
+
+note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert` w `StoredComputer.ServerCertificatePem`, i sam rozbiera `@ByteArray(...)`. Porównanie nazw `certificate` i `key` z raportem sondy należy do 3.10. Czytnik, który zawiśnie (DW-618), daje przy pytaniu HTTPS `timeout` po 5 s.
 
 ## Plan Change Log
 

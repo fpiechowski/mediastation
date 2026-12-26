@@ -1,18 +1,26 @@
 # Replies of `serverinfo`
 
-Made-up replies with the members and the order that the HTTP `serverinfo` of two hosts gives (`src/nvhttp.cpp`, function `serverinfo`, read on 2026-12-26).
-They hold no data of a real computer: the name is `TEST-PC-1`, the address is `127.0.0.1` and the uuid is a fixed test value.
+Made-up replies with the members and the order that `serverinfo` of two hosts gives (`src/nvhttp.cpp`, function `serverinfo`, read on 2026-12-26).
+They hold no data of a real computer: the name is `TEST-PC-1`, the address is `127.0.0.1`, the hardware address and the uuids are fixed test values.
+The files do not have each member of the real reply; MediaStation reads only `status_code`, `uniqueid`, `HttpsPort` and `currentgame`.
 
 | Folder | Source |
 | --- | --- |
 | `sunshine/` | `LizardByte/Sunshine@76054f62452bf0a3b9f8c5ac1313248443637ad8` |
 | `vibepollo/` | `Nonary/Vibepollo@227cd5ef792e80fdbaf23a281bd705a392ad67be` |
 
-Each folder has the same two files:
+Each folder has the same five files. Over HTTP:
 
 - `serverinfo-idle.xml`: the reply when no game runs.
 - `serverinfo-running.xml`: the reply while the game with id 7 runs. Over HTTP, Sunshine gives the real id. Vibepollo always gives 0, an empty
   `currentgameuuid` and `SUNSHINE_SERVER_FREE`, so its two files say the same.
 
-Over HTTP, `PairStatus` is 0 in both hosts. The pairing therefore comes from the store of Moonlight, never from this reply. `uniqueid` is the uuid of the
-computer.
+Over HTTPS, with the client certificate:
+
+- `serverinfo-https-idle.xml`: the reply to a paired client when no game runs.
+- `serverinfo-https-running.xml`: the reply while the game with id 7 runs. Sunshine gives the id to each paired client. Vibepollo gives it only to the
+  client that started the game; each other paired client gets the reply of `serverinfo-https-idle.xml`.
+- `serverinfo-https-refused.xml`: the reply to a client that the host does not know, after a good TLS handshake.
+
+Over HTTP, `PairStatus` is 0 in both hosts. Over HTTPS, Sunshine gives 0 to a request without the `uniqueid` parameter, so MediaStation does not use it.
+The pairing comes from the store of Moonlight, never from this reply. `uniqueid` is the uuid of the computer.

@@ -32,4 +32,10 @@ public sealed record RunningGame(RunningGameKind Kind, int? GameId)
         0 when sawRunningGame => None,
         _ => Unknown,
     };
+
+    /// <summary>
+    /// The rule over HTTPS (AD-29): a computer tells a paired client what runs, so its zero means "no game". An answer without a number is no answer
+    /// over HTTPS and does not come here.
+    /// </summary>
+    public static RunningGame FromHttpsServerInfo(int currentGame) => currentGame > 0 ? Of(currentGame) : None;
 }

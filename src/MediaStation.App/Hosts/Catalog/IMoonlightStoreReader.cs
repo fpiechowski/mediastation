@@ -14,17 +14,33 @@ internal sealed record StoredAddress(string Host, int Port)
     public override string ToString() => $"StoredAddress {{ Port = {Port} }}";
 }
 
-/// <summary>One computer of the store of Moonlight: what the tile shows and where the computer answers.</summary>
-internal sealed record StoredComputer(string Uuid, string Name, IReadOnlyList<StoredAddress> Addresses, bool Paired, IReadOnlyList<MoonlightGame> Games)
+/// <summary>
+/// The client pair of Moonlight as the store gives it, both as PEM text. It is only in the memory of the process: no file, no message and no log entry
+/// carries it (AD-29).
+/// </summary>
+internal sealed record StoredClient(string CertificatePem, string KeyPem)
 {
-    // A name and a uuid with a name are in no log.
+    // The certificate and the key are in no log and in no ToString().
+    public override string ToString() => "StoredClient";
+}
+
+/// <summary>
+/// One computer of the store of Moonlight: what the tile shows, where the computer answers and, as PEM text, the certificate that it must show over HTTPS.
+/// </summary>
+internal sealed record StoredComputer(
+    string Uuid, string Name, IReadOnlyList<StoredAddress> Addresses, bool Paired, IReadOnlyList<MoonlightGame> Games, string? ServerCertificatePem = null)
+{
+    // A name and a uuid with a name are in no log, and neither is the certificate.
     public override string ToString() => $"StoredComputer {{ Addresses = {Addresses.Count}, Paired = {Paired}, Games = {Games.Count} }}";
 }
 
-/// <summary>The result of one read of the store. Without <see cref="MoonlightStoreStatus.Ok"/> the list is empty.</summary>
-internal sealed record StoreRead(MoonlightStoreStatus Status, MoonlightStoreError? Error, IReadOnlyList<StoredComputer> Computers)
+/// <summary>
+/// The result of one read of the store. Without <see cref="MoonlightStoreStatus.Ok"/> the list is empty. <see cref="Client"/> is <c>null</c> when the store
+/// has no certificate or no key of the client.
+/// </summary>
+internal sealed record StoreRead(MoonlightStoreStatus Status, MoonlightStoreError? Error, IReadOnlyList<StoredComputer> Computers, StoredClient? Client = null)
 {
-    public static StoreRead Ok(IReadOnlyList<StoredComputer> computers) => new(MoonlightStoreStatus.Ok, null, computers);
+    public static StoreRead Ok(IReadOnlyList<StoredComputer> computers, StoredClient? client = null) => new(MoonlightStoreStatus.Ok, null, computers, client);
 
     public static StoreRead Unreadable(MoonlightStoreError error) => new(MoonlightStoreStatus.Unreadable, error, []);
 }
