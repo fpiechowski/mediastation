@@ -206,6 +206,8 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
               <Chevron />
             </SettingRow>
           )}
+          {/* A program that runs as administrator (UX-22): Home does not work over it. No focus target. */}
+          {page.elevated && <li className="pane-note pane-note--long">{text(language, 'settings.tile.adminNote')}</li>}
         </ul>
       ) : nav.view === 'addKind' ? (
         <ul className="pane pane--wide">
@@ -223,7 +225,11 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
           ))}
         </ul>
       ) : picker ? (
-        <ProgramList language={language} nav={nav} picker={picker} tiles={values?.tiles ?? []} focus={focus} onClick={onClick} />
+        <>
+          {/* Beside the pane, so it stays in its place while the list scrolls and also while Core reads it (UX-22). */}
+          <p className="page-status">{text(language, 'settings.programs.adminNote')}</p>
+          <ProgramList language={language} nav={nav} picker={picker} tiles={values?.tiles ?? []} focus={focus} onClick={onClick} />
+        </>
       ) : form ? (
         <ul className="pane pane--wide" style={shiftStyle}>
           {nav.edit?.field === 'siteAddress' ? (

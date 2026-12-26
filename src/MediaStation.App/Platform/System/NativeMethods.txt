@@ -137,6 +137,9 @@ CreateRectRgn
 DeleteObject
 GetRgnBox
 OpenProcess
+OpenProcessToken
+GetTokenInformation
+TOKEN_ELEVATION
 GetProcessTimes
 QueryFullProcessImageName
 PROCESS_ACCESS_RIGHTS

@@ -1,9 +1,9 @@
-// L3 cases of the program list of the BUILT Shell (ticket 2.6, AD-19, AD-26, AD-31): the bundle of `web/shell/dist` (`npm run build:shell`) in a
+// L3 cases of the program list of the BUILT Shell (ticket 2.6 and 2.10, AD-19, AD-26, AD-31): the bundle of `web/shell/dist` (`npm run build:shell`) in a
 // real headless Edge, with no host, no app, no window and no account. The test gives the Shell the list of the programs and the settings, and it
 // serves the icons under the images host: no program of this computer is read and none is started.
 //
 // The screenshots go to `artifacts/l3-settings/` (the list while Core reads, the list at its start and at its end, the list from a tile page, the
-// page of the new tile) and to `artifacts/l3-tiles/` (the tile of a program with its icon and without it), at the three scales.
+// page of the new tile, and that page with the warning of a program that runs as administrator) and to `artifacts/l3-tiles/` (the tile of a program with its icon and without it), at the three scales.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +65,9 @@ const PROGRAMS = [
   ...Array.from({ length: 12 }, (_, index) => program(`k-tool-${index}`, `Tool ${String(index + 1).padStart(2, '0')}`)),
 ];
 
-const WORDS: Record<Language, { title: string; loading: string; missing: string; captions: string[]; thisTile: string; row: string; saved: string }> = {
+type Words = { title: string; loading: string; missing: string; captions: string[]; thisTile: string; row: string; saved: string; adminList: string; adminTile: string };
+
+const WORDS: Record<Language, Words> = {
   pl: {
     title: 'Program Windows',
     loading: 'Szukam programów…',
@@ -74,6 +76,8 @@ const WORDS: Record<Language, { title: string; loading: string; missing: string;
     thisTile: 'Program tego kafelka',
     row: 'Program',
     saved: 'Zapisano',
+    adminList: 'Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa.',
+    adminTile: 'Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program.',
   },
   en: {
     title: 'Windows app',
@@ -83,6 +87,8 @@ const WORDS: Record<Language, { title: string; loading: string; missing: string;
     thisTile: 'The app of this tile',
     row: 'App',
     saved: 'Saved',
+    adminList: 'Do not add an app that runs as administrator. Home does not work over it.',
+    adminTile: 'This app runs as administrator, so Home does not work over it. To go back, close the app.',
   },
 };
 
@@ -92,9 +98,21 @@ const resize = (current: EdgeRun, size: (typeof SCALES)[number]) =>
 const focusedLabel = async (current: EdgeRun) => (await textsOf(current, '.setting-row--focused .setting-row__label'))[0];
 
 /** Each title, label and caption whose text does not fit its box. */
-const CUT = `[...document.querySelectorAll('.settings__title, .setting-row__label, .setting-row__sub, .pane-note')]
+const CUT = `[...document.querySelectorAll('.settings__title, .setting-row__label, .setting-row__sub, .pane-note, .page-status')]
   .filter((element) => element.scrollWidth > element.clientWidth + 1)
   .map((element) => element.textContent)`;
+
+/** Each part of the settings screen that the sentence over the program list covers, also in part. */
+const OVER_SENTENCE = `(() => {
+  const sentence = document.querySelector('.page-status').getBoundingClientRect();
+  return [...document.querySelectorAll('.settings__title, .clock, .pane, .settings-status')]
+    .filter((element) => { const r = element.getBoundingClientRect(); return r.left < sentence.right && r.right > sentence.left && r.top < sentence.bottom && r.bottom > sentence.top; })
+    .map((element) => element.className);
+})()`;
+
+/** The place of the sentence over the program list. */
+const sentencePlace = (current: EdgeRun) =>
+  evaluate<number[]>(current, `(() => { const r = document.querySelector('.page-status').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
 
 describe('L3 Shell: the program list in the built Shell', () => {
   it.each(['pl', 'en'] as const)('adds a program with the keys of the remote alone, from the tile section to the page of the new tile, in %s (OKR-1-A)', async (language) => {
@@ -131,6 +149,9 @@ describe('L3 Shell: the program list in the built Shell', () => {
       await asked();
       expect(await textsOf(current, '.settings__title')).toEqual([words.title]);
       expect(await textsOf(current, '.pane-note')).toEqual([words.loading]);
+      expect(await textsOf(current, '.page-status')).toEqual([words.adminList]);
+      expect(await evaluate(current, OVER_SENTENCE), name('programs-loading')).toEqual([]);
+      const place = await sentencePlace(current);
       expect(await evaluate(current, CUT), name('programs-loading')).toEqual([]);
       await shoot(current, name('programs-loading'), size);
 
@@ -142,6 +163,9 @@ describe('L3 Shell: the program list in the built Shell', () => {
       await settle(current, '.setting-row:nth-child(2) .setting-row__image');
       await settle(current, '.setting-row:nth-child(3) .material-symbols');
       expect(await evaluate(current, `document.querySelector('.setting-row:nth-child(2) .setting-row__image').naturalWidth`)).toBe(256);
+      expect(await textsOf(current, '.page-status')).toEqual([words.adminList]);
+      expect(await sentencePlace(current), name('programs')).toEqual(place);
+      expect(await evaluate(current, OVER_SENTENCE), name('programs')).toEqual([]);
       expect(await evaluate(current, CUT), name('programs')).toEqual([]);
       await shoot(current, name('programs'), size);
 
@@ -150,6 +174,9 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await focusedLabel(current)).toBe('Amp');
       for (let step = 0; step < PROGRAMS.length; step++) await press(current, 'down', '.setting-row--focused');
       expect(await focusedLabel(current)).toBe(words.missing);
+      // The list moved; the sentence did not.
+      expect(await sentencePlace(current), name('programs-end')).toEqual(place);
+      expect(await evaluate(current, OVER_SENTENCE), name('programs-end')).toEqual([]);
       expect(await evaluate(current, CUT), name('programs-end')).toEqual([]);
       await shoot(current, name('programs-end'), size);
 
@@ -171,6 +198,21 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await evaluate(current, CUT), name('program-tile')).toEqual([]);
       await shoot(current, name('program-tile'), size);
 
+      // The host saw the program run as administrator: its page warns, whole inside the pane (E02-REQ-20, E02-REQ-22).
+      expect(await textsOf(current, '.page-status')).toEqual([]);
+      await host(current, 'settings', settings(++rev, language, [...TILES, { ...amp, elevated: true }]));
+      await settle(current, '.pane-note--long');
+      expect(await textsOf(current, '.pane-note--long')).toEqual([words.adminTile]);
+      expect(
+        await evaluate(current, `document.querySelector('.pane-note--long').getBoundingClientRect().bottom <= document.querySelector('.pane').getBoundingClientRect().bottom + 0.5`),
+        name('program-elevated'),
+      ).toBe(true);
+      expect(await evaluate(current, CUT), name('program-elevated')).toEqual([]);
+      await shoot(current, name('program-elevated'), size);
+      await host(current, 'settings', settings(++rev, language, [...TILES, amp]));
+      await settle(current, '.setting-row--focused');
+      expect(await textsOf(current, '.pane-note')).toEqual([]);
+
       // The row of the program on the page: the same list, with the program of the tile focused and the other tiles inactive.
       for (let step = 0; step < 4; step++) await press(current, 'down', '.setting-row--focused');
       expect(await focusedLabel(current)).toBe(words.row);
@@ -181,6 +223,8 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await focusedLabel(current)).toBe('Amp');
       expect(await textsOf(current, '.setting-row--focused .setting-row__sub')).toEqual([words.thisTile]);
       expect(await textsOf(current, '.setting-row--disabled .setting-row__label')).toEqual(['Player', 'Radio']);
+      expect(await textsOf(current, '.page-status')).toEqual([words.adminList]);
+      expect(await sentencePlace(current), name('program-choice')).toEqual(place);
       expect(await evaluate(current, CUT), name('program-choice')).toEqual([]);
       await shoot(current, name('program-choice'), size);
 
@@ -189,6 +233,32 @@ describe('L3 Shell: the program list in the built Shell', () => {
     }
 
     expect(sentOf(current).filter((message) => message.type === 'changeSetting')).toHaveLength(SCALES.length);
+    expect(current.errors).toEqual([]);
+  });
+
+  it.each(['pl', 'en'] as const)('keeps the sentence over the list clear of the line of a failed save, in %s (UX-22)', async (language) => {
+    const words = WORDS[language];
+    const current = await open(language, TILES, undefined, IMAGE_FILES);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await host(current, 'settings', settings(2, language, TILES));
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+    await press(current, 'ok', '.pane-note');
+    await host(current, 'programs', { programs: PROGRAMS });
+    await settle(current, '.setting-row--focused .setting-row__chevron');
+    await press(current, 'ok', '.setting-row--focused');
+    const sent = await current.waitMessage((message) => message.type === 'changeSetting');
+    await host(current, 'settingResult', { changeId: (sent.payload as { changeId: string }).changeId, ok: false, errorCode: 'preferencesWriteFailed', args: null });
+    await settle(current, '.settings-status');
+
+    for (const size of SCALES) {
+      await resize(current, size);
+      await settle(current, '.settings-status');
+      expect(await textsOf(current, '.page-status')).toEqual([words.adminList]);
+      expect(await evaluate(current, OVER_SENTENCE), `${language}-${size.scale}`).toEqual([]);
+    }
     expect(current.errors).toEqual([]);
   });
 

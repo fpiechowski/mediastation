@@ -123,7 +123,7 @@ public class HostSessionRaceTests
         Assert.False(second.HasExited);
     }
 
-    /// <summary>The move of the session code must not rename a logged entry: the <c>warn</c> entries of the hosts are exactly these three.</summary>
+    /// <summary>The move of the session code must not rename a logged entry: the <c>warn</c> entries of the hosts are exactly these four.</summary>
     [Fact]
     public void The_warn_entries_of_the_hosts_keep_their_names_and_the_two_start_failures_stay_apart()
     {
@@ -141,7 +141,7 @@ public class HostSessionRaceTests
             .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\.Warn\(\s*\w+\s*,\s*""(\w+)""").Cast<Match>().Select(m => m.Groups[1].Value))
             .ToHashSet(StringComparer.Ordinal);
 
-        Assert.Equal(new HashSet<string> { "nativeStartFailed", "moonlightQuitFailed", "processKillTimedOut" }, warns);
+        Assert.Equal(new HashSet<string> { "nativeStartFailed", "moonlightQuitFailed", "processKillTimedOut", "programElevated" }, warns);
         Assert.Contains("\"nativeStartFailed\"", File.ReadAllText(Path.Combine(root, "src", "MediaStation.App", "Hosts", "Native", "NativeAppHost.cs")));
         Assert.Contains("\"moonlightStartFailed\"", File.ReadAllText(Path.Combine(root, "src", "MediaStation.App", "Hosts", "Moonlight", "MoonlightHost.cs")));
     }

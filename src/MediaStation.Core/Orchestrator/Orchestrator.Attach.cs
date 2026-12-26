@@ -34,12 +34,19 @@ public sealed partial class Orchestrator
         if (app.State == AppLifecycleState.NotRunning
             || app is { State: AppLifecycleState.Unavailable, UnavailableReason: not null })
         {
+            TakeElevated(app, attached);
             return OnAdopt(app, attached.Hwnd, attached.RootPid, attached.Adopted);
         }
 
         if (app.State == AppLifecycleState.Failed)
         {
-            return app.LateWindowExpected ? OnLateWindow(app, attached) : OrchestratorResult.None;
+            if (!app.LateWindowExpected)
+            {
+                return OrchestratorResult.None;
+            }
+
+            TakeElevated(app, attached);
+            return OnLateWindow(app, attached);
         }
 
         // AD-15, "Zmiana okna": a fact of the same process with another window is a change of window inside the process (Moonlight in app mode:
@@ -47,8 +54,10 @@ public sealed partial class Orchestrator
         // command, no state change, no sound: Moonlight raises its own window. Another `rootPid` or the same `hwnd` changes nothing.
         if (app.State is AppLifecycleState.Foreground or AppLifecycleState.Background)
         {
-            if (app.RootPid == attached.RootPid && app.Hwnd != attached.Hwnd)
+            if (app.RootPid == attached.RootPid)
             {
+                // A repeated fact can raise `elevated` of the run (AD-26), also with the same window.
+                TakeElevated(app, attached);
                 app.Hwnd = attached.Hwnd;
             }
 
@@ -60,6 +69,7 @@ public sealed partial class Orchestrator
             return OrchestratorResult.None;
         }
 
+        TakeElevated(app, attached);
         app.Hwnd = attached.Hwnd;
         app.RootPid = attached.RootPid;
         if (app.ForegroundTransition != _transitionId)

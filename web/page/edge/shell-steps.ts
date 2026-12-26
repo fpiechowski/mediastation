@@ -64,7 +64,7 @@ export const snapshot = (rev: number, extra: object = {}) => ({
   ...extra,
 });
 
-export const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null, own: false, programName: null });
+export const tile = (appId: string, category: string, kind: string, title: string, hidden = false) => ({ appId, category, kind, title, hidden, url: null, own: false, programName: null, elevated: false });
 
 export const TILES = [
   tile('netflix', 'video', 'service', 'Netflix'),
@@ -173,7 +173,7 @@ export async function click(current: EdgeRun, selector: string, expected: string
 }
 
 /** The elements that must lie whole on the screen, as `selector: box` for each one that does not. */
-export const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .form-button, .pane-note, .dialog, .settings-status')]
+export const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .settings-button, .update-button, .tab, .section, .pane, .setting-row--focused, .text-field, .form-button, .pane-note, .page-status, .dialog, .settings-status')]
   .filter((element) => { const r = element.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5; })
   .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
 

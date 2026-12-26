@@ -26,7 +26,8 @@ namespace MediaStation.App.Hosts.Native;
 /// with <c>MoonlightHost</c> (DW-319, ticket 11.20), so both hosts have the same hardening. <see cref="ProcessExited"/> is sent at most once per
 /// started or adopted process (DW-58): a Stop after an exit the watcher already reported logs <c>exitAlreadyReported</c> and sends only
 /// <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/>
-/// (a start by this instance is <c>false</c>, a found process <c>true</c>).
+/// (a start by this instance is <c>false</c>, a found process <c>true</c>). Each fact of a window says whether the process that owns the window runs as
+/// administrator (<see cref="AppWindowAttached.Elevated"/>, AD-26): Home does not work over such a program.
 /// <para>
 /// A <see cref="StartApp"/> first looks for a live process of the entry's <c>exe</c> (F1): the session an earlier probe adopted, or a process
 /// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
@@ -48,6 +49,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
     private readonly Func<string, string?> _findExe;
+    private readonly Func<int, bool?> _readElevated;
 
     internal NativeAppHost(
         ILog log,
@@ -60,7 +62,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         Func<long, bool> postClose,
         TimeProvider time,
         TimeSpan windowTimeout,
-        Func<string, string?> findExe)
+        Func<string, string?> findExe,
+        Func<int, bool?> readElevated)
         : base(
             log,
             post,
@@ -75,10 +78,12 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         ArgumentNullException.ThrowIfNull(imagePaths);
         ArgumentNullException.ThrowIfNull(startProcess);
         ArgumentNullException.ThrowIfNull(findExe);
+        ArgumentNullException.ThrowIfNull(readElevated);
 
         _imagePaths = imagePaths;
         _startProcess = startProcess;
         _findExe = findExe;
+        _readElevated = readElevated;
     }
 
     public override void SetRegistry(SetAppRegistry command)
@@ -86,6 +91,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         ArgumentNullException.ThrowIfNull(command);
         _apps = command.Entries.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
     }
+
+    protected override bool? ReadElevated(int pid) => _readElevated(pid);
 
     /// <summary>A native app's main window has any class.</summary>
     protected override string? WindowClass => null;
@@ -113,11 +120,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             return;
         }
 
-        TryAdopt(
-            entry,
-            exePath,
-            "probe",
-            (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true)));
+        TryAdopt(entry, exePath, "probe", reported: null);
     }
 
     /// <summary>
@@ -141,11 +144,11 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     /// Adopts the first live process of the entry's <c>exe</c> that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, Action{WindowInfo, int})"/>);
     /// a root without a window or that cannot be opened is skipped without an entry.
     /// </summary>
-    private bool TryAdopt(NativeApp entry, string exePath, string trigger, Action<WindowInfo, int> report)
+    private bool TryAdopt(NativeApp entry, string exePath, string trigger, global::System.Action? reported)
     {
         var parents = _processParents();
         var roots = MatchingRoots(_imagePaths(), parents, exePath);
-        return TryAdopt(entry.Id, roots, parents, trigger, () => new HostSession(), report);
+        return TryAdopt(entry.Id, roots, parents, trigger, () => new HostSession(), reported);
     }
 
     /// <summary>
@@ -180,7 +183,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             }
 
             // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
-            if (TryExePath(app, out var exePath) && TryReportExisting(command, report => TryAdopt(app, exePath, "start", report)))
+            if (TryExePath(app, out var exePath) && TryReportExisting(command, reported => TryAdopt(app, exePath, "start", reported)))
             {
                 return;
             }

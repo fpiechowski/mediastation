@@ -36,12 +36,12 @@ public sealed record WizardPreference(WizardState State, string? Step)
 
 /// <summary>
 /// The choice of one tile in <c>tiles.&lt;appId&gt;</c>. A tile without a choice is visible. <see cref="Title"/> is the name the user typed, or <c>null</c>
-/// for the name of the registry.
+/// for the name of the registry. <see cref="Elevated"/> is no choice but a fact of the last run of a program: it ran as administrator (AD-26, UX-22).
 /// </summary>
-public sealed record TilePreference(bool Hidden, string? Title = null)
+public sealed record TilePreference(bool Hidden, string? Title = null, bool Elevated = false)
 {
     // The typed text is in no ToString() (E01-REQ-12).
-    public override string ToString() => $"TilePreference {{ Hidden = {Hidden}, TitleLength = {Title?.Length ?? 0} }}";
+    public override string ToString() => $"TilePreference {{ Hidden = {Hidden}, TitleLength = {Title?.Length ?? 0}, Elevated = {Elevated} }}";
 }
 
 /// <summary>The choices of the user from <c>config\preferences.json</c> (AD-24). An empty <see cref="UserName"/> means no name.</summary>
@@ -88,6 +88,9 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 
     public bool IsHidden(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden;
 
+    /// <summary>Whether the last run of the program of the tile was as administrator (AD-26).</summary>
+    public bool IsElevated(string appId) => Tiles.TryGetValue(appId, out var tile) && tile.Elevated;
+
     /// <summary>The name of the tile: the one the user typed, or else <paramref name="registryTitle"/> (AD-24).</summary>
     public string TitleOf(string appId, string registryTitle) =>
         Tiles.TryGetValue(appId, out var tile) && tile.Title is { } title ? title : registryTitle;
@@ -126,6 +129,7 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(TileCategoryPreference), "setTileCategory")]
 [JsonDerivedType(typeof(OwnProgramPreference), "addProgram")]
 [JsonDerivedType(typeof(ProgramPreference), "setProgram")]
+[JsonDerivedType(typeof(TileElevatedPreference), "setTileElevated")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -168,8 +172,14 @@ public sealed record OwnProgramPreference(string AppId, AppCategory Category, st
 }
 
 /// <summary>
+/// Writes <c>tiles.&lt;appId&gt;.elevated</c>; <c>false</c> removes the field, and the other fields of the entry stay. Only the Orchestrator makes it, from
+/// the fact of the host: no change of the Shell gives it (AD-26, UX-22).
+/// </summary>
+public sealed record TileElevatedPreference(string AppId, bool Elevated) : PreferenceChange;
+
+/// <summary>
 /// Writes <c>program</c>, <c>title</c> and <c>icon</c> of the entry <see cref="AppId"/> of <c>ownApps</c> in one write; without <see cref="Icon"/> the field
-/// goes. Its other fields stay.
+/// goes. It removes <c>tiles.&lt;appId&gt;.elevated</c>, the fact of the old program. Its other fields stay.
 /// </summary>
 public sealed record ProgramPreference(string AppId, string Title, string Exe, IReadOnlyList<string> Args, string? Icon) : PreferenceChange
 {

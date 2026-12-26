@@ -365,7 +365,7 @@ public sealed partial class Orchestrator
             LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
             _clock,
             _autostart,
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app), ProgramNameOf(app)))],
+            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app), ProgramNameOf(app), IsElevatedProgram(app)))],
             _preferences.UserName);
 
     // The title of an own program entry is the name of its program (AD-26); a name of the user lies in `tiles` and does not touch it.

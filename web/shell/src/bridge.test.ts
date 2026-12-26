@@ -207,7 +207,7 @@ describe('settings and settingResult (AD-16)', () => {
     rev: 1,
     language: 'en',
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
-    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null }],
+    tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false }],
     userName: 'Ala',
   };
 
@@ -237,7 +237,7 @@ describe('settings and settingResult (AD-16)', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
 
     // Ticket 2.1: the kind of an own website tile is a known one.
-    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null }] };
+    const site = { ...settings, rev: 7, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false }] };
     send(site);
     expect(onSettings).toHaveBeenLastCalledWith(site);
   });
@@ -268,7 +268,7 @@ describe('settings and settingResult (AD-16)', () => {
 
 describe('the messages of a website tile (AD-26, AD-27)', () => {
   const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala' };
-  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null };
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false };
 
   it('passes the address of a tile as a string or null, and logs no bad message with it', () => {
     const { emit } = stubWebview();
@@ -415,7 +415,7 @@ describe('the program list (AD-26)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(() => {}, () => {}, onSettings, onResult);
     const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
-    const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio' };
+    const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false };
 
     emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, programName: undefined }] } });
     emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, programName: 5 }] } });
@@ -425,6 +425,22 @@ describe('the program list (AD-26)', () => {
 
     emit({ v: 1, type: 'settingResult', payload: { changeId: 's1', ok: false, errorCode: 'unknownProgram', args: null } });
     expect(onResult).toHaveBeenCalledOnce();
+  });
+
+  it('refuses settings whose tile has no boolean elevated', () => {
+    const { emit } = stubWebview();
+    const onSettings = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, onSettings, () => {});
+    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
+    const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: true };
+
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: undefined }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: null }] } });
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: 'true' }] } });
+    expect(onSettings).not.toHaveBeenCalled();
+    emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [tile] } });
+    expect(onSettings).toHaveBeenCalledOnce();
   });
 
   it('sends requestPrograms with an empty payload, and the two changes of a program', () => {

@@ -736,7 +736,8 @@ public static class CompositionRoot
             WindowClose.Post,
             time,
             HostWindow.Timeout(config.Settings.StartingTimeout),
-            NativeExe.Find);
+            NativeExe.Find,
+            ProcessElevation.Read);
     }
 
     // Set once the AudioRouter exists; a crash before that has nothing muted to undo.

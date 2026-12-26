@@ -3,8 +3,8 @@ title: 'MediaStation ostrzega przed programem, który działa jako administrator
 type: feature
 ticket: '10'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '2bb601f3123c7d876d2b49e9c73385f2810f3097'
 route: full
 route_source: pinned
 risk: medium
@@ -142,6 +142,15 @@ deferred: []
 - INV-8-A: Foldery `web/page/drivers/`, `web/page/runtime/` i `src/MediaStation.App/Hosts/Browser/` shall nie mieć zmian względem bazy.
 
 ## Implementation Notes
+
+2026-12-26, etap dev, ALDER. Zbudowane według planu. Decyzje i różnice:
+
+- **Host:** `ProcessAppHost` tworzy fakt okna w jednej metodzie `PostWindow`. Odczyt tokenu idzie poza blokadą sesji; zmiana wartości, wpis `programElevated` i wysłanie faktu idą w jednej sekcji pod blokadą. Wyjątek szwu daje `null` i wpis `info elevationReadFailed` z `appId` i nazwą typu wyjątku (bez ścieżki i nazwy programu).
+- **Orchestrator:** jedna flaga `IgnoresElevated` obsługuje dwa przypadki: okno programu sprzed `setProgram` i brak ponowienia po nieudanym zapisie `elevated`. Zdejmuje ją każdy `StartApp` i stan `NotRunning` albo `Unavailable`.
+- **Token:** `ProcessElevation.Read` podaje `pid` właściciela okna. `FromOpenError` mapuje błąd 5 na `true`, a inny kod na `null`.
+- **Testy:** przypadki `removeTile` są w `OrchestratorElevatedTests`, więc `OrchestratorRemoveTileTests` nie ma zmian. `MoonlightHostTests` nie ma zmian: równość rekordów z domyślnym `Elevated = null` już sprawdza, że Moonlight daje `null`. `ProgramRunTests` ma teraz klasę pomocniczą `Instance`, bo nowy test uruchamia MediaStation dwa razy.
+- **Edge:** nowy przypadek `pl` i `en` sprawdza, że zdanie nad listą nie zachodzi na linię „Nie udało się zapisać” na trzech skalach.
+- **Dokumentacja:** repo nie ma dokumentacji użytkownika o programach. Radę z AD-31 („nie dodawaj”) daje zdanie nad listą.
 
 ## Plan Change Log
 

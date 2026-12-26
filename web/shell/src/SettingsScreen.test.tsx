@@ -10,9 +10,9 @@ const values: ShellSettings = {
   language: 'pl',
   languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
   tiles: [
-    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null },
-    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null, own: false, programName: null },
-    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false, programName: null },
+    { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false },
+    { appId: 'plex', category: 'video', kind: 'program', title: 'Plex', hidden: true, url: null, own: false, programName: null, elevated: false },
+    { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false, programName: null, elevated: false },
   ],
   userName: '',
 };
@@ -66,7 +66,7 @@ describe('section list with the tile list (E01-REQ-09)', () => {
 });
 
 describe('a website tile (ticket 2.1)', () => {
-  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null }] };
+  const site: ShellSettings = { ...values, tiles: [{ appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false }] };
 
   it.each([
     ['pl', 'Strona WWW'],
@@ -251,7 +251,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   });
 
   it('gives a website its address on its page', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address' }), { values: { ...values, tiles: [site] } });
     expect(texts(html, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Adres strony', 'Usuń kafelek']);
     expect(texts(html, 'setting-row__value')).toContain('https://example.com');
@@ -259,7 +259,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   });
 
   it('turns the address row of a website page into its field', () => {
-    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null } as const;
+    const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
     const edit: TextEdit = { field: 'siteAddress', appId: site.appId, showId: 4, text: textAtEnd(site.url), error: null, changeId: null, typed: false, accepted: null };
     const html = render(nav({ view: 'tile', row: site.appId, pageRow: 'address', edit }), { values: { ...values, tiles: [site] } });
     expect(html).toContain('text-field__input');
@@ -269,8 +269,8 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
 });
 
 describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
-  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null } as const;
-  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio' } as const;
+  const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false } as const;
+  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false } as const;
   const own: ShellSettings = { ...values, tiles: [...values.tiles, site, program] };
   const page = (row: string, extra: Partial<SettingsNav> = {}) => render(nav({ view: 'tile', row, ...extra }), { values: own });
 
@@ -460,8 +460,8 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
 });
 
 describe('the program list and the row "App" (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
-  const radio = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'My radio', hidden: false, url: null, own: true, programName: 'Radio' } as const;
-  const player = { appId: 'program-11111111', category: 'video', kind: 'program', title: 'Player', hidden: true, url: null, own: true, programName: 'Player' } as const;
+  const radio = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'My radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false } as const;
+  const player = { appId: 'program-11111111', category: 'video', kind: 'program', title: 'Player', hidden: true, url: null, own: true, programName: 'Player', elevated: false } as const;
   const own: ShellSettings = { ...values, tiles: [...values.tiles, radio, player] };
   const programs = [
     { programKey: 'a', name: 'Amp', icon: { host: 'images', file: 'abc.png' }, tileAppId: null },
@@ -506,6 +506,32 @@ describe('the program list and the row "App" (E02-REQ-15, E02-REQ-16, E02-REQ-12
     const html = list({ list: many, key: null });
     expect(html).toMatch(/setting-row--focused">(?:(?!<\/li>).)*Nie widzisz/);
     expect(html).toContain('--list-offset:-2482px');
+  });
+
+  it.each([
+    ['pl', 'Nie dodawaj programu, który działa jako administrator. Home nad nim nie działa.'],
+    ['en', 'Do not add an app that runs as administrator. Home does not work over it.'],
+  ] as const)('says in %s above both lists that Home does not work over an administrator program (UX-22)', (language, sentence) => {
+    for (const extra of [{}, { appId: radio.appId, key: 'r' }, { list: null, key: null }, { list: [], key: null }]) {
+      const html = list(extra, { language });
+      expect(texts(html, 'page-status')).toEqual([sentence]);
+      // Outside the pane, so the scroll of the list does not move it.
+      expect(html.indexOf('class="page-status"')).toBeLessThan(html.indexOf('class="pane '));
+    }
+    expect(render(nav({ view: 'tile', row: radio.appId }), { language, values: own })).not.toContain('page-status');
+  });
+
+  it.each([
+    ['pl', 'Ten program działa jako administrator, więc Home nad nim nie działa. Żeby wrócić, zamknij program.'],
+    ['en', 'This app runs as administrator, so Home does not work over it. To go back, close the app.'],
+  ] as const)('warns in %s on the page of a program only when it runs as administrator (E02-REQ-20)', (language, sentence) => {
+    const page = (elevated: boolean) =>
+      render(nav({ view: 'tile', row: radio.appId, pageRow: 'remove' }), { language, values: { ...values, tiles: [{ ...radio, elevated }] } });
+    expect(texts(page(true), 'pane-note pane-note--long')).toEqual([sentence]);
+    // Below the last row, and no focus target.
+    expect(page(true).indexOf('pane-note--long')).toBeGreaterThan(page(true).lastIndexOf('setting-row__label'));
+    expect(page(true).match(/--focused/g)).toHaveLength(1);
+    expect(page(false)).not.toContain('pane-note');
   });
 
   it('gives an own program the row "App" on its page, with the name of the program', () => {

@@ -22,6 +22,11 @@ public sealed partial class Orchestrator
             return update;
         }
 
+        if (OnElevatedWriteFailed(failed) is { } elevatedWrite)
+        {
+            return elevatedWrite;
+        }
+
         if (OnSettingWriteFailed(failed) is { } settingWrite)
         {
             return settingWrite;

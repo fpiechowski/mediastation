@@ -136,6 +136,9 @@ KBDLLHOOKSTRUCT_FLAGS
 RECT
 WindowFromPoint
 OpenProcess
+OpenProcessToken
+GetTokenInformation
+TOKEN_ELEVATION
 GetProcessTimes
 QueryFullProcessImageName
 PROCESS_ACCESS_RIGHTS
