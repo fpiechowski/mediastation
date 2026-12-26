@@ -722,20 +722,27 @@ public static class CompositionRoot
             MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
     }
 
-    /// <summary>Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop; <see cref="NativeExe"/> finds the file of a live process (DW-390).</summary>
+    /// <summary>
+    /// Host of <c>native</c> apps (ticket 10.1): <c>Process.Start</c> of the entry's <c>exe</c>, the window from the process tree, <c>WM_CLOSE</c> on stop; <see cref="NativeExe"/> finds the file of a live process (DW-390).
+    /// A live process is adopted by path and arguments, and never when it belongs to somebody else (ticket 2.11): the WMI list, the split of its command line
+    /// and <see cref="ForeignProcesses"/> are the seams of that search.
+    /// </summary>
     private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
     {
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         return new NativeAppHost(
             log,
             post,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
-            ProcessImagePaths.All,
+            ProcessCommandLines.All,
             SystemHostProcess.Start,
             SystemHostProcess.Open,
             WindowClose.Post,
             time,
             HostWindow.Timeout(config.Settings.StartingTimeout),
+            WindowsCommandLine.Arguments,
+            new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,
             ProcessElevation.Read);
     }

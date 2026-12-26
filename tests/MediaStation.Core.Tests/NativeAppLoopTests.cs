@@ -25,6 +25,9 @@ public class NativeAppLoopTests
     private const string AppId = "plex";
     private const string Exe = @"C:\Apps\Plex\Plex.exe";
 
+    // The entry of the loop: the live process of a test that adopts one has its arguments (ticket 2.11).
+    private static readonly NativeApp Entry = new(AppId, AppCategory.Video, "Plex", "plex.png", Exe);
+
     /// <summary>
     /// F1: the startup probe is held at its process snapshot, the user's OK arrives first and adopts the live app. The tile goes
     /// <c>starting → foreground</c>, no second process starts, and nothing is logged as a warning (no <c>exitedBeforeWindow</c>).
@@ -32,7 +35,7 @@ public class NativeAppLoopTests
     [Fact]
     public void A_quick_ok_after_a_restart_over_a_live_app_adopts_it_and_starts_no_second_instance()
     {
-        var rig = new NativeAppHostTests.Rig { BlockFirstImagePaths = true };
+        var rig = new NativeAppHostTests.Rig(Entry) { BlockFirstImagePaths = true };
         rig.Adoptable(700);
         using var fixture = new Fixture(rig, startingTimeout: 30);
         Assert.True(rig.ImagePathsEntered.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken), "the startup probe did not reach its snapshot");
@@ -113,7 +116,7 @@ public class NativeAppLoopTests
         {
             _rig = rig;
             var config = new LoadedConfig(
-                new AppsConfig([new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", Exe)]),
+                new AppsConfig([Entry]),
                 new InputConfig([], []),
                 new Settings { StartingTimeout = startingTimeout });
             _timers = new TimerScheduler(rig.Time, message => _loop?.Post(message));

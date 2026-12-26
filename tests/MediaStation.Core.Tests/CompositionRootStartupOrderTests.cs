@@ -193,6 +193,26 @@ public class CompositionRootStartupOrderTests
     }
 
     /// <summary>
+    /// Ticket 2.11: the adoption of a native program needs the real process list, the split of a command line and what belongs to somebody else. A test
+    /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources.
+    /// </summary>
+    [Fact]
+    public void The_native_host_gets_the_real_sources_of_its_adoption()
+    {
+        var source = ReadCompositionRoot();
+
+        var host = source.IndexOf("new NativeAppHost(", StringComparison.Ordinal);
+        Assert.True(host >= 0, "brak new NativeAppHost(");
+        var span = source[host..(source.IndexOf("ProcessElevation.Read);", host, StringComparison.Ordinal) + 1)];
+
+        Assert.Matches(@"Win32ProcessSnapshot\.ParentMap,\s+ProcessCommandLines\.All,", span);
+        Assert.Matches(@"WindowsCommandLine\.Arguments,", span);
+        Assert.Matches(
+            @"new ForeignProcesses\(Paths\.Profiles, config\.Settings\.MoonlightExe \?\? MoonlightCli\.DefaultExecutable\(programFiles\), Environment\.ProcessId, DesktopShell\.ProcessId\),",
+            span);
+    }
+
+    /// <summary>
     /// Ticket 2.5 (AD-31): the port of the availability check reads Edge and the program files as the hosts do, posts to the loop and goes into the router; the
     /// Orchestrator of production asks it (<c>HostSelectionTests</c>). The root is not executable in a test, so this pins the wiring.
     /// </summary>

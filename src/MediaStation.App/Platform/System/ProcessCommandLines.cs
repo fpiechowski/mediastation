@@ -28,8 +28,9 @@ internal static class ProcessCommandLines
     }
 
     /// <summary>
-    /// Every process with an image path and a command line through WMI (<c>Win32_Process</c>); rows missing either are skipped. The client of the
-    /// Moonlight adoption is found by its path and arguments, not by its name (the dev stand-in has another one). Slow: call off the Orchestrator loop.
+    /// Every process with an image path and a command line through WMI (<c>Win32_Process</c>); rows missing either are skipped. The adoption of the
+    /// Moonlight client and of a native program finds a process by its path and arguments, not by its name (the dev stand-in of Moonlight has another
+    /// one). Slow: call off the Orchestrator loop.
     /// </summary>
     public static IReadOnlyList<ProcessCommandLine> All()
     {

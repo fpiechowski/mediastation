@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using MediaStation.App.Platform.System;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -77,35 +78,9 @@ internal static class AppsFolderReader
     }
 
     /// <summary>The arguments of a link as Windows gives them to the program: one text, split by <c>CommandLineToArgvW</c>.</summary>
-    internal static unsafe IReadOnlyList<string> SplitArguments(string? arguments)
-    {
-        if (string.IsNullOrWhiteSpace(arguments))
-        {
-            return [];
-        }
-
+    internal static IReadOnlyList<string> SplitArguments(string? arguments) =>
         // The first token has rules of its own (it is the program), so a fixed program stands before the arguments.
-        var parts = PInvoke.CommandLineToArgv("x " + arguments, out var count);
-        if (parts is null)
-        {
-            return [];
-        }
-
-        try
-        {
-            var split = new string[count - 1];
-            for (var i = 1; i < count; i++)
-            {
-                split[i - 1] = parts[i].ToString();
-            }
-
-            return split;
-        }
-        finally
-        {
-            PInvoke.LocalFree((HLOCAL)(IntPtr)parts);
-        }
-    }
+        WindowsCommandLine.Arguments("x " + arguments) ?? [];
 
     internal static unsafe IShellItem Item(string parsingName)
     {

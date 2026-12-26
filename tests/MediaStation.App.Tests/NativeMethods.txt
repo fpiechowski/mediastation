@@ -20,6 +20,12 @@ GET_WINDOW_CMD
 GetAncestor
 GetCurrentThreadId
 GetForegroundWindow
+GetShellWindow
+CreateToolhelp32Snapshot
+Process32FirstW
+Process32NextW
+PROCESSENTRY32
+CREATE_TOOLHELP_SNAPSHOT_FLAGS
 GetMessageW
 GetWindow
 GetWindowThreadProcessId

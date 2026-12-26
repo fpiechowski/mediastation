@@ -19,7 +19,8 @@ namespace MediaStation.App.Hosts.Native;
 /// the process tree with the helper shared with the Moonlight and browser hosts (<see cref="WindowTreePicker"/>) and reports
 /// <see cref="AppWindowAttached"/>; on <see cref="StopApp"/> it posts <c>WM_CLOSE</c> to the attached window, kills the tree after a grace
 /// period and reports <see cref="ProcessExited"/> with the exit code of the process. <see cref="ProbeExisting"/> adopts a live process of the file that
-/// the entry's <c>exe</c> names (<see cref="NativeExe"/>, also a relative value) and stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
+/// the entry's <c>exe</c> names (<see cref="NativeExe"/>, also a relative value) with the arguments of the entry that belongs to nobody else
+/// (<see cref="NativeAdoption"/>, ticket 2.11) and stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
 /// The host reports facts and never raises a window itself (AD-14, AD-15): the WindowManager does that after the Orchestrator's command.
 /// Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
 /// The session code (registration, stop, exit watcher, adoption, the wait for the window) is the base <see cref="ProcessAppHost{TSession}"/> shared
@@ -29,7 +30,7 @@ namespace MediaStation.App.Hosts.Native;
 /// (a start by this instance is <c>false</c>, a found process <c>true</c>). Each fact of a window says whether the process that owns the window runs as
 /// administrator (<see cref="AppWindowAttached.Elevated"/>, AD-26): Home does not work over such a program.
 /// <para>
-/// A <see cref="StartApp"/> first looks for a live process of the entry's <c>exe</c> (F1): the session an earlier probe adopted, or a process
+/// A <see cref="StartApp"/> first looks for a live process of the entry by the same rule (F1): the session an earlier probe adopted, or a process
 /// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
 /// its root would exit before a window). The wait for the window counts from the arrival of the command and ends in time for
 /// <see cref="ErrorCode.WindowNotFound"/> to come before the <c>Starting</c> deadline, with one last search of the window (F2, <see cref="HostWindow.Timeout"/>).
@@ -44,9 +45,13 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     private const int ErrorFileNotFound = 2;
     private const int ErrorPathNotFound = 3;
 
-    // The native entries of the registry (AD-25); SetRegistry replaces the whole map in one reference.
-    private volatile IReadOnlyDictionary<string, NativeApp> _apps = new Dictionary<string, NativeApp>(StringComparer.Ordinal);
-    private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
+    // What the host takes from the registry (AD-25); SetRegistry replaces both values in one reference.
+    private sealed record Registry(IReadOnlyDictionary<string, NativeApp> Apps, bool Moonlight);
+
+    private volatile Registry _registry = new(new Dictionary<string, NativeApp>(StringComparer.Ordinal), Moonlight: false);
+    private readonly Func<IReadOnlyList<ProcessCommandLine>> _processes;
+    private readonly Func<string, IReadOnlyList<string>?> _splitArguments;
+    private readonly ForeignProcesses _foreign;
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
     private readonly Func<string, string?> _findExe;
     private readonly Func<int, bool?> _readElevated;
@@ -56,12 +61,14 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         Action<IOrchestratorMessage> post,
         IWindowApi windows,
         Func<IReadOnlyList<KeyValuePair<int, int>>> processParents,
-        Func<IReadOnlyList<KeyValuePair<int, string>>> imagePaths,
+        Func<IReadOnlyList<ProcessCommandLine>> processes,
         Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> startProcess,
         Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
         TimeProvider time,
         TimeSpan windowTimeout,
+        Func<string, IReadOnlyList<string>?> splitArguments,
+        ForeignProcesses foreign,
         Func<string, string?> findExe,
         Func<int, bool?> readElevated)
         : base(
@@ -75,13 +82,17 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             windowTimeout,
             new HostEntryNames("nativeProbeFailed", "nativeWatchFailed", "nativeCommandFailed", "nativeAdoptionSearchFailed"))
     {
-        ArgumentNullException.ThrowIfNull(imagePaths);
+        ArgumentNullException.ThrowIfNull(processes);
         ArgumentNullException.ThrowIfNull(startProcess);
+        ArgumentNullException.ThrowIfNull(splitArguments);
+        ArgumentNullException.ThrowIfNull(foreign);
         ArgumentNullException.ThrowIfNull(findExe);
         ArgumentNullException.ThrowIfNull(readElevated);
 
-        _imagePaths = imagePaths;
+        _processes = processes;
         _startProcess = startProcess;
+        _splitArguments = splitArguments;
+        _foreign = foreign;
         _findExe = findExe;
         _readElevated = readElevated;
     }
@@ -89,7 +100,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     public override void SetRegistry(SetAppRegistry command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        _apps = command.Entries.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
+        _registry = new Registry(
+            command.Entries.OfType<NativeApp>().ToDictionary(app => app.Id, StringComparer.Ordinal),
+            command.Entries.OfType<MoonlightApp>().Any());
     }
 
     protected override bool? ReadElevated(int pid) => _readElevated(pid);
@@ -115,7 +128,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             return;
         }
 
-        if (!_apps.TryGetValue(command.AppId, out var entry) || !TryExePath(entry, out var exePath))
+        if (!_registry.Apps.TryGetValue(command.AppId, out var entry) || !TryExePath(entry, out var exePath))
         {
             return;
         }
@@ -141,48 +154,28 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     }
 
     /// <summary>
-    /// Adopts the first live process of the entry's <c>exe</c> that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, global::System.Action)"/>);
+    /// Adopts the first process that <see cref="NativeAdoption.Roots"/> gives for the entry and that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, global::System.Action)"/>);
     /// a root without a window or that cannot be opened is skipped without an entry.
     /// </summary>
     private bool TryAdopt(NativeApp entry, string exePath, string trigger, global::System.Action? reported)
     {
         var parents = _processParents();
-        var roots = MatchingRoots(_imagePaths(), parents, exePath);
+        var roots = NativeAdoption.Roots(_processes(), parents, exePath, entry.Args ?? [], _registry.Moonlight, _foreign, _splitArguments);
         return TryAdopt(entry.Id, roots, parents, trigger, () => new HostSession(), reported);
-    }
-
-    /// <summary>
-    /// Roots of the live processes whose image path equals <paramref name="exePath"/> (case-insensitive): the matching pids whose parent is not
-    /// a match itself, in pid order. An app with helper processes of one image (Plex, the packaged Notepad) is adopted by its root.
-    /// </summary>
-    internal static IReadOnlyList<int> MatchingRoots(
-        IEnumerable<KeyValuePair<int, string>> imagePaths,
-        IEnumerable<KeyValuePair<int, int>> parentOf,
-        string exePath)
-    {
-        var matching = new HashSet<int>();
-        foreach (var (pid, path) in imagePaths)
-        {
-            if (ProcessRoots.TryFullPath(path, out var full) && string.Equals(full, exePath, StringComparison.OrdinalIgnoreCase))
-            {
-                matching.Add(pid);
-            }
-        }
-
-        return ProcessRoots.Topmost(matching, parentOf);
     }
 
     protected override async Task StartCoreAsync(StartApp command, long received)
     {
         try
         {
-            if (!_apps.TryGetValue(command.AppId, out var app))
+            if (!_registry.Apps.TryGetValue(command.AppId, out var app))
             {
                 FailWith(command, "unknownApp", ErrorCode.AppNotRegistered);
                 return;
             }
 
             // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
+            // A process of the same file that is not of this app does not count: the program starts beside it.
             if (TryExePath(app, out var exePath) && TryReportExisting(command, reported => TryAdopt(app, exePath, "start", reported)))
             {
                 return;
