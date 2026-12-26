@@ -414,6 +414,28 @@ Pełna bramka nie biegła w tym etapie (brief).
 
 **Drugie scalenie.** W czasie biegów `master` doszedł do `50e4a748` (dwa commity). Commit scalający `a12184bb` przeszedł bez konfliktu. Zmienia tylko pliki w `_bmad-output/` i jeden w `.agents/skills/fp-ticket-lead/`; nic w `src/`, `tests/`, `tools/` ani `web/`. Przegląd i testy nie biegły drugi raz: wyniki z tabeli są z `4b81cb99`.
 
+### Merge of master 2026-12-26 (3)
+
+ALDER (płyta `B760 Pro RS/D4`), etap dev #3. Dwa commity scalające:
+- `23dead08` (rodzice `ab5b0a8b` i `master` `c2ea5ab3`),
+- `96241247` (rodzice `23dead08` i `master` `acdff6fc`). `master` doszedł do `acdff6fc` po pierwszym scaleniu.
+
+**Konflikt** (`%TEMP%\mediastation-briefs\3.5-dev-3-conflicts.txt`) był tylko w `23dead08`, w jednym miejscu: koniec pliku `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Rozwiązanie: najpierw DW-612 z `master` bez zmian, potem `DW-NEW-3.5-1` do `DW-NEW-3.5-3` z gałęzi. Zamknięcie DW-595 z `master` i osiem zamknięć DW z gałęzi zostały. `96241247` przeszedł bez konfliktu.
+
+**Kontrole** (ALDER):
+
+| Polecenie | Kod wyjścia | Wynik |
+| --- | --- | --- |
+| `git merge-base --is-ancestor 5dafeba8 HEAD` przed scaleniem | 0 | gałąź na bazie |
+| `git merge --no-edit master` (do `c2ea5ab3`) | 1 | jeden plik z konfliktem |
+| `git diff --name-only --diff-filter=U` po rozwiązaniu | 0 | brak wyniku |
+| `git diff --cached --check` przed commitem | 0 | brak wyniku |
+| `git grep` znaczników konfliktu w `deferred-work.md` | 1 | brak trafień |
+| `git merge --no-edit master` (do `acdff6fc`) | 0 | bez konfliktu |
+| `git diff --name-only ab5b0a8b..HEAD -- src tests` | 0 | brak wyniku |
+
+**Przegląd scalenia i testy: nie biegły.** Jedyny plik z konfliktem jest w `_bmad-output/`. Scalenia nie wnoszą zmian w `src/` ani w `tests/`. Poza `_bmad-output/` wnoszą tylko cztery pliki w `tools/` (kontrole), dwa w `.agents/skills/fp-lead-core/references/` i `_bmad/custom/bmad-build-auto.toml`. Pełna bramka nie biegła w tym etapie (brief). Epic Lead uruchamia ją na scalonym drzewie.
+
 ## Auto Run Result
 
 Status: built
