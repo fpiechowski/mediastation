@@ -6504,3 +6504,30 @@ severity: medium
 reason: App dzieli tekst argumentów skrótu na listę, a host składa z listy nową linię poleceń. Program, który sam czyta swoją linię poleceń, może dostać inny tekst: `/name="a b"` staje się `"/name=a b"`, a `"C:\Kits\10\"` dostaje cudzysłów na końcu ścieżki. Ginie też folder „Rozpocznij w” ze skrótu: host zawsze ustawia folder pliku `exe`. Menu Start na ALDER ma takie skróty. Plan 2.6 zapisuje `args` jako listę tekstów i nie zmienia startu procesu, więc naprawa jest poza biletem 2.6. Naprawa zapisuje surowy tekst argumentów i folder startowy we wpisie własnego programu.
 owner: backlog
 status: open
+
+### DW-NEW-2.10-1: fakt okna z sondy może przyjść po `ProcessExited`
+origin: przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`ProbeOwnSession`, `ReportAdoptedSession`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
+severity: medium
+reason: Obie metody sprawdzają `HasExited`, szukają okna i dopiero potem wysyłają `AppWindowAttached`, bez `_gate`. Obserwator wyjścia może w tym czasie wysłać `ProcessExited`. Orchestrator przyjmuje spóźniony fakt w stanie `NotRunning` jako adopcję, a drugie wyjście już nie przychodzi, więc kafelek wygląda na działający. Błąd był przed 2.10; odczyt tokenu wydłuża okno o mniej niż milisekundę. Naprawa: sprawdzić `session.ExitReported` i wysłać fakt pod `_gate`, jak `TryReportWindowChange`.
+owner: backlog
+status: open
+
+### DW-NEW-2.10-2: Stop programu z prawami administratora mówi o końcu, choć program działa
+origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`), `src/MediaStation.App/Hosts/ProcessTreeStop.cs`, `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`KillTree`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
+severity: medium
+reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
+owner: backlog
+status: open
+
+### DW-NEW-2.10-3: host nie widzi kopii programu, która dostaje prawa administratora po starcie
+origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`WatchExit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
+severity: medium
+reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
+owner: backlog
+status: open

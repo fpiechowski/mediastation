@@ -325,16 +325,15 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     {
         session.Hwnd = window.Hwnd;
         LogAttached(command.AppId, window, process.Id, adopted: false);
-        _post(new AppWindowAttached(command.AppId, window.Hwnd, process.Id, Adopted: false));
+        PostWindow(command.AppId, session, window, process.Id, adopted: false);
         _post(new CommandCompleted(command.CmdId));
 
         WatchExit(command.AppId, session, process);
     }
 
     /// <summary>
-    /// Finds a live process of the entry that has a window and no owner here, registers it as the session and calls
-    /// <paramref name="report"/> with its window and root pid (after the <c>appWindowAttached</c> entry with <c>adopted: true</c>, before the exit watcher
-    /// starts). <paramref name="roots"/> come from the search of the host; a root without a window or that cannot be opened is skipped (the host
+    /// Finds a live process of the entry that has a window and no owner here, registers it as the session, posts the fact of its window (after the
+    /// <c>appWindowAttached</c> entry with <c>adopted: true</c>) and calls <paramref name="reported"/>, before the exit watcher starts. <paramref name="roots"/> come from the search of the host; a root without a window or that cannot be opened is skipped (the host
     /// logs it in <see cref="OnAdoptionSkipped"/>) and the first root in the list that qualifies wins. Returns <c>false</c> when nothing was adopted,
     /// also when an app that got a session meanwhile keeps it (the first registration wins).
     /// </summary>
@@ -344,7 +343,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         IReadOnlyList<KeyValuePair<int, int>> parents,
         string trigger,
         Func<TSession> createSession,
-        Action<WindowInfo, int> report)
+        global::System.Action? reported)
     {
         if (roots.Count == 0)
         {
@@ -384,7 +383,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             }
 
             LogAttached(appId, window, pid, adopted: true);
-            report(window, pid);
+            PostWindow(appId, adopted, window, pid, adopted: true);
+            reported?.Invoke();
             WatchExit(appId, adopted, process);
             return true;
         }
@@ -400,9 +400,10 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// <summary>
     /// The start of an app that already has a live process: reports it (<see cref="AppWindowAttached"/>, <see cref="CommandCompleted"/>) and starts
     /// nothing. The process is the session an earlier <see cref="ProbeExisting"/> adopted, or one found now by <paramref name="adopt"/> when the
-    /// start came first; a search that throws is logged and the start goes on as a new process. <paramref name="adopt"/> gets the report to call.
+    /// start came first; a search that throws is logged and the start goes on as a new process. <paramref name="adopt"/> gets the call that follows
+    /// the fact of the window.
     /// </summary>
-    protected bool TryReportExisting(StartApp command, Func<Action<WindowInfo, int>, bool> adopt)
+    protected bool TryReportExisting(StartApp command, Func<global::System.Action, bool> adopt)
     {
         ArgumentNullException.ThrowIfNull(adopt);
 
@@ -422,11 +423,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
                 return ReportAdoptedSession(command);
             }
 
-            if (adopt((window, pid) =>
-                {
-                    _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true));
-                    _post(new CommandCompleted(command.CmdId));
-                }))
+            if (adopt(() => _post(new CommandCompleted(command.CmdId))))
             {
                 return true;
             }
@@ -458,6 +455,47 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the process <paramref name="pid"/> runs as administrator (AD-26, UX-22); <c>null</c> changes nothing. The default reads nothing:
+    /// only <c>NativeAppHost</c> does.
+    /// </summary>
+    protected virtual bool? ReadElevated(int pid) => null;
+
+    /// <summary>
+    /// The one place that posts the fact of a window. <c>elevated</c> of the session goes only from <c>false</c> to <c>true</c>, and the first
+    /// <c>true</c> gives one <c>programElevated</c> entry. A probe and a start can report at once, so the change of the value and the post are one
+    /// section under the lock of the session; the read of the process is outside that lock. <see cref="TryReportWindowChange"/> calls this under the gate, so
+    /// a host that reads and also watches its window must read before it takes the gate.
+    /// </summary>
+    private void PostWindow(string appId, TSession session, WindowInfo window, int rootPid, bool adopted)
+    {
+        var read = TryReadElevated(appId, window.Pid);
+        lock (session)
+        {
+            if (session.Elevated != true && read == true)
+            {
+                _log.Warn(HostSource, "programElevated", new Dictionary<string, object?> { ["appId"] = appId });
+            }
+
+            session.Elevated = session.Elevated == true ? true : read ?? session.Elevated;
+            _post(new AppWindowAttached(appId, window.Hwnd, rootPid, adopted, session.Elevated));
+        }
+    }
+
+    // A read that throws is no failure of the start: the fact goes out with what the session had.
+    private bool? TryReadElevated(string appId, int pid)
+    {
+        try
+        {
+            return ReadElevated(pid);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Info(HostSource, "elevationReadFailed", new Dictionary<string, object?> { ["appId"] = appId, ["error"] = ex.GetType().Name });
             return null;
         }
     }
@@ -560,7 +598,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
             var previous = session.Hwnd;
             session.Hwnd = window.Hwnd;
-            _post(new AppWindowAttached(appId, window.Hwnd, rootPid, session.Adopted));
+            PostWindow(appId, session, window, rootPid, session.Adopted);
             return previous;
         }
     }
@@ -611,7 +649,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         {
             // The session keeps the window it reported, so the close target and the observer of the window agree with the Orchestrator.
             session.Hwnd = ownWindow.Hwnd;
-            _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
+            PostWindow(command.AppId, session, ownWindow, own.Id, session.Adopted);
         }
 
         return true;
@@ -634,7 +672,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         session.Hwnd = window.Hwnd;
         LogAttached(command.AppId, window, process.Id, adopted: true);
-        _post(new AppWindowAttached(command.AppId, window.Hwnd, process.Id, Adopted: true));
+        PostWindow(command.AppId, session, window, process.Id, adopted: true);
         _post(new CommandCompleted(command.CmdId));
         return true;
     }

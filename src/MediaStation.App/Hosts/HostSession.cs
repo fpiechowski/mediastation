@@ -24,4 +24,10 @@ internal class HostSession
 
     /// <summary>The watcher reported this process's exit; read and set under the host's gate.</summary>
     public bool ExitReported;
+
+    /// <summary>
+    /// The <see cref="MediaStation.Core.Contracts.AppWindowAttached.Elevated"/> of this run so far: it goes only from <c>false</c> to <c>true</c>. Read
+    /// and set under the lock of the session.
+    /// </summary>
+    public bool? Elevated;
 }

@@ -12,11 +12,17 @@ public sealed partial class Orchestrator
     private Preferences _preferences;
     private InitializePreferences? _initialPreferences;
 
-    /// <summary>The readiness writes the start values of the startup table. They stay until a write succeeds (DW-590).</summary>
-    private OrchestratorResult OnReadinessReported() =>
-        _initialPreferences is { } initial
+    /// <summary>
+    /// The readiness writes the start values of the startup table. They stay until a write succeeds (DW-590). From now on a fact of a host can write too
+    /// (<see cref="SettleElevated"/>).
+    /// </summary>
+    private OrchestratorResult OnReadinessReported()
+    {
+        _ready = true;
+        return _initialPreferences is { } initial
             ? new OrchestratorResult([new ApplyPreferenceChange(NextCmdId(), initial)], null)
             : OrchestratorResult.None;
+    }
 
     private OrchestratorResult OnPreferencesChanged(PreferencesChanged changed)
     {
@@ -25,6 +31,7 @@ public sealed partial class Orchestrator
 
         // The file now holds the start values: each successful write carries them.
         _initialPreferences = null;
+        _elevatedWrites.Remove(changed.CmdId);
 
         // Before every difference below: a removed entry is in no comparison, and no command after SetAppRegistry names it (AD-25).
         var removed = _settingWrites.TryGetValue(changed.CmdId, out var running) && running.Change is TileRemovedPreference gone && RemoveEntry(gone.AppId)
@@ -62,6 +69,11 @@ public sealed partial class Orchestrator
                 answers.Add(new SettingResult(write.ChangeId, error is null, error, args));
             }
 
+            if (write.Change is ProgramPreference replaced && LostOwnChange(replaced) is null)
+            {
+                ForgetElevatedOfOldProgram(replaced.AppId);
+            }
+
             if (write.Change is TileHiddenPreference { Hidden: true } tile
                 && _appsById.TryGetValue(tile.AppId, out var hidden)
                 && hidden is { State: AppLifecycleState.Unavailable, UnavailableReason: null })
@@ -92,7 +104,9 @@ public sealed partial class Orchestrator
         var nameChanged = previous.UserName != _preferences.UserName;
         var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app));
         var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged;
-        var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged) ? SettingsState() : null;
+        // Only the page of the tile shows `elevated` (UX-22), so the home screen needs no snapshot for it.
+        var elevatedChanged = _apps.Any(app => previous.IsElevated(app.AppId) != _preferences.IsElevated(app.AppId));
+        var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged || elevatedChanged) ? SettingsState() : null;
 
         // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`. A field of the removed tile closes as on Back.
         var closed = accepted is not null ? Accept(accepted, accepted.Text!.Field, [])

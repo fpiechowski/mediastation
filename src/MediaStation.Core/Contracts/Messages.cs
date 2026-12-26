@@ -109,7 +109,11 @@ public sealed record UpdateStaged(string Version, string Path) : Event;
 /// <c>false</c> after a start by this instance. The same value as <c>adopted</c> in the host's <c>appWindowAttached</c> entry. For a <c>web</c> app the
 /// Orchestrator raises the adoption window (<c>AdoptionPending</c>, AD-14) on the first applied fact with <c>true</c>. Required by the contract (AD-16).
 /// </param>
-public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted) : Event;
+/// <param name="Elevated">
+/// Whether the process that owns the window runs as administrator (AD-26, UX-22): <c>true</c> also when Windows refuses the read, <c>null</c> when the
+/// read failed in another way or the host does not read it. Only NativeAppHost reads it; within one run its value goes only from <c>false</c> to <c>true</c>.
+/// </param>
+public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null) : Event;
 
 /// <summary>
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania

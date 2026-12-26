@@ -386,9 +386,22 @@ public static partial class PreferencesReader
                 }
             }
 
-            if (isHidden is not null || title is not null)
+            var isElevated = false;
+            if (entry.TryGetPropertyValue("elevated", out var elevated))
             {
-                result[appId] = new TilePreference(isHidden ?? false, title);
+                if (elevated is JsonValue flag && flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                {
+                    isElevated = flag.GetValueKind() == JsonValueKind.True;
+                }
+                else
+                {
+                    ignored.Add($"$.tiles.{appId}.elevated");
+                }
+            }
+
+            if (isHidden is not null || title is not null || isElevated)
+            {
+                result[appId] = new TilePreference(isHidden ?? false, title, isElevated);
             }
         }
 

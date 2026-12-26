@@ -99,6 +99,8 @@ public static class SettingsReducer
                     }
                 }
 
+                // The fact of the old program goes in the same write (AD-26).
+                DropTileField(result, program.AppId, "elevated");
                 break;
             case TileRemovedPreference removed:
                 Remove(result, removed);
@@ -110,15 +112,17 @@ public static class SettingsReducer
                 result["userName"] = name.Value;
                 break;
             case TileTitlePreference { Value.Length: 0 } cleared:
-                // Only the title goes; an entry that is not there stays away.
-                if (result["tiles"] is JsonObject tiles && tiles[cleared.AppId] is JsonObject entry)
-                {
-                    entry.Remove("title");
-                }
-
+                DropTileField(result, cleared.AppId, "title");
                 break;
             case TileTitlePreference titled:
                 Object(Object(result, "tiles"), titled.AppId)["title"] = titled.Value;
+                break;
+            case TileElevatedPreference { Elevated: true } elevated:
+                Object(Object(result, "tiles"), elevated.AppId)["elevated"] = true;
+                break;
+            case TileElevatedPreference cleared:
+                // The file holds no `elevated: false`.
+                DropTileField(result, cleared.AppId, "elevated");
                 break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
@@ -174,6 +178,15 @@ public static class SettingsReducer
             var profiles = Array(file, "removedProfiles");
             RemoveText(profiles, change.AppId);
             profiles.Add((JsonNode)JsonValue.Create(change.AppId));
+        }
+    }
+
+    // Only this field of the tile goes; an entry that is not there stays away.
+    private static void DropTileField(JsonObject file, string appId, string field)
+    {
+        if (file["tiles"] is JsonObject tiles && tiles[appId] is JsonObject entry)
+        {
+            entry.Remove(field);
         }
     }
 

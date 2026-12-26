@@ -38,6 +38,8 @@ public class ShellSettingsBridgeTests
     [InlineData("""{"changeId":"c1","change":{"appId":"netflix","hidden":true}}""")]
     [InlineData("""{"changeId":"c1","change":{"kind":"setTileHidden","appId":"netflix"}}""")]
     [InlineData("""{"changeId":"c1","change":null}""")]
+    // `elevated` is a fact of the host, so no change of the Shell writes it (ticket 2.10, E02-REQ-20).
+    [InlineData("""{"changeId":"c1","change":{"kind":"setTileElevated","appId":"netflix","elevated":true}}""")]
     [InlineData("""{"changeId":"c1"}""")]
     public void A_bad_change_setting_is_rejected(string payload)
     {

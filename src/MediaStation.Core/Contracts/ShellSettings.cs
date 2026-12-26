@@ -59,13 +59,14 @@ public enum SettingsTileKind
 /// <summary>
 /// One tile of the settings, hidden or not. <see cref="Url"/> is the address of a website tile, and <c>null</c> for every other kind. <see cref="Own"/> says
 /// that the user added the tile (an entry of <c>ownApps</c>): only such a tile changes its tab or is removed (AD-26). <see cref="ProgramName"/> is the
-/// name of the program of an own <c>native</c> tile, never its path, and <c>null</c> for every other tile.
+/// name of the program of an own <c>native</c> tile, never its path, and <c>null</c> for every other tile. <see cref="Elevated"/> says that the last run of
+/// the program of a <c>native</c> tile was as administrator (AD-26, UX-22); it is <c>false</c> for every other kind.
 /// </summary>
-public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url, bool Own, string? ProgramName)
+public sealed record SettingsTile(string AppId, AppCategory Category, SettingsTileKind Kind, string Title, bool Hidden, string? Url, bool Own, string? ProgramName, bool Elevated)
 {
     // A name the user typed, an address and a name of a program are in no ToString() (E01-REQ-12, E02-REQ-10).
     public override string ToString() =>
-        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0}, Own = {Own}, ProgramNameLength = {ProgramName?.Length ?? 0} }}";
+        $"SettingsTile {{ AppId = {AppId}, Category = {Category}, Kind = {Kind}, TitleLength = {Title.Length}, Hidden = {Hidden}, UrlLength = {Url?.Length ?? 0}, Own = {Own}, ProgramNameLength = {ProgramName?.Length ?? 0}, Elevated = {Elevated} }}";
 }
 
 /// <summary>

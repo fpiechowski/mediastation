@@ -206,7 +206,7 @@ public class CompositionRootStartupOrderTests
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
         Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
         Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
-        Assert.Matches(@"NativeExe\.Find\);", source);
+        Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read\);", source);
     }
 
     /// <summary>

@@ -39,7 +39,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
   title: appId.toUpperCase(),
   hidden,
   url: null,
-  own: false, programName: null,
+  own: false, programName: null, elevated: false,
 });
 
 // The message order is not the tab order: the list groups by tab.
@@ -745,7 +745,7 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
 });
 
 describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
-  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null };
+  const builtIn: SettingsTile = { appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false };
   const known: ShellSettings = { ...values, tiles: [builtIn] };
   const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
   /** The subpage of a new tile, from the first row of the tile list. */
@@ -837,7 +837,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
     expect(added(step)).toEqual({ kind: 'addWebsite', url: 'https://example.com', title: 'example.com', category: 'video' });
     expect(act(step.nav, 'ok')).toEqual({ nav: step.nav });
     const changeId = step.nav.form!.changeId!;
-    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com', own: true, programName: null };
+    const site: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'example.com', hidden: false, url: 'https://example.com', own: true, programName: null, elevated: false };
     const result = { changeId, ok: true, errorCode: null, args: { appId: site.appId } } as const;
     const opened = applySettingResult(step.nav, result, { ...values, tiles: [site] });
     expect(opened).toMatchObject({ view: 'tile', row: site.appId, pageRow: 'switch', form: null, notice: { changeId, kind: 'saved' } });
@@ -914,7 +914,7 @@ describe('a new website tile (E02-REQ-01, E02-REQ-02, E02-REQ-03)', () => {
 });
 
 describe('the address of a website tile (E02-REQ-12)', () => {
-  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example', own: true, programName: null };
+  const web: SettingsTile = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://old.example', own: true, programName: null, elevated: false };
   const sites: ShellSettings = { ...values, tiles: [web] };
   const step = (nav: SettingsNav, kind: Action['kind']) => act(nav, kind, stopped, sites);
   const page = (): SettingsNav => (['ok', 'down', 'ok'] as const).reduce((nav, kind) => step(nav, kind).nav, list());
@@ -964,7 +964,7 @@ describe('the address of a website tile (E02-REQ-12)', () => {
 });
 
 describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
-  const site = (appId: string, category: SettingsTile['category'] = 'video'): SettingsTile => ({ appId, category, kind: 'website', title: appId, hidden: false, url: `https://${appId}.example`, own: true, programName: null });
+  const site = (appId: string, category: SettingsTile['category'] = 'video'): SettingsTile => ({ appId, category, kind: 'website', title: appId, hidden: false, url: `https://${appId}.example`, own: true, programName: null, elevated: false });
   const own: ShellSettings = { ...values, tiles: [row('netflix', 'video'), site('site-a'), site('site-b'), site('site-c', 'audio')] };
   const step = (nav: SettingsNav, kind: Action['kind'], settings: ShellSettings = own) => act(nav, kind, stopped, settings);
   const go = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => step(state, kind).nav, nav);
@@ -1074,7 +1074,7 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
 
 describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
   const program = (name: string, tileAppId: string | null = null): ShellProgram => ({ programKey: `key-${name}`, name, icon: null, tileAppId });
-  const own = (appId: string, programName: string, hidden = false): SettingsTile => ({ appId, category: 'video', kind: 'program', title: programName, hidden, url: null, own: true, programName });
+  const own = (appId: string, programName: string, hidden = false): SettingsTile => ({ appId, category: 'video', kind: 'program', title: programName, hidden, url: null, own: true, programName, elevated: false });
   const radio = own('program-0a1b2c3d', 'Radio');
   const player = own('program-11111111', 'Player', true);
   const known: ShellSettings = { ...values, tiles: [row('netflix', 'video'), radio, player] };

@@ -350,7 +350,8 @@ public sealed partial class Orchestrator
             }
         }
 
-        result = CloseText(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult)), textBefore);
+        // SettleElevated after SettleCloses, so it sees a removal that starts in this step.
+        result = CloseText(SettleElevated(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult))), textBefore);
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
@@ -533,6 +534,18 @@ public sealed partial class Orchestrator
         /// znika też przy stopie z <c>Failed</c> i przy <see cref="ProcessExited"/> w <c>Failed</c>.
         /// </summary>
         public bool LateWindowExpected { get; set; }
+
+        /// <summary>The <c>elevated</c> fact of the host that the file does not have yet (AD-26), or <c>null</c>. <see cref="SettleElevated"/> writes it.</summary>
+        public bool? PendingElevated { get; set; }
+
+        /// <summary>
+        /// This run gives no <c>elevated</c> fact any more: the window is of the program from before <c>setProgram</c>, or the write of this run failed
+        /// (AD-26). Every <see cref="StartApp"/> lowers it, and so does a step that ends with no run (<c>NotRunning</c> or <c>Unavailable</c>).
+        /// </summary>
+        public bool IgnoresElevated { get; set; }
+
+        /// <summary>The number of <see cref="StartApp"/> commands so far: a write of <c>elevated</c> that fails late belongs to the run that made it.</summary>
+        public int ElevatedRun { get; set; }
 
         /// <summary>
         /// Ticket 12.12 (AD-10, AD-14): a <c>web</c> app was adopted and no <see cref="PageSessionReady"/> has come since, so its page may

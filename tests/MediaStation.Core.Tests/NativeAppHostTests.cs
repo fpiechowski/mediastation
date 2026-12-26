@@ -987,6 +987,163 @@ public class NativeAppHostTests
         }
     }
 
+    // Ticket 2.10 (E02-REQ-20): `elevated` of the fact, read from the process that owns the window, only from false to true within one run.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task The_start_reports_elevated_of_the_process_of_the_window(bool? elevated)
+    {
+        var rig = new Rig { ReadElevated = _ => elevated };
+
+        var process = await rig.StartAttached(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, elevated), new CommandCompleted(1)], rig.Posted);
+        AssertElevatedEntries(rig, elevated == true ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task The_adoption_reads_the_process_of_the_window_and_not_the_root()
+    {
+        var read = new List<int>();
+        var rig = new Rig();
+        rig.ReadElevated = pid =>
+        {
+            read.Add(pid);
+            return pid == 701;
+        };
+        rig.Adoptable(700, withWindow: false);
+        rig.Parents.Add(new(701, 700));
+        rig.Windows.Add(new WindowInfo(7011, 701, "PlexWindow", Visible: true, HasOwner: false));
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7011, 700, Adopted: true, true)], rig.Posted);
+        Assert.Equal([701], read);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, 1)]
+    [InlineData(null, true, true, 1)]
+    [InlineData(true, false, true, 1)]
+    [InlineData(true, null, true, 1)]
+    [InlineData(false, null, false, 0)]
+    public async Task A_repeated_report_of_the_run_changes_elevated_only_from_false_to_true(bool? first, bool? second, bool reported, int entries)
+    {
+        var next = first;
+        var rig = new Rig { ReadElevated = _ => next };
+        var process = await rig.StartAttached(1);
+        next = second;
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, reported), rig.Posted[2]);
+        AssertElevatedEntries(rig, entries);
+    }
+
+    // The slow report read `false` before the fast one read `true`; its fact goes out last and must not take the value back.
+    [Fact]
+    public async Task A_slow_report_that_read_false_does_not_take_back_the_value_of_a_faster_one()
+    {
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var reads = 0;
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        rig.ReadElevated = _ =>
+        {
+            if (Interlocked.Increment(ref reads) > 1)
+            {
+                return true;
+            }
+
+            entered.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30)));
+            return false;
+        };
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30), Ct));
+        rig.Port.Probe(new ProbeExisting(6, AppId));
+        await rig.Settled(3);
+        release.Set();
+        await rig.Settled(4);
+
+        var fact = new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, true);
+        Assert.Equal([fact, fact], rig.Posted.Skip(2));
+        AssertElevatedEntries(rig, 1);
+    }
+
+    [Fact]
+    public async Task A_read_of_the_token_that_throws_gives_no_value_and_the_start_succeeds()
+    {
+        var rig = new Rig { ReadElevated = static _ => throw new InvalidOperationException("token read failed") };
+
+        var process = await rig.StartAttached(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+        AssertElevatedEntries(rig, 0);
+        var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "elevationReadFailed");
+        Assert.Equal(AppId, entry.Data!["appId"]);
+    }
+
+    [Fact]
+    public async Task A_new_start_reads_elevated_again()
+    {
+        var next = true;
+        var rig = new Rig { ReadElevated = _ => next };
+        await rig.StartAttached(1);
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.WaitCompleted(2);
+        next = false;
+
+        var process = await rig.StartAttached(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false, false), rig.Posted[^2]);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    // A start of a live program has two paths: the start finds it, or an earlier probe adopted it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_start_that_finds_a_live_program_reports_elevated_of_it(bool probedFirst)
+    {
+        var rig = new Rig { ReadElevated = _ => true };
+        rig.Adoptable(700);
+        if (probedFirst)
+        {
+            rig.Port.Probe(new ProbeExisting(5, AppId));
+            await rig.Settled(1);
+        }
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(probedFirst ? 3 : 2);
+
+        Assert.Equal(
+            [new AppWindowAttached(AppId, 7001, 700, Adopted: true, true), new CommandCompleted(1)],
+            rig.Posted.TakeLast(2));
+        Assert.Empty(rig.Starts);
+        AssertElevatedEntries(rig, 1);
+    }
+
+    // The entry names the app only: no path, arguments or name of the program.
+    private static void AssertElevatedEntries(Rig rig, int count)
+    {
+        var entries = rig.Log.Entries.Where(e => e.Msg == "programElevated").ToArray();
+        Assert.Equal(count, entries.Length);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LogLevel.Warn, entry.Level);
+            Assert.Equal(NativeAppHost.Src, entry.Src);
+            Assert.Equal([new KeyValuePair<string, object?>("appId", AppId)], entry.Data!);
+        });
+    }
+
     [Fact]
     public void Matching_roots_are_the_matching_pids_whose_parent_does_not_match()
     {
@@ -1024,7 +1181,8 @@ public class NativeAppHostTests
                 PostClose,
                 Time,
                 windowTimeout ?? HostWindow.Timeout(30),
-                exe => FindExe(exe));
+                exe => FindExe(exe),
+                pid => ReadElevated(pid));
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [app ?? Plex] });
         }
 
@@ -1058,6 +1216,9 @@ public class NativeAppHostTests
 
         /// <summary>The full path of the file that an <c>exe</c> value names, or <c>null</c>: the file system of the rig (DW-390).</summary>
         public Func<string, string?> FindExe { get; set; } = static _ => null;
+
+        /// <summary>Whether a process runs as administrator (AD-26), by pid; <c>null</c> in the rig without a test that says otherwise.</summary>
+        public Func<int, bool?> ReadElevated { get; set; } = static _ => null;
 
         public volatile bool ImagePathsThrow;
 

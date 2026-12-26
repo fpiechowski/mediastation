@@ -340,7 +340,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker),
             new WebsiteUrlPreference("site-0a1b2c3d", Marker),
             new TextResult(1, true, null, Marker, Marker, "netflix"),
-            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker, true, Marker),
+            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker, true, Marker, false),
             new CommitText(1, "s1", OskTextField.SiteAddress, Marker, "site-0a1b2c3d"),
             new ChangeSetting("s1", new AddWebsite(Marker, Marker, AppCategory.Video)),
             new ApplyPreferenceChange(1, new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker)),
@@ -352,7 +352,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new ApplyPreferenceChange(2, new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker)),
             new ProgramEntry("k", Marker, Marker, [Marker], Marker),
             new ProgramsRead(1) { Programs = [new ProgramEntry("k", Marker, Marker, [Marker], Marker)] },
-            new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, Marker, true, Marker),
+            new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, Marker, true, Marker, true),
             new SetAppRegistry(2) { Entries = [program] },
         ];
         string[] ids = ["AppId", "Id", "ChangeId", "KnownService", "Icon", "ProgramKey"];

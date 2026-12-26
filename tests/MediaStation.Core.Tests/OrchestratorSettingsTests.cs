@@ -84,10 +84,10 @@ public class OrchestratorSettingsTests
         Assert.Equal(SettingsLanguage.Pl, settings.Language);
         Assert.Equal(
             [
-                new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null),
-                new SettingsTile("moonlight-pc", AppCategory.Game, SettingsTileKind.MoonlightGame, "PC", false, null, false, null),
-                new SettingsTile("moonlight", AppCategory.Game, SettingsTileKind.MoonlightApp, "Moonlight", false, null, false, null),
-                new SettingsTile("plex", AppCategory.Video, SettingsTileKind.Program, "Plex", true, null, false, null),
+                new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null, false),
+                new SettingsTile("moonlight-pc", AppCategory.Game, SettingsTileKind.MoonlightGame, "PC", false, null, false, null, false),
+                new SettingsTile("moonlight", AppCategory.Game, SettingsTileKind.MoonlightApp, "Moonlight", false, null, false, null, false),
+                new SettingsTile("plex", AppCategory.Video, SettingsTileKind.Program, "Plex", true, null, false, null, false),
             ],
             settings.Tiles);
         Assert.Equal(["netflix", "moonlight-pc", "moonlight"], Ids(started.Snapshot!));

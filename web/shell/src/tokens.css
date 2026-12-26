@@ -785,6 +785,25 @@ body {
   max-width: 1180px;
 }
 
+/* components.page-status: one line under the title, from the left margin, beside the pane. It is on the line of `.settings-status` at the right edge. */
+.page-status {
+  position: absolute;
+  top: var(--update-status-top);
+  left: var(--gutter);
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  line-height: var(--body-line);
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+/* Beside the sentence the line of a change gets the rest of the width (1696px less the longest sentence and a gap): the name in "Could not close" has up to 40 characters. */
+.header:has(~ .page-status) .settings-status {
+  max-width: 820px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pane__view {
   flex: 1;
   min-height: 0;

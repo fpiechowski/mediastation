@@ -452,11 +452,25 @@ public class CoreMessageContractTests
         var json = ContractJson.SerializeEnvelope(attached);
 
         Assert.Equal(
-            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true}}""",
+            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true,"elevated":null}}""",
             json);
         var back = ContractJson.DeserializeEnvelope<Event>(json);
         Assert.IsType<AppWindowAttached>(back);
         Assert.Equal(attached, back);
+    }
+
+    [Theory]
+    [InlineData(""" ,"elevated":true""", true)]
+    [InlineData(""" ,"elevated":false""", false)]
+    [InlineData(""" ,"elevated":null""", null)]
+    [InlineData("", null)]
+    public void Elevated_of_a_window_fact_is_optional(string field, bool? elevated)
+    {
+        var json = $$$$"""{"v":1,"type":"appWindowAttached","payload":{"appId":"plex","hwnd":1,"rootPid":2,"adopted":false{{{{field}}}}}}""";
+
+        var back = ContractJson.DeserializeEnvelope<Event>(json);
+
+        Assert.Equal(new AppWindowAttached("plex", 1, 2, Adopted: false, elevated), back);
     }
 
     [Fact]
@@ -1294,12 +1308,12 @@ public class CoreMessageContractTests
             SettingsLanguage.En,
             ClockFormat.H12,
             new AutostartSettings(false, AutostartProblem.TaskUnavailable),
-            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null)],
+            [new SettingsTile("netflix", AppCategory.Video, SettingsTileKind.Service, "Netflix", false, null, false, null, false)],
             "");
         var failed = new SettingResult("c1", false, SettingErrorCode.AppCloseFailed, new Dictionary<string, string> { ["name"] = "Netflix" });
 
         Assert.Equal(
-            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null,"own":false,"programName":null}],"userName":""}}""",
+            """{"v":1,"type":"settings","payload":{"rev":3,"language":"en","languageChoice":"auto","windowsLanguage":"en","clock":"h12","autostart":{"enabled":false,"problem":"taskUnavailable"},"tiles":[{"appId":"netflix","category":"video","kind":"service","title":"Netflix","hidden":false,"url":null,"own":false,"programName":null,"elevated":false}],"userName":""}}""",
             ContractJson.Serialize(Envelope.Settings(settings)));
         Assert.Equal(
             """{"v":1,"type":"settingResult","payload":{"changeId":"c1","ok":false,"errorCode":"appCloseFailed","args":{"name":"Netflix"}}}""",

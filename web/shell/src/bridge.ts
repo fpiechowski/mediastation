@@ -172,7 +172,8 @@ function isSettingsTile(value: unknown): boolean {
     typeof tile.hidden === 'boolean' &&
     (tile.url === null || typeof tile.url === 'string') &&
     (tile.programName === null || typeof tile.programName === 'string') &&
-    typeof tile.own === 'boolean'
+    typeof tile.own === 'boolean' &&
+    typeof tile.elevated === 'boolean'
   );
 }
 
