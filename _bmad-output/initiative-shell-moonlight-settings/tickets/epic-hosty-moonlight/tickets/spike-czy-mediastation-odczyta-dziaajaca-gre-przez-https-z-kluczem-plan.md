@@ -20,7 +20,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-3.1-1: test usuwania profilu w użyciu ma własny limit 10 s i padł w pełnym przebiegu testów.
+      DW-610: test usuwania profilu w użyciu ma własny limit 10 s i padł w pełnym przebiegu testów.
     evidence: |-
       `dotnet test --filter "Category!=Desktop"` na 07af0f54: 1 czerwony z 7517, `the store did not get there in time`. Bilet 3.1 nie zmienia tego testu ani jego kodu.
     location: >-
@@ -34,7 +34,7 @@ deferred:
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29); tests/MediaStation.App.Tests/adr-supervisor-stand-in-startup-hook.md
     severity: low
   - summary: >-
-      DW-NEW-3.1-2: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight.
+      DW-611: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight.
     evidence: |-
       Osobny przegląd 3.1: po awarii kontener `MediaStation.MoonlightClient` zostaje do następnego startu; odinstalowanie przed tym startem go nie usuwa. Dotyczy stanu po bilecie 3.3.
     location: >-
@@ -120,7 +120,7 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
 - Jeden test ponad macierz: `The_same_name_and_certificate_connect_again_after_Dispose` (trzy rundy). Przepis dla 3.3 tworzy kontener od nowa w tym samym procesie, a .NET trzyma poświadczenia TLS dla certyfikatu. Test przeszedł.
 - Czytnik żądania w serwerze testowym zgłasza `request` po pierwszym bajcie HTTP, więc wiersz E03-REQ-12 b jest ostrzejszy niż „cały nagłówek”.
 - Próba wariantów z etapu planu biegła jeszcze raz (log `%TEMP%\mediastation-briefs\3.1-dev-probe.log`, kod 0, na `f82da111`): wynik zgodny z tabelą, `store` same zera.
-- Pełny `dotnet test` na `07af0f54` dał 1 czerwony test spoza biletu: `MediaStation.Core.Tests.RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go` (`DW-NEW-3.1-1`). Stąd zmiana w `deferred-work.md`, której nie ma w oczekiwaniu `git diff --stat`.
+- Pełny `dotnet test` na `07af0f54` dał 1 czerwony test spoza biletu: `MediaStation.Core.Tests.RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go` (`DW-610`). Stąd zmiana w `deferred-work.md`, której nie ma w oczekiwaniu `git diff --stat`.
 - Bramka biegnie po przeglądzie, na końcowym kodzie, i jest też jednym ponownym biegiem po czerwonym teście.
 
 ## Plan Change Log
@@ -224,11 +224,11 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
 - `tests/MediaStation.App.Tests/MoonlightHttpsSpikeTests.cs` -- 19 przypadków testowych; każdy wiersz macierzy ma test.
 - `tests/MediaStation.App.Tests/StartupHook.cs` -- hook włącza też rolę klienta.
 - bilet 3.1 -- wynik spike'a w `## Notes`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.1-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-610`.
 
 **Przegląd** (thorough, 4 soczewki, 29 uwag; wiersze w `## Review Triage Log`):
 - Poprawione: 16 wpisów, w tym medium 3 (wznowienie sesji TLS w teście ponownego połączenia; para niezgodna bez testu; reguła odpowiedzi tylko dla `status_code` 200) i low 13.
-- Odłożone: `DW-NEW-3.1-1` (medium, test spoza biletu) oraz AD-29 i ADR o hooku (low).
+- Odłożone: `DW-610` (medium, test spoza biletu) oraz AD-29 i ADR o hooku (low).
 - Odrzucone: brak wyników weryfikacji w planie i brak wyniku `certutil` (tylko plik planu); klasa testów nie biegnie równolegle (koszt ok. 3 s, podział bez zysku); przepis mówi więcej niż testy (to reguły dla 3.3, które 3.3 buduje i sprawdza); nazwa `ALDER` w repo (fałsz: kryterium mówi o komputerach w sieci, a `AGENTS.md` wymaga nazwy maszyny); dodatki ponad intencję (fałsz: żaden nie jest wadą).
 
 **Osobny przegląd:** `followup_review_recommended: true`, bo przegląd poprawił trzy wpisy medium. Niesprawdzone zachowania zmienionego kodu: `TransientClientKey.Dispose`, gdy `Sweep` rzuca wyjątek (ponowne `Dispose` próbuje znowu), i `LoopbackTlsServer`, gdy `Stop` przychodzi między dwoma `accept`. Żaden test ich nie uruchamia.
@@ -271,7 +271,7 @@ Osobna sesja `bmad-review`, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26. 
 - adversarial 18: zapas ukrywa błąd HTTPS na UM760 -- zdanie w Notes: akceptacja sprawdza w logu, że wartość przyszła z HTTPS.
 
 **Defer:**
-- adversarial 16: odinstalowanie nie usuwa kontenera po awarii -- `DW-NEW-3.1-2` (low, backlog).
+- adversarial 16: odinstalowanie nie usuwa kontenera po awarii -- `DW-611` (low, backlog).
 
 **Reject:**
 - adversarial 7, edge 7: błąd CNG w `PrivateBlob` też daje `null` -- przepis kończy oba przypadki tym samym zapasem; osobny kod do logu wybiera bilet 3.3.

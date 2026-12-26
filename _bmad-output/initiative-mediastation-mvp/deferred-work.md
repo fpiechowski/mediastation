@@ -6560,7 +6560,7 @@ reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i k
 owner: backlog
 status: open
 
-### DW-NEW-3.1-1: test usuwania profilu w użyciu ma własny limit 10 s i padł na zielonym kodzie
+### DW-610: test usuwania profilu w użyciu ma własny limit 10 s i padł na zielonym kodzie
 origin: etap dev 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/RemovedProfileTests.cs` (`Patience`, `WaitFor`, `A_profile_in_use_is_deleted_when_the_browser_lets_go`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
@@ -6569,7 +6569,7 @@ reason: pełny `dotnet test --filter "Category!=Desktop"` na `07af0f54` dał jed
 owner: backlog
 status: open
 
-### DW-NEW-3.1-2: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
+### DW-611: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
 origin: osobny przegląd 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
