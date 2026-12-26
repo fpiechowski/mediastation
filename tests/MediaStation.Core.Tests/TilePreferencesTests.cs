@@ -261,6 +261,7 @@ public class TilePreferencesTests
         var node = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
         OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
         OrchestratorTestSupport.RemoveEmptyComputerMembers(node);
+        OrchestratorTestSupport.RemoveNullConfigRecovery(node);
         Assert.True(JsonNode.DeepEquals(expected, node), node.ToJsonString());
     }
 

@@ -241,6 +241,103 @@ public partial class SupervisorRunTests
         Assert.Equal(RejectedVersions.NotReady, list[1].Reason);
     }
 
+    // The restart after a choice on the config error screen (AD-24, ticket 4.4).
+
+    [Fact]
+    public async Task Code_19_starts_the_next_child_at_once_and_leaves_the_backoff_as_it_was()
+    {
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit(-1), Step.Exit(19), Step.Exit(-1), Step.Exit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None);
+        // The third child starts without a move of the clock after the code 19 of the second.
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 3);
+        await AdvanceThroughFailure(time, log, launcher, failures: 2, expectedStarts: 4);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        var requested = log.Entries.Single(entry => entry.Msg == "superviseChildRestartRequested");
+        Assert.Equal(LogLevel.Info, requested.Level);
+        Assert.Equal((101, 19), ((int)requested.Data!["pid"]!, (int)requested.Data["exitCode"]!));
+        var attempts = log.Entries.Where(entry => entry.Msg == "supervisorChildExited").Select(entry => (int)entry.Data!["attempt"]!).ToArray();
+        Assert.Equal(attempts[0] + 1, attempts[1]);
+        Assert.Equal(2, time.TimersCreated);
+    }
+
+    [Fact]
+    public async Task The_first_readiness_after_code_19_removes_the_config_errors_entries_of_other_versions()
+    {
+        var rejected = RejectedWith(RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0), RejectedEntry("2.0.0", RejectedVersions.NotReady, T0));
+        var config = new FakeConfigStamp { Value = T0.AddHours(-1) };
+        var log = new RecordingLog();
+
+        await Run(new FakeLauncher(Step.Exit(19), Step.ReadyExit(0)), log, new FakeTimeProvider(), CancellationToken.None, rejected: rejected, config: config);
+
+        Assert.Equal(["2.0.0"], RejectedEntries(rejected).Select(entry => entry.Version));
+        var cleared = log.Entries.Single(entry => entry.Msg == "superviseRejectCleared");
+        Assert.Equal(["1.2.5"], (string[])cleared.Data!["versions"]!);
+        Assert.Equal(RejectedVersions.ConfigRecovered, cleared.Data["reason"]);
+    }
+
+    [Fact]
+    public async Task Code_19_without_a_readiness_leaves_the_list()
+    {
+        var rejected = RejectedWith(RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0));
+
+        await Run(new FakeLauncher(Step.Exit(19), Step.Exit(19), Step.Exit(0)), new RecordingLog(), new FakeTimeProvider(), CancellationToken.None, rejected: rejected);
+
+        Assert.Empty(rejected.Written);
+    }
+
+    [Fact]
+    public async Task The_mark_of_code_19_goes_with_the_first_readiness()
+    {
+        var time = new CountingTimeProvider();
+        var rejected = RejectedWith(RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0));
+        var launcher = new FakeLauncher(Step.Exit(19), Step.ReadyExit(-1), Step.ReadyExit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, rejected: rejected);
+        await WaitUntil(() => log.Messages().Contains("supervisorChildExited"));
+        Assert.Empty(RejectedEntries(rejected));
+        rejected.Text = RejectedVersions.Serialize([RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0)]);
+        await SettleTimer(time, log);
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Equal(["1.2.5"], RejectedEntries(rejected).Select(entry => entry.Version));
+    }
+
+    [Fact]
+    public async Task The_end_of_the_session_wins_over_code_19()
+    {
+        var sessionEnd = new SessionEndLatch();
+        var launcher = new FakeLauncher(Step.Exit(19)) { BeforeStart = () => sessionEnd.TrySet(SessionEndReason.Logoff) };
+        var log = new RecordingLog();
+
+        var code = await Run(launcher, log, new CountingTimeProvider(), CancellationToken.None, sessionEnd: sessionEnd)
+            .WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        Assert.Equal(19, code);
+        Assert.Single(launcher.Starts);
+        Assert.DoesNotContain("superviseChildRestartRequested", log.Messages());
+        Assert.Contains("superviseSessionEnded", log.Messages());
+    }
+
+    [Fact]
+    public async Task On_probation_code_19_is_a_failed_start_as_any_other_end()
+    {
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Exit(19), Step.ReadyExit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, rollbackTo: Previous);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 2);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("superviseChildRestartRequested", log.Messages());
+    }
+
     // The list on readiness.
 
     [Fact]

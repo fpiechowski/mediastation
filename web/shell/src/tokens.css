@@ -607,6 +607,8 @@ body {
 .config-error__hint {
   margin-top: var(--space-2);
   color: var(--text-2);
+  /* The folder of the config can be long and has no spaces (E04-REQ-20). */
+  overflow-wrap: anywhere;
 }
 
 .config-error ul {
@@ -630,6 +632,23 @@ body {
   font-size: var(--body-size);
   line-height: var(--body-line);
   color: var(--text-2);
+}
+
+/* components.config-error-actions: the two buttons, and after a choice the sentence in their place. */
+.config-error__actions {
+  display: flex;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.config-error__actions .form-button {
+  margin-top: 0;
+}
+
+.config-error__restarting {
+  margin-top: var(--space-5);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
 }
 
 .config-error__file {

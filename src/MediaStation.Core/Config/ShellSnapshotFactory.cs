@@ -10,7 +10,8 @@ namespace MediaStation.Core.Config;
 /// </summary>
 public static class ShellSnapshotFactory
 {
-    public static ShellSnapshot FromConfig(ConfigResult result, long rev)
+    /// <param name="configRecovery">The part of the config error screen (AD-24), so the first snapshot has its language and folder.</param>
+    public static ShellSnapshot FromConfig(ConfigResult result, long rev, ConfigRecoverySnapshot? configRecovery = null)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -26,7 +27,8 @@ public static class ShellSnapshotFactory
             false,
             UpdateSnapshot.None,
             result.Config?.Preferences.UserName ?? string.Empty,
-            false);
+            false,
+            hasErrors ? configRecovery : null);
     }
 
     private static AppSnapshot[] Apps(LoadedConfig? config)

@@ -244,7 +244,8 @@ public sealed partial class Orchestrator
     /// <param name="availabilityChecks">Whether the Orchestrator asks for the missing programs and for Edge (AD-31); production turns it on.</param>
     /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
     /// <param name="moonlightCatalog">Whether the Orchestrator reads the computers of Moonlight and asks them for their state (AD-29); production turns it on.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false)
+    /// <param name="configRecovery">The config error screen (AD-24), given with <paramref name="configErrors"/>; without it the screen has no action.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -257,6 +258,7 @@ public sealed partial class Orchestrator
         _windowsLanguage = windowsLanguage;
         _clock = clock;
         _configErrors = configErrors ?? [];
+        _recovery = configRecovery;
         _foregroundSettle = TimeSpan.FromMilliseconds(config.Settings.ForegroundSettleMs);
         _windowResultTimeout = TimeSpan.FromSeconds(config.Settings.WindowResultTimeout);
         _pauseConfirm = TimeSpan.FromMilliseconds(config.Settings.PauseConfirmMs);
@@ -291,6 +293,11 @@ public sealed partial class Orchestrator
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        if (IgnoredWhileRestarting(message) is { } ignoredWhileRestarting)
+        {
+            return ignoredWhileRestarting;
+        }
+
         var transitionBefore = _transitionId;
         var textBefore = _osk is { Text: not null } ? _osk.ShowId : (long?)null;
         var startingBefore = StartingApps();
@@ -311,6 +318,7 @@ public sealed partial class Orchestrator
             AvailabilityRead read => OnAvailabilityRead(read),
             ClockFormatChanged clock => OnClockFormatChanged(clock),
             InstallUpdate => OnInstallUpdate(),
+            ConfigRecovery recovery => OnConfigRecovery(recovery),
             ChangeSetting change => OnChangeSetting(change),
             OpenTextField open => OnOpenTextField(open),
             CommitText commit => OnCommitText(commit),
@@ -406,7 +414,8 @@ public sealed partial class Orchestrator
             _osk is { AppId: null },
             _update,
             _preferences.UserName,
-            !onErrorScreen && ComputersUnreadable);
+            !onErrorScreen && ComputersUnreadable,
+            onErrorScreen ? _recovery?.Snapshot(_restarting) : null);
     }
 
     private long NextCmdId() => ++_cmdId;

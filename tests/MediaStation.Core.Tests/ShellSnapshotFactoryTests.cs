@@ -45,6 +45,15 @@ public class ShellSnapshotFactoryTests
     }
 
     [Fact]
+    public void The_recovery_part_goes_only_with_config_errors()
+    {
+        var recovery = new ConfigRecoverySnapshot(SettingsLanguage.En, "C:/data/config", ConfigRecoveryAction.Restore, false);
+
+        Assert.Equal(recovery, ShellSnapshotFactory.FromConfig(new ConfigResult(null, [new("apps.json", null, "x")]), 0, recovery).ConfigRecovery);
+        Assert.Null(ShellSnapshotFactory.FromConfig(new ConfigResult(TwoApps(), []), 0, recovery).ConfigRecovery);
+    }
+
+    [Fact]
     public void Bootstrap_config_error_has_no_apps_and_no_focus()
     {
         ConfigError[] errors = [new("apps.json", null, "brak pliku")];

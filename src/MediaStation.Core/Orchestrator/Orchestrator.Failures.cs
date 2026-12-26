@@ -17,6 +17,11 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnCommandFailed(CommandFailed failed)
     {
+        if (_repairCmdId != 0 && failed.CmdId == _repairCmdId)
+        {
+            return OnRepairEnded();
+        }
+
         if (OnUpdateCommandFailed(failed) is { } update)
         {
             return update;

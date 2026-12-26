@@ -65,6 +65,7 @@ const snapshot = (rev: number, apps: ReturnType<typeof tile>[], computersUnreada
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
   computersUnreadable,
+  configRecovery: null,
 });
 
 /** Three states for each snapshot, because a row of 1080p has the space of three tiles. */

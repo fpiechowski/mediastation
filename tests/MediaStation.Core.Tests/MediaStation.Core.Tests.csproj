@@ -31,6 +31,10 @@
     <Compile Include="..\..\src\MediaStation.App\Config\ConfigFileReader.cs" Link="App\ConfigFileReader.cs" />
     <!-- Ticket 1.1: the read of config\ and the only writer of preferences.json (AD-24). -->
     <Compile Include="..\..\src\MediaStation.App\Config\ConfigLoader.cs" Link="App\ConfigLoader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\ConfigRecoveryExecutor.cs" Link="App\ConfigRecoveryExecutor.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\ConfigRecoverySource.cs" Link="App\ConfigRecoverySource.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\ConfigRepair.cs" Link="App\ConfigRepair.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\ProbationReader.cs" Link="App\ProbationReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\PreferencesStore.cs" Link="App\PreferencesStore.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\RemovedProfileCleaner.cs" Link="App\RemovedProfileCleaner.cs" />
     <Compile Include="..\..\src\MediaStation.App\Config\ReadinessGate.cs" Link="App\ReadinessGate.cs" />
