@@ -6623,3 +6623,11 @@ severity: low
 reason: DW-304 jest zamknięty w kodzie, ale jego propozycja dla kontroli została bez właściciela. `Get-FailTimingProblems` ma tylko górną granicę, więc powrót do stałych 20 s przechodzi przy `startingTimeout` 30, a M2 nie ma wariantu z krótkim terminem. Naprawa: `-MinSeconds` z przypadkiem self-testu i wariant M2 z `startingTimeout` 10.
 owner: backlog
 status: open
+
+### DW-NEW-3.5-4: przypadek check-checks-module z kartą nowej strony pada w pwsh 7 z kolorami
+origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
+severity: medium
+reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy pwsh 7 koloruje widok błędu i łamie linię w środku szukanego tekstu, przypadek pada (`check-checks-module [7]`, bramka scalenia 3.5, i sam self-test na `master` acdff6fc). Z `NO_COLOR=1` na tym samym kodzie przechodzi (485/485). Naprawa: usuń kody ANSI przed porównaniem albo ustaw `NO_COLOR` w procesie potomnym.
+owner: backlog
+status: open
