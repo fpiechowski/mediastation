@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-222"
 remote: "nimbalyst://MED-222"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Edge
