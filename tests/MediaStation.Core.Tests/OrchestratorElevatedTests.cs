@@ -183,9 +183,11 @@ public sealed class OrchestratorElevatedTests
         Assert.Empty(run.Elevated);
 
         run.Handle(new ReadinessReported());
-        run.Window(Own, true, adopted: true);
 
+        // The readiness itself writes: a host may send no second fact.
         Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
+        run.Window(Own, true, adopted: true);
+        Assert.Single(run.Elevated);
     }
 
     [Fact]
@@ -240,6 +242,19 @@ public sealed class OrchestratorElevatedTests
         run.Window(Own, false);
 
         run.Window(Own, true);
+
+        Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
+    }
+
+    // A probe reports the same window again, so the handle of the second fact is the one of the first.
+    [Fact]
+    public void A_repeated_fact_of_the_same_window_can_raise_the_value()
+    {
+        var run = new Run();
+        run.Launch(Own);
+        run.Handle(new AppWindowAttached(Own, 9000, 500, false, null));
+
+        run.Handle(new AppWindowAttached(Own, 9000, 500, false, true));
 
         Assert.Equal(new TileElevatedPreference(Own, true), Assert.Single(run.Elevated).Change);
     }

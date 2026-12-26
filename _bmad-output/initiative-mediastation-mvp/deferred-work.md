@@ -6504,3 +6504,12 @@ severity: medium
 reason: App dzieli tekst argumentów skrótu na listę, a host składa z listy nową linię poleceń. Program, który sam czyta swoją linię poleceń, może dostać inny tekst: `/name="a b"` staje się `"/name=a b"`, a `"C:\Kits\10\"` dostaje cudzysłów na końcu ścieżki. Ginie też folder „Rozpocznij w” ze skrótu: host zawsze ustawia folder pliku `exe`. Menu Start na ALDER ma takie skróty. Plan 2.6 zapisuje `args` jako listę tekstów i nie zmienia startu procesu, więc naprawa jest poza biletem 2.6. Naprawa zapisuje surowy tekst argumentów i folder startowy we wpisie własnego programu.
 owner: backlog
 status: open
+
+### DW-NEW-2.10-1: fakt okna z sondy może przyjść po `ProcessExited`
+origin: przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`ProbeOwnSession`, `ReportAdoptedSession`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
+severity: medium
+reason: Obie metody sprawdzają `HasExited`, szukają okna i dopiero potem wysyłają `AppWindowAttached`, bez `_gate`. Obserwator wyjścia może w tym czasie wysłać `ProcessExited`. Orchestrator przyjmuje spóźniony fakt w stanie `NotRunning` jako adopcję, a drugie wyjście już nie przychodzi, więc kafelek wygląda na działający. Błąd był przed 2.10; odczyt tokenu wydłuża okno o mniej niż milisekundę. Naprawa: sprawdzić `session.ExitReported` i wysłać fakt pod `_gate`, jak `TryReportWindowChange`.
+owner: backlog
+status: open

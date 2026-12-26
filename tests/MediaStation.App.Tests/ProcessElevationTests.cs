@@ -15,6 +15,13 @@ public class ProcessElevationTests
         Assert.Equal(administrator, ProcessElevation.Read(Environment.ProcessId));
     }
 
+    // The System process (pid 4). Without administrator rights Windows refuses its token, and the refusal means true; with them the token says true.
+    [Fact]
+    public void The_system_process_reads_as_administrator()
+    {
+        Assert.True(ProcessElevation.Read(4));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

@@ -1074,6 +1074,30 @@ public class NativeAppHostTests
         AssertElevatedEntries(rig, 1);
     }
 
+    // A start of a live program has two paths: the start finds it, or an earlier probe adopted it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_start_that_finds_a_live_program_reports_elevated_of_it(bool probedFirst)
+    {
+        var rig = new Rig { ReadElevated = _ => true };
+        rig.Adoptable(700);
+        if (probedFirst)
+        {
+            rig.Port.Probe(new ProbeExisting(5, AppId));
+            await rig.Settled(1);
+        }
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(probedFirst ? 3 : 2);
+
+        Assert.Equal(
+            [new AppWindowAttached(AppId, 7001, 700, Adopted: true, true), new CommandCompleted(1)],
+            rig.Posted.TakeLast(2));
+        Assert.Empty(rig.Starts);
+        AssertElevatedEntries(rig, 1);
+    }
+
     // The entry names the app only: no path, arguments or name of the program.
     private static void AssertElevatedEntries(Rig rig, int count)
     {

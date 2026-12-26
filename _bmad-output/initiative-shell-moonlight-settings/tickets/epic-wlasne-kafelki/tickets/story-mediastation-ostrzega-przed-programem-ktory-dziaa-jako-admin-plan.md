@@ -18,7 +18,14 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Fakt okna z sondy albo z adoptowanej sesji może przyjść po ProcessExited i przywrócić martwy proces (DW-NEW-2.10-1).
+    evidence: |-
+      ProbeOwnSession i ReportAdoptedSession sprawdzają HasExited i wysyłają fakt bez _gate; obserwator wyjścia działa w tym czasie.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -156,6 +163,36 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-26 — Review pass
+- verdicts: 22 findings — high 0, medium 6, low 9, false 7, maybe-false 0
+- findings:
+  - Blind Hunter:
+  - `[false]` `[reject]` Ostrzeżenie jest nieosiągalne dla zwykłego programu administratora. — Bilet mówi, że program, który bez praw nie ruszy, kończy się stanem `Failed`. Droga do ostrzeżenia zostaje: właściciel okna, którego tokenu Windows nie da otworzyć, daje `true`. Punkt żywy dla UM760 nazywa teraz właściwy rodzaj programu.
+  - `[low]` `[patch]` Program, który podnosi prawa po pierwszym oknie, nie jest wykryty, a AD-26 mówi „zostaje więc oznaczony”. — Naprawa: AD-26 mówi teraz, że typ `native` widzi następne okno tylko przy ponownym raporcie. Obserwator okien jest poza planem (Never).
+  - `[low]` `[reject]` MediaStation z prawami administratora (albo z wyłączonym UAC) daje `true` dla każdego programu. — Manifest ma `asInvoker`, zadanie autostartu ma `RunLevel Limited`, a AD-26 zakłada konto bez praw. To konfiguracja nieobsługiwana; naprawa dodaje gałąź.
+  - `[low]` `[reject]` Nieudany zapis z poprzedniego uruchomienia może wyciszyć nowe. — Wymaga błędu zapisu i ponownego startu tego kafelka w czasie jednego zapisu (milisekundy). Następne uruchomienie poprawia wartość; naprawa wymaga numeru uruchomienia na każdy zapis.
+  - `[medium]` `[defer]` Fakt z sondy może przyjść po `ProcessExited` i przywrócić martwy proces. — Prawda, ale ta droga sprawdzała `HasExited` i szukała okna bez `_gate` już przed 2.10; odczyt tokenu dodaje mniej niż milisekundę. DW-NEW-2.10-1.
+  - `[false]` `[reject]` „Odczyt poza blokadą” nie jest prawdą na każdej drodze. — Komentarz i plan mówią o blokadzie sesji. Pod `_gate` idzie tylko Moonlight, a jego `ReadElevated` to metoda bazy bez wywołań Win32.
+  - `[low]` `[patch]` Dwie drogi raportu (start żywego procesu, adoptowana sesja) nie mają testu z wartością. — Dodany `A_start_that_finds_a_live_program_reports_elevated_of_it` (obie drogi).
+  - `[medium]` `[patch]` Prawdziwy odczyt Win32 nigdy nie daje `true` w teście. — Dodany `The_system_process_reads_as_administrator` (pid 4).
+  - `[low]` `[reject]` Wynik `null` nie zostawia śladu w logu. — Naprawa zmienia sygnaturę szwu, żeby przenieść kod błędu; brak wpisu `programElevated` wystarcza do pierwszej diagnozy.
+  - `[false]` `[reject]` Zapis planu jest niepełny i niespójny. — Nie nazywa wady kodu; Finalize uzupełnia `Auto Run Result`, zadania i bramkę.
+  - `[false]` `[reject]` `.page-status` w `CUT` nie może się zapalić. — To strażnik na przyszły styl z szerokością albo `overflow`; dziś ryzyko pokrywają `OUTSIDE` i `OVER_SENTENCE`. Na liście programów może stać tylko „Zapisano” albo „Nie udało się zapisać” (`setProgram` nie zamyka programu).
+  - Edge Case Hunter:
+  - `[medium]` `[defer]` Proces kończy się albo Stop działa w czasie odczytu tokenu, a fakt okna idzie po `ProcessExited`. — Ta sama przyczyna co piąte znalezisko Blind Hunter. DW-NEW-2.10-1.
+  - `[low]` `[reject]` MediaStation z prawami administratora daje fałszywe ostrzeżenie. — Ta sama przyczyna i powód co trzecie znalezisko Blind Hunter.
+  - `[low]` `[reject]` Spóźniony błąd zapisu z poprzedniego uruchomienia kasuje fakt nowego. — Ta sama przyczyna i powód co czwarte znalezisko Blind Hunter.
+  - Verification Gap:
+  - `[medium]` `[patch]` Fakt sprzed gotowości może zginąć, a test przejdzie. — Test `An_adoption_waits_for_the_readiness_and_writes_once_on_a_difference` sprawdza zapis zaraz po `ReadinessReported`.
+  - `[low]` `[patch]` Powtórzony fakt z tym samym oknem nie jest sprawdzony w Orchestratorze. — Dodany `A_repeated_fact_of_the_same_window_can_raise_the_value`.
+  - `[medium]` `[patch]` „Odmowa znaczy `true`” jest sprawdzona tylko na funkcji pomocniczej. — Ta sama naprawa co ósme znalezisko Blind Hunter.
+  - Intent Alignment:
+  - `[medium]` `[patch]` Testy używają szwu, a nie prawdziwego procesu z prawami; adopcja może pominąć taki proces. — Odczyt prawdziwego procesu sprawdza test pid 4. Adopcji ten bilet nie zmienia (Design Notes, „Przyjęte granice”, DW-604).
+  - `[low]` `[patch]` Nikt nie obserwuje następnych okien `native`. — Ta sama naprawa co drugie znalezisko Blind Hunter.
+  - `[false]` `[reject]` `StartApp` może zdjąć flagę starego okna, gdy stary proces żyje. — Żywa adoptowana sesja daje stan `Background`, a tam `LaunchApp` nie wysyła `StartApp`; obserwator wyjścia usuwa sesję przed `NotRunning`.
+  - `[false]` `[reject]` Testy nie sprawdzają ostrości, a L3 nie ma kafelka z `apps.json`. — Zrzuty przy skali 3 są ostre. Shell rysuje ostrzeżenie tylko z `page.elevated`, a dane kafelka z `apps.json` sprawdza `A_tile_of_apps_json_is_warned_too`.
+  - `[false]` `[reject]` Znacznik AD-31 obejmuje dokumentację, której nie ma. — Znacznik mówi wprost, że radę daje zdanie nad listą.
+
 ## Design Notes
 
 Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home). Baza biletu: `b826312594c4abbec355564e601d311474d56ba9`.
@@ -206,7 +243,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro
 - Obejrzyj zrzuty z `npm run test:edge` w `artifacts/l3-settings/`: `<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<1|1.5|3>.png`, `<pl|en>-programs-end-<1|1.5|3>.png`, `<pl|en>-program-choice-<1|1.5|3>.png` i nowy `<pl|en>-program-elevated-<1|1.5|3>.png`. Zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
 
 **Live (not-applicable: live checks off):**
-- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka prawdziwy program administratora; strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
+- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka prawdziwy program administratora, który sam prosi o prawa po starcie (program z manifestem `requireAdministrator` nie ruszy); strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
 - `not-applicable`, `live checks off`: naciśnij Home nad tym programem; Home nie działa, a zamknięcie programu wraca do MediaStation.
 - `not-applicable`, `live checks off`: uruchom ponownie MediaStation; ostrzeżenie zostaje.
 - `not-applicable`, `live checks off`: uruchom ten sam program bez praw administratora; ostrzeżenie znika.
@@ -222,7 +259,7 @@ Te cztery punkty są best-effort w akceptacji epiki na UM760.
   - `npm run test:edge` -- kod 1, 2 czerwone z 169: `shell-programs.edge.test.ts` „keeps the sentence over the list clear of the line of a failed save” w `pl` i `en` (nowy test wysyłał nieistniejący kod błędu).
 - Przebieg 2, commit `9cc65a63`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-2.log`: `dotnet build MediaStation.slnx` -- kod 0 (tylko stare `NU1903`); `dotnet test --filter "Category!=Desktop"` -- kod 0, 7441/7441; `npm ci` -- kod 0; `npm run contracts` -- kod 0; `npm run build:shell` -- kod 0; `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 169/169.
 - `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- kod 0, puste wyjście, commit `9cc65a63`.
-- Zrzuty z przebiegu 2 obejrzane (`pl-programs-1`, `pl-programs-end-3`, `pl-program-choice-1.5`, `en-programs-loading-1.5`, `pl-program-elevated-1`, `en-program-elevated-3`): zdanie i ostrzeżenie są całe i nie zachodzą na inny element.
+- Zrzuty z przebiegu 2 obejrzane (`pl-programs-1`, `pl-programs-end-3`, `pl-program-choice-1.5`, `en-programs-loading-1.5`, `pl-program-elevated-1`, `en-program-elevated-3`): zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
 
 ## Auto Run Result
 
