@@ -41,6 +41,13 @@ internal sealed class TransientClientKey : IDisposable
     public static TransientClientKey? Create(string certPem, string keyPem, string name)
     {
         CheckName(name);
+
+        // ImportFromPem also takes a public key, and only the export of its private part would fail then, as an error of the key store.
+        if (!keyPem.Contains("PRIVATE KEY", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         using var rsa = new RSACng();
         X509Certificate2 publicCertificate;
         try

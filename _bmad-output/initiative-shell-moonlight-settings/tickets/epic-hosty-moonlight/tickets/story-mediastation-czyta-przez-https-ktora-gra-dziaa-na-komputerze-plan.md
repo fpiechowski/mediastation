@@ -3,14 +3,14 @@ title: 'MediaStation czyta przez HTTPS, która gra działa na komputerze'
 type: feature
 ticket: '3'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '7295f631ae8767b635b8f3ab3324700aab880f3a'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -157,6 +157,41 @@ note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 31 findings — high 0, medium 3, low 19, false 9, maybe-false 0
+- findings:
+  - `[low]` `[patch]` BH1: klucz publiczny w polu `key` daje `keyStore` zamiast `keyRejected` — `ImportFromPem` przyjmuje klucz publiczny, a dopiero eksport rzuca; `Create` odrzuca teraz PEM bez `PRIVATE KEY`, a test ma przypadek `publicKey`.
+  - `[low]` `[patch]` BH2: po nieudanym usunięciu `Dispose` nie próbuje znowu — `Delete` zeruje `_key` przed próbą; `Dispose` sprząta teraz po nazwie, nowy test to sprawdza.
+  - `[false]` `[reject]` BH3: wynik HTTP czeka na HTTPS — wiersz E03-REQ-12 i żąda braku wyniku po 4,9 s i zapasu po 5 s, a port daje jedną odpowiedź na komputer (INV-4).
+  - `[low]` `[patch]` BH4: komentarz mówi, że zero po HTTPS znaczy brak gry, także dla Vibepollo — komentarz `FromHttpsServerInfo` mówi teraz o cudzej grze; reguły nie zmieniono (AD-29), pytanie idzie do Winstona w `Open`.
+  - `[low]` `[patch]` BH5: linia „Odczyt przez HTTPS” w AD-29 ma oba znaczniki — usunięto `[do zbudowania]`, tak jak każe zasada czytania AD-24 do AD-33.
+  - `[false]` `[reject]` BH6: brak wskazania na odinstalowanie i nieaktualny DW-611 — build nie ma czytnika, więc produkt nadal nie tworzy kontenera, a DW-611 z właścicielem `epic-instalator` zapisuje brak sprzątania przy odinstalowaniu.
+  - `[low]` `[patch]` BH7: żaden test nie łączy się po nazwie hosta — dodano test z adresem `localhost` na obu zestawach.
+  - `[low]` `[reject]` BH8: nieznany błąd HTTPS nie ma typu wyjątku w logu — intencja to wyklucza: wpis ma tylko `appId`, `source` i `reason`, a nieznany wyjątek to `connect`.
+  - `[medium]` `[patch]` BH9: brak testu, że czekanie na odczyt magazynu kończy się terminem — nowy test `A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http`.
+  - `[low]` `[reject]` BH10: testy zależą od czasu rzeczywistego — granica 4 s odróżnia zamknięte gniazdo od ok. 5 s .NET, a pauza 200 ms przed asercją o braku wyniku nie może dać fałszywej porażki; naprawa to przebudowa testu.
+  - `[low]` `[patch]` BH11: `FakeMoonlightHost.Hold` nie kończy się po `Dispose` — `Dispose` zwalnia teraz odpowiedź.
+  - `[low]` `[patch]` EC1: ten sam błąd co BH1 — ta sama poprawka.
+  - `[low]` `[patch]` EC2: ten sam błąd co BH2 — ta sama poprawka.
+  - `[medium]` `[patch]` VG1: zawieszony odczyt magazynu nie ma testu na terminie 5 s — ten sam nowy test co przy BH9.
+  - `[low]` `[patch]` VG2: brak testu, że wpis o drodze jest osobny dla każdego komputera — test dwóch odczytów naraz sprawdza teraz dwa wpisy i brak nowych w następnej rundzie.
+  - `[low]` `[patch]` VG3: test końca katalogu przechodzi też bez `_https.Dispose()` — nowy test trzyma dodatkowe połączenie, którego anulowanie nie kończy.
+  - `[low]` `[patch]` VG4: ten sam błąd co BH1 — ta sama poprawka.
+  - `[low]` `[patch]` VG5: ten sam błąd co BH5 — ta sama poprawka.
+  - `[false]` `[reject]` IA1: chip „W grze” nie ma testu Shella w tym diffie — Shell rysuje chip z `computer.game` już od 3.2 (`tileView.ts`, testy `tileView.test.ts` i `Tile.test.tsx`), a intencja wyklucza zmiany Shella.
+  - `[low]` `[reject]` IA2: sprzątanie przy starcie sprawdza tylko tekst `CompositionRoot.cs` — tak projekt sprawdza kolejność startu, a zachowanie ma testy właściciela; uruchomienie `CompositionRoot` to start aplikacji, którego build nie robi.
+  - `[false]` `[reject]` IA3: koniec aplikacji testuje samo `Dispose` katalogu — `TeardownSequence` zwalnia katalog i nie zmienił się.
+  - `[false]` `[reject]` IA4: fixture'y są zmyślone — intencja właśnie tego żąda.
+  - `[false]` `[reject]` IA5: klucze pochodzą z `FakeReader` — prawdziwy czytnik należy do 3.10.
+  - `[low]` `[reject]` IA6: testy spike'a czytają stałą treść, a nie dwa zestawy — sprawdzają transport TLS, a nie ocenę odpowiedzi; testy katalogu czytają oba zestawy.
+  - `[low]` `[reject]` IA7: nowa zła para w czasie żywego kontenera nie daje `keyRejected` — AD-29 ma jeden kontener, użyty klucz jest dobry, a następne połączenie po jego końcu daje `keyRejected`; inna droga wymaga drugiego kontenera.
+  - `[low]` `[patch]` IA8: ten sam błąd co BH2 — ta sama poprawka.
+  - `[false]` `[reject]` IA9: sprzątanie łapie tylko `CryptographicException` — `CngKey.Exists`, `Open` i `Delete` zgłaszają błędy tym typem, a nazwa kontenera to stała.
+  - `[medium]` `[patch]` IA10: ten sam brak co BH9 — ten sam nowy test.
+  - `[false]` `[reject]` IA11: brak asercji dla całego zestawu, że nie zostaje kontener — sprawdza to polecenie `certutil` z `## Verification` przed testami i po nich (0 linii).
+  - `[false]` `[reject]` IA12: niezgodna para daje teraz `null` zamiast wyjątku — tego wymaga kod `keyRejected` z planu.
+  - `[low]` `[patch]` IA13: ten sam błąd co BH5 — ta sama poprawka.
 
 ## Design Notes
 

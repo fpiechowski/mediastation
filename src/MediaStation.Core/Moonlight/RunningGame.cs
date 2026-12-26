@@ -34,8 +34,9 @@ public sealed record RunningGame(RunningGameKind Kind, int? GameId)
     };
 
     /// <summary>
-    /// The rule over HTTPS (AD-29): a computer tells a paired client what runs, so its zero means "no game". An answer without a number is no answer
-    /// over HTTPS and does not come here.
+    /// The rule over HTTPS (AD-29): the zero of a paired client means "no game". Vibepollo gives the game only to the client that started it, so there
+    /// a zero can hide the game of another client; the rule reads it as "no game" also then. An answer without a number is no answer over HTTPS and
+    /// does not come here.
     /// </summary>
     public static RunningGame FromHttpsServerInfo(int currentGame) => currentGame > 0 ? Of(currentGame) : None;
 }

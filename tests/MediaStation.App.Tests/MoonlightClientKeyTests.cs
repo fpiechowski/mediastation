@@ -108,6 +108,23 @@ public sealed class MoonlightClientKeyTests : IDisposable
     }
 
     [Fact]
+    public void The_end_of_the_owner_tries_again_a_delete_that_failed()
+    {
+        var owner = new MoonlightClientKey(_name, _log);
+        var connection = owner.Open(_pair.Certificate, _pair.Key)!;
+        using (new FileStream(MoonlightHttpsSpikeTests.ContainerFile(_name), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            connection.Dispose();
+            Assert.True(CngKey.Exists(_name));
+        }
+
+        owner.Dispose();
+
+        Assert.False(CngKey.Exists(_name));
+        Assert.Equal("read", Assert.Single(_log.Entries).Data!["at"]);
+    }
+
+    [Fact]
     public void The_end_of_the_owner_deletes_the_container_at_once_and_no_later_connection_makes_one()
     {
         var owner = new MoonlightClientKey(_name, _log);

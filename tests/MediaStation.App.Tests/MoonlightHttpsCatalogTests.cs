@@ -230,11 +230,15 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
     [InlineData("vibepollo", "bad")]
     [InlineData("sunshine", "mismatch")]
     [InlineData("vibepollo", "badCertificate")]
+    [InlineData("sunshine", "publicKey")]
+    [InlineData("vibepollo", "publicKey")]
     public async Task A_key_that_cannot_be_used_makes_no_container_and_no_connection(string set, string kind)
     {
         using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var fitting = X509Certificate2.CreateFromPem(_client.Certificate);
         var client = kind switch
         {
+            "publicKey" => new StoredClient(_client.Certificate, fitting.GetRSAPublicKey()!.ExportSubjectPublicKeyInfoPem()),
             "ec" => new StoredClient(_client.Certificate, ec.ExportECPrivateKeyPem()),
             "bad" => new StoredClient(_client.Certificate, "not a key"),
             "mismatch" => new StoredClient(_client.Certificate, MoonlightHttpsSpikeTests.NewPair(MoonlightHttpsSpikeTests.ClientSubject).Key),
@@ -533,6 +537,77 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
         var late = Assert.IsType<MoonlightComputerRead>(await NextAsync());
         Assert.Equal((MoonlightComputer.HostIdOf(Uuid2), RunningGame.Of(7)), (late.HostId, late.Game));
         Assert.False(CngKey.Exists(_container));
+
+        // E03-REQ-12 k: each computer has its own first entry, and a round with no change adds none.
+        await AskAsync(catalog, Uuid1);
+        await AskAsync(catalog, Uuid2);
+        Assert.Equal(
+            [MoonlightComputer.HostIdOf(Uuid1), MoonlightComputer.HostIdOf(Uuid2)],
+            SourceEntries().Select(entry => (string)entry.Data!["appId"]!));
+    }
+
+    // E03-REQ-12 l: the wait for the read of the store ends with the limit of the computer.
+    [Theory]
+    [MemberData(nameof(Sets))]
+    public async Task A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http(string set)
+    {
+        var time = new FakeTimeProvider();
+        var tls = Tls(Fixture(set, "https-running"));
+
+        // A game number over HTTP, also for Vibepollo, so that the memory file tells that the answer of HTTP arrived.
+        var http = Http(Fixture(set, "https-running"), tls.Port);
+        using var release = new ManualResetEventSlim();
+        _reader.Result = () =>
+        {
+            release.Wait(TestWait.HangGuard);
+            return StoreRead.Ok([Stored(Uuid1, http.Port)], Client());
+        };
+        var catalog = Catalog(MemoryOf(Stored(Uuid1, http.Port)), time: time);
+
+        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        catalog.Ask(new AskMoonlightComputers(++_cmdId, [MoonlightComputer.HostIdOf(Uuid1)]));
+        await UntilAsync(() => File.Exists(Memory), "the answer of HTTP did not arrive");
+        time.Advance(MoonlightCatalog.ReadTimeout);
+        var read = Assert.IsType<MoonlightComputerRead>(await NextAsync());
+
+        Assert.True(read.Answered);
+        Assert.Equal(RunningGame.Of(7), read.Game);
+        Assert.Equal(["timeout"], Sources());
+        Assert.Empty(tls.Events);
+        release.Set();
+        Assert.IsType<MoonlightStoreRead>(await NextAsync());
+    }
+
+    // E03-REQ-05 e: the end of the catalog itself deletes the container, also while a connection that no cancel ends holds it.
+    [Theory]
+    [MemberData(nameof(Sets))]
+    public async Task The_end_of_the_catalog_ends_the_owner_of_the_container(string set)
+    {
+        var tls = Tls(Fixture(set, "https-running"));
+        var http = Http(Fixture(set, "running"), tls.Port);
+        var owner = new MoonlightClientKey(_container, _log);
+        var catalog = await ReadCatalogAsync(new MoonlightHttps(owner), Stored(Uuid1, http.Port));
+        using var held = owner.Open(_client.Certificate, _client.Key);
+        Assert.True(CngKey.Exists(_container));
+
+        catalog.Dispose();
+
+        Assert.False(CngKey.Exists(_container));
+    }
+
+    // The question over HTTPS also goes to a computer that the store knows by a name.
+    [Theory]
+    [MemberData(nameof(Sets))]
+    public async Task A_computer_with_a_host_name_answers_over_https(string set)
+    {
+        var tls = Tls(Fixture(set, "https-running"));
+        var http = Http(Fixture(set, "idle"), tls.Port);
+        var catalog = await ReadCatalogAsync(Stored(Uuid1, http.Port) with { Addresses = [new("localhost", http.Port)] });
+
+        var read = await AskAsync(catalog, Uuid1);
+
+        Assert.Equal(RunningGame.Of(7), read.Game);
+        Assert.Equal(["https"], Sources());
     }
 
     // E03-REQ-05 d

@@ -65,7 +65,10 @@ internal sealed class MoonlightClientKey : IDisposable
         }
     }
 
-    /// <summary>Deletes the container at once, also while a connection runs, and lets no later connection make one.</summary>
+    /// <summary>
+    /// Deletes the container at once, also while a connection runs, and lets no later connection make one. It also tries again a delete that failed
+    /// before.
+    /// </summary>
     public void Dispose()
     {
         lock (_gate)
@@ -77,6 +80,7 @@ internal sealed class MoonlightClientKey : IDisposable
 
             _closed = true;
             Delete();
+            Try(() => TransientClientKey.Sweep(_name), "read"); // Nothing to do when the delete above, or each earlier one, worked.
         }
     }
 

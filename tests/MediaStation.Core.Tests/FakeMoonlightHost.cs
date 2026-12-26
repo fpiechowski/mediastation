@@ -63,6 +63,7 @@ internal sealed class FakeMoonlightHost : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Hold?.TrySetResult(); // A test that fails before its release leaves no waiting answer.
         _listener.Stop();
         foreach (var client in _clients)
         {

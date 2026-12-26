@@ -107,7 +107,8 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     }
 
     /// <summary>
-    /// Stops the running questions; their answers come to a loop that no longer reads them. When it returns, the key of Moonlight is in no container.
+    /// Stops the running questions; their answers come to a loop that no longer reads them. When it returns, the key of Moonlight is in no container,
+    /// unless Windows refuses the delete; then the sweep at the next start removes it.
     /// </summary>
     public void Dispose()
     {
