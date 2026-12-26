@@ -478,4 +478,14 @@ Status: built
 
 Testy czytania logu klienta używają nowej sygnatury, więc nie mają czerwonego biegu. Dwa testy z V2 to straż i były zielone.
 
-@RUNS@
+**Weryfikacja (ALDER; kod z commitu `fa27da0f`, całe wyjście w `%TEMP%\mediastation-briefs\`):**
+
+| Polecenie | Kod wyjścia | Wynik | Wyjście |
+| --- | --- | --- | --- |
+| Klasy testów biletu, `MoonlightCliTests`, `TestWaitTests`, `CompositionRootStartupOrderTests` (przed commitem, ten sam kod) | 0 | 466 testów, 0 czerwonych | `3.5-review-test-2.log` |
+| `dotnet test --filter "Category!=Desktop"` (`4d2c8174`) | 0 | 7561 testów, 0 czerwonych, 0 pominiętych | `3.5-review-test-3.log` |
+| `run-gates.ps1 -SelfTest`, Windows PowerShell 5.1 | 0 | `SELFTEST PASS (55 cases)` | `3.5-review-selftest-5.log` |
+| `run-gates.ps1 -SelfTest`, pwsh 7 | 0 | `SELFTEST PASS (55 cases)` | `3.5-review-selftest-7.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.5` (`4d2c8174`) | 0 | `GATE PASS`; `DOTNET passed=7561 failed=0 skipped=0`, `CHECKS runs=14 failed=0`, `MAP covered=33 live-only=263 gap=0` | `3.5-review-gate-1.log`, kroki w `3.5-gate\` |
+
+Pierwsza próba pełnego biegu nie ruszyła: bramka innego ticketu trzymała mutex przez 60 minut. Żaden test wtedy nie biegł. Zakres: `Hosts/Browser`, `MediaStation.Core` i `web` bez zmian od bazy; przegląd nie zmienił `CompositionRoot.cs`. Punkty żywe: `not-applicable`, powód `live checks off`.
