@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -131,8 +133,7 @@ public class MoonlightHttpsSpikeTests
         var pair = NewPair(ClientSubject);
         using var key = NewKey(pair, name);
         using var container = CngKey.Open(name);
-        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Crypto", "Keys", container.UniqueName!);
-        var bytes = File.ReadAllBytes(file);
+        var bytes = File.ReadAllBytes(ContainerFile(name));
         using var rsa = RSA.Create();
         rsa.ImportFromPem(pair.Key);
         var parameters = rsa.ExportParameters(includePrivateParameters: true);
@@ -157,7 +158,8 @@ public class MoonlightHttpsSpikeTests
         Process? child = null;
         try
         {
-            using var server = NewKey(NewPair(ServerSubject), NewContainerName());
+            var neighbour = NewContainerName();
+            using var server = NewKey(NewPair(ServerSubject), neighbour);
             using var expected = X509Certificate2.CreateFromPem(pair.Certificate);
             await using (var silent = new LoopbackTlsServer(server.Certificate, expected, answers: false))
             {
@@ -193,6 +195,7 @@ public class MoonlightHttpsSpikeTests
 
             TransientClientKey.Sweep(name);
             Assert.False(CngKey.Exists(name));
+            Assert.True(CngKey.Exists(neighbour)); // The sweep deletes the exact name only.
             TransientClientKey.Sweep(name); // Nothing to delete: no error.
 
             using var key = NewKey(pair, name);
@@ -213,8 +216,14 @@ public class MoonlightHttpsSpikeTests
                 child.Dispose();
             }
 
-            TransientClientKey.Sweep(name);
-            folder.Delete(recursive: true);
+            try
+            {
+                TransientClientKey.Sweep(name);
+            }
+            finally
+            {
+                folder.Delete(recursive: true);
+            }
         }
     }
 
@@ -291,6 +300,101 @@ public class MoonlightHttpsSpikeTests
         }
     }
 
+    [Fact]
+    public void A_key_that_does_not_fit_the_certificate_leaves_the_container_that_has_the_name()
+    {
+        var name = NewContainerName();
+        using var key = NewKey(NewPair(ClientSubject), name);
+        var before = PublicBlob(name);
+
+        Assert.ThrowsAny<ArgumentException>(() => TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
+
+        Assert.Equal(before, PublicBlob(name));
+    }
+
+    /// <summary>A name without the prefix can be a key of another program. The name here is not in the store, so a missing check deletes nothing.</summary>
+    [Fact]
+    public void A_name_without_the_prefix_is_refused()
+    {
+        var name = $"Other.{Guid.NewGuid():N}";
+        var pair = NewPair(ClientSubject);
+
+        Assert.Throws<ArgumentException>(() => TransientClientKey.Sweep(name));
+        Assert.Throws<ArgumentException>(() => TransientClientKey.Create(pair.Certificate, pair.Key, name)?.Dispose());
+    }
+
+    /// <summary>Windows can refuse the delete. The key must not look deleted then: the next Dispose tries again.</summary>
+    [Fact]
+    public void Dispose_that_cannot_delete_the_container_throws_and_the_next_one_deletes_it()
+    {
+        var name = NewContainerName();
+        var key = NewKey(NewPair(ClientSubject), name);
+        try
+        {
+            using (new FileStream(ContainerFile(name), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.ThrowsAny<CryptographicException>(key.Dispose);
+                Assert.True(CngKey.Exists(name));
+            }
+
+            key.Dispose();
+            Assert.False(CngKey.Exists(name));
+        }
+        finally
+        {
+            TransientClientKey.Sweep(name);
+        }
+    }
+
+    /// <summary>The time limit of ticket 3.3 can end a request while the host is silent.</summary>
+    [Fact]
+    public async Task A_cancelled_request_leaves_no_container_and_the_next_one_connects()
+    {
+        var name = NewContainerName();
+        var pair = NewPair(ClientSubject);
+        using var server = NewKey(NewPair(ServerSubject), NewContainerName());
+        using (var key = NewKey(pair, name))
+        {
+            await using var silent = new LoopbackTlsServer(server.Certificate, key.Certificate, answers: false);
+            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            var request = client.GetStringAsync(silent.ServerInfo, cancel.Token);
+            await TestWait.UntilAsync(
+                () => silent.Events.Contains(LoopbackTlsServer.RequestEvent),
+                () => "The server got no request. Events: " + string.Join(", ", silent.Events),
+                ct: Ct);
+
+            await cancel.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        }
+
+        Assert.False(CngKey.Exists(name));
+        using var again = NewKey(pair, name);
+        await using var host = new LoopbackTlsServer(server.Certificate, again.Certificate);
+        using var next = TlsClientStandIn.CreateClient(again.Certificate, server.Certificate, SslProtocols.None);
+        Assert.Equal(LoopbackTlsServer.Body, await next.GetStringAsync(host.ServerInfo, Ct));
+    }
+
+    /// <summary>
+    /// The stop of the test server can come at each point of its accept loop, also between two accepts. The rounds do not force that point; they show
+    /// that a stop right after a connection does not throw and does not hang.
+    /// </summary>
+    [Fact]
+    public async Task The_test_server_stops_while_connections_come()
+    {
+        using var server = NewKey(NewPair(ServerSubject), NewContainerName());
+        for (var round = 0; round < 50; round++)
+        {
+            var host = new LoopbackTlsServer(server.Certificate, server.Certificate);
+            using var first = new TcpClient();
+            using var second = new TcpClient();
+            await first.ConnectAsync(IPAddress.Loopback, host.ServerInfo.Port, Ct);
+            await second.ConnectAsync(IPAddress.Loopback, host.ServerInfo.Port, Ct);
+            await host.DisposeAsync();
+        }
+    }
+
     /// <summary>A crash can leave a container, and ticket 3.3 uses one fixed name: a new key must replace the old one.</summary>
     [Fact]
     public async Task A_new_key_replaces_a_container_that_has_the_name()
@@ -311,21 +415,25 @@ public class MoonlightHttpsSpikeTests
 
     /// <summary>
     /// The next round of ticket 3.3 makes the container again in the same process, with the same name and certificate, after the last one was deleted.
-    /// .NET keeps TLS credentials for a certificate, so this must be a fact and not a guess. The server does not let a session resume.
+    /// .NET keeps TLS credentials for a certificate, so this must be a fact and not a guess. A real host can let a session resume, so both cases run.
     /// </summary>
-    [Fact]
-    public async Task The_same_name_and_certificate_connect_again_after_Dispose()
+    [Theory]
+    [InlineData(SslProtocols.Tls12, false)]
+    [InlineData(SslProtocols.Tls13, false)]
+    [InlineData(SslProtocols.Tls12, true)]
+    [InlineData(SslProtocols.Tls13, true)]
+    public async Task The_same_name_and_certificate_connect_again_after_Dispose(SslProtocols protocol, bool allowResume)
     {
         var name = NewContainerName();
         var pair = NewPair(ClientSubject);
         using var server = NewKey(NewPair(ServerSubject), NewContainerName());
         using var expected = X509Certificate2.CreateFromPem(pair.Certificate);
-        await using var host = new LoopbackTlsServer(server.Certificate, expected);
+        await using var host = new LoopbackTlsServer(server.Certificate, expected, protocol, allowResume: allowResume);
 
         for (var round = 1; round <= 3; round++)
         {
             using var key = NewKey(pair, name);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, protocol);
             Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
         }
 
@@ -333,6 +441,18 @@ public class MoonlightHttpsSpikeTests
     }
 
     private static string NewContainerName() => $"MediaStation.Test.{Guid.NewGuid():N}";
+
+    private static byte[] PublicBlob(string name)
+    {
+        using var container = CngKey.Open(name);
+        return container.Export(CngKeyBlobFormat.GenericPublicBlob);
+    }
+
+    private static string ContainerFile(string name)
+    {
+        using var container = CngKey.Open(name);
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Crypto", "Keys", container.UniqueName!);
+    }
 
     /// <summary>A self-signed certificate and its RSA key as PEM text.</summary>
     private static (string Certificate, string Key) NewPair(string subject, int keySize = 2048)

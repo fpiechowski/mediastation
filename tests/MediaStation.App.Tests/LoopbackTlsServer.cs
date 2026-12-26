@@ -41,8 +41,16 @@ internal sealed class LoopbackTlsServer : IAsyncDisposable
     private readonly bool _answers;
     private readonly Task _accept;
 
-    /// <summary>With <paramref name="answers"/> false the server reads the request and then stays silent until it is disposed.</summary>
-    public LoopbackTlsServer(X509Certificate2 certificate, X509Certificate2 clientCertificate, SslProtocols protocols = SslProtocols.None, bool answers = true)
+    /// <summary>
+    /// With <paramref name="answers"/> false the server reads the request and then stays silent until it is disposed. Without
+    /// <paramref name="allowResume"/> each connection is a full handshake, so the client must sign with the key of its container.
+    /// </summary>
+    public LoopbackTlsServer(
+        X509Certificate2 certificate,
+        X509Certificate2 clientCertificate,
+        SslProtocols protocols = SslProtocols.None,
+        bool answers = true,
+        bool allowResume = false)
     {
         var expected = clientCertificate.RawData;
         _answers = answers;
@@ -51,7 +59,7 @@ internal sealed class LoopbackTlsServer : IAsyncDisposable
             ServerCertificate = certificate,
             ClientCertificateRequired = true,
             EnabledSslProtocols = protocols,
-            AllowTlsResume = false, // Each connection is a full handshake, so the client must sign with the key of its container.
+            AllowTlsResume = allowResume,
             CertificateChainPolicy = TlsClientStandIn.OfflineChainPolicy(),
             RemoteCertificateValidationCallback = (_, presented, _, _) =>
             {
@@ -83,9 +91,15 @@ internal sealed class LoopbackTlsServer : IAsyncDisposable
     {
         await _stop.CancelAsync();
         _listener.Stop();
-        await _accept;
-        await Task.WhenAll(_connections).WaitAsync(TestWait.HangGuard);
-        _stop.Dispose();
+        try
+        {
+            await _accept.WaitAsync(TestWait.HangGuard);
+        }
+        finally
+        {
+            await Task.WhenAll(_connections).WaitAsync(TestWait.HangGuard);
+            _stop.Dispose();
+        }
     }
 
     private async Task AcceptAsync()
