@@ -1987,7 +1987,7 @@ flowchart LR
   - **Pamięć:** ostatni dobry odczyt leży w `data\moonlight-catalog.json` (`schemaVersion`, zapis atomowy), a okładki w `data\images\`. Shell dostaje pamięć od razu, ze stanem `checking`. Okładka idzie do niego jako `ImageRef` z hostem `images` (AD-26, „Host obrazka”) [2026-12-25 (auto), Winston].
   - **Nieczytelny magazyn (INV-4):** kafelki zapamiętanych komputerów zostają, a kafelek całej aplikacji Moonlight staje się widoczny, także gdy użytkownik go ukrył. Log ma `warn moonlightStoreUnreadable {reason}`. Zakładka Game nigdy nie zostaje bez drogi do gry, gdy Moonlight jest zainstalowany.
   - **Kafelek komputera** ma `appId` `host-<uuid>`. Nie ma wpisu w `preferences.json`, dopóki użytkownik go nie ukryje ani nie przesunie. Komputer usunięty w Moonlight znika z ekranu, a jego wpis `tiles` zostaje na wypadek powrotu.
-  - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight, po powrocie z jego okna przez Home i na „Odśwież listę”. Stan co 20 s, tylko gdy widać komputery (punkt „Stan, gdy widać komputery” niżej), oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Poza tym bez widocznych komputerów nie ma żadnego ruchu w sieci.
+  - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight, po powrocie z jego okna przez Home i na „Odśwież listę”. Stan co 20 s, tylko gdy widać komputery (punkt „Stan, gdy widać komputery” niżej), oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Poza tym bez widocznych komputerów nie ma żadnego ruchu w sieci. Runda nigdy nie kończy sesji Moonlight (AD-30, „Co kończy sesję”) [2026-12-26 (auto), Winston].
   - **Stan, gdy widać komputery** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-25 (auto), Winston: komputery widać na zakładce Game, na ekranie komputera i w sekcji Moonlight. Te trzy widoki mają jedną drogę odczytu: jeden warunek, jeden timer Orchestratora (`TimerElapsed`, AD-14) i jeden port. Drogę buduje bilet 3.2, razem z zakładką Game. Bilet 3.4 dodaje do niej ekran komputera i „Sprawdź ponownie”, a bilet 3.8 widok sekcji i odczyt magazynu po powrocie przez Home.
     - **Warunek** jest spełniony, gdy trzy fakty są prawdziwe naraz: ostatni `viewChanged` mówi o jednym z tych widoków, żadna aplikacja nie ma stanu `Foreground`, a ekran nie jest wygaszony.
     - **Runda** to jedno pytanie o stan do każdego komputera, do wszystkich naraz. Komputer, który ma zapytanie w toku, nie dostaje drugiego. Odczyt jednego komputera, HTTP i HTTPS razem, ma termin 5 s. Stan na ekranie ma więc najwyżej 25 s, a limit to 30 s.
@@ -2086,12 +2086,57 @@ flowchart LR
     | użytkownik wybrał „Rozłącz” albo „Zakończ grę” albo uruchomił innego klienta Moonlight | oczekiwany | bez komunikatu |
     | okna streamu nie było do terminu `Starting` albo proces skończył się przed nim | `startFailed` | „Nie udało się połączyć z grą” |
     | okno było, proces skończył się, gra dalej działa | `disconnected` | pasek „Działa: <gra>” |
-    | okno było, stan gry to `none` | `ended` | cichy powrót |
+    | okno było, stan gry to `none` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót |
     | okno zniknęło na 3 s, proces żyje, gra dalej działa | `lost` | „Połączenie z grą zostało przerwane” |
-    | okno było, komputer nie odpowiada | `lost` | jak wyżej |
+    | okno było, komputer nie odpowiada (proces skończony albo bez okna streamu przez 3 s) | `lost` | jak wyżej |
     | okno było, komputer odpowiada, stan gry to `unknown` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót; na Vibepollo bez HTTPS zerwanie i rozłączenie wyglądają wtedy jak koniec gry |
 
     Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome }` komunikatu `moonlight`, do następnego startu gry.
+    - **Co kończy sesję** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: tylko zdarzenie klienta albo wybór użytkownika. Stan gry nigdy nie kończy sesji. Nazywa tylko wynik sesji, która już się skończyła.
+      - **Wyzwalacze oceny:** koniec procesu, brak okna streamu przez 3 s, termin `Starting` i wybór użytkownika z pierwszego wiersza tabeli. Okno zminimalizowane po Home dalej jest oknem streamu.
+      - **Stan do oceny:** Core pyta komputer po wyzwalaczu. Odczyt, który zaczął się wcześniej, się nie liczy. „Gra dalej działa” znaczy grę tej sesji, a `game` innej gry ocenia się jak `none`.
+      - **Żywy klient z oknem streamu to dalej sesja**, na pierwszym planie i w tle, przy każdym stanie komputera: `none`, `unknown` i bez odpowiedzi. Gdy gra jest na pierwszym planie, Core nie czyta stanu (AD-29). Użytkownik wychodzi przez Home, „Rozłącz” albo „Zakończ grę”.
+      - **Znacznik `gameEnded`** mówi, że sesja żyje, a jej gry na komputerze już nie ma.
+        - Na początku sesji ma wartość `false`. Zmienia go tylko pewny odczyt: `none` albo `game` innej gry daje `true`, a gra tej sesji daje `false`. `unknown` i brak odpowiedzi zostawiają poprzednią wartość.
+        - Liczy się tylko odczyt, który zaczął się po pokazaniu okna streamu. Ostatni stan sprzed startu to zwykle `none`, więc bez tej reguły gra miałaby po szybkim Home fałszywy znacznik.
+        - Core liczy znacznik raz i podaje go w `moonlight` przy sesji oraz w snapshocie na kafelkach `host-…` i `game-…` celu. Shell nie wyprowadza go ze stanu komputera.
+      - **Co widać, gdy żywa sesja jest w tle:**
+
+        | Miejsce | `gameEnded: false` | `gameEnded: true` |
+        | --- | --- | --- |
+        | kafelek komputera | „Wyciszony”, „W tle · <gra>” | „Wyciszony”, „W tle · wyciszony”, bez nazwy gry |
+        | przypięta gra | „Wyciszony”, „W tle · wyciszony”; menu „Rozłącz”, „Zakończ grę”, „Odepnij” | ten sam chip i ta sama linia; menu „Rozłącz”, „Odepnij” |
+        | pasek sesji | „Działa: <gra>”, [Wróć do gry], [Rozłącz], [Zakończ grę] | „Obraz z tego komputera jest w tle”, [Wróć do obrazu], [Rozłącz] |
+        | OK na tej grze (okładka albo przypięta gra) | powrót do okna od razu, bez odczytu stanu i bez nowego klienta | nowy start według tabeli „Przed startem”; przy `none` stary klient kończy się bez `quit`, potem rusza `stream` |
+
+        Gdy świeży stan przed nowym startem to znowu gra tej sesji, Core wraca do okna i nie uruchamia drugiego `stream`. Linia „W tle · wyciszony” mówi o obrazie w MediaStation, a nie o grze, więc jest prawdą w obu kolumnach.
+      - **„Zakończ grę”, gdy gry już nie ma:** przy `gameEnded` nie ma tego przycisku. Użytkownik może go nacisnąć przed następną rundą albo przy `unknown`. Droga jest wtedy ta sama: `quit`, a potem odczyt stanu.
+        - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje.
+        - Core nie pomija `quit` z powodu `none`. Bez gry `quit` nie ma czego zakończyć, a przy fałszywym `none` sama utrata klienta zostawiłaby grę na komputerze.
+        - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown`. Sprawdza to odbiór na UM760.]
+      - **Skąd reguła:** fakt od użytkownika (2026-12-26, UM760, host Vibepollo): po zamknięciu aplikacji Steam Big Picture na komputerze stream trwał dalej. To jedna obserwacja, dla launchera. Zapis nie mówi, jaki stan gry podawał wtedy komputer.
+      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem. Bilety 3.6 i 3.7 na nią nie czekają.
+
+        | Po zamknięciu gry z jej menu | Skutek |
+        | --- | --- |
+        | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje |
+        | obraz zostaje, a komputer dalej podaje tę grę jako działającą | reguła zostaje, bo zamykanie po rundach `none` też by tu nie zadziałało |
+        | obraz zostaje, a komputer podaje po HTTPS `none` | nowa decyzja w tym AD, a buduje ją bilet 3.11; liczyłoby się tylko `none` z HTTPS |
+
+        Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery z kluczem, a pięć startów sondy ocenia już dziś.
+      - **Dowód:** testy Orchestratora z fałszywymi portami:
+        - sesja w tle i trzy rundy `none`: nie ma `StopApp`, a sesja trwa; potem koniec procesu daje wynik z odczytu po końcu;
+        - gra na pierwszym planie przez 60 s sztucznego czasu: zero odczytów stanu;
+        - `none` sprzed startu i Home przed pierwszą rundą: `gameEnded` jest `false`; runda `none` daje `true`, `unknown` nic nie zmienia, a runda z grą sesji daje `false`;
+        - OK na grze sesji w obu kolumnach tabeli;
+        - „Zakończ grę” przy `none` i kodzie `quit` 1: `ok: true` i zamknięty klient.
+
+        Testy L3 paska sesji, kafelka komputera i menu przypiętej gry przy `gameEnded`, w obu językach.
+      - **Odrzucone:**
+        - odczyt stanu w trakcie gry i zamknięcie klienta po N rundach `none`: dodaje ruch w sieci w czasie gry, zamyka obraz, którego użytkownik może używać (pulpit komputera po launcherze), a fałszywe `none` po HTTP zamknęłoby działającą grę;
+        - to samo tylko dla sesji w tle: ma tę samą wadę z fałszywym `none`, a obraz znika bez działania użytkownika;
+        - przypięta gra bez chipa przy `gameEnded`: gdy kafelek komputera jest ukryty, nic nie pokazuje żywego klienta.
+      - **Koszt przyjęty:** klient zapomniany w tle dalej odbiera obraz, dopóki użytkownik go nie rozłączy albo nie uruchomi czegoś z Moonlight. Przy `unknown` linia „W tle · <gra>” może nazwać grę, która już się skończyła, bo MediaStation tego nie wie.
   - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-26). Koniec w tle nie zmienia fokusu.
   - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-25), także gdy jego kafelek jest ukryty. Powrót opisuje AD-26.
   - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
