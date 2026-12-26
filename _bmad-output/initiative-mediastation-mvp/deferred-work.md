@@ -6597,7 +6597,7 @@ owner: backlog
 status: open
 note: 2026-12-26 (auto), Review backlog-62, ran on ALDER: próba w headless Edge 159 (`--headless=new`, profil tymczasowy, bez konta) uruchomiła prawdziwy `Start-FetchInterceptor -IncludeNewTab`. W pwsh 7 i w Windows PowerShell 5.1 `/json/list` podawał `edge://newtab/`: bez przełącznika interceptor odmówił, a z przełącznikiem przyjął `Fetch.enable`, przeżył nawigację na stronę startową i przytrzymał dokładnie jedno żądanie (`fulfilled`, 1022 i 1017 ms). Waga zmieniona z `medium (unverified)` na `low`. Zostaje: Edge z oknem i adopcja przez MediaStation (krok 9 w żywym biegu). Stałego testu w bramce nie ma: adres celu zależy od sieci i chwili (`edge://newtab/`, `https://ntp.msn.com/…` albo bez sieci `chrome-search://local-ntp/…`).
 
-### DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu
+### DW-613: Stop w czasie szukania procesu do przejęcia nie przerywa startu
 origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`Start`, `TryReportExisting`, `RegisterForStartAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` i `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
@@ -6606,7 +6606,7 @@ reason: Start rejestruje sesję dopiero po szukaniu żywego procesu (WMI). Stop,
 owner: backlog
 status: open
 
-### DW-NEW-3.5-2: praca Windows bez limitu może przegrać z krótkim terminem startu i stopu
+### DW-614: praca Windows bez limitu może przegrać z krótkim terminem startu i stopu
 origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Platform/System/ProcessCommandLines.cs`, `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`FailStartedProcess`, `StopSessionWithQuitAsync`), `src/MediaStation.App/Hosts/ProcessTreeStop.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
@@ -6615,7 +6615,7 @@ reason: Lista procesów z WMI, start procesu, lista okien, zabicie drzewa i czyt
 owner: backlog
 status: open
 
-### DW-NEW-3.5-3: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu
+### DW-615: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu
 origin: niezależny przegląd 3.5, 2026-12-26 (auto); reszta DW-304; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-moonlight-host.ps1` (`Get-FailTimingProblems`, krok M2)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
@@ -6624,7 +6624,7 @@ reason: DW-304 jest zamknięty w kodzie, ale jego propozycja dla kontroli zosta�
 owner: backlog
 status: open
 
-### DW-NEW-3.5-4: przypadek check-checks-module z kartą nowej strony pada w pwsh 7 z kolorami
+### DW-616: przypadek check-checks-module z kartą nowej strony pada w pwsh 7 z kolorami
 origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
 severity: medium

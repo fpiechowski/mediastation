@@ -29,21 +29,21 @@ deferred:
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10)
     severity: low
   - summary: >-
-      DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu; program otwiera się po Stop.
+      DW-613: Stop w czasie szukania procesu do przejęcia nie przerywa startu; program otwiera się po Stop.
     evidence: |-
       Start rejestruje sesję dopiero w `RegisterForStartAsync`, po szukaniu z WMI. Zachowanie starsze niż 3.5.
     location: >-
       src/MediaStation.App/Hosts/ProcessAppHost.cs (TryReportExisting, RegisterForStartAsync)
     severity: medium
   - summary: >-
-      DW-NEW-3.5-2: praca Windows bez limitu (WMI, start procesu, zabicie drzewa, log `quit`) może przegrać z krótkim terminem.
+      DW-614: praca Windows bez limitu (WMI, start procesu, zabicie drzewa, log `quit`) może przegrać z krótkim terminem.
     evidence: |-
       Limity obejmują tylko czekanie na timerach; testy mają sztuczny czas.
     location: >-
       src/MediaStation.App/Platform/System/ProcessCommandLines.cs; src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs
     severity: low
   - summary: >-
-      DW-NEW-3.5-3: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu (reszta DW-304).
+      DW-615: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu (reszta DW-304).
     evidence: |-
       `Get-FailTimingProblems` ma tylko górną granicę; M2 nie ma wariantu z `startingTimeout` 10.
     location: >-
@@ -395,7 +395,7 @@ ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), etap dev #2. Commit sca
 **Pliki z konfliktem** (`%TEMP%\mediastation-briefs\3.5-dev-2-conflicts.txt`):
 - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, dwa miejsca:
   - DW-607: zostało zamknięcie z gałęzi (`status: done 2026-12-26` z `resolution`). Zmiana z `master` (`owner: ticket 3.5`) jest w tym wpisie.
-  - Koniec pliku: najpierw DW-610 i DW-611 z `master` bez zmian (DW-611, `owner: epic-instalator`), potem `DW-NEW-3.5-1` do `DW-NEW-3.5-3` z gałęzi.
+  - Koniec pliku: najpierw DW-610 i DW-611 z `master` bez zmian (DW-611, `owner: epic-instalator`), potem `DW-613` do `DW-615` z gałęzi.
   - Kontrola po scaleniu: żaden wpis nie zginął. DW-304, 305, 320, 385, 387, 389, 391 i 607 mają dalej `status: done 2026-12-26`.
 
 `build-metrics.jsonl` scalił się bez konfliktu i ma wiersze obu stron (po jednym). Przed commitem `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` znaczników konfliktu nie dały wyniku.
@@ -420,7 +420,7 @@ ALDER (płyta `B760 Pro RS/D4`), etap dev #3. Dwa commity scalające:
 - `23dead08` (rodzice `ab5b0a8b` i `master` `c2ea5ab3`),
 - `96241247` (rodzice `23dead08` i `master` `acdff6fc`). `master` doszedł do `acdff6fc` po pierwszym scaleniu.
 
-**Konflikt** (`%TEMP%\mediastation-briefs\3.5-dev-3-conflicts.txt`) był tylko w `23dead08`, w jednym miejscu: koniec pliku `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Rozwiązanie: najpierw DW-612 z `master` bez zmian, potem `DW-NEW-3.5-1` do `DW-NEW-3.5-3` z gałęzi. Zamknięcie DW-595 z `master` i osiem zamknięć DW z gałęzi zostały. `96241247` przeszedł bez konfliktu.
+**Konflikt** (`%TEMP%\mediastation-briefs\3.5-dev-3-conflicts.txt`) był tylko w `23dead08`, w jednym miejscu: koniec pliku `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Rozwiązanie: najpierw DW-612 z `master` bez zmian, potem `DW-613` do `DW-615` z gałęzi. Zamknięcie DW-595 z `master` i osiem zamknięć DW z gałęzi zostały. `96241247` przeszedł bez konfliktu.
 
 **Kontrole** (ALDER):
 
@@ -495,14 +495,14 @@ Status: built
 | Poprawka `medium` z przeglądu dev była niepełna: Stop między dwoma odczytami sesji w `TryReportExisting` dawał `null`, a start uruchamiał nowego klienta | medium | A1, E1, E12, V3 | Jeden odczyt sesji; `ReportAdoptedSession` dostaje ten sam obiekt i widzi `StopRequested` | bez testu: między odczytami nie było szwu, a po poprawce nie ma drugiego odczytu |
 | Odczyt okien rzuca, gdy Stop zabrał sesję: start uruchamiał nowego klienta | medium | A2, E3 | Wyjątek jest łapany w `ReportAdoptedSession`, przed sprawdzeniem `StopRequested` | `A_stop_during_a_start_that_adopts_starts_nothing_when_the_window_read_fails` (oba hosty) |
 | Czas zabicia drzewa nie skracał czekania po zabiciu | low | A4, E5, V5 | `KillTreeAndWaitAsync` czyta limit po powrocie z `KillTree`, także po zniknięciu okna strumienia | `A_slow_tree_kill_shortens_the_wait_after_it` |
-| Limit `quit` był sprawdzany na zegarze sprzed czytania logu | low | A11, E10, V4 | Zegar jest czytany jeszcze raz przy limicie. Samo czytanie dalej nie ma limitu (`DW-NEW-3.5-2`) | `A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline` |
+| Limit `quit` był sprawdzany na zegarze sprzed czytania logu | low | A11, E10, V4 | Zegar jest czytany jeszcze raz przy limicie. Samo czytanie dalej nie ma limitu (`DW-614`) | `A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline` |
 | Szybki restart: wpis nieudanego startu brał wskazówki z logu nowego klienta | low | A8, E4, V1 | Host bierze tylko log utworzony do chwili tuż przed `CommandFailed`. `CompositionRoot` bez zmian | `The_log_of_a_client_started_after_the_failure_does_not_count_for_the_failure_entry`, `ReadClientLogLines_reads_the_newest_log_created_up_to_the_failure` |
 | Żaden test nie pilnował, że okna są czytane przed zabiciem drzewa | low | V2 | Zabicie usuwa teraz okno w dwóch testach | `No_stream_window_in_20_seconds_…`, `A_stream_window_that_cannot_be_picked_…` |
 
 **Odłożone (`defer`):**
-- `DW-NEW-3.5-1` (medium; A3, E2): Stop w czasie szukania procesu albo tuż przed rejestracją nie przerywa startu. Zachowanie jest starsze niż 3.5, a naprawa zmienia kontrakt startu obu hostów.
-- `DW-NEW-3.5-2` (low; A10, E8, E9, E13, V6): praca Windows bez limitu przy krótkim terminie. Wymaga pomiaru w żywym biegu.
-- `DW-NEW-3.5-3` (low; A15): reszta DW-304 w `tools/check-moonlight-host.ps1`.
+- `DW-613` (medium; A3, E2): Stop w czasie szukania procesu albo tuż przed rejestracją nie przerywa startu. Zachowanie jest starsze niż 3.5, a naprawa zmienia kontrakt startu obu hostów.
+- `DW-614` (low; A10, E8, E9, E13, V6): praca Windows bez limitu przy krótkim terminie. Wymaga pomiaru w żywym biegu.
+- `DW-615` (low; A15): reszta DW-304 w `tools/check-moonlight-host.ps1`.
 
 **Odrzucone (`reject`):**
 - A5, E6: limit 0 po zabiciu może dać fałszywy `processKillTimedOut`. Zdarza się to tylko wtedy, gdy wcześniejsze etapy zużyły cały termin; plan mówi „nie mniej niż 0”, a `ProcessExited` w terminie jest ważniejszy.
@@ -513,7 +513,7 @@ Status: built
 - A13: częściowa odmowa zabicia nie ma wpisu w logu. Bilet zostawia to DW-608 i DW-609.
 - A14, E11: proces nieudanego startu nie jest zwalniany od razu. DW-391 i bilet obejmują tylko `quit` i kandydata; uchwyt zwalnia finalizator.
 
-**Dwa zachowania z briefu:** szybki restart w czasie czytania logu jest naprawiony i ma testy. Praca Windows bez limitu jest naprawiona częściowo (czas zabicia i logu wchodzi do budżetu); reszta to `DW-NEW-3.5-2`.
+**Dwa zachowania z briefu:** szybki restart w czasie czytania logu jest naprawiony i ma testy. Praca Windows bez limitu jest naprawiona częściowo (czas zabicia i logu wchodzi do budżetu); reszta to `DW-614`.
 
 **Czerwony bieg** (kod `82ea8cd8` z nowymi testami; `%TEMP%\mediastation-briefs\3.5-review-test-1.log`): 8 testów, 4 czerwone.
 
