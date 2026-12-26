@@ -4,8 +4,9 @@ type: acceptance-plan
 machine: UM760
 base_head: e3d56852
 created: 2026-12-25
-status: planned
+status: executed
 mode: quick
+verdict: accepted
 ---
 
 # Odbiór zbiorczy na UM760: wszystko nieodebrane, wersja 0.4.0-dev.4
@@ -330,197 +331,209 @@ Oddaj tylko dwa pliki raportów (`*-probe-report.json`).
 
 | # | Wynik | Dowód |
 |---|---|---|
-| Q1 | | |
-| Q2 | | |
-| Q3 | | |
-| Q4 | | |
-| Q5 | | |
-| Q6 | | |
-| Q7 | | |
-| Q8 | | |
-| Q9 | | |
-| Q10 | | |
-| Q11 | | |
-| Q12 | | |
-| Q13 | | |
-| Q14 | | |
-| Q15 | | |
-| Q16 | | |
+| Q1 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q2 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q3 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q4 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q5 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q6 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q7 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q8 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q9 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q10 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa”. Uwaga: „powtarzanie przy przytrzymanym OK nie działa - przewija tylko raz o 10s, nie powtarza przewijania podczas trzymania OK. Nie pamietam czy to właściwe zachowanie.” Ocena: to zachowanie zgodne z projektem, nie błąd. Architektura, AD-7: „`ok` idzie tylko z `press`”; trzymana strzałka daje `press` i `repeat`. Kod: `Orchestrator.Home.cs`, `PageKeyOf` wysyła do strony OK tylko dla `press`. Ryzyko (2) z planu ticketu 28 (klik przy każdym `repeat`) nie występuje. To samo pytanie stawiały S48 i S49 planu `backlog-2026-12-01-acceptance.md`. Werdykt bez zmian |
+| Q11 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q12 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q13 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa”. Uwaga: „na samym początku miałem tylko swój stary kafelek PC który otwierał od razu stream Desktop na hoście alder. Dodałem nowy wpis bez wskazania hosta i aplikacji moonlight - MediaStation pokazywało błąd że są 2 kafelki o id moonlight-pc. Zmieniłem id na unikalny. Miałem 2 kafelki - alder otwierająćy stream na tym hoście oraz PC otwierający samą aplikację Moonlight. Moim zdaniem działa poprawnie.” Ocena: błąd o podwójnym id jest poprawny. Kolizję dała instrukcja P2 tego planu (to samo id co stary kafelek). To nie błąd produktu |
+| Q14 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q15 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+| Q16 | pass (2026-12-26, HEAD e3d56852) user: Działa | user: „Działa” |
+
+| Grupa | Odpowiedź | Uwaga |
+|---|---|---|
+| M2, M3, M4, M5, M6, M7, MB | user: „Przyjmuję” | bez uwag |
+| A1–A10 | user: „Przyjmuję” | pole „Bez których” puste |
+| D1–D12 | user: „Zostają” | pole „Które i co inaczej” puste |
+
+**Werdykt użytkownika (2026-12-26, UM760, 0.4.0-dev.4, `e3d56852`):** „Odbiór zakończony.” Razem z odpowiedziami wyżej: `accepted`.
+
+Odpowiedzi pochodzą z dokumentu claude.ai użytkownika (pola wyboru i uwagi). Odczytał je Program Lead. Słowa „Odbiór zakończony.” użytkownik napisał w czacie. Sesja zapisu biegła na ALDER.
+
+Sondy (nie zmieniają werdyktów): sonda kafelków zrobiona na UM760 (płyta `F7BSI` w raporcie), wszystkie 8 kroków `PASS`; raport `%TEMP%\mediastation-briefs\tiles-probe-report.json` (poza repo). Sonda Moonlight niezrobiona.
 
 ## Werdykty
 
-Dwa ostatnie wiersze łączą merge zbiorczy dla `tools/release-manifest.ps1`. Wiersz łączący ma `accepted` tylko wtedy, gdy wszystkie jego tickety mają `accepted`.
+Dwa ostatnie wiersze łączą merge zbiorczy dla `tools/release-manifest.ps1`. Wiersz łączący ma `accepted` tylko wtedy, gdy wszystkie jego tickety mają `accepted`. Werdykty wpisane 2026-12-26 z odpowiedzi użytkownika (`## Wyniki`).
 
 | Tracker | Ticket | Werdykt | Podstawa |
 |---|---|---|---|
-| MED-187 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.1 | not-tested | Q2 |
-| MED-188 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.2 | not-tested | MB |
-| MED-189 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.3 | not-tested | MB |
-| MED-190 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.4 | not-tested | Q16 |
-| MED-191 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.5 | not-tested | Q3, Q4, Q9 |
-| MED-192 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.6 | not-tested | Q5 |
-| MED-193 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.7 | not-tested | Q6, Q10 |
-| MED-194 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.8 | not-tested | Q7, Q15 |
-| MED-203 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.9 | not-tested | Q8 |
-| MED-26 | initiative-headless-tests/epic-bramka-i-ci/2.1 | not-tested | M2, A1, A2, A3 |
-| MED-27 | initiative-headless-tests/epic-bramka-i-ci/2.2 | not-tested | M2, A1, A2, A3 |
-| MED-28 | initiative-headless-tests/epic-bramka-i-ci/2.3 | not-tested | M2, A1, A2, A3 |
-| MED-29 | initiative-headless-tests/epic-bramka-i-ci/2.4 | not-tested | M2, A1, A2, A3 |
-| MED-30 | initiative-headless-tests/epic-bramka-i-ci/2.5 | not-tested | M2, A1, A2, A3 |
-| MED-31 | initiative-headless-tests/epic-bramka-i-ci/2.6 | not-tested | M2, A1, A2, A3 |
-| MED-32 | initiative-headless-tests/epic-bramka-i-ci/2.7 | not-tested | M2, A1, A2, A3 |
-| MED-33 | initiative-headless-tests/epic-bramka-i-ci/2.8 | not-tested | M2, A1, A2, A3 |
-| MED-34 | initiative-headless-tests/epic-bramka-i-ci/2.9 | not-tested | M2, A1, A2, A3 |
-| MED-35 | initiative-headless-tests/epic-bramka-i-ci/2.10 | not-tested | M2, A1, A2, A3 |
-| MED-36 | initiative-headless-tests/epic-bramka-i-ci/2.11 | not-tested | M2, A1, A2, A3 |
-| MED-37 | initiative-headless-tests/epic-bramka-i-ci/2.12 | not-tested | M2, A1, A2, A3 |
-| MED-38 | initiative-headless-tests/epic-bramka-i-ci/2.13 | not-tested | M2, A1, A2, A3 |
-| MED-39 | initiative-headless-tests/epic-bramka-i-ci/2.14 | not-tested | M2, A1, A2, A3 |
-| MED-40 | initiative-headless-tests/epic-bramka-i-ci/2.15 | not-tested | M2, A1, A2, A3 |
-| MED-41 | initiative-headless-tests/epic-bramka-i-ci/2.16 | not-tested | M2, A1, A2, A3 |
-| MED-42 | initiative-headless-tests/epic-bramka-i-ci/2.17 | not-tested | M2, A1, A2, A3 |
-| MED-45 | initiative-headless-tests/epic-mapa-pokrycia/3.1 | not-tested | M3, A2 |
-| MED-46 | initiative-headless-tests/epic-mapa-pokrycia/3.2 | not-tested | M3, A2 |
-| MED-47 | initiative-headless-tests/epic-mapa-pokrycia/3.3 | not-tested | M3, A2 |
-| MED-48 | initiative-headless-tests/epic-mapa-pokrycia/3.4 | not-tested | M3, A2 |
-| MED-49 | initiative-headless-tests/epic-mapa-pokrycia/3.5 | not-tested | M3, A2 |
-| MED-50 | initiative-headless-tests/epic-mapa-pokrycia/3.6 | not-tested | M3, A2 |
-| MED-51 | initiative-headless-tests/epic-mapa-pokrycia/3.7 | not-tested | M3, A2 |
-| MED-52 | initiative-headless-tests/epic-mapa-pokrycia/3.8 | not-tested | M3, A2 |
-| MED-53 | initiative-headless-tests/epic-mapa-pokrycia/3.9 | not-tested | M3, A2 |
-| MED-54 | initiative-headless-tests/epic-mapa-pokrycia/3.10 | not-tested | M3, A2 |
-| MED-55 | initiative-headless-tests/epic-mapa-pokrycia/3.11 | not-tested | M3, A2 |
-| MED-56 | initiative-headless-tests/epic-mapa-pokrycia/3.12 | not-tested | M3, A2 |
-| MED-57 | initiative-headless-tests/epic-mapa-pokrycia/3.13 | not-tested | M3, A2 |
-| MED-58 | initiative-headless-tests/epic-mapa-pokrycia/3.14 | not-tested | M3, A2 |
-| MED-59 | initiative-headless-tests/epic-mapa-pokrycia/3.15 | not-tested | M3, A2 |
-| MED-60 | initiative-headless-tests/epic-mapa-pokrycia/3.16 | not-tested | M3, A2 |
-| MED-61 | initiative-headless-tests/epic-mapa-pokrycia/3.17 | not-tested | M3, A2 |
-| MED-62 | initiative-headless-tests/epic-mapa-pokrycia/3.18 | not-tested | M3, A2 |
-| MED-63 | initiative-headless-tests/epic-mapa-pokrycia/3.19 | not-tested | M3, A2 |
-| MED-64 | initiative-headless-tests/epic-mapa-pokrycia/3.20 | not-tested | M3, A2 |
-| MED-65 | initiative-headless-tests/epic-mapa-pokrycia/3.21 | not-tested | M3, A2 |
-| MED-66 | initiative-headless-tests/epic-mapa-pokrycia/3.22 | not-tested | M3, A2 |
-| MED-67 | initiative-headless-tests/epic-mapa-pokrycia/3.23 | not-tested | M3, A2 |
-| MED-68 | initiative-headless-tests/epic-mapa-pokrycia/3.24 | not-tested | M3, A2 |
-| MED-71 | initiative-headless-tests/epic-mapa-pokrycia/3.27 | not-tested | M3, A2 |
-| MED-72 | initiative-headless-tests/epic-mapa-pokrycia/3.28 | not-tested | M3, A2 |
-| MED-92 | initiative-headless-tests/epic-mapa-pokrycia/3.29 | not-tested | M3, A2 |
-| MED-93 | initiative-headless-tests/epic-mapa-pokrycia/3.30 | not-tested | M3, A2 |
-| MED-73 | initiative-headless-tests/epic-kontrakt-strony-headless/4.1 | not-tested | M4, A2 |
-| MED-74 | initiative-headless-tests/epic-kontrakt-strony-headless/4.2 | not-tested | M4, A2 |
-| MED-75 | initiative-headless-tests/epic-kontrakt-strony-headless/4.3 | not-tested | M4, A2 |
-| MED-76 | initiative-headless-tests/epic-kontrakt-strony-headless/4.4 | not-tested | M4, A2 |
-| MED-77 | initiative-headless-tests/epic-kontrakt-strony-headless/4.5 | not-tested | M4, A2 |
-| MED-78 | initiative-headless-tests/epic-kontrakt-strony-headless/4.6 | not-tested | M4, A2 |
-| MED-79 | initiative-headless-tests/epic-kontrakt-strony-headless/4.7 | not-tested | M4, A2 |
-| MED-80 | initiative-headless-tests/epic-kontrakt-strony-headless/4.8 | not-tested | M4, A2 |
-| MED-81 | initiative-headless-tests/epic-kontrakt-strony-headless/4.9 | not-tested | M4, A2 |
-| MED-82 | initiative-headless-tests/epic-kontrakt-strony-headless/4.10 | not-tested | M4, A2 |
-| MED-83 | initiative-headless-tests/epic-kontrakt-strony-headless/4.11 | not-tested | M4, A2 |
-| MED-84 | initiative-headless-tests/epic-kontrakt-strony-headless/4.12 | not-tested | M4, A2 |
-| MED-85 | initiative-headless-tests/epic-kontrakt-strony-headless/4.13 | not-tested | M4, A2 |
-| MED-86 | initiative-headless-tests/epic-kontrakt-strony-headless/4.14 | not-tested | M4, A2 |
-| MED-87 | initiative-headless-tests/epic-kontrakt-strony-headless/4.15 | not-tested | M4, A2 |
-| MED-102 | initiative-headless-tests/epic-kontrakt-strony-headless/4.16 | not-tested | M4, A2 |
-| MED-103 | initiative-headless-tests/epic-kontrakt-strony-headless/4.17 | not-tested | M4, A2 |
-| MED-104 | initiative-headless-tests/epic-kontrakt-strony-headless/4.18 | not-tested | M4, A2 |
-| MED-105 | initiative-headless-tests/epic-kontrakt-strony-headless/4.19 | not-tested | M4, A2 |
-| MED-106 | initiative-headless-tests/epic-kontrakt-strony-headless/4.20 | not-tested | M4, A2 |
-| MED-109 | initiative-headless-tests/epic-kontrakt-strony-headless/4.21 | not-tested | M4, A2 |
-| MED-107 | initiative-headless-tests/epic-kontrakt-strony-headless/4.22 | not-tested | M4, A2 |
-| MED-110 | initiative-headless-tests/epic-kontrakt-strony-headless/4.23 | not-tested | M4, A2 |
-| MED-108 | initiative-headless-tests/epic-kontrakt-strony-headless/4.24 | not-tested | M4, A2 |
-| MED-111 | initiative-headless-tests/epic-kontrakt-strony-headless/4.25 | not-tested | M4, A2 |
-| MED-112 | initiative-headless-tests/epic-kontrakt-strony-headless/4.26 | not-tested | M4, A2 |
-| MED-94 | initiative-headless-tests/epic-luki-mapy/5.1 | not-tested | M5, A2 |
-| MED-95 | initiative-headless-tests/epic-luki-mapy/5.2 | not-tested | M5, A2 |
-| MED-96 | initiative-headless-tests/epic-luki-mapy/5.3 | not-tested | M5, A2 |
-| MED-97 | initiative-headless-tests/epic-luki-mapy/5.4 | not-tested | M5, A2 |
-| MED-98 | initiative-headless-tests/epic-luki-mapy/5.5 | not-tested | M5, A2 |
-| MED-99 | initiative-headless-tests/epic-luki-mapy/5.6 | not-tested | M5, A2 |
-| MED-100 | initiative-headless-tests/epic-luki-mapy/5.7 | not-tested | M5, A2 |
-| MED-101 | initiative-headless-tests/epic-luki-mapy/5.8 | not-tested | M5, A2 |
-| MED-134 | initiative-headless-tests/epic-luki-mapy/5.9 | not-tested | M5, A2 |
-| MED-135 | initiative-headless-tests/epic-luki-mapy/5.10 | not-tested | M5, A2 |
-| MED-113 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.1 | not-tested | M6, A3, A4, A5, A6 |
-| MED-115 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.2 | not-tested | M6, A3, A4, A5, A6 |
-| MED-117 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.3 | not-tested | M6, A3, A4, A5, A6 |
-| MED-114 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.4 | not-tested | M6, A3, A4, A5, A6 |
-| MED-116 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.5 | not-tested | M6, A3, A4, A5, A6 |
-| MED-118 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.6 | not-tested | M6, A3, A4, A5, A6 |
-| MED-119 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.7 | not-tested | M6, A3, A4, A5, A6 |
-| MED-120 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.8 | not-tested | M6, A3, A4, A5, A6 |
-| MED-121 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.9 | not-tested | M6, A3, A4, A5, A6 |
-| MED-122 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.10 | not-tested | M6, A3, A4, A5, A6 |
-| MED-123 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.11 | not-tested | M6, A3, A4, A5, A6 |
-| MED-124 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.12 | not-tested | M6, A3, A4, A5, A6 |
-| MED-125 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.13 | not-tested | M6, A3, A4, A5, A6 |
-| MED-126 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.14 | not-tested | M6, A3, A4, A5, A6 |
-| MED-127 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.15 | not-tested | M6, A3, A4, A5, A6 |
-| MED-128 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.16 | not-tested | M6, A3, A4, A5, A6 |
-| MED-129 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.17 | not-tested | M6, A3, A4, A5, A6 |
-| MED-130 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.18 | not-tested | M6, A3, A4, A5, A6 |
-| MED-131 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.19 | not-tested | M6, A3, A4, A5, A6 |
-| MED-132 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.20 | not-tested | M6, A3, A4, A5, A6 |
-| MED-133 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.21 | not-tested | M6, A3, A4, A5, A6 |
-| MED-147 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.22 | not-tested | M6, A3, A4, A5, A6 |
-| MED-149 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.23 | not-tested | M6, A3, A4, A5, A6 |
-| MED-151 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.24 | not-tested | M6, A3, A4, A5, A6 |
-| MED-136 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.1 | not-tested | M7, A7, A8 |
-| MED-137 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.2 | not-tested | M7, A7, A8 |
-| MED-138 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.3 | not-tested | M7, A7, A8 |
-| MED-139 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.4 | not-tested | M7, A7, A8 |
-| MED-140 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.5 | not-tested | M7, A7, A8 |
-| MED-141 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.6 | not-tested | M7, A7, A8 |
-| MED-142 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.7 | not-tested | M7, A7, A8 |
-| MED-143 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.8 | not-tested | M7, A7, A8 |
-| MED-144 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.9 | not-tested | M7, A7, A8 |
-| MED-145 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.10 | not-tested | M7, A7, A8 |
-| MED-162 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.11 | not-tested | M7, A7, A8 |
-| MED-163 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.12 | not-tested | M7, A7, A8 |
-| — | backlog/backlog-1 | not-tested | MB |
-| — | backlog/backlog-2 | not-tested | MB |
-| — | backlog/backlog-3 | not-tested | MB |
-| MED-8 | backlog/backlog-4 | not-tested | Q14 |
-| MED-9 | backlog/backlog-15 | not-tested | MB |
-| MED-10 | backlog/backlog-21 | not-tested | MB |
-| — | backlog/backlog-25 | not-tested | Q10 |
-| MED-11 | backlog/backlog-26 | not-tested | Q11 |
-| MED-12 | backlog/backlog-27 | not-tested | Q3, A9 |
-| MED-13 | backlog/backlog-28 | not-tested | Q10 |
-| MED-14 | backlog/backlog-29 | not-tested | Q12 |
-| MED-43 | backlog/backlog-30 | not-tested | Q13 |
-| MED-44 | backlog/backlog-31 | not-tested | Q1 |
-| MED-88 | backlog/backlog-32 | not-tested | MB |
-| MED-89 | backlog/backlog-33 | not-tested | MB, A10 |
-| MED-90 | backlog/backlog-34 | not-tested | Q1 |
-| MED-91 | backlog/backlog-35 | not-tested | MB |
-| MED-146 | backlog/backlog-36 | not-tested | MB |
-| MED-148 | backlog/backlog-37 | not-tested | MB |
-| MED-150 | backlog/backlog-38 | not-tested | MB |
-| MED-152 | backlog/backlog-39 | not-tested | MB |
-| MED-153 | backlog/backlog-40 | not-tested | MB |
-| MED-154 | backlog/backlog-41 | not-tested | MB |
-| MED-155 | backlog/backlog-42 | not-tested | MB |
-| MED-156 | backlog/backlog-43 | not-tested | MB |
-| MED-157 | backlog/backlog-44 | not-tested | MB |
-| MED-159 | backlog/backlog-45 | not-tested | MB |
-| MED-158 | backlog/backlog-46 | not-tested | MB |
-| MED-160 | backlog/backlog-47 | not-tested | MB |
-| MED-161 | backlog/backlog-48 | not-tested | MB |
-| MED-164 | backlog/backlog-49 | not-tested | MB |
-| MED-172 | backlog/backlog-50 | not-tested | MB |
-| MED-165 | backlog/backlog-51 | not-tested | MB |
-| MED-166 | backlog/backlog-52 | not-tested | MB |
-| MED-167 | backlog/backlog-53 | not-tested | MB |
-| MED-174 | backlog/backlog-54 | not-tested | MB |
-| MED-168 | backlog/backlog-55 | not-tested | MB |
-| MED-169 | backlog/backlog-56 | not-tested | MB |
-| MED-173 | backlog/backlog-57 | not-tested | MB |
-| MED-170 | backlog/backlog-58 | not-tested | MB |
-| MED-175 | backlog/backlog-59 | not-tested | MB |
-| MED-171 | backlog/backlog-60 | not-tested | MB |
-| MED-176 | backlog/backlog-61 | not-tested | MB |
-| MED-164,MED-165,MED-166,MED-167,MED-168,MED-169,MED-170 | backlog/backlog-49,backlog/backlog-51,backlog/backlog-52,backlog/backlog-53,backlog/backlog-55,backlog/backlog-56,backlog/backlog-58 | not-tested | wiersz łączący: MB |
-| MED-172,MED-173,MED-171 | backlog/backlog-50,backlog/backlog-57,backlog/backlog-60 | not-tested | wiersz łączący: MB |
+| MED-187 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.1 | accepted | Q2 |
+| MED-188 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.2 | accepted | MB |
+| MED-189 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.3 | accepted | MB |
+| MED-190 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.4 | accepted | Q16 |
+| MED-191 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.5 | accepted | Q3, Q4, Q9 |
+| MED-192 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.6 | accepted | Q5 |
+| MED-193 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.7 | accepted | Q6, Q10 |
+| MED-194 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.8 | accepted | Q7, Q15 |
+| MED-203 | initiative-shell-moonlight-settings/epic-ustawienia-w-aplikacji/1.9 | accepted | Q8 |
+| MED-26 | initiative-headless-tests/epic-bramka-i-ci/2.1 | accepted | M2, A1, A2, A3 |
+| MED-27 | initiative-headless-tests/epic-bramka-i-ci/2.2 | accepted | M2, A1, A2, A3 |
+| MED-28 | initiative-headless-tests/epic-bramka-i-ci/2.3 | accepted | M2, A1, A2, A3 |
+| MED-29 | initiative-headless-tests/epic-bramka-i-ci/2.4 | accepted | M2, A1, A2, A3 |
+| MED-30 | initiative-headless-tests/epic-bramka-i-ci/2.5 | accepted | M2, A1, A2, A3 |
+| MED-31 | initiative-headless-tests/epic-bramka-i-ci/2.6 | accepted | M2, A1, A2, A3 |
+| MED-32 | initiative-headless-tests/epic-bramka-i-ci/2.7 | accepted | M2, A1, A2, A3 |
+| MED-33 | initiative-headless-tests/epic-bramka-i-ci/2.8 | accepted | M2, A1, A2, A3 |
+| MED-34 | initiative-headless-tests/epic-bramka-i-ci/2.9 | accepted | M2, A1, A2, A3 |
+| MED-35 | initiative-headless-tests/epic-bramka-i-ci/2.10 | accepted | M2, A1, A2, A3 |
+| MED-36 | initiative-headless-tests/epic-bramka-i-ci/2.11 | accepted | M2, A1, A2, A3 |
+| MED-37 | initiative-headless-tests/epic-bramka-i-ci/2.12 | accepted | M2, A1, A2, A3 |
+| MED-38 | initiative-headless-tests/epic-bramka-i-ci/2.13 | accepted | M2, A1, A2, A3 |
+| MED-39 | initiative-headless-tests/epic-bramka-i-ci/2.14 | accepted | M2, A1, A2, A3 |
+| MED-40 | initiative-headless-tests/epic-bramka-i-ci/2.15 | accepted | M2, A1, A2, A3 |
+| MED-41 | initiative-headless-tests/epic-bramka-i-ci/2.16 | accepted | M2, A1, A2, A3 |
+| MED-42 | initiative-headless-tests/epic-bramka-i-ci/2.17 | accepted | M2, A1, A2, A3 |
+| MED-45 | initiative-headless-tests/epic-mapa-pokrycia/3.1 | accepted | M3, A2 |
+| MED-46 | initiative-headless-tests/epic-mapa-pokrycia/3.2 | accepted | M3, A2 |
+| MED-47 | initiative-headless-tests/epic-mapa-pokrycia/3.3 | accepted | M3, A2 |
+| MED-48 | initiative-headless-tests/epic-mapa-pokrycia/3.4 | accepted | M3, A2 |
+| MED-49 | initiative-headless-tests/epic-mapa-pokrycia/3.5 | accepted | M3, A2 |
+| MED-50 | initiative-headless-tests/epic-mapa-pokrycia/3.6 | accepted | M3, A2 |
+| MED-51 | initiative-headless-tests/epic-mapa-pokrycia/3.7 | accepted | M3, A2 |
+| MED-52 | initiative-headless-tests/epic-mapa-pokrycia/3.8 | accepted | M3, A2 |
+| MED-53 | initiative-headless-tests/epic-mapa-pokrycia/3.9 | accepted | M3, A2 |
+| MED-54 | initiative-headless-tests/epic-mapa-pokrycia/3.10 | accepted | M3, A2 |
+| MED-55 | initiative-headless-tests/epic-mapa-pokrycia/3.11 | accepted | M3, A2 |
+| MED-56 | initiative-headless-tests/epic-mapa-pokrycia/3.12 | accepted | M3, A2 |
+| MED-57 | initiative-headless-tests/epic-mapa-pokrycia/3.13 | accepted | M3, A2 |
+| MED-58 | initiative-headless-tests/epic-mapa-pokrycia/3.14 | accepted | M3, A2 |
+| MED-59 | initiative-headless-tests/epic-mapa-pokrycia/3.15 | accepted | M3, A2 |
+| MED-60 | initiative-headless-tests/epic-mapa-pokrycia/3.16 | accepted | M3, A2 |
+| MED-61 | initiative-headless-tests/epic-mapa-pokrycia/3.17 | accepted | M3, A2 |
+| MED-62 | initiative-headless-tests/epic-mapa-pokrycia/3.18 | accepted | M3, A2 |
+| MED-63 | initiative-headless-tests/epic-mapa-pokrycia/3.19 | accepted | M3, A2 |
+| MED-64 | initiative-headless-tests/epic-mapa-pokrycia/3.20 | accepted | M3, A2 |
+| MED-65 | initiative-headless-tests/epic-mapa-pokrycia/3.21 | accepted | M3, A2 |
+| MED-66 | initiative-headless-tests/epic-mapa-pokrycia/3.22 | accepted | M3, A2 |
+| MED-67 | initiative-headless-tests/epic-mapa-pokrycia/3.23 | accepted | M3, A2 |
+| MED-68 | initiative-headless-tests/epic-mapa-pokrycia/3.24 | accepted | M3, A2 |
+| MED-71 | initiative-headless-tests/epic-mapa-pokrycia/3.27 | accepted | M3, A2 |
+| MED-72 | initiative-headless-tests/epic-mapa-pokrycia/3.28 | accepted | M3, A2 |
+| MED-92 | initiative-headless-tests/epic-mapa-pokrycia/3.29 | accepted | M3, A2 |
+| MED-93 | initiative-headless-tests/epic-mapa-pokrycia/3.30 | accepted | M3, A2 |
+| MED-73 | initiative-headless-tests/epic-kontrakt-strony-headless/4.1 | accepted | M4, A2 |
+| MED-74 | initiative-headless-tests/epic-kontrakt-strony-headless/4.2 | accepted | M4, A2 |
+| MED-75 | initiative-headless-tests/epic-kontrakt-strony-headless/4.3 | accepted | M4, A2 |
+| MED-76 | initiative-headless-tests/epic-kontrakt-strony-headless/4.4 | accepted | M4, A2 |
+| MED-77 | initiative-headless-tests/epic-kontrakt-strony-headless/4.5 | accepted | M4, A2 |
+| MED-78 | initiative-headless-tests/epic-kontrakt-strony-headless/4.6 | accepted | M4, A2 |
+| MED-79 | initiative-headless-tests/epic-kontrakt-strony-headless/4.7 | accepted | M4, A2 |
+| MED-80 | initiative-headless-tests/epic-kontrakt-strony-headless/4.8 | accepted | M4, A2 |
+| MED-81 | initiative-headless-tests/epic-kontrakt-strony-headless/4.9 | accepted | M4, A2 |
+| MED-82 | initiative-headless-tests/epic-kontrakt-strony-headless/4.10 | accepted | M4, A2 |
+| MED-83 | initiative-headless-tests/epic-kontrakt-strony-headless/4.11 | accepted | M4, A2 |
+| MED-84 | initiative-headless-tests/epic-kontrakt-strony-headless/4.12 | accepted | M4, A2 |
+| MED-85 | initiative-headless-tests/epic-kontrakt-strony-headless/4.13 | accepted | M4, A2 |
+| MED-86 | initiative-headless-tests/epic-kontrakt-strony-headless/4.14 | accepted | M4, A2 |
+| MED-87 | initiative-headless-tests/epic-kontrakt-strony-headless/4.15 | accepted | M4, A2 |
+| MED-102 | initiative-headless-tests/epic-kontrakt-strony-headless/4.16 | accepted | M4, A2 |
+| MED-103 | initiative-headless-tests/epic-kontrakt-strony-headless/4.17 | accepted | M4, A2 |
+| MED-104 | initiative-headless-tests/epic-kontrakt-strony-headless/4.18 | accepted | M4, A2 |
+| MED-105 | initiative-headless-tests/epic-kontrakt-strony-headless/4.19 | accepted | M4, A2 |
+| MED-106 | initiative-headless-tests/epic-kontrakt-strony-headless/4.20 | accepted | M4, A2 |
+| MED-109 | initiative-headless-tests/epic-kontrakt-strony-headless/4.21 | accepted | M4, A2 |
+| MED-107 | initiative-headless-tests/epic-kontrakt-strony-headless/4.22 | accepted | M4, A2 |
+| MED-110 | initiative-headless-tests/epic-kontrakt-strony-headless/4.23 | accepted | M4, A2 |
+| MED-108 | initiative-headless-tests/epic-kontrakt-strony-headless/4.24 | accepted | M4, A2 |
+| MED-111 | initiative-headless-tests/epic-kontrakt-strony-headless/4.25 | accepted | M4, A2 |
+| MED-112 | initiative-headless-tests/epic-kontrakt-strony-headless/4.26 | accepted | M4, A2 |
+| MED-94 | initiative-headless-tests/epic-luki-mapy/5.1 | accepted | M5, A2 |
+| MED-95 | initiative-headless-tests/epic-luki-mapy/5.2 | accepted | M5, A2 |
+| MED-96 | initiative-headless-tests/epic-luki-mapy/5.3 | accepted | M5, A2 |
+| MED-97 | initiative-headless-tests/epic-luki-mapy/5.4 | accepted | M5, A2 |
+| MED-98 | initiative-headless-tests/epic-luki-mapy/5.5 | accepted | M5, A2 |
+| MED-99 | initiative-headless-tests/epic-luki-mapy/5.6 | accepted | M5, A2 |
+| MED-100 | initiative-headless-tests/epic-luki-mapy/5.7 | accepted | M5, A2 |
+| MED-101 | initiative-headless-tests/epic-luki-mapy/5.8 | accepted | M5, A2 |
+| MED-134 | initiative-headless-tests/epic-luki-mapy/5.9 | accepted | M5, A2 |
+| MED-135 | initiative-headless-tests/epic-luki-mapy/5.10 | accepted | M5, A2 |
+| MED-113 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.1 | accepted | M6, A3, A4, A5, A6 |
+| MED-115 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.2 | accepted | M6, A3, A4, A5, A6 |
+| MED-117 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.3 | accepted | M6, A3, A4, A5, A6 |
+| MED-114 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.4 | accepted | M6, A3, A4, A5, A6 |
+| MED-116 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.5 | accepted | M6, A3, A4, A5, A6 |
+| MED-118 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.6 | accepted | M6, A3, A4, A5, A6 |
+| MED-119 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.7 | accepted | M6, A3, A4, A5, A6 |
+| MED-120 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.8 | accepted | M6, A3, A4, A5, A6 |
+| MED-121 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.9 | accepted | M6, A3, A4, A5, A6 |
+| MED-122 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.10 | accepted | M6, A3, A4, A5, A6 |
+| MED-123 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.11 | accepted | M6, A3, A4, A5, A6 |
+| MED-124 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.12 | accepted | M6, A3, A4, A5, A6 |
+| MED-125 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.13 | accepted | M6, A3, A4, A5, A6 |
+| MED-126 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.14 | accepted | M6, A3, A4, A5, A6 |
+| MED-127 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.15 | accepted | M6, A3, A4, A5, A6 |
+| MED-128 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.16 | accepted | M6, A3, A4, A5, A6 |
+| MED-129 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.17 | accepted | M6, A3, A4, A5, A6 |
+| MED-130 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.18 | accepted | M6, A3, A4, A5, A6 |
+| MED-131 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.19 | accepted | M6, A3, A4, A5, A6 |
+| MED-132 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.20 | accepted | M6, A3, A4, A5, A6 |
+| MED-133 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.21 | accepted | M6, A3, A4, A5, A6 |
+| MED-147 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.22 | accepted | M6, A3, A4, A5, A6 |
+| MED-149 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.23 | accepted | M6, A3, A4, A5, A6 |
+| MED-151 | initiative-headless-tests/epic-zywy-bieg-raz-na-epike/6.24 | accepted | M6, A3, A4, A5, A6 |
+| MED-136 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.1 | accepted | M7, A7, A8 |
+| MED-137 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.2 | accepted | M7, A7, A8 |
+| MED-138 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.3 | accepted | M7, A7, A8 |
+| MED-139 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.4 | accepted | M7, A7, A8 |
+| MED-140 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.5 | accepted | M7, A7, A8 |
+| MED-141 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.6 | accepted | M7, A7, A8 |
+| MED-142 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.7 | accepted | M7, A7, A8 |
+| MED-143 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.8 | accepted | M7, A7, A8 |
+| MED-144 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.9 | accepted | M7, A7, A8 |
+| MED-145 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.10 | accepted | M7, A7, A8 |
+| MED-162 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.11 | accepted | M7, A7, A8 |
+| MED-163 | initiative-headless-tests/epic-nocna-sonda-dryfu/7.12 | accepted | M7, A7, A8 |
+| — | backlog/backlog-1 | accepted | MB |
+| — | backlog/backlog-2 | accepted | MB |
+| — | backlog/backlog-3 | accepted | MB |
+| MED-8 | backlog/backlog-4 | accepted | Q14 |
+| MED-9 | backlog/backlog-15 | accepted | MB |
+| MED-10 | backlog/backlog-21 | accepted | MB |
+| — | backlog/backlog-25 | accepted | Q10 |
+| MED-11 | backlog/backlog-26 | accepted | Q11 |
+| MED-12 | backlog/backlog-27 | accepted | Q3, A9 |
+| MED-13 | backlog/backlog-28 | accepted | Q10 |
+| MED-14 | backlog/backlog-29 | accepted | Q12 |
+| MED-43 | backlog/backlog-30 | accepted | Q13 |
+| MED-44 | backlog/backlog-31 | accepted | Q1 |
+| MED-88 | backlog/backlog-32 | accepted | MB |
+| MED-89 | backlog/backlog-33 | accepted | MB, A10 |
+| MED-90 | backlog/backlog-34 | accepted | Q1 |
+| MED-91 | backlog/backlog-35 | accepted | MB |
+| MED-146 | backlog/backlog-36 | accepted | MB |
+| MED-148 | backlog/backlog-37 | accepted | MB |
+| MED-150 | backlog/backlog-38 | accepted | MB |
+| MED-152 | backlog/backlog-39 | accepted | MB |
+| MED-153 | backlog/backlog-40 | accepted | MB |
+| MED-154 | backlog/backlog-41 | accepted | MB |
+| MED-155 | backlog/backlog-42 | accepted | MB |
+| MED-156 | backlog/backlog-43 | accepted | MB |
+| MED-157 | backlog/backlog-44 | accepted | MB |
+| MED-159 | backlog/backlog-45 | accepted | MB |
+| MED-158 | backlog/backlog-46 | accepted | MB |
+| MED-160 | backlog/backlog-47 | accepted | MB |
+| MED-161 | backlog/backlog-48 | accepted | MB |
+| MED-164 | backlog/backlog-49 | accepted | MB |
+| MED-172 | backlog/backlog-50 | accepted | MB |
+| MED-165 | backlog/backlog-51 | accepted | MB |
+| MED-166 | backlog/backlog-52 | accepted | MB |
+| MED-167 | backlog/backlog-53 | accepted | MB |
+| MED-174 | backlog/backlog-54 | accepted | MB |
+| MED-168 | backlog/backlog-55 | accepted | MB |
+| MED-169 | backlog/backlog-56 | accepted | MB |
+| MED-173 | backlog/backlog-57 | accepted | MB |
+| MED-170 | backlog/backlog-58 | accepted | MB |
+| MED-175 | backlog/backlog-59 | accepted | MB |
+| MED-171 | backlog/backlog-60 | accepted | MB |
+| MED-176 | backlog/backlog-61 | accepted | MB |
+| MED-164,MED-165,MED-166,MED-167,MED-168,MED-169,MED-170 | backlog/backlog-49,backlog/backlog-51,backlog/backlog-52,backlog/backlog-53,backlog/backlog-55,backlog/backlog-56,backlog/backlog-58 | accepted | wiersz łączący: MB |
+| MED-172,MED-173,MED-171 | backlog/backlog-50,backlog/backlog-57,backlog/backlog-60 | accepted | wiersz łączący: MB |
