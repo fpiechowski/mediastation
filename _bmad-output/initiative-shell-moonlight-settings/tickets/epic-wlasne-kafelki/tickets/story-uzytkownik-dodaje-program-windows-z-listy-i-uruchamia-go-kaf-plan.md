@@ -3,7 +3,7 @@ title: 'Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem'
 type: feature
 ticket: '6'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '54a08743e6a43f10c09d24c6172ce2bebf19161b'
 route: full
 route_source: pinned
