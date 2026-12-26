@@ -76,6 +76,75 @@ public class NativeAppHostTests
         Assert.Equal(AppId, attached.Data["appId"]);
     }
 
+    /// <summary>
+    /// Ticket 2.6 (E02-REQ-16): the program of the list reaches the start of the host as it is, through the change that <c>addProgram</c> asks to write
+    /// (<c>OrchestratorProgramsTests</c>), the file of the preferences and its reader.
+    /// </summary>
+    [Fact]
+    public async Task A_program_of_the_list_starts_with_its_exe_and_args_after_a_write_and_a_read()
+    {
+        string[] args = ["one", "two words", @"--path=C:\a b\", "say \"hi\""];
+        var file = SettingsReducer.Apply([], new OwnProgramPreference("program-00000001", AppCategory.Video, "Plex", Exe, args, null));
+        var read = PreferencesReader.Read(file.ToJsonString(), hasTechnicalFile: true);
+        var entry = Assert.IsType<NativeApp>(Assert.Single(read.Preferences!.OwnApps));
+        var rig = new Rig(entry with { Id = AppId });
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(Exe, info.FileName);
+        Assert.Equal(args, info.ArgumentList);
+    }
+
+    /// <summary>Ticket 2.6 (E02-REQ-12): after <c>setProgram</c> the registry has another program under the same id, and the next start runs it.</summary>
+    [Fact]
+    public async Task A_new_program_of_a_known_tile_is_the_one_that_starts()
+    {
+        var rig = new Rig();
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [Plex with { Exe = @"C:\Apps\VLC\vlc.exe", Args = ["-f"] }] });
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(@"C:\Apps\VLC\vlc.exe", info.FileName);
+        Assert.Equal(["-f"], info.ArgumentList);
+    }
+
+    /// <summary>
+    /// Ticket 2.6 (E02-REQ-16): the program gets exactly the arguments of the entry, also with spaces, quotes and backslashes in them. The start of the
+    /// host runs a real process without a window: a copy of Windows PowerShell in a folder with a space, which writes its command line to a file.
+    /// </summary>
+    [Fact]
+    public async Task The_program_gets_exactly_the_arguments_of_the_entry()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "ms args " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var exe = Path.Combine(folder, "powershell.exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), exe);
+            var script = Path.Combine(folder, "args.ps1");
+            File.WriteAllText(script, "[IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'args.txt'), [Environment]::GetCommandLineArgs())");
+            string[] asked = ["one", "two words", @"--path=C:\a b\", "say \"hi\""];
+            var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Args", string.Empty, exe)
+            {
+                Args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, .. asked],
+            });
+            await rig.StartAttached(1);
+            var info = Assert.Single(rig.Starts);
+            info.CreateNoWindow = true;
+
+            using var process = Process.Start(info)!;
+            await process.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+
+            Assert.Equal(asked, File.ReadAllLines(Path.Combine(folder, "args.txt"))[^asked.Length..]);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Start_of_a_bare_exe_name_leaves_the_working_directory_alone()
     {

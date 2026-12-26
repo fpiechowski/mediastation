@@ -25,8 +25,8 @@ public class ShellSnapshotFactoryTests
         Assert.Empty(snapshot.ConfigErrors);
         Assert.Equal(
             [
-                new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", "netflix.png", AppType.Web, null, null),
-                new AppSnapshot("plex", AppCategory.Game, AppLifecycleState.NotRunning, "Plex", "plex.png", AppType.Native, null, null),
+                new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", new ImageRef(ImageHost.Icons, "netflix.png"), AppType.Web, null, null),
+                new AppSnapshot("plex", AppCategory.Game, AppLifecycleState.NotRunning, "Plex", new ImageRef(ImageHost.Icons, "plex.png"), AppType.Native, null, null),
             ],
             snapshot.Apps);
         Assert.Null(snapshot.FocusRequest);
@@ -39,7 +39,7 @@ public class ShellSnapshotFactoryTests
 
         var snapshot = ShellSnapshotFactory.FromConfig(new ConfigResult(config, []), rev: 0);
 
-        Assert.Equal("netflix.png", snapshot.Apps[0].Icon);
+        Assert.Equal(new ImageRef(ImageHost.Icons, "netflix.png"), snapshot.Apps[0].Icon);
         Assert.Null(snapshot.Apps[1].Icon);
         Assert.Equal(AppType.Native, snapshot.Apps[1].Type);
     }

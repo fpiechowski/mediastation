@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 // CSP Release siedzi w meta index.html. Dev server potrzebuje tylko: własnego origin, ws: HMR i inline preamble Reacta.
 const DEV_CSP =
-  "script-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:5173; img-src 'self' https://icons.mediastation.example; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
+  "script-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:5173; img-src 'self' https://icons.mediastation.example https://images.mediastation.example; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 function devCsp(): Plugin {
   return {

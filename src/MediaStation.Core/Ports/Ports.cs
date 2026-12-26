@@ -231,6 +231,16 @@ public interface IAvailabilityPort
 }
 
 /// <summary>
+/// The list of the installed programs (AD-31). It reads off the caller's thread, in the order of the calls; each <see cref="Read"/> gets exactly one
+/// <see cref="ProgramsRead"/>, also after an error. No exception leaves the port (AD-4).
+/// </summary>
+public interface IProgramListPort
+{
+    /// <summary>Asks for one read of the list.</summary>
+    void Read(ReadPrograms command);
+}
+
+/// <summary>
 /// Port schedulera timerów (AD-14): wykonawca liczy termin na wstrzykniętym <see cref="TimeProvider"/>
 /// i publikuje <see cref="TimerElapsed"/> do kolejki Orchestratora. Wykonawca nie przepuszcza wyjątku
 /// przez granicę portu (AD-4).

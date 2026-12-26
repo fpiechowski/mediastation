@@ -58,7 +58,7 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     private static readonly IReadOnlyDictionary<AppCategory, IReadOnlyList<string>> NoOrder = new Dictionary<AppCategory, IReadOnlyList<string>>();
 
     // Before NewInstall for the same reason.
-    private static readonly IReadOnlyList<WebsiteApp> NoOwnApps = [];
+    private static readonly IReadOnlyList<AppEntry> NoOwnApps = [];
 
     // Before NewInstall for the same reason.
     private static readonly IReadOnlyList<string> NoRemovedProfiles = [];
@@ -73,11 +73,11 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     public IReadOnlyDictionary<AppCategory, IReadOnlyList<string>> Order { get; init; } = NoOrder;
 
     /// <summary>
-    /// The <c>ownApps</c> field: the own tiles of the user, in the order of the file (AD-24). No message carries them
-    /// (AD-9); the registry of the host does.
+    /// The <c>ownApps</c> field: the own tiles of the user, in the order of the file (AD-24): a <see cref="WebsiteApp"/> or a <see cref="NativeApp"/> whose
+    /// <see cref="AppEntry.Icon"/> is a file in <c>data\images\</c> or empty (AD-31). No message carries them (AD-9); the registry of the host does.
     /// </summary>
     [JsonIgnore]
-    public IReadOnlyList<WebsiteApp> OwnApps { get; init; } = NoOwnApps;
+    public IReadOnlyList<AppEntry> OwnApps { get; init; } = NoOwnApps;
 
     /// <summary>
     /// The <c>removedProfiles</c> field: the <c>appId</c> of each removed website tile whose browser profile the store still has to delete (AD-24, AD-25).
@@ -124,6 +124,8 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(WebsiteUrlPreference), "setWebsiteUrl")]
 [JsonDerivedType(typeof(TileRemovedPreference), "removeTile")]
 [JsonDerivedType(typeof(TileCategoryPreference), "setTileCategory")]
+[JsonDerivedType(typeof(OwnProgramPreference), "addProgram")]
+[JsonDerivedType(typeof(ProgramPreference), "setProgram")]
 public abstract record PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
@@ -148,6 +150,35 @@ public sealed record OwnWebsitePreference(string AppId, AppCategory Category, st
 public sealed record WebsiteUrlPreference(string AppId, string Url) : PreferenceChange
 {
     public override string ToString() => $"WebsiteUrlPreference {{ AppId = {AppId}, UrlLength = {Url.Length} }}";
+}
+
+/// <summary>
+/// Adds a program entry at the end of <c>ownApps</c> (AD-24, AD-31): <c>type: native</c> with <c>program: { exe, args }</c> and, with a picture, the
+/// file of <c>data\images\</c> in <c>icon</c>. The other entries and unknown fields stay.
+/// </summary>
+public sealed record OwnProgramPreference(string AppId, AppCategory Category, string Title, string Exe, IReadOnlyList<string> Args, string? Icon) : PreferenceChange
+{
+    public bool Equals(OwnProgramPreference? other) =>
+        other is not null && AppId == other.AppId && Category == other.Category && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon;
+
+    public override int GetHashCode() => HashCode.Combine(AppId, Category, Title, Exe, Args.Count, Icon);
+
+    // A name, a path and arguments are in no log.
+    public override string ToString() => $"OwnProgramPreference {{ AppId = {AppId}, Category = {Category}, Args = {Args.Count} }}";
+}
+
+/// <summary>
+/// Writes <c>program</c>, <c>title</c> and <c>icon</c> of the entry <see cref="AppId"/> of <c>ownApps</c> in one write; without <see cref="Icon"/> the field
+/// goes. Its other fields stay.
+/// </summary>
+public sealed record ProgramPreference(string AppId, string Title, string Exe, IReadOnlyList<string> Args, string? Icon) : PreferenceChange
+{
+    public bool Equals(ProgramPreference? other) =>
+        other is not null && AppId == other.AppId && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon;
+
+    public override int GetHashCode() => HashCode.Combine(AppId, Title, Exe, Args.Count, Icon);
+
+    public override string ToString() => $"ProgramPreference {{ AppId = {AppId}, Args = {Args.Count} }}";
 }
 
 /// <summary>

@@ -22,7 +22,8 @@ internal static class ConfigLoader
     public const string Src = "config";
 
     /// <param name="iconsDir">The folder of the tile icons, or <c>null</c> to not check them.</param>
-    public static ConfigLoad Load(string configDir, ILog log, string? iconsDir = null, bool calibration = false)
+    /// <param name="imagesDir">The folder of the icons of the own programs, or <c>null</c> to not check them.</param>
+    public static ConfigLoad Load(string configDir, ILog log, string? iconsDir = null, bool calibration = false, string? imagesDir = null)
     {
         ArgumentNullException.ThrowIfNull(configDir);
         ArgumentNullException.ThrowIfNull(log);
@@ -59,7 +60,7 @@ internal static class ConfigLoader
         if (iconsDir is not null && result.Config is { } loaded)
         {
             // Brak pliku ikony to ostrzeżenie, nie błąd: kafelek pokaże sam tytuł (snapshot niesie `icon: null`).
-            var missing = AppIcons.FindMissing(loaded.Apps.Apps, iconsDir, File.Exists);
+            var missing = AppIcons.FindMissing(loaded.Apps.Apps, iconsDir, File.Exists, imagesDir, loaded.IsOwn);
             foreach (var app in missing)
             {
                 log.Warn(Src, "appIconMissing", data: new Dictionary<string, object?>

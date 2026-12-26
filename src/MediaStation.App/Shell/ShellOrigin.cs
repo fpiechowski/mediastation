@@ -8,9 +8,15 @@ internal static class ShellOrigin
 {
     /// <summary>
     /// Wirtualny host ikon kafelków (<c>config/icons/</c>), osobny od origin shella i mostu; mapowany w Debug i Release,
-    /// bo dev server Vite nie serwuje ikon z configu. CSP shella przepuszcza <c>img-src</c> tylko z tego hosta.
+    /// bo dev server Vite nie serwuje ikon z configu. CSP shella przepuszcza <c>img-src</c> tylko z tego hosta i z <see cref="ImagesHost"/>.
     /// </summary>
     internal const string IconsHost = "icons.mediastation.example";
+
+    /// <summary>
+    /// The virtual host of the icons that MediaStation writes (<c>data/images/</c>, AD-26), with the same rules as <see cref="IconsHost"/>: mapped in Debug
+    /// and Release, and only <c>img-src</c> of the shell lets it through.
+    /// </summary>
+    internal const string ImagesHost = "images.mediastation.example";
 
     /// <summary>True in a build that loads the shell from the Vite dev server: the Updater never runs there (AD-17, ticket 11.13).</summary>
     internal const bool IsDevServer =

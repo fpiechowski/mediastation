@@ -118,6 +118,10 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessCommandLine.cs" Link="App\ProcessCommandLine.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowWait.cs" Link="App\WindowWait.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAppHost.cs" Link="App\NativeAppHost.cs" />
+    <!-- Ticket 2.6: the port of the program list in a whole run, over a fake read of the Start menu. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramRules.cs" Link="App\ProgramRules.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramImages.cs" Link="App\ProgramImages.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramListPort.cs" Link="App\ProgramListPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeMode.cs" Link="App\SmokeMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeRunner.cs" Link="App\SmokeRunner.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />

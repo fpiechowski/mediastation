@@ -84,6 +84,8 @@ export interface OpenShellOptions {
   dir?: string;
   /** The script that runs in the document before the Shell: it gives the Shell its `window.chrome.webview` (the transport of the host is not part of L3). */
   bridge: string;
+  /** PNG images by their full address (the image hosts of the Shell); every other address outside the Shell still fails. */
+  images?: Readonly<Record<string, Buffer>>;
 }
 
 /** An envelope that the page sent through the binding, as the page wrote it (parsed). */
@@ -413,7 +415,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   // `sheetUrl` and `css`: the sheet of the fixture; `css` is null when the folder has no `layout.css` (the request then fails).
   let fixture: { file: string; url: string; body: string; sheetUrl: string; css: string | null } | null = null;
   // The built Shell of `openShell`: its folder; `fixture` and `shell` are never both set.
-  let shell: { dir: string } | null = null;
+  let shell: { dir: string; images: Readonly<Record<string, Buffer>> } | null = null;
   // The pages of `openWebsite`; never set together with `fixture` or `shell`.
   let site: Readonly<Record<string, string>> | null = null;
   const website = options.website === true;
@@ -639,6 +641,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       // The built Shell: a file of its folder under the helper origin, for the main session only; any other request fails.
       if (sessionId === undefined && shell !== null) {
         const file = shellFileFor(params.request.url, shell.dir);
+        if (Object.hasOwn(shell.images, params.request.url)) served = { type: 'image/png', bytes: shell.images[params.request.url]! };
         if (file !== null) {
           try {
             served = { type: SHELL_TYPES[extname(file).toLowerCase()]!, bytes: readFileSync(file) };
@@ -845,12 +848,12 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       }
     };
 
-    const openShell = async ({ dir = SHELL_DIR, bridge }: OpenShellOptions): Promise<string> => {
+    const openShell = async ({ dir = SHELL_DIR, bridge, images = {} }: OpenShellOptions): Promise<string> => {
       // The folder is checked before any CDP command: a missing build is a failure that names the command, never a skip.
       readShellIndex(dir);
       fixture = null;
       site = null;
-      shell = { dir };
+      shell = { dir, images };
       // The bundle of an earlier `openFixture` (or the bridge of an earlier `openShell`) is dropped: the Shell has no page bundle in the product.
       await dropInitScript();
       // The stage of the Shell at scale 1, so `.stage` does not scale what the test measures.

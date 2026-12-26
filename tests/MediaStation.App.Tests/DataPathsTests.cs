@@ -11,6 +11,7 @@ public class DataPathsTests
         Assert.Equal(@"C:\r", paths.Root);
         Assert.Equal(@"C:\r\config", paths.Config);
         Assert.Equal(@"C:\r\config\icons", paths.Icons);
+        Assert.Equal(@"C:\r\data\images", paths.Images);
         Assert.Equal(@"C:\r\logs", paths.Logs);
         Assert.Equal(@"C:\r\profiles", paths.Profiles);
         Assert.Equal(@"C:\r\webview2", paths.WebView2);

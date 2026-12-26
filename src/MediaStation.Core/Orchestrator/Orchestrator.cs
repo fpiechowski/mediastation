@@ -24,6 +24,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>The new values of the settings screens (AD-26) or <c>null</c>; the loop publishes it after the snapshot.</summary>
     public ShellSettings? Settings { get; init; }
 
+    /// <summary>The answer to <see cref="RequestPrograms"/> or <c>null</c>; the loop publishes it after <see cref="Settings"/> and before <see cref="SettingResults"/>.</summary>
+    public ShellPrograms? Programs { get; init; }
+
     /// <summary>The answers to <see cref="ChangeSetting"/>; the loop publishes them after <see cref="Settings"/>.</summary>
     public IReadOnlyList<SettingResult> SettingResults { get; init; } = Array.Empty<SettingResult>();
 
@@ -164,6 +167,7 @@ public sealed partial class Orchestrator
     private IReadOnlyList<AppEntry> _entries;
     private readonly IReadOnlyDictionary<string, DriverManifest> _manifests;
     private readonly Func<string> _newSiteId;
+    private readonly Func<string> _newProgramId;
     private readonly Dictionary<long, string> _pendingStarts = [];
     private readonly Dictionary<long, PendingStop> _pendingStops = [];
     private readonly Dictionary<long, string> _startTimers = [];
@@ -232,7 +236,8 @@ public sealed partial class Orchestrator
     /// <param name="manifests">The driver manifest of each service of the <c>web</c> apps, to know a website that has a tile already (AD-31).</param>
     /// <param name="newSiteId">The id of a new website tile; <c>site-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
     /// <param name="availabilityChecks">Whether the Orchestrator asks for the missing programs and for Edge (AD-31); production turns it on.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false)
+    /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -253,12 +258,13 @@ public sealed partial class Orchestrator
         _adoptionWindow = TimeSpan.FromSeconds(config.Settings.CdpConnectTimeout + (3 * config.Settings.CdpReconnectTimeout));
         _manifests = manifests ?? new Dictionary<string, DriverManifest>(StringComparer.Ordinal);
         _newSiteId = newSiteId ?? (static () => "site-" + Guid.NewGuid().ToString("N")[..8]);
+        _newProgramId = newProgramId ?? (static () => "program-" + Guid.NewGuid().ToString("N")[..8]);
         _entries = config.Apps.Apps;
         _apps = new List<AppState>(config.Apps.Apps.Count);
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
         foreach (var app in config.Apps.Apps)
         {
-            AddApp(app, config.IconOf(app));
+            AddApp(app, config.IconOf(app), config.IsOwn(app));
         }
 
         _preferences = config.Preferences;
@@ -298,6 +304,8 @@ public sealed partial class Orchestrator
             CommitText commit => OnCommitText(commit),
             CancelText cancel => OnCancelText(cancel),
             TextTyped typed => OnTextTyped(typed),
+            RequestPrograms => OnRequestPrograms(),
+            ProgramsRead read => OnProgramsRead(read),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             CloseApp close => OnStop(close.AppId, restart: false),
@@ -424,13 +432,15 @@ public sealed partial class Orchestrator
         return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
     }
 
-    private void AddApp(AppEntry app, string? icon)
+    private void AddApp(AppEntry app, ImageRef? icon, bool own)
     {
         var (type, pointer, back) = Describe(app);
-        var state = new AppState(app.Id, app.Category, app.Title, icon, type, pointer, back)
+        var state = new AppState(app.Id, app.Category, app.Title, type, pointer, back)
         {
             MoonlightAppMode = app is MoonlightApp { IsAppMode: true },
             Url = (app as WebsiteApp)?.Url,
+            Icon = icon,
+            Own = own,
         };
         _apps.Add(state);
         _appsById.Add(state.AppId, state);
@@ -446,7 +456,7 @@ public sealed partial class Orchestrator
         _ => throw new InvalidOperationException($"Nieznany typ aplikacji {app.GetType().FullName}."),
     };
 
-    private sealed class AppState(string appId, AppCategory category, string title, string? icon, AppType type, PointerPolicy pointer, BackAction? back)
+    private sealed class AppState(string appId, AppCategory category, string title, AppType type, PointerPolicy pointer, BackAction? back)
     {
         public string AppId { get; } = appId;
 
@@ -457,7 +467,11 @@ public sealed partial class Orchestrator
         /// <summary>The address of a <c>website</c> tile; <c>null</c> for every other entry.</summary>
         public string? Url { get; set; }
 
-        public string? Icon { get; } = icon;
+        /// <summary>The picture of the snapshot (AD-26); a new program of an own tile gives it a new one.</summary>
+        public ImageRef? Icon { get; set; }
+
+        /// <summary>The entry comes from <c>ownApps</c> (AD-26): only such a tile changes its tab, its program or is removed.</summary>
+        public bool Own { get; init; }
 
         public AppType Type { get; } = type;
 

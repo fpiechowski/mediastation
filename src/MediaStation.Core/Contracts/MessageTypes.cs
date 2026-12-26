@@ -24,6 +24,9 @@ public static class MessageTypes
         typeof(CommitText),
         typeof(CancelText),
         typeof(TextTyped),
+        typeof(RequestPrograms),
+        typeof(ReadPrograms),
+        typeof(ProgramsRead),
         typeof(SetInputRouting),
         typeof(SetManagedWindows),
         typeof(SendKey),
@@ -118,7 +121,7 @@ public static class MessageTypes
         foreach (var type in types)
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(type.Name);
-            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType || textFieldNames.Contains(name))
+            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType or Envelope.ProgramsType || textFieldNames.Contains(name))
             {
                 throw new InvalidOperationException(
                     $"Nazwa '{name}' jest zarezerwowana dla koperty mostu i nie może być w {nameof(MessageTypes)}.");

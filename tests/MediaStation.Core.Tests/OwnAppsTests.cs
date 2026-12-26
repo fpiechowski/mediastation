@@ -34,7 +34,7 @@ public sealed class OwnAppsTests
             read.Preferences!.OwnApps);
         Assert.All(read.Preferences.OwnApps, app =>
         {
-            Assert.Equal(PointerPolicy.Allowed, app.Pointer);
+            Assert.Equal(PointerPolicy.Allowed, Assert.IsType<WebsiteApp>(app).Pointer);
             Assert.Equal(AppType.Website, AppEntry.AppTypeOf(app));
         });
     }
@@ -144,12 +144,114 @@ public sealed class OwnAppsTests
     [InlineData(", \"icon\": null")]
     [InlineData(", \"icon\": \"kino.png\"")]
     [InlineData(", \"icon\": 5")]
-    public void The_icon_field_is_not_read_before_the_image_host(string extra)
+    public void A_website_has_no_picture_whatever_its_icon_field(string extra)
     {
         var read = Read($"[ {Entry(extra: extra)} ]");
 
         Assert.Empty(read.Ignored);
         Assert.Equal(string.Empty, Assert.Single(read.Preferences!.OwnApps).Icon);
+    }
+
+    // Ticket 2.6 (E02-REQ-16): the entry of a program.
+    private const string ProgramId = "program-0a1b2c3d";
+
+    private static readonly string Picture = new string('a', 64) + ".png";
+
+    private static string Native(string id = ProgramId, string program = """{ "exe": "C:\\Kodi\\kodi.exe", "args": ["-fs", "two words"] }""", string extra = "") =>
+        $$"""{ "id": "{{id}}", "type": "native", "category": "video", "title": "Kodi", "program": {{program}}{{extra}} }""";
+
+    [Fact]
+    public void A_good_native_entry_is_a_program_tile_with_its_picture()
+    {
+        var read = Read($"[ {Native(extra: $", \"icon\": \"{Picture}\"")}, {Native(id: "program-ffffffff", program: """{ "exe": "plex.exe" }""")} ]");
+
+        Assert.Empty(read.Ignored);
+        Assert.Equal(
+            [
+                new NativeApp(ProgramId, AppCategory.Video, "Kodi", Picture, @"C:\Kodi\kodi.exe") { Args = ["-fs", "two words"] },
+                new NativeApp("program-ffffffff", AppCategory.Video, "Kodi", string.Empty, "plex.exe"),
+            ],
+            read.Preferences!.OwnApps);
+    }
+
+    [Theory]
+    [InlineData("""null""")]
+    [InlineData(""" "C:\\Kodi\\kodi.exe" """)]
+    [InlineData("""{ }""")]
+    [InlineData("""{ "exe": "" }""")]
+    [InlineData("""{ "exe": "  " }""")]
+    [InlineData("""{ "exe": 5 }""")]
+    [InlineData("""{ "exe": "a.exe", "args": "-fs" }""")]
+    [InlineData("""{ "exe": "a.exe", "args": [1] }""")]
+    [InlineData("""{ "exe": "a.exe", "args": [null] }""")]
+    [InlineData("""{ "aumid": "Store.App_1!App" }""")]
+    public void A_native_entry_with_a_bad_program_is_skipped(string program)
+    {
+        var read = Read($"[ {Native(program: program)}, {Entry()} ]");
+
+        Assert.Equal(["$.ownApps[0].program"], read.Ignored);
+        Assert.Equal(Id, Assert.Single(read.Preferences!.OwnApps).Id);
+    }
+
+    [Fact]
+    public void A_native_entry_without_a_program_is_skipped()
+    {
+        var entry = JsonNode.Parse(Native())!.AsObject();
+        entry.Remove("program");
+
+        Assert.Equal(["$.ownApps[0].program"], Read($"[ {entry.ToJsonString()} ]").Ignored);
+    }
+
+    [Theory]
+    [InlineData("\"..\\\\x.png\"")]
+    [InlineData("5")]
+    [InlineData("\"kodi.png\"")]
+    [InlineData("\"\"")]
+    public void A_bad_picture_leaves_the_tile_without_one(string icon)
+    {
+        var read = Read($"[ {Native(extra: $", \"icon\": {icon}")} ]");
+
+        Assert.Equal(["$.ownApps[0].icon"], read.Ignored);
+        Assert.Equal(string.Empty, Assert.IsType<NativeApp>(Assert.Single(read.Preferences!.OwnApps)).Icon);
+    }
+
+    [Theory]
+    [InlineData("site-0a1b2c3d", "$.ownApps[0].type")]
+    [InlineData("app-0a1b2c3d", "$.ownApps[0].id")]
+    [InlineData("program-XYZ", "$.ownApps[0].id")]
+    public void The_shape_of_the_id_gives_the_type(string id, string ignored)
+    {
+        Assert.Equal([ignored], Read($"[ {Native(id: id)} ]").Ignored);
+    }
+
+    [Fact]
+    public void A_website_with_the_id_of_a_program_is_skipped()
+    {
+        Assert.Equal(["$.ownApps[0].type"], Read($"[ {Entry(id: $"\"{ProgramId}\"")} ]").Ignored);
+    }
+
+    [Fact]
+    public void A_long_name_of_windows_stays_whole()
+    {
+        var name = new string('n', 60);
+        var entry = JsonNode.Parse(Native())!.AsObject();
+        entry["title"] = name;
+
+        var read = Read($"[ {entry.ToJsonString()} ]");
+
+        Assert.Empty(read.Ignored);
+        Assert.Equal(name, Assert.Single(read.Preferences!.OwnApps).Title);
+    }
+
+    [Fact]
+    public void A_new_program_replaces_the_program_name_and_picture_and_keeps_the_rest()
+    {
+        var file = JsonNode.Parse($$"""{ "ownApps": [ {{Native(extra: $", \"icon\": \"{Picture}\", \"extra\": true")}} ] }""")!.AsObject();
+
+        var changed = SettingsReducer.Apply(file, new ProgramPreference(ProgramId, "VLC", @"C:\VLC\vlc.exe", [], null));
+
+        var expected = $$"""{ "id": "{{ProgramId}}", "type": "native", "category": "video", "title": "VLC", "program": { "exe": "C:\\VLC\\vlc.exe", "args": [] }, "extra": true }""";
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), changed["ownApps"]![0]), changed.ToJsonString());
     }
 
     [Fact]

@@ -20,7 +20,7 @@ public class ShellSnapshotContractTests
         1,
         ShellScreen.Placeholder,
         [],
-        [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", "netflix.png", AppType.Web, null, null)],
+        [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.NotRunning, "Netflix", new ImageRef(ImageHost.Icons, "netflix.png"), AppType.Web, null, null)],
         new FocusRequest(FocusRequest.DefaultTarget, 1),
         false,
         UpdateSnapshot.None,
@@ -68,7 +68,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(PlaceholderSnapshot);
 
         Assert.Equal(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}""",
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}""",
             json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
@@ -100,7 +100,7 @@ public class ShellSnapshotContractTests
     {
         var snapshot = PlaceholderSnapshot with
         {
-            Apps = [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.Background, "Netflix", "netflix.png", AppType.Web, "Serial", null)],
+            Apps = [new AppSnapshot("netflix", AppCategory.Video, AppLifecycleState.Background, "Netflix", new ImageRef(ImageHost.Icons, "netflix.png"), AppType.Web, "Serial", null)],
         };
 
         var json = ContractJson.Serialize(snapshot);
@@ -149,7 +149,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(Envelope.Snapshot(PlaceholderSnapshot));
 
         Assert.Equal(
-            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":"netflix.png","type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}}""",
+            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null}],"focusRequest":{"target":"default","seq":1},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola"}}""",
             json);
     }
 
@@ -274,8 +274,10 @@ public class ShellSnapshotContractTests
         Assert.Equal(
             ["appId", "category", "state", "title", "icon", "type", "contentTitle", "unavailableReason"],
             app["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
-        var iconTypes = app["properties"]!["icon"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-        Assert.Equal(["string", "null"], iconTypes);
+        var icon = app["properties"]!["icon"]!;
+        Assert.Equal(["object", "null"], icon["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["host", "file"], icon["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(["icons", "images"], icon["properties"]!["host"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         var contentTitleTypes = app["properties"]!["contentTitle"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
         Assert.Equal(["string", "null"], contentTitleTypes);
         var appType = app["properties"]!["type"]!;

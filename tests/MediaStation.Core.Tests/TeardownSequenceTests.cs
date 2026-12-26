@@ -131,11 +131,12 @@ public class TeardownSequenceTests
             preferences: new Recorder("preferences", order),
             regionSource: new Recorder("regionSource", order),
             autostart: new Recorder("autostart", order),
-            availability: new Recorder("availability", order));
+            availability: new Recorder("availability", order),
+            programList: new Recorder("programList", order));
 
         sequence.Dispose();
 
-        Assert.Equal(["keyInjection", "regionSource", "timers", "loop", "preferences", "autostart", "availability"], order);
+        Assert.Equal(["keyInjection", "regionSource", "timers", "loop", "preferences", "autostart", "availability", "programList"], order);
     }
 
     [Fact]

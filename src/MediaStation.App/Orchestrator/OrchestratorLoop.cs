@@ -28,6 +28,7 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<ShellSettings>? _publishSettings;
     private readonly Action<SettingResult>? _publishSettingResult;
     private readonly Action<TextFieldMessage>? _publishText;
+    private readonly Action<ShellPrograms>? _publishPrograms;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -45,7 +46,8 @@ public sealed class OrchestratorLoop : IDisposable
         ILog log,
         Action<ShellSettings>? publishSettings = null,
         Action<SettingResult>? publishSettingResult = null,
-        Action<TextFieldMessage>? publishText = null)
+        Action<TextFieldMessage>? publishText = null,
+        Action<ShellPrograms>? publishPrograms = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -58,6 +60,7 @@ public sealed class OrchestratorLoop : IDisposable
         _publish = publish;
         _publishAction = publishAction;
         _publishSettings = publishSettings;
+        _publishPrograms = publishPrograms;
         _publishSettingResult = publishSettingResult;
         _publishText = publishText;
         _log = log;
@@ -539,6 +542,11 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.Settings is { } settings)
                 {
                     _publishSettings?.Invoke(settings);
+                }
+
+                if (result.Programs is { } programs)
+                {
+                    _publishPrograms?.Invoke(programs);
                 }
 
                 foreach (var answer in result.SettingResults)

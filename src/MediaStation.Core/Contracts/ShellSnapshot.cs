@@ -38,8 +38,8 @@ public enum UnavailableReason
 
 /// <summary>
 /// Kafelek aplikacji w snapshocie; <see cref="AppId"/> jest stabilnym kluczem fokusu UI (AD-16),
-/// a <see cref="Title"/> to podpis kafelka z <c>apps.json</c>. <see cref="Icon"/> to sama nazwa pliku w <c>config/icons/</c>
-/// albo <c>null</c>, gdy App nie znalazł pliku (kafelek pokazuje wtedy sam tytuł); <see cref="Type"/> wybiera wariant
+/// a <see cref="Title"/> to podpis kafelka z <c>apps.json</c>. <see cref="Icon"/> is the picture with its host (AD-26), or <c>null</c> when there is none
+/// or App did not find the file (kafelek pokazuje wtedy sam tytuł); <see cref="Type"/> wybiera wariant
 /// chipa i linii stanu (np. „Wstrzymane” tylko dla <c>web</c>). <see cref="ContentTitle"/> to tytuł z ostatniego faktu <c>playback</c> (AD-7, R14)
 /// albo <c>null</c>, gdy go nie ma; wchodzi tylko do linii <c>web</c> w <c>background</c>, a strona go podaje, więc nie trafia do logu pętli.
 /// <see cref="UnavailableReason"/> is the reason of <see cref="AppLifecycleState.Unavailable"/> and <c>null</c> in every other state and for a type without a host.
@@ -49,7 +49,7 @@ public sealed record AppSnapshot(
     AppCategory Category,
     AppLifecycleState State,
     string Title,
-    string? Icon,
+    ImageRef? Icon,
     AppType Type,
     string? ContentTitle,
     UnavailableReason? UnavailableReason)

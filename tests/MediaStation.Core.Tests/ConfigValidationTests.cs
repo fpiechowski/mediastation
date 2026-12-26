@@ -344,10 +344,10 @@ public class ConfigValidationTests
         var config = Loaded();
 
         Assert.Empty(config.MissingIcons);
-        Assert.Equal("netflix.png", config.IconOf(config.Apps.Apps[0]));
+        Assert.Equal(new ImageRef(ImageHost.Icons, "netflix.png"), config.IconOf(config.Apps.Apps[0]));
         var withMissing = config with { MissingIcons = new HashSet<string> { "netflix" } };
         Assert.Null(withMissing.IconOf(config.Apps.Apps[0]));
-        Assert.Equal("pc.png", withMissing.IconOf(config.Apps.Apps[1]));
+        Assert.Equal(new ImageRef(ImageHost.Icons, "pc.png"), withMissing.IconOf(config.Apps.Apps[1]));
     }
 
     // Ticket 2.1: a website tile is only in preferences.json (AD-24); apps.json keeps its three types.

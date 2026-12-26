@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability,\s+programList\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -53,7 +53,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 
@@ -189,7 +189,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart,\s+availability\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart,\s+availability,\s+programList\)\.Dispose\(\);", source);
     }
 
     /// <summary>
@@ -331,7 +331,7 @@ public class CompositionRootStartupOrderTests
         var source = ReadCompositionRoot();
 
         Assert.Contains("SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable))", source, StringComparison.Ordinal);
-        Assert.Contains("new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised)", source, StringComparison.Ordinal);
+        Assert.Contains("new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, Paths.Images, log, supervised)", source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -380,6 +380,35 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, "DebugCrash.EnvVarName"));
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"DebugCrashSchedule\.Schedule\("));
         Assert.DoesNotContain("MEDIASTATION_DEBUG_CRASH", source, StringComparison.Ordinal);
+    }
+
+    /// <summary>Ticket 2.6 (AD-31): the check of the icons at the start and the program list use the one images folder.</summary>
+    [Fact]
+    public void The_images_folder_goes_to_the_config_check_and_to_the_program_list()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, calibration, Paths.Images)", source, StringComparison.Ordinal);
+        Assert.Contains("new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time)", source, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Ticket 2.6 (AD-26, E02-REQ-16-G): the window makes the folder of each image host and maps it with <c>DenyCors</c>, in Debug and in Release.
+    /// </summary>
+    [Fact]
+    public void The_shell_window_maps_both_image_hosts_to_their_folders_in_every_build()
+    {
+        var source = File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "Shell", "ShellWindow.xaml.cs"));
+        // The mapping of the files of the Shell is the one that the dev server build does not have.
+        var release = source.IndexOf("#if", StringComparison.Ordinal);
+
+        foreach (var (host, folder) in new[] { ("IconsHost", "_iconsDir"), ("ImagesHost", "_imagesDir") })
+        {
+            var created = source.IndexOf($"Directory.CreateDirectory({folder});", StringComparison.Ordinal);
+            var mapped = source.IndexOf($"core.SetVirtualHostNameToFolderMapping(ShellOrigin.{host}, {folder}, CoreWebView2HostResourceAccessKind.DenyCors);", StringComparison.Ordinal);
+            Assert.True(created >= 0 && mapped > created, $"{host}: the folder is made, then mapped");
+            Assert.True(release < 0 || mapped < release, $"{host}: mapped outside the conditional code");
+        }
     }
 
     /// <summary>

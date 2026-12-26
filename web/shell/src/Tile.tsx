@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { Language } from './text';
-import { iconUrl, tileStatus } from './tileView';
+import { tileStatus } from './tileView';
+import { useImage } from './useImage';
 
 interface TileProps {
   app: AppSnapshot;
@@ -15,16 +15,15 @@ interface TileProps {
  * pod spodem nazwa i linia stanu. Brak ikony (`icon: null`) i błąd ładowania `<img>` dają ten sam fallback.
  */
 export function Tile({ app, focused, language, onClick }: TileProps) {
-  // Ikona, która nie załadowała się; inna ikona w kolejnym snapshocie dostaje nową szansę.
-  const [failedIcon, setFailedIcon] = useState<string | null>(null);
+  const [icon, onIconError] = useImage(app.icon);
   const { chip, line } = tileStatus(app, language);
-  const showIcon = app.icon !== null && app.icon !== failedIcon;
 
   return (
     <li className={focused ? 'tile tile--focused' : 'tile'} onClick={onClick}>
       <div className="tile__card">
-        {showIcon && app.icon !== null ? (
-          <img className="tile__icon" src={iconUrl(app.icon)} alt="" onError={() => setFailedIcon(app.icon)} />
+        {icon !== null ? (
+          // The icon of a program is a small picture of Windows: it is not stretched over the card.
+          <img className={app.icon?.host === 'images' ? 'tile__icon tile__icon--program' : 'tile__icon'} src={icon} alt="" onError={onIconError} />
         ) : (
           <span className="tile__mark">{app.title}</span>
         )}

@@ -31,7 +31,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
 
     public void Dispose() => Directory.Delete(_config, recursive: true);
 
-    private static string Fixture(string file)
+    internal static string Fixture(string file)
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "MediaStation.slnx")))
@@ -53,7 +53,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             _entries.Enqueue((msg, JsonLinesLog.Format(DateTimeOffset.UnixEpoch, level, src, msg, data, error)));
     }
 
-    private sealed class View : IShellView
+    internal sealed class View : IShellView
     {
         private readonly ConcurrentQueue<string> _sent = new();
 
@@ -136,7 +136,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         }
     }
 
-    private sealed class Ports : IAppHostPort, IAudioRouterPort, IKeyInjectionPort
+    internal sealed class Ports : IAppHostPort, IAudioRouterPort, IKeyInjectionPort
     {
         public void SetRegistry(SetAppRegistry command)
         {
@@ -331,6 +331,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
     public void No_record_of_a_website_tile_shows_its_address_or_name_as_text()
     {
         var site = new WebsiteApp("site-0a1b2c3d", AppCategory.Video, Marker, Marker);
+        var program = new NativeApp("program-0a1b2c3d", AppCategory.Video, Marker, Marker, Marker) { Args = [Marker], Back = Marker };
         object[] records =
         [
             site,
@@ -339,13 +340,22 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker),
             new WebsiteUrlPreference("site-0a1b2c3d", Marker),
             new TextResult(1, true, null, Marker, Marker, "netflix"),
-            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker, true),
+            new SettingsTile("site-0a1b2c3d", AppCategory.Video, SettingsTileKind.Website, Marker, false, Marker, true, Marker),
             new CommitText(1, "s1", OskTextField.SiteAddress, Marker, "site-0a1b2c3d"),
             new ChangeSetting("s1", new AddWebsite(Marker, Marker, AppCategory.Video)),
             new ApplyPreferenceChange(1, new OwnWebsitePreference("site-0a1b2c3d", AppCategory.Video, Marker, Marker)),
             new SetAppRegistry(1) { Entries = [site] },
+            // Ticket 2.6: the same for a program and its records.
+            program,
+            new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker),
+            new ProgramPreference(program.Id, Marker, Marker, [Marker], Marker),
+            new ApplyPreferenceChange(2, new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker)),
+            new ProgramEntry("k", Marker, Marker, [Marker], Marker),
+            new ProgramsRead(1) { Programs = [new ProgramEntry("k", Marker, Marker, [Marker], Marker)] },
+            new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, Marker, true, Marker),
+            new SetAppRegistry(2) { Entries = [program] },
         ];
-        string[] ids = ["AppId", "Id", "ChangeId", "KnownService", "Icon"];
+        string[] ids = ["AppId", "Id", "ChangeId", "KnownService", "Icon", "ProgramKey"];
 
         foreach (var record in records)
         {

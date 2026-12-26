@@ -10,6 +10,7 @@ using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Hosts.Native;
+using MediaStation.App.Hosts.Programs;
 using MediaStation.App.Logging;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Audio;
@@ -198,7 +199,7 @@ public static class CompositionRoot
     /// </summary>
     private static ConfigLoad LoadConfig(ILog log, bool checkIcons = false, bool calibration = false)
     {
-        var load = ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, calibration);
+        var load = ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, calibration, Paths.Images);
         Config = load.Result.Config;
         return load;
     }
@@ -320,7 +321,7 @@ public static class CompositionRoot
 
         var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readinessGate.OnHomeScreen, readiness.SignalConfigBlocked);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
-        var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
+        var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, Paths.Images, log, supervised);
         app.MainWindow = window;
         // Jedyny wyjątek od R4 (AD-14, AD-15): pierwsze pokazanie shella przy starcie, bez Activate i Topmost;
         // każde późniejsze wyniesienie shella robi WindowManager (`ShowShell`), a przed nim nie ma jeszcze uchwytu do wpisania.
@@ -397,7 +398,8 @@ public static class CompositionRoot
             log,
             bridge.PublishSettings,
             bridge.PublishSettingResult,
-            bridge.PublishText);
+            bridge.PublishText,
+            bridge.PublishPrograms);
         postsTo = loop;
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
@@ -531,6 +533,9 @@ public static class CompositionRoot
         // AD-31: the tiles say at once that a program or Edge is missing; the checks run on a thread of their own.
         var availability = new AvailabilityPort(() => BrowserPlatform.ResolveBrowser(BrowserKind.Edge), NativeExe.Find, loop.Post, log);
 
+        // AD-31: the program list and its icons are read on a thread of their own.
+        var programList = new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time);
+
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
 
@@ -555,7 +560,8 @@ public static class CompositionRoot
             preferences,
             autostart,
             loop.Post,
-            availability);
+            availability,
+            programList);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -611,7 +617,8 @@ public static class CompositionRoot
             preferences,
             regionSource,
             autostart,
-            availability).Dispose();
+            availability,
+            programList).Dispose();
 
         try
         {

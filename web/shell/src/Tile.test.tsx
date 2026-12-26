@@ -9,7 +9,7 @@ const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   category: 'video',
   state: 'notRunning',
   title: 'Netflix',
-  icon: 'netflix.png',
+  icon: { host: 'icons', file: 'netflix.png' },
   type: 'web',
   contentTitle: null,
   unavailableReason: null,
@@ -36,6 +36,16 @@ describe('Tile', () => {
     expect(out).toContain('<img');
     expect(out).toContain('src="https://icons.mediastation.example/netflix.png"');
     expect(out).not.toContain('tile__mark');
+  });
+
+  it('draws the icon of a program from the images host, at most 128 px (AD-26)', () => {
+    const out = html(app({ icon: { host: 'images', file: 'abc.png' }, type: 'native' }));
+
+    expect(out).toContain('class="tile__icon tile__icon--program"');
+    expect(out).toContain('src="https://images.mediastation.example/abc.png"');
+    expect(rule('.tile__icon--program')).toContain('max-width: 128px');
+    expect(rule('.tile__icon--program')).toContain('max-height: 128px');
+    expect(html(app())).not.toContain('tile__icon--program');
   });
 
   it('bez ikony (icon: null) pokazuje sam tytuł jako znak, bez <img>', () => {
