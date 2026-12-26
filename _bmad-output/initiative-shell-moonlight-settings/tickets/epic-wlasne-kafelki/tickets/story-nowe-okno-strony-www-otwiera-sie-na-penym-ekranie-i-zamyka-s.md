@@ -19,7 +19,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-202"
 remote: "nimbalyst://MED-202"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez Wstecz
