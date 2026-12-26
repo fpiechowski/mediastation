@@ -11,6 +11,21 @@ superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
 
 > **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../releases/acceptance-0.4.0-dev.4-um760.md).
 
+## Wynik (2026-12-26)
+
+Użytkownik odebrał wszystko na UM760 w [odbiorze zbiorczym](../releases/acceptance-0.4.0-dev.4-um760.md) (wersja 0.4.0-dev.4, commit `e3d56852`). Słowa użytkownika: „Odbiór zakończony.” Kolejność i czasy niżej są historią: nie rób tych kroków.
+
+| Zakres | Werdykt | Punkty planu zbiorczego |
+|---|---|---|
+| Epika 1, granica żywego checku | `accepted` (wcześniej) | — |
+| Epika 2, bramka i CI | `accepted` | M2, A1, A2, A3 |
+| Epika 3, mapa pokrycia | `accepted` | M3, A2 |
+| Epika 4, kontrakt strony headless | `accepted` | M4, A2 |
+| Epika 5, luki mapy | `accepted` | M5, A2 |
+| Epika 6, żywy bieg raz na epikę | `accepted` | M6, A3, A4, A5, A6 |
+| Epika 7, nocna sonda dryfu | `accepted` | M7, A7, A8 |
+| Backlog (tickety 1–4, 15, 21, 25–61) | `accepted` | Q1, Q3, Q10–Q14, MB, A9, A10 |
+
 Ten plik mówi, w jakiej kolejności przechodzisz plany odbioru i ile czasu zajmuje każdy. Każdy plan jest szybkim odbiorem (`mode: quick`): czytasz punkty Q, uruchamiasz polecenia P i odpowiadasz, czy działa. Werdykt każdego ticketu wpisujesz w `## Werdykty` jego planu. Przygotowano 2026-12-23 na ALDER, `master` `da0f4dc2`.
 
 Epika 1 (`epic-granica-zywego-checku`) jest już odebrana: werdykt `accepted` (commit `005fad2`, [plan](tickets/epic-granica-zywego-checku/epic-granica-zywego-checku-um760-acceptance.md)). Nie robisz jej ponownie.
