@@ -288,6 +288,8 @@ Maszyna planu: ALDER. Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomi
 - `not-applicable`, `live checks off`: dodaj kafelek z `explorer.exe`, uruchom go i zamknij. Pulpit i pasek zadań Windows zostają.
 - `not-applicable`, `live checks off`: uruchom Netflix, potem uruchom i zamknij kafelek Microsoft Edge. Netflix działa dalej.
 - `not-applicable`, `live checks off`: uruchom program z kafelka i uruchom ponownie MediaStation. Kafelek ma stan „W tle”, a OK wraca do tego samego okna bez drugiej instancji.
+- `not-applicable`, `live checks off`: gdy działa kafelek Moonlight, uruchom i zamknij kafelek programu, który wskazuje ten sam `Moonlight.exe`. Moonlight działa dalej. (przegląd)
+- `not-applicable`, `live checks off`: uruchom program z prawami administratora, potem uruchom ponownie MediaStation. Kafelek nie przejmuje programu bez czytelnej linii poleceń, a cudzy proces działa dalej. (przegląd)
 - `not-applicable`, `live checks off`: `tools/check-native-tracer.ps1` (R1–R3, adopcja po restarcie); uruchamia go tylko żywy bieg.
 
 Te punkty są best-effort w akceptacji epiki na UM760.
@@ -325,3 +327,50 @@ Etap dev, 2026-12-26, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4
 - Dwa kafelki z tym samym `exe` i `args` dzielą jeden proces.
 - Program, który zmienia własną linię poleceń albo oddaje pracę procesowi z innymi argumentami, nie jest przejęty.
 - Zachowania wymienione w rekomendacji follow-up sprawdzi akceptacja epiki na UM760.
+
+## Independent review
+
+2026-12-26, sesja „Review 2.11”, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Skill `bmad-review`, soczewki `adversarial` (14 uwag), `edge-case-hunter` (8) i `verification-gap` (4). Zakres: diff `0b120d32...ac0887fe`; plan dostała tylko soczewka `edge-case-hunter`. Poprawki: `642ab2ef`.
+
+**Wynik: 26 uwag: 11 patch, 0 defer, 15 reject.** Uwagi o tej samej przyczynie stoją w jednym wierszu.
+
+**Patch**
+- `[medium]` (adversarial, edge, verification-gap; 3 uwagi) Pusta migawka procesów wyłącza ochronę przodków. `Win32ProcessSnapshot.ParentMap` zwraca pustą listę, gdy Windows nie da migawki, więc przodek MediaStation albo pulpitu przechodził jako kandydat. Teraz `Roots` nie daje nic, gdy migawka nie zawiera MediaStation. Test `Without_the_process_tree_there_are_no_roots` padał przed poprawką.
+- `[medium]` (adversarial, edge; 2 uwagi) Reguła usuwała obcy korzeń przed wyborem korzeni, więc jego proces potomny z tą samą linią poleceń stawał się korzeniem i Stop kończył część cudzego programu. Teraz wybór korzeni jest pierwszy. Test `A_helper_of_a_foreign_root_is_not_a_root` (3 wiersze) padał przed poprawką.
+- `[medium]` (adversarial, verification-gap; 2 uwagi) Test pulpitu przechodził, gdy `DesktopShell.ProcessId()` zawsze dawał `null`. Test pyta teraz Windows o okno powłoki i wymaga pid, gdy ono jest. Sprawdza też regułę na prawdziwym pulpicie, tylko odczytem.
+- `[medium]` (verification-gap) Żaden test nie zależał od prawdziwej mapy rodziców. Test na prawdziwym procesie stawia teraz uruchomiony program w roli MediaStation i sprawdza, że proces testu, czyli jego rodzic, nie jest korzeniem. Ma też kontrolę pozytywną.
+- `[low]` (adversarial) Komentarz „no owner here” w `NativeAppHost` był nieprawdziwy dla dwóch kafelków z tym samym programem. Komentarz poprawiony; samo dzielenie procesu to przyjęta granica (BUG-06, AD-10).
+- `[low]` (adversarial) Komentarz „the program starts beside it” pomijał program z jedną instancją. Komentarz poprawiony; stan `Failed` przyjmuje ticket (Notes, Sofia).
+- `[low]` (adversarial) Punkty żywe nie miały klienta Moonlight ani programu z prawami administratora. Dopisane w `## Verification`, „Live”.
+
+**Reject**
+- (adversarial, edge, verification-gap; 3 uwagi) Ponownie użyty pid zmarłego rodzica pulpitu daje fałszywego przodka. Skutek jest rzadki i po bezpiecznej stronie: druga instancja, a nie zamknięty cudzy proces. Naprawa wymaga czasu startu każdego procesu w migawce, z której korzystają też inne hosty.
+- (adversarial, edge, oraz `claim` z edge; 3 uwagi) Ścieżka programu bez cudzysłowu i ze spacją. Powód z przeglądu dev był nieścisły: taką linię może dać także wpis autostartu, a nie tylko skrypt. Odrzucone z innego powodu: BUG-01 każe dzielić linię regułą Windows, a sam program dostaje wtedy tę samą, inną listę argumentów. Ticket przyjmuje drugą instancję.
+- (adversarial, edge; 2 uwagi) Inna pisownia ścieżki profilu albo klienta: `-user-data-dir`, junction, nazwa 8.3. Argumenty wpisu i procesu muszą być identyczne, a MediaStation zawsze startuje przeglądarkę z `--user-data-dir=<profiles>`, więc jej proces nie przejdzie w innej pisowni. Dla klienta Moonlight trzeba dwóch różnych pisowni jednego pliku w ustawieniach i we wpisie. Nazwy ścieżek host porównuje tak samo w całym kodzie.
+- (adversarial, `claim` z edge; 2 uwagi) Adoptowana sesja nie jest porównywana po `setProgram`. Kafelek z żywą adoptowaną sesją jest w stanie `Background`, a wtedy OK wraca do okna i nie wysyła `StartApp` (`Orchestrator.Launch.cs:54`). AD-25 mówi, że okno starego programu zostaje.
+- (edge) Rodzic z tym samym `exe` i innymi argumentami ma proces potomny, który pasuje do wpisu. Taki proces spełnia BUG-01 do BUG-04, więc BUG-06 każe go przejąć.
+- (adversarial) Brak wpisu w logu o odrzuconym kandydacie. BUG-05-B i kontrakt intencji zabraniają tego wpisu.
+- (adversarial) Dwa odczyty `_registry` w jednym szukaniu. Nowsza wartość `moonlight` jest właściwa dla BUG-03-B, a nowszy wpis nie zmienia trwającego startu.
+- (adversarial) Stały czas w testach negatywnych. To wzór tego pliku testów, a czerwone przebiegi dowodzą, że testy wykrywają błąd. Nowe testy z tego przeglądu wołają `Roots` wprost, bez czekania.
+- (adversarial) Dwa podziały linii poleceń. Ticket zabrania zmiany hosta Moonlight, a produkcyjny podział sprawdza test na prawdziwym procesie, także ze spacją i cudzysłowem.
+
+**Decyzja szersza niż BUG-04 (przodkowie powłoki pulpitu): utrzymana.** Stop kończy całe drzewo, więc bez niej zamknięcie kafelka mogłoby zamknąć pulpit. Decyzja jest teraz zapisana w `Notes` ticketu.
+
+**Dalej bez testu:** prawdziwy Edge z profilem MediaStation, prawdziwy klient Moonlight i linia poleceń programu z prawami administratora. Należą do akceptacji epiki na UM760.
+
+**Weryfikacja (ALDER, kod z `642ab2ef`):**
+
+| Polecenie | Kod | Wynik |
+| --- | --- | --- |
+| `NativeAppHostTests` przed poprawką | 2 | 109 testów, 4 czerwone: `Without_the_process_tree_there_are_no_roots` (`Assert.Empty() Failure: Collection was not empty`) i 3 wiersze `A_helper_of_a_foreign_root_is_not_a_root` (`<przypadek>: 701`) (`2.11-review-test-1.log`) |
+| `NativeAdoptionProcessTests` przed poprawką | 0 | 8/8; nowe asercje zamykają luki w testach, a nie błąd (`2.11-review-test-2.log`) |
+| `NativeAppHostTests` po poprawce | 0 | 109/109 (`2.11-review-test-3.log`) |
+| `NativeAdoptionProcessTests` po poprawce | 0 | 8/8 (`2.11-review-test-4.log`) |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, żadnego ostrzeżenia w zmienionych plikach (`2.11-review-build-1.log`) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7500/7500 (`2.11-review-test-5.log`) |
+| `git diff --stat 0b120d32… -- Hosts/Browser Hosts/Moonlight ProcessAppHost.cs MediaStation.Core web` | 0 | puste wyjście |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `GATE PASS` (`2.11-review-gate-2.log`) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (5.1) | 0 | `SELFTEST PASS (55 cases)` (`2.11-review-gate-selftest-51.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (7) | 0 | `SELFTEST PASS (55 cases)` (`2.11-review-gate-selftest-7.log`) |
+
+Punkty żywe: `not-applicable`, `live checks off`.
