@@ -3,7 +3,7 @@ title: 'Komputery z katalogu Moonlight stoją na zakładce Game'
 type: feature
 ticket: '2'
 created: '2026-12-26'
-status: draft
+status: ready-for-dev
 baseline_revision: ''
 route: full
 route_source: pinned
@@ -131,10 +131,10 @@ deferred: []
 - [ ] `tests/fixtures/moonlight/` (`sunshine/`, `vibepollo/`, `README.md` z commitami) i `tests/MediaStation.Core.Tests/`: `FakeMoonlightHost.cs`, `OrchestratorMoonlightTests.cs`, `MoonlightCatalogTests.cs`, `ServerInfoReplyTests.cs`, `MoonlightPrivacyTests.cs`; rozszerz `PowerSignalRouterTests.cs`, `PowerSignalReporterTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `TeardownSequenceTests.cs`, `HostSelectionTests.cs`, testy kontraktów i preferencji -- pokryj każdy wiersz macierzy; testy katalogu jako `[Theory]` na obu zestawach.
 - [ ] `web/shell/src/App.test.tsx` (nowy), `bridge.test.ts`, `focus.test.ts`, `tileView.test.ts`, `Tile.test.tsx`, `Placeholder.test.tsx`, `settingsNav.test.ts`, `SettingsScreen.test.tsx`, `web/page/edge/shell-computers.edge.test.ts` (nowy) -- wiersze Shella z macierzy i zrzuty w `artifacts/l3-computers/`.
 - [ ] `architecture-mediastation.md` (AD-24, AD-25, AD-26, AD-29) -- tylko dopisek `[zbudowane, ticket 3.2, <data> (auto)]` przy zbudowanych punktach -- stan dokumentu zgodny z kodem.
-- [ ] `tickets/tickets.toml` przez `tickets.py note` -- notatka do wpisu 3.10: gdzie podłączyć `IMoonlightStoreReader` i jakie kody powodu już są -- następny bilet nie szuka miejsca.
+- [ ] `tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md`, tylko komendą `tickets.py note` dla wpisu 3.10 -- notatka: gdzie podłączyć `IMoonlightStoreReader` i jakie kody powodu już są -- następny bilet nie szuka miejsca.
 
 **Acceptance Criteria:**
-- E03-REQ-01: WHEN katalog poda komputer, snapshot shall mieć na zakładce Game kafelek `host-<uuid>` z jego nazwą, na końcu zakładki.
+- E03-REQ-01: WHEN katalog poda komputer, snapshot shall mieć na zakładce Game kafelek `host-<uuid>` z jego nazwą; nowy komputer stoi na końcu zakładki, a kolejność przy pierwszym uruchomieniu daje decyzja planu 5.
 - E03-REQ-01: WHEN użytkownik ukryje albo przestawi komputer w sekcji Kafelki, ekran główny shall zmienić się od razu, bez restartu (INV-1).
 - E03-REQ-02: WHILE zakładka Game jest widoczna, żadna aplikacja nie jest w `Foreground` i ekran jest włączony, MediaStation shall mieć stan każdego komputera nie starszy niż 30 s.
 - E03-REQ-02: WHILE żaden widok nie pokazuje komputerów, fałszywy host na loopbacku shall nie dostać żadnego połączenia.
@@ -169,6 +169,7 @@ deferred: []
 9. **`DisplayStateChanged` zostaje w tym bilecie.** Zmiana jest mała: dwa pliki adaptera i jeden warunek.
 10. **Log:** pętla zapisuje `moonlightStoreUnreadable {reason}` z Eventu i `computerStateChanged {appId, from, to}` tylko wtedy, gdy ustalony stan się zmienił. `checking` nie daje wpisu, więc runda co 20 s nie zapełnia logu.
 11. **HTTP:** bez proxy, bez przekierowań, bez ciasteczek i bez parametrów w adresie. Kilka adresów jednego komputera adapter pyta równolegle w jednym terminie 2 s; pierwsza poprawna odpowiedź wygrywa.
+12. **Zapis pamięci:** adapter pisze plik po dobrym odczycie, który coś zmienił, i gdy komputer pierwszy raz poda po HTTP wartość różną od 0. Plik ma `schemaVersion`, a dla każdego komputera uuid, nazwę, adresy z portem, znak pary, gry i oba znaki z decyzji 5 i E03-REQ-12. Nie ma w nim klucza ani certyfikatu.
 
 **Oś czasu rundy:**
 
@@ -205,3 +206,13 @@ Live (not-applicable: live checks off):
 - Na UM760 uruchom MediaStation po aktualizacji i otwórz zakładkę Game: kafelki, ich kolejność i nazwy są takie jak przed aktualizacją. `not-applicable`, powód `live checks off`; dowodem jest `MoonlightHomeRegressionTests`.
 - Na UM760 wygaś ekran na 60 s przy widocznej zakładce Game i włącz go: log nie ma wybudzenia z samego wygaszenia. `not-applicable`, powód `live checks off`; dowodem są `PowerSignalRouterTests` i testy Orchestratora.
 - Prawdziwe komputery na zakładce Game: `not-applicable`, powód `live checks off`; to możliwe dopiero po bilecie 3.10.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+**Etap planu**, `2026-12-26`, maszyna ALDER (`B760 Pro RS/D4`), baza `5dafeba86acd77acb67f160f6fe3d1cc958dffe8`.
+
+- Powstał tylko ten plan. Kod, testy i dokumenty się nie zmieniły. Etap nie uruchomił builda, testów ani bramki.
+- Plan obejmuje cały bilet. `DisplayStateChanged` i koniec odczytu przy wygaszeniu zostają w 3.2.
+- Plan nie zmienia `Hosts/Moonlight/` ani `ProcessAppHost.cs` z biletu 3.5.
