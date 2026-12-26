@@ -3,7 +3,7 @@ title: 'MediaStation ostrzega przed programem, który działa jako administrator
 type: feature
 ticket: '10'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '2bb601f3123c7d876d2b49e9c73385f2810f3097'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -124,20 +124,20 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/Messages.cs`, `ShellSettings.cs` -- dodaj `AppWindowAttached.Elevated` i `SettingsTile.Elevated` (też w `ToString()`) -- fakt hosta i pole strony kafelka.
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `TilePreference.Elevated`, `IsElevated(appId)`, wewnętrzną zmianę `TileElevatedPreference(AppId, Elevated)` i jej zapis; `ProgramPreference` usuwa też `tiles.<id>.elevated` -- jeden zapis, bez wpisu `false` w pliku.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Elevated.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.Failures.cs` -- zbuduj reguły z Design Notes „Orchestrator” -- pamięć, gotowość, stare okno, cichy błąd.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj dwa teksty z tabeli w Design Notes -- E02-REQ-22.
-- [ ] `src/MediaStation.App/Platform/System/ProcessElevation.cs` (nowy), `NativeMethods.txt` -- odczyt `TokenElevation` według Design Notes „Odczyt tokenu” -- trzy wartości.
-- [ ] `src/MediaStation.App/Hosts/HostSession.cs`, `ProcessAppHost.cs`, `Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`, `CompositionRoot.cs` -- twórz `AppWindowAttached` w jednym miejscu bazy, dodaj szew `Func<int, bool?>` do NativeAppHost i wpis `programElevated` -- E02-REQ-20; Moonlight zawsze daje `null`.
-- [ ] `web/shell/src/bridge.ts`, `SettingsScreen.tsx`, `tokens.css` -- wymagaj `elevated` typu `boolean`; narysuj zdanie nad listą i ostrzeżenie na stronie kafelka -- AD-26, UX-22.
-- [ ] `tests/MediaStation.App.Tests/ProcessElevationTests.cs` (nowy), `NativeMethods.txt`, csproj -- własny proces daje tę samą wartość co `WindowsPrincipal.IsInRole(Administrator)`; pid, którego nie ma, daje `null`; błąd 5 daje `true`, a inny kod `null` w czystej funkcji mapowania -- odczyt bez podnoszenia praw.
-- [ ] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `MoonlightHostTests.cs` -- wiersze macierzy o hoście: start, adopcja, powtórzony raport, oba kierunki, wyjątek szwu, pid okna różny od `rootPid`, jeden wpis logu z samym `appId` -- E02-REQ-20.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorElevatedTests.cs` (nowy), `TilePreferencesTests.cs`, `OrchestratorRemoveTileTests.cs`, `ProgramRunTests.cs` -- wiersze macierzy o zapisie; w `ProgramRunTests` cała droga: fakt, plik, restart, `settings`, `setProgram` -- E02-REQ-20, INV-1, INV-5.
-- [ ] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs`, `OrchestratorSettingsTests.cs`, `TextFieldPrivacyTests.cs`, `ShellSettingsBridgeTests.cs` -- nowe pola kontraktu; `changeSetting` z `setTileElevated` jest odrzucony -- granica Shella.
-- [ ] `web/shell/src/bridge.test.ts`, `focus.test.ts`, `settingsNav.test.ts`, `SettingsScreen.test.tsx` -- nowe pole w danych testów; zdanie w obu listach i w czekaniu; ostrzeżenie tylko przy `true` -- E02-REQ-20.
-- [ ] `web/page/edge/shell-steps.ts`, `shell-programs.edge.test.ts` -- dodaj `elevated` do `tile()`, `.page-status` do `OUTSIDE` i `CUT`; sprawdź, że zdanie nie rusza się przy przewijaniu i nie zachodzi na `.pane` ani `.settings-status`; zrób zrzuty -- E02-REQ-22.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.10, <data> (auto)]` w tabeli AD-24, w AD-26 „Program administratora (UX-22)” i w AD-31 -- część UX-38 zostaje do zbudowania w epic-hosty-moonlight.
+- [x] `src/MediaStation.Core/Contracts/Messages.cs`, `ShellSettings.cs` -- dodaj `AppWindowAttached.Elevated` i `SettingsTile.Elevated` (też w `ToString()`) -- fakt hosta i pole strony kafelka.
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `TilePreference.Elevated`, `IsElevated(appId)`, wewnętrzną zmianę `TileElevatedPreference(AppId, Elevated)` i jej zapis; `ProgramPreference` usuwa też `tiles.<id>.elevated` -- jeden zapis, bez wpisu `false` w pliku.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Elevated.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.Failures.cs` -- zbuduj reguły z Design Notes „Orchestrator” -- pamięć, gotowość, stare okno, cichy błąd.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj dwa teksty z tabeli w Design Notes -- E02-REQ-22.
+- [x] `src/MediaStation.App/Platform/System/ProcessElevation.cs` (nowy), `NativeMethods.txt` -- odczyt `TokenElevation` według Design Notes „Odczyt tokenu” -- trzy wartości.
+- [x] `src/MediaStation.App/Hosts/HostSession.cs`, `ProcessAppHost.cs`, `Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`, `CompositionRoot.cs` -- twórz `AppWindowAttached` w jednym miejscu bazy, dodaj szew `Func<int, bool?>` do NativeAppHost i wpis `programElevated` -- E02-REQ-20; Moonlight zawsze daje `null`.
+- [x] `web/shell/src/bridge.ts`, `SettingsScreen.tsx`, `tokens.css` -- wymagaj `elevated` typu `boolean`; narysuj zdanie nad listą i ostrzeżenie na stronie kafelka -- AD-26, UX-22.
+- [x] `tests/MediaStation.App.Tests/ProcessElevationTests.cs` (nowy), `NativeMethods.txt`, csproj -- własny proces daje tę samą wartość co `WindowsPrincipal.IsInRole(Administrator)`; pid, którego nie ma, daje `null`; błąd 5 daje `true`, a inny kod `null` w czystej funkcji mapowania -- odczyt bez podnoszenia praw.
+- [x] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `MoonlightHostTests.cs` -- wiersze macierzy o hoście: start, adopcja, powtórzony raport, oba kierunki, wyjątek szwu, pid okna różny od `rootPid`, jeden wpis logu z samym `appId` -- E02-REQ-20.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorElevatedTests.cs` (nowy), `TilePreferencesTests.cs`, `OrchestratorRemoveTileTests.cs`, `ProgramRunTests.cs` -- wiersze macierzy o zapisie; w `ProgramRunTests` cała droga: fakt, plik, restart, `settings`, `setProgram` -- E02-REQ-20, INV-1, INV-5.
+- [x] `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs`, `OrchestratorSettingsTests.cs`, `TextFieldPrivacyTests.cs`, `ShellSettingsBridgeTests.cs` -- nowe pola kontraktu; `changeSetting` z `setTileElevated` jest odrzucony -- granica Shella.
+- [x] `web/shell/src/bridge.test.ts`, `focus.test.ts`, `settingsNav.test.ts`, `SettingsScreen.test.tsx` -- nowe pole w danych testów; zdanie w obu listach i w czekaniu; ostrzeżenie tylko przy `true` -- E02-REQ-20.
+- [x] `web/page/edge/shell-steps.ts`, `shell-programs.edge.test.ts` -- dodaj `elevated` do `tile()`, `.page-status` do `OUTSIDE` i `CUT`; sprawdź, że zdanie nie rusza się przy przewijaniu i nie zachodzi na `.pane` ani `.settings-status`; zrób zrzuty -- E02-REQ-22.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- oznacz `[zbudowane, ticket 2.10, <data> (auto)]` w tabeli AD-24, w AD-26 „Program administratora (UX-22)” i w AD-31 -- część UX-38 zostaje do zbudowania w epic-hosty-moonlight.
 
 **Acceptance Criteria:**
 - E02-REQ-20-A: WHILE lista programów jest otwarta z „Dodaj kafelek” albo z wiersza „Program”, Shell shall pokazywać zdanie nad listą w tym samym miejscu, także po przewinięciu do końca.
@@ -260,12 +260,33 @@ Te cztery punkty są best-effort w akceptacji epiki na UM760.
 - Przebieg 2, commit `9cc65a63`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-2.log`: `dotnet build MediaStation.slnx` -- kod 0 (tylko stare `NU1903`); `dotnet test --filter "Category!=Desktop"` -- kod 0, 7441/7441; `npm ci` -- kod 0; `npm run contracts` -- kod 0; `npm run build:shell` -- kod 0; `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 169/169.
 - `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- kod 0, puste wyjście, commit `9cc65a63`.
 - Zrzuty z przebiegu 2 obejrzane (`pl-programs-1`, `pl-programs-end-3`, `pl-program-choice-1.5`, `en-programs-loading-1.5`, `pl-program-elevated-1`, `en-program-elevated-3`): zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
+- Przebieg 3 (po łatkach z przeglądu), commit `2ffc8d3b`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-3.log`: `dotnet build MediaStation.slnx` -- kod 0; `dotnet test --filter "Category!=Desktop"` -- kod 0, 7445/7445; `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 169/169.
+- `tools/run-gates.ps1 -Ref 2.10` -- kod 0, `GATE PASS`, commit `2ffc8d3b`, log `%TEMP%\mediastation-briefs\2.10-dev-gate-1.log` (`CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`).
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: plan (`2.10 full. Halt after planning.`), 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home).
-- Baza `b826312594c4abbec355564e601d311474d56ba9` jest przodkiem `HEAD`, a `d9d120a2` (reguły AD-26 i AD-27) też (`git merge-base --is-ancestor`, kod 0).
-- Etap planu nie zmienił kodu i nie uruchomił builda, testów repo ani bramki. Zrobił jeden pomiar tylko do odczytu: tokeny procesów na ALDER (Design Notes, „Odczyt tokenu”).
-- Nie ma luki w intencji ani nowego wpisu DW.
+Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home).
+
+**Zmiana:** NativeAppHost czyta token procesu, do którego należy okno, i podaje `elevated` w `AppWindowAttached`. Orchestrator trzyma wartość w `tiles.<appId>.elevated`, a strona kafelka `native` pokazuje wtedy ostrzeżenie, także po restarcie. Nad listą programów stoi zawsze jedno zdanie o programie administratora.
+
+**Pliki:**
+- `src/MediaStation.App/Platform/System/ProcessElevation.cs` (nowy), `NativeMethods.txt` -- odczyt `TokenElevation`.
+- `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `HostSession.cs`, `Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`, `CompositionRoot.cs` -- jedno miejsce faktu okna, szew odczytu, `programElevated`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Elevated.cs` (nowy) i pliki `Orchestrator.*` -- zapis, gotowość, stare okno, cichy błąd.
+- `src/MediaStation.Core/Config/*`, `Contracts/*`, `Strings/*` -- pole w pliku, w kontrakcie i dwa teksty.
+- `web/shell/src/SettingsScreen.tsx`, `bridge.ts`, `tokens.css` -- zdanie nad listą i ostrzeżenie.
+- `tests/MediaStation.Core.Tests/*`, `tests/MediaStation.App.Tests/*`, `web/shell/src/*.test.*`, `web/page/edge/*` -- testy i zrzuty.
+- `architecture-mediastation.md` -- znaczniki `[zbudowane, ticket 2.10]` i granica wykrywania w AD-26; `deferred-work.md` -- DW-NEW-2.10-1.
+
+**Przegląd (thorough, 4 soczewki, 22 znaleziska):**
+- Łatki: 5 wpisów (medium 2: test zapisu zaraz po gotowości; test odczytu procesu System. Low 3: test powtórzonego faktu z tym samym oknem; test startu żywego programu; zdanie w AD-26 o następnym oknie).
+- Odłożone: 1 (medium), DW-NEW-2.10-1: fakt z sondy po `ProcessExited`.
+- Odrzucone, z powodem (pełne wiersze w Review Triage Log): ostrzeżenie „nieosiągalne” (bilet: taki start kończy się `Failed`); MediaStation z prawami administratora (nieobsługiwana konfiguracja, 2×); spóźniony błąd zapisu z poprzedniego uruchomienia (okno milisekund, 2×); odczyt pod `_gate` (tylko Moonlight, bez Win32); brak logu dla `null` (zmiana sygnatury szwu); zapis planu (Finalize go uzupełnia); `.page-status` w `CUT` (strażnik na przyszły styl); flaga starego okna (stan nieosiągalny); ostrość i `apps.json` w L3 (pokryte); znacznik AD-31 (mówi, co daje radę).
+
+**Kolejny przegląd:** zalecany (dwie łatki medium). Niesprawdzone ryzyko: żaden test nie uruchamia z kafelka prawdziwego programu z prawami administratora. Nie wiadomo więc, czy Windows pozwala hostowi adoptować taki proces i czy jego okno daje odczyt `true`.
+
+**Weryfikacja:** komendy, kody wyjścia i commity są w `## Verification`, „Zapis”. Ostatnia bramka: `GATE PASS` na `2ffc8d3b`. Zrzuty: `artifacts/l3-settings/<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<skala>.png`, `<pl|en>-programs-end-<skala>.png`, `<pl|en>-program-choice-<skala>.png`, `<pl|en>-program-elevated-<skala>.png`. Punkty żywe: `not-applicable`, `live checks off`.
+
+**Pozostałe ryzyka:** punkt UM760 z listy Live wymaga programu, który sam prosi o prawa po starcie; DW-NEW-2.10-1; program, który podnosi prawa po pierwszym oknie, jest wykryty dopiero przy następnym raporcie okna (AD-26).
