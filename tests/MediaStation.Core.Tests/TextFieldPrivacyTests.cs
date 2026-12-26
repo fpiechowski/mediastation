@@ -331,7 +331,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
     public void No_record_of_a_website_tile_shows_its_address_or_name_as_text()
     {
         var site = new WebsiteApp("site-0a1b2c3d", AppCategory.Video, Marker, Marker);
-        var program = new NativeApp("program-0a1b2c3d", AppCategory.Video, Marker, Marker, Marker) { Args = [Marker] };
+        var program = new NativeApp("program-0a1b2c3d", AppCategory.Video, Marker, Marker, Marker) { Args = [Marker], Back = Marker };
         object[] records =
         [
             site,

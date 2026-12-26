@@ -60,6 +60,8 @@ describe('bridge', () => {
     emit(snapshot([{ ...app, icon: 'netflix.png' }], 4));
     emit(snapshot([{ ...app, icon: { host: 'other', file: 'netflix.png' } }], 4));
     emit(snapshot([{ ...app, icon: { host: 'images' } }], 4));
+    emit(snapshot([{ ...app, icon: { file: 'netflix.png' } }], 4));
+    emit(snapshot([{ ...app, icon: { host: 'covers', file: 'netflix.png' } }], 4));
     emit(snapshot([{ ...app, icon: undefined }], 5));
     emit(snapshot([{ ...app, type: 'foo' }], 6));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
@@ -395,7 +397,9 @@ describe('the program list (AD-26)', () => {
       { programs: [{ ...amp, programKey: 1 }] },
       { programs: [{ ...amp, name: null }] },
       { programs: [{ ...amp, icon: 'abc.png' }] },
-      { programs: [{ ...amp, icon: { host: 'other', file: 'abc.png' } }] },
+      { programs: [{ ...amp, icon: { host: 'covers', file: 'abc.png' } }] },
+      { programs: [{ ...amp, icon: { file: 'abc.png' } }] },
+      { programs: [{ ...amp, icon: { host: 'images' } }] },
       { programs: [{ ...amp, tileAppId: undefined }] },
     ]) {
       send(bad);
