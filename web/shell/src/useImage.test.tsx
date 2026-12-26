@@ -55,7 +55,9 @@ describe('a picture that does not load', () => {
 
   it('gives the symbol in a row, also after the row is drawn again', () => {
     const draw = (key: number) =>
-      act(() => root.render(<SettingRow key={key} label="Amp" value="" icon="web_asset" image={{ host: 'images', file: 'lost-row.png' }} />));
+      act(() =>
+        root.render(<SettingRow key={key} label="Amp" value="" icon="web_asset" image={{ host: 'images', file: 'lost-row.png' }} focused={false} onClick={() => {}} />),
+      );
 
     draw(1);
     fail();
