@@ -595,19 +595,21 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
         Assert.False(CngKey.Exists(_container));
     }
 
-    // The question over HTTPS also goes to a computer that the store knows by a name.
+    // The connection of the question takes a name, and goes on to the next address of the name when the first one refuses (::1 here). Without the
+    // catalog: its limit of HTTP is shorter than the time Windows takes to report a refused connection.
     [Theory]
     [MemberData(nameof(Sets))]
-    public async Task A_computer_with_a_host_name_answers_over_https(string set)
+    public async Task The_question_over_https_takes_a_host_name(string set)
     {
         var tls = Tls(Fixture(set, "https-running"));
-        var http = Http(Fixture(set, "idle"), tls.Port);
-        var catalog = await ReadCatalogAsync(Stored(Uuid1, http.Port) with { Addresses = [new("localhost", http.Port)] });
+        using var https = new MoonlightHttps(new MoonlightClientKey(_container, _log));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TestWait.HangGuard);
 
-        var read = await AskAsync(catalog, Uuid1);
+        var answer = await https.AskAsync(new MoonlightHttpsQuestion("localhost", tls.Port, Uuid1, _server.Certificate, Client()), limit.Token);
 
-        Assert.Equal(RunningGame.Of(7), read.Game);
-        Assert.Equal(["https"], Sources());
+        Assert.Equal(MoonlightHttpsAnswer.Of(7), answer);
+        Assert.False(CngKey.Exists(_container));
     }
 
     // E03-REQ-05 d

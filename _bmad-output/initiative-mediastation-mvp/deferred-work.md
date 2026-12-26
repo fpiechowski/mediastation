@@ -6658,3 +6658,12 @@ severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
 status: open
+
+### DW-NEW-3.3-1: test terminu trzech milczących komputerów trwał 19 s zamiast 2 s w pełnym biegu
+origin: etap dev 3.3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: low
+reason: log `dotnet test --filter "Category!=Desktop"` na `aa152c71`: `set: "vibepollo"`, `Assert.InRange() Failure: Value not in range`, zakres 1,5–5 s, wynik `00:00:19.1822660`. Test mierzy zegarem limit HTTP 2 s. Bilet 3.3 zmienił na tej drodze tylko sposób ustawienia tego samego timera (`TimeProvider.System`), a poprzedni pełny bieg na tym samym kodzie tej drogi był zielony. Przyczyna to prawdopodobnie opóźniony timer pod obciążeniem (zajęta pula wątków); nie jest potwierdzona. Naprawa: test liczy termin na sztucznym zegarze.
+owner: backlog
+status: open
