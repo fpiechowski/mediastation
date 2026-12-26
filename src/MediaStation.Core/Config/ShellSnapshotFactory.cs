@@ -25,7 +25,8 @@ public static class ShellSnapshotFactory
             null,
             false,
             UpdateSnapshot.None,
-            result.Config?.Preferences.UserName ?? string.Empty);
+            result.Config?.Preferences.UserName ?? string.Empty,
+            false);
     }
 
     private static AppSnapshot[] Apps(LoadedConfig? config)
@@ -35,13 +36,27 @@ public static class ShellSnapshotFactory
             return [];
         }
 
+        var apps = config.Apps.Apps
+            .Select(app => new AppSnapshot(
+                app.Id, app.Category, AppLifecycleState.NotRunning, config.Preferences.TitleOf(app.Id, app.Title), config.IconOf(app), AppEntry.AppTypeOf(app), null, null, null))
+            .ToList();
+        var wholeApps = config.Apps.Apps.Where(static app => app is MoonlightApp { IsAppMode: true }).Select(static app => app.Id).ToHashSet(StringComparer.Ordinal);
+
+        // A remembered computer is in the first snapshot: the start asks no computer and reads no store before it (AD-29).
+        var tiles = TileLayout.Arrange(
+            apps,
+            // An entry of the registry keeps its id, as in the Orchestrator.
+            [.. config.Computers.Where(computer => config.Apps.Apps.All(app => app.Id != computer.HostId))],
+            computer => new AppSnapshot(
+                computer.HostId, AppCategory.Game, AppLifecycleState.NotRunning, computer.Name, null, AppType.Moonlight, null, null, new ComputerSnapshot(ComputerState.Checking, null)),
+            app => wholeApps.Contains(app.AppId),
+            config.AppsBuiltIn);
+
         // A hidden tile is not in the first snapshot either, so it never shows for a moment at the start; the order of the user is there too.
         return
         [
-            .. TileOrder.Apply(config.Apps.Apps, app => app.Id, app => app.Category, config.Preferences.Order)
-                .Where(app => !config.Preferences.IsHidden(app.Id))
-                .Select(app => new AppSnapshot(
-                    app.Id, app.Category, AppLifecycleState.NotRunning, config.Preferences.TitleOf(app.Id, app.Title), config.IconOf(app), AppEntry.AppTypeOf(app), null, null)),
+            .. TileOrder.Apply(tiles, app => app.AppId, app => app.Category, config.Preferences.Order)
+                .Where(app => !config.IsHidden(config.Preferences, app.AppId)),
         ];
     }
 }

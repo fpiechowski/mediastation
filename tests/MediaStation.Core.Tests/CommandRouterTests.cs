@@ -690,6 +690,48 @@ public class CommandRouterTests
         public void Read(ReadPrograms command) => Reads.Add(command);
     }
 
+    // AD-29: the two commands of the catalog have no app, so they go to the port also with an empty registry.
+    [Fact]
+    public void The_moonlight_commands_go_to_the_catalog_and_without_it_are_warnings()
+    {
+        var catalog = new FakeMoonlightCatalog();
+        var log = new RecordingLog();
+        CommandRouter Router(IMoonlightCatalog? moonlight) => new(
+            new Dictionary<AppType, IAppHostPort>(),
+            new FakeWindowManager(),
+            new FakeAudioRouter(),
+            new FakeInputRouting(),
+            new FakeKeyInjection(),
+            new FakeTimerPort(),
+            new FakeOskPort(),
+            log,
+            moonlight: moonlight);
+        var read = new ReadMoonlightStore(3);
+        var ask = new AskMoonlightComputers(4, ["host-00000000-0000-4000-8000-000000000001"]);
+
+        Router(catalog).Dispatch([read, ask]);
+
+        Assert.Equal([read], catalog.StoreReads);
+        Assert.Same(ask, Assert.Single(catalog.Asked));
+        Assert.Empty(log.Entries);
+
+        Router(null).Dispatch([read, ask]);
+
+        Assert.Equal(["ReadMoonlightStore", "AskMoonlightComputers"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
+        Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
+    }
+
+    private sealed class FakeMoonlightCatalog : IMoonlightCatalog
+    {
+        public List<ReadMoonlightStore> StoreReads { get; } = [];
+
+        public List<AskMoonlightComputers> Asked { get; } = [];
+
+        public void ReadStore(ReadMoonlightStore command) => StoreReads.Add(command);
+
+        public void Ask(AskMoonlightComputers command) => Asked.Add(command);
+    }
+
     private sealed class FakeAvailabilityPort : IAvailabilityPort
     {
         public List<SetAppRegistry> Registries { get; } = [];

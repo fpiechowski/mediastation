@@ -14,6 +14,7 @@ import {
   reconcileMenu,
   reconcileUpdate,
   tilesOf,
+  viewOf,
   type ClickTarget,
   type FocusState,
 } from './focus';
@@ -33,6 +34,7 @@ const tile = (
   type: 'web',
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
 });
 
 const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], rev = 1): ShellSnapshot => ({
@@ -44,6 +46,7 @@ const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], 
   shellOsk: false,
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
+  computersUnreadable: false,
 });
 
 const action = (kind: Action['kind'], phase: Action['phase'] = 'press'): Action => ({
@@ -625,5 +628,24 @@ describe('a left click (E01-REQ-14)', () => {
     expect(click(state, { kind: 'tile', appId: 'plex' }, true)).toEqual({ state });
     const open = click(state, { kind: 'settingsButton' }).state;
     expect(click(open, { kind: 'tile', appId: 'plex' })).toEqual({ state: open });
+  });
+});
+
+describe('a tile of a computer of Moonlight (AD-29)', () => {
+  const pc: AppTile = { ...tile('host-1', 'notRunning', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
+  const onPc: FocusState = { ...initialFocusState, activeTab: 'game', zone: 'tiles', focusedAppId: 'host-1', memory: { game: 'host-1' } };
+
+  it.each(['press', 'long'] as const)('OK (%s) sends no Intent and opens no menu', (phase) => {
+    expect(applyAction(onPc, [pc], action('ok', phase))).toEqual({ state: onPc });
+  });
+
+  it('a click sends no Intent', () => {
+    expect(applyClick(onPc, [pc], { kind: 'tile', appId: 'host-1' }).intent).toBeUndefined();
+  });
+
+  it('the view that the host gets is the tab of the home screen, or the settings', () => {
+    expect(viewOf(onPc)).toEqual({ view: 'home', tab: 'game' });
+    expect(viewOf(initialFocusState)).toEqual({ view: 'home', tab: 'video' });
+    expect(viewOf({ ...onPc, settings: openSettings(initialSettingsNav) })).toEqual({ view: 'settings' });
   });
 });

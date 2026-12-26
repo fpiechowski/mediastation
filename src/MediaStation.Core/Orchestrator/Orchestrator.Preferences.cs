@@ -84,13 +84,13 @@ public sealed partial class Orchestrator
 
         foreach (var app in _apps)
         {
-            if (!_preferences.IsHidden(app.AppId) && _notProbed.Remove(app.AppId))
+            if (!IsHidden(app.AppId) && _notProbed.Remove(app.AppId))
             {
                 commands.Add(new ProbeExisting(NextCmdId(), app.AppId));
             }
         }
 
-        var tilesChanged = _apps.Any(app => previous.IsHidden(app.AppId) != _preferences.IsHidden(app.AppId));
+        var tilesChanged = Tiles().Any(tile => IsChosenHidden(previous, tile.AppId) != IsChosenHidden(_preferences, tile.AppId));
         // The effective order, not the field: an edit of the file by hand counts too.
         var orderChanged = Enum.GetValues<AppCategory>().Any(tab => !TabIds(previous, tab).SequenceEqual(TabIds(_preferences, tab), StringComparer.Ordinal));
         // The Shell needs the new choice also when the texts stay; the keyboard only when the language of the texts changes (AD-25).

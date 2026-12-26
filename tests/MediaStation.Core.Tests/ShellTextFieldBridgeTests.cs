@@ -10,7 +10,7 @@ public class ShellTextFieldBridgeTests
     private static readonly string ShellUri = ShellOrigin.Uri.ToString();
     private const string ReadyJson = """{"v":1,"type":"ready","payload":null}""";
 
-    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "");
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false);
 
     private sealed class FakeView : IShellView
     {

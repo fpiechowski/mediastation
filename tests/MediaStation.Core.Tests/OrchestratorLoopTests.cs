@@ -9,6 +9,7 @@ using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Moonlight;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using Microsoft.Extensions.Time.Testing;
@@ -291,6 +292,44 @@ public class OrchestratorLoopTests
         Assert.Equal(AppLifecycleState.Failed, entry.Data["state"]);
         WaitFor(() => published.Count >= 4);
         Assert.Equal(AppLifecycleState.Failed, published.Last().Apps.Single(app => app.AppId == "netflix").State);
+    }
+
+    // E03-REQ-03 and E03-REQ-05: an unreadable store and a new state of a computer go to the log with codes and the appId only.
+    [Fact]
+    public void An_unreadable_store_and_a_state_of_a_computer_are_logged_without_names()
+    {
+        const string host = "host-00000000-0000-4000-8000-000000000001";
+        var log = new RecordingLog();
+        var commands = new ConcurrentQueue<Command>();
+        var config = TwoApps() with { Computers = [new MoonlightComputer(host, "TEST-PC-1", true, [])] };
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(config, new FakeTimeProvider(T0), moonlightCatalog: true),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    commands.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => commands.OfType<ReadMoonlightStore>().Any());
+
+        loop.Post(new MoonlightStoreRead(commands.OfType<ReadMoonlightStore>().First().CmdId, MoonlightStoreStatus.Unreadable, MoonlightStoreError.AccessDenied, []));
+        loop.Post(new ViewChanged(ShellView.Home, AppCategory.Game));
+        WaitFor(() => commands.OfType<AskMoonlightComputers>().Any());
+        loop.Post(new MoonlightComputerRead(commands.OfType<AskMoonlightComputers>().First().CmdId, host, true, RunningGame.Unknown));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "computerStateChanged"));
+
+        var unreadable = Assert.Single(log.Entries, entry => entry.Msg == "moonlightStoreUnreadable");
+        Assert.Equal(LogLevel.Warn, unreadable.Level);
+        Assert.Equal(["reason"], unreadable.Data!.Keys);
+        var changed = Assert.Single(log.Entries, entry => entry.Msg == "computerStateChanged");
+        Assert.Equal(LogLevel.Info, changed.Level);
+        Assert.Equal(["appId", "from", "to"], changed.Data!.Keys.Order());
+        Assert.Equal(host, changed.Data["appId"]);
     }
 
     [Fact]

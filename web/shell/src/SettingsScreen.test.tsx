@@ -544,3 +544,18 @@ describe('the program list and the row "App" (E02-REQ-15, E02-REQ-16, E02-REQ-12
     expect(texts(render(nav({ view: 'tile', row: radio.appId }), { language: 'en', values: own }), 'setting-row__label')).toContain('App');
   });
 });
+
+describe('a computer of Moonlight in the settings (AD-29)', () => {
+  const withPc: ShellSettings = {
+    ...values,
+    tiles: [...values.tiles, { appId: 'host-1', category: 'game', kind: 'computer', title: 'TEST-PC-1', hidden: false, url: null, own: false, programName: null, elevated: false }],
+  };
+
+  it('has its own kind in the list and no name row on its page', () => {
+    expect(texts(render(open, { values: withPc }), 'setting-row__sub')).toContain('Komputer');
+
+    const page = render(nav({ view: 'tile', row: 'host-1' }), { values: withPc });
+    expect(page).toContain('TEST-PC-1');
+    expect(texts(page, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Zmień kolejność']);
+  });
+});

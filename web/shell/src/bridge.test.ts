@@ -43,11 +43,11 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: { host: 'icons', file: 'netflix.png' }, type: 'web', contentTitle: null, unavailableReason: null };
+    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: { host: 'icons', file: 'netflix.png' }, type: 'web', contentTitle: null, unavailableReason: null, computer: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
     });
 
     emit(snapshot([app], 1));
@@ -75,7 +75,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const payload = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' };
+    const payload = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false };
 
     emit({ v: 1, type: 'snapshot', payload: { ...payload, shellOsk: true } });
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 2, shellOsk: false } });
@@ -92,7 +92,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const payload = { screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' } };
+    const payload = { screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, computersUnreadable: false };
 
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 1 } });
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 2, userName: null } });
@@ -106,7 +106,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const { update: _update, ...withoutUpdate } = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' };
+    const { update: _update, ...withoutUpdate } = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false };
     const send = (rev: number, update: unknown) => emit({ v: 1, type: 'snapshot', payload: { ...withoutUpdate, rev, update } });
 
     send(1, { available: false, version: null, phase: 'idle' });
@@ -129,11 +129,11 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null };
+    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null, computer: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
     });
 
     emit(snapshot([app], 1));
@@ -151,11 +151,11 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing' };
+    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing', computer: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
     });
 
     emit(snapshot([app], 1));
@@ -452,6 +452,50 @@ describe('the program list (AD-26)', () => {
       ['requestPrograms', {}],
       ['changeSetting', { changeId: 's1', change: { kind: 'addProgram', programKey: 'a' } }],
       ['changeSetting', { changeId: 's2', change: { kind: 'setProgram', appId: 'program-0a1b2c3d', programKey: 'a' } }],
+    ]);
+  });
+});
+
+describe('the computers of Moonlight in a snapshot (AD-29)', () => {
+  const tile = {
+    appId: 'host-00000000-0000-4000-8000-000000000001', category: 'game', state: 'notRunning', title: 'TEST-PC-1',
+    icon: null, type: 'moonlight', contentTitle: null, unavailableReason: null,
+  };
+  const snapshot = (computer: unknown, rev: number, root: object = { computersUnreadable: false }) => ({
+    v: 1,
+    type: 'snapshot',
+    payload: {
+      rev, screen: 'placeholder', configErrors: [], apps: [{ ...tile, computer }], focusRequest: null, shellOsk: false,
+      update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', ...root,
+    },
+  });
+
+  it('takes a computer or null, and drops a broken one or a snapshot without the two members', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+
+    const good = [null, { state: 'checking', game: null }, { state: 'on', game: { title: 'TEST-GAME-1' } }, { state: 'unpaired', game: { title: null } }, { state: 'off', game: null }];
+    good.forEach((computer, index) => emit(snapshot(computer, index + 1)));
+    expect(onSnapshot).toHaveBeenCalledTimes(good.length);
+
+    const bad = [undefined, {}, 'on', { state: 'asleep', game: null }, { state: 'on' }, { state: 'on', game: {} }, { state: 'on', game: { title: 5 } }];
+    bad.forEach((computer, index) => emit(snapshot(computer, index + 10)));
+    emit(snapshot(null, 30, {}));
+    emit(snapshot(null, 31, { computersUnreadable: 'no' }));
+    expect(onSnapshot).toHaveBeenCalledTimes(good.length);
+  });
+
+  it('sends viewChanged with the tab of home, or with the settings only', () => {
+    const { postMessage } = stubWebview();
+
+    sendIntent('viewChanged', { view: 'home', tab: 'game' });
+    sendIntent('viewChanged', { view: 'settings' });
+
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['viewChanged', { view: 'home', tab: 'game' }],
+      ['viewChanged', { view: 'settings' }],
     ]);
   });
 });

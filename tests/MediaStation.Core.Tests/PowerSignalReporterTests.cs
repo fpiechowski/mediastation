@@ -80,6 +80,21 @@ public class PowerSignalReporterTests
         Assert.Empty(posted);
     }
 
+    // AD-29: the state of the screen is no wake signal, so it has no log entry and it does not use the window of the duplicates.
+    [Fact]
+    public void The_display_state_goes_to_the_queue_with_no_log_and_not_after_dispose()
+    {
+        var (reporter, log, posted, _) = Create();
+
+        reporter.ReportDisplayState(false);
+        reporter.ReportDisplayState(true);
+        reporter.Dispose();
+        reporter.ReportDisplayState(false);
+
+        Assert.Equal([new DisplayStateChanged(false), new DisplayStateChanged(true)], posted);
+        Assert.Empty(log.Entries);
+    }
+
     [Fact]
     public void Complete_registration_is_logged_as_info_with_all_three_sources()
     {

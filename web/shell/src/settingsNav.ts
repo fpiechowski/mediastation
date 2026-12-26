@@ -67,9 +67,12 @@ export interface PendingChange {
 /** A row of the tile page. */
 export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'program' | 'remove';
 
-/** The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address or a program has that row. */
-export function pageRows(tile: Pick<SettingsTile, 'own' | 'url' | 'programName'>): readonly PageRow[] {
-  const rows: PageRow[] = ['switch', 'name'];
+/**
+ * The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address or a program has that
+ * row. A computer keeps the name that Moonlight gives it, so it has no name row (AD-29).
+ */
+export function pageRows(tile: Pick<SettingsTile, 'kind' | 'own' | 'url' | 'programName'>): readonly PageRow[] {
+  const rows: PageRow[] = tile.kind === 'computer' ? ['switch'] : ['switch', 'name'];
   if (tile.own) rows.push('tab');
   rows.push('order');
   if (tile.url !== null) rows.push('address');

@@ -101,6 +101,27 @@ public class ShellMessageGateTests
         Assert.Equal("launchApp", Rejected(Message("launchApp", payload)).Type);
     }
 
+    [Fact]
+    public void View_changed_carries_the_screen_and_the_tab()
+    {
+        var home = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("viewChanged", "{\"view\":\"home\",\"tab\":\"game\"}"), Origin));
+        var settings = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("viewChanged", "{\"view\":\"settings\"}"), Origin));
+
+        Assert.Equal(new ViewChanged(ShellView.Home, AppCategory.Game), home.Intent);
+        Assert.Equal(new ViewChanged(ShellView.Settings), settings.Intent);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("{\"view\":\"computer\"}")]
+    [InlineData("{\"view\":0}")]
+    [InlineData("{\"view\":\"home\",\"tab\":\"computers\"}")]
+    public void Bad_view_changed_payload_is_rejected(string payload)
+    {
+        Assert.Equal("viewChanged", Rejected(Message("viewChanged", payload)).Type);
+    }
+
     [Theory]
     [InlineData("{not json")]
     [InlineData("")]

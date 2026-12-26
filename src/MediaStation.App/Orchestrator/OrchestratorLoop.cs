@@ -599,6 +599,22 @@ public sealed class OrchestratorLoop : IDisposable
                     LogUpdate(update);
                 }
 
+                // AD-29: a code and an appId only, never a name, an address or a game. `checking` is no state, so a round gives no entry.
+                if (result.MoonlightStoreUnreadable is { } storeError)
+                {
+                    _log.Warn(Src, "moonlightStoreUnreadable", new Dictionary<string, object?> { ["reason"] = storeError });
+                }
+
+                foreach (var computer in result.ComputerStateChanges)
+                {
+                    _log.Info(Src, "computerStateChanged", new Dictionary<string, object?>
+                    {
+                        ["appId"] = computer.AppId,
+                        ["from"] = computer.From,
+                        ["to"] = computer.To,
+                    });
+                }
+
                 if (result.IgnoredIntent is { } ignored)
                 {
                     _log.Warn(Src, "intentIgnored", new Dictionary<string, object?>

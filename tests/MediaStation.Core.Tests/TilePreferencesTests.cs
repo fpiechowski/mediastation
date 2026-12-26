@@ -83,6 +83,24 @@ public class TilePreferencesTests
         AssertJson("""{ "schemaVersion": 1, "language": "pl", "userName": "Ola", "wizard": { "state": "done" }, "tiles": { "a": { "hidden": true } } }""", changed);
     }
 
+    // AD-25: a tile with no choice of the user takes the default of its entry, so a name or an elevated run is no choice.
+    [Fact]
+    public void Without_a_choice_of_hidden_the_default_of_the_entry_decides()
+    {
+        var preferences = PreferencesReader.Read(
+            Json("""{ "tiles": { "a": { "elevated": true }, "b": { "title": "Kino" }, "c": { "hidden": false, "title": "Kino" }, "d": { "hidden": true } } }"""),
+            hasTechnicalFile: true).Preferences!;
+
+        foreach (var appId in new[] { "a", "b", "missing" })
+        {
+            Assert.False(preferences.IsHidden(appId));
+            Assert.True(preferences.IsHidden(appId, byDefault: true));
+        }
+
+        Assert.False(preferences.IsHidden("c", byDefault: true));
+        Assert.True(preferences.IsHidden("d"));
+    }
+
     // ── elevated of a program (ticket 2.10, E02-REQ-20) ───────────────────────
 
     [Fact]
@@ -242,6 +260,7 @@ public class TilePreferencesTests
         OrchestratorTestSupport.IconsAsImageRefs(expected);
         var node = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
         OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
+        OrchestratorTestSupport.RemoveEmptyComputerMembers(node);
         Assert.True(JsonNode.DeepEquals(expected, node), node.ToJsonString());
     }
 

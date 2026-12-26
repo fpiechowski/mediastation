@@ -154,6 +154,17 @@ public class HostSelectionTests
         Assert.Contains(started.Commands.OfType<ScheduleTimer>(), timer => timer.TimerId == AvailabilityPolicy.TimerId);
     }
 
+    /// <summary>AD-29: the production factory always turns the catalog of the Moonlight computers on.</summary>
+    [Fact]
+    public void The_production_orchestrator_reads_the_store_of_Moonlight_at_the_start()
+    {
+        var orchestrator = HostSelection.CreateOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0), foregroundLookup: null);
+
+        var started = orchestrator.Handle(new OrchestratorStarted());
+
+        Assert.Single(started.Commands.OfType<ReadMoonlightStore>());
+    }
+
     /// <summary>E01-REQ-13 (ticket 1.8): the production factory hands the hour format of Windows to the Orchestrator.</summary>
     [Fact]
     public void The_production_orchestrator_passes_the_hour_format_of_Windows_on()

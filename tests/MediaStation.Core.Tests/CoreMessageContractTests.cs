@@ -726,7 +726,7 @@ public class CoreMessageContractTests
     public void Serializing_unregistered_type_is_rejected()
     {
         Assert.Throws<ArgumentException>(() =>
-            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "")));
+            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false)));
     }
 
     // ── Macierz I/O: odrzucane koperty ────────────────────────────────────────
@@ -836,7 +836,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1438,6 +1438,7 @@ public class CoreMessageContractTests
                 "apply-update.schema.json",
                 "apply-version-requested.schema.json",
                 "apps-config.schema.json",
+                "ask-moonlight-computers.schema.json",
                 "autostart-read.schema.json",
                 "availability-read.schema.json",
                 "browser-version-confirmed.schema.json",
@@ -1453,6 +1454,7 @@ public class CoreMessageContractTests
                 "command-completed.schema.json",
                 "command-failed.schema.json",
                 "commit-text.schema.json",
+                "display-state-changed.schema.json",
                 "download-update.schema.json",
                 "focus-osk-done.schema.json",
                 "foreground-changed.schema.json",
@@ -1462,6 +1464,8 @@ public class CoreMessageContractTests
                 "install-update.schema.json",
                 "launch-app.schema.json",
                 "minimize-window.schema.json",
+                "moonlight-computer-read.schema.json",
+                "moonlight-store-read.schema.json",
                 "mute-process-tree.schema.json",
                 "navigate-back.schema.json",
                 "open-text-field.schema.json",
@@ -1497,6 +1501,7 @@ public class CoreMessageContractTests
                 "process-exited.schema.json",
                 "programs-read.schema.json",
                 "read-autostart.schema.json",
+                "read-moonlight-store.schema.json",
                 "read-programs.schema.json",
                 "readiness-reported.schema.json",
                 "renew-session.schema.json",
@@ -1538,6 +1543,7 @@ public class CoreMessageContractTests
                 "unmute-process-tree.schema.json",
                 "update-available.schema.json",
                 "update-staged.schema.json",
+                "view-changed.schema.json",
             ],
             files);
     }
@@ -1661,6 +1667,11 @@ public class CoreMessageContractTests
     }
 
     [Theory]
+    [InlineData("read-moonlight-store.schema.json", "ReadMoonlightStore", "cmdId")]
+    [InlineData("ask-moonlight-computers.schema.json", "AskMoonlightComputers", "cmdId,hostIds")]
+    [InlineData("moonlight-computer-read.schema.json", "MoonlightComputerRead", "cmdId,hostId,answered,game")]
+    [InlineData("moonlight-store-read.schema.json", "MoonlightStoreRead", "cmdId,status,error,computers")]
+    [InlineData("display-state-changed.schema.json", "DisplayStateChanged", "on")]
     [InlineData("launch-app.schema.json", "LaunchApp", "appId")]
     [InlineData("close-app.schema.json", "CloseApp", "appId")]
     [InlineData("restart-app.schema.json", "RestartApp", "appId")]

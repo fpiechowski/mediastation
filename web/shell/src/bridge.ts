@@ -18,7 +18,8 @@ import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ImageHost, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { AppType, ComputerState, ImageHost, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
 import type { TextMessage } from './settingsNav';
@@ -56,12 +57,22 @@ const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: t
 const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true };
 
 const IMAGE_HOSTS: Record<ImageHost, true> = { icons: true, images: true };
+const COMPUTER_STATES: Record<ComputerState, true> = { checking: true, on: true, off: true, unpaired: true };
 
 function isImageRef(value: unknown): boolean {
   if (value === null) return true;
   if (typeof value !== 'object') return false;
   const image = value as Record<string, unknown>;
   return typeof image.host === 'string' && Object.hasOwn(IMAGE_HOSTS, image.host) && typeof image.file === 'string';
+}
+
+function isComputer(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const computer = value as Record<string, unknown>;
+  if (typeof computer.state !== 'string' || !Object.hasOwn(COMPUTER_STATES, computer.state)) return false;
+  const game = computer.game as Record<string, unknown> | null;
+  return game === null || (typeof game === 'object' && (game.title === null || typeof game.title === 'string'));
 }
 
 function isAppSnapshot(value: unknown): boolean {
@@ -77,7 +88,8 @@ function isAppSnapshot(value: unknown): boolean {
     Object.hasOwn(APP_TYPES, app.type) &&
     (app.contentTitle === null || typeof app.contentTitle === 'string') &&
     (app.unavailableReason === null ||
-      (typeof app.unavailableReason === 'string' && Object.hasOwn(UNAVAILABLE_REASONS, app.unavailableReason)))
+      (typeof app.unavailableReason === 'string' && Object.hasOwn(UNAVAILABLE_REASONS, app.unavailableReason))) &&
+    isComputer(app.computer)
   );
 }
 
@@ -113,6 +125,7 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     (s.focusRequest === null || isFocusRequest(s.focusRequest)) &&
     typeof s.shellOsk === 'boolean' &&
     typeof s.userName === 'string' &&
+    typeof s.computersUnreadable === 'boolean' &&
     isUpdateSnapshot(s.update)
   );
 }
@@ -147,7 +160,7 @@ const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
 const LANGUAGE_CHOICES: Record<UiLanguage, true> = { auto: true, pl: true, en: true };
 const CLOCK_FORMATS: Record<ClockFormat, true> = { h24: true, h12: true };
 const AUTOSTART_PROBLEMS: Record<AutostartProblem, true> = { taskUnavailable: true, unreadable: true, changeRefused: true };
-const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true };
+const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true, computer: true };
 const ERROR_CODES: Record<SettingErrorCode, true> = {
   preferencesWriteFailed: true,
   appCloseFailed: true,
@@ -279,6 +292,7 @@ type IntentPayloads = {
   commitText: CommitText;
   cancelText: CancelText;
   textTyped: TextTyped;
+  viewChanged: ViewChanged;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */

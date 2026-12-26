@@ -17,6 +17,7 @@ const tile = (file: string): AppSnapshot => ({
   type: 'native',
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
 });
 
 describe('a picture that does not load', () => {
