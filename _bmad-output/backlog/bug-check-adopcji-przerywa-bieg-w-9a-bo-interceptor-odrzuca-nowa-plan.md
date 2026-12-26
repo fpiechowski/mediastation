@@ -3,8 +3,8 @@ title: 'Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Ed
 type: bugfix
 ticket: '62'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '8737048c89f0c1710ca2be0d4d17de051e439d24'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'

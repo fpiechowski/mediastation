@@ -133,7 +133,8 @@
 .PARAMETER SelfTest
     Runs the rules of the module and the scoring of steps 8 and 9 on artificial log entries and holds, with no application, no
     browser and no interceptor; each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). It runs this script once as a child
-    of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> FAIL` lines of that run in the case `steps: no MediaStation.exe` (AD-22). Exit code 0 only when every case passes.
+    of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> FAIL` lines of that run in the case `steps: no MediaStation.exe` (AD-22). The case
+    `step 9: only the interceptor of 9a takes the new tab page` runs the calls of the interceptor of step 9 with a stand-in. Exit code 0 only when every case passes.
 
 .PARAMETER Manual
     A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
@@ -550,10 +551,10 @@ function Assert-ErrorPage {
 }
 
 function Start-HoldingInterceptor {
-    # The check's own interceptor (AD-13 "Wlasne CDP kontroli") for one case: its holds file `fetch-holds-<name>.jsonl` goes to the evidence.
-    param([string]$Name, [int]$DelayMs)
+    # The check's own interceptor (AD-13 "Wlasne CDP kontroli") for one case: its holds file `fetch-holds-<name>.jsonl` goes to the evidence. -IncludeNewTab: the case starts it on the new tab page (9a).
+    param([string]$Name, [int]$DelayMs, [switch]$IncludeNewTab)
     $file = Join-Path $evidenceDir "fetch-holds-$Name.jsonl"
-    $script:interceptor = Start-FetchInterceptor -Port $CdpPort -Origin $slowOrigin -DelayMs $DelayMs -ScriptDir (Join-Path $tmp "fetch-$Name") -HoldsFile $file -ModulePath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1')
+    $script:interceptor = Start-FetchInterceptor -Port $CdpPort -Origin $slowOrigin -DelayMs $DelayMs -ScriptDir (Join-Path $tmp "fetch-$Name") -HoldsFile $file -ModulePath (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -IncludeNewTab:$IncludeNewTab
     Note ("{0}: interceptor pid {1}, origin {2}, delay {3} ms, holds {4}" -f $Name, $script:interceptor.pid, $slowOrigin, $DelayMs, $file)
     return $file
 }
@@ -968,6 +969,26 @@ function Invoke-SelfTest {
     }
     $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
     Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
+    # Ticket backlog-62 (DW-595): every call of Start-HoldingInterceptor in this file (from its AST) runs here with a stand-in Start-FetchInterceptor; only 9a, on the new tab page, gives -IncludeNewTab.
+    $syntax = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+    $holdingCalls = @($syntax.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Start-HoldingInterceptor' }, $true))
+    $newTabTaken = @(& {
+            $seen = New-Object System.Collections.Generic.List[string]
+            function Start-FetchInterceptor {
+                param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath, [switch]$IncludeNewTab)
+                $seen.Add(('{0}={1}' -f ((Split-Path -Leaf $ScriptDir) -replace '^fetch-', ''), [bool]$IncludeNewTab))
+                return @{ pid = 0 }
+            }
+            $evidenceDir = $tmp = [System.IO.Path]::GetTempPath()
+            $slowOrigin = 'https://browserhost-slow.mediastation.invalid'
+            $CdpPort = 9
+            $delay9e = 1000
+            # 6>$null drops the Note line of each call.
+            foreach ($call in $holdingCalls) { [void](& ([scriptblock]::Create($call.Extent.Text)) 6>$null) }
+            $seen
+        })
+    $script:interceptor = $null
+    Assert-Case 'step 9: only the interceptor of 9a takes the new tab page' (($newTabTaken -join ' ') -ceq '9a=True 9b=False 9c=False 9e=False') "got [$($newTabTaken -join ' ')]"
     # AD-22: this script as a child of this edition, with no MediaStation.exe, ends with exit 2 and one VERDICT line; the same run gives a second case,
     # `steps: no MediaStation.exe`: one STEP COULD-NOT-RUN no-build line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
     # temp folder, and the child stops at the first preflight check, so no app, no browser and no config of the user is touched.
@@ -1479,7 +1500,7 @@ try {
     $origins9a = @(Wait-ForeignOrigins -AppOrigin $slowOrigin)
     if ($origins9a.Count -eq 0) { throw "9a: the page never left $slowOrigin ($script:lastSeenOrigins)" }
     Note ("9a: foreign origins seen [{0}], last {1}" -f ($origins9a -join ', '), $script:lastSeenOrigins)
-    $holds9a = Start-HoldingInterceptor -Name '9a' -DelayMs 1000
+    $holds9a = Start-HoldingInterceptor -Name '9a' -DelayMs 1000 -IncludeNewTab
     $sixth = Start-Run
     [void](Complete-ForeignRun -Case '9a' -App $sixth -Origins $origins9a -Target 'startUrl' -HoldsFile $holds9a -HoldUrls @($slowStartUrl))
 
