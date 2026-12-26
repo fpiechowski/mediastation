@@ -54,6 +54,9 @@ public enum SettingsTileKind
 
     /// <summary>An own website tile (AD-26, AD-31).</summary>
     Website,
+
+    /// <summary>A computer that Moonlight knows (AD-29): it can be hidden and ordered, and it has no name to change.</summary>
+    Computer,
 }
 
 /// <summary>

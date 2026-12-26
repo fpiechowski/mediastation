@@ -231,6 +231,19 @@ public interface IAvailabilityPort
 }
 
 /// <summary>
+/// The computers that Moonlight knows (AD-29). The port only reads: it has no operation that writes to Moonlight or pairs a computer. Both calls return at
+/// once, and no exception leaves the port (AD-4).
+/// </summary>
+public interface IMoonlightCatalog
+{
+    /// <summary>Reads the store of Moonlight, with no network. The only answer is one <see cref="MoonlightStoreRead"/>, also after an error.</summary>
+    void ReadStore(ReadMoonlightStore command);
+
+    /// <summary>Asks the computers for their state. Each computer of the command gets exactly one <see cref="MoonlightComputerRead"/>, also after an error.</summary>
+    void Ask(AskMoonlightComputers command);
+}
+
+/// <summary>
 /// The list of the installed programs (AD-31). It reads off the caller's thread, in the order of the calls; each <see cref="Read"/> gets exactly one
 /// <see cref="ProgramsRead"/>, also after an error. No exception leaves the port (AD-4).
 /// </summary>

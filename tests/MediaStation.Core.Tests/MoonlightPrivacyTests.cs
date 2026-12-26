@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using MediaStation.App.Hosts.Catalog;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
+using Microsoft.Extensions.Time.Testing;
+using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// E03-REQ-05: a whole run of the catalog and the Orchestrator with a name, an address, a game title, a failed connection and a failed write leaves none of
+/// them in a log entry, in a trace of a step or in the text of a message or a command. All values are made up and unique, so a leak is found.
+/// </summary>
+public sealed class MoonlightPrivacyTests : IDisposable
+{
+    private const string Uuid = "00000000-0000-4000-8000-000000000001";
+    private const string Name = "TEST-PC-1";
+    private const string Title = "TEST-GAME-SECRET";
+    private const string Address = "127.0.0.1";
+    private static readonly string[] Secrets = [Name, Title, Address];
+
+    private readonly string _data = Directory.CreateTempSubdirectory("ms-privacy-").FullName;
+    private readonly BlockingCollection<IOrchestratorMessage> _posted = [];
+    private readonly RecordingLog _log = new();
+    private readonly List<string> _texts = [];
+
+    public void Dispose() => Directory.Delete(_data, recursive: true);
+
+    [Fact]
+    public void No_name_address_or_title_reaches_the_log_or_a_text()
+    {
+        using var computer = new FakeMoonlightHost { Body = FakeMoonlightHost.Fixture("sunshine", "running") };
+        var stored = new StoredComputer(Uuid, Name, [new(Address, computer.Port)], true, [new MoonlightGame(7, Title)]);
+        var memory = Path.Combine(_data, "catalog.json");
+        var reader = new Reader(() => StoreRead.Ok([stored]));
+        using var catalog = new MoonlightCatalog(reader, memory, CatalogMemory.Empty, _posted.Add, _log);
+        var orchestrator = new CoreOrchestrator(
+            new LoadedConfig(new AppsConfig([]), new InputConfig([], []), new Settings()), new FakeTimeProvider(OrchestratorTestSupport.T0), moonlightCatalog: true);
+
+        void Run(IOrchestratorMessage message)
+        {
+            var result = orchestrator.Handle(message);
+            _texts.Add(message.ToString()!);
+            _texts.AddRange(result.Commands.Select(command => command.ToString()!));
+            _texts.AddRange(result.ComputerStateChanges.Select(change => change.ToString()));
+            _texts.Add(result.IgnoredIntent?.ToString() ?? "");
+            _texts.Add($"{result.Snapshot} {result.Settings}");
+            _texts.AddRange((result.Snapshot?.Apps ?? []).Select(app => $"{app} {app.Computer}"));
+            _texts.AddRange((result.Settings?.Tiles ?? []).Select(tile => tile.ToString()));
+            foreach (var command in result.Commands)
+            {
+                switch (command)
+                {
+                    case ReadMoonlightStore read:
+                        catalog.ReadStore(read);
+                        Run(Next());
+                        break;
+                    case AskMoonlightComputers ask:
+                        catalog.Ask(ask);
+                        Run(Next());
+                        break;
+                }
+            }
+        }
+
+        Run(new OrchestratorStarted());
+        Run(new ViewChanged(ShellView.Home, AppCategory.Game));
+
+        // A refused connection, then an error of the store with the secrets in its text, then a write that fails.
+        computer.Dispose();
+        Run(new DisplayStateChanged(false));
+        reader.Result = () => throw new IOException($"{Name} {Address} {Title}");
+        catalog.ReadStore(new ReadMoonlightStore(1000));
+        Run(Next());
+        catalog.Ask(new AskMoonlightComputers(1001, [MoonlightComputer.HostIdOf(Uuid)]));
+        Run(Next());
+        File.Delete(memory);
+        Directory.CreateDirectory(memory);
+        reader.Result = () => StoreRead.Ok([stored with { Paired = false }]);
+        catalog.ReadStore(new ReadMoonlightStore(1002));
+        Run(Next());
+        MoonlightCatalogFile.Load(memory, _log);
+        _texts.Add($"{stored} {stored.Addresses[0]}");
+        _texts.Add(new RememberedComputer(Uuid, Name, true, false, false, stored.Addresses, stored.Games).ToString());
+
+        Assert.Contains("moonlightStoreReadFailed", _log.Messages());
+        Assert.Contains("moonlightCatalogWriteFailed", _log.Messages());
+        _texts.AddRange(_log.Entries.Select(entry => entry.Msg + " " + JsonSerializer.Serialize(entry.Data)));
+        foreach (var secret in Secrets)
+        {
+            Assert.All(_texts, text => Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private IOrchestratorMessage Next() =>
+        _posted.TryTake(out var message, 20_000, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
+
+    private sealed class Reader(Func<StoreRead> result) : IMoonlightStoreReader
+    {
+        public Func<StoreRead> Result { get; set; } = result;
+
+        public StoreRead Read() => Result();
+    }
+}

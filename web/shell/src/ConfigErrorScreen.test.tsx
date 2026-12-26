@@ -35,6 +35,7 @@ describe('Actions na ekranie błędu konfiguracji (ticket 1.4, E01-REQ-15)', () 
       shellOsk: false,
       update: { available: false, version: null, phase: 'idle' },
       userName: '',
+      computersUnreadable: false,
     };
     let state = applySnapshot(initialFocusState, snapshot);
 

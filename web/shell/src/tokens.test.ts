@@ -67,7 +67,7 @@ const normalize = (value: string): string =>
 
 const colors = [
   'ground', 'ground-glow', 'text', 'text-2', 'text-3', 'accent', 'accent-halo', 'tile-mark', 'tile-gradient-top', 'scrim',
-  'surface', 'surface-2', 'line', 'avatar-from', 'avatar-to', 'avatar-ink', 'focus', 'focus-ink',
+  'surface-dim', 'surface', 'surface-2', 'line', 'avatar-from', 'avatar-to', 'avatar-ink', 'focus', 'focus-ink',
 ].map((name) => [`--${name}`, `colors.${name}`] as const);
 
 const typography = [

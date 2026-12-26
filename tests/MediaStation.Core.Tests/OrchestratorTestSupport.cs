@@ -105,6 +105,23 @@ internal static class OrchestratorTestSupport
         }
     }
 
+    /// <summary>
+    /// A snapshot recorded before ticket 3.2 has no computers: a snapshot of a home without them compares with it after it loses the two new members, which
+    /// have to be empty.
+    /// </summary>
+    internal static void RemoveEmptyComputerMembers(JsonNode snapshot)
+    {
+        var root = snapshot.AsObject();
+        Assert.False(root["computersUnreadable"]!.GetValue<bool>());
+        root.Remove("computersUnreadable");
+        foreach (var app in root["apps"]!.AsArray().Select(node => node!.AsObject()))
+        {
+            Assert.True(app.ContainsKey("computer"));
+            Assert.Null(app["computer"]);
+            app.Remove("computer");
+        }
+    }
+
     /// <summary>A snapshot recorded before ticket 2.6 has the file name of an icon; each one is now an image of the <c>icons</c> host (AD-26).</summary>
     internal static void IconsAsImageRefs(JsonNode snapshot)
     {

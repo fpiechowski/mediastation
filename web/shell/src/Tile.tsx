@@ -13,15 +13,25 @@ interface TileProps {
 /**
  * Kafelek aplikacji (DESIGN.md → Tile): 544×306 z ikoną albo samym tytułem jako znakiem, chip stanu w lewym dolnym rogu,
  * pod spodem nazwa i linia stanu. Brak ikony (`icon: null`) i błąd ładowania `<img>` dają ten sam fallback.
+ * A computer of Moonlight (`host-tile`) has the icon of a computer over its name; a computer that is off is dim (`host-tile-off`).
  */
 export function Tile({ app, focused, language, onClick }: TileProps) {
   const [icon, onIconError] = useImage(app.icon);
   const { chip, line } = tileStatus(app, language);
+  const computer = app.computer;
+  const state = computer === null ? '' : computer.state === 'off' ? ' tile--computer tile--off' : ' tile--computer';
 
   return (
-    <li className={focused ? 'tile tile--focused' : 'tile'} onClick={onClick}>
+    <li className={(focused ? 'tile tile--focused' : 'tile') + state} onClick={onClick}>
       <div className="tile__card">
-        {icon !== null ? (
+        {computer !== null ? (
+          <>
+            <span className="material-symbols tile__computer" aria-hidden="true">
+              computer
+            </span>
+            <span className="tile__host">{app.title}</span>
+          </>
+        ) : icon !== null ? (
           // The icon of a program is a small picture of Windows: it is not stretched over the card.
           <img className={app.icon?.host === 'images' ? 'tile__icon tile__icon--program' : 'tile__icon'} src={icon} alt="" onError={onIconError} />
         ) : (

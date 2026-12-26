@@ -24,7 +24,8 @@ public sealed partial class Orchestrator
             return Ignored(launch, "nieznany appId");
         }
 
-        if (IsHiddenOrHiding(app.AppId))
+        // A tile that shows because the store of Moonlight cannot be read starts also when the user hid it (INV-4).
+        if (IsHiddenOrHiding(app.AppId) && !_revealed.Contains(app.AppId))
         {
             return Ignored(launch, "the tile is hidden");
         }
