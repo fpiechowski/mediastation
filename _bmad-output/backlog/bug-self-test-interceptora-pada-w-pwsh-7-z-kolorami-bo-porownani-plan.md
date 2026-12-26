@@ -3,19 +3,26 @@ title: 'Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu b
 type: bugfix
 ticket: '63'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '95a89dd6ab22e1b901b388aa9f0c8ad896629cb2'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Opis porażki przypadku `missing-module` drukuje wyjście procesu potomnego z surowymi kodami ANSI.
+    evidence: |-
+      `tools/check-checks-module.ps1`, przypadek `missing-module`: `$missingWrong.Add(... output [$($missingOut -join ' | ')])` bierze wyjście bez `Remove-AnsiCode`. Tak było na Base 1a5f6e48. Widać to tylko, gdy przypadek pada w powłoce z kolorami; porównanie nie zależy od tego tekstu.
+    location: >-
+      tools/check-checks-module.ps1 (missing-module)
+    severity: low
 ---
 
 <intent-contract>
@@ -100,6 +107,22 @@ Numery linii są z Base `1a5f6e48`.
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 12 findings — high 0, medium 0, low 6, false 6, maybe-false 0
+- findings (blind-hunter 7, edge-case-hunter 0, verification-gap 0, intent-alignment 5):
+  - `[false]` `[reject]` blind-hunter: porównania `-like '*no single page target*'` widzą surowy zawinięty tekst -- fraza stoi na początku komunikatu (`MediaStation.Checks.psm1:1662`), więc zaczyna wiersz widoku błędu (log 1, linia 341) i zawinięcie jej nie dzieli; te porównania nie są zmienione w tym tickecie, a kody ANSI są już usunięte.
+  - `[low]` `[reject]` blind-hunter: żaden stały przypadek nie chroni miejsc wywołania -- prawda dla `missing-module`; w `fetch-interceptor-*` są dwie warstwy (`Invoke-ListInterceptor` i `Test-ChildErrorText`). Wada wróci tylko po przyszłej edycji, a naprawa to nowa reguła AST. BUG-03 żąda przypadku na tekście zapisanym w teście i ten przypadek jest.
+  - `[low]` `[patch]` blind-hunter: `resolution:` w `DW-616` przypisuje czerwony bieg commitowi `ec4f6764` -- prawda: czerwony bieg był na `95a89dd6` z niezacommitowanymi zmianami. Poprawione: oba dowody stoją osobno.
+  - `[low]` `[patch]` blind-hunter: `resolution:` w `DW-616` nie mówi o `missing-module` i o porównaniach `-like` -- poprawione jednym zdaniem.
+  - `[low]` `[defer]` blind-hunter: opis porażki `missing-module` drukuje surowe kody ANSI -- prawda, ale tekst opisu jest taki sam jak na Base i nie jest porównaniem; dopisane do `deferred`.
+  - `[low]` `[reject]` blind-hunter: `Test-ChildErrorText` przyjmuje pusty powód -- każde dzisiejsze wywołanie ma niepusty `why` albo ścieżkę; trafi w to tylko przyszły wiersz bez `why`, a naprawa to nowy warunek i nowy wiersz.
+  - `[false]` `[reject]` blind-hunter: `Remove-AnsiCode` przy `missing-body-file` nic nie robi -- prawda, że wyjątek powstaje w procesie wywołującego, ale nie ma złego skutku: BUG-02 i zadanie 2 żądają jednego miejsca dla każdego przypadku `fetch-interceptor-*`.
+  - `[low]` `[reject]` intent-alignment: nowy przypadek sprawdza funkcje, nie miejsca wywołania -- ta sama treść co druga uwaga blind-huntera; ten sam powód.
+  - `[false]` `[reject]` intent-alignment: czerwony bieg był na niezacommitowanym kodzie -- `## Verification` ticketu żąda porównania przez funkcję ze starą logiką i tak było; log 1 i plan mają nazwy i komunikaty.
+  - `[false]` `[reject]` intent-alignment: zielone biegi są tylko zapisami, bramka nie biegła -- logi 2-4 istnieją, a brief zostawia bramkę Backlog Leadowi; brak wady w kodzie.
+  - `[false]` `[reject]` intent-alignment: inne odczyty wyjścia procesów potomnych bez zmian -- porównują linie `Write-Host` (`VERDICT`, `FAILED:`, `CASE`) albo stdout, nie widok błędu; wszystkie są zielone w biegu bez `NO_COLOR`.
+  - `[false]` `[reject]` intent-alignment: przypadek `missing-body-file` też czyści tekst -- zgodne z literą BUG-02, brak złego skutku.
 
 ## Design Notes
 
