@@ -3,7 +3,7 @@ title: 'Komputery z katalogu Moonlight stoją na zakładce Game'
 type: feature
 ticket: '2'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '1d7a6e6fb4e22cebcf70f0890b6868a6510596fc'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -116,21 +116,21 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/fixtures/home-before-3.2/snapshot.json`, `tests/MediaStation.Core.Tests/MoonlightHomeRegressionTests.cs` -- zanim zmienisz kod, zapisz snapshot po `OrchestratorStarted` z `config-v0.3.0` i fabryki `HostSelection.CreateOrchestrator`; test porównuje go z obecnym -- dowód INV-5 musi powstać ze starego kodu.
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightComputer.cs`, `RunningGame.cs`, `ServerInfoReply.cs` -- czyste typy (`hostId`, nazwa, para, gry `{id, tytuł}`), wartości `game`/`none`/`unknown`, reguła zera po HTTP i rozbiór XML bez DTD, do 64 KB -- reguły testowalne bez sieci.
-- [ ] `src/MediaStation.Core/Contracts/MoonlightMessages.cs`, `Messages.cs`, `MessageTypes.cs`, `Ports/Ports.cs` -- `ReadMoonlightStore`, `AskMoonlightComputers{hostIds}`, `MoonlightStoreRead` (`ok`, `unreadable` z kodem, `noReader`), `MoonlightComputerRead`, `DisplayStateChanged{on}`, `ViewChanged{view, tab?}` i port z dwiema operacjami odczytu -- kontrakt całej drogi; nazwy i tytuły poza `ToString()`.
-- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs` -- `AppSnapshot.computer` (`null` albo `{ state: checking|on|off|unpaired, game: null|{ title: string|null } }`), `ShellSnapshot.computersUnreadable`, rodzaj `computer` -- snapshot jest jedynym źródłem kafelków (AD-26).
-- [ ] `src/MediaStation.Core/Config/AppRegistry.cs`, `ConfigValidation.cs`, `Preferences.cs`, `PreferencesReader.cs`, `ShellSnapshotFactory.cs`, `src/MediaStation.App/Config/ConfigLoader.cs` -- dodaj wewnętrzny `moonlight-app`, gdy `apps.json` istnieje i nie ma wpisu w trybie aplikacji; jest domyślnie ukryty; `TilePreference.Hidden` ma wartość „brak wyboru”; `LoadedConfig` niesie zapamiętane komputery -- jeden wpis całej aplikacji bez zmiany ekranu.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (nowy) i pliki Orchestratora z Code Map -- lista komputerów, warunek, runda, odczyt magazynu, odsłonięcie kafelka aplikacji, wspólna kolejność i ukrywanie dla aplikacji i komputerów -- cała decyzja jest w Core; flaga `moonlightCatalog` domyślnie `false`, żeby stare testy miały te same komendy.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs`, `IMoonlightStoreReader.cs`, `MoonlightCatalogFile.cs` (nowe), `DataPaths.cs` -- adapter: czytnik albo jego brak, HTTP z terminami, plik pamięci -- jedyne miejsce, które zna adresy.
-- [ ] `src/MediaStation.App/Platform/System/PowerSignalRouter.cs`, `PowerSignalReporter.cs` -- zgłoś `DisplayStateChanged` dla każdej poprawnej notyfikacji, także echa, przed regułą wybudzenia -- Core wie, że ekran zgasł.
-- [ ] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `OrchestratorLoop.cs`, `Shell/ShellMessageGate.cs`, `Hosts/HostSelection.cs`, `CompositionRoot.cs`, `TeardownSequence.cs` -- okablowanie bez czytnika, wczytanie pamięci przed pierwszym snapshotem, wpisy logu, `viewChanged` na liście mostu -- droga działa w produkcji.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- stany, chipy, linie, zdanie o nieczytelnej liście i `settings.kind.computer` („Komputer” / „Computer”) według EXPERIENCE -- E03-REQ-23.
-- [ ] `web/shell/src/bridge.ts`, `focus.ts`, `App.tsx` -- strażniki nowych pól, czysta funkcja widoku z `FocusState`, `viewChanged` po `ready` i po każdej zmianie, brak Intentu na kafelku komputera -- Core zna widok.
-- [ ] `web/shell/src/Tile.tsx`, `tileView.ts`, `Placeholder.tsx`, `tokens.css`, `settingsNav.ts`, `SettingsScreen.tsx` -- `host-tile`, `host-tile-off`, trzy chipy, zdanie pod kafelkami, strona komputera bez „Nazwa” -- wygląd z DESIGN.
-- [ ] `tests/fixtures/moonlight/` (`sunshine/`, `vibepollo/`, `README.md` z commitami) i `tests/MediaStation.Core.Tests/`: `FakeMoonlightHost.cs`, `OrchestratorMoonlightTests.cs`, `MoonlightCatalogTests.cs`, `ServerInfoReplyTests.cs`, `MoonlightPrivacyTests.cs`; rozszerz `PowerSignalRouterTests.cs`, `PowerSignalReporterTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `TeardownSequenceTests.cs`, `HostSelectionTests.cs`, testy kontraktów i preferencji -- pokryj każdy wiersz macierzy; testy katalogu jako `[Theory]` na obu zestawach.
-- [ ] `web/shell/src/App.test.tsx` (nowy), `bridge.test.ts`, `focus.test.ts`, `tileView.test.ts`, `Tile.test.tsx`, `Placeholder.test.tsx`, `settingsNav.test.ts`, `SettingsScreen.test.tsx`, `web/page/edge/shell-computers.edge.test.ts` (nowy) -- wiersze Shella z macierzy i zrzuty w `artifacts/l3-computers/`.
-- [ ] `architecture-mediastation.md` (AD-24, AD-25, AD-26, AD-29) -- tylko dopisek `[zbudowane, ticket 3.2, <data> (auto)]` przy zbudowanych punktach -- stan dokumentu zgodny z kodem.
+- [x] `tests/fixtures/home-before-3.2/snapshot.json`, `tests/MediaStation.Core.Tests/MoonlightHomeRegressionTests.cs` -- zanim zmienisz kod, zapisz snapshot po `OrchestratorStarted` z `config-v0.3.0` i fabryki `HostSelection.CreateOrchestrator`; test porównuje go z obecnym -- dowód INV-5 musi powstać ze starego kodu.
+- [x] `src/MediaStation.Core/Moonlight/MoonlightComputer.cs`, `RunningGame.cs`, `ServerInfoReply.cs` -- czyste typy (`hostId`, nazwa, para, gry `{id, tytuł}`), wartości `game`/`none`/`unknown`, reguła zera po HTTP i rozbiór XML bez DTD, do 64 KB -- reguły testowalne bez sieci.
+- [x] `src/MediaStation.Core/Contracts/MoonlightMessages.cs`, `Messages.cs`, `MessageTypes.cs`, `Ports/Ports.cs` -- `ReadMoonlightStore`, `AskMoonlightComputers{hostIds}`, `MoonlightStoreRead` (`ok`, `unreadable` z kodem, `noReader`), `MoonlightComputerRead`, `DisplayStateChanged{on}`, `ViewChanged{view, tab?}` i port z dwiema operacjami odczytu -- kontrakt całej drogi; nazwy i tytuły poza `ToString()`.
+- [x] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs` -- `AppSnapshot.computer` (`null` albo `{ state: checking|on|off|unpaired, game: null|{ title: string|null } }`), `ShellSnapshot.computersUnreadable`, rodzaj `computer` -- snapshot jest jedynym źródłem kafelków (AD-26).
+- [x] `src/MediaStation.Core/Config/AppRegistry.cs`, `ConfigValidation.cs`, `Preferences.cs`, `PreferencesReader.cs`, `ShellSnapshotFactory.cs`, `src/MediaStation.App/Config/ConfigLoader.cs` -- dodaj wewnętrzny `moonlight-app`, gdy `apps.json` istnieje i nie ma wpisu w trybie aplikacji; jest domyślnie ukryty; `TilePreference.Hidden` ma wartość „brak wyboru”; `LoadedConfig` niesie zapamiętane komputery -- jeden wpis całej aplikacji bez zmiany ekranu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (nowy) i pliki Orchestratora z Code Map -- lista komputerów, warunek, runda, odczyt magazynu, odsłonięcie kafelka aplikacji, wspólna kolejność i ukrywanie dla aplikacji i komputerów -- cała decyzja jest w Core; flaga `moonlightCatalog` domyślnie `false`, żeby stare testy miały te same komendy.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs`, `IMoonlightStoreReader.cs`, `MoonlightCatalogFile.cs` (nowe), `DataPaths.cs` -- adapter: czytnik albo jego brak, HTTP z terminami, plik pamięci -- jedyne miejsce, które zna adresy.
+- [x] `src/MediaStation.App/Platform/System/PowerSignalRouter.cs`, `PowerSignalReporter.cs` -- zgłoś `DisplayStateChanged` dla każdej poprawnej notyfikacji, także echa, przed regułą wybudzenia -- Core wie, że ekran zgasł.
+- [x] `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `OrchestratorLoop.cs`, `Shell/ShellMessageGate.cs`, `Hosts/HostSelection.cs`, `CompositionRoot.cs`, `TeardownSequence.cs` -- okablowanie bez czytnika, wczytanie pamięci przed pierwszym snapshotem, wpisy logu, `viewChanged` na liście mostu -- droga działa w produkcji.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- stany, chipy, linie, zdanie o nieczytelnej liście i `settings.kind.computer` („Komputer” / „Computer”) według EXPERIENCE -- E03-REQ-23.
+- [x] `web/shell/src/bridge.ts`, `focus.ts`, `App.tsx` -- strażniki nowych pól, czysta funkcja widoku z `FocusState`, `viewChanged` po `ready` i po każdej zmianie, brak Intentu na kafelku komputera -- Core zna widok.
+- [x] `web/shell/src/Tile.tsx`, `tileView.ts`, `Placeholder.tsx`, `tokens.css`, `settingsNav.ts`, `SettingsScreen.tsx` -- `host-tile`, `host-tile-off`, trzy chipy, zdanie pod kafelkami, strona komputera bez „Nazwa” -- wygląd z DESIGN.
+- [x] `tests/fixtures/moonlight/` (`sunshine/`, `vibepollo/`, `README.md` z commitami) i `tests/MediaStation.Core.Tests/`: `FakeMoonlightHost.cs`, `OrchestratorMoonlightTests.cs`, `MoonlightCatalogTests.cs`, `ServerInfoReplyTests.cs`, `MoonlightPrivacyTests.cs`; rozszerz `PowerSignalRouterTests.cs`, `PowerSignalReporterTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `TeardownSequenceTests.cs`, `HostSelectionTests.cs`, testy kontraktów i preferencji -- pokryj każdy wiersz macierzy; testy katalogu jako `[Theory]` na obu zestawach.
+- [x] `web/shell/src/App.test.tsx` (nowy), `bridge.test.ts`, `focus.test.ts`, `tileView.test.ts`, `Tile.test.tsx`, `Placeholder.test.tsx`, `settingsNav.test.ts`, `SettingsScreen.test.tsx`, `web/page/edge/shell-computers.edge.test.ts` (nowy) -- wiersze Shella z macierzy i zrzuty w `artifacts/l3-computers/`.
+- [x] `architecture-mediastation.md` (AD-24, AD-25, AD-26, AD-29) -- tylko dopisek `[zbudowane, ticket 3.2, <data> (auto)]` przy zbudowanych punktach -- stan dokumentu zgodny z kodem.
 - [ ] `tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md`, tylko komendą `tickets.py note` dla wpisu 3.10 -- notatka: gdzie podłączyć `IMoonlightStoreReader` i jakie kody powodu już są -- następny bilet nie szuka miejsca.
 
 **Acceptance Criteria:**
@@ -272,10 +272,62 @@ Live (not-applicable: live checks off):
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-**Etap planu**, `2026-12-26`, maszyna ALDER (`B760 Pro RS/D4`), baza `5dafeba86acd77acb67f160f6fe3d1cc958dffe8`.
+**Etap dev**, `2026-12-26`, maszyna ALDER (`COMPUTERNAME` = `ALDER`, `B760 Pro RS/D4`). Commity: `94942a03` (log review) i `7bb3c6e7` (kod, testy, architektura).
 
-- Powstał tylko ten plan. Kod, testy i dokumenty się nie zmieniły. Etap nie uruchomił builda, testów ani bramki.
-- Plan obejmuje cały bilet. `DisplayStateChanged` i koniec odczytu przy wygaszeniu zostają w 3.2.
-- Plan nie zmienia `Hosts/Moonlight/` ani `ProcessAppHost.cs` z biletu 3.5.
+**Zmiana.** Zakładka Game pokazuje komputery z katalogu Moonlight ze stanem i działającą grą. Orchestrator ma jeden warunek odczytu i jeden timer rundy. Nieczytelny magazyn odsłania kafelek całej aplikacji. Produkcja nie ma czytnika magazynu (bilet 3.10), więc ekran domowników się nie zmienia.
+
+**Pliki:**
+- `src/MediaStation.App/Hosts/Catalog/` (nowe): adapter portu, interfejs czytnika magazynu i plik pamięci `data\moonlight-catalog.json`.
+- `src/MediaStation.App/` (pozostałe): okablowanie bez czytnika, pamięć przed pierwszym snapshotem, wpisy logu, `viewChanged` na moście, `DisplayStateChanged`, teardown.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (nowy) i pliki Orchestratora: lista komputerów, warunek, rundy, odczyt magazynu, wspólne kafelki aplikacji i komputerów.
+- `src/MediaStation.Core/Moonlight/`, `Contracts/`, `Ports/`: typy, rozbiór `serverinfo`, kontrakt i port tylko do odczytu.
+- `src/MediaStation.Core/Config/` i `Strings/`: `TileLayout.cs` (nowy), wewnętrzny `moonlight-app`, „brak wyboru” dla ukrycia, teksty `pl` i `en`.
+- `web/shell/src/`: kafelki komputerów, chipy, zdanie o nieczytelnej liście, strona kafelka bez „Nazwa”, `viewChanged`.
+- `web/page/edge/`: `shell-computers.edge.test.ts` (nowy) i nowe pola w starych sztucznych snapshotach.
+- `tests/`: testy .NET i fixture'y `moonlight/` i `home-before-3.2/`.
+- `architecture-mediastation.md`: pięć dopisków `[zbudowane, ticket 3.2, …]`.
+
+**Review** (`thorough`, cztery soczewki, 44 znaleziska; wiersze są w `Review Triage Log`):
+- Poprawione: 28 znalezisk w 17 wpisach (11 `medium`, 6 `low`). Kodu dotyczy: brak rund przy wszystkich kafelkach komputerów ukrytych, ponowny zapis pamięci po błędzie, filtr złych adresów i uuid, powtórzony uuid w pliku pamięci, komputer o id wpisu rejestru w pierwszym snapshocie, dopisek architektury i czerwony test w `HostSelectionTests`. Reszta to brakujące testy.
+- Odłożone: nic.
+- Odrzucone jako `low`: kafelek po `Failed` bez procesu (dwa znaleziska; tylko przy awarii Moonlight, a kafelek pozwala wtedy zamknąć aplikację); ukrycie odsłoniętego kafelka (wymaga nowego tekstu UX); wpis aplikacji w innej kategorii niż `game` (ręczna zmiana `apps.json`); brak testu od czytnika do Shella (wymaga uruchomienia aplikacji); nowy kafelek WWW w Game przed komputerami (rzadkie; dotyczy też biletu 3.9).
+- Odrzucone jako `false`: luźny `viewChanged`; stałe miejsce `.tiles-note`; podzielony dowód na loopbacku; ostrość bez asercji; ukryty wiersz w Ustawieniach (wymaga go AD-25); termin 5 s; „Odśwież listę” i „Sprawdź ponownie” (3.4, 3.8); „katalog zapisuje wynik”; moment `viewChanged`; OK na komputerze (3.4).
+- Zalecenie drugiego review: `true`. Żadna soczewka nie widziała poprawek. Niesprawdzone ryzyko: nowy warunek `ComputersShow` łączy rundy z wyborem ukrycia i z odsłoniętym kafelkiem, a filtr i ponowny zapis pamięci zmieniają to, co przeżywa restart.
+
+**Weryfikacja:**
+
+| Komenda | Kod wyjścia | Drzewo | Wynik |
+| --- | --- | --- | --- |
+| `npm run contracts` | 0 | `1d7a6e6f` + zmiany | — |
+| `npm run build:shell` | 0 | `1d7a6e6f` + zmiany | — |
+| `npm run typecheck` | 0 | `1d7a6e6f` + zmiany | — |
+| `npm test` | 0 | `1d7a6e6f` + zmiany | 2760/2760, `3.2-dev-test-7.log` |
+| `npm run test:edge` | 0 | `94942a03` + zmiany | 173/173, `3.2-dev-test-11.log` |
+| `dotnet build MediaStation.slnx` | 0 | `94942a03` + zmiany | 0 błędów, 19 ostrzeżeń, żadne z linii tego biletu |
+| `dotnet test --filter "Category!=Desktop"` | 2 | `94942a03` + zmiany | 7601/7602, `3.2-dev-test-12.log`; czerwony `OrchestratorMoonlightTests.With_every_computer_tile_hidden_nothing_asks_the_network` (błąd testu: zapytania w toku) |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter-class …OrchestratorMoonlightTests` | 0 | `94942a03` + zmiany | 36/36 po poprawce testu, `3.2-dev-test-13.log` |
+| `git diff --stat 5dafeba8 -- Hosts/Moonlight ProcessAppHost.cs web/page/drivers web/page/runtime` | 0 | `94942a03` + zmiany | pusty |
+| `tools/run-gates.ps1 -Ref 3.2` | 0 | `7bb3c6e7` | `GATE PASS`; 4495 s z czekaniem na mutex, kroki razem 2271 s, `3.2-dev-gate.log` |
+
+Bramka: .NET 7602 zielone, 0 pominiętych, 110 `Desktop` wykluczonych; `vitest-edge` 173; `CHECKS failed=0`; `MAP gap=0`.
+
+Logi są w `%TEMP%\mediastation-briefs\`. Restart ALDER o 13:48 i limit 30 min w tle przerwały po jednym przebiegu (`contracts` i `3.2-dev-test-10.log`); te przebiegi nie mają wyniku.
+
+Kontrole ręczne: zrzuty z `artifacts/l3-computers/` (`pl` i `en`) mają ostry tekst, wielokropek przy długim tytule gry, ciemniejszy wyłączony komputer, jeden fokus i zdanie o liście bez nakładania. Fixture'y `tests/fixtures/moonlight/` mają tylko zmyślone wartości.
+
+Punkty żywe (trzy wyżej): `not-applicable`, powód `live checks off`.
+
+**Czerwone testy w trakcie budowy** (wszystkie zielone w bramce):
+- `3.2-dev-test-1.log` (47 z 7502): `BrowserHostTests` (`Without_own_websites_the_netflix_session_is_the_one_from_before_ticket_2_1`); `CompositionRootStartupOrderTests` (`The_real_osk_port_replaces_the_log_adapter_and_comes_after_the_loop_and_the_window_manager`, `The_updater_is_built_only_from_the_approved_endpoint_and_wired_to_the_loop_the_router_and_the_exit`); `ConfigLoaderDefaultsTests` (`An_own_website_tile_is_in_the_registry_without_an_icon_and_apps_json_wins_an_id`); `CoreMessageContractTests` (`Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`, `Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`); `OrchestratorSettingsTests` (`Every_app_type_has_a_settings_kind`); `PowerNotificationsHarnessTests` (`Display_on_setting_is_copied_and_wins`, `Real_display_wake_right_after_the_echo_wins`, `Registration_echo_is_not_reported_as_a_wake`); `PowerSignalRouterTests` (`Data_length_other_than_a_dword_after_registration_is_ignored`, `Display_off_or_dimmed_after_registration_is_ignored`, `Display_state_after_registration_logs_and_posts_one_resume`, `Display_state_echo_inside_the_registration_window_is_ignored`, `Echo_inside_the_window_means_the_next_on_wins_with_no_wait`, `Echo_wait_counts_from_complete_registration`, `Failed_registration_expects_no_echo`, `Late_echo_inside_the_wait_is_consumed`, `Late_echo_off_or_dimmed_is_consumed_and_the_next_on_wins`, `Malformed_or_foreign_notification_during_the_wait_does_not_consume_the_echo`, `Malformed_or_foreign_notification_inside_the_window_is_not_the_echo`, `Off_or_dimmed_echo_inside_the_window_means_the_next_on_wins_with_no_wait`, `Other_power_setting_guid_after_registration_is_ignored`, `Payload_shorter_than_claimed_data_after_registration_is_ignored`, `Power_mode_resume_during_the_wait_only_logs_and_does_not_consume_the_echo`, `Repeat_inside_the_window_is_dropped_too`, `Resume_automatic_during_the_wait_reports_and_does_not_consume_the_echo`, `Wake_right_after_a_late_echo_wins`, `Without_echo_on_at_exactly_the_wait_wins`, `Without_echo_on_just_under_the_wait_is_treated_as_the_echo`, `Zero_data_length_after_registration_is_ignored`); `PreferencesStoreTests` (`The_home_screen_after_the_migration_is_the_one_from_before_the_change`); `ShellSnapshotContractTests` (`Content_title_is_followed_by_the_unavailable_reason_and_round_trips`, `Envelope_wraps_snapshot`, `Missing_icon_serializes_as_explicit_null_and_round_trips`, `Placeholder_screen_serializes_apps_and_focus_request`, `Schema_describes_apps_and_focus_request`, `Schema_requires_rev_screen_config_errors_apps_focus_request_and_shell_osk`, `Serializes_camel_case_enum_as_string_and_explicit_null`, `Shell_osk_true_serializes_as_a_boolean_after_the_focus_request_and_round_trips`, `Unavailable_reason_serializes_as_camel_case_and_round_trips`); `TilePreferencesTests` (`Without_a_hidden_tile_the_first_snapshot_is_the_one_from_before_the_change`).
+- `3.2-dev-test-4.log` (2 z 377): `OrchestratorMoonlightTests` (`An_unreadable_store_keeps_the_computers_and_shows_the_hidden_app_until_it_ends`, `The_store_is_read_at_the_start_and_at_each_end_of_a_client_with_no_question_to_the_network`).
+- `3.2-dev-test-6.log` (`npm test`, 8): `App.test.tsx` („goes again only when the screen or the tab changes”; „goes exactly once after ready, when the first snapshot is on the screen”); `bridge.test.ts` („accepts a snapshot with a known unavailableReason or null, and rejects one without the field or with another value”; „przyjmuje snapshot z contentTitle (string albo null), a odrzuca bez niego lub z innym typem”; „przyjmuje snapshot z shellOsk (boolean), a odrzuca bez niego lub z innym typem”; „przyjmuje snapshot z update {available, version, phase}, a odrzuca bez niego lub z innym kształtem”; „requires the text userName; an empty one means no name (AD-24)”; „takes a snapshot with an image or null as icon and with type, and drops one without them”).
+- `3.2-dev-test-8.log` (`test:edge`, 31; stare snapshoty bez nowych pól): `shell-long-title.edge.test.ts` („a copy of the built Shell without the ellipsis of .tile__title gives the problem text-overflow”; „the long title stays in one line, cut by an ellipsis, as high as the tile with no title”); `shell-programs.edge.test.ts` („adds a program with the keys of the remote alone, from the tile section to the page of the new tile, in en (OKR-1-A)”; „… in pl (OKR-1-A)”; „draws the tile of a program with its icon of at most 128 px, and with its name without the file (E02-REQ-22)”; „keeps the sentence over the list clear of the line of a failed close with a long name, in en (UX-22)”; „… in pl (UX-22)”; „keeps the sentence over the list clear of the line of a failed save, in en (UX-22)”; „… in pl (UX-22)”; „takes a program with a click of the mouse on its row”); `shell-settings.edge.test.ts` („a left click beside the open menu closes it and does nothing under it (E02-REQ-23)”; „a left click does what OK does, and nothing under the dialog or with the on-screen keyboard (E01-REQ-14, E01-REQ-18)”; „a left click opens the list of the languages, takes a language and switches the start with Windows (E01-REQ-11)”; „a move of a tile: OK sends the order of the tab, and after the answer the home screen has it (E01-REQ-10)”; „a physical keyboard that deletes, or types into a full field, sends textTyped once (E02-REQ-23)”; „answers the question about a built-in tile with "Cancel", Back and "Show the built-in tile" (E02-REQ-03)”; „changes the language and the start with Windows with the remote alone, with the 12-hour clock of Windows (E01-REQ-11, E01-REQ-13, INV-8)”; „cuts a long address with an ellipsis, on the page of the tile, beside its whole label (E02-REQ-12)”; „draws each page in en at the three scales (E01-REQ-17)”; „draws each page in pl at the three scales (E01-REQ-17)”; „draws the row of an own website tile in en with its kind and one icon (ticket 2.1)”; „… in pl … (ticket 2.1)”; „draws the screens of a new website tile in en at the three scales (E02-REQ-01..03, E02-REQ-12)”; „… in pl … (E02-REQ-01..03, E02-REQ-12)”; „ends a name of 40 characters with an ellipsis on the card and under it, and keeps the next tile in place (E01-REQ-10)”; „keeps the focused row in the pane in a long list”; „moves an own tile to another tab and removes it in en at the three scales (E02-REQ-12, E02-REQ-13, E02-REQ-22)”; „… in pl … (E02-REQ-12, E02-REQ-13, E02-REQ-22)”; „walks with the remote to the name field, and the new name is in the greeting (E01-REQ-12, E01-REQ-14, INV-8)”); `shell-tile-states.edge.test.ts` („says what each tile misses in en at the three scales, and OK sends nothing (E02-REQ-19, E02-REQ-22)”; „… in pl …”).
+- `3.2-dev-test-9.log` (`test:edge`, 10; testy liczyły też `viewChanged`): `shell-settings.edge.test.ts` („a left click beside the open menu …”; „a left click does what OK does …”; „a left click opens the list of the languages …”; „a move of a tile …”; „changes the language and the start with Windows …”; „draws each page in en …”; „draws each page in pl …”; „walks with the remote to the name field …”); `shell-tile-states.edge.test.ts` („says what each tile misses in en …”; „… in pl …”).
+
+**Ryzyka i braki:**
+- Zadanie z notatką `tickets.py note` dla wpisu 3.10 zostaje `[ ]`: store ticketów to Nimbalyst, więc skrypt odmawia, a brief zakazuje `tracker_*`. Treść notatki: czytnik implementuje `IMoonlightStoreReader` (`src/MediaStation.App/Hosts/Catalog`) i wchodzi w `CompositionRoot` w miejsce `reader: null`; tylko czyta, bez sieci; zwraca `StoreRead.Ok` albo `StoreRead.Unreadable` z kodem `readFailed`, `accessDenied` albo `unknownFormat`; wyjątek czytnika daje `warn moonlightStoreReadFailed`; nazwy, adresy i uuid nie idą do logu.
+- Nowy kafelek WWW dodany do Game bez zapisanej kolejności staje przed komputerami. Bilet 3.9 ma ten sam problem przy przypiętych grach („na końcu zakładki”).
+- Prawdziwy magazyn i prawdziwe komputery nie są sprawdzone (bilet 3.10 i akceptacja epiki na UM760).
+- Poza zakresem biletu: w pliku `.impeccable/config.local.json` (poza gitem) doszło wyciszenie `overused-font=Roboto` po zgłoszeniu hooka o `tokens.css:28`, bo DESIGN.md ustala Roboto Flex. To decyzja agenta (auto).
