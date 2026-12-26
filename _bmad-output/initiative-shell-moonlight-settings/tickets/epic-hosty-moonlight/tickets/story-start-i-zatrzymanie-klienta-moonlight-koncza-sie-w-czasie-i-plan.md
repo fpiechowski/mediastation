@@ -412,6 +412,8 @@ ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), etap dev #2. Commit sca
 
 Pełna bramka nie biegła w tym etapie (brief).
 
+**Drugie scalenie.** W czasie biegów `master` doszedł do `50e4a748` (dwa commity). Commit scalający `a12184bb` przeszedł bez konfliktu. Zmienia tylko pliki w `_bmad-output/` i jeden w `.agents/skills/fp-ticket-lead/`; nic w `src/`, `tests/`, `tools/` ani `web/`. Przegląd i testy nie biegły drugi raz: wyniki z tabeli są z `4b81cb99`.
+
 ## Auto Run Result
 
 Status: built
