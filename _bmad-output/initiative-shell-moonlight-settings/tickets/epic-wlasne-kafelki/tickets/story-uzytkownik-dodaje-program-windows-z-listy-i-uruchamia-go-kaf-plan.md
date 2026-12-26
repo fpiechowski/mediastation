@@ -458,3 +458,56 @@ Etap dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Wi
 **Weryfikacja.** Wyniki komend stoją w `## Verification`; ostatnia bramka: `GATE PASS` na `d75f8f0d`. Obejrzałem zrzuty listy, wyboru programu, strony kafelka i kafelka z ikoną: tekst cały, jeden fokus, ikona 128 px, plik bez obrazka daje symbol.
 
 **Ryzyka pozostałe.** Prawdziwa lista, start z kafelka i Home sprawdza dopiero akceptacja epiki na UM760 (live checks off). DW-248 zostaje `open`.
+
+## Independent review
+
+Review 2.6 (`bmad-review`), 2026-12-26 (auto), ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Zakres: branch względem `12cf3520`, HEAD `4ab716d7`. Soczewki: adversarial (12 ustaleń), edge-case-hunter (11), verification-gap (8). Soczewki structure i prose dotyczą tylko dokumentów. Razem 31 ustaleń: 19 patch, 6 defer, 6 reject. Kilka ustaleń ma tę samą przyczynę.
+
+**Patch** (commit `66c91b52`, zdanie w architekturze w `9d1443b6`):
+- `[medium]` A5, E4, E10: kafelek usunięty, gdy lista „Dodaj kafelek” jest otwarta, zostawiał wiersz „Jest już na ekranie głównym”, a OK nic nie robiło. Wiersz działa teraz jak program bez kafelka: nie ma podpisu, a OK wysyła `addProgram`. To zmienia jedną regułę z Design Notes.
+- `[medium]` E1, E11: `OutOfMemoryException` przy jednej ikonie albo przy odczycie kończył proces bez `ProgramsRead`. .NET daje ten wyjątek także dla `E_OUTOFMEMORY` powłoki. Port odpowiada teraz zawsze; test `No_memory_for_a_picture_or_for_the_read_still_gives_an_answer`.
+- `[medium]` A8, E7, V1 (`also_consider` 1): osłona na jedną pozycję menu Start nie miała testu. Pętla to teraz `AppsFolderReader.Programs`, a test podaje jej zepsutą pozycję między dwiema dobrymi. Mutacja (`catch (COMException)`) daje czerwony test. Licznika pominiętych pozycji nie ma, bo intencja zostawia w logu tylko liczbę i czas.
+- `[medium]` A9, V5 (`also_consider` 2): nowy `ProgramRunTests` prowadzi JSON Shella przez prawdziwe `ShellBridge`, `OrchestratorLoop`, `CommandRouter`, `ProgramListPort`, `PreferencesStore` i `NativeAppHost`: `requestPrograms`, `programs`, `addProgram`, start, `setProgram` i drugi start. Fałszywe są tylko odczyt menu Start, proces i okno. Prawdziwy WebView2 zostaje dla akceptacji epiki.
+- `[low]` A6, E5: ikona, która raz się nie załadowała, nie wracała, choć App zapisał plik jeszcze raz pod tą samą nazwą. Nowa lista programów czyści pamięć nieudanych adresów; po samym snapshocie drugiego żądania dalej nie ma.
+- `[low]` A12: zdanie „Dziś `icon` w snapshocie to sama nazwa pliku” w AD-26 było nieprawdą po tym bilecie; ma teraz czas przeszły.
+- `[low]` V2: test prawdziwego menu Start sprawdza też program bez argumentów.
+- `[low]` V3: testy `addProgram` i `setProgram` sprawdzają, że zapis jest jedyną komendą kroku.
+- `[low]` V4: test hosta, że po nowym rejestrze ten sam `appId` startuje nowy program.
+- `[low]` V6: test zmiany z programu z ikoną na program bez ikony.
+- `[low]` V7: test L3 klika myszą wiersz „Program”.
+- `[low]` V8: dane testów miały własny program bez `programName`, a Core takiego nie wysyła; dane poprawione.
+
+**Defer:**
+- `[high]` A1, E8: adopcja po samej ścieżce `exe`: `DW-NEW-2.6-1`, severity podniesione z medium na high. Menu Start na ALDER ma 13 pozycji z `cmd.exe`, 1 z `explorer.exe` i 1 z `msedge.exe`. Zamknięcie takiego kafelka może zakończyć drzewo cudzego procesu, także sesji Netflixa albo pulpitu. Intencja wyklucza zmianę adopcji.
+- `[medium, unverified]` A4, E2: odczyt listy bez limitu czasu: istniejący `DW-NEW-2.6-2`.
+- `[medium]` A2, A3: argumenty dzielone i składane od nowa oraz utracony folder „Rozpocznij w”: nowy `DW-NEW-2.6-3`.
+
+**Reject:**
+- A7: wybór tego samego programu nie odświeża ikony. Macierz w kontrakcie intencji każe `settingResult{ ok }` bez zapisu.
+- A10: każde otwarcie listy czyta wszystkie ikony od nowa. AD-26 każe czekać na ikony, a pomiar dev na ALDER to 3,3 s. Pamięć ikon to nowy mechanizm, a nie poprawka.
+- A11: brak zdania o administratorze. Bilet oddaje je ticketowi 10, a AD-26 ma tę część jako `[do zbudowania]`.
+- E3: dwa kafelki tego samego programu po szybkim powrocie do listy w czasie zapisu. Core celowo nie odrzuca programu, który ma kafelek (Design Notes); w praktyce zapis kończy się przed nowym odczytem listy.
+- E6: błąd `IEnumShellItems.Next` w połowie listy. Wygenerowana metoda rzuca wyjątek, więc nie ma pętli bez końca, a wynik to opisana pusta lista z `warn programListFailed`.
+- E9: test przez prawdziwy WebView2. Wymaga okna, a live checks są wyłączone; część bez WebView2 ma teraz `ProgramRunTests`.
+- Z A8 i E7 odrzucona jest tylko część o liczniku w logu (powód wyżej).
+
+### Weryfikacja przeglądu
+
+Logi stoją w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`. `HEAD` bramki: `9d1443b6`.
+
+| Komenda | Exit | Wynik i log |
+|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 19 ostrzeżeń, jak przed przeglądem; `2.6-review-build-1.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7384/7384, `skipped=0`; przebieg w bramce na `9d1443b6` (pierwszy przebieg był czerwony, opis niżej) |
+| `npm run contracts`, `build:shell`, `typecheck` | 0 | `2.6-review-contracts-1.log`, `2.6-review-shell-1.log`, `2.6-review-typecheck-1.log` |
+| `npm test` | 0 | 2737/2737; `2.6-review-test-2.log` |
+| `npm run test:edge` | 0 | 167/167; `2.6-review-test-3.log`; zrzuty w `artifacts/l3-settings/` i `artifacts/l3-tiles/` |
+| `pwsh -NoProfile -File tools/check-shell-long-title.ps1 -SelfTest` | 0 | `SELFTEST PASS: 18 cases` |
+| `git diff --stat 12cf3520… -- <foldery bez zmian z Verification>` | 0 | brak zmian |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.6` | 0 | `GATE PASS`; `DOTNET passed=7384 failed=0 skipped=0 desktopExcluded=110`; `2.6-review-gate-1.log`; 2240 s |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)`; `2.6-review-selftest-ps5.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)`; `2.6-review-selftest-ps7.log` |
+
+Czerwony przebieg po drodze: `2.6-review-test-1.log` (exit 2, 7383/7384), `ProgramRunTests.A_program_of_the_list_becomes_a_tile_that_starts_it_and_then_its_next_program`. Przyczyna była w nowym teście: wysyłał `closeApp` do aplikacji na wierzchu, a Core przyjmuje go dopiero w tle. Test poprawiony przed commitem.
+
+Punkty żywe: `not-applicable`, powód `live checks off`.
