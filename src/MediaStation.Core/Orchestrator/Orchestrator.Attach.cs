@@ -10,7 +10,7 @@ namespace MediaStation.Core.Orchestrator;
 public sealed partial class Orchestrator
 {
     /// <summary>
-    /// Okno bez wcześniejszego <c>StartApp</c> (<c>NotRunning</c>) jest adopcją: zapis <c>hwnd</c>, przejście
+    /// Okno bez wcześniejszego <c>StartApp</c> (<c>NotRunning</c> albo <c>Unavailable</c> z powodem, AD-31) jest adopcją: zapis <c>hwnd</c>, przejście
     /// w <c>Background</c> i <see cref="MinimizeWindow"/>, a shell zostaje na wierzchu. Okno po starcie daje
     /// <c>Foreground</c>, gdy decyzja o starcie wciąż jest bieżąca: aktywacja okna i routing wejścia według tabeli
     /// AD-8. Gdy w międzyczasie zapadła nowsza decyzja (Home, wybudzenie), okno dostaje kompensację:
@@ -19,7 +19,7 @@ public sealed partial class Orchestrator
     /// wrócić przez <c>LaunchApp</c>. Spóźnione okno po timeoucie <c>Starting</c> (<c>Failed</c> z flagą, DW-4) dostaje
     /// jedną kompensację w <see cref="OnLateWindow"/>. W <c>Foreground</c> i <c>Background</c> fakt z tym samym <c>rootPid</c> i innym
     /// <c>hwnd</c> to zmiana okna w obrębie procesu (AD-15): tylko <c>Hwnd</c> się zmienia, a <see cref="SetManagedWindows"/> dokłada
-    /// <see cref="WithManagedWindows"/>. Poza tym fakt poza <c>NotRunning</c> i <c>Starting</c> jest ignorowany.
+    /// <see cref="WithManagedWindows"/>. Poza tym fakt w innym stanie, także w <c>Unavailable</c> bez powodu, jest ignorowany.
     /// </summary>
     private OrchestratorResult OnAppWindowAttached(AppWindowAttached attached)
     {
@@ -30,7 +30,9 @@ public sealed partial class Orchestrator
 
         // Adopcję rozpoznaje sam stan: `StartApp` ustawia `Starting` synchronicznie w tym samym handlerze,
         // więc `NotRunning` znaczy brak startu w locie i brak terminu `Starting` do skorelowania.
-        if (app.State == AppLifecycleState.NotRunning)
+        // A live window also wins over a missing program or browser (AD-31): the process runs, so it is adopted.
+        if (app.State == AppLifecycleState.NotRunning
+            || app is { State: AppLifecycleState.Unavailable, UnavailableReason: not null })
         {
             return OnAdopt(app, attached.Hwnd, attached.RootPid, attached.Adopted);
         }

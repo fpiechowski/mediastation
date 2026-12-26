@@ -183,6 +183,12 @@ public sealed class OrchestratorLoop : IDisposable
                 ["to"] = app.State,
                 ["cause"] = message.GetType().Name,
             };
+            // What the tile misses (AD-31); a type without a host has no reason.
+            if (app.UnavailableReason is { } reason)
+            {
+                data["reason"] = JsonNamingPolicy.CamelCase.ConvertName(reason.ToString());
+            }
+
             if (app.State == AppLifecycleState.Failed)
             {
                 _log.Warn(Src, "appStateChanged", data);

@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -189,7 +189,24 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart,\s+availability\)\.Dispose\(\);", source);
+    }
+
+    /// <summary>
+    /// Ticket 2.5 (AD-31): the port of the availability check reads Edge and the program files as the hosts do, posts to the loop and goes into the router; the
+    /// Orchestrator of production asks it (<c>HostSelectionTests</c>). The root is not executable in a test, so this pins the wiring.
+    /// </summary>
+    [Fact]
+    public void The_availability_port_is_built_from_the_search_of_the_hosts_and_wired_to_the_router()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Matches(@"new AvailabilityPort\(\(\) => BrowserPlatform\.ResolveBrowser\(BrowserKind\.Edge\), NativeExe\.Find, loop\.Post, log\);", source);
+        var port = source.IndexOf("new AvailabilityPort(", StringComparison.Ordinal);
+        var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
+        Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
+        Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
+        Assert.Matches(@"NativeExe\.Find\);", source);
     }
 
     /// <summary>

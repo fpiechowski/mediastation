@@ -3,7 +3,7 @@ import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { iconUrl, tileStatus } from './tileView';
 
 const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web', contentTitle: string | null = null) =>
-  tileStatus({ state, type, contentTitle });
+  tileStatus({ state, type, contentTitle, unavailableReason: null }, 'pl');
 
 describe('tileStatus', () => {
   it.each(['web', 'moonlight', 'native', 'website'] as const)('notRunning i foreground nie mają chipa ani linii (%s)', (type) => {
@@ -71,6 +71,20 @@ describe('tileStatus', () => {
 });
 
 describe('tileStatus unavailable', () => {
+  const unavailable = (unavailableReason: AppSnapshot['unavailableReason'], language: 'pl' | 'en') =>
+    tileStatus({ state: 'unavailable', type: 'web', contentTitle: null, unavailableReason }, language);
+
+  it.each([
+    ['programMissing', 'pl', 'Niedostępne', 'Nie ma tego programu'],
+    ['programMissing', 'en', 'Unavailable', 'This app is not installed'],
+    ['edgeMissing', 'pl', 'Niedostępne', 'Zainstaluj Microsoft Edge'],
+    ['edgeMissing', 'en', 'Unavailable', 'Install Microsoft Edge'],
+    [null, 'pl', 'Niedostępne', 'Jeszcze nie w tej wersji'],
+    [null, 'en', 'Unavailable', 'Jeszcze nie w tej wersji'],
+  ] as const)('reason %s in %s: chip „%s” and line „%s”', (reason, language, label, line) => {
+    expect(unavailable(reason, language)).toEqual({ chip: { icon: 'block', label }, line: { text: line, dot: false } });
+  });
+
   it.each(['web', 'moonlight', 'native', 'website'] as const)('unavailable: block „Niedostępne” and a line without a dot (%s)', (type) => {
     expect(status('unavailable', type)).toEqual({
       chip: { icon: 'block', label: 'Niedostępne' },

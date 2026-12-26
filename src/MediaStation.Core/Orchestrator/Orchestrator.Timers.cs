@@ -20,6 +20,12 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnTimerElapsed(TimerElapsed elapsed)
     {
+        // The check itself is the last part of the step (PlanAvailabilityCheck).
+        if (elapsed.TimerId == AvailabilityPolicy.TimerId)
+        {
+            return OrchestratorResult.None;
+        }
+
         if (elapsed.TimerId == StaleMuteCleanupPolicy.TimerId)
         {
             return OnStaleMuteCheck();

@@ -4264,9 +4264,11 @@ source_spec: epic-moonlight-native, tickets 10.1, 10.4 (retro, F4)
 severity: low
 reason: Jedna porażka daje dwa ostrzeżenia. Wpis Moonlighta 10.4 zszedł na `info` z tego powodu, a wpis `native` nie.
 owner: epic-wlasne-kafelki
-status: open
+status: done 2026-12-25
+resolution: ticket 2.5 (`aaaefadd`): `NativeAppHost` rozpoznaje `Win32Exception` 2 i 3 i wysyła `CommandFailed{clientNotFound}` z jednym wpisem `info nativeStartFailed {reason: exeNotFound}`; Orchestrator daje `Unavailable` z powodem `programMissing` bez `Failed`, a jedyny `warn` to `commandFailed` z pętli. Testy `NativeAppLoopTests.A_start_of_a_missing_exe_writes_exactly_one_warning_and_no_error` (padał przed poprawką) i `NativeAppHostTests.Start_error_of_windows_tells_a_missing_file_from_another_error`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
 Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
+Update 2026-12-25 (auto), Dev 2.5 (MED-199), ran on ALDER (B760 Pro RS/D4): zamknięte; kontrola na żywo `not-applicable` (live checks off).
 
 
 ### DW-387: `Process.Kill(entireProcessTree: true)` rzuca `AggregateException`, którego `KillTree` nie łapie, choć jego kontrakt mówi „nie rzuca”, więc Stop ucieka do `Fail` bez `ProcessExited`.
@@ -4307,9 +4309,11 @@ source_spec: epic-moonlight-native, tickets 10.1, 10.7 (retro, F8)
 severity: low
 reason: Dla Moonlighta walidacja wymaga ścieżki bezwzględnej (`ConfigValidation.cs:605`), a dla `native` nie.
 owner: epic-wlasne-kafelki
-status: open
+status: done 2026-12-25
+resolution: ticket 2.5 (`aaaefadd`): `NativeExe.Find` rozwiązuje względny `exe` i gołą nazwę jak `CreateProcess`, a sonda i start `NativeAppHost` porównują z tą ścieżką obraz żywego procesu; wartości w konfiguracji, komenda startu i walidacja bez zmian. Testy `NativeAppHostTests.Probe_adopts_the_live_process_of_a_relative_exe` i `Start_of_a_relative_exe_with_a_live_process_starts_no_second_one` (padały przed poprawką) oraz `NativeExeTests`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-wlasne-kafelki` (był: initiative-shell-moonlight-settings); aplikacje `native`: programy Windows jako kafelki (AD-31).
 Update 2026-12-24 (auto), Sofia, podział epic-wlasne-kafelki, ran on ALDER: naprawia epic-wlasne-kafelki ticket 5 (2.5).
+Update 2026-12-25 (auto), Dev 2.5 (MED-199), ran on ALDER (B760 Pro RS/D4): zamknięte; kontrola na żywo `not-applicable` (live checks off).
 
 
 ### DW-391: `IHostProcess` nie jest `IDisposable`, więc opakowane obiekty `Process` (proces `quit`, kandydat adopcji) nie są zwalniane aż do GC.
@@ -6462,5 +6466,14 @@ location: `src/MediaStation.App/Config/RemovedProfileCleaner.cs` (`TryDelete`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-uzytkownik-zmienia-zakadke-wasnego-kafelka-i-usuwa-go-razem-plan.md`
 severity: medium (unverified)
 reason: `Directory.Delete(recursive: true)` na Windows daje `UnauthorizedAccessException` dla pliku z atrybutem tylko do odczytu. Wtedy każdy start robi 10 prób i loguje `profileRemoveFailed`, a zalogowanie zostaje na dysku, choć dialog mówi, że zniknie. Nie wiadomo, czy profil Edge ma takie pliki. Rozstrzyga: na UM760 po użyciu zalogowanej strony policzyć pliki z atrybutem ReadOnly w `profiles\site-…` albo po usunięciu sprawdzić log. Naprawa, gdy są: zdjąć atrybut wewnątrz sprawdzonego folderu, bez wchodzenia w dowiązania.
+owner: backlog
+status: open
+
+### DW-NEW-2.5-1: brak programu podanego gołą nazwą nie zostaje na kafelku, gdy w `PATH` jest nieosiągalny udział
+origin: niezależny przegląd 2.5 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeExe.cs` (`Find`, `IsFile`); `src/MediaStation.App/Hosts/AvailabilityPort.cs` (`Run`); `src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs` (`OnAvailabilityRead`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-kafelek-programu-i-strony-mowi-prawde-zwyke-zamkniecie-brak-plan.md`
+severity: low
+reason: dotyczy tylko `exe` bez pełnej ścieżki, gdy programu nie ma w żadnym folderze, a `PATH` ma udział, który nie odpowiada. Udział daje wynik „nie wiadomo”, a plan 2.5 liczy go jako obecny plik. Kafelek nie ma więc chipa. Po OK start daje kod 2 i „Niedostępne”, a następne sprawdzenie od razu wraca do `NotRunning`, więc powód tylko miga. Pomiar na ALDER: `File.GetAttributes` dla nieznanego hosta daje błąd 53 po 2,7 s, a dla nieznanego udziału błąd 67. Naprawa: port podaje trzy wyniki (jest, brak, nie wiadomo), a „nie wiadomo” nie zdejmuje powodu `programMissing`, który dał nieudany start. To zmienia kontrakt `AvailabilityRead`.
 owner: backlog
 status: open

@@ -401,9 +401,63 @@ public class NativeAppHostTests
         process.Exit();
         await rig.Settled(3);
 
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
         Assert.Equal("exit", exited.Data!["cause"]);
+    }
+
+    /// <summary>Ticket 2.5 (AD-31): the exit code goes into the fact, so a normal end is told from a failure; an adopted process reports it too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_exit_fact_carries_the_exit_code_of_the_process(bool adopted)
+    {
+        var rig = new Rig();
+        FakeProcess process;
+        if (adopted)
+        {
+            process = rig.Adoptable(700);
+            rig.Port.Probe(new ProbeExisting(1, AppId));
+        }
+        else
+        {
+            process = rig.Prepare();
+            rig.AddWindow(process.Id);
+            rig.Port.Start(new StartApp(1, AppId));
+        }
+
+        await rig.WaitPosted(adopted ? 1 : 2);
+
+        process.Code = 7;
+        process.Exit();
+        await rig.WaitPosted(adopted ? 2 : 3);
+
+        Assert.Equal(new ProcessExited(AppId, 7), rig.Posted[^1]);
+    }
+
+    /// <summary>Ticket 2.5 (DW-386): a missing file is a state of the tile with one info entry; every other error of the start stays a failure.</summary>
+    [Theory]
+    [InlineData(2, ErrorCode.ClientNotFound)]
+    [InlineData(3, ErrorCode.ClientNotFound)]
+    [InlineData(5, ErrorCode.Unexpected)]
+    public async Task Start_error_of_windows_tells_a_missing_file_from_another_error(int win32Error, ErrorCode expected)
+    {
+        var rig = new Rig { StartException = new System.ComponentModel.Win32Exception(win32Error) };
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, expected), Assert.Single(rig.Posted));
+        if (expected == ErrorCode.ClientNotFound)
+        {
+            var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
+            Assert.Equal((LogLevel.Info, "exeNotFound"), (entry.Level, entry.Data!["reason"]));
+            Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
+        else
+        {
+            Assert.Contains(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        }
     }
 
     [Fact]
@@ -432,7 +486,7 @@ public class NativeAppHostTests
         var first = await rig.StartAttached(1);
         first.Exit();
         await rig.WaitPosted(3);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[2]);
         await rig.StartAttached(2);
 
         rig.Port.Stop(new StopApp(3, AppId));
@@ -507,7 +561,7 @@ public class NativeAppHostTests
 
         root.Exit();
         await rig.Settled(2);
-        Assert.Equal(new ProcessExited(AppId), rig.Posted[1]);
+        Assert.Equal(new ProcessExited(AppId, 0), rig.Posted[1]);
     }
 
     [Fact]
@@ -567,7 +621,7 @@ public class NativeAppHostTests
     }
 
     [Fact]
-    public async Task Probe_is_silent_for_an_exe_without_a_path_and_for_an_unknown_app()
+    public async Task Probe_is_silent_for_a_relative_exe_that_names_no_file_and_for_an_unknown_app()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
@@ -716,8 +770,69 @@ public class NativeAppHostTests
         Assert.IsType<CommandCompleted>(rig.Posted[1]);
     }
 
+    /// <summary>DW-390: a relative <c>exe</c> of a live app is found on the disk, so OK returns to that app and starts nothing.</summary>
     [Fact]
-    public async Task Start_of_an_exe_without_a_path_does_not_search()
+    public async Task Start_of_a_relative_exe_with_a_live_process_starts_no_second_one()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+        var spare = rig.Prepare();
+        rig.AddWindow(spare.Id);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Empty(rig.Starts);
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+    }
+
+    /// <summary>DW-390: the startup probe adopts the live process of a relative <c>exe</c> too.</summary>
+    [Fact]
+    public async Task Probe_adopts_the_live_process_of_a_relative_exe()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe")) { FindExe = static _ => Exe };
+        rig.Adoptable(700);
+
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true)], rig.Posted);
+    }
+
+    /// <summary>E02-REQ-18: a process that the host opens by its PID, as at an adoption, still gives its exit code after it ends.</summary>
+    [Fact]
+    public async Task A_process_opened_by_its_pid_gives_its_exit_code()
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+        };
+        info.ArgumentList.Add("/c");
+        info.ArgumentList.Add("set /p line= & exit 3");
+        using var child = Process.Start(info)!;
+        try
+        {
+            var opened = SystemHostProcess.Open(child.Id);
+            Assert.NotNull(opened);
+
+            await child.StandardInput.WriteLineAsync();
+            await opened.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+
+            Assert.Equal(3, opened.ExitCode);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Start_of_a_relative_exe_that_names_no_file_does_not_search()
     {
         var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
         rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
@@ -839,7 +954,8 @@ public class NativeAppHostTests
                 OpenProcess,
                 PostClose,
                 Time,
-                windowTimeout ?? HostWindow.Timeout(30));
+                windowTimeout ?? HostWindow.Timeout(30),
+                exe => FindExe(exe));
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [app ?? Plex] });
         }
 
@@ -867,6 +983,12 @@ public class NativeAppHostTests
         public IAppHostPort Port { get; }
 
         public volatile bool StartThrows;
+
+        /// <summary>The exception the process start throws, as <c>Process.Start</c> does for a missing file (DW-386).</summary>
+        public Exception? StartException { get; set; }
+
+        /// <summary>The full path of the file that an <c>exe</c> value names, or <c>null</c>: the file system of the rig (DW-390).</summary>
+        public Func<string, string?> FindExe { get; set; } = static _ => null;
 
         public volatile bool ImagePathsThrow;
 
@@ -1042,6 +1164,11 @@ public class NativeAppHostTests
                 throw new InvalidOperationException("start failed");
             }
 
+            if (StartException is { } failure)
+            {
+                throw failure;
+            }
+
             if (StartDelay > TimeSpan.Zero)
             {
                 Time.Advance(StartDelay);
@@ -1106,7 +1233,10 @@ public class NativeAppHostTests
 
         public bool HasExited => _exited.Task.IsCompleted;
 
-        public int? ExitCode => HasExited ? 0 : null;
+        /// <summary>The code the process ends with.</summary>
+        public int Code { get; set; }
+
+        public int? ExitCode => HasExited ? Code : null;
 
         public int CloseCalls => Volatile.Read(ref _closeCalls);
 

@@ -43,7 +43,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: 'netflix.png', type: 'web', contentTitle: null };
+    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: 'netflix.png', type: 'web', contentTitle: null, unavailableReason: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -124,7 +124,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X' };
+    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -139,6 +139,31 @@ describe('bridge', () => {
     emit(snapshot([withoutTitle], 3));
     emit(snapshot([{ ...app, contentTitle: 5 }], 4));
     expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a snapshot with a known unavailableReason or null, and rejects one without the field or with another value', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing' };
+    const snapshot = (apps: unknown[], rev: number) => ({
+      v: 1,
+      type: 'snapshot',
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola' },
+    });
+
+    emit(snapshot([app], 1));
+    emit(snapshot([{ ...app, unavailableReason: 'programMissing' }], 2));
+    emit(snapshot([{ ...app, unavailableReason: null }], 3));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
+
+    const { unavailableReason: _reason, ...withoutReason } = app;
+    emit(snapshot([withoutReason], 4));
+    emit(snapshot([{ ...app, unavailableReason: 'hostMissing' }], 5));
+    emit(snapshot([{ ...app, unavailableReason: 'toString' }], 6));
+    emit(snapshot([{ ...app, unavailableReason: 1 }], 7));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
   });
 
   it('sendIntent wysyła kopertę launchApp', () => {

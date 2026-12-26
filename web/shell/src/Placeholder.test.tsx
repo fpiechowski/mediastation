@@ -15,6 +15,7 @@ const app = (appId: string, category: AppSnapshot['category'], state: AppSnapsho
   icon: null,
   type: 'web',
   contentTitle: null,
+  unavailableReason: null,
 });
 
 const DOT = 'tab-running-dot';
@@ -250,5 +251,17 @@ describe('tabs and tiles as before the settings (INV-5)', () => {
       <Placeholder userName={snapshot.userName} apps={snapshot.apps} focus={{ ...focus, activeTab: 'audio' }} shellOsk={false} language="en" />,
     );
     expect(html).toContain('<p class="empty-state">Quiet here for now. Add an app in Settings.</p>');
+  });
+
+  it('draws the line of an unavailable tile in the language of the settings', () => {
+    const apps: AppSnapshot[] = [{ ...app('netflix', 'video', 'unavailable'), unavailableReason: 'edgeMissing' }];
+
+    const html = renderToStaticMarkup(
+      <Placeholder userName="Ola" apps={apps} focus={initialFocusState} shellOsk={false} language="en" />,
+    );
+
+    expect(html).toContain('Unavailable');
+    expect(html).toContain('Install Microsoft Edge');
+    expect(html).not.toContain('Niedostępne');
   });
 });

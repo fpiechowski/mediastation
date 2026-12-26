@@ -218,6 +218,19 @@ public interface IAutostartPort
 }
 
 /// <summary>
+/// The check of the program files of the <c>native</c> entries and of Microsoft Edge (AD-31, E02-REQ-19). It runs off the caller's thread; the only answer
+/// to <see cref="Check"/> is <see cref="AvailabilityRead"/>, or nothing after an error. No exception leaves the port (AD-4).
+/// </summary>
+public interface IAvailabilityPort
+{
+    /// <summary>Takes the <c>native</c> entries of the registry (AD-25).</summary>
+    void SetRegistry(SetAppRegistry command);
+
+    /// <summary>Asks for one check.</summary>
+    void Check(CheckAvailability command);
+}
+
+/// <summary>
 /// Port schedulera timerów (AD-14): wykonawca liczy termin na wstrzykniętym <see cref="TimeProvider"/>
 /// i publikuje <see cref="TimerElapsed"/> do kolejki Orchestratora. Wykonawca nie przepuszcza wyjątku
 /// przez granicę portu (AD-4).

@@ -50,6 +50,7 @@ const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): Shel
   icon: null,
   type: 'native',
   contentTitle: null,
+  unavailableReason: null,
 });
 const stopped = [app('netflix', 'notRunning'), app('plex', 'notRunning')];
 const background = [app('netflix', 'background'), app('plex', 'notRunning')];

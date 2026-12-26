@@ -173,7 +173,9 @@ public class TilePreferencesTests
         var snapshot = ShellSnapshotFactory.FromConfig(new ConfigResult(LoadV030(), []), rev: 0);
 
         var expected = JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.5", "snapshot.json")))!;
-        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(ContractJson.Serialize(snapshot))), ContractJson.Serialize(snapshot));
+        var node = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
+        OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
+        Assert.True(JsonNode.DeepEquals(expected, node), node.ToJsonString());
     }
 
     [Fact]

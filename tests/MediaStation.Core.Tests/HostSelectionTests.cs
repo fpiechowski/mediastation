@@ -142,6 +142,18 @@ public class HostSelectionTests
         Assert.Equal(updateChecks, started.Commands.OfType<ScheduleTimer>().Any(timer => timer.TimerId == UpdateCheckPolicy.TimerId));
     }
 
+    /// <summary>Ticket 2.5 (AD-31): the production factory always turns the availability checks on.</summary>
+    [Fact]
+    public void The_production_orchestrator_checks_availability_at_the_start()
+    {
+        var orchestrator = HostSelection.CreateOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0), foregroundLookup: null);
+
+        var started = orchestrator.Handle(new OrchestratorStarted());
+
+        Assert.Contains(new CheckAvailability(0), started.Commands);
+        Assert.Contains(started.Commands.OfType<ScheduleTimer>(), timer => timer.TimerId == AvailabilityPolicy.TimerId);
+    }
+
     /// <summary>E01-REQ-13 (ticket 1.8): the production factory hands the hour format of Windows to the Orchestrator.</summary>
     [Fact]
     public void The_production_orchestrator_passes_the_hour_format_of_Windows_on()

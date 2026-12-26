@@ -367,6 +367,7 @@ public sealed class PreferencesStoreTests : IDisposable
         var node = JsonSerializer.SerializeToNode(snapshot, ContractJson.Options)!.AsObject();
         Assert.Equal("Eliza", node["userName"]!.GetValue<string>());
         node.Remove("userName");
+        OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.1", "snapshot.json"))), node), node.ToJsonString());
 
         // The header of before greets the same name; the Shell test renders it from a property and compares the whole HTML.

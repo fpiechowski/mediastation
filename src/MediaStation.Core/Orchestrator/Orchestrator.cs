@@ -231,7 +231,8 @@ public sealed partial class Orchestrator
     /// <param name="clock">The hour format of Windows at the start (E01-REQ-13); later changes come as <see cref="ClockFormatChanged"/>.</param>
     /// <param name="manifests">The driver manifest of each service of the <c>web</c> apps, to know a website that has a tile already (AD-31).</param>
     /// <param name="newSiteId">The id of a new website tile; <c>site-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null)
+    /// <param name="availabilityChecks">Whether the Orchestrator asks for the missing programs and for Edge (AD-31); production turns it on.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -240,6 +241,7 @@ public sealed partial class Orchestrator
         _foreground = foreground;
         _hostedTypes = hostedTypes;
         _updateChecks = updateChecks;
+        _availabilityChecks = availabilityChecks;
         _windowsLanguage = windowsLanguage;
         _clock = clock;
         _configErrors = configErrors ?? [];
@@ -274,6 +276,7 @@ public sealed partial class Orchestrator
 
         var transitionBefore = _transitionId;
         var textBefore = _osk is { Text: not null } ? _osk.ShowId : (long?)null;
+        var startingBefore = StartingApps();
         _windowsChanged = false;
         var windowResult = TakeWindowResult(message);
         var leaveCommands = EndLeavesBeforeDecision(message);
@@ -287,6 +290,7 @@ public sealed partial class Orchestrator
             ReadinessReported => OnReadinessReported(),
             PreferencesChanged changed => OnPreferencesChanged(changed),
             AutostartRead read => OnAutostartRead(read),
+            AvailabilityRead read => OnAvailabilityRead(read),
             ClockFormatChanged clock => OnClockFormatChanged(clock),
             InstallUpdate => OnInstallUpdate(),
             ChangeSetting change => OnChangeSetting(change),
@@ -342,7 +346,9 @@ public sealed partial class Orchestrator
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
-        return result;
+
+        // Last, so it sees the states and the input mode of the whole step.
+        return PlanAvailabilityCheck(result, message, startingBefore);
     }
 
     /// <summary>
@@ -368,7 +374,7 @@ public sealed partial class Orchestrator
             [
                 .. Ordered(_preferences)
                     .Where(app => !_preferences.IsHidden(app.AppId))
-                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle)),
+                    .Select(app => new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason)),
             ];
 
         return new ShellSnapshot(
@@ -477,8 +483,14 @@ public sealed partial class Orchestrator
                 {
                     ContentTitle = null;
                 }
+
+                // A reason belongs to Unavailable only; the code that enters that state sets it after the state.
+                UnavailableReason = null;
             }
         } = AppLifecycleState.NotRunning;
+
+        /// <summary>Why the app is <see cref="AppLifecycleState.Unavailable"/> (AD-31), or <c>null</c> for a type without a host and in every other state.</summary>
+        public UnavailableReason? UnavailableReason { get; set; }
 
         /// <summary>Tytuł z ostatniego faktu <c>playback</c> albo <c>null</c> (AD-7, R14); fakt w <c>Starting</c> go ustawia, a wejście w <c>Foreground</c> zostawia.</summary>
         public string? ContentTitle { get; set; }

@@ -175,7 +175,8 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
             var gate = new ReadinessGate(static () => true, installedVersion: null, static () => null, _log);
             gate.Attach(store.OpenWrites, message =>
             {
-                foreach (var command in orchestrator.Handle(message).Commands)
+                // The first home screen also asks for the availability of the programs; that writes nothing.
+                foreach (var command in orchestrator.Handle(message).Commands.Where(c => c is not (CheckAvailability or ScheduleTimer)))
                 {
                     store.Apply(Assert.IsType<ApplyPreferenceChange>(command));
                 }

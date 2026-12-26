@@ -297,7 +297,11 @@ public enum ErrorCode
     /// <summary>Usługa audio systemu jest niedostępna (enumeracja urządzeń rzuca); stan reguły AudioRoutera zostaje (AD-4, AD-15).</summary>
     AudioUnavailable,
 
-    /// <summary>The client executable the host would start (today only <c>Moonlight.exe</c>, from MoonlightHost) does not exist: a configuration problem the host reports, distinct from <see cref="Unexpected"/>; the tile still enters <c>Failed</c> with the loop's warn (AD-4, AD-10, DW-36).</summary>
+    /// <summary>
+    /// The program the host would start does not exist: a configuration problem the host reports, distinct from <see cref="Unexpected"/> (AD-4). From
+    /// MoonlightHost (<c>Moonlight.exe</c>) the tile enters <c>Failed</c> with the loop's warn (AD-10, DW-36); from NativeAppHost (the entry's <c>exe</c>)
+    /// the tile goes to <c>Unavailable</c> with <see cref="UnavailableReason.ProgramMissing"/> (AD-31).
+    /// </summary>
     ClientNotFound,
 
     /// <summary>The target of an <see cref="ApplyUpdate"/> was rejected (not an installed version folder, no <c>install.json</c>, not supervised or the request could not be written); the process keeps running (AD-17).</summary>

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using MediaStation.App.Hosts;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Input;
@@ -77,6 +78,27 @@ public class NativeAppLoopTests
         Assert.Equal("windowTimeout", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
         Assert.Equal(1, process.KillCalls);
         Assert.Equal(["starting", "failed"], fixture.StateTrail());
+    }
+
+    /// <summary>DW-386: a missing <c>exe</c> gives one warning, without a stack and without an error entry.</summary>
+    [Fact]
+    public void A_start_of_a_missing_exe_writes_exactly_one_warning_and_no_error()
+    {
+        var rig = new NativeAppHostTests.Rig { StartException = new Win32Exception(2) };
+        using var fixture = new Fixture(rig, startingTimeout: 30);
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitFor(() => fixture.StateTrail().Count >= 2, "the end of the start");
+        Thread.Sleep(200);
+
+        var warning = Assert.Single(fixture.WarningsAndErrors());
+        Assert.Equal("commandFailed", warning.Msg);
+        Assert.Equal(LogLevel.Warn, warning.Level);
+        Assert.Equal(ErrorCode.ClientNotFound, warning.Data!["errorCode"]);
+        Assert.Equal(["starting", "unavailable"], fixture.StateTrail());
+        Assert.Equal(AppLifecycleState.Unavailable, fixture.LastState);
+        var transition = Assert.Single(rig.Log.Entries, e => e.Msg == "appStateChanged" && Equals(e.Data!["to"], AppLifecycleState.Unavailable));
+        Assert.Equal((LogLevel.Info, "programMissing"), (transition.Level, transition.Data!["reason"]));
     }
 
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
