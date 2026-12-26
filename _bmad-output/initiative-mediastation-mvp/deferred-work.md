@@ -6431,7 +6431,7 @@ reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy
 owner: backlog-62 (`_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa.md`)
 status: closed
 note: 2026-12-26 (auto), Sofia, ran on ALDER: właściciel zmieniony z `backlog`; ticket MED-222.
-resolution: 2026-12-26 (auto), Dev backlog-62, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): backlog-62 dodał `Start-FetchInterceptor -IncludeNewTab`, który podaje tylko przypadek 9a (commity `bc39501e`, `c20df136`). Dowód na kodzie `c20df136`: self-test `check-browserhost-adopt.ps1` 85/85 i `check-checks-module.ps1 -NoDesktop` 485/485 w Windows PowerShell 5.1 i pwsh 7, `run-all-check-selftests.ps1` `SELFTESTS PASS`. Żywy krok 9: `not-applicable`, `live checks off` (DW-NEW-backlog-62-1).
+resolution: 2026-12-26 (auto), Dev backlog-62, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): backlog-62 dodał `Start-FetchInterceptor -IncludeNewTab`, który podaje tylko przypadek 9a (commity `bc39501e`, `c20df136`). Dowód na kodzie `c20df136`: self-test `check-browserhost-adopt.ps1` 85/85 i `check-checks-module.ps1 -NoDesktop` 485/485 w Windows PowerShell 5.1 i pwsh 7, `run-all-check-selftests.ps1` `SELFTESTS PASS`. Żywy krok 9: `not-applicable`, `live checks off` (DW-612).
 
 ### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6579,7 +6579,7 @@ reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie u�
 owner: epic-instalator
 status: open
 
-### DW-NEW-backlog-62-1: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
+### DW-612: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
 origin: Dev backlog-62, przegląd, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-adopt.ps1` (przypadek 9a), `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor -IncludeNewTab`)
 source_spec: `_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa-plan.md`

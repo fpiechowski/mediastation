@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-62-1: Nie wiadomo, czy interceptor 9a utrzyma na żywym Edge przechwytywanie żądania po nawigacji z edge://newtab/ na stronę startową.
+      DW-612: Nie wiadomo, czy interceptor 9a utrzyma na żywym Edge przechwytywanie żądania po nawigacji z edge://newtab/ na stronę startową.
     evidence: |-
       Próba w headless Edge 159 (Independent review, 2026-12-26) potwierdziła przechwytywanie po nawigacji z edge://newtab/. Zostaje Edge z oknem i adopcja przez MediaStation: krok 9 w żywym biegu (STEP 9 PASS, jedno przytrzymane żądanie w fetch-holds-9a.jsonl).
     location: >-
@@ -124,7 +124,7 @@ Dev backlog-62, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
   - `[low]` `[reject]` (blind 3) Wpis w `check-self-test-stubs.psd1` dotyczy całego pliku — to przyjęty mechanizm repo (cztery inne pliki), a alias ukryłby atrapę przed regułą.
   - `[low]` `[patch]` (blind 4) Przypadki odmowy nie sprawdzają powodu — dodać oczekiwany powód do wierszy.
   - `[low]` `[reject]` (blind 5) Brak przypadku „nowa karta i okno sync” przez interceptor — skrypt potomny nie ma własnego filtra, a tę listę sprawdza `select-page-targets-sync-dialog-and-new-tab`.
-  - `[maybe-false]` `[defer]` (blind 6) Nic nie pokazuje, że przechwytywanie działa z prawdziwej nowej karty — rozstrzygnie krok 9 w żywym biegu; DW-NEW-backlog-62-1.
+  - `[maybe-false]` `[defer]` (blind 6) Nic nie pokazuje, że przechwytywanie działa z prawdziwej nowej karty — rozstrzygnie krok 9 w żywym biegu; DW-612.
   - `[low]` `[reject]` (blind 7) Bezpośrednie `Start-FetchInterceptor -IncludeNewTab` poza `Start-HoldingInterceptor` nie zaczerwieni self-testu — dziś takiego wywołania nie ma (`git grep`), a naprawa to druga reguła AST.
   - `[low]` `[patch]` (blind 8) Komunikat „with edge://newtab/ (N pages)” czyta się jak brak nowej karty — przeformułować.
   - `[low]` `[defer]` (blind 9) Architektura (linie 1155, 1156, 1158) opisuje stan sprzed zmiany — ticket wyklucza architekturę; do `Open`.
@@ -253,7 +253,7 @@ Etap dev, próba 3 (merge), ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 
 Commit merge: `cf754ba205b1ee5c67be826c1dae6f6030cc5c66` (rodzice: gałąź `6fcdf6f574d2286a0c0945281720ddd9643b7baf`, `master` `cfcce70bf675802290963422fad9fde909d52c49`).
 
-**Konflikt.** Jeden plik: `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Obie strony dopisały wpisy na końcu pliku. Rozwiązanie zachowuje wszystkie wpisy: najpierw DW-610 i DW-611 z `master` bez zmian, potem `DW-NEW-backlog-62-1` z gałęzi (numer dalej tymczasowy). DW-595 pozostaje zamknięty.
+**Konflikt.** Jeden plik: `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Obie strony dopisały wpisy na końcu pliku. Rozwiązanie zachowuje wszystkie wpisy: najpierw DW-610 i DW-611 z `master` bez zmian, potem `DW-612` z gałęzi (numer dalej tymczasowy). DW-595 pozostaje zamknięty.
 
 **Przegląd.** Nie biegł, bo konflikt był tylko pod `_bmad-output/`.
 
@@ -288,11 +288,11 @@ Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 - `tools/check-browserhost-adopt.ps1`: `Start-HoldingInterceptor -IncludeNewTab`, przypadek 9a, przypadek self-testu, pomoc 9a.
 - `tools/check-checks-module.ps1`: sześć przypadków `fetch-interceptor-*` i pomoc.
 - `tools/check-self-test-stubs.psd1`: wpis dla atrapy `Start-FetchInterceptor`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-595 zamknięty, nowy DW-NEW-backlog-62-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-595 zamknięty, nowy DW-612.
 
 **Przegląd** (próba 1; 20 uwag z czterech soczewek; wiersze w Review Triage Log).
 - Poprawione: 1 `medium` (przypadek z listą, która ustala się później, z `-IncludeNewTab`) i 4 `low` (powód w przypadkach odmowy, komunikat błędu, pomoc 9a, zamknięcie DW-595).
-- Odłożone: DW-NEW-backlog-62-1 (`medium (unverified)`) i nieaktualna architektura (`low`).
+- Odłożone: DW-612 (`medium (unverified)`) i nieaktualna architektura (`low`).
 - Odrzucone:
   - blind 2: uwaga tylko o planie; dowody i odstępstwa są w planie.
   - blind 3: wpis atrap dla całego pliku to przyjęty mechanizm repo, a alias ukryłby atrapę przed regułą.
@@ -307,7 +307,7 @@ Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 
 **Weryfikacja.** Pięć poleceń na kodzie `c20df136`: wszystkie kod 0 (tabela pod `## Verification`). Punkt żywy: `not-applicable`, `live checks off`. Pełna bramka: gate not run: lead queues it.
 
-**Ryzyka.** Zachowanie z akapitu „Follow-up review” (DW-NEW-backlog-62-1). Architektura opisuje stan sprzed zmiany (`architecture-mediastation.md`, linie 1155, 1156, 1158).
+**Ryzyka.** Zachowanie z akapitu „Follow-up review” (DW-612). Architektura opisuje stan sprzed zmiany (`architecture-mediastation.md`, linie 1155, 1156, 1158).
 
 ## Independent review
 
@@ -329,9 +329,9 @@ W każdym biegu proces interceptora żył po nawigacji, a lista miała też `edg
 | # | Uwaga | Decyzja | Uzasadnienie / poprawka |
 |---|---|---|---|
 | 1 | `fetch-interceptor-new-tab-waits-for-the-list-to-settle` musi odczytać listę dwa razy w 1 s; na obciążonej maszynie da fałszywą czerwień (adv 11, edge 4) | patch (`low`) | `Invoke-ListInterceptor -TargetWaitSeconds`; 5 s w obu przypadkach, w których lista się ustala. Przypadki odmowy zostają przy 1 s. Commit `b648a767`. |
-| 2 | Nic nie sprawdza przechwytywania po nawigacji z `edge://newtab/`; istnieje harness headless (adv 1, adv 2, edge 2, verification-gap 1) | defer (`low`) | Zachowanie potwierdza próba powyżej. Wynik jest w DW-NEW-backlog-62-1; waga z `medium (unverified)` na `low`. Stałego przypadku nie ma: adres celu zależy od sieci i chwili, więc bramka zależałaby od `ntp.msn.com`. |
+| 2 | Nic nie sprawdza przechwytywania po nawigacji z `edge://newtab/`; istnieje harness headless (adv 1, adv 2, edge 2, verification-gap 1) | defer (`low`) | Zachowanie potwierdza próba powyżej. Wynik jest w DW-612; waga z `medium (unverified)` na `low`. Stałego przypadku nie ma: adres celu zależy od sieci i chwili, więc bramka zależałaby od `ntp.msn.com`. |
 | 3 | Architektura (linie 1155, 1156, 1158) opisuje stan sprzed zmiany (adv 4) | defer (`low`) | Poza ticketem; jest w `deferred` i idzie do `Open`. |
-| 4 | DW-595 zamknięty bez dowodu na żywo (adv 3) | reject | Wpis mówi wprost, że żywy krok 9 jest `not-applicable`, i wskazuje DW-NEW-backlog-62-1. Zgłoszony błąd (odmowa celu) nie występuje w próbie. |
+| 4 | DW-595 zamknięty bez dowodu na żywo (adv 3) | reject | Wpis mówi wprost, że żywy krok 9 jest `not-applicable`, i wskazuje DW-612. Zgłoszony błąd (odmowa celu) nie występuje w próbie. |
 | 5 | Gdy interceptor padnie w trakcie kroku 9, check nie podaje tej przyczyny (adv 8, edge 1) | reject | Stan sprzed zmiany, wspólny dla 9a–9e. Krok i tak jest czerwony (`fetch: the held documents are […]`), a próba nie potwierdza takiego padnięcia. |
 | 6 | Nowa karta może zmienić origin po odczycie `$origins9a` (edge 3) | reject | Stan sprzed zmiany. `Wait-ForeignOrigins` czeka na 2 s stałych adresów i zapisuje adres z listy i adres dokumentu. Ticket zabrania zmiany kolejności w 9a. |
 | 7 | Reguła „jedna strona” jest drugi raz w skrypcie potomnym (adv 5) | reject | Ticket zabrania zmiany `Select-SinglePageTarget`. Filtr ma moduł; skrypt tylko liczy, a pilnują go przypadki `fetch-interceptor-new-tab-*`. |
