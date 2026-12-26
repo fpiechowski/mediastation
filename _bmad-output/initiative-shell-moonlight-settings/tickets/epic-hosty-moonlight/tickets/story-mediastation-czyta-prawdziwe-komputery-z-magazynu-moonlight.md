@@ -6,7 +6,7 @@ parent: epic-hosty-moonlight
 covers: [E03-REQ-19, E03-REQ-03, E03-REQ-05, E03-REQ-06]
 okrs: [OKR-2]
 invariants: [INV-4, INV-5, INV-8]
-after: [8, 6]
+after: [8, 6, 12]
 hitl: false
 risk: high
 refined: false
@@ -64,3 +64,4 @@ Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, po
 - Założenie o chwili zapisu (AD-29 „Stan, gdy widać komputery”). W raporcie sondy szukaj: gdzie leży magazyn i jak wygląda wpis sparowanego komputera. Raport nie mierzy chwili zapisu, bo sonda nie dodaje komputera, więc sam nie potwierdza założenia.
 - Próba użytkownika na UM760, w akceptacji epiki: w sekcji Moonlight wybierz „Dodaj komputer” i „Otwórz Moonlight”, dodaj komputer, naciśnij Home bez zamykania okna i sprawdź listę. Potem zamknij okno i sprawdź listę jeszcze raz. Gdy komputer pojawia się dopiero po zamknięciu, założenie jest fałszywe i AD-29 zmienia Winston.
 - Fakt (2026-12-26, UM760, host Vibepollo, relacja użytkownika): przy aplikacji Steam Big Picture zamknięcie aplikacji na hoście (krok 3 sondy) NIE zakończyło streamu. To jedna obserwacja, dla aplikacji-launchera. Użytkownik doda na hoście konkretną grę, sprawdzi to samo i ponowi sondę. Sonda nie jest jeszcze zrobiona; bilety 3.10 i 3.11 czekają dalej.
+- Reguły końca sesji ten bilet nie zmienia. Wynik próby z konkretną grą ocenia bilet 3.11 (AD-30, „Co zmieniłoby regułę”).

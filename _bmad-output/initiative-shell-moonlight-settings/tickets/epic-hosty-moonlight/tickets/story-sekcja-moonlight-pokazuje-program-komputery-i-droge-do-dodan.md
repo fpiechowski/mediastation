@@ -94,7 +94,7 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Gdy bilet 3.2 lub 3.4 pokazuje brak Moonlight jeszcze po staremu, ten bilet to zmienia.
 - Pole `moonlightProgramKey` opisuje AD-26 „Obecny program Moonlight”. Bilet 2.6 go nie buduje.
 - Zbudowane w 2.11: `CompositionRoot` podaje hostowi `native` klienta Moonlight raz, przy starcie, z `settings.json` albo z folderu domyślnego (`ForeignProcesses.MoonlightClient`). Ten bilet zmienia to na skuteczny program.
-- Regułę jednego klienta buduje bilet 3.6. Ten z biletów 3.6 i 3.8, który powstaje później, sprawdza ją testem Orchestratora z wybranym programem.
+- Regułę jednego klienta buduje bilet 3.12. Ten z biletów 3.12 i 3.8, który powstaje później, sprawdza ją testem Orchestratora z wybranym programem.
 - Odczyt listy programów nie ma limitu czasu (DW-605, backlog); ta sekcja go nie zmienia.
 - Listę bez zdania o administratorze (UX-38) opisuje AD-26 „Program administratora”. Ikonę i symbol bez ikony (UX-40) opisuje AD-26 „Host obrazka”.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.

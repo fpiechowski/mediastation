@@ -34,25 +34,23 @@ To serce drogi z pilota do gry.
 - **E03-REQ-13 — Świeży stan:** WHEN użytkownik uruchamia grę, Orchestrator shall czekać na stan komputera najwyżej 2 s; IF komputer jest wyłączony albo bez pary, THEN shall nie uruchamiać klienta i pokazać komunikat.
 - **E03-REQ-13 — Powrót do gry:** WHEN użytkownik wybierze grę, która już działa, albo „Wróć do gry”, MediaStation shall wrócić do niej bez dialogu.
 - **E03-REQ-13 — Home:** WHEN użytkownik naciśnie Home w trakcie gry, MediaStation shall pokazać ekran główny z fokusem na kafelku, z którego gra ruszyła, i wyciszyć grę.
-- **E03-REQ-14 — Wynik końca:** WHEN klient się skończy albo okno strumienia zniknie na 3 s, MediaStation shall wybrać `ended`, `disconnected`, `lost` albo `startFailed` według tabeli AD-30.
+- **E03-REQ-14 — Wynik końca:** WHEN klient się skończy albo okno strumienia zniknie na 3 s, MediaStation shall spytać komputer o stan i wybrać `ended`, `disconnected`, `lost` albo `startFailed` według tabeli AD-30; odczyt sprzed tego zdarzenia shall się nie liczyć.
 - **E03-REQ-14 — Miejsce powrotu:** WHEN sesja na pierwszym planie się skończy, MediaStation shall wrócić na ekran i pozycję, z których gra ruszyła.
 - **E03-REQ-14 — Zerwanie i nieudany start:** IF wynik to `lost` albo `startFailed`, THEN pasek sesji shall pokazać komunikat i przycisk ponowienia.
 - **E03-REQ-14 — Bez okna Qt:** WHEN sesja dostanie wynik, host shall zamknąć klienta, który jeszcze żyje.
-- **E03-REQ-15 — Jeden klient:** WHEN użytkownik uruchamia cokolwiek z Moonlight, także kafelek programu z `Moonlight.exe`, MediaStation shall najpierw zamknąć poprzedniego klienta bez `quit` i czekać na jego koniec.
-- **E03-REQ-15 — Kafelek programu:** MediaStation shall uznawać za klienta Moonlight każdy wpis `moonlight` i każdy wpis `native` (własny i z `apps.json`), którego `exe` to pełna ścieżka programu Moonlight, bez różnicy wielkości liter i bez względu na argumenty.
-- **E03-REQ-15 — Kto zamyka:** WHEN inny wpis ma klienta, Orchestrator shall wysłać do niego `StopApp`, a `StartApp` nowego wpisu dopiero po jego `ProcessExited`, w obie strony: od kafelka programu do gry, kafelka całej aplikacji, „Otwórz Moonlight” i dawnego wpisu oraz odwrotnie.
-- **E03-REQ-15 — Gra po kafelku:** WHEN użytkownik uruchamia grę, a klienta ma kafelek programu, Orchestrator shall najpierw rozstrzygnąć tabelę „Przed startem” i zamknąć kafelek tylko przy wyniku `stream`; przy `conflict`, komputerze wyłączonym albo bez pary kafelek shall działać dalej.
+- **E03-REQ-15 — Klient sesji:** WHEN użytkownik uruchamia grę, a klient sesji Moonlight żyje i nie jest to powrót do jego gry, MediaStation shall najpierw zamknąć go bez `quit` i czekać na jego koniec.
 - **E03-REQ-15 — Nieudane zamknięcie:** IF zamknięcie przekroczy termin `Stopping`, THEN MediaStation shall nie uruchamiać nowego klienta, dać poprzedniemu wpisowi `Failed`, a grze `gameResult{ ok: false, errorCode: appCloseFailed }`.
 - **E03-REQ-15 — Home w czasie czekania:** WHEN użytkownik naciśnie Home przed `ProcessExited` poprzedniego klienta, Orchestrator shall anulować start.
-- **E03-REQ-15 — Po restarcie (DW-308):** WHEN MediaStation startuje, a działa klient z linią `stream <uuid> <gra>`, MediaStation shall przejąć go jako sesję i nie uruchomić drugiego.
-- **E03-REQ-15 — Obcy klient (DW-308):** IF po zamknięciu klientów znanych wpisów działa klient bez znanej linii albo bez okna strumienia, THEN następny start przez MoonlightHost shall go zamknąć; MoonlightHost shall szukać takiego klienta dopiero przy `StartApp`.
-- **E03-REQ-15 — Dawny wpis:** Wpis `apps.json` z `host` i `app` shall działać i kończyć grę przy zamknięciu jak dziś.
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a pasek sesji shall być ostry przy skali 1, 1,5 i 3.
 - **E03-REQ-14 — Otwórz Moonlight:** IF wynik to `startFailed`, THEN pasek shall mieć obok ponowienia „Otwórz Moonlight”.
 - **E03-REQ-13 — Pasek sesji:** WHILE na komputerze działa gra, ekran komputera shall pokazywać pasek z fokusem na „Wróć do gry”.
-- **E03-REQ-13 — Gra w tle:** WHILE gra z MediaStation jest w tle, kafelek komputera shall pokazywać „W tle · <gra>”.
+- **E03-REQ-13 — Gra w tle:** WHILE gra z MediaStation jest w tle, kafelek komputera shall pokazywać „W tle · <gra>”, a przy `gameEnded` „W tle · wyciszony” bez nazwy gry.
 - **E03-REQ-13 — Własna gra przy `unknown`:** WHILE MediaStation rozłączyła grę, którą sama uruchomiła, i stan to `unknown`, MediaStation shall pokazywać ją jako „W grze”.
 - **E03-REQ-13 — Ukrycie komputera:** WHEN użytkownik potwierdzi w dialogu ukrycie komputera z grą w tle, MediaStation shall tylko ją rozłączyć.
+- **E03-REQ-14 — Żywy klient:** WHILE klient żyje i ma okno strumienia, także zminimalizowane, MediaStation shall utrzymać sesję przy każdym stanie komputera i nie zamykać klienta z powodu `none`.
+- **E03-REQ-14 — Znacznik `gameEnded`:** WHEN odczyt, który zaczął się po pokazaniu okna strumienia, poda `none` albo inną grę, Core shall ustawić `gameEnded` w `moonlight` i w snapshocie; gra tej sesji shall go cofnąć, a `unknown` i brak odpowiedzi shall go nie zmieniać.
+- **E03-REQ-13 — Pasek bez gry:** WHILE sesja jest w tle i ma `gameEnded`, pasek shall pokazywać ikonę komputera z `host-tile` (`computer`) zamiast pada, „Obraz z tego komputera jest w tle” i [Wróć do obrazu] z fokusem.
+- **E03-REQ-13 — OK na grze sesji:** WHEN użytkownik wybierze grę żywej sesji, MediaStation shall wrócić do jej okna bez odczytu stanu i bez nowego klienta; IF sesja ma `gameEnded`, THEN shall uruchomić grę od nowa według tabeli „Przed startem”, a gdy świeży stan to znowu ta gra, wrócić do okna.
 
 ## Invariants & Boundaries
 
@@ -66,9 +64,13 @@ To serce drogi z pilota do gry.
 | --- | --- | --- | --- |
 | E03-REQ-14 | każdy wiersz tabeli AD-30 | nazwany wynik i skutek | test tabel |
 | E03-REQ-13 | start, Home, powrót; komputer wyłączony | fokus i wyciszenie; brak procesu | Orchestrator |
-| E03-REQ-15 | drugi start; adopcja; klient obcy | jeden klient | host z zastępczym exe |
-| E03-REQ-15 | kafelek programu z `Moonlight.exe` i gra, kafelek całej aplikacji, dawny wpis, w obie strony; `conflict`; termin `Stopping`; inna wielkość liter, argumenty, inny plik | `StartApp` dopiero po `ProcessExited`, bez `quit`; przy `conflict` bez `StopApp`; po terminie bez `StartApp`; inny plik nie jest klientem | Orchestrator z fałszywymi portami |
+| E03-REQ-15 | nowy start przy żywym kliencie sesji; termin `Stopping` | `StartApp` dopiero po `ProcessExited`, bez `quit`; po terminie bez `StartApp` | Orchestrator z fałszywymi portami |
 | E03-REQ-14 | `lost` i `startFailed` | komunikat i przycisk | L3 |
+| E03-REQ-14 | sesja w tle, trzy rundy `none`, potem koniec procesu | brak `StopApp`; wynik z odczytu po końcu | Orchestrator |
+| E03-REQ-14 | `none` sprzed startu i szybki Home; rundy `none`, `unknown`, gra sesji | `gameEnded`: `false`, `true`, `true`, `false` | Orchestrator |
+| E03-REQ-14 | gra na pierwszym planie przez 60 s sztucznego czasu | zero odczytów stanu | Orchestrator |
+| E03-REQ-13 | OK na grze sesji z `gameEnded` i bez niego | nowy start; powrót do okna | Orchestrator |
+| E03-REQ-13 | pasek i kafelek komputera przy `gameEnded`, `pl` i `en` | teksty bez nazwy gry | L3 |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: start, rozłączenie i koniec gry na Vibepollo; kody wyjścia klienta i czas 3 s.
 
@@ -79,14 +81,11 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry
 - design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)
-- deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)
 
 ## Notes
 
 - Assumption: klient po rozłączeniu przez użytkownika kończy się kodem 0 (AD-30); sprawdza to raport sondy i odbiór.
 - Argument hosta to uuid (założenie AD-29). Bilet 3.11 poprawia go po raporcie.
-- Program Moonlight dla reguły jednego klienta to ta sama ścieżka, którą App daje MoonlightHost i regule adopcji `native` (AD-10): z `settings.json` albo z folderu domyślnego, a od biletu 3.8 z „Rozpoznanie Moonlight” (AD-29).
-- Po restarcie kafelek programu nie odzyskuje klienta, bo host `native` go nie przejmuje (AD-10). Ryzyko przyjęte w AD-30: inny plik albo sama nazwa pliku w `apps.json` nie jest rozpoznana, a klienta uruchomionego poza MediaStation zamyka dopiero start przez MoonlightHost.
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że koniec sesji z `unknown` nigdy nie wysyła `quit`.
-- Bilet jest duży. Gdy plan go nie zmieści, odcina adopcję (`E03-REQ-15 — Po restarcie`) do nowego biletu i zgłasza to Epic Leadowi.
+- Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 `gameEnded` bilet był za duży. Regułę jednego klienta poza sesją (kafelek programu, dawny wpis, adopcję po restarcie i obcego klienta, DW-308) buduje bilet 3.12 po tym bilecie.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
