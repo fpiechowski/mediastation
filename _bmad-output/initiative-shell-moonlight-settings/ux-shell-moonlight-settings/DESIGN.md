@@ -3,7 +3,7 @@ name: MediaStation — hosty Moonlight i ustawienia
 description: Delta wizualna do DESIGN.md z MVP. Dodaje ustawienia, kreator, kafelki komputerów, okładki gier i pole tekstowe. Paleta, font i fokus zostają z MVP.
 status: final
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-26
 extends: ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
 sources:
   - ../../initiative-mediastation-mvp/ux-mediastation/DESIGN.md
@@ -306,7 +306,7 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | **Kafelek komputera** (`host-tile`) | Kafelek 544×306, ikona komputera, nazwa | Włączony: bez chipa. W grze, wyłączony, niesparowany: chip i linia. Wyłączony: ciemniejsze tło i szary znak. [Makieta](mockups/key-moonlight-game.html), ekrany 1 i 2 |
 | **Przypięta gra** (`pinned-tile`) | Kafelek 544×306: okładka po lewej, tytuł po prawej | Stany cyklu życia jak kafelek aplikacji z MVP. [Makieta](mockups/key-moonlight-game.html), ekran 2 |
 | **Okładka** (`cover-tile`) | 240×320, nazwa pod spodem w jednej linii z wielokropkiem | Bez okładki: gradient i tytuł gry na nim. Fokus: ring z MVP. [Makieta](mockups/key-moonlight-game.html), ekrany 3 i 4 |
-| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle”. Nieudany start: ikona `error`, tekst błędu, [Spróbuj ponownie], [Otwórz Moonlight] |
+| **Pasek sesji** (`session-bar`) | „Działa: <gra>”, [Wróć do gry], [Rozłącz] (tylko gdy gra jest w tle), [Zakończ grę] | Ikona pada, a nie kropka: kropka znaczy tylko „W tle”. Nieudany start: ikona `error`, tekst błędu, [Spróbuj ponownie], [Otwórz Moonlight]. Obraz w tle bez gry: ikona komputera z `host-tile`, „Obraz z tego komputera jest w tle”, [Wróć do obrazu], [Rozłącz] |
 | **Krok nauki** (`learn-prompt`) | Środek ekranu: ikona pilota, „Naciśnij na pilocie”, nazwa funkcji, linia pomocy | Bez elementu z fokusem. [Makieta](mockups/key-settings-remote.html), ekrany 2 i 3 |
 | **Próba** (`trial-countdown`) | Tytuł, instrukcja, liczba sekund, [Cofnij], [Zostaw] | Liczba zmienia się co sekundę, bez animacji. [Makieta](mockups/key-settings-remote.html), ekran 4 |
 | **Linia stanu ekranu** (`page-status`) | Tekst pod tytułem ekranu komputera, z lewej | „Włączony · gry i aplikacje: 12”, „Odświeżam listę…”. To samo miejsce na podstronie „Program Windows” ma ostrzeżenie o programie administratora |
@@ -323,7 +323,7 @@ Ikony pochodzą z zestawu Material Symbols Rounded, tak jak w MVP. Ikony w makie
 | Komputer w grze | `chip-game-running` „W grze” | „Działa: <gra>” |
 | Komputer wyłączony | `chip-host-off` „Wyłączony” | „Nie odpowiada w sieci domowej” |
 | Komputer niesparowany | `chip-host-unpaired` „Niesparowany” | „Sparuj w oknie Moonlight” |
-| Gra z MediaStation w tle | `chip-background-muted` z MVP | Komputer: `state-dot` i „W tle · <gra>”. Przypięta gra: linia z MVP „W tle · wyciszony” |
+| Gra z MediaStation w tle | `chip-background-muted` z MVP | Komputer: `state-dot` i „W tle · <gra>”. Przypięta gra: linia z MVP „W tle · wyciszony”. Gdy gry na komputerze już nie ma, komputer też ma linię „W tle · wyciszony” |
 | Czegoś brakuje w systemie | `chip-unavailable` z MVP | „Nie ma tego programu” / „Nie ma tego komputera w Moonlight” / „Zainstaluj Moonlight” / „Zainstaluj Microsoft Edge” |
 
 Zerwane połączenie i nieudany start przypiętej gry używają `chip-failed` z MVP. Teksty EN: `EXPERIENCE.md` → [Voice and Tone](EXPERIENCE.md#voice-and-tone).

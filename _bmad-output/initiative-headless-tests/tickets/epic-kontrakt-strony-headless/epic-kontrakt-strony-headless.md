@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-20"
 remote: "nimbalyst://MED-20"
-tracker_status: backlog
+tracker_status: done
 title: "Kontrakt strony w headless Edge"
 parent: initiative-headless-tests
 covers: [R9]
@@ -10,6 +10,7 @@ after: [epic-granica-zywego-checku, epic-bramka-i-ci, epic-mapa-pokrycia]
 assignee: ""
 refined: true
 risk: high
+status: done
 ---
 
 # Kontrakt strony w headless Edge
@@ -69,3 +70,4 @@ Harness L3, klient CDP, kontrakt Netflixa, strażnik, powrót 7 przypadków Edge
 - Decision (2026-12-11 (auto), Sofia; maszyna ALDER): nowy ticket 4.25 (headless Edge w testach bez `__COMPAT_LAYER`), po 4.23, bo oba zmieniają `web/page/edge/harness.ts`. Źródło: Epic Lead; po restarcie ALDER zmienna w powłokach agentów daje czerwone 82 testy L3 i `l3-mutation`. `openServiceProfile` w `tools/cdp.mjs` już usuwa zmienną, więc nie wchodzi do zmian. Wpis DW nie jest potrzebny. Tickety 4.20 i 4.21 też zmieniają `tools/check-checks-module.ps1`; `after` ich nie obejmuje, bo bez 4.25 ich bramka na ALDER jest czerwona przy ustawionej zmiennej. Kolejność scalania wybiera Epic Lead.
 - Decision (2026-12-11 (auto), Epic Lead, czas bramki po remediacji, AD-20 „Czas bramki”; maszyna ALDER): pomiar końcowy na `master` `597990ad` z ustawioną `__COMPAT_LAYER`: GATE PASS, suma kroków 1357 s, czyli +201 s wobec 1155,6 s (przed remediacją) i +331 s wobec 1026 s (koniec epic-mapa-pokrycia). To jest ponad regułę 2 min. Przyrost zostaje na teraz, bo bramka jest zielona i nowe przypadki zamykają ustalenia retro. Największe różnice: `npm-test-edge` +59 s (106 na 111 testów), `selftests` +39 s, `check-checks-module` +45 s w obu edycjach (przypadek `-EdgeOnly` z 4.20), `dotnet-test` +34 s. Nowe testy nie tłumaczą całej różnicy; reszty nie zbadano (maszyna po restarcie i aktualizacji Windows). Follow-up należy do epic-luki-mapy, przed dodaniem nowych testów L3: zmierzyć bramkę na spokojnej maszynie i rozważyć jeden Edge na suitę.
 - Zmiana decyzji (2026-12-11 (auto), ticket 4.22): decyzja z 4.3 „`web/page/edge/` poza tsc” nie obowiązuje. Kod L3 sprawdza `web/tsconfig.edge.json`, a `npm run typecheck` sprawdza oba projekty.
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

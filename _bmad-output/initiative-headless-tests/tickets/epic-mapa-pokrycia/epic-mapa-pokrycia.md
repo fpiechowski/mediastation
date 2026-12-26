@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-19"
 remote: "nimbalyst://MED-19"
-tracker_status: backlog
+tracker_status: done
 title: "Mapa pokrycia żywych checków"
 parent: initiative-headless-tests
 covers: [R1]
@@ -10,6 +10,7 @@ after: [epic-bramka-i-ci]
 assignee: ""
 refined: true
 risk: medium
+status: done
 ---
 
 # Mapa pokrycia żywych checków
@@ -87,3 +88,4 @@ Mapa, jej schemat i test; protokół kroków (`$Steps`, `STEP`, `CASE`) w istnie
 - Decision (2026-12-05 (auto), Sofia, remediacja retro; maszyna ALDER): dopisane wpisy 3.29 (R1: FAIL kroku przy rekordzie `CASE FAIL` także przy kodzie 0; nagłówek `run-gates.ps1` o dozwolonych pominięciach; MED-92) i 3.30 (R2: `RunGatesSelfTestTests` w częściach równoległych; krok `dotnet-test` najwyżej 200 s, bramka najwyżej baza plus 2 min; MED-93). Obie `hitl = false`, `after` 3.28 i 3.29 (jeden łańcuch, bo oba zmieniają `tools/run-gates.ps1` albo jego testy). `verify` bez żywych checków. Tickety 3.25 i 3.26 zostają `dropped`.
 - Decision (2026-12-05 (auto), Sofia, remediacja retro): wpisy `DW-NEW-retro-1..7` zapisane w `deferred-work.md` jako DW-449..DW-455 (commit `72b1f31`). Właściciele: DW-449..453 `epic-zywy-bieg-raz-na-epike`, DW-454 `epic-kontrakt-strony-headless`, DW-455 `epic-luki-mapy`. Odsyłacze `DW-NEW-retro-1` w tekście retro czytaj jako DW-449 itd. (numer = 448 + k).
 - Decision (2026-12-05 (auto), Epic Lead, retro E1): pomiar bramki na `master` w głównym checkoucie po scaleniu ostatniego ticketu (3.30, `master` 6af391c, Ref `3.30-master`): `GATE PASS`, 1026 s (17,1 min), krok `dotnet-test` 133 s, `selftests` 469 s, `DOTNET passed=6287`, `MAP covered=2 live-only=252 gap=31`. Baza z 2026-12-04 to ok. 17 min, limit reguły 2 min to 19 min: reguła spełniona (wzrost ok. 0 min po R2; w trakcie epiki wzrost sięgał 19,8 min sumy kroków). Zostawiam bez ticketu skracającego. Ryzyko: czasowe oczekiwania w `BrowserHostTests.Eventually` i `HostSessionRaceTests` są wrażliwe na obciążenie (DW-463).
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

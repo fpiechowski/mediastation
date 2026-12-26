@@ -3,7 +3,7 @@ title: 'Wpis logu ma pid procesu, a check-supervise i check-update dzielą log n
 type: bugfix
 ticket: '52'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'f702d2bb902604fea21727e1a5021c91105d5454'
 route: full
 route_source: pinned
