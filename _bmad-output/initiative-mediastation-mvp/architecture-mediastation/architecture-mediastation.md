@@ -2030,7 +2030,7 @@ flowchart LR
       | --- | --- | --- | --- |
       | A. nazwany kontener CNG | Działa bez nowej biblioteki. Poprawki TLS przychodzą z Windows | Po awarii klucz leży na dysku do następnego startu. Potrzebne jest sprzątanie po użyciu, przy starcie i przy odinstalowaniu | przyjęta |
       | B. TLS poza SChannel, np. BouncyCastle.Cryptography 2.7.0 | MediaStation nie zapisuje klucza na dysku | Licencja MIT pozwala na zamknięty kod (AD-33), ale paczka musi mieć jej tekst. Pakiet NuGet ma 8,33 MB (NuGet, odczyt 2026-12-26). Zespół sam śledzi luki tej biblioteki i pisze most między nią a klientem HTTP. Nikt nie sprawdził jej z Sunshine ani z Vibepollo. OpenSSL ma te same koszty i dodaje bibliotekę natywną | odrzucona: ten sam klucz i tak leży stale na dysku jawnym tekstem, w magazynie Moonlight |
-      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: nie ma „W grze” dla gry z innego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo | droga po odmowie użytkownika |
+      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: nie ma „W grze” dla gry z innego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo | droga do odpowiedzi użytkownika i po odmowie |
 
     - **Gdzie leży klucz:**
 
@@ -2062,14 +2062,16 @@ flowchart LR
       - klucza nie da się wyeksportować, a serwer widzi tylko `GET /serverinfo`;
       - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza.
 
-      Test sprzątania w `--unregister` należy do epiki instalatora.
+      Test sprzątania w `--unregister` należy do epiki instalatora albo do 3.3 (punkt „Kolejność”).
     - **Zgoda użytkownika:** bilet 3.3 nie rusza bez jego odpowiedzi, a brak odpowiedzi nie znaczy zgody. Powód: kopia klucza może zostać na dysku. Do odpowiedzi obowiązuje droga C [2026-12-26 (auto), Initiative Lead].
     - **Odmowa użytkownika** zostawia drogę C i usuwa jeden bilet, 3.3. Tylko on czyta `certificate` i `key`, tworzy kontener i ma funkcję sprzątania.
-      - Bilet 3.6 traci `3` z `after`. Jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
+      - Bilet 3.6 na niego nie czeka, a jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
       - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
       - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
       - Odmowa po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
-    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia.
+    - **Kolejność:** bilet sesji Moonlight (3.6) nie czeka na bilet 3.3 [2026-12-26 (auto), Initiative Lead]. Bez 3.3 sesja działa na `unknown`. Bilet 3.3 dodaje potem pewny stan na Vibepollo i nie zmienia reguł AD-30. Dwa zadania robi ten bilet, który idzie później [2026-12-26 (auto), Winston]:
+      - sprzątanie w `--unregister` i jego test: 3.3 albo bilet epiki instalatora;
+      - porównanie nazw i typów `certificate` i `key` z raportem sondy: 3.3 albo 3.10.
     - **Odrzucone:** HTTPS tylko wtedy, gdy HTTP nie rozstrzyga [2026-12-26 (auto), Initiative Lead; powody: Winston]. Gdy użytkownik zamieni Sunshine na Vibepollo, a komputer zachowa uuid, zero po HTTP dalej znaczyłoby `none`, a bez HTTPS nic by tego nie poprawiło. Log potrzebowałby też trzeciego przypadku: HTTP bez próby HTTPS.
   - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
@@ -2167,9 +2169,9 @@ flowchart LR
         | --- | --- |
         | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje |
         | obraz zostaje, a komputer dalej podaje tę grę jako działającą | reguła zostaje, bo zamykanie po rundach `none` też by tu nie zadziałało |
-        | obraz zostaje, a komputer podaje po HTTPS `none` | nowa decyzja w tym AD, a buduje ją bilet 3.11; liczyłoby się tylko `none` z HTTPS |
+        | obraz zostaje, a komputer podaje po HTTPS `none` | nowa decyzja w tym AD, a buduje ją bilet 3.11 albo, gdy 3.3 przyjdzie po nim, nowy bilet; liczyłoby się tylko `none` z HTTPS |
 
-        Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery z kluczem, a pięć startów sondy ocenia już dziś.
+        Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery, a pięć startów sondy ocenia już dziś. Ostatni wiersz da się ocenić dopiero po bilecie 3.3, a ten nie musi być przed 3.11 (AD-29, „Kolejność”). Gdy 3.3 jeszcze nie ma, reguła zostaje, 3.11 się nie zatrzymuje, a ocena tego wiersza wraca po 3.3 [2026-12-26 (auto), Winston].
       - **Dowód:** testy Orchestratora z fałszywymi portami:
         - sesja w tle i trzy rundy `none`: nie ma `StopApp`, a sesja trwa; potem koniec procesu daje wynik z odczytu po końcu;
         - gra na pierwszym planie przez 60 s sztucznego czasu: zero odczytów stanu;
