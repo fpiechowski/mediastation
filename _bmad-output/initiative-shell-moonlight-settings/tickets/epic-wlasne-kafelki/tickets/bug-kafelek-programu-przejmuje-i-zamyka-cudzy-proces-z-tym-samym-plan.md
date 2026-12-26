@@ -3,7 +3,7 @@ title: 'Kafelek programu przejmuje i zamyka cudzy proces z tym samym plikiem exe
 type: bugfix
 ticket: '11'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '26c7949a41a840e8d8acd1ba4ecf7f4d2bef0961'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -281,6 +281,7 @@ Maszyna planu: ALDER. Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomi
 | `dotnet build MediaStation.slnx` | 0 | `75fe450f` | 0 błędów, 19 ostrzeżeń, żadne w zmienionych plikach (`2.11-dev-build-2.log`) |
 | `dotnet test --filter "Category!=Desktop"` | 0 | `75fe450f` | 7496/7496 (`2.11-dev-test-10.log`) |
 | `git diff --stat 0b120d323c090436328a96fb01cf26ba79dcee9b -- src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/ProcessAppHost.cs src/MediaStation.Core web` | 0 | `75fe450f` | puste wyjście |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11` | 0 | `89ab1f4f` | `GATE PASS`, 37 min (`2.11-dev-gate-1.log`) |
 
 **Live (not-applicable: live checks off):**
 - `not-applicable`, `live checks off`: na UM760 dodaj z listy dwa programy z tym samym `exe` i różnymi argumentami, uruchom pierwszy, potem drugi. Drugi kafelek nie pokazuje okna pierwszego, a zamknięcie drugiego nie zamyka pierwszego.
@@ -293,6 +294,34 @@ Te punkty są best-effort w akceptacji epiki na UM760.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home). Baza `0b120d323c090436328a96fb01cf26ba79dcee9b` jest przodkiem `HEAD` (kod 0). Etap zmienił tylko ten plik. Nie było przebiegu testów, więc nie ma logu `2.11-plan-test-<k>.log` ani czerwonych testów do zapisania.
+Etap dev, 2026-12-26, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home). Poprawka: `75fe450f`.
+
+**Zmiana:** host programu `native` przejmuje działający proces tylko z tą samą ścieżką `exe` i tą samą listą argumentów co wpis. Pomija proces bez czytelnej linii poleceń, profile przeglądarki MediaStation, klienta Moonlight przy wpisie `moonlight`, MediaStation z przodkami i pulpit Windows z przodkami (DW-604).
+
+**Pliki:**
+- `Hosts/Native/NativeAdoption.cs` (nowy) — reguła wyboru procesów, bez wywołań Windows.
+- `Hosts/Native/NativeAppHost.cs` — lista procesów z linią poleceń i wywołanie reguły.
+- `Platform/System/WindowsCommandLine.cs` (nowy) — podział linii poleceń przez `CommandLineToArgvW`.
+- `Platform/Window/DesktopShell.cs` (nowy) — pid powłoki pulpitu.
+- `Hosts/Programs/AppsFolderReader.cs` — używa wspólnego podziału.
+- `CompositionRoot.cs`, `NativeMethods.txt` — prawdziwe źródła i `GetShellWindow`.
+- `ProcessCommandLine.cs`, `ProcessCommandLines.cs`, `ProcessImagePaths.cs` — opisy.
+- `tests/` — testy reguły, test na prawdziwym procesie, sprawdzenie composition root.
+- `architecture-mediastation.md`, `.memlog.md`, `deferred-work.md` — AD-10, AD-26, AD-31 i zamknięcie DW-604.
+
+**Przegląd (thorough, 4 soczewki, 30 uwag):**
+- Poprawki: 1 wpis `medium` (przodek powłoki pulpitu) i 5 wpisów `low` (DW-604, AD-26, AD-10, test klienta Moonlight, testy nazw plików).
+- Odroczone: nic.
+- Odrzucone jako `false` (5): pisownia `--user-data-dir` (argumenty muszą być identyczne); dwa rejestry w jednym starcie (nowszy fakt jest właściwy); łańcuch rodziców (`KillTree` idzie tym samym łańcuchem); podział linii w testach Core (App.Tests sprawdza produkcyjny); BUG-07 (czerwone przebiegi są w planie).
+- Odrzucone jako `low` (18 wierszy): ścieżka bez cudzysłowu ze spacją (2; ticket przyjmuje drugą instancję); program oddający pracę kończy `Failed` (intencja wyklucza zmianę startu); dwa kafelki z tym samym programem (2; BUG-06 każe przejąć); dzieci programu z kafelka należą do jego drzewa; istniejąca sesja bez ponownego sprawdzenia (porzuciłaby program); stały czas w testach negatywnych (2; wzór pliku testów); probe i start mają jedno `TryAdopt` (3, w tym Stop); test pulpitu bez okna powłoki (2; bezpieczna strona); composition root sprawdzany na źródle i jego komunikat (2; przyjęty sposób); antywirus (test przeszedł na ALDER); brak testu na żywych programach (live checks off).
+
+**Follow-up review recommendation:** true. Żaden test, self-test ani symulator nie uruchamia tych zachowań zmienionego kodu: prawdziwy pulpit i łańcuch jego przodków, prawdziwy Edge z profilem i prawdziwy klient Moonlight jako kandydaci oraz linia poleceń programu z prawami administratora. Poprawione wpisy: `high` 0, `medium` 1, `low` 5.
+
+**Weryfikacja:** tabela w `## Verification`. `dotnet build` z kodem 0, `dotnet test --filter "Category!=Desktop"` 7496/7496, `GATE PASS` na `89ab1f4f`. Punkty żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka, które zostają:**
+- Dwa kafelki z tym samym `exe` i `args` dzielą jeden proces.
+- Program, który zmienia własną linię poleceń albo oddaje pracę procesowi z innymi argumentami, nie jest przejęty.
+- Zachowania wymienione w rekomendacji follow-up sprawdzi akceptacja epiki na UM760.
