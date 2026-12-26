@@ -20,21 +20,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      Fakt okna z sondy albo z adoptowanej sesji może przyjść po ProcessExited i przywrócić martwy proces (DW-NEW-2.10-1).
+      Fakt okna z sondy albo z adoptowanej sesji może przyjść po ProcessExited i przywrócić martwy proces (DW-607).
     evidence: |-
       ProbeOwnSession i ReportAdoptedSession sprawdzają HasExited i wysyłają fakt bez _gate; obserwator wyjścia działa w tym czasie.
     location: >-
       src/MediaStation.App/Hosts/ProcessAppHost.cs
     severity: medium
   - summary: >-
-      Stop programu z prawami administratora mówi o końcu, choć program działa (DW-NEW-2.10-2).
+      Stop programu z prawami administratora mówi o końcu, choć program działa (DW-608).
     evidence: |-
       KillTree łapie Win32Exception jak koniec procesu, a StopCoreAsync zawsze wysyła ProcessExited i CommandCompleted. Wniosek z kodu.
     location: >-
       src/MediaStation.App/Hosts/ProcessAppHost.cs
     severity: medium
   - summary: >-
-      Host nie widzi kopii programu, która dostaje prawa administratora po starcie (DW-NEW-2.10-3).
+      Host nie widzi kopii programu, która dostaje prawa administratora po starcie (DW-609).
     evidence: |-
       Pierwszy proces uruchamia kopię z prawami i kończy się; strona kafelka nie ma wtedy ostrzeżenia. Wniosek z kodu.
     location: >-
@@ -185,7 +185,7 @@ deferred:
   - `[low]` `[patch]` Program, który podnosi prawa po pierwszym oknie, nie jest wykryty, a AD-26 mówi „zostaje więc oznaczony”. — Naprawa: AD-26 mówi teraz, że typ `native` widzi następne okno tylko przy ponownym raporcie. Obserwator okien jest poza planem (Never).
   - `[low]` `[reject]` MediaStation z prawami administratora (albo z wyłączonym UAC) daje `true` dla każdego programu. — Manifest ma `asInvoker`, zadanie autostartu ma `RunLevel Limited`, a AD-26 zakłada konto bez praw. To konfiguracja nieobsługiwana; naprawa dodaje gałąź.
   - `[low]` `[reject]` Nieudany zapis z poprzedniego uruchomienia może wyciszyć nowe. — Wymaga błędu zapisu i ponownego startu tego kafelka w czasie jednego zapisu (milisekundy). Następne uruchomienie poprawia wartość; naprawa wymaga numeru uruchomienia na każdy zapis.
-  - `[medium]` `[defer]` Fakt z sondy może przyjść po `ProcessExited` i przywrócić martwy proces. — Prawda, ale ta droga sprawdzała `HasExited` i szukała okna bez `_gate` już przed 2.10; odczyt tokenu dodaje mniej niż milisekundę. DW-NEW-2.10-1.
+  - `[medium]` `[defer]` Fakt z sondy może przyjść po `ProcessExited` i przywrócić martwy proces. — Prawda, ale ta droga sprawdzała `HasExited` i szukała okna bez `_gate` już przed 2.10; odczyt tokenu dodaje mniej niż milisekundę. DW-607.
   - `[false]` `[reject]` „Odczyt poza blokadą” nie jest prawdą na każdej drodze. — Komentarz i plan mówią o blokadzie sesji. Pod `_gate` idzie tylko Moonlight, a jego `ReadElevated` to metoda bazy bez wywołań Win32.
   - `[low]` `[patch]` Dwie drogi raportu (start żywego procesu, adoptowana sesja) nie mają testu z wartością. — Dodany `A_start_that_finds_a_live_program_reports_elevated_of_it` (obie drogi).
   - `[medium]` `[patch]` Prawdziwy odczyt Win32 nigdy nie daje `true` w teście. — Dodany `The_system_process_reads_as_administrator` (pid 4).
@@ -193,7 +193,7 @@ deferred:
   - `[false]` `[reject]` Zapis planu jest niepełny i niespójny. — Nie nazywa wady kodu; Finalize uzupełnia `Auto Run Result`, zadania i bramkę.
   - `[false]` `[reject]` `.page-status` w `CUT` nie może się zapalić. — To strażnik na przyszły styl z szerokością albo `overflow`; dziś ryzyko pokrywają `OUTSIDE` i `OVER_SENTENCE`. Na liście programów może stać tylko „Zapisano” albo „Nie udało się zapisać” (`setProgram` nie zamyka programu).
   - Edge Case Hunter:
-  - `[medium]` `[defer]` Proces kończy się albo Stop działa w czasie odczytu tokenu, a fakt okna idzie po `ProcessExited`. — Ta sama przyczyna co piąte znalezisko Blind Hunter. DW-NEW-2.10-1.
+  - `[medium]` `[defer]` Proces kończy się albo Stop działa w czasie odczytu tokenu, a fakt okna idzie po `ProcessExited`. — Ta sama przyczyna co piąte znalezisko Blind Hunter. DW-607.
   - `[low]` `[reject]` MediaStation z prawami administratora daje fałszywe ostrzeżenie. — Ta sama przyczyna i powód co trzecie znalezisko Blind Hunter.
   - `[low]` `[reject]` Spóźniony błąd zapisu z poprzedniego uruchomienia kasuje fakt nowego. — Ta sama przyczyna i powód co czwarte znalezisko Blind Hunter.
   - Verification Gap:
@@ -257,7 +257,7 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro
 - Obejrzyj zrzuty z `npm run test:edge` w `artifacts/l3-settings/`: `<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<1|1.5|3>.png`, `<pl|en>-programs-end-<1|1.5|3>.png`, `<pl|en>-program-choice-<1|1.5|3>.png` i nowy `<pl|en>-program-elevated-<1|1.5|3>.png`. Zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
 
 **Live (not-applicable: live checks off):**
-- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka program, którego pierwszy proces żyje, a okno należy do jego procesu potomnego z prawami administratora (program z manifestem `requireAdministrator` nie ruszy, a program, który po prośbie o prawa kończy pierwszy proces, daje `Failed` bez ostrzeżenia: DW-NEW-2.10-3); strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
+- `not-applicable`, `live checks off`: na UM760 uruchom z kafelka program, którego pierwszy proces żyje, a okno należy do jego procesu potomnego z prawami administratora (program z manifestem `requireAdministrator` nie ruszy, a program, który po prośbie o prawa kończy pierwszy proces, daje `Failed` bez ostrzeżenia: DW-609); strona kafelka pokazuje ostrzeżenie, a log ma `warn programElevated` z `appId`.
 - `not-applicable`, `live checks off`: naciśnij Home nad tym programem; Home nie działa, a zamknięcie programu wraca do MediaStation.
 - `not-applicable`, `live checks off`: uruchom ponownie MediaStation; ostrzeżenie zostaje.
 - `not-applicable`, `live checks off`: uruchom ten sam program bez praw administratora; ostrzeżenie znika.
@@ -292,18 +292,18 @@ Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B76
 - `src/MediaStation.Core/Config/*`, `Contracts/*`, `Strings/*` -- pole w pliku, w kontrakcie i dwa teksty.
 - `web/shell/src/SettingsScreen.tsx`, `bridge.ts`, `tokens.css` -- zdanie nad listą i ostrzeżenie.
 - `tests/MediaStation.Core.Tests/*`, `tests/MediaStation.App.Tests/*`, `web/shell/src/*.test.*`, `web/page/edge/*` -- testy i zrzuty.
-- `architecture-mediastation.md` -- znaczniki `[zbudowane, ticket 2.10]` i granica wykrywania w AD-26; `deferred-work.md` -- DW-NEW-2.10-1.
+- `architecture-mediastation.md` -- znaczniki `[zbudowane, ticket 2.10]` i granica wykrywania w AD-26; `deferred-work.md` -- DW-607.
 
 **Przegląd (thorough, 4 soczewki, 22 znaleziska):**
 - Łatki: 5 wpisów (medium 2: test zapisu zaraz po gotowości; test odczytu procesu System. Low 3: test powtórzonego faktu z tym samym oknem; test startu żywego programu; zdanie w AD-26 o następnym oknie).
-- Odłożone: 1 (medium), DW-NEW-2.10-1: fakt z sondy po `ProcessExited`.
+- Odłożone: 1 (medium), DW-607: fakt z sondy po `ProcessExited`.
 - Odrzucone, z powodem (pełne wiersze w Review Triage Log): ostrzeżenie „nieosiągalne” (bilet: taki start kończy się `Failed`); MediaStation z prawami administratora (nieobsługiwana konfiguracja, 2×); spóźniony błąd zapisu z poprzedniego uruchomienia (okno milisekund, 2×); odczyt pod `_gate` (tylko Moonlight, bez Win32); brak logu dla `null` (zmiana sygnatury szwu); zapis planu (Finalize go uzupełnia); `.page-status` w `CUT` (strażnik na przyszły styl); flaga starego okna (stan nieosiągalny); ostrość i `apps.json` w L3 (pokryte); znacznik AD-31 (mówi, co daje radę).
 
 **Kolejny przegląd:** zalecany (dwie łatki medium). Niesprawdzone ryzyko: żaden test nie uruchamia z kafelka prawdziwego programu z prawami administratora. Nie wiadomo więc, czy Windows pozwala hostowi adoptować taki proces i czy jego okno daje odczyt `true`.
 
 **Weryfikacja:** komendy, kody wyjścia i commity są w `## Verification`, „Zapis”. Ostatnia bramka: `GATE PASS` na `2ffc8d3b`. Zrzuty: `artifacts/l3-settings/<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<skala>.png`, `<pl|en>-programs-end-<skala>.png`, `<pl|en>-program-choice-<skala>.png`, `<pl|en>-program-elevated-<skala>.png`. Punkty żywe: `not-applicable`, `live checks off`.
 
-**Pozostałe ryzyka:** punkt UM760 z listy Live wymaga programu, który sam prosi o prawa po starcie; DW-NEW-2.10-1; program, który podnosi prawa po pierwszym oknie, jest wykryty dopiero przy następnym raporcie okna (AD-26).
+**Pozostałe ryzyka:** punkt UM760 z listy Live wymaga programu, który sam prosi o prawa po starcie; DW-607; program, który podnosi prawa po pierwszym oknie, jest wykryty dopiero przy następnym raporcie okna (AD-26).
 
 ## Independent review
 
@@ -320,9 +320,9 @@ Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B76
 - Adversarial:
   - `[patch]` 1. Adopcja nie znajduje programu z prawami, bo WMI nie podaje ścieżki. — Kod zostaje: BUG-02 ticketu 2.11 wybiera brak adopcji procesu, którego nie da się odczytać. AD-26 ma teraz punkt „Granice wykrywania”.
   - `[reject]` 2. Obserwator wyjścia nie działa dla adoptowanego procesu z prawami. — Stan nieosiągalny: taki proces nie jest adoptowany (punkt 1), a ticket 2.11 to utrzymuje.
-  - `[defer]` 3. Program uruchamia kopię z prawami i kończy pierwszy proces: brak ostrzeżenia. — DW-NEW-2.10-3.
+  - `[defer]` 3. Program uruchamia kopię z prawami i kończy pierwszy proces: brak ostrzeżenia. — DW-609.
   - `[reject]` 4. Błąd 740 (`ERROR_ELEVATION_REQUIRED`) nie daje osobnego powodu. — Bilet: taki start kończy się stanem `Failed` jak dziś, bez osobnego tekstu. Wpis błędu ma wyjątek z kodem.
-  - `[defer]` 5. Stop programu z prawami mówi o końcu, choć program działa. — DW-NEW-2.10-2. Kod jest starszy niż 2.10.
+  - `[defer]` 5. Stop programu z prawami mówi o końcu, choć program działa. — DW-608. Kod jest starszy niż 2.10.
   - `[reject]` 6. `TokenElevation` to nie poziom integralności. — AD-26 wybiera `TokenElevation`. MediaStation z prawami i wyłączony UAC to konfiguracje nieobsługiwane, a program `uiAccess` to rzadkie narzędzie dostępności.
   - `[patch]` 7. Spóźniony błąd zapisu ucisza następne uruchomienie. — Wcześniejszy triage odrzucił to jako „milisekundy”. Zablokowany plik daje błąd dopiero po co najmniej 400 ms (`MoveTries`, `MovePause`). Zapis należy teraz do swojego uruchomienia (`ElevatedRun`). Test `A_write_of_the_last_run_that_fails_late_does_not_silence_the_new_run` był czerwony bez poprawki.
   - `[reject]` 8. Po restarcie MediaStation adoptowany proces może dać `false` i skasować `true`. — Macierz planu mówi „jeden zapis przy różnicy” także dla adopcji. Wymaga dwóch okien o różnych prawach w jednym drzewie i procesu, który Windows pozwala otworzyć.
@@ -337,7 +337,7 @@ Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B76
   - `[reject]` 2. Program `uiAccess` czyta się jako `false`. — Jak adversarial 6.
   - `[patch]` 3. Program z prawami, który już działa, nie jest adoptowany. — Jak adversarial 1.
   - `[reject]` 4. `WaitForExitAsync` rzuca wyjątek dla adoptowanego procesu z prawami. — Jak adversarial 2.
-  - `[defer]` 5. Program pokazuje zwykłe okno, uruchamia kopię z prawami i kończy pierwszy proces. — DW-NEW-2.10-3.
+  - `[defer]` 5. Program pokazuje zwykłe okno, uruchamia kopię z prawami i kończy pierwszy proces. — DW-609.
   - `[patch]` 6. Błąd zapisu uruchomienia A przychodzi w uruchomieniu B. — Jak adversarial 7.
   - `[reject]` 7. `setProgram` w czasie, gdy sonda szuka starego `exe`. — Granica przyjęta w planie. Sonda idzie tylko przy starcie MediaStation i po odkryciu kafelka, a następny start poprawia wartość.
   - `[patch]` 8. Plan mówi, że zapisana wartość trzyma ostrzeżenie, a następny start może ją skasować. — Plan i AD-26 mówią teraz „do następnego startu z kafelka”.

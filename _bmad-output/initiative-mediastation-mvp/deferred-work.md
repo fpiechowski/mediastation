@@ -6505,7 +6505,7 @@ reason: App dzieli tekst argumentów skrótu na listę, a host składa z listy n
 owner: backlog
 status: open
 
-### DW-NEW-2.10-1: fakt okna z sondy może przyjść po `ProcessExited`
+### DW-607: fakt okna z sondy może przyjść po `ProcessExited`
 origin: przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`ProbeOwnSession`, `ReportAdoptedSession`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
@@ -6514,7 +6514,7 @@ reason: Obie metody sprawdzają `HasExited`, szukają okna i dopiero potem wysy�
 owner: backlog
 status: open
 
-### DW-NEW-2.10-2: Stop programu z prawami administratora mówi o końcu, choć program działa
+### DW-608: Stop programu z prawami administratora mówi o końcu, choć program działa
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`), `src/MediaStation.App/Hosts/ProcessTreeStop.cs`, `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`KillTree`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
@@ -6523,7 +6523,7 @@ reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i
 owner: backlog
 status: open
 
-### DW-NEW-2.10-3: host nie widzi kopii programu, która dostaje prawa administratora po starcie
+### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`WatchExit`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
