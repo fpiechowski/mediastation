@@ -1971,7 +1971,7 @@ flowchart LR
 ### AD-29: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
 
 - **Binds:** MoonlightHost, `IMoonlightCatalog` (nowy port), Orchestrator, Shell UI, Config, dokumentacja użytkownika
-- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu albo na dysku MediaStation; kod zbudowany na zgadniętym formacie
+- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu, w danych MediaStation albo na stałe w magazynie kluczy Windows; kod zbudowany na zgadniętym formacie
 - **Rule:**
   - **Jeden port, jeden adapter:** `IMoonlightCatalog` daje komputery, gry i stan. Tylko jego adapter zna magazyn Moonlight, format CSV i protokół hosta. Adapter niczego nie zapisuje w danych Moonlight i nie paruje komputerów.
   - **Źródła:**
@@ -2020,11 +2020,55 @@ flowchart LR
     - Vibepollo ma uprawnienia per klient. Klient bez prawa listy dostaje jeden sztuczny wpis o id `114514`: adapter go odrzuca i daje stan `listDenied`. Klient bez prawa startu dostaje 403 przy starcie i przy zakończeniu gry. To przypadek „Nie udało się połączyć z grą”, a powód i naprawę podaje dokumentacja.
     - Nazwy gier mogą mieć niewidoczne znaki do sortowania. Shell pokazuje nazwę oczyszczoną, a `stream` dostaje surową.
   - **Działająca gra** ma trzy wartości: `game(<id>)`, `none` i `unknown`. HTTPS daje `game` albo `none`. HTTP daje `game` przy wartości różnej od 0. Zero po HTTP znaczy `none` tylko na komputerze, który już kiedyś podał po HTTP wartość różną od 0; w innym razie `unknown`. Chip „W grze” przy `unknown` widać tylko dla gry, którą uruchomiła ta MediaStation. Żadna reguła nie traktuje `unknown` jak `none`.
-  - **Odczyt przez HTTPS:** adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany.
-    - Certyfikat serwera musi być równy `srvcert` z magazynu. Inny kończy połączenie.
-    - Klucz jest w pamięci na czas połączenia. MediaStation nigdy go nie loguje, nie kopiuje do swoich plików i nie używa do `launch`, `resume`, `cancel` ani parowania.
-    - [ZAŁOŻENIE: SChannel nie przyjmuje klucza tylko z pamięci, więc .NET może na czas połączenia użyć magazynu kluczy użytkownika; spike sprawdza to i sprzątanie po awarii.]
-    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia. Gdy spike pokaże, że się nie da, zostają wiersze `unknown` w AD-30, a UX traci na Vibepollo „W grze” dla gry z innego urządzenia.
+  - **Odczyt przez HTTPS** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany. Na czas połączenia klucz stoi w nazwanym kontenerze CNG na koncie użytkownika.
+    - **Fakt:** SChannel nie przyjmuje klucza klienta, który jest tylko w pamięci (`0x8009030D`). Z nazwanym kontenerem połączenie działa w TLS 1.2 i 1.3 [zbudowane w teście, ticket 3.1].
+    - **Certyfikat serwera** musi być równy `srvcert` z magazynu. Inny kończy połączenie. Taki serwer dostaje przedtem jawny certyfikat klienta, ale nie dostaje klucza ani żądania HTTP [zbudowane w teście, ticket 3.1].
+    - **Granica użycia:** MediaStation nigdy nie loguje klucza, nie zapisuje go w data root i nie używa go do `launch`, `resume`, `cancel` ani parowania.
+    - **Wybór drogi:**
+
+      | Droga | Zysk | Koszt i ryzyko | Wynik |
+      | --- | --- | --- | --- |
+      | A. nazwany kontener CNG | Działa bez nowej biblioteki. Poprawki TLS przychodzą z Windows | Po awarii klucz leży na dysku do następnego startu. Potrzebne jest sprzątanie po użyciu, przy starcie i przy odinstalowaniu | przyjęta |
+      | B. TLS poza SChannel, np. BouncyCastle.Cryptography 2.7.0 | MediaStation nie zapisuje klucza na dysku | Licencja MIT pozwala na zamknięty kod (AD-33), ale paczka musi mieć jej tekst. Pakiet NuGet ma 8,33 MB (NuGet, odczyt 2026-12-26). Zespół sam śledzi luki tej biblioteki i pisze most między nią a klientem HTTP. Nikt nie sprawdził jej z Sunshine ani z Vibepollo. OpenSSL ma te same koszty i dodaje bibliotekę natywną | odrzucona: ten sam klucz i tak leży stale na dysku jawnym tekstem, w magazynie Moonlight |
+      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: nie ma „W grze” dla gry z innego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo | droga po odmowie użytkownika |
+
+    - **Gdzie leży klucz:**
+
+      | Pytanie | Magazyn Moonlight, także bez MediaStation | Kontener MediaStation |
+      | --- | --- | --- |
+      | Miejsce | wartość `key` w `HKCU\Software\Moonlight Game Streaming Project\Moonlight` [ZAŁOŻENIE: domyślne miejsce QSettings; raport sondy] | plik w `%APPDATA%\Microsoft\Crypto\Keys` [zbudowane w teście, ticket 3.1] |
+      | Ochrona | bez szyfrowania: PEM bez hasła (źródła Moonlight 6.1.0 i `master`, odczyt 2026-12-26) | plik nie ma jawnych liczb klucza, a eksport jest wyłączony [zbudowane w teście, ticket 3.1]. [ZAŁOŻENIE: plik szyfruje DPAPI konta] |
+      | Kto ma dostęp | każdy program na koncie użytkownika, SYSTEM i administrator [ZAŁOŻENIE: domyślne prawa `HKCU`] | prawa folderu mają tylko użytkownik, SYSTEM i administratorzy (odczyt na ALDER, 2026-12-26). [ZAŁOŻENIE: program na tym samym koncie może użyć klucza po nazwie kontenera] |
+      | Jak długo | stale | od pierwszego do ostatniego połączenia: w teście ok. 10 ms, a jeden odczyt trwa najwyżej 5 s |
+      | Po awarii | bez zmian | plik zostaje [zbudowane w teście, ticket 3.1] do następnego startu MediaStation. Po awarii App robi go zwykle od razu supervisor (AD-2) |
+      | Po zaniku prądu | bez zmian | jak po awarii, ale do ręcznego albo automatycznego startu po włączeniu komputera [ZAŁOŻENIE: zanik prądu zostawia to samo co zabicie procesu] |
+      | Po odinstalowaniu MediaStation | bez zmian (AD-32) | nic. Gdy Windows nie pozwoli usunąć kontenera, plik zostaje, a tryb mówi to kodem 23 |
+
+      Kontener nie daje więc obcemu programowi niczego, czego nie ma on już w magazynie Moonlight. Wyjątek: użytkownik usunął dane Moonlight, a MediaStation skończyła się awarią i nikt jej potem nie uruchomił. [ZAŁOŻENIE: usunięcie kontenera nie zaciera bajtów na dysku; odzyskany plik ma tę samą ochronę co kontener.]
+    - **Reguły dla biletu 3.3** (budowa klucza, ustawienia połączenia i ocena odpowiedzi: Notes biletu 3.1):
+      - **Właściciel:** jest jeden kontener, `MediaStation.MoonlightClient`, i jeden jego właściciel w adapterze `IMoonlightCatalog`, w procesie z mutexem instancji (AD-2). Runda, „Sprawdź ponownie” i odczyt przed startem gry dzielą ten kontener. Tworzy go pierwsze połączenie, a usuwa koniec ostatniego, także po terminie, błędzie i anulowaniu. Tworzenie i usuwanie idą pod jedną blokadą.
+      - **Kiedy powstaje:** dopiero dla sparowanego komputera, który odpowiedział po HTTP, i tylko z kluczem RSA zgodnym z certyfikatem.
+      - **Zakres:** `ExportPolicy = None`, magazyn kluczy użytkownika, nigdy magazyn całego komputera (`MachineKeySet`). Certyfikat nie trafia do magazynów `My`, `CA` i `Root`.
+      - **Sprzątanie po nazwie:** po ostatnim połączeniu; przy starcie trybu głównego, po wzięciu mutexu i przed pierwszym połączeniem; w `--unregister` po `--shutdown`, także bez `--delete-data` (AD-32). MediaStation nigdy nie przegląda innych kluczy użytkownika.
+      - **Błąd sprzątania** nie zmienia wyniku odczytu i nie zatrzymuje startu. Log ma `warn moonlightKeySweepFailed{ at, code }`, gdzie `at` to `read`, `start` albo `uninstall`. Następne sprzątanie próbuje znowu. W `--unregister` błąd daje kod 23, a okno nie podaje folderu, bo leżą w nim klucze innych programów.
+      - **Droga odczytu w logu:** `info moonlightGameSource{ appId, source, reason }` ma `source` `https` albo `http`. Wpis powstaje po pierwszym odczycie gry ze sparowanego komputera od startu i po każdej zmianie `source` albo `reason`, a nie co rundę. `reason` jest tylko przy `http`: `noKey`, `keyRejected` (inny niż RSA albo niezgodny z certyfikatem), `keyStore` (błąd magazynu Windows), `serverCertificate`, `connect`, `timeout` albo `response` (także `status_code` 401).
+      - **Czego log nie ma:** klucza, certyfikatu, nazwy i adresu komputera, ścieżki pliku kontenera i tekstu wyjątku, bo ten może mieć adres.
+      - **Dowód w odbiorze:** zapas ukrywa błąd HTTPS, więc odbiór epiki na UM760 szuka w logu `source: https` dla komputera z Vibepollo.
+    - **Testy biletu 3.3** (L1, serwer HTTPS na loopbacku, sztuczne klucze, kontenery `MediaStation.Test.<guid>`):
+      - po udanym odczycie i po każdym `reason` kontenera nie ma, a wynik to HTTPS albo zapas;
+      - dwa odczyty naraz: koniec pierwszego nie psuje drugiego, a kontener znika po drugim;
+      - zabity proces zostawia kontener, start go usuwa, a sąsiedni kontener zostaje;
+      - nieudane usunięcie nie zmienia wyniku, daje `moonlightKeySweepFailed`, a następne sprzątanie usuwa kontener;
+      - klucza nie da się wyeksportować, a serwer widzi tylko `GET /serverinfo`;
+      - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza.
+
+      Test sprzątania w `--unregister` należy do epiki instalatora.
+    - **Odmowa użytkownika** zostawia drogę C i usuwa jeden bilet, 3.3. Tylko on czyta `certificate` i `key`, tworzy kontener i ma funkcję sprzątania.
+      - Bilet 3.6 traci `3` z `after`. Jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
+      - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
+      - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
+      - Odmowa po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
+    - Bilet z tą drogą idzie przed biletem sesji Moonlight, bo na Vibepollo tylko ona odróżnia koniec gry od rozłączenia.
   - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
   - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
@@ -2041,7 +2085,7 @@ flowchart LR
     Bez dowodu 2 albo 3 dokumentacja mówi „Sunshine: sprawdzone tylko w testach”. Zmiana samej obietnicy należy do użytkownika.
   - **Dowód bez żywego biegu:** testy L1 adaptera na fixture'ach obu hostów, fałszywy host na loopbacku z HTTP i HTTPS (AD-18, L1), test, że klucz i adres nie trafiają do logu.
   - **Odrzucone:** własna lista komputerów w ustawieniach (decyzja użytkownika D8, R7); mDNS (nie mówi, z czym Moonlight jest sparowany); własny klient protokołu do startu i kończenia gry (druga implementacja Moonlight); czytanie okna Moonlight przez UI Automation (kruche, wymaga pulpitu).
-  - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. Użycie klucza innego programu tego samego użytkownika jest odczytem lokalnym, ale użytkownik może tę drogę wyłączyć decyzją: zapas zostaje.
+  - **Ryzyka:** Moonlight może zmienić magazyn w każdej wersji. Chroni przed tym pamięć, kafelek całej aplikacji i jeden adapter. MediaStation używa klucza innego programu tego samego użytkownika, a po awarii jego chroniona kopia leży na dysku do następnego startu. Użytkownik może tę drogę wyłączyć decyzją: zapas zostaje („Odczyt przez HTTPS”, „Odmowa użytkownika”) [2026-12-26 (auto), Winston].
 
 ### AD-30: Jedna sesja Moonlight i rozpoznanie jej końca [do zbudowania]
 
@@ -2511,7 +2555,7 @@ flowchart TB
 **Otwarte pytania z miejscem rozstrzygnięcia:**
 - **Założenia initiative-shell-moonlight-settings [2026-12-24 (auto), Winston]:** każde ma bilet, który je sprawdza, przed kodem zależnym od wyniku:
   - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-29);
-  - działająca gra na Vibepollo przez HTTPS i los klucza w SChannel: spike w epice Moonlight, przed biletem sesji (AD-29);
+  - działająca gra na Vibepollo przez HTTPS: los klucza w SChannel rozstrzygnął spike [zbudowane w teście, ticket 3.1], a odpowiedź prawdziwego Vibepollo sprawdza odbiór epiki na UM760 (AD-29) [2026-12-26 (auto), Winston];
   - nowe okna strony przy `--kiosk` i okna programów ze Sklepu: sonda kafelków; uruchamia ją użytkownik, najlepiej razem z sondą Moonlight (AD-31);
   - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-32);
   - czas bramki na 2 rdzeniach: bilet CI (AD-33).
