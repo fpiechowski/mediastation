@@ -73,12 +73,12 @@ Numery linii są z Base `1a5f6e48`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] 1. `tools/check-checks-module.ps1` -- Dodaj po `Get-HostText` funkcje `Remove-AnsiCode` i `Test-ChildErrorText` ze starą logiką: `Remove-AnsiCode` oddaje tekst bez zmian. Dodaj przypadek `child-error-text-rule` z pięcioma wierszami macierzy, przed komentarzem `# Ticket 6.9 (DW-467): Start-FetchInterceptor takes the one page`. `Detail` podaje `misjudged: <wiersze>`. -- Porównanie ma być funkcją, aby stara logika dała czerwoną asercję (BUG-03, BUG-04).
-- [ ] 2. `tools/check-checks-module.ps1` -- Zmień wywołania: `Invoke-ListInterceptor` i linia 3851 biorą komunikat przez `Remove-AnsiCode`; pętla `$newTabRows` i `missing-module` porównują przez `Test-ChildErrorText`. Popraw komentarze w tych miejscach. -- Jedno miejsce usuwa kody (BUG-02, BUG-06).
-- [ ] 3. `tools/check-checks-module.ps1` (czerwony bieg) -- Uruchom self-test w pwsh 7 bez `NO_COLOR` na kodzie z zadań 1 i 2. Zapisz w planie nazwy czerwonych przypadków i komunikaty asercji. -- Dowód dla BUG-04.
-- [ ] 4. `tools/check-checks-module.ps1` -- Wstaw w `Remove-AnsiCode` usuwanie `\x1b\[[0-9;]*m`. Dopisz do pomocy skryptu (po opisie `-IncludeNewTab`) jedno zdanie o `child-error-text-rule`. Commit po ścieżce. -- Naprawa (BUG-01, BUG-05).
-- [ ] 5. `tools/check-checks-module.ps1` (trzy zielone biegi) -- Uruchom polecenia z `## Verification` na zacommitowanym kodzie. Zapisz w planie polecenie, commit, kod wyjścia, liczbę PASS i FAIL, wynik `Test-Path Env:NO_COLOR` i ścieżkę logu. -- BUG-07.
-- [ ] 6. `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Po zielonych biegach szukaj wpisu w `master` poleceniem z `## Verification`. **Brak wpisu:** nie zmieniaj pliku i zapisz w planie „BUG-08: left to the Backlog Lead at the merge”. **Wpis jest:** scal `master` do gałęzi, ustaw `owner` na backlog-63, zamknij wpis z datą, dowodem i odnośnikiem do backlog-63; gdy merge zmienił pliki w `tools/`, powtórz trzy biegi. -- BUG-08.
+- [x] 1. `tools/check-checks-module.ps1` -- Dodaj po `Get-HostText` funkcje `Remove-AnsiCode` i `Test-ChildErrorText` ze starą logiką: `Remove-AnsiCode` oddaje tekst bez zmian. Dodaj przypadek `child-error-text-rule` z pięcioma wierszami macierzy, przed komentarzem `# Ticket 6.9 (DW-467): Start-FetchInterceptor takes the one page`. `Detail` podaje `misjudged: <wiersze>`. -- Porównanie ma być funkcją, aby stara logika dała czerwoną asercję (BUG-03, BUG-04).
+- [x] 2. `tools/check-checks-module.ps1` -- Zmień wywołania: `Invoke-ListInterceptor` i linia 3851 biorą komunikat przez `Remove-AnsiCode`; pętla `$newTabRows` i `missing-module` porównują przez `Test-ChildErrorText`. Popraw komentarze w tych miejscach. -- Jedno miejsce usuwa kody (BUG-02, BUG-06).
+- [x] 3. `tools/check-checks-module.ps1` (czerwony bieg) -- Uruchom self-test w pwsh 7 bez `NO_COLOR` na kodzie z zadań 1 i 2. Zapisz w planie nazwy czerwonych przypadków i komunikaty asercji. -- Dowód dla BUG-04.
+- [x] 4. `tools/check-checks-module.ps1` -- Wstaw w `Remove-AnsiCode` usuwanie `\x1b\[[0-9;]*m`. Dopisz do pomocy skryptu (po opisie `-IncludeNewTab`) jedno zdanie o `child-error-text-rule`. Commit po ścieżce. -- Naprawa (BUG-01, BUG-05).
+- [x] 5. `tools/check-checks-module.ps1` (trzy zielone biegi) -- Uruchom polecenia z `## Verification` na zacommitowanym kodzie. Zapisz w planie polecenie, commit, kod wyjścia, liczbę PASS i FAIL, wynik `Test-Path Env:NO_COLOR` i ścieżkę logu. -- BUG-07.
+- [x] 6. `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Po zielonych biegach szukaj wpisu w `master` poleceniem z `## Verification`. **Brak wpisu:** nie zmieniaj pliku i zapisz w planie „BUG-08: left to the Backlog Lead at the merge”. **Wpis jest:** scal `master` do gałęzi, ustaw `owner` na backlog-63, zamknij wpis z datą, dowodem i odnośnikiem do backlog-63; gdy merge zmienił pliki w `tools/`, powtórz trzy biegi. -- BUG-08.
 
 **Acceptance Criteria:**
 - BUG-02: WHEN przypadek `fetch-interceptor-*` porównuje tekst błędu, the self-test shall czytać tekst po `Remove-AnsiCode`; wyrażenie z `\x1b` jest w skrypcie tylko raz.
@@ -95,6 +95,7 @@ Numery linii są z Base `1a5f6e48`.
   - `CASE FAIL child-error-text-rule` -- `misjudged: colour codes in the reason | colour codes in a path`
   - `CASE FAIL fetch-interceptor-refuses-the-new-tab-without-the-switch` -- `thrown 'Start-FetchInterceptor: not ready within 15 s on port 53556 (ready True, exited True): ...'`; kody ANSI stoją między `(0 pages` i `outside edge:// and devtools://)`.
 - Przed tym biegiem mutex `Local\MediaStation.Gate` trzymała bramka `3.5-merge`; bieg czekał na jej koniec.
+- BUG-08: wpis jest w `master` jako `DW-616` (3.5 scalone w trakcie budowy). Scalenie `master` `6b6ecde8` do gałęzi (commit `6914ed6e`, bez konfliktów) nie zmieniło żadnego pliku w `tools/`, więc trzy biegi nie były powtarzane. Wpis ma `owner` backlog-63, `status: closed` i `resolution:`. Nowego wpisu DW nie ma.
 
 ## Plan Change Log
 
@@ -155,6 +156,22 @@ Każdy bieg jest w tle, w bloku mutexa z briefu, a całe wyjście idzie do `%TEM
 - `git diff --stat 1a5f6e48691b5088005e94e0ab4afc9ff5730677` -- expected: tylko `tools/check-checks-module.ps1`, plan i, pod warunkiem z zadania 6, `deferred-work.md`
 - `tools/run-all-check-selftests.ps1` -- nie biegnie: ticket nie zmienia innego pliku w `tools/`
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` -- gate not run: lead queues it
+
+**Wyniki etapu dev** (2026-12-26, ran on ALDER; każdy bieg w bloku mutexa, przez `%TEMP%\mediastation-briefs\backlog-63-work\run-test.ps1`; logi `%TEMP%\mediastation-briefs\backlog-63-dev-test-<k>.log`):
+
+| k | Polecenie | `Test-Path Env:NO_COLOR` | Commit | Czas | Kod | PASS / FAIL / SKIP |
+|---|---|---|---|---|---|---|
+| 1 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (czerwony) | `False` | `95a89dd6` + zadania 1 i 2 | 22:19:44-22:22:00 | 1 | 484 / 2 / 10 |
+| 2 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | `True` (`1`) | `ec4f6764` | 22:30:49-22:33:01 | 0 | 486 / 0 / 10 |
+| 3 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | `False` | `ec4f6764` | 22:33:05-22:35:16 | 0 | 486 / 0 / 10 |
+| 4 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | `True` (`1`) | `ec4f6764` | 23:13:46-23:16:59 | 0 | 486 / 0 / 10 |
+
+- `git grep -n -F "\x1b" -- tools/check-checks-module.ps1` (`ec4f6764`, kod 0): jedna linia, `:475`, w `Remove-AnsiCode`.
+- `git grep -n -F "[\s|]" -- tools/check-checks-module.ps1` (`ec4f6764`, kod 0): jedna linia, `:481`, w `Test-ChildErrorText`.
+- `git show master:_bmad-output/initiative-mediastation-mvp/deferred-work.md | grep -n "z kartą nowej strony pada w pwsh 7 z kolorami"` (`master` `408e0b49`, 22:45, kod 0): linia 6627, `DW-616`.
+- `git diff --stat 1a5f6e48691b5088005e94e0ab4afc9ff5730677` (przed scaleniem `master`): tylko `tools/check-checks-module.ps1` i plan.
+- `npm run contracts` i `dotnet build` nie biegły: self-test ich nie potrzebował.
+- Gate not run: lead queues it. `run-gates.ps1 -SelfTest` nie był potrzebny (brama bez zmian). `run-all-check-selftests.ps1` nie biegł (ticket nie zmienia innego pliku w `tools/`).
 
 **Live (not-applicable: live checks off):**
 - Brak punktów żywych. Zmiana dotyczy tylko self-testu.

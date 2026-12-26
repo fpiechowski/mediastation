@@ -6629,8 +6629,9 @@ origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); 
 location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
 severity: medium
 reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy pwsh 7 koloruje widok błędu i łamie linię w środku szukanego tekstu, przypadek pada (`check-checks-module [7]`, bramka scalenia 3.5, i sam self-test na `master` acdff6fc). Z `NO_COLOR=1` na tym samym kodzie przechodzi (485/485). Naprawa: usuń kody ANSI przed porównaniem albo ustaw `NO_COLOR` w procesie potomnym.
-owner: backlog
-status: open
+owner: backlog-63 (`_bmad-output/backlog/bug-self-test-interceptora-pada-w-pwsh-7-z-kolorami-bo-porownani.md`)
+status: closed
+resolution: 2026-12-26 (auto), Dev backlog-63, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `check-checks-module.ps1` usuwa kody ANSI w jednej funkcji (`Remove-AnsiCode`), zanim porówna tekst błędu (`Test-ChildErrorText`); bez `NO_COLOR` w procesie potomnym (commit `ec4f6764`). Dowód na tym commicie: `check-checks-module.ps1 -NoDesktop` 486 PASS i 0 FAIL w pwsh 7 z `NO_COLOR=1`, w pwsh 7 bez tej zmiennej i w Windows PowerShell 5.1; stały przypadek `child-error-text-rule` jest czerwony na starej logice.
 
 ### DW-617: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
