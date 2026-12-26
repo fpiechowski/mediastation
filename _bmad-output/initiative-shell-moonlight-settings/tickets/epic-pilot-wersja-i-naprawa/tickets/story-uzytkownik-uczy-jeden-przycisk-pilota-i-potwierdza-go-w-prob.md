@@ -14,6 +14,9 @@ after: ['1.4', '1.5', '1.8']
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-218"
+remote: "nimbalyst://MED-218"
+tracker_status: backlog
 ---
 
 # Użytkownik uczy jeden przycisk pilota i potwierdza go w próbie

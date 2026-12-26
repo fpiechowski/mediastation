@@ -14,6 +14,9 @@ after: [1]
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-219"
+remote: "nimbalyst://MED-219"
+tracker_status: backlog
 ---
 
 # „Naucz pilota” przechodzi przez wszystkie osiem funkcji

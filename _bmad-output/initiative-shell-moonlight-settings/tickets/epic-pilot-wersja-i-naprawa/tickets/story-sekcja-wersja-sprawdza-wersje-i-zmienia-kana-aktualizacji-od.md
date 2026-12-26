@@ -14,6 +14,9 @@ after: ['1.5', '1.8', 2]
 refined: true
 hitl: false
 risk: medium
+tracker_id: "MED-221"
+remote: "nimbalyst://MED-221"
+tracker_status: backlog
 ---
 
 # Sekcja Wersja sprawdza wersję i zmienia kanał aktualizacji od razu

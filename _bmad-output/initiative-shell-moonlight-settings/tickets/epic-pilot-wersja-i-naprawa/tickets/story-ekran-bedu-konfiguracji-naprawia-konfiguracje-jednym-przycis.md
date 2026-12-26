@@ -14,6 +14,9 @@ after: ['1.1', '1.4', '1.5']
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-220"
+remote: "nimbalyst://MED-220"
+tracker_status: backlog
 ---
 
 # Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem
