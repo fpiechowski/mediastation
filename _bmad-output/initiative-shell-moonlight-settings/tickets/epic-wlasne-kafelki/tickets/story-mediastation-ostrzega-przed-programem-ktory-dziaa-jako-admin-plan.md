@@ -3,7 +3,7 @@ title: 'MediaStation ostrzega przed programem, który działa jako administrator
 type: feature
 ticket: '10'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '2bb601f3123c7d876d2b49e9c73385f2810f3097'
 route: full
 route_source: pinned
