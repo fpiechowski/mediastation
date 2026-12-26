@@ -3,14 +3,14 @@ title: 'Kafelek programu przejmuje i zamyka cudzy proces z tym samym plikiem exe
 type: bugfix
 ticket: '11'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '26c7949a41a840e8d8acd1ba4ecf7f4d2bef0961'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -139,9 +139,62 @@ Krok 4, dokumenty:
 
 ## Implementation Notes
 
+Etap dev, 2026-12-26, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home).
+
+**Decyzje (auto):**
+- Reguły 3, 4 i nazwę `MediaStation.exe` `Roots` sprawdza raz na wpisie, a nie na każdym procesie. Każdy kandydat ma ścieżkę i argumenty wpisu, więc odpowiedź jest dla wszystkich taka sama.
+- Folder `profiles\` sam też liczy się jako profil MediaStation (wątpliwość na stronę „nie przejmuj”).
+- Test na prawdziwym procesie usuwa swój folder z ponowieniami. Po `KillTree` Windows trzymał plik `powershell.exe` przez chwilę, a `Directory.Delete` rzucał `UnauthorizedAccessException`, który przykrywał asercję.
+- `Rig` zachował nazwy `ImagePathCalls`, `BlockFirstImagePaths` i `ImagePathsThrow`, bo korzysta z nich `NativeAppLoopTests`. Dotyczą teraz listy procesów.
+
+**Pliki:** nowe `NativeAdoption.cs`, `WindowsCommandLine.cs`, `DesktopShell.cs`, `NativeAdoptionProcessTests.cs`; zmienione `NativeAppHost.cs`, `AppsFolderReader.cs`, `CompositionRoot.cs`, `NativeMethods.txt` (App i App.Tests), trzy opisy w `Platform/System/`, `NativeAppHostTests.cs`, `CompositionRootStartupOrderTests.cs`, dwa pliki `.csproj` testów, `architecture-mediastation.md`, `.memlog.md`.
+
+**Czerwone testy (BUG-07), kod z kroku 1, baza `26c7949a`:**
+- `NativeAppHostTests` (log `%TEMP%\mediastation-briefs\2.11-dev-test-1.log`): 101 testów, 22 czerwone, dokładnie wiersze „czerwony” z tabeli w Design Notes. Każdy padł asercją:
+  - `Assert.Empty() Failure: Collection was not empty` z faktem `AppWindowAttached { …, Adopted = True }`: `Probe_leaves_a_process_with_other_arguments_alone` (5 wierszy), `A_browser_with_a_profile_of_MediaStation_is_not_adopted` (4), `A_process_without_a_readable_command_line_is_not_adopted` (2), `The_Moonlight_client_is_not_adopted_while_the_registry_has_a_moonlight_entry`, `The_desktop_is_not_adopted` (2).
+  - `MediaStation_and_its_ancestors_are_not_adopted` (5): komunikat `<przypadek>: AppWindowAttached { …, Adopted = True }`.
+  - `Start_beside_a_process_with_other_arguments_starts_the_program`: `Assert.Single() Failure: The collection was empty`.
+  - `Stop_does_not_close_a_process_with_other_arguments`: `Assert.Empty() Failure: Collection was not empty`, `[7001]` (poszło `WM_CLOSE`).
+  - `The_process_with_the_same_arguments_with_spaces_and_quotes_is_the_one_adopted`: `Assert.Equal() Failure: Collections differ`, przejęty pid 700 zamiast 710.
+- `NativeAdoptionProcessTests` (log `2.11-dev-test-5.log`): 8 testów, 1 czerwony, `A_new_host_adopts_the_running_program_by_its_path_and_arguments`: `Assert.Empty() Failure: Collection was not empty`, host z jednym innym argumentem dał `AppWindowAttached { …, Adopted = True }`. Logi 2 i 3 to błąd kompilacji (brak `using System.IO`), a log 4 to błąd usuwania folderu; nie liczą się jako dowód.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 30 findings — high 0, medium 2, low 23, false 5, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (blind) DW-604 ma dalej `status: open` — zamknięcie wpisu jest zadaniem planu; idzie po commicie kodu, z jego SHA.
+  - `[low]` `[reject]` (blind) Ścieżka programu bez cudzysłowu i ze spacją nie pasuje — host i Windows uruchamiają programy z cudzysłowem; taki proces musiałby uruchomić obcy skrypt. Wynik to druga instancja, którą ticket przyjmuje (Notes, Sofia), a poprawka dodaje drugą regułę podziału obok `CommandLineToArgvW` z intencji.
+  - `[medium]` `[patch]` (blind) Przodek pulpitu i przodek klienta Moonlight nie są chronione — dla pulpitu prawda: Stop zabija drzewo, więc program, który uruchomił pulpit, zabrałby pasek zadań. Poprawione: reguła odrzuca proces, którego drzewo ma pid pulpitu; test `A_program_that_started_the_desktop_is_not_adopted` padał przed poprawką (log `2.11-dev-test-9.log`). Część o Moonlight bez zmian: klient uruchomiony przez program z kafelka należy do drzewa tego programu, tak jak po starcie z kafelka. Łańcucha rodziców na prawdziwym Windows nikt nie zmierzył (live checks off).
+  - `[low]` `[reject]` (blind) Program, który oddaje pracę (`explorer.exe`, `msedge.exe`), po odrzuceniu przejęcia kończy jako `Failed` — intencja wyklucza zmianę startu, a ticket przyjmuje `Failed` zamiast zamkniętego cudzego procesu (Notes, Sofia).
+  - `[false]` `[reject]` (blind) Strażnik profilu zna tylko `--user-data-dir=` — argumenty wpisu i procesu muszą być identyczne, a MediaStation startuje przeglądarkę z `--user-data-dir=`; wpis z inną pisownią nie pasuje do jej procesu.
+  - `[low]` `[patch]` (blind) AD-26 przedstawia niezmierzone zachowanie jako zbudowane — zdanie rozdzielone: brak ścieżki ma pomiar, a brak linii poleceń jest osobnym zdaniem o zbudowanej regule.
+  - `[low]` `[patch]` (blind) AD-10 nie ma przyjętych granic ani reguł o `MediaStation.exe` i nieznanym pulpicie — dopisane w AD-10.
+  - `[low]` `[reject]` (blind) Testy negatywne mogą przejść bez sprawdzenia, bo czekają stały czas — to wzór tego pliku testów (`Settled`), a na kodzie z kroku 1 padły wszystkie czerwone wiersze; sygnał końca sondy wymagałby nowego szwu w produkcji.
+  - `[low]` `[reject]` (blind) Inni właściciele są testowani głównie przez probe — probe i start idą przez to samo `TryAdopt`, a start ma test dla innych argumentów.
+  - `[low]` `[reject]` (blind) Test pulpitu przechodzi bez asercji, gdy `ProcessId()` daje `null` — stałe `null` prowadzi tylko na bezpieczną stronę (żaden `explorer.exe` nie jest przejęty).
+  - `[low]` `[reject]` (blind) Test composition root pada nieczytelnie, gdy brakuje znacznika — test i tak pada; dotyczy tylko komunikatu dla programisty.
+  - `[low]` `[reject]` (blind) Antywirus może zablokować kopię `powershell.exe` — trzy przebiegi na ALDER przeszły ten test; poprawka wymaga osobnego programu pomocniczego.
+  - `[false]` `[reject]` (blind) Jeden start czyta dwa różne rejestry — `TryAdopt` idzie synchronicznie zaraz po odczycie wpisu, a nowszy fakt o wpisie `moonlight` jest tym, którego żąda BUG-03-B.
+  - `[medium]` `[patch]` (edge) Proces jest przodkiem powłoki pulpitu — ta sama przyczyna i ta sama poprawka co w wierszu o przodku pulpitu.
+  - `[low]` `[reject]` (edge) Ścieżka bez cudzysłowu ze spacją — jak w wierszu `blind` o tym samym.
+  - `[low]` `[reject]` (edge) Dwa kafelki z tym samym `exe` i `args` dzielą proces — BUG-06 każe przejąć proces, który spełnia BUG-01 do BUG-04; to ten sam program, a adopcja po ścieżce robiła to już przed zmianą.
+  - `[low]` `[patch]` (verification-gap) Nie ma testu klienta Moonlight, gdy wpis i ustawienia różnią się wielkością liter — test używa teraz ścieżki wpisu wielkimi literami.
+  - `[low]` `[patch]` (verification-gap) Nazwy `explorer.exe` i `MediaStation.exe` mają testy tylko w jednej pisowni — dodane wiersze `Explorer.EXE` i `mediastation.EXE`.
+  - `[low]` `[reject]` (intent) Dwa kafelki z tym samym programem — jak w wierszu `edge`.
+  - `[low]` `[reject]` (intent) Reguła sprawdza proces, a Stop zabija drzewo — dla pulpitu poprawione; program z kafelka, który sam uruchomił Moonlight albo przeglądarkę, ma je w swoim drzewie także po zwykłym starcie.
+  - `[low]` `[reject]` (intent) Istniejącej sesji host nie sprawdza ponownie — sesja należy już do kafelka, a ponowne sprawdzenie porzuciłoby działający program.
+  - `[false]` `[reject]` (intent) Przodek jest rozpoznany tylko przez żywy łańcuch rodziców — `KillTree` idzie tym samym łańcuchem, więc bez niego Stop też nie dochodzi do MediaStation.
+  - `[false]` `[reject]` (intent) Testy Core dzielą linię inaczej niż produkcja — test w App.Tests prowadzi prawdziwy host z `WindowsCommandLine` na prawdziwym procesie.
+  - `[low]` `[reject]` (intent) Reguły BUG-03 i BUG-04 nie mają testu na prawdziwych procesach — intencja wyklucza live checki.
+  - `[low]` `[reject]` (intent) Test pulpitu kończy się wcześniej bez okna powłoki — jak w wierszu `blind`.
+  - `[low]` `[reject]` (intent) Composition root jest sprawdzony wyrażeniem na źródle — to przyjęty sposób dla `CompositionRoot`, który bez okna nie działa.
+  - `[low]` `[reject]` (intent) BUG-05-A ma test startu tylko dla innych argumentów — jak w wierszu `blind`.
+  - `[low]` `[reject]` (intent) E02-REQ-13 (Stop) ma test tylko dla innych argumentów — odrzucony kandydat nie tworzy sesji, a testy probe sprawdzają, że host nie wysyła faktu.
+  - `[low]` `[reject]` (intent) Asercje negatywne czekają stały czas — jak w wierszu `blind`.
+  - `[false]` `[reject]` (intent) BUG-07 nie da się sprawdzić z diffu — czerwone przebiegi są w `## Implementation Notes`.
 
 ## Design Notes
 
