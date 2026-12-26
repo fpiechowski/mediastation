@@ -3,7 +3,7 @@ title: 'Użytkownik dodaje program Windows z listy i uruchamia go kafelkiem'
 type: feature
 ticket: '6'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '54a08743e6a43f10c09d24c6172ce2bebf19161b'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -242,6 +242,8 @@ Dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
 
 **Poza planowaną listą plików:** `web/page/edge/shell-steps.ts`, `web/shell/src/useImage.ts`.
 
+**Po przeglądzie (2026-12-26, auto, Dev 2.6):** poprawki to osłona na jedną pozycję w `AppsFolderReader`, porównanie `exe` bez spacji i cudzysłowów w `Orchestrator.Programs`, komentarz w `AppsConfig` i testy. Poprawiony test kolejności pokazał, że wpisana w nim kolejność `en` była zła: w `en-US` „Ćma” stoi przed „Czat”. Kod się nie zmienił, zmieniły się dane testu.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -376,8 +378,74 @@ Live (not-applicable: live checks off):
 - Wybór programu, start z kafelka, Home i powrót do działającego okna: `not-applicable`, powód `live checks off`; dowodem w bilecie są testy Orchestratora, hosta i prawdziwego procesu bez okna.
 - Pisanie i kasowanie klawiaturą w polu Plexa (DW-248), gdy użytkownik używa Plexa: `not-applicable`, powód `live checks off`; best-effort w akceptacji epiki.
 
+### Wyniki (Dev 2.6, 2026-12-26, ALDER)
+
+Maszyna: ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Logi stoją w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| Komenda | Exit | Commit | Wynik, log, czas |
+|---|---|---|---|
+| `git merge-base --is-ancestor 12cf3520f3628cae5e5da1bd37ac0b9f588faf1a HEAD` | 0 | `54a08743` | baza jest przodkiem |
+| `dotnet build MediaStation.slnx` | 0 | `d75f8f0d` | 0 błędów; 19 ostrzeżeń, żadne nowe w zmienionych plikach; `2.6-dev-build-6.log`; 12 s |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `d75f8f0d` | 7379/7379; `2.6-dev-test-9.log`; 135 s |
+| `npm ci` (w `web/`) | 0 | `61065056` | 3 s |
+| `npm run contracts` | 0 | `61065056` | 4 s |
+| `npm run build:shell` | 0 | `61065056` | 4 s |
+| `npm run typecheck` | 0 | `61065056` | 3 s |
+| `npm test` | 0 | `61065056` | 2735/2735; `2.6-dev-test-7.log`; 17 s |
+| `npm run test:edge` | 0 | `61065056` | 167/167; `2.6-dev-test-8.log`; 328 s; zrzuty w `artifacts/l3-settings/` i `artifacts/l3-tiles/` |
+| `pwsh -NoProfile -File tools/check-shell-long-title.ps1 -SelfTest` | 0 | `61065056` | `SELFTEST PASS: 18 cases`; 1 s |
+| `git diff --stat 12cf3520… -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight tests/fixtures/home-before-1.1 tests/fixtures/home-before-1.5` | 0 | `d75f8f0d` | brak zmian |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.6` | 0 | `d75f8f0d` | `GATE PASS`; `DOTNET passed=7379 failed=0 skipped=0 desktopExcluded=110`; `2.6-dev-gate.log`; 2225 s |
+
+Commit `d75f8f0d` zmienia względem `61065056` tylko jeden test C#, więc wyniki `web/` z `61065056` obowiązują; bramka uruchomiła je jeszcze raz na `d75f8f0d` i przeszła.
+
+Czerwone przebiegi po drodze, wszystkie z kodu i testów tego biletu, poprawione przed następnym przebiegiem:
+- `2.6-dev-test-1.log` (`3b22bce7`, exit 2): `TextFieldPrivacyTests.No_record_of_a_website_tile_shows_its_address_or_name_as_text`, `CompositionRootStartupOrderTests.The_updater_is_built_only_from_the_approved_endpoint_and_wired_to_the_loop_the_router_and_the_exit`, `CompositionRootStartupOrderTests.The_real_osk_port_replaces_the_log_adapter_and_comes_after_the_loop_and_the_window_manager`.
+- `2.6-dev-build-2.log` (`c029ef46`, exit 1): `typecheck` nowego testu `useImage.test.tsx`.
+- `2.6-dev-test-2.log` (`7142c6fc`, exit 2): `TextFieldPrivacyTests.No_record_of_a_website_tile_shows_its_address_or_name_as_text`.
+- `2.6-dev-test-6.log` (`61065056`, exit 2): `OrchestratorProgramsTests.The_list_has_the_order_of_the_language_of_the_texts` (`en`).
+
+Wcześniejsze zielone pełne przebiegi: `2.6-dev-test-3.log` (`fbfac50e`, 7370/7370), `2.6-dev-test-4.log` (`fbfac50e`, `npm test` 2735/2735), `2.6-dev-test-5.log` (`fbfac50e`, `test:edge` 166/166).
+
+Audyt macierzy I/O: każdy wiersz ma test, który się uruchomił i przeszedł w przebiegach wyżej.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-26, ALDER. Plan przeszedł bramkę gotowości. Budowa się nie zaczęła: brief kazał zatrzymać się po planie. Etap nie uruchomił builda, testów repo ani żywych checków.
+Etap dev, 2026-12-26, ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home).
+
+**Zmiana.** Podstrona „Dodaj kafelek” ma wiersz „Program Windows” z listą programów z menu Start, z ikonami. Wybór zapisuje w `ownApps` wpis `native`, który od razu jest kafelkiem i startuje z zapisanymi argumentami. Strona kafelka programu ma wiersz „Program”, który zmienia program. Każdy obrazek w komunikacie ma host (`ImageRef`).
+
+**Pliki.**
+- `src/MediaStation.Core/Contracts/ImageRef.cs`, `ProgramMessages.cs` — nowe rekordy: obrazek z hostem, prośba o listę, odczyt i komunikat `programs`.
+- `src/MediaStation.Core/Contracts/ContractJson.cs`, `Envelope.cs`, `MessageTypes.cs`, `ShellSettings.cs`, `ShellSnapshot.cs` — nowe typy w moście i schematach, `programName`, `ImageRef` w snapshocie.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs` — lista, `addProgram`, `setProgram`, własny kafelek i jego obrazek.
+- `src/MediaStation.Core/Config/` (`AppRegistry`, `AppsConfig`, `ConfigValidation`, `Preferences`, `PreferencesReader`, `SettingsReducer`) — wpis `native` w `ownApps` i jego zapis.
+- `src/MediaStation.Core/Ports/Ports.cs`, `Strings/strings.pl.json`, `strings.en.json` — port listy i nowe teksty.
+- `src/MediaStation.App/Hosts/Programs/` (`AppsFolderReader`, `ProgramRules`, `ProgramImages`, `ProgramListPort`), `Platform/System/NativeMethods.txt` — odczyt menu Start, reguła listy, zapis ikon, port.
+- `src/MediaStation.App/CompositionRoot.cs`, `TeardownSequence.cs`, `DataPaths.cs`, `Config/AppIcons.cs`, `ConfigLoader.cs`, `Orchestrator/CommandRouter.cs`, `OrchestratorLoop.cs` — podłączenie portu i folderu `data\images\`.
+- `src/MediaStation.App/Shell/` (`ShellBridge`, `ShellOutbox`, `ShellMessageGate`, `ShellOrigin`, `ShellWindow.xaml.cs`) — komunikaty i host obrazków.
+- `web/shell/src/` (`settingsNav`, `SettingsScreen`, `SettingRow`, `Tile`, `useImage`, `tileView`, `bridge`, `App`, `focus`, `layout`, `tokens.css`), `index.html`, `vite.config.ts` — lista programów, ikony i CSP.
+- `web/page/edge/` (`shell-programs.edge.test.ts`, `shell-steps.ts`, `shell-settings.edge.test.ts`, `harness.ts`) i `tests/` — testy.
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `deferred-work.md` — zbudowane części AD-16, AD-24, AD-25, AD-26, AD-31; `DW-NEW-2.6-1` i `DW-NEW-2.6-2`.
+
+**Przegląd (4 soczewki, 41 ustaleń).** Poprawki: 17 wpisów, w tym medium 3 (błąd jednej pozycji menu Start kasował listę; brak testu przekazania listy przez pętlę; brak testu `args`, `exe` i klucza z pozycji) i low 14; high 0. Odłożone: `DW-NEW-2.6-1` (medium: adopcja po samej ścieżce `exe`, także cudzego procesu) i `DW-NEW-2.6-2` (medium, niezweryfikowane: odczyt listy bez limitu czasu). Odrzucone, z powodami jak w Review Triage Log:
+- BH3 mysz i przewijanie — sterowaniem jest pilot i klawiatura.
+- BH6 obiekty COM — zwalnia je GC.
+- BH7 ikona po ponownym wyborze — intencja każe `ok` bez zapisu.
+- BH8, IA3 pamięć nieudanych adresów — wymaga jej macierz.
+- BH9 długa nazwa — pole pozwala ją skrócić.
+- BH10 kafelki Moonlight — poza intencją.
+- BH11 folder „Rozpocznij w” — zmiana startu procesu jest wykluczona.
+- BH12 filtr odinstalatorów — zgodny z Design Notes.
+- BH13, IA12 zależność testów od maszyny — nieprawda: każdy Windows ma takie skróty, a proces startuje bez okna.
+- IA4 dowód w częściach — całość sprawdza akceptacja epiki.
+- IA6 host `images` w WebView2 — wymaga startu aplikacji (live checks off).
+- IA10 dwa odczyty listy — zmierzone na ALDER.
+
+**Dalszy przegląd: zalecany (`true`)**, bo przegląd poprawił trzy wpisy medium. Niesprawdzone ryzyko: osłona na jedną pozycję w `AppsFolderReader` nie ma testu, bo nie da się wymusić błędu Windows bez nowego szwu; żaden test nie prowadzi przez prawdziwy WebView2 od listy z menu Start do startu programu.
+
+**Weryfikacja.** Wyniki komend stoją w `## Verification`; ostatnia bramka: `GATE PASS` na `d75f8f0d`. Obejrzałem zrzuty listy, wyboru programu, strony kafelka i kafelka z ikoną: tekst cały, jeden fokus, ikona 128 px, plik bez obrazka daje symbol.
+
+**Ryzyka pozostałe.** Prawdziwa lista, start z kafelka i Home sprawdza dopiero akceptacja epiki na UM760 (live checks off). DW-248 zostaje `open`.
