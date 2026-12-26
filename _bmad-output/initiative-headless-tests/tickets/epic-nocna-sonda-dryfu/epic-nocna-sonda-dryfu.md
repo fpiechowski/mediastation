@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-23"
 remote: "nimbalyst://MED-23"
-tracker_status: backlog
+tracker_status: done
 title: "Nocna sonda dryfu UI Netflixa"
 parent: initiative-headless-tests
 covers: [R6, R4, R11]
@@ -10,6 +10,7 @@ after: []
 assignee: ""
 refined: true
 risk: high
+status: done
 ---
 
 # Nocna sonda dryfu UI Netflixa
@@ -73,3 +74,4 @@ Zadanie planisty, skrypt sondy, ocena offline, raport i powiadomienie; pomiar ek
 - Decision (2026-12-23 (auto), Sofia, remediacja retro; maszyna ALDER; master `e1623d69`): dwa nowe wpisy w `tickets/tickets.toml`, oba z `after` = 10 i równolegle (różne pliki): 11 (MED-162, retro R1: `summary` po biegu `-Trigger probe`, na końcu skryptu biegu po zwolnieniu locka, nie jako drugi krok akcji zadania; DW-554) i 12 (MED-163, retro R3: skrypt rejestracji bierze okno z commitu `master` i odmawia `config-not-committed`). DW-554 ma nowego właściciela: wpis 11 (zmienia decyzję Epic Leada z 2026-12-23 „backlog po epice”). Retro R2 (`TestWaitTests`, DW-494 = DW-531) nie jest wpisem tej epiki (Boundaries): idzie do backlogu przez Program Leada albo Backlog Leada. Retro E5: nowe wpisy DW-568..570 i linie Update w DW-544 i DW-559; numery nadaje Epic Lead.
 - 2026-12-23 (auto): 7.12 merged (4188ab50) after a red merge gate only on DW-531 (`TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, 2 s wall-clock under load): the test alone passes 8/8 in the ticket worktree, `git diff --name-only <base> <branch> -- src tests` is empty, every other gate step PASS (DOTNET passed=6440 failed=1, MAP gap=0). Epic Lead.
 - 2026-12-23 (auto): 7.11 and 7.12 merged (2b083a68, 4188ab50); 7.11 merge gate PASS 1954 s. Live run of the epic after the remediation: runId none, sha 9939df60, verdict not-applicable (live run off: `REFUSED live-run-off`, `LIVE-RUN could-not-run none`, exit 2). Epic Lead.
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

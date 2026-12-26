@@ -3,7 +3,7 @@ title: 'Test xUnit buduje plan żywego biegu z prawdziwej mapy'
 type: chore
 ticket: '55'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '8f66a8f6d42e6974fafc7b048b646663c2d6a540'
 route: full
 route_source: pinned
