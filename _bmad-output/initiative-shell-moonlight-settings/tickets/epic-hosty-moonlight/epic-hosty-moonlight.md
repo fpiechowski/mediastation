@@ -35,7 +35,7 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | OKR-1 | Bez plików | Każda zmiana ustawień to edycja pliku | 0 otwarć pliku config przez 2 tygodnie codziennego używania | nie określono | nie określono | Relacja autora po 2 tygodniach | 3.8, 3.9 |
-| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | 3.2–3.4, 3.6–3.11 |
+| OKR-2 | Gra z pilota | Kafelek prowadzi do jednego hosta z `apps.json` albo do okna Moonlight | Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym pilotem, bez listy hostów w oknie Moonlight | nie określono | nie określono | Próba na UM760 | 3.2–3.4, 3.6–3.12 |
 
 ## Invariants
 
@@ -99,7 +99,7 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 
 - Raport `tools/probe-moonlight.ps1` z UM760 (sonda z epic-ustawienia-w-aplikacji; użytkownik uruchamia ją i pięć startów gry, ok. 10 min) jest wejściem tej epiki. Bez raportu zespół buduje port, ekrany, sesję i pamięć na sztucznych danych; od raportu zależą tylko czytnik magazynu, parser CSV i argument hosta.
 - Spike odczytu działającej gry przez HTTPS (klucz w SChannel) idzie przed biletem sesji (AD-29).
-- Open question: czy MediaStation ma czytać certyfikat i klucz klienta Moonlight (AD-29, decyzja Winstona `(auto)`)? Cofnięcie usuwa na Vibepollo „W grze” dla gry z innego urządzenia. Właściciel: autor. Termin: przed biletem tej drogi.
+- Open question: czy MediaStation ma czytać certyfikat i klucz klienta Moonlight (AD-29, decyzja Winstona `(auto)`)? Cofnięcie usuwa na Vibepollo „W grze” dla gry z innego urządzenia. Właściciel: autor. Termin: przed biletem tej drogi. Pytanie dla użytkownika jest gotowe (AD-29 po arch-11): kopia klucza stoi w kontenerze CNG na czas połączenia, a po awarii zostaje do następnego startu. Bilet 3.3 nie rusza bez odpowiedzi.
 - Open question: kto da dowód dla Sunshine: drugi komputer przy akceptacji albo jedna z 3 osób z OKR-4? Bez dowodu dokumentacja mówi „sprawdzone tylko w testach”. Właściciel: autor. Termin: przed akceptacją tej epiki.
 - DW-304, DW-305, DW-307, DW-308, DW-320, DW-385, DW-387, DW-389 i DW-391 należą do tej epiki.
 - Cięcie, gdy epika musi zmaleć (UX): skok po literach, zapamiętana lista gier.
@@ -116,3 +116,6 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Decision (2026-12-26 (auto), Sofia, ran on ALDER): podział sprawdzony z kodem 2.x i AD-29 po arch-8; liczba i kolejność biletów bez zmian. Bilet 3.2 dostał odczyt magazynu przy starcie i po końcu Moonlight, 3.4 `refreshHosts` z `hostId`, 3.8 `refreshHosts` bez `hostId` i jednego klienta Moonlight dla hostów `moonlight` i `native` (reguła 2.11). DW-607 należy do biletu 3.5. DW-605, DW-606, DW-608 i DW-609 zostają w backlogu.
 - Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 „Kafelek programu z `Moonlight.exe`” reguła jednego klienta (E03-REQ-15) obejmuje też wpis `native` z programem Moonlight. Regułę buduje bilet 3.6, a wybrany program daje jej bilet 3.8.
 - Fakt (2026-12-26, UM760, host Vibepollo, relacja użytkownika): przy aplikacji Steam Big Picture zamknięcie aplikacji na hoście (krok 3 sondy) NIE zakończyło streamu. To jedna obserwacja, dla aplikacji-launchera. Użytkownik doda na hoście konkretną grę, sprawdzi to samo i ponowi sondę. Sonda nie jest jeszcze zrobiona; bilety 3.10 i 3.11 czekają dalej.
+- Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 `gameEnded` (arch-10) bilet 3.6 podzielony. Regułę jednego klienta poza sesją i DW-308 buduje nowy bilet 3.12, a nie 3.6; epika ma 12 biletów. Bilet 3.10 czeka także na 3.12, bo od niego domownik może uruchomić prawdziwą grę.
+- Decision (2026-12-26 (auto), Initiative Lead): bilet 3.6 nie czeka na 3.3. Sesja działa na `unknown`, a 3.3 po zgodzie użytkownika dodaje pewny stan bez zmiany reguł AD-30 (AD-29 „Kolejność”). Zastępuje to część o `after` biletu 3.6 w decyzji z 2026-12-25 o bilecie 3.3.
+- Plan akceptacji UM760: gdy bilet 3.3 jest zbudowany, szukaj w logu `source: https`, bo zapas HTTP ukrywa błąd HTTPS.

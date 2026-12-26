@@ -48,6 +48,7 @@ tracker_status: backlog
 | E03-REQ-20 | CSV z raportu, zły wiersz, pusty wynik | gry; pominięty wiersz; stara lista | L1 |
 | E03-REQ-20 | linie `list`, `stream`, `quit`, adopcja | ten sam argument | Core |
 | E03-REQ-20 | drugi odczyt tej samej listy z okładkami z Moonlight | zero plików dodanych i usuniętych; średni rozmiar w logu | L1 i test App |
+| E03-REQ-14 | raport sondy (starty 3 i 5) i odpowiedź użytkownika | `Notes` mówią, który wiersz tabeli AD-30 pasuje | przegląd raportu |
 
 Verify: Drugi odczyt nie dodaje ani nie usuwa pliku w `data\images`; plan zapisuje średni rozmiar prawdziwych okładek albo to, że zmierzy go akceptacja na UM760. Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 2 epiki na hoście Vibepollo.
 
@@ -62,3 +63,6 @@ Verify: Drugi odczyt nie dodaje ani nie usuwa pliku w `data\images`; plan zapisu
 - Średni rozmiar okładki ponad 2 MB zwraca decyzję „Bez sprzątania data\images” (AD-26) do Initiative Leada: zgłoś to w handoffie pod `Open`. Best-effort na UM760: odczytaj liczbę i średni rozmiar okładek z logu i wpisz do planu odbioru.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
 - Fakt (2026-12-26, UM760, host Vibepollo, relacja użytkownika): przy aplikacji Steam Big Picture zamknięcie aplikacji na hoście (krok 3 sondy) NIE zakończyło streamu. To jedna obserwacja, dla aplikacji-launchera. Użytkownik doda na hoście konkretną grę, sprawdzi to samo i ponowi sondę. Sonda nie jest jeszcze zrobiona; bilety 3.10 i 3.11 czekają dalej.
+- Koniec sesji (AD-30, „Co zmieniłoby regułę”): przed planem oceń próbę użytkownika z konkretną grą. Gdy obraz znika sam albo komputer dalej podaje grę, reguła zostaje. Gdy obraz zostaje, a komputer podaje po HTTPS `none`, zatrzymaj bilet i zgłoś to Epic Leadowi: AD-30 zmienia Winston, a potem ten bilet buduje zmianę i dostaje `E03-REQ-14` w `covers`.
+- Gdy bilet 3.3 nie jest jeszcze zbudowany albo jest porzucony, ostatniego wiersza tabeli „Co zmieniłoby regułę” nie da się ocenić, bo nie ma odczytu przez HTTPS. Reguła zostaje, a bilet się nie zatrzymuje. Ocena tego wiersza wraca po 3.3.
+- Stan z raportu sondy nie wystarcza do tej oceny. Sonda pyta tylko po HTTP, a Vibepollo podaje tam zawsze 0.

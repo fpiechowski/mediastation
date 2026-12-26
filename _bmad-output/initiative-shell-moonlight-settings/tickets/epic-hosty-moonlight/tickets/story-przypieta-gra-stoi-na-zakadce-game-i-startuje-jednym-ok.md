@@ -43,6 +43,7 @@ Ulubiona gra jest o jedno OK od ekranu głównego.
 - **E03-REQ-18 — Klik poza menu:** WHEN użytkownik kliknie poza menu gry, Shell shall je zamknąć.
 - **E03-REQ-18 — Moonlight zniknął:** IF Moonlight był i zniknął, THEN kafelek shall mieć „Niedostępne” z powodem `moonlightMissing`.
 - **E03-REQ-18 — Okładka kafelka:** Snapshot shall nieść okładkę przypiętej gry w `icon` jako `ImageRef` z hostem `images`, a bez pliku `null` i Shell shall pokazać tytuł na gradiencie.
+- **E03-REQ-18 — Bez gry na komputerze:** WHILE przypięta gra jest w tle i ma `gameEnded`, menu shall mieć „Rozłącz” i „Odepnij” bez „Zakończ grę”, a OK shall uruchomić grę od nowa (AD-30).
 
 ## Invariants & Boundaries
 
