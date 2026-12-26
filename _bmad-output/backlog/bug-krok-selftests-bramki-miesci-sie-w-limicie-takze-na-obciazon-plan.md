@@ -3,7 +3,7 @@ title: 'Krok `selftests` bramki mieści się w limicie także na obciążonej ma
 type: bugfix
 ticket: '61'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '2eb82e6c469f0672bcbc74e7ab339032c818d44a'
 route: full
 route_source: pinned

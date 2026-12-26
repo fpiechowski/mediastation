@@ -3,7 +3,7 @@ title: 'Prawdziwe teksty producentów przechodzą przez reguły powodów dpad, p
 type: chore
 ticket: '54'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: 'a702951b7257c2dac002229c2b26d69435eea229'
 route: 'full'
 route_source: 'pinned'

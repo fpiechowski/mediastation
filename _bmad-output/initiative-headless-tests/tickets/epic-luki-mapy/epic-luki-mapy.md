@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-21"
 remote: "nimbalyst://MED-21"
-tracker_status: backlog
+tracker_status: done
 title: "Luki mapy: test bez pulpitu albo wpis live-only"
 parent: initiative-headless-tests
 covers: [R2]
@@ -10,6 +10,7 @@ after: [epic-mapa-pokrycia, epic-kontrakt-strony-headless]
 assignee: ""
 refined: true
 risk: medium
+status: done
 ---
 
 # Luki mapy: test bez pulpitu albo wpis live-only
@@ -49,3 +50,4 @@ Testy dla luk z mapy i zmiana statusów w mapie. Nie: zmiana samych checków (ic
 - Decision (2026-12-12 (auto), Epic Lead, czas bramki): bramka na drzewie końcowym (5.8, `-Ref 5.8b`, ALDER) trwała 1208 s (suma kroków 1204,7 s), więc 6,3 s mniej niż 1211 s (to bramka dev ticketu 5.7 tej epiki, plan 5.7:183, nie koniec epiki 4) i znacznie poniżej progu 1477 s (1357 s + 2 min). Pomiaru bazowego bez `__COMPAT_LAYER` z początku epiki nie ma (1357 s z `597990ad` było ze zmienną), więc „brak przyrostu” nie jest pokazany; zostaje wniosek „1208 s poniżej progu 1477 s”. Epika nie dodała testów L3 (DOTNET 6406 passed na drzewie końcowym). Decyzja: czas bramki zostaje, bez follow-upu. Wszystkie 8 ticketów zmergowanych (5.2 `9f137a22`, 5.5 `b7730814`, 5.1 `5aaf7d5c`, 5.3 `ab2e97e3`, 5.4 `ab252f17`, 5.6 `72302135`, 5.7 `2ad2e5ce`, 5.8 `2cac4f77`); `MAP covered=33 live-only=252 gap=0`. Zasada ścieżek bez nowej bramki użyta tylko tam, gdzie `master` nie zmienił się od bazy gałęzi albo zmienił tylko pliki, których bramka nie czyta (5.2).
 - Decision (2026-12-12 (auto), Sofia, retro A1/E2): 5.6 zmienił dwa pliki `src/` (`CompositionRoot.cs`, `MoonlightCli.cs`: `HostEnabledFields`, 17 linii, bez zmiany działania), co dozwolił ticket 5.6; zdanie z 2026-12-06 „epika to testy bez zmiany kodu produkcyjnego” ma ten wyjątek.
 - Decision (2026-12-12 (auto), Epic Lead, Sofia, retro R1/R2): remediacja przed odbiorem użytkownika, jako tickety 5.9 (R1: pozycje M3 i install#6 sprawdzają produkt, nie kopię; D1, D2, D5) i 5.10 (R2: `InstallScriptTests` bez dotykania prawdziwych danych i zadań; D3), jeden po drugim (oba zmieniają `tools/coverage-map.json`). Tickety wzmacniają dowód pozycji, które są już `covered`; mapa zmienia się tylko w `reason` albo `tests`, a zmiana `src/` w 5.9 to szew i widoczność bez zmiany działania. Cztery wpisy retro `low` to DW-484 do DW-487 (owner `backlog`).
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

@@ -3,7 +3,7 @@ title: 'Kopia zalogowanego profilu nie zostaje w %TEMP%, a sonda OSK odmawia bez
 type: bugfix
 ticket: '56'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '2f64e16168ea04921439aa18ede569495389a898'
 route: full
 route_source: pinned

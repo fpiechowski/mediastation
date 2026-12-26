@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-18"
 remote: "nimbalyst://MED-18"
-tracker_status: backlog
+tracker_status: done
 title: "Bramka testów i CI w GitHub Actions"
 parent: initiative-headless-tests
 covers: [R7, R8, R10]
@@ -10,6 +10,7 @@ after: [epic-granica-zywego-checku]
 assignee: ""
 refined: true
 risk: medium
+status: done
 ---
 
 # Bramka testów i CI w GitHub Actions
@@ -49,3 +50,4 @@ Skrypt bramki, `ci.yml`, `release.yml` (tylko wołanie bramki), `merge_checks` w
 - Decision (2026-12-02 (auto), Sofia): zielony i czerwony bieg workflow na GitHubie wymaga pushu, a build go nie robi; Done when 3 i część Done when 4 (czerwony workflow) sprawdza odbiór użytkownika po scaleniu. Dowód budowy to testy statyczne workflow i lokalny bieg bramki.
 - Decision (2026-12-02 (auto), Sofia): kroki `test:edge` i test mapy zostają jako nazwane puste miejsca w skrypcie bramki (ticket 4); dochodzą od epik 4 i 3.
 - Note for the user (2026-12-03 (auto), Sofia, z handoffu Winstona, punkt 4; linia do odbioru, agent niczego nie taguje): odbiór U1 i U2 obejmuje pierwszy bieg `ci.yml` na runnerze (host Windows PowerShell 5.1, czasy biegu `v0.2.0`, otwarte pytanie „Pierwszy bieg `ci.yml`” w AD-20). Następny tag `v*` dopiero po pushu `master` i zielonym `ci.yml`; tag `v<semver>` publikuje GitHub Release i należy do użytkownika. Zmiany CI po U1 (budżet bramki DW-410, `concurrency`, artefakt) leżą jako ticket w Notes `epic-mapa-pokrycia`.
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

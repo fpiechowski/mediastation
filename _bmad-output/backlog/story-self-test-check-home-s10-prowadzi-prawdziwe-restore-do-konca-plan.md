@@ -3,7 +3,7 @@ title: 'Self-test check-home-s10 prowadzi prawdziwe -Restore do końca'
 type: chore
 ticket: '53'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: 'fff76cf82258c8538e6b32dc899d17a2d40debe8'
 route: full
 route_source: pinned

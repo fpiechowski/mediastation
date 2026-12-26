@@ -3,7 +3,7 @@ title: 'Noc sondy: ukryte okno konsoli, ponowiony alarm i config z BOM'
 type: bugfix
 ticket: '58'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '2ff652194379e72c0cdc660046d2efd198ba112c'
 route: full
 route_source: pinned
