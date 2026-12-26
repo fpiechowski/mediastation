@@ -46,6 +46,9 @@ public sealed class MoonlightPrivacyTests : IDisposable
             _texts.AddRange(result.Commands.Select(command => command.ToString()!));
             _texts.AddRange(result.ComputerStateChanges.Select(change => change.ToString()));
             _texts.Add(result.IgnoredIntent?.ToString() ?? "");
+            _texts.Add($"{result.Snapshot} {result.Settings}");
+            _texts.AddRange((result.Snapshot?.Apps ?? []).Select(app => $"{app} {app.Computer}"));
+            _texts.AddRange((result.Settings?.Tiles ?? []).Select(tile => tile.ToString()));
             foreach (var command in result.Commands)
             {
                 switch (command)
@@ -79,7 +82,8 @@ public sealed class MoonlightPrivacyTests : IDisposable
         catalog.ReadStore(new ReadMoonlightStore(1002));
         Run(Next());
         MoonlightCatalogFile.Load(memory, _log);
-        _texts.Add(stored.ToString());
+        _texts.Add($"{stored} {stored.Addresses[0]}");
+        _texts.Add(new RememberedComputer(Uuid, Name, true, false, false, stored.Addresses, stored.Games).ToString());
 
         Assert.Contains("moonlightStoreReadFailed", _log.Messages());
         Assert.Contains("moonlightCatalogWriteFailed", _log.Messages());

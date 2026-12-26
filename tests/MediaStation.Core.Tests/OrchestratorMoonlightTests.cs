@@ -148,6 +148,58 @@ public class OrchestratorMoonlightTests
     }
 
     [Fact]
+    public void A_restart_of_a_client_reads_the_store_once_at_the_end_of_the_old_one()
+    {
+        Start();
+        Stored(Computer(A));
+        ForegroundStream();
+
+        // A restart is taken only from the background or after a failure.
+        Step(new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+
+        var restart = Step(new RestartApp(Stream));
+        var ended = Step(new ProcessExited(Stream));
+        var attached = Step(new AppWindowAttached(Stream, 0x12, 4322, Adopted: false));
+
+        Assert.DoesNotContain(restart.Commands, command => command is ReadMoonlightStore);
+        Assert.Single(ended.Commands.OfType<StartApp>());
+        Assert.Single(ended.Commands.OfType<ReadMoonlightStore>());
+        Assert.DoesNotContain(attached.Commands, command => command is ReadMoonlightStore);
+    }
+
+    [Fact]
+    public void A_failed_client_with_a_live_process_ends_only_with_its_process()
+    {
+        Start();
+        Stored(Computer(A));
+        var start = Assert.Single(Step(new LaunchApp(Stream)).Commands.OfType<StartApp>());
+        Step(new AppWindowAttached(Stream, 0x11, 4321, Adopted: false));
+
+        var failed = Step(new CommandFailed(start.CmdId, ErrorCode.Unexpected));
+        Assert.Equal(AppLifecycleState.Failed, Tile(Stream).State);
+        Assert.DoesNotContain(failed.Commands, command => command is ReadMoonlightStore);
+
+        Assert.Single(Step(new ProcessExited(Stream)).Commands.OfType<ReadMoonlightStore>());
+    }
+
+    [Fact]
+    public void A_new_name_and_pairing_of_a_known_computer_show_at_once_with_its_last_answer()
+    {
+        Start();
+        Stored(Computer(A) with { Paired = false });
+        Answer(Ask(View(GameTab)), A);
+        Assert.Equal(ComputerState.Unpaired, State(A));
+        ClientEnds();
+
+        var read = Stored(new MoonlightComputer(A, "TEST-PC-9", true, []));
+
+        Assert.NotNull(read.Snapshot);
+        Assert.Equal(ComputerState.On, State(A));
+        Assert.Equal("TEST-PC-9", Tile(A).Title);
+        Assert.Equal("TEST-PC-9", Assert.Single(read.Settings!.Tiles, tile => tile.AppId == A).Title);
+    }
+
+    [Fact]
     public void Rounds_go_at_0_20_and_40_seconds_and_only_the_first_says_that_it_checks()
     {
         Start();
@@ -353,6 +405,20 @@ public class OrchestratorMoonlightTests
 
         Step(new ProcessExited(WholeApp, ExitCode: 0));
         Assert.DoesNotContain(_snapshot.Apps, app => app.AppId == WholeApp);
+    }
+
+    // INV-4 for a choice of the user, not only for the tile that is hidden by default.
+    [Fact]
+    public void An_unreadable_store_shows_the_tile_of_Moonlight_that_the_user_hid()
+    {
+        var hidden = Preferences.NewInstall with { Tiles = new Dictionary<string, TilePreference> { [WholeApp] = new(true) } };
+        Start(Config(Computer(A)) with { InternalMoonlightAppId = null, Preferences = hidden });
+        Assert.DoesNotContain(_snapshot.Apps, app => app.AppId == WholeApp);
+
+        Step(new MoonlightStoreRead(_storeRead, MoonlightStoreStatus.Unreadable, MoonlightStoreError.UnknownFormat, []));
+
+        Assert.Contains(_snapshot.Apps, app => app.AppId == WholeApp);
+        Assert.Single(Step(new LaunchApp(WholeApp)).Commands.OfType<StartApp>());
     }
 
     [Fact]

@@ -317,6 +317,64 @@ public sealed class MoonlightCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_store_whose_computers_all_have_no_uuid_is_unreadable_and_the_memory_stays()
+    {
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+        Read(catalog, Stored(Uuid1, 1));
+        var before = File.ReadAllBytes(Memory);
+
+        var read = Read(catalog, Stored("", 1), Stored("", 2));
+
+        Assert.Equal((MoonlightStoreStatus.Unreadable, MoonlightStoreError.UnknownFormat), (read.Status, read.Error!.Value));
+        Assert.Equal(before, File.ReadAllBytes(Memory));
+    }
+
+    // A pair of one uuid in two letter cases would make Load drop the whole file.
+    [Fact]
+    public void One_uuid_in_two_letter_cases_is_one_computer()
+    {
+        const string lower = "0000000a-0000-4000-8000-000000000001";
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+
+        var read = Read(catalog, Stored(lower, 1), Stored(lower.ToUpperInvariant(), 2));
+
+        Assert.Single(read.Computers);
+        Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers);
+        Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    public void A_change_of_the_pairing_or_of_the_games_alone_reaches_the_memory()
+    {
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+        Read(catalog, Stored(Uuid1, 1));
+
+        Read(catalog, Stored(Uuid1, 1) with { Paired = false });
+        Assert.False(Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).Paired);
+
+        Read(catalog, Stored(Uuid1, 1) with { Paired = false, Games = [new MoonlightGame(7, "TEST-GAME-1")] });
+        Assert.Equal([new MoonlightGame(7, "TEST-GAME-1")], Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).Games);
+    }
+
+    [Fact]
+    public void A_failed_write_of_the_first_running_game_is_tried_again_at_the_next_read_of_the_store()
+    {
+        var computer = Fake("sunshine", "running");
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+        Read(catalog, Stored(Uuid1, computer.Port));
+
+        using (new FileStream(Memory, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Equal(RunningGame.Of(7), Ask(catalog, Uuid1).Game);
+        }
+
+        Assert.False(Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).SawRunningGame);
+        Read(catalog, Stored(Uuid1, computer.Port));
+
+        Assert.True(Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).SawRunningGame);
+    }
+
+    [Fact]
     public void A_read_of_the_store_keeps_what_the_computer_once_reported()
     {
         var computer = Fake("sunshine", "running");

@@ -408,7 +408,8 @@ export function connectBridge(
     }
     if (message.type !== 'snapshot') return;
     if (!isSnapshot(message.payload)) {
-      console.warn('bridge: niepoprawny snapshot', message.payload);
+      // The names of the computers and the titles of the games are in no log (AD-29).
+      console.warn('bridge: niepoprawny snapshot');
       return;
     }
     if (message.payload.rev < lastRev) return;

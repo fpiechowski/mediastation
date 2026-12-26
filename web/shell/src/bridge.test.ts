@@ -171,6 +171,23 @@ describe('bridge', () => {
     expect(onSnapshot).toHaveBeenCalledTimes(3);
   });
 
+  it('logs a bad snapshot with no computer name and no game title (AD-29)', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+
+    const app = {
+      appId: 'host-1', category: 'game', state: 'notRunning', title: 'TEST-PC-1', icon: null, type: 'moonlight', contentTitle: null, unavailableReason: null,
+      computer: { state: 'sleeping', game: { title: 'TEST-GAME-1' } },
+    };
+    emit({ v: 1, type: 'snapshot', payload: { rev: 1, screen: 'placeholder', configErrors: [], apps: [app], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false } });
+
+    expect(onSnapshot).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('TEST-');
+  });
+
   it('sendIntent wysyła kopertę launchApp', () => {
     const { postMessage } = stubWebview();
 

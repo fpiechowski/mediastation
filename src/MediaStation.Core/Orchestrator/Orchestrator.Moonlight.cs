@@ -213,14 +213,20 @@ public sealed partial class Orchestrator
         && (app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background or AppLifecycleState.Stopping
             || (app.State == AppLifecycleState.Failed && app.RootPid > 0));
 
-    private List<string> MoonlightClients() =>
-        _moonlightCatalog ? _apps.Where(HasMoonlightClient).Select(app => app.AppId).ToList() : [];
+    private List<(string AppId, bool Stopping)> MoonlightClients() =>
+        _moonlightCatalog ? _apps.Where(HasMoonlightClient).Select(app => (app.AppId, app.State == AppLifecycleState.Stopping)).ToList() : [];
+
+    // A restart goes from Stopping to Starting in one step: the old client ended, although the app has a client again.
+    private bool HasEnded((string AppId, bool Stopping) client) =>
+        !_appsById.TryGetValue(client.AppId, out var app)
+        || !HasMoonlightClient(app)
+        || (client.Stopping && app.State == AppLifecycleState.Starting);
 
     /// <summary>
     /// The last part of every step: the end of a revealed tile, the read of the store after the end of a client, the rounds and the log entries of the
     /// computer states. It runs after the step, so it sees the states of the apps of the whole step.
     /// </summary>
-    private OrchestratorResult PlanMoonlight(OrchestratorResult result, IOrchestratorMessage message, List<string> clientsBefore)
+    private OrchestratorResult PlanMoonlight(OrchestratorResult result, IOrchestratorMessage message, List<(string AppId, bool Stopping)> clientsBefore)
     {
         if (_configErrors.Count > 0)
         {
@@ -254,7 +260,7 @@ public sealed partial class Orchestrator
 
         if (_moonlightCatalog)
         {
-            if (clientsBefore.Any(appId => !_appsById.TryGetValue(appId, out var app) || !HasMoonlightClient(app)))
+            if (clientsBefore.Exists(HasEnded))
             {
                 ReadStore(commands);
             }

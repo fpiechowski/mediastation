@@ -95,6 +95,11 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
             {
                 answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.NoReader, null, []);
             }
+            else if (read.Status == MoonlightStoreStatus.Ok && read.Computers.Count > 0 && !read.Computers.Any(IsUsable))
+            {
+                // Entries, but none with a uuid: the format is not the known one. An empty list would drop every remembered computer.
+                answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.Unreadable, MoonlightStoreError.UnknownFormat, []);
+            }
             else if (read.Status == MoonlightStoreStatus.Ok)
             {
                 answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.Ok, null, Remember(read.Computers));
@@ -115,6 +120,8 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         }
     }
 
+    private static bool IsUsable(StoredComputer computer) => computer.Uuid.Length > 0;
+
     // A known computer keeps its place and its flags, a new one goes to the end, and a missing one leaves. The file is written only on a change.
     private MoonlightComputer[] Remember(IReadOnlyList<StoredComputer> stored)
     {
@@ -122,7 +129,7 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         {
             var byId = new Dictionary<string, StoredComputer>(StringComparer.OrdinalIgnoreCase);
             // The memory takes only entries that <see cref="MoonlightCatalogFile.Load"/> accepts: one bad entry would drop the whole file.
-            foreach (var computer in stored.Where(static computer => computer.Uuid.Length > 0))
+            foreach (var computer in stored.Where(IsUsable))
             {
                 byId.TryAdd(computer.Uuid, computer);
             }
