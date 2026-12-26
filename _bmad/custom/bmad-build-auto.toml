@@ -42,5 +42,8 @@ The plan record and the gate (retro of epic-kontrakt-strony-headless, P3 and P4;
 """,
   """
 The plan file keeps the name `<type>-<slug>-plan.md` (BMad 7.3.0; 2026-12-23 (auto)). Since 7.3.0, for a ticket with no plan on disk, `tickets.py find` gives a `plan` path that ends in `-result.md`: that name is for the result receipts of `bmad-agent-dev`. When step-01 sets `plan_file` from find's `plan`, and that path ends in `-result.md`, and no file is at that path, replace the ending with `-plan.md`. tickets.py joins a `-plan.md` file to its ticket as before, and the project's tools (`tools/release-manifest.ps1`) read only `*-plan.md`. When the HALT's `mark` creates a `-result.md` file because no plan was there, rename it to `-plan.md` before you write to it.
-"""
+""",
+  """
+A line for a later ticket (step-01, `tickets.py note`; 2026-12-26 (auto)): the store of this project is not the repo store, so `tickets.py note` refuses. Do not plan it as a task and do not run it. Write the line in `## Implementation Notes` as `note <entry id>: <text>` and give the same line under `Open` in your handoff; the Lead records it at the merge.
+""",
 ]

@@ -323,6 +323,25 @@ public class NativeAppHostTests
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
     }
 
+    /// <summary>Ticket 3.5 (DW-385): a restart closes a stubborn old session within the window limit, so a short limit still leaves time for the new window.</summary>
+    [Fact]
+    public async Task A_restart_with_a_short_window_limit_shortens_the_close_of_the_old_session()
+    {
+        var rig = new Rig(windowTimeout: TimeSpan.FromSeconds(4));
+        var first = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+        var second = rig.Prepare();
+        rig.AddWindow(second.Id);
+        var deadline = rig.Time.GetUtcNow() + TimeSpan.FromSeconds(4);
+
+        rig.Port.Start(new StartApp(2, AppId));
+        rig.Time.StepUntil(() => rig.Posted.Contains(new CommandCompleted(2)), deadline, () => $"facts: {string.Join(", ", rig.Posted)}.");
+
+        Assert.True(rig.Time.GetUtcNow() < deadline, "the restart passed the window limit");
+        Assert.Equal(1, first.KillCalls);
+        Assert.False(second.HasExited);
+    }
+
     /// <summary>F2: a window that is there when the wait runs out is attached by the last search, not killed as <c>windowTimeout</c>.</summary>
     [Fact]
     public async Task A_window_present_when_the_wait_runs_out_is_attached_and_not_killed()
@@ -869,6 +888,87 @@ public class NativeAppHostTests
         await rig.Settled(1);
 
         Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true)], rig.Posted);
+    }
+
+    /// <summary>Ticket 3.5 (DW-320): a Stop between the window the start found and its report: no fact of a window follows.</summary>
+    [Fact]
+    public async Task A_stop_between_the_window_and_its_report_leaves_no_window_fact()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.AddWindow(process.Id);
+        var stopped = 0;
+        rig.ReadElevated = _ =>
+        {
+            if (Interlocked.Exchange(ref stopped, 1) == 0)
+            {
+                rig.Port.Stop(new StopApp(2, AppId));
+                TestWait.Until(() => rig.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+            }
+
+            return null;
+        };
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitPosted(3);
+        await Task.Delay(150, Ct);
+
+        Assert.DoesNotContain(rig.Posted, m => m is AppWindowAttached);
+        Assert.Single(rig.Posted, m => m is ProcessExited);
+        Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), Assert.Single(rig.Posted, m => m is CommandFailed));
+        Assert.Equal("stoppedDuringStart", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.True(process.HasExited);
+    }
+
+    /// <summary>Ticket 3.5 (DW-387): the guard of the process wrapper swallows also the exception of a tree kill, which a test cannot get from Windows.</summary>
+    [Theory]
+    [InlineData(typeof(AggregateException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(System.ComponentModel.Win32Exception))]
+    public void The_process_wrapper_swallows_what_windows_throws_for_a_process(Type thrown)
+    {
+        var failure = (Exception)Activator.CreateInstance(thrown)!;
+
+        Assert.Null(Record.Exception(() => SystemHostProcess.IgnoreRefusal(() => throw failure)));
+    }
+
+    /// <summary>Ticket 3.5 (DW-391): the release of the process object ends nothing and its wrapper stays safe to call.</summary>
+    [Fact]
+    public async Task A_released_process_keeps_running_and_its_wrapper_does_not_throw()
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+        };
+        info.ArgumentList.Add("/c");
+        info.ArgumentList.Add("set /p line= & exit 3");
+        using var child = Process.Start(info)!;
+        try
+        {
+            var opened = SystemHostProcess.Open(child.Id);
+            Assert.NotNull(opened);
+
+            opened.Dispose();
+            _ = opened.HasExited;
+            Assert.Null(opened.ExitCode);
+            opened.CloseMainWindow();
+            opened.KillTree();
+
+            Assert.False(child.HasExited);
+            await child.StandardInput.WriteLineAsync();
+            await child.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+            Assert.Equal(3, child.ExitCode);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
     }
 
     /// <summary>E02-REQ-18: a process that the host opens by its PID, as at an adoption, still gives its exit code after it ends.</summary>
@@ -1441,7 +1541,7 @@ public class NativeAppHostTests
         /// <summary>The pid of MediaStation in the rig.</summary>
         public const int OwnPid = 4000;
 
-        public Rig(NativeApp? app = null, TimeSpan? windowTimeout = null)
+        public Rig(NativeApp? app = null, TimeSpan? windowTimeout = null, TimeSpan? stoppingTimeout = null)
         {
             _app = app ?? Plex;
             Started = Time.GetUtcNow();
@@ -1456,6 +1556,7 @@ public class NativeAppHostTests
                 PostClose,
                 Time,
                 windowTimeout ?? HostWindow.Timeout(30),
+                stoppingTimeout ?? TimeSpan.FromSeconds(45),
                 line => SplitArguments(line),
                 new ForeignProcesses(ProfilesDir, MoonlightClient, OwnPid, () => DesktopShellPid),
                 exe => FindExe(exe),
@@ -1463,7 +1564,7 @@ public class NativeAppHostTests
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [_app] });
         }
 
-        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
+        public SteppedTime Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
 
         public DateTimeOffset Started { get; }
 
@@ -1757,8 +1858,17 @@ public class NativeAppHostTests
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;
         private int _killCalls;
+        private int _disposeCalls;
 
         public volatile bool IgnoreKill;
+
+        /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
+        public Exception? KillThrows { get; set; }
+
+        /// <summary>How many times the host released the process object (DW-391).</summary>
+        public int DisposeCalls => Volatile.Read(ref _disposeCalls);
+
+        public void Dispose() => Interlocked.Increment(ref _disposeCalls);
 
         /// <summary>A wait with a cancellable token (the stop's grace window, not the watcher) throws like a dead process handle.</summary>
         public volatile bool ThrowOnTimedWait;
@@ -1790,6 +1900,11 @@ public class NativeAppHostTests
         public void KillTree()
         {
             Interlocked.Increment(ref _killCalls);
+            if (KillThrows is { } failure)
+            {
+                throw failure;
+            }
+
             if (!IgnoreKill)
             {
                 Exit();
@@ -1805,8 +1920,21 @@ public class NativeAppHostTests
         private readonly object _gate = new();
         private readonly List<WindowInfo> _windows = [];
         private int _raiseCalls;
+        private System.Action? _onNextEnumeration;
 
         public int RaiseCalls => Volatile.Read(ref _raiseCalls);
+
+        /// <summary>
+        /// Runs <paramref name="action"/> once, inside the next <see cref="EnumerateTopLevel"/> and before it returns the list: an event (the exit or the stop of the
+        /// program) that lands between the host's read of the windows and its use of the answer.
+        /// </summary>
+        public void OnNextEnumeration(System.Action action)
+        {
+            lock (_gate)
+            {
+                _onNextEnumeration = action;
+            }
+        }
 
         public void Add(WindowInfo window)
         {
@@ -1826,6 +1954,14 @@ public class NativeAppHostTests
 
         public IReadOnlyList<WindowInfo> EnumerateTopLevel()
         {
+            System.Action? hook;
+            lock (_gate)
+            {
+                hook = _onNextEnumeration;
+                _onNextEnumeration = null;
+            }
+
+            hook?.Invoke();
             lock (_gate)
             {
                 return _windows.ToArray();

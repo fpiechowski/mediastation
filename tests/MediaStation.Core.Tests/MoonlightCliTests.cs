@@ -1,3 +1,4 @@
+using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Moonlight;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
@@ -378,6 +379,32 @@ public class MoonlightCliTests
         Assert.Null(MoonlightCli.LatestLogFile([]));
     }
 
+    /// <summary>Ticket 3.5 review, on real files: the log of a client started after the failure is not read, although it is the newest one.</summary>
+    [Fact]
+    public void ReadClientLogLines_reads_the_newest_log_created_up_to_the_failure()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-cli-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var failedAt = new DateTime(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
+            foreach (var (name, created, written) in new[] { ("older", -60, -50), ("failed", -8, -1), ("restarted", 1, 3) })
+            {
+                var path = Path.Combine(directory, $"Moonlight-{name}.log");
+                File.WriteAllText(path, $"Warning: {name}\n");
+                File.SetCreationTimeUtc(path, failedAt.AddSeconds(created));
+                File.SetLastWriteTimeUtc(path, failedAt.AddSeconds(written));
+            }
+
+            Assert.Equal(["Warning: failed"], MoonlightCli.ReadClientLogLines(directory, new DateTimeOffset(failedAt)));
+            Assert.Empty(MoonlightCli.ReadClientLogLines(directory, new DateTimeOffset(failedAt.AddMinutes(-5))));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // --- The answer of the host to `quit` and the log of that `quit` (ticket 10.13, DW-309) ---
 
     [Theory]
@@ -467,16 +494,46 @@ public class MoonlightCliTests
         Assert.Null(MoonlightCli.LatestLogFileSince([], DateTime.UtcNow));
     }
 
-    /// <summary>Ticket 10.4: the window wait ends two seconds before the <c>Starting</c> deadline, within 1-20 s.</summary>
+    /// <summary>Ticket 10.4: the window wait ends two seconds before the <c>Starting</c> deadline, at most 20 s; a deadline of 1-2 s gets half of it (ticket 3.5).</summary>
     [Theory]
     [InlineData(30, 20)]
     [InlineData(22, 20)]
     [InlineData(10, 8)]
     [InlineData(3, 1)]
-    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(1, 0.5)]
     [InlineData(600, 20)]
-    public void The_window_timeout_ends_before_the_starting_deadline_within_one_to_twenty_seconds(int startingTimeout, int expectedSeconds)
+    public void The_window_timeout_ends_before_the_starting_deadline_and_within_twenty_seconds(int startingTimeout, double expectedSeconds)
     {
         Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), MoonlightCli.WindowTimeout(startingTimeout));
+    }
+
+    /// <summary>
+    /// Ticket 3.5 (DW-385): the time a stop has at its arrival, and the limits its first stages take from it (<c>quit</c> 30 s of 40, <c>WM_CLOSE</c> 5 s of 10).
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0.5, 0.375, 0.25)]
+    [InlineData(2, 1, 0.75, 0.5)]
+    [InlineData(10, 8, 6, 4)]
+    [InlineData(40, 38, 28.5, 5)]
+    [InlineData(42, 40, 30, 5)]
+    [InlineData(45, 43, 30, 5)]
+    [InlineData(600, 598, 30, 5)]
+    public void The_limits_of_a_stop_shrink_with_a_short_stopping_timeout(int stoppingTimeout, double leftSeconds, double quitSeconds, double closeSeconds)
+    {
+        var left = HostStopBudget.Left(TimeSpan.FromSeconds(stoppingTimeout), TimeSpan.Zero);
+
+        Assert.Equal(TimeSpan.FromSeconds(leftSeconds), left);
+        Assert.Equal(TimeSpan.FromSeconds(quitSeconds), HostStopBudget.Limit(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(40), left));
+        Assert.Equal(TimeSpan.FromSeconds(closeSeconds), HostStopBudget.Limit(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), left));
+    }
+
+    [Fact]
+    public void A_stop_that_used_up_its_time_gets_no_wait()
+    {
+        var left = HostStopBudget.Left(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(9));
+
+        Assert.Equal(TimeSpan.FromSeconds(-1), left);
+        Assert.Equal(TimeSpan.Zero, HostStopBudget.Limit(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), left));
     }
 }

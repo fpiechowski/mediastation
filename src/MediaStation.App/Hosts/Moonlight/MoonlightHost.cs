@@ -22,7 +22,8 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// <see cref="QuitSettleTimeout"/> is killed). Only when none comes within <see cref="QuitTimeout"/> the host posts <c>WM_CLOSE</c> to the window and kills
 /// the tree after a grace period. It then reports <see cref="ProcessExited"/> right after the client's exit (ticket 10.6; the "Closing" badge goes away
 /// with it, DW-266). A failed <c>quit</c> gives one <c>moonlightQuitFailed</c> warning and does not shorten the wait. A stop without a window, a restart
-/// and a stop without a session go straight to the <c>WM_CLOSE</c> and kill path.
+/// and a stop without a session go straight to the <c>WM_CLOSE</c> and kill path. A <c>stoppingTimeout</c> shorter than
+/// <see cref="StopBudget"/> shrinks every limit of the stop in proportion (DW-385). A client that is already dead at the stop gives stage <c>none</c> (DW-389).
 /// The Qt connection window that shows first is not the app window (DW-47, bug 5.8), so the class is explicit. It never switches the monitor mode (S11).
 /// <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (the stream has no page). <see cref="ProbeExisting"/> re-reports the
 /// own live window and, without a session, adopts a live client left by a previous MediaStation instance (ticket 10.7, AD-10): the process whose image
@@ -38,6 +39,8 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// A start that cannot succeed ends in <see cref="CommandFailed"/> with <see cref="ErrorCode.ClientNotFound"/> (no client file) or
 /// <see cref="ErrorCode.WindowNotFound"/> (no stream window within the window timeout, which stays below the <c>Starting</c> deadline); the host
 /// logs the diagnostics as <c>moonlightStartFailed</c> at info, and the Orchestrator loop's <c>commandFailed</c> is the one warning of the attempt (ticket 10.4).
+/// For <see cref="ErrorCode.WindowNotFound"/> the cause is posted first and the client's log is read after it, so a slow log cannot lose against the
+/// deadline; the entry carries <c>diagnosticsMs</c> (DW-304, DW-305).
 /// <para>
 /// App mode (backlog-30, AD-5, AD-10, AD-11, AD-15): an entry with no <c>host</c> and no <c>app</c> runs <c>Moonlight.exe</c> with no arguments, and the user picks the
 /// host and the app in Moonlight. The window is the SDL stream window, else the Qt main window (<see cref="MoonlightCli.PickAppWindow"/>); a start succeeds on the
@@ -64,7 +67,10 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 
     internal static readonly TimeSpan GracefulCloseTimeout = HostTimes.GracefulClose;
 
-    /// <summary>The worst case of one stop: <c>quit</c> limit, <c>WM_CLOSE</c> grace and the wait after the kill. It must stay below <c>stoppingTimeout</c> (default 45 s).</summary>
+    /// <summary>
+    /// The full budget of one stop: <c>quit</c> limit, <c>WM_CLOSE</c> grace and the wait after the kill. With less time left before the
+    /// <c>Stopping</c> deadline (a short <c>stoppingTimeout</c>; the default is 45 s) each limit shrinks in proportion (DW-385).
+    /// </summary>
     internal static TimeSpan StopBudget => QuitTimeout + GracefulCloseTimeout + HostTimes.KillExit;
 
     // The moonlight entries of the registry (AD-25); SetRegistry replaces the whole map in one reference.
@@ -75,7 +81,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     private readonly Func<IEnumerable<string>> _environmentNames;
     private readonly Func<ProcessStartInfo, IHostProcess?> _startProcess;
     private readonly Func<IReadOnlyList<ProcessCommandLine>> _processes;
-    private readonly Func<IReadOnlyList<string>> _clientLogLines;
+    private readonly Func<DateTimeOffset, IReadOnlyList<string>> _clientLogLines;
     private readonly Func<DateTimeOffset, IReadOnlyList<string>> _quitLogLines;
 
     internal MoonlightHost(
@@ -91,10 +97,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         Func<IReadOnlyList<ProcessCommandLine>> processes,
         Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
-        Func<IReadOnlyList<string>> clientLogLines,
+        Func<DateTimeOffset, IReadOnlyList<string>> clientLogLines,
         Func<DateTimeOffset, IReadOnlyList<string>> quitLogLines,
         TimeProvider time,
-        TimeSpan windowTimeout)
+        TimeSpan windowTimeout,
+        TimeSpan stoppingTimeout)
         : base(
             log,
             post,
@@ -104,6 +111,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             postClose,
             time,
             windowTimeout,
+            stoppingTimeout,
             new HostEntryNames("moonlightProbeFailed", "moonlightWatchFailed", "moonlightCommandFailed", "moonlightAdoptionSearchFailed"))
     {
         ArgumentNullException.ThrowIfNull(configuredExe);
@@ -285,13 +293,15 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         }
     }
 
-    protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(Session session, StopApp command)
+    protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(Session session, StopApp command, Func<TimeSpan> left)
     {
         if (session.AppMode)
         {
             // No `quit` (AD-10): MediaStation does not know the host, and the session on the host stays. `WM_CLOSE` to the Qt window, then a kill.
-            MarkStopping(session);
-            var closed = await CloseAndKillAsync(session).ConfigureAwait(false);
+            // A root that is already dead was closed by nobody (DW-389).
+            var closed = session.Process is { HasExited: true }
+                ? new StopOutcome(true, "none")
+                : await CloseAndKillAsync(session, left).ConfigureAwait(false);
             return new Dictionary<string, object?>
             {
                 ["graceful"] = closed.Graceful,
@@ -300,7 +310,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             };
         }
 
-        var outcome = await StopSessionWithQuitAsync(session, command).ConfigureAwait(false);
+        var outcome = await StopSessionWithQuitAsync(session, command, left).ConfigureAwait(false);
         return new Dictionary<string, object?>
         {
             ["graceful"] = outcome.Graceful,
@@ -358,7 +368,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
             // first closes the previous session instead of orphaning it.
             var session = new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode };
-            await RegisterForStartAsync(app.Id, session).ConfigureAwait(false);
+            await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
 
             var info = new ProcessStartInfo(exe) { UseShellExecute = false };
             foreach (var arg in launch.Args)
@@ -409,23 +419,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 
             var window = FindStartedWindow(app.Id, session, started, received);
 
-            if (window is null || session.Stopping)
+            // A Stop that came after the window was found takes the session, and the report then posts nothing (DW-320).
+            if (window is null || !TryReportStarted(command, session, started, window))
             {
-                // Only our own session is removed (by reference): a newer start may have written the next one already.
-                Unregister(app.Id, session);
-                var stoppedFromOutside = session.StopRequested;
-                var exitedEarly = started.HasExited;
-                var reason = stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout";
-
-                // The diagnostics are read before the kill, because the tree's windows go with it.
-                var diagnostics = stoppedFromOutside ? null : TimeoutDiagnostics(started, app.IsAppMode);
-                session.Stopping = true;
-                started.KillTree();
-                FailWith(command, reason, diagnostics);
-                return;
+                FailStartedProcess(command, app, session, started);
             }
-
-            ReportStarted(command, session, started, window);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -460,24 +458,72 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     }
 
     /// <summary>
-    /// Why no stream window came up: the stage (<c>handshake</c> or <c>windowAttach</c>), the last warning lines of the client's log and the
-    /// tree's windows (<c>hwnd/pid/class/visible/owner</c>, no titles). A failure to read them must not hide the start failure itself.
+    /// The end of a start whose process got no reported window: the tree is killed and the start fails. A Stop or a newer start that took the session
+    /// gives <c>stoppedDuringStart</c>. Otherwise the cause goes out right after the kill, and the slow reading of the client's log comes after it, so
+    /// it cannot lose against the <c>Starting</c> deadline (DW-304, DW-305).
     /// </summary>
-    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IHostProcess process, bool appMode)
+    private void FailStartedProcess(StartApp command, MoonlightApp app, Session session, IHostProcess started)
+    {
+        // Only our own session is removed (by reference): a newer start may have written the next one already.
+        Unregister(app.Id, session);
+        var stoppedFromOutside = session.StopRequested;
+        var exitedEarly = started.HasExited;
+        if (stoppedFromOutside)
+        {
+            session.Stopping = true;
+            started.KillTree();
+            FailWith(command, "stoppedDuringStart");
+            return;
+        }
+
+        // The processes and the windows are read before the kill, because the tree's windows go with it.
+        var clock = _time.GetTimestamp();
+        var seen = ReadTreeAndWindows(started);
+        var spent = _time.GetElapsedTime(clock);
+        session.Stopping = true;
+        started.KillTree();
+
+        // A restart can start a new client as soon as the failure is out: only a log created up to here can be the one of this client.
+        var failedAt = _time.GetUtcNow();
+        _post(new CommandFailed(command.CmdId, ErrorCode.WindowNotFound));
+
+        clock = _time.GetTimestamp();
+        var diagnostics = seen is var (tree, windows) ? TimeoutDiagnostics(started.Id, app.IsAppMode, tree, windows, failedAt) : null;
+        LogStartFailed(command, exitedEarly ? "exitedBeforeWindow" : "windowTimeout", diagnostics, spent + _time.GetElapsedTime(clock));
+    }
+
+    /// <summary>The processes of the client's tree and the top-level windows, for the diagnostics of a failed start; <c>null</c> when they cannot be read.</summary>
+    private (HashSet<int> Tree, List<WindowInfo> Windows)? ReadTreeAndWindows(IHostProcess process)
     {
         try
         {
             var tree = WindowTreePicker.Descendants(process.Id, _processParents());
-            var snapshot = _windows.EnumerateTopLevel().ToList();
+            return (tree, _windows.EnumerateTopLevel().ToList());
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogDiagnosticsFailed(process.Id, ex);
+            return null;
+        }
+    }
 
+    /// <summary>
+    /// Why no stream window came up: the stage (<c>handshake</c> or <c>windowAttach</c>), the last warning lines of the client's log and the
+    /// tree's windows (<c>hwnd/pid/class/visible/owner</c>, no titles). Only a log created up to <paramref name="failedAt"/> counts. A failure to read
+    /// the log gives <c>null</c> and its own entry.
+    /// </summary>
+    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(int pid, bool appMode, HashSet<int> tree, List<WindowInfo> snapshot, DateTimeOffset failedAt)
+    {
+        try
+        {
             // App mode has one failed stage: no window of the app at all (AD-15); the stream stages tell a Qt-only tree from an unselectable SDL window.
             var diagnostics = appMode
                 ? new Dictionary<string, object?>
                 {
                     ["failedStage"] = MoonlightCli.StageNoWindow,
-                    ["moonlightLogHints"] = MoonlightCli.LogHints(_clientLogLines()),
+                    ["moonlightLogHints"] = MoonlightCli.LogHints(_clientLogLines(failedAt)),
                 }
-                : MoonlightCli.TimeoutDiagnostics(snapshot, tree, MoonlightCli.StreamWindowClass, _clientLogLines());
+                : MoonlightCli.TimeoutDiagnostics(snapshot, tree, MoonlightCli.StreamWindowClass, _clientLogLines(failedAt));
             var data = new Dictionary<string, object?>(diagnostics)
             {
                 ["windows"] = snapshot
@@ -489,10 +535,13 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _log.Error(Src, "moonlightDiagnosticsFailed", ex, new Dictionary<string, object?> { ["pid"] = process.Id });
+            LogDiagnosticsFailed(pid, ex);
             return null;
         }
     }
+
+    private void LogDiagnosticsFailed(int pid, Exception ex) =>
+        _log.Error(Src, "moonlightDiagnosticsFailed", ex, new Dictionary<string, object?> { ["pid"] = pid });
 
     /// <summary>
     /// Stop of a live session (AD-10, ticket 10.13): <c>Moonlight.exe quit &lt;host&gt;</c>, then the first of three signals ends the wait (DW-309).
@@ -501,21 +550,25 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// gone for two polls in a row (the real client then shows only its Qt "connection terminated" window and stays alive): <c>quit</c> is killed
     /// when the answer comes or, at the latest, after <see cref="QuitSettleTimeout"/>, and a root that is still alive then is killed too, stage
     /// <c>quit</c>, not graceful. When none of them comes in <see cref="QuitTimeout"/> the close of <see cref="CloseAndKillAsync"/> decides (the safety net).
-    /// Only a session with an attached window and a live root gets <c>quit</c>.
+    /// Only a session with an attached window and a live root gets <c>quit</c>; a root that is already dead gives stage <c>none</c> (DW-389). Both
+    /// limits shrink when <paramref name="left"/> is below <see cref="StopBudget"/> (DW-385).
     /// </summary>
-    private async Task<StopOutcome> StopSessionWithQuitAsync(Session session, StopApp command)
+    private async Task<StopOutcome> StopSessionWithQuitAsync(Session session, StopApp command, Func<TimeSpan> left)
     {
-        MarkStopping(session);
+        if (session.Process is { HasExited: true })
+        {
+            // Nobody closed or killed it here, and no `quit` went out.
+            return new StopOutcome(true, "none");
+        }
+
         if (session.Process is not { } process || session.Hwnd == 0 || session.Exe is null || session.Host is null)
         {
-            return await CloseAndKillAsync(session).ConfigureAwait(false);
+            return await CloseAndKillAsync(session, left).ConfigureAwait(false);
         }
 
-        if (process.HasExited)
-        {
-            return new StopOutcome(true, "quit");
-        }
-
+        var remaining = left();
+        var quitLimit = HostStopBudget.Limit(QuitTimeout, StopBudget, remaining);
+        var settleLimit = HostStopBudget.Limit(QuitSettleTimeout, StopBudget, remaining);
         var quitStartedAt = _time.GetUtcNow();
         var clock = _time.GetTimestamp();
         var quit = StartQuit(session, command);
@@ -559,16 +612,17 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                     }
                 }
 
-                // A window missing for one read gets one more look before the limit decides, so one that goes just before it is still seen.
+                // A window missing for one read gets one more look before the limit decides, so one that goes just before it is still seen. The clock
+                // is read again here, because the read of the log above may have been slow (DW-385).
                 if (windowGone)
                 {
-                    if (_time.GetElapsedTime(goneClock) >= QuitSettleTimeout)
+                    if (_time.GetElapsedTime(goneClock) >= settleLimit)
                     {
                         settled = true;
                         break;
                     }
                 }
-                else if (missingReads == 0 && elapsed >= QuitTimeout)
+                else if (missingReads == 0 && _time.GetElapsedTime(clock) >= quitLimit)
                 {
                     timedOut = true;
                     break;
@@ -589,6 +643,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             }
 
             KillQuit(quit);
+            quit?.Dispose();
         }
 
         if (exited)
@@ -599,7 +654,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         if (settled)
         {
             // The window is gone and the client stays (its Qt error window): the session on the host is over, so the leftover process is cleaned by pid.
-            await KillTreeAndWaitAsync(process).ConfigureAwait(false);
+            await KillTreeAndWaitAsync(process, () => HostStopBudget.Limit(HostTimes.KillExit, HostTimes.KillExit, left())).ConfigureAwait(false);
             return new StopOutcome(false, "quit");
         }
 
@@ -609,11 +664,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             {
                 ["appId"] = command.AppId,
                 ["cmdId"] = command.CmdId,
-                ["timeoutSeconds"] = QuitTimeout.TotalSeconds,
+                ["timeoutSeconds"] = quitLimit.TotalSeconds,
             });
         }
 
-        return await CloseAndKillAsync(session).ConfigureAwait(false);
+        return await CloseAndKillAsync(session, left).ConfigureAwait(false);
     }
 
     /// <summary>Waits up to <paramref name="span"/> for the root to exit; <c>true</c> when it did. A root that cannot be observed throws, as the exit wait does.</summary>
@@ -769,11 +824,22 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         }
     }
 
-    /// <summary>Kills the whole tree of the root and waits up to 5 s for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
-    private Task KillTreeAndWaitAsync(IHostProcess process) =>
-        ProcessTreeStop.KillTreeAndWaitAsync(process, _time, _log, Src, HostTimes.KillExit);
+    /// <summary>Kills the whole tree of the root and waits up to <paramref name="wait"/> for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
+    private Task KillTreeAndWaitAsync(IHostProcess process, Func<TimeSpan> wait) =>
+        ProcessTreeStop.KillTreeAndWaitAsync(process, _time, _log, Src, wait);
 
+    protected override void FailStoppedStart(StartApp command) => FailWith(command, "stoppedDuringStart");
+
+    /// <summary>A start that fails without diagnostics: the entry, then the fact.</summary>
     private void FailWith(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra = null, ErrorCode? errorCode = null)
+    {
+        LogStartFailed(command, reason, extra, TimeSpan.Zero);
+        _post(new CommandFailed(command.CmdId, errorCode ?? (reason == "clientNotFound" ? ErrorCode.ClientNotFound : ErrorCode.Unexpected)));
+    }
+
+    // Info, not warn: the Orchestrator loop logs the one `warn` of the attempt (`commandFailed {cmdId, errorCode}`), and this entry only carries
+    // the diagnostics (ticket 10.4, AD-10). `diagnosticsMs` is the time their reading took, 0 without any (DW-305).
+    private void LogStartFailed(StartApp command, string reason, IReadOnlyDictionary<string, object?>? extra, TimeSpan diagnostics)
     {
         var data = new Dictionary<string, object?>
         {
@@ -789,15 +855,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             }
         }
 
-        // Info, not warn: the Orchestrator loop logs the one `warn` of the attempt (`commandFailed {cmdId, errorCode}`), and this entry only carries
-        // the diagnostics (ticket 10.4, AD-10).
+        data["diagnosticsMs"] = (long)diagnostics.TotalMilliseconds;
         _log.Info(Src, "moonlightStartFailed", data);
-        var code = errorCode ?? reason switch
-        {
-            "clientNotFound" => ErrorCode.ClientNotFound,
-            "windowTimeout" or "exitedBeforeWindow" => ErrorCode.WindowNotFound,
-            _ => ErrorCode.Unexpected,
-        };
-        _post(new CommandFailed(command.CmdId, code));
     }
 }

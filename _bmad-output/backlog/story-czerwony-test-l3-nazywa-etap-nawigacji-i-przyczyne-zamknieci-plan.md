@@ -3,7 +3,7 @@ title: 'Czerwony test L3 nazywa etap nawigacji i przyczynę zamknięcia CDP'
 type: feature
 ticket: '57'
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '4afd3494188aa0cb842f990e83f79711cefe50a2'
 route: full
 route_source: pinned

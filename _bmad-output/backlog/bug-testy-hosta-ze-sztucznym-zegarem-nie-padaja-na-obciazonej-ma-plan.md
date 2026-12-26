@@ -3,7 +3,7 @@ title: 'backlog-60: testy hosta ze sztucznym zegarem nie padają na obciążonej
 type: bugfix
 ticket: 60
 created: '2026-12-24'
-status: built
+status: done
 baseline_revision: '2107ba1cdde6af445289b03475a7a16f7cd98155'
 route: full
 route_source: pinned

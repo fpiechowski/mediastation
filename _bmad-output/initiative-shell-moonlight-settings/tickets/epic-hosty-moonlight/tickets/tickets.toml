@@ -1,7 +1,7 @@
 # Wpisy epiki epic-hosty-moonlight. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-25 (auto), Sofia, ran on ALDER. Spike HTTPS przed sesją; tracer bullet: ticket 2.
 # Tickety 10 i 11 czekają na raport `tools/probe-moonlight.ps1` z UM760 (`unknown`).
-# Ticket 3 to jedyna droga z kluczem klienta: porzucenie = ten bilet i `3` w `after` biletu 6.
+# Ticket 3 to jedyna droga z kluczem klienta: porzucenie = tylko ten bilet; bilet 6 na niego nie czeka.
 
 [[entry]]
 id = 1
@@ -39,7 +39,7 @@ id = 3
 type = "story"
 title = "MediaStation czyta przez HTTPS, która gra działa na komputerze"
 description = "Na sparowanym komputerze MediaStation czyta działającą grę przez HTTPS certyfikatem klienta Moonlight, więc chip „W grze” z biletu 3.2 działa także na Vibepollo. To jedyny bilet, który czyta klucz klienta: porzucenie go usuwa całą tę drogę."
-verify = "Testy L1 na fałszywym komputerze HTTP i HTTPS z fixture'ami obu hostów: zły certyfikat serwera, brak klucza, log bez klucza. Odczyt HTTP i HTTPS razem kończy się w 5 s."
+verify = "Testy L1 na fałszywym komputerze HTTP i HTTPS z fixture'ami obu hostów: zły certyfikat serwera, brak klucza, log bez klucza. Odczyt HTTP i HTTPS razem kończy się w 5 s. Kontener klucza znika po każdym odczycie i przy starcie po awarii, a log mówi, czy wartość przyszła z HTTPS."
 covers = ["E03-REQ-12", "E03-REQ-05", "E03-REQ-21"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-8"]
@@ -85,17 +85,33 @@ references = ["parent — _bmad-output/initiative-shell-moonlight-settings/ticke
 id = 6
 type = "story"
 title = "Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak się skończyła"
-description = "OK na okładce uruchamia grę, Home zostawia ją w tle, powrót i koniec trafiają na ekran, z którego ruszyła, a zerwanie i nieudany start mają komunikat. Działa jeden klient Moonlight naraz, także po restarcie MediaStation (DW-308)."
+description = "OK na okładce uruchamia grę, Home zostawia ją w tle, powrót i koniec trafiają na ekran, z którego ruszyła, a zerwanie i nieudany start mają komunikat. Żywy obraz zostaje sesją także wtedy, gdy gry na komputerze już nie ma."
 verify = "Test tabel końca sesji z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno, i L3 paska sesji."
 covers = ["E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-23"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
-after = [3, 4, 5, "1.5"]
+after = [4, 5, "1.5"]
 hitl = false
 risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md", "_bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry", "experience — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md#nieznany-stan-gry", "design — _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md#components", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10, AD-15, AD-26)"]
+
+[[entry]]
+id = 12
+type = "story"
+title = "MediaStation ma najwyżej jednego klienta Moonlight, także po restarcie"
+description = "Gra, kafelek programu z `Moonlight.exe` i klient sprzed restartu MediaStation nie działają obok siebie (DW-308)."
+verify = "Testy Orchestratora z fałszywymi portami i testy hosta z zastępczym `Moonlight.exe`: kafelek programu i gra w obie strony, termin `Stopping`, adopcja i obcy klient."
+covers = ["E03-REQ-15"]
+okrs = ["OKR-2"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
+context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-30, AD-10)", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-308)"]
 
 [[entry]]
 id = 7
@@ -150,11 +166,11 @@ id = 10
 type = "story"
 title = "MediaStation czyta prawdziwe komputery z magazynu Moonlight"
 description = "Czytnik magazynu Moonlight daje prawdziwe komputery za portem katalogu, a raport sondy trafia do repo jako fixture bez danych osobowych. Bilet czeka na raport."
-verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Raport i próba użytkownika na UM760 sprawdzają chwilę zapisu nowego komputera w magazynie."
+verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Raport i próba użytkownika na UM760 sprawdzają chwilę zapisu nowego komputera w magazynie. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo."
 covers = ["E03-REQ-19", "E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
-after = [8, 6]
+after = [8, 6, 12]
 hitl = false
 risk = "high"
 refine = true

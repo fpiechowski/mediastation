@@ -1,5 +1,5 @@
 # Backlog counter; standalone tickets here have no entries, except 25-60 (2026-12-01 to 2026-12-23, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 61
+next_id = 63
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -445,4 +445,28 @@ after = []
 hitl = false
 risk = "low"
 references = ["tests/MediaStation.Core.Tests/TestWait.cs", "tests/MediaStation.Core.Tests/TestWaitTests.cs", "tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs", "tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md", "testy, które wołają `AdvanceUntil` (gdy zmieni się jego podpis)", "tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs i BrowserHostTests.Support.cs (`DelayMethod`, wzór z backlog-44)", "_bmad-output/backlog/bug-test-browserhosttests-foreigndocument-without-hello-close-fr-plan.md (tabela BUG-04)", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-485, DW-494, DW-531, DW-541"]
+refine = true
+
+[[entry]]
+id = 62
+type = "bug"
+title = "Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Edge"
+description = "Priorytet średni (P2), 2026-12-26 (auto). Zamyka DW-595. Przypadek 9a `check-browserhost-adopt.ps1` startuje interceptor na stronie `edge://newtab/`, a interceptor nie liczy tej strony. Ticket usuwa czerwony krok 9 przed pierwszym pełnym żywym biegiem na ALDER."
+verify = "Na bieżącej maszynie nowe przypadki są czerwone na starej logice (czerwona asercja), w PowerShell 5.1 i 7; `tools/check-browserhost-adopt.ps1 -SelfTest` zielony; `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, potem `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, oba zielone. Pełną bramkę uruchamia Backlog Lead przed scaleniem. Żywy punkt (krok 9 checku adopcji): `not-applicable`, powód `live checks off`; dowód da pierwszy żywy bieg."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/MediaStation.Checks.psm1", "tools/check-browserhost-adopt.ps1", "tools/check-checks-module.ps1", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-595"]
+refine = true
+
+[[entry]]
+id = 63
+type = "bug"
+title = "Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu błędu nie usuwa kodów ANSI"
+description = "Priorytet średni (P2), 2026-12-26 (auto). Przypadki `check-checks-module.ps1`, które czytają tekst błędu procesu potomnego, nie usuwają kodów ANSI. Bez `NO_COLOR` pwsh 7 koloruje błąd i bramka scalenia jest czerwona."
+verify = "Na bieżącej maszynie nowy stały przypadek jest czerwony na starej logice (czerwona asercja). `tools/check-checks-module.ps1 -NoDesktop` zielony w pwsh 7 z `NO_COLOR=1` i bez tej zmiennej, i w Windows PowerShell 5.1; plan zapisuje wartość `NO_COLOR` dla każdego biegu. Pełną bramkę uruchamia Backlog Lead przed scaleniem, bez `NO_COLOR`. Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tools/check-checks-module.ps1", "tools/MediaStation.Checks.psm1", "_bmad-output/initiative-mediastation-mvp/deferred-work.md"]
 refine = true

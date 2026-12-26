@@ -201,6 +201,7 @@ public class MoonlightHostTests
 
         await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
         await rig.Settled(1);
+        await rig.WaitLog("moonlightStartFailed");
 
         Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
@@ -910,11 +911,15 @@ public class MoonlightHostTests
         var process = rig.Prepare();
         rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
         rig.Windows.Add(new WindowInfo(950, process.Id + 999, SdlClass, Visible: true, HasOwner: false));
+
+        // The windows of the client go with its processes, so the diagnostics must read them before the kill.
+        process.OnKill = () => rig.Windows.Remove(901);
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitLog("appLaunch");
 
         await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
         await rig.Settled(1);
+        await rig.WaitLog("moonlightStartFailed");
 
         Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
@@ -1026,6 +1031,7 @@ public class MoonlightHostTests
         }
 
         await rig.Settled(1);
+        await rig.WaitLog("moonlightStartFailed");
 
         Assert.Equal(reason, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
         Assert.DoesNotContain(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
@@ -1038,11 +1044,13 @@ public class MoonlightHostTests
         var rig = new Rig();
         var process = rig.Prepare();
         rig.Windows.Add(new WindowInfo(901, process.Id, SdlClass, Visible: false, HasOwner: false));
+        process.OnKill = () => rig.Windows.Remove(901);
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitLog("appLaunch");
 
         await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
         await rig.Settled(1);
+        await rig.WaitLog("moonlightStartFailed");
 
         Assert.Equal("windowAttach", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["failedStage"]);
     }
@@ -1058,6 +1066,7 @@ public class MoonlightHostTests
         process.Exit();
         await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
         await rig.Settled(1);
+        await rig.WaitLog("moonlightStartFailed");
 
         Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
@@ -1338,7 +1347,7 @@ public class MoonlightHostTests
     }
 
     [Fact]
-    public async Task A_root_that_already_exited_at_stop_gets_no_quit_and_the_stop_is_graceful_at_the_quit_stage()
+    public async Task A_root_that_already_exited_at_stop_gets_no_quit_and_the_stop_has_no_stage()
     {
         var rig = new Rig();
         var process = await rig.StartAttached(1);
@@ -1351,7 +1360,7 @@ public class MoonlightHostTests
         Assert.Empty(rig.PostedCloses);
         var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
         Assert.Equal(true, stopped.Data!["graceful"]);
-        Assert.Equal("quit", stopped.Data["stage"]);
+        Assert.Equal("none", stopped.Data["stage"]);
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
     }
 
@@ -2371,6 +2380,238 @@ public class MoonlightHostTests
         }
     }
 
+    // --- Ticket 3.5: the start and the stop end in time and say what happened ---
+
+    [Fact]
+    public async Task The_start_failure_entry_says_how_long_the_diagnostics_took()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(1)) { ClientLogDelay = TimeSpan.FromSeconds(3) };
+        rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+        await rig.Settled(1);
+
+        var data = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!;
+        Assert.Contains("diagnosticsMs", data.Keys);
+        Assert.True((long)data["diagnosticsMs"]! >= 3000, $"diagnosticsMs {data["diagnosticsMs"]}");
+    }
+
+    /// <summary>
+    /// Ticket 3.5 review: the log is read after the failure is out, so a fast restart may have made a newer one by then. The host accepts only a log
+    /// created between the start and the moment before the fact.
+    /// </summary>
+    [Fact]
+    public async Task The_log_of_a_client_started_after_the_failure_does_not_count_for_the_failure_entry()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(1));
+        rig.Prepare();
+        DateTimeOffset? postedAt = null;
+        rig.Forward = message =>
+        {
+            if (message is CommandFailed)
+            {
+                postedAt = rig.Time.GetUtcNow();
+                rig.Time.Advance(TimeSpan.FromSeconds(5));
+            }
+        };
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+
+        Assert.NotNull(postedAt);
+        Assert.NotNull(rig.ClientLogUntil);
+        Assert.InRange(rig.ClientLogUntil.Value, rig.Started + TimeSpan.FromSeconds(1), postedAt.Value);
+    }
+
+    [Theory]
+    [InlineData("clientNotFound")]
+    [InlineData("unknownApp")]
+    [InlineData("processStartFailed")]
+    [InlineData("stoppedDuringStart")]
+    public async Task A_start_failure_without_diagnostics_reports_zero(string reason)
+    {
+        var rig = reason == "clientNotFound" ? new Rig { ExistingFiles = [] } : new Rig();
+        if (reason == "stoppedDuringStart")
+        {
+            rig.Prepare();
+        }
+
+        rig.Port.Start(new StartApp(1, reason == "unknownApp" ? "other" : AppId));
+        if (reason == "stoppedDuringStart")
+        {
+            await rig.WaitLog("appLaunch");
+            rig.Port.Stop(new StopApp(2, AppId));
+        }
+
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+
+        var data = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!;
+        Assert.Equal(reason, data["reason"]);
+        Assert.Contains("diagnosticsMs", data.Keys);
+        Assert.Equal(0L, data["diagnosticsMs"]);
+    }
+
+    [Fact]
+    public async Task A_client_log_that_throws_after_the_failure_posts_no_second_failure()
+    {
+        var rig = new Rig(TimeSpan.FromSeconds(1)) { ClientLogThrows = true };
+        var process = rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightDiagnosticsFailed");
+        Assert.Equal("windowTimeout", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
+        Assert.Equal(1, process.KillCalls);
+    }
+
+    [Fact]
+    public async Task App_mode_stop_with_a_short_stopping_timeout_reports_the_exit_before_the_deadline()
+    {
+        var rig = new Rig(entry: PcAppMode, stoppingTimeout: TimeSpan.FromSeconds(5)) { IgnoreClose = true };
+        var process = await StartAppMode(rig);
+        var deadline = rig.Time.GetUtcNow() + TimeSpan.FromSeconds(5);
+        var exitedAt = DateTimeOffset.MaxValue;
+        rig.Forward = message =>
+        {
+            if (message is ProcessExited)
+            {
+                exitedAt = rig.Time.GetUtcNow();
+            }
+        };
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        rig.Time.StepUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 2 }), deadline, () => $"facts: {string.Join(", ", rig.Posted)}.");
+
+        Assert.True(exitedAt < deadline, $"ProcessExited came {exitedAt - deadline} after the deadline");
+        Assert.Equal(1, process.KillCalls);
+    }
+
+    [Fact]
+    public async Task A_root_that_survives_the_kill_still_ends_a_short_stop_in_time()
+    {
+        var rig = new Rig(stoppingTimeout: TimeSpan.FromSeconds(10)) { QuitRootExitsAfter = null, IgnoreClose = true };
+        var process = await rig.StartAttached(1);
+        process.IgnoreKill = true;
+        var deadline = rig.Time.GetUtcNow() + TimeSpan.FromSeconds(10);
+        var exitedAt = DateTimeOffset.MaxValue;
+        rig.Forward = message =>
+        {
+            if (message is ProcessExited)
+            {
+                exitedAt = rig.Time.GetUtcNow();
+            }
+        };
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        rig.Time.StepUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 2 }), deadline, () => $"log: {string.Join(", ", rig.Log.Messages())}.");
+
+        Assert.True(exitedAt < deadline, $"ProcessExited came {exitedAt - deadline} after the deadline");
+        var killTimedOut = Assert.Single(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
+        Assert.Equal("processKillTimedOut", killTimedOut.Msg);
+        Assert.InRange((double)killTimedOut.Data!["timeoutSeconds"]!, 0.001, 4.999);
+        Assert.Equal(6.0, Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightQuitTimedOut").Data!["timeoutSeconds"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_quit_process_is_released_when_the_stop_ends(bool quitIgnoresKill)
+    {
+        var rig = new Rig { QuitRootExitsAfter = TimeSpan.FromSeconds(1), QuitExitCode = null, QuitIgnoresKill = quitIgnoresKill };
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        Assert.Equal(1, Assert.Single(rig.QuitProcesses).DisposeCalls);
+        Assert.Equal(0, process.DisposeCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_rejected_adoption_candidate_is_released(bool appGotASessionMeanwhile)
+    {
+        var rig = new Rig { BlockFirstProcessListing = appGotASessionMeanwhile };
+        FakeProcess candidate;
+        if (appGotASessionMeanwhile)
+        {
+            // The probe is held in its search while the start makes a session of its own; then the probe finds a client.
+            rig.Port.Probe(ProbeCommand());
+            Assert.True(rig.ProcessListingEntered.Wait(Wait, Ct));
+            await rig.StartAttached(1);
+            candidate = rig.Client(LivePid);
+            rig.ReleaseProcessListing.Set();
+        }
+        else
+        {
+            candidate = rig.Client(LivePid);
+            candidate.Exit();
+            rig.Port.Probe(ProbeCommand());
+        }
+
+        await TestWait.UntilAsync(() => candidate.DisposeCalls > 0, () => "The rejected candidate was not released.", ct: Ct);
+        await Task.Delay(150, Ct);
+
+        Assert.Equal(1, candidate.DisposeCalls);
+        Assert.DoesNotContain(rig.Posted, m => m is AppWindowAttached { Adopted: true });
+    }
+
+    [Fact]
+    public async Task App_mode_stop_of_a_root_that_already_exited_has_no_stage()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        process.ExitWithoutNotice();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.PostedCloses);
+        Assert.Equal(0, process.KillCalls);
+        Assert.Equal("none", Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    [Fact]
+    public async Task A_stop_between_the_window_and_its_report_fails_the_start()
+    {
+        var rig = new Rig();
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        // The Stop lands inside the first read of the windows after the launch, the one that finds the stream window.
+        void StopOnceLaunched()
+        {
+            if (!rig.Log.Entries.Any(e => e.Msg == "appLaunch"))
+            {
+                rig.Windows.OnNextEnumeration(StopOnceLaunched);
+                return;
+            }
+
+            rig.Port.Stop(new StopApp(2, AppId));
+            TestWait.Until(() => rig.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+        }
+
+        rig.Windows.OnNextEnumeration(StopOnceLaunched);
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.AdvanceUntil(() => rig.Log.Entries.Any(e => e.Msg == "moonlightStartFailed"));
+        await rig.Settled(3);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2), new CommandFailed(1, ErrorCode.Unexpected)], rig.Posted);
+        Assert.Equal("stoppedDuringStart", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.True(process.HasExited);
+    }
+
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, an SDL window of the root.</summary>
     internal sealed class Rig
     {
@@ -2387,7 +2628,7 @@ public class MoonlightHostTests
         private FakeProcess? _pendingStart;
         private readonly Dictionary<int, FakeProcess> _live = [];
 
-        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null, Func<string, bool>? fileExists = null)
+        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null, Func<string, bool>? fileExists = null, TimeSpan? stoppingTimeout = null)
         {
             Started = Time.GetUtcNow();
             Port = new MoonlightHost(
@@ -2403,14 +2644,15 @@ public class MoonlightHostTests
                 ListProcesses,
                 OpenProcess,
                 PostClose,
-                () => ClientLog,
+                ReadClientLog,
                 QuitLog,
                 Time,
-                windowTimeout ?? TimeSpan.FromSeconds(20));
+                windowTimeout ?? TimeSpan.FromSeconds(20),
+                stoppingTimeout ?? TimeSpan.FromSeconds(45));
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [entry ?? Pc] });
         }
 
-        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
+        public SteppedTime Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
 
         /// <summary>Gets or sets the source of real time for the wall-clock limits of the waits of this rig (the fake <see cref="Time"/> is separate).</summary>
         public Func<DateTime> WallClock { get; set; } = () => DateTime.UtcNow;
@@ -2439,6 +2681,29 @@ public class MoonlightHostTests
         public string[] EnvironmentNames { get; set; } = ["PATH", "MEDIASTATION_DEV_HARNESS"];
 
         public string[] ClientLog { get; set; } = [];
+
+        /// <summary>Fake time the read of the client's log takes (a full <c>%TEMP%</c>, a slow disk), advanced inside the log seam.</summary>
+        public TimeSpan ClientLogDelay { get; set; }
+
+        /// <summary>Fake time each read of the log of <c>quit</c> takes, advanced inside the log seam.</summary>
+        public TimeSpan QuitLogDelay { get; set; }
+
+        /// <summary>The read of the client's log throws.</summary>
+        public volatile bool ClientLogThrows;
+
+        /// <summary>The latest creation time the host accepted for the client's log at its last read.</summary>
+        public DateTimeOffset? ClientLogUntil { get; private set; }
+
+        private IReadOnlyList<string> ReadClientLog(DateTimeOffset until)
+        {
+            ClientLogUntil = until;
+            if (ClientLogDelay > TimeSpan.Zero)
+            {
+                Time.Advance(ClientLogDelay);
+            }
+
+            return ClientLogThrows ? throw new InvalidOperationException("log read failed") : ClientLog;
+        }
 
         public volatile bool StartThrows;
 
@@ -2834,6 +3099,11 @@ public class MoonlightHostTests
                 _quitLogSince.Add(since);
             }
 
+            if (QuitLogDelay > TimeSpan.Zero)
+            {
+                Time.Advance(QuitLogDelay);
+            }
+
             if (QuitLogThrows)
             {
                 throw new InvalidOperationException("quit log failed");
@@ -2907,8 +3177,17 @@ public class MoonlightHostTests
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;
         private int _killCalls;
+        private int _disposeCalls;
 
         public volatile bool IgnoreKill;
+
+        /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
+        public Exception? KillThrows { get; set; }
+
+        /// <summary>How many times the host released the process object (DW-391).</summary>
+        public int DisposeCalls => Volatile.Read(ref _disposeCalls);
+
+        public void Dispose() => Interlocked.Increment(ref _disposeCalls);
 
         /// <summary>A wait with a cancellable token (the stop's grace window, not the watcher) throws like a dead process handle.</summary>
         public volatile bool ThrowOnTimedWait;
@@ -2948,6 +3227,11 @@ public class MoonlightHostTests
         public void KillTree()
         {
             Interlocked.Increment(ref _killCalls);
+            if (KillThrows is { } failure)
+            {
+                throw failure;
+            }
+
             if (!IgnoreKill)
             {
                 Exit();

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.RegularExpressions;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Contracts;
@@ -123,6 +124,137 @@ public class HostSessionRaceTests
         Assert.False(second.HasExited);
     }
 
+    /// <summary>Ticket 3.5 (DW-320): a Stop that runs while a probe reads the windows: no fact of a window follows the exit.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_stop_during_a_probe_leaves_no_window_fact_after_the_exit(string host)
+    {
+        var world = World.Create(host);
+        await world.StartAttached(1);
+        using var read = new ManualResetEventSlim(false);
+        world.OnNextWindowRead(() =>
+        {
+            world.Port.Stop(new StopApp(2, world.AppId));
+            TestWait.Until(() => world.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+            read.Set();
+        });
+
+        world.Port.Probe(new ProbeExisting(5, world.AppId));
+        Assert.True(read.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken), "the probe did not read the windows");
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2)], world.Posted.Skip(2));
+    }
+
+    /// <summary>Ticket 3.5 (DW-607): the process ends while a probe reads the windows: no fact of a window follows the exit.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task An_exit_during_a_probe_leaves_no_window_fact_after_the_exit(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        using var read = new ManualResetEventSlim(false);
+        world.OnNextWindowRead(() =>
+        {
+            process.Exit();
+            TestWait.Until(() => world.Posted.Any(m => m is ProcessExited), () => "The exit was not reported.");
+            read.Set();
+        });
+
+        world.Port.Probe(new ProbeExisting(5, world.AppId));
+        Assert.True(read.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken), "the probe did not read the windows");
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, world.Posted.Count);
+        Assert.IsType<ProcessExited>(world.Posted[2]);
+    }
+
+    /// <summary>Ticket 3.5 (DW-607): the adopted process ends while a start reads its windows: the start runs a new process.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task An_exit_during_a_start_that_adopts_starts_a_new_process(string host)
+    {
+        var world = World.Create(host);
+        var adopted = await world.Adopt();
+        var fresh = world.Prepare(withWindow: true);
+        world.OnNextWindowRead(() =>
+        {
+            adopted.Exit();
+            TestWait.Until(() => world.Posted.Any(m => m is ProcessExited), () => "The exit was not reported.");
+        });
+
+        world.Port.Start(new StartApp(2, world.AppId));
+        await world.AdvanceUntil(() => world.Posted.Contains(new CommandCompleted(2)));
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        var afterExit = world.Posted.SkipWhile(m => m is not ProcessExited).Skip(1).ToList();
+        Assert.Equal([new AppWindowAttached(world.AppId, fresh.Id + 1, fresh.Id, Adopted: false), new CommandCompleted(2)], afterExit);
+        Assert.False(fresh.HasExited);
+    }
+
+    /// <summary>Ticket 3.5 (DW-320): a Stop while a start reports the adopted session: the start fails and runs no new process.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_stop_during_a_start_that_adopts_fails_the_start_and_starts_nothing(string host)
+    {
+        var world = World.Create(host);
+        await world.Adopt();
+        world.Prepare(withWindow: true);
+        world.OnNextWindowRead(() =>
+        {
+            world.Port.Stop(new StopApp(2, world.AppId));
+            TestWait.Until(() => world.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+        });
+
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => world.Posted.Any(m => m is CommandCompleted { CmdId: 3 } or CommandFailed { CmdId: 3 }));
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2), new CommandFailed(3, ErrorCode.Unexpected)], world.Posted.Skip(1));
+        Assert.DoesNotContain(world.Log.Entries, e => e.Msg == "appLaunch");
+    }
+
+    /// <summary>Ticket 3.5 review (DW-320): the read of the windows fails after a Stop took the adopted session: the start still runs no new process.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_stop_during_a_start_that_adopts_starts_nothing_when_the_window_read_fails(string host)
+    {
+        var world = World.Create(host);
+        await world.Adopt();
+        world.Prepare(withWindow: true);
+        world.OnNextWindowRead(() =>
+        {
+            world.Port.Stop(new StopApp(2, world.AppId));
+            TestWait.Until(() => world.Posted.Contains(new CommandCompleted(2)), () => "The stop did not complete.");
+            throw new InvalidOperationException("window snapshot failed");
+        });
+
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => world.Posted.Any(m => m is CommandCompleted { CmdId: 3 } or CommandFailed { CmdId: 3 }));
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2), new CommandFailed(3, ErrorCode.Unexpected)], world.Posted.Skip(1));
+        Assert.DoesNotContain(world.Log.Entries, e => e.Msg == "appLaunch");
+    }
+
+    /// <summary>Ticket 3.5 (DW-387): a tree kill that throws does not cut the stop short of its facts.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_kill_that_throws_still_ends_the_stop_with_the_exit(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.MakeKillThrow(new AggregateException(new Win32Exception(5)));
+        world.HoldStops();
+
+        world.Port.Stop(new StopApp(2, world.AppId));
+        await world.AdvanceUntil(() => world.Posted.Any(m => m is CommandCompleted { CmdId: 2 } or CommandFailed { CmdId: 2 }));
+
+        Assert.DoesNotContain(world.Posted, m => m is CommandFailed);
+        await world.Settled(4);
+        Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2)], world.Posted.Skip(2));
+    }
+
     /// <summary>The move of the session code must not rename a logged entry: the <c>warn</c> entries of the hosts are exactly these four.</summary>
     [Fact]
     public void The_warn_entries_of_the_hosts_keep_their_names_and_the_two_start_failures_stay_apart()
@@ -158,8 +290,10 @@ public class HostSessionRaceTests
     }
 
     /// <summary>A started fake process as the race tests see it, whichever rig made it.</summary>
-    private sealed record RaceProcess(int Id, Func<bool> HasExitedNow, global::System.Action ExitNow, Func<int> KillsNow)
+    private sealed record RaceProcess(int Id, Func<bool> HasExitedNow, global::System.Action ExitNow, Func<int> KillsNow, Action<Exception> KillThrowsNow)
     {
+        public void MakeKillThrow(Exception failure) => KillThrowsNow(failure);
+
         public bool HasExited => HasExitedNow();
 
         public int Kills => KillsNow();
@@ -181,6 +315,12 @@ public class HostSessionRaceTests
         public abstract RaceProcess Prepare(bool withWindow);
 
         public abstract Task<RaceProcess> StartAttached(long cmdId);
+
+        /// <summary>A live process of the entry that a probe has adopted.</summary>
+        public abstract Task<RaceProcess> Adopt();
+
+        /// <summary>Runs <paramref name="action"/> once, inside the host's next read of the windows.</summary>
+        public abstract void OnNextWindowRead(global::System.Action action);
 
         public abstract Task WaitPosted(int count);
 
@@ -224,6 +364,16 @@ public class HostSessionRaceTests
 
         public override async Task<RaceProcess> StartAttached(long cmdId) => Wrap(await _rig.StartAttached(cmdId));
 
+        public override async Task<RaceProcess> Adopt()
+        {
+            var process = _rig.Adoptable(700);
+            _rig.Port.Probe(new ProbeExisting(4, AppId));
+            await _rig.WaitPosted(1);
+            return Wrap(process);
+        }
+
+        public override void OnNextWindowRead(global::System.Action action) => _rig.Windows.OnNextEnumeration(action);
+
         public override Task WaitPosted(int count) => _rig.WaitPosted(count);
 
         public override Task Settled(int count) => _rig.Settled(count);
@@ -240,7 +390,7 @@ public class HostSessionRaceTests
         }
 
         private static RaceProcess Wrap(NativeAppHostTests.FakeProcess process) =>
-            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls);
+            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls, failure => process.KillThrows = failure);
     }
 
     private sealed class MoonlightWorld : World
@@ -268,6 +418,16 @@ public class HostSessionRaceTests
 
         public override async Task<RaceProcess> StartAttached(long cmdId) => Wrap(await _rig.StartAttached(cmdId));
 
+        public override async Task<RaceProcess> Adopt()
+        {
+            var process = _rig.Client(700);
+            _rig.Port.Probe(new ProbeExisting(4, AppId));
+            await _rig.WaitPosted(1);
+            return Wrap(process);
+        }
+
+        public override void OnNextWindowRead(global::System.Action action) => _rig.Windows.OnNextEnumeration(action);
+
         public override Task WaitPosted(int count) => _rig.WaitPosted(count);
 
         public override Task Settled(int count) => _rig.Settled(count);
@@ -285,6 +445,6 @@ public class HostSessionRaceTests
         public override Task WaitStopInProgress() => _rig.WaitLog("moonlightQuit");
 
         private static RaceProcess Wrap(MoonlightHostTests.FakeProcess process) =>
-            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls);
+            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls, failure => process.KillThrows = failure);
     }
 }

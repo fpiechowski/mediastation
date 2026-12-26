@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-22"
 remote: "nimbalyst://MED-22"
-tracker_status: backlog
+tracker_status: done
 title: "Żywy bieg raz na epikę"
 parent: initiative-headless-tests
 covers: [R3, R4, R5, R12]
@@ -10,6 +10,7 @@ after: [epic-granica-zywego-checku, epic-mapa-pokrycia, epic-luki-mapy]
 assignee: ""
 refined: true
 risk: high
+status: done
 ---
 
 # Żywy bieg raz na epikę
@@ -84,3 +85,4 @@ Skrypt biegu (w tym źródła L5, mutex i przełącznik `-DesktopOnly` w `check-
 - Decision (2026-12-22 (auto), Sofia, retro R2 i P9): krótszy self-test skryptu biegu (ok. 300 s mniej czasu bramki) nie jest ticketem tej epiki. Idzie jako wpis `deferred-work.md` z właścicielem `backlog` (nagłówek `DW-NEW-retro-6-5`, numer nadaje Epic Lead). Winston W1 (AD-20, czas bramki) zostaje.
 - Decision (2026-12-22 (auto), Epic Lead, zapis Sofii z retro E2, P2 i P3): 6.16 scalony po `GATE FAIL` bramki review i bramki „6.16-lead” na kruchych testach (DW-520, DW-485). Podstawa: `GATE PASS` builda na `a59bf74a` i gałąź bez zmian `src/` i `tests/`; bramki 6.17 i 6.21 na późniejszym kodzie dały `GATE PASS`. Merge `1c556532` jest poza osią pierwszego rodzica `master` (`git log --first-parent master` go nie pokazuje).
 - Live run 2026-12-22 (auto), Epic lead: runId none, sha 0e73caaa, verdict not-applicable (live run off), fail none, could-not-run none (po 6.24; poprzedni zapis po 6.21).
+- Decision (2026-12-26, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór zbiorczy na UM760, `_bmad-output/releases/acceptance-0.4.0-dev.4-um760.md` (werdykt `accepted`, merge `95c9aa76`). Słowa użytkownika: „Odbiór zakończony.” Retro ma werdykt maszynowy `accepted-with-open-items`; zastępuje go odbiór użytkownika. Decyzje „(auto)” D1–D12 zostają.

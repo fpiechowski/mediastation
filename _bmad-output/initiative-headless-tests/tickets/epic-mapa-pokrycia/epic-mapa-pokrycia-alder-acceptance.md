@@ -7,11 +7,14 @@ created: 2026-12-23
 status: planned
 mode: quick
 superseded_by: _bmad-output/releases/acceptance-0.4.0-dev.4-um760.md
+verdict: accepted
 ---
 
 # Odbiór epic-mapa-pokrycia na ALDER: plan
 
 > **Zastąpiony 2026-12-25.** Nie odbieraj tym plikiem. Wszystko nieodebrane odbierasz jednym planem: [odbiór zbiorczy na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md).
+>
+> **Odebrany 2026-12-26.** `verdict: accepted` z [odbioru zbiorczego na UM760](../../../releases/acceptance-0.4.0-dev.4-um760.md). Wyniki i werdykty ticketów są tylko tam. Tabele w tym pliku zostają puste.
 
 Odbiór trzeciej epiki inicjatywy `initiative-headless-tests`: „Mapa pokrycia żywych checków” (MED-19, `covers: [R1]`). Epika ma 30 wpisów: 28 ticketów `done` (3.1–3.24, 3.27–3.30) i 2 `dropped` (3.25, 3.26). Wszystkie 28 są scalone. Retro daje werdykt maszyny `accepted-with-open-items` (domknięcie 2026-12-06, po 3.29 i 3.30). To nie jest odbiór użytkownika. Epika nie jest zamknięta. Zamyka ją Sofia dopiero po twoim słowie „accepted”.
 
