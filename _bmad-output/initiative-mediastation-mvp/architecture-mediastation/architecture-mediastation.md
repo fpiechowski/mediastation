@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-12-25'
+updated: '2026-12-26'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests, initiative-shell-moonlight-settings]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -1072,7 +1072,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Budowa:** wpis 11.1 zostaje cienki, z domyślnym data rootem i bez `install.json`. Jego kontrola czyta log użytkownika od znacznika czasu, jak inne kontrole, a pochodzenie dziecka bierze z `Win32_Process.ParentProcessId`, bez `parentPid` w logu. `install.json`, `-DataRoot`, `InstallInvalid` i izolację kontroli buduje wpis 11.2, bo to pierwsza kontrola, która potrzebuje własnego configu (kafelek stand-inu `native`) i zabija procesy pod supervisorem.
   - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; do zbudowania]:** każda linia działa od biletu, który ją buduje:
     - repo: dziś domyślne `update.repo` to repo z kodem. Od wydania pomostowego to repo z wydaniami, a stara jawna wartość znaczy to samo (AD-33);
-    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25);
+    - kanał: dziś zmiana działa po restarcie. Od biletu sekcji Wersja działa od razu, a wybór użytkownika zakrywa `settings.json` (AD-25). Prerelease, którego pobieranie trwało przy powrocie na `release`, nie dostaje wtedy `ApplyUpdate` (AD-25, „Zmiana kanału w trakcie pobierania”);
     - lista odrzuconych: przed ticketem 1.1 czyściła ją każda zmiana w `config\`. Od ticketu 1.1 liczą się tylko trzy pliki techniczne (AD-24) [zbudowane, ticket 1.1, 2026-12-24 (auto)]. Naprawa z ekranu błędu configu też ją czyści (wyżej, „Po naprawie z ekranu błędu”, DW-594) [do zbudowania, epic-pilot-wersja-i-naprawa];
     - plik próby: obok supervisora czyta go też dziecko, ale tylko z `install.json` i tylko po nieudanym sygnale gotowości (AD-24, „Nieudany sygnał gotowości”). Dziecko nigdy go nie pisze i nie usuwa [zbudowane, ticket 1.5, 2026-12-24 (auto)];
     - kody wyjścia: dochodzi `RestartRequested` (19), start bez opóźnienia i bez liczenia porażki (AD-24), oraz 20–23 trybów instalacji (AD-32);
@@ -1604,16 +1604,35 @@ flowchart LR
     Imię „Eliza” jest odtąd tylko w stałej tej migracji. Pilnuje tego test literału w `src` i `web/shell/src`.
   - **Brak pliku technicznego nie jest błędem:** [zbudowane, ticket 1.4, 2026-12-24 (auto)] App bierze wartość wbudowaną i pisze `info configFileDefaulted {file}`. Wbudowany rejestr to Netflix i kafelek całej aplikacji Moonlight, wbudowane wejście to mapa bazowa (AD-28), a wbudowane ustawienia to domyślne wartości rekordów. Wartości wbudowane są rekordami w Core, a test sprawdza, że przechodzą walidację plików. `--calibrate-input` czyta pliki ściśle jak dotąd: brak pliku to `configError` i kod 6.
   - **Ostatnia dobra kopia:** [zbudowane, ticket 1.1, 2026-12-24 (auto)] po gotowości App kopiuje pliki techniczne, z których wystartowała, i `preferences.json` do `config\last-good\`. Po każdym udanym zapisie wyborów odświeża tam `preferences.json`. Kopia powstaje przez podmianę pliku, a jej błąd to `warn lastGoodCopyFailed {file}`.
-  - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych [zbudowane, ticket 1.4, 2026-12-24 (auto)], a gdy `preferences.json` jest czytelny, także z nauczonymi przyciskami i językiem (H-16) [do zbudowania]. Żadna aplikacja nie startuje, nic nie jest sondowane i nic nie pisze w `config\` [zbudowane, ticket 1.4, 2026-12-24 (auto)]. Ekran ma dwa przyciski: pierwszy to `restore`, a bez ostatniej dobrej kopii `startOver`; drugi to `retry`. Akcję niesie jeden Intent `configRecovery{ action }`:
-    - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca kopia z `last-good\`;
+  - **Ekran błędu configu** pokazują: niepoprawny plik techniczny i `preferences.json`, którego nie da się sparsować. InputHub i Orchestrator działają wtedy na wartościach wbudowanych [zbudowane, ticket 1.4, 2026-12-24 (auto)], a gdy `preferences.json` jest czytelny, także z nauczonymi przyciskami i językiem (H-16) [do zbudowania]. Żadna aplikacja nie startuje, nic nie jest sondowane i nic nie pisze w `config\` [zbudowane, ticket 1.4, 2026-12-24 (auto)]. Ekran ma dwa przyciski: pierwszy to `restore` albo `startOver` („Kiedy jest `restore`” niżej), drugi to `retry`. Akcję niesie jeden Intent `configRecovery{ action }`:
+    - `restore`: każdy zepsuty plik dostaje nazwę `<nazwa>.broken-<rrrrMMdd-GGmmss>`, a na jego miejsce wraca dobra kopia z `last-good\`. Plik techniczny bez dobrej kopii tylko dostaje tę nazwę. Pliki, które nie są zepsute, zostają bez zmian;
     - `startOver`: wszystkie cztery pliki dostają taką nazwę i startuje kreator. Profile i `data\` zostają;
     - `retry`: pliki zostają bez zmian.
 
     To jedyne miejsce, w którym App zmienia nazwę pliku technicznego. Treści nie zmienia nigdy.
+  - **Kiedy jest `restore`** [do zbudowania, epic-pilot-wersja-i-naprawa]; decyzja 2026-12-26 (auto), Winston. Zmienia decyzję (auto) z podziału epiki, według której `restore` wymagało kopii każdego zepsutego pliku.
+    - **Reguła:** pierwszy przycisk to `restore`. `startOver` zastępuje go tylko w dwóch przypadkach:
+      - `preferences.json` jest zepsuty i nie ma dobrej kopii;
+      - pliku `preferences.json` nie ma, a zepsuty plik techniczny nie ma dobrej kopii.
+    - **Dobra kopia** to plik w `last-good\`, który da się przeczytać i który przechodzi tę samą walidację co plik przy starcie. Zła kopia liczy się jak brak kopii. Inaczej `restore` wstawiałoby zły plik, ekran błędu wracałby z tym samym przyciskiem, a `startOver` nigdy by się nie pokazało.
+    - **Plik techniczny bez dobrej kopii:** `restore` odkłada go jednym `File.Move` pod nazwę `.broken-…`. Od następnego startu działa wartość wbudowana tego pliku.
+    - **Dwa zepsute pliki i jedna dobra kopia:**
+
+      | Zepsute pliki | Dobra kopia | Pierwszy przycisk | Wynik |
+      | --- | --- | --- | --- |
+      | `apps.json` i `input.json` (`preferences.json` jest dobry) | `apps.json` | `restore` | `apps.json` wraca z kopii. `input.json` jest odłożony i działa mapa bazowa. Pozostałe dwa pliki są bez zmian |
+      | `apps.json` i `preferences.json` | `preferences.json` | `restore` | `preferences.json` wraca z kopii. `apps.json` jest odłożony i działa wbudowany rejestr |
+      | `apps.json` i `preferences.json` | `apps.json` | `startOver` | Wszystkie cztery pliki są odłożone. Kopia `apps.json` zostaje w `last-good\`, ale `startOver` jej nie używa |
+
+    - **Powód:** po każdej gotowości App kopiuje do `last-good\` pliki, które przeczytała przy starcie. Plik techniczny bez kopii powstał więc zwykle po ostatnim dobrym starcie, np. nowy `settings.json` z literówką w instalacji bez plików technicznych. Wartość wbudowana jest wtedy poprzednim stanem. `startOver` daje temu plikowi tę samą wartość, ale odkłada też imię, własne kafelki i nauczone przyciski. Pliku `preferences.json` nie można odłożyć samego, bo jego brak obok pliku technicznego daje wartości migracji (tabela startu). Gdy `preferences.json` nie ma wcale, nie ma też śladu dobrego startu, więc bez kopii nie ma czego przywracać.
+    - **Gdzie:** plan naprawy liczy jedna czysta funkcja w Core ze stanu czterech plików i ich kopii. Przycisk i operacja na plikach biorą ten sam plan. App czyta kopie tylko wtedy, gdy start ma błędy configu.
+    - **Dowód:** nowy test L0 planu: każdy plik dobry, zepsuty i nieobecny, z kopią dobrą, złą i bez kopii. L1 na folderze tymczasowym dla każdego wiersza tabeli: po `restore` `ConfigLoader.Load` nie ma błędów, treść obu zepsutych plików leży pod nazwami `.broken-…`, a pozostałe pliki są bajt w bajt takie same. L3 ekranu błędu: pierwszy przycisk dla `restore` i dla `startOver`.
+    - **Odrzucone:** `restore` tylko z kopią każdego zepsutego pliku (literówka w jednym nowym pliku odkłada całą konfigurację); trzeci przycisk dla naprawy części plików (użytkownik nie zna tych plików).
+    - **Ryzyko przyjęte:** gdy kopii nie ma, bo jej zapis się nie udał (`lastGoodCopyFailed`), `restore` daje wartość wbudowaną zamiast poprzedniej. Treść zostaje pod nazwą `.broken-…`, a następny start pisze `configFileDefaulted {file}`.
   - **Zdanie przed restartem (UX-20)** [2026-12-24 (auto), Winston]; buduje je epic-pilot-wersja-i-naprawa razem z przyciskami. Do tej pory ekran błędu nie ma ani przycisków, ani zdania.
     - Po `configRecovery` Orchestrator od razu zleca operację na plikach i wysyła snapshot, w którym ekran błędu ma `restarting: true`. Shell pokazuje wtedy w miejscu przycisków zdanie „Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj.” Tekst w obu językach idzie ze słownika Core (AD-26).
     - Dziecko kończy się kodem 19 dopiero wtedy, gdy minęły 3 s od tego snapshotu i skończyła się operacja na plikach, udana albo nie. Czas mierzy Orchestrator (AD-14). 3 s to stała w Core, a nie pole w `settings.json`.
-    - `restore` podlega tej samej regule co zapis („Podmiana jednym przeniesieniem”, DW-591) [do zbudowania, epic-pilot-wersja-i-naprawa; zmiana 2026-12-24 (auto), Winston, przedtem `File.Replace`]. Dla każdego zepsutego pliku App robi kolejno: kopię zepsutego pliku pod nazwą `.broken-…`; kopię z `last-good\` do `<nazwa>.tmp`, obie z `Flush(true)`; jedno `File.Move` na właściwą nazwę, do trzech prób. Po błędzie albo przerwaniu każdego kroku pod właściwą nazwą stoi plik zepsuty albo przywrócony. Następny start pokazuje więc ten sam ekran błędu albo przywrócony dom, a nie wartości wbudowane ani wartości migracji.
+    - `restore` podlega tej samej regule co zapis („Podmiana jednym przeniesieniem”, DW-591) [do zbudowania, epic-pilot-wersja-i-naprawa; zmiana 2026-12-24 (auto), Winston, przedtem `File.Replace`]. Dla każdego zepsutego pliku z dobrą kopią App robi kolejno: kopię zepsutego pliku pod nazwą `.broken-…`; kopię z `last-good\` do `<nazwa>.tmp`, obie z `Flush(true)`; jedno `File.Move` na właściwą nazwę, do trzech prób. Po błędzie albo przerwaniu każdego kroku pod właściwą nazwą stoi plik zepsuty albo przywrócony. Następny start pokazuje więc ekran błędu albo przywrócony dom, a nie wartości migracji. Wartość wbudowaną dostaje tylko plik techniczny bez dobrej kopii („Kiedy jest `restore`”) [2026-12-26 (auto), Winston].
     - `startOver` zmienia nazwy plików technicznych przed `preferences.json` [do zbudowania, epic-pilot-wersja-i-naprawa; 2026-12-24 (auto), Winston]. Przerwana operacja nie zostawia więc samych plików technicznych, które tabela startu czyta jako dom sprzed zmiany.
     - W tym czasie Orchestrator pomija każdą Action, także Home, i każdy następny `configRecovery`. Klik nie ma na czym zadziałać, bo przycisków już nie ma.
     - Dowód: testy Orchestratora ze sztucznym czasem (koniec po 3 s i po operacji, pominięte Actions), L1 `restore` i `startOver` przerwanych po każdym kroku (dom z `preferences.json`; start na kopii folderu nigdy nie daje wartości migracji) i L3 ekranu błędu ze zdaniem w obu językach.
@@ -1647,11 +1666,34 @@ flowchart LR
     | nauczone przyciski | `SetInputMap` do InputHub, podmiana mapy na wątku Input między dwoma zdarzeniami | od razu |
     | dodanie kafelka i adres [zbudowane, ticket 2.2, 2026-12-25 (auto)]; usunięcie kafelka i zakładka [zbudowane, ticket 2.4, 2026-12-25 (auto)]; program [zbudowane, ticket 2.6, 2026-12-26 (auto)] | `SetAppRegistry`, potem snapshot | od razu; działające okno od następnego startu |
     | program Moonlight | MoonlightHost i katalog Moonlight (AD-29) | następny start klienta |
-    | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu |
+    | kanał aktualizacji | `SetUpdateChannel` i zaraz `CheckForUpdate` | od razu; w trakcie pobierania `CheckForUpdate` czeka na jego koniec |
     | ręczne sprawdzenie wersji | Intent `checkForUpdate`; stan `checking`, `current`, `available` albo `failed` w komunikacie `settings` | od razu |
     | start z Windows [zbudowane, ticket 1.8, 2026-12-25 (auto)] | `SetAutostart` do SystemEvents, potem odczyt stanu zadania | od razu |
 
-    Oferta wersji znaleziona na starym kanale znika przy zmianie kanału.
+    Oferta wersji znaleziona na starym kanale znika przy zmianie kanału. Trwające pobieranie i instalację opisuje następny punkt.
+  - **Zmiana kanału w trakcie pobierania** [do zbudowania, epic-pilot-wersja-i-naprawa]; decyzja 2026-12-26 (auto), Winston. Potwierdza decyzję (auto) z biletu 4.3, że pobieranie trwa dalej, i dodaje regułę jego końca.
+    - **Pobieranie trwa dalej** na kanale, na którym się zaczęło. Wybór zapisuje się od razu, a `SetUpdateChannel` działa dla następnych operacji. Updater bierze więc kanał raz, na początku pobrania. Dziś czyta `_channel` osobno dla adresu, kształtu odpowiedzi i reguły oferty, więc zmiana w środku pomieszałaby listę wydań z `releases/latest`.
+    - **Koniec pobierania** ocenia Orchestrator według kanału, który działa w chwili wyniku:
+
+      | Kanał od `DownloadUpdate` | Wynik | Co robi Orchestrator |
+      | --- | --- | --- |
+      | ten sam, także po zmianie i powrocie | każdy | jak dziś |
+      | `release` → `prerelease` | `UpdateStaged` | `ApplyUpdate`, jak dziś |
+      | `prerelease` → `release` | `UpdateStaged`, wersja stabilna | `ApplyUpdate`, jak dziś |
+      | `prerelease` → `release` | `UpdateStaged`, wersja testowa | nie wysyła `ApplyUpdate`; oferta znika, potem `CheckForUpdate` |
+      | inny niż na początku | `CommandFailed` pobrania albo `ApplyUpdate` | oferta znika zamiast stanu `failed`, potem `CheckForUpdate` |
+
+      Wersja testowa to wersja z `-` w nazwie, np. `1.4.0-rc1`. Tak samo rozpoznaje ją `release.yml`.
+    - **Pobrana wersja testowa, której Orchestrator nie zastosował:**
+      - **oferta:** kanał `release` jej nie oferuje, bo odrzuca prerelease (AD-17). Po powrocie na `prerelease` jest zwykłą ofertą, a OK pobiera ją od nowa i zastępuje katalog;
+      - **instalacja:** nie ma jej, bo handoff rusza tylko po `ApplyUpdate`;
+      - **usunięcie:** nie od razu. Katalog zostaje jak każda rozpakowana i niezastosowana aktualizacja. Usuwa go sprzątanie supervisora według swojej reguły (AD-17), najwcześniej wtedy, gdy działa wersja od niego wyższa.
+    - **Bez cofania wersji:** granicą jest tylko wersja, która działa. Pobrana i niezastosowana wersja tej granicy nie podnosi: instancja na `1.3.0` z pobranym `1.4.0-rc1` dostaje na `release` wersję `1.3.1`. Gdy wersja testowa już działa, stabilna musi być od niej wyższa (AD-17). Tak samo jest po zmianie kanału w stanie `applying`: `ApplyUpdate` jest już wysłane, więc wersja testowa wchodzi.
+    - **Kolejność w Updaterze:** Updater kończy pobranie po sprzątnięciu plików, a przed wysłaniem wyniku. Dziś wysyła wynik w `DownloadCoreAsync`, a blokadę zdejmuje dopiero potem (`EndDownload`), więc `CheckForUpdate` zaraz po wyniku mogłoby przepaść jako `busy`.
+    - **Powód:** instalacji nie da się cofnąć, a użytkownik wybrał wersje stabilne i czyta wtedy „Zostaje obecna wersja.” (EXPERIENCE, „Sekcja Wersja”). Samo pobranie nie zmienia działającej wersji, więc nie trzeba go przerywać.
+    - **Dowód:** `OrchestratorUpdateTests`: każdy wiersz tabeli, zmiana w `applying` i jedno `CheckForUpdate`, dopiero po końcu pobierania. `UpdaterTests`: `SetUpdateChannel` w czasie zapytania i w czasie pobierania pliku nie zmienia źródła ani wyniku, a `CheckForUpdate` wysłane przy odbiorze wyniku nie jest `busy`. `UpdateLogicTests`: na `release` wersja `1.3.0` dostaje `1.3.1` i nie dostaje `1.4.0-rc1`, a wersja `1.4.0-rc1` nie dostaje `1.3.1`. Katalog wyższej wersji zostaje: sprawdza to już `VersionCleanupTests`.
+    - **Odrzucone:** instalacja mimo wyboru `release` (zakaz cofania zostawia wtedy wersję testową do następnej wyższej stabilnej); przerwanie pobierania (nowa droga anulowania w Updaterze, a wynik wysłany chwilę wcześniej i tak trzeba obsłużyć); usunięcie katalogu od razu (drugie miejsce, które usuwa katalogi wersji, bez osłon sprzątania).
+    - **Ryzyko przyjęte:** `UpdateStaged`, które przyjdzie przed `PreferencesChanged`, stosuje wersję według starego kanału. Sprzątanie może też wziąć nieużyty katalog za poprzednią wersję i usunąć tę, która naprawdę działała. Rollback na tym nie traci, bo sprzątanie działa po pierwszej gotowości, a rollback tylko przed nią.
   - **Wartości plików technicznych** działają od następnego startu MediaStation, jak dziś. UI ich nie zmienia.
   - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli; test, że żadna `change` nie prowadzi do końca procesu; test wątku Input na podmianę mapy przy wciśniętym klawiszu.
   - **Odrzucone:** restart dziecka z oknem zasłony (drugi proces z oknem wbrew AD-2, a pulpit widać, gdy zasłona zginie); restart raz po wyjściu z ustawień (UX go dopuszcza, ale nie jest potrzebny).
