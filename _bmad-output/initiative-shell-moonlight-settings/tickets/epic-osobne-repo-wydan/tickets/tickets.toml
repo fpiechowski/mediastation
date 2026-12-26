@@ -1,0 +1,47 @@
+# Wpisy epiki epic-osobne-repo-wydan. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-26 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (publikacja do dwóch repo, krok 1 z AD-33).
+# Tickety 1 i 2 nie czekają na użytkownika. Ticket 3 czeka na kroki 2 i 3 z AD-33 (`unknown`).
+# Nazwa publicznego repo to dwie zgodne wartości: zmienna `RELEASES_REPO` na GitHubie i domyślne `update.repo` w kodzie.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tag publikuje wydanie także w publicznym repo z wydaniami"
+description = "Workflow wydania publikuje zamkniętą listę plików do repo ze zmiennej `RELEASES_REPO`, a bez zmiennej i sekretu działa jak dziś. Workflow odmawia publikacji, gdy aplikacja pyta repo, które tego wydania nie dostaje."
+verify = "Testy workflowu jako lista dozwolonych elementów, testy skryptu publikacji z zaślepką `gh` (dwa repo, jedno repo, błąd w środku, wydanie już jest, zły adres domyślny) i test paczki bez `.pdb`, `.map` i plików źródłowych. Prawdziwe wydanie sprawdza użytkownik w krokach 5 do 7."
+covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04", "E05-REQ-05", "E05-REQ-06"]
+okrs = ["OKR-5"]
+invariants = ["INV-6", "INV-8", "INV-9"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "CI repo z kodem mieści się w puli minut prywatnego repo"
+description = "`ci.yml` biegnie tylko dla `master`, `release/**` i pull requestów ze zmianą, którą czytają testy, a wydanie nie powtarza zielonej bramki tego samego commita. Limit czasu joba wynika z pomiaru bramki na 2 rdzeniach."
+verify = "Testy obu workflowów jako listy dozwolonych elementów, test filtra ścieżek przeciw plikom, które czytają testy, testy decyzji o pominięciu bramki z zaślepką `gh` i zapisany pomiar bramki na 2 rdzeniach na ALDER. Zielony bieg na GitHubie sprawdza użytkownik po pushu."
+covers = ["E05-REQ-07", "E05-REQ-08", "E05-REQ-09", "E05-REQ-10"]
+okrs = ["OKR-5"]
+invariants = ["INV-8"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Aplikacja pyta nowe repo z wydaniami i rozumie stary adres"
+description = "Domyślne `update.repo` to publiczne repo z wydaniami, a stara jawna wartość w `settings.json` znaczy to samo. Ta wersja jest wydaniem pomostowym."
+verify = "Testy konfiguracji na fixture `v0.3.0`, testy Updatera z fałszywym transportem (nowy adres, stara wartość, inna jawna wartość, szkic nie daje oferty). Prawdziwą aktualizację sprawdza użytkownik w krokach 6 i 7."
+covers = ["E05-REQ-11", "E05-REQ-12", "E05-REQ-13"]
+okrs = ["OKR-5"]
+invariants = ["INV-5", "INV-6", "INV-7", "INV-8", "INV-9"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+unknown = "Czy publiczne repo z wydaniami istnieje (krok 2 z AD-33: jaka nazwa?) i czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` (krok 3)?"

@@ -14,7 +14,7 @@ sources:
 companions:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -42,6 +42,48 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 - **INV-8 — Reszta kontraktu MVP:** Każde dziecko tej inicjatywy shall spełniać linie Constraints specu MVP, których ta inicjatywa nie zmienia.
 - **INV-9 — Kolejność rozdzielenia repo:** IF Winston nie opisał przejścia albo wydanie z nowego źródła nie działa na zainstalowanych aplikacjach, THEN obecne repo shall zostać publiczne.
 
+## Requirements
+
+- **E05-REQ-01 — Dwa repo:** WHEN tag `v<semver>` uruchomi workflow i repo z kodem ma zmienną `RELEASES_REPO` i sekret `RELEASES_TOKEN`, workflow wydania shall opublikować wydanie w repo z tej zmiennej, a także w repo z kodem, dopóki jest publiczne.
+- **E05-REQ-02 — Bez ustawień:** IF nie ma ani zmiennej, ani sekretu, THEN workflow wydania shall publikować jak dziś; IF jest tylko jedno z nich, THEN shall skończyć błędem bez publikacji.
+- **E05-REQ-03 — Adres domyślny:** IF domyślnego `update.repo` z kodu nie ma wśród repo, do których ten bieg publikuje, THEN workflow wydania shall skończyć błędem bez publikacji.
+- **E05-REQ-04 — Szkic:** MediaStation shall pokazać wydanie użytkownikom dopiero, gdy w każdym repo docelowym ma ono wszystkie pliki; IF publikacja się przerwie przed tym momentem, THEN shall nie pokazać go w żadnym repo.
+- **E05-REQ-05 — Zamknięta lista:** MediaStation shall wysyłać do repo z wydaniami tylko instalator (gdy jest), zip, `.sha256`, opis z pliku w repo i `docs/user/**`, bez linków do kodu, a paczka shall nie mieć plików `.pdb`, `.map` ani plików źródłowych.
+- **E05-REQ-06 — Dokumentacja:** WHEN wychodzi wydanie stabilne, workflow wydania shall skopiować `docs/user/**` do publicznego repo; wydanie testowe shall jej nie zmieniać.
+- **E05-REQ-07 — Wyzwalacze CI:** MediaStation shall uruchamiać `ci.yml` tylko dla pushu na `master` i `release/**` oraz dla pull requesta, i pomijać zmiany, których nie czyta żaden test.
+- **E05-REQ-08 — Bez drugiej bramki:** WHEN ten sam commit ma zielony bieg `ci.yml` z pełną bramką, workflow wydania shall nie powtarzać bramki; IF takiego biegu nie ma albo nie da się go sprawdzić, THEN shall uruchomić bramkę.
+- **E05-REQ-09 — Czas na 2 rdzeniach:** MediaStation shall mieć zapisany pomiar czasu bramki na 2 rdzeniach, a limit czasu joba i kroków shall z niego wynikać.
+- **E05-REQ-10 — Zapas bez minut:** MediaStation shall pozwalać zbudować paczkę lokalnie i opublikować ją tym samym skryptem, którego używa workflow.
+- **E05-REQ-11 (OKR-5) — Nowy adres:** WHEN `settings.json` nie ma `update.repo` albo ma starą wartość `fpiechowski/mediastation`, MediaStation shall pytać repo z wydaniami, a przy starej jawnej wartości zapisać `info updateRepoMigrated`.
+- **E05-REQ-12 — Inny adres:** IF `update.repo` ma inną jawną wartość, THEN MediaStation shall używać jej bez zmian.
+- **E05-REQ-13 — Bez tokena i szkicu:** MediaStation shall pytać o wydania bez tokena i nie proponować wydania ze szkicu.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** (bilet 5.1) | Publikacja do dwóch repo | E05-REQ-01 do E05-REQ-06 | INV-6, INV-8, INV-9 | OKR-5 |
+| **S2** (bilet 5.2) | CI dla prywatnego repo | E05-REQ-07 do E05-REQ-10 | INV-8 | OKR-5 |
+| **S3** (bilet 5.3) | Nowy adres w aplikacji (wydanie pomostowe) | E05-REQ-11 do E05-REQ-13 | INV-5, INV-6, INV-7, INV-8, INV-9 | OKR-5 |
+
+## Czekanie na użytkownika
+
+Żadna sesja nie robi tych kroków. Numery kroków są z AD-33.
+
+| Kiedy | Krok | Co robi użytkownik |
+| --- | --- | --- |
+| przed biletem 5.3 | 2 | Tworzy publiczne repo z plikiem README (proponowana nazwa `fpiechowski/mediastation-releases`), sprawdza, że widać je bez logowania, i podaje nazwę. |
+| przed biletem 5.3 | 3 | Tworzy token „fine-grained” tylko do tego repo z prawem „Contents: Read and write”. W repo z kodem wpisuje go jako sekret `RELEASES_TOKEN`, a nazwę repo jako zmienną `RELEASES_REPO`. |
+| po biletach 5.1 i 5.3 | 5 | Wypycha `master` na GitHub i daje tag wersji N. Sprawdza, że wydanie z plikami jest w obu repo. |
+| potem | 6 | Aktualizuje MediaStation na UM760 do N i sprawdza w logu, że sprawdzenie wersji ma nowy adres. |
+| potem | 7 | Daje tag N+1 i aktualizuje z aplikacji. Kafelki i logowanie do Netflixa zostają bez zmian. |
+| po bilecie 5.2 | 8 | Wypycha `master` i sprawdza, że jeden bieg `ci.yml` jest zielony. Czerwony bieg zgłasza. |
+| przed krokiem 9 | decyzja | Wybiera, co dzieje się ponad pulę minut. Domyślnie plan Free bez płatności (0 USD): biegi czekają do następnego miesiąca. |
+| po krokach 7 i 8 | 9 | Sprawdza, że każda znana instalacja ma co najmniej N, i zmienia repo z kodem na prywatne. Strona repo bez logowania daje wtedy błąd 404. |
+| po kroku 9 | 10 | Daje tag wersji testowej z prywatnego repo, aktualizuje instalację testową i sprawdza zużycie minut. |
+
+Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
+
 ## Done when
 
 1. Aplikacja w domu autora zaktualizowała się do N+1 z nowego publicznego repo, a kafelki i logowanie zostały bez zmian (OKR-5, INV-5, INV-6).
@@ -65,8 +107,20 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 
 ## Notes
 
-- Jawne czekanie na użytkownika (AD-33): kroki 2 i 3 (publiczne repo, token, sekret i zmienna) przed krokiem 4; kroki 5, 6 i 7 (tag N, aktualizacja UM760, tag N+1) przed krokiem 8 i 9; kroki 9 i 10 (prywatne repo, prerelease próbny) przed końcem epiki. Bilety zespołu mają `hitl = false`; żadna sesja nie robi kroków użytkownika.
-- Kroki 1 i 8 zespołu nie czekają na użytkownika. Epika nie ma `after`, więc może ruszyć wcześniej niż wskazuje kolejność.
+- Jawne czekanie na użytkownika: sekcja „Czekanie na użytkownika”. Bilety zespołu mają `hitl = false`. Bilet 5.3 ma `unknown` i nie startuje, dopóki użytkownik nie zrobi kroków 2 i 3.
+- Bilety 5.1 i 5.2 (kroki 1 i 8 z AD-33) nie czekają na użytkownika. Epika nie ma `after`, więc mogą ruszyć od razu.
 - Open question: nazwa publicznego repo (propozycja `fpiechowski/mediastation-releases`)? Właściciel: autor. Termin: przed krokiem 2.
-- Open question: CI ponad pulę minut: plan Free bez płatności (domyślnie, biegi stoją do końca miesiąca) albo płatnie? Właściciel: autor. Termin: przed krokiem 9.
+- Open question: CI ponad pulę minut: płatność z limitem albo plan Pro? Właściciel: autor. Termin: przed krokiem 9.
 - Przed krokiem 9 trzeba zmienić `update_source` modułów `fp-*`, który wskazuje repo z kodem (handoff Winstona, `process:`). Właściciel: Process Lead. Zrobione (2026-12-25 (auto), Sofia): commit `fee12c2d`, źródło to `file:.agents/skills`.
+- Decision (2026-12-26 (auto), Sofia): do decyzji użytkownika CI kosztuje 0 USD (plan Free bez metody płatności), według AD-33.
+- Decision (2026-12-26 (auto), Sofia): nazwa publicznego repo stoi w dwóch zgodnych miejscach: zmienna `RELEASES_REPO` i domyślne `update.repo` w kodzie. E05-REQ-03 pilnuje ich zgodności.
+- Decision (2026-12-26 (auto), Sofia, ran on ALDER): 3 bilety. 5.1 idzie pierwszy, bo publikacja do dwóch repo to najbardziej ryzykowna droga i nie da się jej uruchomić w teście. 5.2 idzie po 5.1, bo oba zmieniają `release.yml` i `ReleaseWorkflowTests`.
+- Decision (2026-12-26 (auto), Sofia): scalony bilet 5.3 blokuje każde wydanie, dopóki nie ma zmiennej i sekretu (E05-REQ-03). Dlatego czeka na kroki 2 i 3.
+- Decision (2026-12-26 (auto), Sofia): epika bez osobnego `prd-epic`, `ux-epic` i `arch-epic`. Zachowanie opisuje AD-33, a epika nie ma ekranów.
+- Kolizje plików (odczyt drzewa i kodu 2026-12-26, ran on ALDER):
+  - Bilet 5.1: `.github/workflows/release.yml`, `tools/package.ps1`, `tools/check-release-package.ps1`, nowy skrypt publikacji, `ReleaseWorkflowTests`, `docs/release.md`, nowy `docs/release-notes.md`. Nie ma wspólnych plików z biletem 4.1 ani z kodem aktualizacji. Z epic-instalator: `release.yml` i `package.ps1` (repo idzie przed instalatorem).
+  - Bilet 5.2: `ci.yml`, `release.yml`, `CiWorkflowTests`, `ReleaseWorkflowTests`, `docs/release.md`, `tools/run-gates.ps1` i `RunGatesScriptTests` (limity kroków). Bilet epiki 2, 3 albo 4, który zmienia kroki albo limity bramki, koliduje z nim. Nie ma wspólnych plików z biletem 4.1 ani z kodem aktualizacji.
+  - Bilet 5.3: `Settings.cs` (`UpdateSettings`), `UpdaterSetup.cs`, możliwe `CompositionRoot.cs`, `tools/samples/config/settings.json`, `ConfigValidationTests`, `UpdateLogicTests`, `UpdaterTests`, `docs/release.md`. `docs/release.md` zmienia też 5.2: drugie scalenie bierze najpierw `master`. Z biletem 4.1: tylko `CompositionRoot.cs`, gdy 5.3 go zmieni. Bilet 4.3 (zmiana kanału aktualizacji) zmienia `Updater.cs`, `CompositionRoot.cs` i te same testy Updatera.
+  - Ocena: 5.1 i 5.2 można budować obok każdej epiki 2, 3 i 4. 5.3 można budować obok 4.1; z 4.3 nie scalaj jednocześnie, a drugi z nich bierze `master` i bramkę od nowa.
+- DW-417 (dwie bramki na jeden commit w pull requeście) należy do biletu 5.2.
+- Bez dowodu z żywego biegu: `live_run` jest `false`. Prawdziwe wydania, aktualizację i prywatne repo sprawdza użytkownik w akceptacji epiki.
