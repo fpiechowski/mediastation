@@ -291,6 +291,36 @@ Live (not-applicable: live checks off):
 - Na UM760 wygaś ekran na 60 s przy widocznej zakładce Game i włącz go: log nie ma wybudzenia z samego wygaszenia. `not-applicable`, powód `live checks off`; dowodem są `PowerSignalRouterTests` i testy Orchestratora.
 - Prawdziwe komputery na zakładce Game: `not-applicable`, powód `live checks off`; to możliwe dopiero po bilecie 3.10.
 
+### Merge of master 2026-12-26
+
+Maszyna: ALDER (`COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`).
+
+Commit scalenia: `3ec7ea93`. Rodzice: `791767b0` (gałąź) i `408e0b49` (`master`, z biletem 3.5).
+
+**Konflikty** (lista w `%TEMP%\mediastation-briefs\3.2-dev-2-conflicts.txt`). W obu plikach zostały obie strony.
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (dwa bloki). Z gałęzi zostały dopiski `[zbudowane, ticket 3.2, …]` w punktach „Pamięć”, „Nieczytelny magazyn”, „Kafelek komputera”, „Stan, gdy widać komputery” i „Działająca gra”. Z `master` zostały zdanie o rundzie i sesji Moonlight w punkcie „Kiedy czytać” (AD-30) i nowa treść punktu „Odczyt przez HTTPS”.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (jeden blok). Wpisy DW-610–DW-616 z `master` są bez zmian. Po nich stoją wpisy gałęzi `DW-NEW-3.2-1`, `DW-NEW-3.2-2` i `DW-NEW-3.2-3`. Wobec `master` plik ma 27 linii dodanych i 0 usuniętych.
+
+Przed commitem `git diff --name-only --diff-filter=U`, `git diff --check` i szukanie markerów w obu plikach nie dały żadnego wyniku.
+
+**Review rozwiązania:** nie biegł, bo oba pliki z konfliktem są w `_bmad-output/`. `CompositionRoot.cs` i `CompositionRootStartupOrderTests.cs` zmieniły obie strony. Git scalił je bez konfliktu, a testy niżej są zielone.
+
+**Weryfikacja** (commit `3ec7ea93`, `NO_COLOR=1`, pod mutexem bramki; logi w `%TEMP%\mediastation-briefs\`):
+
+| Komenda | Kod wyjścia | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `3ec7ea93` | 0 błędów, 19 ostrzeżeń (tyle samo co na etapie dev), `3.2-dev-2-test-1.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3ec7ea93` | 7698/7698, 0 pominiętych, `3.2-dev-2-test-2.log` |
+| `npm run contracts` | 0 | `3ec7ea93` | `3.2-dev-2-test-3.log` |
+| `npm run build:shell` | 0 | `3ec7ea93` | `3.2-dev-2-test-3.log` |
+| `npm run typecheck` | 0 | `3ec7ea93` | `3.2-dev-2-test-3.log` |
+| `npm test` | 0 | `3ec7ea93` | 2761/2761, `3.2-dev-2-test-4.log` |
+| `npm run test:edge` | 0 | `3ec7ea93` | 173/173, `3.2-dev-2-test-5.log` |
+| `git diff --stat 5dafeba8 -- src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/ProcessAppHost.cs web/page/drivers web/page/runtime` | 0 | `3ec7ea93` | trzy pliki; to zmiany biletu 3.5 z `master` |
+| ta sama komenda wobec `408e0b49` | 0 | `3ec7ea93` | pusty; ten bilet nie zmienia tych ścieżek |
+
+Czerwonych testów nie było. Pełnej bramki (`tools/run-gates.ps1`) ten etap nie uruchamiał, bo robi to Epic Lead. Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
