@@ -127,9 +127,12 @@
         Start-CheckChildProcess calls Get-CheckChildEnvironment) and `check-child-start-wiring-rule` (the rule on short sources, with an expected number of problems).
       - One page target for the interceptor (ticket 6.9, DW-467): `select-single-page-target-<name>` (Select-SinglePageTarget on a table in this script: one page, a service page, `about:blank` and a
         service page is an error, no page, no list, pages that do not count, only `edge://` pages) and `select-single-page-target-from-json` (the same rule on the text of /json/list in this edition).
-        `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
+        `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 (5 where the list settles) on a fake
         /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target` in under 9 s (a dropped -TargetWaitSeconds gives 10 s or more), the third passes the choice and fails at the WebSocket of a closed port, the fourth gets two
-        pages and then one and does the same; no process of the interceptor stays.
+        pages and then one and does the same; no process of the interceptor stays. -IncludeNewTab (ticket backlog-62, DW-595): `fetch-interceptor-new-tab-takes-the-new-tab` and
+        `fetch-interceptor-new-tab-takes-one-service-page` pass the choice, and so does `fetch-interceptor-new-tab-waits-for-the-list-to-settle` (two pages, then the new tab);
+        `fetch-interceptor-refuses-the-new-tab-without-the-switch`, `fetch-interceptor-new-tab-refuses-two-pages` and `fetch-interceptor-new-tab-refuses-another-edge-page` throw
+        `no single page target` with the count of pages.
       - One rule of the page target in the checks (ticket backlog-59, DW-468; no Edge starts): `select-page-targets-<name>` (Select-PageTargets on a table of lists, without and with -IncludeNewTab) and
         `select-page-targets-agrees-with-single` (on each row of the table of Select-SinglePageTarget one page of the list is its choice, and another count is its error). `check-browser-ready-<name>`: the
         -Condition block of the one Wait-For of Start-CheckBrowser, from the AST, with a stand-in Get-CdpJson (a sync dialog and `about:blank` is ready; `waits-for-the-page`: an empty list first, then the
@@ -3892,7 +3895,7 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         try { $Server.Runspace.Dispose() } catch { }
     }
     function Invoke-ListInterceptor {
-        param([string[]]$ListTexts)
+        param([string[]]$ListTexts, [switch]$IncludeNewTab, [int]$TargetWaitSeconds = 1)
         $server = Start-FakeTargetList -ListTexts $ListTexts
         $caseDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-single-page-' + [Guid]::NewGuid().ToString('N'))
         $thrown = ''
@@ -3900,7 +3903,7 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         $seconds = 0.0
         try {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
-            try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds 1) } catch { $thrown = $_.Exception.Message }
+            try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds $TargetWaitSeconds -IncludeNewTab:$IncludeNewTab) } catch { $thrown = $_.Exception.Message }
             $seconds = $clock.Elapsed.TotalSeconds
             $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($caseDir) })
         }
@@ -3922,8 +3925,28 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     $onePageRun = Invoke-ListInterceptor -ListTexts @($onePage)
     Report -Name 'fetch-interceptor-takes-the-one-page' -Ok ($onePageRun.Thrown -like '*not ready*' -and $onePageRun.Thrown -like '*ConnectAsync*' -and $onePageRun.Thrown -notlike '*no single page target*' -and $onePageRun.Left -eq 0) -Detail "thrown '$($onePageRun.Thrown)', processes left $($onePageRun.Left)"
     # The list of a browser that is starting changes: the first answer has two pages, the next one has one. The interceptor reads the list again and takes the one page, so it passes the choice.
-    $settleRun = Invoke-ListInterceptor -ListTexts @($blankAndService, $onePage)
+    # 5 s and not 1 s: on a loaded machine the first read can use up 1 s, and the second read never comes. A run that passes does not wait longer.
+    $settleRun = Invoke-ListInterceptor -ListTexts @($blankAndService, $onePage) -TargetWaitSeconds 5
     Report -Name 'fetch-interceptor-waits-for-the-list-to-settle' -Ok ($settleRun.Thrown -like '*not ready*' -and $settleRun.Thrown -like '*ConnectAsync*' -and $settleRun.Thrown -notlike '*no single page target*' -and $settleRun.Left -eq 0) -Detail "thrown '$($settleRun.Thrown)', processes left $($settleRun.Left)"
+    # Ticket backlog-62 (DW-595): -IncludeNewTab, for case 9a of check-browserhost-adopt.ps1, counts `edge://newtab/` too. The count stays one, and no other edge:// page counts.
+    $newTab = '{"id":"newtab","type":"page","title":"","url":"edge://newtab/","webSocketDebuggerUrl":"ws://127.0.0.1:' + $closedPort + '/devtools/page/newtab"}'
+    $settingsPage = '[{"id":"settings","type":"page","title":"","url":"edge://settings/","webSocketDebuggerUrl":"ws://127.0.0.1:' + $closedPort + '/devtools/page/settings"}]'
+    $newTabRows = [ordered]@{
+        'new-tab-takes-the-new-tab' = @{ list = "[$newTab]"; switch = $true; takes = $true }
+        'new-tab-takes-one-service-page' = @{ list = $onePage; switch = $true; takes = $true }
+        'new-tab-waits-for-the-list-to-settle' = @{ list = @(("[$newTab," + $onePage.Substring(1)), "[$newTab]"); switch = $true; takes = $true; wait = 5 }
+        'refuses-the-new-tab-without-the-switch' = @{ list = "[$newTab]"; switch = $false; takes = $false; why = '(0pagesoutsideedge://' }
+        'new-tab-refuses-two-pages' = @{ list = "[$newTab," + $onePage.Substring(1); switch = $true; takes = $false; why = ':2pageswithedge://newtab/counted' }
+        'new-tab-refuses-another-edge-page' = @{ list = $settingsPage; switch = $true; takes = $false; why = ':0pageswithedge://newtab/counted' }
+    }
+    foreach ($name in $newTabRows.Keys) {
+        $row = $newTabRows[$name]
+        $run = Invoke-ListInterceptor -ListTexts @($row.list) -IncludeNewTab:$row.switch -TargetWaitSeconds $(if ($row.wait) { $row.wait } else { 1 })
+        # The error view of the child wraps the message, so the reason is compared without white space and `|`.
+        $ok = if ($row.takes) { $run.Thrown -like '*not ready*' -and $run.Thrown -like '*ConnectAsync*' -and $run.Thrown -notlike '*no single page target*' }
+        else { $run.Thrown -like '*no single page target*' -and ($run.Thrown -replace '[\s|]', '').Contains($row.why) -and $run.Seconds -lt 9 }
+        Report -Name "fetch-interceptor-$name" -Ok ($ok -and $run.Left -eq 0) -Detail "thrown '$($run.Thrown)', processes left $($run.Left), $([int]$run.Seconds) s"
+    }
 
     # Ticket backlog-59 (DW-468): the checks choose the page target with a function of the module, so the sync dialog of a fresh profile in Edge 158 (DW-409) is not a second page.
     # Select-PageTargets gives the list of the pages: the rule of Select-SinglePageTarget with no count, and `edge://newtab/` also with -IncludeNewTab (check-browserhost-adopt.ps1).

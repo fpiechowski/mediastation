@@ -1616,14 +1616,15 @@ function Start-FetchInterceptor {
     # A process of the check's own that holds the document request of -Origin (AD-13 "Czego kontrola nie robi"): the same edition of PowerShell as the caller,
     # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the one page target on -Port that Select-SinglePageTarget
     # gives (DW-467: exactly one page outside edge:// and devtools://, else an error with `no single page target`; it reads /json/list again every 200 ms for -TargetWaitSeconds,
-    # 10 by default, because the list of a browser that is starting changes), sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
+    # 10 by default, because the list of a browser that is starting changes). With -IncludeNewTab (DW-595, case 9a of check-browserhost-adopt.ps1) the choice is the one page of
+    # Select-PageTargets -IncludeNewTab, so `edge://newtab/` counts too. It sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
     # Fetch.requestPaused it asks Get-FetchPausedAction: `hold` is answered after -DelayMs with Fetch.fulfillRequest (200, text/html, a small page),
     # `continue` at once with Fetch.continueRequest. It never blocks the receive while it holds (a pending ReceiveAsync, a loop of at most 100 ms) and ends
     # when the socket closes. Every request it saw is a JSON line in -HoldsFile: {url, resourceType, action, pausedAt, answeredAt, heldMs, result:
     # fulfilled|continued|error, error?}. Waits up to 15 s for the ready file, else stops its own pid and throws. Returns @{ pid }.
     # -BodyFile (optional): a UTF-8 file whose text the interceptor reads once, at its start, and answers a held request with; without it the answer is the
     # default `slow page`. The path is resolved and tested here, in the caller's process: a missing file throws before anything starts.
-    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '', [ValidateRange(1, 10)][int]$TargetWaitSeconds = 10)
+    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '', [ValidateRange(1, 10)][int]$TargetWaitSeconds = 10, [switch]$IncludeNewTab)
     if ([string]::IsNullOrEmpty($ModulePath)) { $ModulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1' }
     if (-not [string]::IsNullOrEmpty($BodyFile)) {
         if (-not (Test-Path -LiteralPath $BodyFile -PathType Leaf)) { throw "Start-FetchInterceptor: the body file $BodyFile does not exist" }
@@ -1636,7 +1637,7 @@ function Start-FetchInterceptor {
     $errorFile = Join-Path $ScriptDir 'fetch-interceptor.err.txt'
     foreach ($stale in @($readyFile, $errorFile, $HoldsFile)) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
     $interceptor = @'
-param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath, [string]$BodyFile = '', [int]$TargetWaitSeconds = 10)
+param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath, [string]$BodyFile = '', [int]$TargetWaitSeconds = 10, [switch]$IncludeNewTab)
 $ErrorActionPreference = 'Stop'
 Import-Module -Name $ModulePath -Force -DisableNameChecking
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -1648,7 +1649,15 @@ while ($null -eq $page -and [DateTime]::UtcNow -lt $deadline) {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $targets = $client.DownloadString("http://127.0.0.1:$Port/json/list") | ConvertFrom-Json } catch { $targets = @() } finally { $client.Dispose() }
-    try { $page = Select-SinglePageTarget -Targets $targets } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 200 }
+    try {
+        if ($IncludeNewTab) {
+            $pages = @(Select-PageTargets -Targets $targets -IncludeNewTab)
+            if ($pages.Count -ne 1) { throw "no single page target: $($pages.Count) pages with edge://newtab/ counted" }
+            $page = $pages[0]
+        }
+        else { $page = Select-SinglePageTarget -Targets $targets }
+    }
+    catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 200 }
 }
 if ($null -eq $page) { throw "no single page target on port ${Port}: $why" }
 $socket = New-Object System.Net.WebSockets.ClientWebSocket
@@ -1733,6 +1742,7 @@ foreach ($entry in @($inflight.Values)) { $entry.record.result = 'error'; $entry
     $processArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '-Port', [string]$Port, '-Origin', $Origin, '-DelayMs', [string]$DelayMs, '-HoldsFile', $HoldsFile, '-ReadyFile', $readyFile, '-ModulePath', $ModulePath)
     if (-not [string]::IsNullOrEmpty($BodyFile)) { $processArguments += @('-BodyFile', $BodyFile) }
     $processArguments += @('-TargetWaitSeconds', [string]$TargetWaitSeconds)
+    if ($IncludeNewTab) { $processArguments += '-IncludeNewTab' }
     $process = Start-Process -FilePath $exe -ArgumentList (Join-CheckCommandLine -Arguments $processArguments) -WindowStyle Hidden -RedirectStandardError $errorFile -PassThru
     $isReady = Wait-For -Seconds 15 -Condition { (Test-Path -LiteralPath $readyFile) -or $process.HasExited }
     if (-not (Test-Path -LiteralPath $readyFile)) {

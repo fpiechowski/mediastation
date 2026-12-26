@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-222"
 remote: "nimbalyst://MED-222"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Edge
@@ -85,3 +85,6 @@ Pełną bramkę uruchamia Backlog Lead przed scaleniem. Żywy punkt (krok 9 chec
 - Decision: odrzucony start interceptora przed przejściem na nową kartę. Zmienia kolejność przypadku i zależy od tego, czy cel CDP przeżyje nawigację (2026-12-26 (auto), Sofia).
 - Decision: ryzyko `low`, bo zmiana dotyczy tylko narzędzi w `tools/`, a bez przełącznika zachowanie zostaje (2026-12-26 (auto), Sofia).
 - Decision: `hitl: false`, `after: []` (2026-12-26 (auto), Sofia).
+- Gate time (2026-12-26, ran on ALDER, SDK 10.0.402): suma kroków bramki scalenia 2299,6 s (`ad6fa1ea`, `GATE PASS`, `__COMPAT_LAYER` puste) wobec 2331,5 s bramki `master` od epic-hosty-moonlight z tego samego dnia (log `epic-hosty-base-gate.log`). Czas nie urósł.
+- Decision: bez drugiej bramki bazowej, bo ticket nie dodaje kroku, a kolejka mutexu była zajęta (2026-12-26 (auto), Backlog Lead).
+- Decision: bez planu odbioru dla użytkownika, bo zmiana jest tylko w `tools/` (2026-12-26, polecenie Program Leada). Żywy dowód da krok 9 pierwszego żywego biegu (DW-612).

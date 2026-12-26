@@ -5,6 +5,7 @@
 # tools/; a script in tools/check-netflix-dpad/ would be keyed `check-netflix-dpad/<name>`, the label check-checks-module.ps1
 # gives it (check-run-entries.ps1 reads only tools/*.ps1).
 @{
+    'check-browserhost-adopt.ps1' = @('Start-FetchInterceptor')
     'check-dpad-login-step.ps1'   = @('Note', 'Add-Jsonl', 'Save-Evidence')
     'check-dpad-title-steps.ps1'  = @('Note', 'Add-Jsonl', 'Get-RunEntries')
     'check-netflix-pause.ps1'     = @('Note', 'Add-Jsonl', 'Wait-For')
