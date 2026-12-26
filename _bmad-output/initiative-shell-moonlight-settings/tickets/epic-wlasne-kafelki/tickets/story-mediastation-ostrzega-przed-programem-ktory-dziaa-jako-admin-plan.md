@@ -290,3 +290,59 @@ Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B76
 **Weryfikacja:** komendy, kody wyjścia i commity są w `## Verification`, „Zapis”. Ostatnia bramka: `GATE PASS` na `2ffc8d3b`. Zrzuty: `artifacts/l3-settings/<pl|en>-programs-loading-<1|1.5|3>.png`, `<pl|en>-programs-<skala>.png`, `<pl|en>-programs-end-<skala>.png`, `<pl|en>-program-choice-<skala>.png`, `<pl|en>-program-elevated-<skala>.png`. Punkty żywe: `not-applicable`, `live checks off`.
 
 **Pozostałe ryzyka:** punkt UM760 z listy Live wymaga programu, który sam prosi o prawa po starcie; DW-NEW-2.10-1; program, który podnosi prawa po pierwszym oknie, jest wykryty dopiero przy następnym raporcie okna (AD-26).
+
+## Independent review
+
+2026-12-26 (auto), `bmad-review`, ran on ALDER (płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home). Zakres: `b826312594c4abbec355564e601d311474d56ba9..f9059564`, bez tego planu. Soczewki: adversarial, edge-case-hunter (z planem jako `claims`), verification-gap. Structure i prose są tylko dla dokumentów.
+
+**Wynik:** 30 znalezisk: 16 `patch`, 3 `defer` (dwa wpisy DW), 11 `reject`. Łatki są w commicie `3f98a1ed`.
+
+**Obszar `also_consider`:**
+- Pomiar tylko do odczytu na ALDER, z procesu bez praw administratora: 8 procesów sesji odmówiło otwarcia (błąd 5). Żaden z nich nie miał ścieżki `exe` w WMI, więc host ich nie adoptuje. To procesy systemu. Programu z prawami na tym samym koncie nie było, więc ten przypadek zostaje niezmierzony.
+- Droga, która może dać `true`: proces uruchomiony z kafelka żyje, a okno należy do jego procesu potomnego z prawami. Wniosek jest z kodu. Sprawdza ją punkt żywy akceptacji na UM760.
+
+**Triage:**
+
+- Adversarial:
+  - `[patch]` 1. Adopcja nie znajduje programu z prawami, bo WMI nie podaje ścieżki. — Kod zostaje: BUG-02 ticketu 2.11 wybiera brak adopcji procesu, którego nie da się odczytać. AD-26 ma teraz punkt „Granice wykrywania”.
+  - `[reject]` 2. Obserwator wyjścia nie działa dla adoptowanego procesu z prawami. — Stan nieosiągalny: taki proces nie jest adoptowany (punkt 1), a ticket 2.11 to utrzymuje.
+  - `[defer]` 3. Program uruchamia kopię z prawami i kończy pierwszy proces: brak ostrzeżenia. — DW-NEW-2.10-3.
+  - `[reject]` 4. Błąd 740 (`ERROR_ELEVATION_REQUIRED`) nie daje osobnego powodu. — Bilet: taki start kończy się stanem `Failed` jak dziś, bez osobnego tekstu. Wpis błędu ma wyjątek z kodem.
+  - `[defer]` 5. Stop programu z prawami mówi o końcu, choć program działa. — DW-NEW-2.10-2. Kod jest starszy niż 2.10.
+  - `[reject]` 6. `TokenElevation` to nie poziom integralności. — AD-26 wybiera `TokenElevation`. MediaStation z prawami i wyłączony UAC to konfiguracje nieobsługiwane, a program `uiAccess` to rzadkie narzędzie dostępności.
+  - `[patch]` 7. Spóźniony błąd zapisu ucisza następne uruchomienie. — Wcześniejszy triage odrzucił to jako „milisekundy”. Zablokowany plik daje błąd dopiero po co najmniej 400 ms (`MoveTries`, `MovePause`). Zapis należy teraz do swojego uruchomienia (`ElevatedRun`). Test `A_write_of_the_last_run_that_fails_late_does_not_silence_the_new_run` był czerwony bez poprawki.
+  - `[reject]` 8. Po restarcie MediaStation adoptowany proces może dać `false` i skasować `true`. — Macierz planu mówi „jeden zapis przy różnicy” także dla adopcji. Wymaga dwóch okien o różnych prawach w jednym drzewie i procesu, który Windows pozwala otworzyć.
+  - `[reject]` 9. Zmiana z `false` na `true` prawie nie ma wyzwalacza. — AD-26 już to mówi. Obserwator okien `native` jest poza biletem (Never).
+  - `[reject]` 10. Fakt może dopisać `tiles.<id>` kafelka, który ktoś usunął ręcznie z pliku. — Wymaga ręcznej zmiany pliku w trakcie zapisu. Wpis nieznanego `appId` nie szkodzi (test `An_entry_of_an_unknown_tile_does_no_harm`), a identyfikator jest losowy.
+  - `[reject]` 11. Log nie mówi, skąd jest wartość, ani nie zapisuje `null`. — Wymaga nowego typu wyniku szwu. Do akceptacji wystarcza `programElevated` i pole w `preferences.json`.
+  - `[patch]` 12. Żaden test nie używa prawdziwego programu z prawami. — Test bez osoby nie podniesie praw. Punkt żywy planu mówi teraz, jaki program da się tak sprawdzić, a jaki da `Failed`.
+  - `[patch]` 13. Komentarz `PostWindow` nie mówi o `_gate`. — Komentarz poprawiony.
+  - `[patch]` 14. Nieaktualny `cref` w `NativeAppHost`. — Poprawiony.
+- Edge-Case Hunter:
+  - `[reject]` 1. Wyłączony UAC albo MediaStation z prawami daje fałszywe ostrzeżenia. — Jak adversarial 6.
+  - `[reject]` 2. Program `uiAccess` czyta się jako `false`. — Jak adversarial 6.
+  - `[patch]` 3. Program z prawami, który już działa, nie jest adoptowany. — Jak adversarial 1.
+  - `[reject]` 4. `WaitForExitAsync` rzuca wyjątek dla adoptowanego procesu z prawami. — Jak adversarial 2.
+  - `[defer]` 5. Program pokazuje zwykłe okno, uruchamia kopię z prawami i kończy pierwszy proces. — DW-NEW-2.10-3.
+  - `[patch]` 6. Błąd zapisu uruchomienia A przychodzi w uruchomieniu B. — Jak adversarial 7.
+  - `[reject]` 7. `setProgram` w czasie, gdy sonda szuka starego `exe`. — Granica przyjęta w planie. Sonda idzie tylko przy starcie MediaStation i po odkryciu kafelka, a następny start poprawia wartość.
+  - `[patch]` 8. Plan mówi, że zapisana wartość trzyma ostrzeżenie, a następny start może ją skasować. — Plan i AD-26 mówią teraz „do następnego startu z kafelka”.
+  - `[patch]` 9. Uzasadnienie „milisekundy” w triage jest błędne. — Jak adversarial 7.
+  - `[patch]` 10. Na liście programów może stać też „Nie udało się zamknąć aplikacji …”. — Bez poprawki długa nazwa zachodzi na zdanie w `pl` (test Edge był czerwony). `.settings-status` obok zdania ma teraz najwyżej 820 px i skraca koniec tekstu.
+- Verification Gap:
+  - `[patch]` 1. Adopcja i odczyt są sprawdzone tylko na zaślepkach. — Jak adversarial 12.
+  - `[patch]` 2. Brak testu faktu, którego Orchestrator nie przyjmuje. — Testy `A_fact_of_another_process_changes_nothing`, `A_fact_after_a_failed_start_changes_nothing`, `A_fact_during_the_stop_changes_nothing`.
+  - `[patch]` 3. Reguła starego okna nie ma testu w stanach `Starting` i po limicie czasu. — Test `The_first_window_of_the_old_program_after_the_change_does_not_set_the_value`.
+  - `[patch]` 4. Brak testu dwóch raportów naraz z różnym odczytem. — Test `A_slow_report_that_read_false_does_not_take_back_the_value_of_a_faster_one`.
+  - `[patch]` 5. Brak testu faktu przy nieudanym usunięciu kafelka. — Test `A_fact_during_a_failed_removal_of_the_tile_is_written`.
+  - `[patch]` 6. Ostrzeżenie kafelka z `apps.json` nie ma testu w Shell. — Asercja dla `plex` w `SettingsScreen.test.tsx`.
+
+**Weryfikacja (ALDER):**
+- Czerwone przed poprawką: `A_write_of_the_last_run_that_fails_late_does_not_silence_the_new_run` (oba przypadki; log `2.10-review-focused-red.log`) i `shell-programs.edge.test.ts` „keeps the sentence over the list clear of the line of a failed close with a long name, in pl” (log `2.10-review-edge-without.log`; przypadek `en` przechodzi też bez reguły). Pierwsza wersja testu Edge była czerwona z błędu w samym teście. Pozostałe nowe testy bronią reguł, które już działały, więc od razu były zielone.
+- `verify` biletu, commit `3f98a1ed`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-review-test-1.log`: `dotnet build MediaStation.slnx` -- kod 0; `dotnet test --filter "Category!=Desktop"` -- kod 0, 7455/7455; `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 171/171.
+- Self-test bramki, commit `3f98a1ed`: Windows PowerShell 5.1 i pwsh 7 -- kod 0, `SELFTEST PASS (55 cases)` w obu.
+- `tools/run-gates.ps1 -Ref 2.10`, commit `3f98a1ed`, log `%TEMP%\mediastation-briefs\2.10-review-gate-1.log` -- kod 0, `GATE PASS` (`DOTNET passed=7455 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`).
+- `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- puste wyjście.
+- Nowe zrzuty: `artifacts/l3-settings/<pl|en>-programs-close-failed-<1|1.5|3>.png`; obejrzany `pl` przy skali 1: zdanie jest całe, a linia błędu skraca się na końcu.
+- Punkty żywe: `not-applicable`, `live checks off`.
+- Po bramce zmienił się tylko ten plan.
