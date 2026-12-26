@@ -75,7 +75,7 @@ Klucz tylko w pamięci nie działa w SChannel. Droga HTTPS zostaje z nazwanym ko
 
 ### Przepis dla biletu 3.3
 
-**Klucz.** `RSACng` czyta PEM (`ImportFromPem`) i daje blob `RSAFULLPRIVATEBLOB`. `CngKey.Create` dostaje ten blob jako `CngProperty`, dostawcę `MicrosoftSoftwareKeyStorageProvider`, `ExportPolicy = None` i `OverwriteExistingKey`. Potem `CopyWithPrivateKey` łączy klucz z certyfikatem.
+**Klucz.** `RSACng` czyta PEM (`ImportFromPem`) i daje blob `RSAFULLPRIVATEBLOB`. `CngKey.Create` dostaje ten blob jako `CngProperty`, dostawcę `MicrosoftSoftwareKeyStorageProvider`, `ExportPolicy = None` i `OverwriteExistingKey`. Przed `CngKey.Create` kod porównuje klucz publiczny pary z certyfikatem, więc zła para nie nadpisuje dobrego kontenera. Potem `CopyWithPrivateKey` łączy klucz z certyfikatem.
 
 **Połączenie.** `SocketsHttpHandler`: bez proxy, bez przekierowań, bez trzymania połączeń, certyfikat klienta z `LocalCertificateSelectionCallback`. `RemoteCertificateValidationCallback` porównuje cały DER z `srvcert`. `CertificateChainPolicy` ma `DisableCertificateDownloads` i `NoCheck`, żeby budowa łańcucha nie szła do sieci. `EnabledSslProtocols` zostaje `None`. Termin (AD-29: 5 s na HTTP i HTTPS razem) i limit rozmiaru odpowiedzi ustala bilet 3.3; prototyp bierze limit czasu z kodu testów.
 
@@ -85,7 +85,9 @@ Klucz tylko w pamięci nie działa w SChannel. Droga HTTPS zostaje z nazwanym ko
 
 1. Jedna stała nazwa kontenera w produkcie, np. `MediaStation.MoonlightClient`. Moonlight ma jedną parę klienta dla wszystkich komputerów.
 2. Kontener ma jednego właściciela. Usuwa go dopiero koniec ostatniego połączenia, bo runda i „Sprawdź ponownie” mogą biec naraz. Usunięcie jest w `finally`, także po terminie i anulowaniu.
-3. Ta sama nazwa i ten sam certyfikat działają ponownie po usunięciu, w tym samym procesie (test: trzy rundy).
+3. Ta sama nazwa i ten sam certyfikat działają ponownie po usunięciu, w tym samym procesie (test: trzy rundy w TLS 1.2 i 1.3, gdy serwer pozwala wznowić sesję i gdy nie pozwala).
+4. Usuwanie działa po nazwie, więc stary obiekt usunąłby klucz nowego. Dlatego dwa żywe obiekty z tą samą nazwą są zakazane. `Create` i `Sweep` przyjmują tylko nazwę z przedrostkiem `MediaStation.`.
+5. `Dispose` rzuca `CryptographicException`, gdy Windows nie pozwala usunąć kontenera. Bilet 3.3 łapie ten wyjątek, zapisuje kod w logu i zostawia wynik odczytu bez zmian. Następne sprzątanie próbuje znowu.
 
 **Po awarii.** Sprzątanie po nazwie (`CngKey.Exists`, `CngKey.Open`, `Delete`) biegnie przy starcie aplikacji, dopiero po blokadzie jednej instancji, i przed utworzeniem kontenera, gdy nie ma otwartego połączenia. Błąd sprzątania nie zatrzymuje startu; następne sprzątanie próbuje znowu. Do następnego startu klucz leży na dysku, a po awarii i odinstalowaniu zostaje. To przyjęte ryzyko: plik chroni Windows, a ten sam klucz leży już w magazynie Moonlight u tego samego użytkownika.
 
@@ -95,4 +97,4 @@ Klucz tylko w pamięci nie działa w SChannel. Droga HTTPS zostaje z nazwanym ko
 
 ### Próba u użytkownika
 
-Nie jest potrzebna. Wariant klucza zależy od Windows, a nie od hosta. Pomiar jest z Windows na ALDER; Windows na UM760 sprawdza ta sama akceptacja epiki. Odpowiedź prawdziwego Vibepollo sprawdza akceptacja epiki na UM760, po biletach 3.3 i 3.10. Nieudany odczyt HTTPS uruchamia zapas i niczego nie psuje. Osobny skrypt musiałby czytać prawdziwy klucz bez zysku dla decyzji.
+Nie jest potrzebna. Wariant klucza zależy od Windows, a nie od hosta. Pomiar jest z Windows na ALDER; Windows na UM760 sprawdza ta sama akceptacja epiki. Zapas ukrywa błąd HTTPS, więc akceptacja musi sprawdzić w logu, że wartość przyszła z HTTPS. Odpowiedź prawdziwego Vibepollo sprawdza akceptacja epiki na UM760, po biletach 3.3 i 3.10. Nieudany odczyt HTTPS uruchamia zapas i niczego nie psuje. Osobny skrypt musiałby czytać prawdziwy klucz bez zysku dla decyzji.
