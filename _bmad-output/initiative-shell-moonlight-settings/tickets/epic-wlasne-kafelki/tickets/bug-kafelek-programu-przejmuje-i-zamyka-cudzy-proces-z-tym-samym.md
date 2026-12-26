@@ -18,7 +18,7 @@ risk: high
 severity: P1
 tracker_id: "MED-217"
 remote: "nimbalyst://MED-217"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Kafelek programu przejmuje i zamyka cudzy proces z tym samym plikiem exe

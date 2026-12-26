@@ -3,7 +3,7 @@ title: 'Kafelek programu przejmuje i zamyka cudzy proces z tym samym plikiem exe
 type: bugfix
 ticket: '11'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '26c7949a41a840e8d8acd1ba4ecf7f4d2bef0961'
 route: full
 route_source: pinned
