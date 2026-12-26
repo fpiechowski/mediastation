@@ -4606,6 +4606,7 @@ owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”): pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. `ci.yml` dostaje `push` tylko na `master` plus `pull_request` oraz `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`; test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem. Kiedy ticket biegnie, decyduje Epic Lead po U1; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
+Update 2026-12-26 (auto), Sofia (podział epic-osobne-repo-wydan), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → bilet 5.2 epic-osobne-repo-wydan (był: `backlog`). Status bez zmian.
 
 ### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
 origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
