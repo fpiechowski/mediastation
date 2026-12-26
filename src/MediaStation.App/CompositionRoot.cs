@@ -719,7 +719,8 @@ public static class CompositionRoot
             MoonlightCli.ReadClientLogLines,
             MoonlightCli.ReadClientLogLinesSince,
             time,
-            MoonlightCli.WindowTimeout(config.Settings.StartingTimeout));
+            MoonlightCli.WindowTimeout(config.Settings.StartingTimeout),
+            TimeSpan.FromSeconds(config.Settings.StoppingTimeout));
     }
 
     /// <summary>
@@ -741,6 +742,7 @@ public static class CompositionRoot
             WindowClose.Post,
             time,
             HostWindow.Timeout(config.Settings.StartingTimeout),
+            TimeSpan.FromSeconds(config.Settings.StoppingTimeout),
             WindowsCommandLine.Arguments,
             new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,

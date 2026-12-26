@@ -17,6 +17,18 @@ internal static class ProcessTreeStop
     /// post fails; up to <paramref name="grace"/> for the root to exit), then killing the whole process tree and waiting up to
     /// <paramref name="killWait"/> for the root. Returns whether the root exited on its own.
     /// </summary>
+    public static Task<bool> CloseThenKillAsync(
+        IHostProcess process,
+        long hwnd,
+        Func<long, bool> postClose,
+        TimeProvider time,
+        ILog log,
+        string src,
+        TimeSpan grace,
+        TimeSpan killWait) =>
+        CloseThenKillAsync(process, hwnd, postClose, time, log, src, grace, () => killWait);
+
+    /// <summary>The same close, with the wait after the kill read at the kill: a caller with a deadline gives what is left of it then (DW-385).</summary>
     public static async Task<bool> CloseThenKillAsync(
         IHostProcess process,
         long hwnd,
@@ -25,12 +37,13 @@ internal static class ProcessTreeStop
         ILog log,
         string src,
         TimeSpan grace,
-        TimeSpan killWait)
+        Func<TimeSpan> killWait)
     {
         ArgumentNullException.ThrowIfNull(process);
         ArgumentNullException.ThrowIfNull(postClose);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(killWait);
 
         if (hwnd == 0 || !postClose(hwnd))
         {
@@ -57,18 +70,29 @@ internal static class ProcessTreeStop
             return true;
         }
 
-        await KillTreeAndWaitAsync(process, time, log, src, killWait).ConfigureAwait(false);
+        await KillTreeAndWaitAsync(process, time, log, src, killWait()).ConfigureAwait(false);
         return false;
     }
 
-    /// <summary>Kills the whole tree of the root and waits up to <paramref name="killWait"/> for the root; the wait that runs out logs <c>processKillTimedOut</c> (warn).</summary>
+    /// <summary>
+    /// Kills the whole tree of the root and waits up to <paramref name="killWait"/> for the root; the wait that runs out logs <c>processKillTimedOut</c>
+    /// (warn). A kill that throws (a process of the tree that could not be killed, DW-387) does not skip the wait: the root decides what follows.
+    /// </summary>
     public static async Task KillTreeAndWaitAsync(IHostProcess process, TimeProvider time, ILog log, string src, TimeSpan killWait)
     {
         ArgumentNullException.ThrowIfNull(process);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(log);
 
-        process.KillTree();
+        try
+        {
+            process.KillTree();
+        }
+        catch (Exception ex) when (ex is AggregateException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // What could not be killed shows in the wait below.
+        }
+
         using var killed = new CancellationTokenSource(killWait, time);
         try
         {

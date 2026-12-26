@@ -11,6 +11,7 @@ using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using Microsoft.Extensions.Time.Testing;
+using ContractAction = MediaStation.Core.Contracts.Action;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
 
 namespace MediaStation.Core.Tests;
@@ -104,6 +105,36 @@ public class NativeAppLoopTests
         Assert.Equal((LogLevel.Info, "programMissing"), (transition.Level, transition.Data!["reason"]));
     }
 
+    /// <summary>Ticket 3.5 (DW-385): the close of a program that ignores <c>WM_CLOSE</c> ends before a short <c>Stopping</c> deadline.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void A_short_stopping_timeout_ends_the_stop_with_the_exit_before_the_deadline(int stoppingTimeout)
+    {
+        var rig = new NativeAppHostTests.Rig(stoppingTimeout: TimeSpan.FromSeconds(stoppingTimeout)) { IgnoreClose = true };
+        var process = rig.Prepare();
+        rig.AddWindow(process.Id);
+        using var fixture = new Fixture(rig, startingTimeout: 30, stoppingTimeout);
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Foreground);
+        fixture.Loop.Post(new ContractAction(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 5));
+        fixture.WaitForState(AppLifecycleState.Background);
+        var closedAt = rig.Time.GetUtcNow();
+        var deadline = closedAt + TimeSpan.FromSeconds(stoppingTimeout);
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitFor(() => rig.PostedCloses.Count > 0, "the WM_CLOSE of the stop");
+        rig.Time.StepUntil(
+            () => fixture.LastState is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+            deadline,
+            () => $"log: {string.Join(", ", rig.Log.Messages())}.");
+
+        Assert.Equal(AppLifecycleState.NotRunning, fixture.LastState);
+        Assert.True(rig.Time.GetUtcNow() < deadline, $"the stop ended {rig.Time.GetUtcNow() - closedAt} after the close");
+        Assert.Equal(1, process.KillCalls);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     private sealed class Fixture : IDisposable
     {
@@ -112,13 +143,13 @@ public class NativeAppLoopTests
         private readonly NativeAppHostTests.Rig _rig;
         private OrchestratorLoop? _loop;
 
-        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout)
+        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout, int stoppingTimeout = 45)
         {
             _rig = rig;
             var config = new LoadedConfig(
                 new AppsConfig([Entry]),
                 new InputConfig([], []),
-                new Settings { StartingTimeout = startingTimeout });
+                new Settings { StartingTimeout = startingTimeout, StoppingTimeout = stoppingTimeout });
             _timers = new TimerScheduler(rig.Time, message => _loop?.Post(message));
             var router = new CommandRouter(
                 new Dictionary<AppType, IAppHostPort> { [AppType.Native] = rig.Port },

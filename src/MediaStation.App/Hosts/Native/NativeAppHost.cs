@@ -67,6 +67,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         Func<long, bool> postClose,
         TimeProvider time,
         TimeSpan windowTimeout,
+        TimeSpan stoppingTimeout,
         Func<string, IReadOnlyList<string>?> splitArguments,
         ForeignProcesses foreign,
         Func<string, string?> findExe,
@@ -80,6 +81,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             postClose,
             time,
             windowTimeout,
+            stoppingTimeout,
             new HostEntryNames("nativeProbeFailed", "nativeWatchFailed", "nativeCommandFailed", "nativeAdoptionSearchFailed"))
     {
         ArgumentNullException.ThrowIfNull(processes);
@@ -113,10 +115,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     /// <summary>The exit code goes into <see cref="ProcessExited"/>: code 0 after a window is a normal end (AD-31).</summary>
     protected override int? ExitCodeOf(HostSession session, IHostProcess process) => process.ExitCode;
 
-    protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(HostSession session, StopApp command)
+    protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(HostSession session, StopApp command, Func<TimeSpan> left)
     {
-        MarkStopping(session);
-        var outcome = await CloseAndKillAsync(session).ConfigureAwait(false);
+        var outcome = await CloseAndKillAsync(session, left).ConfigureAwait(false);
         return new Dictionary<string, object?> { ["graceful"] = outcome.Graceful };
     }
 
@@ -185,7 +186,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             // The session is registered before the process starts, so a Stop from the gap is not lost (the adoption search above is not covered,
             // as in MoonlightHost); a second start of the same app first closes the previous session instead of orphaning it.
             var session = new HostSession();
-            await RegisterForStartAsync(app.Id, session).ConfigureAwait(false);
+            await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
 
             var info = new global::System.Diagnostics.ProcessStartInfo(app.Exe) { UseShellExecute = false };
             var args = app.Args ?? [];
@@ -244,19 +245,19 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
 
             // F2: the wait counts from the arrival of the command and ends with one last search of the window.
             var window = FindStartedWindow(app.Id, session, started, received);
-            if (window is null || session.Stopping)
+            // A Stop that came after the window was found takes the session, and the report then posts nothing (DW-320).
+            if (window is not null && TryReportStarted(command, session, started, window))
             {
-                // Only our own session is removed (by reference): a newer start may have written the next one already.
-                Unregister(app.Id, session);
-                var stoppedFromOutside = session.StopRequested;
-                var exitedEarly = started.HasExited;
-                session.Stopping = true;
-                started.KillTree();
-                FailWith(command, stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout");
                 return;
             }
 
-            ReportStarted(command, session, started, window);
+            // Only our own session is removed (by reference): a newer start may have written the next one already.
+            Unregister(app.Id, session);
+            var stoppedFromOutside = session.StopRequested;
+            var exitedEarly = started.HasExited;
+            session.Stopping = true;
+            started.KillTree();
+            FailWith(command, stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

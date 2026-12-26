@@ -140,6 +140,25 @@ public class ProcessTreeStopTests
         Assert.Empty(quiet.Log.Entries);
     }
 
+    [Theory]
+    [InlineData(typeof(AggregateException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(Win32Exception))]
+    public async Task A_tree_kill_that_throws_still_waits_for_the_root(Type thrown)
+    {
+        var rig = new Rig();
+        rig.Process.KillThrows = (Exception)Activator.CreateInstance(thrown)!;
+
+        var stop = ProcessTreeStop.KillTreeAndWaitAsync(rig.Process, rig.Time, rig.Log, Src, KillWait);
+
+        Assert.False(stop.IsFaulted, $"the tree kill threw out of the wait: {stop.Exception?.InnerException?.GetType().Name}");
+        await rig.Process.WaitingAsync(1, Ct);
+        rig.Process.Exit();
+        await stop.WaitAsync(Ct);
+        Assert.Equal(1, rig.Process.KillCalls);
+        Assert.Empty(rig.Log.Entries);
+    }
+
     private sealed class Rig
     {
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
@@ -186,6 +205,13 @@ public class ProcessTreeStopTests
 
         public bool ExitOnKill { get; set; }
 
+        /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
+        public Exception? KillThrows { get; set; }
+
+        public void Dispose()
+        {
+        }
+
         /// <summary>A wait with a cancellable token (the stop's windows, not a watcher) throws this exception, like a dead process handle.</summary>
         public Type? ThrowOnTimedWait { get; set; }
 
@@ -222,6 +248,11 @@ public class ProcessTreeStopTests
         public void KillTree()
         {
             Interlocked.Increment(ref _killCalls);
+            if (KillThrows is { } failure)
+            {
+                throw failure;
+            }
+
             if (ExitOnKill)
             {
                 Exit();
