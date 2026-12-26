@@ -3,7 +3,7 @@ title: 'Czy MediaStation odczyta działającą grę przez HTTPS z kluczem tylko 
 type: chore
 ticket: '1'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: 'f82da111fe2597828d5efba3b8314bce19c165dc'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem.md
@@ -204,6 +204,43 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, ran on ALDER, 2026-12-26. Baza `5dafeba86acd77acb67f160f6fe3d1cc958dffe8` jest w gałęzi. Próba wariantów biegła poza repo, na danych sztucznych. W repo zmienił się tylko ten plan. Testy repo i bramka nie biegły w tym etapie.
+Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
+
+**Zmiana.** SChannel nie przyjmuje klucza klienta, który jest tylko w pamięci. Spike zostawia wariant z nazwanym kontenerem CNG i testy L1 na loopbacku. `## Notes` biletu 3.1 ma tabelę wariantów, decyzję `(auto)`, przepis dla biletu 3.3 i zdanie o próbie u użytkownika.
+
+**Pliki:**
+- `tests/MediaStation.App.Tests/TransientClientKey.cs` -- prototyp: klucz w nazwanym kontenerze, usunięcie i sprzątanie po nazwie.
+- `tests/MediaStation.App.Tests/LoopbackTlsServer.cs` -- serwer testowy z wymaganym certyfikatem klienta, bez wznawiania sesji.
+- `tests/MediaStation.App.Tests/TlsClientStandIn.cs` -- klient HTTPS i rola procesu, który test zabija.
+- `tests/MediaStation.App.Tests/MoonlightHttpsSpikeTests.cs` -- 19 przypadków testowych; każdy wiersz macierzy ma test.
+- `tests/MediaStation.App.Tests/StartupHook.cs` -- hook włącza też rolę klienta.
+- bilet 3.1 -- wynik spike'a w `## Notes`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.1-1`.
+
+**Przegląd** (thorough, 4 soczewki, 29 uwag; wiersze w `## Review Triage Log`):
+- Poprawione: 16 wpisów, w tym medium 3 (wznowienie sesji TLS w teście ponownego połączenia; para niezgodna bez testu; reguła odpowiedzi tylko dla `status_code` 200) i low 13.
+- Odłożone: `DW-NEW-3.1-1` (medium, test spoza biletu) oraz AD-29 i ADR o hooku (low).
+- Odrzucone: brak wyników weryfikacji w planie i brak wyniku `certutil` (tylko plik planu); klasa testów nie biegnie równolegle (koszt ok. 3 s, podział bez zysku); przepis mówi więcej niż testy (to reguły dla 3.3, które 3.3 buduje i sprawdza); nazwa `ALDER` w repo (fałsz: kryterium mówi o komputerach w sieci, a `AGENTS.md` wymaga nazwy maszyny); dodatki ponad intencję (fałsz: żaden nie jest wadą).
+
+**Osobny przegląd:** `followup_review_recommended: true`, bo przegląd poprawił trzy wpisy medium. Niesprawdzone zachowania zmienionego kodu: `TransientClientKey.Dispose`, gdy `Sweep` rzuca wyjątek (ponowne `Dispose` próbuje znowu), i `LoopbackTlsServer`, gdy `Stop` przychodzi między dwoma `accept`. Żaden test ich nie uruchamia.
+
+**Weryfikacja:**
+
+| Polecenie | Kod wyjścia | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet run --project $env:TEMP\mediastation-briefs\3.1-plan-probe\probe.csproj` | 0 | `f82da111` | zgodny z tabelą; `store` same zera (`3.1-dev-probe.log`) |
+| `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~MoonlightHttpsSpikeTests&Category!=Desktop"` | 0 | `6ba8a92a` | 19 z 19 (`3.1-dev-test-3.log`) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `6ba8a92a` | 7519 z 7519 (`3.1-dev-test-4.log`) |
+| `certutil -user -key -csp "Microsoft Software Key Storage Provider" \| Select-String 'MediaStation'` | 0 | `6ba8a92a` | brak linii, po testach i po bramce |
+| `git diff --stat 5dafeba86acd77acb67f160f6fe3d1cc958dffe8` | 0 | `6ba8a92a` | testy App, bilet, plan i `deferred-work.md`; nic w `src/` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1` | nie zapisany | `6ba8a92a` | ostatnia linia `GATE PASS` (`3.1-dev-gate-1.log`) |
+
+Logi leżą w `%TEMP%\mediastation-briefs\`. Pierwszy pełny przebieg (`3.1-dev-test-2.log`, `07af0f54`) miał jeden czerwony test: `RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go`.
+
+**Bramka i restart.** ALDER uruchomił się ponownie o 13:48:49, a sesja etapu się przerwała. Dlatego kod wyjścia bramki nie jest zapisany. Sama bramka skończyła się wcześniej: log ma `GATE PASS`, `DOTNET passed=7519 failed=0` i czas 13:48:32, a logi kroków w `3.1-gate\` są z tego biegu. Etap nie uruchomił jej drugi raz, choć Ticket Lead o to prosił z założeniem, że log jest ucięty.
+
+**Live:** `not-applicable`, powód `live checks off`.
+
+**Ryzyka.** Pomiar jest tylko z Windows na ALDER. Po awarii klucz leży w magazynie użytkownika do następnego sprzątania. Odpowiedź prawdziwego Vibepollo sprawdzi akceptacja epiki na UM760.
