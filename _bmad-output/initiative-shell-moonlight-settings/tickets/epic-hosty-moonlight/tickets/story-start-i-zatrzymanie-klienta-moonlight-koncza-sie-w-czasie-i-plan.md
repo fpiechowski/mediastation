@@ -318,7 +318,26 @@ Te punkty są best-effort w akceptacji epiki na UM760.
 | `git diff --stat 5dafeba8… -- src/MediaStation.App/Hosts/Browser src/MediaStation.Core web` | 0 | puste wyjście | — |
 | `git diff 5dafeba8… -- src/MediaStation.App/CompositionRoot.cs` | 0 | tylko dwa argumenty `stoppingTimeout` | — |
 
-**Audyt macierzy I/O:** każdy wiersz ma test, który biegł i przeszedł. Domyślny termin (zabicie po 35 s) sprawdzają dotychczasowe testy w `MoonlightHostTests` i `MoonlightQuitLoopTests`. Wiersz „Stop po znalezieniu okna” ma bezpośredni test tylko dla hosta `native`; hosty mają tę samą metodę `TryReportStarted`.
+**Biegi po poprawkach z przeglądu (ALDER).** Między biegiem czerwonym a poprawkami maszyna zrestartowała się (13:48); żaden bieg nie był wtedy w trakcie.
+
+| Polecenie | Commit | Kod wyjścia | Wynik | Całe wyjście w `%TEMP%\mediastation-briefs\` |
+| --- | --- | --- | --- | --- |
+| Testy z przeglądu przed poprawkami kodu | `36caf952` z niezatwierdzonymi testami | 2 | 8 testów, 3 czerwone | `3.5-dev-test-6.log` |
+| Filtr z pierwszego polecenia plus `MoonlightCliTests` i `TestWaitTests` | `ebc69edd` | 0 | 432 testy, 0 czerwonych | `3.5-dev-test-7.log` |
+| `dotnet build MediaStation.slnx` | `ebc69edd` | 0 | 0 błędów, 11 ostrzeżeń, żadne w zmienionych plikach | `3.5-dev-build-2.log` |
+| `dotnet test --filter "Category!=Desktop"` | `ebc69edd` | 0 | 7555 testów, 0 czerwonych | `3.5-dev-test-8.log` |
+| `git diff --stat 5dafeba8… -- src/MediaStation.App/Hosts/Browser src/MediaStation.Core web` | `ebc69edd` | 0 | puste wyjście | — |
+| `git diff 5dafeba8… -- src/MediaStation.App/CompositionRoot.cs` | `ebc69edd` | 0 | tylko dwa argumenty `stoppingTimeout` | — |
+
+Czerwone przed poprawkami:
+
+| Test | Komunikat asercji |
+| --- | --- |
+| `HostSessionRaceTests.A_stop_during_a_start_that_adopts_fails_the_start_and_starts_nothing` (`moonlight`) | `Assert.Equal()`: ostatni fakt to `CommandFailed { CmdId = 3, WindowNotFound }` (start uruchomił nowego klienta), nie `Unexpected` |
+| Ten sam test (`native`) | `Assert.Equal()`: po Stop przyszły `AppWindowAttached { RootPid = 500 }` i `CommandCompleted { CmdId = 3 }` |
+| `MoonlightHostTests.App_mode_stop_of_a_root_that_already_exited_has_no_stage` | `Assert.Empty() Failure: Collection was not empty` (`WM_CLOSE` do martwego procesu) |
+
+**Audyt macierzy I/O:** każdy wiersz ma test, który biegł i przeszedł. Domyślny termin (zabicie po 35 s) sprawdzają dotychczasowe testy w `MoonlightHostTests` i `MoonlightQuitLoopTests`. Wiersz „Stop po znalezieniu okna” ma bezpośredni test dla obu hostów.
 
 **Czerwony bieg (kod z kroku 1 i testy z kroku 2):** ALDER, commit `8e74251d` z niezatwierdzonymi zmianami, filtr z pierwszego polecenia plus `MoonlightCliTests`. Kod wyjścia 2: 401 testów, 33 czerwone, 368 zielonych. Całe wyjście: `%TEMP%\mediastation-briefs\3.5-dev-test-1.log`. Testy są w `MediaStation.Core.Tests`.
 
