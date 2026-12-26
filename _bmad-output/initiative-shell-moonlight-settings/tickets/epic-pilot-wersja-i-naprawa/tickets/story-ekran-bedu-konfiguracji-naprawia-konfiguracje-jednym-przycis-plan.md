@@ -1,0 +1,207 @@
+---
+title: 'Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem'
+type: feature
+ticket: '4'
+created: '2026-12-26'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E04-REQ-13, E04-REQ-14, E04-REQ-15, E04-REQ-16, E04-REQ-17, E04-REQ-18, E04-REQ-19, E04-REQ-20, E04-REQ-21, OKR-1, INV-5, INV-7, INV-8
+
+**Problem:** Ekran „Coś nie gra w konfiguracji” nie ma akcji, podaje stałą ścieżkę (DW-573) i każe poprawić plik ręcznie. Po naprawie supervisor dalej trzyma wersje odrzucone z powodu configu (DW-594).
+
+**Approach:** Czysta funkcja w Core liczy z czterech plików i ich kopii jeden plan naprawy. Ten plan daje pierwszy przycisk i kroki operacji na plikach. Shell wysyła Intent `configRecovery`, Orchestrator zleca operację, czeka 3 s i kończy proces kodem 19, a supervisor od razu startuje dziecko.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-5 (profile, logowania i `data\` zostają), INV-7 (treść pliku technicznego zmienia tylko przywrócona kopia), INV-8 (kontrakt MVP). Obowiązują AD-24, AD-17, AD-16, AD-14 i AD-26.
+- Przycisk i operacja na plikach używają tego samego planu.
+- Po każdym przerwaniu operacji następny start daje ekran błędu albo naprawiony dom, nigdy wartości migracji.
+- Każda treść sprzed akcji leży potem w `config\` pod nazwą pliku, pod `.broken-…` albo w `last-good\`. Operacja nie nadpisuje istniejącego pliku `.broken-…`.
+- Operacja staje na pierwszym nieudanym kroku.
+- App czyta kopie z `last-good\` tylko wtedy, gdy start ma błędy configu.
+- 3 s to stała w Core. Czas liczy Orchestrator z zegara, który dostał w konstruktorze.
+- Tytuł, wskazówka, przyciski i zdanie o restarcie są w `strings.pl.json` i `strings.en.json`.
+- Folder `config` ma w ścieżce nazwę konta Windows. Nie trafia do logu ani do `ToString()`.
+- Zmiany w `Orchestrator.cs`, `ShellSnapshot.cs` i `CompositionRoot.cs` są małe: równolegle zmieniają je epic-hosty-moonlight i epic-wlasne-kafelki. Logika idzie do nowych plików.
+- Testy .NET biegną z filtrem `Category!=Desktop`. `hitl` zostaje `false`.
+
+**Never:**
+- Nauczone przyciski na ekranie błędu (4.1, E04-REQ-06). Sekcja Wersja (4.3). Kreator po „Zacznij od nowa”.
+- Tłumaczenie powodów błędu i linii „…i jeszcze K błędów” (epic-wersja-angielska). Zmiana języka klawiatury ekranowej na ekranie błędu (AD-9).
+- `File.Replace`, trzeci przycisk, komunikat `settings` na ekranie błędu, timer w Shellu, nowy klucz w `settings.json`.
+- Zmiana rollbacku w okresie próbnym, reguł zapisu `preferences.json`, formatu `rejected-versions.json` i `ConfigFolderStamp`.
+- Start aplikacji z kafelka na ekranie błędu.
+- Zmiana architektury, UX i pliku biletu.
+- Start MediaStation, Edge z oknem, żywe checki, sondy (poza `-SelfTest`), konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E04-REQ-13 | Zepsuty plik techniczny | `apps.json` zepsuty, `preferences.json` dobry; kopia dobra, zła albo jej nie ma | pierwszy przycisk `restore` w każdym z trzech wariantów | — |
+| E04-REQ-13 | Dwa zepsute, kopia `apps.json` | `apps.json` i `input.json` zepsute, `preferences.json` dobry | `restore`: `apps.json` z kopii, `input.json` tylko odłożony | — |
+| E04-REQ-13 | Dwa zepsute, kopia `preferences.json` | `apps.json` i `preferences.json` zepsute | `restore`: `preferences.json` z kopii, `apps.json` tylko odłożony | — |
+| E04-REQ-13 | Dwa zepsute, kopia tylko `apps.json` | `apps.json` i `preferences.json` zepsute | `startOver`: wszystkie istniejące pliki odłożone | — |
+| E04-REQ-13 | Brak `preferences.json` | zepsuty plik techniczny bez dobrej kopii; to samo z dobrą kopią | `startOver`; `restore` | przy dwóch zepsutych wystarczy jeden bez dobrej kopii, żeby był `startOver` |
+| E04-REQ-13 | Zła kopia | kopii nie da się przeczytać, nie jest JSON-em albo nie przechodzi walidacji swojego pliku | jak brak kopii | wyjątek odczytu kopii nie przerywa startu |
+| E04-REQ-13 | Obsługa | strzałki, OK `press`, klik | Lewo i Góra: pierwszy przycisk; Prawo i Dół: drugi; OK i klik wysyłają `configRecovery` | na krawędzi fokus stoi; OK `long` i `repeat`, Back i Home nic nie robią; przy otwartej klawiaturze ekranowej fokusu nie widać, a klik nic nie robi |
+| E04-REQ-14 | `restore` z kopią | zepsuty `apps.json`, dobra kopia | `apps.json.broken-<rrrrMMdd-GGmmss>` ma starą treść, a `apps.json` ma bajty kopii; reszta bajt w bajt bez zmian | zajęty plik: trzy próby przeniesienia co 200 ms, potem błąd operacji |
+| E04-REQ-14 | `restore` bez dobrej kopii | zepsuty `input.json` | tylko nazwa `.broken-…`; następny start ma mapę bazową i wpis `configFileDefaulted` | — |
+| E04-REQ-14 | Plik zniknął przed OK | zepsutego pliku już nie ma | kopia wraca; bez kopii krok nic nie robi | — |
+| E04-REQ-15 | `startOver` | cztery pliki, `profiles\`, `data\`, `last-good\` | pliki techniczne, potem `preferences.json`, mają nazwy `.broken-…`; foldery bez zmian; następny start daje `Preferences.NewInstall` i wbudowany rejestr | brakujący plik jest pominięty |
+| E04-REQ-16 | `retry` | dowolny błąd | `config\` bajt w bajt bez zmian, kod 19 po 3 s | — |
+| E04-REQ-17 | Czas | operacja trwa 0 s; 5 s; kończy się błędem | koniec po 3 s; po 5 s; po max(3 s, błąd) | nieudana operacja też daje kod 19 i wraca ekran błędu |
+| E04-REQ-17 | Cisza | drugi klik, każda Action (także Home `press` i `long`) i każdy Intent po pierwszej akcji | brak drugiej operacji, Commands i Actions do Shella | Intent daje wpis `intentIgnored` z powodem `restarting` |
+| E04-REQ-17 | Obca akcja | Intent z akcją, której ekran nie pokazuje, albo Intent na ekranie głównym | nic się nie dzieje | `intentIgnored`: `notOffered`, `noConfigError` |
+| E04-REQ-17 | Otwarta klawiatura ekranowa | `configRecovery` w trybie `osk` | klawiatura znika w tym samym kroku, snapshot ma `restarting: true` | — |
+| E04-REQ-17 | Supervisor | dziecko kończy się kodem 19 poza okresem próbnym | następny start bez opóźnienia, licznik backoffu bez zmian, wpis `info` | koniec sesji Windows ma pierwszeństwo |
+| E04-REQ-18 | Przerwanie | zatrzymanie przed każdym krokiem `restore` i `startOver`, dla każdego wiersza przycisków | start na kopii folderu: błąd configu albo dom po naprawie | resztka `.tmp` nie przeszkadza następnej próbie |
+| E04-REQ-19 | Gotowość po kodzie 19 | lista ma `configErrors` i `notReady` innych wersji | zostaje `notReady`; `superviseRejectCleared` z `reason: configRecovered` | nieudany zapis listy: `superviseRejectClearFailed`, jak dziś |
+| E04-REQ-19 | Bez naprawy | po kodzie 19 znów ekran błędu; gotowość bez kodu 19 i bez zapisu configu | lista bez zmian | druga gotowość w tym samym biegu nie używa znacznika |
+| E04-REQ-20 | Folder i język | inny data root; `preferences.json` z `en` na polskim Windows; `auto`; plik zepsuty albo brak pliku | folder z `Paths`; `en`; język Windows; język Windows | długa ścieżka łamie się w linii i nie wychodzi poza ekran |
+| E04-REQ-21 | Okres próbny | `probation.json` z tą wersją albo nieczytelny, dowolna akcja | `config\` bez zmian, brak kodu 19, przyciski zostają | `intentIgnored` z powodem `probation` albo `probationUnreadable` |
+
+</intent-contract>
+
+## Code Map
+
+**Core** (`src/MediaStation.Core/`)
+- `Config/ConfigValidation.cs` -- `Validate(files, builtInForMissing)` sprawdza każdy plik osobno, więc słownik z jednym plikiem sprawdza jedną kopię.
+- `Config/StartupPreferences.cs` -- `Resolve` i `HasTechnicalFile`: tabela startu. Brak `preferences.json` obok pliku technicznego daje wartości migracji. Nie zmieniaj.
+- `Config/PreferencesReader.cs`, `LanguageRule.cs` (`Resolve(choice, windowsLanguage)`), `BuiltInConfig.cs` (`ErrorScreen`), `ConfigPreflight.cs` (`RequiredFiles`) -- użyj.
+- `Config/ShellSnapshotFactory.cs` -- snapshot startowy (`rev` 0). Musi mieć te same nowe pola, żeby ekran nie mignął złym językiem.
+- `Contracts/ShellSnapshot.cs` -- kolejność pól rekordu to kontrakt JSON; nowe pole idzie na koniec. `Contracts/Messages.cs` (Intents, `ErrorCode`), `AppCommands.cs` (Commands), `MessageTypes.cs` (rejestr nazw).
+- `Orchestrator/Orchestrator.cs` -- `Handle`, `Snapshot()`, `_configErrors`, parametry opcjonalne konstruktora. `Orchestrator.Timers.cs` -- `OnTimerElapsed`; zajęte stałe `TimerId`: -1, -2, -3, -4, ten bilet bierze -5. `Orchestrator.Osk.cs` -- `CloseOsk(OskReasons.Exit, restoreRouting: true, withSnapshot: false)`. `Orchestrator.Launch.cs:78` -- odrzucenie Intentu z `IgnoredIntent`.
+- `Orchestrator/Orchestrator.Home.cs` -- `OnAction`: długie Home daje dziś `SendKey` w każdym stanie, więc cisza musi być sprawdzona przed nim, na początku `Handle`.
+- `Cli/ExitCode.cs` -- ostatni kod to 18.
+- `Supervise/SupervisorRun.cs` -- po końcu dziecka (wiersze 296–337): koniec sesji, `ApplyVersion`, okres próbny, `ShouldRestart`, backoff. `NoteReady` woła `ClearRejected` → `RejectedVersions.ClearOnReady`. `RunState` trzyma stan biegu.
+- `Supervise/ReadinessDecision.cs` -- reguła okresu próbnego; użyj `Resolve(signalled: false, …)`.
+
+**App** (`src/MediaStation.App/`)
+- `Config/ConfigLoader.cs` -- przy błędzie `Loaded` jest puste, a wybory z `preferences.json` giną; wynik musi je dać ekranowi błędu. `ConfigFileReader.cs`, `LastGoodCopy.cs` (`FolderName`) -- użyj.
+- `Supervise/AtomicFile.cs` -- `WriteTemporary` robi `Flush(true)`. `Config/PreferencesStore.cs` -- wzór: trzy próby przeniesienia co 200 ms na wstrzykniętym zegarze i szew `atStep`.
+- `Config/ReadinessGate.cs` -- ma prywatny odczyt pliku próby; wydziel go do wspólnego użycia, zachowanie bramki zostaje.
+- `Supervise/ApplyUpdateExecutor.cs` -- wzór wykonawcy, który odpowiada `CommandCompleted` albo `CommandFailed` i woła `shutdown(kod)`.
+- `Orchestrator/CommandRouter.cs` (port opcjonalny), `Shell/ShellMessageGate.cs` (lista Intentów), `Hosts/HostSelection.cs` (`CreateOrchestrator`), `CompositionRoot.cs` (`StartRun`, wiersze ok. 320–580).
+
+**Shell** (`web/shell/src/`)
+- `ConfigErrorScreen.tsx` -- polskie teksty i stała ścieżka. `configErrors.ts` -- `MAX_VISIBLE_ERRORS`. `App.tsx:103,147` -- akcje i kliki idą dziś zawsze do logiki ekranu głównego, także na ekranie błędu. `bridge.ts` -- strażnik snapshotu, `IntentPayloads`, `sendIntent`. `text.ts` -- `text(language, key, params)`. `tokens.css` -- `.config-error*` (od wiersza 578), `.form-button` i `.form-button--focused` (od 861).
+
+**Testy, wzory**
+- `tests/MediaStation.Core.Tests/`: `ConfigErrorStartTests.cs`, `OrchestratorConfigErrorTests.cs`, `PreferencesStoreTests.cs` (szew), `SupervisorRunConfigErrorsTests.cs`, `RejectedVersionsTests.cs`, `OrchestratorTestSupport.cs:115` (stary snapshot bez nowego pola). Projekt linkuje pliki App w `.csproj`: dopisz nowe.
+- `web/page/edge/shell-computers.edge.test.ts` i `shell-steps.ts` -- trzy skale, dwa języki, zrzuty.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Config/ConfigRecoveryPlan.cs` (nowy) i `tests/MediaStation.Core.Tests/ConfigRecoveryPlanTests.cs` (nowy) -- czysta funkcja: stan czterech plików (dobry, zepsuty, brak) i dobra kopia tak albo nie → pierwsza akcja i uporządkowane kroki `restore` i `startOver`; test na każdej kombinacji -- przycisk i operacja mają jeden plan.
+- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `Messages.cs`, `AppCommands.cs`, `MessageTypes.cs`, `src/MediaStation.Core/Cli/ExitCode.cs` -- ostatnie pole snapshotu `configRecovery` (`null` albo `{ language, folder, firstAction, restarting }`), Intent `ConfigRecovery{ action }`, Commands `RepairConfig{ action }` i `RequestRestart`, `ErrorCode.ConfigRepairFailed`, `RestartRequested = 19` -- kontrakt całej drogi.
+- [ ] `src/MediaStation.App/Config/ConfigLoader.cs`, `src/MediaStation.App/Config/ConfigRecoverySource.cs` (nowy) -- przy błędach configu: stan plików, wybór języka z czytelnego `preferences.json`, odczyt i walidacja kopii, plan i sprawdzone bajty kopii -- jedyne miejsce, które czyta `last-good\`.
+- [ ] `src/MediaStation.App/Config/ConfigRepair.cs` (nowy), `src/MediaStation.App/Config/ConfigRecoveryExecutor.cs` (nowy) -- kroki planu na plikach ze szwem przed każdym krokiem, na własnym wątku; jedna odpowiedź na `RepairConfig`; `RequestRestart` woła `shutdown(19)`; log ma nazwę pliku, krok i typ wyjątku, bez ścieżki -- operacja nie blokuje kolejki Orchestratora.
+- [ ] `src/MediaStation.App/Config/ReadinessGate.cs`, `src/MediaStation.App/Config/ProbationReader.cs` (nowy) -- wydziel odczyt pliku próby -- ekran błędu i bramka gotowości mają jedną regułę.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (nowy), `Orchestrator.cs`, `Orchestrator.Timers.cs` -- Intent, cisza na początku `Handle`, timer -5, koniec operacji, `RequestRestart` raz, pole w snapshocie; parametr konstruktora z językiem, folderem, pierwszą akcją i powodem blokady -- decyzje i czas są w Core.
+- [ ] `src/MediaStation.Core/Config/ShellSnapshotFactory.cs`, `src/MediaStation.App/Hosts/HostSelection.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs`, `src/MediaStation.App/Shell/ShellMessageGate.cs`, `src/MediaStation.App/CompositionRoot.cs` -- okablowanie; plik próby czytany raz, tylko przy błędach configu -- droga działa w produkcji.
+- [ ] `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `SupervisorRun.cs`, `SupervisorBackoff.cs` (komentarz) -- `ClearOnReady(…, configRecovered)`, powód `configRecovered`, znacznik w `RunState` do pierwszej gotowości, start od razu po kodzie 19 poza okresem próbnym -- DW-594.
+- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- teksty z Design Notes -- E04-REQ-20.
+- [ ] `web/shell/src/configErrorNav.ts` (nowy), `ConfigErrorScreen.tsx`, `configErrors.ts`, `App.tsx`, `bridge.ts`, `tokens.css` -- fokus dwóch przycisków, OK i klik, zdanie w miejscu przycisków, folder i język ze snapshotu, `MAX_VISIBLE_ERRORS` = 4, żeby przyciski mieściły się w title-safe -- E04-REQ-13, DW-573.
+- [ ] `tests/MediaStation.Core.Tests/ConfigRepairTests.cs`, `OrchestratorConfigRecoveryTests.cs`, `ConfigRecoveryStartTests.cs` (nowe) oraz istniejące `OrchestratorConfigErrorTests.cs`, `ConfigErrorStartTests.cs`, `RejectedVersionsTests.cs`, `SupervisorRunConfigErrorsTests.cs`, `ReadinessGateTests.cs`, `CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `CoreMessageContractTests.cs`, `ShellSnapshotContractTests.cs`, `ShellSnapshotFactoryTests.cs`, `ExitCodeTests.cs`, `PolishLiteralGuardTests.cs` (usuń wyjątek dla `ConfigErrorScreen.tsx`), `OrchestratorTestSupport.cs`, `MediaStation.Core.Tests.csproj` -- pokryj każdy wiersz macierzy dla .NET, test zachowania treści i test z linii `Verify` biletu -- ryzyko wysokie.
+- [ ] `web/shell/src/configErrorNav.test.ts` (nowy), `ConfigErrorScreen.test.tsx`, `App.test.tsx`, `bridge.test.ts` i literały snapshotu w testach `web/shell/src/` i `web/page/edge/`; `web/page/edge/shell-config-error.edge.test.ts` (nowy) -- wiersze Shella; L3 z `restore`, `startOver` i zdaniem, w `pl` i `en`, w trzech skalach, z długą ścieżką i pięcioma błędami; zrzuty w `artifacts/l3-config-error/` -- wygląd i obsługa na prawdziwym buildzie Shella.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-573 i DW-594: `status: done <data>` i `resolution` z commitem i nazwami testów -- oba wpisy należą do tego biletu.
+
+**Acceptance Criteria:**
+- E04-REQ-13: WHEN ekran błędu się pokaże, MediaStation shall pokazać dwa przyciski pod listą błędów, z fokusem na pierwszym, a oba shall mieścić się w title-safe przy pięciu błędach z powodami w dwóch liniach.
+- E04-REQ-14: WHEN użytkownik wybierze `restore` na folderze tymczasowym z zepsutym `apps.json` i dobrą kopią, proces shall dostać kod 19, a następne `ConfigLoader.Load` shall nie mieć błędów.
+- E04-REQ-14, E04-REQ-15: WHEN dowolna akcja się skończy, każda treść sprzed akcji shall leżeć w `config\` pod nazwą pliku, pod `.broken-…` albo w `last-good\`.
+- E04-REQ-15, INV-5: WHEN MediaStation startuje po `startOver`, MediaStation shall pokazać ekran główny na wartościach wbudowanych, a `profiles\` i `data\` shall być bajt w bajt takie same.
+- E04-REQ-17: WHEN użytkownik wybierze akcję, ekran shall pokazać zdanie o restarcie w miejscu obu przycisków, a tytuł, wskazówka i lista błędów shall zostać.
+- E04-REQ-18: IF operacja stanie przed dowolnym krokiem, THEN start na kopii folderu shall dać błąd configu albo dom po naprawie, nigdy imię i język migracji.
+- E04-REQ-20: WHILE ekran błędu jest widoczny, pierwszy snapshot (`rev` 0) i każdy następny shall mieć ten sam język i folder.
+- E04-REQ-21, INV-7: WHILE wersja jest w okresie próbnym, `config\` shall być bajt w bajt taki sam po każdej z trzech akcji, a po trzech nieudanych startach shall zadziałać dzisiejszy rollback.
+- INV-8, OKR-1: Dom bez błędów configu shall mieć snapshot jak przed biletem, poza nowym polem `configRecovery: null`.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Plan powstał na maszynie ALDER (płyta `B760 Pro RS/D4`), na bazie `7bbc422a`. Decyzje są (auto), 2026-12-26.
+
+**Kolejność `startOver`.** Najpierw odchodzą dobre pliki techniczne, potem zepsute pliki techniczne, a na końcu `preferences.json`. AD-24 każe tylko dać `preferences.json` na koniec. To nie wystarcza, gdy tego pliku nie ma: po odłożeniu zepsutego `apps.json` zostaje sam dobry `input.json`, a taki folder daje wartości migracji.
+
+```text
+brak preferences.json, apps.json zepsuty bez kopii, input.json dobry
+źle:    apps.json -> .broken | przerwanie | start: input.json sam = migracja
+dobrze: input.json -> .broken | przerwanie | start: apps.json zepsuty = ekran błędu
+```
+
+**Kroki `restore`.** Dla pliku z dobrą kopią: treść zepsutego pliku do pliku tymczasowego z `Flush(true)` i przeniesienie na nazwę `.broken-…`; sprawdzone bajty kopii do `<nazwa>.tmp` z `Flush(true)`; jedno `File.Move` na nazwę pliku. Plik `.broken-…` nigdy nie jest więc zapisany do połowy. Plik techniczny bez dobrej kopii ma jeden `File.Move`. Zepsuty plik, którego nie da się przeczytać, kończy operację błędem bez zmiany.
+
+**Nazwa.** Cała operacja ma jeden znacznik czasu lokalnego `yyyyMMdd-HHmmss`. Gdy taka nazwa już jest, operacja kończy się błędem, a następna próba ma nowy znacznik.
+
+**`restore` bez `preferences.json`.** Dobra kopia zepsutego pliku technicznego wraca, a start używa tabeli startu dla takiego folderu. To jest skończona naprawa i dom sprzed awarii. E04-REQ-18 mówi o przerwaniu, a do ostatniego kroku zepsuty plik stoi na miejscu, więc start daje ekran błędu.
+
+**Snapshot zamiast `settings`.** Ekran błędu dostaje język i folder w snapshocie, także w `rev` 0. Komunikat `settings` na ekranie błędu dalej nie istnieje.
+
+**Okres próbny.** Przyciski są widoczne, ale akcja nic nie robi. Supervisor kończy takie dziecko zaraz po sygnale o błędzie configu, więc użytkownik zwykle nie zdąży nacisnąć. Ryzyko: nieczytelny `probation.json` blokuje przyciski także poza okresem próbnym. To ta sama ostrożna reguła co przy zapisie `preferences.json` (AD-24).
+
+**Koniec procesu.** `RequestRestart` wychodzi raz, gdy minęły 3 s i przyszła odpowiedź na `RepairConfig`. Przy `retry` nie ma `RepairConfig`, więc liczy się tylko czas. Bez supervisora kod 19 tylko kończy proces.
+
+**Cisza.** Jedno sprawdzenie na początku `Handle` obejmuje każdą Action i każdy Intent. Zdarzenia systemu działają dalej. Zewnętrzne `ApplyVersionRequested` może skończyć proces w trakcie operacji; to bezpieczne, bo każdy krok znosi przerwanie.
+
+**Teksty.** Przyciski, tytuł i zdanie są z EXPERIENCE („Voice and Tone”). Wskazówki nie ma w tej tabeli, więc zostaje tekst MVP z miejscem na folder:
+
+| Tekst | PL | EN |
+| --- | --- | --- |
+| Tytuł | Coś nie gra w konfiguracji | Something is off in the configuration |
+| Wskazówka | Popraw pliki w {folder} i uruchom MediaStation ponownie. | Fix the files in {folder} and start MediaStation again. |
+| `restore` | Przywróć poprzednie ustawienia | Restore the previous settings |
+| `startOver` | Zacznij od nowa | Start over |
+| `retry` | Spróbuj jeszcze raz | Try again |
+| Restart | Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj. | I am restarting. You will see the desktop for a moment. Do not press anything. |
+
+**Miejsce.** Pięć błędów z powodami w dwóch liniach kończy się na ok. 982 px z 1026 px. Przyciski potrzebują ok. 80 px, więc lista pokazuje cztery błędy, a resztę liczy linia „…i jeszcze K”.
+
+**Ryzyka.** Restart pod prawdziwym supervisorem, widok pulpitu i fizyczny pilot nie mają dowodu w tym bilecie. Sprawdza je akceptacja epiki na UM760 (UX-20).
+
+## Verification
+
+**Commands:**
+- `dotnet test --filter "Category!=Desktop"` -- expected: zero czerwonych testów. Pełny wynik idzie do `%TEMP%\mediastation-briefs\4.4-dev-test-<k>.log`; ścieżka i każdy czerwony test idą do planu.
+- `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` w `web/`, w tej kolejności -- expected: kod 0.
+- `npm run contracts`, `npm run build:shell`, `npm run test:edge` w `web/` -- expected: kod 0, zrzuty w `artifacts/l3-config-error/`; obejrzyj zrzuty `pl` i `en` w trzech skalach.
+- `tools/run-gates.ps1` z `NO_COLOR=1` -- expected: `GATE PASS`. Zmienna jest potrzebna do scalenia backlog-63 (znana czerwień `check-checks-module` w pwsh 7, DW-616). Uruchom w tle z limitem co najmniej 60 min i czekaj na `GATE PASS` albo `GATE FAIL`.
+- Przed bramką przeczytaj `list_queued_prompts`. Bramki po scaleniu idą pierwsze. Nie startuj bramki, gdy dwie lub więcej czekają. Kolejność: epic-wlasne-kafelki, epic-hosty-moonlight, ta epika.
+
+**Live (not-applicable: live checks off):**
+- Restart pod prawdziwym supervisorem po każdej z trzech akcji i pulpit przez ok. 3 s: `not-applicable`, `live checks off`.
+- Fizyczny pilot, pad i klik myszą na ekranie błędu: `not-applicable`, `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, 2026-12-26, maszyna ALDER (`B760 Pro RS/D4`), baza `7bbc422a58f0d3baa51617274b4079639091561c`. Ten etap nie zmienił kodu i nie uruchomił testów, buildów ani bramki.
