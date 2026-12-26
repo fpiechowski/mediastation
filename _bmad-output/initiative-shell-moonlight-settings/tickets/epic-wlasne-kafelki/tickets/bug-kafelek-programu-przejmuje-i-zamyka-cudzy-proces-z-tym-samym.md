@@ -72,6 +72,7 @@ Weryfikacja:
 
 - Decision (2026-12-26 (auto), Epic Lead): naprawa DW-604 wchodzi do tej epiki, przed akceptacją na UM760.
 - Decision (2026-12-26 (auto), Sofia): BUG-02 i BUG-04 wybierają bezpieczną stronę. Gorszy wynik to druga instancja programu albo stan `Failed`, a nie zamknięty cudzy proces.
+- Decision (2026-12-26 (auto), Dev 2.11, potwierdzona w niezależnym przeglądzie): host pomija także przodków powłoki pulpitu, choć BUG-04 wymienia tylko samą powłokę. Stop kończy całe drzewo procesu, więc zamknąłby też pulpit. Gdy Windows użyje ponownie pid zmarłego rodzica pulpitu, host może nie przejąć własnego programu; to bezpieczna strona.
 - Assumption: programy z `apps.json` nie zmieniają własnej linii poleceń po starcie. Program, który to robi, nie zostanie przejęty po restarcie MediaStation.
 - Ticket 10 zmienia te same pliki hosta. Ten ticket buduj po jego merge albo scal `master` do swojej gałęzi przed merge.
 - Sprawdzenie ponad kryteria (ryzyko high): test na prawdziwym procesie z punktu „Weryfikacja”.

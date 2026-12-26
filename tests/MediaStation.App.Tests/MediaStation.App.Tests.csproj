@@ -124,6 +124,24 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Audio\ProcessIdentity.cs" Link="App\ProcessIdentity.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\Win32ProcessIdentity.cs" Link="App\Win32ProcessIdentity.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessElevation.cs" Link="App\ProcessElevation.cs" />
+    <!-- Ticket 2.11: the native host on a real process without a window, with the real process list, command line split and desktop. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAppHost.cs" Link="App\NativeAppHost.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAdoption.cs" Link="App\NativeAdoption.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessAppHost.cs" Link="App\ProcessAppHost.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\SystemHostProcess.cs" Link="App\SystemHostProcess.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostProcess.cs" Link="App\HostProcess.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostSession.cs" Link="App\HostSession.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostTimes.cs" Link="App\HostTimes.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessTreeStop.cs" Link="App\ProcessTreeStop.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessRoots.cs" Link="App\ProcessRoots.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessParentMap.cs" Link="App\ProcessParentMap.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessCommandLine.cs" Link="App\ProcessCommandLine.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessCommandLines.cs" Link="App\ProcessCommandLines.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\WindowsCommandLine.cs" Link="App\WindowsCommandLine.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowTreePicker.cs" Link="App\WindowTreePicker.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowWait.cs" Link="App\WindowWait.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32ProcessSnapshot.cs" Link="App\Win32ProcessSnapshot.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\DesktopShell.cs" Link="App\DesktopShell.cs" />
   </ItemGroup>
 
   <!--
