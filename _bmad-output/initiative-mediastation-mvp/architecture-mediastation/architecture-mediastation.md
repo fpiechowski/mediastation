@@ -2041,7 +2041,24 @@ flowchart LR
 - **Rule:**
   - **Jedno miejsce na sesję:** rejestr ma stały wpis `moonlight-session` (typ `moonlight`) ze zmiennym celem `{ hostId, gameId, origin }`. Kafelek komputera i przypięta gra nie są procesami: ich stan wynika z porównania z celem sesji i ze stanem katalogu.
   - **Po restarcie MediaStation** adopcja rozpoznaje proces `Moonlight.exe` z linią `stream <uuid> <gra>` i odtwarza z niej cel sesji przez katalog. Pasującą przypiętą grę widać wtedy jako „W tle”. `origin` jest pusty, więc powrót prowadzi na ekran główny. Linia, której katalog nie zna, dalej jest klientem Moonlight: następny start go zamyka.
-  - **Jeden klient naraz:** start czegokolwiek z Moonlight (gra, kafelek całej aplikacji, dawny wpis z `host` i `app`) najpierw zamyka poprzedniego klienta bez `quit` i czeka na `ProcessExited`. Gra na tamtym komputerze działa dalej.
+  - **Jeden klient naraz:** start czegokolwiek z Moonlight (gra, kafelek całej aplikacji, dawny wpis z `host` i `app`, kafelek programu z `Moonlight.exe`) najpierw zamyka poprzedniego klienta bez `quit` i czeka na `ProcessExited`. Gra na tamtym komputerze działa dalej.
+    - **Kafelek programu z `Moonlight.exe`** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: reguła obejmuje też wpis `native`, własny (AD-31) i z `apps.json`.
+      - **Kto jest klientem:** każdy wpis `moonlight` i każdy wpis `native`, którego `exe` to program Moonlight. Core porównuje pełną ścieżkę bez różnicy wielkości liter, a argumenty się nie liczą. Program Moonlight to ta sama ścieżka, którą App daje MoonlightHost i regule adopcji `native` (AD-10, „Adopcja sierot przy starcie”): najpierw z `settings.json` albo z folderu domyślnego, a od biletu sekcji Moonlight z „Rozpoznanie Moonlight” (AD-29).
+      - **Kto zamyka:** Orchestrator, a nie host. Wysyła `StopApp` do wpisu, który ma klienta, czeka na jego `ProcessExited` i dopiero potem wysyła `StartApp`. Każdy host zamyka więc tylko swoją sesję. MoonlightHost szuka klienta spoza rejestru dopiero przy tym `StartApp`, gdy żaden wpis nie ma już klienta. Home w czasie czekania anuluje start, jak przy `RestartApp`.
+      - **Skutek:**
+
+        | Działa w tle | Użytkownik uruchamia | Co się dzieje |
+        | --- | --- | --- |
+        | kafelek programu z `Moonlight.exe` | grę z ekranu komputera albo przypiętą | Najpierw decyduje tabela „Przed startem”. Gdy wynik to `stream`, klient kafelka kończy się, kafelek ma `NotRunning`, a potem rusza gra. Gdy startu nie ma (`conflict`, komputer wyłączony albo bez pary), kafelek działa dalej |
+        | gra z ekranu komputera albo przypięta | kafelek programu z `Moonlight.exe` | Sesja kończy się z wynikiem oczekiwanym, bez komunikatu. Gra na komputerze działa dalej. Potem rusza program |
+        | kafelek programu z `Moonlight.exe` | kafelek całej aplikacji, „Otwórz Moonlight” albo dawny wpis | Klient kafelka programu kończy się, potem rusza nowy. Bez tego MoonlightHost przejąłby proces kafelka i dwa wpisy miałyby jeden proces |
+        | kafelek całej aplikacji albo dawny wpis | kafelek programu z `Moonlight.exe` | Poprzedni klient kończy się, potem rusza program |
+
+      - **Nieudane zamknięcie** (termin `Stopping`): nowy klient nie startuje. Poprzedni wpis ma `Failed`, a gra dostaje `gameResult{ ok: false, errorCode: appCloseFailed }`.
+      - **Po restarcie MediaStation** kafelek programu nie odzyskuje swojego klienta, bo host `native` go nie przejmuje (AD-10). Klient bez argumentów należy wtedy do wpisu całej aplikacji, a klient z linią `stream <uuid> <gra>` do sesji. Start kafelka programu zamyka go jak każdego innego klienta.
+      - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli: `StartApp` wychodzi dopiero po `ProcessExited` poprzedniego wpisu, a `quit` nie ma. Przy `conflict` nie ma `StopApp`, a po terminie `Stopping` nie ma `StartApp`. Ścieżka z inną wielkością liter i wpis z argumentami to klient, a inny plik nim nie jest. Brak adopcji przez host `native` sprawdza już `NativeAppHostTests`.
+      - **Odrzucone:** `Moonlight.exe` ukryty na liście programów (nie obejmuje wpisu z `apps.json`); start kafelka programu jako wpisu całej aplikacji (dwa kafelki z jednym stanem, a argumenty wpisu przepadają); zamykanie w hoście przez szukanie procesów (host zamykałby proces innego hosta, a Orchestrator o tym nie wie).
+      - **Ryzyko przyjęte:** wpisu z innym plikiem Moonlight niż ten program albo z samą nazwą pliku w `apps.json` reguła nie rozpoznaje, więc taki klient działa obok. Klienta, którego użytkownik uruchomił poza MediaStation, zamyka dopiero start przez MoonlightHost, a nie start kafelka programu.
   - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
   - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s:
 
@@ -2057,7 +2074,7 @@ flowchart LR
 
     | Fakty | Wynik | Skutek |
     | --- | --- | --- |
-    | użytkownik wybrał „Rozłącz” albo „Zakończ grę” | oczekiwany | bez komunikatu |
+    | użytkownik wybrał „Rozłącz” albo „Zakończ grę” albo uruchomił innego klienta Moonlight | oczekiwany | bez komunikatu |
     | okna streamu nie było do terminu `Starting` albo proces skończył się przed nim | `startFailed` | „Nie udało się połączyć z grą” |
     | okno było, proces skończył się, gra dalej działa | `disconnected` | pasek „Działa: <gra>” |
     | okno było, stan gry to `none` | `ended` | cichy powrót |
