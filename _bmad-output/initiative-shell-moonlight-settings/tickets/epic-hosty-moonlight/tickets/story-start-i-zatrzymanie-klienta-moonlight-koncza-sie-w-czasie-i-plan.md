@@ -3,7 +3,7 @@ title: 'Start i zatrzymanie klienta Moonlight kończą się w czasie i prawdziwy
 type: bugfix
 ticket: '5'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '8e74251d4787dc05b345263049bdef951219ecac'
 route: full
 route_source: pinned
