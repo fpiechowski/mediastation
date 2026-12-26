@@ -10,9 +10,9 @@ route_source: pinned
 risk: medium
 review: thorough
 review_source: pinned
-lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment, adversarial]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -27,6 +27,27 @@ deferred:
       Brief etapu dev: tekst AD dla nowego zachowania jest obsługiwany nad biletem. `HostStopBudget` w `Hosts/HostTimes.cs`.
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10)
+    severity: low
+  - summary: >-
+      DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu; program otwiera się po Stop.
+    evidence: |-
+      Start rejestruje sesję dopiero w `RegisterForStartAsync`, po szukaniu z WMI. Zachowanie starsze niż 3.5.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs (TryReportExisting, RegisterForStartAsync)
+    severity: medium
+  - summary: >-
+      DW-NEW-3.5-2: praca Windows bez limitu (WMI, start procesu, zabicie drzewa, log `quit`) może przegrać z krótkim terminem.
+    evidence: |-
+      Limity obejmują tylko czekanie na timerach; testy mają sztuczny czas.
+    location: >-
+      src/MediaStation.App/Platform/System/ProcessCommandLines.cs; src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs
+    severity: low
+  - summary: >-
+      DW-NEW-3.5-3: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu (reszta DW-304).
+    evidence: |-
+      `Get-FailTimingProblems` ma tylko górną granicę; M2 nie ma wariantu z `startingTimeout` 10.
+    location: >-
+      tools/check-moonlight-host.ps1 (Get-FailTimingProblems, M2)
     severity: low
 ---
 
@@ -285,7 +306,7 @@ Prawdziwego `AggregateException` z Windows test nie wywoła bez procesu z wyższ
 - `CompositionRootStartupOrderTests`: wymagaj `TimeSpan.FromSeconds(config.Settings.StoppingTimeout)` w obu hostach; stałe `:142` i `:144` zostają.
 - `ConfigValidationTests`: dodaj wiersz `stoppingTimeout` 1 obok istniejących 10 i 600.
 
-**Ryzyka, które zostają:** praca Windows bez limitu (lista procesów z WMI, start procesu, zabicie drzewa) musi zmieścić się w zapasie. Przy terminie 1 s zapas to 0,5 s. Gdy użytkownik szybko uruchomi Moonlight ponownie, a log czyta się wolno, wskazówki we wpisie mogą pochodzić z logu nowego klienta.
+**Ryzyka, które zostają:** praca Windows bez limitu (lista procesów z WMI, start procesu, zabicie drzewa) musi zmieścić się w zapasie. Przy terminie 1 s zapas to 0,5 s. Ryzyko wskazówek z logu nowego klienta usunął niezależny przegląd (`## Independent review`).
 
 ## Verification
 
@@ -404,7 +425,7 @@ Status: built
   - brak czerwonego biegu dla budżetu i osłony: to nowy kod;
   - sekcja faktu okna nie czyta `HasExited`: `ExitReported` i `ProcessExited` powstają w jednej sekcji.
 
-**Niezależny przegląd: zalecany** (`followup_review_recommended: true`). Same liczby poprawek go nie wymagają. Powodem są dwa zachowania z ryzyk planu, których żaden test nie uruchamia:
+**Niezależny przegląd: wykonany 2026-12-26** (`## Independent review`); etap dev go zalecił. Same liczby poprawek go nie wymagają. Powodem są dwa zachowania z ryzyk planu, których żaden test nie uruchamia:
 - praca Windows bez limitu (lista procesów z WMI, start procesu, zabicie drzewa) przy krótkim terminie; testy mają tylko sztuczny czas;
 - szybkie ponowne uruchomienie w czasie wolnego czytania logu; wpis może wtedy wziąć wskazówki z logu nowego klienta.
 
@@ -414,3 +435,47 @@ Status: built
 - AD-10 dalej podaje stały limit 30 s dla `quit` i stare czasy. Ticket prosi też o `[zbudowane, ...]` w AD. Brief zostawia architekturę warstwie nad biletem, więc ten build jej nie zmienił.
 - Wariant żywy M2 i `-MinSeconds` w `tools/check-moonlight-host.ps1` nie są objęte (DW-304).
 - `bmad-build-auto` jest wycofywany na rzecz `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+2026-12-26, ALDER (płyta `B760 Pro RS/D4`), skill `bmad-review`, diff `5dafeba8...82ea8cd8`. Soczewki: `adversarial` (15), `edge-case-hunter` (13), `verification-gap` (6). Razem 34 znaleziska: 16 `patch`, 8 `defer`, 10 `reject`. Poprawki są w commicie `fa27da0f`. Każda decyzja jest `(auto)`.
+
+**Poprawione (`patch`):**
+
+| Znalezisko | Waga | Soczewki | Poprawka | Test |
+| --- | --- | --- | --- | --- |
+| Poprawka `medium` z przeglądu dev była niepełna: Stop między dwoma odczytami sesji w `TryReportExisting` dawał `null`, a start uruchamiał nowego klienta | medium | A1, E1, E12, V3 | Jeden odczyt sesji; `ReportAdoptedSession` dostaje ten sam obiekt i widzi `StopRequested` | bez testu: między odczytami nie było szwu, a po poprawce nie ma drugiego odczytu |
+| Odczyt okien rzuca, gdy Stop zabrał sesję: start uruchamiał nowego klienta | medium | A2, E3 | Wyjątek jest łapany w `ReportAdoptedSession`, przed sprawdzeniem `StopRequested` | `A_stop_during_a_start_that_adopts_starts_nothing_when_the_window_read_fails` (oba hosty) |
+| Czas zabicia drzewa nie skracał czekania po zabiciu | low | A4, E5, V5 | `KillTreeAndWaitAsync` czyta limit po powrocie z `KillTree`, także po zniknięciu okna strumienia | `A_slow_tree_kill_shortens_the_wait_after_it` |
+| Limit `quit` był sprawdzany na zegarze sprzed czytania logu | low | A11, E10, V4 | Zegar jest czytany jeszcze raz przy limicie. Samo czytanie dalej nie ma limitu (`DW-NEW-3.5-2`) | `A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline` |
+| Szybki restart: wpis nieudanego startu brał wskazówki z logu nowego klienta | low | A8, E4, V1 | Host bierze tylko log utworzony do chwili tuż przed `CommandFailed`. `CompositionRoot` bez zmian | `The_log_of_a_client_started_after_the_failure_does_not_count_for_the_failure_entry`, `ReadClientLogLines_reads_the_newest_log_created_up_to_the_failure` |
+| Żaden test nie pilnował, że okna są czytane przed zabiciem drzewa | low | V2 | Zabicie usuwa teraz okno w dwóch testach | `No_stream_window_in_20_seconds_…`, `A_stream_window_that_cannot_be_picked_…` |
+
+**Odłożone (`defer`):**
+- `DW-NEW-3.5-1` (medium; A3, E2): Stop w czasie szukania procesu albo tuż przed rejestracją nie przerywa startu. Zachowanie jest starsze niż 3.5, a naprawa zmienia kontrakt startu obu hostów.
+- `DW-NEW-3.5-2` (low; A10, E8, E9, E13, V6): praca Windows bez limitu przy krótkim terminie. Wymaga pomiaru w żywym biegu.
+- `DW-NEW-3.5-3` (low; A15): reszta DW-304 w `tools/check-moonlight-host.ps1`.
+
+**Odrzucone (`reject`):**
+- A5, E6: limit 0 po zabiciu może dać fałszywy `processKillTimedOut`. Zdarza się to tylko wtedy, gdy wcześniejsze etapy zużyły cały termin; plan mówi „nie mniej niż 0”, a `ProcessExited` w terminie jest ważniejszy.
+- A6, E7: uparta poprzednia sesja zużywa limit okna przy restarcie. Start kończy się przyczyną przed terminem; przed 3.5 kończył się `TimerElapsed`.
+- A7: wolne WMI skraca łagodne zamknięcie poprzedniej sesji. Gdy sesja istnieje, `TryReportExisting` nie szuka przez WMI, więc ten czas nie ubywa.
+- A9: `diagnosticsMs` nie obejmuje zabicia drzewa. Bilet chce czasu diagnostyki, a zabicie nią nie jest.
+- A12: Stop między znalezieniem okna a zgłoszeniem nie wysyła `quit`. Stop startu bez zgłoszonego okna zawsze pomijał `quit` (AD-10), a to okno czasu to jeden odczyt.
+- A13: częściowa odmowa zabicia nie ma wpisu w logu. Bilet zostawia to DW-608 i DW-609.
+- A14, E11: proces nieudanego startu nie jest zwalniany od razu. DW-391 i bilet obejmują tylko `quit` i kandydata; uchwyt zwalnia finalizator.
+
+**Dwa zachowania z briefu:** szybki restart w czasie czytania logu jest naprawiony i ma testy. Praca Windows bez limitu jest naprawiona częściowo (czas zabicia i logu wchodzi do budżetu); reszta to `DW-NEW-3.5-2`.
+
+**Czerwony bieg** (kod `82ea8cd8` z nowymi testami; `%TEMP%\mediastation-briefs\3.5-review-test-1.log`): 8 testów, 4 czerwone.
+
+| Test | Komunikat |
+| --- | --- |
+| `ProcessTreeStopTests.A_slow_tree_kill_shortens_the_wait_after_it` | `Expected: 4`, `Actual: 7` |
+| `MoonlightQuitLoopTests.A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline` | `the stop ended at … 12:00:06 …, the deadline is … 12:00:05 …` |
+| `HostSessionRaceTests.A_stop_during_a_start_that_adopts_starts_nothing_when_the_window_read_fails` (`moonlight`) | `CommandFailed` z `WindowNotFound` zamiast `Unexpected` (start uruchomił klienta) |
+| Ten sam test (`native`) | po Stop przyszły `AppWindowAttached { RootPid = 500 }` i `CommandCompleted { CmdId = 3 }` |
+
+Testy czytania logu klienta używają nowej sygnatury, więc nie mają czerwonego biegu. Dwa testy z V2 to straż i były zielone.
+
+@RUNS@

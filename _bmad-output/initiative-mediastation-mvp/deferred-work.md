@@ -6540,3 +6540,30 @@ severity: medium
 reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
 owner: backlog
 status: open
+
+### DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`Start`, `TryReportExisting`, `RegisterForStartAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` i `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: medium
+reason: Start rejestruje sesję dopiero po szukaniu żywego procesu (WMI). Stop, który przyjdzie wcześniej, nie widzi tego startu: kończy się od razu, a start uruchamia potem program. Tak samo jest, gdy Stop zabierze sesję tuż przed `RegisterForStartAsync`. Gdy Stop przyjdzie w czasie zamykania poprzedniej sesji, start uruchamia proces tylko po to, żeby go zabić. Host zgłasza okno, więc Orchestrator zna program, ale użytkownik widzi program, który właśnie zamknął. Zachowanie jest starsze niż 3.5; plan 3.5 przyjął je jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: `Start` i `Stop` zapisują w chwili przyjścia numer Stop aplikacji, a start sprawdza go pod `_gate` przy rejestracji i jeszcze raz przed startem procesu (`FailStoppedStart`).
+owner: backlog
+status: open
+
+### DW-NEW-3.5-2: praca Windows bez limitu może przegrać z krótkim terminem startu i stopu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ProcessCommandLines.cs`, `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`FailStartedProcess`, `StopSessionWithQuitAsync`), `src/MediaStation.App/Hosts/ProcessTreeStop.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: low
+reason: Lista procesów z WMI, start procesu, lista okien, zabicie drzewa i czytanie logu `quit` nie mają limitu czasu. Limity 3.5 skracają tylko czekanie na timerach, a przegląd dodał odliczanie czasu zabicia i czytania logu. Jedno takie wywołanie dłuższe niż zapas (0,5 s przy terminie 1 s, 1–2 s przy innym krótkim terminie) dalej daje `TimerElapsed`. Gdy szukanie zużyje cały limit okna, host uruchamia klienta, szuka okna raz i zabija proces. Domyślne terminy (30 s i 45 s) mają zapas 10 s i 5 s. Testy mają sztuczny czas, więc nikt nie zmierzył prawdziwych czasów. Naprawa: zmierzyć te kroki w żywym biegu, dać limit zapytaniu WMI i nie uruchamiać procesu, gdy limit okna już minął.
+owner: backlog
+status: open
+
+### DW-NEW-3.5-3: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); reszta DW-304; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-moonlight-host.ps1` (`Get-FailTimingProblems`, krok M2)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: low
+reason: DW-304 jest zamknięty w kodzie, ale jego propozycja dla kontroli została bez właściciela. `Get-FailTimingProblems` ma tylko górną granicę, więc powrót do stałych 20 s przechodzi przy `startingTimeout` 30, a M2 nie ma wariantu z krótkim terminem. Naprawa: `-MinSeconds` z przypadkiem self-testu i wariant M2 z `startingTimeout` 10.
+owner: backlog
+status: open
