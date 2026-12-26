@@ -3,7 +3,7 @@ title: 'Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu b
 type: bugfix
 ticket: '63'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '95a89dd6ab22e1b901b388aa9f0c8ad896629cb2'
 route: 'full'
 route_source: 'pinned'
@@ -160,7 +160,7 @@ Gotowe pięć wierszy jest w `%TEMP%\mediastation-briefs\backlog-63-work\draft.p
 
 **Stan na Base.** Istnieją dwa biegi na `master` `acdff6fc` (pwsh 7.7.1, 2026-12-26, ALDER, nie z tej sesji): bez `NO_COLOR` 484 PASS i jeden FAIL, `fetch-interceptor-refuses-the-new-tab-without-the-switch` (`%TEMP%\mediastation-briefs\hosty-ccm-master-bash.log`); z `NO_COLOR` 485 PASS (`hosty-ccm-master-nocolor.log`).
 
-**Wpis DW.** 2026-12-26 wpis `DW-NEW-3.5-4` jest tylko na gałęzi 3.5 (`174e0cfa`), nie w `master` `1a5f6e48`.
+**Wpis DW.** 2026-12-26 wpis DW-616 (przed numeracją: wpis 4 biletu 3.5) jest tylko na gałęzi 3.5 (`174e0cfa`), nie w `master` `1a5f6e48`.
 
 ## Verification
 
