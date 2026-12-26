@@ -102,27 +102,27 @@ Numery linii są z bazy `0b120d32`.
 **Execution:** (kolejność jest ważna; ścieżka, której nie ma w repo, to nowy plik)
 
 Krok 1, szwy bez reguły:
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs` -- dodaj rekord `ForeignProcesses(string ProfilesDir, string MoonlightClient, int OwnPid, Func<int?> DesktopShellPid)` i czystą funkcję `Roots`, na razie z samym porównaniem ścieżki (dzisiejsze `MatchingRoots`) -- reguła ma jedno miejsce i nie zna Win32.
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- zamień `imagePaths` na `processes` (`ProcessCommandLine`); dodaj `splitArguments: Func<string, IReadOnlyList<string>?>` i `ForeignProcesses`, oba przed `findExe`; trzymaj wpisy `native` i fakt „jest wpis `moonlight`” w jednym obiekcie podmienianym w `SetRegistry` -- host dostaje wszystkie dane, a jeszcze ich nie używa.
-- [ ] `src/MediaStation.App/Platform/System/WindowsCommandLine.cs` -- `Arguments(string? commandLine)`: lista bez programu z `CommandLineToArgvW`; `null` dla pustej linii i dla błędu -- pusta linia w tej funkcji Windows daje ścieżkę własnego procesu, więc trzeba ją odrzucić wcześniej.
-- [ ] `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs` -- `SplitArguments` woła `WindowsCommandLine.Arguments("x " + arguments) ?? []` -- wpis z listy i proces dzieli ten sam kod.
-- [ ] `src/MediaStation.App/Platform/Window/DesktopShell.cs`, `Platform/System/NativeMethods.txt` -- `ProcessId()`: pid właściciela okna z `GetShellWindow`; `null`, gdy okna nie ma -- wskazuje proces pulpitu.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- podaj `ProcessCommandLines.All`, `WindowsCommandLine.Arguments` i `new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId)` -- prawdziwe źródła.
-- [ ] `src/MediaStation.App/Platform/System/ProcessCommandLine.cs`, `ProcessCommandLines.cs`, `ProcessImagePaths.cs` -- popraw opisy: kto czyta które źródło -- opis mówi prawdę.
+- [x] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs` -- dodaj rekord `ForeignProcesses(string ProfilesDir, string MoonlightClient, int OwnPid, Func<int?> DesktopShellPid)` i czystą funkcję `Roots`, na razie z samym porównaniem ścieżki (dzisiejsze `MatchingRoots`) -- reguła ma jedno miejsce i nie zna Win32.
+- [x] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- zamień `imagePaths` na `processes` (`ProcessCommandLine`); dodaj `splitArguments: Func<string, IReadOnlyList<string>?>` i `ForeignProcesses`, oba przed `findExe`; trzymaj wpisy `native` i fakt „jest wpis `moonlight`” w jednym obiekcie podmienianym w `SetRegistry` -- host dostaje wszystkie dane, a jeszcze ich nie używa.
+- [x] `src/MediaStation.App/Platform/System/WindowsCommandLine.cs` -- `Arguments(string? commandLine)`: lista bez programu z `CommandLineToArgvW`; `null` dla pustej linii i dla błędu -- pusta linia w tej funkcji Windows daje ścieżkę własnego procesu, więc trzeba ją odrzucić wcześniej.
+- [x] `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs` -- `SplitArguments` woła `WindowsCommandLine.Arguments("x " + arguments) ?? []` -- wpis z listy i proces dzieli ten sam kod.
+- [x] `src/MediaStation.App/Platform/Window/DesktopShell.cs`, `Platform/System/NativeMethods.txt` -- `ProcessId()`: pid właściciela okna z `GetShellWindow`; `null`, gdy okna nie ma -- wskazuje proces pulpitu.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- podaj `ProcessCommandLines.All`, `WindowsCommandLine.Arguments` i `new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId)` -- prawdziwe źródła.
+- [x] `src/MediaStation.App/Platform/System/ProcessCommandLine.cs`, `ProcessCommandLines.cs`, `ProcessImagePaths.cs` -- popraw opisy: kto czyta które źródło -- opis mówi prawdę.
 
 Krok 2, testy czerwone:
-- [ ] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `MediaStation.Core.Tests.csproj` -- `Rig` podaje procesy z linią poleceń, domyślnie z argumentami wpisu; dodaj testy z tabeli w Design Notes; dotychczasowe testy zachowują nazwy i sens -- wiersze macierzy.
-- [ ] `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`, `MediaStation.App.Tests.csproj`, `NativeMethods.txt` -- test na prawdziwym procesie bez okna (Design Notes) i testy `WindowsCommandLine` oraz `DesktopShell` -- sprawdzenie ponad kryteria, ryzyko high.
-- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- sprawdź cztery prawdziwe źródła w `CreateNativeHost` -- zgubiony argument nie może przejść testów.
-- [ ] Ten plan, `## Verification` -- uruchom nowe testy na kodzie z kroku 1; zapisz nazwę i komunikat asercji każdego czerwonego testu -- BUG-07.
+- [x] `tests/MediaStation.Core.Tests/NativeAppHostTests.cs`, `MediaStation.Core.Tests.csproj` -- `Rig` podaje procesy z linią poleceń, domyślnie z argumentami wpisu; dodaj testy z tabeli w Design Notes; dotychczasowe testy zachowują nazwy i sens -- wiersze macierzy.
+- [x] `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`, `MediaStation.App.Tests.csproj`, `NativeMethods.txt` -- test na prawdziwym procesie bez okna (Design Notes) i testy `WindowsCommandLine` oraz `DesktopShell` -- sprawdzenie ponad kryteria, ryzyko high.
+- [x] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- sprawdź cztery prawdziwe źródła w `CreateNativeHost` -- zgubiony argument nie może przejść testów.
+- [x] Ten plan, `## Verification` -- uruchom nowe testy na kodzie z kroku 1; zapisz nazwę i komunikat asercji każdego czerwonego testu -- BUG-07.
 
 Krok 3, poprawka:
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`, `NativeAppHost.cs` -- dodaj reguły BUG-01 do BUG-04 do `Roots`; popraw opis klasy hosta -- wszystkie nowe testy są zielone.
+- [x] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`, `NativeAppHost.cs` -- dodaj reguły BUG-01 do BUG-04 do `Roots`; popraw opis klasy hosta -- wszystkie nowe testy są zielone.
 
 Krok 4, dokumenty:
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-10, „Adopcja sierot przy starcie”: dodaj regułę `native`; AD-31, „Program Windows”: dodaj zdanie o argumentach i cudzych procesach z odwołaniem do AD-10; AD-26, „Granice wykrywania”: dodaj „ani linii poleceń”. Każda zmiana ma `[zbudowane, ticket 2.11, <data> (auto)]` -- dokument opisuje kod.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md` -- jeden wpis `(event)` o tej poprawce -- reguła „Budowa poprawia AD sama”.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-604: `status: done <data>` i `resolution` z commitem i nazwami testów -- wzór: DW-390.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-10, „Adopcja sierot przy starcie”: dodaj regułę `native`; AD-31, „Program Windows”: dodaj zdanie o argumentach i cudzych procesach z odwołaniem do AD-10; AD-26, „Granice wykrywania”: dodaj „ani linii poleceń”. Każda zmiana ma `[zbudowane, ticket 2.11, <data> (auto)]` -- dokument opisuje kod.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/.memlog.md` -- jeden wpis `(event)` o tej poprawce -- reguła „Budowa poprawia AD sama”.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-604: `status: done <data>` i `resolution` z commitem i nazwami testów -- wzór: DW-390.
 
 **Acceptance Criteria:**
 - **BUG-01:** WHEN NativeAppHost szuka działającego procesu (probe albo start), NativeAppHost shall przejąć proces tylko wtedy, gdy ma tę samą ścieżkę `exe` i tę samą listę argumentów co wpis.
@@ -157,6 +157,15 @@ Etap dev, 2026-12-26, ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4
   - `Stop_does_not_close_a_process_with_other_arguments`: `Assert.Empty() Failure: Collection was not empty`, `[7001]` (poszło `WM_CLOSE`).
   - `The_process_with_the_same_arguments_with_spaces_and_quotes_is_the_one_adopted`: `Assert.Equal() Failure: Collections differ`, przejęty pid 700 zamiast 710.
 - `NativeAdoptionProcessTests` (log `2.11-dev-test-5.log`): 8 testów, 1 czerwony, `A_new_host_adopts_the_running_program_by_its_path_and_arguments`: `Assert.Empty() Failure: Collection was not empty`, host z jednym innym argumentem dał `AppWindowAttached { …, Adopted = True }`. Logi 2 i 3 to błąd kompilacji (brak `using System.IO`), a log 4 to błąd usuwania folderu; nie liczą się jako dowód.
+
+**Pełne przebiegi testów:**
+- `%TEMP%\mediastation-briefs\2.11-dev-test-6.log`: 7492 testów, 2 czerwone, oba z kodu testów tego ticketu, oba poprawione:
+  - `MediaStation.Core.Tests.DesktopTraitGuardTests.Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait` — literał `notepad.exe` w nowym teście App; zmieniony na `program.exe`.
+  - `MediaStation.Core.Tests.NativeAppLoopTests.A_quick_ok_after_a_restart_over_a_live_app_adopts_it_and_starts_no_second_instance` — `Rig` miał wpis z innymi argumentami niż pętla, więc host słusznie nie przejął procesu; `Rig` dostaje wpis pętli.
+- `2.11-dev-test-7.log`: 7492/7492.
+- `2.11-dev-test-10.log` (po poprawkach z przeglądu, commit `75fe450f`): 7496/7496.
+
+**Po przeglądzie (poprawki w `75fe450f`):** reguła odrzuca też przodków powłoki pulpitu (`A_program_that_started_the_desktop_is_not_adopted`, czerwony przed poprawką: `2.11-dev-test-9.log`, 105 testów, 1 czerwony); test klienta Moonlight i nazw `explorer.exe` oraz `MediaStation.exe` z inną wielkością liter; AD-10 i AD-26 doprecyzowane.
 
 ## Plan Change Log
 
@@ -262,6 +271,16 @@ Maszyna planu: ALDER. Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomi
 - `dotnet test --filter "Category!=Desktop"` -- expected: 0 błędów; całe wyjście w `%TEMP%\mediastation-briefs\2.11-dev-test-<k>.log`.
 - `git diff --stat 0b120d323c090436328a96fb01cf26ba79dcee9b -- src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/ProcessAppHost.cs src/MediaStation.Core web` -- expected: puste wyjście.
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.11`, w tle, z limitem co najmniej 60 min -- expected: ostatnia linia `GATE PASS`.
+
+**Wyniki (etap dev, 2026-12-26, ALDER):**
+
+| Polecenie | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~NativeAppHostTests&Category!=Desktop"` | 2 | `26c7949a` + kod z kroku 1 | 101 testów, 22 czerwone (`2.11-dev-test-1.log`) |
+| `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~NativeAdoptionProcessTests&Category!=Desktop"` | 2 | `26c7949a` + kod z kroku 1 | 8 testów, 1 czerwony (`2.11-dev-test-5.log`) |
+| `dotnet build MediaStation.slnx` | 0 | `75fe450f` | 0 błędów, 19 ostrzeżeń, żadne w zmienionych plikach (`2.11-dev-build-2.log`) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `75fe450f` | 7496/7496 (`2.11-dev-test-10.log`) |
+| `git diff --stat 0b120d323c090436328a96fb01cf26ba79dcee9b -- src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/ProcessAppHost.cs src/MediaStation.Core web` | 0 | `75fe450f` | puste wyjście |
 
 **Live (not-applicable: live checks off):**
 - `not-applicable`, `live checks off`: na UM760 dodaj z listy dwa programy z tym samym `exe` i różnymi argumentami, uruchom pierwszy, potem drugi. Drugi kafelek nie pokazuje okna pierwszego, a zamknięcie drugiego nie zamyka pierwszego.
