@@ -7,6 +7,7 @@ using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Tests;
+using Windows.Win32;
 
 namespace MediaStation.App.Tests;
 
@@ -17,6 +18,9 @@ namespace MediaStation.App.Tests;
 public class NativeAdoptionProcessTests
 {
     private const string AppId = "program-00000001";
+
+    // Windows gives this pid to the System process.
+    private const int SystemPid = 4;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -50,6 +54,11 @@ public class NativeAdoptionProcessTests
 
             var line = Assert.Single(ProcessCommandLines.All(), process => process.Pid == started.Id).CommandLine;
             Assert.Equal(args, WindowsCommandLine.Arguments(line));
+
+            // The rule on the real process tree: with the program in the role of MediaStation, this test process is above it and is no root.
+            // With the System process in that role, which is not below the test process, it is one.
+            Assert.Contains(Environment.ProcessId, RootsOf(Environment.ProcessId, ownPid: SystemPid));
+            Assert.DoesNotContain(Environment.ProcessId, RootsOf(Environment.ProcessId, ownPid: started.Id));
 
             // As after a restart of MediaStation: a new host with the same entry.
             var next = new Run(entry, windows, profiles: folder);
@@ -105,15 +114,35 @@ public class NativeAdoptionProcessTests
     public void A_line_with_the_program_only_gives_an_empty_list(string line) => Assert.Equal([], WindowsCommandLine.Arguments(line));
 
     [Fact]
-    public void The_desktop_process_is_an_explorer_or_unknown()
+    public void The_desktop_process_is_an_explorer_and_no_root_or_unknown_without_a_shell_window()
     {
-        if (DesktopShell.ProcessId() is not { } pid)
+        // Windows itself says whether there is a desktop, so a lookup that always gives null does not pass on a machine with one.
+        if (PInvoke.GetShellWindow().IsNull)
         {
+            Assert.Null(DesktopShell.ProcessId());
             return;
         }
 
+        var pid = Assert.NotNull(DesktopShell.ProcessId());
         using var process = Process.GetProcessById(pid);
         Assert.Equal("explorer", process.ProcessName, ignoreCase: true);
+        Assert.DoesNotContain(pid, RootsOf(pid, Environment.ProcessId));
+    }
+
+    /// <summary>The roots for an entry with the path and the arguments of the live process <paramref name="pid"/>, from the real sources.</summary>
+    private static IReadOnlyList<int> RootsOf(int pid, int ownPid)
+    {
+        var processes = ProcessCommandLines.All();
+        var target = Assert.Single(processes, process => process.Pid == pid);
+        var foreign = new ForeignProcesses(@"C:\MS\profiles", @"C:\MS\Moonlight.exe", ownPid, DesktopShell.ProcessId);
+        return NativeAdoption.Roots(
+            processes,
+            Win32ProcessSnapshot.ParentMap(),
+            Path.GetFullPath(target.ExecutablePath),
+            Assert.IsAssignableFrom<IReadOnlyList<string>>(WindowsCommandLine.Arguments(target.CommandLine)),
+            moonlightRegistered: false,
+            foreign,
+            WindowsCommandLine.Arguments);
     }
 
     /// <summary>One host with the real sources of the composition root; only the windows are a fake.</summary>

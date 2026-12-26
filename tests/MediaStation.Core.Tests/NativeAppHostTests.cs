@@ -1384,12 +1384,39 @@ public class NativeAppHostTests
             new(12, Exe, $"\"{Exe}\""),
             new(20, @"C:\Other.exe", @"C:\Other.exe"),
         ];
-        KeyValuePair<int, int>[] parents = [new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
+        KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, 1), new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
         var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => null);
 
         var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
         Assert.Equal([10, 12], roots);
+    }
+
+    // Win32ProcessSnapshot gives an empty map when the snapshot fails: nobody knows then whether MediaStation or the desktop is below the candidate.
+    [Fact]
+    public void Without_the_process_tree_there_are_no_roots()
+    {
+        ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\"")];
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
+
+        Assert.Equal([700], NativeAdoption.Roots(processes, [new(Rig.OwnPid, 1)], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
+        Assert.Empty(NativeAdoption.Roots(processes, [], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
+    }
+
+    // The root 700 belongs to somebody else, so its helper 701 with the same command line does too: it does not become a root in its place.
+    [Theory]
+    [InlineData("above MediaStation", Rig.OwnPid)]
+    [InlineData("above the desktop", 3000)]
+    [InlineData("the desktop", 700)]
+    public void A_helper_of_a_foreign_root_is_not_a_root(string what, int foreignPid)
+    {
+        ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\""), new(701, Exe, $"\"{Exe}\"")];
+        KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, foreignPid == Rig.OwnPid ? 700 : 1), new(3000, foreignPid == 3000 ? 700 : 1), new(701, 700)];
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
+
+        var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
+
+        Assert.True(roots.Count == 0, $"{what}: {string.Join(", ", roots)}");
     }
 
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, a window of the root.</summary>
@@ -1453,7 +1480,8 @@ public class NativeAppHostTests
 
         public FakeWindows Windows { get; } = new();
 
-        public List<KeyValuePair<int, int>> Parents { get; } = [];
+        /// <summary>The pairs <c>(pid, parent pid)</c> of the process snapshot; a snapshot that succeeded always has MediaStation in it.</summary>
+        public List<KeyValuePair<int, int>> Parents { get; } = [new(OwnPid, 1)];
 
         /// <summary>The running processes with their command lines: the WMI list of the rig.</summary>
         public List<ProcessCommandLine> Processes { get; } = [];

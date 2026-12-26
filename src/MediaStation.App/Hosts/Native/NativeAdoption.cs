@@ -25,7 +25,8 @@ internal static class NativeAdoption
     /// the arguments <paramref name="args"/>, in order; a process whose command line <paramref name="splitArguments"/> cannot read is none. A candidate
     /// also belongs to nobody else: not a browser with a profile of MediaStation, not the Moonlight client while the registry has a <c>moonlight</c>
     /// entry, not MediaStation or a process above it, and not the Windows desktop or a process above it. The result is the candidates whose parent is not
-    /// a candidate, in pid order: an app with helper processes of one image (Plex, the packaged Notepad) is adopted by its root.
+    /// a candidate, in pid order: an app with helper processes of one image (Plex, the packaged Notepad) is adopted by its root. A helper of a foreign
+    /// root is no root, and a snapshot without MediaStation (it failed) gives none.
     /// </summary>
     public static IReadOnlyList<int> Roots(
         IEnumerable<ProcessCommandLine> processes,
@@ -55,23 +56,28 @@ internal static class NativeAdoption
             }
         }
 
-        // MediaStation and every process above it: a stop kills the tree, and MediaStation is in it.
-        matching.RemoveWhere(pid => WindowTreePicker.Descendants(pid, parentOf).Contains(foreign.OwnPid));
-
-        // The desktop and every process above it: a stop would take the taskbar with it. When Windows names no desktop, no explorer.exe is safe.
-        if (matching.Count > 0)
+        // A snapshot without MediaStation has failed (it is empty then): nobody knows what is below a candidate.
+        if (matching.Count == 0 || !parentOf.Any(pair => pair.Key == foreign.OwnPid))
         {
-            if (foreign.DesktopShellPid() is { } desktop)
-            {
-                matching.RemoveWhere(pid => WindowTreePicker.Descendants(pid, parentOf).Contains(desktop));
-            }
-            else if (IsFileName(exePath, DesktopExe))
-            {
-                matching.Clear();
-            }
+            return [];
         }
 
-        return ProcessRoots.Topmost(matching, parentOf);
+        // When Windows names no desktop, no explorer.exe is safe.
+        var desktop = foreign.DesktopShellPid();
+        if (desktop is null && IsFileName(exePath, DesktopExe))
+        {
+            return [];
+        }
+
+        // MediaStation, the desktop and every process above them: a stop kills the tree, and they are in it. The roots come first, so that a helper of
+        // such a process does not become a root in its place.
+        return ProcessRoots.Topmost(matching, parentOf)
+            .Where(pid =>
+            {
+                var tree = WindowTreePicker.Descendants(pid, parentOf);
+                return !tree.Contains(foreign.OwnPid) && !(desktop is { } shell && tree.Contains(shell));
+            })
+            .ToList();
     }
 
     private static bool IsSamePath(string path, string fullPath) =>

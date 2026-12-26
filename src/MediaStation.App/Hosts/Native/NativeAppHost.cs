@@ -154,7 +154,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     }
 
     /// <summary>
-    /// Adopts the first process that <see cref="NativeAdoption.Roots"/> gives for the entry and that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, global::System.Action)"/>);
+    /// Adopts the first process that <see cref="NativeAdoption.Roots"/> gives for the entry and that has a window, when the entry has no session yet (two entries with the same file and arguments share one process, AD-10; <see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, global::System.Action)"/>);
     /// a root without a window or that cannot be opened is skipped without an entry.
     /// </summary>
     private bool TryAdopt(NativeApp entry, string exePath, string trigger, global::System.Action? reported)
@@ -175,7 +175,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             }
 
             // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
-            // A process of the same file that is not of this app does not count: the program starts beside it.
+            // A process of the same file that is not of this app does not count: the program starts beside it. A single-instance program can then hand
+            // over to that process and exit before a window, and the start fails (accepted in ticket 2.11: better than to close a foreign process).
             if (TryExePath(app, out var exePath) && TryReportExisting(command, reported => TryAdopt(app, exePath, "start", reported)))
             {
                 return;
