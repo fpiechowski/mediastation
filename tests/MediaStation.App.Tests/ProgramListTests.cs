@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
 using MediaStation.App.Hosts.Programs;
@@ -35,6 +36,9 @@ public sealed class ProgramListTests : IDisposable
             Raw("Tool 2", @"C:\Tool\tool.exe", "/x"),
             Raw("Odinstaluj grę", @"C:\Game\setup.exe"),
             Raw("Deinstall game", @"C:\Game\remove.exe"),
+            Raw("Uninstall game", @"C:\Game\clean.exe"),
+            Raw("Tool 3", @"C:\Tool\tool.exe", "/uninstall"),
+            Raw("Tool 4", @"C:\Tool\tool.exe", "-uninstall"),
             Raw("Shop", @"C:\Shop\shop.url"),
             Raw("Help", @"C:\Help\help.chm"),
             Raw("  ", @"C:\NoName\a.exe"),
@@ -129,6 +133,9 @@ public sealed class ProgramListTests : IDisposable
         Assert.Equal(ApartmentState.STA, apartment);
         Assert.Equal(7, answer.CmdId);
         Assert.Equal(["Kodi", "VLC", "Plex"], answer.Programs.Select(program => program.Name));
+        Assert.Equal(
+            new ProgramEntry(ProgramRules.Key(@"C:\Kodi\kodi.exe", ["-fs"]), "Kodi", @"C:\Kodi\kodi.exe", ["-fs"], ProgramRules.IconFile([1, 2])),
+            answer.Programs[0]);
         Assert.Equal([ProgramRules.IconFile([1, 2]), null, null], answer.Programs.Select(program => program.Icon));
         Assert.True(File.Exists(Path.Combine(_images, answer.Programs[0].Icon!)));
         var entry = Assert.Single(log.Entries);
@@ -179,6 +186,8 @@ public sealed class ProgramListTests : IDisposable
             Assert.True(listed.Count > 0, $"no program among {items.Count} items");
             var png = listed.Select(program => program.ReadIcon()).FirstOrDefault(bytes => bytes is not null);
             Assert.True(png is [0x89, 0x50, 0x4E, 0x47, ..], "no PNG icon");
+            // E02-REQ-22: 256 px, two source px for each px of the scene. The width and the height stand in the header of the PNG.
+            Assert.Equal((256, 256), (BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20))));
         });
     }
 

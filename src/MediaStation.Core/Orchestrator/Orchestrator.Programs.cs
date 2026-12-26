@@ -69,6 +69,18 @@ public sealed partial class Orchestrator
 
     // The same program: the same exe (the full path, without case, with either slash) and the same arguments. A bare file name matches nothing.
     private static bool IsProgramOf(NativeApp entry, ProgramEntry program) =>
-        string.Equals(entry.Exe.Replace('/', '\\'), program.Exe.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase)
+        string.Equals(PathOf(entry.Exe), PathOf(program.Exe), StringComparison.OrdinalIgnoreCase)
         && (entry.Args ?? []).SequenceEqual(program.Args, StringComparer.Ordinal);
+
+    // A hand-written apps.json can have spaces or quotes around the path; the start of the program takes such a value too.
+    private static string PathOf(string exe)
+    {
+        exe = exe.Trim();
+        if (exe.Length > 1 && exe[0] == '"' && exe[^1] == '"')
+        {
+            exe = exe[1..^1];
+        }
+
+        return exe.Replace('/', '\\');
+    }
 }

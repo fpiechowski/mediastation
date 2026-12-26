@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { EdgeRun } from './harness';
-import { SCALES, SHOTS_DIR, app, evaluate, host, open, press, sentOf, settings, settle, shoot, snapshot, textsOf, tile, type Language } from './shell-steps';
+import { SCALES, SHOTS_DIR, app, click, clickScript, evaluate, host, open, press, sentOf, settings, settle, shoot, snapshot, textsOf, tile, type Language } from './shell-steps';
 
 const TILE_SHOTS_DIR = fileURLToPath(new URL('../../../artifacts/l3-tiles/', import.meta.url));
 const IMAGES = 'https://images.mediastation.example';
@@ -92,7 +92,7 @@ const resize = (current: EdgeRun, size: (typeof SCALES)[number]) =>
 const focusedLabel = async (current: EdgeRun) => (await textsOf(current, '.setting-row--focused .setting-row__label'))[0];
 
 /** Each title, label and caption whose text does not fit its box. */
-const CUT = `[...document.querySelectorAll('.settings__title, .setting-row__label, .setting-row__sub')]
+const CUT = `[...document.querySelectorAll('.settings__title, .setting-row__label, .setting-row__sub, .pane-note')]
   .filter((element) => element.scrollWidth > element.clientWidth + 1)
   .map((element) => element.textContent)`;
 
@@ -126,10 +126,12 @@ describe('L3 Shell: the program list in the built Shell', () => {
       await press(current, 'ok', '.setting-row--focused');
       await press(current, 'ok', '.pane--wide .setting-row--focused');
       expect(await focusedLabel(current)).toBe(words.title);
+      expect(await evaluate(current, CUT), name('add-kind')).toEqual([]);
       await press(current, 'ok', '.pane-note');
       await asked();
       expect(await textsOf(current, '.settings__title')).toEqual([words.title]);
       expect(await textsOf(current, '.pane-note')).toEqual([words.loading]);
+      expect(await evaluate(current, CUT), name('programs-loading')).toEqual([]);
       await shoot(current, name('programs-loading'), size);
 
       await host(current, 'programs', { programs: PROGRAMS });
@@ -148,6 +150,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await focusedLabel(current)).toBe('Amp');
       for (let step = 0; step < PROGRAMS.length; step++) await press(current, 'down', '.setting-row--focused');
       expect(await focusedLabel(current)).toBe(words.missing);
+      expect(await evaluate(current, CUT), name('programs-end')).toEqual([]);
       await shoot(current, name('programs-end'), size);
 
       for (let step = 0; step < PROGRAMS.length; step++) await press(current, 'up', '.setting-row--focused');
@@ -165,6 +168,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await textsOf(current, '.settings__title')).toEqual(['Amp']);
       expect(await textsOf(current, '.settings-status')).toEqual([words.saved]);
       expect(await textsOf(current, '.pane--wide .setting-row__label')).toContain(words.row);
+      expect(await evaluate(current, CUT), name('program-tile')).toEqual([]);
       await shoot(current, name('program-tile'), size);
 
       // The row of the program on the page: the same list, with the program of the tile focused and the other tiles inactive.
@@ -177,6 +181,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await focusedLabel(current)).toBe('Amp');
       expect(await textsOf(current, '.setting-row--focused .setting-row__sub')).toEqual([words.thisTile]);
       expect(await textsOf(current, '.setting-row--disabled .setting-row__label')).toEqual(['Player', 'Radio']);
+      expect(await evaluate(current, CUT), name('program-choice')).toEqual([]);
       await shoot(current, name('program-choice'), size);
 
       // Home leaves the settings from any of them.
@@ -184,6 +189,25 @@ describe('L3 Shell: the program list in the built Shell', () => {
     }
 
     expect(sentOf(current).filter((message) => message.type === 'changeSetting')).toHaveLength(SCALES.length);
+    expect(current.errors).toEqual([]);
+  });
+
+  it('takes a program with a click of the mouse on its row', async () => {
+    const current = await open('pl', TILES, undefined, IMAGE_FILES);
+    await press(current, 'up', '.tab--focused');
+    await press(current, 'up', '.settings-button--focused');
+    await host(current, 'settings', settings(2, 'pl', TILES));
+    await press(current, 'ok', '.section--focused');
+    await press(current, 'ok', '.setting-row--focused');
+    await press(current, 'ok', '.pane--wide .setting-row--focused');
+
+    await click(current, '.pane--wide .setting-row:nth-child(1)', '.pane-note');
+    await host(current, 'programs', { programs: PROGRAMS });
+    await settle(current, '.setting-row--focused .setting-row__chevron');
+    expect(await evaluate(current, clickScript('.pane__list .setting-row:nth-child(2)'))).toMatchObject({ onElement: true });
+
+    const sent = await current.waitMessage((message) => message.type === 'changeSetting');
+    expect((sent.payload as { change: unknown }).change).toEqual({ kind: 'addProgram', programKey: 'k-amp' });
     expect(current.errors).toEqual([]);
   });
 

@@ -116,7 +116,7 @@ public sealed record NativeApp(
 
     public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Exe, Args?.Count ?? 0, Back, Pointer);
 
-    // The path, the arguments and the name of a program are in no log (AD-31).
+    // A record that goes into a log line shows no path, argument or name (AD-31). The `appLaunch` entry of the host logs the command line on purpose.
     public override string ToString() => $"NativeApp {{ Id = {Id}, Category = {Category} }}";
 }
 

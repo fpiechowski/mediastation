@@ -38,12 +38,19 @@ internal static class AppsFolderReader
 
             // The icon is read later, from the same object: Windows cannot open every item again from its name. The object goes with the list.
             var item = next[0];
-            var properties = (IShellItem2)item;
-            programs.Add(new RawProgram(
-                Name(item),
-                Text(properties, PInvoke.PKEY_Link_TargetParsingPath),
-                SplitArguments(Text(properties, PInvoke.PKEY_Link_Arguments)),
-                () => Icon(item)));
+            try
+            {
+                var properties = (IShellItem2)item;
+                programs.Add(new RawProgram(
+                    Name(item),
+                    Text(properties, PInvoke.PKEY_Link_TargetParsingPath),
+                    SplitArguments(Text(properties, PInvoke.PKEY_Link_Arguments)),
+                    () => Icon(item)));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // One item that Windows cannot describe does not empty the list.
+            }
         }
 
         Marshal.ReleaseComObject(items);

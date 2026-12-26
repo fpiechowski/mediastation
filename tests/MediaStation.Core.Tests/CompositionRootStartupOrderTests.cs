@@ -382,6 +382,16 @@ public class CompositionRootStartupOrderTests
         Assert.DoesNotContain("MEDIASTATION_DEBUG_CRASH", source, StringComparison.Ordinal);
     }
 
+    /// <summary>Ticket 2.6 (AD-31): the check of the icons at the start and the program list use the one images folder.</summary>
+    [Fact]
+    public void The_images_folder_goes_to_the_config_check_and_to_the_program_list()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("ConfigLoader.Load(ConfigDir, log, checkIcons ? IconsDir : null, calibration, Paths.Images)", source, StringComparison.Ordinal);
+        Assert.Contains("new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time)", source, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Ticket 2.6 (AD-26, E02-REQ-16-G): the window makes the folder of each image host and maps it with <c>DenyCors</c>, in Debug and in Release.
     /// </summary>

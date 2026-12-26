@@ -1134,6 +1134,8 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
 
   it('Right and Left jump to the first row of the next and of the previous letter', () => {
     expect(letterStarts(installed.map((candidate) => candidate.name), 'pl')).toEqual([0, 1, 3, 4, 5, 6]);
+    // Without case, each Polish letter is its own group, and the names that do not start with a letter are one group.
+    expect(letterStarts(['7-Zip', '#tag', 'Ala', 'ananas', 'Ćma', 'Czat'], 'pl')).toEqual([0, 2, 4, 5]);
     // Without the Polish alphabet, the same letter with a mark is the same letter.
     expect(letterStarts(['Cel', 'Çedille', 'dom'], 'en')).toEqual([0, 2]);
     expect(focusedName(go(added(), 'right'))).toBe('Ala');

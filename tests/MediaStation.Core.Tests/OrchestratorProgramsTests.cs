@@ -159,9 +159,7 @@ public sealed class OrchestratorProgramsTests
 
         var list = run.List([.. new[] { "Żabka", "Zoom", "łuk", "Lato", "Ćma", "Czat" }.Select(name => Program(name, name))]);
 
-        var compare = System.Globalization.CultureInfo.GetCultureInfo(language == "pl" ? "pl-PL" : "en-US").CompareInfo;
-        var ordered = expected.OrderBy(name => name, Comparer<string>.Create((a, b) => compare.Compare(a, b, System.Globalization.CompareOptions.IgnoreCase)));
-        Assert.Equal(ordered, list.Programs.Select(program => program.Name));
+        Assert.Equal(expected, list.Programs.Select(program => program.Name));
     }
 
     [Fact]
@@ -210,6 +208,16 @@ public sealed class OrchestratorProgramsTests
         run.Stored(run.Change(new SetTileOrder(AppCategory.Video, [Own, "netflix", "plex", "note"])));
 
         Assert.Equal(Own, Assert.Single(run.List(program).Programs).TileAppId);
+    }
+
+    [Fact]
+    public void A_path_with_spaces_or_quotes_around_it_is_the_same_program()
+    {
+        var run = new Run(OwnEntry(exe: $" \"{Exe}\" "));
+
+        var list = run.List(Program("k", "Kodi"));
+
+        Assert.Equal(Own, Assert.Single(list.Programs).TileAppId);
     }
 
     [Fact]
@@ -334,13 +342,70 @@ public sealed class OrchestratorProgramsTests
         Assert.True(Assert.Single(result.SettingResults).Ok);
     }
 
+    [Fact]
+    public void While_a_new_program_is_written_the_old_one_is_written_again()
+    {
+        var run = new Run(OwnEntry());
+        run.List(Program("k", "Kodi"), Program("v", "VLC", exe: @"C:\Apps\VLC\vlc.exe"));
+        run.Change(new SetProgram(Own, "v"));
+
+        var second = run.Change(new SetProgram(Own, "k"), "s2");
+
+        Assert.Equal(new ProgramPreference(Own, "Kodi", Exe, [], null), Write(second).Change);
+        Assert.Empty(second.SettingResults);
+    }
+
+    // A person removed the entry from the file while the app runs: nothing was saved.
+    [Theory]
+    [InlineData(true, SettingErrorCode.PreferencesWriteFailed)]
+    [InlineData(false, SettingErrorCode.UnknownTile)]
+    public void A_write_that_the_file_does_not_hold_is_no_success(bool add, SettingErrorCode error)
+    {
+        var run = new Run(OwnEntry());
+        run.List(Program("v", "VLC", exe: @"C:\Apps\VLC\vlc.exe"));
+        var step = run.Change(add ? new AddProgram("v") : new SetProgram(Own, "v"));
+        var file = (JsonObject)run.File.DeepClone();
+        file["ownApps"] = new JsonArray();
+
+        var result = run.Handle(new PreferencesChanged(Write(step).CmdId, PreferencesReader.Read(file, hasTechnicalFile: true).Preferences!));
+
+        AssertError(result, error);
+        Assert.Null(result.SettingResults[0].Args);
+    }
+
+    [Fact]
+    public void A_program_tile_moves_to_another_tab()
+    {
+        var run = new Run(OwnEntry());
+
+        var stored = run.Stored(run.Change(new SetTileCategory(Own, AppCategory.Game)));
+
+        Assert.Equal(AppCategory.Game, stored.Snapshot!.Apps.Single(app => app.AppId == Own).Category);
+        Assert.Equal(AppCategory.Game, stored.Settings!.Tiles.Single(tile => tile.AppId == Own).Category);
+    }
+
+    [Fact]
+    public void The_name_of_the_user_does_not_change_the_name_of_the_program()
+    {
+        var run = new Run(OwnEntry());
+        run.File["tiles"] = new JsonObject { [Own] = new JsonObject { ["title"] = "Moje kino" } };
+
+        var stored = run.Stored(run.Change(new SetTileHidden(Own, true)));
+
+        var tile = stored.Settings!.Tiles.Single(tile => tile.AppId == Own);
+        Assert.Equal(("Moje kino", "Kodi"), (tile.Title, tile.ProgramName));
+    }
+
     [Theory]
     [InlineData("plex")]
     [InlineData("netflix")]
     [InlineData("program-ffffffff")]
+    [InlineData("site-0000abcd")]
     public void Only_an_own_program_can_get_another_program(string appId)
     {
-        var run = new Run(OwnEntry());
+        var own = OwnEntry();
+        own.Add((JsonNode)new JsonObject { ["id"] = "site-0000abcd", ["type"] = "website", ["category"] = "video", ["title"] = "Kino", ["url"] = "https://kino.example/" });
+        var run = new Run(own);
         run.List(Program("k", "Kodi"));
 
         var result = run.Change(new SetProgram(appId, "k"));

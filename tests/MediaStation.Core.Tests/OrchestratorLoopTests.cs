@@ -1417,6 +1417,35 @@ public class OrchestratorLoopTests
         Assert.Equal(AppLifecycleState.Background, afterDeadline[4].Apps.Single(app => app.AppId == "netflix").State);
     }
 
+    /// <summary>Ticket 2.6 (AD-26): the list that the port read reaches the Shell through the loop.</summary>
+    [Fact]
+    public void The_program_list_of_a_step_is_published()
+    {
+        var published = new ConcurrentQueue<ShellPrograms>();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            new NullLog(),
+            publishPrograms: published.Enqueue);
+        loop.Start();
+
+        loop.Post(new RequestPrograms());
+        WaitFor(() => dispatched.OfType<ReadPrograms>().Any());
+        loop.Post(new ProgramsRead(dispatched.OfType<ReadPrograms>().Single().CmdId) { Programs = [new ProgramEntry("k", "Kodi", @"C:\Kodi\kodi.exe", [], null)] });
+        WaitFor(() => !published.IsEmpty);
+
+        Assert.Equal("k", Assert.Single(Assert.Single(published).Programs).ProgramKey);
+    }
+
     /// <summary>
     /// Ticket 1.7 (AD-26, AD-27): the messages of a text field go after the snapshot, the settings and the answers of their step, and the log names
     /// the field, the length and the outcome, never the value (E01-REQ-12).
