@@ -3,7 +3,7 @@ title: 'Komputery z katalogu Moonlight stoją na zakładce Game'
 type: feature
 ticket: '2'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '1d7a6e6fb4e22cebcf70f0890b6868a6510596fc'
 route: full
 route_source: pinned
