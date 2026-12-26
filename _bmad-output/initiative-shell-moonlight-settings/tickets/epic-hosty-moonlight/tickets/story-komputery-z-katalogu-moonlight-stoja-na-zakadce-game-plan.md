@@ -331,3 +331,57 @@ Punkty żywe (trzy wyżej): `not-applicable`, powód `live checks off`.
 - Nowy kafelek WWW dodany do Game bez zapisanej kolejności staje przed komputerami. Bilet 3.9 ma ten sam problem przy przypiętych grach („na końcu zakładki”).
 - Prawdziwy magazyn i prawdziwe komputery nie są sprawdzone (bilet 3.10 i akceptacja epiki na UM760).
 - Poza zakresem biletu: w pliku `.impeccable/config.local.json` (poza gitem) doszło wyciszenie `overused-font=Roboto` po zgłoszeniu hooka o `tokens.css:28`, bo DESIGN.md ustala Roboto Flex. To decyzja agenta (auto).
+
+## Independent review
+
+**Etap review** (`bmad-review`), 2026-12-26, maszyna ALDER (`COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). Zakres: `5dafeba8..241e6ff5` bez tego planu. Soczewki: adversarial (14 znalezisk), edge-case-hunter (10), verification-gap (6). Tylko edge-case-hunter dostał plan. Soczewki redakcyjne nie biegły, bo treść to kod.
+
+Wynik: 13 `patch`, 5 `defer`, 12 `reject`.
+
+**Patch:**
+- Adversarial 7 i Edge 8 (`medium`): `RestartApp` przenosi Moonlight ze `Stopping` do `Starting` w jednym kroku, więc koniec starego klienta nie dawał odczytu magazynu. AD-29 każe czytać po każdym końcu. `PlanMoonlight` widzi teraz ten koniec (`HasEnded`); nowy test.
+- Adversarial 1 (`medium`): magazyn, w którym żaden komputer nie ma uuid, dawał `ok` z pustą listą. To kasowało pamięć i zostawiało Moonlight ukryty (INV-4). Adapter odpowiada teraz `unreadable` z kodem `unknownFormat` i nie rusza pamięci; nowy test.
+- Adversarial 10 (`medium`): Shell pisał do konsoli cały zły snapshot, a snapshot ma teraz nazwy komputerów i tytuły gier. Ostrzeżenie nie ma już treści; nowy test w `bridge.test.ts`.
+- Adversarial 14 (`low`): test prywatności nie patrzył na tekst snapshotu, ustawień, `RememberedComputer` i `StoredAddress`; rozszerzony. Wpisy logu pętli sprawdza `OrchestratorLoopTests`.
+- Verification 1 (`medium`): nowa nazwa i para znanego komputera bez testu; dodany.
+- Verification 2 (`medium`): odsłonięcie kafelka, który ukrył użytkownik (INV-4), bez testu; dodany.
+- Verification 3 (`medium`): `Failed` z żywym procesem nie jest końcem klienta; dodany test.
+- Verification 4 (`low`), a z nim Adversarial 9 i Edge 3: nieudany zapis znaku `SawRunningGame` ponawia dopiero następny odczyt magazynu; dodany test. Kod zostaje: ponawianie co rundę zapełniałoby log przy trwałym błędzie dysku, a znak wraca przy następnej działającej grze.
+- Verification 5 (`low`): jeden uuid w dwóch wielkościach liter bez testu; dodany.
+- Verification 6 (`medium`): zmiana samej pary albo samych gier a plik pamięci bez testu; dodany.
+
+**Defer** (wpisy w `deferred-work.md` inicjatywy MVP, jedynym takim pliku):
+- Adversarial 2 i Edge 4: `DW-NEW-3.2-1`, właściciel 3.10. Bez czytnika nic nie zapisuje pliku.
+- Edge 1: `DW-NEW-3.2-2`, właściciel 3.10. Limit czasu należy do czytnika.
+- Edge 6: `DW-NEW-3.2-3`, właściciel 3.9. Bilet 3.9 ma tę samą regułę końca zakładki.
+- Adversarial 13: brak wartości „nie ma Moonlight” w porcie. To zakres biletu 3.8 (AD-29, „Brak Moonlight”), więc bez wpisu DW; punkt idzie do `Open`.
+
+**Reject:**
+- Adversarial 3: `Name`, `Games` i `Title` nie mogą być `null` według typów, a kompilator pilnuje tego u czytnika.
+- Adversarial 4: komputer bez dobrego adresu nie odpowiada, a taki stan to „Wyłączony”. Wpis w logu o złych adresach należy do czytnika (3.10).
+- Adversarial 5 i Edge 2: odsłonięty kafelek w `Failed` bez procesu zostaje celowo. Zniknięcie w chwili awarii zabrałoby użytkownikowi informację o błędzie, a zamknięcie z menu usuwa kafelek.
+- Adversarial 6: potrzebny jest koniec klienta w trakcie pierwszego odczytu i odpowiedź sondy po drugim odczycie, czyli wyścig w pierwszych milisekundach po starcie.
+- Adversarial 8: AD-29 mówi, że runda to pytanie do każdego komputera. Ukrycie decyduje tylko o tym, czy jakiś komputer widać.
+- Adversarial 11: zapisane `hidden: false` to wybór użytkownika, a wybór wygrywa z wartością domyślną (AD-25).
+- Adversarial 12: E03-REQ-01 zachowuje wpis `tiles`, a nie miejsce. Nowy i powracający komputer staje na końcu zakładki.
+- Edge 5: zapis jest atomowy, a pętla po teardown nie czyta już odpowiedzi.
+- Edge 7: czyszczenie tytułów to E03-REQ-07 (bilet 3.3).
+- Edge 9: wymaga ręcznej zmiany kategorii w `apps.json`; kafelek jest wtedy na swojej zakładce.
+- Edge 10: pusta, ale czytelna lista nie odsłania kafelka, bo wpis wewnętrzny jest domyślnie ukryty (AD-25, INV-5).
+
+**Ryzyka z `Auto Run Result`:** `ComputersShow` jest zgodny z AD-29. Odsłonięty kafelek aplikacji nie wpływa na warunek, bo liczą się tylko komputery. Filtr złych wpisów miał jedną lukę (Adversarial 1), już poprawioną.
+
+**Commity:** `3c5ddcaa` (kod i testy), `7ad30f4c` (`deferred-work.md`).
+
+**Weryfikacja** (ALDER, 2026-12-26; logi w `%TEMP%\mediastation-briefs\`):
+
+| Komenda | Kod wyjścia | Drzewo | Wynik |
+| --- | --- | --- | --- |
+| `dotnet test --project tests/MediaStation.Core.Tests` bez `Desktop` | 2 | `241e6ff5` + zmiany | 7148/7149, `3.2-review-test-1.log`; czerwony `OrchestratorMoonlightTests.A_restart_of_a_client_reads_the_store_once_at_the_end_of_the_old_one` (błąd nowego testu: restart z `Foreground` jest odrzucany) |
+| `npm run contracts`, `npm run typecheck`, `npm test` | 0 | `241e6ff5` + zmiany | 2761/2761, `3.2-review-test-1.log` |
+| `dotnet test` trzech klas testów Moonlight | 0 | `241e6ff5` + zmiany | 76/76 po poprawce testu, `3.2-review-test-2.log` |
+| ten sam przebieg bez reguły restartu | 2 | mutacja, cofnięta | czerwony tylko test restartu, więc test łapie błąd |
+| `tools/run-gates.ps1 -Ref 3.2` | 0 | `7ad30f4c` | `GATE PASS`, `3.2-review-gate-1.log` |
+| `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh 7 | 0 i 0 | `7ad30f4c` | `SELFTEST PASS (55 cases)` w obu, `3.2-review-selftest-51.log` i `3.2-review-selftest-7.log` |
+
+Bramka: .NET 7610 zielonych, 0 pominiętych, 110 `Desktop` wykluczonych; `vitest-edge` 173; `CHECKS failed=0`; `MAP gap=0`. Punkty żywe: `not-applicable`, powód `live checks off`.
