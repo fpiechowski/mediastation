@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { SettingRow } from './SettingRow';
 import { Tile } from './Tile';
+import { forgetFailedImages } from './useImage';
 
 const tile = (file: string): AppSnapshot => ({
   appId: 'program-0a1b2c3d',
@@ -51,6 +52,18 @@ describe('a picture that does not load', () => {
 
     draw('new.png');
     expect(image()!.getAttribute('src')).toBe('https://images.mediastation.example/new.png');
+  });
+
+  it('is loaded once more after a new program list, because App wrote the lost file again', () => {
+    const draw = () => act(() => root.render(<Tile app={tile('back.png')} focused={false} language="pl" />));
+
+    draw();
+    fail();
+    expect(image()).toBeNull();
+
+    forgetFailedImages();
+    draw();
+    expect(image()!.getAttribute('src')).toBe('https://images.mediastation.example/back.png');
   });
 
   it('gives the symbol in a row, also after the row is drawn again', () => {

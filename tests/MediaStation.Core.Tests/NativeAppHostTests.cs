@@ -96,6 +96,20 @@ public class NativeAppHostTests
         Assert.Equal(args, info.ArgumentList);
     }
 
+    /// <summary>Ticket 2.6 (E02-REQ-12): after <c>setProgram</c> the registry has another program under the same id, and the next start runs it.</summary>
+    [Fact]
+    public async Task A_new_program_of_a_known_tile_is_the_one_that_starts()
+    {
+        var rig = new Rig();
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [Plex with { Exe = @"C:\Apps\VLC\vlc.exe", Args = ["-f"] }] });
+
+        await rig.StartAttached(1);
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Equal(@"C:\Apps\VLC\vlc.exe", info.FileName);
+        Assert.Equal(["-f"], info.ArgumentList);
+    }
+
     /// <summary>
     /// Ticket 2.6 (E02-REQ-16): the program gets exactly the arguments of the entry, also with spaces, quotes and backslashes in them. The start of the
     /// host runs a real process without a window: a copy of Windows PowerShell in a folder with a space, which writes its command line to a file.

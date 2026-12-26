@@ -245,6 +245,7 @@ public sealed class OrchestratorProgramsTests
         Assert.Equal(
             new OwnProgramPreference("program-00000001", AppCategory.Video, "Kodi", Exe, ["--fs", "two words"], Picture),
             Write(step).Change);
+        Assert.Single(step.Commands);
         Assert.Empty(step.SettingResults);
         Assert.Null(step.Snapshot);
 
@@ -317,6 +318,8 @@ public sealed class OrchestratorProgramsTests
         var step = run.Change(new SetProgram(Own, "v"));
 
         Assert.Equal(new ProgramPreference(Own, "VLC", @"C:\Apps\VLC\vlc.exe", ["-f"], Other), Write(step).Change);
+        // The write is the only command: nothing stops the running program.
+        Assert.Single(step.Commands);
         var stored = run.Stored(step);
 
         Assert.Empty(stored.Commands.OfType<StopApp>());
@@ -328,6 +331,17 @@ public sealed class OrchestratorProgramsTests
         Assert.True(Assert.Single(stored.SettingResults).Ok);
         var written = run.File["ownApps"]![0]!.AsObject();
         Assert.Equal(("VLC", Other), ((string)written["title"]!, (string)written["icon"]!));
+    }
+
+    [Fact]
+    public void A_new_program_without_a_picture_takes_the_old_picture_away()
+    {
+        var run = new Run(OwnEntry(icon: Picture));
+        run.List(Program("v", "VLC", exe: @"C:\Apps\VLC\vlc.exe"));
+
+        var stored = run.Stored(run.Change(new SetProgram(Own, "v")));
+
+        Assert.Null(stored.Snapshot!.Apps.Single(app => app.AppId == Own).Icon);
     }
 
     [Fact]

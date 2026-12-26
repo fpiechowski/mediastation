@@ -21,15 +21,35 @@ internal static class AppsFolderReader
     private const string Folder = "shell:AppsFolder";
     private const int IconSize = 256;
 
-    public static unsafe IReadOnlyList<RawProgram> Read()
+    public static IReadOnlyList<RawProgram> Read()
     {
         var folder = Item(Folder);
-        var items = Items(folder);
+        try
+        {
+            var items = Items(folder);
+            try
+            {
+                return Programs(items);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(items);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(folder);
+        }
+    }
+
+    /// <summary>The items of <paramref name="items"/>, in order. An item that Windows cannot describe is left out, and the others stay.</summary>
+    internal static unsafe IReadOnlyList<RawProgram> Programs(IEnumShellItems items)
+    {
         var programs = new List<RawProgram>();
         var next = new IShellItem[1];
-        uint fetched = 0;
         while (true)
         {
+            uint fetched = 0;
             items.Next(1, next, &fetched);
             if (fetched == 0)
             {
@@ -47,14 +67,12 @@ internal static class AppsFolderReader
                     SplitArguments(Text(properties, PInvoke.PKEY_Link_Arguments)),
                     () => Icon(item)));
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception)
             {
-                // One item that Windows cannot describe does not empty the list.
+                // One item that Windows cannot describe does not empty the list. .NET also gives E_OUTOFMEMORY of the shell as an OutOfMemoryException.
             }
         }
 
-        Marshal.ReleaseComObject(items);
-        Marshal.ReleaseComObject(folder);
         return programs;
     }
 
@@ -89,7 +107,7 @@ internal static class AppsFolderReader
         }
     }
 
-    private static unsafe IShellItem Item(string parsingName)
+    internal static unsafe IShellItem Item(string parsingName)
     {
         var riid = typeof(IShellItem).GUID;
         fixed (char* path = parsingName)

@@ -975,7 +975,6 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
   it('the rows of an own tile are in the order of the mockup, and a tile of apps.json has neither of the two', () => {
     expect(pageRows(own.tiles[1]!)).toEqual(['switch', 'name', 'tab', 'order', 'address', 'remove']);
     expect(pageRows(own.tiles[0]!)).toEqual(['switch', 'name', 'order']);
-    expect(pageRows({ own: true, programName: null, url: null })).toEqual(['switch', 'name', 'tab', 'order', 'remove']);
     expect(pageRows({ own: true, programName: 'Radio', url: null })).toEqual(['switch', 'name', 'tab', 'order', 'program', 'remove']);
     expect(go(pageOf('netflix'), 'down', 'down', 'down', 'down').pageRow).toBe('order');
     expect(go(pageOf('site-a'), 'down', 'down', 'down', 'down', 'down', 'down').pageRow).toBe('remove');
@@ -1185,9 +1184,13 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
       expect(opened.nav).toMatchObject({ view: 'tile', row: tile.appId, pageRow: 'switch', picker: null });
       expect(go(opened.nav, 'back')).toMatchObject({ view: 'pane', row: tile.appId });
     }
-    // A tile that the settings do not have gives a row that does nothing.
-    const unknown = programsArrived(loading(), { programs: [program('Ghost', 'program-99999999')] });
-    expect(step(unknown, 'ok')).toEqual({ nav: unknown });
+  });
+
+  it('a tile removed behind the open list leaves a program without a tile', () => {
+    const open = onKey(added(), 'Radio');
+    const next: ShellSettings = { ...known, rev: 2, tiles: [row('netflix', 'video'), player] };
+    const after = settingsArrived(open, known, next);
+    expect(changeOf(step(after, 'ok', 'press', next))).toEqual({ kind: 'addProgram', programKey: 'key-Radio' });
   });
 
   it('the row "App" of a tile page opens the list on the program of the tile, and Back returns to that row', () => {

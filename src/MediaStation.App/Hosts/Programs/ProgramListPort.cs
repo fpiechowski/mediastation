@@ -54,7 +54,7 @@ internal sealed class ProgramListPort : IProgramListPort, IDisposable
         _log = log;
         _time = time ?? TimeProvider.System;
         _thread = new Thread(Run) { IsBackground = true, Name = "programList" };
-        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.TrySetApartmentState(ApartmentState.STA);
         _thread.Start();
     }
 
@@ -101,8 +101,9 @@ internal sealed class ProgramListPort : IProgramListPort, IDisposable
                     ["ms"] = (long)_time.GetElapsedTime(started).TotalMilliseconds,
                 });
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception ex)
             {
+                // Also an OutOfMemoryException: .NET gives it for E_OUTOFMEMORY of the shell, and the request still needs its answer.
                 _log.Warn(Src, "programListFailed", new Dictionary<string, object?> { ["exception"] = ex.GetType().Name });
             }
 
@@ -121,8 +122,9 @@ internal sealed class ProgramListPort : IProgramListPort, IDisposable
         {
             png = program.ReadIcon();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception)
         {
+            // Also an OutOfMemoryException: the shell and WPF give it for one picture that they cannot make.
             return null;
         }
 

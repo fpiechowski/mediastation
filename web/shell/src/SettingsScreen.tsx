@@ -24,6 +24,7 @@ import {
   shownHidden,
   shownLanguage,
   TABS,
+  tileOfProgram,
   tileRows,
   type FormRow,
   type GeneralRow,
@@ -531,10 +532,10 @@ function ProgramList({ language, nav, picker, tiles, focus, onClick }: ProgramLi
   const found = list.findIndex((program) => program.programKey === key);
   const at = key === null || found < 0 ? list.length : found;
   const caption = (program: ShellProgram) => {
-    if (program.tileAppId === null) return undefined;
-    if (program.tileAppId === appId) return text(language, 'settings.programs.thisTile');
-    const tile = tiles.find((candidate) => candidate.appId === program.tileAppId);
-    return text(language, tile && shownHidden(nav, tile) ? 'settings.programs.hiddenTile' : 'settings.programs.onHome');
+    const tile = tileOfProgram(program, tiles);
+    if (!tile) return undefined;
+    if (tile.appId === appId) return text(language, 'settings.programs.thisTile');
+    return text(language, shownHidden(nav, tile) ? 'settings.programs.hiddenTile' : 'settings.programs.onHome');
   };
 
   return (
@@ -546,7 +547,7 @@ function ProgramList({ language, nav, picker, tiles, focus, onClick }: ProgramLi
             program={program}
             sub={caption(program)}
             // In the list of a tile page, the program of another tile is inactive, and the caption is the reason (UX-33).
-            disabled={appId !== null && program.tileAppId !== null && program.tileAppId !== appId}
+            disabled={appId !== null && program.tileAppId !== appId && tileOfProgram(program, tiles) !== undefined}
             focused={focus && index === at}
             onClick={onClick}
           />

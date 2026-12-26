@@ -31,7 +31,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
 
     public void Dispose() => Directory.Delete(_config, recursive: true);
 
-    private static string Fixture(string file)
+    internal static string Fixture(string file)
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "MediaStation.slnx")))
@@ -53,7 +53,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
             _entries.Enqueue((msg, JsonLinesLog.Format(DateTimeOffset.UnixEpoch, level, src, msg, data, error)));
     }
 
-    private sealed class View : IShellView
+    internal sealed class View : IShellView
     {
         private readonly ConcurrentQueue<string> _sent = new();
 
@@ -136,7 +136,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         }
     }
 
-    private sealed class Ports : IAppHostPort, IAudioRouterPort, IKeyInjectionPort
+    internal sealed class Ports : IAppHostPort, IAudioRouterPort, IKeyInjectionPort
     {
         public void SetRegistry(SetAppRegistry command)
         {

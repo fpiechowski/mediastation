@@ -5,6 +5,10 @@ using MediaStation.App.Hosts.Programs;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Tests;
+using Windows.Win32.Foundation;
+using Windows.Win32.System.Com;
+using Windows.Win32.System.SystemServices;
+using Windows.Win32.UI.Shell;
 
 namespace MediaStation.App.Tests;
 
@@ -174,6 +178,78 @@ public sealed class ProgramListTests : IDisposable
         Assert.Empty(AppsFolderReader.SplitArguments(null));
     }
 
+    /// <summary>An item that Windows cannot describe: it has no <c>IShellItem2</c>, so the reader cannot ask for its link.</summary>
+    private sealed class BrokenItem : IShellItem
+    {
+        public unsafe void BindToHandler(IBindCtx pbc, Guid* bhid, Guid* riid, out void* ppv) => throw new NotSupportedException();
+
+        public void GetParent(out IShellItem ppsi) => throw new NotSupportedException();
+
+        public unsafe void GetDisplayName(SIGDN sigdnName, PWSTR* ppszName) => throw new NotSupportedException();
+
+        public unsafe void GetAttributes(SFGAO_FLAGS sfgaoMask, SFGAO_FLAGS* psfgaoAttribs) => throw new NotSupportedException();
+
+        public void Compare(IShellItem psi, uint hint, out int piOrder) => throw new NotSupportedException();
+    }
+
+    private sealed class Items(params IShellItem[] items) : IEnumShellItems
+    {
+        private int _next;
+
+        public unsafe void Next(uint celt, IShellItem[] rgelt, uint* pceltFetched)
+        {
+            *pceltFetched = _next < items.Length ? 1u : 0u;
+            if (_next < items.Length)
+            {
+                rgelt[0] = items[_next++];
+            }
+        }
+
+        public void Skip(uint celt) => throw new NotSupportedException();
+
+        public void Reset() => throw new NotSupportedException();
+
+        public void Clone(out IEnumShellItems ppenum) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void An_item_that_windows_cannot_describe_does_not_empty_the_list()
+    {
+        StaThread.Run(() =>
+        {
+            var good = AppsFolderReader.Item("shell:AppsFolder");
+
+            var programs = AppsFolderReader.Programs(new Items(good, new BrokenItem(), good));
+
+            Assert.Equal(2, programs.Count);
+            Assert.All(programs, program => Assert.False(string.IsNullOrEmpty(program.Name)));
+        });
+    }
+
+    // .NET gives E_OUTOFMEMORY of the shell as an OutOfMemoryException.
+    [Fact]
+    public void No_memory_for_a_picture_or_for_the_read_still_gives_an_answer()
+    {
+        var log = new RecordingLog();
+        var posted = new BlockingCollection<IOrchestratorMessage>();
+        var reads = 0;
+        using var port = new ProgramListPort(
+            () => reads++ == 0
+                ? [new RawProgram("Kodi", @"C:\Kodi\kodi.exe", [], static () => throw new OutOfMemoryException())]
+                : throw new OutOfMemoryException(),
+            static _ => true,
+            _images,
+            posted.Add,
+            log);
+
+        port.Read(new ReadPrograms(1));
+        port.Read(new ReadPrograms(2));
+
+        Assert.Null(Assert.Single(Assert.IsType<ProgramsRead>(Take(posted)).Programs).Icon);
+        Assert.Empty(Assert.IsType<ProgramsRead>(Take(posted)).Programs);
+        Assert.Equal(["programListRead", "programListFailed"], log.Entries.Select(entry => entry.Msg));
+    }
+
     // A read of the real Start menu of this machine. It opens no window. The messages hold no name and no path of a program.
     [Fact]
     public void The_start_menu_of_this_machine_gives_programs_with_icons()
@@ -184,6 +260,8 @@ public sealed class ProgramListTests : IDisposable
             var listed = ProgramRules.Select(items, File.Exists);
 
             Assert.True(listed.Count > 0, $"no program among {items.Count} items");
+            // Most links have no arguments: a link without that property is still a program.
+            Assert.Contains(listed, program => program.Args.Count == 0);
             var png = listed.Select(program => program.ReadIcon()).FirstOrDefault(bytes => bytes is not null);
             Assert.True(png is [0x89, 0x50, 0x4E, 0x47, ..], "no PNG icon");
             // E02-REQ-22: 256 px, two source px for each px of the scene. The width and the height stand in the header of the PNG.

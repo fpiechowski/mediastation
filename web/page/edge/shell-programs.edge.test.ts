@@ -207,7 +207,17 @@ describe('L3 Shell: the program list in the built Shell', () => {
     expect(await evaluate(current, clickScript('.pane__list .setting-row:nth-child(2)'))).toMatchObject({ onElement: true });
 
     const sent = await current.waitMessage((message) => message.type === 'changeSetting');
-    expect((sent.payload as { change: unknown }).change).toEqual({ kind: 'addProgram', programKey: 'k-amp' });
+    const { changeId, change } = sent.payload as { changeId: string; change: unknown };
+    expect(change).toEqual({ kind: 'addProgram', programKey: 'k-amp' });
+
+    // On the page of the new tile, the row of the program opens the list again.
+    const amp = ownProgram('program-22222222', 'Amp');
+    await host(current, 'settings', settings(3, 'pl', [...TILES, amp]));
+    await host(current, 'settingResult', { changeId, ok: true, errorCode: null, args: { appId: amp.appId } });
+    await settle(current, '.settings-status');
+    expect((await textsOf(current, '.pane--wide .setting-row__label'))[4]).toBe('Program');
+    await click(current, '.pane--wide .setting-row:nth-child(5)', '.pane-note');
+    await current.waitMessage(() => sentOf(current).filter((message) => message.type === 'requestPrograms').length === 2);
     expect(current.errors).toEqual([]);
   });
 

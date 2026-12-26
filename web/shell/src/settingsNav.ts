@@ -475,13 +475,18 @@ export function letterStarts(names: readonly string[], language: ShellSettings['
   return names.flatMap((name, index) => (index === 0 || collator.compare(letter(name), letter(names[index - 1]!)) !== 0 ? [index] : []));
 }
 
+/** The tile of a program, or `undefined`. The list can be older than the settings: a tile that is not in them was removed, so the program has none. */
+export function tileOfProgram(program: ShellProgram, tiles: readonly SettingsTile[]): SettingsTile | undefined {
+  return program.tileAppId === null ? undefined : tiles.find((tile) => tile.appId === program.tileAppId);
+}
+
 /** OK on a program: the page of its tile, the way back to the tile page, or the change (UX-32, UX-33). */
 function chooseProgram(nav: SettingsNav, picker: ProgramPicker, program: ShellProgram, values: ShellSettings | null): SettingsStep {
   if (program.tileAppId !== null && program.tileAppId === picker.appId) return { nav: { ...nav, view: 'tile', pageRow: 'program', picker: null } };
-  if (program.tileAppId !== null) {
-    const tile = values?.tiles.find((candidate) => candidate.appId === program.tileAppId);
-    // In the list of a tile page, the row of another tile is inactive; a tile that the settings do not have gives a row that does nothing.
-    if (picker.appId !== null || !tile) return { nav };
+  const tile = tileOfProgram(program, values?.tiles ?? []);
+  if (tile) {
+    // In the list of a tile page, the row of another tile is inactive.
+    if (picker.appId !== null) return { nav };
     return { nav: { ...nav, view: 'tile', section: 'tiles', row: tile.appId, pageRow: 'switch', notice: null, picker: null } };
   }
   const change: SettingChange =

@@ -270,7 +270,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
 
 describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () => {
   const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: 'https://example.com', own: true, programName: null } as const;
-  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: null } as const;
+  const program = { appId: 'program-0a1b2c3d', category: 'audio', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio' } as const;
   const own: ShellSettings = { ...values, tiles: [...values.tiles, site, program] };
   const page = (row: string, extra: Partial<SettingsNav> = {}) => render(nav({ view: 'tile', row, ...extra }), { values: own });
 
@@ -285,8 +285,8 @@ describe('the tab and the removal of an own tile (E02-REQ-12, E02-REQ-13)', () =
     expect(texts(page(site.appId, { pending }), 'setting-row__value')).toContain('Audio');
   });
 
-  it('an own program has both rows and no address', () => {
-    expect(texts(page(program.appId), 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Usuń kafelek']);
+  it('an own program has both rows, the row of its program and no address', () => {
+    expect(texts(page(program.appId), 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Nazwa', 'Zakładka', 'Zmień kolejność', 'Program', 'Usuń kafelek']);
     expect(texts(page(program.appId), 'setting-row__value')).toContain('Audio');
   });
 
