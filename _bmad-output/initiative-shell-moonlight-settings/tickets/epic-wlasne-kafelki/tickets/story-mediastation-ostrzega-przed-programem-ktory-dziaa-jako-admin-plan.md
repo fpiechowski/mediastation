@@ -3,14 +3,14 @@ title: 'MediaStation ostrzega przed programem, który działa jako administrator
 type: feature
 ticket: '10'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '2bb601f3123c7d876d2b49e9c73385f2810f3097'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -212,6 +212,17 @@ Wszystkie decyzje: 2026-12-26 (auto), Plan 2.10. Maszyna: ALDER (płyta B760 Pro
 - `not-applicable`, `live checks off`: uruchom ten sam program bez praw administratora; ostrzeżenie znika.
 
 Te cztery punkty są best-effort w akceptacji epiki na UM760.
+
+**Zapis (2026-12-26, ALDER):**
+- `git merge-base --is-ancestor b826312594c4abbec355564e601d311474d56ba9 HEAD` -- kod 0, commit `2bb601f3`.
+- Przebieg 1 (niezacommitowany kod na `2bb601f3`), pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-1.log`:
+  - `dotnet build MediaStation.slnx` -- kod 0.
+  - `dotnet test --filter "Category!=Desktop"` -- kod 2, 3 czerwone z 7441: `OrchestratorElevatedTests.A_restart_of_the_tile_reads_the_new_program_again` (błąd w nowym teście), `CompositionRootStartupOrderTests.The_availability_port_is_built_from_the_search_of_the_hosts_and_wired_to_the_router` (stary wzorzec tekstu źródła), `HostSessionRaceTests.The_warn_entries_of_the_hosts_keep_their_names_and_the_two_start_failures_stay_apart` (lista nazw bez `programElevated`).
+  - `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test` (2742) -- kod 0.
+  - `npm run test:edge` -- kod 1, 2 czerwone z 169: `shell-programs.edge.test.ts` „keeps the sentence over the list clear of the line of a failed save” w `pl` i `en` (nowy test wysyłał nieistniejący kod błędu).
+- Przebieg 2, commit `9cc65a63`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-2.log`: `dotnet build MediaStation.slnx` -- kod 0 (tylko stare `NU1903`); `dotnet test --filter "Category!=Desktop"` -- kod 0, 7441/7441; `npm ci` -- kod 0; `npm run contracts` -- kod 0; `npm run build:shell` -- kod 0; `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 169/169.
+- `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- kod 0, puste wyjście, commit `9cc65a63`.
+- Zrzuty z przebiegu 2 obejrzane (`pl-programs-1`, `pl-programs-end-3`, `pl-program-choice-1.5`, `en-programs-loading-1.5`, `pl-program-elevated-1`, `en-program-elevated-3`): zdanie i ostrzeżenie są całe i nie zachodzą na inny element.
 
 ## Auto Run Result
 
