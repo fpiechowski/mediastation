@@ -6513,7 +6513,7 @@ location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`ProbeOwnSession`, `Re
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
 severity: medium
 reason: Obie metody sprawdzają `HasExited`, szukają okna i dopiero potem wysyłają `AppWindowAttached`, bez `_gate`. Obserwator wyjścia może w tym czasie wysłać `ProcessExited`. Orchestrator przyjmuje spóźniony fakt w stanie `NotRunning` jako adopcję, a drugie wyjście już nie przychodzi, więc kafelek wygląda na działający. Błąd był przed 2.10; odczyt tokenu wydłuża okno o mniej niż milisekundę. Naprawa: sprawdzić `session.ExitReported` i wysłać fakt pod `_gate`, jak `TryReportWindowChange`.
-owner: backlog
+owner: ticket 3.5
 status: open
 
 ### DW-608: Stop programu z prawami administratora mówi o końcu, choć program działa

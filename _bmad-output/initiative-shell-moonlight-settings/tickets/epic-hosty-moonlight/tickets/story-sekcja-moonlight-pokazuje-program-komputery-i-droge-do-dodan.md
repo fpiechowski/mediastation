@@ -39,7 +39,7 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 - **E03-REQ-11 — Lista:** Sekcja shall pokazywać komputery ze stanem, a OK shall otwierać stronę kafelka komputera.
 - **E03-REQ-11 — Dodaj komputer:** Podstrona shall pokazywać trzy kroki i „Otwórz Moonlight”, a Home i zamknięcie okna shall wracać na nią.
 - **E03-REQ-11 — Odświeżenie:** WHEN użytkownik wybierze „Odśwież listę”, Shell shall wysłać `refreshHosts` bez `hostId`, a MediaStation shall przeczytać magazyn, zacząć rundę od razu i pokazać „Sprawdzam…”.
-- **E03-REQ-10 — Jeden program dla obu hostów:** MediaStation shall uznawać za klienta Moonlight w hoście programów `native` ten sam plik, który uruchamia MoonlightHost, także po zmianie wyboru, więc kafelek programu go nie przejmuje (reguła biletu 2.11).
+- **E03-REQ-10 — Jeden program dla obu hostów:** MediaStation shall uznawać za klienta Moonlight w hoście programów `native` ten sam plik, który uruchamia MoonlightHost, także po zmianie wyboru, więc kafelek programu go nie przejmuje (reguła biletu 2.11); tę samą ścieżkę shall brać reguła jednego klienta (E03-REQ-15, AD-30).
 - **E03-REQ-11 — Link:** WHEN użytkownik wybierze „Otwórz stronę Moonlight”, MediaStation shall otworzyć stałą stronę `moonlightDownload` jako wpis `link` z kursorem.
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a sekcja shall być ostra przy skali 1, 1,5 i 3.
 - **E03-REQ-10 — Sekcja bez Moonlight:** IF brakuje Moonlight, THEN sekcja shall pokazać informację, „Otwórz stronę Moonlight” i „Wskaż program Moonlight”.
@@ -72,6 +72,7 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 | E03-REQ-10 | znaleziony i wskazany; inna wielkość liter; dwie pozycje z tym `exe`; brak na liście; brak Moonlight | właściwy klucz albo `null` | Orchestrator, `CoreMessageContractTests`, `bridge.test.ts`, `settingsNav.test.ts` |
 | E03-REQ-10 | program na liście bez ikony | wiersz z symbolem `web_asset` | L3 |
 | E03-REQ-10 | wskazany Moonlight inny niż w `settings.json`; kafelek programu z tym plikiem | brak adopcji przez host `native` | `NativeAppHostTests` |
+| E03-REQ-10 | wskazany Moonlight inny niż w `settings.json`; kafelek programu z tym plikiem i gra | kafelek jest klientem: `StartApp` gry dopiero po `ProcessExited` kafelka | Orchestrator |
 | Stan w sekcji (E03-REQ-11) | sztuczny czas; fokus na liście sekcji i w panelu; podstrony; aplikacja na wierzchu; wygaszenie | rundy w 0, 20 i 40 s; `moonlightSection` tylko przy widocznej liście; po wyjściu zero zapytań przez 60 s | Orchestrator, host na loopbacku, `settingsNav.test.ts` |
 | E03-REQ-11 | wiersz ze stanem `checking` | nazwa komputera i „Sprawdzam…” | `SettingsScreen.test.tsx` |
 | E03-REQ-11 | „Otwórz Moonlight”, nowy komputer w katalogu, Home | magazyn przeczytany, komputer na liście, na „Dodaj komputer” bez rundy | Orchestrator |
@@ -93,6 +94,7 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Gdy bilet 3.2 lub 3.4 pokazuje brak Moonlight jeszcze po staremu, ten bilet to zmienia.
 - Pole `moonlightProgramKey` opisuje AD-26 „Obecny program Moonlight”. Bilet 2.6 go nie buduje.
 - Zbudowane w 2.11: `CompositionRoot` podaje hostowi `native` klienta Moonlight raz, przy starcie, z `settings.json` albo z folderu domyślnego (`ForeignProcesses.MoonlightClient`). Ten bilet zmienia to na skuteczny program.
+- Regułę jednego klienta buduje bilet 3.6. Ten z biletów 3.6 i 3.8, który powstaje później, sprawdza ją testem Orchestratora z wybranym programem.
 - Odczyt listy programów nie ma limitu czasu (DW-605, backlog); ta sekcja go nie zmienia.
 - Listę bez zdania o administratorze (UX-38) opisuje AD-26 „Program administratora”. Ikonę i symbol bez ikony (UX-40) opisuje AD-26 „Host obrazka”.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
