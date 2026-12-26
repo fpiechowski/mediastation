@@ -20,7 +20,14 @@ context:
   - src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs
   - tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      AD-10 opisuje stały limit 30 s dla `quit` i stare czasy startu i stopu; po tickecie 3.5 krótszy `stoppingTimeout` skraca te limity.
+    evidence: |-
+      Brief etapu dev: tekst AD dla nowego zachowania jest obsługiwany nad biletem. `HostStopBudget` w `Hosts/HostTimes.cs`.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-10)
+    severity: low
 ---
 
 <intent-contract>
@@ -165,6 +172,42 @@ Dev, ALDER (płyta `B760 Pro RS/D4`), baza `8e74251d`.
 
 ## Review Triage Log
 
+### 2026-12-26 — Review pass
+- verdicts: 33 findings — high 0, medium 3, low 25, false 5, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` (blind) Stop w czasie zgłaszania przejętej sesji przez start uruchamia nowego klienta — potwierdzone w `ReportAdoptedSession`: `TryPostWindow` zwraca `false` i start idzie dalej. Poprawka: taki start kończy się `stoppedDuringStart`.
+  - `[low]` `[patch]` (blind) Tryb aplikacji przy martwym korzeniu nie daje etapu `none` — sprawdzenie `HasExited` obejmuje teraz też tryb aplikacji.
+  - `[low]` `[reject]` (blind) Limit 0 daje zabicie bez czekania i `processKillTimedOut` — limit 0 jest tylko wtedy, gdy wcześniejsze etapy zużyły cały termin; plan mówi „nie mniej niż 0”, a poprawka dodaje dolny próg.
+  - `[low]` `[patch]` (blind) Zamknięcie poprzedniej sesji przy restarcie nie ma testu i nie zostawia rezerwy — dodany test. Rezerwa odrzucona: przy `startingTimeout` < 12 taki restart kończył się dotąd `TimerElapsed`, teraz ma przyczynę.
+  - `[low]` `[patch]` (blind) Opis klasy obiecuje zwalnianie każdego nietrzymanego procesu — opis poprawiony.
+  - `[false]` `[reject]` (blind) Zwolniony wrapper mówi, że żywy proces się skończył — nikt nie czyta zwolnionego wrappera: `quit` jest zwalniany w `finally` po `KillQuit`, a kandydat od razu znika.
+  - `[low]` `[patch]` (blind) `SteppedTime.StepUntil` nie ma testu w `TestWaitTests`, a komentarz obiecuje za dużo — dodany test i poprawiony komentarz.
+  - `[low]` `[defer]` (blind) AD-10 dalej podaje stały limit `quit` 30 s — brief zostawia tekst AD warstwie nad biletem.
+  - `[low]` `[patch]` (blind) DW-320 nie ma bezpośredniego testu dla Moonlighta — dodany test. Test zamka w `TryAdopt` odrzucony: szew wewnątrz zamka zakleszcza test.
+  - `[low]` `[reject]` (blind) DW-387 połyka odmowę zabicia bez śladu — plan i bilet nie chcą nowego wpisu; proces z prawami administratora to DW-608 i DW-609.
+  - `[low]` `[reject]` (blind) Reszty DW-304 i DW-305 nie mają wpisu — brief każe zapisać je w `resolution` DW-304; live checki są wyłączone.
+  - `[low]` `[reject]` (blind) Diagnostyka po `CommandFailed` może pochodzić z nowego klienta — wymaga restartu w czasie czytania logu, dotyczy tylko wskazówek we wpisie; poprawka dodaje górną granicę czasu. Ryzyko jest w Design Notes.
+  - `[false]` `[reject]` (blind) Zapis weryfikacji w planie jest niepełny — to uwaga o planie bez wady kodu; bramka i `## Auto Run Result` są na końcu buildu.
+  - `[medium]` `[patch]` (edge) Stop w czasie zgłaszania przejętej sesji: start uruchamia nowy proces — jak pierwszy wiersz.
+  - `[low]` `[reject]` (edge) Restart z upartym poprzednim procesem zużywa cały limit okna — start kończy się przyczyną przed terminem; dotąd był to `TimerElapsed`.
+  - `[low]` `[reject]` (edge) Zerowy czas etapu — jak trzeci wiersz.
+  - `[low]` `[reject]` (edge) Log nowszego uruchomienia we wpisie — jak dwunasty wiersz.
+  - `[low]` `[patch]` (edge) Proces nieudanego startu nie jest zwalniany, wbrew opisowi klasy — opis poprawiony; DW-391 obejmuje tylko `quit` i kandydata.
+  - `[low]` `[patch]` (edge) Tryb aplikacji loguje etap zamknięcia dla martwego procesu — jak drugi wiersz.
+  - `[low]` `[patch]` (gap) Brak testu Moonlighta dla Stop między znalezieniem okna a zgłoszeniem — dodany test.
+  - `[low]` `[patch]` (gap) Brak testu skróconego zamknięcia poprzedniej sesji przy restarcie — dodany test.
+  - `[low]` `[patch]` (gap) Brak testu krótkiego `stoppingTimeout` na ścieżce „okno znikło, klient żyje” — dodany test.
+  - `[medium]` `[patch]` (gap) Stop w czasie zgłaszania przejętej sesji pozwala startowi uruchomić nowego klienta — jak pierwszy wiersz.
+  - `[low]` `[reject]` (intent) Lista procesów, lista okien i `KillTree` dalej stoją przed `CommandFailed` — to te same odczyty, które czekanie na okno robi co 100 ms; decyzja planu.
+  - `[low]` `[reject]` (intent) DW-387 sprawdzony częściami, a zmiana sięga `BrowserHost` — prawdziwy `AggregateException` wymaga procesu z wyższymi prawami; przeglądarka przestaje dostawać wyjątek, zgodnie z kontraktem `KillTree`.
+  - `[low]` `[patch]` (intent) DW-320 ma bezpośredni test tylko dla `native` — dodany test Moonlighta.
+  - `[low]` `[reject]` (intent) Tryb aplikacji i „proces przeżywa zabicie” mają testy tylko na poziomie hosta, na sztucznym czasie — live checki są wyłączone.
+  - `[low]` `[patch]` (intent) Reguła zamknięcia poprzedniej sesji nie ma testu — dodany test.
+  - `[low]` `[patch]` (intent) Proces nieudanego startu nie jest zwalniany — intencja tego nie żąda; poprawiony opis klasy.
+  - `[low]` `[defer]` (intent) AD-10 nie ma nowej reguły czasów — jak ósmy wiersz.
+  - `[false]` `[reject]` (intent) Punkty żywe nie są sprawdzone — intencja oznacza je `not-applicable`.
+  - `[false]` `[reject]` (intent) Funkcje budżetu i osłona procesu nie mają czerwonego biegu — plan zapisuje, że to nowy kod.
+  - `[false]` `[reject]` (intent) Sekcja faktu okna nie czyta `HasExited` — wymaganie dotyczy kolejności, a `ExitReported` i `ProcessExited` powstają w jednej sekcji pod `_gate`.
 ## Design Notes
 
 Każda decyzja niżej jest `(auto)`, 2026-12-26.
