@@ -6559,3 +6559,21 @@ severity: medium
 reason: Program często startuje bez praw, uruchamia swoją kopię z prawami i kończy pierwszy proces. Gdy kończy go przed oknem, start daje `exitedBeforeWindow` i stan `Failed`. Gdy kończy go po zwykłym oknie, pierwszy odczyt daje `false` (i kasuje zapisane `true`), a potem przychodzi `ProcessExited`. W obu przypadkach okno z prawami jest na wierzchu, Home nie działa, a strona kafelka nie ma ostrzeżenia ani wpisu `programElevated`. Plan 2.10 przyjął pierwszy przypadek jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po końcu procesu poszukać raz okna jego procesów potomnych i odczytać ich token. Zmienia ona start i koniec programu `native`, więc jest poza biletem 2.10.
 owner: backlog
 status: open
+
+### DW-NEW-3.1-1: test usuwania profilu w użyciu ma własny limit 10 s i padł na zielonym kodzie
+origin: etap dev 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/RemovedProfileTests.cs` (`Patience`, `WaitFor`, `A_profile_in_use_is_deleted_when_the_browser_lets_go`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
+severity: medium
+reason: pełny `dotnet test --filter "Category!=Desktop"` na `07af0f54` dał jeden czerwony test z 7517: `the store did not get there in time` (czas testu 15 s; log `%TEMP%\mediastation-briefs\3.1-dev-test-2.log`). Bilet 3.1 nie zmienia kodu ani projektu tego testu. Test czeka na wątek sprzątacza najwyżej 10 s czasu zegarowego (`Patience`), a `TestWait.HangGuard` daje dla takiego czekania 30 s, żeby obciążona maszyna nie dawała czerwonego testu. Przyczyna jest wywnioskowana z kodu testu; obciążenia maszyny w tej chwili nikt nie mierzył. Naprawa: czekać przez `TestWait.Until`.
+owner: backlog
+status: open
+
+### DW-NEW-3.1-2: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
+origin: osobny przegląd 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
+severity: low
+reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
+owner: backlog
+status: open
