@@ -244,3 +244,45 @@ Logi leżą w `%TEMP%\mediastation-briefs\`. Pierwszy pełny przebieg (`3.1-dev-
 **Live:** `not-applicable`, powód `live checks off`.
 
 **Ryzyka.** Pomiar jest tylko z Windows na ALDER. Po awarii klucz leży w magazynie użytkownika do następnego sprzątania. Odpowiedź prawdziwego Vibepollo sprawdzi akceptacja epiki na UM760.
+
+## Independent review
+
+Osobna sesja `bmad-review`, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26. Baza `5dafeba8`, przejrzany kod do `497088a4`. Soczewki: adversarial (18), edge-case-hunter (11), verification-gap (3). Razem 32 znaleziska: patch 23, defer 1, reject 8.
+
+**Patch** (`cd6f7bbc` kod i testy, `8d0d6b92` Notes i DW):
+- adversarial 2, edge 3: `Create` nadpisywał, a potem usuwał dobry kontener, gdy nowa para była niezgodna -- kod porównuje klucz publiczny przed `CngKey.Create`; test `A_key_that_does_not_fit_the_certificate_leaves_the_container_that_has_the_name`.
+- adversarial 3, edge 11, verification 2: nic nie chroniło cudzych kontenerów -- `Create` i `Sweep` przyjmują tylko nazwę z przedrostkiem `MediaStation.`; test przedrostka i asercja, że sąsiedni kontener zostaje po sprzątaniu.
+- adversarial 4, edge 1, verification 1: `Dispose`, gdy `Sweep` rzuca wyjątek -- test trzyma plik kontenera otwarty: pierwsze `Dispose` rzuca `CryptographicException`, następne usuwa kontener. Notes: bilet 3.3 łapie ten wyjątek i nie zmienia wyniku odczytu.
+- adversarial 1, edge 2: stary obiekt usuwa klucz nowego obiektu o tej samej nazwie -- reguła w komentarzu klasy i w Notes; wspólnego właściciela buduje bilet 3.3.
+- adversarial 5, edge 5: wyścig między `Exists` a `Delete` w `Sweep` -- brak kontenera po wyjątku nie jest błędem. Test nie wymusza tego wyścigu.
+- adversarial 6, edge 6, verification 3: blob klucza nie był zerowany po błędzie -- `finally`; komentarz mówi, że `CngProperty` i tekst PEM mają swoje kopie.
+- edge 4: błąd `Delete` w `catch` zastępował pierwszy błąd -- pierwszy błąd zostaje.
+- adversarial 8: ponowne połączenie sprawdzono tylko bez wznawiania sesji -- test biegnie w TLS 1.2 i 1.3, z `AllowTlsResume` i bez.
+- adversarial 9: brak testu anulowania -- test `A_cancelled_request_leaves_no_container_and_the_next_one_connects`.
+- adversarial 10, edge 10: `LoopbackTlsServer.DisposeAsync` czekał bez limitu i po wyjątku nie sprzątał -- `HangGuard` i `finally`; test 50 rund zatrzymuje serwer zaraz po dwóch połączeniach. Test nie wymusza chwili między dwoma `accept`.
+- adversarial 13, edge 9: błąd `Sweep` w teście zabicia zostawiał folder z `client.key` -- `finally`.
+- adversarial 18: zapas ukrywa błąd HTTPS na UM760 -- zdanie w Notes: akceptacja sprawdza w logu, że wartość przyszła z HTTPS.
+
+**Defer:**
+- adversarial 16: odinstalowanie nie usuwa kontenera po awarii -- `DW-NEW-3.1-2` (low, backlog).
+
+**Reject:**
+- adversarial 7, edge 7: błąd CNG w `PrivateBlob` też daje `null` -- przepis kończy oba przypadki tym samym zapasem; osobny kod do logu wybiera bilet 3.3.
+- adversarial 11: wyjątki serwera testowego widać dopiero w `DisposeAsync` -- wyjątek i tak robi test czerwonym, a zdarzenia mówią, dokąd doszło połączenie.
+- adversarial 12, edge 8: przerwany bieg testów zostawia kontenery z losową nazwą -- klucze są sztuczne, a intencja zakazuje przeglądania kluczy użytkownika.
+- adversarial 14: proces potomny nie podaje przyczyny błędu -- komunikat testu ma kod wyjścia i zdarzenia serwera.
+- adversarial 15: brak testu wariantów odrzuconych -- świadoma decyzja w Design Notes; próba wariantów dała teraz ten sam wynik.
+- adversarial 17: `CreateClient` bierze limit czasu z kodu testów -- Notes mówią to wprost, a termin i limit rozmiaru ustala bilet 3.3.
+
+**Weryfikacja** (kod na `8d0d6b92`; po niej zmienił się tylko ten plan; logi w `%TEMP%\mediastation-briefs\`):
+
+| Polecenie | Kod wyjścia | Wynik |
+| --- | --- | --- |
+| próba wariantów (`3.1-plan-probe`) | 0 | zgodna z tabelą; `store` same zera (`3.1-review-probe.log`) |
+| `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~MoonlightHttpsSpikeTests&Category!=Desktop"` | 0 | 27 z 27 (`3.1-review-test-2.log`; bieg przed commitem, na tym samym kodzie) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1-review` | 0 | `GATE PASS`; `DOTNET passed=7527 failed=0 skipped=0 desktopExcluded=110` (`3.1-review-gate-1.log`) |
+| `run-gates.ps1 -SelfTest` w `powershell` | 0 | `SELFTEST PASS (55 cases)` (`3.1-review-selftest-ps5.log`) |
+| `run-gates.ps1 -SelfTest` w `pwsh` | 0 | `SELFTEST PASS (55 cases)` (`3.1-review-selftest-ps7.log`) |
+| `certutil -user -key` po testach i bramce | 0 | brak kontenera `MediaStation` |
+
+Pełny `dotnet test --filter "Category!=Desktop"` nie biegł osobno: jest krokiem bramki. Czerwonych testów nie było. Punkty żywe: `not-applicable`, powód `live checks off`.
