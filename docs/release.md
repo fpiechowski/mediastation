@@ -2,7 +2,8 @@
 
 A tag `v<semver>` builds the install package and publishes it as a GitHub Release. The workflow is
 `.github/workflows/release.yml` (ticket 11.10, AD-13). It publishes on a tag. The gate on every push and every pull request
-is a different workflow, `.github/workflows/ci.yml` (AD-20).
+is a different workflow, `.github/workflows/ci.yml` (AD-20). The release goes to this repository and, when it is set up, to a
+public releases repository (see "Repositories and settings", AD-33).
 
 A stable release contains only the features that the user accepted. `master` also holds features with no acceptance, so a
 release does not always come straight from `master`. On release day a release line `release/x.y` is cut from `master`, and the
@@ -159,8 +160,8 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -CheckRemote
    ```
 
-   The workflow sets "Latest" for a tag without a suffix. Check it with `gh release list`. Run `gh release edit v0.4.0 --latest` only
-   when the workflow did not set it (rule P6).
+   The workflow sets "Latest" for a tag without a suffix. Check it with `gh release list`, in each repository that gets the release
+   (`--repo <owner/name>`). Run `gh release edit v0.4.0 --latest --repo <owner/name>` only when the workflow did not set it (rule P6).
 
 7. **Keep the manifest.** Save the manifest of the release with it, for example as `_bmad-output/releases/0.4.0.md`.
 
@@ -191,8 +192,8 @@ If the tag was pushed before its branch, the workflow fails in step 2. Push the 
 delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one atomic push, which
 the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`.
 
-A tag without a suffix makes the **latest** release. The workflow sets it with `gh release create --latest`, so the choice does
-not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.
+A tag without a suffix makes the **latest** release. The publish script sets it with `gh release edit --latest` when it makes the
+release visible, so the choice does not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.
 
 GitHub's `releases/latest` skips prereleases, so on the default `release` channel a test tag such as `v0.0.0-test.1` never
 reaches the Updater. An instance with `"update": { "channel": "prerelease" }` in `settings.json` does get it (see "Update
@@ -214,18 +215,65 @@ It runs on a Windows runner, in this order:
    (`actions/upload-artifact`, `if: failure() || cancelled()`). On the runner the folder is `runner.temp/mediastation-gate/release`.
 5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
 6. Checks the package with `tools/check-release-package.ps1 -Manual`. A live check refuses to run outside `tools/live-run.ps1` unless a person passes `-Manual` (AD-21), and a tag build is a person's run: the user pushes the tag.
-7. Publishes the release with `gh release create <tag> --verify-tag --title "MediaStation <version>" --generate-notes`, with two assets.
-   `--verify-tag` stops the step when the tag is not on the remote. A version without a suffix also gets `--latest`. A version with a
-   suffix gets `--prerelease` and no `--latest`.
+7. Publishes the release with `tools/publish-release.ps1 -Version <version> -CodeRepo <owner/name of this repository> -AssetsDir artifacts`
+   (see "What the publish script does").
 
-If the release for the tag exists already, step 7 fails and overwrites nothing. To repeat a release, delete the release and the
-tag (see "Delete a test release"), then push the tag again.
+If a repository that gets the release has a release or a draft of the tag already, step 7 fails and overwrites nothing. To repeat
+a release, delete the release and the tag in each repository (see "Delete a test release"), then push the tag again.
+
+## Repositories and settings
+
+The release goes to this repository (the code repository) and, when both settings below are there, to a public releases
+repository that has no code (AD-33). The names of the settings are in the code repository, under
+`Settings` → `Secrets and variables` → `Actions`:
+
+| Setting | Kind | Value |
+|---------|------|-------|
+| `RELEASES_REPO` | variable | The releases repository, `owner/name`. It is not the code repository. |
+| `RELEASES_TOKEN` | secret | A fine-grained token for the releases repository only, with "Contents: Read and write". |
+
+The releases repository needs at least one commit (for example a README), because GitHub makes the tag of a release on its default
+branch. The code repository is never changed by the script besides its release: its settings and its visibility stay.
+
+| State | Where the release goes |
+|-------|------------------------|
+| Neither setting | This repository only. |
+| Only one of the two | Nowhere: the step stops with the name of the missing one. |
+| Both, and this repository is public | This repository and the releases repository. |
+| Both, and this repository is private | The releases repository only. |
+
+The step also stops when the default `update.repo` of the app (`src/MediaStation.Core/Config/Settings.cs`) is not one of these
+target repositories: an app that asks a repository which gets no release would never update again.
+
+## What the publish script does
+
+`tools/publish-release.ps1` sends a closed list of files and makes all the checks before the first change on GitHub. Only the `gh`
+calls for the releases repository get `RELEASES_TOKEN`.
+
+1. Checks the settings, the files, the description and the default `update.repo`.
+2. Reads which repositories get the release, and stops when one of them has a release or a draft of the tag already.
+3. Makes a **draft** with all the files in every target repository. A draft is not visible to users. The title is
+   `MediaStation <version>`. The tag of this repository must be on the remote (`--verify-tag`).
+4. For a stable version with user documentation: makes a commit in the releases repository with the copy of `docs/user/`, on no
+   branch yet.
+5. Makes each release visible. A version without a suffix becomes the latest release (`--latest`). A version with a suffix is a
+   prerelease, and never the latest release.
+6. Moves the default branch of the releases repository to the documentation commit.
+
+What leaves this repository, and nothing else:
+
+| File | Note |
+|------|------|
+| `MediaStation-<version>-win-x64.zip` and `.sha256` | Required. |
+| `MediaStation-Setup.exe` | Only when it is in the folder of the package. |
+| The text of `docs/release-notes.md` | The description of the release, in every repository. Edit it before the tag, when it must change. It must not name this repository (no links to the code), and it must not be empty. |
+| `docs/user/**` | Stable versions only, to the releases repository only. The committed content of the files that git holds. The copy is exact: a page that is gone from this repository is removed there too. Files outside `docs/user/`, such as the README, stay. Without the folder, nothing changes. |
 
 ## The assets
 
 | Asset | Content |
 |-------|---------|
-| `MediaStation-<version>-win-x64.zip` | The self-contained app. The files are at the top of the zip (no parent folder). The page bundle is in `page/`, the shell in `shell/`. |
+| `MediaStation-<version>-win-x64.zip` | The self-contained app. The files are at the top of the zip (no parent folder). The page bundle is in `page/`, the shell in `shell/`. It holds no debug symbols (`.pdb`), no source maps (`.map`) and no source files, so the stack traces in the log of an installed app have no line numbers. |
 | `MediaStation-<version>-win-x64.zip.sha256` | The SHA-256 of the zip, in the format of `sha256sum`. |
 
 The `.sha256` file is one line: 64 lower-case hex characters, two spaces, the name of the zip, and LF. It is ASCII, with no BOM.
@@ -247,10 +295,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.
 
 `package.ps1` first restores `tests/MediaStation.Core.Tests`, because `dotnet publish` builds that project (the schema export of the
 `BuildWeb` target) but restores only the App and Core itself, so a manual `dotnet restore` is not needed.
-`package.ps1` prints the path of the zip as its last line, and writes `<zip>.sha256` next to it. It stops with exit code 1 when the restore
+`package.ps1` prints the path of the zip as its last line, and writes `<zip>.sha256` next to it. It removes the `.pdb` and `.map`
+files before it makes the zip. It stops with exit code 1 when the restore
 or the publish fails, when `MediaStation.exe` has a `ProductVersion` other than `-Version`, or when the publish has no `page\runtime.js` or no `page\website.js`.
 `check-release-package.ps1` builds a package by itself when it gets no `-Zip`, and then checks the zip, the `.sha256`, the entries
-of the zip, the version of the exe and `MediaStation.exe --version`. `-SelfTest` runs it on synthetic data only.
+of the zip (also that there is no debug symbol, source map or source file), the version of the exe and `MediaStation.exe --version`. `-SelfTest` runs it on synthetic data only.
 
 ## Read the version of an installed app
 
@@ -372,8 +421,54 @@ after one OK (11.14).
 
 ## Delete a test release
 
+Do this in each repository that got the release:
+
 ```powershell
-gh release delete v0.0.0-test.1 --cleanup-tag --yes
+gh release delete v0.0.0-test.1 --repo <owner/name of the code repository> --cleanup-tag --yes
+gh release delete v0.0.0-test.1 --repo <RELEASES_REPO> --cleanup-tag --yes
 ```
 
 `--cleanup-tag` also deletes the tag on the remote. Delete the local tag with `git tag -d v0.0.0-test.1`.
+
+## Clean up after an interrupted publication
+
+When the publish script stops after it made a draft, its message says which repository shows the release, which one can hold a
+draft (also a draft without all its files), and whether a documentation commit waits. The script deletes nothing by itself. Use
+your own `gh` login with write access to both repositories. The examples use `v1.2.3`.
+
+**No repository shows the release** (the error came before a release became visible):
+
+1. Delete the draft in each repository that the message names. A draft has no tag yet in the releases repository, and the tag in
+   the code repository is the one that you pushed, so do not add `--cleanup-tag`:
+
+   ```powershell
+   gh release delete v1.2.3 --repo <owner/name> --yes
+   ```
+
+2. Fix the cause, then run the failed workflow again.
+
+**One repository shows the release and another has a draft** (the error came when the script made the releases visible). Choose one:
+
+- Finish by hand. Check that the draft has all the files (`gh release view v1.2.3 --repo <owner/name>`), then make it visible with
+  `gh release edit v1.2.3 --repo <owner/name> --draft=false --latest` (for a version with a suffix: `--prerelease` in place of
+  `--latest`). When the message names a documentation commit, move the branch as below.
+- Start again. Delete the release or draft in each repository, then run the failed workflow again:
+
+  ```powershell
+  gh release delete v1.2.3 --repo <code repository> --yes
+  gh release delete v1.2.3 --repo <releases repository> --yes
+  ```
+
+  When the release of the releases repository was visible, add `--cleanup-tag` to its line, so that the tag that GitHub made goes
+  too. In the code repository, do not add it, so that the tag that you pushed stays.
+
+  An installed app can have seen the visible release for a short time.
+
+**The releases are visible, but the documentation is not** (the last step failed). The releases are complete. Move the default branch
+of the releases repository to the commit that the message names:
+
+```powershell
+gh api --method PATCH repos/<releases repository>/git/refs/heads/<default branch> -f sha=<commit> -F force=false
+```
+
+When this fails because the branch moved on, do nothing: the next stable release copies the current `docs/user/`.

@@ -12,8 +12,8 @@
          -OutDir <tmp>\pkg` (that step needs `dotnet`).
       2. `<zip>.sha256` exists, has the format of `sha256sum` (one line `<64 lower-case hex>  <zip name>`, LF, ASCII, no BOM)
          and its hash equals `Get-FileHash` of the zip.
-      3. The entries of the zip use '/' (no '\'), and hold MediaStation.exe, page/runtime.js, page/website.js,
-         page/drivers/netflix/manifest.json and shell/index.html.
+      3. The entries of the zip use '/' (no '\'), hold MediaStation.exe, page/runtime.js, page/website.js,
+         page/drivers/netflix/manifest.json and shell/index.html, and hold no debug symbol, source map or source file (AD-33).
       4. After unpacking to `<tmp>\unpacked`: `ProductVersion` of MediaStation.exe is <version>, and `FileVersion` (a number
          of four parts) has the major, minor and build of <version>.
       5. `MediaStation.exe --version` with stdout redirected: exit code 0 within 30 s (a process that is still running after
@@ -28,10 +28,11 @@
     `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
 
     -SelfTest prints one line `CASE PASS|FAIL <case>` for each case (Write-CaseResult of the module, ticket 3.5; the detail of a FAIL is in the lines under it), then
-    `SELFTEST PASS: <n> cases`. The seventeen cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
+    `SELFTEST PASS: <n> cases`. The twenty-one cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
 
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
-    wrong hash) and the list of zip entries (complete, no page/runtime.js, no page/website.js, a '\' in a name) run on synthetic data. The eighteen cases
+    wrong hash) and the list of zip entries (complete, no page/runtime.js, no page/website.js, a '\' in a name, a symbol file, a
+    source map, a source file) run on synthetic data. The nineteen cases
     `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
     code and exactly one STEP line for each step and no other, and that the counter (Get-StepLineProblems) finds a missing, a double,
     an undeclared and a bad STEP line.
@@ -106,6 +107,15 @@ function Get-ZipEntryProblems {
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($name in $Names) { if ($name.Contains('\')) { $problems.Add("zip: the entry '$name' has a backslash") } }
     foreach ($need in $Required) { if ($Names -cnotcontains $need) { $problems.Add("zip: no entry '$need'") } }
+    return $problems.ToArray()
+}
+
+function Get-ZipForbiddenEntryProblems {
+    # The entries that the package must not hold (AD-33): debug symbols, source maps and source files, by extension in any case.
+    param([string[]]$Names)
+    $forbidden = '\.(pdb|map|cs|csproj|props|targets|resx|sln|slnx|xaml|ts|tsx|mts|cts|jsx|mjs|ps1|psm1|psd1)\z'
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $Names) { if ($name -match $forbidden) { $problems.Add("zip: the entry '$name' is a debug symbol, a source map or a source file") } }
     return $problems.ToArray()
 }
 
@@ -244,7 +254,7 @@ function Invoke-ReleaseCheck {
         # --- 3. The entries of the zip ---
         Start-StepPart -Id '3'
         $names = @(& $Io.GetEntries $Zip)
-        Add-Step '3 entries' @(Get-ZipEntryProblems -Names $names -Required $RequiredEntries)
+        Add-Step '3 entries' @(@(Get-ZipEntryProblems -Names $names -Required $RequiredEntries) + @(Get-ZipForbiddenEntryProblems -Names $names))
         Write-StepResult -Id '3' -Result (Get-StepPartResult -Id '3') -Ledger $ledger
 
         # --- 4. The versions of the exe ---
@@ -353,6 +363,10 @@ function Invoke-SelfTest {
     Assert-One 'entries: no page/website.js' @(Get-ZipEntryProblems -Names @($names | Where-Object { $_ -ne 'page/website.js' }) -Required $RequiredEntries) "no entry 'page/website.js'"
     Assert-One 'entries: a backslash in a name' @(Get-ZipEntryProblems -Names (@($names | Where-Object { $_ -ne 'shell/index.html' }) + @('shell\index.html')) -Required $RequiredEntries) 'backslash'
     Assert-One 'entries: a name of another case is no match' @(Get-ZipEntryProblems -Names @('mediastation.exe', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') -Required $RequiredEntries) "no entry 'MediaStation.exe'"
+    Assert-Case 'entries: a clean list has no forbidden entry' (@(Get-ZipForbiddenEntryProblems -Names $names).Count -eq 0)
+    Assert-One 'entries: a symbol file is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('MediaStation.pdb'))) "'MediaStation.pdb'"
+    Assert-One 'entries: a source map in upper case is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('shell/assets/app.js.MAP'))) "'shell/assets/app.js.MAP'"
+    Assert-One 'entries: a source file is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('page/drivers/netflix/driver.ts'))) "'page/drivers/netflix/driver.ts'"
 
     Assert-Case 'semver: 1.2.3 and 0.0.0-test.1 pass' ((Test-Semver '1.2.3') -and (Test-Semver '0.0.0-test.1'))
     Assert-Case 'semver: v1.2.3, 1.2 and a plus suffix fail' (-not (Test-Semver 'v1.2.3') -and -not (Test-Semver '1.2') -and -not (Test-Semver '1.2.3+abc'))
@@ -416,6 +430,7 @@ function Invoke-SelfTest {
     Assert-Steps 'steps: all pass' $runPass 0 $allPass 'VERDICT PASS'
     $upper = $hash.ToUpperInvariant()
     Assert-Steps 'steps: step 2 fails' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ ReadBytes = { param($Path) [System.Text.Encoding]::ASCII.GetBytes("$($upper)  MediaStation-1.2.3-win-x64.zip`n") }.GetNewClosure() }) 1 @('PASS', 'FAIL', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
+    Assert-Steps 'steps: step 3 fails on a symbol file' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetEntries = { param($Zip) @('MediaStation.exe', 'MediaStation.pdb', 'page/runtime.js', 'page/website.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') } }) 1 @('PASS', 'PASS', 'FAIL', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL' -Problem @("'MediaStation.pdb' is a debug symbol")
     Assert-Steps 'steps: zip name' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\other.zip') 1 @('FAIL', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
     Assert-Steps 'steps: no package' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ BuildPackage = { param($Version, $OutDir) [pscustomobject]@{ ExitCode = 1; Output = @('boom') } } }) 1 @('FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL') 'VERDICT FAIL' 'STOPPED:'
     Assert-Steps 'steps: a step throws' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetEntries = { param($Zip) throw 'the zip cannot be read' } }) 1 @('PASS', 'PASS', 'FAIL', 'FAIL', 'FAIL', 'FAIL') 'VERDICT FAIL' 'STOPPED:'
