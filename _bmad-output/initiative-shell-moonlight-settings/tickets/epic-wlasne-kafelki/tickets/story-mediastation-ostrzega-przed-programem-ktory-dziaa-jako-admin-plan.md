@@ -26,6 +26,20 @@ deferred:
     location: >-
       src/MediaStation.App/Hosts/ProcessAppHost.cs
     severity: medium
+  - summary: >-
+      Stop programu z prawami administratora mówi o końcu, choć program działa (DW-NEW-2.10-2).
+    evidence: |-
+      KillTree łapie Win32Exception jak koniec procesu, a StopCoreAsync zawsze wysyła ProcessExited i CommandCompleted. Wniosek z kodu.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs
+    severity: medium
+  - summary: >-
+      Host nie widzi kopii programu, która dostaje prawa administratora po starcie (DW-NEW-2.10-3).
+    evidence: |-
+      Pierwszy proces uruchamia kopię z prawami i kończy się; strona kafelka nie ma wtedy ostrzeżenia. Wniosek z kodu.
+    location: >-
+      src/MediaStation.App/Hosts/Native/NativeAppHost.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -261,7 +275,7 @@ Te cztery punkty są best-effort w akceptacji epiki na UM760.
 - `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- kod 0, puste wyjście, commit `9cc65a63`.
 - Zrzuty z przebiegu 2 obejrzane (`pl-programs-1`, `pl-programs-end-3`, `pl-program-choice-1.5`, `en-programs-loading-1.5`, `pl-program-elevated-1`, `en-program-elevated-3`): zdanie i ostrzeżenie są całe, ostre i nie zachodzą na inny element.
 - Przebieg 3 (po łatkach z przeglądu), commit `2ffc8d3b`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-dev-test-3.log`: `dotnet build MediaStation.slnx` -- kod 0; `dotnet test --filter "Category!=Desktop"` -- kod 0, 7445/7445; `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 169/169.
-- `tools/run-gates.ps1 -Ref 2.10` -- kod 0, `GATE PASS`, commit `2ffc8d3b`, log `%TEMP%\mediastation-briefs\2.10-dev-gate-1.log` (`CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`).
+- `tools/run-gates.ps1 -Ref 2.10` -- kod 0, `GATE PASS`, commit `2ffc8d3b`, log `%TEMP%\mediastation-briefs\2.10-dev-gate-1.log` (`CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`). Ostatnia linia `GATE PASS`, czas kroków 2240 s.
 
 ## Auto Run Result
 
@@ -341,7 +355,7 @@ Etap dev biletu 2.10, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4, model B76
 - Czerwone przed poprawką: `A_write_of_the_last_run_that_fails_late_does_not_silence_the_new_run` (oba przypadki; log `2.10-review-focused-red.log`) i `shell-programs.edge.test.ts` „keeps the sentence over the list clear of the line of a failed close with a long name, in pl” (log `2.10-review-edge-without.log`; przypadek `en` przechodzi też bez reguły). Pierwsza wersja testu Edge była czerwona z błędu w samym teście. Pozostałe nowe testy bronią reguł, które już działały, więc od razu były zielone.
 - `verify` biletu, commit `3f98a1ed`, pod mutexem bramki, log `%TEMP%\mediastation-briefs\2.10-review-test-1.log`: `dotnet build MediaStation.slnx` -- kod 0; `dotnet test --filter "Category!=Desktop"` -- kod 0, 7455/7455; `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` -- kod 0; `npm test` -- kod 0, 2742/2742; `npm run test:edge` -- kod 0, 171/171.
 - Self-test bramki, commit `3f98a1ed`: Windows PowerShell 5.1 i pwsh 7 -- kod 0, `SELFTEST PASS (55 cases)` w obu.
-- `tools/run-gates.ps1 -Ref 2.10`, commit `3f98a1ed`, log `%TEMP%\mediastation-briefs\2.10-review-gate-1.log` -- kod 0, `GATE PASS` (`DOTNET passed=7455 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`).
+- `tools/run-gates.ps1 -Ref 2.10`, commit `3f98a1ed`, log `%TEMP%\mediastation-briefs\2.10-review-gate-1.log` -- kod 0, `GATE PASS` (`DOTNET passed=7455 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=20 deferred=0`, `MAP covered=33 live-only=263 gap=0`). Ostatnia linia `GATE PASS`, czas kroków 2241 s.
 - `git diff --stat b826312594c4abbec355564e601d311474d56ba9 -- web/page/drivers web/page/runtime src/MediaStation.App/Hosts/Browser` -- puste wyjście.
 - Nowe zrzuty: `artifacts/l3-settings/<pl|en>-programs-close-failed-<1|1.5|3>.png`; obejrzany `pl` przy skali 1: zdanie jest całe, a linia błędu skraca się na końcu.
 - Punkty żywe: `not-applicable`, `live checks off`.
