@@ -15,6 +15,9 @@ after: [1]
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-227"
+remote: "nimbalyst://MED-227"
+tracker_status: backlog
 ---
 
 # Aplikacja pyta nowe repo z wydaniami i rozumie stary adres
@@ -57,6 +60,8 @@ Verify: proces na fixture `v0.3.0` z fałszywym transportem pyta nowe repo i ma 
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-33, AD-17)
 
 ## Notes
+
+Unknown: Czy publiczne repo z wydaniami istnieje (krok 2 z AD-33: jaka nazwa?) i czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` (krok 3)?
 
 - Nazwę repo podaje użytkownik po kroku 2; wpis ma `unknown`, dopóki kroki 2 i 3 nie są zrobione. Nazwa stoi w kodzie w jednym miejscu (domyślne `UpdateSettings.Repo`).
 - Decision (2026-12-26 (auto), Sofia): wysokie ryzyko. Dodatkowa kontrola: kroki 6 i 7 użytkownika na UM760 w akceptacji epiki.
