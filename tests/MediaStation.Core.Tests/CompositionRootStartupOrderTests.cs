@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability,\s+programList\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability,\s+programList,\s+moonlightCatalog\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -193,7 +193,7 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("loop.Post,", source[port..router], StringComparison.Ordinal);
         Assert.Contains("            oskPort,", source[router..], StringComparison.Ordinal);
         Assert.DoesNotContain("LogOskPort", source, StringComparison.Ordinal);
-        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart,\s+availability,\s+programList\)\.Dispose\(\);", source);
+        Assert.Matches(@"oskPort as IDisposable,\s+foregroundText,\s+inputQueue,\s+preferences,\s+regionSource,\s+autostart,\s+availability,\s+programList,\s+moonlightCatalog\)\.Dispose\(\);", source);
     }
 
     /// <summary>
@@ -632,6 +632,19 @@ public class CompositionRootStartupOrderTests
 
         Assert.Contains("new RemovedProfileCleaner(Paths.Profiles, BrowserPreflight.IsProfileInUse, log, time)", source, StringComparison.Ordinal);
         Assert.Matches(@"new PreferencesStore\([^;]*profiles: removedProfiles\);", source);
+    }
+
+    /// <summary>E03-REQ-04 (ticket 3.2): the computers of the last run are in the first snapshot, and the catalog starts from the same memory.</summary>
+    [Fact]
+    public void The_memory_of_the_computers_is_loaded_before_the_first_snapshot_and_given_to_the_catalog()
+    {
+        var source = ReadCompositionRoot();
+
+        var load = source.IndexOf("MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log)", StringComparison.Ordinal);
+        var config = source.IndexOf("Computers = [.. moonlightMemory.Computers.Select(", StringComparison.Ordinal);
+        var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0)", StringComparison.Ordinal);
+        Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
+        Assert.Contains("new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log)", source, StringComparison.Ordinal);
     }
 
     private static string ReadCompositionRoot() =>

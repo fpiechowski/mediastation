@@ -67,10 +67,15 @@ internal sealed class PowerSignalRouter
 
     /// <summary>
     /// <c>PBT_POWERSETTINGCHANGE</c>: kandydat tylko gdy <see cref="DisplayStateNotification.IsWake"/> uzna
-    /// payload za wybudzenie; echo rejestracji jest odrzucane.
+    /// payload za wybudzenie; echo rejestracji jest odrzucane. Every valid notification, the echo too, first reports whether the screen is on (AD-29).
     /// </summary>
     public void OnDisplayStateChanged(ReadOnlySpan<byte> payload, Guid setting)
     {
+        if (DisplayStateNotification.IsScreenOn(payload, setting) is { } on)
+        {
+            _reporter.ReportDisplayState(on);
+        }
+
         var echo = IsRegistrationEcho(payload, setting);
         if (DisplayStateNotification.IsWake(payload, setting, echo))
         {

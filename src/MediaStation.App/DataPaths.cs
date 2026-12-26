@@ -18,6 +18,9 @@ public sealed class DataPaths(string root)
     /// <summary>The icons of the program list (AD-26), written by MediaStation; the shell reads them through <c>ShellOrigin.ImagesHost</c>.</summary>
     public string Images { get; } = Path.Combine(root, "data", "images");
 
+    /// <summary>The memory of the computers that Moonlight knows (AD-29): the last good read, with no key and no certificate.</summary>
+    public string MoonlightCatalog { get; } = Path.Combine(root, "data", "moonlight-catalog.json");
+
     public string Logs { get; } = Path.Combine(root, "logs");
 
     public string Profiles { get; } = Path.Combine(root, "profiles");

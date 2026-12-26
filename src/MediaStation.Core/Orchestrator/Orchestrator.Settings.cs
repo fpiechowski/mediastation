@@ -47,7 +47,10 @@ public sealed partial class Orchestrator
 
     private OrchestratorResult OnSetTileHidden(string changeId, SetTileHidden change)
     {
-        if (!_appsById.TryGetValue(change.AppId, out var app) || IsRemoving(app.AppId))
+        // A computer has no process, so its value goes to the disk at once.
+        _appsById.TryGetValue(change.AppId, out var app);
+        var appId = change.AppId;
+        if ((app is null && !IsComputer(appId)) || IsRemoving(appId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -55,30 +58,30 @@ public sealed partial class Orchestrator
         if (!change.Hidden)
         {
             // A show cancels the hide that waits; the close itself goes on.
-            _closeWaits.Remove(app.AppId);
+            _closeWaits.Remove(appId);
         }
-        else if (_closeWaits.ContainsKey(app.AppId))
+        else if (_closeWaits.ContainsKey(appId))
         {
-            _closeWaits[app.AppId] = new CloseWait(changeId, CloseGoal.Hide);
+            _closeWaits[appId] = new CloseWait(changeId, CloseGoal.Hide);
             return OrchestratorResult.None;
         }
 
         // The same value is on its way to the disk: the new request takes its place, with no second write.
-        var last = LastTileWrite(app.AppId);
+        var last = LastTileWrite(appId);
         if (last is { } running && running.Hidden == change.Hidden)
         {
             _settingWrites[running.CmdId] = _settingWrites[running.CmdId] with { ChangeId = changeId };
             return OrchestratorResult.None;
         }
 
-        if (change.Hidden == (last?.Hidden ?? _preferences.IsHidden(app.AppId)))
+        if (change.Hidden == (last?.Hidden ?? IsChosenHidden(_preferences, appId)))
         {
             return Answer(changeId, null);
         }
 
-        return change.Hidden
+        return change.Hidden && app is not null
             ? AfterClose(changeId, app, CloseGoal.Hide)
-            : new OrchestratorResult([WriteTile(changeId, app.AppId, hidden: false)], null);
+            : new OrchestratorResult([WriteTile(changeId, appId, change.Hidden)], null);
     }
 
     // A removal is an own tile only. The removal replaces a hide that waits, and a second request takes the place of the first: one stop and one write.
@@ -263,11 +266,11 @@ public sealed partial class Orchestrator
             : new OrchestratorResult([Write(changeId, new ProgramPreference(app.AppId, program.Name, program.Exe, program.Args, program.Icon))], null);
     }
 
-    private IEnumerable<AppState> Ordered(Preferences preferences) =>
-        TileOrder.Apply(_apps, app => app.AppId, app => app.Category, preferences.Order);
+    private IEnumerable<Tile> Ordered(Preferences preferences) =>
+        TileOrder.Apply(Tiles(), tile => tile.AppId, tile => tile.Category, preferences.Order);
 
     private IEnumerable<string> TabIds(Preferences preferences, AppCategory tab) =>
-        Ordered(preferences).Where(app => app.Category == tab).Select(app => app.AppId);
+        Ordered(preferences).Where(tile => tile.Category == tab).Select(tile => tile.AppId);
 
     /// <summary>
     /// Runs after each step: a hide or a removal that waits for a stop goes on when the stop is confirmed, and fails when the application ends in any other
@@ -342,7 +345,7 @@ public sealed partial class Orchestrator
     }
 
     // A tile is hidden, or its hide is on the way to the disk: a start now would leave an application without a tile.
-    private bool IsHiddenOrHiding(string appId) => _preferences.IsHidden(appId) || LastTileWrite(appId) is { Hidden: true };
+    private bool IsHiddenOrHiding(string appId) => IsChosenHidden(_preferences, appId) || LastTileWrite(appId) is { Hidden: true };
 
     private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed)
     {
@@ -365,8 +368,14 @@ public sealed partial class Orchestrator
             LanguageRule.Resolve(UiLanguage.Auto, _windowsLanguage),
             _clock,
             _autostart,
-            [.. Ordered(_preferences).Select(app => new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), _preferences.IsHidden(app.AppId), app.Url, IsOwn(app), ProgramNameOf(app), IsElevatedProgram(app)))],
+            [.. Ordered(_preferences).Select(SettingsTileOf)],
             _preferences.UserName);
+
+    // A computer has its own name and no choice but hidden and its place (AD-29).
+    private SettingsTile SettingsTileOf(Tile tile) =>
+        tile.App is { } app
+            ? new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), IsChosenHidden(_preferences, app.AppId), app.Url, IsOwn(app), ProgramNameOf(app), IsElevatedProgram(app))
+            : new SettingsTile(tile.AppId, tile.Category, SettingsTileKind.Computer, tile.Computer!.Known.Name, IsChosenHidden(_preferences, tile.AppId), null, false, null, false);
 
     // The title of an own program entry is the name of its program (AD-26); a name of the user lies in `tiles` and does not touch it.
     private static string? ProgramNameOf(AppState app) => app.Own && app.Type == AppType.Native ? app.Title : null;

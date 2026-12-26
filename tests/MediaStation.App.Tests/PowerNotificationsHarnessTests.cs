@@ -48,14 +48,16 @@ public class PowerNotificationsHarnessTests
             });
         }
 
-        public IReadOnlyList<IOrchestratorMessage> Posted
+        /// <summary>The posted wake signals: a screen state (AD-29) is in <see cref="Screens"/>.</summary>
+        public IReadOnlyList<IOrchestratorMessage> Posted => AfterBaseline().Where(message => message is not DisplayStateChanged).ToArray();
+
+        public IReadOnlyList<IOrchestratorMessage> Screens => AfterBaseline().Where(message => message is DisplayStateChanged).ToArray();
+
+        private IOrchestratorMessage[] AfterBaseline()
         {
-            get
+            lock (_posted)
             {
-                lock (_posted)
-                {
-                    return _posted.Skip(_postedBaseline).ToArray();
-                }
+                return _posted.Skip(_postedBaseline).ToArray();
             }
         }
 
@@ -158,6 +160,7 @@ public class PowerNotificationsHarnessTests
 
         Assert.Equal([WakeSignalGate.DisplayStateSource], f.Sources("systemResumed"));
         Assert.Equal(new SystemResumed(WakeSignalGate.DisplayStateSource), Assert.Single(f.Posted));
+        Assert.Equal(new DisplayStateChanged(true), Assert.Single(f.Screens));
     });
 
     [Theory]

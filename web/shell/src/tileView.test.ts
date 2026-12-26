@@ -3,7 +3,7 @@ import type { AppSnapshot } from '../../contracts/generated/shell-snapshot';
 import { imageUrl, tileStatus } from './tileView';
 
 const status = (state: AppSnapshot['state'], type: AppSnapshot['type'] = 'web', contentTitle: string | null = null) =>
-  tileStatus({ state, type, contentTitle, unavailableReason: null }, 'pl');
+  tileStatus({ state, type, contentTitle, unavailableReason: null, computer: null }, 'pl');
 
 describe('tileStatus', () => {
   it.each(['web', 'moonlight', 'native', 'website'] as const)('notRunning i foreground nie mają chipa ani linii (%s)', (type) => {
@@ -72,7 +72,7 @@ describe('tileStatus', () => {
 
 describe('tileStatus unavailable', () => {
   const unavailable = (unavailableReason: AppSnapshot['unavailableReason'], language: 'pl' | 'en') =>
-    tileStatus({ state: 'unavailable', type: 'web', contentTitle: null, unavailableReason }, language);
+    tileStatus({ state: 'unavailable', type: 'web', contentTitle: null, unavailableReason, computer: null }, language);
 
   it.each([
     ['programMissing', 'pl', 'Niedostępne', 'Nie ma tego programu'],
@@ -102,5 +102,29 @@ describe('imageUrl', () => {
     expect(imageUrl({ host: 'icons', file: 'netflix.png' })).toBe('https://icons.mediastation.example/netflix.png');
     expect(imageUrl({ host: 'icons', file: 'plex htpc#1.png' })).toBe('https://icons.mediastation.example/plex%20htpc%231.png');
     expect(imageUrl({ host: 'images', file: 'a1.png' })).toBe('https://images.mediastation.example/a1.png');
+  });
+});
+
+describe('tileStatus of a computer of Moonlight (AD-29)', () => {
+  const computer = (state: 'checking' | 'on' | 'off' | 'unpaired', game: { title: string | null } | null = null, language: 'pl' | 'en' = 'pl') =>
+    tileStatus({ state: 'notRunning', type: 'moonlight', contentTitle: null, unavailableReason: null, computer: { state, game } }, language);
+
+  it.each([
+    ['pl', 'Sprawdzam…', 'Włączony', 'Wyłączony', 'Nie odpowiada w sieci domowej', 'Niesparowany', 'Sparuj w oknie Moonlight'],
+    ['en', 'Checking…', 'On', 'Off', 'Not answering on the home network', 'Not paired', 'Pair it in the Moonlight window'],
+  ] as const)('has the lines and the chips of its states (%s)', (language, checking, on, off, offLine, unpaired, unpairedLine) => {
+    expect(computer('checking', null, language)).toEqual({ chip: null, line: { text: checking, dot: false } });
+    expect(computer('on', null, language)).toEqual({ chip: null, line: { text: on, dot: false } });
+    expect(computer('off', null, language)).toEqual({ chip: { icon: 'power_settings_new', label: off }, line: { text: offLine, dot: false } });
+    expect(computer('unpaired', null, language)).toEqual({ chip: { icon: 'link_off', label: unpaired }, line: { text: unpairedLine, dot: false } });
+  });
+
+  it('a running game has its chip, and its title is the only part that is cut', () => {
+    expect(computer('on', { title: 'TEST-GAME-1' })).toEqual({
+      chip: { icon: 'play_arrow', label: 'W grze' },
+      line: { text: 'Działa: TEST-GAME-1', dot: false, titled: { lead: 'Działa: ', title: 'TEST-GAME-1', tail: '' } },
+    });
+    expect(computer('on', { title: 'TEST-GAME-1' }, 'en').line?.text).toBe('Running: TEST-GAME-1');
+    expect(computer('on', { title: null })).toEqual({ chip: { icon: 'play_arrow', label: 'W grze' }, line: { text: 'Włączony', dot: false } });
   });
 });

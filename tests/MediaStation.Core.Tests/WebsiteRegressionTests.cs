@@ -32,7 +32,13 @@ public partial class BrowserHostTests
             var load = ConfigLoader.Load(folder, new RecordingLog());
             Assert.Empty(load.Result.Errors);
             var config = load.Result.Config!;
-            var registry = config.Apps.Apps.Select(app => JsonSerializer.Serialize(app, ContractJson.Options)).ToArray();
+
+            // Ticket 3.2 adds the hidden tile of the whole Moonlight application to a home whose apps.json has none (AD-25).
+            Assert.Equal("moonlight-app", config.InternalMoonlightAppId);
+            var registry = config.Apps.Apps
+                .Where(app => app.Id != config.InternalMoonlightAppId)
+                .Select(app => JsonSerializer.Serialize(app, ContractJson.Options))
+                .ToArray();
 
             using var h = new Harness(app: config.Apps.Apps.OfType<WebApp>().Single());
             var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(OrchestratorTestSupport.T0));

@@ -46,6 +46,7 @@ const app = (appId: string, type: string, title: string, unavailableReason: stri
   type,
   contentTitle: null,
   unavailableReason,
+  computer: null,
 });
 
 const APPS = [app('plex', 'native', 'Plex', 'programMissing'), app('netflix', 'web', 'Netflix', 'edgeMissing'), app('moonlight', 'moonlight', 'Moonlight', null)];
@@ -59,6 +60,7 @@ const SNAPSHOT = {
   shellOsk: false,
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
+  computersUnreadable: false,
 };
 
 const EXPECTED: Record<Language, { chip: string; lines: string[] }> = {
@@ -171,6 +173,6 @@ describe('L3 Shell: the unavailable tiles in the built Shell', () => {
       expect(await textsOf(current, '.appmenu')).toEqual([]);
     }
 
-    expect(current.messages.filter((message) => message.type !== 'ready')).toEqual([]);
+    expect(current.messages.filter((message) => message.type !== 'ready' && message.type !== 'viewChanged')).toEqual([]);
   });
 });

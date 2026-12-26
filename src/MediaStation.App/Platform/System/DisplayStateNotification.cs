@@ -50,6 +50,13 @@ internal static class DisplayStateNotification
     }
 
     /// <summary>
+    /// Whether the screen is on by this notification (AD-29): <c>Data[0]</c> 0 is off, 1 (on) and 2 (dimmed) are on. <c>null</c> for a notification that is
+    /// not a valid display state or has another value.
+    /// </summary>
+    public static bool? IsScreenOn(ReadOnlySpan<byte> payload, Guid setting) =>
+        IsDisplayState(payload, setting) && payload[DataOffset] <= 2 ? payload[DataOffset] != 0 : null;
+
+    /// <summary>
     /// Czy notyfikacja jest wybudzeniem: poprawna według <see cref="IsDisplayState"/> i <c>Data[0]</c>
     /// równe <see cref="DisplayStateOn"/>. <paramref name="isRegistrationEcho"/> odrzuca echo rejestracji, bo
     /// system wysyła bieżący stan wyświetlacza zaraz po <c>RegisterPowerSettingNotification</c>.

@@ -3,6 +3,7 @@
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
+import type { ViewChanged } from '../../contracts/generated/view-changed';
 import {
   applySettingsAction,
   applySettingsClick,
@@ -142,6 +143,11 @@ export function reconcileUpdate(state: FocusState, update: UpdateSnapshot): Focu
   return state.zone === 'update' && !update.available ? { ...state, zone: 'settings' } : state;
 }
 
+/** What the Shell draws now, for `viewChanged` (AD-26): the settings, or the home screen with its tab. */
+export function viewOf(state: FocusState): ViewChanged {
+  return state.settings.open ? { view: 'settings' } : { view: 'home', tab: state.activeTab };
+}
+
 /** Intent do wysłania przez most. */
 export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | SettingIntent;
 
@@ -200,7 +206,8 @@ export function applyAction(
     case 'ok': {
       if (state.zone !== 'tiles') return { state };
       const focused = tiles.find((app) => app.appId === state.focusedAppId);
-      if (!focused) return { state };
+      // A computer of Moonlight has no action yet (its screen is ticket 3.4): OK and long OK do nothing.
+      if (!focused || focused.computer !== null) return { state };
       const openMenu = { state: { ...state, menu: { appId: focused.appId, item: 0 } } };
       if (action.phase === 'long') {
         return focused.state === 'background' || focused.state === 'failed' ? openMenu : { state };

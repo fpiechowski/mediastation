@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
 using MediaStation.Core.Orchestrator;
 using Microsoft.Extensions.Time.Testing;
 using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
@@ -100,6 +101,9 @@ public class OrchestratorSettingsTests
         var config = Config() with
         {
             Apps = new AppsConfig([.. Config().Apps.Apps, new WebsiteApp("site-0a1b2c3d", AppCategory.Audio, "Radio", "https://radio.example/")]),
+
+            // Ticket 3.2: a computer is no app, but it has a tile and a kind of its own.
+            Computers = [new MoonlightComputer("host-00000000-0000-4000-8000-000000000001", "TEST-PC-1", true, [])],
         };
         var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), windowsLanguage: "en-US");
 

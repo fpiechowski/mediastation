@@ -13,6 +13,7 @@ const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   type: 'web',
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
   ...overrides,
 });
 
@@ -163,5 +164,35 @@ describe('Tile', () => {
   it('notRunning: bez chipa, fokus dodaje klasę', () => {
     expect(html(app())).not.toContain('class="chip"');
     expect(html(app(), true)).toContain('tile tile--focused');
+  });
+});
+
+describe('the tile of a computer of Moonlight (host-tile)', () => {
+  const pc = (computer: NonNullable<AppSnapshot['computer']>) =>
+    app({ appId: 'host-00000000-0000-4000-8000-000000000001', category: 'game', title: 'TEST-PC-1', icon: null, type: 'moonlight', computer });
+
+  it('has the icon of a computer over its name and no picture', () => {
+    const out = html(pc({ state: 'on', game: null }), true);
+
+    expect(out).toContain('class="tile tile--focused tile--computer"');
+    expect(out).toContain('<span class="material-symbols tile__computer" aria-hidden="true">computer</span><span class="tile__host">TEST-PC-1</span>');
+    expect(out).toContain('<span class="tile__name">TEST-PC-1</span>');
+    expect(out).not.toContain('<img');
+    expect(out).not.toContain('tile__mark');
+  });
+
+  it('that is off is dim and says so', () => {
+    const out = html(pc({ state: 'off', game: null }));
+
+    expect(out).toContain('class="tile tile--computer tile--off"');
+    expect(lineText(out)).toBe('Nie odpowiada w sieci domowej');
+    expect(rule('.tile--off .tile__card')).toContain('var(--surface-dim)');
+  });
+
+  it('keeps the words before the title of a running game', () => {
+    const out = html(pc({ state: 'on', game: { title: 'TEST-GAME-1' } }));
+
+    expect(out).toContain('<span class="tile__titled-edge">Działa: </span><span class="tile__title">TEST-GAME-1</span>');
+    expect(out).toContain('W grze');
   });
 });

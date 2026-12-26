@@ -34,7 +34,7 @@ public sealed partial class Orchestrator
         foreach (var app in _apps)
         {
             // An adopted application would have no tile (AD-25).
-            if (_preferences.IsHidden(app.AppId))
+            if (IsHidden(app.AppId))
             {
                 _notProbed.Add(app.AppId);
             }
@@ -55,6 +55,10 @@ public sealed partial class Orchestrator
         // take no number, like the first update check.
         commands.Add(new SetLanguage(0, LanguageRule.Resolve(_preferences.Language, _windowsLanguage)));
         commands.Add(new ReadAutostart(0));
+        if (_moonlightCatalog)
+        {
+            ReadStore(commands);
+        }
 
         AddUpdateStart(commands);
 

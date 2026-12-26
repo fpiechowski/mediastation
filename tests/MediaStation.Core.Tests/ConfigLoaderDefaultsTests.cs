@@ -35,6 +35,7 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
         Assert.Empty(load.Result.Errors);
         Assert.Equal(ConfigPreflight.RequiredFiles, Defaulted());
         Assert.False(load.HasTechnicalFile);
+        Assert.True(load.Result.Config!.AppsBuiltIn);
         Assert.Empty(load.Loaded);
         Assert.Equal(["netflix", "moonlight-app"], _log.Entries.Where(e => e.Msg == "appIconMissing").Select(e => (string)e.Data!["appId"]!));
 
@@ -136,7 +137,8 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
 
         Assert.Empty(Defaulted());
         Assert.Empty(load.Result.Errors);
-        Assert.Equal(Json(strict.Apps), Json(load.Result.Config!.Apps));
+        Assert.False(load.Result.Config!.AppsBuiltIn);
+        Assert.Equal(Json(strict.Apps), Json(load.Result.Config.Apps));
         Assert.Equal(Json(strict.Input), Json(load.Result.Config.Input));
         Assert.Equal(Json(strict.Settings), Json(load.Result.Config.Settings));
         EffectiveInputMapTests.AssertSameMap(EffectiveInputMapTests.Recorded(), EffectiveInputMapTests.Of(load.Result.Config.Input));
@@ -246,9 +248,9 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
 
         Assert.Empty(load.Result.Errors);
         var config = load.Result.Config!;
-        Assert.Equal(["netflix", "site-0a1b2c3d", "site-ffffffff"], config.Apps.Apps.Select(a => a.Id));
+        Assert.Equal(["netflix", "site-0a1b2c3d", "moonlight-app", "site-ffffffff"], config.Apps.Apps.Select(a => a.Id));
         Assert.IsType<NativeApp>(config.Apps.Apps[1]);
-        Assert.IsType<WebsiteApp>(config.Apps.Apps[2]);
+        Assert.IsType<WebsiteApp>(config.Apps.Apps[3]);
         var skipped = Assert.Single(_log.Entries, e => e.Msg == "preferenceIgnored");
         Assert.Equal(LogLevel.Warn, skipped.Level);
         Assert.Equal("$.ownApps", skipped.Data!["path"]);
@@ -267,6 +269,21 @@ public sealed class ConfigLoaderDefaultsTests : IDisposable
             Assert.Equal("Kino domowe", tile.Title);
             Assert.Null(tile.Icon);
         }
+    }
+
+    // E03-REQ-03: exactly one tile of the whole Moonlight application, with the first free id when a tile of apps.json took the usual one.
+    [Fact]
+    public void The_registry_gets_one_tile_of_the_whole_Moonlight_application()
+    {
+        var stream = new AppsConfig([new MoonlightApp("moonlight-app", AppCategory.Game, "PC", "pc.png", "127.0.0.1", "Desktop")]);
+
+        var (added, id) = AppRegistry.WithMoonlightApp(stream, []);
+        var (again, none) = AppRegistry.WithMoonlightApp(added, []);
+
+        Assert.Equal("moonlight-app-2", id);
+        Assert.Equal(["moonlight-app", "moonlight-app-2"], added.Apps.Select(a => a.Id));
+        Assert.Same(added, again);
+        Assert.Null(none);
     }
 
     private string[] Defaulted() => _log.Entries

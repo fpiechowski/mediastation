@@ -15,6 +15,8 @@ interface PlaceholderProps {
   /** The name of the greeting (snapshot `userName`); empty means no name. */
   userName: string;
   apps: readonly AppTile[];
+  /** The list of the computers of Moonlight cannot be read and none is known (snapshot `computersUnreadable`): a sentence under the Game tiles. */
+  computersUnreadable?: boolean;
   focus: FocusState;
   /** Klawiatura ekranowa stoi nad ekranem głównym: Shell nie rysuje żadnego fokusu, ma go tylko klawiatura (jeden fokus). */
   shellOsk: boolean;
@@ -32,7 +34,7 @@ interface PlaceholderProps {
  * click goes to `onClick` (AD-26).
  * Przy `shellOsk` żaden element nie ma fokusu, ale `focus` zostaje, więc rząd stoi, gdzie stał (`--row-offset`).
  */
-export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDATE, language = DEFAULT_LANGUAGE, clock, onClick }: PlaceholderProps) {
+export function Placeholder({ userName, apps, computersUnreadable = false, focus, shellOsk, update = NO_UPDATE, language = DEFAULT_LANGUAGE, clock, onClick }: PlaceholderProps) {
   const tiles = tilesOf(apps, focus.activeTab);
   const running = tabsWithBackground(apps);
   // Kafelek w fokusie (także pod otwartym menu) po skali musi mieścić się w title-safe; w strefie zakładek rząd stoi w spoczynku.
@@ -85,6 +87,7 @@ export function Placeholder({ userName, apps, focus, shellOsk, update = NO_UPDAT
           ))}
         </ul>
       )}
+      {computersUnreadable && focus.activeTab === 'game' && <p className="tiles-note">{text(language, 'home.computersUnreadable')}</p>}
       {focus.menu !== null && (
         <AppMenu
           title={apps.find((app) => app.appId === focus.menu?.appId)?.title ?? ''}

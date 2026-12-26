@@ -61,7 +61,8 @@ internal static class ConfigLoader
         {
             // Brak pliku ikony to ostrzeżenie, nie błąd: kafelek pokaże sam tytuł (snapshot niesie `icon: null`).
             var missing = AppIcons.FindMissing(loaded.Apps.Apps, iconsDir, File.Exists, imagesDir, loaded.IsOwn);
-            foreach (var app in missing)
+            // The internal tile is hidden and nobody added a picture for it, so its missing file is no news.
+            foreach (var app in missing.Where(app => app.Id != loaded.InternalMoonlightAppId))
             {
                 log.Warn(Src, "appIconMissing", data: new Dictionary<string, object?>
                 {
@@ -94,8 +95,11 @@ internal static class ConfigLoader
             return result;
         }
 
+        // AD-25: an apps.json without the tile of the whole Moonlight application gets the internal one, so there is always a way to a game (INV-4).
+        var (apps, internalMoonlightId) = config.AppsBuiltIn ? (config.Apps, null) : AppRegistry.WithMoonlightApp(config.Apps, startup.Preferences!.OwnApps);
+
         // AD-24, AD-26: the own tiles follow the entries of apps.json; an id that apps.json takes stays with apps.json.
-        var (registry, skipped) = AppRegistry.Compose(config.Apps, startup.Preferences!.OwnApps);
+        var (registry, skipped) = AppRegistry.Compose(apps, startup.Preferences!.OwnApps);
         foreach (var appId in skipped)
         {
             log.Warn(Src, "preferenceIgnored", new Dictionary<string, object?>
@@ -108,7 +112,7 @@ internal static class ConfigLoader
 
         LogOverriddenOrder(registry.Apps, startup.Preferences!, log);
         LogOverriddenTitles(registry.Apps, startup.Preferences!, log);
-        return result with { Config = config with { Apps = registry, Preferences = startup.Preferences!, InitialPreferences = startup.Initial } };
+        return result with { Config = config with { Apps = registry, Preferences = startup.Preferences!, InitialPreferences = startup.Initial, InternalMoonlightAppId = internalMoonlightId } };
     }
 
     // AD-24, "effective value": a choice of the user that covers the technical file goes to the log by its key, without the value.

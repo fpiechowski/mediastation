@@ -51,7 +51,8 @@ public sealed partial class Orchestrator
         var names = Comparer<string>.Create((left, right) => compare.Compare(left, right, CompareOptions.IgnoreCase));
         var entries = _entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
         var tiles = Ordered(_preferences)
-            .Select(app => entries[app.AppId])
+            .Where(tile => tile.App is not null)
+            .Select(tile => entries[tile.AppId])
             .OfType<NativeApp>()
             .ToList();
         return new ShellPrograms(

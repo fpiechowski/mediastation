@@ -368,6 +368,7 @@ public sealed class PreferencesStoreTests : IDisposable
         Assert.Equal("Eliza", node["userName"]!.GetValue<string>());
         node.Remove("userName");
         OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
+        OrchestratorTestSupport.RemoveEmptyComputerMembers(node);
         var before = JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.1", "snapshot.json")))!;
         OrchestratorTestSupport.IconsAsImageRefs(before);
         Assert.True(JsonNode.DeepEquals(before, node), node.ToJsonString());

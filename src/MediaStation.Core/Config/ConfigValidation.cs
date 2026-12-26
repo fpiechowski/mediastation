@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Config;
 
@@ -23,6 +24,25 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
 
     /// <summary>The change that App writes after the first readiness; <c>null</c> when <c>preferences.json</c> exists.</summary>
     public InitializePreferences? InitialPreferences { get; init; }
+
+    /// <summary>The <c>apps.json</c> file is missing, so the registry is the built-in one (AD-24).</summary>
+    public bool AppsBuiltIn { get; init; }
+
+    /// <summary>
+    /// The id of the internal tile of the whole Moonlight application (AD-25), hidden by default; <c>null</c> when <c>apps.json</c> or the built-in registry
+    /// has that tile.
+    /// </summary>
+    public string? InternalMoonlightAppId { get; init; }
+
+    /// <summary>The computers that Moonlight knew at the last run (AD-29), from the memory of the catalog. App sets them before the first snapshot.</summary>
+    public IReadOnlyList<MoonlightComputer> Computers { get; init; } = [];
+
+    /// <summary>Whether the tile is hidden with the choices <paramref name="preferences"/>; the internal Moonlight tile is hidden without a choice.</summary>
+    public bool IsHidden(Preferences preferences, string appId)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return preferences.IsHidden(appId, byDefault: appId == InternalMoonlightAppId);
+    }
 
     /// <summary>
     /// The picture of the tile in the snapshot, or <c>null</c> when the entry has none or its file is missing. The source of the entry picks the host
@@ -96,7 +116,7 @@ public static class ConfigValidation
         var settings = Load<Settings>(files, ConfigPreflight.SettingsFile, errors, CheckSettings, builtInForMissing ? BuiltInConfig.Settings : null, defaulted);
 
         var config = errors.Count == 0 && apps is not null && input is not null && settings is not null
-            ? new LoadedConfig(apps, input, settings)
+            ? new LoadedConfig(apps, input, settings) { AppsBuiltIn = defaulted.Contains(ConfigPreflight.AppsFile) }
             : null;
         return new ConfigResult(config, errors) { Defaulted = defaulted };
     }

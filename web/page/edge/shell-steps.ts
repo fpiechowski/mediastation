@@ -44,6 +44,7 @@ export const app = (appId: string, category: string, state: string, type: string
   type,
   contentTitle: null,
   unavailableReason: null,
+  computer: null,
 });
 
 export const APPS = [
@@ -60,6 +61,7 @@ export const snapshot = (rev: number, extra: object = {}) => ({
   shellOsk: false,
   update: { available: true, version: '1.4.0', phase: 'idle' },
   userName: 'Ola',
+  computersUnreadable: false,
   apps: APPS,
   ...extra,
 });
@@ -190,8 +192,8 @@ export async function shoot(current: EdgeRun, name: string, size: (typeof SCALES
 /** One more message of the host. */
 export const host = (current: EdgeRun, type: string, payload: object) => evaluate(current, `window.__host(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
 
-/** The messages of the Shell after `ready`, without their envelope. */
-export const sentOf = (current: EdgeRun) => current.messages.filter((message) => message.type !== 'ready').map((message) => ({ type: message.type, payload: message.payload }));
+/** The messages of the Shell after `ready`, without their envelope. `viewChanged` is no Intent of the user: shell-computers.edge.test.ts checks it. */
+export const sentOf = (current: EdgeRun) => current.messages.filter((message) => message.type !== 'ready' && message.type !== 'viewChanged').map((message) => ({ type: message.type, payload: message.payload }));
 
 export const textsOf = (current: EdgeRun, selector: string) =>
   evaluate<string[]>(current, `[...document.querySelectorAll(${JSON.stringify(selector)})].map((element) => element.textContent)`);
