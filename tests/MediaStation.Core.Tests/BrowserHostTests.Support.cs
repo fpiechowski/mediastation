@@ -495,6 +495,10 @@ public partial class BrowserHostTests
 
         public int Id => id;
 
+        public void Dispose()
+        {
+        }
+
         public bool HasExited => ExitedUnseen || _exited.Task.IsCompleted;
 
         public int? ExitCode => HasExited ? _exitCode : null;

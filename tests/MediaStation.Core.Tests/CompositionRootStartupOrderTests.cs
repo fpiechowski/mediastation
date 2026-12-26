@@ -142,6 +142,10 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("MoonlightCli.WindowTimeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
         // Ticket 11.20 (F2): the native host takes the same limit; a constant would bring back the fixed 20 s and TimerElapsed after a restart.
         Assert.Contains("HostWindow.Timeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
+        // Ticket 3.5 (DW-385): each process host gets the Stopping deadline, right after its window limit; a constant would let a stop lose to a short one.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(
+            source,
+            @"(MoonlightCli\.WindowTimeout|HostWindow\.Timeout)\(config\.Settings\.StartingTimeout\),\s+TimeSpan\.FromSeconds\(config\.Settings\.StoppingTimeout\)"));
         Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
     }
 

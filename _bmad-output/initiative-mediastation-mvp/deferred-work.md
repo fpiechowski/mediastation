@@ -3394,7 +3394,8 @@ source_spec: epic-moonlight-native, ticket 10.4 (verify: start bez odpowiedzi ho
 severity: low
 reason: M2 czyta prawdziwy `startingTimeout` (30 na UM760), więc czekanie to 20 s, a zapas 10 s; margines 2 s działa dopiero przy `startingTimeout` ≤ 22 i nikt go nie zmierzył na prawdziwych procesach (E2E 10.4: 20,1 s z 30). `Get-FailTimingProblems` nie ma dolnej granicy, więc powrót do stałych 20 s też przechodzi przy 30. Brak testu pętli dla przegranego wyścigu (`startingTimeout` 1–2: `TimerElapsed`, potem spóźniony `CommandFailed` jako jedyny `warn`, Zamknij bez `stoppingTimeout`). Propozycja: wariant M2 z `startingTimeout` 10 przez kopię `settings.json` jak w M3 (`starting>failed` z `CommandFailed` w [8 s, 10 s)), `-MinSeconds` w `Get-FailTimingProblems` z przypadkiem self-testu, test pętli przegranego wyścigu. Review 10.4 przesunął początek czekania na przyjście `StartApp`, więc start procesu i zatrzymanie poprzedniej sesji są już w budżecie.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): przy `startingTimeout` 1 i 2 host czeka na okno pół terminu, a `CommandFailed` wychodzi przed czytaniem logu klienta. Testy `A_slow_client_log_does_not_hide_the_cause_of_a_failed_start` (1, 2, 10) i `The_window_timeout_ends_before_the_starting_deadline_and_within_twenty_seconds`. Nie objęte: wariant żywy M2 w `tools/check-moonlight-host.ps1` nie biegł (`live checks off`) i dolna granica czasu (`-MinSeconds`) w tym skrypcie, bo `Get-FailTimingProblems` ma dalej tylko górną granicę.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
@@ -3406,7 +3407,8 @@ source_spec: epic-moonlight-native, ticket 10.4
 severity: low
 reason: Po czekaniu host zbiera mapę rodziców procesów, listę okien, skanuje `%TEMP%` i czyta cały log klienta, potem synchronicznie zabija drzewo, zanim wyśle `CommandFailed`. Przy zapchanym `%TEMP%` albo dużym logu na wolnym dysku to może zająć ponad 2 s i przy `startingTimeout` ≤ 22 wygra `TimerElapsed` (`Failed` bez przyczyny i spóźniony `warn`). Na UM760 przy 30 s nie wystąpiło. Propozycja: czytać tylko koniec logu (np. 64 KB), limit czasu diagnostyki albo `CommandFailed` przed diagnostyką, oraz pole `diagnosticsMs` w `moonlightStartFailed`, żeby kontrola widziała zużycie marginesu.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): host zabija drzewo i wysyła `CommandFailed` przed czytaniem logu klienta, a `moonlightStartFailed` ma pole `diagnosticsMs`. Testy `The_start_failure_entry_says_how_long_the_diagnostics_took`, `A_start_failure_without_diagnostics_reports_zero`, `A_client_log_that_throws_after_the_failure_posts_no_second_failure`.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
@@ -3570,7 +3572,8 @@ source_spec: epic-moonlight-native, plan ticketu 10.3 (`deferred`)
 severity: low
 reason: Okno ma szerokość milisekund, a Orchestrator ignoruje `AppWindowAttached` poza `Starting`, ale stop wywołany dokładnie między ustawieniem `Hwnd` a postem mógłby zobaczyć sesję z oknem, o którym Orchestrator jeszcze nie wie. Poprawka dotyka obu hostów i wymaga decyzji, czy ustawienie pola i post mają być jedną sekcją pod `_gate` (post pod lockiem to ryzyko zakleszczenia z pętlą Orchestratora). Zakres tego sweepu (bez zmiany zachowania) tego nie obejmuje.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): fakt okna wychodzi w jednej sekcji pod `_gate` (`ProcessAppHost.TryPostWindow`), a Stop oznacza sesję w sekcji, która ją usuwa. Testy `A_stop_between_the_window_and_its_report_leaves_no_window_fact` i `A_stop_during_a_probe_leaves_no_window_fact_after_the_exit`.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
@@ -4253,7 +4256,8 @@ source_spec: epic-moonlight-native, tickets 10.6, 10.13 (`tickets/epic-moonlight
 severity: low
 reason: Przy `stoppingTimeout` poniżej ok. 40 s termin `Stopping` wypada w trakcie czekania na `quit`. Kafelek idzie w `Failed`, a późne `ProcessExited` jest nieaktualne.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): limity etapów stopu kurczą się proporcjonalnie przy krótkim `stoppingTimeout` (`HostStopBudget`). Testy `A_short_stopping_timeout_ends_the_stop_with_the_exit_before_the_deadline` (`MoonlightQuitLoopTests`, `NativeAppLoopTests`), `App_mode_stop_with_a_short_stopping_timeout_reports_the_exit_before_the_deadline`, `A_root_that_survives_the_kill_still_ends_a_short_stop_in_time`, `The_limits_of_a_stop_shrink_with_a_short_stopping_timeout`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
 
@@ -4278,7 +4282,8 @@ source_spec: epic-moonlight-native, ticket 10.12 (retro, F5)
 severity: low
 reason: Wada pochodzi ze starego `BrowserProcess`. Od 10.12 ten kod mają trzy hosty.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): `SystemHostProcess.KillTree` łapie też `AggregateException`, a `KillTreeAndWaitAsync` po wyjątku dalej czeka na korzeń. Testy `A_kill_that_throws_still_ends_the_stop_with_the_exit`, `A_tree_kill_that_throws_still_waits_for_the_root`, `The_process_wrapper_swallows_what_windows_throws_for_a_process`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
 
@@ -4298,7 +4303,8 @@ source_spec: epic-moonlight-native, tickets 10.6, 10.13 (retro, F7)
 severity: low
 reason: To mylący dowód dla asercji logu kontroli i planów odbioru, które czytają `stage`.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): martwy korzeń przy Stop strumienia daje `appStopped {graceful: true, stage: "none"}`. Test `A_root_that_already_exited_at_stop_gets_no_quit_and_the_stop_has_no_stage`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
 
@@ -4323,7 +4329,8 @@ source_spec: epic-moonlight-native, tickets 10.6, 10.12 (retro, F9)
 severity: low
 reason: Jeden uchwyt na każde Zamknij Moonlighta i na każdego kandydata adopcji zostaje do finalizacji.
 owner: epic-hosty-moonlight
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): `IHostProcess` jest `IDisposable`, a host zwalnia proces `quit` i odrzuconego kandydata adopcji. Testy `The_quit_process_is_released_when_the_stop_ends`, `A_rejected_adoption_candidate_is_released`, `A_released_process_keeps_running_and_its_wrapper_does_not_throw`.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
 
@@ -6541,7 +6548,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: medium
 reason: Obie metody sprawdzają `HasExited`, szukają okna i dopiero potem wysyłają `AppWindowAttached`, bez `_gate`. Obserwator wyjścia może w tym czasie wysłać `ProcessExited`. Orchestrator przyjmuje spóźniony fakt w stanie `NotRunning` jako adopcję, a drugie wyjście już nie przychodzi, więc kafelek wygląda na działający. Błąd był przed 2.10; odczyt tokenu wydłuża okno o mniej niż milisekundę. Naprawa: sprawdzić `session.ExitReported` i wysłać fakt pod `_gate`, jak `TryReportWindowChange`.
 owner: ticket 3.5
-status: open
+status: done 2026-12-26
+resolution: ticket 3.5 (`c56852f5`): sonda i start przejętej sesji wysyłają fakt okna pod `_gate` i tylko gdy sesja nie ma zgłoszonego wyjścia. Testy `An_exit_during_a_probe_leaves_no_window_fact_after_the_exit` i `An_exit_during_a_start_that_adopts_starts_a_new_process`.
 
 ### DW-608: Stop programu z prawami administratora mówi o końcu, choć program działa
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6588,3 +6596,38 @@ reason: self-testy kończą się na wyborze celu i na `ConnectAsync` do zamknię
 owner: backlog
 status: open
 note: 2026-12-26 (auto), Review backlog-62, ran on ALDER: próba w headless Edge 159 (`--headless=new`, profil tymczasowy, bez konta) uruchomiła prawdziwy `Start-FetchInterceptor -IncludeNewTab`. W pwsh 7 i w Windows PowerShell 5.1 `/json/list` podawał `edge://newtab/`: bez przełącznika interceptor odmówił, a z przełącznikiem przyjął `Fetch.enable`, przeżył nawigację na stronę startową i przytrzymał dokładnie jedno żądanie (`fulfilled`, 1022 i 1017 ms). Waga zmieniona z `medium (unverified)` na `low`. Zostaje: Edge z oknem i adopcja przez MediaStation (krok 9 w żywym biegu). Stałego testu w bramce nie ma: adres celu zależy od sieci i chwili (`edge://newtab/`, `https://ntp.msn.com/…` albo bez sieci `chrome-search://local-ntp/…`).
+
+### DW-NEW-3.5-1: Stop w czasie szukania procesu do przejęcia nie przerywa startu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`Start`, `TryReportExisting`, `RegisterForStartAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` i `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: medium
+reason: Start rejestruje sesję dopiero po szukaniu żywego procesu (WMI). Stop, który przyjdzie wcześniej, nie widzi tego startu: kończy się od razu, a start uruchamia potem program. Tak samo jest, gdy Stop zabierze sesję tuż przed `RegisterForStartAsync`. Gdy Stop przyjdzie w czasie zamykania poprzedniej sesji, start uruchamia proces tylko po to, żeby go zabić. Host zgłasza okno, więc Orchestrator zna program, ale użytkownik widzi program, który właśnie zamknął. Zachowanie jest starsze niż 3.5; plan 3.5 przyjął je jako granicę. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: `Start` i `Stop` zapisują w chwili przyjścia numer Stop aplikacji, a start sprawdza go pod `_gate` przy rejestracji i jeszcze raz przed startem procesu (`FailStoppedStart`).
+owner: backlog
+status: open
+
+### DW-NEW-3.5-2: praca Windows bez limitu może przegrać z krótkim terminem startu i stopu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ProcessCommandLines.cs`, `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`FailStartedProcess`, `StopSessionWithQuitAsync`), `src/MediaStation.App/Hosts/ProcessTreeStop.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: low
+reason: Lista procesów z WMI, start procesu, lista okien, zabicie drzewa i czytanie logu `quit` nie mają limitu czasu. Limity 3.5 skracają tylko czekanie na timerach, a przegląd dodał odliczanie czasu zabicia i czytania logu. Jedno takie wywołanie dłuższe niż zapas (0,5 s przy terminie 1 s, 1–2 s przy innym krótkim terminie) dalej daje `TimerElapsed`. Gdy szukanie zużyje cały limit okna, host uruchamia klienta, szuka okna raz i zabija proces. Domyślne terminy (30 s i 45 s) mają zapas 10 s i 5 s. Testy mają sztuczny czas, więc nikt nie zmierzył prawdziwych czasów. Naprawa: zmierzyć te kroki w żywym biegu, dać limit zapytaniu WMI i nie uruchamiać procesu, gdy limit okna już minął.
+owner: backlog
+status: open
+
+### DW-NEW-3.5-3: kontrola czasu nieudanego startu Moonlighta nie ma dolnej granicy ani krótkiego terminu
+origin: niezależny przegląd 3.5, 2026-12-26 (auto); reszta DW-304; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-moonlight-host.ps1` (`Get-FailTimingProblems`, krok M2)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-start-i-zatrzymanie-klienta-moonlight-koncza-sie-w-czasie-i-plan.md`
+severity: low
+reason: DW-304 jest zamknięty w kodzie, ale jego propozycja dla kontroli została bez właściciela. `Get-FailTimingProblems` ma tylko górną granicę, więc powrót do stałych 20 s przechodzi przy `startingTimeout` 30, a M2 nie ma wariantu z krótkim terminem. Naprawa: `-MinSeconds` z przypadkiem self-testu i wariant M2 z `startingTimeout` 10.
+owner: backlog
+status: open
+
+### DW-NEW-3.5-4: przypadek check-checks-module z kartą nowej strony pada w pwsh 7 z kolorami
+origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
+severity: medium
+reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy pwsh 7 koloruje widok błędu i łamie linię w środku szukanego tekstu, przypadek pada (`check-checks-module [7]`, bramka scalenia 3.5, i sam self-test na `master` acdff6fc). Z `NO_COLOR=1` na tym samym kodzie przechodzi (485/485). Naprawa: usuń kody ANSI przed porównaniem albo ustaw `NO_COLOR` w procesie potomnym.
+owner: backlog
+status: open

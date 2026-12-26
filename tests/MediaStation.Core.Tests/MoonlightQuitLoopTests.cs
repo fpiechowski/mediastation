@@ -126,6 +126,91 @@ public class MoonlightQuitLoopTests
         Assert.Empty(fixture.Rig.PostedCloses);
     }
 
+    /// <summary>
+    /// Ticket 3.5 (DW-385): a <c>stoppingTimeout</c> shorter than the budget of the stop. The limits of the stages shrink, so the tile leaves
+    /// <c>Stopping</c> with the exit of the client and not with its timer.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(40)]
+    public void A_short_stopping_timeout_ends_the_stop_with_the_exit_before_the_deadline(int stoppingTimeout)
+    {
+        using var fixture = new Fixture(stoppingTimeout);
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.IgnoreClose = true;
+        var process = fixture.ToBackground();
+        var closedAt = fixture.Rig.Time.GetUtcNow();
+        var deadline = closedAt + TimeSpan.FromSeconds(stoppingTimeout);
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.Rig.Time.StepUntil(
+            () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+            deadline,
+            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+
+        Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.True(fixture.Rig.Time.GetUtcNow() < deadline, $"the stop ended {fixture.Rig.Time.GetUtcNow() - closedAt} after the close");
+        Assert.Equal(1, process.KillCalls);
+    }
+
+    /// <summary>Ticket 3.5 review (DW-385): a slow read of the log of <c>quit</c> counts against the limit of <c>quit</c> at once, not one poll later.</summary>
+    [Fact]
+    public void A_slow_quit_log_does_not_carry_a_short_stop_past_its_deadline()
+    {
+        using var fixture = new Fixture(stoppingTimeout: 5);
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        fixture.Rig.IgnoreClose = true;
+        fixture.Rig.QuitLogDelay = TimeSpan.FromSeconds(3);
+        fixture.ToBackground();
+        var deadline = fixture.Rig.Time.GetUtcNow() + TimeSpan.FromSeconds(5);
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.Rig.Time.StepUntil(
+            () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+            deadline,
+            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+
+        Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.True(fixture.Rig.Time.GetUtcNow() < deadline, $"the stop ended at {fixture.Rig.Time.GetUtcNow()}, the deadline is {deadline}");
+    }
+
+    /// <summary>Ticket 3.5 (DW-385): the window goes and the client stays; a short deadline shortens the wait for it and the wait after the kill.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_client_left_without_its_window_is_ended_before_a_short_stopping_deadline(bool survivesTheKill)
+    {
+        using var fixture = new Fixture(stoppingTimeout: 2);
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        fixture.Rig.QuitRemovesWindowAfter = TimeSpan.FromMilliseconds(100);
+        var process = fixture.ToBackground();
+        process.IgnoreKill = survivesTheKill;
+        var deadline = fixture.Rig.Time.GetUtcNow() + TimeSpan.FromSeconds(2);
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.Rig.Time.StepUntil(
+            () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+            deadline,
+            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+
+        Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
+        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+        Assert.Equal("quit", Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        Assert.Equal(1, process.KillCalls);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     private sealed class Fixture : IDisposable
     {
@@ -134,13 +219,13 @@ public class MoonlightQuitLoopTests
         private readonly TimerScheduler _timers;
         private OrchestratorLoop? _loop;
 
-        public Fixture()
+        public Fixture(int stoppingTimeout = 45)
         {
-            Rig = new MoonlightHostTests.Rig(MoonlightCli.WindowTimeout(30));
+            Rig = new MoonlightHostTests.Rig(MoonlightCli.WindowTimeout(30), stoppingTimeout: TimeSpan.FromSeconds(stoppingTimeout));
             var config = new LoadedConfig(
                 new AppsConfig([new MoonlightApp(AppId, AppCategory.Game, "Moonlight", "moonlight.png", "alder", "Desktop")]),
                 new InputConfig([], []),
-                new Settings());
+                new Settings { StoppingTimeout = stoppingTimeout });
             _timers = new TimerScheduler(Rig.Time, message => _loop?.Post(message));
             var router = new CommandRouter(
                 new Dictionary<AppType, IAppHostPort> { [AppType.Moonlight] = Rig.Port },
