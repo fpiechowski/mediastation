@@ -33,6 +33,13 @@ deferred:
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29); tests/MediaStation.App.Tests/adr-supervisor-stand-in-startup-hook.md
     severity: low
+  - summary: >-
+      DW-NEW-3.1-2: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight.
+    evidence: |-
+      Osobny przegląd 3.1: po awarii kontener `MediaStation.MoonlightClient` zostaje do następnego startu; odinstalowanie przed tym startem go nie usuwa. Dotyczy stanu po bilecie 3.3.
+    location: >-
+      `## Notes` biletu 3.1; przyszły kod biletu 3.3
+    severity: low
 ---
 
 <intent-contract>
@@ -235,7 +242,7 @@ Etap dev, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26.
 | `dotnet test --filter "Category!=Desktop"` | 0 | `6ba8a92a` | 7519 z 7519 (`3.1-dev-test-4.log`) |
 | `certutil -user -key -csp "Microsoft Software Key Storage Provider" \| Select-String 'MediaStation'` | 0 | `6ba8a92a` | brak linii, po testach i po bramce |
 | `git diff --stat 5dafeba86acd77acb67f160f6fe3d1cc958dffe8` | 0 | `6ba8a92a` | testy App, bilet, plan i `deferred-work.md`; nic w `src/` |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1` | nie zapisany | `6ba8a92a` | ostatnia linia `GATE PASS` (`3.1-dev-gate-1.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1` | nie zapisany | `6ba8a92a` | ostatnia linia `GATE PASS`; kroki razem 2301.9 s (`3.1-dev-gate-1.log`) |
 
 Logi leżą w `%TEMP%\mediastation-briefs\`. Pierwszy pełny przebieg (`3.1-dev-test-2.log`, `07af0f54`) miał jeden czerwony test: `RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go`.
 
@@ -280,7 +287,7 @@ Osobna sesja `bmad-review`, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-26. 
 | --- | --- | --- |
 | próba wariantów (`3.1-plan-probe`) | 0 | zgodna z tabelą; `store` same zera (`3.1-review-probe.log`) |
 | `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~MoonlightHttpsSpikeTests&Category!=Desktop"` | 0 | 27 z 27 (`3.1-review-test-2.log`; bieg przed commitem, na tym samym kodzie) |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1-review` | 0 | `GATE PASS`; `DOTNET passed=7527 failed=0 skipped=0 desktopExcluded=110` (`3.1-review-gate-1.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1-review` | 0 | `GATE PASS`; `DOTNET passed=7527 failed=0 skipped=0 desktopExcluded=110`; kroki razem 2232.6 s (`3.1-review-gate-1.log`) |
 | `run-gates.ps1 -SelfTest` w `powershell` | 0 | `SELFTEST PASS (55 cases)` (`3.1-review-selftest-ps5.log`) |
 | `run-gates.ps1 -SelfTest` w `pwsh` | 0 | `SELFTEST PASS (55 cases)` (`3.1-review-selftest-ps7.log`) |
 | `certutil -user -key` po testach i bramce | 0 | brak kontenera `MediaStation` |
