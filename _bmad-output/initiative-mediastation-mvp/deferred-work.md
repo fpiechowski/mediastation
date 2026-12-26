@@ -6429,8 +6429,9 @@ source_spec: `_bmad-output/backlog/bug-checki-powershell-wybieraja-cel-strony-cd
 severity: medium
 reason: interceptor bierze cel przez `Select-SinglePageTarget`, która nie liczy żadnego adresu `edge://`. Gdy `/json/list` podaje w 9a `edge://newtab/` (widziane na UM760, 2026-11-11), bieg kończy się błędem `no single page target`. Dowód z kodu i z przypadku `select-single-page-target-only-edge-pages`; bieg na żywo `not-applicable` (live checks off). Naprawa: interceptor checku adopcji dostaje wybór z `Select-PageTargets -IncludeNewTab` albo 9a startuje interceptor przed przejściem na nową kartę.
 owner: backlog-62 (`_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa.md`)
-status: open
+status: closed
 note: 2026-12-26 (auto), Sofia, ran on ALDER: właściciel zmieniony z `backlog`; ticket MED-222.
+resolution: 2026-12-26 (auto), Dev backlog-62, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): backlog-62 dodał `Start-FetchInterceptor -IncludeNewTab`, który podaje tylko przypadek 9a (commity `bc39501e`, `c20df136`). Dowód na kodzie `c20df136`: self-test `check-browserhost-adopt.ps1` 85/85 i `check-checks-module.ps1 -NoDesktop` 485/485 w Windows PowerShell 5.1 i pwsh 7, `run-all-check-selftests.ps1` `SELFTESTS PASS`. Żywy krok 9: `not-applicable`, `live checks off` (DW-NEW-backlog-62-1).
 
 ### DW-596: `tools/bug23-monitor.ps1` bierze pierwszy cel `page` i może wziąć okno `edge://`
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6577,3 +6578,13 @@ severity: low
 reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
 owner: epic-instalator
 status: open
+
+### DW-NEW-backlog-62-1: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
+origin: Dev backlog-62, przegląd, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-browserhost-adopt.ps1` (przypadek 9a), `tools/MediaStation.Checks.psm1` (`Start-FetchInterceptor -IncludeNewTab`)
+source_spec: `_bmad-output/backlog/bug-check-adopcji-przerywa-bieg-w-9a-bo-interceptor-odrzuca-nowa-plan.md`
+severity: low
+reason: self-testy kończą się na wyborze celu i na `ConnectAsync` do zamkniętego portu albo używają atrapy. Żaden nie pokazuje, że sesja CDP na celu `edge://newtab/` przyjmie `Fetch.enable` i utrzyma przechwytywanie po nawigacji na stronę startową. Rozstrzygnie to krok 9 w żywym biegu: `STEP 9 PASS` i jedno przytrzymane żądanie w `fetch-holds-9a.jsonl`.
+owner: backlog
+status: open
+note: 2026-12-26 (auto), Review backlog-62, ran on ALDER: próba w headless Edge 159 (`--headless=new`, profil tymczasowy, bez konta) uruchomiła prawdziwy `Start-FetchInterceptor -IncludeNewTab`. W pwsh 7 i w Windows PowerShell 5.1 `/json/list` podawał `edge://newtab/`: bez przełącznika interceptor odmówił, a z przełącznikiem przyjął `Fetch.enable`, przeżył nawigację na stronę startową i przytrzymał dokładnie jedno żądanie (`fulfilled`, 1022 i 1017 ms). Waga zmieniona z `medium (unverified)` na `low`. Zostaje: Edge z oknem i adopcja przez MediaStation (krok 9 w żywym biegu). Stałego testu w bramce nie ma: adres celu zależy od sieci i chwili (`edge://newtab/`, `https://ntp.msn.com/…` albo bez sieci `chrome-search://local-ntp/…`).
