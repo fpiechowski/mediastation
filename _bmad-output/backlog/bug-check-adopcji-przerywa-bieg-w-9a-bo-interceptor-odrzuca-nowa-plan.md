@@ -3,19 +3,33 @@ title: 'Check adopcji przerywa bieg w 9a, bo interceptor odrzuca nową kartę Ed
 type: bugfix
 ticket: '62'
 created: '2026-12-26'
-status: in-progress
+status: in-review
 baseline_revision: '8737048c89f0c1710ca2be0d4d17de051e439d24'
 route: 'full'
 route_source: 'pinned'
 risk: 'low'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-62-1: Nie wiadomo, czy interceptor 9a utrzyma na żywym Edge przechwytywanie żądania po nawigacji z edge://newtab/ na stronę startową.
+    evidence: |-
+      Self-testy kończą się na wyborze celu i na ConnectAsync do zamkniętego portu albo używają atrapy. Rozstrzygnie to krok 9 w żywym biegu (STEP 9 PASS, jedno przytrzymane żądanie w fetch-holds-9a.jsonl).
+    location: >-
+      tools/check-browserhost-adopt.ps1 (przypadek 9a)
+    severity: medium (unverified)
+  - summary: >-
+      Architektura mówi nadal, że Start-FetchInterceptor odrzuca edge://newtab/, że -IncludeNewTab potrzebuje tylko check adopcji w Select-PageTargets i że DW-595 jest otwarty.
+    evidence: |-
+      architecture-mediastation.md, linie 1155, 1156 i 1158 na Base tego ticketu; ticket wyklucza zmianę architektury.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1155
+    severity: low
 ---
 
 <intent-contract>
@@ -90,9 +104,41 @@ Linie na Base `0a1fa56ebc287d0d4752fe9d1acbe4c460196bde`.
 
 ## Implementation Notes
 
+Dev backlog-62, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+- Kolejność: najpierw nowe przypadki, bieg czerwony na niezmienionym module i niezmienionym 9a, potem zmiana. Kod w commicie `bc39501e522100c2d198035ad4e3ac17a6c6bd51`.
+- Pliki: `tools/MediaStation.Checks.psm1`, `tools/check-browserhost-adopt.ps1`, `tools/check-checks-module.ps1`, `tools/check-self-test-stubs.psd1`.
+- Zaskoczenie: przypadek BUG-05 z Design Notes (atrapy `Start-FetchInterceptor` i `Note`) daje czerwone `single-source` i `browserhost-copies` w `check-checks-module.ps1` (pierwszy czerwony bieg).
+
 ## Plan Change Log
 
+- 2026-12-26 (auto), Dev backlog-62: Design Notes, decyzja 2. Zmienione: bez atrapy `Note` (moduł `Note` tylko pisze na konsolę, bo check nie ustawia `NoteFile`; `6>$null` ucina te linie), a atrapa `Start-FetchInterceptor` ma wpis w `tools/check-self-test-stubs.psd1` (mechanizm story 7.37). Powód: reguły `single-source` i `browserhost-copies`. Zostaje: przypadek biegnie przez prawdziwe wywołania z AST i przez prawdziwy `Start-HoldingInterceptor`, oczekiwany wynik `9a=True 9b=False 9c=False 9e=False`.
+
 ## Review Triage Log
+
+### 2026-12-26 — Review pass
+- verdicts: 20 findings — high 0, medium 1, low 14, false 3, maybe-false 2
+- findings:
+  - `[low]` `[patch]` (blind 1) DW-595 ma jeszcze `status: open` — prawda w chwili przeglądu; wpis zamyka się po commicie kodu.
+  - `[low]` `[reject]` (blind 2) Plan nie ma dowodów ani odstępstw — uwaga tylko o planie tego biegu; dowody i odstępstwa są w Implementation Notes, Plan Change Log i Verification.
+  - `[low]` `[reject]` (blind 3) Wpis w `check-self-test-stubs.psd1` dotyczy całego pliku — to przyjęty mechanizm repo (cztery inne pliki), a alias ukryłby atrapę przed regułą.
+  - `[low]` `[patch]` (blind 4) Przypadki odmowy nie sprawdzają powodu — dodać oczekiwany powód do wierszy.
+  - `[low]` `[reject]` (blind 5) Brak przypadku „nowa karta i okno sync” przez interceptor — skrypt potomny nie ma własnego filtra, a tę listę sprawdza `select-page-targets-sync-dialog-and-new-tab`.
+  - `[maybe-false]` `[defer]` (blind 6) Nic nie pokazuje, że przechwytywanie działa z prawdziwej nowej karty — rozstrzygnie krok 9 w żywym biegu; DW-NEW-backlog-62-1.
+  - `[low]` `[reject]` (blind 7) Bezpośrednie `Start-FetchInterceptor -IncludeNewTab` poza `Start-HoldingInterceptor` nie zaczerwieni self-testu — dziś takiego wywołania nie ma (`git grep`), a naprawa to druga reguła AST.
+  - `[low]` `[patch]` (blind 8) Komunikat „with edge://newtab/ (N pages)” czyta się jak brak nowej karty — przeformułować.
+  - `[low]` `[defer]` (blind 9) Architektura (linie 1155, 1156, 1158) opisuje stan sprzed zmiany — ticket wyklucza architekturę; do `Open`.
+  - `[low]` `[patch]` (blind 10) Opis 9a w pomocy checku nie mówi o nowej karcie w interceptorze — dopisać. Komentarz `Select-PageTargets` zostaje, bo plan zabrania zmian tej funkcji.
+  - `[low]` `[patch]` (edge 1) DW-595 otwarty — jak blind 1.
+  - `[medium]` `[patch]` (verification-gap 1) Żaden przypadek nie sprawdza, że z `-IncludeNewTab` interceptor czyta listę ponownie po złej liczbie stron — dodać przypadek.
+  - `[maybe-false]` `[defer]` (intent 1) Krok 9 na żywym Edge niepokazany — jak blind 6.
+  - `[low]` `[reject]` (intent 2) BUG-06 w self-teście obejmuje tylko 9b, 9c, 9e — jak blind 7.
+  - `[false]` `[reject]` (intent 3) BUG-05 sprawdzony w dwóch połowach — zmiana nazwy przełącznika w funkcji czerwieni `fetch-interceptor-new-tab-takes-the-new-tab`, a zła nazwa w wywołaniu daje `9a=False`.
+  - `[low]` `[patch]` (intent 4) Przypadki odmowy są luźne — jak blind 4.
+  - `[false]` `[reject]` (intent 5) `check-self-test-stubs.psd1` poza listą plików — wymaga go reguła `single-source`; bez szkody.
+  - `[false]` `[reject]` (intent 6) `6>$null` zamiast atrapy `Note` mogłoby pisać do pliku notatek — `Set-CheckContext` w tym checku nie ustawia `NoteFile`.
+  - `[low]` `[reject]` (intent 7) Dowód BUG-07 niezapisany w planie — uwaga tylko o planie; zapis w Verification.
+  - `[low]` `[patch]` (intent 8) DW-595 otwarty — jak blind 1.
 
 ## Design Notes
 
