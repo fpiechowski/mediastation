@@ -130,8 +130,9 @@
         `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
         /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target` in under 9 s (a dropped -TargetWaitSeconds gives 10 s or more), the third passes the choice and fails at the WebSocket of a closed port, the fourth gets two
         pages and then one and does the same; no process of the interceptor stays. -IncludeNewTab (ticket backlog-62, DW-595): `fetch-interceptor-new-tab-takes-the-new-tab` and
-        `fetch-interceptor-new-tab-takes-one-service-page` pass the choice; `fetch-interceptor-refuses-the-new-tab-without-the-switch`, `fetch-interceptor-new-tab-refuses-two-pages`
-        and `fetch-interceptor-new-tab-refuses-another-edge-page` throw `no single page target`.
+        `fetch-interceptor-new-tab-takes-one-service-page` pass the choice, and so does `fetch-interceptor-new-tab-waits-for-the-list-to-settle` (two pages, then the new tab);
+        `fetch-interceptor-refuses-the-new-tab-without-the-switch`, `fetch-interceptor-new-tab-refuses-two-pages` and `fetch-interceptor-new-tab-refuses-another-edge-page` throw
+        `no single page target` with the count of pages.
       - One rule of the page target in the checks (ticket backlog-59, DW-468; no Edge starts): `select-page-targets-<name>` (Select-PageTargets on a table of lists, without and with -IncludeNewTab) and
         `select-page-targets-agrees-with-single` (on each row of the table of Select-SinglePageTarget one page of the list is its choice, and another count is its error). `check-browser-ready-<name>`: the
         -Condition block of the one Wait-For of Start-CheckBrowser, from the AST, with a stand-in Get-CdpJson (a sync dialog and `about:blank` is ready; `waits-for-the-page`: an empty list first, then the
@@ -3932,15 +3933,17 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     $newTabRows = [ordered]@{
         'new-tab-takes-the-new-tab' = @{ list = "[$newTab]"; switch = $true; takes = $true }
         'new-tab-takes-one-service-page' = @{ list = $onePage; switch = $true; takes = $true }
-        'refuses-the-new-tab-without-the-switch' = @{ list = "[$newTab]"; switch = $false; takes = $false }
-        'new-tab-refuses-two-pages' = @{ list = "[$newTab," + $onePage.Substring(1); switch = $true; takes = $false }
-        'new-tab-refuses-another-edge-page' = @{ list = $settingsPage; switch = $true; takes = $false }
+        'new-tab-waits-for-the-list-to-settle' = @{ list = @(("[$newTab," + $onePage.Substring(1)), "[$newTab]"); switch = $true; takes = $true }
+        'refuses-the-new-tab-without-the-switch' = @{ list = "[$newTab]"; switch = $false; takes = $false; why = '(0pagesoutsideedge://' }
+        'new-tab-refuses-two-pages' = @{ list = "[$newTab," + $onePage.Substring(1); switch = $true; takes = $false; why = ':2pageswithedge://newtab/counted' }
+        'new-tab-refuses-another-edge-page' = @{ list = $settingsPage; switch = $true; takes = $false; why = ':0pageswithedge://newtab/counted' }
     }
     foreach ($name in $newTabRows.Keys) {
         $row = $newTabRows[$name]
         $run = Invoke-ListInterceptor -ListTexts @($row.list) -IncludeNewTab:$row.switch
+        # The error view of the child wraps the message, so the reason is compared without white space and `|`.
         $ok = if ($row.takes) { $run.Thrown -like '*not ready*' -and $run.Thrown -like '*ConnectAsync*' -and $run.Thrown -notlike '*no single page target*' }
-        else { $run.Thrown -like '*no single page target*' -and $run.Seconds -lt 9 }
+        else { $run.Thrown -like '*no single page target*' -and ($run.Thrown -replace '[\s|]', '').Contains($row.why) -and $run.Seconds -lt 9 }
         Report -Name "fetch-interceptor-$name" -Ok ($ok -and $run.Left -eq 0) -Detail "thrown '$($run.Thrown)', processes left $($run.Left), $([int]$run.Seconds) s"
     }
 

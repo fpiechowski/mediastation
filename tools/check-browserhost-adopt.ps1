@@ -80,6 +80,7 @@
          `adoptionProbed {foreign, navigate, origin, target}`, no `appLaunch`, `pageReloaded` and no `cdpLost {reason: helloTimeout}`, and `pageHello` and
          `pageSessionReady` only after the decision; the log never carries the path of an address (nothing of `dw-204` in `mediastation.jsonl`).
            9a  the new tab page (`edge://newtab/`; the origins it shows are recorded as in step 7): `target: startUrl`, one `pageNavigated {trigger: adoption}`.
+               Its interceptor starts on that page (`-IncludeNewTab`).
            9b  a network error page of `http://127.0.0.1:49151/` (a port without a listener, not on Chromium's blocked list; port 1 gives
                `net::ERR_UNSAFE_PORT` and no error page): `origin: chrome-error:`, `target: startUrl`, `unreachableOrigin: http://127.0.0.1:49151`.
            9c  a network error page of `<origin>/watch/dw-204?case=9c` (the name does not resolve without the interceptor): `target: unreachableUrl`,

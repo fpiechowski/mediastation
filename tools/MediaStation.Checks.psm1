@@ -1652,7 +1652,7 @@ while ($null -eq $page -and [DateTime]::UtcNow -lt $deadline) {
     try {
         if ($IncludeNewTab) {
             $pages = @(Select-PageTargets -Targets $targets -IncludeNewTab)
-            if ($pages.Count -ne 1) { throw "no single page target with edge://newtab/ ($($pages.Count) pages)" }
+            if ($pages.Count -ne 1) { throw "no single page target: $($pages.Count) pages with edge://newtab/ counted" }
             $page = $pages[0]
         }
         else { $page = Select-SinglePageTarget -Targets $targets }
