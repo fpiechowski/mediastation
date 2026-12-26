@@ -10,7 +10,7 @@ route_source: 'pinned'
 risk: 'low'
 review: 'thorough'
 review_source: 'pinned'
-lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment', 'adversarial']
 review_loop_iteration: 0
 followup_review_recommended: true
 context: []
@@ -19,10 +19,10 @@ deferred:
   - summary: >-
       DW-NEW-backlog-62-1: Nie wiadomo, czy interceptor 9a utrzyma na żywym Edge przechwytywanie żądania po nawigacji z edge://newtab/ na stronę startową.
     evidence: |-
-      Self-testy kończą się na wyborze celu i na ConnectAsync do zamkniętego portu albo używają atrapy. Rozstrzygnie to krok 9 w żywym biegu (STEP 9 PASS, jedno przytrzymane żądanie w fetch-holds-9a.jsonl).
+      Próba w headless Edge 159 (Independent review, 2026-12-26) potwierdziła przechwytywanie po nawigacji z edge://newtab/. Zostaje Edge z oknem i adopcja przez MediaStation: krok 9 w żywym biegu (STEP 9 PASS, jedno przytrzymane żądanie w fetch-holds-9a.jsonl).
     location: >-
       tools/check-browserhost-adopt.ps1 (przypadek 9a)
-    severity: medium (unverified)
+    severity: low
   - summary: >-
       Architektura mówi nadal, że Start-FetchInterceptor odrzuca edge://newtab/, że -IncludeNewTab potrzebuje tylko check adopcji w Select-PageTargets i że DW-595 jest otwarty.
     evidence: |-
@@ -284,3 +284,49 @@ Etap dev, 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 **Weryfikacja.** Pięć poleceń na kodzie `c20df136`: wszystkie kod 0 (tabela pod `## Verification`). Punkt żywy: `not-applicable`, `live checks off`. Pełna bramka: gate not run: lead queues it.
 
 **Ryzyka.** Zachowanie z akapitu „Follow-up review” (DW-NEW-backlog-62-1). Architektura opisuje stan sprzed zmiany (`architecture-mediastation.md`, linie 1155, 1156, 1158).
+
+## Independent review
+
+Etap review (`bmad-review`, pełny przegląd, bez wybranych soczewek), 2026-12-26, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home). Base `0a1fa56ebc287d0d4752fe9d1acbe4c460196bde` jest przodkiem HEAD (kod 0). Przegląd objął diff gałęzi do `ca2781eb` bez pliku planu. Plan był `claims` tylko dla soczewki edge-case-hunter. Soczewki: adversarial (14 uwag), edge-case-hunter (4), verification-gap (1), razem 19. Soczewki `structure` i `prose` nie biegły, bo treść to diff kodu.
+
+**Próba ryzyka (`also_consider`).** Skrypt poza repo (`%TEMP%\mediastation-briefs\backlog-62-work\probe-newtab.ps1`) uruchomił prawdziwy `Start-FetchInterceptor` na headless Edge 159.0.4402.78 (`--headless=new`, profil tymczasowy, bez konta). Kolejność: `edge://newtab/`, interceptor, potem nawigacja na stronę startową.
+
+| Bieg | Adres celu w `/json/list` | Bez przełącznika | Z `-IncludeNewTab` |
+|---|---|---|---|
+| pwsh 7.7.1, nr 1 | `https://ntp.msn.com/edge/ntp…` | gotowy | jedno żądanie przytrzymane 1013 ms, `fulfilled` |
+| pwsh 7.7.1, nr 2 | `edge://newtab/` | odmowa `no single page target` | jedno żądanie przytrzymane 1022 ms, `fulfilled` |
+| pwsh 7.7.1, bez sieci | `chrome-search://local-ntp/local-ntp.html` | gotowy | jedno żądanie przytrzymane 1022 ms, `fulfilled` |
+| Windows PowerShell 5.1 | `edge://newtab/` | odmowa `no single page target` | jedno żądanie przytrzymane 1017 ms, `fulfilled` |
+
+W każdym biegu proces interceptora żył po nawigacji, a lista miała też `edge://sync-confirmation-dialog/`, którego interceptor nie liczył. Wniosek: sesja CDP przeżywa nawigację z `edge://newtab/`. Próba nie obejmuje Edge z oknem ani adopcji przez MediaStation. To pokaże krok 9 w żywym biegu.
+
+**Triage.** Uwagi o tej samej przyczynie są w jednym wierszu.
+
+| # | Uwaga | Decyzja | Uzasadnienie / poprawka |
+|---|---|---|---|
+| 1 | `fetch-interceptor-new-tab-waits-for-the-list-to-settle` musi odczytać listę dwa razy w 1 s; na obciążonej maszynie da fałszywą czerwień (adv 11, edge 4) | patch (`low`) | `Invoke-ListInterceptor -TargetWaitSeconds`; 5 s w obu przypadkach, w których lista się ustala. Przypadki odmowy zostają przy 1 s. Commit `b648a767`. |
+| 2 | Nic nie sprawdza przechwytywania po nawigacji z `edge://newtab/`; istnieje harness headless (adv 1, adv 2, edge 2, verification-gap 1) | defer (`low`) | Zachowanie potwierdza próba powyżej. Wynik jest w DW-NEW-backlog-62-1; waga z `medium (unverified)` na `low`. Stałego przypadku nie ma: adres celu zależy od sieci i chwili, więc bramka zależałaby od `ntp.msn.com`. |
+| 3 | Architektura (linie 1155, 1156, 1158) opisuje stan sprzed zmiany (adv 4) | defer (`low`) | Poza ticketem; jest w `deferred` i idzie do `Open`. |
+| 4 | DW-595 zamknięty bez dowodu na żywo (adv 3) | reject | Wpis mówi wprost, że żywy krok 9 jest `not-applicable`, i wskazuje DW-NEW-backlog-62-1. Zgłoszony błąd (odmowa celu) nie występuje w próbie. |
+| 5 | Gdy interceptor padnie w trakcie kroku 9, check nie podaje tej przyczyny (adv 8, edge 1) | reject | Stan sprzed zmiany, wspólny dla 9a–9e. Krok i tak jest czerwony (`fetch: the held documents are […]`), a próba nie potwierdza takiego padnięcia. |
+| 6 | Nowa karta może zmienić origin po odczycie `$origins9a` (edge 3) | reject | Stan sprzed zmiany. `Wait-ForeignOrigins` czeka na 2 s stałych adresów i zapisuje adres z listy i adres dokumentu. Ticket zabrania zmiany kolejności w 9a. |
+| 7 | Reguła „jedna strona” jest drugi raz w skrypcie potomnym (adv 5) | reject | Ticket zabrania zmiany `Select-SinglePageTarget`. Filtr ma moduł; skrypt tylko liczy, a pilnują go przypadki `fetch-interceptor-new-tab-*`. |
+| 8 | Komunikat odmowy nie podaje liczby wszystkich celów, a błąd odczytu listy wygląda jak 0 stron (adv 6) | reject | Połknięty błąd odczytu to stan sprzed zmiany. Komunikat podaje port i liczbę stron. |
+| 9 | Przełącznik zna tylko dokładny `edge://newtab/` (adv 7) | reject | Reguła `Select-PageTargets`, której ticket nie zmienia. Próba: Edge 159 podaje ten adres albo adres spoza `edge://`, a oba przechodzą. |
+| 10 | `Note` i plik gotowości nie podają wybranego celu (adv 9) | reject | Jedno przytrzymane żądanie w `fetch-holds-9a.jsonl` dowodzi właściwego celu. |
+| 11 | Przypadki „takes” nie sprawdzają, którą stronę wziął interceptor; brak wiersza z oknem sync (adv 10) | reject | Lista ma w nich jedną stronę, więc zła nie istnieje. Okno sync sprawdza tabela `select-page-targets-*`, a próba miała je na prawdziwej liście. |
+| 12 | Self-test nie widzi bezpośredniego `Start-FetchInterceptor` z kroku 8 (adv 12) | reject | `git grep`: linia 1444 i inni wołający nie mają przełącznika. Ticket nie żąda reguły AST. |
+| 13 | Self-test uruchamia tekst wywołań z ręczną listą zmiennych (adv 13) | reject | Przypadek sprawdza tylko nazwę i przełącznik. Odczyt samego AST nie sprawdziłby przekazania przez `Start-HoldingInterceptor`. |
+| 14 | Wpis atrapy obejmuje cały plik checku (adv 14) | reject | Mechanizm repo, taki sam dla innych plików w `check-self-test-stubs.psd1`. |
+
+**Weryfikacja** (ALDER, kod `b648a767`, HEAD `c267342d`, w tle pod mutexem `Local\MediaStation.Gate`; logi `%TEMP%\mediastation-briefs\backlog-62-work\review-*.log`):
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| `pwsh -NoProfile -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS, 0 FAIL |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` | 0 | 85 PASS, 0 FAIL |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | 0 | `SELFTESTS PASS: 29 checks x 2 editions + node --test (10 files), 1120.8 s (0 failed runs)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 485 PASS, 0 FAIL |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 485 PASS, 0 FAIL |
+
+Pełna bramka: gate not run: lead queues it. Punkt żywy (krok 9): `not-applicable`, `live checks off`.
