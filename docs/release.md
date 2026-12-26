@@ -233,7 +233,8 @@ repository that has no code (AD-33). The names of the settings are in the code r
 | `RELEASES_TOKEN` | secret | A fine-grained token for the releases repository only, with "Contents: Read and write". |
 
 The releases repository needs at least one commit (for example a README), because GitHub makes the tag of a release on its default
-branch. The code repository is never changed by the script besides its release: its settings and its visibility stay.
+branch. It is public: the script stops when it is not, because the app sends no token. The code repository is never changed
+by the script besides its release: its settings and its visibility stay.
 
 | State | Where the release goes |
 |-------|------------------------|
@@ -251,7 +252,8 @@ target repositories: an app that asks a repository which gets no release would n
 calls for the releases repository get `RELEASES_TOKEN`.
 
 1. Checks the settings, the files, the description and the default `update.repo`.
-2. Reads which repositories get the release, and stops when one of them has a release or a draft of the tag already.
+2. Reads which repositories get the release. Stops when the releases repository is not public, and when a target repository
+   has a release or a draft of the tag already.
 3. Makes a **draft** with all the files in every target repository. A draft is not visible to users. The title is
    `MediaStation <version>`. The tag of this repository must be on the remote (`--verify-tag`).
 4. For a stable version with user documentation: makes a commit in the releases repository with the copy of `docs/user/`, on no
@@ -267,7 +269,7 @@ What leaves this repository, and nothing else:
 | `MediaStation-<version>-win-x64.zip` and `.sha256` | Required. |
 | `MediaStation-Setup.exe` | Only when it is in the folder of the package. |
 | The text of `docs/release-notes.md` | The description of the release, in every repository. Edit it before the tag, when it must change. It must not name this repository (no links to the code), and it must not be empty. |
-| `docs/user/**` | Stable versions only, to the releases repository only. The committed content of the files that git holds. The copy is exact: a page that is gone from this repository is removed there too. Files outside `docs/user/`, such as the README, stay. Without the folder, nothing changes. |
+| `docs/user/**` | Stable versions only, to the releases repository only. The files of `docs/user/` in the checked-out commit. The copy is exact: a page that is gone from this repository is removed there too. Files outside `docs/user/`, such as the README, stay. Without the folder, nothing changes. |
 
 ## The assets
 
@@ -432,6 +434,11 @@ gh release delete v0.0.0-test.1 --repo <RELEASES_REPO> --cleanup-tag --yes
 
 ## Clean up after an interrupted publication
 
+A run of the failed workflow again builds the same commit of the tag. It can use only a fix outside the repository, such
+as a setting, a token or a permission. A fix of a file (`docs/release-notes.md`, `Settings.cs`, `docs/user/`) needs a new
+tag: delete the releases and drafts as below, delete the tag (`git push origin --delete v1.2.3` and `git tag -d v1.2.3`),
+then tag the fixed commit and push the tag. When the script stops before it makes a draft, there is nothing else to delete.
+
 When the publish script stops after it made a draft, its message says which repository shows the release, which one can hold a
 draft (also a draft without all its files), and whether a documentation commit waits. The script deletes nothing by itself. Use
 your own `gh` login with write access to both repositories. The examples use `v1.2.3`.
@@ -445,7 +452,7 @@ your own `gh` login with write access to both repositories. The examples use `v1
    gh release delete v1.2.3 --repo <owner/name> --yes
    ```
 
-2. Fix the cause, then run the failed workflow again.
+2. Fix the cause. Then run the failed workflow again, or make a new tag (see above).
 
 **One repository shows the release and another has a draft** (the error came when the script made the releases visible). Choose one:
 

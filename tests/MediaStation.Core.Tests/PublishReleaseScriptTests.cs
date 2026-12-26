@@ -56,6 +56,7 @@ public class PublishReleaseScriptTests
         Assert.Equal(
             [
                 $"GET repos/{Code}",
+                $"GET repos/{Releases}",
                 List(Code),
                 List(Releases),
                 Commits,
@@ -65,7 +66,7 @@ public class PublishReleaseScriptTests
                 $"release edit {Releases}",
             ],
             run.Keys);
-        Assert.Equal(["api", "--paginate", "--slurp", $"repos/{Code}/releases?per_page=100"], run.Calls[1].Args);
+        Assert.Equal(["api", "--paginate", "--slurp", $"repos/{Code}/releases?per_page=100"], run.Calls[2].Args);
         Assert.Equal(scene.CreateArguments(Code, "--verify-tag"), run.Call($"release create {Code}").Args);
         Assert.Equal(scene.CreateArguments(Releases), run.Call($"release create {Releases}").Args);
         Assert.Equal(["release", "edit", Tag, "--repo", Code, "--draft=false", "--latest"], run.Call($"release edit {Code}").Args);
@@ -81,7 +82,21 @@ public class PublishReleaseScriptTests
         var run = scene.Publish();
 
         run.Passed();
-        Assert.Equal([$"GET repos/{Code}", List(Releases), Commits, $"release create {Releases}", $"release edit {Releases}"], run.Keys);
+        Assert.Equal([$"GET repos/{Code}", $"GET repos/{Releases}", List(Releases), Commits, $"release create {Releases}", $"release edit {Releases}"], run.Keys);
+    }
+
+    [Theory]
+    [InlineData("""{"private":true,"default_branch":"trunk"}""")]
+    [InlineData("""{"default_branch":"trunk"}""")]
+    public void A_releases_repository_that_is_not_public_publishes_nothing(string answer)
+    {
+        using var scene = new Scene();
+        scene.Answers[$"GET repos/{Releases}"] = answer;
+
+        var run = scene.Publish();
+
+        run.Stopped($"{Releases} is not a public repository");
+        run.ChangedNothing();
     }
 
     [Fact]
@@ -95,7 +110,7 @@ public class PublishReleaseScriptTests
 
         run.Passed();
         Assert.Equal(
-            [$"GET repos/{Code}", List(Code), List(Releases), Commits, $"release create {Code}", $"release create {Releases}", $"release edit {Code}", $"release edit {Releases}"],
+            [$"GET repos/{Code}", $"GET repos/{Releases}", List(Code), List(Releases), Commits, $"release create {Code}", $"release create {Releases}", $"release edit {Code}", $"release edit {Releases}"],
             run.Keys);
         foreach (var call in run.Calls.Where(call => call.Args[0] == "release"))
         {
@@ -164,6 +179,18 @@ public class PublishReleaseScriptTests
         var run = scene.Publish(releasesRepo: repo, releasesToken: token);
 
         run.Stopped($"the default update.repo '{address}' is not among the target repositories: {targets}");
+        run.ChangedNothing();
+    }
+
+    [Fact]
+    public void A_private_code_repository_as_the_default_address_publishes_nothing()
+    {
+        using var scene = new Scene();
+        scene.Answers[$"GET repos/{Code}"] = """{"private":true}""";
+
+        var run = scene.Publish();
+
+        run.Stopped($"the default update.repo '{Code}' is not among the target repositories: {Releases}");
         run.ChangedNothing();
     }
 
@@ -256,7 +283,7 @@ public class PublishReleaseScriptTests
         var run = scene.Publish();
 
         run.Stopped($"gh release edit failed for {Releases}");
-        Assert.DoesNotContain($"PATCH repos/{Releases}/git/refs/heads/main", run.Keys);
+        Assert.DoesNotContain($"PATCH repos/{Releases}/git/refs/heads/trunk", run.Keys);
         Assert.Contains($"the release {Tag} is visible in: {Code}", run.Output, StringComparison.Ordinal);
         Assert.Contains($"can be in: {Releases}", run.Output, StringComparison.Ordinal);
         Assert.Contains($"its commit commit-new is not on a branch of {Releases}", run.Output, StringComparison.Ordinal);
@@ -345,7 +372,10 @@ public class PublishReleaseScriptTests
         var polishText = "pl"u8.ToArray();
         scene.WriteUserDocs(("docs/user/index.md", index), ("docs/user/obrazy/ekran.png", picture), (polish, polishText));
 
-        // Neither a change on disk that git does not hold nor a stray file leaves the repository.
+        // Neither a change that is not committed (staged or only on disk) nor a stray file leaves the repository.
+        scene.WriteRepoFile("docs/user/index.md", "staged");
+        scene.WriteRepoFile("docs/user/staged.md", "staged");
+        ReleaseWorkflowTests.Git(scene.Repo, "add", "docs");
         scene.WriteRepoFile("docs/user/index.md", "changed on disk");
         scene.WriteRepoFile("docs/user/stray.md", "stray");
 
@@ -356,10 +386,10 @@ public class PublishReleaseScriptTests
         Assert.Equal(
             [
                 $"GET repos/{Code}",
+                $"GET repos/{Releases}",
                 List(Code),
                 List(Releases),
                 Commits,
-                $"GET repos/{Releases}",
                 $"release create {Code}",
                 $"release create {Releases}",
                 $"GET repos/{Releases}/git/trees/tree-old?recursive=1",
@@ -370,7 +400,7 @@ public class PublishReleaseScriptTests
                 $"POST repos/{Releases}/git/commits",
                 $"release edit {Code}",
                 $"release edit {Releases}",
-                $"PATCH repos/{Releases}/git/refs/heads/main",
+                $"PATCH repos/{Releases}/git/refs/heads/trunk",
             ],
             run.Keys);
         Assert.All(run.Calls.Where(call => call.Key == blobs), call => Assert.Equal("base64", call.Json.GetProperty("encoding").GetString()));
@@ -391,7 +421,7 @@ public class PublishReleaseScriptTests
         var commit = run.Call($"POST repos/{Releases}/git/commits").Json;
         Assert.Equal("tree-new", commit.GetProperty("tree").GetString());
         Assert.Equal(["head-sha"], commit.GetProperty("parents").EnumerateArray().Select(p => p.GetString()));
-        var move = run.Call($"PATCH repos/{Releases}/git/refs/heads/main").Json;
+        var move = run.Call($"PATCH repos/{Releases}/git/refs/heads/trunk").Json;
         Assert.Equal("commit-new", move.GetProperty("sha").GetString());
         Assert.False(move.GetProperty("force").GetBoolean());
     }
@@ -407,7 +437,7 @@ public class PublishReleaseScriptTests
 
         run.Passed();
         Assert.DoesNotContain($"POST repos/{Releases}/git/commits", run.Keys);
-        Assert.DoesNotContain($"PATCH repos/{Releases}/git/refs/heads/main", run.Keys);
+        Assert.DoesNotContain($"PATCH repos/{Releases}/git/refs/heads/trunk", run.Keys);
         Assert.Equal($"release edit {Releases}", run.Keys[^1]);
     }
 
@@ -456,11 +486,11 @@ public class PublishReleaseScriptTests
     {
         using var scene = new Scene();
         scene.WriteUserDocs(("docs/user/index.md", "text"u8.ToArray()));
-        scene.Fail.Add($"PATCH repos/{Releases}/git/refs/heads/main");
+        scene.Fail.Add($"PATCH repos/{Releases}/git/refs/heads/trunk");
 
         var run = scene.Publish();
 
-        run.Stopped($"move the branch main of {Releases}");
+        run.Stopped($"move the branch trunk of {Releases}");
         Assert.Contains($"release edit {Releases}", run.Keys);
         Assert.Contains($"the release {Tag} is visible in: {Code}, {Releases}", run.Output, StringComparison.Ordinal);
         Assert.Contains("the documentation is not published; its commit commit-new", run.Output, StringComparison.Ordinal);
@@ -551,7 +581,7 @@ public class PublishReleaseScriptTests
             WriteRepoFile($"artifacts/MediaStation-{version}-win-x64.zip.sha256", "sum");
         }
 
-        // The files of docs/user/ that git holds, byte for byte (no line end conversion).
+        // The files of docs/user/ in a commit of a new repository, byte for byte (no line end conversion).
         public void WriteUserDocs(params (string Name, byte[] Content)[] files)
         {
             foreach (var (name, content) in files)
@@ -563,6 +593,7 @@ public class PublishReleaseScriptTests
             ReleaseWorkflowTests.Git(Repo, "init", "-q");
             ReleaseWorkflowTests.Git(Repo, "config", "core.autocrlf", "false");
             ReleaseWorkflowTests.Git(Repo, "add", "tools", "src", "docs");
+            ReleaseWorkflowTests.Git(Repo, "commit", "-q", "-m", "the release");
         }
 
         // The arguments of `gh release create` for one repository, with the two assets of version 1.2.3.
@@ -585,12 +616,12 @@ public class PublishReleaseScriptTests
                 [List(code)] = "[[]]",
                 [List(Releases)] = "[[]]",
                 [Commits] = """[{"sha":"head-sha","commit":{"tree":{"sha":"tree-old"}}}]""",
-                [$"GET repos/{Releases}"] = """{"default_branch":"main"}""",
+                [$"GET repos/{Releases}"] = """{"private":false,"default_branch":"trunk"}""",
                 [$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] =
                     """{"truncated":false,"tree":[{"path":"README.md","mode":"100644","type":"blob","sha":"readme"},{"path":"docs","mode":"040000","type":"tree","sha":"d"},{"path":"docs/user","mode":"040000","type":"tree","sha":"u"},{"path":"docs/user/old.md","mode":"100644","type":"blob","sha":"old"}]}""",
                 [$"POST repos/{Releases}/git/trees"] = """{"sha":"tree-new"}""",
                 [$"POST repos/{Releases}/git/commits"] = """{"sha":"commit-new"}""",
-                [$"PATCH repos/{Releases}/git/refs/heads/main"] = "{}",
+                [$"PATCH repos/{Releases}/git/refs/heads/trunk"] = "{}",
                 [$"release create {code}"] = "https://stub.invalid/draft",
                 [$"release create {Releases}"] = "https://stub.invalid/draft",
                 [$"release edit {code}"] = "https://stub.invalid/release",

@@ -28,11 +28,11 @@
     `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
 
     -SelfTest prints one line `CASE PASS|FAIL <case>` for each case (Write-CaseResult of the module, ticket 3.5; the detail of a FAIL is in the lines under it), then
-    `SELFTEST PASS: <n> cases`. The twenty-one cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
+    `SELFTEST PASS: <n> cases`. The twenty-two cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
 
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
     wrong hash) and the list of zip entries (complete, no page/runtime.js, no page/website.js, a '\' in a name, a symbol file, a
-    source map, a source file) run on synthetic data. The nineteen cases
+    source map, a source file, a C# source file) run on synthetic data. The nineteen cases
     `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
     code and exactly one STEP line for each step and no other, and that the counter (Get-StepLineProblems) finds a missing, a double,
     an undeclared and a bad STEP line.
@@ -113,7 +113,7 @@ function Get-ZipEntryProblems {
 function Get-ZipForbiddenEntryProblems {
     # The entries that the package must not hold (AD-33): debug symbols, source maps and source files, by extension in any case.
     param([string[]]$Names)
-    $forbidden = '\.(pdb|map|cs|csproj|props|targets|resx|sln|slnx|xaml|ts|tsx|mts|cts|jsx|mjs|ps1|psm1|psd1)\z'
+    $forbidden = '\.(pdb|map|cs|csproj|props|targets|resx|sln|slnx|xaml|ts|tsx|mts|cts|jsx|mjs|cjs|scss|tsbuildinfo|ps1|psm1|psd1)\z'
     $problems = New-Object System.Collections.Generic.List[string]
     foreach ($name in $Names) { if ($name -match $forbidden) { $problems.Add("zip: the entry '$name' is a debug symbol, a source map or a source file") } }
     return $problems.ToArray()
@@ -367,6 +367,7 @@ function Invoke-SelfTest {
     Assert-One 'entries: a symbol file is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('MediaStation.pdb'))) "'MediaStation.pdb'"
     Assert-One 'entries: a source map in upper case is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('shell/assets/app.js.MAP'))) "'shell/assets/app.js.MAP'"
     Assert-One 'entries: a source file is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('page/drivers/netflix/driver.ts'))) "'page/drivers/netflix/driver.ts'"
+    Assert-One 'entries: a C# source file is forbidden' @(Get-ZipForbiddenEntryProblems -Names ($names + @('MediaStation.Core/Config/Settings.cs'))) "'MediaStation.Core/Config/Settings.cs'"
 
     Assert-Case 'semver: 1.2.3 and 0.0.0-test.1 pass' ((Test-Semver '1.2.3') -and (Test-Semver '0.0.0-test.1'))
     Assert-Case 'semver: v1.2.3, 1.2 and a plus suffix fail' (-not (Test-Semver 'v1.2.3') -and -not (Test-Semver '1.2') -and -not (Test-Semver '1.2.3+abc'))

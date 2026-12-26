@@ -18,15 +18,15 @@
       - <AssetsDir>\MediaStation-<Version>-win-x64.zip and the same name with `.sha256` (both required);
       - <AssetsDir>\MediaStation-Setup.exe, when it is there;
       - the description from docs\release-notes.md, which must not name the code repository;
-      - for a stable version with a releases repository, the files of docs/user/ that git holds (their committed content).
+      - for a stable version with a releases repository, the files of docs/user/ in the checked-out commit (HEAD).
         The releases repository gets an exact copy of docs/user/: a file that is gone from the code repository is removed.
 
-    Order: all the checks come before the first change on GitHub. The default `update.repo` of the code must be one of the
-    target repositories. No target may hold a release or a draft of the tag yet. Then a draft with all the files in each
-    repository, the documentation commit (not on a branch yet), the releases made visible (a stable version as the latest
-    one, a version with a suffix as a prerelease), and last the branch of the releases repository moved to the
-    documentation commit. The script changes no setting of a repository and deletes nothing. After a failure, its message
-    says which repository holds what; docs/release.md describes the cleanup.
+    Order: all the checks come before the first change on GitHub. The releases repository must be public. The default
+    `update.repo` of the code must be one of the target repositories. No target may hold a release or a draft of the tag
+    yet. Then a draft with all the files in each repository, the documentation commit (not on a branch yet), the releases
+    made visible (a stable version as the latest one, a version with a suffix as a prerelease), and last the branch of the
+    releases repository moved to the documentation commit. The script changes no setting of a repository and deletes
+    nothing. After a failure, its message says which repository holds what; docs/release.md describes the cleanup.
 
     Exit code 0 = published, 1 = stopped. PowerShell 7.
 
@@ -123,13 +123,13 @@ function Read-GitBlob {
 }
 
 function Get-UserDocs {
-    # The files of docs/user/ that git holds, so a stray file on disk does not leave the repository.
+    # The files of docs/user/ in the checked-out commit: a stray file, or a change that is not committed, does not leave the repository.
     if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'docs/user') -PathType Container)) { return @() }
-    $listing = & git -C $repoRoot -c core.quotepath=false ls-files -s -z -- docs/user
-    if ($LASTEXITCODE -ne 0) { Stop-Publish "git ls-files of docs/user failed (exit $LASTEXITCODE)" }
+    $listing = & git -C $repoRoot ls-tree -r -z HEAD -- docs/user
+    if ($LASTEXITCODE -ne 0) { Stop-Publish "git ls-tree of docs/user failed (exit $LASTEXITCODE)" }
     $files = [System.Collections.Generic.List[object]]::new()
     foreach ($entry in (@($listing) -join "`n").Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
-        if ($entry -cnotmatch '(?s)^(?<mode>\d{6}) (?<oid>[0-9a-f]+) 0\t(?<path>.+)$') { Stop-Publish "git ls-files of docs/user gave an entry that is not a merged file: $entry" }
+        if ($entry -cnotmatch '(?s)^(?<mode>\d{6}) [a-z]+ (?<oid>[0-9a-f]+)\t(?<path>.+)$') { Stop-Publish "git ls-tree of docs/user gave an entry that it cannot read: $entry" }
         $mode = $Matches.mode
         $oid = $Matches.oid
         $path = $Matches.path
@@ -225,6 +225,9 @@ try {
         $code = Invoke-GhJson -Repo $CodeRepo -Arguments @("repos/$CodeRepo") -What "read the visibility of $CodeRepo"
         if ($code.private -isnot [bool]) { Stop-Publish "the answer for $CodeRepo does not say whether it is private" }
         $targets = @(if ($code.private) { $releasesRepo } else { $CodeRepo; $releasesRepo })
+        # The app sends no token, so it sees no release of a repository that is not public.
+        $releases = Invoke-GhJson -Repo $releasesRepo -Arguments @("repos/$releasesRepo") -What "read the visibility of $releasesRepo"
+        if ($releases.private -isnot [bool] -or $releases.private) { Stop-Publish "$releasesRepo is not a public repository; the app could not see a release there" }
     }
     if ($targets -notcontains $defaultRepo) {
         Stop-Publish "the default update.repo '$defaultRepo' is not among the target repositories: $($targets -join ', ')"
@@ -248,7 +251,7 @@ try {
     }
     $branch = ''
     if ($documents.Count -gt 0) {
-        $branch = (Invoke-GhJson -Repo $releasesRepo -Arguments @("repos/$releasesRepo") -What "read the default branch of $releasesRepo").default_branch
+        $branch = $releases.default_branch
         if ([string]::IsNullOrWhiteSpace($branch)) { Stop-Publish "the answer for $releasesRepo names no default branch" }
     }
 

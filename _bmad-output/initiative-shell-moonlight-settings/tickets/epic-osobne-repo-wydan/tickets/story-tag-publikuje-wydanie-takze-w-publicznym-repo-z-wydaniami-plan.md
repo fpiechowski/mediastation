@@ -170,6 +170,20 @@ Zapis komend (kod jak w `5e16d9a7`):
 | `git grep -n -e "generate-notes" -e "gh release create" -- .github docs tools/publish-release.ps1` | 0 | brak `--generate-notes`; `gh release create` tylko w skrypcie i w jego opisie w `docs/release.md` |
 | `git diff --stat` | 0 | tylko pliki z listy zadań i plan |
 
+Poprawki po przeglądzie (ten sam dzień, ALDER):
+
+- Decision (2026-12-27 (auto), Dev 5.1): skrypt staje, gdy repo z wydaniami nie jest publiczne. Czyta je przy każdym biegu z oboma ustawieniami. Powód: aplikacja nie ma tokena (INV-6).
+- Decision (2026-12-27 (auto), Dev 5.1): kopia dokumentacji bierze `git ls-tree -r HEAD`, nie indeks.
+- Lista zakazanych rozszerzeń ma też `.cjs`, `.scss` i `.tsbuildinfo`.
+- `docs/release.md` mówi, kiedy wystarczy ponowny bieg, a kiedy potrzebny jest nowy tag.
+
+| Komenda po poprawkach | Kod | Wynik |
+|-----------------------|-----|-------|
+| `dotnet test` (ten sam filtr) | 0 | 194/194; log `%TEMP%\mediastation-briefs\5.1-dev-test-3.log` |
+| `check-release-package.ps1 -SelfTest` w `pwsh` i w `powershell` | 0 | `SELFTEST PASS: 43 cases` w obu |
+| `tools/package.ps1 -Version 0.0.0-test.51` i reguła paczki na zip | 0 | 425 wpisów, 0 zakazanych; z `MediaStation.pdb` jeden problem; log `5.1-dev-package-2.log`; folder usunięty |
+| `git grep` z `## Verification` | 0 | brak `--generate-notes`; `gh release create` tylko w skrypcie i w opisie w `docs/release.md` |
+
 Live (not-applicable: live checks off): oba live items z `## Verification` nie biegły.
 
 ## Plan Change Log
