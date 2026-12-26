@@ -3,14 +3,14 @@ title: 'Tag publikuje wydanie także w publicznym repo z wydaniami'
 type: feature
 ticket: '1'
 created: '2026-12-26'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: 'e7abe5146001e54846b8e33e6bec82401dd98d82'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -19,7 +19,35 @@ context:
   - docs/release.md
   - tools/package.ps1
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Kopia docs/user nie sprawdza linków do repo z kodem.
+    evidence: |-
+      Reguła „bez linków do kodu” w bilecie dotyczy opisu wydania, a treść docs/user jest poza biletem. Dziś folderu docs/user nie ma. Link w przyszłej stronie dałby po kroku 9 z AD-33 błąd 404. Właściciel treści: epic-dokumentacja-uzytkownika.
+    location: >-
+      tools/publish-release.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-5.1-1: stabilna poprawka starszej linii po nowszym wydaniu cofa publiczną dokumentację do starszej wersji.
+    evidence: |-
+      E05-REQ-06 każe kopiować docs/user przy każdym wydaniu stabilnym, a docs/release.md pozwala na poprawki zamkniętej linii. Skrypt tak robi. Czy poprawka starszej linii ma kopiować dokumentację, to pytanie o wymaganie (AD-33). Flaga --latest dla takiej poprawki działa tak samo jak przed tym biletem.
+    location: >-
+      tools/publish-release.ps1
+    severity: medium
+  - summary: >-
+      Przy prywatnym repo z kodem skrypt nie sprawdza, czy tag v<wersja> jest w repo z kodem.
+    evidence: |-
+      --verify-tag dostaje tylko repo z kodem, a ono nie jest wtedy celem. W workflow tag istnieje, bo uruchamia bieg. Chodzi o bieg lokalny, który opisuje bilet 5.2.
+    location: >-
+      tools/publish-release.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-5.1-2: strona docs/user, która staje się folderem (albo odwrotnie), może zepsuć drzewo w repo z wydaniami.
+    evidence: |-
+      Skrypt wysyła do jednego żądania nową ścieżkę i sha null dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie da się sprawdzić bez prawdziwego wywołania. Sprawę rozstrzyga jedno żądanie git/trees na repo testowym.
+    location: >-
+      tools/publish-release.ps1:148
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -96,15 +124,15 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/publish-release.ps1`, `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs`, `docs/release-notes.md` -- pierwszy cienki przebieg: skrypt bez ustawień publikuje w jednym repo (kontrole, szkic, widoczność), a test biegnie z zaślepką `gh`. `docs/release-notes.md` po angielsku, prawdziwy dla każdej wersji, bez linków do kodu -- najcieńsza droga przez skrypt i test
-- [ ] `tools/publish-release.ps1` -- dodaj ustawienia, dwa repo i tokeny, kontrolę adresu, kontrolę istniejących wydań, zamkniętą listę, wszystkie szkice przed pierwszą widocznością i kopię `docs/user/**` (Design Notes) -- E05-REQ-01 do 06
-- [ ] `.github/workflows/release.yml` -- krok publikacji woła skrypt (Design Notes); popraw nagłówek i komentarz kroku -- E05-REQ-01, 02
-- [ ] `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs` -- pokryj każdy wiersz macierzy E05-REQ-01 do 04, 05 (lista, brak pliku, opis) i 06. Test bierze `run` prawdziwego kroku z `release.yml`. Sprawdza pełną kolejność wywołań, token każdego wywołania i brak obu tokenów na stdout i stderr -- jedyny dowód dla drogi, która nie biegnie w teście
-- [ ] `tools/package.ps1` -- usuń z folderu publikacji pliki `.pdb` i `.map` przed zip; popraw nagłówek -- czysta paczka
-- [ ] `tools/check-release-package.ps1` -- dodaj czystą funkcję `Get-ZipForbiddenEntryProblems -Names` z listą rozszerzeń w środku i wołaj ją w kroku 3. Dodaj przypadki self-testu: `.pdb`, `.map` (wielkie litery), plik źródłowy, czysta lista, oraz `steps:` z `.pdb`, który daje kod 1 i nazwę wpisu -- test paczki
-- [ ] `tools/coverage-map.json` -- dopisz nowe przypadki `entries:` do `check-release-package#3` -- mapa wymienia dowody kroku
-- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- regułę `Latest` zastąp regułą `Publish` (dokładny `run`, dokładne klucze i env kroku, `secrets.` i `vars.` tylko tam, brak `env` na poziomie workflow i joba, brak `gh` w innych krokach). `Order` odrzuca krok spoza listy 11 kroków. Usuń test z `gh.cmd` i stare wiersze. Dodaj zepsute kopie: dodatkowy przełącznik, brak linii kodu wyjścia, `continue-on-error`, sekret w innym kroku, sekret w env joba, stała nazwa repo zamiast `vars.`, własne `gh release create`, krok spoza listy -- lista dozwolonych elementów (AD-20)
-- [ ] `docs/release.md` -- opisz dwa repo i ustawienia, nowy krok 7, zamkniętą listę, `docs/release-notes.md` (popraw przed tagiem), kopię `docs/user/`, sekcję „Clean up after an interrupted publication” (stan po błędzie, usunięcie szkiców i wydania w każdym repo, tag w każdym repo, dokończenie widoczności, ponowny bieg). Popraw wszystkie wzmianki o `--generate-notes` i starym `gh release create` -- E05-REQ-04 „Sprzątanie”
+- [x] `tools/publish-release.ps1`, `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs`, `docs/release-notes.md` -- pierwszy cienki przebieg: skrypt bez ustawień publikuje w jednym repo (kontrole, szkic, widoczność), a test biegnie z zaślepką `gh`. `docs/release-notes.md` po angielsku, prawdziwy dla każdej wersji, bez linków do kodu -- najcieńsza droga przez skrypt i test
+- [x] `tools/publish-release.ps1` -- dodaj ustawienia, dwa repo i tokeny, kontrolę adresu, kontrolę istniejących wydań, zamkniętą listę, wszystkie szkice przed pierwszą widocznością i kopię `docs/user/**` (Design Notes) -- E05-REQ-01 do 06
+- [x] `.github/workflows/release.yml` -- krok publikacji woła skrypt (Design Notes); popraw nagłówek i komentarz kroku -- E05-REQ-01, 02
+- [x] `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs` -- pokryj każdy wiersz macierzy E05-REQ-01 do 04, 05 (lista, brak pliku, opis) i 06. Test bierze `run` prawdziwego kroku z `release.yml`. Sprawdza pełną kolejność wywołań, token każdego wywołania i brak obu tokenów na stdout i stderr -- jedyny dowód dla drogi, która nie biegnie w teście
+- [x] `tools/package.ps1` -- usuń z folderu publikacji pliki `.pdb` i `.map` przed zip; popraw nagłówek -- czysta paczka
+- [x] `tools/check-release-package.ps1` -- dodaj czystą funkcję `Get-ZipForbiddenEntryProblems -Names` z listą rozszerzeń w środku i wołaj ją w kroku 3. Dodaj przypadki self-testu: `.pdb`, `.map` (wielkie litery), plik źródłowy, czysta lista, oraz `steps:` z `.pdb`, który daje kod 1 i nazwę wpisu -- test paczki
+- [x] `tools/coverage-map.json` -- dopisz nowe przypadki `entries:` do `check-release-package#3` -- mapa wymienia dowody kroku
+- [x] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- regułę `Latest` zastąp regułą `Publish` (dokładny `run`, dokładne klucze i env kroku, `secrets.` i `vars.` tylko tam, brak `env` na poziomie workflow i joba, brak `gh` w innych krokach). `Order` odrzuca krok spoza listy 11 kroków. Usuń test z `gh.cmd` i stare wiersze. Dodaj zepsute kopie: dodatkowy przełącznik, brak linii kodu wyjścia, `continue-on-error`, sekret w innym kroku, sekret w env joba, stała nazwa repo zamiast `vars.`, własne `gh release create`, krok spoza listy -- lista dozwolonych elementów (AD-20)
+- [x] `docs/release.md` -- opisz dwa repo i ustawienia, nowy krok 7, zamkniętą listę, `docs/release-notes.md` (popraw przed tagiem), kopię `docs/user/`, sekcję „Clean up after an interrupted publication” (stan po błędzie, usunięcie szkiców i wydania w każdym repo, tag w każdym repo, dokończenie widoczności, ponowny bieg). Popraw wszystkie wzmianki o `--generate-notes` i starym `gh release create` -- E05-REQ-04 „Sprzątanie”
 
 **Acceptance Criteria:**
 - E05-REQ-01, E05-REQ-04: WHEN krok publikacji z `release.yml` biegnie z dwoma repo, the system shall utworzyć szkice ze wszystkimi plikami w obu repo przed pierwszym wywołaniem, które pokazuje wydanie.
@@ -120,9 +148,65 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Commit kodu `5e16d9a7`.
+
+- Pliki: nowe `tools/publish-release.ps1`, `docs/release-notes.md`, `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs`; zmienione `release.yml`, `tools/package.ps1`, `tools/check-release-package.ps1`, `tools/coverage-map.json`, `ReleaseWorkflowTests.cs`, `docs/release.md`.
+- Decision (2026-12-27 (auto), Dev 5.1): skrypt wysyła zawartość `docs/user/` z blobów gita (`git cat-file blob`), nie z plików na dysku. Powód: checkout na Windows zamienia końce linii, a niezatwierdzona zmiana nie może wyjść.
+- Decision (2026-12-27 (auto), Dev 5.1): skrypt usuwa `RELEASES_TOKEN` z env procesu na czas biegu i przywraca go na końcu. Żaden proces potomny (git, `gh` dla repo z kodem) go nie widzi.
+- Reguła `Order` w `ReleaseWorkflowTests` pilnuje też listy kluczy workflowu, joba i każdego kroku. Pomocniki tej klasy są `internal`, bo używa ich `PublishReleaseScriptTests`.
+- Zaślepka `gh.ps1` odpowiada na blob treścią bloba jako SHA, więc test widzi, którą treść dostała każda ścieżka.
+- Pierwszy przebieg testów miał 4 czerwone z dwóch przyczyn po stronie testu (separator ścieżki w oczekiwanym argumencie; kontrola tekstu trafiała w nazwę grupy regex `repo` w skrypcie). Po poprawce 191 z 191.
+- Bramka biegnie po poprawkach z przeglądu, na kodzie końcowym (zapis pod `## Auto Run Result`).
+
+Zapis komend (kod jak w `5e16d9a7`):
+
+| Komenda | Kod | Wynik |
+|---------|-----|-------|
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(...)"` (z planu) | 0 | 191/191; log `%TEMP%\mediastation-briefs\5.1-dev-test-2.log`; pierwszy przebieg `5.1-dev-test-1.log` |
+| `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` | 0 | `SELFTEST PASS: 42 cases` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest` | 0 | `SELFTEST PASS: 42 cases` |
+| `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.51 -OutDir $env:TEMP\ms-pkg-5.1` | 0 | zip z 425 wpisami, zero `.pdb`; log `5.1-dev-package-1.log` |
+| Reguła paczki na tym zip (funkcje z `check-release-package.ps1` przez parser) | 0 | 0 problemów wymaganych i 0 zakazanych; z dodanym `MediaStation.pdb` jeden problem z tą nazwą; `ms-pkg-5.1` usunięty |
+| `git grep -n -e "generate-notes" -e "gh release create" -- .github docs tools/publish-release.ps1` | 0 | brak `--generate-notes`; `gh release create` tylko w skrypcie i w jego opisie w `docs/release.md` |
+| `git diff --stat` | 0 | tylko pliki z listy zadań i plan |
+
+Live (not-applicable: live checks off): oba live items z `## Verification` nie biegły.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 28 findings — high 0, medium 4, low 18, false 5, maybe-false 1
+- findings:
+  - `[low]` `[defer]` blind 1: docs/user nie jest sprawdzane pod kątem linków do kodu — bilet ogranicza tę regułę do opisu, a treść dokumentacji jest poza biletem; wpis w `deferred`.
+  - `[low]` `[patch]` blind 2: kopia dokumentacji czyta indeks, nie commit — `git ls-files -s` bierze też zmianę dodaną i niezatwierdzoną; poprawka: `git ls-tree -r HEAD`, a test robi commit.
+  - `[low]` `[reject]` blind 3: tag w repo z wydaniami wskazuje starą dokumentację — prawda, ale nikt nie czyta źródeł tego tagu (Updater bierze pliki wydania, dokumentację czyta się z gałęzi domyślnej); poprawka zmienia kolejność z E05-REQ-04.
+  - `[medium]` `[defer]` blind 4: poprawka starszej linii cofa publiczną dokumentację — zachowanie wynika wprost z E05-REQ-06; DW-NEW-5.1-1.
+  - `[medium]` `[patch]` blind 5: nic nie sprawdza, czy repo z wydaniami jest publiczne — prywatne repo przechodzi wszystkie kontrole, a aplikacja bez tokena nie widzi wydań (INV-6); poprawka: skrypt czyta `private` tego repo i staje, gdy nie jest `false`.
+  - `[low]` `[reject]` blind 6: pozostały tag w repo z wydaniami nie jest wykrywany — nowe wydanie ma nowe pliki, a tylko tag wskazuje stary commit; `docs/release.md` każe usuwać z `--cleanup-tag`; kontrola to nowe wywołanie i gałąź.
+  - `[low]` `[reject]` blind 7: kontrola `truncated` biegnie po szkicach — repo z wydaniami ma README i dokumentację, a obcięcie wymaga około 100 000 wpisów; wtedy żadne wydanie nie jest widoczne, a komunikat mówi, co usunąć.
+  - `[low]` `[defer]` blind 8: przy prywatnym repo z kodem tag nie jest wymagany — dotyczy tylko biegu lokalnego (bilet 5.2); wpis w `deferred`.
+  - `[low]` `[patch]` blind 9: rada „uruchom workflow ponownie” nie działa dla poprawek w plikach — ponowny bieg bierze ten sam commit tagu; poprawka w `docs/release.md`.
+  - `[low]` `[reject]` blind 10: brak instrukcji ręcznej publikacji — bilet oddaje ten opis biletowi 5.2.
+  - `[low]` `[reject]` blind 11: „dokładna kopia” nie działa po usunięciu ostatniej strony — E05-REQ-06 każe nie zmieniać dokumentacji bez plików; usunięcie wszystkich stron jest mało prawdopodobne.
+  - `[false]` `[reject]` blind 12: opis wydania nie ma listy zmian — E05-REQ-05 każe brać opis z `docs/release-notes.md` i zabrania tekstu z `--generate-notes`, także bez ustawień.
+  - `[low]` `[patch]` blind 13: lista zakazanych rozszerzeń ma luki — `.mjs` i `.cts` są, a `.cjs` nie ma; poprawka: dopisane `cjs`, `scss`, `tsbuildinfo`. Map wbudowanych w `.js` build nie robi, więc test nie czyta treści.
+  - `[low]` `[reject]` blind 14: część zachowania nie ma testu — usunięcie symboli w `package.ps1` sprawdza krok 6 workflowu na prawdziwym zip, a pozostałe przypadki idą przez te same funkcje zatrzymania, które mają testy.
+  - `[medium]` `[defer]` edge 1: stabilna poprawka starszej linii cofa dokumentację i ustawia `--latest` — ta sama przyczyna co blind 4; `--latest` dla każdej wersji stabilnej wymaga E05-REQ-01 i tak działał stary krok.
+  - `[maybe-false]` `[defer]` edge 2: plik w docs/user staje się folderem albo odwrotnie — nie da się sprawdzić API GitHub bez wywołania; DW-NEW-5.1-2.
+  - `[low]` `[patch]` edge 3: niezatwierdzone zmiany z indeksu mogą wyjść — ta sama przyczyna co blind 2.
+  - `[medium]` `[patch]` verification 1: brak testu prywatnego repo z kodem z domyślnym adresem na nim — zmiana kontroli na listę skonfigurowanych repo przeszłaby testy, a aplikacje straciłyby aktualizacje; poprawka: nowy test.
+  - `[low]` `[patch]` verification 2: nazwa gałęzi domyślnej nie jest sprawdzana — zaślepka zawsze daje `main`; poprawka: zaślepka daje `trunk`.
+  - `[low]` `[patch]` verification 3: test paczki nie sprawdza odrzucenia `.cs` — poprawka: nowy przypadek self-testu i wpis w `coverage-map.json`.
+  - `[low]` `[patch]` verification 4: dokumentacja z indeksu — ta sama przyczyna co blind 2.
+  - `[false]` `[reject]` intent 1: testy biorą `run` kroku, a mapowanie `vars` i `secrets` tylko jako tekst — reguła `Publish` wymaga dokładnych kluczy i wartości env, więc złe mapowanie czerwieni test.
+  - `[low]` `[reject]` intent 2: GitHub zastępuje zaślepka — linia Verify biletu tego wymaga, a brief zabrania prawdziwego `gh`; ryzyko jest w Design Notes.
+  - `[low]` `[reject]` intent 3: dowód paczki to tekst skryptu i jednorazowa budowa — krok 6 workflowu sprawdza prawdziwy zip przy każdym tagu, więc regresja zatrzymuje publikację.
+  - `[low]` `[patch]` intent 4: „zatwierdzona treść” to indeks — ta sama przyczyna co blind 2.
+  - `[false]` `[reject]` intent 5: adres czytany regexem z `Settings.cs` — test porównuje go z `new UpdateSettings().Repo`, a skrypt staje, gdy nie ma dokładnie jednej linii.
+  - `[false]` `[reject]` intent 6: wyjście prawdziwego `gh` poza testami — `gh` nie wypisuje tokena, a log Actions maskuje sekrety; skrypt nie daje tokena w argumentach ani w plikach.
+  - `[false]` `[reject]` intent 7: punkty „Must not change” — znalezisko nie nazywa wady; nazwy plików, kontrola gałęzi, bramka i `--latest` działają jak przed zmianą.
 
 ## Design Notes
 

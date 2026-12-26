@@ -6659,3 +6659,21 @@ severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
 status: open
+
+### DW-NEW-5.1-1: stabilna poprawka starszej linii cofa publiczną dokumentację
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (kopia `docs/user/`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
+owner: backlog
+status: open
+
+### DW-NEW-5.1-2: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium (unverified)
+reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: null` dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie sprawdziliśmy. Gdy API odmówi, skrypt staje po szkicach i żadne wydanie nie jest widoczne. Rozstrzyga to jedno żądanie na repo testowym. Naprawa: skrypt buduje całe poddrzewo `docs/user` bez `base_tree` i podmienia je w drzewie głównym.
+owner: backlog
+status: open
