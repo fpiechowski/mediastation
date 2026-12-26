@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-208"
 remote: "nimbalyst://MED-208"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # MediaStation czyta przez HTTPS, która gra działa na komputerze
