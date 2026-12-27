@@ -307,6 +307,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 - Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
 - Wstecz wraca na zakładkę Game, na kafelek tego komputera.
 - Z okna Moonlight albo ze strony, które otworzył ten ekran, Home i zamknięcie okna wracają na ten ekran.
+- **Okno Moonlight się nie otworzyło (UX-49).** Gdy „Otwórz Moonlight” nie otworzy okna, ekran i fokus zostają, a w linii pod nazwą komputera stoi „Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.” OK próbuje znowu. Gdy Moonlight nie jest zainstalowany, linia ma zamiast tego zdanie „Brak Moonlight” z [Voice and Tone](#voice-and-tone). Po następnym OK na przycisku i po wyjściu z ekranu linia wraca do stanu komputera.
 
 ### Uruchomienie, powrót i koniec gry
 
@@ -499,6 +500,8 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Menu gry | Uruchom · Przypnij do zakładki Game · Odepnij · Rozłącz | Start · Pin to the Game tab · Unpin · Disconnect |
 | Czegoś brakuje | Nie ma tego programu · Nie ma tego komputera w Moonlight · Zainstaluj Moonlight · Zainstaluj Microsoft Edge | This app is not installed · This computer is not in Moonlight · Install Moonlight · Install Microsoft Edge |
 | Komputer nie odpowiada | Ten komputer nie odpowiada. Włącz go i sprawdź ponownie. | This computer is not answering. Turn it on and check again. |
+| Niesparowany komputer, ekran komputera | Sparuj w oknie Moonlight · W Moonlight wybierz ten komputer. Moonlight pokaże PIN. Wpisz PIN na tamtym komputerze. | Pair it in the Moonlight window · Choose this computer in Moonlight. Moonlight shows a PIN. Type the PIN on that computer. |
+| Okno Moonlight się nie otworzyło | Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz. | Could not open Moonlight. Try again. |
 | Lista komputerów nieczytelna | Nie widzę listy komputerów. Wybierz grę w Moonlight. | I cannot read the list of computers. Choose a game in Moonlight. |
 | Stary Moonlight | Zaktualizuj Moonlight, żeby zobaczyć gry. Potrzebna wersja 6.2.0 albo nowsza. | Update Moonlight to see the games. You need version 6.2.0 or newer. |
 | Brak Moonlight | Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama. | Moonlight is not installed here. Install it and MediaStation finds it by itself. |
@@ -836,7 +839,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26 i UX-47 z 2026-12-27, przed biletem 3.6. UX-48 jest z 2026-12-27, przed biletem 6.4. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26 i UX-47 z 2026-12-27, przed biletem 3.6. UX-48 jest z 2026-12-27, przed biletem 6.4, a UX-49 z 2026-12-27, po bilecie 3.4. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -888,6 +891,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
 | UX-47 | (auto), 2026-12-27; tekst i pierwszeństwo: Initiative Lead | Komunikat nieudanego startu ma pierwszeństwo przed paskiem „Działa: <gra>” do następnego startu gry, z fokusem na [Spróbuj ponownie]. Gdy komputer podaje inną grę niż ta, której start się nie udał, pasek ma drugie zdanie „Na tym komputerze działa <gra>.”. Przypięta gra w stanie Failed ma je pod nazwą. Gdy komputer przestaje podawać inną grę, znika tylko drugie zdanie ([zasady](#uruchomienie-powrót-i-koniec-gry)) | Sam komunikat nie mówi, dlaczego gra nie ruszyła. Bez pierwszeństwa użytkownik widzi działającą grę i nie wie, że jego gra nie ruszyła. Zdanie jest prawdą tylko wtedy, gdy komputer podaje tamtą grę, więc potem znika. Komunikat zostaje, bo start dalej się nie udał |
 | UX-48 | (auto), 2026-12-27; osobny akapit odmowy: Initiative Lead | Ostatnia strona odinstalowania mówi, co się stało z danymi, a potem, co jeszcze zostało ([teksty](#odinstalowanie)). O kopii klucza Moonlight i o odmowie mówi bez folderu. Przy odmowie prosi, żeby nie usuwać całego folderu. „Ustawienia i zalogowania są usunięte” stoi tylko przy kodzie 0. Gdy nie wiadomo, co zostało, strona ma jeden ogólny akapit. Przy kodzie innym niż 0 i 23 program zostaje, więc strona ma inny tytuł i radzi odinstalować jeszcze raz | W folderze kopii leżą klucze innych programów (AD-29). Moonlight zwykle ma na tym koncie ten sam klucz, więc kopia prawie nie zwiększa ryzyka. Usunięcie konta usuwa oba klucze. Przy odmowie folder to cały dysk albo profil, więc rada „usuń pliki z tego folderu” grozi utratą cudzych danych. Każdy skutek ma swój akapit, bo jeden wspólny ukrywa to, co zostało |
+| UX-49 | (auto), 2026-12-27 | Gdy okno Moonlight się nie otworzy, ekran komputera mówi to w linii pod nazwą komputera ([zasady](#ekran-komputera)). Komunikat ekranu, przyciski i fokus zostają. UX przyjmuje tekst parowania z biletu 3.4 bez zmian, w PL i EN | Bez tekstu ekran się nie zmienia, a na niesparowanym komputerze „Otwórz Moonlight” to jedyny przycisk. Linia pod nazwą pokazuje już inne błędy tego ekranu, a instrukcja parowania musi zostać widoczna |
 
 ## Deferred
 

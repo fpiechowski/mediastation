@@ -61,6 +61,7 @@ Ekran główny dostaje przycisk „Ustawienia” i kafelki komputerów na zakła
 - Przed biletem 3.6 (2026-12-26) doszła UX-46: obraz z komputera w tle, gdy gry na nim już nie ma, w [zakładce Game](EXPERIENCE.md#zakładka-game), na [ekranie komputera](EXPERIENCE.md#ekran-komputera) i w [stanach kafelka komputera](EXPERIENCE.md#stany-kafelka-komputera).
 - Przed biletem 3.6 (2026-12-27) doszła też UX-47: komunikat nieudanego startu, gdy na komputerze działa inna gra ([Uruchomienie, powrót i koniec gry](EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry)).
 - Przed biletem 6.4 (2026-12-27) doszła UX-48: teksty ostatniej strony, także gdy coś zostało na komputerze ([Odinstalowanie](EXPERIENCE.md#odinstalowanie)).
+- Po bilecie 3.4 (2026-12-27) doszły UX-49 i tekst parowania po angielsku: [ekran komputera](EXPERIENCE.md#ekran-komputera), gdy okno Moonlight się nie otworzy.
 - Zapis bez przycisku „Zapisz”: [Zapis i zastosowanie zmian](EXPERIENCE.md#zapis-i-zastosowanie-zmian).
 
 ## Interaction and accessibility
@@ -98,7 +99,7 @@ Każda makieta ma ekrany 1920×1080 jeden pod drugim. Klawisz `L` przełącza j�
 | [key-installer.html](mockups/key-installer.html) | Instalacja, koniec, odinstalowanie, zatrzymana instalacja |
 
 - **Winston:** 19 potrzeb H-1–H-19 w [Handoff do architektury](EXPERIENCE.md#handoff-do-architektury). Odpowiadają na nie AD-24 do AD-33.
-- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-48 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
+- **Sofia:** [Decyzje](EXPERIENCE.md#decyzje) UX-1–UX-49 i [Zmiany reguł z MVP](EXPERIENCE.md#zmiany-reguł-z-mvp). Decyzje użytkownika to UX-1, UX-3, UX-4, UX-5, UX-16, UX-17 i UX-18. Pozostałe są `(auto)`.
 - **Bez makiety**, opisane tekstem i istniejącymi komponentami: „Dodaj kafelek” z listą programów, sekcje Moonlight i Wersja, dialogi wyboru, ekran błędu konfiguracji. Makietę robi epika, gdy jej potrzebuje.
 
 ## Open questions
