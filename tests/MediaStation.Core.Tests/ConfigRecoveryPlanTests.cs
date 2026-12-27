@@ -119,6 +119,21 @@ public class ConfigRecoveryPlanTests
             // No broken technical file is set aside before one that is not broken.
             var order = plan.StartOver.Take(3).Select(step => files[step.File].Condition == ConfigFileCondition.Broken).ToArray();
             Assert.Equal(order.Order(), order);
+
+            // A startOver that stops between two steps is offered again, until the last broken file is aside.
+            for (var done = 1; startOver && done < plan.StartOver.Count; done++)
+            {
+                var rest = new Dictionary<string, ConfigFileCheck>(files);
+                foreach (var step in plan.StartOver.Take(done))
+                {
+                    rest[step.File] = Missing;
+                }
+
+                if (rest.Values.Any(check => check.Condition == ConfigFileCondition.Broken))
+                {
+                    Assert.Equal(ConfigRecoveryAction.StartOver, ConfigRecoveryPlan.For(rest).FirstAction);
+                }
+            }
         }
 
         Assert.Equal(256, count);

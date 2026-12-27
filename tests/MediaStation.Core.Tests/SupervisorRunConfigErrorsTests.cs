@@ -280,6 +280,23 @@ public partial class SupervisorRunTests
     }
 
     [Fact]
+    public async Task The_mark_of_code_19_stays_through_a_child_that_fails_before_readiness()
+    {
+        var time = new CountingTimeProvider();
+        var rejected = RejectedWith(RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0));
+        var config = new FakeConfigStamp { Value = T0.AddHours(-1) };
+        var launcher = new FakeLauncher(Step.Exit(19), Step.Exit(-1), Step.ReadyExit(0));
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, rejected: rejected, config: config);
+        await AdvanceThroughFailure(time, log, launcher, failures: 1, expectedStarts: 3);
+
+        Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Empty(RejectedEntries(rejected));
+        Assert.Equal(RejectedVersions.ConfigRecovered, log.Entries.Single(entry => entry.Msg == "superviseRejectCleared").Data!["reason"]);
+    }
+
+    [Fact]
     public async Task Code_19_without_a_readiness_leaves_the_list()
     {
         var rejected = RejectedWith(RejectedEntry("1.2.5", RejectedVersions.ConfigErrors, T0));

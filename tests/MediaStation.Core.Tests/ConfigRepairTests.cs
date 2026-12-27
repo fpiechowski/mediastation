@@ -147,6 +147,7 @@ public sealed class ConfigRepairTests : IDisposable
         { ["apps.json", "preferences.json"], [], ["preferences.json"], ConfigRecoveryAction.StartOver },
         { ["apps.json"], ["preferences.json"], [], ConfigRecoveryAction.Restore },
         { ["apps.json"], ["preferences.json"], ["apps.json"], ConfigRecoveryAction.StartOver },
+        { ["apps.json", "input.json"], ["preferences.json"], ["apps.json"], ConfigRecoveryAction.StartOver },
     };
 
     [Theory]
@@ -193,11 +194,14 @@ public sealed class ConfigRepairTests : IDisposable
                     continue;
                 }
 
-                // A rest of the stopped attempt, such as a .tmp file, does not stop the next one.
+                // A rest of the stopped attempt, such as a .tmp file, does not stop the next one, and the next one ends in the same home.
                 _time.Advance(TimeSpan.FromSeconds(1));
                 var again = stop.Recovery();
+                Assert.Equal(expected, again.Plan.FirstAction);
                 new ConfigRepair(stop.Config, _time).Run(again.Plan.Steps(again.Plan.FirstAction), again.Copies);
-                Assert.Empty(stop.Load().Result.Errors);
+                var second = stop.Load();
+                Assert.Empty(second.Result.Errors);
+                Assert.Equal(home, Choices(second));
             }
         }
         finally

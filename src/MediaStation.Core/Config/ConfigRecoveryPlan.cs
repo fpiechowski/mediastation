@@ -77,11 +77,12 @@ public sealed record ConfigRecoveryPlan(
         ];
 
         // E04-REQ-18: the files that are not broken go first and preferences.json goes last, so a stop before the end leaves a broken file or
-        // preferences.json, and never only good technical files, which the startup table takes for a home from before preferences.json.
+        // preferences.json, and never only good technical files, which the startup table takes for a home from before preferences.json. A broken file
+        // without a good copy goes last of the technical files: without preferences.json it is what makes the next start offer startOver again.
         ConfigRepairStep[] startOver =
         [
             .. ConfigPreflight.RequiredFiles.Where(name => !IsBroken(name))
-                .Concat(ConfigPreflight.RequiredFiles.Where(IsBroken))
+                .Concat(ConfigPreflight.RequiredFiles.Where(IsBroken).OrderByDescending(name => Check(name).HasGoodCopy))
                 .Append(Preferences.FileName)
                 .Select(name => new ConfigRepairStep(name, ConfigRepairKind.SetAside)),
         ];

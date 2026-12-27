@@ -2,11 +2,16 @@ using System.Collections.Concurrent;
 using System.Text;
 using MediaStation.App.Config;
 using MediaStation.App.Hosts;
+using MediaStation.App.Orchestrator;
+using MediaStation.App.Platform.Input;
+using MediaStation.App.Platform.Window;
 using MediaStation.Core.Cli;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Orchestrator;
+using MediaStation.Core.Ports;
 using MediaStation.Core.Supervise;
 using Microsoft.Extensions.Time.Testing;
 
@@ -179,6 +184,43 @@ public sealed class ConfigRecoveryStartTests : IDisposable
         Assert.Contains("configRestartRequested", _log.Messages());
     }
 
+    /// <summary>The same way with the parts of the composition root: the real loop, router and timer, so each command and each answer finds its way.</summary>
+    [Fact]
+    public void Restore_goes_through_the_real_loop_router_and_timer_and_ends_with_exit_code_19_once()
+    {
+        _home.Break("apps.json");
+        var load = _home.Load();
+        var start = _home.Recovery();
+        var exits = new ConcurrentQueue<int>();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        OrchestratorLoop? loop = null;
+        using var timers = new TimerScheduler(_time, message => loop!.Post(message));
+        var router = new CommandRouter(
+            new Dictionary<AppType, IAppHostPort>(),
+            new LogWindowManagerPort(_log),
+            new SilentAudioRouter(),
+            new InputHubRoutingPort(new InputRoutingState(), _log),
+            new SilentKeyInjection(),
+            timers,
+            new LogOskPort(_log),
+            _log,
+            autostart: new SilentAutostartPort(),
+            configRecovery: new ConfigRecoveryExecutor(new ConfigRepair(_home.Config, _time), start.Plan, start.Copies, message => loop!.Post(message), exits.Enqueue, _log));
+        using var running = loop = new OrchestratorLoop(Orchestrator(load, start), router.Dispatch, published.Enqueue, _ => { }, _log);
+        string State() => "log: " + string.Join(", ", _log.Messages());
+
+        loop.Start();
+        loop.Post(new ConfigRecovery(ConfigRecoveryAction.Restore));
+        TestWait.Until(() => _log.Messages().Contains("configRepaired") && published.Any(snapshot => snapshot.ConfigRecovery is { Restarting: true }), State);
+        Assert.Empty(exits);
+
+        TestWait.AdvanceUntil(_time, () => !exits.IsEmpty, ConfigRecoveryPolicy.RestartDelay + TimeSpan.FromSeconds(2), State);
+
+        Assert.True(_time.GetUtcNow() - OrchestratorTestSupport.T0 >= ConfigRecoveryPolicy.RestartDelay);
+        Assert.Equal([19], exits);
+        Assert.Empty(_home.Load().Result.Errors);
+    }
+
     [Fact]
     public void Start_over_gives_a_new_installation_and_leaves_profiles_and_data()
     {
@@ -290,6 +332,20 @@ public sealed class ConfigRecoveryStartTests : IDisposable
         foregroundLookup: null,
         configErrors: load.Result.Errors,
         configRecovery: start.Context);
+
+    private sealed class SilentAudioRouter : IAudioRouterPort
+    {
+        public void Execute(AudioCommand command)
+        {
+        }
+    }
+
+    private sealed class SilentKeyInjection : IKeyInjectionPort
+    {
+        public void Execute(SendKey command)
+        {
+        }
+    }
 
     private string[] Kept() => new[] { "profiles", "data" }
         .Select(folder => File.ReadAllText(Path.Combine(_home.Root, folder, "kept.txt"), Encoding.UTF8))

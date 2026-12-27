@@ -168,6 +168,18 @@ describe('the config error screen (E04-REQ-13)', () => {
     expect(chosen()).toEqual([{ v: 1, type: 'configRecovery', payload: { action: 'retry' } }]);
   });
 
+  it('sends nothing for any Action when the snapshot has no recovery part (E01-REQ-15)', () => {
+    emit(errorScreen(1, { configRecovery: null }));
+    postMessage.mockClear();
+
+    for (const kind of ['up', 'down', 'left', 'right', 'ok', 'back', 'home', 'keyboard']) {
+      for (const phase of ['press', 'repeat', 'long']) press(kind, phase);
+    }
+
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('.config-error')).not.toBeNull();
+  });
+
   it('reads nothing while the screen says that it restarts', () => {
     emit(errorScreen(1, {}, { restarting: true }));
 
