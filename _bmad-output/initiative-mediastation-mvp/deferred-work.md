@@ -6456,7 +6456,7 @@ location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-Sc
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
-owner: epic-instalator
+owner: epic-instalator, ticket 6.2
 status: open
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
@@ -6586,7 +6586,7 @@ location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
 severity: low
 reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
-owner: epic-instalator
+owner: epic-instalator, ticket 6.3
 status: open
 
 ### DW-612: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
