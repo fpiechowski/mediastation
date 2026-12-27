@@ -331,7 +331,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 
 **Komunikat nieudanego startu (UX-47).** Komunikat „Nie udało się połączyć z grą” stoi w pasku do następnego startu gry. Ma pierwszeństwo przed „Działa: <gra>”.
 
-- **Drugie zdanie.** Gdy komputer podaje inną grę niż ta, której start się nie udał, pod komunikatem stoi „Na tym komputerze działa <gra>.” To ta sama gra, z której powstaje chip „W grze”. Długa nazwa gry kończy się wielokropkiem, a reszta zdania jest cała.
+- **Drugie zdanie.** Gdy komputer podaje inną grę niż ta, której start się nie udał, pod komunikatem stoi „Na tym komputerze działa <gra>.” To ta sama gra, z której powstaje chip „W grze”. Długa nazwa gry kończy się wielokropkiem, a reszta zdania jest cała. Gdy MediaStation nie zna nazwy tej gry, drugiego zdania nie ma.
 - **Przyciski.** Pasek ma tylko [Spróbuj ponownie] z fokusem i [Otwórz Moonlight]. Do działającej gry użytkownik wraca przez OK na jej okładce.
 - **Pytanie o inną grę to nie start.** Po „Anuluj” komunikat dalej stoi w pasku.
 - **Drugie zdanie znika**, gdy komputer przestaje podawać inną grę, np. 60 s po odmowie Vibepollo. Komunikat, przyciski i fokus zostają, a siatka się nie przesuwa. Drugie zdanie wraca, gdy komputer znowu poda inną grę, np. po następnej odmowie.
