@@ -43,14 +43,19 @@ To serce drogi z pilota do gry.
 - **E03-REQ-15 — Home w czasie czekania:** WHEN użytkownik naciśnie Home przed `ProcessExited` poprzedniego klienta, Orchestrator shall anulować start.
 - **E03-REQ-23 — Języki i ostrość:** Nowe teksty shall pochodzić ze słowników `pl` i `en`, a pasek sesji shall być ostry przy skali 1, 1,5 i 3.
 - **E03-REQ-14 — Otwórz Moonlight:** IF wynik to `startFailed`, THEN pasek shall mieć obok ponowienia „Otwórz Moonlight”.
-- **E03-REQ-13 — Pasek sesji:** WHILE na komputerze działa gra, ekran komputera shall pokazywać pasek z fokusem na „Wróć do gry”.
+- **E03-REQ-13 — Pasek sesji:** WHILE na komputerze działa gra, a pasek nie pokazuje komunikatu nieudanego startu, ekran komputera shall pokazywać pasek z fokusem na „Wróć do gry”.
 - **E03-REQ-13 — Gra w tle:** WHILE gra z MediaStation jest w tle, kafelek komputera shall pokazywać „W tle · <gra>”, a przy `gameEnded` „W tle · wyciszony” bez nazwy gry.
-- **E03-REQ-13 — Własna gra przy `unknown`:** WHILE MediaStation rozłączyła grę, którą sama uruchomiła, i stan to `unknown`, MediaStation shall pokazywać ją jako „W grze”.
+- **E03-REQ-13 — Własna gra przy `unknown`:** WHILE MediaStation rozłączyła grę, którą sama uruchomiła, i stan to `unknown`, MediaStation shall pokazywać ją jako „W grze”; przy `noneOwn` shall jej nie pokazywać.
 - **E03-REQ-13 — Ukrycie komputera:** WHEN użytkownik potwierdzi w dialogu ukrycie komputera z grą w tle, MediaStation shall tylko ją rozłączyć.
-- **E03-REQ-14 — Żywy klient:** WHILE klient żyje i ma okno strumienia, także zminimalizowane, MediaStation shall utrzymać sesję przy każdym stanie komputera i nie zamykać klienta z powodu `none`.
-- **E03-REQ-14 — Znacznik `gameEnded`:** WHEN odczyt, który zaczął się po pokazaniu okna strumienia, poda `none` albo inną grę, Core shall ustawić `gameEnded` w `moonlight` i w snapshocie; gra tej sesji shall go cofnąć, a `unknown` i brak odpowiedzi shall go nie zmieniać.
+- **E03-REQ-14 — Żywy klient:** WHILE klient żyje i ma okno strumienia, także zminimalizowane, MediaStation shall utrzymać sesję przy każdym stanie komputera i nie zamykać klienta z powodu `none` ani `noneOwn`.
+- **E03-REQ-14 — Znacznik `gameEnded`:** WHEN odczyt, który zaczął się po pokazaniu okna strumienia, poda `none`, `noneOwn` albo inną grę, Core shall ustawić `gameEnded` w `moonlight` i w snapshocie; gra tej sesji shall go cofnąć, a `unknown` i brak odpowiedzi shall go nie zmieniać.
 - **E03-REQ-13 — Pasek bez gry:** WHILE sesja jest w tle i ma `gameEnded`, pasek shall pokazywać ikonę komputera z `host-tile` (`computer`) zamiast pada, „Obraz z tego komputera jest w tle” i [Wróć do obrazu] z fokusem.
 - **E03-REQ-13 — OK na grze sesji:** WHEN użytkownik wybierze grę żywej sesji, MediaStation shall wrócić do jej okna bez odczytu stanu i bez nowego klienta; IF sesja ma `gameEnded`, THEN shall uruchomić grę od nowa według tabeli „Przed startem”, a gdy świeży stan to znowu ta gra, wrócić do okna.
+- **E03-REQ-14 — Pierwszeństwo komunikatu (UX-47):** WHILE `lastOutcome` ma `hostId` tego komputera i `outcome` `startFailed`, pasek shall pokazywać „Nie udało się połączyć z grą”, [Spróbuj ponownie] z fokusem startowym i [Otwórz Moonlight] zamiast „Działa: <gra>”.
+- **E03-REQ-14 — Inna gra w `lastOutcome` (UX-47):** WHILE `outcome` to `startFailed`, ostatnia odpowiedź komputera to `game` innej gry, a jej nazwa jest znana, Core shall podawać tę nazwę w `lastOutcome.otherGameTitle`; w każdym innym razie pole shall mieć `null`.
+- **E03-REQ-14 — Drugie zdanie (UX-47):** WHILE pasek pokazuje ten komunikat, a `lastOutcome.otherGameTitle` nie jest `null`, pasek shall mieć pod komunikatem „Na tym komputerze działa <gra>.” z tą nazwą.
+- **E03-REQ-14 — Koniec drugiego zdania (UX-47):** WHEN `lastOutcome.otherGameTitle` zmieni się na `null`, Shell shall usunąć tylko drugie zdanie, a komunikat, przyciski, fokus i miejsce siatki shall zostać bez zmian.
+- **E03-REQ-14 — Koniec `lastOutcome` (UX-47):** WHEN Core wysyła `StartApp` następnej gry, Core shall usunąć `lastOutcome`; prośba bez tego startu shall go zostawić bez zmian.
 
 ## Invariants & Boundaries
 
@@ -71,6 +76,13 @@ To serce drogi z pilota do gry.
 | E03-REQ-14 | gra na pierwszym planie przez 60 s sztucznego czasu | zero odczytów stanu | Orchestrator |
 | E03-REQ-13 | OK na grze sesji z `gameEnded` i bez niego | nowy start; powrót do okna | Orchestrator |
 | E03-REQ-13 | pasek i kafelek komputera przy `gameEnded`, `pl` i `en` | teksty bez nazwy gry | L3 |
+| E03-REQ-14 | `noneOwn` przed startem, w tle i po końcu sesji | `stream`; `gameEnded: true`; `ended` | Orchestrator |
+| E03-REQ-14 | `startFailed`, potem kolejne odpowiedzi: inna gra, `none`, `noneOwn`, `unknown`, brak odpowiedzi, ta sama gra, gra bez nazwy, znowu inna gra | `otherGameTitle`: nazwa, sześć razy `null`, nazwa | Orchestrator |
+| E03-REQ-14 | `lost`, a komputer podaje inną grę | `otherGameTitle` to `null` | Orchestrator |
+| E03-REQ-14 | `startFailed` z nazwą i z `null` w `otherGameTitle`; `pl` i `en` | komunikat zawsze, drugie zdanie tylko z nazwą; fokus na „Spróbuj ponownie”; brak „Wróć do gry” i „Zakończ grę” | L3 |
+| E03-REQ-14 | `otherGameTitle`: nazwa, `null`, nazwa | znika i wraca tylko drugie zdanie; fokus i siatka bez ruchu | L3 |
+| E03-REQ-14 | `startFailed`, potem następny start gry | `lastOutcome` znika w kroku z `StartApp` | Orchestrator |
+| E03-REQ-14 | `moonlight` z pustym `otherGameTitle` | jawne `null` | `CoreMessageContractTests` |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: start, rozłączenie i koniec gry na Vibepollo; kody wyjścia klienta i czas 3 s.
 
@@ -89,3 +101,6 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że koniec sesji z `unknown` nigdy nie wysyła `quit`.
 - Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 `gameEnded` bilet był za duży. Regułę jednego klienta poza sesją (kafelek programu, dawny wpis, adopcję po restarcie i obcego klienta, DW-308) buduje bilet 3.12 po tym bilecie.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
+- Skutki `noneOwn`: AD-29 „Cudza gra na Vibepollo”. Gdy bilet 3.3 nie jest zbudowany, nikt nie podaje tej wartości.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-13 dodał `noneOwn` do kryteriów `E03-REQ-13` i `E03-REQ-14` oraz wiersz w `Verification`.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-14 i UX-47 dodały kryteria `E03-REQ-14` o komunikacie nieudanego startu i innej grze, zmieniły `E03-REQ-13` „Pasek sesji” i dodały wiersze w `Verification` (AD-26, AD-30 „Inna gra po nieudanym starcie”).

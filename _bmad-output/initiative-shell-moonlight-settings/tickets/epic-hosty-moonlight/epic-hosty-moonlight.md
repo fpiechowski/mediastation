@@ -48,7 +48,7 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 ## Requirements
 
 - **E03-REQ-01 — Komputery na zakładce Game:** MediaStation shall pokazywać na zakładce Game kafelek każdego komputera znanego Moonlight i usuwać go, gdy komputer zniknie z Moonlight.
-- **E03-REQ-02 — Stan komputera:** WHILE komputery są widoczne, MediaStation shall pokazywać stan nie starszy niż 30 s, a bez widocznych komputerów shall nie pytać sieci.
+- **E03-REQ-02 — Stan komputera:** WHILE komputery są widoczne, MediaStation shall pokazywać stan nie starszy niż 30 s, a bez widocznych komputerów i przypiętych gier shall nie pytać sieci.
 - **E03-REQ-03 — Nieczytelna lista:** IF MediaStation nie umie odczytać listy komputerów, THEN shall zostawić zapamiętane komputery i pokazać kafelek całej aplikacji Moonlight.
 - **E03-REQ-04 — Pamięć:** MediaStation shall pokazywać ostatni dobry odczyt komputerów, gier i okładek od razu.
 - **E03-REQ-05 — Dane prywatne:** MediaStation shall nie zapisywać klucza klienta, adresów ani nazw komputerów w logu ani w fixture'ach repo.
@@ -58,13 +58,14 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - **E03-REQ-09 — Okno Moonlight:** WHEN użytkownik otworzy okno Moonlight z ekranu komputera albo z ustawień, Home i zamknięcie okna shall wracać w to miejsce.
 - **E03-REQ-10 — Program Moonlight:** MediaStation shall znaleźć Moonlight albo przyjąć program wskazany z listy, a brak i wersję starszą niż 6.2.0 shall pokazać jasnym tekstem.
 - **E03-REQ-11 — Sekcja Moonlight:** Sekcja shall pokazywać komputery, kroki dodania komputera, „Odśwież listę” i link do strony Moonlight.
-- **E03-REQ-12 — Działająca gra:** MediaStation shall podawać działającą grę jako `game`, `none` albo `unknown` i nigdy nie traktować `unknown` jak `none`.
+- **E03-REQ-12 — Działająca gra:** MediaStation shall podawać działającą grę jako `game`, `none`, `noneOwn` albo `unknown`, nigdy nie traktować `unknown` jak `none` i nie mówić przy `noneOwn`, że na komputerze nic nie działa.
 - **E03-REQ-13 (OKR-2) — Granie z pilota:** WHEN użytkownik wybierze grę, MediaStation shall uruchomić ją albo do niej wrócić samym pilotem, bez listy komputerów w oknie Moonlight.
 - **E03-REQ-14 — Koniec gry:** MediaStation shall odróżnić zwykły koniec, rozłączenie, zerwanie i nieudany start w zakresie, na który pozwala stan komputera, i wrócić na ekran, z którego gra ruszyła.
 - **E03-REQ-15 — Jeden klient:** MediaStation shall mieć najwyżej jednego klienta Moonlight, także po własnym restarcie; klientem jest też kafelek programu z `Moonlight.exe` (AD-30).
-- **E03-REQ-16 — Rozłącz i zakończ:** MediaStation shall dawać „Rozłącz” i „Zakończ grę” jako osobne akcje i pytać przed zakończeniem cudzej albo poprzedniej gry.
+- **E03-REQ-16 — Rozłącz i zakończ:** MediaStation shall dawać „Rozłącz” i „Zakończ grę” jako osobne akcje i pytać przed zakończeniem cudzej albo poprzedniej gry, o której mówi stan komputera.
 - **E03-REQ-17 (OKR-1) — Przypinanie:** MediaStation shall pozwalać przypiąć i odpiąć grę bez edycji pliku.
 - **E03-REQ-18 — Przypięta gra:** WHEN użytkownik naciśnie OK na przypiętej grze, która może ruszyć, MediaStation shall uruchomić ją od razu i pokazywać na kafelku jej stan.
+- **E03-REQ-18 — Stan przy ukrytych komputerach (AD-29):** WHILE na zakładce Game widać przypiętą grę, a wszystkie komputery są ukryte, żadna aplikacja nie ma stanu `Foreground` i ekran nie jest wygaszony, Orchestrator shall co 20 s pytać o stan tylko komputery widocznych przypiętych gier; IF nie widać żadnej przypiętej gry ani żadnego komputera, THEN shall nie pytać żadnego.
 - **E03-REQ-19 — Prawdziwy magazyn:** MediaStation shall czytać komputery z magazynu klienta Moonlight w formacie potwierdzonym raportem sondy.
 - **E03-REQ-20 — Prawdziwa lista i argument:** MediaStation shall czytać gry z `list --csv` i podawać klientowi argument hosta potwierdzony raportem sondy.
 - **E03-REQ-21 — Vibepollo i Sunshine:** Testy katalogu shall biec na fixture'ach obu hostów.
@@ -119,7 +120,11 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 `gameEnded` (arch-10) bilet 3.6 podzielony. Regułę jednego klienta poza sesją i DW-308 buduje nowy bilet 3.12, a nie 3.6; epika ma 12 biletów. Bilet 3.10 czeka także na 3.12, bo od niego domownik może uruchomić prawdziwą grę.
 - Decision (2026-12-26 (auto), Initiative Lead): bilet 3.6 nie czeka na 3.3. Sesja działa na `unknown`, a 3.3 po zgodzie użytkownika dodaje pewny stan bez zmiany reguł AD-30 (AD-29 „Kolejność”). Zastępuje to część o `after` biletu 3.6 w decyzji z 2026-12-25 o bilecie 3.3.
 - Plan akceptacji UM760: gdy bilet 3.3 jest zbudowany, szukaj w logu `source: https`, bo zapas HTTP ukrywa błąd HTTPS.
+- Plan akceptacji UM760, próba cudzej gry (AD-29 „Cudza gra na Vibepollo”): gra z innego urządzenia działa, a użytkownik uruchamia inną grę z UM760. Zapisz pierwszy wynik, wynik ponowienia w ciągu 60 s i wersję Vibepollo. Planu akceptacji jeszcze nie ma; przenieś tę próbę do niego.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-13 (AD-29, AD-30, `eaa15df5`): nowa wartość `noneOwn`. Zmienione `E03-REQ-12`, `E03-REQ-16` i bilety 3.6, 3.7, 3.10, 3.11; liczba i kolejność biletów bez zmian. Na Vibepollo MediaStation nie widzi gry z innego urządzenia, więc pyta przed zakończeniem tylko o grę, o której mówi stan komputera.
 - Notatka dla 3.10 (z 3.2, 2026-12-26 (auto)): czytnik implementuje `IMoonlightStoreReader` (`src/MediaStation.App/Hosts/Catalog`) i wchodzi w `CompositionRoot` w miejsce `reader: null`. Tylko czyta, bez sieci. Zwraca `StoreRead.Ok` albo `StoreRead.Unreadable` (`readFailed`, `accessDenied`, `unknownFormat`); wyjątek daje warn `moonlightStoreReadFailed`. Nazwy, adresy i uuid nie idą do logu. Czytnik loguje liczbę złych adresów, bo komputer bez adresu wygląda jak wyłączony.
 - Notatka dla 3.8 i 3.10 (z 3.2): port nie ma wartości „Moonlight nie jest zainstalowany”. Czytnik nie może wtedy dać `Ok` z pustą listą, bo to kasuje pamięć.
 - Notatka dla 3.9 (z 3.2): nowy kafelek w Game bez zapisanej kolejności staje przed komputerami.
 - Bramka bazowa epiki (2026-12-26, ALDER): `master` 815ee320/5dafeba8, `GATE PASS`, DOTNET 7500/0/0, .NET SDK 10.0.402, `__COMPAT_LAYER` puste, suma kroków 2331,5 s. Od DW-616 bramka biegnie z `NO_COLOR=1` (naprawia backlog-63).
+- Plan akceptacji UM760, próba cudzej gry, czas komunikatu (UX-47): zmierz czas od OK na grze do komunikatu „Nie udało się połączyć z grą” i zapisz, czy [Spróbuj ponownie] naciśnięte zaraz po nim pokazuje pytanie o inną grę (60 s liczy się od odmowy Vibepollo, a `startingTimeout` to domyślnie 30 s). Planu akceptacji jeszcze nie ma; przenieś tę linię do niego.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-14 (`24aed128`) i UX-47 (`09ff6c5c`): bilety 3.6, 3.7 i 3.9 dostały kryteria i wiersze o innej grze po nieudanym starcie. Doszło kryterium `E03-REQ-18` o stanie przy ukrytych komputerach, a `E03-REQ-02` obejmuje teraz przypięte gry (AD-29). Liczba i kolejność biletów bez zmian.

@@ -4606,6 +4606,7 @@ owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”): pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. `ci.yml` dostaje `push` tylko na `master` plus `pull_request` oraz `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`; test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem. Kiedy ticket biegnie, decyduje Epic Lead po U1; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
+Update 2026-12-26 (auto), Sofia (podział epic-osobne-repo-wydan), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → bilet 5.2 epic-osobne-repo-wydan (był: `backlog`). Status bez zmian.
 
 ### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
 origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6630,8 +6631,9 @@ origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); 
 location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
 severity: medium
 reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy pwsh 7 koloruje widok błędu i łamie linię w środku szukanego tekstu, przypadek pada (`check-checks-module [7]`, bramka scalenia 3.5, i sam self-test na `master` acdff6fc). Z `NO_COLOR=1` na tym samym kodzie przechodzi (485/485). Naprawa: usuń kody ANSI przed porównaniem albo ustaw `NO_COLOR` w procesie potomnym.
-owner: backlog
-status: open
+owner: backlog-63 (`_bmad-output/backlog/bug-self-test-interceptora-pada-w-pwsh-7-z-kolorami-bo-porownani.md`)
+status: closed
+resolution: 2026-12-26 (auto), Dev backlog-63, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `check-checks-module.ps1` usuwa kody ANSI w jednej funkcji (`Remove-AnsiCode`), bez `NO_COLOR` w procesie potomnym (commit `ec4f6764`). Przypadki `fetch-interceptor-*` czytają tekst błędu po tej funkcji. Powód odmowy w tych przypadkach i ścieżkę modułu w `missing-module` (ta sama ukryta wada) porównuje `Test-ChildErrorText`. Dowód na `ec4f6764`: `check-checks-module.ps1 -NoDesktop` 486 PASS i 0 FAIL w pwsh 7 z `NO_COLOR=1`, w pwsh 7 bez tej zmiennej i w Windows PowerShell 5.1. Dowód czerwieni na starej logice: bieg na `95a89dd6` z niezacommitowaną funkcją `Remove-AnsiCode`, która oddawała tekst bez zmian; stały przypadek `child-error-text-rule` był czerwony.
 
 ### DW-617: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
