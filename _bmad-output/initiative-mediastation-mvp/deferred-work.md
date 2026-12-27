@@ -6803,3 +6803,12 @@ reason: po przekroczonym czasie zabicia BrowserHost zapisuje `processKillTimedOu
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
+
+### DW-NEW-2.13-1: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
+origin: ticket 2.13 (Dev), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, ok. linia 375)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: `dotnet test --filter "Category!=Desktop"` na `11140476` (log `%TEMP%\mediastation-briefs\2.13-dev-test-2.log`): 1 z 7987 testów czerwony, `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (host Windows PowerShell 5.1): „the run changed the real `C:\Users\fpiec\AppData\Local\MediaStation`: changed drift-probe/20261227T200601Z, …, changed live-runs/tree/.agents/skills, …”. Test porównuje cały prawdziwy folder danych przed biegiem i po nim, a w tym czasie pisał do niego inny proces (foldery z 21:04–21:06 czasu lokalnego), nie ten test. Branch 2.13 nie zmienia `tests/`, `tools/` ani `src/`. Naprawa: porównanie tylko tych ścieżek, które `install.ps1` może zapisać, albo pominięcie `drift-probe` i `live-runs`.
+owner: backlog
+status: open

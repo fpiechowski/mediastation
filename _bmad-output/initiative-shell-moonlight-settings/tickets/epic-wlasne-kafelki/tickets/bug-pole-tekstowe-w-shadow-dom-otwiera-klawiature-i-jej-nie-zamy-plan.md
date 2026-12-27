@@ -22,7 +22,14 @@ context:
   - web/page/edge/website.edge.test.ts
   - web/page/drivers/netflix/text-focus.test.ts
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.13-1: InstallScriptTests pada, gdy inny proces pisze w czasie testu do prawdziwego folderu danych MediaStation.
+    evidence: |-
+      dotnet test na 11140476, ALDER: 1 z 7987 czerwony, zmiany w drift-probe i live-runs z 21:04-21:06; branch nie zmienia tests/, tools/ ani src/.
+    location: >-
+      tests/MediaStation.Core.Tests/InstallScriptTests.cs:375
+    severity: medium
 ---
 
 <intent-contract>
