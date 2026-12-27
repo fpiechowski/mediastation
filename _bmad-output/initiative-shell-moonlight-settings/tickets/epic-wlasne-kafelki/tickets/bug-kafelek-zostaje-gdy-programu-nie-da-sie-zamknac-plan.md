@@ -359,10 +359,30 @@ Etap dev, 2026-12-27 (auto), ALDER (płyta i model `B760 Pro RS/D4`).
 | `NativeAppLoopTests` (`2.12-dev-test-5.log`) | 0 | jak wyżej | 13/13 |
 | `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 (`2.12-dev-selftest-51.log`, `-7.log`) | 0, 0 | `7de9c606` | `SELFTEST PASS (55 cases)` w obu |
 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.12` (`2.12-dev-gate-1.log`) | 0 | `3c4db107` | `GATE PASS`; .NET 8125/8125, pominięte 0 |
+| `dotnet build MediaStation.slnx -p:SkipWebBuild=true --no-incremental` (`2.12-dev-build-5.log`) | 0 | `0ce67b15` | 0 błędów, bez ostrzeżeń w zmienionych plikach |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.12` (`2.12-dev-gate-2.log`) | 0 | `d650c2a0` | `GATE PASS`; .NET 8210/8210, pominięte 0 |
 
 Czerwony test w którymkolwiek przebiegu po poprawce: żaden. Kroki `Live`: `not-applicable`, `live checks off`; nic nie uruchomiono na żywo.
 
-**`master` po bramce.** Po bramce scalono `master` jeszcze raz (`0ce67b15`, nowy kod innych ticketów, bez konfliktów; wspólny plik kodu: `Orchestrator.cs`). `dotnet build MediaStation.slnx -p:SkipWebBuild=true --no-incremental` (`2.12-dev-build-5.log`): kod 0, 0 błędów, bez ostrzeżeń w zmienionych plikach. Testów na tym commicie etap nie uruchomił; robi to bramka scalenia.
+**Kod po drugim scaleniu `master`.** Po pierwszej bramce scalono `master` jeszcze raz (`0ce67b15`, nowy kod innych ticketów, bez konfliktów; wspólny plik kodu: `Orchestrator.cs`). Druga bramka biegła na `d650c2a0`, który zawiera to scalenie. Commity po `d650c2a0` zmieniają tylko ten plan.
+
+**Matrix Test Audit.** Wyniki z plików `trx` drugiej bramki na `d650c2a0` (`2.12-dev-matrix-audit.log`): 8210 wyników, 0 innych niż `Passed`. Każdy wiersz macierzy ma test, który pobiegł i przeszedł.
+
+| Wiersz | Testy (przeszły / pobiegły) |
+| --- | --- |
+| BUG-01 czas i odmowa | `HostSessionRaceTests.A_stop_that_the_process_survives_fails_and_reports_no_exit` 9/9 |
+| BUG-02 nieznany stan i odmowa odczytu | ten sam test, wariant `unreadable`; `NativeAppHostTests.A_process_that_windows_does_not_let_read_is_not_reported_as_ended` 1/1 |
+| BUG-03 ukrycie i usunięcie | `NativeAppLoopTests.A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` 1/1, `…A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile` 1/1, `MoonlightQuitLoopTests.A_hide_of_a_client_that_cannot_be_closed_keeps_the_tile` 1/1 |
+| BUG-04 ponowna próba | `HostSessionRaceTests.A_second_stop_kills_the_same_process_again_and_fails_again` 3/3 |
+| BUG-05 prawdziwy stan | `OrchestratorAvailabilityTests.A_missing_program_file_does_not_hide_a_program_that_survived_its_stop` 1/1 |
+| BUG-06 start przy działającym programie | `HostSessionRaceTests.A_start_after_a_failed_stop_starts_no_second_process` 6/6, `…goes_on_when_the_process_can_be_closed_now` 3/3, `NativeAppLoopTests.A_restart_of_a_program_that_cannot_be_closed_starts_no_second_copy` 1/1 |
+| BUG-06 poprzednia sesja nie daje się zamknąć | `HostSessionRaceTests.A_start_whose_previous_process_survives_the_close_starts_nothing` 3/3, `NativeAppHostTests.A_start_whose_previous_program_of_the_store_survives_the_close_activates_nothing` 1/1 |
+| BUG-07 koniec przed terminem | `NativeAppLoopTests.A_program_that_ends_before_the_deadline_lets_the_waiting_hide_write` 1/1, `HostSessionRaceTests.A_process_that_ends_after_a_failed_stop_reports_one_exit` 3/3 |
+| BUG-07 koniec po terminie | `OrchestratorSettingsTests` i `OrchestratorRemoveTileTests` `.A_program_that_ends_after_a_failed_hide_or_removal_is_not_running_and_the_retry_writes` 2/2 i 1/1, `HostSessionRaceTests.A_stop_after_the_late_exit_only_completes` 3/3 |
+| BUG-09 odmowa części drzewa | `HostSessionRaceTests.A_kill_that_throws_while_the_root_ends_reports_the_exit` 3/3 |
+| BUG-09 zwykły stop | `NativeAppHostTests.Stop_posts_wm_close_to_the_attached_window_and_reports_the_exit_once` 1/1, `…Stop_kills_the_tree_when_the_window_ignores_wm_close_for_five_seconds` 1/1, `MoonlightHostTests.App_mode_stop_closes_the_qt_window_without_quit` 1/1, `…An_adopted_session_whose_window_goes_ends_the_stop_at_the_quit_stage_with_one_exit` 1/1 |
+
+Dwa wiersze nie mają wariantu Moonlight, bo nie może on wystąpić: sprawdzanie dostępności pomija kafelki Moonlight (BUG-05), a usunąć można tylko kafelek własny, czyli `native` albo `website` (usunięcie w BUG-03).
 
 **Ryzyka, które zostają.**
 - Program z prawami administratora nie był sprawdzony na żywo (DW-NEW-2.12-3, UM760).
