@@ -3,14 +3,14 @@ title: 'Ekran komputera pokazuje gry z okładkami'
 type: feature
 ticket: '4'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '4ec0afca8d43210b1d917ec1742de6551b0616bf'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -100,23 +100,23 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightComputer.cs` -- dodaj do `MoonlightGame` pola `Hidden = false` i `Cover = null` (sama nazwa pliku) -- stara pamięć dalej się czyta.
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightGameList.cs` (nowy) -- czyste reguły: stała id `114514`, odrzucenie wpisu i znak odmowy, usunięcie powtórzonych id, czyszczenie tytułu (kategorie Cf, Cc, Zl, Zp, potem `Trim`) -- jedno miejsce dla odczytu, ekranu i kafelka.
-- [ ] `src/MediaStation.Core/Contracts/MoonlightMessages.cs`, `Action.cs`, nowy `ShellMoonlight.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` -- dodaj kontrakty z Design Notes, ich eksport i zastrzeżoną nazwę `moonlight` -- AD-16.
-- [ ] `src/MediaStation.Core/Ports/Ports.cs` -- dodaj `IMoonlightCatalog.ReadGames(ReadMoonlightGames)` -- Core nie zna sposobu odczytu.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs`, `Orchestrator.cs` -- rozszerz warunek o widok `computer`; dodaj odczyt gier, `refreshHosts` i projekcję `moonlight` -- reguły w Design Notes.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Home.cs` -- dodaj `openMoonlight` i `fromAppId` -- AD-26, „Home i powrót do miejsca startu”.
-- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` i `MoonlightCovers.cs` (nowe), `MoonlightCatalog.cs`, `MoonlightCatalogFile.cs` -- odczyt gier z terminem 30 s, zapis okładek przez `ProgramImages.Save`, scalenie z pamięcią, wpisy logu.
-- [ ] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `CommandRouter.cs`, `Shell/ShellOutbox.cs`, `ShellBridge.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- droga komend, Intentów i `moonlight`; czytnik gier w produkcji to `null`.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes.
-- [ ] `web/shell/src/computerNav.ts` (nowy), `focus.ts`, `bridge.ts`, `App.tsx` -- reducer ekranu, strażnik `moonlight`, Intenty i `viewChanged` z `hostId`.
-- [ ] `web/shell/src/ComputerScreen.tsx` (nowy), `layout.ts`, `tokens.css` -- nagłówek, linia stanu, siatka i komunikaty według DESIGN `cover-tile`, `cover-grid`, `page-status`.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorMoonlightTests.cs` -- uruchom testy drogi odczytu dla obu widoków (`[Theory]`) -- ten sam dowód co dla zakładki Game.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorComputerScreenTests.cs`, `MoonlightGameListTests.cs`, `MoonlightCatalogGamesTests.cs` (nowe) -- wiersze matrycy dla Core i App; testy App na folderze tymczasowym.
-- [ ] `tests/MediaStation.Core.Tests/` -- uzupełnij testy kontraktów, prywatności, bramki, routera, pętli, outboxa, mostu i startu wymienione w Code Map.
-- [ ] `web/shell/src/computerNav.test.ts`, `ComputerScreen.test.tsx` (nowe), `focus.test.ts`, `bridge.test.ts`, `App.test.tsx`, `layout.test.ts` -- wiersze matrycy dla Shell.
-- [ ] `web/page/edge/shell-computer-screen.edge.test.ts` (nowy), `shell-computers.edge.test.ts` -- L3 w `pl` i `en`, w trzech skalach, z CSP; zrzuty w `artifacts/l3-computer-screen/`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.4, <data> (auto)]` przy zbudowanych punktach AD-26, AD-29 i AD-30, z nazwą części, która zostaje dla 3.6, 3.8 i 3.9.
+- [x] `src/MediaStation.Core/Moonlight/MoonlightComputer.cs` -- dodaj do `MoonlightGame` pola `Hidden = false` i `Cover = null` (sama nazwa pliku) -- stara pamięć dalej się czyta.
+- [x] `src/MediaStation.Core/Moonlight/MoonlightGameList.cs` (nowy) -- czyste reguły: stała id `114514`, odrzucenie wpisu i znak odmowy, usunięcie powtórzonych id, czyszczenie tytułu (kategorie Cf, Cc, Zl, Zp, potem `Trim`) -- jedno miejsce dla odczytu, ekranu i kafelka.
+- [x] `src/MediaStation.Core/Contracts/MoonlightMessages.cs`, `Action.cs`, nowy `ShellMoonlight.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` -- dodaj kontrakty z Design Notes, ich eksport i zastrzeżoną nazwę `moonlight` -- AD-16.
+- [x] `src/MediaStation.Core/Ports/Ports.cs` -- dodaj `IMoonlightCatalog.ReadGames(ReadMoonlightGames)` -- Core nie zna sposobu odczytu.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs`, `Orchestrator.cs` -- rozszerz warunek o widok `computer`; dodaj odczyt gier, `refreshHosts` i projekcję `moonlight` -- reguły w Design Notes.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Home.cs` -- dodaj `openMoonlight` i `fromAppId` -- AD-26, „Home i powrót do miejsca startu”.
+- [x] `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` i `MoonlightCovers.cs` (nowe), `MoonlightCatalog.cs`, `MoonlightCatalogFile.cs` -- odczyt gier z terminem 30 s, zapis okładek przez `ProgramImages.Save`, scalenie z pamięcią, wpisy logu.
+- [x] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `CommandRouter.cs`, `Shell/ShellOutbox.cs`, `ShellBridge.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- droga komend, Intentów i `moonlight`; czytnik gier w produkcji to `null`.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes.
+- [x] `web/shell/src/computerNav.ts` (nowy), `focus.ts`, `bridge.ts`, `App.tsx` -- reducer ekranu, strażnik `moonlight`, Intenty i `viewChanged` z `hostId`.
+- [x] `web/shell/src/ComputerScreen.tsx` (nowy), `layout.ts`, `tokens.css` -- nagłówek, linia stanu, siatka i komunikaty według DESIGN `cover-tile`, `cover-grid`, `page-status`.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorMoonlightTests.cs` -- uruchom testy drogi odczytu dla obu widoków (`[Theory]`) -- ten sam dowód co dla zakładki Game.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorComputerScreenTests.cs`, `MoonlightGameListTests.cs`, `MoonlightCatalogGamesTests.cs` (nowe) -- wiersze matrycy dla Core i App; testy App na folderze tymczasowym.
+- [x] `tests/MediaStation.Core.Tests/` -- uzupełnij testy kontraktów, prywatności, bramki, routera, pętli, outboxa, mostu i startu wymienione w Code Map.
+- [x] `web/shell/src/computerNav.test.ts`, `ComputerScreen.test.tsx` (nowe), `focus.test.ts`, `bridge.test.ts`, `App.test.tsx`, `layout.test.ts` -- wiersze matrycy dla Shell.
+- [x] `web/page/edge/shell-computer-screen.edge.test.ts` (nowy), `shell-computers.edge.test.ts` -- L3 w `pl` i `en`, w trzech skalach, z CSP; zrzuty w `artifacts/l3-computer-screen/`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.4, <data> (auto)]` przy zbudowanych punktach AD-26, AD-29 i AD-30, z nazwą części, która zostaje dla 3.6, 3.8 i 3.9.
 
 **Acceptance Criteria:**
 - E03-REQ-07: WHEN użytkownik naciśnie OK na kafelku komputera, the system shall pokazać ekran z nazwą tego komputera.
@@ -143,9 +143,59 @@ deferred: []
 - note 8: `refreshHosts` z 3.4 ma wymagane `hostId`. Bilet 3.8 robi z niego pole opcjonalne.
 - note 11: Czytnik gier implementuje `IMoonlightGamesReader`. Produkcja dostaje dziś `null`. Pomiar rozmiaru prawdziwych okładek należy do 3.11.
 
+Implementacja (2026-12-27, ALDER):
+
+- Shell: stan ekranu i reguły stoją w `web/shell/src/computerNav.ts`. `FocusState` trzyma ostatni `moonlight`, otwarty ekran (`computer`) i ostatnio wybraną grę każdego komputera (`lastGames`).
+- (auto) Otwarcie ekranu stawia fokus na ostatnio wybranej grze (EXPERIENCE, „Fokus startowy”). Przejście z komunikatu w siatkę stawia go na pierwszej okładce (EXPERIENCE, „Otwarty ekran komputera…”).
+- (auto) Gdy fokusowana gra znika, fokus idzie na okładkę, która stoi teraz na jej miejscu, a za końcem listy na ostatnią.
+- (auto) Okno siatki zaczyna się 24 px nad `apps-top`, więc ring pierwszego wiersza jest cały, a pas paska sesji zostaje pusty. Siatka przesuwa się najmniej, jak trzeba, żeby wiersz z fokusem i nazwą mieścił się w title-safe.
+- (auto) `fromAppId` ma też Home w trybie klawiatury ekranowej (`Orchestrator.Osk.cs`).
+- Niespodzianka: oba projekty testów linkują pliki App pojedynczo, więc `IMoonlightGamesReader.cs` i `MoonlightCovers.cs` są dopisane w obu `.csproj`.
+- Funkcja `png` z L3 listy programów przeszła do `web/page/edge/shell-steps.ts`; nowy test L3 jej używa.
+- Komentarze w `shell-computers.edge.test.ts` mówią teraz, że OK nic nie wysyła tylko bez komunikatu `moonlight`.
+- AD-30: ten bilet nie buduje żadnego punktu tej decyzji, więc nie ma w niej dopisku.
+- (auto) Po przeglądzie: okładka, której pobranie padło albo nie zdążyło, zostaje taka, jak w pamięci. Odpowiedź z `null` z czytnika (gra bez okładki) i nieudany zapis pliku dalej dają `null`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 33 findings — high 0, medium 8, low 24, false 0, maybe-false 1
+- findings:
+  - `[medium]` `[patch]` Blind: okładka, która nie przyszła w kolejnym odczycie, kasuje zapamiętaną — potwierdzone w `MoonlightCatalog.ReadGamesAsync`; `KeepGames` bierze teraz znaną okładkę dla gry, której pobranie padło albo minął termin; nieudany zapis pliku dalej daje `null` (matryca E03-REQ-04).
+  - `[low]` `[reject]` Blind: odczyt idzie do komputera, który był `off`, zanim odpowie — Design Notes wybierają odczyt od razu przy `checking`; ekran pokazuje wtedy komunikat stanu, więc użytkownik tego nie widzi, a poprawka to nowy warunek.
+  - `[low]` `[reject]` Blind: nieudany start z „Otwórz Moonlight” nie daje tekstu — UX nie ma takiego stanu (ryzyko zapisane w Design Notes); ponowny OK startuje okno jeszcze raz.
+  - `[low]` `[reject]` Blind: Home w czasie startu Moonlight zamyka ekran komputera — H-10: Home, który nie opuszcza aplikacji, ma `fromAppId = null` i jest zwykłym Home.
+  - `[low]` `[reject]` Blind: po parowaniu i Home ekran dalej mówi „Niesparowany” — odczyt magazynu po powrocie przez Home należy do 3.8 (`Never` w intencji).
+  - `[low]` `[reject]` Blind: siatka z błędem i pusta lista nie mają „Spróbuj ponownie” — EXPERIENCE, „Błąd odczytu”: z zapamiętaną listą błąd stoi tylko w linii; pusta lista ma sam tekst.
+  - `[low]` `[reject]` Blind: ponowne otwarcie w czasie odczytu daje drugi odczyt — Design Notes: znak czeka na koniec odczytu; nowe otwarcie prosi o gry raz, a lista jest ta sama.
+  - `[maybe-false]` `[reject]` Blind: wszystkie okładki ładują się naraz — rozstrzygnąłby pomiar pamięci na prawdziwej bibliotece (3.11, UM760); Chromium nie rastruje obrazów poza ekranem, więc nawet gdy to prawda, waga jest niska.
+  - `[low]` `[reject]` Blind: tytuł z samych niewidocznych znaków daje pustą kartę — matryca E03-REQ-07: „pusta nazwa, gra zostaje”.
+  - `[low]` `[patch]` Blind: dopisek w architekturze jest niejasny i brakuje go w wierszu `moonlight` — poprawiona kolejność słów i dodany znacznik w wierszu tabeli; nazwy pól komunikatu nie wchodzą do architektury (poza zakresem dopisku).
+  - `[medium]` `[patch]` Edge: jak pierwsze znalezisko o okładkach — ta sama poprawka.
+  - `[low]` `[reject]` Edge: odczyt idzie przy `checking` do wyłączonego komputera — jak drugie znalezisko.
+  - `[low]` `[reject]` Edge: „Otwórz Moonlight” przy wpisie `Unavailable` nic nie robi i nie loguje — brak Moonlight należy do 3.8 (`Never`); kafelek tego wpisu zachowuje się dziś tak samo.
+  - `[low]` `[reject]` Edge: z zapamiętanej siatki nie ma drogi do okna Moonlight po błędzie — EXPERIENCE, „Błąd odczytu”, mówi: siatka zostaje, błąd w linii; kryterium INV-4 dotyczy ekranu bez gier.
+  - `[medium]` `[patch]` Gap: wysłanie `moonlight` po `ready` przez most nie ma testu — dodany `The_computers_that_change_after_ready_are_sent`.
+  - `[medium]` `[patch]` Gap: zegar 500 ms w `App.tsx` nie ma testu — dodany test w `App.test.tsx`.
+  - `[medium]` `[patch]` Gap: ponowne otwarcie ekranu nie ma testu drugiego odczytu — rozszerzony `The_screen_reads_the_games_of_its_computer_once`.
+  - `[medium]` `[patch]` Gap: okładka, która nigdy nie wraca, nie ma testu terminu — dodany `A_cover_that_never_comes_ends_at_the_limit_of_the_read`.
+  - `[low]` `[patch]` Gap: brak testu pustego komunikatu po ostatnim komputerze — dodany `The_last_computer_that_leaves_gives_an_empty_message`.
+  - `[low]` `[patch]` Gap: zmiana kolejności listy nie sprawdza pozycji w siatce — dopisane asercje `gameIndex` i strzałki.
+  - `[low]` `[patch]` Gap: długie OK na przycisku nie ma testu — dodany przypadek `long` i `repeat`.
+  - `[low]` `[patch]` Gap: start nie sprawdza `ToComputer(Paths.Images)` — dopisana asercja w teście źródła `CompositionRoot`.
+  - `[low]` `[patch]` Gap: działająca gra z pustym tytułem nie ma testu kafelka — test stał się `[Theory]` z tym przypadkiem.
+  - `[low]` `[patch]` Gap: `OpenMoonlight` nie ma wiersza w teście decyzji, które kończą czekanie — dodany do `NewDecisions`.
+  - `[medium]` `[patch]` Gap (inne): jak pierwsze znalezisko o okładkach — ta sama poprawka.
+  - `[low]` `[reject]` Intent: żaden test nie łączy hosta i Shella — poziomy testów AD-18; droga w działającej aplikacji stoi w punktach żywych planu.
+  - `[low]` `[reject]` Intent: `NoReader` bez znanych gier daje „Nie udało się wczytać gier” — tak mówią Design Notes; bez czytnika magazynu (3.10) produkcja nie ma komputera, na którym to widać.
+  - `[low]` `[reject]` Intent: odczyt wyłączonego komputera przy „Sprawdź ponownie” — jak drugie znalezisko.
+  - `[low]` `[reject]` Intent: nazwa komputera ma wielokropek — nazwa dłuższa niż pasek jest mało prawdopodobna (nazwy hostów Windows do 15 znaków), a wielokropek to łagodne obcięcie; inny układ to zmiana projektu.
+  - `[low]` `[reject]` Intent: brak drogi do Moonlight z zapamiętanej siatki — jak czwarte znalezisko Edge.
+  - `[low]` `[reject]` Intent: w `CompositionRoot.cs` zmienione są istniejące linie — plan dopuszcza linie, do których wchodzi nowy argument.
+  - `[medium]` `[patch]` Intent: termin albo błąd okładki kasuje znaną okładkę — jak pierwsze znalezisko o okładkach.
+  - `[low]` `[reject]` Intent: Home w czasie startu zamyka ekran — jak czwarte znalezisko Blind.
 
 ## Design Notes
 
