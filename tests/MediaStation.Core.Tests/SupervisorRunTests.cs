@@ -11,7 +11,7 @@ public partial class SupervisorRunTests
     private const string Exe = @"C:\install\1.2.3\MediaStation.exe";
     private const string Folder = @"C:\install\1.2.3";
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Patience = TestWait.HangGuard;
 
     [Theory]
     [InlineData(0)]
@@ -517,15 +517,8 @@ public partial class SupervisorRunTests
         }
     }
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "timed out waiting for the supervisor");
-            await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
-    }
+    private static Task WaitUntil(Func<bool> condition) =>
+        TestWait.UntilAsync(condition, () => "timed out waiting for the supervisor", pollMs: 5, ct: TestContext.Current.CancellationToken);
 
     private abstract record Step
     {

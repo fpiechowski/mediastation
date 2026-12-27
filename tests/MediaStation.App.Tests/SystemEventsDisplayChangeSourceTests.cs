@@ -13,7 +13,7 @@ namespace MediaStation.App.Tests;
 /// </summary>
 public class SystemEventsDisplayChangeSourceTests
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     [Fact]
     public void A_started_source_raises_Changed_for_the_system_signal_and_stops_after_Dispose()
@@ -51,11 +51,7 @@ public class SystemEventsDisplayChangeSourceTests
         source.Start();
 
         RaiseDisplaySettingsChanged();
-        var deadline = DateTime.UtcNow + Wait;
-        while (log.Entries.Count == 0 && DateTime.UtcNow < deadline)
-        {
-            Thread.Sleep(20);
-        }
+        TestWait.Until(() => log.Entries.Count > 0, () => "the failure of the handler was not logged", pollMs: 20);
 
         var entry = Assert.Single(log.Entries);
         Assert.Equal("displayChangeHandlerFailed", entry.Msg);

@@ -97,7 +97,7 @@ public class SmokeModeTests
             time.Advance(TimeSpan.FromMilliseconds(250));
         }
 
-        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await run.WaitAsync(TestWait.HangGuard, Ct);
     }
 
     /// <summary>Notuje start hosta w kolejności fabryk; resztę przekazuje dalej.</summary>
@@ -390,7 +390,7 @@ public class SmokeModeTests
                 _ => stopped.TrySetResult()),
             post => new SmokeTestWindowManager(post),
             codes.Add);
-        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await stopped.Task.WaitAsync(TestWait.HangGuard, Ct);
 
         // Host zamyka do 3 s + 5 s: `stoppingTimeout` 1 s nie może skończyć procesu przed `KillTree`.
         time.Advance(TimeSpan.FromSeconds(10) - TimeSpan.FromMilliseconds(1));
@@ -398,7 +398,7 @@ public class SmokeModeTests
         Assert.False(run.IsCompleted);
 
         time.Advance(TimeSpan.FromMilliseconds(1));
-        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await run.WaitAsync(TestWait.HangGuard, Ct);
 
         Assert.Equal([8], codes);
         Assert.Equal("stopTimeout", Assert.Single(log.Entries, e => e.Msg == "smokeReport").Data!["stopFailure"]);

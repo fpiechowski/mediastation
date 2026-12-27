@@ -15,7 +15,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class LongHomeWindowsKeyTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TestWait.HangGuard;
 
     private static InputPolicy CreatePolicy(FakeTimeProvider time) => new(
         new InputConfig(

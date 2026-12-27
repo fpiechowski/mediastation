@@ -14,7 +14,7 @@ public class ForegroundTextSinkTests
 {
     private const long Target = 0x2A2A;
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TestWait.HangGuard;
 
     /// <summary>Fake delegates of the sink: every call is one entry of <see cref="Calls"/>, in the order the sink made it.</summary>
     private sealed class Rig : IDisposable
@@ -118,23 +118,7 @@ public class ForegroundTextSinkTests
         return rig;
     }
 
-    private static bool WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Timeout)
-        {
-            if (condition())
-            {
-                return true;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        return condition();
-    }
-
-    private static void WaitForLog(Rig rig, int entries) => Assert.True(WaitFor(() => rig.Log.Entries.Count >= entries), "the sink did not log in time");
+    private static void WaitForLog(Rig rig, int entries) => TestWait.Until(() => rig.Log.Entries.Count >= entries, () => "the sink did not log in time", pollMs: 10);
 
     [Fact]
     public void A_character_is_sent_in_one_call_on_the_thread_of_the_sink_after_the_foreground_check()
