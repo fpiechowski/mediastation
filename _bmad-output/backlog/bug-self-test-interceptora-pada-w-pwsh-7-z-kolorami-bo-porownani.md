@@ -12,7 +12,7 @@ severity: P2
 risk: low
 tracker_id: "MED-224"
 remote: "nimbalyst://MED-224"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Self-test interceptora pada w pwsh 7 z kolorami, bo porównanie tekstu błędu nie usuwa kodów ANSI
@@ -86,8 +86,10 @@ Plan zapisuje wartość `NO_COLOR` dla każdego biegu. Pełną bramkę uruchamia
 
 ## Notes
 
-- Wpis DW: 2026-12-26 wpis jest tylko na gałęzi ticketu 3.5 (`DW-NEW-3.5-4`, commit `174e0cfa`) i dostanie numer po merge'u. Nie pisz drugiego wpisu. Jego `owner` to `backlog`; ustaw go na backlog-63, gdy wpis jest w `master`.
+- Wpis DW: 2026-12-26 wpis jest tylko na gałęzi ticketu 3.5 (DW-616 (przed numeracją: wpis 4 biletu 3.5), commit `174e0cfa`) i dostanie numer po merge'u. Nie pisz drugiego wpisu. Jego `owner` to `backlog`; ustaw go na backlog-63, gdy wpis jest w `master`.
 - Do przeglądu w BUG-06 (z odczytu kodu, bez biegu): przypadek `missing-module` porównuje ścieżkę z wyjścia procesu potomnego i też usuwa tylko białe znaki i `|`.
 - Decision: bez `NO_COLOR` w procesie potomnym, choć wpis DW to dopuszcza, bo test ma działać w powłoce z kolorami (2026-12-26 (auto), Program Lead i Sofia).
 - Decision: ryzyko `low`, bo zmiana dotyczy tylko self-testu w `tools/` (2026-12-26 (auto), Sofia).
 - Decision: `hitl: false`, `after: []` (2026-12-26 (auto), Sofia).
+- Gate time (2026-12-27, ran on ALDER, SDK 10.0.402): suma kroków bramki scalenia 2342,0 s (`3ca6e13d`, `GATE PASS`, bez `NO_COLOR`, `__COMPAT_LAYER` puste) wobec 2331,5 s bramki `master` od epic-hosty-moonlight z 2026-12-26. Wzrost jest poniżej 2 min i obejmuje też bilety 3.5 i 3.2.
+- Decision: bez planu odbioru dla użytkownika, bo zmiana dotyczy tylko self-testu w `tools/` (2026-12-27 (auto), Backlog Lead).

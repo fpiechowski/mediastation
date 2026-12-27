@@ -48,6 +48,9 @@ internal sealed class LoopbackCdpServer : IAsyncDisposable
 
     public Uri PageEndpoint => new($"ws://127.0.0.1:{Port}{TargetPath}");
 
+    /// <summary>A page that stands before the target on <c>/json/list</c> and takes no connection, such as a dialog of Edge.</summary>
+    public string? FirstPageUrl { get; set; }
+
     /// <summary>The WebSocket connections that passed the handshake, in order.</summary>
     public IReadOnlyList<LoopbackCdpConnection> Connections => _connections.ToArray();
 
@@ -147,18 +150,29 @@ internal sealed class LoopbackCdpServer : IAsyncDisposable
         }
     }
 
-    private string TargetList() => !_targetPresent
-        ? "[]"
-        : JsonSerializer.Serialize(new[]
+    private string TargetList()
+    {
+        if (!_targetPresent)
         {
-            new Dictionary<string, string>
-            {
-                ["id"] = TargetId,
-                ["type"] = "page",
-                ["url"] = "https://www.netflix.com/browse",
-                ["webSocketDebuggerUrl"] = PageEndpoint.OriginalString,
-            },
-        });
+            return "[]";
+        }
+
+        var pages = new List<Dictionary<string, string>> { Target(TargetId, "https://www.netflix.com/browse") };
+        if (FirstPageUrl is { } first)
+        {
+            pages.Insert(0, Target("FIRST", first));
+        }
+
+        return JsonSerializer.Serialize(pages);
+    }
+
+    private Dictionary<string, string> Target(string id, string url) => new()
+    {
+        ["id"] = id,
+        ["type"] = "page",
+        ["url"] = url,
+        ["webSocketDebuggerUrl"] = $"ws://127.0.0.1:{Port}/devtools/page/{id}",
+    };
 
     private static string Http(int status, string reason, string body) =>
         $"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";

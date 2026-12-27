@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-12-26'
+updated: '2026-12-27'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests, initiative-shell-moonlight-settings]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -119,7 +119,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - Rozszerzenie którejkolwiek części, także przeniesienie klawisza między nimi, to poprawka tego AD.
   - Zakazane: `Runtime.enable`, Playwright, `--enable-spatial-navigation`, flagi Playwrighta, `--remote-allow-origins`, nasłuch poza `127.0.0.1`. Zakaz Playwrighta i innych frameworków automatyzacji przeglądarki obejmuje całe repo, także testy i narzędzia (AD-19) [2026-12-02 (auto), Winston, initiative-headless-tests, ADR-A].
   - Plan awaryjny C (rozszerzenie) uruchamiamy, gdy przeglądarka zablokuje `--remote-debugging-port` dla niestandardowych profili albo serwis zacznie reagować na CDP. Przejście zmienia tylko most (AD-6).
-  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; częściowo zbudowane, tickety 2.1 i 2.3, 2026-12-25 (auto)]:** listy metod są dwie, w `Hosts/Browser/CdpMethods.cs`, a sesja CDP (`CdpSession`) rzuca przed wysłaniem metody spoza listy swojego typu [zbudowane, ticket 2.1, 2026-12-25 (auto)]. Typ `web` ma listę jak wyżej, a `Page.navigate` idzie u niego tylko na `startUrl` manifestu. Typ `website` ma `Page.enable`, `Browser.getVersion`, `Page.navigate` na adres użytkownika oraz dwie z pięciu metod dodatkowych, `Page.getNavigationHistory` i `Page.navigateToHistoryEntry` [zbudowane, ticket 2.1, 2026-12-25 (auto)] (AD-31, „Metody CDP tylko dla `website`”). Trzy pozostałe [do zbudowania]. Dla skryptu strony typ `website` ma też `Page.addScriptToEvaluateOnNewDocument` (z `worldName`) i `Runtime.addBinding` (z `executionContextName`), bez `Runtime.enable` [zbudowane, ticket 2.3, 2026-12-25 (auto)]. Zaufanych klawiszy strona `website` nie dostaje [zbudowane, ticket 2.1, 2026-12-25 (auto)].
+  - **Zmiana w initiative-shell-moonlight-settings [2026-12-24 (auto), Winston; częściowo zbudowane, tickety 2.1 i 2.3, 2026-12-25 (auto)]:** listy metod są dwie, w `Hosts/Browser/CdpMethods.cs`, a sesja CDP (`CdpSession`) rzuca przed wysłaniem metody spoza listy swojego typu [zbudowane, ticket 2.1, 2026-12-25 (auto)]. Typ `web` ma listę jak wyżej, a `Page.navigate` idzie u niego tylko na `startUrl` manifestu. Typ `website` ma `Page.enable`, `Browser.getVersion`, `Page.navigate` na adres użytkownika oraz dwie z pięciu metod dodatkowych, `Page.getNavigationHistory` i `Page.navigateToHistoryEntry` [zbudowane, ticket 2.1, 2026-12-25 (auto)] (AD-31, „Metody CDP tylko dla `website`”). Trzy pozostałe, `Page.close`, `Browser.getWindowForTarget` i `Browser.setWindowBounds`, są dla nowych okien strony [zbudowane, ticket 2.8, 2026-12-26 (auto)]. Dla skryptu strony typ `website` ma też `Page.addScriptToEvaluateOnNewDocument` (z `worldName`) i `Runtime.addBinding` (z `executionContextName`), bez `Runtime.enable` [zbudowane, ticket 2.3, 2026-12-25 (auto)]. Zaufanych klawiszy strona `website` nie dostaje [zbudowane, ticket 2.1, 2026-12-25 (auto)].
 
 ### AD-2: Jeden proces aplikacji, .NET 10 + WebView2, dedykowane wątki
 
@@ -883,6 +883,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Start:** sukces to pierwszy wybór, czyli okno Qt, w limicie `WindowTimeout`. Okno SDL powstaje dopiero po wyborze streamu przez użytkownika, więc start na nie nie czeka. Brak okna w limicie daje `CommandFailed{ WindowNotFound }`, a wpis `moonlightStartFailed` ma etap `failedStage: noWindow` (nowa wartość obok `handshake` i `windowAttach` trybu strumieniowego).
     - **Zmiana okna:** host obserwuje drzewo sesji co `HostTimes.Poll` na swoim wątku w tle, dopóki sesja żyje i nie jest zatrzymywana. Gdy reguła daje inne widoczne `hwnd` niż ostatnio raportowane w dwóch odczytach z rzędu, host zapisuje je w sesji i raportuje nowe `AppWindowAttached{ appId, hwnd, rootPid, adopted }` z tym samym `rootPid` i `adopted` co pierwszy fakt. Brak wyboru nic nie raportuje.
     - **Orchestrator:** `AppWindowAttached` aplikacji w `Foreground` albo `Background` z tym samym `rootPid` to zmiana okna. Ustawia `Hwnd` i wysyła `SetManagedWindows` (zmiana zbioru okien, AD-8), bez zmiany stanu, `transitionId`, komend okiennych i dźwięku. Inny `rootPid` w tych stanach jest ignorowany, jak dotąd. Reguła jest ogólna, ale dziś zmianę okna raportuje tylko Moonlight w trybie aplikacji; powtórny raport tego samego `hwnd` nic nie zmienia.
+    - **Wyjątek dla `website`** [zbudowane, ticket 2.8, 2026-12-26 (auto)]: fakt niesie opcjonalne `OtherHwnds`, czyli pozostałe okna kafelka. Core trzyma je obok `Hwnd` i zeruje je razem z nim. Każde miejsce, które minimalizuje `Hwnd`, minimalizuje najpierw te okna, a `Hwnd` na końcu. Zmiana okna kafelka `website` w `Foreground` z innym `Hwnd` daje `ActivateWindow`, bo po Home i powrocie starsze okno jest zminimalizowane i Edge go nie przywraca. W `Background` nowe okno daje tylko `MinimizeWindow` i `ShowShell`, gdy żadna aplikacja nie jest aktywna. Gdy takie okno weźmie pierwszy plan, zanim host je zgłosi, ocena foreground nie uznaje go za przełączenie z zewnątrz: kafelek zostaje w `Background` do faktu hosta [przegląd 2.8, 2026-12-27 (auto)]. Inne typy działają jak wyżej (AD-31, „Nowe okno strony”).
     - **Kto wynosi okno:** MediaStation nie wynosi nowego okna na wierzch. Okno SDL i okno Qt po końcu streamu pokazuje sam Moonlight, a proces, który miał foreground, może go oddać swojemu oknu. Bramka (AD-8) i ocena foreground (punkt „Polityka `ForegroundChanged`”) rozpoznają oba okna po `rootPid`, także zanim przyjdzie nowy fakt, więc zmiana okna w obrębie procesu jest echem, a nie przełączeniem z zewnątrz.
     - **Skutek:** Home w trakcie streamu minimalizuje okno SDL (przekazanie foreground, AD-5), a powrót przywraca okno SDL. Home nad listą hostów minimalizuje okno Qt. OSK z celem `foreground(hwnd)` zamyka się z `targetLost`, gdy okno celu się zmieni (AD-9, „Cel `foreground` po zmianie okna”).
     - **Odrzucone:** wybór okna przez WindowManager w chwili komendy (drugi komponent szukałby tego samego okna inną metodą); stałe okno Qt przez całą sesję (Home w trakcie streamu minimalizowałby ukryte okno Qt, a okno SDL zostałoby na wierzchu); `ActivateWindow` nowego okna przez Orchestrator (nowa decyzja o foreground przy każdym starcie i końcu streamu, bez potrzeby, gdy Moonlight wynosi okno sam).
@@ -1751,7 +1752,7 @@ flowchart LR
     - **Powód:** druga droga daje tej samej wartości drugą walidację i drugi wynik, a żaden ekran jej nie potrzebuje.
     - **Odrzucone:** obie zmiany w unii na zapas (kontrakt i testy bez użytkownika).
 
-    Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
+    Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Każdy kafelek snapshotu dostaje pole `otherGameTitle`: tekst albo jawne `null`. Nazwę ma w nim tylko kafelek `game-…` (AD-30, „Inna gra po nieudanym starcie”) [2026-12-27 (auto), Winston; do zbudowania, epic-hosty-moonlight]. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
   - **Wynik zmiany** [zbudowane, ticket 1.5, 2026-12-24 (auto), dla `changeSetting`]; decyzja 2026-12-24 (auto), Winston: opis kodu z 1.5, przedtem tabela mówiła „raz”.
     - **Jeden wynik na prośbę:** każde `changeSetting` dostaje jeden `settingResult`, także gdy wartość już taka jest (`ok`, bez zapisu). Wyjątkiem jest prośba `setTileHidden`, którą następna prośba o ten sam kafelek zastąpiła albo anulowała przed wynikiem. Wtedy wynik dostaje tylko następna. Shell sam nie wysyła takiej drugiej prośby, bo przełącznik w toku nie przyjmuje OK. Powstaje ona po przeładowaniu strony shella.
     - **Przed `ready`** most nie przechowuje wyniku. Wynik przepada z wpisem `warn shellSettingResultDropped`.
@@ -1974,7 +1975,7 @@ flowchart LR
 ### AD-29: Katalog Moonlight: komputery, gry i stan tylko do odczytu [do zbudowania]
 
 - **Binds:** MoonlightHost, `IMoonlightCatalog` (nowy port), Orchestrator, Shell UI, Config, dokumentacja użytkownika
-- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy działającej grze na Vibepollo; klucz klienta Moonlight w logu, w danych MediaStation albo na stałe w magazynie kluczy Windows; kod zbudowany na zgadniętym formacie
+- **Prevents:** druga lista komputerów obok listy Moonlight; zapis w cudzej konfiguracji; granie zablokowane przez zmianę formatu Moonlight; „Włączony” przy grze, którą to urządzenie uruchomiło na Vibepollo; zdanie „nic nie działa”, gdy MediaStation tego nie wie; klucz klienta Moonlight w logu, w danych MediaStation albo na stałe w magazynie kluczy Windows; kod zbudowany na zgadniętym formacie
 - **Rule:**
   - **Jeden port, jeden adapter:** `IMoonlightCatalog` daje komputery, gry i stan. Tylko jego adapter zna magazyn Moonlight, format CSV i protokół hosta. Adapter niczego nie zapisuje w danych Moonlight i nie paruje komputerów.
   - **Źródła:**
@@ -1986,14 +1987,15 @@ flowchart LR
     | włączony | `GET http://<adres>:47989/serverinfo`, termin 2 s | „Wyłączony” |
     | działająca gra | `GET https://<adres>:47984/serverinfo` z certyfikatem klienta Moonlight (punkt „Działająca gra”) | HTTP `currentgame`, a gdy nie rozstrzyga, wartość `unknown` |
 
-    Port hosta pochodzi z magazynu Moonlight, a liczby w tabeli to wartości domyślne.
+    Port hosta pochodzi z magazynu Moonlight, a liczby w tabeli to wartości domyślne. Port HTTPS pochodzi z pola `HttpsPort` odpowiedzi HTTP z tego samego odczytu. Gdy tego pola nie ma albo jego wartość nie jest portem (1–65535), obowiązuje 47984 [2026-12-27 (auto), Winston].
   - **Pamięć:** ostatni dobry odczyt leży w `data\moonlight-catalog.json` (`schemaVersion`, zapis atomowy), a okładki w `data\images\`. Shell dostaje pamięć od razu, ze stanem `checking`. Okładka idzie do niego jako `ImageRef` z hostem `images` (AD-26, „Host obrazka”) [2026-12-25 (auto), Winston]. [zbudowane, ticket 3.2, 2026-12-26 (auto); pamięć komputerów i ich gier, bez okładek]
   - **Nieczytelny magazyn (INV-4):** kafelki zapamiętanych komputerów zostają, a kafelek całej aplikacji Moonlight staje się widoczny, także gdy użytkownik go ukrył. Log ma `warn moonlightStoreUnreadable {reason}`. Zakładka Game nigdy nie zostaje bez drogi do gry, gdy Moonlight jest zainstalowany. [zbudowane, ticket 3.2, 2026-12-26 (auto)]
   - **Kafelek komputera** ma `appId` `host-<uuid>`. Nie ma wpisu w `preferences.json`, dopóki użytkownik go nie ukryje ani nie przesunie. Komputer usunięty w Moonlight znika z ekranu, a jego wpis `tiles` zostaje na wypadek powrotu. [zbudowane, ticket 3.2, 2026-12-26 (auto)]
   - **Kiedy czytać:** magazyn przy starcie, po każdym końcu Moonlight, po powrocie z jego okna przez Home i na „Odśwież listę”. Stan co 20 s, tylko gdy widać komputery (punkt „Stan, gdy widać komputery” niżej), oraz zawsze przed startem gry i po końcu sesji. Gry przy otwarciu ekranu komputera. Poza tym bez widocznych komputerów nie ma żadnego ruchu w sieci. Runda nigdy nie kończy sesji Moonlight (AD-30, „Co kończy sesję”) [2026-12-26 (auto), Winston].
   - **Stan, gdy widać komputery** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-25 (auto), Winston: komputery widać na zakładce Game, na ekranie komputera i w sekcji Moonlight. Te trzy widoki mają jedną drogę odczytu: jeden warunek, jeden timer Orchestratora (`TimerElapsed`, AD-14) i jeden port. Drogę buduje bilet 3.2, razem z zakładką Game. Bilet 3.4 dodaje do niej ekran komputera i „Sprawdź ponownie”, a bilet 3.8 widok sekcji i odczyt magazynu po powrocie przez Home. [zbudowane, ticket 3.2, 2026-12-26 (auto); warunek, rundy i koniec odczytu dla zakładki Game, z `DisplayStateChanged`]
     - **Warunek** jest spełniony, gdy trzy fakty są prawdziwe naraz: ostatni `viewChanged` mówi o jednym z tych widoków, żadna aplikacja nie ma stanu `Foreground`, a ekran nie jest wygaszony.
-    - **Runda** to jedno pytanie o stan do każdego komputera, do wszystkich naraz. Komputer, który ma zapytanie w toku, nie dostaje drugiego. Odczyt jednego komputera, HTTP i HTTPS razem, ma termin 5 s. Stan na ekranie ma więc najwyżej 25 s, a limit to 30 s.
+    - **Przypięta gra przy ukrytych komputerach** [do zbudowania, epic-hosty-moonlight, bilet 3.9]; decyzja 2026-12-27 (auto), Initiative Lead: na zakładce Game widoczna przypięta gra liczy się w warunku jak widoczny komputer. Gdy wszystkie komputery są ukryte, runda biegnie więc dalej, ale pyta tylko komputery widocznych przypiętych gier.
+    - **Runda** to jedno pytanie o stan do każdego komputera, do wszystkich naraz. Komputer, który ma zapytanie w toku, nie dostaje drugiego. Odczyt jednego komputera, HTTP i HTTPS razem, ma termin 5 s. Stan na ekranie ma więc najwyżej 25 s, a limit to 30 s. Gniazdo HTTPS ma ten sam termin co żądanie, a App zamyka je razem z nim. Powód: po anulowaniu żądania .NET trzyma zaczęte uzgadnianie TLS jeszcze ok. 5 s, także po `HttpClient.Dispose` (próba na ALDER, 2026-12-26), więc połączenie żyłoby dłużej niż kontener klucza [2026-12-27 (auto), Winston].
 
       | Chwila | Co robi Core | Co widać |
       | --- | --- | --- |
@@ -2019,10 +2021,38 @@ flowchart LR
     - **Odrzucone:** timer w Shell, który co 20 s wysyła `refreshHosts` (drugi właściciel czasu wbrew AD-14, a Shell nie zna wygaszenia); odczyt we wszystkich sekcjach ustawień (ruch w sieci bez widocznych komputerów); osobny odstęp 30 s dla sekcji (stan byłby starszy niż 30 s o czas odpowiedzi); koniec odczytu na `SystemResumed` (przychodzi dopiero po wybudzeniu); „Sprawdzam…” przy każdej rundzie (wiersz miga co 20 s).
   - **Tolerancja CSV:** kolumny po nazwie z nagłówka, nieznane pomijane. Wiersz, którego nie da się rozebrać, jest pominięty z wpisem i nie psuje listy. Kod wyjścia różny od 0, pusty wynik albo brak nagłówka zostawia poprzednią listę.
   - **Różnice hostów** (kod źródłowy Vibepollo i Sunshine na `master`, odczyt 2026-12-24; bez uruchomienia):
-    - Vibepollo na HTTP zawsze zwraca `currentgame` 0 i stan wolny, także w trakcie gry. Prawdziwą wartość daje tylko HTTPS sparowanemu klientowi. Sunshine daje ją też na HTTP.
+    - Vibepollo na HTTP zawsze zwraca `currentgame` 0 i stan wolny, także w trakcie gry. Prawdziwą wartość daje tylko po HTTPS i tylko klientowi, który uruchomił grę. Sunshine daje ją każdemu, po HTTP i po HTTPS.
+    - **Cudza gra na Vibepollo** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-27 (auto), Winston: zero po HTTPS z Vibepollo to osobna wartość `noneOwn`. Znaczy ona: komputer nie podaje żadnej gry, którą uruchomiło to urządzenie. Gra innego urządzenia może wtedy działać. MediaStation nigdy nie mówi z `noneOwn`, że na komputerze nic nie działa.
+      - **Reguła zera po HTTPS:** odpowiedź z polem `currentgameuuid` daje `noneOwn`, a odpowiedź bez tego pola daje `none`. Pole i zero pochodzą z tej samej odpowiedzi. Vibepollo daje to pole zawsze, także puste, a Sunshine go nie ma. Zero po HTTP ocenia dalej punkt „Działająca gra”.
+      - **Co podaje host** (źródła Vibepollo 2.18.9, 2.24.22 i 2.24.41 oraz Sunshine z przypiętego commita, odczyt 2026-12-27, bez uruchomienia):
+
+        | Sytuacja | Vibepollo po HTTPS | Sunshine po HTTP i HTTPS |
+        | --- | --- | --- |
+        | to urządzenie uruchomiło grę, a gra działa, także po rozłączeniu | gra | gra |
+        | tę grę wznowiło potem inne urządzenie | gra, bo wznowienie nie zmienia właściciela gry | gra |
+        | grę uruchomiło inne urządzenie | 0 | gra |
+        | to urządzenie dołączyło do gry innego urządzenia | 0, także w czasie streamu | gra |
+        | nic nie działa | 0 | 0 |
+
+        Własnej gry Vibepollo nie podaje tylko w dwóch przypadkach: to urządzenie ma włączone Remote Monitor albo Remote Input, albo host ma tryb samego wejścia (domyślnie wyłączony).
+      - **Zamiana cudzej gry** (te same źródła): start innej gry zamyka na Vibepollo grę innego urządzenia. Domyślnie host odrzuca pierwszy start z prośbą o powtórzenie i przez 60 s podaje temu urządzeniu tamtą grę. Gdy ktoś wyłączył to pytanie w ustawieniach hosta, host zamyka tamtą grę od razu, a MediaStation o tym nie wie. `quit` też kończy na Vibepollo grę innego urządzenia.
+      - **Skutek w każdym miejscu:**
+
+        | Miejsce | `noneOwn` działa jak | Powód |
+        | --- | --- | --- |
+        | chip „W grze” i pasek gry, także dla gry, którą rozłączyła ta MediaStation | `none`: nie ma ich | „Włączony” jest prawdą, a chip bez dowodu zostałby po końcu gry |
+        | przed startem (AD-30) | `unknown`: `stream` | MediaStation nie wie o cudzej grze, a host domyślnie sam pyta o zamianę |
+        | koniec sesji (AD-30) | `none`: `ended` | przy `unknown` wynik jest ten sam |
+        | znacznik `gameEnded` (AD-30) | `none`: `true` | teksty mówią wtedy tylko o obrazie, więc są prawdą także przy cudzej grze |
+        | „Zakończ grę” oraz „Zakończ i uruchom nową” (AD-30) | `unknown`: sukces tylko przy kodzie wyjścia 0 | host może odmówić, a cudza gra działa wtedy dalej |
+        | `moonlightGameSource` | bez zmian, `source: https` | wpis mówi o drodze odczytu, a nie o wartości |
+
+        Wartość zostaje w Core. Kontrakt snapshotu się nie zmienia, bo zna tylko działającą grę.
+      - [ZAŁOŻENIE: prawdziwe Vibepollo działa jak jego źródła, a MediaStation i Moonlight są dla niego jednym klientem, bo mają ten sam certyfikat. Start przy cudzej grze daje najpierw `startFailed`, a ponowienie w ciągu 60 s daje pytanie o inną grę. Sprawdza to odbiór na UM760.] Sonda pyta tylko po HTTP, więc pokaże najwyżej, czy odpowiedź ma pole `currentgameuuid`.
+      - **Odrzucone:** `none` (ta sama wartość znaczyłaby co innego na każdym hoście, a po odmowie `quit` MediaStation mówiłaby, że skończyła cudzą grę); `unknown` (chip własnej gry zostałby po jej końcu, a `gameEnded` nigdy by się nie włączył); rozpoznanie hosta po nazwie albo wersji (wystarcza jedno pole odpowiedzi).
     - Vibepollo ma uprawnienia per klient. Klient bez prawa listy dostaje jeden sztuczny wpis o id `114514`: adapter go odrzuca i daje stan `listDenied`. Klient bez prawa startu dostaje 403 przy starcie i przy zakończeniu gry. To przypadek „Nie udało się połączyć z grą”, a powód i naprawę podaje dokumentacja.
     - Nazwy gier mogą mieć niewidoczne znaki do sortowania. Shell pokazuje nazwę oczyszczoną, a `stream` dostaje surową.
-  - **Działająca gra** ma trzy wartości: `game(<id>)`, `none` i `unknown`. HTTPS daje `game` albo `none`. HTTP daje `game` przy wartości różnej od 0. Zero po HTTP znaczy `none` tylko na komputerze, który już kiedyś podał po HTTP wartość różną od 0; w innym razie `unknown`. Chip „W grze” przy `unknown` widać tylko dla gry, którą uruchomiła ta MediaStation. Żadna reguła nie traktuje `unknown` jak `none`. [zbudowane, ticket 3.2, 2026-12-26 (auto); tylko droga HTTP]
+  - **Działająca gra** ma cztery wartości: `game(<id>)`, `none`, `noneOwn` i `unknown`. HTTPS daje `game`, `none` albo `noneOwn` (punkt „Cudza gra na Vibepollo”). HTTP daje `game` przy wartości różnej od 0. Zero po HTTP znaczy `none` tylko na komputerze, który już kiedyś podał po HTTP wartość różną od 0; w innym razie `unknown`. Chip „W grze” przy `unknown` widać tylko dla gry, którą uruchomiła ta MediaStation. Żadna reguła nie traktuje `unknown` jak `none`. [zbudowane, ticket 3.2, 2026-12-26 (auto); tylko droga HTTP]
   - **Odczyt przez HTTPS** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: adapter czyta z magazynu Moonlight certyfikat i klucz klienta i używa ich tylko do `GET /serverinfo` na komputerze, z którym Moonlight jest sparowany. Na czas połączenia klucz stoi w nazwanym kontenerze CNG na koncie użytkownika.
     - **Fakt:** SChannel nie przyjmuje klucza klienta, który jest tylko w pamięci (`0x8009030D`). Z nazwanym kontenerem połączenie działa w TLS 1.2 i 1.3 [zbudowane w teście, ticket 3.1].
     - **Certyfikat serwera** musi być równy `srvcert` z magazynu. Inny kończy połączenie. Taki serwer dostaje przedtem jawny certyfikat klienta, ale nie dostaje klucza ani żądania HTTP [zbudowane w teście, ticket 3.1].
@@ -2033,7 +2063,7 @@ flowchart LR
       | --- | --- | --- | --- |
       | A. nazwany kontener CNG | Działa bez nowej biblioteki. Poprawki TLS przychodzą z Windows | Po awarii klucz leży na dysku do następnego startu. Potrzebne jest sprzątanie po użyciu, przy starcie i przy odinstalowaniu | przyjęta |
       | B. TLS poza SChannel, np. BouncyCastle.Cryptography 2.7.0 | MediaStation nie zapisuje klucza na dysku | Licencja MIT pozwala na zamknięty kod (AD-33), ale paczka musi mieć jej tekst. Pakiet NuGet ma 8,33 MB (NuGet, odczyt 2026-12-26). Zespół sam śledzi luki tej biblioteki i pisze most między nią a klientem HTTP. Nikt nie sprawdził jej z Sunshine ani z Vibepollo. OpenSSL ma te same koszty i dodaje bibliotekę natywną | odrzucona: ten sam klucz i tak leży stale na dysku jawnym tekstem, w magazynie Moonlight |
-      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: nie ma „W grze” dla gry z innego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo | droga do zbudowania biletu 3.3 i po cofnięciu zgody |
+      | C. bez HTTPS | MediaStation nie czyta klucza | Na Vibepollo zostają wiersze `unknown` z AD-30: po restarcie MediaStation nie ma „W grze”, nie ma pytania o inną grę uruchomioną z tego urządzenia, a koniec gry, rozłączenie i zerwanie wyglądają tak samo. Gry innego urządzenia nie pokazuje tam żadna droga [2026-12-27 (auto), Winston] | droga do zbudowania biletu 3.3 i po cofnięciu zgody |
 
     - **Gdzie leży klucz:**
 
@@ -2063,7 +2093,8 @@ flowchart LR
       - zabity proces zostawia kontener, start go usuwa, a sąsiedni kontener zostaje;
       - nieudane usunięcie nie zmienia wyniku, daje `moonlightKeySweepFailed`, a następne sprzątanie usuwa kontener;
       - klucza nie da się wyeksportować, a serwer widzi tylko `GET /serverinfo`;
-      - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza.
+      - log ma obie wartości `source`, w logu nie ma klucza, nazwy ani adresu, a w data root nie ma klucza;
+      - zero po HTTPS daje `none` na zestawie Sunshine i `noneOwn` na zestawie Vibepollo [2026-12-27 (auto), Winston].
 
       Test sprzątania w `--unregister` należy do epiki instalatora albo do 3.3 (punkt „Kolejność”).
     - **Zgoda użytkownika** [decyzja użytkownika, 2026-12-26: „Tak”]: MediaStation może czytać certyfikat i klucz klienta Moonlight i używać ich tylko do pytania o działającą grę. Bilet 3.3 może więc ruszyć. Do jego zbudowania obowiązuje droga C.
@@ -2074,7 +2105,7 @@ flowchart LR
       - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
       - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
       - Cofnięcie zgody po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
-    - **Kolejność:** bilet 3.3 nie czeka już na odpowiedź użytkownika, a bilet sesji Moonlight (3.6) nie czeka na bilet 3.3 [2026-12-26 (auto), Initiative Lead]. Bez 3.3 sesja działa na `unknown`. Bilet 3.3 dodaje potem pewny stan na Vibepollo i nie zmienia reguł AD-30. Dwa zadania robi ten bilet, który idzie później [2026-12-26 (auto), Winston]:
+    - **Kolejność:** bilet 3.3 nie czeka już na odpowiedź użytkownika, a bilet sesji Moonlight (3.6) nie czeka na bilet 3.3 [2026-12-26 (auto), Initiative Lead]. Bez 3.3 sesja działa na `unknown`. Bilet 3.3 dodaje potem na Vibepollo pewny stan gier, które uruchomiło to urządzenie, i wartość `noneOwn` [2026-12-27 (auto), Winston]. Dwa zadania robi ten bilet, który idzie później [2026-12-26 (auto), Winston]:
       - sprzątanie w `--unregister` i jego test: 3.3 albo bilet epiki instalatora;
       - porównanie nazw i typów `certificate` i `key` z raportem sondy: 3.3 albo 3.10.
     - **Odrzucone:** HTTPS tylko wtedy, gdy HTTP nie rozstrzyga [2026-12-26 (auto), Initiative Lead; powody: Winston]. Gdy użytkownik zamieni Sunshine na Vibepollo, a komputer zachowa uuid, zero po HTTP dalej znaczyłoby `none`, a bez HTTPS nic by tego nie poprawiło. Log potrzebowałby też trzeciego przypadku: HTTP bez próby HTTPS.
@@ -2121,16 +2152,17 @@ flowchart LR
       - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli: `StartApp` wychodzi dopiero po `ProcessExited` poprzedniego wpisu, a `quit` nie ma. Przy `conflict` nie ma `StopApp`, a po terminie `Stopping` nie ma `StartApp`. Ścieżka z inną wielkością liter i wpis z argumentami to klient, a inny plik nim nie jest. Brak adopcji przez host `native` sprawdza już `NativeAppHostTests`.
       - **Odrzucone:** `Moonlight.exe` ukryty na liście programów (nie obejmuje wpisu z `apps.json`); start kafelka programu jako wpisu całej aplikacji (dwa kafelki z jednym stanem, a argumenty wpisu przepadają); zamykanie w hoście przez szukanie procesów (host zamykałby proces innego hosta, a Orchestrator o tym nie wie).
       - **Ryzyko przyjęte:** wpisu z innym plikiem Moonlight niż ten program albo z samą nazwą pliku w `apps.json` reguła nie rozpoznaje, więc taki klient działa obok. Klienta, którego użytkownik uruchomił poza MediaStation, zamyka dopiero start przez MoonlightHost, a nie start kafelka programu.
-  - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
+  - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` i `noneOwn` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
   - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s:
 
     | Stan | Działanie |
     | --- | --- |
-    | nic nie działa | `stream` |
+    | nic nie działa (`none`) | `stream` |
     | działa ta sama gra | `stream`, czyli powrót do gry |
     | działa inna gra | brak startu, `gameResult` z `conflict`; po wyborze „Zakończ i uruchom nową” Shell wysyła `launchGame` z `replaceRunning: true` |
     | wyłączony albo bez pary | brak startu, ekran komputera z komunikatem |
     | `unknown` | `stream`; gdy Moonlight zada własne pytanie zamiast streamu, start kończy się terminem `Starting` jako `startFailed` |
+    | `noneOwn` | `stream`; gdy działa inna gra innego urządzenia, Vibepollo domyślnie odrzuca pierwszy start (`startFailed`), a potem przez 60 s podaje tę grę, więc ponowienie daje `conflict` (AD-29, „Cudza gra na Vibepollo”) [2026-12-27 (auto), Winston] |
 
   - **Koniec sesji** ocenia czysta funkcja w Core z trzech faktów: kod wyjścia procesu, okno streamu (SDL) i stan komputera po końcu:
 
@@ -2139,18 +2171,18 @@ flowchart LR
     | użytkownik wybrał „Rozłącz” albo „Zakończ grę” albo uruchomił innego klienta Moonlight | oczekiwany | bez komunikatu |
     | okna streamu nie było do terminu `Starting` albo proces skończył się przed nim | `startFailed` | „Nie udało się połączyć z grą” |
     | okno było, proces skończył się, gra dalej działa | `disconnected` | pasek „Działa: <gra>” |
-    | okno było, stan gry to `none` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót |
+    | okno było, stan gry to `none` albo `noneOwn` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót |
     | okno zniknęło na 3 s, proces żyje, gra dalej działa | `lost` | „Połączenie z grą zostało przerwane” |
     | okno było, komputer nie odpowiada (proces skończony albo bez okna streamu przez 3 s) | `lost` | jak wyżej |
     | okno było, komputer odpowiada, stan gry to `unknown` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót; na Vibepollo bez HTTPS zerwanie i rozłączenie wyglądają wtedy jak koniec gry |
 
-    Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome }` komunikatu `moonlight`, do następnego startu gry.
+    Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome, otherGameTitle }` komunikatu `moonlight`, do następnego startu gry („Inna gra po nieudanym starcie” niżej).
     - **Co kończy sesję** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: tylko zdarzenie klienta albo wybór użytkownika. Stan gry nigdy nie kończy sesji. Nazywa tylko wynik sesji, która już się skończyła.
       - **Wyzwalacze oceny:** koniec procesu, brak okna streamu przez 3 s, termin `Starting` i wybór użytkownika z pierwszego wiersza tabeli. Okno zminimalizowane po Home dalej jest oknem streamu.
       - **Stan do oceny:** Core pyta komputer po wyzwalaczu. Odczyt, który zaczął się wcześniej, się nie liczy. „Gra dalej działa” znaczy grę tej sesji, a `game` innej gry ocenia się jak `none`.
-      - **Żywy klient z oknem streamu to dalej sesja**, na pierwszym planie i w tle, przy każdym stanie komputera: `none`, `unknown` i bez odpowiedzi. Gdy gra jest na pierwszym planie, Core nie czyta stanu (AD-29). Użytkownik wychodzi przez Home, „Rozłącz” albo „Zakończ grę”.
-      - **Znacznik `gameEnded`** mówi, że sesja żyje, a jej gry na komputerze już nie ma.
-        - Na początku sesji ma wartość `false`. Zmienia go tylko pewny odczyt: `none` albo `game` innej gry daje `true`, a gra tej sesji daje `false`. `unknown` i brak odpowiedzi zostawiają poprzednią wartość.
+      - **Żywy klient z oknem streamu to dalej sesja**, na pierwszym planie i w tle, przy każdym stanie komputera: `none`, `noneOwn`, `unknown` i bez odpowiedzi. Gdy gra jest na pierwszym planie, Core nie czyta stanu (AD-29). Użytkownik wychodzi przez Home, „Rozłącz” albo „Zakończ grę”.
+      - **Znacznik `gameEnded`** mówi, że sesja żyje, a komputer nie podaje już jej gry.
+        - Na początku sesji ma wartość `false`. Zmienia go tylko pewny odczyt: `none`, `noneOwn` albo `game` innej gry daje `true`, a gra tej sesji daje `false`. `unknown` i brak odpowiedzi zostawiają poprzednią wartość.
         - Liczy się tylko odczyt, który zaczął się po pokazaniu okna streamu. Ostatni stan sprzed startu to zwykle `none`, więc bez tej reguły gra miałaby po szybkim Home fałszywy znacznik.
         - Core liczy znacznik raz i podaje go w `moonlight` przy sesji oraz w snapshocie na kafelkach `host-…` i `game-…` celu. Shell nie wyprowadza go ze stanu komputera.
       - **Co widać, gdy żywa sesja jest w tle:**
@@ -2160,21 +2192,21 @@ flowchart LR
         | kafelek komputera | „Wyciszony”, „W tle · <gra>” | „Wyciszony”, „W tle · wyciszony”, bez nazwy gry |
         | przypięta gra | „Wyciszony”, „W tle · wyciszony”; menu „Rozłącz”, „Zakończ grę”, „Odepnij” | ten sam chip i ta sama linia; menu „Rozłącz”, „Odepnij” |
         | pasek sesji | „Działa: <gra>”, [Wróć do gry], [Rozłącz], [Zakończ grę] | „Obraz z tego komputera jest w tle”, [Wróć do obrazu], [Rozłącz] |
-        | OK na tej grze (okładka albo przypięta gra) | powrót do okna od razu, bez odczytu stanu i bez nowego klienta | nowy start według tabeli „Przed startem”; przy `none` stary klient kończy się bez `quit`, potem rusza `stream` |
+        | OK na tej grze (okładka albo przypięta gra) | powrót do okna od razu, bez odczytu stanu i bez nowego klienta | nowy start według tabeli „Przed startem”; przy `none` i `noneOwn` stary klient kończy się bez `quit`, potem rusza `stream` |
 
         Gdy świeży stan przed nowym startem to znowu gra tej sesji, Core wraca do okna i nie uruchamia drugiego `stream`. Linia „W tle · wyciszony” mówi o obrazie w MediaStation, a nie o grze, więc jest prawdą w obu kolumnach.
       - **„Zakończ grę”, gdy gry już nie ma:** przy `gameEnded` nie ma tego przycisku. Użytkownik może go nacisnąć przed następną rundą albo przy `unknown`. Droga jest wtedy ta sama: `quit`, a potem odczyt stanu.
-        - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje.
+        - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje. Przy `noneOwn` sukcesem jest tylko kod 0, bo host może odmówić, a gra innego urządzenia działa wtedy dalej [2026-12-27 (auto), Winston].
         - Core nie pomija `quit` z powodu `none`. Bez gry `quit` nie ma czego zakończyć, a przy fałszywym `none` sama utrata klienta zostawiłaby grę na komputerze.
-        - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown`. Sprawdza to odbiór na UM760.]
+        - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown` i `noneOwn`. Vibepollo odpowiada wtedy sukcesem (źródła), a kod klienta sprawdza odbiór na UM760.]
       - **Skąd reguła:** fakt od użytkownika (2026-12-26, UM760, host Vibepollo): po zamknięciu aplikacji Steam Big Picture na komputerze stream trwał dalej. To jedna obserwacja, dla launchera. Zapis nie mówi, jaki stan gry podawał wtedy komputer.
-      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem. Bilety 3.6 i 3.7 na nią nie czekają.
+      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem, uruchomioną z UM760. Bilety 3.6 i 3.7 na nią nie czekają.
 
         | Po zamknięciu gry z jej menu | Skutek |
         | --- | --- |
         | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje |
         | obraz zostaje, a komputer dalej podaje tę grę jako działającą | reguła zostaje, bo zamykanie po rundach `none` też by tu nie zadziałało |
-        | obraz zostaje, a komputer podaje po HTTPS `none` | nowa decyzja w tym AD, a buduje ją bilet 3.11 albo, gdy 3.3 przyjdzie po nim, nowy bilet; liczyłoby się tylko `none` z HTTPS |
+        | obraz zostaje, a komputer podaje po HTTPS `none` albo `noneOwn` | nowa decyzja w tym AD, a buduje ją bilet 3.11 albo, gdy 3.3 przyjdzie po nim, nowy bilet; liczyłby się tylko odczyt z HTTPS |
 
         Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery, a pięć startów sondy ocenia już dziś. Ostatni wiersz da się ocenić dopiero po bilecie 3.3, a ten nie musi być przed 3.11 (AD-29, „Kolejność”). Gdy 3.3 jeszcze nie ma, reguła zostaje, 3.11 się nie zatrzymuje, a ocena tego wiersza wraca po 3.3 [2026-12-26 (auto), Winston].
       - **Dowód:** testy Orchestratora z fałszywymi portami:
@@ -2182,14 +2214,29 @@ flowchart LR
         - gra na pierwszym planie przez 60 s sztucznego czasu: zero odczytów stanu;
         - `none` sprzed startu i Home przed pierwszą rundą: `gameEnded` jest `false`; runda `none` daje `true`, `unknown` nic nie zmienia, a runda z grą sesji daje `false`;
         - OK na grze sesji w obu kolumnach tabeli;
-        - „Zakończ grę” przy `none` i kodzie `quit` 1: `ok: true` i zamknięty klient.
+        - „Zakończ grę” przy `none` i kodzie `quit` 1: `ok: true` i zamknięty klient; przy `noneOwn` i kodzie 1: `ok: false`;
+        - `noneOwn` w każdym miejscu z tabeli „Skutek w każdym miejscu” (AD-29).
 
         Testy L3 paska sesji, kafelka komputera i menu przypiętej gry przy `gameEnded`, w obu językach.
       - **Odrzucone:**
         - odczyt stanu w trakcie gry i zamknięcie klienta po N rundach `none`: dodaje ruch w sieci w czasie gry, zamyka obraz, którego użytkownik może używać (pulpit komputera po launcherze), a fałszywe `none` po HTTP zamknęłoby działającą grę;
         - to samo tylko dla sesji w tle: ma tę samą wadę z fałszywym `none`, a obraz znika bez działania użytkownika;
         - przypięta gra bez chipa przy `gameEnded`: gdy kafelek komputera jest ukryty, nic nie pokazuje żywego klienta.
-      - **Koszt przyjęty:** klient zapomniany w tle dalej odbiera obraz, dopóki użytkownik go nie rozłączy albo nie uruchomi czegoś z Moonlight. Przy `unknown` linia „W tle · <gra>” może nazwać grę, która już się skończyła, bo MediaStation tego nie wie.
+      - **Koszt przyjęty:** klient zapomniany w tle dalej odbiera obraz, dopóki użytkownik go nie rozłączy albo nie uruchomi czegoś z Moonlight. Przy `unknown` linia „W tle · <gra>” może nazwać grę, która już się skończyła, bo MediaStation tego nie wie. Gdy użytkownik dołączy na Vibepollo do gry innego urządzenia, komputer podaje `noneOwn` także w czasie streamu. W tle pasek mówi wtedy o obrazie, a nie o grze, nie ma „Zakończ grę”, a OK na tej grze łączy się z nią od nowa [2026-12-27 (auto), Winston].
+    - **Inna gra po nieudanym starcie (UX-47)** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-27 (auto), Winston: Core liczy nazwę innej gry raz i podaje ją w polu `otherGameTitle`. Shell nie porównuje gier.
+      - **Pole ma nazwę**, gdy trzy fakty są prawdziwe naraz: `outcome` to `startFailed`, ostatnia odpowiedź komputera z `lastOutcome` to `game` innej gry, a MediaStation zna nazwę tej gry. Liczy się każdy odczyt: przed startem, po końcu sesji i w rundzie.
+      - **Pole ma `null`** w każdym innym razie: przy `none`, `noneOwn`, `unknown` i `checking`, bez odpowiedzi, przy grze z `lastOutcome` i przy grze bez nazwy. `unknown` daje `null` także wtedy, gdy chip „W grze” pokazuje grę, którą rozłączyła ta MediaStation. Core nie pamięta poprzedniej nazwy, inaczej niż przy `gameEnded`.
+      - **Gdzie jest pole:**
+
+        | Miejsce | Pole | Bilet |
+        | --- | --- | --- |
+        | pasek ekranu komputera | `lastOutcome.otherGameTitle` w komunikacie `moonlight` | 3.6 |
+        | przypięta gra z `lastOutcome` | `otherGameTitle` kafelka `game-…` w snapshocie (AD-26) | 3.9 |
+
+        Oba pola mają tę samą wartość. Każdy inny kafelek ma `null`. Nazwa nie trafia do logu. `ComputerGame` zostaje bez `gameId`.
+      - **Do kiedy trwa `lastOutcome`:** do kroku, w którym Core wysyła `StartApp` następnej gry. `conflict`, „Anuluj” i każda inna prośba bez tego startu zostawiają `lastOutcome` i stan `Failed` przypiętej gry bez zmian.
+      - **Dowód:** testy Orchestratora po `startFailed`: inna gra, `none`, `noneOwn`, `unknown`, brak odpowiedzi, ta sama gra, gra bez nazwy i znowu inna gra; `lost` przy innej grze daje `null`; `conflict` zostawia `lastOutcome`, a `StartApp` następnej gry go usuwa. `CoreMessageContractTests` i `ShellSnapshotContractTests` sprawdzają jawne `null`.
+      - **Odrzucone:** `gameId` w `ComputerGame` i porównanie w Shell (ta sama reguła w dwóch miejscach, a ekran główny nie zna `lastOutcome`); nazwa w `gameResult` (przychodzi raz, więc nie zniknie po 60 s); ekran główny, który czyta `moonlight` (jego kafelki ma tylko snapshot, AD-26).
   - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-26). Koniec w tle nie zmienia fokusu.
   - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-25), także gdy jego kafelek jest ukryty. Powrót opisuje AD-26.
   - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
@@ -2201,7 +2248,7 @@ flowchart LR
 - **Prevents:** obca strona z drogą do zaufanych klawiszy i stanu odtwarzania; reguły Netflixa osłabione dla dowolnej strony; strona, z której Wstecz nie wychodzi; kolizja portów CDP; kafelek programu, którego już nie ma; zwykłe zamknięcie programu pokazane jako awaria
 - **Rule:**
   - **Nowy typ aplikacji `website`** istnieje tylko w `preferences.json`. Typ `web` z usługą i sterownikiem się nie zmienia, a `apps.json` nie zna typu `website` [zbudowane, ticket 2.1, 2026-12-25 (auto)].
-  - **Stan po tickecie 2.1** [zbudowane, ticket 2.1, 2026-12-25 (auto)]: zbudowane są typ i jego wpis w rejestrze, adres (schemat `http` albo `https`, bez loginu, do 2048 znaków), wolny port CDP z 9220–9239, profil `profiles\<appId>`, surowe strzałki, OK i litery, zawsze dozwolony kursor, log bez adresu i Wstecz (`NavigateBack`). Zaufane klawisze, `playback` i `action` host odrzuca (`notAllowed`). Skrypt strony, adopcję i tło dodaje ticket 2.3 (niżej); nowe okna i wyciszanie okien potomnych [do zbudowania]. Jedna granica jest przyjęta na czas epiki [2026-12-25 (auto)]: strona, która po Wstecz sama przekierowuje dalej, wraca na to samo miejsce, i wychodzi z niej Home.
+  - **Stan po tickecie 2.1** [zbudowane, ticket 2.1, 2026-12-25 (auto)]: zbudowane są typ i jego wpis w rejestrze, adres (schemat `http` albo `https`, bez loginu, do 2048 znaków), wolny port CDP z 9220–9239, profil `profiles\<appId>`, surowe strzałki, OK i litery, zawsze dozwolony kursor, log bez adresu i Wstecz (`NavigateBack`). Zaufane klawisze, `playback` i `action` host odrzuca (`notAllowed`). Skrypt strony, adopcję i tło dodaje ticket 2.3 (niżej). Nowe okna strony są zbudowane, a ich dźwięk wycisza to samo `MuteProcessTree` drzewa sesji [zbudowane, ticket 2.8, 2026-12-26 (auto)]. Jedna granica jest przyjęta na czas epiki [2026-12-25 (auto)]: strona, która po Wstecz sama przekierowuje dalej, wraca na to samo miejsce, i wychodzi z niej Home.
   - **Stan po tickecie 2.2** [zbudowane, ticket 2.2, 2026-12-25 (auto)]: kafelek strony dodaje formularz w ustawieniach, a adres zmienia strona kafelka, więc wpis w `ownApps` powstaje także z ekranu. Hosty dostają nowy wpis przez `SetAppRegistry` bez restartu. Adopcję i skrypt strony dodaje ticket 2.3.
   - **Stan po tickecie 2.3** [zbudowane, ticket 2.3, 2026-12-25 (auto)]:
     - Skrypt `page/website.js` (`web/page/website/main.ts`) działa w świecie `__msWebsite`, tylko w głównej ramce. Wysyła `hello` i `textFocus`. Host rejestruje go z `worldName` i dodaje binding z `executionContextName`, bez `Runtime.enable` i bez zwykłego bindingu (sprawdzone w L3). Po nawigacji głównej ramki host dodaje binding ponownie. Po przywróceniu dokumentu z pamięci wstecz (bfcache) skrypt czeka 500 ms, bo wywołanie bindingu sprzed tego dodania ginie bez błędu. Każde pole, które dostaje fokus, daje osobne `textFocus{active:true}`, także przy przejściu z pola do pola: host nie mówi skryptowi o zamknięciu klawiatury, a następne pole ma ją otworzyć. Powrót fokusu okna na to samo pole nic nie wysyła.
@@ -2224,11 +2271,18 @@ flowchart LR
 
     Profil to `profiles\<appId>`, a flagi Edge są te same co w AD-1.
   - **Adopcja `website` po restarcie MediaStation** ma własną regułę, bo nie ma manifestu ani stałego portu. BrowserHost rozpoznaje proces po `--user-data-dir` profilu i bierze port z jego linii poleceń. Nie zadaje pytania stronie, nie przeładowuje jej i nie nawiguje. Skrypt instaluje dla następnych dokumentów, więc do pierwszej nawigacji klawiaturę otwiera tylko przycisk Klawiatura. Binding host dodaje dopiero z pierwszym nowym dokumentem, a do tego czasu odrzuca każde wywołanie [zbudowane, ticket 2.3, 2026-12-25 (auto)].
+    - **Która strona jest główna** [zbudowane, ticket 2.8, 2026-12-26 (auto)]: lista Edge ma najnowszy cel na początku, a przed stroną kafelka może stać okno Edge (`edge://`, DW-601). Dla `website` host bierze tylko cele `page` bez `devtools://` i `edge://`. Przy jednej stronie bierze ją bez czytania historii. Przy kilku bierze jedyną, której historia zaczyna się od `about:blank` (kiosk kafelka), a gdy takiej nie ma albo jest ich więcej, ostatnią na liście. Nieudane połączenie albo okno otwarte w trakcie wyboru daje nowy odczyt listy, aż do `cdpConnectTimeout`. Okna z procesu host czyta razem ze stronami, więc pierwszy fakt po adopcji ma już `OtherHwnds`.
   - **Adres jest daną prywatną:** log ma tylko `appId`, bez adresu i tytułu strony [zbudowane, ticket 2.1, 2026-12-25 (auto)]. Z błędu nawigacji log bierze `errorText` tylko o kształcie `net::ERR_*`.
   - **Adres serwisu ze sterownikiem** rozpoznaje Core z dopasowań manifestów i zwraca `knownService`, a dialog pokazuje Shell [zbudowane, ticket 2.2, 2026-12-25 (auto)].
-  - **Metody CDP tylko dla `website`** (zmiana AD-1): `Page.getNavigationHistory`, `Page.navigateToHistoryEntry`, `Page.close`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`. `Page.navigate` idzie dla tego typu na adres z `preferences.json`. Lista dla `web` zostaje bez zmian, a test sprawdza obie listy osobno. Izolowany świat używa parametrów `worldName` i `executionContextName` metod, które AD-1 już zna. Z tej listy zbudowane są `Page.getNavigationHistory` i `Page.navigateToHistoryEntry` [zbudowane, ticket 2.1, 2026-12-25 (auto)]; reszta [do zbudowania].
+  - **Metody CDP tylko dla `website`** (zmiana AD-1): `Page.getNavigationHistory`, `Page.navigateToHistoryEntry`, `Page.close`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`. `Page.navigate` idzie dla tego typu na adres z `preferences.json`. Lista dla `web` zostaje bez zmian, a test sprawdza obie listy osobno. Izolowany świat używa parametrów `worldName` i `executionContextName` metod, które AD-1 już zna. Z tej listy zbudowane są `Page.getNavigationHistory` i `Page.navigateToHistoryEntry` [zbudowane, ticket 2.1, 2026-12-25 (auto)] oraz `Page.close`, `Browser.getWindowForTarget` i `Browser.setWindowBounds` [zbudowane, ticket 2.8, 2026-12-26 (auto)]. Nowe okno i adopcja nie dostają `Runtime.enable`, `Target.*`, `Page.bringToFront`, `Page.reload` ani `Page.navigate` [zbudowane, ticket 2.8, 2026-12-26 (auto)].
   - **Wstecz:** Orchestrator wysyła `NavigateBack{ appId }`. BrowserHost cofa stronę albo zwraca `atFirstPage`, a wtedy Orchestrator robi to, co przy Home. Brak odpowiedzi w 500 ms daje Home [zbudowane, ticket 2.1, 2026-12-25 (auto)]. Odpowiedzią jest Event `PageBackAnswered`, a `atFirstPage` to `handled: false`. Pierwsza strona to wpis o indeksie 0 albo wpis o indeksie 1 po `about:blank`. Brak sesji, kanału albo poprawnej odpowiedzi daje `warn navigateBackDropped {appId, cmdId, reason}`.
-  - **Nowe okno strony** jest częścią tej samej aplikacji. BrowserHost widzi je na liście celów, daje mu pełny ekran i kieruje do niego Wstecz i OSK. Wstecz na pierwszej stronie nowego okna je zamyka. Pytania o uprawnienia pokazuje Edge, a odpowiada na nie kursor. [ZAŁOŻENIE: lista celów i `Browser.setWindowBounds` wystarczą przy `--kiosk`. Headless nie ma okien, więc sprawdza to sonda kafelków niżej.]
+  - **Nowe okno strony** jest częścią tej samej aplikacji. BrowserHost widzi je na liście celów, daje mu pełny ekran i kieruje do niego Wstecz i OSK. Wstecz na pierwszej stronie nowego okna je zamyka. Pytania o uprawnienia pokazuje Edge, a odpowiada na nie kursor. Lista celów i `Browser.setWindowBounds` wystarczają przy `--kiosk` (sonda kafelków na UM760, 2026-12-26).
+    - **Budowa** [zbudowane, ticket 2.8, 2026-12-26 (auto)]:
+      - **Lista i okna:** obserwator `website` czyta co 500 ms listę celów i widoczne okna `Chrome_WidgetWin_1` bez właściciela w drzewie sesji. Nieudany odczyt nic nie zmienia. Nowy cel dostaje osobne połączenie ze skryptem i bindingiem, bez przeładowania. Nowe okno, które wczytało dokument przed rejestracją skryptu, otwiera klawiaturę tylko przyciskiem Klawiatura, jak przy adopcji. Uchwyt nowego okna host przypisuje do nowego celu w kolejności pojawiania się (reguła, nie pomiar). Karta, czyli cel z tym samym `windowId` co strona główna, nie dostaje komend okna.
+      - **Okno bieżące:** to najnowsza strona z uchwytem okna, a bez niej główna. Jej zmiana daje `PageTextFocusReported(false)` i `AppWindowAttached` z `Hwnd` i `OtherHwnds`. Zamknięcie kanału strony bieżącej daje odczyt od razu i do czterech następnych co 100 ms, dopóki strona jest na liście [przegląd 2.8, 2026-12-27 (auto)], bo po Home i powrocie okno główne jest zminimalizowane, a pierwszy plan nie może się ustalić na shellu przed nowym `AppWindowAttached`. Orchestrator minimalizuje najpierw pozostałe okna kafelka, a bieżące na końcu. Fokus pola strony, która nie jest bieżąca, host pamięta i wysyła tylko za pierwszym razem, gdy ta strona staje się bieżąca. `trustedKey`, `playback` i `action` nowej strony to nadal `notAllowed`.
+      - **Pełny ekran:** okno w stanie `normal` dostaje `fullscreen`, `maximized` najpierw `normal`, a zminimalizowane czeka. Błąd daje jedno `warn pageWindowFailed` na okno, a okno bez kanału zostaje w obsłudze Edge i host próbuje dalej.
+      - **Wstecz:** działa na najnowszej stronie z uchwytem okna i kanałem ze skryptem. Na pierwszej stronie nowego okna idzie `Page.close`, a kafelek zostaje. Okno, które mimo to jest na liście po 2 s, znowu się liczy. Gdy strona sama zamknie okno w trakcie Wstecz, odpowiedź to `handled: true` i kafelek zostaje.
+      - **Stop:** przy kilku oknach każde dostaje `WM_CLOSE`, a po 3 s host zabija drzewo jak dotąd.
   - **Program Windows** zapisuje `program: { exe, args }` albo `program: { aumid }`. Listę daje `shell:AppsFolder`: nazwa, ikona 256 px, ścieżka albo AUMID. App czyta ją w wątku tła, dopiero na `requestPrograms`, i nie zapisuje na stałe. Start z AUMID robi `IApplicationActivationManager.ActivateApplication`, która zwraca pid. Pozycje bez programu (odinstalowanie, pomoc, adresy) są pominięte. Lista, `program: { exe, args }` i start takiego wpisu [zbudowane, ticket 2.6, 2026-12-26 (auto)]; `aumid` i `ActivateApplication` [do zbudowania] dla ticketu 2.7. Kafelek przejmuje działający proces tylko z tymi samymi argumentami i nigdy cudzego procesu; regułę ma AD-10, „Adopcja sierot przy starcie” [zbudowane, ticket 2.11, 2026-12-26 (auto)].
     - **Ikona programu** [zbudowane, ticket 2.6, 2026-12-26 (auto)]; decyzja 2026-12-25 (auto), Winston: App zapisuje ją w `data\images\`, zanim poda listę. `addProgram` i `setProgram` wpisują nazwę tego pliku w `icon` wpisu w `ownApps`, w tym samym zapisie co `program`. Shell dostaje ją jako `ImageRef` z hostem `images`. Kształt pola, widok bez pliku i testy ma AD-26 („Host obrazka”).
   - **Okno programu ze Sklepu** może należeć do `ApplicationFrameHost`, a nie do procesu z pid. WindowManager rozpoznaje je wtedy po właściwości okna `AppUserModel.ID`. [ZAŁOŻENIE: sprawdza to sonda kafelków niżej. Gdy nie działa, lista pokazuje tylko programy z `exe`.]

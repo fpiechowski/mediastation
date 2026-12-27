@@ -27,6 +27,9 @@ internal sealed partial class BrowserHost
         /// <summary>The session of a website tile: its small script and binding, its own CDP methods (AD-31). Fixed at the start.</summary>
         public bool Website { get; init; }
 
+        /// <summary>The windows of a website tile (<c>BrowserHost.Windows.cs</c>); used under the host's <c>_gate</c>, not the session's.</summary>
+        public SiteWindows Windows { get; } = new();
+
         /// <summary>
         /// The adopted website tile has not shown a new document yet (AD-31): the host adds no binding and rejects every call of it,
         /// because the script of an earlier MediaStation may still run in the page. It survives a reconnect; under <see cref="_gate"/>.

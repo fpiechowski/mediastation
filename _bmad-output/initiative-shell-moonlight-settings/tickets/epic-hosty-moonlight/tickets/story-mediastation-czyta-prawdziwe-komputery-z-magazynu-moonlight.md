@@ -48,7 +48,7 @@ tracker_status: backlog
 | E03-REQ-19 | raport sondy: miejsce i kształt magazynu | Notes mówią, czy założenie o chwili zapisu ma dowód | przegląd raportu |
 | E03-REQ-19 | użytkownik na UM760 dodaje komputer i naciska Home przy otwartym oknie | komputer na liście; inaczej wynik do Initiative Leada | próba użytkownika w akceptacji epiki |
 
-Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: komputery autora na zakładce Game. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo.
+Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: komputery autora na zakładce Game. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo. Best-effort na UM760: gra uruchomiona z UM760 i rozłączona daje chip „W grze”. Sam wpis `source: https` nie mówi, jaka była wartość.
 
 ## References
 
@@ -65,3 +65,5 @@ Verify: Testy .NET bez `Desktop` przechodzą. Punkty żywe: `not-applicable`, po
 - Próba użytkownika na UM760, w akceptacji epiki: w sekcji Moonlight wybierz „Dodaj komputer” i „Otwórz Moonlight”, dodaj komputer, naciśnij Home bez zamykania okna i sprawdź listę. Potem zamknij okno i sprawdź listę jeszcze raz. Gdy komputer pojawia się dopiero po zamknięciu, założenie jest fałszywe i AD-29 zmienia Winston.
 - Fakt (2026-12-26, UM760, host Vibepollo, relacja użytkownika): przy aplikacji Steam Big Picture zamknięcie aplikacji na hoście (krok 3 sondy) NIE zakończyło streamu. To jedna obserwacja, dla aplikacji-launchera. Użytkownik doda na hoście konkretną grę, sprawdzi to samo i ponowi sondę. Sonda nie jest jeszcze zrobiona; bilety 3.10 i 3.11 czekają dalej.
 - Reguły końca sesji ten bilet nie zmienia. Wynik próby z konkretną grą ocenia bilet 3.11 (AD-30, „Co zmieniłoby regułę”).
+- Sprawdź w raporcie sondy, czy odpowiedź `serverinfo` z Vibepollo ma pole `currentgameuuid` (AD-29 „Cudza gra na Vibepollo”). Gdy go nie ma, zero po HTTPS dałoby fałszywe `none`: zgłoś to Epic Leadowi, a regułę zmieni Winston.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-13 dodał sprawdzenie pola `currentgameuuid` i próbę chipa na UM760.
