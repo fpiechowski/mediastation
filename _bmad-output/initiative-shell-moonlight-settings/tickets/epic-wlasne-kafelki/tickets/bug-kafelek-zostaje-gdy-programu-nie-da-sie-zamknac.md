@@ -19,6 +19,9 @@ refined: true
 hitl: false
 risk: high
 severity: P1
+tracker_id: "MED-229"
+remote: "nimbalyst://MED-229"
+tracker_status: in-progress
 ---
 
 # Kafelek zostaje, gdy programu nie da się zamknąć

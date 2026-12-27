@@ -12,6 +12,9 @@ risk: high
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+tracker_id: "MED-233"
+remote: "nimbalyst://MED-233"
+tracker_status: backlog
 ---
 
 # Tryb odinstalowania usuwa wszystko, co dodała MediaStation, a dane tylko na życzenie
