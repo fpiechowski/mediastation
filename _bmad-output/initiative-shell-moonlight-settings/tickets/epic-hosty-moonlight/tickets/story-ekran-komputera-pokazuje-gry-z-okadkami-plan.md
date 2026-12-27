@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: ['DW-NEW-3.4-1', 'DW-NEW-3.4-2']
+deferred: ['DW-NEW-3.4-1', 'DW-NEW-3.4-2', 'DW-NEW-3.4-3']
 ---
 
 <intent-contract>
@@ -318,7 +318,7 @@ Zrzuty: 48 w `artifacts/l3-computer-screen/` (ciała `grid`, `grid-end`, `loadin
 
 Sprawdzenia `git diff` na `d782ae0a`: pierwsze daje pusty wynik (kod 0); drugie daje `4 3`, a usunięte linie to tylko te, do których wchodzi nowy argument.
 
-Bramka `tools/run-gates.ps1 -Ref 3.4` na `d782ae0a`: kod 0, `GATE PASS`. Log: `3.4-dev-gate.log`, kroki w `3.4-gate\`.
+Bramka `tools/run-gates.ps1 -Ref 3.4` na `d782ae0a`: kod 0, `GATE PASS`. Log: `3.4-dev-gate.log`, kroki w `3.4-gate\`. Suma czasów kroków z logu: 2703 s. Na `HEAD` po przeglądzie i scaleniu `master` pełna bramka nie biegła: biegnie ją Epic Lead przed scaleniem (polecenie z 2026-12-27).
 - `DOTNET passed=7943 failed=0 skipped=0 desktopExcluded=110`
 - `RUNNER dotnet passed=4723 failed=0 skipped=0`, `vitest passed=2845`, `vitest-edge passed=176`, `node passed=394`, `selftest passed=5576`, `check passed=2064 skipped=20`; każde `failed=0`
 
