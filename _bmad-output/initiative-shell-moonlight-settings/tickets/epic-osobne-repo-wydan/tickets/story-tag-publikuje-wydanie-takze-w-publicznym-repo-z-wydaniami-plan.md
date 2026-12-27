@@ -299,6 +299,43 @@ Live (not-applicable: live checks off): oba live items z `## Verification` nie b
 - Przegląd kodu: `RELEASES_TOKEN` nie trafia do logu, pliku, argumentu ani artefaktu (decyzja z Notes biletu, wysokie ryzyko).
 - Prawdziwe wydania w obu repo sprawdza użytkownik w odbiorze epiki (kroki 5–7 i 10 z AD-33).
 
+### Merge of master 2026-12-27
+
+Próba scalenia, ran on ALDER (płyta B760 Pro RS/D4). Commit scalenia: `fcc6b57bf7246819b61f3670cc0cfd917b089a99` (rodzice: `94a0e890` z gałęzi i `fb44277f` z `master`).
+
+**Konflikty** (lista: `%TEMP%\mediastation-briefs\5.1-dev-2-conflicts.txt`):
+
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-620` do `DW-623`, bez zmian. Potem stoją wpisy gałęzi `DW-NEW-5.1-1` do `DW-NEW-5.1-5`. Zmiany statusu `DW-601` i `DW-616` z `master` git scalił sam. Przed commitem: brak plików nierozwiązanych, `git diff --check` kod 0, `git grep` znaczników konfliktu bez trafień (kod 1).
+- `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` git scalił bez konfliktu. Plik ma jedno ustawienie `ThreadPoolMinThreads`.
+
+**Przegląd:** brak. Lista konfliktów ma tylko plik z `_bmad-output/`.
+
+**Komendy** (wszystkie na `fcc6b57b`, bez `NO_COLOR`, pod mutexem bramki dla testów i paczki):
+
+| Komenda | Kod | Wynik |
+|---------|-----|-------|
+| `dotnet test` z filtrem planu | 0 | 196/196, brak czerwonych; log `%TEMP%\mediastation-briefs\5.1-dev-2-test-1.log` |
+| `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` | 0 | `SELFTEST PASS: 43 cases` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest` | 0 | `SELFTEST PASS: 43 cases` |
+| `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.51 -OutDir $env:TEMP\ms-pkg-5.1` | 0 | log `%TEMP%\mediastation-briefs\5.1-dev-2-package-1.log` |
+| Reguła paczki na tym zip (funkcja z `check-release-package.ps1` przez parser) | 0 | 425 wpisów, 0 zakazanych; z `MediaStation.pdb` jeden problem; folder usunięty |
+| `git grep -n -e "generate-notes" -e "gh release create" -- .github docs tools/publish-release.ps1` | 0 | brak `--generate-notes`; `gh release create` tylko w skrypcie i w opisie w `docs/release.md` |
+| `git diff --stat` | 0 | pusty; `git diff --stat master...HEAD` pokazuje tylko pliki biletu |
+
+**Bramka:** `tools/run-gates.ps1 -Ref ticket-5.1` na `fcc6b57b`, bez `NO_COLOR`.
+
+- Kod 0, ostatnia linia `GATE PASS`.
+- `DOTNET passed=7826 failed=0 skipped=0 desktopExcluded=110`
+- `RUNNER dotnet passed=4664 failed=0 skipped=0`
+- `RUNNER vitest passed=2760 failed=0 skipped=0`
+- `RUNNER vitest-edge passed=174 failed=0 skipped=0`
+- `RUNNER node passed=394 failed=0 skipped=0`
+- `RUNNER selftest passed=5588 failed=0 skipped=0`
+- `RUNNER check passed=2064 failed=0 skipped=20`
+- Czas: 2990 s, razem z czekaniem na mutex (suma kroków około 2386 s). Log: `%TEMP%\mediastation-briefs\5.1-dev-2-gate-1.log`.
+
+Dwa czerwone kroki z bramki przeglądu (`DW-610`, `DW-616`) w tym biegu przeszły. Live items: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
