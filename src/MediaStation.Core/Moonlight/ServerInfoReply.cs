@@ -8,9 +8,11 @@ namespace MediaStation.Core.Moonlight;
 
 /// <summary>
 /// The part of a <c>serverinfo</c> answer of a computer that MediaStation reads (AD-29): who answered, what runs and where it answers over HTTPS. The pair
-/// state is not here, because servers report it only over HTTPS; it comes from the store of Moonlight.
+/// state is not here, because servers report it only over HTTPS; it comes from the store of Moonlight. <see cref="HidesOtherGames"/> is true when the
+/// answer has the member <c>currentgameuuid</c>, also an empty one: Vibepollo always has it, Sunshine never, and Vibepollo gives a game only to the device
+/// that started it.
 /// </summary>
-public sealed record ServerInfoReply(string UniqueId, int? CurrentGame, int? HttpsPort = null)
+public sealed record ServerInfoReply(string UniqueId, int? CurrentGame, int? HttpsPort = null, bool HidesOtherGames = false)
 {
     /// <summary>A longer answer is no answer.</summary>
     public const int MaxBytes = 64 * 1024;
@@ -51,7 +53,8 @@ public sealed record ServerInfoReply(string UniqueId, int? CurrentGame, int? Htt
         }
 
         var port = Number(root, "HttpsPort");
-        return new ServerInfoReply(uniqueId, Number(root, "currentgame"), port is > 0 and <= 65535 ? port : null);
+        return new ServerInfoReply(
+            uniqueId, Number(root, "currentgame"), port is > 0 and <= 65535 ? port : null, root.Element("currentgameuuid") is not null);
     }
 
     private static int? Number(XElement root, string name) =>

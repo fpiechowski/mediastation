@@ -36,10 +36,13 @@ internal sealed record MoonlightHttpsQuestion(string Host, int Port, string Uuid
     public override string ToString() => $"MoonlightHttpsQuestion {{ Port = {Port} }}";
 }
 
-/// <summary>The answer of one question: the number of the running game (0 for none), or why there is none.</summary>
-internal sealed record MoonlightHttpsAnswer(int? CurrentGame, MoonlightHttpsFailure? Failure)
+/// <summary>
+/// The answer of one question: the number of the running game (0 for none), or why there is none. <see cref="HidesOtherGames"/> is what the same answer says
+/// about the server (<c>ServerInfoReply.HidesOtherGames</c>).
+/// </summary>
+internal sealed record MoonlightHttpsAnswer(int? CurrentGame, MoonlightHttpsFailure? Failure, bool HidesOtherGames = false)
 {
-    public static MoonlightHttpsAnswer Of(int currentGame) => new(currentGame, null);
+    public static MoonlightHttpsAnswer Of(int currentGame, bool hidesOtherGames = false) => new(currentGame, null, hidesOtherGames);
 
     public static MoonlightHttpsAnswer Failed(MoonlightHttpsFailure failure) => new(null, failure);
 }

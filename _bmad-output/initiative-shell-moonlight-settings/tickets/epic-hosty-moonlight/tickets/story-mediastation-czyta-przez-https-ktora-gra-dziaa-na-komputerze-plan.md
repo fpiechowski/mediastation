@@ -72,7 +72,7 @@ deferred:
 | ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |----|----------|--------------|---------------------------|----------------|
 | E03-REQ-12 a | HTTPS daje grę | Vibepollo: HTTP 0, HTTPS 7; Sunshine: HTTP 7, HTTPS 7 | `game(7)`; kafelek ma chip „W grze”; log `source: https` bez `reason`; serwer widział tylko `GET /serverinfo` | — |
-| E03-REQ-12 b | HTTPS daje zero | HTTPS 0; HTTP 0 po raz pierwszy albo HTTP 7 | `none`; HTTPS wygrywa | — |
+| E03-REQ-12 b | HTTPS daje zero | HTTPS 0; HTTP 0 po raz pierwszy albo HTTP 7 | `none` na Sunshine, `noneOwn` na Vibepollo; HTTPS wygrywa | — |
 | E03-REQ-12 c | Zły certyfikat serwera | serwer ma inny certyfikat niż `srvcert`; HTTP 0 po raz pierwszy | `unknown`, `reason: serverCertificate`; serwer nie dostał żądania HTTP | brak `srvcert` albo nieczytelny: ten sam `reason`, bez połączenia i bez kontenera |
 | E03-REQ-12 d | Brak klucza | magazyn nie ma `certificate` albo `key` | zapas, `noKey`, bez połączenia HTTPS | — |
 | E03-REQ-12 e | Zły klucz | klucz EC, zły PEM, klucz niezgodny z certyfikatem | zapas, `keyRejected`, bez kontenera | — |
@@ -170,6 +170,8 @@ note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert
 
 ## Plan Change Log
 
+- 2026-12-27 (auto), decyzja Epic Leada, arch-13 (`eaa15df5`, AD-29 „Cudza gra na Vibepollo”, AD-30): zero po HTTPS z Vibepollo to osobna wartość `noneOwn`, a z Sunshine dalej `none`. Zmienione: wiersz E03-REQ-12 b w macierzy (w `<intent-contract>`, na polecenie tej decyzji) i ryzyko 1. Kod: `RunningGame.cs`, `ServerInfoReply.cs` (`HidesOtherGames`), `IMoonlightHttps.cs`, `MoonlightHttps.cs`, `MoonlightCatalog.cs`; testy `ServerInfoReplyTests` i `MoonlightHttpsCatalogTests`; jedno zdanie w README fixture'ów; `Verify` i zakres w tekście biletu. Czego unikamy: MediaStation mówiłaby, że na komputerze z Vibepollo nic nie działa, gdy działa gra innego urządzenia. KEEP: droga HTTPS, kontener klucza, zapas, log i droga HTTP bez zmian.
+
 ## Review Triage Log
 
 ### 2026-12-27 — Review pass
@@ -228,7 +230,7 @@ note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert
 9. **Interfejs `IMoonlightHttps`** istnieje z jednego powodu: projekt testów Core nie jest projektem Windows. Nie dodawaj innych implementacji w `src/`.
 
 **Ryzyka:**
-1. **Vibepollo ukrywa cudzą grę.** Wydanie stabilne 2.18.9 i wydania 2.24.22 i 2.24.41 dają po HTTPS 0 każdemu klientowi, który nie uruchomił gry (źródła, odczyt 2026-12-26, bez uruchomienia). AD-29 każe czytać zero po HTTPS jako `none`, i tak robi ten plan. Skutek: gra z innego urządzenia nie daje chipa „W grze”, a stan mówi `none`. Punkt best-effort biletu na UM760 może więc nie przejść. Gra uruchomiona przez Moonlight z tego komputera daje `game`. Zmiana reguły należy do architektury; dotyczy jednej funkcji w `RunningGame.cs`. Punkt idzie do `Open`.
+1. **Vibepollo ukrywa cudzą grę.** Rozstrzygnięte 2026-12-27 (auto) przez arch-13: zero po HTTPS z Vibepollo to `noneOwn` (`Plan Change Log`). Opis ryzyka z etapu planu: Wydanie stabilne 2.18.9 i wydania 2.24.22 i 2.24.41 dają po HTTPS 0 każdemu klientowi, który nie uruchomił gry (źródła, odczyt 2026-12-26, bez uruchomienia). AD-29 każe czytać zero po HTTPS jako `none`, i tak robi ten plan. Skutek: gra z innego urządzenia nie daje chipa „W grze”, a stan mówi `none`. Punkt best-effort biletu na UM760 może więc nie przejść. Gra uruchomiona przez Moonlight z tego komputera daje `game`. Zmiana reguły należy do architektury; dotyczy jednej funkcji w `RunningGame.cs`. Punkt idzie do `Open`.
 2. Kontener w magazynie użytkownika to stan poza procesem. Chronią go licznik, blokada, sprzątanie przy starcie i test zabicia.
 3. Prawdziwy klucz, Windows na UM760 i prawdziwe hosty sprawdzi dopiero akceptacja epiki, po bilecie 3.10.
 

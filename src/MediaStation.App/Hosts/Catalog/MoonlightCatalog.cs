@@ -311,7 +311,7 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         }
 
         LogSource(MoonlightComputer.HostIdOf(uuid), answer);
-        return answer.CurrentGame is { } game ? RunningGame.FromHttpsServerInfo(game) : fallback;
+        return answer.CurrentGame is { } game ? RunningGame.FromHttpsServerInfo(game, answer.HidesOtherGames) : fallback;
     }
 
     // One entry for the first read of a computer and one for each change of the way or of the reason; none at the end of the application.

@@ -75,7 +75,7 @@ internal sealed class MoonlightHttps : IMoonlightHttps
                 var url = new UriBuilder(Uri.UriSchemeHttps, question.Host, question.Port, "serverinfo").Uri;
                 var reply = await MoonlightCatalog.RequestAsync(client, url, question.Uuid, limit).ConfigureAwait(false);
                 return reply?.CurrentGame is { } game
-                    ? MoonlightHttpsAnswer.Of(game)
+                    ? MoonlightHttpsAnswer.Of(game, reply.HidesOtherGames)
                     : MoonlightHttpsAnswer.Failed(MoonlightHttpsFailure.Response);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

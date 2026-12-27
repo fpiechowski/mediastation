@@ -153,7 +153,8 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
 
         var read = await AskAsync(catalog, Uuid1);
 
-        Assert.Equal(RunningGame.None, read.Game);
+        // The member of the HTTPS reply decides, not the one of HTTP: the last row has a Sunshine reply over HTTP.
+        Assert.Equal(set == "vibepollo" ? RunningGame.NoneOwn : RunningGame.None, read.Game);
         Assert.Equal(["https"], Sources());
         Assert.False(CngKey.Exists(_container));
     }
@@ -608,7 +609,7 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
 
         var answer = await https.AskAsync(new MoonlightHttpsQuestion("localhost", tls.Port, Uuid1, _server.Certificate, Client()), limit.Token);
 
-        Assert.Equal(MoonlightHttpsAnswer.Of(7), answer);
+        Assert.Equal(MoonlightHttpsAnswer.Of(7, set == "vibepollo"), answer);
         Assert.False(CngKey.Exists(_container));
     }
 

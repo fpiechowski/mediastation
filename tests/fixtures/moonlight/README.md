@@ -2,7 +2,8 @@
 
 Made-up replies with the members and the order that `serverinfo` of two hosts gives (`src/nvhttp.cpp`, function `serverinfo`, read on 2026-12-26).
 They hold no data of a real computer: the name is `TEST-PC-1`, the address is `127.0.0.1`, the hardware address and the uuids are fixed test values.
-The files do not have each member of the real reply; MediaStation reads only `status_code`, `uniqueid`, `HttpsPort` and `currentgame`.
+The files do not have each member of the real reply; MediaStation reads only `status_code`, `uniqueid`, `HttpsPort`, `currentgame` and whether
+`currentgameuuid` is there (only Vibepollo has it; a zero over HTTPS then means "no game that this device started").
 
 | Folder | Source |
 | --- | --- |

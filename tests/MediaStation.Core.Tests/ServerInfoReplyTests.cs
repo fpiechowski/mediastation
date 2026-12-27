@@ -19,7 +19,8 @@ public class ServerInfoReplyTests
     [InlineData("vibepollo", "https-running", 7)]
     public void A_fixture_gives_the_computer_its_current_game_and_its_https_port(string set, string reply, int game)
     {
-        Assert.Equal(new ServerInfoReply(Uuid, game, 47984), ServerInfoReply.Parse(FakeMoonlightHost.Fixture(set, reply)));
+        // Only Vibepollo has currentgameuuid, also an empty one.
+        Assert.Equal(new ServerInfoReply(Uuid, game, 47984, set == "vibepollo"), ServerInfoReply.Parse(FakeMoonlightHost.Fixture(set, reply)));
     }
 
     [Theory]
@@ -47,11 +48,13 @@ public class ServerInfoReplyTests
     }
 
     [Theory]
-    [InlineData(7, "game")]
-    [InlineData(0, "none")]
-    public void Over_https_a_zero_is_no_game(int current, string kind)
+    [InlineData(7, false, "game")]
+    [InlineData(7, true, "game")]
+    [InlineData(0, false, "none")]
+    [InlineData(0, true, "noneown")]
+    public void Over_https_a_zero_is_no_game_or_no_game_of_this_device(int current, bool hidesOtherGames, string kind)
     {
-        var game = RunningGame.FromHttpsServerInfo(current);
+        var game = RunningGame.FromHttpsServerInfo(current, hidesOtherGames);
 
         Assert.Equal(kind, game.Kind.ToString().ToLowerInvariant());
         Assert.Equal(kind == "game" ? current : null, game.GameId);
