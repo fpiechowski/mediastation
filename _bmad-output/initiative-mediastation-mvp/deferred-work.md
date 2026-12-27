@@ -6485,7 +6485,8 @@ location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/we
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
 severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
-owner: backlog
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
@@ -6560,7 +6561,8 @@ location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`), `src
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
 severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
-owner: backlog
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
@@ -6788,5 +6790,15 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`PickWindow`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
 severity: medium (unverified)
 reason: NativeAppHost bierze pierwsze widoczne okno z AUMID wpisu. Gdy program pozwala na kilka kopii, a jedna już działa, aktywacja może dać nowy pid, a wybrane zostanie okno starej kopii. Zamknięcie kafelka wyśle wtedy `WM_CLOSE` do okna starej kopii, a potem zakończy proces nowej. Ramka należy zawsze do `ApplicationFrameHost`, więc pid okna nie rozróżnia kopii. Sonda zmierzyła jeden program z jedną kopią. Sprawdzić na UM760: otworzyć kafelek programu, który pozwala na kilka okien i już działa. Naprawa, gdy pomiar to potwierdzi: zapamiętać okna z tym AUMID przed aktywacją i przy nowym pid wybrać najpierw nowe okno.
+owner: backlog
+status: open
+
+### DW-634: stop strony WWW mówi o końcu, także gdy Edge nie skończył się w limicie
+origin: tickety naprawcze retro epic-wlasne-kafelki, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` (`StopSessionAsync`, `StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac.md`
+severity: low (unverified)
+reason: po przekroczonym czasie zabicia BrowserHost zapisuje `processKillTimedOut`, a potem wysyła `ProcessExited` i `CommandCompleted`. Usunięcie albo ukrycie kafelka `web` lub `website` udaje się wtedy, choć Edge może dalej działać (E02-REQ-13 dla strony). Wniosek jest z kodu; nikt tego nie odtworzył. Ticket 2.12 obejmuje tylko NativeAppHost i MoonlightHost.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
