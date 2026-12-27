@@ -4,6 +4,7 @@
 # Ticket 10 to część wycięta z ticketu 6: 2026-12-25 (auto), Sofia, ran on ALDER.
 # Ticket 11 naprawia DW-604 przed akceptacją: 2026-12-26 (auto), Epic Lead; zapis Sofia, ran on ALDER.
 # Tickety 7 i 8 dopracowane po raporcie sondy z UM760: 2026-12-26 (auto), Sofia, ran on ALDER.
+# Tickety 12 i 13 to naprawy A1 i A2 z retrospektywy: 2026-12-27 (auto), Sofia, ran on ALDER.
 
 [[entry]]
 id = 1
@@ -155,3 +156,30 @@ hitl = false
 risk = "medium"
 refine = true
 notes = ["Decision (2026-12-26 (auto), Sofia): raport sondy kafelków z UM760 potwierdza założenie AD-31; bilet jest dopracowany."]
+
+[[entry]]
+id = 12
+type = "bug"
+title = "Kafelek zostaje, gdy programu nie da się zamknąć"
+description = "Gdy po próbie zakończenia program dalej działa albo nie można tego ustalić, stop kończy się błędem, a ukrycie i usunięcie pokazują komunikat i zostawiają kafelek. Dzisiaj host mówi, że program się skończył (DW-608)."
+verify = "Testy hosta z procesem, który odmawia zakończenia, i z przekroczonym czasem, dla NativeAppHost i MoonlightHost, które przed poprawką padają asercją."
+covers = ["E02-REQ-13"]
+invariants = ["INV-5", "INV-8"]
+after = [4, 11]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision (2026-12-27 (auto), Sofia): zmiana obejmuje oba hosty na wspólnej drodze stopu, NativeAppHost i MoonlightHost."]
+
+[[entry]]
+id = 13
+type = "bug"
+title = "Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka"
+description = "Skrypt strony rozpoznaje prawdziwe pole w otwartym shadow DOM, a nie jego kontener, więc klawiatura otwiera się sama i zostaje otwarta. Zmiana dotyczy też Netflixa, który używa tego samego skryptu (DW-600)."
+verify = "Przypadki L3 w website.edge.test.ts (wejście z pustej strony i ze zwykłego pola) i testy jednostkowe text-focus, które przed poprawką padają asercją."
+covers = ["E02-REQ-07"]
+invariants = ["INV-5", "INV-8"]
+after = [3, 8]
+hitl = false
+risk = "medium"
+refine = true
