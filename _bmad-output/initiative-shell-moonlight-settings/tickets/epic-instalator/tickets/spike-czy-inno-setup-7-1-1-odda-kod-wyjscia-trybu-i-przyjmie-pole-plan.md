@@ -75,13 +75,13 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/installer/inno.json` -- dodaj pola `version`, `url`, `sha256` z wartościami z Design Notes -- jedno miejsce wersji dla biletów 6.4 i 6.5.
-- [ ] `tools/installer/get-inno.ps1` -- dodaj skrypt z `-Destination`, `-PinFile` (domyślnie `inno.json` obok) i `-PackageFile` (lokalny plik zamiast pobrania) -- kolejno: sprawdza pola i adres, odmawia przy niepustym `-Destination`, pobiera do nowego folderu `%TEMP%\mediastation-inno-<guid>`, sprawdza SHA-256, rozpakowuje w trybie przenośnym, sprawdza `ISCC.exe`. Na stdout podaje tylko ścieżkę `ISCC.exe`. Błąd daje kod 1 i `get-inno: <reason>` na stderr. Folder pobrania znika w `finally`. Zgodność z 5.1 i 7.
-- [ ] `tests/MediaStation.Core.Tests/InnoPinScriptTests.cs` -- dodaj testy wierszy INV-8 a i b w obu powłokach oraz test pól prawdziwego `inno.json` (wersja 7.1.1, adres z `is-7_1_1`, suma z 64 małych cyfr szesnastkowych) -- to dowód kryterium 3 w bramce, bez sieci i bez kompilatora.
-- [ ] `tools/installer/trial-stub.cs`, `tools/installer/trial-inno.iss` -- przenieś wzór z próby; AppId przychodzi z `/D` -- zaślepka jest programem bez konsoli, jak `MediaStation.exe`.
-- [ ] `tools/installer/trial-inno.ps1` -- dodaj próbę: `get-inno.ps1`, kompilacja zaślepki i instalatora, pięć biegów instalacji i odinstalowania, sprawdzenie macierzy, sprzątanie -- wypisuje `PASS <case>` albo `FAIL <case>: <detail>`, na końcu `TRIAL PASS (<n> checks)` i kod 0 albo `TRIAL FAIL` i kod 1. Każdy proces potomny ma limit 120 s. Wiersz d macierzy obejmuje co najmniej jeden bieg, wiersz c pozostałe.
-- [ ] Bilet 6.1 (plik `spike-….md`), `## Notes` -- dopisz datę, `(auto)`, maszynę, wynik obu pytań, decyzję i przepis z Design Notes. Zmień tylko `## Notes`.
-- [ ] Ten plan, `## Implementation Notes` -- zapisz wynik próby, co zostało na maszynie, i linie `note 2:`, `note 4:`, `note 5:` z Design Notes; podaj je też pod `Open` handoffu.
+- [x] `tools/installer/inno.json` -- dodaj pola `version`, `url`, `sha256` z wartościami z Design Notes -- jedno miejsce wersji dla biletów 6.4 i 6.5.
+- [x] `tools/installer/get-inno.ps1` -- dodaj skrypt z `-Destination`, `-PinFile` (domyślnie `inno.json` obok) i `-PackageFile` (lokalny plik zamiast pobrania) -- kolejno: sprawdza pola i adres, odmawia przy niepustym `-Destination`, pobiera do nowego folderu `%TEMP%\mediastation-inno-<guid>`, sprawdza SHA-256, rozpakowuje w trybie przenośnym, sprawdza `ISCC.exe`. Na stdout podaje tylko ścieżkę `ISCC.exe`. Błąd daje kod 1 i `get-inno: <reason>` na stderr. Folder pobrania znika w `finally`. Zgodność z 5.1 i 7.
+- [x] `tests/MediaStation.Core.Tests/InnoPinScriptTests.cs` -- dodaj testy wierszy INV-8 a i b w obu powłokach oraz test pól prawdziwego `inno.json` (wersja 7.1.1, adres z `is-7_1_1`, suma z 64 małych cyfr szesnastkowych) -- to dowód kryterium 3 w bramce, bez sieci i bez kompilatora.
+- [x] `tools/installer/trial-stub.cs`, `tools/installer/trial-inno.iss` -- przenieś wzór z próby; AppId przychodzi z `/D` -- zaślepka jest programem bez konsoli, jak `MediaStation.exe`.
+- [x] `tools/installer/trial-inno.ps1` -- dodaj próbę: `get-inno.ps1`, kompilacja zaślepki i instalatora, pięć biegów instalacji i odinstalowania, sprawdzenie macierzy, sprzątanie -- wypisuje `PASS <case>` albo `FAIL <case>: <detail>`, na końcu `TRIAL PASS (<n> checks)` i kod 0 albo `TRIAL FAIL` i kod 1. Każdy proces potomny ma limit 120 s. Wiersz d macierzy obejmuje co najmniej jeden bieg, wiersz c pozostałe.
+- [x] Bilet 6.1 (plik `spike-….md`), `## Notes` -- dopisz datę, `(auto)`, maszynę, wynik obu pytań, decyzję i przepis z Design Notes. Zmień tylko `## Notes`.
+- [x] Ten plan, `## Implementation Notes` -- zapisz wynik próby, co zostało na maszynie, i linie `note 2:`, `note 4:`, `note 5:` z Design Notes; podaj je też pod `Open` handoffu.
 
 **Acceptance Criteria:**
 - E06-REQ-12 (kryterium 1): WHEN biegnie `tools/installer/trial-inno.ps1`, próba shall wypisać `PASS` dla instalacji i odinstalowania z każdym z kodów 0, 20, 21, 22 i 23.
