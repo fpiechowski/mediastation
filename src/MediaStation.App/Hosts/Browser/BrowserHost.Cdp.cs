@@ -85,7 +85,7 @@ internal sealed partial class BrowserHost
         ICdpTransport? transport = null;
         try
         {
-            transport = await _connect(port, token).ConfigureAwait(false);
+            transport = await _connect(port, session.Website, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

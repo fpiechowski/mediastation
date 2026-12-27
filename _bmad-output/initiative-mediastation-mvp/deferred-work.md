@@ -6494,7 +6494,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: medium
 reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/list` (pomija tylko `devtools://`). Gdy to okno potomne strony (np. logowanie), skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Gdy to `edge://sync-confirmation-dialog/`, klawiatura sama się nie otwiera także po nawigacji strony, a Wstecz nie cofa strony. Pomiar (Edge 159.0.4402.78, `--headless=new`, świeży profil): w działającej przeglądarce ze stroną ten cel był pierwszy na liście przed stroną w 1 z 30 przebiegów (`2.3-review-probe-1.log`; ten sam cel co w DW-409). Dla Edge z oknem i `--kiosk` nikt tego nie zmierzył. Typ `web` ma tę samą regułę, a przy adopcji dokument spoza aplikacji dostaje nawigację na `startUrl`. Naprawa: wybór celu głównego okna strony (bez `edge://` dla `website`) razem z obsługą nowych okien.
 owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
-status: open
+status: done 2026-12-26
+resolution: ticket 2.8 (commit `2fce7584`) wybiera przy adopcji `website` stronę główną (bez `edge://`; przy kilku stronach tę, której historia zaczyna się od `about:blank`, inaczej ostatnią na liście); test `BrowserHostTests.The_adoption_takes_the_main_page_and_not_a_new_window_or_an_edge_dialog`, który przed regułą był czerwony. Typ `web` działa jak dotąd.
 
 ### DW-602: folder profilu z plikiem tylko do odczytu może nie dać się skasować
 origin: przegląd 2.4 (blind-hunter, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6659,4 +6660,40 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
+status: open
+
+### DW-NEW-2.8-1: błędna para strona–okno nowego okna strony nie jest poprawiana
+origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`Pair`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: medium
+reason: Strona, która ma uchwyt okna, trzyma go, aż uchwyt zniknie. Uchwyt dostaje strona w kolejności pojawiania się, a po adopcji w kolejności Z. Okno bez celu (np. DevTools albo dialog `edge://`) może dostać parę ze stroną. Wtedy Orchestrator aktywuje inne okno niż to, które dostaje Wstecz. Nie zmierzono, czy Edge z `--kiosk` otwiera takie okna. Sprawdzić na UM760 przy akceptacji epiki, czy kolejność okien i celów się zgadza. Drugi przegląd 2.8 (2026-12-27) dodał zwykły przypadek: Home minimalizuje najpierw okno główne, a potem nowe, i Windows zwykle kładzie zminimalizowane okno na spód kolejności Z. Po restarcie MediaStation z kafelkiem w tle nowe okno może więc stać pod głównym, a `Pair` da stronie nowego okna uchwyt głównego. Powrót aktywuje wtedy okno główne, a Wstecz działa na nowym. Kroki do sprawdzenia: strona z nowym oknem, Home, restart MediaStation, powrót do kafelka, Wstecz. Naprawa: parować przez pomiar (np. zmiana stanu jednego okna i odczyt, który uchwyt się zmienił), a nie po kolejności Z.
+owner: backlog
+status: open
+
+### DW-NEW-2.8-2: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle
+origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`SetUpWindowAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: BrowserHost nie zna stanu kafelka (`Foreground` albo `Background`). Okno otwarte tuż przed Home dostaje `Browser.setWindowBounds` z `fullscreen` już w tle, więc może być widoczne nad ekranem głównym, aż Orchestrator je zminimalizuje (do ok. 1 s). Gdy Home zminimalizuje znane już okno między odczytem stanu a komendą, komenda może je przywrócić, a Core nie minimalizuje znanego okna drugi raz. Przerwa trwa kilka ms, ale odrzucony pełny ekran jest ponawiany co 500 ms. Nie zmierzono tego na żywym Edge. Naprawa: Orchestrator mówi hostowi, że kafelek jest w tle, a host czeka z pełnym ekranem do powrotu.
+owner: backlog
+status: open
+
+### DW-NEW-2.8-3: adopcja może wziąć nowe okno za stronę główną, gdy historia strony głównej nie zaczyna się od `about:blank`
+origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`ConnectAdoptedWebsiteAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: Reguła planu bierze jedyną stronę, której historia zaczyna się od `about:blank`. Historia strony głównej może stracić ten wpis (przeglądarka trzyma ograniczoną liczbę wpisów) albo być nieczytelna. Gdy wtedy nowe okno samo zaczęło się od `about:blank`, host bierze je za główne, a jego zamknięcie daje `CdpLost` przy żywym kafelku. Nie zmierzono, jak często nowe okno Edge ma taki pierwszy wpis. Naprawa: przy nieczytelnej albo pełnej historii ostatniej strony na liście brać ostatnią stronę, nie znacznik.
+owner: backlog
+status: open
+
+### DW-NEW-2.8-4: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt
+origin: drugi przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:514` (`ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: Test czeka na wpis `pagePauseDropped`, a potem podaje Orchestratorowi `h.Posted.Count` faktów. `BrowserHost.Transport.cs:316-317` pisze log przed wysłaniem `PagePauseDropped`, więc pod obciążeniem faktu jeszcze nie ma. Zamknięcie kończy wtedy czekanie, a spóźniony fakt daje `StaleAnswer` zamiast `Dropped`. Test był czerwony w 1 z 2 przebiegów 1200 testów (`2.8-review-red.log`; zielony w `2.8-review-green-1.log`). Ticket 2.8 nie zmienia tego testu ani tego pliku hosta. Naprawa: czekać na `PagePauseDropped` w `h.Posted`.
+owner: backlog
 status: open

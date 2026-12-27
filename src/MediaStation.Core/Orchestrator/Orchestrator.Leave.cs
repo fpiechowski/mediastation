@@ -43,10 +43,24 @@ public sealed partial class Orchestrator
         var commands = new List<Command> { new MuteProcessTree(NextCmdId(), app.RootPid) };
         if (app.Hwnd is { } hwnd)
         {
-            commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
+            AddMinimize(commands, hwnd, app.OtherHwnds);
         }
 
         return commands;
+    }
+
+    /// <summary>
+    /// One <see cref="MinimizeWindow"/> for each window of an app (AD-31): all of its windows go with it. The other windows go first and
+    /// the current one last, so the window on top is minimized last and the next <see cref="ShowShell"/> waits for its handoff.
+    /// </summary>
+    private void AddMinimize(List<Command> commands, long hwnd, IReadOnlyList<long>? others)
+    {
+        foreach (var other in others ?? [])
+        {
+            commands.Add(new MinimizeWindow(NextCmdId(), other));
+        }
+
+        commands.Add(new MinimizeWindow(NextCmdId(), hwnd));
     }
 
     /// <summary>

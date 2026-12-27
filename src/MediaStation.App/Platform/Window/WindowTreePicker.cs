@@ -39,6 +39,30 @@ internal static class WindowTreePicker
     }
 
     /// <summary>
+    /// Every window of the process tree rooted at <paramref name="rootPid"/> that the rule of <see cref="Pick"/> accepts, in the order of
+    /// <paramref name="candidates"/> (the Z-order of the enumeration, the topmost first).
+    /// </summary>
+    public static IReadOnlyList<long> AllInTree(
+        IEnumerable<WindowInfo> candidates,
+        IEnumerable<KeyValuePair<int, int>> parentOf,
+        int rootPid,
+        string windowClass = BrowserWindowClass)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        var tree = Descendants(rootPid, parentOf);
+        var windows = new List<long>();
+        foreach (var window in candidates)
+        {
+            if (Pick([window], tree, windowClass) is not null)
+            {
+                windows.Add(window.Hwnd);
+            }
+        }
+
+        return windows;
+    }
+
+    /// <summary>
     /// Main window of the process tree rooted at <paramref name="rootPid"/>: <see cref="Descendants"/> followed by
     /// <see cref="Pick"/>. The one helper shared by the browser, Moonlight and native hosts.
     /// </summary>

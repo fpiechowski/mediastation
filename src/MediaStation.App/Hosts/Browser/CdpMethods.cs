@@ -23,7 +23,7 @@ internal static class CdpMethods
 
     /// <summary>
     /// The methods of a <c>website</c> tile (AD-31): its small script and binding, both in an isolated world (<c>worldName</c> and
-    /// <c>executionContextName</c>), navigation and history, and no input on the page.
+    /// <c>executionContextName</c>), navigation and history, the windows that the page opens, and no input on the page.
     /// </summary>
     public static readonly IReadOnlySet<string> Website = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -34,5 +34,8 @@ internal static class CdpMethods
         "Page.navigateToHistoryEntry",
         "Page.addScriptToEvaluateOnNewDocument",
         "Runtime.addBinding",
+        "Page.close",
+        "Browser.getWindowForTarget",
+        "Browser.setWindowBounds",
     };
 }

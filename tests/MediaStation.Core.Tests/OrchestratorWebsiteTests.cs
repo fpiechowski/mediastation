@@ -287,4 +287,215 @@ public sealed class OrchestratorWebsiteTests
 
         AssertWentHome(adopted);
     }
+
+    // Ticket 2.8 (AD-31): a website tile with a window that its page opened.
+    private const long Popup = 0x3C4D;
+
+    private static AppWindowAttached Windows(long hwnd, params long[] others) =>
+        new(SiteId, hwnd, 4321, Adopted: false, OtherHwnds: others.Length == 0 ? null : others);
+
+    private static long[] Minimized(OrchestratorResult step) => step.Commands.OfType<MinimizeWindow>().Select(c => c.Hwnd).ToArray();
+
+    /// <summary>The commands of a step without the publication of the managed windows.</summary>
+    private static Command[] WindowCommands(OrchestratorResult step) => step.Commands.Where(c => c is not SetManagedWindows).ToArray();
+
+    // E02-REQ-07: the host closes the keyboard of the old window before the switch, and the field of the new one types into it.
+    [Fact]
+    public void A_new_window_in_the_foreground_is_activated_and_its_field_types_into_it()
+    {
+        var orchestrator = InForeground();
+        AssertOpened(orchestrator.Handle(Focus()));
+
+        AssertClosed(orchestrator.Handle(Focus(active: false)));
+        var switched = orchestrator.Handle(Windows(Popup, Hwnd));
+        var opened = orchestrator.Handle(Focus());
+
+        Assert.Equal(Popup, Assert.IsType<ActivateWindow>(Assert.Single(WindowCommands(switched))).Hwnd);
+        Assert.Null(switched.Snapshot);
+        Assert.Equal(OskTarget.Foreground(Popup), AssertOpened(opened).Target);
+        var closed = orchestrator.Handle(Windows(Hwnd));
+        Assert.Equal(Hwnd, Assert.Single(closed.Commands.OfType<ActivateWindow>()).Hwnd);
+    }
+
+    // E02-REQ-08: one mute of the tree and one minimize for each window, the current one last; a window that is gone changes nothing.
+    [Fact]
+    public void Home_with_two_windows_mutes_once_and_minimizes_each_and_the_return_activates_the_current_one()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+
+        var home = Press(orchestrator, ActionKind.Home);
+
+        AssertWentHome(home);
+        Assert.Single(home.Commands.OfType<MuteProcessTree>());
+        Assert.Equal([Hwnd, Popup], Minimized(home));
+        var gone = orchestrator.Handle(new CommandFailed(home.Commands.OfType<MinimizeWindow>().Last().CmdId, ErrorCode.WindowNotFound));
+        Assert.Empty(gone.Commands);
+        Assert.Null(gone.Snapshot);
+
+        var returned = orchestrator.Handle(new LaunchApp(SiteId));
+        Assert.Equal(Popup, Assert.Single(returned.Commands.OfType<ActivateWindow>()).Hwnd);
+        Assert.Single(Press(orchestrator, ActionKind.Back).Commands.OfType<NavigateBack>());
+        var closed = orchestrator.Handle(Windows(Hwnd));
+        Assert.Equal(Hwnd, Assert.Single(closed.Commands.OfType<ActivateWindow>()).Hwnd);
+    }
+
+    // E02-REQ-08: a window that the page opens while the tile is in the background stays behind the shell.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_window_that_opens_in_the_background_is_only_minimized(bool anotherApp)
+    {
+        var orchestrator = InForeground();
+        Press(orchestrator, ActionKind.Home);
+        if (anotherApp)
+        {
+            Foreground(orchestrator, "netflix", 0x9999);
+        }
+
+        var opened = orchestrator.Handle(Windows(Popup, Hwnd));
+
+        Assert.Equal([Popup], Minimized(opened));
+        Assert.Equal(anotherApp ? 0 : 1, opened.Commands.OfType<ShowShell>().Count());
+        Assert.Equal(anotherApp ? 1 : 2, WindowCommands(opened).Length);
+        Assert.Null(opened.Snapshot);
+        Assert.Empty(WindowCommands(orchestrator.Handle(Windows(Popup, Hwnd))));
+        Assert.Empty(WindowCommands(orchestrator.Handle(Windows(Hwnd))));
+    }
+
+    private static void CompleteWindows(CoreOrchestrator orchestrator, OrchestratorResult step)
+    {
+        foreach (var window in step.Commands.OfType<WindowCommand>())
+        {
+            orchestrator.Handle(new CommandCompleted(window.CmdId));
+        }
+    }
+
+    /// <summary>A window of the tile comes on top and the observation settles.</summary>
+    private static OrchestratorResult Settle(CoreOrchestrator orchestrator, long hwnd)
+    {
+        var observed = orchestrator.Handle(new ForegroundChanged(hwnd, 4321));
+        return orchestrator.Handle(new TimerElapsed(Assert.Single(observed.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == "foreground").TimerId));
+    }
+
+    // E02-REQ-08: the new window takes the foreground, and that settles before the host reports the window. The tile stays in the background.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_window_that_takes_the_foreground_in_the_background_does_not_bring_the_tile_back(bool anotherApp)
+    {
+        var orchestrator = InForeground();
+        CompleteWindows(orchestrator, Press(orchestrator, ActionKind.Home));
+        if (anotherApp)
+        {
+            orchestrator.Handle(new LaunchApp("netflix"));
+            CompleteWindows(orchestrator, orchestrator.Handle(new AppWindowAttached("netflix", 0x9999, 5555, Adopted: false)));
+        }
+
+        var settled = Settle(orchestrator, Popup);
+        var opened = orchestrator.Handle(Windows(Popup, Hwnd));
+
+        Assert.Null(settled.ForegroundSwitch);
+        Assert.Empty(settled.Commands);
+        Assert.Equal([Popup], Minimized(opened));
+        Assert.Equal(anotherApp ? 0 : 1, opened.Commands.OfType<ShowShell>().Count());
+        Assert.Empty(opened.Commands.OfType<ActivateWindow>());
+    }
+
+    // AD-15: a window that the tile already has is still a switch from outside (Alt+Tab).
+    [Theory]
+    [InlineData(Hwnd)]
+    [InlineData(Popup)]
+    public void A_known_window_of_a_background_tile_on_top_brings_the_tile_back(long hwnd)
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+        CompleteWindows(orchestrator, Press(orchestrator, ActionKind.Home));
+
+        Assert.Equal(SiteId, Settle(orchestrator, hwnd).ForegroundSwitch!.AppId);
+    }
+
+    // E02-REQ-08: the adoption of a tile with two windows.
+    [Fact]
+    public void An_adopted_website_with_two_windows_mutes_once_and_minimizes_each()
+    {
+        var orchestrator = Start();
+
+        var adopted = orchestrator.Handle(new AppWindowAttached(SiteId, Popup, 4321, Adopted: true, OtherHwnds: [Hwnd]));
+
+        AssertWentHome(adopted);
+        Assert.Single(adopted.Commands.OfType<MuteProcessTree>());
+        Assert.Equal([Hwnd, Popup], Minimized(adopted));
+        Assert.Single(adopted.Commands.OfType<ShowShell>());
+    }
+
+    [Fact]
+    public void A_failure_of_a_website_with_two_windows_minimizes_each()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+
+        var failed = orchestrator.Handle(new CdpLost(SiteId));
+
+        Assert.Equal(AppLifecycleState.Failed, StateOf(failed.Snapshot!, SiteId));
+        Assert.Equal([Hwnd, Popup], Minimized(failed));
+        Assert.Single(failed.Commands.OfType<MuteProcessTree>());
+    }
+
+    // E02-REQ-08: Home from the shell puts every window of a background tile down again.
+    [Fact]
+    public void A_second_Home_from_the_shell_minimizes_each_window_again()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+        Press(orchestrator, ActionKind.Home);
+
+        Assert.Equal([Hwnd, Popup], Minimized(Press(orchestrator, ActionKind.Home)));
+    }
+
+    // E02-REQ-08: a resume from standby with two windows.
+    [Fact]
+    public void A_resume_with_two_windows_mutes_once_and_minimizes_each()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+
+        var resumed = orchestrator.Handle(new SystemResumed("powerModes"));
+
+        Assert.Single(resumed.Commands.OfType<MuteProcessTree>());
+        Assert.Equal([Hwnd, Popup], Minimized(resumed));
+        Assert.Single(resumed.Commands.OfType<ShowShell>());
+    }
+
+    // A close forgets the windows: the next start of the tile has one window again.
+    [Fact]
+    public void A_close_with_two_windows_stops_the_tile_and_forgets_the_windows()
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+        Press(orchestrator, ActionKind.Home);
+
+        var close = orchestrator.Handle(new CloseApp(SiteId));
+        orchestrator.Handle(new ProcessExited(SiteId));
+        orchestrator.Handle(new CommandCompleted(Assert.Single(close.Commands.OfType<StopApp>()).CmdId));
+        Foreground(orchestrator, SiteId, Hwnd);
+
+        Assert.Equal([Hwnd], Minimized(Press(orchestrator, ActionKind.Home)));
+    }
+
+    // AD-15: a change of window of another type stays without a window command.
+    [Theory]
+    [InlineData("netflix")]
+    [InlineData("moonlight-pc")]
+    public void A_change_of_window_of_another_type_gives_no_window_command(string appId)
+    {
+        var orchestrator = new CoreOrchestrator(WebAndMoonlight(), _time);
+        orchestrator.Handle(new OrchestratorStarted());
+        Foreground(orchestrator, appId, Hwnd);
+
+        var changed = orchestrator.Handle(new AppWindowAttached(appId, Popup, 4321, Adopted: false));
+
+        Assert.Empty(WindowCommands(changed));
+        Assert.Null(changed.Snapshot);
+    }
 }

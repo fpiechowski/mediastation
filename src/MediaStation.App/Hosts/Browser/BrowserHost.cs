@@ -72,6 +72,8 @@ internal interface IBrowserProcessLauncher
 /// Ticket 2.3 (AD-31): the tile has its small script <c>page\website.js</c> and the binding in an isolated world, which send only
 /// <c>hello</c> and <c>textFocus</c>, and the probe adopts its running browser with the port of the command line, without a
 /// navigation; until the first new document of an adopted tile the host adds no binding.
+/// Ticket 2.8 (AD-31): the pages that a website tile opens are part of it, with full screen, Back and the keyboard; the code is in
+/// <c>BrowserHost.Windows.cs</c>.
 /// Sam nigdy nie pokazuje, nie wynosi i nie minimalizuje okien (AD-14, AD-15). Metody portu tylko zlecają pracę
 /// w tle i nie rzucają przez granicę portu (AD-4).
 /// </summary>
@@ -105,8 +107,11 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
     private readonly Func<BrowserKind, string?> _resolveBrowser;
     private readonly IBrowserProcessLauncher _launcher;
     private readonly Func<int, WindowInfo?> _findWindow;
-    private readonly Func<int, CancellationToken, Task<ICdpTransport?>> _connect;
+    private readonly Func<int, bool, CancellationToken, Task<ICdpTransport?>> _connect;
     private readonly Func<Uri, CancellationToken, Task<ICdpTransport?>> _reconnect;
+    private readonly Func<int, CancellationToken, Task<IReadOnlyList<Uri>?>> _listPages;
+    private readonly Func<int, IReadOnlyList<long>> _listWindows;
+    private readonly Func<long, bool> _closeWindow;
     private readonly Func<string, string?> _readFile;
     private readonly Func<string, string?> _readFileVersion;
     private readonly Func<string, bool> _isProfileInUse;
@@ -143,8 +148,11 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         Func<BrowserKind, string?> resolveBrowser,
         IBrowserProcessLauncher launcher,
         Func<int, WindowInfo?> findWindow,
-        Func<int, CancellationToken, Task<ICdpTransport?>> connect,
+        Func<int, bool, CancellationToken, Task<ICdpTransport?>> connect,
         Func<Uri, CancellationToken, Task<ICdpTransport?>> reconnect,
+        Func<int, CancellationToken, Task<IReadOnlyList<Uri>?>> listPages,
+        Func<int, IReadOnlyList<long>> listWindows,
+        Func<long, bool> closeWindow,
         Func<string, string?> readFile,
         Func<string, string?> readFileVersion,
         Func<string, bool> isProfileInUse,
@@ -164,6 +172,9 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         ArgumentNullException.ThrowIfNull(findWindow);
         ArgumentNullException.ThrowIfNull(connect);
         ArgumentNullException.ThrowIfNull(reconnect);
+        ArgumentNullException.ThrowIfNull(listPages);
+        ArgumentNullException.ThrowIfNull(listWindows);
+        ArgumentNullException.ThrowIfNull(closeWindow);
         ArgumentNullException.ThrowIfNull(readFile);
         ArgumentNullException.ThrowIfNull(readFileVersion);
         ArgumentNullException.ThrowIfNull(isProfileInUse);
@@ -183,6 +194,9 @@ internal sealed partial class BrowserHost : IAppHostPort, IWebTextSink
         _findWindow = findWindow;
         _connect = connect;
         _reconnect = reconnect;
+        _listPages = listPages;
+        _listWindows = listWindows;
+        _closeWindow = closeWindow;
         _readFile = readFile;
         _readFileVersion = readFileVersion;
         _isProfileInUse = isProfileInUse;

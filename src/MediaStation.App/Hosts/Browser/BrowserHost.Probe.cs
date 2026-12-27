@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Platform.Window;
@@ -12,6 +13,9 @@ namespace MediaStation.App.Hosts.Browser;
 
 internal sealed partial class BrowserHost
 {
+    /// <summary>The time between two reads of the page targets before the adoption of a website tile (the one of the connector).</summary>
+    private static readonly TimeSpan AdoptListInterval = TimeSpan.FromMilliseconds(250);
+
     /// <summary>Czeka na ostatnią sondę aplikacji; zadanie sondy nigdy nie kończy się wyjątkiem.</summary>
     private async Task AwaitProbeAsync(string appId)
     {
@@ -52,7 +56,20 @@ internal sealed partial class BrowserHost
             ["appId"] = app.Id,
             ["rootPid"] = process.Id,
         });
-        _post(new AppWindowAttached(app.Id, session.Hwnd, process.Id, Adopted: true));
+
+        // Under the gate: the current view of the windows of a website tile, in order with the facts of its observer.
+        lock (_gate)
+        {
+            if (!IsLive(session))
+            {
+                return false;
+            }
+
+            var others = session.Windows.ReportedOthers;
+            var hwnd = session.Website ? session.Windows.ReportedHwnd : session.Hwnd;
+            _post(new AppWindowAttached(app.Id, hwnd, process.Id, Adopted: true, OtherHwnds: others.Count == 0 ? null : others));
+        }
+
         _post(new CommandCompleted(command.CmdId));
         return true;
     }
@@ -119,8 +136,12 @@ internal sealed partial class BrowserHost
             if (website is not null)
             {
                 session.AwaitDocument();
+
+                // One read of all the windows of the tile, so Home hides them even without CDP (AD-31). No concurrency yet.
+                session.Windows.Adopt(window.Hwnd, ReadWindows(process.Id) ?? [window.Hwnd]);
             }
 
+            var others = session.Windows.ReportedOthers;
             lock (_gate)
             {
                 if (_sessions.ContainsKey(entry.Id))
@@ -142,7 +163,7 @@ internal sealed partial class BrowserHost
                 ["hwnd"] = window.Hwnd,
                 ["class"] = window.ClassName,
             });
-            _post(new AppWindowAttached(entry.Id, window.Hwnd, process.Id, Adopted: true));
+            _post(new AppWindowAttached(entry.Id, window.Hwnd, process.Id, Adopted: true, OtherHwnds: others.Count == 0 ? null : others));
             WatchExit(session, process);
 
             if (website is not null)
@@ -307,14 +328,17 @@ internal sealed partial class BrowserHost
 
     /// <summary>
     /// The channel of an adopted browser on <paramref name="port"/>, attached and running, or <c>null</c> after
-    /// <see cref="AdoptedCdpFailed"/>. The first page target of the list stays the target of every reconnect.
+    /// <see cref="AdoptedCdpFailed"/>. Its target stays the target of every reconnect: for a <c>web</c> app the first page target of the
+    /// list, for a website tile the main page that <see cref="ConnectAdoptedWebsiteAsync"/> picks.
     /// </summary>
     private async Task<CdpSession?> AttachAdoptedCdpAsync(string appId, int port, Session session, CancellationToken token)
     {
         ICdpTransport? transport;
         try
         {
-            transport = await _connect(port, token).ConfigureAwait(false);
+            transport = session.Website
+                ? await ConnectAdoptedWebsiteAsync(port, token).ConfigureAwait(false)
+                : await _connect(port, false, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -340,6 +364,80 @@ internal sealed partial class BrowserHost
 
         cdp.Start();
         return cdp;
+    }
+
+    /// <summary>
+    /// The transport of the main page of an adopted website tile (AD-31): the list is read until its main page is connected or the connect deadline ends.
+    /// With one page it is that page. With several, the main one is the only page whose history starts with the blank page of the start
+    /// (<see cref="BrowserLaunch.InitialUrl"/>); without such a page or with more than one, it is the last on the list, because the list has
+    /// the newest first.
+    /// </summary>
+    private async Task<ICdpTransport?> ConnectAdoptedWebsiteAsync(int port, CancellationToken token)
+    {
+        while (true)
+        {
+            var pages = await _listPages(port, token).ConfigureAwait(false) ?? [];
+            if (pages.Count == 1)
+            {
+                var transport = await _connect(port, true, token).ConfigureAwait(false);
+                if (transport is null || transport.Endpoint == pages[0])
+                {
+                    return transport;
+                }
+
+                // The connector reads the list again: a window that opened in between came first there, so the choice starts again.
+                transport.Dispose();
+            }
+            else if (pages.Count > 1)
+            {
+                var blank = new List<Uri>();
+                foreach (var page in pages)
+                {
+                    if (await HistoryStartsBlankAsync(page, token).ConfigureAwait(false))
+                    {
+                        blank.Add(page);
+                    }
+                }
+
+                // One attempt: a page that closed or refused gives a new list and a new choice.
+                if (await _reconnect(blank.Count == 1 ? blank[0] : pages[^1], token).ConfigureAwait(false) is { } chosen)
+                {
+                    return chosen;
+                }
+            }
+
+            await Task.Delay(AdoptListInterval, _time, token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether the first history entry of the page is the blank page, read through a short channel; <c>false</c> when unreadable.</summary>
+    private async Task<bool> HistoryStartsBlankAsync(Uri page, CancellationToken token)
+    {
+        using var deadline = new CancellationTokenSource(WindowCommandTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, token);
+        try
+        {
+            if (await _reconnect(page, linked.Token).ConfigureAwait(false) is not { } transport)
+            {
+                return false;
+            }
+
+            using var cdp = new CdpSession(transport, CdpMethods.Website, static (_, _) => { });
+            cdp.Start();
+            var reply = await cdp.SendAsync("Page.getNavigationHistory", null, linked.Token).ConfigureAwait(false);
+            return reply.ValueKind == JsonValueKind.Object
+                && reply.TryGetProperty("entries", out var entries)
+                && entries.ValueKind == JsonValueKind.Array
+                && entries.GetArrayLength() > 0
+                && entries[0].ValueKind == JsonValueKind.Object
+                && entries[0].TryGetProperty("url", out var url)
+                && url.ValueKind == JsonValueKind.String
+                && url.GetString() == BrowserLaunch.InitialUrl;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !token.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     /// <summary>

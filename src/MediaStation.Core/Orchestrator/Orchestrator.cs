@@ -522,8 +522,24 @@ public sealed partial class Orchestrator
         /// <summary>Tytuł z ostatniego faktu <c>playback</c> albo <c>null</c> (AD-7, R14); fakt w <c>Starting</c> go ustawia, a wejście w <c>Foreground</c> zostawia.</summary>
         public string? ContentTitle { get; set; }
 
+        private long? _hwnd;
+
         /// <summary>Uchwyt okna z <see cref="AppWindowAttached"/>; <c>null</c> po zamknięciu, restarcie albo wejściu w <c>Failed</c>.</summary>
-        public long? Hwnd { get; set; }
+        public long? Hwnd
+        {
+            get => _hwnd;
+            set
+            {
+                _hwnd = value;
+                if (value is null)
+                {
+                    OtherHwnds = [];
+                }
+            }
+        }
+
+        /// <summary>The other windows of the app (<see cref="AppWindowAttached.OtherHwnds"/>, AD-31); cleared with <see cref="Hwnd"/>.</summary>
+        public IReadOnlyList<long> OtherHwnds { get; set; } = [];
 
         /// <summary>
         /// PID korzenia z <see cref="AppWindowAttached.RootPid"/>; ważny, dopóki nie wysłano
