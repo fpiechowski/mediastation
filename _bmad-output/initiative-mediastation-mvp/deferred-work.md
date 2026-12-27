@@ -6677,3 +6677,12 @@ severity: medium (unverified)
 reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: null` dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie sprawdziliśmy. Gdy API odmówi, skrypt staje po szkicach i żadne wydanie nie jest widoczne. Rozstrzyga to jedno żądanie na repo testowym. Naprawa: skrypt buduje całe poddrzewo `docs/user` bez `base_tree` i podmienia je w drzewie głównym.
 owner: backlog
 status: open
+
+### DW-NEW-5.1-3: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
+origin: etap dev 5.1, bramka, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: medium
+reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL dotnet-test 154.9 s`: `set: "sunshine"`, `Assert.InRange() Failure`, `Actual: 00:00:13.3006831` przy zakresie 1,5–5 s. Pozostałe kroki `PASS`. Bilet 5.1 nie zmienia kodu Moonlight ani aplikacji. Przyczynę opisuje wpis `DW-NEW-3.3-1` z gałęzi biletu 3.3: pod obciążeniem pula wątków procesu testów nie nadąża. To ta sama wada, więc Lead może połączyć te dwa wpisy.
+owner: backlog
+status: open
