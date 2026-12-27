@@ -484,6 +484,18 @@ references = ["tests/MediaStation.Core.Tests/TestWait.cs", "tests/MediaStation.C
 refine = true
 
 [[entry]]
+id = 66
+type = "bug"
+title = "CI jest czerwone: test adopcji zakłada brak praw administratora, a harness L3 zgłasza żądanie zamkniętego okna"
+description = "Priorytet wysoki (P1), 2026-12-27 (auto). Zlecił Program Lead. Bieg CI 52159626217 (`master` `3a73d68e`) ma dwa czerwone testy, które na ALDER są zielone. Ticket zmienia tylko testy i ich harness. Buduje się przed bramą profili (65)."
+verify = "Na ALDER oba testy zielone; `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` i `npm run test:edge` raz, zielone; nowy test harnessu jest czerwony na starym harnessie (czerwona asercja). Pełną bramkę uruchamia Backlog Lead przed scaleniem. Po merge i pushu użytkownika: bieg CI zielony (punkt po merge, nie blokada). Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs", "tests/MediaStation.App.Tests/ProcessElevationTests.cs", "web/page/edge/harness.ts", "web/page/edge/website.edge.test.ts"]
+refine = true
+
+[[entry]]
 id = 65
 type = "story"
 title = "Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknięciem"
