@@ -1,0 +1,290 @@
+---
+title: 'Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera'
+type: feature
+ticket: '8'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-wizard.html
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-23, E03-REQ-02, E03-REQ-05, E03-REQ-15, OKR-1, OKR-2, INV-1, INV-2, INV-4, INV-5, INV-7
+
+**Problem:** MediaStation bierze Moonlight tylko z `settings.json` albo z folderu domyślnego. Nie zna jego wersji ani braku. Użytkownik nie ma w ustawieniach drogi do dodania komputera, a nieudany start okna Moonlight nie daje tekstu.
+
+**Approach:** Port App rozpoznaje program Moonlight, a Core trzyma jego stan i skuteczną ścieżkę. Nowa sekcja ustawień pokazuje program, komputery, „Dodaj komputer”, „Odśwież listę” i link do strony Moonlight. Komunikat `moonlight` niesie też stan programu i ostatni nieudany start okna.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-1, INV-2, INV-4, INV-5 i INV-7. Obowiązują AD-4, AD-14, AD-16, AD-24, AD-25, AD-26, AD-29, AD-30 i AD-31.
+- Sekcja Moonlight jest osobnym komponentem bez zależności od listy sekcji, bo użyje go kreator (INV-2).
+- Czas, korelacja i reguły stanu należą do Core. Shell wysyła zamiar i widok. Shell dostaje zegar do reguły 500 ms jako parametr.
+- Klucz klienta, adresy i nazwy komputerów nie trafiają do logu, do `ToString()` ani do fixture'ów. To samo dotyczy pełnej ścieżki programu, bo może mieć nazwę użytkownika. Testy mają zmyślone nazwy `TEST-PC-<n>` i ścieżki `C:\Test\…`.
+- Adres strony Moonlight jest stałą w Core. Komunikat z Shell niesie tylko wartość `moonlightDownload`.
+- Teksty pochodzą ze słowników `pl` i `en`. Jeden tekst ma jeden klucz.
+- Bilety 2.12, 2.13 i 4.1 powstają równolegle, a bramka scalania 2.12 ma pierwszeństwo. W `Orchestrator.cs` są tylko nowe linie `switch` i przypisania w konstruktorze.
+
+**Never:**
+- Zmiana w `MoonlightHost.cs`, `HostSession.cs`, `Orchestrator.Availability.cs`, `Orchestrator.Failures.cs` i `Orchestrator.Timers.cs`.
+- Zmiana w `apps.json`, `input.json`, `settings.json` i w danych Moonlight. Parowanie komputera.
+- Program bez `exe` (program ze Sklepu, bilet 2.7) jako Moonlight.
+- Sesja gry, pasek sesji i `gameResult`: 3.6. Rozłączenie i koniec gry: 3.7. Przypięcia: 3.9. Czytnik magazynu: 3.10. Czytnik `list --csv`: 3.11. Reguła jednego klienta: 3.12. Kreator i instalator: ich epiki.
+- Limit czasu odczytu listy programów (DW-605) i zmiana architektury albo UX poza dopiskiem o zbudowaniu.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E03-REQ-10 | Kolejność | program jest w kilku miejscach | wygrywa pierwszy: wybór, `settings.json`, „Aplikacje” `HKLM`, `HKCU`, folder domyślny | Brak pliku albo obcy `ProductName`: następny krok |
+| E03-REQ-10 | Wersja | 6.1.0; 6.2.0; wersji nie da się odczytać | `outdated`; `found`; `found` z wersją `null` | Wyjątek odczytu pliku: następny krok |
+| E03-REQ-10 | Brak, nigdy nie było | pusta pamięć, brak wyboru, `missing` | snapshot bez kafelków komputerów i bez wbudowanego kafelka całej aplikacji | Wpis z ręcznego `apps.json` zostaje jako `Unavailable` |
+| E03-REQ-10 | Zniknął | pamięć ma komputery, `missing` | kafelki komputerów i całej aplikacji są `Unavailable`, powód `moonlightMissing`; OK nic nie robi | Działające okno zostaje do swojego końca |
+| INV-1 | Wrócił | `missing`, potem instalacja | najpóźniej przy następnej kontroli dostępności kafelki działają, a magazyn jest przeczytany | — |
+| INV-4 | Stan jeszcze nieznany | pierwszy odczyt trwa ponad 1 s | nic nie jest ukryte ani `Unavailable`; sekcja mówi „Sprawdzam…” | Wynik przychodzi później i zmienia stan |
+| INV-4 | Stara wersja | `outdated` | kafelek całej aplikacji działa; zero `ReadMoonlightGames`; ekran komputera prosi o aktualizację | — |
+| E03-REQ-10 | Wskazanie | Moonlight z listy | `moonlight.program` zapisane; „Zapisano”; następny start używa nowej ścieżki | Zapis nieudany: `saveFailed`, poprzedni wybór |
+| E03-REQ-10 | Zły wybór | obcy program; program ze Sklepu; nieznany klucz | `notMoonlight`; `notMoonlight`; `unknownProgram`; plik bez zmiany | Lista i fokus zostają; komunikat w nagłówku |
+| E03-REQ-10 | Ten sam program | ścieżka równa skutecznej | wynik `ok` bez zapisu | — |
+| E03-REQ-10 | Zła wartość w pliku | `moonlight.program` nie jest pełną ścieżką do `.exe` | wartość pominięta, `$.moonlight.program` na liście pominiętych | Reszta preferencji działa |
+| E03-REQ-10 | `moonlightProgramKey` | inna wielkość liter; dwie pozycje z tym `exe`; brak na liście; brak Moonlight | klucz; pozycja bez `args`, a bez niej pierwsza; `null`; `null` | Komunikat bez tego pola: Shell go odrzuca |
+| E03-REQ-11 | Odświeżenie | `refreshHosts` bez `hostId` w widoku sekcji | rozpoznanie, odczyt magazynu i pełna runda od razu; „Sprawdzam…”; następna runda 20 s po niej | Inny widok albo trwające odświeżenie: `IgnoredIntent`; pusty `hostId`: bramka odrzuca |
+| E03-REQ-11 | Zero komputerów | sekcja z Moonlight, pusta lista | wiersze programu, dodania i odświeżenia; zero rund | — |
+| E03-REQ-11 | Powrót przez Home | okno Moonlight działa dalej w tle; nowy komputer w magazynie | sam odczyt magazynu; komputer jest na liście; na „Dodaj komputer” zero rund | Odczyt nieudany: zapamiętane komputery zostają |
+| E03-REQ-11 | Link | „Otwórz stronę Moonlight”, potem Home | wpis `link` startuje z kursorem; Home wraca do tego samego wiersza | Brak Edge: `IgnoredIntent`; poprzedni start `Failed`: restart |
+| E03-REQ-09 | Nieudany start | wpis przechodzi `Starting` → `Failed` | tekst `computer.openMoonlightFailed` w linii albo w nagłówku; fokus bez ruchu | Następne OK próbuje znowu |
+| E03-REQ-09 | Start bez Moonlight | wpis `Unavailable` | tekst o braku Moonlight; `warn intentIgnored` bez nazwy i adresu komputera | Plik zniknął dopiero przy starcie: tekst zmienia się po odczycie |
+| E03-REQ-11 | Wiersz znika pod fokusem | komputer znika z listy; Moonlight wraca | fokus na sąsiednim wierszu; OK i klik nic nie robią przez 500 ms | Lista pusta: fokus na „Dodaj komputer” |
+
+</intent-contract>
+
+## Code Map
+
+**Core** (`src/MediaStation.Core/`)
+- `Moonlight/MoonlightProgram.cs` -- nowy. Stałe (nazwa produktu, minimum 6.2.0, klucze „Aplikacji”, folder domyślny, adres strony) i czyste reguły: kolejność kandydatów, stan z wersji, porównanie ścieżek.
+- `Ports/` -- wzór: port dostępności. Nowe komendy, zdarzenia i `IMoonlightProgramPort`.
+- `Config/Preferences.cs`, `Config/SettingsReducer.cs` -- preferencja, jej odczyt i zapis. `Config/ConfigValidation.cs` (`LoadedConfig`), `Config/AppRegistry.cs` (`WithMoonlightApp` jest wzorem dla `link`), `ShellSnapshotFactory` -- pierwszy snapshot.
+- `Contracts/` -- `UnavailableReason`, `ShellView`, `RefreshHosts`, `ShellMoonlight`, `ShellPrograms`, `SettingErrorCode`, `SettingChange`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs`.
+- `Orchestrator/Orchestrator.Moonlight.cs` -- `ComputersShow`, `OnRefreshHosts`, `ReadStore`, `PlanMoonlight`, `PlanRound`, `PlanGames`, `TakeMoonlight`, `Tiles()`, `TileSnapshot`. `PlanMoonlight` biegnie jako ostatni i widzi `CheckAvailability` w `result.Commands`.
+- `Orchestrator/Orchestrator.MoonlightProgram.cs` -- nowy. Stan programu, `openFailure`, `OnOpenLink`, `OnSetMoonlightProgram`.
+- `Orchestrator/Orchestrator.Launch.cs` (`OnOpenMoonlight`), `Orchestrator.Programs.cs` (`ProgramOf`, `ProgramsState`, `PathOf`), `Orchestrator.Settings.cs` (`OnChangeSetting`, `Write`, `Answer`), `Orchestrator.cs` (`switch`, konstruktor).
+- `Strings/strings.pl.json`, `Strings/strings.en.json` -- teksty.
+
+**App** (`src/MediaStation.App/`)
+- `Hosts/Moonlight/MoonlightProgramPort.cs` -- nowy. Rejestr, `FileVersionInfo` i skuteczna ścieżka. Wzory: `AvailabilityPort.cs` (jedna kolejka, jeden wątek) i `BrowserPreflight.cs:70`.
+- `Hosts/Moonlight/MoonlightHost.cs` -- bez zmiany. Woła `_configuredExe()` przy sondzie i przy każdym starcie.
+- `Hosts/Native/NativeAdoption.cs` -- `ForeignProcesses.MoonlightClient`, dziś stały napis.
+- `CompositionRoot.cs` -- `CreateMoonlightHost`, `CreateNativeHost`, porty, router, `TeardownSequence`. `Config/ConfigLoader.cs` -- `WithPreferences`, `settingOverridden`.
+- `Shell/ShellMessageGate.cs`, `Orchestrator/CommandRouter.cs`, `Orchestrator/OrchestratorLoop.cs` -- droga komunikatów, komend i logu.
+
+**Shell i testy**
+- `web/shell/src/settingsNav.ts` (sekcje, `ProgramPicker`), `focus.ts` (`viewOf`, `applyFocusRequest`, `applyMoonlight`), `computerNav.ts` (`bodyOf`, `openedMoonlight`), `ComputerScreen.tsx`, `SettingsScreen.tsx`, `SettingRow.tsx`, `tileView.ts`, `bridge.ts`, `App.tsx`, `tokens.css`.
+- `web/page/edge/shell-settings.edge.test.ts`, `shell-programs.edge.test.ts`, `shell-computer-screen.edge.test.ts`, `shell-steps.ts` -- wzory L3.
+- `tests/MediaStation.Core.Tests/`, `tests/MediaStation.App.Tests/` -- oba `.csproj` linkują pliki App po jednym.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Moonlight/MoonlightProgram.cs` -- dodaj stałe i czyste reguły rozpoznania -- jedno źródło dla App, Core i instalatora (AD-32)
+- [ ] `src/MediaStation.Core/Ports/` -- dodaj `IMoonlightProgramPort`, trzy komendy i dwa zdarzenia z Design Notes; ścieżki z `[JsonIgnore]` i bez `ToString()` -- port odpowiada zawsze raz
+- [ ] `src/MediaStation.Core/Contracts/`, `ContractJson.cs` -- dodaj pola i wartości z Design Notes -- kontrakt Shell
+- [ ] `src/MediaStation.Core/Config/` -- dodaj `MoonlightProgramPreference`, odczyt i zapis `moonlight.program`, wpis `link` i pola `LoadedConfig`; daj te same reguły `ShellSnapshotFactory` -- pierwszy snapshot jest zgodny z następnymi
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs`, `Orchestrator.cs` -- dodaj stan programu, rozpoznanie, `openFailure`, `OnOpenLink` i `OnSetMoonlightProgram`; w `Orchestrator.cs` dopisz tylko `switch` i konstruktor
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` -- dodaj widok `moonlightSection`, odświeżenie bez `hostId`, odczyt magazynu po powrocie, stany braku i starej wersji
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Programs.cs`, `Orchestrator.Settings.cs` -- dodaj nieudany start, `moonlightProgramKey` i zmianę programu
+- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj klucze z Design Notes
+- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightProgramPort.cs` -- dodaj port z interfejsem źródła (rejestr, pliki) -- testy biegną na zapisanych danych
+- [ ] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs` -- zmień `MoonlightClient` na delegat -- host `native` widzi zmianę wyboru
+- [ ] `src/MediaStation.App/Shell/ShellMessageGate.cs`, `Orchestrator/CommandRouter.cs`, `Orchestrator/OrchestratorLoop.cs`, `Config/ConfigLoader.cs`, `CompositionRoot.cs` -- podłącz port, komunikaty, log i pierwszy odczyt
+- [ ] `web/shell/src/bridge.ts`, `tileView.ts` -- dodaj strażników pól i stan `moonlightMissing`
+- [ ] `web/shell/src/settingsNav.ts`, `focus.ts`, `computerNav.ts` -- dodaj sekcję, podstronę, listę wyboru, `viewOf`, powrót z okna i regułę linii błędu
+- [ ] `web/shell/src/MoonlightSection.tsx` (nowy), `SettingsScreen.tsx`, `SettingRow.tsx`, `ComputerScreen.tsx`, `App.tsx`, `tokens.css` -- pokaż widoki
+- [ ] `tests/MediaStation.Core.Tests/OrchestratorMoonlightProgramTests.cs`, `MoonlightProgramTests.cs` (nowe) i istniejące klasy Core -- pokryj matrycę: czas sztuczny, kontrakt, bramka, router, prywatność, brak adopcji; zmień test 3.4 „brak `moonlight` bez komputerów”
+- [ ] `tests/MediaStation.App.Tests/MoonlightProgramPortTests.cs` (nowy), oba `.csproj` -- pokryj brak, 6.1.0, 6.2.0, obcy program, kolejność i jedną odpowiedź po wyjątku
+- [ ] `web/shell/src/*.test.ts`, `*.test.tsx` -- pokryj `bridge`, `settingsNav`, `focus`, `computerNav`, `tileView`, `SettingsScreen`, `ComputerScreen`
+- [ ] `web/page/edge/shell-moonlight-section.edge.test.ts` (nowy), `shell-computer-screen.edge.test.ts` -- L3 w `pl` i `en`, skale 1, 1,5 i 3, zrzuty w `artifacts/l3-moonlight-section/`
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.8, <data> (auto)]` przy zbudowanych punktach AD-24, AD-25, AD-26, AD-29 i AD-31
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-636 -- robi to ten bilet
+
+**Acceptance Criteria:**
+- E03-REQ-10: WHEN użytkownik zmieni program Moonlight, the system shall użyć nowego pliku przy następnym starcie okna Moonlight.
+- INV-1: WHEN użytkownik zmieni program Moonlight, the system shall zastosować zmianę bez ponownego uruchomienia MediaStation.
+- E03-REQ-10, E03-REQ-15: WHILE wybrany jest Moonlight inny niż w `settings.json`, the system shall nie przejmować procesu tego pliku kafelkiem programu.
+- E03-REQ-10: IF Moonlight jest za stary, THEN the system shall pokazać w sekcji wiersz „Moonlight wymaga aktualizacji”, który otwiera stronę Moonlight.
+- E03-REQ-10: IF Moonlight jest za stary, THEN the system shall pokazać na ekranie komputera prośbę o aktualizację z przyciskami „Otwórz stronę Moonlight” i „Otwórz Moonlight”.
+- E03-REQ-10: IF Moonlight brakuje, THEN the system shall pokazać w sekcji tylko informację, „Otwórz stronę Moonlight” i „Wskaż program Moonlight”.
+- E03-REQ-10: WHEN użytkownik otworzy listę wyboru Moonlight, the system shall postawić fokus na wierszu z podpisem „Obecny program”.
+- E03-REQ-10: WHEN użytkownik naciśnie OK na obecnym programie, the system shall wrócić do sekcji bez zapisu.
+- E03-REQ-10: WHILE lista wyboru Moonlight jest otwarta, the system shall nie pokazywać zdania o programie administratora.
+- E03-REQ-10: IF program na liście wyboru Moonlight nie ma ikony, THEN the system shall pokazać w jego wierszu symbol `web_asset`.
+- E03-REQ-10: WHEN Core odpowiada komunikatem `programs`, the system shall liczyć `moonlightProgramKey` z bieżącego programu.
+- E03-REQ-11: WHILE sekcja Moonlight z komputerami jest widoczna, the system shall pokazywać każdy komputer z nazwą i stanem.
+- E03-REQ-11: WHEN użytkownik naciśnie OK na komputerze w sekcji, the system shall otworzyć stronę kafelka tego komputera.
+- E03-REQ-11: WHEN użytkownik naciśnie Wstecz na stronie kafelka otwartej z sekcji Moonlight, the system shall wrócić na wiersz tego komputera.
+- E03-REQ-11: WHEN użytkownik otworzy „Dodaj komputer”, the system shall pokazać trzy kroki i przycisk „Otwórz Moonlight”.
+- E03-REQ-09, E03-REQ-11: WHEN okno Moonlight otwarte z „Dodaj komputer” odda ekran przez Home, the system shall pokazać „Dodaj komputer”.
+- E03-REQ-09, E03-REQ-11: WHEN okno Moonlight otwarte z „Dodaj komputer” się zamknie, the system shall pokazać „Dodaj komputer”.
+- E03-REQ-02, E03-REQ-11: WHILE lista komputerów w sekcji jest widoczna, the system shall zaczynać rundę pytań w 0, 20 i 40 s.
+- E03-REQ-02, E03-REQ-11: WHEN lista komputerów w sekcji zniknie, a żaden inny widok nie pokazuje komputerów, the system shall wysłać zero zapytań do komputerów przez następne 60 s.
+- E03-REQ-11: WHILE fokus stoi na liście sekcji albo w panelu Moonlight z komputerami, the system shall zgłaszać widok `moonlightSection`.
+- E03-REQ-11: WHEN nad panelem Moonlight otworzy się dialog, the system shall zostawić zgłoszony widok bez zmiany.
+- E03-REQ-09: WHEN użytkownik naciśnie następny raz OK na przycisku po nieudanym starcie okna, the system shall usunąć tekst o błędzie.
+- E03-REQ-09: WHEN użytkownik wyjdzie z ekranu po nieudanym starcie okna, the system shall usunąć tekst o błędzie.
+- E03-REQ-05: WHEN MediaStation zapisze w logu zmianę stanu programu Moonlight, the system shall podać tylko stan, wersję i źródło.
+- INV-5: WHEN MediaStation wystartuje z plikiem preferencji bez `moonlight.program`, the system shall zachować kafelki i ich kolejność.
+- INV-7: IF użytkownik nie wybrał programu, THEN the system shall użyć ścieżki Moonlight z `settings.json`, gdy wskazuje ona Moonlight.
+- E03-REQ-23: WHERE skala to 1, 1,5 albo 3, the system shall pokazać sekcję Moonlight i jej podstrony bez uciętego tekstu w `pl` i `en`.
+- OKR-1: WHEN użytkownik przejdzie sekcję Moonlight, „Dodaj komputer” i wybór programu samymi strzałkami, OK i Wstecz, the system shall dać dostęp do każdej akcji.
+
+## Implementation Notes
+
+Linie dla późniejszych biletów (Lead zapisuje je przy scaleniu):
+- note 6: „Otwórz Moonlight” na pasku sesji ma użyć `openFailure` z komunikatu `moonlight` i znaku `opened` z 3.8. Kryteria UX-49 obowiązują też tam.
+- note 9: przypięta gra ma dostać stan `Unavailable` z powodem `moonlightMissing` z tego samego miejsca, które daje go kafelkom komputerów.
+- note 10: Core nie czyta magazynu, gdy Moonlight brakuje. Czytnik nie może zwrócić pustego `Ok` w miejsce „nie zainstalowano”, bo to skasuje pamięć komputerów.
+- note 11: Core nie prosi o gry, gdy Moonlight brakuje albo jest starszy niż 6.2.0. Czytnik `list --csv` ma brać skuteczną ścieżkę z 3.8.
+- note 12: skuteczna ścieżka Moonlight stoi w stanie Core od 3.8. Test Orchestratora „kafelek programu z tym plikiem i gra” należy do 3.12, jeśli 3.12 powstaje po 3.8.
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Wszystkie decyzje poniżej: 2026-12-27 `(auto)`. Kod zbadano na ALDER (`B760 Pro RS/D4`). `ProductName` i wersja `6.2.0.0` pochodzą z raportu sondy z UM760.
+
+**Kontrakty.**
+
+```text
+Shell → Core
+  refreshHosts { hostId? }                      brak pola = cała lista, tylko w moonlightSection
+  openLink { link: "moonlightDownload" }
+  changeSetting: setMoonlightProgram { programKey }
+  viewChanged { view: home|settings|computer|moonlightSection, … }
+Core → Shell
+  moonlight { rev, moonlightAppId, linkAppId, computers, refreshing,
+              program: { state: found|outdated|missing, version } | null,
+              openFailure: { seq, reason: failed|moonlightMissing } | null }
+  programs { programs, moonlightProgramKey: string | null }
+  settingResult.error += notMoonlight;  unavailableReason += moonlightMissing
+Core ↔ port
+  FindMoonlightProgram(cmdId) { chosen }  → MoonlightProgramRead(cmdId, state, version, source) { exe }
+  InspectMoonlightProgram(cmdId) { exe }  → MoonlightProgramInspected(cmdId, isMoonlight, version)
+  UseMoonlightProgram(cmdId) { exe }      synchronicznie, bez odpowiedzi
+```
+
+`source` to `choice`, `settings`, `apps` albo `default`. Komunikat `moonlight` idzie też bez komputerów, gdy stan programu jest znany.
+
+**Rozpoznanie.** Plik jest Moonlight, gdy jego `ProductName` to `Moonlight`. Wersja pochodzi z liczbowych części wersji pliku; ekran pokazuje trzy. Kandydat z „Aplikacji” to `Moonlight.exe` w `InstallLocation` albo plik z `DisplayIcon` o tej nazwie, w widoku 64- i 32-bitowym. Pierwszy odczyt biegnie przed pierwszym snapshotem i Core czeka na niego najwyżej 1 s. Potem stan jest `null` i obowiązuje dzisiejsze zachowanie.
+
+**Kiedy Core czyta program znowu.** Gdy krok ma `CheckAvailability`; po `CommandFailed{ClientNotFound}`; przy „Odśwież listę”; po zmianie wyboru. Zmiana wyboru unieważnia trwający odczyt, a zbadany program obowiązuje od razu. Dzięki temu `Orchestrator.Availability.cs` zostaje bez zmian.
+
+**Skuteczna ścieżka.** Port trzyma ją po `UseMoonlightProgram`. Biorą ją istniejący delegat `configuredExe` hosta Moonlight i nowy delegat `ForeignProcesses.MoonlightClient`. Bez niej obowiązuje `settings.json` albo folder domyślny, jak dziś.
+
+**Brak Moonlight.** „Był” znaczy: pamięć katalogu ma wpis, jest `moonlight.program` albo program znaleziono w tym przebiegu. Wpis `moonlight` w stanie `NotRunning` albo `Failed` bez procesu przechodzi na `Unavailable`; po powrocie programu wraca na `NotRunning`. W czasie braku Core nie czyta magazynu i nie robi rund dla zakładki Game. Gdy program wróci, Core czyta magazyn. `Tiles()` pomija wbudowany kafelek, więc snapshot, ustawienia i kolejność są zgodne.
+
+**Odświeżenie.** `refreshing` jest prawdą od przyjęcia zamiaru do końca rozpoznania, odczytu magazynu i rundy. Wiersz „Odśwież listę” pokazuje wtedy „Sprawdzam…”, także przy zerze komputerów. Każdy pytany komputer ma stan `checking`.
+
+**Powrót z okna.** Przejście wpisu całej aplikacji z `Foreground` do `Background` daje sam odczyt magazynu. Shell trzyma `opened: 'moonlight' | 'link' | null` na ekranie komputera i w ustawieniach. `focusRequest` albo `fromAppId` równe `moonlightAppId` albo `linkAppId` zostawia otwarty ekran.
+
+**Nieudany start.** `openFailure.seq` rośnie, gdy wpis całej aplikacji przejdzie ze `Starting` albo `Stopping` do `Failed`, i gdy `openMoonlight` trafi na wpis `Unavailable`. Drugi przypadek daje też `IgnoredIntent`, który pętla zapisuje w logu (DW-636). Gdy wpis dostanie `moonlightMissing`, `reason` zmienia się bez nowego `seq`. Shell przy OK zapamiętuje ostatni widziany `seq` i pokazuje tekst tylko dla nowszego. Każde OK na przycisku i wyjście czyszczą tekst.
+
+**Wpis `link`.** To wewnętrzny wpis typu strona z własnym profilem i kursorem. Nie ma go w snapshotcie, w ustawieniach ani w kolejności. Rejestr pilnuje, że jego id jest wolne, jak przy `WithMoonlightApp`. Core sonduje go przy starcie, bo żywy profil daje inaczej `profileInUse`.
+
+**Sekcja.** Stoi między „Kafelki” i „Ogólne”, z ikoną `sports_esports`. „Pilot” dochodzi w swoim bilecie.
+
+| Stan programu | Wiersze po kolei |
+| --- | --- |
+| `null` | „Program Moonlight” z „Sprawdzam…”, komputery, „Dodaj komputer”, „Odśwież listę” |
+| `found` | „Program Moonlight” z wersją, komputery, „Dodaj komputer”, „Odśwież listę” |
+| `outdated` | jak `found`, a pod programem „Moonlight wymaga aktualizacji” |
+| `missing` | informacja bez fokusu, „Otwórz stronę Moonlight” (fokus startowy), „Wskaż program Moonlight” |
+
+Komputery stoją w kolejności z komunikatu, także ukryte na zakładce Game. Przeniesienie kafelka ze strony otwartej tutaj zmienia sekcję na „Kafelki”.
+
+| Co jest na ekranie | Widok |
+| --- | --- |
+| lista sekcji z zaznaczoną sekcją Moonlight albo jej panel, program nie jest `missing` | `moonlightSection` |
+| „Dodaj komputer”, lista programów, strona kafelka, panel bez Moonlight | `settings` |
+| dialog nad panelem | bez zmiany |
+
+**Lista wyboru.** `ProgramPicker` dostaje cel `moonlight`: nagłówek „Program Moonlight”, jeden podpis „Obecny program”, bez zdania o administratorze i bez blokady programów, które mają kafelek. Po udanym zapisie fokus wraca na wiersz programu z „Zapisano”. Wstecz wraca na wiersz, który listę otworzył.
+
+**Kafelek i ekran komputera.** `tileStatus` sprawdza `unavailable` przed `computer`. Treść `outdated` ma pierwszeństwo przed każdą inną treścią ekranu komputera.
+
+**Teksty.** Istniejące klucze zostają (`tile.line.checking`, `tile.line.computerOn`, `tile.chip.computerOff`, `tile.chip.unpaired`, `computer.openMoonlight`, `settings.saved`, `settings.saveFailed`). Nowe:
+
+| Klucz | pl | en |
+| --- | --- | --- |
+| `moonlight.missing` | Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama. | Moonlight is not installed here. Install it and MediaStation finds it by itself. |
+| `computer.openMoonlightFailed` | Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz. | Could not open Moonlight. Try again. |
+| `computer.outdated.title` | Zaktualizuj Moonlight, żeby zobaczyć gry | Update Moonlight to see the games |
+| `computer.outdated.body` | Potrzebna wersja 6.2.0 albo nowsza. | You need version 6.2.0 or newer. |
+| `tile.line.moonlightMissing` | Zainstaluj Moonlight | Install Moonlight |
+| `moonlight.openDownload` | Otwórz stronę Moonlight | Open the Moonlight website |
+| `moonlight.openDownload.sub` | Otwiera przeglądarkę. Potrzebujesz myszy. Home wraca tutaj | Opens the browser. You need a mouse. Home comes back here |
+| `moonlight.locate` | Wskaż program Moonlight | Locate Moonlight |
+| `moonlight.locate.sub` | Gdy masz go w innym miejscu | If you keep it somewhere else |
+| `settings.section.moonlight` | Moonlight | Moonlight |
+| `moonlight.program` | Program Moonlight | Moonlight app |
+| `moonlight.program.found` | Znaleziony | Found |
+| `moonlight.program.current` | Obecny program | Current app |
+| `moonlight.program.notMoonlight` | To nie jest Moonlight. Wybierz inny program. | This is not Moonlight. Choose another app. |
+| `moonlight.update` | Moonlight wymaga aktualizacji | Moonlight needs an update |
+| `moonlight.update.sub` | Potrzebna wersja 6.2.0 albo nowsza | You need version 6.2.0 or newer |
+| `moonlight.add` | Dodaj komputer | Add a computer |
+| `moonlight.refresh` | Odśwież listę | Refresh the list |
+| `moonlight.add.step1` | W Moonlight wybierz komputer albo dodaj go plusem. | In Moonlight, choose a computer or add it with the plus sign. |
+| `moonlight.add.step2` | Moonlight pokaże PIN. | Moonlight shows a PIN. |
+| `moonlight.add.step3` | Wpisz PIN na tamtym komputerze. | Type the PIN on that computer. |
+
+EXPERIENCE nie podaje tekstu angielskiego dla `moonlight.program`, `moonlight.program.found`, `moonlight.update`, `moonlight.add`, `moonlight.refresh` i trzech kroków. Teksty w tabeli są decyzją tego planu. Krok 3 powtarza słowa z `computer.unpaired.body`.
+
+**Pokrycie tabeli weryfikacji biletu.** Każdy wiersz ma test w metodzie, którą podaje bilet, z jednym wyjątkiem: wiersz „kafelek programu z tym plikiem i gra” wymaga reguły jednego klienta z 3.12. Jeśli 3.12 jest w `master` przed końcem dev, ten test robi 3.8.
+
+**Ryzyka.**
+- Kształt wpisu Moonlight w „Aplikacjach” nie jest potwierdzony na prawdziwej maszynie. Folder domyślny i ręczny wybór dają drogę zapasową.
+- Po Home okno Edge z wpisu `link` działa w tle i nie ma kafelka. Zamyka je użytkownik albo koniec MediaStation.
+- Produkcja nie ma czytnika magazynu (3.10) ani gier (3.11), więc komputery w sekcji działają dziś tylko na sztucznym katalogu.
+- Podstrona „Dodaj komputer” i panel z komputerami nie mają makiety. Układ bierze komponenty z DESIGN.
+
+## Verification
+
+Etap planu nie uruchomił żadnego testu ani budowania. Etap dev zapisuje cały output każdego pełnego przebiegu do `%TEMP%\mediastation-briefs\3.8-dev-test-<k>.log`. W planie podaje ścieżkę, kod wyjścia, commit i nazwy czerwonych testów.
+
+**Commands:**
+- `dotnet build MediaStation.slnx` -- expected: kod 0, bez nowych ostrzeżeń.
+- `dotnet test --filter "Category!=Desktop"` -- expected: kod 0.
+- W `web/`, w tej kolejności: `npm ci` (gdy brak `node_modules`), `npm run contracts`, `npm run typecheck`, `npm run build:shell`, `npm test`, `npm run test:edge` -- expected: kod 0; zrzuty sekcji, „Dodaj komputer” i listy wyboru w `artifacts/l3-moonlight-section/` dla obu języków i trzech skal.
+- `git diff --stat 5fb45cbb633a6f4bb86b6de31019684549e1e04d -- src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs src/MediaStation.Core/Orchestrator/Orchestrator.Failures.cs src/MediaStation.Core/Orchestrator/Orchestrator.Timers.cs src/MediaStation.App/Hosts/HostSession.cs tools/samples/config` -- expected: pusty wynik, dopóki do gałęzi nie wejdzie `master`.
+- `tools/run-gates.ps1 -Ref 3.8` w tle, limit co najmniej 90 min, bez `NO_COLOR` -- expected: ostatnia linia `GATE PASS`.
+
+**Live (not-applicable: live checks off):**
+- Na UM760 sprawdź, że sekcja pokazuje „Znaleziony” i wersję zainstalowanego Moonlight.
+- Na UM760 otwórz „Dodaj komputer”, wybierz „Otwórz Moonlight”, sparuj komputer i naciśnij Home. Podstrona ma wrócić, a komputer ma być na liście (po 3.10).
+- Na UM760 otwórz stronę Moonlight z sekcji, użyj myszy i naciśnij Home.
+- Na UM760 wskaż Moonlight z innego folderu i otwórz jego okno.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu skończony na ALDER (`B760 Pro RS/D4`), baza `5fb45cbb`. Plan spełnia standard READY FOR DEVELOPMENT. Kod nie jest zmieniony. Nie biegł żaden test, budowanie, sonda ani aplikacja.
