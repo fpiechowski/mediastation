@@ -6716,3 +6716,30 @@ severity: medium
 reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `socket code 1006` zamiast `1000`, Edge `alive`, 318 ms po starcie. Klient Node 24.22.0 (undici 7.29.1) daje 1006, gdy TCP kończy się bez ramki close od serwera, a 1000, gdy ramka przychodzi (pomiar na serwerze zastępczym). Kod Chromium (`net/server/web_socket.cc`, `net/server/http_server.cc`, gałąź `main`, czytany 2026-12-27): serwer DevTools tylko kolejkuje ramkę close z kodem 1000 i od razu usuwa połączenie, bez opróżnienia bufora zapisu. Ramka może więc nie dojść. Związek z obciążeniem to wniosek, którego nie odtworzono z prawdziwym Edge. `harness.ts` nie leży na tej drodze: test woła `run.cdp.close()`, a harness podaje kod, który dał `WebSocket`. Poprawka w gałęzi 3.3: ten jeden test przyjmuje 1000 albo 1006, bo jego przedmiotem jest `alive`. Inne testy z kodem 1006 są bez zmian. Testu po poprawce jeszcze nie uruchomiono: mutex bramki trzymała bramka `5.1-review`. Wpis przechodzi na `done`, gdy `npm-test-edge` przejdzie na commicie z poprawką.
 owner: backlog
 status: done 2026-12-27
+
+### DW-NEW-3.4-1: nieudany start okna Moonlight nie daje tekstu na ekranie komputera
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs` (`OnOpenMoonlight`), `src/MediaStation.Core/Contracts/ShellMoonlight.cs`, `web/shell/src/ComputerScreen.tsx`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: medium
+reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Failed`) albo wpis jest `Unavailable`. Ekran się wtedy nie zmienia. Komunikat `moonlight` nie niesie stanu tego wpisu, a jego kafelek jest domyślnie ukryty, gdy istnieje `apps.json`. Dla niesparowanego komputera to jedyny przycisk na ekranie. Przy `Unavailable` nie ma też wpisu w logu. EXPERIENCE nie ma tekstu dla nieudanego startu okna Moonlight (ma go tylko dla gry), więc najpierw potrzebna jest decyzja UX. Naprawa: tekst w EXPERIENCE, stan wpisu w `moonlight`, linia na ekranie i `IgnoredIntent` przy `Unavailable`.
+owner: 3.8
+status: open
+
+### DW-NEW-3.4-2: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: medium
+reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
+owner: 3.11
+status: open
+
+### DW-NEW-3.4-3: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` (`Save`), `web/shell/src/ComputerScreen.tsx` (`Cover`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: low
+reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
+owner: 3.11
+status: open
