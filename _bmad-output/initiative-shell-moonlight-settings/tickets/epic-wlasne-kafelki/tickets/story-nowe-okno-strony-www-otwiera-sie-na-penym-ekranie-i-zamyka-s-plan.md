@@ -3,7 +3,7 @@ title: 'Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez
 type: feature
 ticket: '8'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: 'f4e973febef7faa81c542c8a9723321da0d531c0'
 route: full
 route_source: pinned
