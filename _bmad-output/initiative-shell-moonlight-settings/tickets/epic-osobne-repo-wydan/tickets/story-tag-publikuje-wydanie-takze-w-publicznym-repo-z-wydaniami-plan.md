@@ -3,7 +3,7 @@ title: 'Tag publikuje wydanie także w publicznym repo z wydaniami'
 type: feature
 ticket: '1'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: 'e7abe5146001e54846b8e33e6bec82401dd98d82'
 route: full
 route_source: pinned
