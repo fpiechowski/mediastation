@@ -171,6 +171,16 @@ Czerwone po drodze: `4.4-dev-test-1.log` to błąd kompilacji nowego testu `Conf
 
 Zrzuty `pl` i `en` w `artifacts/l3-config-error/` obejrzałem: przyciski leżą w title-safe.
 
+**Weryfikacja po poprawkach z review**, 2026-12-27, maszyna ALDER, kod commita `78383e1c`. Każde polecenie biegło z `NO_COLOR=1` i trzymało mutex bramki.
+
+| Polecenie | Kod wyjścia | Wynik | Zapis |
+| --- | --- | --- | --- |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7785 zielonych, 0 czerwonych | `%TEMP%\mediastation-briefs\4.4-dev-test-7.log` |
+| `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` | 0 | 2783 zielone | `4.4-dev-test-8.log` |
+| `npm run build:shell`, `npm run test:edge` | 0 | 175 zielonych | `4.4-dev-test-8.log` |
+
+Zrzuty `pl` i `en` po zmianie tokenów obejrzałem: przyciski i zdanie o restarcie leżą w title-safe.
+
 ## Plan Change Log
 
 ## Review Triage Log
