@@ -40,6 +40,9 @@ internal sealed class SystemHostProcess(Process process) : IHostProcess
         }
     }
 
+    /// <summary>The time between two reads of the end of a process that Windows does not let wait for.</summary>
+    private static readonly TimeSpan ExitReadInterval = TimeSpan.FromMilliseconds(250);
+
     public bool HasExited
     {
         get
@@ -48,9 +51,15 @@ internal sealed class SystemHostProcess(Process process) : IHostProcess
             {
                 return process.HasExited;
             }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            catch (InvalidOperationException)
             {
+                // The process object was released (DW-391).
                 return true;
+            }
+            catch (Win32Exception)
+            {
+                // Windows denies the read (a program with higher rights): an unknown state is not an end (ticket 2.12).
+                return false;
             }
         }
     }
@@ -70,7 +79,27 @@ internal sealed class SystemHostProcess(Process process) : IHostProcess
         }
     }
 
-    public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+    public Task WaitForExitAsync(CancellationToken cancellationToken) =>
+        WaitOrReadExitAsync(process.WaitForExitAsync, () => process.HasExited, cancellationToken);
+
+    /// <summary>
+    /// Waits with <paramref name="wait"/>. Windows can give the read of a program with higher rights and refuse the wait on it: then
+    /// <paramref name="hasExited"/> is read every 250 ms until the process ends or the wait is cancelled. A read that throws goes to the caller.
+    /// </summary>
+    internal static async Task WaitOrReadExitAsync(Func<CancellationToken, Task> wait, Func<bool> hasExited, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await wait(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Win32Exception)
+        {
+            while (!hasExited())
+            {
+                await Task.Delay(ExitReadInterval, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
 
     public void Dispose() => process.Dispose();
 

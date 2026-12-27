@@ -304,6 +304,31 @@ public sealed class OrchestratorRemoveTileTests
         Assert.Single(run.Remove(changeId: "s2").Commands.OfType<StopApp>());
     }
 
+    /// <summary>Ticket 2.12 (BUG-07): the own program ends after its failed stop, so the tile is not running and the retry writes with no stop.</summary>
+    [Fact]
+    public void A_program_that_ends_after_a_failed_hide_or_removal_is_not_running_and_the_retry_writes()
+    {
+        const string program = "program-0000abcd";
+        var run = new Run("""
+            {"schemaVersion":1,"wizard":{"state":"done"},"userName":"Eliza",
+             "ownApps":[{"id":"program-0000abcd","type":"native","category":"video","title":"Kodi","program":{"exe":"C:\\Kodi\\kodi.exe"}}]}
+            """);
+        Background(run.Orchestrator, program);
+        var remove = run.Remove(program);
+        var stop = Assert.Single(remove.Commands.OfType<StopApp>());
+        run.Handle(new CommandFailed(stop.CmdId, ErrorCode.Unexpected));
+        var timeout = remove.Commands.OfType<ScheduleTimer>().Single(timer => timer.Owner == program);
+        AssertError(run.Handle(new TimerElapsed(timeout.TimerId)), SettingErrorCode.AppCloseFailed, "Kodi");
+
+        var exited = run.Handle(new ProcessExited(program));
+
+        Assert.NotNull(exited.Snapshot);
+        Assert.Equal(AppLifecycleState.NotRunning, StateOf(exited.Snapshot, program));
+        var again = run.Remove(program, "s2");
+        Assert.Empty(again.Commands.OfType<StopApp>());
+        AssertOk(run.Stored(again), "s2");
+    }
+
     [Theory]
     [InlineData("starting")]
     [InlineData("foreground")]

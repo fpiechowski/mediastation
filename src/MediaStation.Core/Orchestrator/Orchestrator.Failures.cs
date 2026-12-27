@@ -76,7 +76,8 @@ public sealed partial class Orchestrator
     /// W żywym cyklu (<c>Starting</c>, <c>Foreground</c>, <c>Background</c>) fakt jest awarią i prowadzi w <c>Failed</c>;
     /// <c>NotRunning</c>, <c>Failed</c> i <c>Stopping</c> bez korelacji stopu ignorują go, bo spóźniony fakt nie może
     /// wskrzesić kafelka. Wyjątek (AD-10, AD-31): kafelek <c>native</c> i kafelek <c>moonlight</c> w trybie aplikacji z kodem wyjścia 0 w <c>Foreground</c> albo
-    /// <c>Background</c> wracają do <c>NotRunning</c> (<see cref="EnterNotRunning"/>).
+    /// <c>Background</c> wracają do <c>NotRunning</c> (<see cref="EnterNotRunning"/>). Drugi wyjątek (AD-10): <c>Failed</c> po terminie <c>Stopping</c> aplikacji
+    /// <c>native</c> albo <c>moonlight</c> (<see cref="AppState.StopFailed"/>) przechodzi w <c>NotRunning</c>, bo program, który przeżył stop, właśnie się skończył.
     /// </summary>
     private OrchestratorResult OnProcessExited(ProcessExited exited)
     {
@@ -102,10 +103,15 @@ public sealed partial class Orchestrator
         }
 
         // Proces z `Failed` (reguła zachowana przy żywym procesie) zginął: reguła znika, stan i widok bez zmian,
-        // a spóźnione okno martwego procesu (DW-4) już nie przyjdzie.
+        // a spóźnione okno martwego procesu (DW-4) już nie przyjdzie. Po nieudanym stopie kafelek przestaje być uruchomiony.
         if (app.State == AppLifecycleState.Failed)
         {
             app.LateWindowExpected = false;
+            if (app.StopFailed)
+            {
+                return EnterNotRunning(app, wasForeground: false);
+            }
+
             return ForgetRule(app) is { } forget
                 ? new OrchestratorResult([forget], null)
                 : OrchestratorResult.None;

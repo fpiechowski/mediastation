@@ -36,6 +36,10 @@ namespace MediaStation.App.Hosts.Native;
 /// desktop or MediaStation, and a failed start ends the program only when this start ran it. A probe does not adopt a program of the Store.
 /// </para>
 /// <para>
+/// A program that survives a stop (a program with higher rights, a kill that Windows refuses) is kept: the stop fails, <see cref="ProcessExited"/> waits for
+/// the real end, and a start that cannot close it fails with the reason <c>previousStillRuns</c> and runs no second copy (ticket 2.12).
+/// </para>
+/// <para>
 /// A <see cref="StartApp"/> first looks for a live process of the entry by the same rule (F1): the session an earlier probe adopted, or a process
 /// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
 /// its root would exit before a window). The wait for the window counts from the arrival of the command and ends in time for
@@ -241,7 +245,11 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             // The session is registered before the process starts, so a Stop from the gap is not lost (the adoption search above is not covered,
             // as in MoonlightHost); a second start of the same app first closes the previous session instead of orphaning it.
             var session = new HostSession();
-            await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
+            if (!await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false))
+            {
+                FailWith(command, "previousStillRuns");
+                return;
+            }
 
             var info = new global::System.Diagnostics.ProcessStartInfo(app.Exe) { UseShellExecute = false };
             var args = app.Args ?? [];
@@ -323,7 +331,12 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         }
 
         var session = new HostSession { Aumid = app.Aumid };
-        await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
+        if (!await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false))
+        {
+            FailWith(command, "previousStillRuns");
+            return;
+        }
+
         try
         {
             var before = _processParents().Select(pair => pair.Key).ToHashSet();

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.RegularExpressions;
 using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -237,10 +238,201 @@ public class HostSessionRaceTests
         Assert.DoesNotContain(world.Log.Entries, e => e.Msg == "appLaunch");
     }
 
-    /// <summary>Ticket 3.5 (DW-387): a tree kill that throws does not cut the stop short of its facts.</summary>
+    /// <summary>Ticket 2.12 (BUG-08): the hosts of the tests of a stop that cannot end: the program, the Moonlight stream and Moonlight in app mode.</summary>
+    public static TheoryData<string> AllHosts => ["native", "moonlight", "moonlight-app"];
+
+    public static TheoryData<string, string> Survivors()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var host in new[] { "native", "moonlight", "moonlight-app" })
+        {
+            data.Add(host, "timeout");
+            data.Add(host, "refused");
+            data.Add(host, "unreadable");
+        }
+
+        return data;
+    }
+
+    public static TheoryData<string, bool> OwnAndAdopted()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var host in new[] { "native", "moonlight", "moonlight-app" })
+        {
+            data.Add(host, false);
+            data.Add(host, true);
+        }
+
+        return data;
+    }
+
+    /// <summary>Ticket 2.12 (BUG-01, BUG-02): the program survives its stop: the stop fails, and no end of the process is reported.</summary>
     [Theory]
-    [MemberData(nameof(Hosts))]
-    public async Task A_kill_that_throws_still_ends_the_stop_with_the_exit(string host)
+    [MemberData(nameof(Survivors))]
+    public async Task A_stop_that_the_process_survives_fails_and_reports_no_exit(string host, string how)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        if (how == "refused")
+        {
+            process.MakeKillThrow(new AggregateException(new Win32Exception(5)));
+        }
+        else if (how == "unreadable")
+        {
+            process.MakeWaitThrow();
+        }
+
+        world.HoldStops();
+
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+        await world.Settled(3);
+
+        Assert.DoesNotContain(world.Posted, m => m is ProcessExited);
+        Assert.DoesNotContain(world.Log.Entries, e => e.Msg is "appStopped" or "processExited");
+        var entry = Assert.Single(world.Log.Entries, e => e.Msg == "appStopFailed");
+        Assert.Equal((LogLevel.Info, world.AppId, 2L, process.Id), (entry.Level, entry.Data!["appId"], entry.Data["cmdId"], entry.Data["pid"]));
+        Assert.Equal(how == "unreadable" ? 0 : 1, world.Log.Entries.Count(e => e.Msg == "processKillTimedOut" && e.Level == LogLevel.Warn));
+    }
+
+    /// <summary>Ticket 2.12 (BUG-04): the host keeps the process, so a second stop kills the same tree again and fails again.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_second_stop_kills_the_same_process_again_and_fails_again(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        world.HoldStops();
+
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+        Assert.Equal(new CommandFailed(3, ErrorCode.Unexpected), await StopAndWait(world, 3));
+        await world.Settled(4);
+
+        Assert.Equal(2, process.Kills);
+        Assert.DoesNotContain(world.Posted, m => m is ProcessExited);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-06): after a failed stop a start runs no second process, for the own session and for an adopted one.</summary>
+    [Theory]
+    [MemberData(nameof(OwnAndAdopted))]
+    public async Task A_start_after_a_failed_stop_starts_no_second_process(string host, bool adopted)
+    {
+        var world = World.Create(host);
+        var process = adopted ? await world.Adopt() : await world.StartAttached(1);
+        var before = world.Posted.Count;
+        process.SurviveKill();
+        world.HoldStops();
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+
+        var second = world.Prepare(withWindow: true);
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, 3));
+
+        Assert.Contains(new CommandFailed(3, ErrorCode.Unexpected), world.Posted);
+        await world.Settled(before + 2);
+        Assert.Equal(adopted ? 0 : 1, world.Log.Entries.Count(e => e.Msg == "appLaunch"));
+        Assert.DoesNotContain(world.Posted, m => m is ProcessExited || (m is AppWindowAttached attached && attached.RootPid == second.Id));
+        Assert.Equal(0, second.Kills);
+        Assert.Equal(adopted ? 1 : 2, process.Kills);
+        var failure = Assert.Single(world.Log.Entries, e => e.Msg == world.StartFailedEntry);
+        Assert.Equal(adopted ? "stoppedDuringStart" : "previousStillRuns", failure.Data!["reason"]);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-06): when the kept process can be closed again, the start goes on with a new process, and the old exit stays silent.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_start_after_a_failed_stop_goes_on_when_the_process_can_be_closed_now(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        world.HoldStops();
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+
+        process.DieOnKill();
+        var second = world.Prepare(withWindow: true);
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, 3));
+
+        Assert.Contains(new CommandCompleted(3), world.Posted);
+        await world.Settled(5);
+        Assert.True(process.HasExited);
+        Assert.False(second.HasExited);
+        Assert.DoesNotContain(world.Posted, m => m is ProcessExited);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-06): a second start whose close of the live session fails starts nothing, and the host keeps the first process.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_start_whose_previous_process_survives_the_close_starts_nothing(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        world.HoldStops();
+
+        var second = world.Prepare(withWindow: true);
+        world.Port.Start(new StartApp(2, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, 2));
+
+        Assert.Contains(new CommandFailed(2, ErrorCode.Unexpected), world.Posted);
+        await world.Settled(3);
+        Assert.Single(world.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.Equal(0, second.Kills);
+        Assert.Equal("previousStillRuns", Assert.Single(world.Log.Entries, e => e.Msg == world.StartFailedEntry).Data!["reason"]);
+
+        // The host still has the first process: its end is reported, once.
+        process.Exit();
+        await world.WaitPosted(4);
+        await world.Settled(4);
+        Assert.IsType<ProcessExited>(world.Posted[3]);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-07): the process ends after its failed stop: the host reports that exit, once.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_process_that_ends_after_a_failed_stop_reports_one_exit(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        world.HoldStops();
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+
+        process.Exit();
+        await world.WaitPosted(4);
+        await world.Settled(4);
+
+        // The exit of a native app and of a client in app mode carries its code; a stream client reports none.
+        Assert.Equal(new ProcessExited(world.AppId, host == "moonlight" ? null : 0), world.Posted[3]);
+        Assert.Equal("exit", Assert.Single(world.Log.Entries, e => e.Msg == "processExited").Data!["cause"]);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-07): a stop that comes after that late exit has nothing to close.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_stop_after_the_late_exit_only_completes(string host)
+    {
+        var world = World.Create(host);
+        var process = await world.StartAttached(1);
+        process.SurviveKill();
+        world.HoldStops();
+        Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), await StopAndWait(world, 2));
+        process.Exit();
+        await world.WaitPosted(4);
+
+        Assert.Equal(new CommandCompleted(3), await StopAndWait(world, 3));
+        await world.Settled(5);
+
+        Assert.Single(world.Posted, m => m is ProcessExited);
+        Assert.Equal(3L, Assert.Single(world.Log.Entries, e => e.Msg == "exitAlreadyReported").Data!["cmdId"]);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-09): Windows refuses a part of the tree, but the root ends: the stop reports the exit as before.</summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_kill_that_throws_while_the_root_ends_reports_the_exit(string host)
     {
         var world = World.Create(host);
         var process = await world.StartAttached(1);
@@ -248,11 +440,25 @@ public class HostSessionRaceTests
         world.HoldStops();
 
         world.Port.Stop(new StopApp(2, world.AppId));
-        await world.AdvanceUntil(() => world.Posted.Any(m => m is CommandCompleted { CmdId: 2 } or CommandFailed { CmdId: 2 }));
+        await world.AdvanceUntil(() => process.Kills == 1);
+        process.Exit();
+        await world.AdvanceUntil(() => Answered(world, 2));
 
-        Assert.DoesNotContain(world.Posted, m => m is CommandFailed);
         await world.Settled(4);
         Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2)], world.Posted.Skip(2));
+    }
+
+    private static bool Answered(World world, long cmdId) => world.Posted.Any(m => IsAnswer(m, cmdId));
+
+    private static bool IsAnswer(IOrchestratorMessage message, long cmdId) =>
+        (message is CommandCompleted completed && completed.CmdId == cmdId) || (message is CommandFailed failed && failed.CmdId == cmdId);
+
+    /// <summary>Stops the app and returns the answer of that stop.</summary>
+    private static async Task<IOrchestratorMessage> StopAndWait(World world, long cmdId)
+    {
+        world.Port.Stop(new StopApp(cmdId, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, cmdId));
+        return world.Posted.Single(m => IsAnswer(m, cmdId));
     }
 
     /// <summary>The move of the session code must not rename a logged entry: the <c>warn</c> entries of the hosts are exactly these four.</summary>
@@ -290,9 +496,24 @@ public class HostSessionRaceTests
     }
 
     /// <summary>A started fake process as the race tests see it, whichever rig made it.</summary>
-    private sealed record RaceProcess(int Id, Func<bool> HasExitedNow, global::System.Action ExitNow, Func<int> KillsNow, Action<Exception> KillThrowsNow)
+    private sealed record RaceProcess(
+        int Id,
+        Func<bool> HasExitedNow,
+        global::System.Action ExitNow,
+        Func<int> KillsNow,
+        Action<Exception> KillThrowsNow,
+        Action<bool> IgnoreKillNow,
+        global::System.Action WaitThrowsNow)
     {
         public void MakeKillThrow(Exception failure) => KillThrowsNow(failure);
+
+        /// <summary>The tree kill no longer ends the process.</summary>
+        public void SurviveKill() => IgnoreKillNow(true);
+
+        public void DieOnKill() => IgnoreKillNow(false);
+
+        /// <summary>A wait with a limit throws, so the stop cannot see whether the process ended.</summary>
+        public void MakeWaitThrow() => WaitThrowsNow();
 
         public bool HasExited => HasExitedNow();
 
@@ -311,6 +532,9 @@ public class HostSessionRaceTests
         public abstract IReadOnlyList<IOrchestratorMessage> Posted { get; }
 
         public abstract RecordingLog Log { get; }
+
+        /// <summary>The name of the host's log entry of a failed start.</summary>
+        public abstract string StartFailedEntry { get; }
 
         public abstract RaceProcess Prepare(bool withWindow);
 
@@ -336,7 +560,7 @@ public class HostSessionRaceTests
         /// <summary>Waits until the stop has marked its session and started to close it.</summary>
         public abstract Task WaitStopInProgress();
 
-        public static World Create(string host) => host == "native" ? new NativeWorld() : new MoonlightWorld();
+        public static World Create(string host) => host == "native" ? new NativeWorld() : new MoonlightWorld(appMode: host == "moonlight-app");
     }
 
     private sealed class NativeWorld : World
@@ -389,15 +613,26 @@ public class HostSessionRaceTests
             await TestWait.UntilAsync(() => _rig.PostedCloses.Count > 0, () => "The stop did not start to close the window.", _rig.WallClock, ct: TestContext.Current.CancellationToken);
         }
 
-        private static RaceProcess Wrap(NativeAppHostTests.FakeProcess process) =>
-            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls, failure => process.KillThrows = failure);
+        public override string StartFailedEntry => "nativeStartFailed";
+
+        private static RaceProcess Wrap(NativeAppHostTests.FakeProcess process) => new(
+            process.Id,
+            () => process.HasExited,
+            process.Exit,
+            () => process.KillCalls,
+            failure => process.KillThrows = failure,
+            ignore => process.IgnoreKill = ignore,
+            () => process.ThrowOnTimedWait = true);
     }
 
-    private sealed class MoonlightWorld : World
+    private sealed class MoonlightWorld(bool appMode) : World
     {
-        private readonly MoonlightHostTests.Rig _rig = new();
+        private readonly MoonlightHostTests.Rig _rig =
+            new(entry: appMode ? new MoonlightApp("moonlight-pc", AppCategory.Game, "Moonlight", "moonlight.png") : null);
 
         public override string AppId => "moonlight-pc";
+
+        public override string StartFailedEntry => "moonlightStartFailed";
 
         public override IAppHostPort Port => _rig.Port;
 
@@ -420,7 +655,8 @@ public class HostSessionRaceTests
 
         public override async Task<RaceProcess> Adopt()
         {
-            var process = _rig.Client(700);
+            // In app mode the client runs with no arguments.
+            var process = _rig.Client(700, commandLine: appMode ? @"""C:\Program Files\Moonlight Game Streaming\Moonlight.exe""" : null);
             _rig.Port.Probe(new ProbeExisting(4, AppId));
             await _rig.WaitPosted(1);
             return Wrap(process);
@@ -444,7 +680,13 @@ public class HostSessionRaceTests
 
         public override Task WaitStopInProgress() => _rig.WaitLog("moonlightQuit");
 
-        private static RaceProcess Wrap(MoonlightHostTests.FakeProcess process) =>
-            new(process.Id, () => process.HasExited, process.Exit, () => process.KillCalls, failure => process.KillThrows = failure);
+        private static RaceProcess Wrap(MoonlightHostTests.FakeProcess process) => new(
+            process.Id,
+            () => process.HasExited,
+            process.Exit,
+            () => process.KillCalls,
+            failure => process.KillThrows = failure,
+            ignore => process.IgnoreKill = ignore,
+            () => process.ThrowOnTimedWait = true);
     }
 }

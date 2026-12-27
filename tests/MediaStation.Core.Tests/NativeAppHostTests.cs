@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using MediaStation.App.Hosts;
@@ -444,15 +445,15 @@ public partial class NativeAppHostTests
         process.IgnoreKill = true;
 
         rig.Port.Stop(new StopApp(2, AppId));
-        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
-        await rig.Settled(4);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
 
         var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
         Assert.Equal(LogLevel.Warn, warning.Level);
         Assert.Equal(NativeAppHost.Src, warning.Src);
         Assert.Equal(process.Id, warning.Data!["pid"]);
         Assert.Equal(5.0, warning.Data["timeoutSeconds"]);
-        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal([new CommandFailed(2, ErrorCode.Unexpected)], rig.Posted.Skip(2));
     }
 
     [Fact]
@@ -481,6 +482,56 @@ public partial class NativeAppHostTests
 
         Assert.Equal(1, process.CloseCalls);
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    /// <summary>Ticket 2.12 (BUG-02): Windows denies the read of a process it protects (pid 4, System), and an unknown state is not an end.</summary>
+    [Fact]
+    public void A_process_that_windows_does_not_let_read_is_not_reported_as_ended()
+    {
+        using var process = new SystemHostProcess(Process.GetProcessById(4));
+
+        Assert.False(process.HasExited);
+    }
+
+    // Ticket 2.12: the wait of the real process when Windows refuses it (the read is allowed, the wait is not).
+    private static Task RefusedWait(CancellationToken cancellationToken) => Task.FromException(new Win32Exception(5));
+
+    [Fact]
+    public async Task A_refused_wait_reads_the_end_until_the_process_has_ended()
+    {
+        var reads = 0;
+
+        await SystemHostProcess.WaitOrReadExitAsync(RefusedWait, () => ++reads == 3, Ct);
+
+        Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public async Task A_refused_wait_ends_with_the_cancellation_while_the_process_runs()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => SystemHostProcess.WaitOrReadExitAsync(RefusedWait, static () => false, cancel.Token));
+    }
+
+    [Fact]
+    public async Task A_refused_wait_lets_a_read_that_throws_go_to_the_caller()
+    {
+        var failure = await Assert.ThrowsAsync<Win32Exception>(
+            () => SystemHostProcess.WaitOrReadExitAsync(RefusedWait, static () => throw new Win32Exception(6), Ct));
+
+        Assert.Equal(6, failure.NativeErrorCode);
+    }
+
+    [Fact]
+    public async Task A_wait_that_works_reads_nothing()
+    {
+        var reads = 0;
+
+        await SystemHostProcess.WaitOrReadExitAsync(static _ => Task.CompletedTask, () => ++reads > 0, Ct);
+
+        Assert.Equal(0, reads);
     }
 
     [Fact]
