@@ -183,8 +183,9 @@ of the old line, revert the revert commit on that line.
 1. Make sure the commit to release is on `master` or on a `release/*` branch, and that the branch is pushed to the remote
    before the tag.
 2. Wait until the `ci.yml` run of the pushed commit is green
-   (`gh run list --workflow ci.yml --commit <sha> --repo <owner/name of the code repository>`). The release workflow then does
-   not run the gate again. Without a green run it runs the gate first.
+   (`gh run list --workflow ci.yml --event push --commit <sha> --repo <owner/name of the code repository>`). The release
+   workflow then does not run the gate again. Without a green run it runs the gate first. A commit has no run when its push
+   changes only files that start no run (see "Continuous integration"), or when it is below the head of its push.
 3. Check the settings of the code repository, because the workflow shows a settings error only at its last step:
 
    ```powershell
@@ -310,9 +311,10 @@ Remove-Item Env:NO_COLOR, Env:__COMPAT_LAYER -ErrorAction SilentlyContinue
 
 ## Publish without the workflow
 
-When the minutes of the month are used up, a run of the release workflow waits until the next month. Build the package on a
-PC and publish it with the script that the workflow uses. Only the user does this, because it publishes a release. Run the
-commands in PowerShell 7, in a clean checkout, with `v1.2.3` as the example.
+When the minutes of the month are used up and the account has no payment method, GitHub blocks the runs until the next
+month. Build the package on a PC and publish it with the script that the workflow uses. Only the user does this, because it
+publishes a release. Run the commands in PowerShell 7, in a clean checkout, with `v1.2.3` as the example. Stop when a command
+fails.
 
 1. Check the settings of the code repository (see "Repositories and settings"):
 
@@ -327,14 +329,15 @@ commands in PowerShell 7, in a clean checkout, with `v1.2.3` as the example.
 
    ```powershell
    git fetch origin
-   git ls-remote --exit-code origin refs/tags/v1.2.3
+   git fetch origin +refs/tags/v1.2.3:refs/tags/v1.2.3
    git branch -r --contains v1.2.3 --list origin/master 'origin/release/*'
    ```
 
-   The first command must print the tag, and the second at least one branch.
+   The second command fails when `origin` does not have the tag, and it replaces an old local tag of the same name. The last
+   command must print at least one branch.
 
-3. Cancel the run of the release workflow that waits for minutes. A run that starts later finds the release and overwrites
-   nothing.
+3. Cancel the run of the release workflow of this tag, if one still waits. A run that you start later finds the release and
+   overwrites nothing.
 
    ```powershell
    gh run list --workflow release.yml --repo <owner/name of the code repository>
@@ -348,9 +351,11 @@ commands in PowerShell 7, in a clean checkout, with `v1.2.3` as the example.
    pwsh -NoProfile -File tools/run-gates.ps1 -Ref release
    ```
 
-5. Build the package and check it:
+5. Build the package and check it. Remove an old folder `artifacts` first, because the publish script also uploads a setup file
+   that it finds there:
 
    ```powershell
+   Remove-Item -Recurse -Force artifacts -ErrorAction SilentlyContinue
    pwsh -NoProfile -File tools/package.ps1 -Version 1.2.3 -OutDir artifacts
    pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest
    pwsh -NoProfile -File tools/check-release-package.ps1 -Version 1.2.3 -Zip artifacts/MediaStation-1.2.3-win-x64.zip -Manual

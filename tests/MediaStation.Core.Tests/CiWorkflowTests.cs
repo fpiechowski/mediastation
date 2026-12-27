@@ -44,6 +44,9 @@ public class CiWorkflowTests
 
     private static readonly Lazy<(string File, string Text)[]> RepoSources = new(ReadRepoSources);
 
+    // The start of a literal that is not a part of the path from the root: `./`, `../`, `/` and an interpolated root (`{root}/`, `${root}/`).
+    private static readonly Regex PathPrefix = new(@"^(?:\.{1,2}/|/|\$?\{[^{}/]*\}/)+");
+
     private static readonly string[] AllowedJobKeys = ["name", "runs-on", "timeout-minutes", "defaults", "steps"];
 
     // A step has no `if`, no `continue-on-error`, no `env` and no `working-directory`: they could skip the gate or let it fail unseen.
@@ -115,6 +118,8 @@ public class CiWorkflowTests
 
         Assert.Contains("tests/MediaStation.Core.Tests/OskWindowSourceTests.cs", reads);
         Assert.Contains("web/shell/src/tokens.test.ts", reads);
+        // The web tests run scripts too (bundle.test.ts runs build-page.mjs), so the rule reads them.
+        Assert.Contains("web/scripts/build-page.mjs", RepoSources.Value.Select(source => source.File));
     }
 
     // E05-REQ-07: a new read of a skipped file makes the rule red and names the file and its reader.
@@ -123,6 +128,11 @@ public class CiWorkflowTests
     [InlineData("tests/A/New.cs", "var p = @\"..\\..\\_bmad-output\\initiative-shell-moonlight-settings\\initiative-shell-moonlight-settings.md\";", "_bmad-output/initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md")]
     [InlineData("web/a.test.ts", "import x from '../../_bmad-output/initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md?raw';", "_bmad-output/initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md")]
     [InlineData("web/a.test.ts", "const f = join(root, '_bmad-output', `backlog`);", "_bmad-output/backlog")]
+    [InlineData("tests/A/New.cs", "var p = $\"{Root()}/_bmad-output/initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md\";", "_bmad-output/initiative-shell-moonlight-settings/initiative-shell-moonlight-settings.md")]
+    [InlineData("web/a.test.ts", "const f = `${root}/_bmad-output/backlog`;", "_bmad-output/backlog")]
+    [InlineData("web/a.test.ts", "const f = __dirname + '/../../_bmad-output/backlog';", "_bmad-output/backlog")]
+    [InlineData("web/a.test.ts", "const f = import.meta.glob('../../_bmad-output/backlog/*.md');", "_bmad-output/backlog")]
+    [InlineData("tests/A/New.cs", "var p = $\"_bmad-output/backlog/{name}.md\";", "_bmad-output/backlog")]
     public void A_new_read_of_a_skipped_path_is_reported_with_its_reader(string file, string source, string path)
     {
         var problems = FilterProblems(WorkflowText(), [.. RepoSources.Value, (file, source)], NotReads);
@@ -565,7 +575,9 @@ public class CiWorkflowTests
         @"//[^\n]*|/\*[\s\S]*?\*/|'(?<s>(?:\\.|[^'\\\n])*)'|""(?<s>(?:\\.|[^""\\\n])*)""|`(?<s>(?:\\.|[^`\\])*)`");
 
     // The paths under the roots that the literals of the sources name: the literals of one run of arguments (`Path.Combine(root, "a", "b")`)
-    // joined from each of them, and each literal that holds a separator. A leading `../` and a query such as `?raw` are not part of the path.
+    // joined from each of them, and each literal that holds a separator. A prefix (PathPrefix) and a query such as `?raw` are not part of the path.
+    // A path ends before its first segment with a wildcard or an interpolation: what is left names a folder. A path that the test builds from
+    // variables only, or finds by a walk of the folders, has no literal and the rule cannot see it.
     private static IEnumerable<(string File, string Path)> References((string File, string Text)[] sources, string[] roots)
     {
         foreach (var (file, text) in sources)
@@ -602,16 +614,18 @@ public class CiWorkflowTests
 
     private static string Normalize(string literal)
     {
-        var path = literal.Replace("\\\\", "/", StringComparison.Ordinal).Replace('\\', '/');
+        var path = PathPrefix.Replace(literal.Replace("\\\\", "/", StringComparison.Ordinal).Replace('\\', '/'), string.Empty);
         var query = path.IndexOf('?');
         if (query >= 0)
         {
             path = path[..query];
         }
 
-        while (path.StartsWith("../", StringComparison.Ordinal) || path.StartsWith("./", StringComparison.Ordinal))
+        var segments = path.Split('/');
+        var open = Array.FindIndex(segments, segment => segment.Contains('*') || segment.Contains('{'));
+        if (open >= 0)
         {
-            path = path[(path.IndexOf('/') + 1)..];
+            path = string.Join('/', segments[..open]);
         }
 
         return path.TrimEnd('/');
@@ -621,7 +635,7 @@ public class CiWorkflowTests
     {
         var root = ReleaseWorkflowTests.FindRepoRoot();
         string[] skipped = ["bin", "obj", "node_modules", "dist"];
-        return new[] { (Folder: "tests", Extensions: new[] { ".cs" }), (Folder: "web", Extensions: new[] { ".ts", ".tsx" }) }
+        return new[] { (Folder: "tests", Extensions: new[] { ".cs" }), (Folder: "web", Extensions: new[] { ".ts", ".tsx", ".mts", ".js", ".mjs" }) }
             .SelectMany(set => Files(Path.Combine(root, set.Folder), skipped).Where(path => set.Extensions.Contains(Path.GetExtension(path))))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToArray();
