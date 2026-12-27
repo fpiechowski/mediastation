@@ -21,8 +21,6 @@ public sealed class RemovedProfileTests : IDisposable
     // A valid name with no folder: the cleaner works in the order of the list, so when this name is gone, every name before it is done.
     private const string Sentinel = "site-0000ffff";
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private readonly string _root = Directory.CreateTempSubdirectory("ms-profiles-").FullName;
     private readonly RecordingLog _log = new();
     private readonly BlockingCollection<IOrchestratorMessage> _posted = [];
@@ -136,7 +134,7 @@ public sealed class RemovedProfileTests : IDisposable
     }
 
     private PreferencesChanged Posted() =>
-        _posted.TryTake(out var message, (int)Patience.TotalMilliseconds, TestContext.Current.CancellationToken)
+        _posted.TryTake(out var message, (int)TestWait.HangGuard.TotalMilliseconds, TestContext.Current.CancellationToken)
             ? Assert.IsType<PreferencesChanged>(message)
             : throw new TimeoutException("The store posted nothing.");
 
@@ -280,7 +278,7 @@ public sealed class RemovedProfileTests : IDisposable
 
         cleaner.Remove(Sentinel, done.Set);
 
-        Assert.True(done.Wait(Patience, TestContext.Current.CancellationToken));
+        Assert.True(done.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
         Assert.Empty(removed);
         Assert.Equal(before, Tree());
     }
@@ -379,7 +377,7 @@ public sealed class RemovedProfileTests : IDisposable
         using (new FileStream(PreferencesPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             store.Apply(new ApplyPreferenceChange(1, new TileRemovedPreference(Site, WithProfile: true)));
-            Assert.True(_posted.TryTake(out var message, (int)Patience.TotalMilliseconds, TestContext.Current.CancellationToken));
+            Assert.True(_posted.TryTake(out var message, (int)TestWait.HangGuard.TotalMilliseconds, TestContext.Current.CancellationToken));
             Assert.Equal(ErrorCode.PreferencesWriteFailed, Assert.IsType<CommandFailed>(message).ErrorCode);
         }
 
@@ -420,7 +418,7 @@ public sealed class RemovedProfileTests : IDisposable
         using var paused = new ManualResetEventSlim();
         var store = Store(new StuckTimeProvider(paused));
         store.OpenWrites();
-        Assert.True(paused.Wait(Patience, TestContext.Current.CancellationToken));
+        Assert.True(paused.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
 
         var watch = Stopwatch.StartNew();
         store.Dispose();
@@ -473,10 +471,10 @@ public sealed class RemovedProfileTests : IDisposable
         var store = Store(new PausingTimeProvider(_ =>
         {
             paused.Set();
-            release.Wait(Patience);
+            release.Wait(TestWait.HangGuard);
         }));
         store.OpenWrites();
-        Assert.True(paused.Wait(Patience, TestContext.Current.CancellationToken));
+        Assert.True(paused.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
 
         store.Apply(new ApplyPreferenceChange(2, new LanguagePreference(UiLanguage.En)));
 
