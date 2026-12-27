@@ -3,7 +3,7 @@ title: 'backlog-64: testy .NET czekają na wątki, procesy i okna ze strażnikie
 type: chore
 ticket: 64
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '224f086a7b303b6f152f9b55ad43b5d4980d0efd'
 route: full
 route_source: pinned
