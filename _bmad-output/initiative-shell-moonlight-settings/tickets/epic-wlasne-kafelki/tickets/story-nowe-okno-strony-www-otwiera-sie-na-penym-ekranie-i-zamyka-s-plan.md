@@ -31,6 +31,27 @@ deferred:
     location: |-
       src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs (`Pair`)
     severity: medium
+  - summary: |-
+      DW-NEW-2.8-2: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle (low).
+    evidence: |-
+      Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
+    location: |-
+      src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs (`SetUpWindowAsync`)
+    severity: low
+  - summary: |-
+      DW-NEW-2.8-3: adopcja może wziąć nowe okno za stronę główną, gdy jej historia nie zaczyna się od `about:blank` (low).
+    evidence: |-
+      Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
+    location: |-
+      src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (`ConnectAdoptedWebsiteAsync`)
+    severity: low
+  - summary: |-
+      DW-NEW-2.8-4: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt (low).
+    evidence: |-
+      Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
+    location: |-
+      tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs
+    severity: low
 ---
 
 <intent-contract>
