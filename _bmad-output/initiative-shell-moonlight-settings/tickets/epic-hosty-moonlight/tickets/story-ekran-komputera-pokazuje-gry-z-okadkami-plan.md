@@ -353,6 +353,54 @@ Czerwone testy: żadne. `npm ci` nie biegł, bo scalenie nie zmienia lockfile. P
 
 Punkty żywe: `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-27 (2)
+
+Ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+Commit scalenia: `0695ea7e` (rodzice: gałąź `6b686b59`, `master` `dc0e7b91`). Baza `0cff1566` jest przodkiem `HEAD`. Commit poprawek z przeglądu: `bcadc93a`.
+
+**Konflikty** (pięć plików; lista w `%TEMP%\mediastation-briefs\3.4-dev-3-conflicts.txt`). Obie strony zostały: kod `master` (4.4) bez zmian, a 3.4 dodaje swoje części.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: najpierw stoi DW-635 z `master` bez zmian, potem wpisy gałęzi `DW-NEW-3.4-1` do `DW-NEW-3.4-3`. Linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
+- `src/MediaStation.App/Shell/ShellMessageGate.cs`: komentarz klasy z `master` (`configRecovery`) z dodanymi `refreshHosts` i `openMoonlight`.
+- `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs`: lista nazw z `master` (`configRecovery`, `repairConfig`, `requestRestart`) z dodanymi `refreshHosts`, `openMoonlight`, `readMoonlightGames` i `moonlightGamesRead`, w kolejności `MessageTypes.All`.
+- `web/shell/src/App.tsx`: oba importy; obsługa akcji z `master` (ekran błędu konfiguracji) z `performance.now()` z 3.4 w `applyAction`.
+- `web/shell/src/bridge.ts`: `refreshHosts`, `openMoonlight` i `configRecovery` w `IntentPayloads`.
+
+`git diff --name-only --diff-filter=U`, `git diff --check` i szukanie znaczników konfliktu w tych plikach nic nie wydrukowały. Linie `TestWait` z `master` zostały. `git diff --numstat master 0695ea7e` dla `CompositionRoot.cs` daje `4 3`, a `Hosts/Moonlight`, `Hosts/Programs`, `Hosts/Native` i `config` nie różnią się od `master`.
+
+**Przegląd** (`bmad-review`, soczewki Adversarial i Edge-Case Hunter na `git show --remerge-diff 0695ea7e`; to nie jest niezależny przegląd). Edge-Case Hunter: zero znalezisk. Adversarial: dziesięć znalezisk.
+
+| # | Znalezisko | Trasa |
+| --- | --- | --- |
+| 1 | Snapshot w `computerNav.test.ts` nie ma `configRecovery`, które 4.4 czyni wymaganym; `typecheck` by nie przeszedł | patch |
+| 2 | `DW-NEW-3.4-1` mówi, że brakuje decyzji UX, a `master` przyniósł UX-49 | patch: nowy opis wpisu |
+| 3 | Ticket 3.8 nie ma kryterium z UX-49 | defer: `DW-NEW-3.4-1` (właściciel 3.8) |
+| 4 | Plan nie ma zapisu tego scalenia | patch: ta sekcja |
+| 5 | Żaden test nie łączy ekranu błędu konfiguracji z ekranem komputera | patch: nowy przypadek w `App.test.tsx` |
+| 6 | Snapshot `configError` nie zamyka ekranu komputera w stanie fokusu | reject: `_configErrors` ustawia tylko konstruktor `Orchestrator`, więc ekran błędu nie pojawia się w trakcie pracy |
+| 7 | `App.tsx` trzyma cztery refy z jednego snapshotu | reject: jedno wywołanie ustawia wszystkie cztery; porządki w kodzie `master` są poza scaleniem |
+| 8 | Komentarz `CommandRouter` nie wymienia `ReadMoonlightGames` | patch |
+| 9 | Lista nazw w teście kontraktu stoi w jednej linii i łatwo daje konflikt | reject: to forma z `master`; jej podział zmienia linie `master` i daje nowy konflikt |
+| 10 | Komentarz `ShellMessageGate` wymienia Intenty w jednej linii | reject: jak 9 |
+
+Nowych wpisów DW nie ma.
+
+**Komendy**, wszystkie na `bcadc93a` z czystym drzewem. Cały output: `%TEMP%\mediastation-briefs\3.4-dev-3-test-1.log`, kroki w `3.4-dev-3-test-1-<krok>.log`.
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 19 ostrzeżeń |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 8163 z 8163, 0 pominiętych |
+| `npm run contracts` | 0 | |
+| `npm run typecheck` | 0 | |
+| `npm run build:shell` | 0 | |
+| `npm test` | 0 | 2870 z 2870 |
+| `npm run test:edge` | 0 | 178 z 178 |
+
+Czerwone testy: żadne. `npm ci` nie biegł, bo scalenie nie zmienia lockfile. Pełnej bramki (`tools/run-gates.ps1`) nie uruchomiono: biegnie ją Epic Lead przed scaleniem.
+
+Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
