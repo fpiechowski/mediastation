@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: []
+deferred: ['DW-NEW-3.4-1', 'DW-NEW-3.4-2']
 ---
 
 <intent-contract>
@@ -350,3 +350,49 @@ Ryzyka, które zostają:
 - Rozmiar okładek nie jest zmierzony; próg 2 MB sprawdza 3.11 albo UM760.
 - Nieudany start okna Moonlight nie daje tekstu na ekranie (UX go nie ma).
 - Po parowaniu ekran mówi „Niesparowany” do końca okna Moonlight (odczyt po Home należy do 3.8).
+
+## Independent review
+
+2026-12-27, ran on ALDER (`B760 Pro RS/D4`). `bmad-review` na diffie `0cff1566..fc7dfb74`, bez tego planu w diffie. Soczewki: Adversarial (13 znalezisk), Edge-Case Hunter (8), Verification Gap (6). Plan jako `claims` dostała tylko Edge-Case Hunter. Soczewek Structure i Prose nie uruchomiono, bo diff to kod.
+
+### Triage
+
+Razem 27 znalezisk. Te same znaleziska z kilku soczewek stoją w jednym wierszu.
+
+**Patch:**
+- `[medium]` Edge ×2, Adversarial: ekran otwarty przy `off`, a potem „Sprawdź ponownie”: Core czytał gry wyłączonego komputera od razu, a po odpowiedzi drugi raz. Stary test łączył komendy obu kroków, więc tego nie widział. `PlanGames` czeka teraz, gdy ostatnia odpowiedź komputera to jej brak (`Answered == false`). Zmienia to zdanie Design Notes „Przy `checking` wysyła go od razu”: obowiązuje ono dla komputera, który nie był `off` (auto).
+- `[medium]` Adversarial, Edge, Gap (`also_consider`): zamknięcie MediaStation w trakcie pobierania okładek. Adapter kończył pętlę i zapisywał pamięć po `Dispose`, a czytnik, który po anulowaniu zwraca `null`, kasował znaną okładkę. Zamknięcie przerywa teraz odczyt i pamięć zostaje bez zmian. Po terminie 30 s puste zakończenie liczy się jak okładka niepobrana. Testy: `The_end_of_MediaStation_during_a_download_leaves_the_memory_as_it_was`, `A_known_cover_stays_when_the_limit_of_the_read_ends_its_download`.
+- `[medium]` Gap: znak ukrytej gry w adapterze i w pamięci nie miał testu. Dodany `A_game_that_Moonlight_hides_keeps_its_mark_in_the_answer_and_in_the_memory`.
+- `[low]` Gap: restart nieudanego wpisu z ukrytym kafelkiem nie miał testu. Dodany `Open_Moonlight_restarts_a_failed_client_whose_tile_stays_hidden`.
+- `[low]` Gap: powrót z okna Moonlight po zmianie komunikatu w siatkę nie miał testu. Dodany przypadek w `computerNav.test.ts`.
+
+**Defer** (`_bmad-output/initiative-mediastation-mvp/deferred-work.md`):
+- `[medium]` Adversarial, Edge, Gap (`also_consider`): nieudany start okna Moonlight nie daje tekstu, a `Unavailable` nie daje wpisu w logu: DW-NEW-3.4-1, właściciel 3.8. Potrzebna decyzja UX.
+- `[medium]` Adversarial ×2, Edge ×2: wolna okładka zatrzymuje listę i następne okładki: DW-NEW-3.4-2, właściciel 3.11.
+- `[low]` Adversarial ×2: format i rozmiar okładki oraz koszt dużej siatki: DW-NEW-3.4-3, właściciel 3.11.
+
+**Reject:**
+- `[low]` Adversarial, Edge, Gap: nieudany zapis nowego obrazka kasuje znaną okładkę. Matryca (E03-REQ-04) mówi wprost: „Zapis nieudany: okładka `null`”. Ten sam obrazek nie wymaga zapisu, więc dotyczy to tylko zmienionej okładki, a następny odczyt zapisuje ją jeszcze raz.
+- `[low]` Adversarial: Home w czasie startu Moonlight zamyka ekran komputera. Okna jeszcze nie ma, a plan (`fromAppId`) daje wtedy `null`; reguła UX dotyczy Home z okna.
+- `[low]` Adversarial, Edge: niesparowany komputer bez gier pokazuje „Czytam listę gier…” do pierwszej odpowiedzi. Trwa to najwyżej jedno pytanie (do 5 s), potem stoi komunikat parowania; poprawka to nowe pole kontraktu.
+- `[low]` Adversarial: wspólny zbiór nieudanych adresów w `useImage`. Tak wybierają Design Notes; lista programów daje najwyżej jedno dodatkowe żądanie.
+- `[low]` Adversarial: `ShellComputer.Equals` porównuje listy gier w każdym kroku. `ShownGames()` zwraca te same obiekty, a porównanie rekordu zaczyna się od referencji, więc koszt jest pomijalny.
+
+### Weryfikacja
+
+Ran on ALDER. Logi stoją w `%TEMP%\mediastation-briefs\`. Poprawki są w `de3ed747`, a wpisy DW w `4cf52c5d`.
+
+| Przebieg | Commit | Wynik |
+| --- | --- | --- |
+| Self-test bramki, `3.4-review-selftest-powershell.log` i `3.4-review-selftest-pwsh.log` | `fc7dfb74` (w trakcie biegu w drzewie doszły poprawki, bez zmian w `tools/`) | kod 0, `SELFTEST PASS (55 cases)` w obu powłokach |
+| 1, wybrane testy, `3.4-review-test-1.log` | `fc7dfb74` z poprawkami | `dotnet test`: kod 1, błąd budowania CS2012, żaden test nie biegł (drugie budowanie tej samej sesji trzymało DLL); vitest `computerNav` 46 z 46 |
+| 2, wybrane testy, `3.4-review-test-2.log` | `fc7dfb74` z poprawkami | 136 z 136; kod 8, bo filtr nie wybrał żadnego testu w `MediaStation.App.Tests`; vitest `computerNav` 46 z 46 |
+| 3, pełny, `3.4-review-test-3-<krok>.log` | `4cf52c5d` | każdy krok kod 0: `build`; `dotnet` 7949 z 7949, 0 pominiętych; `contracts`; `typecheck`; `shell`; `vitest` 2847 z 2847; `edge` 176 z 176 |
+
+Czerwone testy: żadne.
+
+Sprawdzenia `git diff` z sekcji Verification na `4cf52c5d`: pierwsze daje pusty wynik, drugie `4 3`. Zrzuty L3: 48 w `artifacts/l3-computer-screen/`.
+
+full gate not run: Epic Lead runs it at the merge (polecenie Epic Leada z 2026-12-27, 17:44; zastępuje merge check 2). `master` nie jest scalony do gałęzi: robi to osobna próba. Nowe czekania w testach idą przez `TestWait.HangGuard`, który jest już na tej gałęzi.
+
+Punkty żywe: `not-applicable`, powód `live checks off`.
