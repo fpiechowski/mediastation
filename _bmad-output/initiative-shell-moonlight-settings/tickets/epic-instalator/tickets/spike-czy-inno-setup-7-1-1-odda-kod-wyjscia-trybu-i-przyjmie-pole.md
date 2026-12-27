@@ -12,6 +12,9 @@ risk: high
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+tracker_id: "MED-231"
+remote: "nimbalyst://MED-231"
+tracker_status: backlog
 ---
 
 # Czy Inno Setup 7.1.1 odda kod wyjścia trybu i przyjmie pole wyboru przy odinstalowaniu?

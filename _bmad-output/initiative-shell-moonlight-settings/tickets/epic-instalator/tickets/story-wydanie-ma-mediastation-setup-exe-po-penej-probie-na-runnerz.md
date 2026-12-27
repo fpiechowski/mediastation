@@ -12,6 +12,9 @@ hitl: false
 risk: medium
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+tracker_id: "MED-235"
+remote: "nimbalyst://MED-235"
+tracker_status: backlog
 ---
 
 # Wydanie ma MediaStation-Setup.exe po pełnej próbie na runnerze GitHub
