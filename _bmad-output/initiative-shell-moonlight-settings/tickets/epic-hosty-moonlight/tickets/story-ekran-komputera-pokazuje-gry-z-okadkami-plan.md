@@ -385,6 +385,8 @@ Commit scalenia: `0695ea7e` (rodzice: gałąź `6b686b59`, `master` `dc0e7b91`).
 
 Nowych wpisów DW nie ma.
 
+**Drugie scalenie w tym przebiegu:** w czasie testów `master` doszedł do `3a73d68e` (dwa commity dokumentów `epic-instalator`). Commit `bec79d91` scalił je bez konfliktów. Poza `_bmad-output/` nic się nie różni od `bcadc93a`, więc testy niżej obowiązują i nie biegły drugi raz.
+
 **Komendy**, wszystkie na `bcadc93a` z czystym drzewem. Cały output: `%TEMP%\mediastation-briefs\3.4-dev-3-test-1.log`, kroki w `3.4-dev-3-test-1-<krok>.log`.
 
 | Komenda | Kod | Wynik |
