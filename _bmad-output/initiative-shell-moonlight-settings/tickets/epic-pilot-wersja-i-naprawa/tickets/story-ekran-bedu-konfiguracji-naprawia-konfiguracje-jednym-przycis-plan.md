@@ -300,6 +300,41 @@ Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `Composi
 
 `tools/run-gates.ps1` nie biegł: pełną bramkę uruchamia Epic Lead w swoim oknie merge'a. Żywe checki: `not-applicable`, `live checks off`.
 
+### Red merge gate 2026-12-27
+
+Etap dev, próba 3, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Bramka scalenia 4.4 miała jeden czerwony test: `RemovedProfileTests.A_write_does_not_wait_for_the_delete_of_a_profile`, `the store did not get there in time`, czas 15 197 ms (log `%TEMP%\mediastation-briefs\4.4-gate\dotnet-test.log`).
+
+**Przyczyna.** Test czyta `preferences.json` w pętli. Windows odmawia wtedy `File.Move` na ten plik (`UnauthorizedAccessException`), także przy `FileShare.Delete`. Store czeka 200 ms na następną próbę na swoim zegarze. Test dawał mu `FakeTimeProvider`, którego nikt nie przesuwał, więc wątek store'a stawał na stałe. Czas 15 s to 10 s limitu testu i 5 s zamykania store'a. Kod produktu używa zegara systemowego, więc błąd dotyczy tylko testu.
+
+**Zmiana.** Poprawka `WaitFor` przyszła z `master` (`bf0e8454`, ticket 5.1). Ta gałąź dodaje dwa commity w `RemovedProfileTests.cs`:
+
+- `7722ca9c`: pozostałe czekania z `Patience` kończą się na `TestWait.HangGuard`, a `Patience` znika.
+- `4978f6ed`: store w teście dostaje domyślnie `TimeProvider.System`.
+
+**Odstępstwo od polecenia Ticket Leada.** Polecenie z 14:30 dopuszczało w tym pliku tylko poprawki czekań z `Patience`. Commit `4978f6ed` wychodzi poza nie, bo wersja z `master` z tymi poprawkami nadal była czerwona pod sondą, a zamknięcie DW-610 byłoby wtedy nieprawdziwe. `git revert 4978f6ed` cofa tylko tę zmianę; DW-610 trzeba wtedy otworzyć ponownie.
+
+**Sonda** nie jest w żadnym commicie. Na czas `release.Set()` otwierała `preferences.json` i trzymała go 100 ms.
+
+**Ryzyko.** Czytelnik, który trzyma plik przez wszystkie 3 próby store'a (około 400 ms), nadal dałby czerwony test. Pętla testu czyta plik bardzo krótko.
+
+**Polecenia.** `<k>` to `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter-class MediaStation.Core.Tests.RemovedProfileTests`, a `<p>` to to samo polecenie z `--filter "Category!=Desktop"` zamiast `--filter-class`. Każde biegło pod mutexem bramki. Logi: `%TEMP%\mediastation-briefs\4.4-dev-3-<nazwa>.log`.
+
+| Nazwa | Polecenie | Kod | Stan | Kod wyjścia | Sekundy | Wynik |
+| --- | --- | --- | --- | --- | --- | --- |
+| `probe-red` | `<k>` | stary test z sondą | `ec4ad882` + zmiana niezacommitowana | 2 | 26 | 1 czerwony (15 176 ms), 17 zielonych |
+| `probe-waits-only` | `<k>` | same czekania przez `TestWait`, z sondą | `ec4ad882` + zmiana niezacommitowana | 2 | 47 | 1 czerwony (35 214 ms), 17 zielonych |
+| `probe-master-red` | `<k>` | `master` i czekania, z sondą | `7722ca9c` + sonda | 2 | 52 | 1 czerwony (35 196 ms), 17 zielonych |
+| `probe-clock-green` | `<k>` | z zegarem systemowym i sondą | `7722ca9c` + zmiana niezacommitowana | 0 | 7 | 18/18 |
+| `final-class` | `<k>` | końcowy | `673a0666` | 0 | 8 | 18/18 |
+| `final-core` | `<p>` | końcowy | `673a0666` | 0 | 201 | 7446/7446 |
+
+**Merge `master`.** Dwa merge:
+
+- `bfe5e0c9` (rodzice `ec4ad882` i `23c9a7e1`, z ticketem 5.1). Jeden konflikt, w `deferred-work.md`: wpisy z `master` (DW-626 do DW-630) zostały bez zmian, po nich stoi `DW-NEW-4.4-1`.
+- `673a0666` (rodzice `4978f6ed` i `d999f6cc`, `live_run` i sonda dryfu). Bez konfliktów.
+
+`bmad-review` nie biegł: żaden konflikt nie był poza `_bmad-output/`. Pełna bramka nie biegła. Żywe checki: `not-applicable`, `live checks off`.
+
 ## Auto Run Result
 
 Status: built

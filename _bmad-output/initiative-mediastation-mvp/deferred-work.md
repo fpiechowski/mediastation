@@ -6580,7 +6580,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: pełny `dotnet test --filter "Category!=Desktop"` na `07af0f54` dał jeden czerwony test z 7517: `the store did not get there in time` (czas testu 15 s; log `%TEMP%\mediastation-briefs\3.1-dev-test-2.log`). Bilet 3.1 nie zmienia kodu ani projektu tego testu. Test czeka na wątek sprzątacza najwyżej 10 s czasu zegarowego (`Patience`), a `TestWait.HangGuard` daje dla takiego czekania 30 s, żeby obciążona maszyna nie dawała czerwonego testu. Przyczyna jest wywnioskowana z kodu testu; obciążenia maszyny w tej chwili nikt nie mierzył. Naprawa: czekać przez `TestWait.Until`.
 owner: backlog
-status: open
+status: done 2026-12-27
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Sam krótki limit nie był przyczyną. Windows odmawia `File.Move` na plik, który test akurat czyta, także przy `FileShare.Delete`. Store czeka wtedy na następną próbę na swoim zegarze. Test dawał mu `FakeTimeProvider`, którego nikt nie przesuwał, więc wątek store'a stawał na stałe. Sonda (czytelnik trzyma plik 100 ms w chwili zapisu) dała czerwony test z tym samym komunikatem: 15 s przy limicie 10 s i 35 s po samym przejściu na `TestWait` (`7722ca9c`). Z zegarem systemowym sonda była zielona (18/18). Poprawki: `bf0e8454` (ticket 5.1, `WaitFor`), `7722ca9c` (pozostałe czekania na `TestWait.HangGuard`), `4978f6ed` (zegar store'a). Na `673a0666`: klasa 18/18, projekt `MediaStation.Core.Tests` 7446/7446. Czas 15 s czerwonych biegów z 3.1 i z bramki 4.4 zgadza się z tym mechanizmem (10 s limitu i 5 s zamykania store'a); to wniosek, bo tamte biegi nie zapisały stanu wątku.
 
 ### DW-611: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
 origin: osobny przegląd 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
