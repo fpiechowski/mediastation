@@ -417,23 +417,27 @@ Decyzja UX-3: **odinstalowanie pyta o dane i domyślnie je zostawia.** Ilustracj
 - Zawsze znikają: program, start z Windows, dzienniki i pliki tymczasowe.
 - Z zaznaczonym polem znikają też konfiguracja, zapamiętane komputery i gry oraz profile przeglądarki z zalogowaniem.
 - Moonlight i jego lista komputerów nie zmieniają się nigdy. WebView2 Runtime też zostaje, bo używają go inne programy.
-- Bez zaznaczenia ostatnia strona podaje folder, w którym zostały dane. Ponowna instalacja znajduje je i pokazuje od razu ekran główny, bez kreatora.
-- Gdy pliku nie da się usunąć, ostatnia strona podaje jego folder. O kopii klucza Moonlight mówi bez folderu (UX-48, niżej).
+- Bez zaznaczenia ostatnia strona podaje folder, w którym zostały dane. Ponowna instalacja znajduje je i pokazuje od razu ekran główny, bez kreatora. Wyjątki są pod tabelą niżej.
+- Gdy pliku nie da się usunąć, ostatnia strona podaje jego folder. O kopii klucza Moonlight i o odmowie mówi bez folderu (UX-48, niżej).
 - Odinstalowanie dotyczy tylko bieżącego konta Windows. Zamyka działającą MediaStation, jej okna Edge i okno Moonlight. Programów Windows nie zamyka.
 
 Powód: zalogowania i ustawienia trudno odtworzyć, a ich usunięcia nie da się cofnąć. Kto chce je usunąć, ma jedno jasne pole.
 
-**Coś zostało na komputerze (UX-48).** Gdy MediaStation pyta komputer o działającą grę, tworzy na chwilę kopię klucza Moonlight (AD-29). Po awarii ta kopia może zostać. Odinstalowanie usuwa ją zawsze, także bez zaznaczonego pola. Gdy Windows nie pozwala usunąć pliku albo tej kopii (kod 23, AD-32), ostatnia strona ma takie teksty:
+**Ostatnia strona (UX-48).** Strona ma tytuł i każdy akapit, którego warunek jest spełniony, w kolejności z tabeli.
 
-| Co zostało | PL | EN |
-|---|---|---|
-| Tytuł, w każdym przypadku | MediaStation jest odinstalowana | MediaStation is uninstalled |
-| Plik | Nie udało się usunąć wszystkich plików MediaStation. Te, które zostały, są w folderze <folder>. Możesz je usunąć po ponownym uruchomieniu komputera. | Could not remove all MediaStation files. The files that stayed are in the folder <folder>. You can delete them after you restart the computer. |
-| Kopia klucza Moonlight | Nie udało się usunąć kopii klucza, którym Moonlight łączy się z Twoimi komputerami. Kopia została na Twoim koncie Windows. Nie musisz z nią nic robić. Gdy oddajesz albo sprzedajesz komputer, usuń z niego to konto. | Could not remove a copy of the key that Moonlight uses to connect to your computers. The copy is still in your Windows account. You do not need to do anything about it. If you give away or sell the computer, remove this account from it. |
-| Plik i kopia klucza | Oba akapity, najpierw o plikach | Both paragraphs, the files first |
+| Akapit | Kiedy | PL | EN |
+|---|---|---|---|
+| Tytuł | Zawsze | MediaStation jest odinstalowana | MediaStation is uninstalled |
+| Dane zostały | Pole puste, bez odmowy, także przy kodzie 23 | Twoje ustawienia i zalogowania zostały w folderze <folder>. Po ponownej instalacji MediaStation znajdzie je sama. | Your settings and sign-ins are still in the folder <folder>. MediaStation finds them when you install it again. |
+| Dane usunięte | Pole zaznaczone i kod 0, nigdy przy kodzie 23 | Ustawienia i zalogowania są usunięte. Moonlight zostaje bez zmian. | Your settings and sign-ins are removed. Moonlight did not change. |
+| Odmowa | Folder danych to katalog dysku albo profil użytkownika (kod 23), przy pustym i przy zaznaczonym polu | Ustawienia, zalogowania i dzienniki MediaStation zostały na tym komputerze. MediaStation celowo ich nie usuwa, bo w ich folderze są też inne pliki. Nie usuwaj całego tego folderu. Nie musisz nic robić, chyba że oddajesz albo sprzedajesz komputer. Wtedy przywróć Windows do ustawień fabrycznych. | The settings, sign-ins and logs of MediaStation are still on this computer. MediaStation keeps them on purpose, because their folder also contains other files. Do not delete that whole folder. You do not need to do anything unless you give away or sell the computer. Then reset Windows to its factory settings. |
+| Plik | Pliku nie da się usunąć (kod 23) | Nie udało się usunąć wszystkich plików MediaStation. Te, które zostały, są w folderze <folder>. Możesz je usunąć po ponownym uruchomieniu komputera. | Could not remove all MediaStation files. The files that stayed are in the folder <folder>. You can delete them after you restart the computer. |
+| Kopia klucza Moonlight | Kopii nie da się usunąć (kod 23) | Nie udało się usunąć kopii klucza, którym Moonlight łączy się z Twoimi komputerami. Kopia została na Twoim koncie Windows. Nie musisz z nią nic robić. Gdy oddajesz albo sprzedajesz komputer, usuń z niego to konto. | Could not remove a copy of the key that Moonlight uses to connect to your computers. The copy is still in your Windows account. You do not need to do anything about it. If you give away or sell the computer, remove this account from it. |
 
-- Strona nie podaje folderu kopii klucza, bo leżą w nim klucze innych programów (AD-29).
-- Bez zaznaczonego pola akapity z tabeli stoją pod zdaniem o folderze z danymi. Nie zastępują go.
+- **Kopia klucza Moonlight.** Gdy MediaStation pyta komputer o działającą grę, tworzy na chwilę tę kopię (AD-29). Po awarii kopia może zostać. Odinstalowanie usuwa ją zawsze, także bez zaznaczonego pola. Strona nie podaje jej folderu, bo leżą w nim klucze innych programów.
+- **Odmowa.** Strona nie podaje wtedy folderu danych. Ścieżka do dysku albo profilu nie prowadzi do danych MediaStation i wygląda jak folder do usunięcia. Akapit odmowy zastępuje „Dane zostały” i „Dane usunięte”.
+- **Odmowa i kopia klucza naraz.** Strona ma oba akapity, najpierw odmowę. Akapit o kopii traci wtedy ostatnie zdanie, bo ustawienia fabryczne usuwają też konto.
+- **Drugie zdanie „Dane zostały”** stoi tylko wtedy, gdy dane są w folderze domyślnym. O innym folderze ponowna instalacja nie wie, bo `install.json` znika razem z programem (AD-17, AD-32).
 
 ## Voice and Tone
 
@@ -877,7 +881,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
 | UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
 | UX-47 | (auto), 2026-12-27; tekst i pierwszeństwo: Initiative Lead | Komunikat nieudanego startu ma pierwszeństwo przed paskiem „Działa: <gra>” do następnego startu gry, z fokusem na [Spróbuj ponownie]. Gdy komputer podaje inną grę niż ta, której start się nie udał, pasek ma drugie zdanie „Na tym komputerze działa <gra>.”. Przypięta gra w stanie Failed ma je pod nazwą. Gdy komputer przestaje podawać inną grę, znika tylko drugie zdanie ([zasady](#uruchomienie-powrót-i-koniec-gry)) | Sam komunikat nie mówi, dlaczego gra nie ruszyła. Bez pierwszeństwa użytkownik widzi działającą grę i nie wie, że jego gra nie ruszyła. Zdanie jest prawdą tylko wtedy, gdy komputer podaje tamtą grę, więc potem znika. Komunikat zostaje, bo start dalej się nie udał |
-| UX-48 | (auto), 2026-12-27 | Gdy odinstalowanie nie usunie kopii klucza Moonlight, ostatnia strona mówi o niej bez folderu. Mówi, że nie trzeba nic robić, a przy oddaniu komputera radzi usunąć konto Windows. Gdy został też plik, strona ma oba akapity ([teksty](#odinstalowanie)) | W folderze kopii leżą klucze innych programów (AD-29). Moonlight zwykle ma na tym koncie ten sam klucz, więc kopia prawie nie zwiększa ryzyka. Usunięcie konta usuwa oba klucze. Jeden akapit przy dwóch błędach ukrywa to, co zostało |
+| UX-48 | (auto), 2026-12-27; osobny akapit odmowy: Initiative Lead | Ostatnia strona odinstalowania mówi, co się stało z danymi, a potem, co jeszcze zostało ([teksty](#odinstalowanie)). O kopii klucza Moonlight i o odmowie mówi bez folderu. Przy odmowie prosi, żeby nie usuwać całego folderu. „Ustawienia i zalogowania są usunięte” stoi tylko przy kodzie 0 | W folderze kopii leżą klucze innych programów (AD-29). Moonlight zwykle ma na tym koncie ten sam klucz, więc kopia prawie nie zwiększa ryzyka. Usunięcie konta usuwa oba klucze. Przy odmowie folder to cały dysk albo profil, więc rada „usuń pliki z tego folderu” grozi utratą cudzych danych. Każdy skutek ma swój akapit, bo jeden wspólny ukrywa to, co zostało |
 
 ## Deferred
 

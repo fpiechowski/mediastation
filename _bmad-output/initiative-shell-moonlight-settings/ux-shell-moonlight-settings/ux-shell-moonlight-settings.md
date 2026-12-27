@@ -60,7 +60,7 @@ Ekran główny dostaje przycisk „Ustawienia” i kafelki komputerów na zakła
 - Przed biletami 4.1, 4.3 i 4.4 (2026-12-26) doszły UX-41–UX-45: dialog „Przywróć standardowe przyciski” w [sekcji Pilot](EXPERIENCE.md#sekcja-pilot), koniec nauki jednej funkcji w [Nauce pilota](EXPERIENCE.md#nauka-pilota), oba wiersze [sekcji Wersja](EXPERIENCE.md#sekcja-wersja) w instalacji bez aktualizacji i wybór pierwszego przycisku na [ekranie błędu konfiguracji](EXPERIENCE.md#ekran-błędu-konfiguracji).
 - Przed biletem 3.6 (2026-12-26) doszła UX-46: obraz z komputera w tle, gdy gry na nim już nie ma, w [zakładce Game](EXPERIENCE.md#zakładka-game), na [ekranie komputera](EXPERIENCE.md#ekran-komputera) i w [stanach kafelka komputera](EXPERIENCE.md#stany-kafelka-komputera).
 - Przed biletem 3.6 (2026-12-27) doszła też UX-47: komunikat nieudanego startu, gdy na komputerze działa inna gra ([Uruchomienie, powrót i koniec gry](EXPERIENCE.md#uruchomienie-powrót-i-koniec-gry)).
-- Przed biletem 6.4 (2026-12-27) doszła UX-48: teksty ostatniej strony, gdy coś zostało na komputerze ([Odinstalowanie](EXPERIENCE.md#odinstalowanie)).
+- Przed biletem 6.4 (2026-12-27) doszła UX-48: teksty ostatniej strony, także gdy coś zostało na komputerze ([Odinstalowanie](EXPERIENCE.md#odinstalowanie)).
 - Zapis bez przycisku „Zapisz”: [Zapis i zastosowanie zmian](EXPERIENCE.md#zapis-i-zastosowanie-zmian).
 
 ## Interaction and accessibility
