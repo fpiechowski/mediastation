@@ -3,7 +3,7 @@ title: 'Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem'
 type: feature
 ticket: '4'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '05f580106992acc5af17962883e98fb744b65ee1'
 route: full
 route_source: pinned
