@@ -358,6 +358,9 @@ Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). 
 |---|---|---|---|
 | `node closecode.mjs` (serwer zastępczy, bez Edge), `3.3-dev-3-test-2.log` | 0 | `7151046b` | ramka close 1000 daje 1000; koniec albo reset TCP bez ramki daje 1006 |
 | `npm run typecheck` w `web/`, `3.3-dev-3-test-4.log` | 0 | `7151046b` z poprawką testu | bez błędów |
+| `pwsh -NoProfile -File 3.3-dev-3-run.ps1` (czeka na mutex bramki, potem testy edge) | 3 | `7151046b`, potem `4c17c77c` | `gate mutex busy` o 09:30:33; żaden test nie ruszył |
+
+Nie uruchomiono: `npm run contracts`, `npm run build:shell`, `npm run build:page` i `vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts`. Mutex trzymała najpierw inna bramka, a od 09:13 bramka `5.1-review`. `npm run typecheck` użył plików wygenerowanych wcześniej w tym worktree. Poprawkę testu sprawdzi dopiero `npm-test-edge` w bramce merge'a.
 
 ## Auto Run Result
 
