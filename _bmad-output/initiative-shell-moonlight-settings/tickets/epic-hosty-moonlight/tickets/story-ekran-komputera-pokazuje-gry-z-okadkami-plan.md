@@ -3,7 +3,7 @@ title: 'Ekran komputera pokazuje gry z okładkami'
 type: feature
 ticket: '4'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '4ec0afca8d43210b1d917ec1742de6551b0616bf'
 route: full
 route_source: pinned
