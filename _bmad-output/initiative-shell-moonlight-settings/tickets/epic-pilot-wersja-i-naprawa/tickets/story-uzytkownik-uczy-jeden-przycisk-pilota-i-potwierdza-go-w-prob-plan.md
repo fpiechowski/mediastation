@@ -3,14 +3,14 @@ title: 'Użytkownik uczy jeden przycisk pilota i potwierdza go w próbie'
 type: feature
 ticket: '1'
 created: '2026-12-27'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'dc0e7b91ca98666ac81911b8f063f7d715121057'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -146,9 +146,60 @@ deferred: []
 
 ## Implementation Notes
 
+Implementacja powstała na maszynie ALDER, 2026-12-27.
+
+- Mapa ma trzy warstwy w `InputMap.Compose`: baza, `input.json`, `remote.learned`. `InputMapState` podmienia ją po `SetInputMap`.
+- `SettleLearning` na końcu `Handle` jest jedynym miejscem, które daje mapę, tryb, timer -6 i komunikat `learning`. Każde wyjście z nauki przechodzi przez nie.
+- Próbę kończy tryb `app` albo `osk` i aplikacja `Foreground`. Warunek „tryb nie jest `shell`” z Design Notes objąłby też chwilę przejścia kroku w próbę, bo tryb jest wtedy jeszcze `learning`.
+- `ActionQueue` niesie `IOrchestratorMessage`, więc odpowiedź kroku zachowuje kolejność z Actions.
+- Krok i próba w Shellu przykrywają każdy ekran. Wynik trafia do ustawień przez `learningEnded`.
+- Pliki wspólne z innymi epikami: `Orchestrator.cs` (wynik i dyspozycja), `ShellSettings.cs` (`remote`, `resetRemote`), `CompositionRoot.cs` (mapa startowa i `PublishLearning`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+Przegląd biegł na diffie sprzed testów, bo testy czekały na mutex bramki. Zmiany po przeglądzie sprawdzają testy z sekcji Verification.
+- verdicts: 37 findings — high 0, medium 14, low 15, false 8, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` blind: koniec z timera nie daje `CancelTimer`, więc dwa testy by nie przeszły — kod jest dobry (timer już upłynął); poprawiona asercja.
+  - `[low]` `[reject]` blind: nauka może ruszyć, gdy obce okno już zasłania shell — Actions dochodzą do Shella tylko nad MediaStation, więc to wymaga wyścigu w milisekundach; krok kończy się sam po 10 s, a klawisze idą do obcego okna; poprawka dokłada strażnika.
+  - `[medium]` `[patch]` blind: VK `0xFF` można nauczyć, a czytnik go odrzuca — krok odpowiada teraz „używa Windows” dla VK od `0xFF`.
+  - `[false]` `[reject]` blind: stan `saving` nie ma wyjścia — `PreferencesStore` odpowiada na każdy zapis (`PreferencesChanged` albo `CommandFailed`, także gdy zapis jest zamknięty).
+  - `[low]` `[reject]` blind: raport HID po własnym klawiszu może być drugą odpowiedzią — raport przychodzi, gdy klawisz jest jeszcze trzymany, a taki raport jest pomijany; kolejność na sprzęcie sprawdza UM760; poprawka dokłada stan.
+  - `[false]` `[reject]` blind: brak `settingOverridden` po „Zostaw” — macierz mówi: jeden wpis przy odczycie configu.
+  - `[false]` `[reject]` blind: wyniki nauki w nagłówku nie znikają — tak mówią Design Notes: tylko „Zapisano” stoi 3 s.
+  - `[false]` `[reject]` blind: Góra i Dół nie są potwierdzane w próbie — E04-REQ-04 potwierdza Wstecz, Home i Klawiaturę; strzałki idą do Shella.
+  - `[medium]` `[patch]` blind: testy nie obejmują wszystkich ścieżek — dodane ścieżki w `LearningStartTests` i próba bez potwierdzenia w L3 w `pl` i `en`.
+  - `[false]` `[reject]` blind: `MS_INPUT_TRACE` w próbie pisze kod kandydata — macierz E04-REQ-09 i Design Notes wymagają ciszy tylko w kroku; w próbie ślad to jawna diagnostyka.
+  - `[low]` `[patch]` blind: rozbity komentarz w `bridge.ts` — poprawiony.
+  - `[medium]` `[patch]` edge: VK `0xFF` — ta sama poprawka jak wyżej.
+  - `[low]` `[reject]` edge: wpis przykryty niższą warstwą pokazuje „Nauczony” — powstaje tylko po ręcznej edycji plików; „Przywróć” go usuwa; poprawka dokłada składanie mapy.
+  - `[false]` `[reject]` edge: nauczone Home jako klawisz nie działa nad obcym oknem — źródło `remote` wynika z urządzenia, tak samo jak dla standardowego Home.
+  - `[low]` `[reject]` edge: klawisz Windows w kroku otwiera Start, więc krok kończy się utratą pierwszego planu — rzadkie na pilocie; dwa wiersze macierzy się tu spotykają, a poprawka musiałaby połknąć klawisz Windows wbrew E04-REQ-02. Idzie do akceptacji na UM760.
+  - `[low]` `[patch]` edge: `ToString()` rekordu `HidAnswer` pokazuje usage — nadpisany.
+  - `[medium]` `[patch]` gap: regex pętli w `CompositionRootStartupOrderTests` nie zna `PublishLearning` — poprawiony.
+  - `[medium]` `[patch]` gap: brak testu, że `InputHub` kolejkuje odpowiedź kroku — dodany w `InputHubOskBackTests`.
+  - `[medium]` `[patch]` gap: brak testu `OrchestratorActionSink.Observe` — dodany.
+  - `[medium]` `[patch]` gap: brak testu `NextDeadline` dla odpowiedzi HID — dodany.
+  - `[medium]` `[patch]` gap: brak testu klawisza, który przeszedł przed krokiem — dodany.
+  - `[medium]` `[patch]` gap: brak testu kroku, któremu inny handler zabrał tryb — dodany.
+  - `[low]` `[patch]` gap: pola `learningStep` i `learningFinished` bez asercji — dodane.
+  - `[medium]` `[patch]` gap: `LearnedButton.Code` bez `[JsonIgnore]` — dodane.
+  - `[medium]` `[patch]` gap: VK `0xFF` — ta sama poprawka jak wyżej.
+  - `[false]` `[reject]` intent: ślad w próbie — jak wyżej, macierz mówi „w kroku”.
+  - `[low]` `[reject]` intent: „Nauczony” przy przykrytym wpisie — jak wyżej.
+  - `[low]` `[reject]` intent: nagłówek próby to „Pilot”, a linie wyniku są w ustawieniach — tak rysuje makieta; kreator może dać własny nagłówek.
+  - `[low]` `[reject]` intent: po przeładowaniu strony nie ma wiersza do fokusu — macierz wymaga tylko powrotu ekranu próby.
+  - `[medium]` `[patch]` intent: AC1 nie przechodzi przez kolejkę — test `InputHub` i `ActionPumpTests` pokrywają kolejkę.
+  - `[false]` `[reject]` intent: restart testuje harness, nie `CompositionRoot` — prawdziwe okablowanie przypina test źródła (`The_policy_reads_the_input_map_that_the_routing_port_applies`).
+  - `[medium]` `[patch]` intent: AC3 nie obejmuje każdej ścieżki — jak wyżej, dodane ścieżki.
+  - `[low]` `[patch]` intent: eksport schematów bez asercji o kodzie — dodany test.
+  - `[low]` `[patch]` intent: `input.json` porównany tylko po „Zostaw” — porównanie także po każdej ścieżce bez zapisu.
+  - `[low]` `[patch]` intent: nauczone Wstecz, Home i Klawiatura nad aplikacjami bez testu — dodany.
+  - `[low]` `[reject]` intent: test prywatności omija politykę — ciszę śladu i odpowiedź polityki sprawdzają osobne testy.
+  - `[low]` `[patch]` intent: rodzaje notek bez testu serializacji — dodany w `CoreMessageContractTests`.
 
 ## Design Notes
 
