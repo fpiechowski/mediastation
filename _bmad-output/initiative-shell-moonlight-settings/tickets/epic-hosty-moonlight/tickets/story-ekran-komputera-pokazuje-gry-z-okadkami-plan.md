@@ -3,7 +3,7 @@ title: 'Ekran komputera pokazuje gry z okładkami'
 type: feature
 ticket: '4'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '4ec0afca8d43210b1d917ec1742de6551b0616bf'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: 'thorough'
 review_source: 'pinned'
 lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -293,9 +293,60 @@ Etap planu nie uruchomił żadnego testu ani budowania. Etap dev zapisuje cały 
 - Na UM760 wybierz „Otwórz Moonlight”, naciśnij Home, wejdź jeszcze raz i zamknij okno. Oba razy ma wrócić ekran komputera.
 - Na UM760 wyłącz komputer przy otwartej siatce, a potem włącz go i wybierz „Sprawdź ponownie”.
 
+**Wyniki (2026-12-27, ALDER):**
+
+Logi stoją w `%TEMP%\mediastation-briefs\`. `<k>` to numer przebiegu, a plik kroku to `3.4-dev-test-<k>-<krok>.log`. Kroki: `build` = `dotnet build MediaStation.slnx`, `dotnet` = `dotnet test --filter "Category!=Desktop"`, `contracts`, `typecheck`, `shell` = `npm run build:shell`, `vitest` = `npm test`, `edge` = `npm run test:edge`. `npm ci` zrobiono przed etapem (brief).
+
+| Przebieg | Commit | Kody wyjścia |
+| --- | --- | --- |
+| 1 (`3.4-dev-test-1.log`) | `4ec0afca` z drzewem roboczym | `dotnet test`: błąd budowania (brak linków plików w `MediaStation.App.Tests.csproj`), żaden test nie biegł |
+| 2 | `4ec0afca` z drzewem roboczym | build 1, dotnet 2 (16 z 7928), contracts 0, typecheck 2, shell 2, vitest 0 (2843), edge 1 (36 ze 176) |
+| 4 | `4ec0afca` z drzewem roboczym | build 0, dotnet 2 (1 z 7937), contracts 0, typecheck 0, shell 0, vitest 0, edge 1 (1 ze 176) |
+| 6 | `aa317922` | build 0, dotnet 2 (1 z 7943), contracts 0, typecheck 0, shell 0, vitest 0 (2846), edge 0 (176) |
+| 7 (`dotnet`) | `aa317922` i poprawka testu, potem commit `d782ae0a` | dotnet 0 (7943 z 7943) |
+
+Przebiegi 3 i 5 zatrzymano, zanim dostały mutex, więc nie mają wyników.
+
+Czerwone testy:
+- 2, `dotnet`: `CompositionRootStartupOrderTests.The_loop_publishes_the_settings_and_their_results_through_the_bridge`, `…The_memory_of_the_computers_is_loaded_before_the_first_snapshot_and_given_to_the_catalog`, `CoreMessageContractTests.Action_envelope_serializes_exactly_and_round_trips`, `…Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`, `…Hide_osk_and_send_osk_action_envelopes_round_trip`, `…Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`, `OrchestratorActionTests.Home_from_foreground_keeps_commands_snapshot_and_forwards_action`, `…Home_from_web_foreground_works_as_before_and_is_not_a_page_action`, `…Mode_returns_to_shell_after_home`, `OrchestratorBackPolicyTests.The_home_action_of_a_back_exit_keeps_the_source_and_timestamp_of_the_press` (3 przypadki), `OrchestratorBackTests.Home_while_waiting_runs_the_sequence_once_and_cancels_the_deadline_and_a_late_answer_does_nothing`, `OrchestratorLoopTests.Shell_actions_are_published_and_app_mode_actions_are_not`, `OrchestratorOskTests.Home_in_osk_over_web_app_hides_first_then_leaves_the_app_with_one_routing`, `ShellMessageGateTests.Bad_view_changed_payload_is_rejected`. Przyczyny: nowe pole `fromAppId`, nowe rekordy i argumenty oraz brama, która przyjmowała widok `computer` bez `hostId` (poprawiona).
+- 2, `edge`: 36 testów w `harness.edge.test.ts` i w plikach `shell-*.edge.test.ts`, bo `web/shell/dist` nie powstał po nieudanym `typecheck`. Pełne nazwy: `3.4-dev-test-2-edge.log`.
+- 4, `dotnet`: `InstallScriptTests.An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (`pwsh`). Test porównuje prawdziwy `%LOCALAPPDATA%\MediaStation`, a profil `netflix` miał zapisy z 13:50–13:58, spoza tej sesji. Zielony w przebiegach 6 i 7 i w bramce.
+- 4, `edge`: `shell-computer-screen.edge.test.ts`, „shows each body of the screen in en…” (zły tekst angielski w teście; poprawiony).
+- 6, `dotnet`: `OrchestratorComputerScreenTests.The_last_computer_that_leaves_gives_an_empty_message` (nowy test z przeglądu nie wywołał nowego odczytu magazynu; poprawiony w `d782ae0a`).
+
+Zrzuty: 48 w `artifacts/l3-computer-screen/` (ciała `grid`, `grid-end`, `loading`, `off`, `failed`, `denied`, `unpaired`, `empty`; `pl` i `en`; skale 1, 1,5 i 3).
+
+Sprawdzenia `git diff` na `d782ae0a`: pierwsze daje pusty wynik (kod 0); drugie daje `4 3`, a usunięte linie to tylko te, do których wchodzi nowy argument.
+
+Bramka `tools/run-gates.ps1 -Ref 3.4` na `d782ae0a`: kod 0, `GATE PASS`. Log: `3.4-dev-gate.log`, kroki w `3.4-gate\`.
+- `DOTNET passed=7943 failed=0 skipped=0 desktopExcluded=110`
+- `RUNNER dotnet passed=4723 failed=0 skipped=0`, `vitest passed=2845`, `vitest-edge passed=176`, `node passed=394`, `selftest passed=5576`, `check passed=2064 skipped=20`; każde `failed=0`
+
+Punkty żywe (cztery z listy wyżej): `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu, ran on ALDER (`B760 Pro RS/D4`). Nie powstał kod, nie biegł żaden test ani budowanie.
-- Decyzje `(auto)` stoją w Design Notes. Dwie wypełniają lukę w dokumentach: „Spróbuj ponownie” używa `refreshHosts` z `hostId`, a instrukcja parowania powstała z tekstu podstrony „Dodaj komputer”.
+Zrobione (ran on ALDER, `B760 Pro RS/D4`): OK na kafelku komputera otwiera ekran komputera z siatką okładek albo z komunikatem stanu. Komunikat `moonlight` niesie komputery, ich stan i gry. Port katalogu czyta gry i zapisuje okładki w `data\images\`. „Sprawdź ponownie”, „Spróbuj ponownie” i „Otwórz Moonlight” działają, a Home z okna Moonlight wraca na ekran. Produkcja nie ma jeszcze czytnika gier (3.11).
+
+Pliki:
+- `src/MediaStation.Core/`: `Moonlight/MoonlightGameList.cs` i `Contracts/ShellMoonlight.cs` (nowe: reguły listy, komunikat); `Orchestrator/` (odczyt gier, `refreshHosts`, `openMoonlight`, `fromAppId`); `Contracts/`, `Ports/`, `Strings/`.
+- `src/MediaStation.App/`: `Hosts/Catalog/IMoonlightGamesReader.cs` i `MoonlightCovers.cs` (nowe), `MoonlightCatalog.cs` (odczyt gier i okładek); `Shell/` i `Orchestrator/` (droga komunikatów); `CompositionRoot.cs` (nowe argumenty).
+- `web/shell/src/`: `computerNav.ts` i `ComputerScreen.tsx` (nowe: reducer i widok), `focus.ts`, `bridge.ts`, `App.tsx`, `layout.ts`, `tokens.css`.
+- Testy: `tests/MediaStation.Core.Tests/`, testy Vitest i `web/page/edge/shell-computer-screen.edge.test.ts` (nowy, L3).
+- Architektura: dopiski `[zbudowane, ticket 3.4, …]`.
+
+Przegląd (`thorough`, 4 soczewki, 33 znaleziska):
+- Poprawione, medium (5 wpisów): kolejny odczyt nie kasuje znanej okładki, której pobranie padło; testy wysyłki po `ready`, zegara 500 ms, ponownego odczytu i okładki bez końca.
+- Poprawione, low (7 wpisów): dopisek w architekturze i testy: pusty komunikat, kolejność siatki, długie OK, `ToComputer(Paths.Images)`, pusty tytuł działającej gry, `openMoonlight` w czekaniu.
+- Odłożone: nic.
+- Odrzucone (18), z powodami w Review Triage Log: zachowanie z UX, matrycy albo Design Notes (błąd w linii bez przycisków, pusta nazwa, odczyt przy `checking`, czekający znak odczytu, `noReader`, brak tekstu o nieudanym starcie, zwykły Home w czasie startu), zakres 3.8 (brak Moonlight, odczyt po powrocie przez Home), mało prawdopodobne (długa nazwa komputera), niesprawdzalne tutaj (pamięć okładek), poziomy testów AD-18 i linie z nowym argumentem w `CompositionRoot.cs`.
+
+Ponowny przegląd: zalecany (`followup_review_recommended: true`), bo przegląd dał 5 poprawek medium. Niesprawdzone zachowanie: zamknięcie MediaStation w trakcie pobierania okładek (pamięć ma wtedy zachować znane okładki) nie ma testu, a poprawek z przeglądu nie widziała żadna soczewka.
+
+Ryzyka, które zostają:
+- W produkcji nie ma czytnika gier (3.11) ani czytnika magazynu (3.10), więc ekran działa dziś tylko na sztucznym katalogu.
+- Rozmiar okładek nie jest zmierzony; próg 2 MB sprawdza 3.11 albo UM760.
+- Nieudany start okna Moonlight nie daje tekstu na ekranie (UX go nie ma).
+- Po parowaniu ekran mówi „Niesparowany” do końca okna Moonlight (odczyt po Home należy do 3.8).
