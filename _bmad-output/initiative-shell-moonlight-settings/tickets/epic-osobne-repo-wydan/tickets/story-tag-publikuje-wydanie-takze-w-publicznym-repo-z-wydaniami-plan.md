@@ -189,6 +189,8 @@ Bramka (`tools/run-gates.ps1 -Ref ticket-5.1`, `NO_COLOR=1`, ALDER):
 - Bieg 1 na `38dd2995`: `FAIL dotnet-test`, jeden test `MoonlightCatalogTests.A_silent_computer_is_no_answer…` (13,3 s przy limicie 5 s); pozostałe kroki `PASS`. Wpis `DW-NEW-5.1-3`.
 - Bieg 2 na `d127380d` (ten sam kod): ten sam test czerwony (6,1 s). Zatrzymany po tym kroku, bo czerwień po raz drugi liczy się jako wada tego kodu.
 - Przypadki `PublishReleaseScriptTests` biegły obok tego testu. Klasa ma teraz kolekcję z `DisableParallelization = true`, jak `CompatLayerCollection`.
+- Bieg 3 na `a53563ca`: ten sam test czerwony (11,6 s), a przypadki publikacji biegły już po nim. Zatrzymany po tym kroku.
+- Decision (2026-12-27 (auto), Initiative Lead): gałąź 5.1 bierze z `be39ef5c` (bilet 3.3) `ThreadPoolMinThreads` 100 w `MediaStation.Core.Tests.csproj`. Testy blokują wątki puli, więc pula musi mieć ich więcej na starcie.
 
 Live (not-applicable: live checks off): oba live items z `## Verification` nie biegły.
 

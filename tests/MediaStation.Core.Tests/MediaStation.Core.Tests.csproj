@@ -7,6 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Many tests block a pool thread while they wait for work that needs the pool. With the default minimum (the CPU count) the pool grows by about one
+         thread a second, so at the start of a run a Task.Run can wait more than 20 s and waits of the tests time out. -->
+    <ThreadPoolMinThreads>100</ThreadPoolMinThreads>
   </PropertyGroup>
 
   <ItemGroup>
