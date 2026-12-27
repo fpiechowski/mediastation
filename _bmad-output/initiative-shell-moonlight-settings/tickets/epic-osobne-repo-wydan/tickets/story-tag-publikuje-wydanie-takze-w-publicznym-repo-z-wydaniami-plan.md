@@ -48,6 +48,13 @@ deferred:
     location: >-
       tools/publish-release.ps1:148
     severity: medium (unverified)
+  - summary: >-
+      DW-NEW-5.1-4: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet.
+    evidence: |-
+      Sekret jest w env jednego kroku, ale wcześniejsze kroki tego joba wykonują obcy kod (npm ci, testy, budowa). Taki kod może podstawić własne gh albo zmienić skrypt. Naprawa to osobny job na czystym runnerze, więc zmienia kształt workflowu (AD-20, AD-33).
+    location: >-
+      .github/workflows/release.yml
+    severity: medium
 ---
 
 <intent-contract>
@@ -344,3 +351,75 @@ Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Ostatni commit kodu:
 - Także bez ustawień opis bierze się z `docs/release-notes.md`, a nie z `--generate-notes`.
 - Ślady stosu zainstalowanej aplikacji nie mają numerów linii.
 - Test `A_silent_computer_is_no_answer…` nadal mierzy czas na prawdziwym zegarze.
+
+## Independent review
+
+Przegląd `bmad-review` (osobna sesja), 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Diff `master...518b1dce` bez `_bmad-output`. Soczewki: adversarial (15), edge-case-hunter (12), verification-gap (3). Soczewki redakcyjne nie dotyczą diffu z kodem. Każda soczewka biegła osobno; tylko edge-case-hunter dostał ten plan jako `claims`.
+
+Wynik: 30 znalezisk: 13 patch, 7 defer, 10 reject. Ważność: medium 6, low 23, false 1.
+
+**Założenia o `gh` i API GitHub** (źródła `cli/cli` z gałęzi `trunk` i dokumentacja REST, odczyt 2026-12-27; bez prawdziwego wywołania):
+
+| Założenie | Wynik |
+|-----------|-------|
+| `gh release edit` znajduje szkic po tagu | Tak. `FetchRelease` szuka też szkicu po oczekującym tagu (GraphQL). |
+| `--latest` w `release edit` | Tak. Wysyła `make_latest=true` razem z `draft=false`. |
+| `--verify-tag` | Tak. Sprawdza `refs/tags/<tag>` w zdalnym repo, zanim powstanie szkic. |
+| `release create --draft` nie sprawdza istniejącego wydania i zostawia szkic po błędzie wysłania | Tak. Własna kontrola skryptu jest potrzebna. |
+| Lista wydań zawiera szkice | Tak, ale tylko dla tokena z prawem zapisu. Token bez zapisu nie widzi szkicu, a potem i tak nie utworzy własnego. |
+| `sha: null` w `git/trees` usuwa plik; `truncated` | Tak. Para plik i folder o tej samej ścieżce nie jest opisana (`DW-NEW-5.1-2`). |
+| Uprawnienie „Workflows” przy tworzeniu i edycji wydania | Nie dotyczy. GitHub porównuje cel z gałęzią domyślną, a skrypt nie podaje celu, więc cel to ta gałąź. |
+
+**`RELEASES_TOKEN`:** nie trafia do logu, pliku, argumentu ani artefaktu. Skrypt daje go tylko przez `GH_TOKEN` wywołaniom dla repo z wydaniami i usuwa go z env procesu. Artefakt z logami bramki powstaje przed krokiem publikacji i ma tylko folder bramki. Testy sprawdzają teraz także pliki po biegu. Zostaje ryzyko wspólnego joba (`DW-NEW-5.1-4`).
+
+**Patch** (commit `784270e0`):
+
+- `[medium]` verification 1: żaden test nie miał strony, która jest w obu repo. Usunięcie warunku `$kept` skasowałoby aktualne strony, a testy byłyby zielone. Dodane do danych testu.
+- `[low]` verification 2: dane testu nie miały podfolderu (`tree`) pod `docs/user/`. Dodany.
+- `[low]` verification 3, edge 9: `gh release edit` może zwrócić błąd po udanej zmianie. Komunikat i `docs/release.md` każą teraz sprawdzić stan repo.
+- `[low]` edge 12: kontrola `truncated` biegła po szkicach, wbrew regule „każda kontrola przed pierwszą zmianą”. Odczyt drzewa jest teraz przed szkicami.
+- `[low]` adversarial 6, edge 5: `RELEASES_REPO` mogło być starą nazwą repo z kodem (GitHub przekierowuje). Skrypt porównuje teraz `id` obu repo.
+- `[low]` adversarial 9, edge 4: skrypt wysyłał każdą stronę przy każdym wydaniu. Teraz wysyła tylko zmienione, a bez zmian nie wysyła nic. Reszta w `DW-NEW-5.1-5`.
+- `[low]` adversarial 10, edge 10: przerwany bieg nie zostawia komunikatu. Skrypt wypisuje commit dokumentacji od razu, komunikat o istniejącym szkicu odsyła do sprzątania, a `docs/release.md` opisuje ten przypadek.
+- `[low]` edge 11: przy niezmiennych wydaniach nie można użyć tagu ponownie. Dopisane w `docs/release.md`.
+- `[low]` adversarial 14: testy nie sprawdzały plików. Teraz szukają obu tokenów w kopii repo i w folderze tymczasowym oraz pilnują, że nie zostaje plik `.tmp`.
+
+**Defer:**
+
+- `[medium]` adversarial 3, edge 1, edge 2: poprawka starszej linii cofa dokumentację i „Latest”. `DW-NEW-5.1-1`.
+- `[medium, unverified]` edge 3: strona zamieniona na folder. `DW-NEW-5.1-2`.
+- `[medium]` adversarial 5: sekret w jobie, w którym biegł kod z npm i NuGet. `DW-NEW-5.1-4` (nowy).
+- `[low]` adversarial 8: linki do kodu w `docs/user/`. Jest już w `deferred`.
+- `[low]` edge 8: tag przy prywatnym repo z kodem. Jest już w `deferred` (bilet 5.2).
+
+**Reject:**
+
+- `[false]` adversarial 1: brak uprawnienia do workflowów. Powód w tabeli założeń.
+- `[low]` adversarial 2: tag w repo z wydaniami wskazuje commit przed nową dokumentacją. Updater bierze pliki wydania, a dokumentację czyta się z gałęzi domyślnej. Kolejność i flagi ustala kontrakt.
+- `[low]` adversarial 4: najpierw szkic w repo z wydaniami. Kontrakt ustala kolejność `KOD`, `WYD`; sprzątanie szkicu jest opisane.
+- `[low]` adversarial 7, edge 7: tag bez wydania w repo z wydaniami. Pliki wydania są wtedy nowe, a stary jest tylko commit, na który wskazuje tag. `docs/release.md` każe go usunąć.
+- `[low]` adversarial 11: stary `MediaStation-Setup.exe` w folderze. E05-REQ-05 każe go wysłać, gdy jest; w workflow folder powstaje od zera. Kontrola wersji należy do epic-instalator.
+- `[low]` adversarial 12: tag przesunięty w czasie biegu. Wymaga ręcznego przesunięcia tagu w czasie bramki i było możliwe także przed zmianą.
+- `[low]` adversarial 13: dwa tagi naraz. Zmiana gałęzi bez `force` nie traci danych, a `docs/release.md` opisuje ten błąd.
+- `[low]` adversarial 15: `ThreadPoolMinThreads` 100. To decyzja Initiative Leada z 2026-12-27.
+- `[low]` edge 6: prywatne repo z kodem bez ustawień. Kontrakt (E05-REQ-02) zabrania wtedy pytania o widoczność.
+
+**Weryfikacja** (ALDER, kod `784270e0`):
+
+| Komenda | Kod | Wynik |
+|---------|-----|-------|
+| `dotnet test` z filtrem planu | 0 | 196/196; log `%TEMP%\mediastation-briefs\5.1-review-test-1.log` |
+| Mutacje skryptu (`$kept`, typ `tree`, `id`, pominięcie bez zmian) | 2 | każda czerwieni co najmniej jeden test; skrypt przywrócony |
+| `check-release-package.ps1 -SelfTest` w `pwsh` i `powershell` | 0 | `SELFTEST PASS: 43 cases` w obu |
+| `package.ps1 -Version 0.0.0-test.51` i reguła paczki | 0 | 425 wpisów, 0 problemów; z `MediaStation.pdb` jeden problem; folder usunięty |
+| `git grep` z `## Verification` | 0 | brak `--generate-notes` |
+| `run-gates.ps1 -SelfTest` w `powershell` i `pwsh` (przed poprawkami; `run-gates.ps1` bez zmian) | 0 | `SELFTEST PASS (55 cases)` w obu |
+| `run-gates.ps1 -Ref 5.1-review` bez `NO_COLOR` | 1 | `GATE FAIL`: dwa czerwone kroki, oba spoza kodu biletu (niżej); log `%TEMP%\mediastation-briefs\5.1-review-gate-1.log` |
+
+Live items: `not-applicable`, powód `live checks off`.
+
+**Czerwona bramka** (bieg 1 na `22550dc0`; pozostałe kroki `PASS`):
+
+- `FAIL dotnet-test`: `RemovedProfileTests.A_profile_in_use_is_deleted_when_the_browser_lets_go`, `the store did not get there in time` (15 s). To `DW-610`: test ma własny limit 10 s. Sam na tym samym kodzie przechodzi (kod 0, 1,7 s; log `5.1-review-test-2.log`).
+- `FAIL check-checks-module [7]`: `fetch-interceptor-refuses-the-new-tab-without-the-switch`. To `DW-616`: log pokazuje kody ANSI w środku szukanego tekstu. Naprawa `ec4f6764` (backlog-63) jest na `master`, ale nie na tej gałęzi. Bramki etapu dev biegły z `NO_COLOR=1`, więc tego nie pokazały.
+- Drugiego biegu nie było. Bez naprawy z `master` drugi krok byłby znów czerwony. Wciągnięcie `master` ma konflikt w `deferred-work.md` i należy do Ticket Leada.
