@@ -134,6 +134,22 @@ public class RejectedVersionsTests
     }
 
     [Fact]
+    public void ClearOnReady_after_a_repair_removes_every_config_errors_entry_and_keeps_not_ready()
+    {
+        var list = new[]
+        {
+            Entry("1.2.5", RejectedVersions.ConfigErrors, Written),
+            Entry("2.0.0", RejectedVersions.NotReady, Written),
+            Entry("1.2.6", RejectedVersions.ConfigErrors, Written),
+        };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3", Written.AddDays(-1), configRecovered: true);
+
+        Assert.Equal(["2.0.0"], cleared.Kept.Select(entry => entry.Version));
+        Assert.Equal([("1.2.5", "configRecovered"), ("1.2.6", "configRecovered")], cleared.Removed.Select(removed => (removed.Entry.Version, removed.Reason)));
+    }
+
+    [Fact]
     public void ClearOnReady_of_an_empty_list_is_empty()
     {
         var cleared = RejectedVersions.ClearOnReady([], "1.2.3", Written);

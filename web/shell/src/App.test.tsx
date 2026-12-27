@@ -33,6 +33,7 @@ const snapshot = (rev: number) => ({
     update: { available: false, version: null, phase: 'idle' },
     userName: 'Ola',
     computersUnreadable: false,
+    configRecovery: null,
   },
 });
 
@@ -89,5 +90,102 @@ describe('the view that the Shell draws', () => {
     clickTab(2);
 
     expect(sent()).toEqual([['viewChanged', { view: 'home', tab: 'game' }]]);
+  });
+});
+
+describe('the config error screen (E04-REQ-13)', () => {
+  let listener: Listener | undefined;
+  const postMessage = vi.fn();
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const emit = (data: unknown) => act(() => listener?.({ data }));
+  const press = (kind: string, phase = 'press') => emit({ v: 1, type: 'action', payload: { kind, phase, source: 'remote', tsMono: 1 } });
+  const chosen = () => postMessage.mock.calls.map(([envelope]) => envelope).filter((envelope) => envelope.type === 'configRecovery');
+  const focused = () => container.querySelector('.form-button--focused')?.getAttribute('data-action') ?? null;
+  const click = (action: string) => act(() => container.querySelector<HTMLElement>(`[data-action="${action}"]`)!.click());
+  const errorScreen = (rev: number, extra: object = {}, recovery: object = {}) => {
+    const base = snapshot(rev);
+    return {
+      ...base,
+      payload: {
+        ...base.payload,
+        screen: 'configError',
+        apps: [],
+        configErrors: [{ file: 'apps.json', path: null, reason: 'x' }],
+        configRecovery: { language: 'en', folder: 'C:/data/config', firstAction: 'restore', restarting: false, ...recovery },
+        ...extra,
+      },
+    };
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    postMessage.mockClear();
+    Object.assign(window, {
+      chrome: { webview: { postMessage, addEventListener: (_: string, l: Listener) => (listener = l), removeEventListener: () => {} } },
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root.render(<App />));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('moves the focus with the arrows and sends the focused action on a press of OK', () => {
+    emit(errorScreen(1));
+    expect(focused()).toBe('restore');
+
+    press('right');
+    press('right', 'repeat');
+    expect(focused()).toBe('retry');
+    press('up');
+    expect(focused()).toBe('restore');
+    press('down');
+    press('ok', 'long');
+    press('ok', 'repeat');
+    press('back');
+    press('home');
+    expect(chosen()).toEqual([]);
+
+    press('ok');
+    expect(chosen()).toEqual([{ v: 1, type: 'configRecovery', payload: { action: 'retry' } }]);
+  });
+
+  it('sends the action of a clicked button, and nothing with the on-screen keyboard open', () => {
+    emit(errorScreen(1, { shellOsk: true }));
+    expect(focused()).toBeNull();
+    click('restore');
+    expect(chosen()).toEqual([]);
+
+    emit(errorScreen(2));
+    click('retry');
+    expect(chosen()).toEqual([{ v: 1, type: 'configRecovery', payload: { action: 'retry' } }]);
+  });
+
+  it('sends nothing for any Action when the snapshot has no recovery part (E01-REQ-15)', () => {
+    emit(errorScreen(1, { configRecovery: null }));
+    postMessage.mockClear();
+
+    for (const kind of ['up', 'down', 'left', 'right', 'ok', 'back', 'home', 'keyboard']) {
+      for (const phase of ['press', 'repeat', 'long']) press(kind, phase);
+    }
+
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('.config-error')).not.toBeNull();
+  });
+
+  it('reads nothing while the screen says that it restarts', () => {
+    emit(errorScreen(1, {}, { restarting: true }));
+
+    press('ok');
+
+    expect(chosen()).toEqual([]);
+    expect(container.querySelector('.config-error__restarting')).not.toBeNull();
   });
 });

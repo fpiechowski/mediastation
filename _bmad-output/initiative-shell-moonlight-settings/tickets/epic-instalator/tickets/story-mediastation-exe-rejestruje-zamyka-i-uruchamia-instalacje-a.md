@@ -13,6 +13,9 @@ risk: high
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+tracker_id: "MED-232"
+remote: "nimbalyst://MED-232"
+tracker_status: backlog
 ---
 
 # MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna instalacja nie włącza startu z Windows

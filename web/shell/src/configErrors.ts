@@ -1,8 +1,8 @@
 // Czysta logika ekranu błędu konfiguracji (F17, R7): bez DOM i Reacta.
 import type { ConfigError } from '../../contracts/generated/shell-snapshot';
 
-/** Ile błędów ekran pokazuje naraz; limit stały, żeby lista mieściła się w title-safe (wysokość pozycji ogranicza line-clamp). */
-export const MAX_VISIBLE_ERRORS = 5;
+/** How many errors the screen shows: the list and the two buttons under it stay in title-safe (line-clamp limits the height of an item). */
+export const MAX_VISIBLE_ERRORS = 4;
 
 export interface VisibleErrors {
   shown: ConfigError[];

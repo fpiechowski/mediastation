@@ -15,7 +15,7 @@ public class ShellBridgeTests
     private const string Foreign = "https://example.com/";
     private const string ReadyJson = "{\"v\":1,\"type\":\"ready\",\"payload\":null}";
 
-    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false);
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false, null);
 
     private static Action Act(ActionKind kind = ActionKind.Right) => new(kind, ActionPhase.Press, ActionSource.Keyboard, 100);
 
@@ -94,7 +94,7 @@ public class ShellBridgeTests
     }
 
     private static ShellSnapshot SnapWithConfigError(long rev) =>
-        new(rev, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None, "", false);
+        new(rev, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None, "", false, null);
 
     [Fact]
     public void The_config_blocked_callback_runs_once_after_a_snapshot_with_config_errors_reached_the_page()
@@ -197,7 +197,7 @@ public class ShellBridgeTests
     [Fact]
     public void A_snapshot_with_config_errors_is_not_the_home_screen_and_the_next_clean_one_is()
     {
-        var withError = new ShellSnapshot(0, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None, "", false);
+        var withError = new ShellSnapshot(0, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None, "", false, null);
         var rig = new Rig(first: withError);
 
         rig.SendReady();

@@ -96,8 +96,8 @@ internal static class HostSelection
     /// of <see cref="BuildHosts{T}"/>, so a type with a host is never <c>Unavailable</c> without a reason and a type without one always is (DW-282). The
     /// availability checks of the programs and of Edge are always on (AD-31), and so is the catalog of the Moonlight computers (AD-29).
     /// </summary>
-    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null) =>
-        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors, CultureInfo.CurrentUICulture.Name, clock, manifests, availabilityChecks: true, moonlightCatalog: true);
+    public static CoreOrchestrator CreateOrchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foregroundLookup, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, ConfigRecoveryContext? configRecovery = null) =>
+        new(config, time, foregroundLookup, HostedTypes(), updateChecks, configErrors, CultureInfo.CurrentUICulture.Name, clock, manifests, availabilityChecks: true, moonlightCatalog: true, configRecovery: configRecovery);
 
     /// <summary>
     /// A host for every <see cref="AppType"/> by <see cref="For"/>; a factory that does not apply is not called, and

@@ -6,16 +6,16 @@ const errors = (n: number): ConfigError[] =>
   Array.from({ length: n }, (_, i) => ({ file: `f${i}.json`, path: null, reason: `r${i}` }));
 
 describe('visibleErrors', () => {
-  it.each([1, 3, 5])('%i błędów: wszystkie, brak ukrytych', (n) => {
+  it.each([1, 3, 4])('%i errors: all of them, none hidden', (n) => {
     const { shown, hidden } = visibleErrors(errors(n));
     expect(shown).toHaveLength(n);
     expect(hidden).toBe(0);
   });
 
-  it('10 błędów: 5 pierwszych i 5 ukrytych', () => {
+  it('10 errors: the first 4 and 6 hidden', () => {
     const { shown, hidden } = visibleErrors(errors(10));
-    expect(shown.map((e) => e.file)).toEqual(['f0.json', 'f1.json', 'f2.json', 'f3.json', 'f4.json']);
-    expect(hidden).toBe(5);
+    expect(shown.map((e) => e.file)).toEqual(['f0.json', 'f1.json', 'f2.json', 'f3.json']);
+    expect(hidden).toBe(6);
   });
 });
 

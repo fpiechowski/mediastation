@@ -43,8 +43,9 @@ public sealed class ConfigErrorStartTests : IDisposable
         var load = ConfigLoader.Load(_config, _log);
         Assert.Equal([broken], load.Result.Errors.Select(e => e.File));
 
+        var recovery = ConfigRecoverySource.Read(_config, load, installedVersion: null, static () => null, "pl-PL");
         var orchestrator = HostSelection.CreateOrchestrator(
-            load.Result.Config ?? BuiltInConfig.ErrorScreen, new FakeTimeProvider(), foregroundLookup: null, configErrors: load.Result.Errors);
+            load.Result.Config ?? BuiltInConfig.ErrorScreen, new FakeTimeProvider(), foregroundLookup: null, configErrors: load.Result.Errors, configRecovery: recovery.Context);
         var signals = 0;
         var blocked = 0;
         var answers = new ConcurrentQueue<IOrchestratorMessage>();
@@ -61,7 +62,7 @@ public sealed class ConfigErrorStartTests : IDisposable
         using (var store = new PreferencesStore(_config, load.HasTechnicalFile, load.Loaded, answers.Enqueue, _log, new FakeTimeProvider()))
         {
             var bridge = new ShellBridge(
-                ShellSnapshotFactory.FromConfig(load.Result, rev: 0), _log, work => work(), static () => 100, _ => { }, gate.OnHomeScreen, () => blocked++);
+                ShellSnapshotFactory.FromConfig(load.Result, rev: 0, recovery.Context.Snapshot(restarting: false)), _log, work => work(), static () => 100, _ => { }, gate.OnHomeScreen, () => blocked++);
             bridge.Attach(new View());
 
             void Handle(IOrchestratorMessage message)

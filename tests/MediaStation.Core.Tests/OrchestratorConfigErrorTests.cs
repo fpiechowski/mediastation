@@ -111,5 +111,5 @@ public class OrchestratorConfigErrorTests
     private static void AssertNoAppCommand(IReadOnlyList<Command> commands) => Assert.DoesNotContain(
         commands,
         command => command is StartApp or StopApp or ProbeExisting or RenewSession or SendPageAction or SendPageBack or SendPagePause or SendPageOsk
-            or AudioCommand or UpdateCommand or ApplyPreferenceChange);
+            or AudioCommand or UpdateCommand or ApplyPreferenceChange or RepairConfig or RequestRestart);
 }

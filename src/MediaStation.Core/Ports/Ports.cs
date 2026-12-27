@@ -321,6 +321,17 @@ public interface IRawInputSink
 }
 
 /// <summary>
+/// Port of the repair on the config error screen (AD-24). <see cref="Repair"/> answers <see cref="CommandCompleted"/> or <see cref="CommandFailed"/>,
+/// <see cref="Restart"/> ends the process with <c>ExitCode.RestartRequested</c>. Called from the loop thread: neither blocks nor throws across the port (AD-4).
+/// </summary>
+public interface IConfigRecoveryPort
+{
+    void Repair(RepairConfig command);
+
+    void Restart(RequestRestart command);
+}
+
+/// <summary>
 /// Port of the update executor (AD-17, ticket 11.11): <see cref="Apply"/> checks the target of <see cref="ApplyUpdate"/>, leaves the request
 /// for the supervisor and ends the process; a rejected target answers <see cref="CommandFailed"/> and the process keeps running.
 /// Called from the loop thread: it does not block and does not throw across the port (AD-4).

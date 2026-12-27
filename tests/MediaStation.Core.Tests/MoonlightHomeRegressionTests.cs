@@ -73,6 +73,7 @@ public sealed class MoonlightHomeRegressionTests : IDisposable
     {
         var now = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
         OrchestratorTestSupport.RemoveEmptyComputerMembers(now);
+        OrchestratorTestSupport.RemoveNullConfigRecovery(now);
         Assert.True(JsonNode.DeepEquals(before, now), now.ToJsonString());
     }
 
