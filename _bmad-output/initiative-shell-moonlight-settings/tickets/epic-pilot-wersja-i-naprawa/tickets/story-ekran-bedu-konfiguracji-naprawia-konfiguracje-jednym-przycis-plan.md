@@ -331,3 +331,54 @@ Odrzucone, z powodem:
 **Ryzyka, które zostają.** Restart pod prawdziwym supervisorem, widok pulpitu przez ok. 3 s i fizyczny pilot nie mają dowodu. Sprawdza je akceptacja epiki na UM760. Nieczytelny `probation.json` razem z zepsutym configiem zostawia przyciski bez działania.
 
 `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+`bmad-review`, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`), diff `7bbc422a..c713a696` bez `_bmad-output`. Soczewki: `adversarial` (13 znalezisk), `edge-case-hunter` (9) i `verification-gap` (5). Soczewki `structure` i `prose` nie biegły, bo treść to kod. Razem 27 znalezisk: 9 `patch`, 3 `defer`, 15 `reject`.
+
+**Poprawione** (commit `aaec187f`)
+
+| Znalezisko | Soczewka | Poprawka |
+| --- | --- | --- |
+| Bez `preferences.json` przerwany `startOver` mógł zostawić tylko zepsuty plik z dobrą kopią. Następny start dawał wtedy `restore`, a po nim dom z wartościami migracji (E04-REQ-18) | edge-case-hunter | `ConfigRecoveryPlan.For`: zepsuty plik bez dobrej kopii odchodzi jako ostatni plik techniczny. Ze starą kolejnością oba nowe sprawdzenia są czerwone (`4.4-review-test-0.log`) |
+| Test przerwania nie miał takiego wiersza i nie porównywał domu po drugiej próbie | edge-case-hunter | Nowy wiersz w `ConfigRepairTests`, porównanie przycisku i domu po każdym przerwaniu, a w `ConfigRecoveryPlanTests` każdy skrócony `startOver` dla 256 stanów |
+| Kod 19 prawdziwego procesu pod prawdziwym supervisorem nie miał dowodu | adversarial, verification-gap | `SupervisorKillTests.A_child_that_ends_with_the_restart_code_is_started_again_at_once`: prawdziwy `SupervisorRun`, launcher produktu i proces, który kończy się kodem 19 |
+| Drogę wyboru przez pętlę, router i timer sprawdzał tylko test tekstu źródła | adversarial, verification-gap | `ConfigRecoveryStartTests.Restore_goes_through_the_real_loop_router_and_timer_and_ends_with_exit_code_19_once`. Argumentów w `CompositionRoot` dalej pilnuje tylko test tekstu: nowy typ okablowania to większa zmiana pliku, który równolegle zmieniają dwie epiki |
+| Nic nie sprawdzało, że znacznik kodu 19 przeżywa awarię dziecka przed gotowością | verification-gap | `The_mark_of_code_19_stays_through_a_child_that_fails_before_readiness` |
+| Test „żadna Action nie daje Intent” wołał logikę ekranu głównego, której ekran błędu już nie używa | verification-gap | Test usunięty z `ConfigErrorScreen.test.tsx`; reguła dla ekranu bez części naprawy jest w `App.test.tsx`, na drodze aplikacji |
+| `tools/check-shell-long-title.ps1` ma snapshot bez pola `configRecovery`, więc Shell go odrzuca (dwóch pól brakowało już przed biletem) | verification-gap | Snapshot ma `computersUnreadable`, `configRecovery` i `computer`. Żywy bieg checku: `not-applicable`, `live checks off` |
+
+**Odłożone**
+
+- Nieczytelny `probation.json` blokuje oba przyciski na stałe, a ekran nie podaje powodu (adversarial, 2 znaleziska) oraz jeden nieudany odczyt tego pliku blokuje je do końca procesu (adversarial): `DW-NEW-4.4-1`. Naprawa zmienia regułę AD-24, więc nie należy do tego przeglądu.
+
+**Odrzucone**
+
+- Bez supervisora ekran obiecuje restart (adversarial, edge-case-hunter): AD-24 i opis kodu 19 to przyjmują, a instalacja startuje zawsze pod supervisorem.
+- Operacja bez limitu czasu (adversarial, edge-case-hunter): AD-24 każe czekać na koniec operacji.
+- Naprawa odkłada plik poprawiony ręcznie albo tylko zablokowany przy starcie (adversarial, 2 znaleziska; edge-case-hunter): AD-24 daje jeden plan dla przycisku i operacji, a treść zostaje pod `.broken-…`. Dla poprawionego pliku jest „Spróbuj jeszcze raz”.
+- Odczyt zepsutego pliku nie ma ponowień (adversarial, edge-case-hunter): AD-24 daje trzy próby przeniesieniu. Nieudana operacja nic nie zmienia, a ekran wraca.
+- Nieudana naprawa nie ma komunikatu (adversarial): E04-REQ-17 każe skończyć proces kodem 19 także po błędzie. Powód jest w logu (`configRepairFailed`).
+- Kod 19 po `retry` też czyści odrzucone wersje (adversarial): AD-17, „Po naprawie z ekranu błędu”, wprost obejmuje `retry`.
+- `startOver` zostawia stare kopie w `last-good\` (adversarial): tak mówi tabela w AD-24.
+- Folder o nazwie pliku configu (edge-case-hunter): wymaga ręcznego błędu, a plan nie ma kroku dla folderu użytkownika.
+- Jeden nieudany odczyt pliku próby (edge-case-hunter): poza okresem próbnym pliku zwykle nie ma, a w okresie próbnym blokada jest właściwa. Resztę obejmuje `DW-NEW-4.4-1`.
+- Nieudany zapis listy odrzuconych gubi znacznik (edge-case-hunter): AD-17 daje go tylko pierwszej gotowości.
+
+**Weryfikacja**, maszyna ALDER, kod commita `aaec187f`, każdy przebieg z `NO_COLOR=1`. Zapisy leżą w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie | Kod wyjścia | Sekundy | Wynik | Zapis |
+| --- | --- | --- | --- | --- |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 153 | 7789 zielonych, 0 czerwonych, 0 pominiętych | `4.4-review-test-1.log` |
+| `npm run contracts`, `npm run typecheck`, `npm test` | 0 | 4, 4, 17 | 2783 zielone | `4.4-review-test-1.log` |
+| `npm run build:shell`, `npm run test:edge` (L3 ekranu w `pl` i `en`) | 0 | 4, 346 | 175 zielonych; obejrzałem zrzuty `pl-restore-1.5` i `en-restarting-1` | `4.4-review-test-1.log` |
+| `powershell … -File tools/run-gates.ps1 -SelfTest` | 0 | 272 | `SELFTEST PASS (55 cases)` | `4.4-review-selftest-1.log` |
+| `pwsh … -File tools/run-gates.ps1 -SelfTest` | 0 | 329 | `SELFTEST PASS (55 cases)` | `4.4-review-selftest-1.log` |
+| `powershell … -File tools/check-shell-long-title.ps1 -SelfTest` | 0 | 1 | `SELFTEST PASS: 18 cases` | `4.4-review-selftest-1.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.4` | 0 | 3171 (z czekaniem na mutex) | `GATE PASS`, `DOTNET passed=7789 failed=0 skipped=0` | `4.4-review-gate-1.log` |
+
+Pozycje `verify` biletu: testy Orchestratora ze sztucznym czasem, L1 `restore` i `startOver` przerwanych przed każdym krokiem, supervisor z kodem 19 i listą odrzuconych oraz L3 w obu językach są zielone. Bramka przeszła za pierwszym razem, więc zmiana `ThreadPoolMinThreads` z `be39ef5c` nie była potrzebna.
+
+Czerwone po drodze: tylko `4.4-review-test-0.log`, celowo ze starą kolejnością `startOver`: `ConfigRecoveryPlanTests.Every_state_of_the_four_files_gives_a_plan_that_keeps_the_rules` i nowy wiersz `ConfigRepairTests.A_stop_before_any_step_leaves_a_config_error_or_the_repaired_home`.
+
+Żywe pozycje (restart prawdziwej aplikacji pod supervisorem, fizyczny pilot, pad i mysz, żywy bieg `check-shell-long-title.ps1`): `not-applicable`, `live checks off`.

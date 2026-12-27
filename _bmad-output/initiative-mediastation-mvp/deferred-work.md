@@ -6660,3 +6660,12 @@ severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
 status: open
+
+### DW-NEW-4.4-1: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
+origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/MediaStation.App/Config/ProbationReader.cs` i `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (`OnConfigRecovery`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-ekran-bedu-konfiguracji-naprawia-konfiguracje-jednym-przycis-plan.md`
+severity: low
+reason: Gdy `probation.json` jest niepoprawny, a config zepsuty, dziecko odrzuca każdą akcję z powodem `probationUnreadable`, także `retry`. Supervisor działa wtedy bez okresu próbnego i usuwa ten plik dopiero po gotowości, a ekran błędu gotowości nie daje. Stan trwa więc do ręcznej naprawy configu. Przyciski wyglądają na czynne, a powód jest tylko w logu (`intentIgnored`). To podwójna awaria, bo zapis pliku próby jest atomowy. Naprawa wymaga decyzji w AD-24: albo nieczytelny plik nie blokuje akcji ekranu błędu (tak samo rozumie go supervisor), albo snapshot niesie powód blokady i ekran go pokazuje.
+owner: backlog
+status: open
