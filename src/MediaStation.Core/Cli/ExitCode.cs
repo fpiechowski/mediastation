@@ -114,4 +114,10 @@ public enum ExitCode
     /// <c>input.json</c> failed. <c>input.json</c> is unchanged and the reason is in the <c>calibrationPickFailed</c> entry.
     /// </summary>
     CalibrationSaveFailed = 18,
+
+    /// <summary>
+    /// The supervised child ended on purpose after a choice on the config error screen (AD-24, ticket 4.4). Outside a probation the supervisor starts
+    /// it again at once and counts no failed start. Without a supervisor the code only ends the process.
+    /// </summary>
+    RestartRequested = 19,
 }

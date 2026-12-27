@@ -737,7 +737,7 @@ public class CoreMessageContractTests
     public void Serializing_unregistered_type_is_rejected()
     {
         Assert.Throws<ArgumentException>(() =>
-            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false)));
+            ContractJson.SerializeEnvelope<object>(new ShellSnapshot(1, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false, null)));
     }
 
     // ── Macierz I/O: odrzucane koperty ────────────────────────────────────────
@@ -847,7 +847,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "configRecovery", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "repairConfig", "requestRestart", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1465,6 +1465,7 @@ public class CoreMessageContractTests
                 "command-completed.schema.json",
                 "command-failed.schema.json",
                 "commit-text.schema.json",
+                "config-recovery.schema.json",
                 "display-state-changed.schema.json",
                 "download-update.schema.json",
                 "focus-osk-done.schema.json",
@@ -1516,8 +1517,10 @@ public class CoreMessageContractTests
                 "read-programs.schema.json",
                 "readiness-reported.schema.json",
                 "renew-session.schema.json",
+                "repair-config.schema.json",
                 "report-foreground.schema.json",
                 "request-programs.schema.json",
+                "request-restart.schema.json",
                 "restart-app.schema.json",
                 "schedule-timer.schema.json",
                 "send-key.schema.json",
@@ -1653,7 +1656,7 @@ public class CoreMessageContractTests
         AssertNamedEnum(
             schema["properties"]!["errorCode"],
             "ErrorCode",
-            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound", "updateApplyRejected", "preferencesWriteFailed", "autostartFailed", "appNotRegistered"]);
+            ["unexpected", "portInUse", "profileInUse", "cdpUnavailable", "updateDownloadFailed", "updateChecksumMismatch", "windowNotFound", "foregroundDenied", "audioUnavailable", "clientNotFound", "updateApplyRejected", "preferencesWriteFailed", "autostartFailed", "appNotRegistered", "configRepairFailed"]);
     }
 
     [Fact]

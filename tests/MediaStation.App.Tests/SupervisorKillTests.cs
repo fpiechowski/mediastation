@@ -4,6 +4,7 @@ using System.IO;
 using System.Management;
 using System.Text.Json;
 using MediaStation.App.Platform.System;
+using MediaStation.Core.Cli;
 using MediaStation.Core.Supervise;
 using MediaStation.Core.Tests;
 using Xunit.Sdk;
@@ -44,16 +45,7 @@ public class SupervisorKillTests
         {
             // Processes of this exe that were there before the test (another run from the same output folder): they are not part of the sets below.
             var foreign = ImageProcesses(exe, new HashSet<int>()).Select(p => p.Id).ToHashSet();
-            var info = new ProcessStartInfo(exe)
-            {
-                WorkingDirectory = AppContext.BaseDirectory,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            info.Environment[SupervisorStandIn.FolderVariable] = folder;
-            info.Environment[SupervisorStandIn.StartupHooksVariable] = Path.Combine(AppContext.BaseDirectory, "MediaStation.App.Tests.dll");
-            info.Environment.Remove(SupervisedChild.EnvironmentVariable);
-            supervisor = Process.Start(info)!;
+            supervisor = StartSupervisor(exe, folder, restartOnce: false);
             notBefore = (new Win32ProcessIdentity().TryGet(supervisor.Id) ?? throw new InvalidOperationException("The identity of the supervisor is not readable.")).StartTime;
 
             await TestWait.UntilAsync(
@@ -103,31 +95,97 @@ public class SupervisorKillTests
         }
         finally
         {
-            // The supervisor first, so it cannot start the child again; then every child it logged; then the folder. Each step runs when the one before it fails.
-            var childId = child?.Id; // Read before EndAsync, which disposes the process.
-            var errors = await EndAllAsync([() => EndAsync(supervisor), () => EndAsync(child)]);
-            var others = new List<Func<Task>>();
-            try
-            {
-                others.AddRange(OtherChildSteps(childId, logPath, exe, notBefore));
-            }
-            catch (IOException ex)
-            {
-                errors.Add($"The log of the supervisor is not readable: {ex.Message}");
-            }
+            await CleanUpAsync(supervisor, child, logPath, exe, notBefore, folder, bodyPassed);
+        }
+    }
 
-            others.Add(() =>
-            {
-                DeleteFolder(folder);
-                return Task.CompletedTask;
-            });
-            errors.AddRange(await EndAllAsync(others));
+    /// <summary>
+    /// Ticket 4.4 (AD-24): a real child ends with <see cref="ExitCode.RestartRequested"/> after a config error, and the real supervisor reads the code through the
+    /// launcher of the product and starts the next child without a backoff. The config-blocked event of the first child does not touch the second.
+    /// </summary>
+    [Fact]
+    public async Task A_child_that_ends_with_the_restart_code_is_started_again_at_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var exe = Path.Combine(AppContext.BaseDirectory, "MediaStation.App.Tests.exe");
+        Assert.True(File.Exists(exe), "The exe of the test project is missing: " + exe);
+        var folder = Path.Combine(Path.GetTempPath(), "ms-supervisor-restart-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var logPath = Path.Combine(folder, SupervisorStandIn.SupervisorLogFile);
+        Process? supervisor = null;
+        DateTimeOffset? notBefore = null;
+        var bodyPassed = false;
+        try
+        {
+            supervisor = StartSupervisor(exe, folder, restartOnce: true);
+            notBefore = (new Win32ProcessIdentity().TryGet(supervisor.Id) ?? throw new InvalidOperationException("The identity of the supervisor is not readable.")).StartTime;
 
-            // A failed cleanup is a failure of the test only when the body passed: it never hides the failure of the body.
-            if (bodyPassed && errors.Count > 0)
-            {
-                Assert.Fail("The cleanup failed: " + string.Join("; ", errors));
-            }
+            await TestWait.UntilAsync(
+                () => supervisor.HasExited || ReadLog(logPath).Any(e => e.Msg == "superviseChildReady"),
+                () => "The supervisor did not report a ready child. Log: " + LogText(logPath),
+                ct: ct);
+            Assert.False(supervisor.HasExited, "The supervisor ended. Log: " + LogText(logPath));
+
+            var log = ReadLog(logPath);
+            var started = log.Where(e => e.Msg == "superviseChildStarted").Select(e => e.Pid).ToList();
+            Assert.Equal(2, started.Count);
+            Assert.Equal(started[0], Assert.Single(log, e => e.Msg == "superviseChildRestartRequested").Pid);
+            Assert.Equal(started[1], Assert.Single(log, e => e.Msg == "superviseChildReady").Pid);
+            // This entry is the one of the backoff.
+            Assert.DoesNotContain(log, e => e.Msg == "supervisorChildExited");
+            bodyPassed = true;
+        }
+        finally
+        {
+            await CleanUpAsync(supervisor, child: null, logPath, exe, notBefore, folder, bodyPassed);
+        }
+    }
+
+    private static Process StartSupervisor(string exe, string folder, bool restartOnce)
+    {
+        var info = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        info.Environment[SupervisorStandIn.FolderVariable] = folder;
+        info.Environment[SupervisorStandIn.StartupHooksVariable] = Path.Combine(AppContext.BaseDirectory, "MediaStation.App.Tests.dll");
+        info.Environment.Remove(SupervisedChild.EnvironmentVariable);
+        if (restartOnce)
+        {
+            info.Environment[SupervisorStandIn.RestartOnceVariable] = "1";
+        }
+
+        return Process.Start(info)!;
+    }
+
+    /// <summary>The supervisor first, so it cannot start the child again; then every child it logged; then the folder. Each step runs when the one before it fails.</summary>
+    private static async Task CleanUpAsync(Process? supervisor, Process? child, string logPath, string exe, DateTimeOffset? notBefore, string folder, bool bodyPassed)
+    {
+        var childId = child?.Id; // Read before EndAsync, which disposes the process.
+        var errors = await EndAllAsync([() => EndAsync(supervisor), () => EndAsync(child)]);
+        var others = new List<Func<Task>>();
+        try
+        {
+            others.AddRange(OtherChildSteps(childId, logPath, exe, notBefore));
+        }
+        catch (IOException ex)
+        {
+            errors.Add($"The log of the supervisor is not readable: {ex.Message}");
+        }
+
+        others.Add(() =>
+        {
+            DeleteFolder(folder);
+            return Task.CompletedTask;
+        });
+        errors.AddRange(await EndAllAsync(others));
+
+        // A failed cleanup is a failure of the test only when the body passed: it never hides the failure of the body.
+        if (bodyPassed && errors.Count > 0)
+        {
+            Assert.Fail("The cleanup failed: " + string.Join("; ", errors));
         }
     }
 

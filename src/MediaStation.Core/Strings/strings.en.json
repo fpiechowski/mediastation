@@ -86,5 +86,11 @@
   "osk.delete": "Delete",
   "osk.space": "Space",
   "osk.done": "Done",
-  "osk.noField": "There is no text field here. Done closes the keyboard."
+  "osk.noField": "There is no text field here. Done closes the keyboard.",
+  "configError.title": "Something is off in the configuration",
+  "configError.hint": "Fix the files in {folder} and start MediaStation again.",
+  "configError.restore": "Restore the previous settings",
+  "configError.startOver": "Start over",
+  "configError.retry": "Try again",
+  "configError.restarting": "I am restarting. You will see the desktop for a moment. Do not press anything."
 }

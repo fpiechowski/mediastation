@@ -48,7 +48,7 @@ internal sealed class ReadinessGate(Func<bool> signal, string? installedVersion,
     {
         _decided = true;
         var signalled = signal();
-        var probation = signalled || installedVersion is null ? new ProbationRead.None() : Probation();
+        var probation = signalled || installedVersion is null ? new ProbationRead.None() : ProbationReader.Read(readProbation);
         var decision = ReadinessDecision.Resolve(signalled, installedVersion, probation);
         switch (decision.Gate)
         {
@@ -61,28 +61,6 @@ internal sealed class ReadinessGate(Func<bool> signal, string? installedVersion,
         }
 
         _ready = true;
-    }
-
-    private ProbationRead Probation()
-    {
-        try
-        {
-            if (readProbation() is not { } text)
-            {
-                return new ProbationRead.None();
-            }
-
-            return ProbationFile.Parse(text) switch
-            {
-                RequestParse<ProbationRecord>.Parsed parsed => new ProbationRead.Parsed(parsed.Value),
-                RequestParse<ProbationRecord>.Invalid invalid => new ProbationRead.Unreadable(invalid.Reason),
-                _ => new ProbationRead.Unreadable("unknown"),
-            };
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            return new ProbationRead.Unreadable("readFailed", ex);
-        }
     }
 
     private void Run()

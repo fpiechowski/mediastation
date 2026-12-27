@@ -23,6 +23,7 @@ public sealed class SupervisorBackoff
     /// <c>ProfileInUse</c> 14: they are codes of <c>--smoke</c> only, the supervised child never returns them, so they are not
     /// an intended end (ticket 11.8, 2026-11-25 (auto)). <c>ApplyVersion</c> 15 is handled by the handoff before this decision;
     /// when the handoff fails the child is restarted like after any failure, and 16 is a code of <c>--apply-version</c> only.
+    /// <c>RestartRequested</c> 19 is neither an end nor a failure: outside a probation <see cref="SupervisorRun"/> starts the child again at once, without this policy (AD-24).
     /// </summary>
     public static bool ShouldRestart(int exitCode) =>
         (ExitCode)exitCode is not (ExitCode.Ok or ExitCode.InvalidArguments or ExitCode.AlreadyRunning or ExitCode.ConfigInvalid or ExitCode.InstallInvalid);
