@@ -6806,7 +6806,7 @@ breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-4.4-1: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
+### DW-635: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
 origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/MediaStation.App/Config/ProbationReader.cs` i `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (`OnConfigRecovery`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-ekran-bedu-konfiguracji-naprawia-konfiguracje-jednym-przycis-plan.md`

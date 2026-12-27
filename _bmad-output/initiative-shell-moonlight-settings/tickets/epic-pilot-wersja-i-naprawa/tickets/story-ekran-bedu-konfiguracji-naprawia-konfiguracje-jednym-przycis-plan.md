@@ -280,7 +280,7 @@ Etap dev, próba 2, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit 
 
 **Konflikty.** Jeden plik (pierwszy merge):
 
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-620 do DW-625) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-NEW-4.4-1`. Zamknięcia DW-573 i DW-594 z tej gałęzi scaliły się bez konfliktu.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-620 do DW-625) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-635`. Zamknięcia DW-573 i DW-594 z tej gałęzi scaliły się bez konfliktu.
 
 Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `CompositionRoot.cs`, `Messages.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs`, `CompositionRootStartupOrderTests.cs`, `CoreMessageContractTests.cs` i `MediaStation.Core.Tests.csproj`.
 
@@ -330,7 +330,7 @@ Etap dev, próba 3, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Bramka 
 
 **Merge `master`.** Dwa merge:
 
-- `bfe5e0c9` (rodzice `ec4ad882` i `23c9a7e1`, z ticketem 5.1). Jeden konflikt, w `deferred-work.md`: wpisy z `master` (DW-626 do DW-630) zostały bez zmian, po nich stoi `DW-NEW-4.4-1`.
+- `bfe5e0c9` (rodzice `ec4ad882` i `23c9a7e1`, z ticketem 5.1). Jeden konflikt, w `deferred-work.md`: wpisy z `master` (DW-626 do DW-630) zostały bez zmian, po nich stoi `DW-635`.
 - `673a0666` (rodzice `4978f6ed` i `d999f6cc`, `live_run` i sonda dryfu). Bez konfliktów.
 
 `bmad-review` nie biegł: żaden konflikt nie był poza `_bmad-output/`. Pełna bramka nie biegła. Żywe checki: `not-applicable`, `live checks off`.
@@ -341,7 +341,7 @@ Etap dev, próba 4, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit 
 
 **Konflikty.** Jeden plik:
 
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-631 do DW-633) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-NEW-4.4-1`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-631 do DW-633) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-635`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
 
 Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `CompositionRoot.cs`, `CompositionRootStartupOrderTests.cs` i `MediaStation.Core.Tests.csproj`.
 
@@ -364,7 +364,7 @@ Etap dev, próba 5, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit 
 
 **Konflikty.** Jeden plik (lista: `%TEMP%\mediastation-briefs\4.4-dev-5-conflicts.txt`):
 
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpis na końcu pliku. Wpis z `master` (DW-634) został bez zmian. Po nim stoi wpis tej gałęzi `DW-NEW-4.4-1`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpis na końcu pliku. Wpis z `master` (DW-634) został bez zmian. Po nim stoi wpis tej gałęzi `DW-635`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
 
 `PreferencesStoreTests.cs` scalił się automatycznie.
 
@@ -459,7 +459,7 @@ Odrzucone, z powodem:
 
 **Odłożone**
 
-- Nieczytelny `probation.json` blokuje oba przyciski na stałe, a ekran nie podaje powodu (adversarial, 2 znaleziska) oraz jeden nieudany odczyt tego pliku blokuje je do końca procesu (adversarial): `DW-NEW-4.4-1`. Naprawa zmienia regułę AD-24, więc nie należy do tego przeglądu.
+- Nieczytelny `probation.json` blokuje oba przyciski na stałe, a ekran nie podaje powodu (adversarial, 2 znaleziska) oraz jeden nieudany odczyt tego pliku blokuje je do końca procesu (adversarial): `DW-635`. Naprawa zmienia regułę AD-24, więc nie należy do tego przeglądu.
 
 **Odrzucone**
 
@@ -471,7 +471,7 @@ Odrzucone, z powodem:
 - Kod 19 po `retry` też czyści odrzucone wersje (adversarial): AD-17, „Po naprawie z ekranu błędu”, wprost obejmuje `retry`.
 - `startOver` zostawia stare kopie w `last-good\` (adversarial): tak mówi tabela w AD-24.
 - Folder o nazwie pliku configu (edge-case-hunter): wymaga ręcznego błędu, a plan nie ma kroku dla folderu użytkownika.
-- Jeden nieudany odczyt pliku próby (edge-case-hunter): poza okresem próbnym pliku zwykle nie ma, a w okresie próbnym blokada jest właściwa. Resztę obejmuje `DW-NEW-4.4-1`.
+- Jeden nieudany odczyt pliku próby (edge-case-hunter): poza okresem próbnym pliku zwykle nie ma, a w okresie próbnym blokada jest właściwa. Resztę obejmuje `DW-635`.
 - Nieudany zapis listy odrzuconych gubi znacznik (edge-case-hunter): AD-17 daje go tylko pierwszej gotowości.
 
 **Weryfikacja**, maszyna ALDER, kod commita `aaec187f`, każdy przebieg z `NO_COLOR=1`. Zapisy leżą w `%TEMP%\mediastation-briefs\`.
