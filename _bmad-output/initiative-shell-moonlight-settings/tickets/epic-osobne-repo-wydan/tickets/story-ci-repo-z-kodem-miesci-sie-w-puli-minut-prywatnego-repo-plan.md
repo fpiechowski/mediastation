@@ -1,0 +1,244 @@
+---
+title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
+type: feature
+ticket: '2'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - .github/workflows/ci.yml
+  - .github/workflows/release.yml
+  - tools/run-gates.ps1
+  - docs/release.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E05-REQ-07, E05-REQ-08, E05-REQ-09, E05-REQ-10, INV-8, OKR-5
+
+**Problem:** `ci.yml` biegnie przy każdym pushu, a `release.yml` powtarza całą bramkę. Prywatne repo ma ok. 1200 minut Windows na miesiąc i runner z 2 vCPU, a limity czasu pochodzą z runnera z 4 vCPU.
+
+**Approach:** `ci.yml` dostaje węższe wyzwalacze, filtr ścieżek i `concurrency`. `release.yml` pomija bramkę tylko wtedy, gdy nowy skrypt znajdzie zielony bieg `ci.yml` tego samego commita. Limity wynikają z jednego pomiaru bramki na dwóch rdzeniach ALDER, zapisanego w `docs/release.md`.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-8: bez zmian zostają zestaw i kolejność kroków bramki, bramka przed scaleniem na ALDER, kontrola tagu na `master` albo `release/**` i sposób publikacji.
+- Workflowy wołają bramkę tylko z `-Ref`.
+- Każda niepewność w `release.yml` uruchamia bramkę. Tylko pewny zielony bieg ją pomija.
+- Liczy się tylko bieg ze zdarzenia `push`. Bieg `pull_request` testuje commit scalenia, więc testuje inne drzewo.
+- `release.yml` nie ma `concurrency`.
+- Testy workflowów to listy dozwolonych elementów (AD-20). Każda reguła ma zepsutą kopię, która ją czerwieni.
+- Testy wywołują tylko zaślepkę `gh`.
+- Nową wartość `timeout-minutes` zatwierdza Program Lead przed scaleniem. Dev podaje ją pod `Open` razem z pomiarem.
+
+**Never:**
+- `git push`, tag, prawdziwe `gh`, zmiana na GitHubie, live check, aplikacja, Edge z oknem, konto Netflix.
+- Self-hosted runner, płatne minuty, większy runner, skracanie testów, budżet całej bramki (DW-410), nowy krok bramki albo nowy czysty check.
+- `Settings.cs`, Updater i nowy adres domyślny (bilet 5.3); zmiana `tools/publish-release.ps1`; osobny job publikacji (DW-629); DW-626.
+- Zmiana reguł w AD-20 i AD-33. Dev zmienia w AD-20 tylko wartości limitów. Opis CI w AD-20 idzie pod `Open` do Winstona.
+- Niezacommitowane pliki głównego checkoutu (`tools/live-run.ps1`, `tools/drift-probe*`).
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E05-REQ-07 | Wyzwalacze | Prawdziwy `ci.yml` | `push` tylko dla `master` i `release/**`, `pull_request`, ten sam filtr w obu | brak |
+| E05-REQ-07 | Zły wyzwalacz | Kopia z `branches: ['**']`, bez `release/**`, z `tags`, z `paths-ignore`, z różnymi filtrami | Test czerwony | Nazwa problemu |
+| E05-REQ-07 | Filtr: pominięte | Tylko `_bmad-output/x.md` albo `docs/user/a.md` | Filtr nie wybiera pliku | brak |
+| E05-REQ-07 | Filtr: czytane | `DESIGN.md` z UX, `docs/driver-hotfix.md`, `docs/release.md`, `src/**`, `.github/**` | Filtr wybiera plik | brak |
+| E05-REQ-07 | Zły filtr | Kopia bez wzorca `DESIGN.md`, z tym wzorcem przed negacją, z `!docs/**` | Test czerwony | Ścieżka pliku i plik, który ją czyta |
+| E05-REQ-07 | Nowy odczyt | Tekst testu z odczytem pominiętego pliku, C# i TypeScript | Test czerwony | Jak wyżej |
+| E05-REQ-07 | Jeden bieg | Prawdziwy `ci.yml` | Grupa z AD-20 i `cancel-in-progress: true` | brak |
+| E05-REQ-07 | Zła grupa | Kopia bez `concurrency`, z inną grupą, z `false`; `release.yml` z `concurrency` | Test czerwony | Nazwa problemu |
+| E05-REQ-08 | Zielony bieg | `completed`, `success`, `push`, ten sam SHA | Wyjście `run=<id>`; numer biegu w logu; bramka pominięta | brak |
+| E05-REQ-08 | Zielony i czerwony | Dwa biegi `push` tego SHA, jeden zielony | Jak wyżej, numer zielonego | brak |
+| E05-REQ-08 | Bieg niezielony | `failure`, `cancelled`, `timed_out`, `skipped` | Brak wyjścia `run`; bramka biegnie | Powód w logu, kod 0 |
+| E05-REQ-08 | Bieg trwa | `in_progress` albo `queued` | Jak wyżej | Jak wyżej |
+| E05-REQ-08 | Brak biegu | Pusta lista | Jak wyżej | Jak wyżej |
+| E05-REQ-08 | Obcy bieg | Zielony `pull_request`, inny SHA albo inny plik workflowu w odpowiedzi | Jak wyżej | Jak wyżej |
+| E05-REQ-08 | Błąd zapytania | `gh` kończy się błędem, nie ma `gh`, odpowiedź nie jest JSON albo nie ma `workflow_runs`, `git` zawodzi | Jak wyżej | Jak wyżej |
+| E05-REQ-09 | Limity | Tabela pomiaru w `docs/release.md` | Limity w skrypcie i w obu workflowach równe wzorom z Design Notes | Test podaje krok i oczekiwaną wartość |
+
+</intent-contract>
+
+## Code Map
+
+- `.github/workflows/ci.yml` -- wyzwalacze l. 6–9, komentarz limitu i `timeout-minutes: 90` l. 17–19, nagłówek l. 1–3. Kroki bez zmian (sześć).
+- `.github/workflows/release.yml` -- `permissions` (tylko `contents: write`), `timeout-minutes: 90`, krok „Run the gate” (bez `if`), krok artefaktu zaraz po bramce. Artefakt ma `failure() || cancelled()`, więc przy pominiętej bramce nie biegnie. Nagłówek l. 1–6.
+- `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- reguły `Rules`, kopie `Break`, oczekiwania `Expect`. Do zmiany: `ForbiddenText` (słowo `concurrency`), `AllowedWorkflowKeys`, `TriggerProblems`, `JobProblems` (zakres 30–120; nowa górna granica to 360), `ExpressionProblems` (dozwolone całe linie), wiersze `tags-in-push`, `pull-request-filter`, `no-timeout` (kotwice tekstu) i nazwa testu wyzwalaczy.
+- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- `AllowedSteps`, `AllowedGateStepKeys` (używają go też reguły Edge i Origin, więc bramka potrzebuje własnej listy), `GateStep` (kotwica), `GateProblems`, `OrderProblems`, `Only_the_contents_permission_is_granted_and_it_is_write`. `PublishProblems` zabrania słowa `gh` w innych krokach; ta reguła zostaje i dlatego zapytanie jest w skrypcie. Do użycia: `WriteStepScript`, `RunnerArguments`, `RunProcess`, `Git`, `DeleteDirectory`.
+- `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs` -- wzór zaślepki: `gh.ps1` w pierwszym folderze `PATH`, `GH_HOST=stub.invalid`, kolekcja z `DisableParallelization`. Nie zmieniaj.
+- `tools/run-gates.ps1` -- limity: `$stepTable` l. 191–202, `$pureCheckTable` l. 221–229, `-StepTimeoutMinutes` l. 163. Opisy: l. 14, 125–127, 188–190. Limit w użyciu to mniejsza z dwóch wartości (l. 870).
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- l. 462–570: `RunnerSeconds`, granica 30 min, `timeout == 90`, `The_step_selftests_has_a_time_limit_of_30_min`, dwa testy zawieszonych kroków z biegu 48989339342.
+- `docs/release.md` -- l. 3–6 (opis CI), 106 („about 19 minutes”), 133, 180–200 (tag ręczny), 202–222 (kroki workflowu, „5 to 25 minutes”), 289–304 (paczka na PC).
+- Pliki, które bramka czyta z pominiętych folderów (odczyt drzewa 2026-12-27): tylko `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md`. Czytają go `OskWindowSourceTests.cs:47`, `web/page/runtime/focus.test.ts`, `web/page/runtime/text-focus.test.ts`, `web/shell/src/tabRunningDot.test.ts`, `web/shell/src/tokens.test.ts`. `docs/user/` jeszcze nie ma.
+- Odwołania, które nie są odczytem pliku repo: `BrowserAutomationGuardTests.cs:327` (sztuczna ścieżka), `PublishReleaseScriptTests.cs` (repo tymczasowe), `web/vitest.config.ts:11` (dozwolony folder). `tools/cut-release.ps1`, `tools/release-manifest.ps1` i `tools/osk-overlay-probe/run.mjs` nie biegną w bramce.
+- `src/MediaStation.App/MediaStation.App.csproj:90-122` -- `BuildWeb` sam robi `npm ci`, kontrakty i bundle, gdy ich nie ma. Paczka nie potrzebuje więc plików po bramce. Tylko odczyt.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md:4599` -- DW-417.
+- AD-20 w architekturze -- punkty „limity bez budżetu” i „limit `selftests`”.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/find-green-ci-run.ps1` -- NOWY skrypt według Design Notes -- jedno miejsce decyzji o pominięciu bramki, które da się uruchomić w teście
+- [ ] `.github/workflows/release.yml` -- dodaj `actions: read`, krok `ci` tuż przed bramką i `if` bramki (Design Notes); popraw nagłówek i komentarz bramki -- E05-REQ-08
+- [ ] `tests/MediaStation.Core.Tests/FindGreenCiRunScriptTests.cs` -- NOWY: weź `run` prawdziwego kroku `ci` z `release.yml` i uruchom go z zaślepką `gh` w tymczasowym repo git. Pokryj każdy wiersz E05-REQ-08. Sprawdź też argumenty zapytania (SHA z `HEAD`, plik `ci.yml`), zawartość `GITHUB_OUTPUT` i brak tokena na wyjściu -- dowód bez GitHuba
+- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły: dokładne uprawnienia, krok `ci` (dokładne klucze, env i `run`) tuż przed bramką, dokładne `if` bramki. Zepsute kopie: bramka bez `if`, z `if: false`, z odwróconym warunkiem; krok `ci` nieobecny, po bramce, z dodatkowym kluczem; brak `actions: read`; `actions: write`; `concurrency` -- bramka nie zniknie po cichu
+- [ ] `.github/workflows/ci.yml` -- wyzwalacze, filtr i `concurrency` (Design Notes); popraw nagłówek -- E05-REQ-07, DW-417
+- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- reguły `Triggers` (dokładne listy, równe w obu zdarzeniach), `Concurrency` (dokładna grupa) i `Filter` (Design Notes), z wierszami macierzy E05-REQ-07 -- filtr nie ukryje pliku, który czyta test
+- [ ] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- dodaj sekcję „Gate time on two cores” z tabelą, szacunkami z Design Notes, zdaniem „Estimate, not measured yet” i poleceniem pomiaru; ustaw limity ze wzorów -- pomiar potrzebuje limitów, które go nie zatrzymają
+- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- czytaj tabelę z `docs/release.md` w miejsce `RunnerSeconds`. Sprawdź: tabela ma każdy krok i każdy czysty check w obu edycjach; limity w skrypcie, `-StepTimeoutMinutes` i `timeout-minutes` obu workflowów są równe wzorom; jeden i dwa zawieszone kroki kończą się przed limitem joba. Usuń stałe 30 i 90 -- E05-REQ-09
+- [ ] Pomiar (bez zmiany w repo) -- wykonaj „Pomiar” z Design Notes i wpisz raport do `## Implementation Notes` -- E05-REQ-09
+- [ ] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- zastąp szacunki zmierzonymi czasami, policz limity od nowa, wpisz zapas obok liczb, usuń zdanie o szacunku i popraw opisy limitów -- E05-REQ-09
+- [ ] `docs/release.md` -- opisz nowe CI (wyzwalacze, filtr, pominięcie bramki, kolejność: push, zielony bieg, tag), kontrolę ustawień przed tagiem i sekcję „Publish without the workflow” (Design Notes); usuń „about 19 minutes” i „5 to 25 minutes” -- E05-REQ-08, E05-REQ-10
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-20 wpisz tylko nowe wartości limitów, z datą, `(auto)` i odesłaniem do pomiaru -- decyzja Sofii w Notes biletu
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-417: `status: done` z datą i linia Update -- bilet zamyka ten wpis
+
+**Acceptance Criteria:**
+- E05-REQ-07: WHEN zmiana dotyczy tylko `_bmad-output/**` poza `DESIGN.md` albo tylko `docs/user/**`, the system shall nie wybrać żadnego pliku w filtrze `ci.yml`.
+- E05-REQ-07: IF kod testów w `tests/` albo `web/` czyta istniejący plik repo, który filtr pomija, THEN `CiWorkflowTests` shall być czerwone i podać ten plik.
+- E05-REQ-08: WHEN krok `ci` da wyjście `run`, `release.yml` shall pominąć krok bramki, a paczka, jej kontrola i publikacja shall biec dalej.
+- E05-REQ-08: IF krok `ci` nie da wyjścia `run`, THEN `release.yml` shall uruchomić `./tools/run-gates.ps1 -Ref release`.
+- E05-REQ-08: WHEN repo nie ma plików po bramce, `tools/package.ps1` shall zbudować paczkę w czystym klonie.
+- E05-REQ-09: The system shall mieć w `docs/release.md` czas całej bramki i każdego kroku z biegu `GATE PASS` na dwóch rdzeniach ALDER.
+- E05-REQ-09: The system shall mieć limit każdego kroku i joba większy od zmierzonego czasu, z zapasem opisanym w `docs/release.md` i w komentarzu obok liczby.
+- E05-REQ-10: The system shall podawać w `docs/release.md` polecenia lokalnej publikacji z parametrami, które ma `tools/publish-release.ps1`.
+- INV-8: The system shall mieć te same nazwy, argumenty i kolejność kroków bramki co commit bazowy.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4), baza `23c9a7e1539fc675b259679d615b6f6bb08f8bfe`. Kodu nie zmieniono i nie było żadnego biegu testów. Pomiar bramki należy do etapu dev.
+
+## Design Notes
+
+**`ci.yml`.** Kolejność wzorców ma znaczenie: późniejszy wzorzec dodatni przywraca plik po negacji (dokumentacja GitHub, odczyt 2026-12-27). Lista `paths` jest taka sama w `push` i w `pull_request`:
+
+```yaml
+on:
+  push:
+    branches: [master, 'release/**']
+    paths:
+      - '**'
+      - '!_bmad-output/**'
+      - '!docs/user/**'
+      - '_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md'
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+```
+
+GitHub patrzy na pierwsze 3000 zmienionych plików. Gdy większy push nie uruchomi `ci.yml`, wydanie uruchamia bramkę.
+
+**Reguła `Filter`.** Mała funkcja w teście stosuje filtr z pliku: ostatni pasujący wzorzec decyduje. Zna tylko formy `**`, `<folder>/**` i pełną ścieżkę, a inną formę zgłasza jako problem. Druga funkcja szuka w tekstach `tests/**/*.cs` i `web/**/*.{ts,tsx}` (bez `node_modules` i `dist`) literałów pod każdym folderem, który filtr neguje (dziś `_bmad-output` i `docs/user`; w kopii z `!docs/**` także `docs`):
+- C#: kolejne literały od nazwy folderu, złączone znakiem `/`, oraz jeden literał ze ścieżką;
+- TypeScript: literał ze ścieżką, bez `../` z przodu i bez `?raw` z tyłu.
+
+Odwołanie do istniejącego pliku, którego filtr nie wybiera, to problem. Odwołanie do istniejącego folderu pod negacją też. Odwołanie, które nie jest odczytem, stoi na zamkniętej liście wyjątków z powodem: folder w `web/vitest.config.ts` oraz całe pliki `PublishReleaseScriptTests.cs` (repo tymczasowe) i `CiWorkflowTests.cs` (dane samej reguły). Wyjątek bez odwołania też jest problemem. Test wymaga, żeby funkcja znalazła znane odczyty `DESIGN.md` w C# i w TypeScript. Usunięcie pominiętych plików przed pomiarem sprawdza też odczyty, których tekst nie pokazuje.
+
+**`release.yml`.**
+
+```yaml
+      - name: Look for a green gate of this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./tools/find-green-ci-run.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run the gate
+        if: steps.ci.outputs.run == ''
+```
+
+`permissions` dostaje `actions: read`, bo uprawnienie spoza listy ma wartość `none`, a prywatne repo wymaga prawa odczytu.
+
+**`tools/find-green-ci-run.ps1`** (PowerShell 7, bez parametrów; czyta `GITHUB_REPOSITORY` i `GITHUB_OUTPUT`):
+1. SHA daje `git rev-parse HEAD`, czyli commit, z którego powstaje paczka. Działa też dla tagu z opisem.
+2. Zapytanie: `gh api "repos/<repo>/actions/workflows/ci.yml/runs?head_sha=<sha>&event=push&per_page=100"`.
+3. Skrypt sam sprawdza każdy bieg: `head_sha`, `event = push`, `path` zaczyna się od `.github/workflows/ci.yml`, `status = completed`, `conclusion = success`, `id` to liczba.
+4. Zielony bieg: dopisuje `run=<id>` do `GITHUB_OUTPUT` i wypisuje `id`, `run_number` i `html_url`.
+5. Każdy inny wynik, także wyjątek: wypisuje powód i zdanie, że bramka biegnie, nie pisze wyjścia i kończy kodem 0.
+
+**Wzory limitów** (`t` to czas z pomiaru w sekundach, `M` to suma kroków):
+- krok: `2 × t`, zaokrąglone w górę do pełnych 5 minut, co najmniej 5 minut. Czysty check bierze wolniejszą edycję;
+- `-StepTimeoutMinutes`: największy limit kroku;
+- job (ta sama wartość w obu workflowach): `2 × M + 15 min`, zaokrąglone w górę do pełnych 10 minut. 15 minut to przygotowanie, paczka i publikacja.
+
+Sprawdź też: `-StepTimeoutMinutes` najwyżej limit joba minus 30 (AD-20) i limit joba najwyżej 360 minut (granica GitHuba). Gdy wzór daje więcej niż 360, zatrzymaj się ze statusem `blocked`.
+
+**Tabela w `docs/release.md`:** `| Step | Time on two cores (s) | Limit (min) |`, jeden wiersz na krok z raportu bramki (24 wiersze, nazwy jak w raporcie, limit także przy obu edycjach), potem wiersz sumy z limitem joba. Obok stoją: data, commit, maszyna, rdzenie, wzory i szacunek minut na bieg.
+
+**Pomiar:**
+1. Zacznij, gdy kod, testy i dokumentacja są zacommitowane. Pomiar trzyma mutex bramki prawdopodobnie 90–120 minut, a inne sesje mają pierwszeństwo i czekają na mutex najwyżej 120 minut. Zacznij więc wtedy, gdy żaden inny proces `run-gates.ps1` nie biegnie ani nie czeka. Gdy po 3 godzinach nie ma takiej chwili, stań w kolejce mutexu.
+2. Zrób czysty klon gałęzi w `%TEMP%\ms-5.2`. Usuń w nim wszystkie pliki, które filtr pomija, i zacommituj to tylko w klonie. Gałąź ma w tym momencie szacunki (sekundy): `dotnet-test` 900, `npm-test-edge` 1050, `selftests` 3600, `check-checks-module` 600 na edycję, `check-watch-keys-prompt` 300 na edycję, każdy z pozostałych 17 kroków 150. Wzory dają z nich limity 30, 35, 120, 20, 10 i 5 minut, a dla joba 350 minut. Szacunki nie mogą zostać w kodzie końcowym.
+3. Uruchom w osobnym, odłączonym procesie `pwsh` w klonie. Zapisz log i plik `.done` w `%TEMP%\mediastation-briefs\` i czekaj na nie w tej samej turze. Narzędzia sesji mają limit 2 godzin na proces w tle, więc zwykłe tło nie wystarcza.
+
+   ```powershell
+   $p = [Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity = 0x30000
+   $env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'
+   Remove-Item Env:NO_COLOR, Env:__COMPAT_LAYER -ErrorAction SilentlyContinue
+   ./tools/run-gates.ps1 -Ref two-cores -MutexWaitMinutes 600
+   ```
+
+4. W czasie biegu odczytaj raz `ProcessorAffinity` procesów potomnych (`dotnet`, `node`, `powershell`) i zapisz wynik.
+5. Po `GATE PASS` zapisz cały raport w planie. Potem w klonie zrób `git clean -xdf` i zbuduj paczkę (`## Verification`). Na końcu usuń klon.
+
+Gdy test jest czerwony, bo brakuje pominiętego pliku, dodaj ten plik do filtra i zmierz jeszcze raz. Gdy test jest czerwony tylko od wolnych rdzeni, dopisz wpis DW i uruchom pomiar jeszcze raz. Druga czerwień daje status `blocked` z listą testów i czasami kroków: `ci.yml` w prywatnym repo też byłby wtedy czerwony.
+
+**Decyzje (2026-12-27 (auto), Plan 5.2, ran on ALDER):**
+- Dwa rdzenie to dwa rdzenie E, procesory logiczne 16 i 17 (maska `0x30000`). Powód: prosta pętla trwa na nich ok. 1,7 razy dłużej niż na rdzeniu P (707–772 ms i 424 ms), a runner GitHuba też jest wolniejszy od rdzenia P. Procesy potomne dziedziczą maskę; `pwsh` i Node widzą 2 procesory.
+- Zapas to 2 razy zmierzony czas. To dotychczasowa reguła kroków z AD-20 („ok. 2 razy”).
+- Jeden zielony bieg `push` wystarcza, także obok czerwonego biegu tego samego commita. Tak mówi E05-REQ-08.
+- Zapytanie jest w skrypcie, nie w YAML, bo test musi je uruchomić, a tekst `gh` w krokach pilnuje reguły publikacji.
+- Tabela w dokumentacji jest źródłem dla testów, więc liczby w czterech plikach nie mogą się rozjechać.
+
+**„Publish without the workflow”** (`docs/release.md`, po angielsku). Kolejność:
+1. Sprawdź ustawienia: `gh variable list`, `gh secret list` i widoczność `RELEASES_REPO`. Ta kontrola jest też w opisie zwykłego tagu, bo workflow pokazuje błąd ustawień dopiero po bramce.
+2. Sprawdź, że tag jest na `origin` (`git ls-remote --exit-code origin refs/tags/v1.2.3`) i że jego commit jest na `origin/master` albo na `origin/release/*`. Skrypt nie sprawdza tagu w prywatnym repo z kodem.
+3. Anuluj bieg workflowu, który czeka na minuty. Bieg, który ruszy później, znajdzie wydanie i niczego nie nadpisze.
+4. Przełącz czyste drzewo na tag. Uruchom bramkę, chyba że ten commit ma `GATE PASS`.
+5. `tools/package.ps1 -Version 1.2.3 -OutDir artifacts`, potem `tools/check-release-package.ps1 -SelfTest` i z `-Version`, `-Zip`, `-Manual`.
+6. Ustaw `RELEASES_REPO` i `RELEASES_TOKEN` w tym oknie. GitHub nie pokazuje zapisanego sekretu, więc użytkownik bierze token ze swojego magazynu haseł albo tworzy nowy. `GH_TOKEN` zostaje pusty: skrypt używa wtedy loginu `gh`.
+7. `./tools/publish-release.ps1 -Version 1.2.3 -CodeRepo <owner/name> -AssetsDir artifacts`, potem usuń obie zmienne.
+
+**Ryzyka:** GitHub nie biegnie w żadnym teście; filtr, grupę i zapytanie sprawdza dopiero użytkownik (kroki 8 i 10 z AD-33). Pomiar nie odtwarza 8 GB pamięci ani dysku runnera. Bieg może trwać dłużej niż 45–90 minut z AD-33; wtedy pod `Open` podaj, ile biegów mieści się w 1200 minutach. Wyższy limit `selftests` znaczy też, że zawieszony krok trzyma lokalną bramkę dłużej; podaj to pod `Open`.
+
+## Verification
+
+**Commands:** (PowerShell, root worktree; każdy pełny bieg testów zapisz do logu, który podaje brief)
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~FindGreenCiRunScriptTests|FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~PublishReleaseScriptTests)"` -- expected: kod 0, zero czerwonych
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- expected: `SELFTEST PASS (55 cases)` w obu
+- Pomiar z Design Notes w klonie `%TEMP%\ms-5.2` -- expected: `GATE PASS`, czas każdego z 24 kroków
+- `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.52 -OutDir $env:TEMP\ms-pkg-5.2` w klonie po `git clean -xdf` -- expected: kod 0, ostatnia linia to ścieżka zip; potem usuń folder
+- `git diff 23c9a7e1539fc675b259679d615b6f6bb08f8bfe -- tools/run-gates.ps1` -- expected: tylko `LimitMinutes`, domyślny `-StepTimeoutMinutes` i ich opisy
+- `git diff --stat` -- expected: tylko pliki z listy zadań, bez całych plików zmienionych przez końce linii
+- `Remove-Item Env:NO_COLOR -ErrorAction SilentlyContinue; pwsh -NoProfile -File tools/run-gates.ps1 -Ref ticket-5.2` w tle na kodzie końcowym, limit co najmniej 60 min -- expected: `GATE PASS`
+
+**Live (not-applicable: live checks off):**
+- Brak pozycji: bilet nie zmienia aplikacji ani żadnego `tools/check-*`.
+
+**Manual checks (if no CLI):**
+- Porównaj każde polecenie z „Publish without the workflow” z parametrami skryptów -- expected: te same nazwy parametrów i zmiennych.
+- Zielony bieg `ci.yml` na GitHubie sprawdza użytkownik w kroku 8 epiki. To nie jest warunek zakończenia biletu.
