@@ -11,23 +11,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class InputInjectionQueueTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TestWait.HangGuard;
 
-    private static bool WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Timeout)
-        {
-            if (condition())
-            {
-                return true;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        return condition();
-    }
+    private static void WaitFor(Func<bool> condition, string failure) => TestWait.Until(condition, () => failure, pollMs: 10);
 
     /// <summary>One entry per run of an item: its name, when it ran on the clock of the rig, and the thread that ran it.</summary>
     private sealed class Runs
@@ -77,7 +63,7 @@ public class InputInjectionQueueTests
             producer.Join();
         }
 
-        Assert.True(WaitFor(() => runs.All.Count == names.Length), "the queue did not run every item");
+        WaitFor(() => runs.All.Count == names.Length, "the queue did not run every item");
         var all = runs.All;
         Assert.Equal(names, all.Select(run => run.Name));
         Assert.All(all, run => Assert.Equal("input-injection", run.Thread));
@@ -100,7 +86,7 @@ public class InputInjectionQueueTests
         queue.Enqueue(runs.Item("rejected", sent: false));
         queue.Enqueue(runs.Item("after-rejected"));
 
-        Assert.True(WaitFor(() => runs.All.Count == 3), "the queue did not run every item");
+        WaitFor(() => runs.All.Count == 3, "the queue did not run every item");
         var all = runs.All;
         Assert.Equal(["sent", "rejected", "after-rejected"], all.Select(run => run.Name));
         Assert.True(all[1].At - all[0].At >= gap - TimeSpan.FromMilliseconds(5), "the item after a send did not wait the gap");
@@ -119,7 +105,7 @@ public class InputInjectionQueueTests
         var watch = Stopwatch.StartNew();
         queue.Enqueue(runs.Item("a"));
 
-        Assert.True(WaitFor(() => runs.All.Count == 1), "the first item did not run");
+        WaitFor(() => runs.All.Count == 1, "the first item did not run");
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"the first item waited {watch.Elapsed}");
         Assert.Equal(TimeSpan.FromMilliseconds(10), InputInjectionQueue.DefaultMinGap);
         Assert.Equal(TimeSpan.FromSeconds(10), InputInjectionQueue.DefaultShutdownTimeout);
@@ -136,7 +122,7 @@ public class InputInjectionQueueTests
         queue.Enqueue(() => throw new InvalidOperationException("boom"));
         queue.Enqueue(runs.Item("after"));
 
-        Assert.True(WaitFor(() => runs.All.Count == 1), "the thread did not survive an item that threw");
+        WaitFor(() => runs.All.Count == 1, "the thread did not survive an item that threw");
         Assert.Empty(log.Entries);
     }
 
@@ -207,7 +193,7 @@ public class InputInjectionQueueTests
         queue.Start();
 
         queue.Enqueue(runs.Item("first"));
-        Assert.True(WaitFor(() => runs.All.Count == 1), "the first item did not run");
+        WaitFor(() => runs.All.Count == 1, "the first item did not run");
         queue.Enqueue(runs.Item("dropped-1"));
         queue.Enqueue(runs.Item("dropped-2"));
         queue.Dispose();
@@ -305,7 +291,7 @@ public class InputInjectionQueueTests
             producer.Join();
         }
 
-        Assert.True(WaitFor(() => runs.All.Count == calls.Length), "the queue did not run every item");
+        WaitFor(() => runs.All.Count == calls.Length, "the queue did not run every item");
         var all = runs.All;
         Assert.Equal(calls.Select(call => call.Name), all.Select(run => run.Name));
         Assert.All(all, run => Assert.Equal("input-injection", run.Thread));

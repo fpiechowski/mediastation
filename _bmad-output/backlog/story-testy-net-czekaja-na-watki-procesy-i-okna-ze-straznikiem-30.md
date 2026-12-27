@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-228"
 remote: "nimbalyst://MED-228"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Testy .NET czekają na wątki, procesy i okna ze strażnikiem 30 s, nie z krótkim limitem

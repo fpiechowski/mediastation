@@ -9,7 +9,7 @@ namespace MediaStation.App.Tests;
 /// <summary>E01-REQ-11 (ticket 1.8): the port of the start with Windows over a fake Task Scheduler, with its own queue and thread (AD-4, AD-32).</summary>
 public class AutostartPortTests
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     private readonly FakeScheduler _scheduler = new();
     private readonly RecordingLog _log = new();

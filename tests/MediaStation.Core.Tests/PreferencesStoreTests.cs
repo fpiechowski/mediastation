@@ -19,7 +19,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public sealed class PreferencesStoreTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Patience = TestWait.HangGuard;
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("ms-preferences-").FullName;

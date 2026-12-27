@@ -5218,8 +5218,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tick
 severity: low (żaden z tych testów nie był czerwony w bramce; ten sam kształt co przyczyna DW-463, więc zapas czasu zależy od szybkości maszyny)
 reason: Ticket 5.2 zmienia tylko klasy z listy DW-434 i DW-463 w `MediaStation.Core.Tests` (`BrowserHostTests*`, `Moonlight*`, `NativeApp*`, `HostSessionRaceTests`). Wymienione miejsca mają własne pętle z limitem zegara ściany 5-10 s. Testy `MediaStation.App.Tests` czekają na okna systemowe; ślad `Category=Desktop` mają tylko `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (nie biegną w bramce), pozostałe pliki z listy go nie mają. Możliwa poprawka: wspólna stała `TestWait.HangGuard` (30 s) dla czekania na pracę wątków, w pierwszej kolejności dla `OrchestratorLoopTests.cs:2188`, `OrchestratorLoopAdoptionWindowTests.cs:21` i `SupervisorRunTests.cs:522` (bramka je uruchamia).
 owner: backlog
-status: open
+status: done 2026-12-27
 Update 2026-12-24 (auto), Dev backlog-55 #2 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam limit `Patience` (10 s) dał czerwony wynik w pełnym biegu `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `2fbdf852` (6446 z 6447): `SupervisorRunTests.On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(code: 6)`, `System.TimeoutException` na `tests/MediaStation.Core.Tests/SupervisorRunProbationTests.cs:173` (`run.WaitAsync(Patience)`), log `%TEMP%\mediastation-briefs\backlog-55-dev-test-3.log`. Na `e137b633` metoda testu osobno przeszła (4 z 4). Przyczyny przekroczenia limitu nie badano. Wyścig w pomocniku testu z DW-406 jest już naprawiony.
+Update 2026-12-27 (auto), Dev backlog-64 (MED-228), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket `_bmad-output/backlog/story-testy-net-czekaja-na-watki-procesy-i-okna-ze-straznikiem-30.md` (backlog-64), commit `b1f76566`. Czekania testów z bramki na wątki, procesy i okna kończą się na `TestWait.HangGuard` (30 s), także `Patience` w `SupervisorRunTests` z linii `Update` z 2026-12-24. Krótsze limity zostają tam, gdzie są wartością podaną do kodu (runner w `ApplyVersionModeTests` i `Ask(Long)` w `UnmuteAllHandoffTests`, po 10 s), tematem testu albo asercji, oraz w `RemovedProfileTests` (`Patience` 10 s, DW-610). `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: exit 0, 7864 z 7864 zielonych, 2 min 26 s (log `%TEMP%\mediastation-briefs\backlog-64-dev-test-1.log`). Z miejsc wpisu bez zmian zostają: `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (`Category=Desktop`: bramka ich nie uruchamia, agent nie może ich sprawdzić) oraz `MessageOnlyWindow.cs` (okno obserwacji, nie czekanie na warunek).
 
 ### DW-480: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6458,7 +6459,7 @@ location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-Sc
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
-owner: epic-instalator
+owner: epic-instalator, ticket 6.2
 status: open
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
@@ -6486,7 +6487,8 @@ location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/we
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
 severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
-owner: backlog
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
@@ -6561,7 +6563,8 @@ location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`), `src
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
 severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
-owner: backlog
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
@@ -6589,7 +6592,7 @@ location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
 severity: low
 reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
-owner: epic-instalator
+owner: epic-instalator, ticket 6.3
 status: open
 
 ### DW-612: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
@@ -6790,6 +6793,16 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`PickWindow`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
 severity: medium (unverified)
 reason: NativeAppHost bierze pierwsze widoczne okno z AUMID wpisu. Gdy program pozwala na kilka kopii, a jedna już działa, aktywacja może dać nowy pid, a wybrane zostanie okno starej kopii. Zamknięcie kafelka wyśle wtedy `WM_CLOSE` do okna starej kopii, a potem zakończy proces nowej. Ramka należy zawsze do `ApplicationFrameHost`, więc pid okna nie rozróżnia kopii. Sonda zmierzyła jeden program z jedną kopią. Sprawdzić na UM760: otworzyć kafelek programu, który pozwala na kilka okien i już działa. Naprawa, gdy pomiar to potwierdzi: zapamiętać okna z tym AUMID przed aktywacją i przy nowym pid wybrać najpierw nowe okno.
+owner: backlog
+status: open
+
+### DW-634: stop strony WWW mówi o końcu, także gdy Edge nie skończył się w limicie
+origin: tickety naprawcze retro epic-wlasne-kafelki, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` (`StopSessionAsync`, `StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac.md`
+severity: low (unverified)
+reason: po przekroczonym czasie zabicia BrowserHost zapisuje `processKillTimedOut`, a potem wysyła `ProcessExited` i `CommandCompleted`. Usunięcie albo ukrycie kafelka `web` lub `website` udaje się wtedy, choć Edge może dalej działać (E02-REQ-13 dla strony). Wniosek jest z kodu; nikt tego nie odtworzył. Ticket 2.12 obejmuje tylko NativeAppHost i MoonlightHost.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 

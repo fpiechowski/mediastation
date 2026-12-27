@@ -84,7 +84,7 @@ public class SingleInstanceTests
         // mutex only when the OS thread ends, so TryAcquire right after Join() sometimes saw it as held (DW-348).
         Assert.False(threadHandle!.IsInvalid, $"OpenThread failed with Win32 error {openError}");
         using var osThreadExited = new ThreadExitHandle(threadHandle);
-        Assert.True(osThreadExited.WaitOne(TimeSpan.FromSeconds(10)), "the abandoning OS thread did not end within 10 s");
+        Assert.True(osThreadExited.WaitOne(TestWait.HangGuard), "the abandoning OS thread did not end");
 
         var log = new RecordingLog();
         var taken = SingleInstance.TryAcquire(log, name, out var held);
@@ -145,7 +145,7 @@ public class SingleInstanceTests
                 mutex.ReleaseMutex();
             });
             _thread.Start();
-            Assert.True(_taken.Wait(TimeSpan.FromSeconds(10)), "the owner thread did not take the mutex");
+            Assert.True(_taken.Wait(TestWait.HangGuard), "the owner thread did not take the mutex");
         }
 
         public void Dispose()
