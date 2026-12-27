@@ -77,6 +77,8 @@ public class OrchestratorComputerScreenTests
     {
         Start();
         var first = Assert.IsType<ShellMoonlight>(Stored(Computer(A)).Moonlight);
+        // The end of the window of Moonlight reads the store again.
+        ClientEnds();
 
         var gone = Assert.IsType<ShellMoonlight>(Stored().Moonlight);
 
