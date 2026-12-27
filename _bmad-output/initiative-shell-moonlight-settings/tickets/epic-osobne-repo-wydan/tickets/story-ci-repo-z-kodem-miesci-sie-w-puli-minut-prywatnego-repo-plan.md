@@ -3,14 +3,14 @@ title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: in-progress
+status: in-review
 baseline_revision: 'c3a04610b9356b04cf6f99a97e17504536308011'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -20,7 +20,14 @@ context:
   - tools/run-gates.ps1
   - docs/release.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Zawieszony krok z dużym limitem czasu trzyma mutex bramki dłużej niż domyślne czekanie innej bramki i niż limit czasu sesji (DW-NEW-5.2-1).
+    evidence: |-
+      Limit kroku to 2 razy czas na dwóch rdzeniach, a lokalna bramka używa tych samych limitów. -MutexWaitMinutes ma domyślnie 120, a instrukcje sesji mówią o 60 min lub więcej.
+    location: >-
+      tools/run-gates.ps1 ($stepTable, -MutexWaitMinutes)
+    severity: medium
 ---
 
 <intent-contract>
@@ -121,9 +128,61 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c`.
+
+**Decyzje (2026-12-27 (auto), Dev 5.2):**
+- `tools/find-green-ci-run.ps1` porównuje `path` wzorcem `^\.github/workflows/ci\.yml(@|\z)`. To więcej niż „zaczyna się od”: plik `ci.yml.yml` nie przechodzi.
+- `ReleaseWorkflowTests`: bramka ma osobną listę kluczy `AllowedConditionalGateKeys`. Reguły `Edge` i `Origin` nadal nie pozwalają na `if`.
+- Reguła `Filter` łączy kolejne literały oddzielone przecinkiem także w TypeScript (`join(root, '_bmad-output', 'backlog')`), nie tylko w C#.
+
+**Biegi testów przed pomiarem** (drzewo jak w `e9a8bf7c`):
+- `%TEMP%\mediastation-briefs\5.2-dev-test-1.log`: `CiWorkflowTests`, `ReleaseWorkflowTests`, `FindGreenCiRunScriptTests`; 199 testów, 0 czerwonych, kod 0.
+- `%TEMP%\mediastation-briefs\5.2-dev-test-2.log`: filtr z `## Verification`; 286 testów, 0 czerwonych, kod 0. Potem `run-gates.ps1 -SelfTest` w Windows PowerShell 5.1 i w PowerShell 7: `SELFTEST PASS (55 cases)`, kod 0.
+
+**Pomiar:** klon `%TEMP%\ms-5.2` z `e9a8bf7c`; w klonie commit `52e60cef` usuwa 1061 plików, które filtr pomija (w `_bmad-output` zostaje tylko `DESIGN.md`). Skrypt `%TEMP%\mediastation-briefs\5.2-measure.ps1`, log `5.2-measure.log`, w kolejce od 15:21.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 34 findings — high 0, medium 7, low 19, false 8, maybe-false 0
+- Przegląd czytał diff sprzed końca pomiaru, więc tabela w `docs/release.md` miała wtedy szacunki, a AD-20 stare wartości.
+- findings:
+  - `[false]` `[reject]` Blind: limity to szacunki, AD-20 bez zmian — stan pośredni; zadania „Pomiar”, „zastąp szacunki” i AD-20 są w tym samym biegu przed finalizacją.
+  - `[low]` `[patch]` Blind: tagowany commit może nie mieć biegu `ci.yml` — `docs/release.md` mówi teraz, kiedy biegu nie ma; bramka wtedy biegnie.
+  - `[low]` `[patch]` Blind: `gh run list` pokazuje też biegi `pull_request` — dodane `--event push`.
+  - `[low]` `[patch]` Blind: po wyczerpaniu minut biegi nie czekają — dokumentacja GitHub mówi „usage is blocked” (odczyt 2026-12-27); zdania w `docs/release.md` poprawione.
+  - `[low]` `[patch]` Blind: lokalny tag może być stary — `git fetch origin +refs/tags/v1.2.3:refs/tags/v1.2.3` zamiast `ls-remote`.
+  - `[medium]` `[defer]` Blind: zawieszony krok z dużym limitem trzyma mutex bramki, a instrukcje sesji mówią „60 min or more” — `DW-NEW-5.2-1`.
+  - `[low]` `[patch]` Blind: reguła `Filter` nie czyta `.mjs` ani `tools/` — dodane `.mjs`, `.mts`, `.js` w `web/`; `tools/` poza intencją (E05-REQ-07 mówi o `tests/` i `web/`), a pomiar w klonie bez pominiętych plików sprawdza odczyty bramki.
+  - `[medium]` `[patch]` Blind: reguła `Filter` nie widzi ścieżek z interpolacją ani z `/` z przodu — `PathPrefix` w `CiWorkflowTests` i nowe wiersze testu.
+  - `[low]` `[reject]` Blind: dwa całe pliki poza regułą `Filter` — to dane samej reguły i repo tymczasowe; lista pojedynczych ścieżek dodaje utrzymanie bez dzisiejszej szkody.
+  - `[low]` `[reject]` Blind: `release/x.y` na tym samym SHA anuluje bieg `master` — grupę `ci-<sha>` narzuca AD-20 i intencja; wynik dla tego commita i tak powstaje.
+  - `[low]` `[patch]` Blind: brak liczby biegów na miesiąc — dopisana obok zmierzonej tabeli w `docs/release.md`.
+  - `[low]` `[patch]` Blind: kroki lokalnej publikacji bez warunku stopu, a stary `MediaStation-Setup.exe` w `artifacts` poszedłby do wydania — zdanie „Stop when a command fails” i usunięcie `artifacts`.
+  - `[low]` `[patch]` Blind: `tools/cut-release.ps1` dalej mówi „about 19 min” — czas usunięty z pomocy.
+  - `[medium]` `[patch]` Edge: prefiks `${root}/` albo `/` omija regułę — jak wiersz Blind o interpolacji.
+  - `[low]` `[patch]` Edge: glob albo `{name}` pod pominiętym folderem nie jest plikiem ani folderem — ścieżka kończy się przed takim segmentem i wskazuje folder.
+  - `[low]` `[patch]` Edge: odczyt z `.mjs`, `.js`, `.csproj`, `tools/` — jak wiersz Blind o `.mjs`.
+  - `[low]` `[reject]` Edge: wyjątek na cały plik — jak wiersz Blind o dwóch plikach.
+  - `[low]` `[reject]` Edge: literał regex w TypeScript może przesunąć tokenizer — napisy `'` i `"` kończą się w linii; poprawka wymaga rozpoznawania literałów regex.
+  - `[medium]` `[defer]` Edge: krok 120 min i `-MutexWaitMinutes` 120 — w `DW-NEW-5.2-1`.
+  - `[low]` `[reject]` Edge: `gh api` bez limitu czasu — `gh` ma własne limity HTTP, job ma limit; własny proces z zabiciem to nowa złożoność.
+  - `[low]` `[patch]` Edge: stary lokalny tag — jak wiersz Blind o tagu.
+  - `[false]` `[reject]` Edge: szacunki czytane jak pomiary — stan pośredni, jak pierwszy wiersz.
+  - `[false]` `[reject]` Edge: AD-20 nadal mówi 90 min — stan pośredni; zadanie AD-20 jest w tym biegu.
+  - `[medium]` `[patch]` Edge: odczyt z interpolacją nie jest wykryty — jak wiersz Blind o interpolacji.
+  - `[medium]` `[patch]` Verification: reguła `Filter` nie widzi napisów składanych — jak wyżej.
+  - `[low]` `[patch]` Verification: reguła `Filter` nie czyta `.mjs` i `.mts` — jak wyżej.
+  - `[false]` `[reject]` Verification: E05-REQ-09 bez pomiaru — stan pośredni.
+  - `[low]` `[reject]` Verification: `PublishReleaseScriptTests.cs` poza regułą w całości — jak wiersz Blind o dwóch plikach.
+  - `[false]` `[reject]` Intent: brak pomiaru — stan pośredni.
+  - `[false]` `[reject]` Intent: AD-20 bez zmian — stan pośredni.
+  - `[medium]` `[patch]` Intent: sprawdzenie „test czyta” jest węższe niż „czyta” — interpolacja i `.mjs` poprawione; `tools/` i całe pliki jak w wierszach wyżej; ścieżek ze zmiennych reguła nie może widzieć (komentarz w kodzie).
+  - `[false]` `[reject]` Intent: czysty klon bez testu — `## Verification` buduje paczkę w czystym klonie po pomiarze.
+  - `[low]` `[reject]` Intent: `if` bramki i filtr sprawdzane jako tekst — GitHub nie biegnie w teście; to jest w „Ryzyka” planu.
+  - `[false]` `[reject]` Intent: treść spoza intencji (kontrola ustawień, 3000 plików, DW-417) — plan i bilet ją zawierają.
 
 ## Auto Run Result
 
