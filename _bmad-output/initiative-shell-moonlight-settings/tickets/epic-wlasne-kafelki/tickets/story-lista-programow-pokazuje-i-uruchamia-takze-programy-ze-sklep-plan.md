@@ -35,6 +35,13 @@ deferred:
     location: >-
       src/MediaStation.App/Hosts/ProcessAppHost.cs (FindStartedWindow)
     severity: medium (unverified)
+  - summary: >-
+      DW-NEW-2.7-3: program ze Sklepu z wieloma kopiami może dostać okno innej kopii.
+    evidence: |-
+      PickWindow bierze pierwsze widoczne okno z AUMID wpisu; sonda zmierzyła jeden program z jedną kopią.
+    location: >-
+      src/MediaStation.App/Hosts/Native/NativeAppHost.cs (PickWindow)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -361,3 +368,44 @@ Etap dev, 2026-12-27, ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760
 - Live: `not-applicable`, powód `live checks off` (lista w `## Verification`).
 
 **Ryzyka, które zostają:** `DW-NEW-2.7-1` (zamknięcie znakiem X i nowa ramka), `DW-NEW-2.7-2` (program oddający pracę innemu procesowi); dodanie, otwarcie, Home i zamknięcie na prawdziwym programie ze Sklepu sprawdza akceptacja epiki na UM760.
+
+## Independent review
+
+Niezależny przegląd (`bmad-review`, headless), 2026-12-27, ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`, Windows 11 Home). Diff `868cd1c5...c92bb1f2` bez planu. Soczewki: `adversarial` (16 znalezisk), `edge-case-hunter` (16, w tym 3 o twierdzeniach planu), `verification-gap` (5). Razem 37: patch 13, defer 3, reject 21. Decyzje są (auto).
+
+**Patch (13 znalezisk, 6 zmian):**
+- (adversarial 3, edge 1, claim 1) Pusty odczyt listy procesów po aktywacji omijał straż MediaStation i pulpitu, więc późniejszy Stop mógł zakończyć ich drzewo. `IsForeignProcess` zwraca teraz `true`, gdy lista jest pusta: start jest nieudany, a host niczego nie kończy. To zmienia ocenę `edge 5` z pierwszego przeglądu.
+- (adversarial 8, gap 3) Okno `Windows.UI.Core.CoreWindow` z AUMID wpisu mogło wygrać z ramką, a macierz go zabrania. Wykluczenie działa teraz dla obu dróg wyboru w `PickWindow`.
+- (adversarial 6, edge 6, claim 3) Wyjątek po aktywacji zostawiał program bez sesji i bez zwolnienia uchwytu. Droga `exe` zostawia sesję w rejestrze, więc powód odrzucenia `edge 1` w pierwszym przeglądzie był błędny. Obie drogi porażki po otwarciu procesu używają teraz `EndFailedStart`: program kończy się tylko wtedy, gdy uruchomił go ten start.
+- (adversarial 12, edge 12, gap 1; `also_consider`) Nowy test woła prawdziwe `StoreApps.Activate` z AUMID, którego nie ma żaden program. Windows odmawia (`0x80073CF1`), pid jest równy 0 i nic się nie uruchamia. Test sprawdza obiekt COM, wywołanie i drogę HRESULT.
+- (gap 2) Nowy test: Stop w czasie czekania na okno programu, który działał wcześniej. Proces zamyka Stop, a start nie zwalnia obiektu procesu.
+- (gap 4) Nowy test: zmiana programu ze Sklepu na inny z tą samą ikoną przywraca brakującą ikonę kafelka (`SamePicture`).
+
+**Defer (3):**
+- (adversarial 1) Ponowne otwarcie kafelka, który przejął działający program, a okna już nie widać, kończy ten proces przed nową aktywacją. Tak działa wspólna baza, także dla `exe`. Dopisane do `DW-NEW-2.7-1`.
+- (adversarial 2, edge 8) Program z wieloma kopiami może dostać okno starej kopii i `rootPid` nowej. `DW-NEW-2.7-3`, medium (unverified), `owner: backlog`.
+
+**Reject (21):**
+- (adversarial 4, edge 2) Nieczytelny obraz procesu przechodzi przez straż: odczyt obrazu potrzebuje tylko `PROCESS_QUERY_LIMITED_INFORMATION`. Procesu, który tego odmawia, `SystemHostProcess.Open` też nie otworzy, więc start jest nieudany i nic nie jest kończone.
+- (adversarial 5, edge 4, gap 5) Stop w czasie aktywacji programu, który już działał: host go nie kończy (decyzja planu, krok 6). Uchwyt zwalnia finalizator.
+- (adversarial 7, edge 11) `ActivateApplication` bez limitu czasu: termin `Starting` pilnuje Orchestrator, a `Process.Start` też nie ma limitu.
+- (edge 3) Spóźniony pierwszy start kończy proces nowszego startu: wymaga aktywacji dłuższej niż termin `Starting`. Poprawka dodaje stan między startami.
+- (adversarial 9) Zamknięcie może skończyć się końcem drzewa po 5 s: tak każe wymaganie „Zamknięcie”.
+- (adversarial 10) Dwa kafelki z jednym procesem: AD-10 dopuszcza to także dla dwóch wpisów `exe`.
+- (adversarial 11) Pozycja ze ścieżką i AUMID zostaje programem `exe`: tak każe wymaganie „Pierwszeństwo `exe`”. Pomiar planu na ALDER: żadna z 48 pozycji z `!` nie ma ścieżki.
+- (adversarial 13) Prawdziwa ramka tylko na atrapie: sonda na UM760 zmierzyła klasę, AUMID i obcy pid ramki (Notes biletu). Test z prawdziwym programem wymaga pulpitu, więc zostaje dla akceptacji epiki na UM760.
+- (adversarial 14) Wpis `foreignProcess` nie mówi, która reguła zadziałała: `appLaunch` tuż przed nim ma AUMID i pid.
+- (adversarial 15) `exeNotFound` dla brakującego programu ze Sklepu: tak mówi plan (start, krok 3).
+- (adversarial 16, edge 5) Stop w czasie aktywacji, która się nie udała, daje w logu powód błędu aktywacji: start i tak jest nieudany, a wpis mówi prawdę o aktywacji.
+- (edge 7, claim 2) Proces, którego nie da się otworzyć, ma powód `exitedBeforeWindow`: start jest nieudany z jednym `warn`. Uwaga o dowodzie jest słuszna (start `exe` nie używa `Open`, używa go tylko adopcja), ale nie wskazuje wady.
+- (edge 9) Okno powitalne z drzewa przed oknem z AUMID: ta sama reguła co dla `exe`, a typ `native` nie ma obserwatora okien (AD-15).
+- (edge 10) `elevated` z procesu aktywacji, a nie z procesu potomnego: tak każe wymaganie „Administrator”.
+- (edge 13) Test menu Start wymaga programu z pakietu: Ustawienia Windows są pakietem w każdym Windows z pulpitem.
+
+**Weryfikacja (ALDER, na `e84ded43`):**
+- Czerwony dowód: nowe testy na `NativeAppHost.cs` z `c92bb1f2` dają 4 czerwone z 148: `A_core_window_with_the_aumid_is_not_the_window_beside_the_frame`, `An_exception_after_the_activation_ends_only_a_program_that_the_start_ran` (oba przypadki) i `An_activation_that_gives_a_foreign_process_fails_and_ends_nothing("no process list")` (`2.7-review-red.log`). Testy z gap 1, gap 2 i gap 4 utrwalają zachowanie, które już działało.
+- `tools/run-gates.ps1 -Ref 2.7`, bez `NO_COLOR`: kod 0, `GATE PASS`; `DOTNET passed=7847 failed=0 skipped=0`, `npm test` 2761, `test:edge` 174, self-testy i `coverage-map` PASS. Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.7-review-gate-1.log`, kroki w `2.7-gate-2`.
+- `tools/run-gates.ps1 -SelfTest`: `SELFTEST PASS (55 cases)` w Windows PowerShell 5.1 i w pwsh 7, kod 0 (`2.7-review-gate-selftest-51.log`, `2.7-review-gate-selftest-7.log`).
+- `web/`, hosty Browser i Moonlight oraz `ConfigValidation.cs` bez zmian od bazy; przegląd nie zmienił `CompositionRoot.cs`.
+- Pełny osobny `dotnet test` nie był uruchamiany: bramka uruchamia ten sam zestaw z filtrem `Category!=Desktop`.
+- Punkty żywe biletu: `not-applicable`, powód `live checks off`. Udanej aktywacji prawdziwego programu i prawdziwej ramki nadal nie sprawdza żaden test; sprawdza to akceptacja epiki na UM760.
