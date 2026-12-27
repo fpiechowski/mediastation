@@ -3,7 +3,7 @@ title: 'Czy Inno Setup 7.1.1 odda kod wyjścia trybu i przyjmie pole wyboru przy
 type: chore
 ticket: '1'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '173f02d3259130b86c521403f59e30dad882530a'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -227,8 +227,50 @@ Parametry (`trialroot`, `stubcode`, `tick`) działają w instalacji i w odinstal
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu, ran on ALDER (płyta `B760 Pro RS/D4`), 2026-12-27, na `ba01ba17e18d92be18e5b0801dedfd35091aac37`.
-- Cicha próba z zaślepką potwierdziła oba założenia AD-32. Etap dev przenosi ją do repo i powtarza.
-- Testów i bramki nie uruchomiono, bo etap planu nie zmienia kodu.
+Etap dev, 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`).
+
+**Wynik:** Inno Setup 7.1.1 oddaje kod wyjścia z `Exec` (0, 20, 21, 22, 23 przy instalacji i odinstalowaniu) i przyjmuje pole wyboru w formularzu przy odinstalowaniu. Bilet 6.4 buduje pole w oknie Inno (auto). Dodatkowa próba: `Abort` przy kodzie 21 zostawia instalację (`unins000.exe` kod 1), a drugie odinstalowanie z kodem 0 usuwa wszystko.
+
+**Pliki:**
+
+- `tools/installer/inno.json`: przypięta wersja, adres i suma.
+- `tools/installer/get-inno.ps1`: pobiera, sprawdza i rozpakowuje kompilator w trybie przenośnym.
+- `tools/installer/trial-stub.cs`, `trial-inno.iss`, `trial-inno.ps1`: cicha próba z zaślepką.
+- `tests/MediaStation.Core.Tests/InnoPinScriptTests.cs`: 17 przypadków dla `get-inno.ps1` i pliku przypięcia.
+- Bilet 6.1, `## Notes`: wynik, decyzja i przepis dla biletu 6.4.
+
+**Review (jeden przebieg, 30 znalezisk: high 0, medium 2, low 22, false 6):**
+
+- Załatane (11 wierszy: medium 2, low 9; oba `medium` to ten sam brak testów nieudanego rozpakowania): testy nieudanego rozpakowania; zabijanie drzewa procesów po limicie; przepis zgodny z AD-32; „nie z `/VERYSILENT`”; `Abort` pomija kod 23; sprawdzenie `silent=1`; `schtasks.exe` z limitem; zdanie o tym, co próba potwierdza.
+- Odłożone: nic (`deferred: []`, bez wpisu DW).
+- Odrzucone `low` (13): brak wyniku i nieaktualne części planu (Finalize je uzupełnia; 2); `[ZAŁOŻENIA Inno]` zostają w AD-32 (intencja zabrania zmian architektury); częściowe pliki w istniejącym pustym folderze (skrypt usuwa tylko folder, który sam utworzył; 2); `-Destination` w repo (trzeba go tam podać celowo; 2); pobranie bez limitu całkowitego (próba ma limit 120 s; 2); obcy wpis nie daje `FAIL` (tak każe plan); pole bez pokazania okna i niezaobserwowane jedno pytanie (intencja zabrania okna i `/SILENT`; 2); surowe logi poza repo (plan zapisuje linie `PASS`).
+- Odrzucone `false` (6): próba nie tworzy skrótów ani grupy, więc pozostałość bez guid nie powstaje; `-PackageFile` też sprawdza sumę; jedno sprawdzenie sumy i adresu stoi przed oboma źródłami pliku; plan wyłącza z bramki tylko testy z Inno i siecią; `Abort` zależy od kodu, nie od argumentów; note 2 to wymaganie dla biletu 6.2.
+
+**Niezależny review: zalecany (`followup_review_recommended: true`).** Powód: dwa załatane wiersze `medium`, a do tego zachowanie, którego nie uruchamia żaden test, self-test ani symulator: odmowy `get-inno.ps1` przy braku pliku przypięcia, braku pola, złym zapisie sumy, pliku w miejscu `-Destination` i braku `-PackageFile`. Sprawdzone tylko raz ręcznie (`%TEMP%\mediastation-briefs\6.1-dev-refusals.ps1` i `.log`): 5 przypadków w obu powłokach, kod 1, nic nie powstaje.
+
+**Weryfikacja** (kod z `9cef0934`; `0819ecf8` zmienia tylko ten plan):
+
+| Polecenie | Commit | Wynik |
+| --- | --- | --- |
+| `dotnet test --filter "FullyQualifiedName~InnoPinScriptTests&Category!=Desktop"` | `9cef0934` | 17 passed, 0 failed; kod 8, bo `App.Tests` nie ma pasującego testu (`6.1-dev-test-filtered-2.log`) |
+| `pwsh -NoProfile -File tools/installer/trial-inno.ps1` | `9cef0934` | kod 0, `TRIAL PASS (32 checks)` (`6.1-dev-trial-11.log`) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/installer/trial-inno.ps1` | `9cef0934` | kod 0, `TRIAL PASS (32 checks)` (`6.1-dev-trial-12.log`) |
+| Sprawdzenie pozostałości po próbie | `9cef0934` | 0 kluczy `InnoTrial`, 0 folderów `mediastation-inno-*` |
+| `dotnet test --filter "Category!=Desktop"` | `9cef0934` | kod 0, 8004 passed, 0 failed, 0 skipped (`6.1-dev-test-1.log`) |
+| `powershell ... tools/run-gates.ps1 -SelfTest` i `pwsh ... -SelfTest` | `9cef0934` | kod 0, `SELFTEST PASS` (55 przypadków) w obu |
+| `git diff --stat ba01ba17..HEAD` | `0819ecf8` | tylko `tools/installer/`, `InnoPinScriptTests.cs`, bilet 6.1 i ten plan |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.1` | `0819ecf8` | kod 0, `GATE PASS`; `DOTNET passed=8004 failed=0 skipped=0`, `MAP gap=0` (`6.1-dev-gate-1.log`) |
+
+Logi leżą w `%TEMP%\mediastation-briefs`. Linie `PASS` próby (identyczne w obu powłokach): `compiler`, `stub`; dla kodów 0, 20, 21, 22, 23: `install-exit-<k>`, `uninstall-string-silent-<k>`, `uninstall-exit-<k>`, `key-removed-<k>`; `form-empty-0`, `form-empty-20`, `form-empty-21`, `form-empty-22`, `form-ticked-23`; `abort-exit-code`, `abort-keeps-install`, `abort-second-uninstall`; `clean`, `machine` (1115 wpisów, 0 dodanych, 0 usuniętych).
+
+**Ryzyka, które zostają:**
+
+- Odmowy `get-inno.ps1` bez testu (wyżej).
+- Gałęzie `FAIL` w `trial-inno.ps1` dla pozostałości (`clean`, `machine`) nie były wywołane; kontrola jednorazowa wywołała tylko błędy kodu, cyklu i formularza.
+- Próba jest tylko cicha: wygląd okna, klawiatura, `ShowModal` i brak drugiego pytania z `/SILENT` nie zostały zaobserwowane. Sprawdza je krok `uninstall-window` próby 6.5 i odbiór epiki na UM760.
+
+Live: `not-applicable`, powód `live checks off`.
+
+Workflow `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
