@@ -15,7 +15,7 @@ namespace MediaStation.App.Orchestrator;
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
 /// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
 /// do <see cref="IAutostartPort"/>, <see cref="ReadPrograms"/> do <see cref="IProgramListPort"/>, <see cref="CheckAvailability"/> to <see cref="IAvailabilityPort"/> (which also takes each <see cref="SetAppRegistry"/>), a <see cref="SetInputRouting"/>
-/// do <see cref="IInputRoutingPort"/>, <see cref="ReadMoonlightStore"/> and <see cref="AskMoonlightComputers"/> to <see cref="IMoonlightCatalog"/>, <see cref="RepairConfig"/> and <see cref="RequestRestart"/> to <see cref="IConfigRecoveryPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
+/// do <see cref="IInputRoutingPort"/>, <see cref="ReadMoonlightStore"/>, <see cref="AskMoonlightComputers"/> and <see cref="ReadMoonlightGames"/> to <see cref="IMoonlightCatalog"/>, <see cref="RepairConfig"/> and <see cref="RequestRestart"/> to <see cref="IConfigRecoveryPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// <see cref="SetAppRegistry"/> goes once to each distinct host. An app command with an unknown <c>appId</c> is also answered with
 /// <see cref="CommandFailed"/> <see cref="ErrorCode.AppNotRegistered"/>.
@@ -226,6 +226,9 @@ public sealed class CommandRouter
                     break;
                 case AskMoonlightComputers ask when _moonlight is not null:
                     _moonlight.Ask(ask);
+                    break;
+                case ReadMoonlightGames games when _moonlight is not null:
+                    _moonlight.ReadGames(games);
                     break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);

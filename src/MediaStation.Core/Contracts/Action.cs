@@ -33,4 +33,5 @@ public enum ActionSource
 /// Jedno naciśnięcie z pilota, klawiatury albo pada zamienione przez InputHub na logiczną akcję (AD-8).
 /// </summary>
 /// <param name="TsMono">Milisekundy zegara monotonicznego (jak <c>time</c> z hooka LL).</param>
-public sealed record Action(ActionKind Kind, ActionPhase Phase, ActionSource Source, long TsMono) : IOrchestratorMessage;
+/// <param name="FromAppId">For <see cref="ActionKind.Home"/> to the Shell: the app that Home or Back took from the foreground, otherwise <c>null</c> (AD-26).</param>
+public sealed record Action(ActionKind Kind, ActionPhase Phase, ActionSource Source, long TsMono, string? FromAppId = null) : IOrchestratorMessage;

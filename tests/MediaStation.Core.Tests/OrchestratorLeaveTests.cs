@@ -253,6 +253,7 @@ public class OrchestratorLeaveTests
         { "wybudzenie", new SystemResumed("PBT_APMRESUMEAUTOMATIC") },
         { "cdp", new CdpLost("netflix") },
         { "wersja strony", new PageVersionRejected("netflix", 2) },
+        { "openMoonlight", new OpenMoonlight() },
     };
 
     [Theory]

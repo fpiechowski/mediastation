@@ -16,6 +16,35 @@ public sealed record ReadMoonlightStore(long CmdId) : Command(CmdId);
 /// </summary>
 public sealed record AskMoonlightComputers(long CmdId, IReadOnlyList<string> HostIds) : Command(CmdId);
 
+/// <summary>
+/// Command of the Orchestrator to the Moonlight catalog port (AD-29): read the games of one computer. The port answers with exactly one
+/// <see cref="MoonlightGamesRead"/>, also after an error.
+/// </summary>
+public sealed record ReadMoonlightGames(long CmdId, string HostId) : Command(CmdId);
+
+/// <summary>How a read of the games of a computer ended.</summary>
+public enum MoonlightGamesStatus
+{
+    /// <summary>The list of <see cref="MoonlightGamesRead.Games"/> is what the computer offers.</summary>
+    Ok,
+
+    /// <summary>The read failed; the known games stay.</summary>
+    Failed,
+
+    /// <summary>The computer does not let this client read its list; the known games stay.</summary>
+    Denied,
+
+    /// <summary>This build has no reader of the games. It is no error.</summary>
+    NoReader,
+}
+
+/// <summary>The answer to <see cref="ReadMoonlightGames"/>. Without <see cref="MoonlightGamesStatus.Ok"/> the list is empty.</summary>
+public sealed record MoonlightGamesRead(long CmdId, string HostId, MoonlightGamesStatus Status, IReadOnlyList<MoonlightGame> Games) : Event
+{
+    // A title is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"MoonlightGamesRead {{ CmdId = {CmdId}, HostId = {HostId}, Status = {Status}, Games = {Games.Count} }}";
+}
+
 /// <summary>How a read of the store of Moonlight ended.</summary>
 public enum MoonlightStoreStatus
 {
@@ -54,10 +83,17 @@ public enum ShellView
 {
     Home,
     Settings,
+    Computer,
 }
 
 /// <summary>
-/// The Shell draws another screen or another tab (AD-26). <see cref="Tab"/> is the tab of <see cref="ShellView.Home"/> and <c>null</c> for
-/// <see cref="ShellView.Settings"/>. The Shell sends it once after <c>ready</c> and then only at a change.
+/// The Shell draws another screen or another tab (AD-26). <see cref="Tab"/> is the tab of <see cref="ShellView.Home"/>, <see cref="HostId"/> the computer of
+/// <see cref="ShellView.Computer"/>, and both are <c>null</c> for every other view. The Shell sends it once after <c>ready</c> and then only at a change.
 /// </summary>
-public sealed record ViewChanged(ShellView View, AppCategory? Tab = null) : Intent;
+public sealed record ViewChanged(ShellView View, AppCategory? Tab = null, string? HostId = null) : Intent;
+
+/// <summary>The user chose "Check again" or "Try again" on the screen of a computer (AD-29): ask only that computer.</summary>
+public sealed record RefreshHosts(string HostId) : Intent;
+
+/// <summary>The user chose "Open Moonlight" (AD-26): start the entry of the whole Moonlight application, also when its tile is hidden (AD-25).</summary>
+public sealed record OpenMoonlight : Intent;

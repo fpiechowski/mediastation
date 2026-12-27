@@ -409,7 +409,7 @@ public sealed class MoonlightCatalogTests : IDisposable
     [Fact]
     public void The_port_has_only_read_operations()
     {
-        Assert.Equal(["Ask", "ReadStore"], typeof(IMoonlightCatalog).GetMethods().Select(method => method.Name).Order());
+        Assert.Equal(["Ask", "ReadGames", "ReadStore"], typeof(IMoonlightCatalog).GetMethods().Select(method => method.Name).Order());
     }
 
     private FakeMoonlightHost Fake(string set, string reply)
