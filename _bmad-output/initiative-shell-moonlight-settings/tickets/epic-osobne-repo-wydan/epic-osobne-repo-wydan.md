@@ -73,8 +73,7 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 
 | Kiedy | Krok | Co robi użytkownik |
 | --- | --- | --- |
-| przed biletem 5.3 | 2 | Tworzy publiczne repo z plikiem README (proponowana nazwa `fpiechowski/mediastation-releases`), sprawdza, że widać je bez logowania, i podaje nazwę. |
-| przed biletem 5.3 | 3 | Dopiero po scaleniu biletu o dwóch jobach w `release.yml` i po wypchnięciu `master` na GitHub (DW-629). Tworzy token „fine-grained” tylko do tego repo z prawem „Contents: Read and write”. W repo z kodem wpisuje go jako sekret `RELEASES_TOKEN`, a nazwę repo jako zmienną `RELEASES_REPO`. |
+| przed biletem 5.3 | 3 | Dopiero po scaleniu biletu o dwóch jobach w `release.yml` i po wypchnięciu `master` na GitHub (DW-629). Tworzy token „fine-grained” tylko do tego repo z prawem „Contents: Read and write”. W repo z kodem wpisuje go jako sekret `RELEASES_TOKEN`, a `fpiechowski/mediastation-releases` jako zmienną `RELEASES_REPO`. |
 | po biletach 5.1, 5.3 i 5.4 | 5 | Wypycha `master` na GitHub i daje tag wersji N. Sprawdza, że wydanie z plikami jest w obu repo. |
 | potem | 6 | Aktualizuje MediaStation na UM760 do N i sprawdza w logu, że sprawdzenie wersji ma nowy adres. |
 | potem | 7 | Daje tag N+1 i aktualizuje z aplikacji. Kafelki i logowanie do Netflixa zostają bez zmian. |
@@ -95,7 +94,7 @@ Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
 
 ## Boundaries
 
-- Non-goal: tworzenie repo, tokenu, tagów i zmiana widoczności przez sesję agenta; robi to użytkownik.
+- Non-goal: tworzenie tokenu, tagów i zmiana widoczności przez sesję agenta; robi to użytkownik.
 - Non-goal: open source, podpis kodu, winget i Microsoft Store.
 - Touch point: treść dokumentacji dla użytkownika; owner: epic-dokumentacja-uzytkownika.
 - Touch point: plik instalatora w wydaniu; owner: epic-instalator.
@@ -108,9 +107,9 @@ Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
 
 ## Notes
 
-- Jawne czekanie na użytkownika: sekcja „Czekanie na użytkownika”. Bilety zespołu mają `hitl = false`. Bilet 5.3 ma `unknown` i nie startuje, dopóki użytkownik nie zrobi kroków 2 i 3. Krok 3 czeka na scalenie biletu 5.4 i push `master` (DW-629).
+- Jawne czekanie na użytkownika: sekcja „Czekanie na użytkownika”. Bilety zespołu mają `hitl = false`. Bilet 5.3 ma `unknown` i nie startuje, dopóki użytkownik nie zrobi kroku 3. Krok 3 czeka na scalenie biletu 5.4 i push `master` (DW-629).
 - Bilety 5.1 i 5.2 (kroki 1 i 8 z AD-33) nie czekają na użytkownika. Epika nie ma `after`, więc mogą ruszyć od razu.
-- Open question: nazwa publicznego repo (propozycja `fpiechowski/mediastation-releases`)? Właściciel: autor. Termin: przed krokiem 2.
+- Fakt (2026-12-27, ran on ALDER): krok 2 z AD-33 jest zrobiony (Program Lead za zgodą użytkownika; od Initiative Leada). Publiczne repo wydań to `fpiechowski/mediastation-releases`, gałąź `main`, commit `682853f2` z README po angielsku. API, strona i README odpowiadają 200 bez logowania. Ta nazwa to domyślne `update.repo` i wartość `RELEASES_REPO`. Nie ma jeszcze tokenu, sekretu `RELEASES_TOKEN`, zmiennej `RELEASES_REPO` ani tagu `v*`.
 - Open question: CI ponad pulę minut: płatność z limitem albo plan Pro? Właściciel: autor. Termin: przed krokiem 9.
 - Przed krokiem 9 trzeba zmienić `update_source` modułów `fp-*`, który wskazuje repo z kodem (handoff Winstona, `process:`). Właściciel: Process Lead. Zrobione (2026-12-25 (auto), Sofia): commit `fee12c2d`, źródło to `file:.agents/skills`.
 - Decision (2026-12-26 (auto), Sofia): do decyzji użytkownika CI kosztuje 0 USD (plan Free bez metody płatności), według AD-33.

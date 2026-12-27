@@ -1,6 +1,6 @@
 # Wpisy epiki epic-osobne-repo-wydan. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-26 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (publikacja do dwóch repo, krok 1 z AD-33).
-# Tickety 1 i 2 nie czekają na użytkownika. Ticket 3 czeka na kroki 2 i 3 z AD-33 (`unknown`).
+# Tickety 1 i 2 nie czekają na użytkownika. Ticket 3 czeka na krok 3 z AD-33 (`unknown`); krok 2 zrobiony 2026-12-27.
 # Nazwa publicznego repo to dwie zgodne wartości: zmienna `RELEASES_REPO` na GitHubie i domyślne `update.repo` w kodzie.
 
 [[entry]]
@@ -49,7 +49,7 @@ refine = true
 id = 3
 type = "story"
 title = "Aplikacja pyta nowe repo z wydaniami i rozumie stary adres"
-description = "Domyślne `update.repo` to publiczne repo z wydaniami, a stara jawna wartość w `settings.json` znaczy to samo. Ta wersja jest wydaniem pomostowym."
+description = "Domyślne `update.repo` to publiczne repo z wydaniami `fpiechowski/mediastation-releases`, a stara jawna wartość w `settings.json` znaczy to samo. Ta wersja jest wydaniem pomostowym."
 verify = "Testy konfiguracji na fixture `v0.3.0`, testy Updatera z fałszywym transportem (nowy adres, stara wartość, inna jawna wartość, szkic nie daje oferty). Prawdziwą aktualizację sprawdza użytkownik w krokach 6 i 7."
 covers = ["E05-REQ-11", "E05-REQ-12", "E05-REQ-13"]
 okrs = ["OKR-5"]
@@ -58,4 +58,4 @@ after = [1, 4]
 hitl = false
 risk = "high"
 refine = true
-unknown = "Czy publiczne repo z wydaniami istnieje (krok 2 z AD-33: jaka nazwa?) i czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` (krok 3)?"
+unknown = "Czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` = `fpiechowski/mediastation-releases` (krok 3)?"
