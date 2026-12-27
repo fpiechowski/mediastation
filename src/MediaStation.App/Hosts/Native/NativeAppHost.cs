@@ -138,9 +138,10 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         session is { Aumid: not null, Process: { } process } ? process.Id : window.Pid;
 
     /// <summary>
-    /// For a session of a program of the Store: the shown window with the AUMID of the program, else a shown window of the activated process tree that is
-    /// no <c>CoreWindow</c> (an app without a frame). A cloaked window that is not minimized is not on the screen: a suspended app keeps one. The AUMID
-    /// comes from the session, not from the registry, because after <c>setProgram</c> the old program still runs. Any other session: the rule of the base.
+    /// For a session of a program of the Store: the shown window with the AUMID of the program, else a shown window of the activated process tree (an app
+    /// without a frame). A <c>CoreWindow</c> is never the window: it moves into its frame, and then it is no top-level window. A cloaked window that is not
+    /// minimized is not on the screen: a suspended app keeps one. The AUMID comes from the session, not from the registry, because after
+    /// <c>setProgram</c> the old program still runs. Any other session: the rule of the base.
     /// </summary>
     protected override WindowInfo? PickWindow(string appId, IEnumerable<WindowInfo> windows, ISet<int> tree)
     {
@@ -150,10 +151,10 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         }
 
         var shown = windows
-            .Where(window => window is { Visible: true, HasOwner: false } && (!_windows.IsCloaked(window.Hwnd) || _windows.IsIconic(window.Hwnd)))
+            .Where(window => window is { Visible: true, HasOwner: false } && window.ClassName != CoreWindowClass && (!_windows.IsCloaked(window.Hwnd) || _windows.IsIconic(window.Hwnd)))
             .ToList();
         return shown.FirstOrDefault(window => string.Equals(_windows.AppUserModelId(window.Hwnd), aumid, StringComparison.OrdinalIgnoreCase))
-            ?? shown.FirstOrDefault(window => tree.Contains(window.Pid) && window.ClassName != CoreWindowClass);
+            ?? shown.FirstOrDefault(window => tree.Contains(window.Pid));
     }
 
     /// <summary>A native app's main window has any class.</summary>
@@ -373,27 +374,35 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
                 return;
             }
 
-            // After this no Stop takes the session, so StopRequested says whether one took it before.
-            Unregister(app.Id, session);
-            var stoppedFromOutside = session.StopRequested;
             var exitedEarly = process.HasExited;
-            session.Stopping = true;
-            if (!session.Adopted)
-            {
-                process.KillTree();
-            }
-            else if (!stoppedFromOutside)
-            {
-                process.Dispose();
-            }
-
+            var stoppedFromOutside = EndFailedStart(app.Id, session);
             FailWith(command, stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout");
         }
         catch
         {
-            Unregister(app.Id, session);
+            EndFailedStart(app.Id, session);
             throw;
         }
+    }
+
+    // Ends the session of a failed start: the program only when this start ran it, else only the process object. A Stop that took the session closes the
+    // process itself and still uses the object. Returns whether a Stop took it.
+    private bool EndFailedStart(string appId, HostSession session)
+    {
+        // After this no Stop takes the session, so StopRequested says whether one took it before.
+        Unregister(appId, session);
+        var stoppedFromOutside = session.StopRequested;
+        session.Stopping = true;
+        if (!session.Adopted)
+        {
+            session.Process?.KillTree();
+        }
+        else if (!stoppedFromOutside)
+        {
+            session.Process?.Dispose();
+        }
+
+        return stoppedFromOutside;
     }
 
     // The activation gives the process of the program. ApplicationFrameHost, the Windows desktop and MediaStation are none, and a stop would end them.
@@ -417,7 +426,14 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             return true;
         }
 
-        var tree = WindowTreePicker.Descendants(pid, _processParents());
+        // An empty list is a failed read: nothing says then that MediaStation and the desktop are not below the process, so a stop could end them.
+        var parents = _processParents();
+        if (parents.Count == 0)
+        {
+            return true;
+        }
+
+        var tree = WindowTreePicker.Descendants(pid, parents);
         return tree.Contains(_foreign.OwnPid) || (desktop is { } shell && tree.Contains(shell));
     }
 

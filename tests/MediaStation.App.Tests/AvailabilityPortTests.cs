@@ -98,6 +98,17 @@ public class AvailabilityPortTests
         Assert.True(StoreApps.IsMissing("MediaStation.NoSuchApp_0123456789abc!App"));
     }
 
+    // The real activation, with an AUMID that no app has: Windows refuses it, so nothing starts. It proves the COM call and its HRESULT.
+    [Fact]
+    public void The_activation_of_an_aumid_that_no_app_has_gives_the_error_of_windows_and_starts_nothing()
+    {
+        var activation = StoreApps.Activate("MediaStation.NoSuchApp_0123456789abc!App");
+
+        // ERROR_INSTALL_PACKAGE_NOT_FOUND
+        Assert.Equal("0x80073CF1", $"0x{activation.HResult:X8}");
+        Assert.Equal(0, activation.ProcessId);
+    }
+
     [Fact]
     public void A_check_reads_a_real_file_again_after_it_comes_back()
     {

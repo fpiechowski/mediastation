@@ -574,6 +574,20 @@ public sealed class OrchestratorProgramsTests
     }
 
     [Fact]
+    public void Another_program_of_the_Store_with_the_same_picture_brings_a_missing_picture_back()
+    {
+        var own = StoreEntry();
+        own[0]!["icon"] = Picture;
+        var run = new Run(own, missingIcons: new HashSet<string> { Own });
+        Assert.Null(run.Started.Snapshot!.Apps.Single(app => app.AppId == Own).Icon);
+        run.List(StoreProgram("o", "Contoso", "Contoso.Other_0123456789abc!App", Picture));
+
+        var stored = run.Stored(run.Change(new SetProgram(Own, "o")));
+
+        Assert.Equal(new ImageRef(ImageHost.Images, Picture), stored.Snapshot!.Apps.Single(app => app.AppId == Own).Icon);
+    }
+
+    [Fact]
     public void A_missing_picture_does_not_come_back_with_a_write_of_another_tile()
     {
         var run = new Run(OwnEntry(icon: Picture), missingIcons: new HashSet<string> { Own });

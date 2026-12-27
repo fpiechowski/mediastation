@@ -92,6 +92,22 @@ public partial class NativeAppHostTests
     }
 
     [Fact]
+    public async Task A_core_window_with_the_aumid_is_not_the_window_beside_the_frame()
+    {
+        var rig = new Rig(Contoso);
+        Activates(rig, windows =>
+        {
+            windows.Add(Core(5001, ActivatedPid), Aumid);
+            windows.Add(Frame(), Aumid);
+        });
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal(FrameHwnd, Assert.IsType<AppWindowAttached>(rig.Posted[0]).Hwnd);
+    }
+
+    [Fact]
     public async Task A_cloaked_frame_is_no_window_until_it_shows()
     {
         var rig = new Rig(Contoso);
@@ -218,7 +234,12 @@ public partial class NativeAppHostTests
         var rig = new Rig(Contoso);
         rig.Parents.Clear();
         var process = rig.Openable(ActivatedPid);
-        rig.OnActivate = static _ => new StoreActivation(0, ActivatedPid);
+        rig.OnActivate = _ =>
+        {
+            // Only the read before the activation failed.
+            rig.Parents.Add(new KeyValuePair<int, int>(Rig.OwnPid, 1));
+            return new StoreActivation(0, ActivatedPid);
+        };
 
         rig.Port.Start(new StartApp(1, AppId));
         await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
@@ -227,6 +248,53 @@ public partial class NativeAppHostTests
         Assert.Equal([new CommandFailed(1, ErrorCode.WindowNotFound)], rig.Posted);
         Assert.Equal(0, process.KillCalls);
         Assert.False(process.HasExited);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_exception_after_the_activation_ends_only_a_program_that_the_start_ran(bool ranBefore)
+    {
+        var rig = new Rig(Contoso);
+        var process = rig.Openable(ActivatedPid);
+        if (ranBefore)
+        {
+            rig.Parents.Add(new KeyValuePair<int, int>(ActivatedPid, 800));
+        }
+
+        rig.OnActivate = static _ => new StoreActivation(0, ActivatedPid);
+        rig.Windows.OnNextEnumeration(static () => throw new InvalidOperationException("enumeration failed"));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new CommandFailed(1, ErrorCode.Unexpected)], rig.Posted);
+        Assert.Equal(ranBefore ? 0 : 1, process.KillCalls);
+        Assert.Equal(ranBefore ? 1 : 0, process.DisposeCalls);
+    }
+
+    [Fact]
+    public async Task A_stop_during_the_wait_for_the_window_closes_a_program_that_ran_before_and_keeps_its_process_object()
+    {
+        var rig = new Rig(Contoso);
+        rig.Parents.Add(new KeyValuePair<int, int>(ActivatedPid, 800));
+        var process = rig.Openable(ActivatedPid);
+        rig.OnActivate = static _ => new StoreActivation(0, ActivatedPid);
+        using var searching = new ManualResetEventSlim();
+        rig.Windows.OnNextEnumeration(searching.Set);
+        rig.Port.Start(new StartApp(1, AppId));
+        Assert.True(searching.Wait(Wait, Ct));
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
+
+        Assert.Single(rig.Posted.OfType<ProcessExited>());
+        Assert.Contains(new CommandCompleted(2), rig.Posted);
+        Assert.Contains(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted);
+        Assert.Equal("stoppedDuringStart", OneStartWarning(rig).Data!["reason"]);
+        Assert.True(process.HasExited);
+        Assert.Equal(0, process.DisposeCalls);
     }
 
     [Fact]
@@ -308,6 +376,7 @@ public partial class NativeAppHostTests
     [InlineData("above MediaStation")]
     [InlineData("above the desktop")]
     [InlineData("explorer without a desktop")]
+    [InlineData("no process list")]
     public async Task An_activation_that_gives_a_foreign_process_fails_and_ends_nothing(string what)
     {
         var rig = new Rig(Contoso);
@@ -328,6 +397,13 @@ public partial class NativeAppHostTests
             case "explorer without a desktop":
                 rig.DesktopShellPid = null;
                 rig.ImagePath = static _ => @"C:\Windows\explorer.exe";
+                break;
+            case "no process list":
+                rig.OnActivate = _ =>
+                {
+                    rig.Parents.Clear();
+                    return new StoreActivation(0, ActivatedPid);
+                };
                 break;
         }
 
