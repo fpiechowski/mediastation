@@ -317,6 +317,28 @@ Po poprawce test prywatności trwa 2,1 s (przedtem 7,7–20 s), a testów Core d
 
 Żywe punkty: `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-27 (2)
+
+Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`).
+
+- Commit scalenia: `8a4246ca` (`git merge --no-edit master`, `master` na `fb44277f`, z biletem 2.8).
+- Konflikt: tylko `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Lista plików z konfliktem stoi w `%TEMP%\mediastation-briefs\3.3-dev-2-conflicts.txt`.
+- Rozwiązanie: zostały obie strony. Najpierw stoją wpisy `master` (`DW-620`–`DW-623`) bez zmian, po nich `DW-NEW-3.3-1`. Zamknięcie `DW-601` przyszło z `master`.
+- `architecture-mediastation.md`, `CompositionRoot.cs` i `MediaStation.Core.Tests.csproj` scaliły się same.
+- Przed commitem: 0 plików `U`, `git diff --check` bez uwag, 0 znaczników konfliktu.
+- Review (`bmad-review`): nie było, bo żaden plik z konfliktem nie leży poza `_bmad-output/`.
+- Pełnej bramki `tools/run-gates.ps1` ta sesja nie uruchomiła. Uruchamia ją Epic Lead.
+
+| Komenda | Kod wyjścia | Commit | Wynik |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx`, `3.3-dev-2-build-1.log` | 0 | `8a4246ca` | 0 błędów, 19 ostrzeżeń, żadne z plików tego biletu |
+| `dotnet test --filter "Category!=Desktop"`, `3.3-dev-2-test-1.log` | 0 | `8a4246ca` | 7864/7864, brak czerwonych testów |
+| `dotnet test --project tests/MediaStation.App.Tests` (3 klasy HTTPS), `3.3-dev-2-test-2.log` | 0 | `8a4246ca` | 98/98 |
+| `certutil -user -key -csp "Microsoft Software Key Storage Provider"`, przed testami i po nich | 0 | `8a4246ca` | 0 linii `MediaStation`, brak kontenera |
+| `git diff --stat master -- src/MediaStation.Core/Orchestrator src/MediaStation.Core/Contracts src/MediaStation.Core/Ports web src/MediaStation.App/TeardownSequence.cs` | 0 | `8a4246ca` | pusty |
+
+Komenda `git diff` z listy wyżej porównuje tu z `master`, a nie z `f029a5da`: od `f029a5da` `master` zmienił te ścieżki. `git diff master -- src/MediaStation.App/CompositionRoot.cs` pokazuje tylko dopisane linie i zmienione wywołanie katalogu.
+
 ## Auto Run Result
 
 Status: built
