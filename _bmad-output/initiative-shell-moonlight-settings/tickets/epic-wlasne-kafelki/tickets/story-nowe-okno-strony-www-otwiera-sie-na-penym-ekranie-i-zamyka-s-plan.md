@@ -3,7 +3,7 @@ title: 'Nowe okno strony WWW otwiera się na pełnym ekranie i zamyka się przez
 type: feature
 ticket: '8'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: 'f4e973febef7faa81c542c8a9723321da0d531c0'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -132,26 +132,26 @@ deferred:
 **Execution:**
 
 *Kontrakt i Orchestrator*
-- [ ] `src/MediaStation.Core/Contracts/Messages.cs` i `SchemaExportTests.cs` -- dodaj do `AppWindowAttached` opcjonalne `IReadOnlyList<long>? OtherHwnds = null`: pozostałe okna aplikacji. Host daje `null`, gdy ich nie ma, bo równość rekordu porównuje listę przez referencję. -- Home musi znać wszystkie okna.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Leave.cs`, `Orchestrator.Home.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Failures.cs`, `Orchestrator.Stop.cs` -- trzymaj `OtherHwnds` obok `Hwnd` i zeruj je razem. Każde miejsce, które minimalizuje `Hwnd`, minimalizuje potem pozostałe okna. Zmiana okna kafelka `website` w `Foreground` z innym `Hwnd` daje `ActivateWindow`. W `Background` daje `MinimizeWindow` dla nieznanych uchwytów i `ShowShell`, gdy żadna aplikacja nie jest aktywna. Inne typy działają jak dziś. -- E02-REQ-08 i „Okno bieżące”.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `WindowCommandExecutorTests.cs` -- wiersze macierzy E02-REQ-07 i E02-REQ-08; Home, powrót, Wstecz, `CloseApp`, adopcja i `Failed` z dwoma oknami; `moonlight` bez nowych komend przy zmianie okna.
+- [x] `src/MediaStation.Core/Contracts/Messages.cs` i `SchemaExportTests.cs` -- dodaj do `AppWindowAttached` opcjonalne `IReadOnlyList<long>? OtherHwnds = null`: pozostałe okna aplikacji. Host daje `null`, gdy ich nie ma, bo równość rekordu porównuje listę przez referencję. -- Home musi znać wszystkie okna.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Leave.cs`, `Orchestrator.Home.cs`, `Orchestrator.Startup.cs`, `Orchestrator.Failures.cs`, `Orchestrator.Stop.cs` -- trzymaj `OtherHwnds` obok `Hwnd` i zeruj je razem. Każde miejsce, które minimalizuje `Hwnd`, minimalizuje potem pozostałe okna. Zmiana okna kafelka `website` w `Foreground` z innym `Hwnd` daje `ActivateWindow`. W `Background` daje `MinimizeWindow` dla nieznanych uchwytów i `ShowShell`, gdy żadna aplikacja nie jest aktywna. Inne typy działają jak dziś. -- E02-REQ-08 i „Okno bieżące”.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorWebsiteTests.cs`, `WindowCommandExecutorTests.cs` -- wiersze macierzy E02-REQ-07 i E02-REQ-08; Home, powrót, Wstecz, `CloseApp`, adopcja i `Failed` z dwoma oknami; `moonlight` bez nowych komend przy zmianie okna.
 
 *Lista celów i DW-601*
-- [ ] `src/MediaStation.App/Hosts/Browser/CdpTargets.cs`, `CdpSession.cs`, `BrowserHost.cs`, `BrowserProcess.cs`, `src/MediaStation.App/CompositionRoot.cs`, `BrowserHostTests.Support.cs` -- dodaj szwy: odczyt listy (`null` to nieudany odczyt), wszystkie widoczne okna `Chrome_WidgetWin_1` drzewa bez właściciela i zamknięcie okna po `hwnd`. Szew `_connect` dostaje informację, czy to `website`. Dodaj czystą funkcję z listą celów `page` dla `website`, w kolejności listy, bez `devtools://` i `edge://`. Domyślna lista w `Harness` ma jeden cel z adresem `FakeTransport`. -- testy sterują listą i oknami.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteAdoption.cs` -- napisz test DW-601 (`[nowe, edge://, główne]`) po szwach, a przed regułą. Uruchom go i zapisz w Implementation Notes czerwoną asercję. Potem dodaj resztę wierszy E02-REQ-09.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs`, `BrowserHost.Website.cs` -- wybór celu głównego według Design Notes 5.
+- [x] `src/MediaStation.App/Hosts/Browser/CdpTargets.cs`, `CdpSession.cs`, `BrowserHost.cs`, `BrowserProcess.cs`, `src/MediaStation.App/CompositionRoot.cs`, `BrowserHostTests.Support.cs` -- dodaj szwy: odczyt listy (`null` to nieudany odczyt), wszystkie widoczne okna `Chrome_WidgetWin_1` drzewa bez właściciela i zamknięcie okna po `hwnd`. Szew `_connect` dostaje informację, czy to `website`. Dodaj czystą funkcję z listą celów `page` dla `website`, w kolejności listy, bez `devtools://` i `edge://`. Domyślna lista w `Harness` ma jeden cel z adresem `FakeTransport`. -- testy sterują listą i oknami.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteAdoption.cs` -- napisz test DW-601 (`[nowe, edge://, główne]`) po szwach, a przed regułą. Uruchom go i zapisz w Implementation Notes czerwoną asercję. Potem dodaj resztę wierszy E02-REQ-09.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs`, `BrowserHost.Website.cs` -- wybór celu głównego według Design Notes 5.
 
 *Nowe okna w hoście*
-- [ ] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `CdpMethodsTests.cs`, `web/contracts/host-literals.test.ts` -- trzy nowe metody; lista `web` bez zmian.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (nowy), `BrowserHost.Session.cs`, `BrowserHost.Launch.cs`, `BrowserHost.Probe.cs` -- obserwator, przyjęcie okna, para celu z uchwytem i raport (Design Notes 1-4). `TryReuseAdopted` podaje obecny widok okien.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `BrowserHost.Website.cs` -- komunikaty z kanału każdego okna; `textFocus` tylko z bieżącego; Wstecz w oknie bieżącym.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` -- zamknięcie wszystkich okien i zwolnienie ich kanałów przy stopie i wyjściu procesu (Design Notes 7).
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteWindows.cs` (nowy) -- wiersze macierzy E02-REQ-06, 07, 10, 11 i 13 z `FakeTimeProvider`. Dodaj: brak `AppWindowAttached` po `ProcessExited`; ponowne podpięcie okna z zerwanym kanałem; jeden `warn` przy wielu próbach.
+- [x] `src/MediaStation.App/Hosts/Browser/CdpMethods.cs`, `CdpMethodsTests.cs`, `web/contracts/host-literals.test.ts` -- trzy nowe metody; lista `web` bez zmian.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (nowy), `BrowserHost.Session.cs`, `BrowserHost.Launch.cs`, `BrowserHost.Probe.cs` -- obserwator, przyjęcie okna, para celu z uchwytem i raport (Design Notes 1-4). `TryReuseAdopted` podaje obecny widok okien.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.PageMessages.cs`, `BrowserHost.Website.cs` -- komunikaty z kanału każdego okna; `textFocus` tylko z bieżącego; Wstecz w oknie bieżącym.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` -- zamknięcie wszystkich okien i zwolnienie ich kanałów przy stopie i wyjściu procesu (Design Notes 7).
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.WebsiteWindows.cs` (nowy) -- wiersze macierzy E02-REQ-06, 07, 10, 11 i 13 z `FakeTimeProvider`. Dodaj: brak `AppWindowAttached` po `ProcessExited`; ponowne podpięcie okna z zerwanym kanałem; jeden `warn` przy wielu próbach.
 
 *L3 i dokumenty*
-- [ ] `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` -- opcja przebiegu `website`, która zostawia okno otwarte przez stronę, z bramką `Fetch` na jego kanale. Przypadek: strona otwiera `about:blank` jako popup, test łączy się z jego celem i rejestruje skrypt z bindingiem, a okno przechodzi na stronę fixture. Sprawdź `textFocus` pola, brak bindingu w świecie strony (`trustedKey` nie wychodzi), krok wstecz i zniknięcie celu po `Page.close`. Bez tej opcji harness działa jak dziś.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-31: „Adopcja `website`” (reguła `about:blank`), „Nowe okno strony” (okno bieżące, minimalizacja i zamknięcie kilku okien), „Metody CDP tylko dla `website`”, „Stan po tickecie 2.1” (nowe okna są zbudowane). AD-1: trzy metody. AD-15 „Zmiana okna”: wyjątek dla `website` i pole `OtherHwnds`. Każda zmiana ma znacznik `[zbudowane, ticket 2.8, <data> (auto)]`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-601 z commitem i nazwą testu.
+- [x] `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` -- opcja przebiegu `website`, która zostawia okno otwarte przez stronę, z bramką `Fetch` na jego kanale. Przypadek: strona otwiera `about:blank` jako popup, test łączy się z jego celem i rejestruje skrypt z bindingiem, a okno przechodzi na stronę fixture. Sprawdź `textFocus` pola, brak bindingu w świecie strony (`trustedKey` nie wychodzi), krok wstecz i zniknięcie celu po `Page.close`. Bez tej opcji harness działa jak dziś.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-31: „Adopcja `website`” (reguła `about:blank`), „Nowe okno strony” (okno bieżące, minimalizacja i zamknięcie kilku okien), „Metody CDP tylko dla `website`”, „Stan po tickecie 2.1” (nowe okna są zbudowane). AD-1: trzy metody. AD-15 „Zmiana okna”: wyjątek dla `website` i pole `OtherHwnds`. Każda zmiana ma znacznik `[zbudowane, ticket 2.8, <data> (auto)]`.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-601 z commitem i nazwą testu.
 
 **Acceptance Criteria:**
 - E02-REQ-11: WHEN strona kafelka `website` otworzy nowe okno, BrowserHost shall przejąć je z listy celów i ustawić mu `windowState: fullscreen` w ciągu 2 s.
@@ -186,6 +186,8 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
 - (auto) Wstecz działa tylko na stronie, której kanał ma już skrypt kafelka (`Installed`). Strona w trakcie ponownego łączenia ma kanał bez skryptu, więc Wstecz idzie do strony pod nią.
 - `AppWindowAttached` serializuje `otherHwnds: null` obok `elevated: null`, więc test `App_window_attached_event_envelope_serializes_exactly_and_round_trips` ma nowy tekst.
 - L3: `harness.ts` ma opcję `keepOpenedPages` i metodę `attachOpened`. Drugi kanał to klient `Cdp` w trybie `fixture`, więc ma tę samą bramkę AD-19.
+- **Poprawki po przeglądzie** (commit `ca9de028`): Orchestrator minimalizuje pozostałe okna przed bieżącym; obserwator czyta od razu po zamknięciu kanału strony bieżącej; nawigacja czyści zapamiętany fokus pola; `TryReuseAdopted` sprawdza `IsLive` pod `_gate`; `ListPagesAsync` ma jednego klienta HTTP; filtr okien jest w `WindowTreePicker.AllInTree`; doszły brakujące testy.
+- **Ostrzeżenia kompilacji.** Plan oczekiwał 0 ostrzeżeń. `dotnet build` daje 19 ostrzeżeń sprzed tego ticketa (`NU1903`, `CS8602`, `CA1416`, `xUnit*`); `CdpMethodsTests.cs:44` pochodzi z commita `bb1904591` (2026-12-25). Ticket nie dodaje ostrzeżeń.
 
 ## Plan Change Log
 
@@ -271,6 +273,28 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `8c45eb0cebf5b192c
 - `git diff --stat 8c45eb0cebf5b192ce6715b28ccc093b9bc3a93f -- web/page/drivers web/page/runtime web/page/website tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` -- expected: puste wyjście.
 - `NO_COLOR=1`, potem `tools/run-gates.ps1 -Ref 2.8` w tle, z limitem co najmniej 60 min -- expected: `GATE PASS`.
 
+**Wyniki** (ALDER, płyta `B760 Pro RS/D4`, Windows 11 Home). Logi są w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| Polecenie | Commit | Kod | Czas | Wynik i log |
+| --- | --- | --- | --- | --- |
+| `dotnet build MediaStation.slnx` | `2fce7584` | 0 | 12 s | 0 błędów; `2.8-dev-build.log` |
+| `dotnet test --filter "Category!=Desktop"` | `2fce7584` | 0 | 137 s | `2.8-dev-test-1.log`, bez czerwonych |
+| `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` (w `web/`) | `2fce7584` | 0 | 3, 4, 4, 4 s | |
+| `npm test` | `2fce7584` | 0 | 18 s | `2.8-dev-test-2.log`, bez czerwonych |
+| `npm run test:edge` | `2fce7584` | 0 | 354 s | `2.8-dev-test-3.log`, bez czerwonych |
+| `dotnet test` na testach dotkniętych poprawkami, `-p:SkipWebBuild=true` | drzewo przed `ca9de028` | 0 | – | 2386 z 2386; `2.8-dev-patch-1.log` |
+| `dotnet build MediaStation.slnx` | `ca9de028` | 0 | 18 s | 19 ostrzeżeń sprzed ticketa, 0 błędów; `2.8-dev-build-2.log` |
+| `dotnet test --filter "Category!=Desktop"` | `ca9de028` | 0 | 140 s | 7758 z 7758; `2.8-dev-test-4.log` |
+| `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck` | `ca9de028` | 0 | 3, 4, 4, 4 s | |
+| `npm test` | `ca9de028` | 0 | 18 s | 2761 z 2761; `2.8-dev-test-5.log` |
+| `npm run test:edge` | `ca9de028` | 0 | 346 s | 174 z 174; `2.8-dev-test-6.log` |
+| `git diff --stat 8c45eb0c HEAD -- web/page/drivers web/page/runtime web/page/website tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | `ca9de028` | 0 | – | puste |
+| `NO_COLOR=1 pwsh -File tools/run-gates.ps1 -Ref 2.8` | `ca9de028` | 0 | 2364 s | ostatni wiersz `GATE PASS`; `2.8-dev-gate-1.log` |
+
+Kroki bramki (wszystkie `PASS`, czas w sekundach): `dotnet-test` 136,5; `dotnet-list-desktop` 1,5; `npm-ci` 2,7; `npm-contracts` 3,8; `npm-build-shell` 4,1; `npm-typecheck` 3,6; `npm-test` 17,5; `npm-test-edge` 344,2; `selftests` 1130,3; `check-checks-module` 174,6 i 132,6; `check-run-entries` 26,3 i 23,8; `check-dpad-verdict` 18,1 i 15,4; `check-watch-keys-prompt` 114,5 i 111,6; `check-dpad-title-steps` 5,8 i 5,8; `check-dpad-login-step` 6,9 i 6,9; `check-log-append` 5,3 i 3,2; `coverage-map` 6,3.
+
+Jedyny zamierzony czerwony przebieg to test DW-601 przed regułą (`2.8-dev-red.log`, Implementation Notes). Audyt macierzy: każdy wiersz I/O & Edge-Case Matrix ma test, który przeszedł w przebiegu na `ca9de028`.
+
 **Live (not-applicable: live checks off)**
 - UM760: strona z oknem logowania otwiera je na całym ekranie, a pole otwiera klawiaturę. Wstecz zamyka okno i wraca do strony. `not-applicable`, powód `live checks off`.
 - UM760: Home przy otwartym oknie logowania chowa i wycisza oba okna, a OK na kafelku wraca do okna logowania. `not-applicable`, powód `live checks off`.
@@ -280,6 +304,48 @@ Plan powstał na ALDER (płyta `B760 Pro RS/D4`), na commicie `8c45eb0cebf5b192c
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-26, na ALDER. Plan jest gotowy do budowy. Etap nie zmienił kodu i nie uruchomił testów ani buildów.
+Etap dev, 2026-12-27, na ALDER. Kafelek `website` obsługuje teraz okna, które otwiera jego strona: pełny ekran, rola okna bieżącego, Wstecz, klawiatura, Home, adopcja i zamknięcie. DW-601 jest zamknięte. Commity: `2fce7584` (budowa), `ca9de028` (poprawki po przeglądzie) i commit końcowy tego planu.
+
+**Zmienione pliki**
+- `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (nowy) i pozostałe pliki `BrowserHost*`: obserwator okien, para celu z uchwytem, Wstecz, stop, adopcja.
+- `CdpSession.cs`, `CdpTargets.cs`, `CdpMethods.cs`, `BrowserProcess.cs`, `CompositionRoot.cs`: lista stron, trzy metody CDP, lista okien.
+- `src/MediaStation.Core`: `AppWindowAttached.OtherHwnds` i minimalizacja wszystkich okien w Orchestratorze.
+- `tests/`, `web/page/edge/`, `web/contracts/host-literals.test.ts`: testy hosta, Orchestratora, executora, pickera i L3.
+- AD-31 w architekturze i `deferred-work.md` (DW-601 `done`, nowy DW-NEW-2.8-1).
+
+**Przegląd** (thorough, 45 pozycji, szczegóły w Review Triage Log)
+- Poprawione (`patch`): 23 pozycje. Trzy zmiany zachowania: kolejność minimalizacji (druga minimalizacja kasowała oczekiwanie `ShowShell`), natychmiastowy odczyt po zamknięciu okna bieżącego, czyszczenie fokusu przy nawigacji. Reszta to testy, drobne poprawki i AD-31.
+- Odłożone (`defer`): 2 pozycje w jednym wpisie DW-NEW-2.8-1 (błędna para strona–uchwyt, medium, niesprawdzone, `backlog`).
+- Odrzucone (`reject`):
+- [low] (blind) Okno otwarte przez kafelek w tle dostaje pełny ekran przed minimalizacją — Edge blokuje okna bez gestu użytkownika, a kafelek w tle gestu nie dostaje; naprawa wymaga nowego stanu w hoście
+- [low] (blind) Obserwator działa dalej po `CdpLost` — po `CdpLost` użytkownik zamyka kafelek; obserwator kończy się ze stopem; naprawa to nowa reguła życia sesji
+- [false] (blind) Wstecz działa na stronie pod spodem, gdy nowe okno nie ma kanału — matrix intent-contract wymaga: Wstecz idzie do ostatniego okna z kanałem
+- [false] (blind) Przy kartach najnowsza strona może nie być widoczną kartą — Intent: okno bieżące to najnowsza otwarta strona
+- [false] (blind) Przy kilku stronach `about:blank` adopcja bierze ostatnią na liście, nie ostatnią pustą — matrix: „dwa znaczniki → ostatni na liście”
+- [false] (blind) Historia 50 wpisów gubi `about:blank` strony głównej — wtedy host bierze ostatni na liście, a strona główna jest najstarsza, więc ostatnia
+- [low] (blind) Przy jednej stronie połączenie czyta listę drugi raz i okno otwarte pomiędzy może ją przejąć — okno czasowe kilku ms przy adopcji; naprawa wymaga połączenia po adresie celu zamiast `_connect` (plan)
+- [low] (blind) Ponowienia co 500 ms; ścieżka ogólna pisze `browserWatchFailed` przy każdej próbie — ponowienia to wymóg intentu; ścieżka ogólna wymaga błędu, którego nie znamy
+- [low] (blind) Jeden nieoczekiwany wyjątek kończy obserwację; `ReadWindows` połyka błędy — błędy odczytu nic nie zmieniają z założenia; wyjątek spoza oczekiwanych to błąd programu i ma wpis w logu
+- [low] (blind) Dialog `beforeunload` jest ukryty przez 2 s — rzadkie; notatka projektowa planu; po 2 s okno jest znowu bieżące
+- [low] (blind) Asercje „nic nie przyszło” stoją na prawdziwym czekaniu — wzorzec repo; naprawa to nowa infrastruktura testów
+- [low] (edge) Fokus pola strony głównej w < 500 ms po zamknięciu okna ginie — naprawa dodaje stan; użytkownik ma przycisk Klawiatura
+- [low] (edge) Odczyt listy drugi raz przy jednej stronie — jak wyżej (blind B8c)
+- [low] (edge) Adopcja łączy wybraną stronę jedną próbą — nieudana próba daje `CdpLost` jak dotąd (ticket 2.3); ponowienia to zmiana reguły adopcji
+- [false] (intent-alignment) Kilka `about:blank` → ostatni na liście — jak blind B8a: matrix tego wymaga
+- [false] (intent-alignment) Wstecz omija okno bez kanału — jak blind B5: matrix tego wymaga
+- [false] (intent-alignment) Dodatkowe zachowanie: `ShowShell` w tle i `ActivateWindow` na pierwszym planie — wymagane i opisane w `OnWebsiteWindows`
+- [low] (intent-alignment) L3 nie uruchamia hosta C# ani okna, które ładuje stronę wprost — AD-19 stawia granicę L3; zachowanie klawiatury jak w blind B1
+- [false] (intent-alignment) „W ciągu 2 s” mierzone na sztucznym zegarze — test liczy czas okresów obserwatora, a prawdziwy czas CDP należy do akceptacji UM760
+- [false] (intent-alignment) Brak dowodu na żywo, a AD-31 ma [zbudowane] — `live_run` = false: live checks off; [zbudowane] znaczy kod i testy
+
+**Zalecenie drugiego przeglądu:** tak (`followup_review_recommended: true`), bo poprawionych pozycji `medium` jest 7. Zachowania bez testu: Windows przy zamknięciu okna, gdy okno główne jest zminimalizowane, oraz para strona–uchwyt przy kilku oknach na prawdziwym Edge.
+
+**Weryfikacja:** patrz `## Verification`. Ostatnia bramka: `GATE PASS` na `ca9de028`. Punkty żywe są `not-applicable` (`live checks off`).
+
+**Ryzyka, które zostają**
+- Para celu z uchwytem jest regułą, a nie pomiarem (DW-NEW-2.8-1).
+- Okno otwarte w tle może na chwilę wziąć pierwszy plan.
+- Natychmiastowy odczyt po zamknięciu okna zawęża wyścig ze `foregroundSettleMs`, ale go nie dowodzi na żywo.
+- Akceptacja epiki na UM760 musi przejść punkty żywe z `## Verification`.
