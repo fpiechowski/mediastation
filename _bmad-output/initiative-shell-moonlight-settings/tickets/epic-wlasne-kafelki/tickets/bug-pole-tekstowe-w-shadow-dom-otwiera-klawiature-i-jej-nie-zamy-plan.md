@@ -3,8 +3,8 @@ title: 'Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka'
 type: bugfix
 ticket: '13'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '24e0192db0000000000000000000000000000000'
 route: full
 route_source: pinned
 risk: medium
@@ -112,6 +112,23 @@ deferred: []
 - BUG-08: WHEN biegnie zestaw testów, nowe testy shall padać asercją bez poprawki i przechodzić z poprawką. Wyjątek: wiersze macierzy, które opisują zachowanie „jak dziś” (zwykłe pole → przycisk w shadow root, zamknięty shadow root), są zielone w obu stanach.
 
 ## Implementation Notes
+
+Dev: 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Kod: commit `725f962b`.
+
+**Czerwone przed poprawką (BUG-08).** Nowe testy na `24e0192d`, przed zmianą kodu produktu, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.13-dev-red.log`:
+
+- `npx vitest run page/runtime/text-focus.test.ts page/runtime/bundle.dom.test.ts page/website/bundle.test.ts`: exit 1, 40 czerwonych, 92 zielone.
+  - `text-focus.test.ts`, „watchTextFocus: open shadow DOM”, dla `outer root` i `nested root`: `entry from the empty page is one true, and isFieldActive sees the field` (`expected [] to deeply equal [ [ true ] ]`); `field to field is one fact: plain and back, and inside the root` (`expected [ [ true ], [ false ], [ true ], …(1) ] to deeply equal [ [ true ] ]`); `from a field to a button inside the root and back` (`expected [] to deeply equal [ [ true ], [ false ] ]`); `from a field of the root to a button of the page, and blur()`; `a first focus on a button of the root, then a field`; `input-active goes to the field of the root, keeps its own style, and comes off on each way out` (`expected '' to be 'important'`); `osk(true) over a focused field of the root styles it`; `window deactivation sends nothing and keeps the style, and blur() after it sends false`; `a field lost without focusout while the window is inactive sends false when the window gets its activation back`. Do tego `between the outer and the inner root: one fact for fields, false for a button`.
+  - `website/bundle.test.ts`, `open shadow roots: the focus on … sends …`: 20 z 22 wierszy, np. `["a"]`: `expected [] to deeply equal [ { v: 1, type: 'textFocus', …(2) } ]`.
+  - `bundle.dom.test.ts`, `usługa bez drivera: osk z wyrażenia hosta nadaje i zdejmuje input-active polu w shadow root`: `expected [] to deeply equal [ true ]`.
+- `npx vitest run --config vitest.edge.config.ts page/edge/website.edge.test.ts` (po `npm run build:page`): exit 1, 5 czerwonych (`a field in an open shadow root is a field: …`), 7 zielonych. Asercja: `expected [ [ 'hello', …(1) ] ] to deeply equal [ [ 'hello', …(1) ], …(1) ]`.
+- Zielone w obu stanach, bo opisują zachowanie „jak dziś”: zwykłe pole → przycisk w shadow root (wiersze `["plain","btn"]`, `["plain","deep"]` i `from a plain field to a button of the root is one false`) oraz `a closed shadow root stays as before: its field is no field`.
+
+**Decyzje i pliki.**
+
+- `web/page/runtime/text-focus.ts`: według „Design Notes”. `web/page/website/main.ts`: własny listener `focusin` zastąpiony parametrem `eachField`.
+- `web/page/runtime/bundle.dom.test.ts`: lokalna funkcja `oskExpression` jednego testu stoi teraz na poziomie pliku, bo używają jej dwa testy. Asercje istniejących testów są bez zmian.
+- Architektura: zdania w AD-7 (punkt o PageRuntime) i AD-31, rozszerzony wiersz „Deferred”. `deferred-work.md`: DW-600 `done`.
 
 ## Plan Change Log
 

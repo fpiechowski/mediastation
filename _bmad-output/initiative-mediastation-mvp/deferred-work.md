@@ -6487,7 +6487,8 @@ severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”.
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
