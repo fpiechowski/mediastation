@@ -3,7 +3,7 @@ title: 'Tag publikuje wydanie także w publicznym repo z wydaniami'
 type: feature
 ticket: '1'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: 'e7abe5146001e54846b8e33e6bec82401dd98d82'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - .github/workflows/release.yml
@@ -191,6 +191,7 @@ Bramka (`tools/run-gates.ps1 -Ref ticket-5.1`, `NO_COLOR=1`, ALDER):
 - Przypadki `PublishReleaseScriptTests` biegły obok tego testu. Klasa ma teraz kolekcję z `DisableParallelization = true`, jak `CompatLayerCollection`.
 - Bieg 3 na `a53563ca`: ten sam test czerwony (11,6 s), a przypadki publikacji biegły już po nim. Zatrzymany po tym kroku.
 - Decision (2026-12-27 (auto), Initiative Lead): gałąź 5.1 bierze z `be39ef5c` (bilet 3.3) `ThreadPoolMinThreads` 100 w `MediaStation.Core.Tests.csproj`. Testy blokują wątki puli, więc pula musi mieć ich więcej na starcie.
+- Bieg 4 na `b6eeada6`: `GATE PASS`.
 
 Live (not-applicable: live checks off): oba live items z `## Verification` nie biegły.
 
@@ -293,6 +294,53 @@ Live (not-applicable: live checks off): oba live items z `## Verification` nie b
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-26, ran on ALDER (płyta B760 Pro RS/D4). Zmiana to tylko ten plik. Nie było pełnego przebiegu testów, budowy paczki ani wywołania `gh`. Zaślepka `gh.ps1` na `PATH` i odczyt reguły paczki przez parser PowerShell są sprawdzone małą próbą. Stan paczki pochodzi z odczytu istniejącego zip 0.4.0.
+Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Ostatni commit kodu: `b6eeada6`.
+
+**Zmiana.** Tag publikuje wydanie w repo z kodem i w repo z `RELEASES_REPO`. Skrypt `tools/publish-release.ps1` robi najpierw wszystkie kontrole, potem szkice we wszystkich repo, a dopiero potem pokazuje wydanie. Bez ustawień wydanie idzie tylko do repo z kodem. Paczka nie ma plików `.pdb` i `.map`.
+
+**Pliki:**
+- `tools/publish-release.ps1` (nowy): publikacja wydania w jednym albo dwóch repo i kopia `docs/user/`.
+- `.github/workflows/release.yml`: ostatni krok tylko woła skrypt.
+- `docs/release-notes.md` (nowy): opis każdego wydania.
+- `docs/release.md`: dwa repo, ustawienia, skrypt, sprzątanie po przerwanej publikacji.
+- `tools/package.ps1`: usuwa symbole przed zip.
+- `tools/check-release-package.ps1`, `tools/coverage-map.json`: paczka z symbolem, mapą albo źródłem jest odrzucana; nowe przypadki self-testu.
+- `tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs` (nowy): skrypt z zaślepką `gh`; klasa biegnie osobno.
+- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`: reguła listy dozwolonych elementów kroku publikacji.
+- `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj`: `ThreadPoolMinThreads` 100 (jak `be39ef5c`).
+
+**Przegląd** (thorough, cztery soczewki, 28 znalezisk; pełna lista w `## Review Triage Log`):
+- Poprawione (7 wpisów): medium 2 (repo z wydaniami musi być publiczne; test prywatnego repo z domyślnym adresem na nim), low 5 (dokumentacja z `HEAD`; kiedy potrzebny jest nowy tag; trzy rozszerzenia; test gałęzi domyślnej; test `.cs`).
+- Odłożone (4 wpisy w `deferred`): linki w `docs/user` (low); poprawka starszej linii cofa dokumentację (medium, `DW-NEW-5.1-1`); tag przy prywatnym repo z kodem (low, bilet 5.2); strona zamieniona na folder (medium, niesprawdzone, `DW-NEW-5.1-2`).
+- Odrzucone (13 wierszy):
+  - blind 3: tag w repo z wydaniami wskazuje starą dokumentację. Nikt nie czyta źródeł tego tagu.
+  - blind 6: pozostały tag w repo z wydaniami. Pliki wydania są nowe.
+  - blind 7: kontrola `truncated` po szkicach. Wymaga około 100 000 wpisów.
+  - blind 10: brak instrukcji ręcznej publikacji. To bilet 5.2.
+  - blind 11: usunięcie ostatniej strony. E05-REQ-06 każe wtedy nic nie zmieniać.
+  - blind 12: opis bez listy zmian. Wymaga tego E05-REQ-05.
+  - blind 14: część zachowania bez testu. Te drogi używają funkcji, które mają testy, a paczkę sprawdza krok 6 workflowu.
+  - intent 1: mapowanie `vars` i `secrets`. Pilnuje go reguła `Publish`.
+  - intent 2: zaślepka zamiast GitHub. Tego wymaga bilet.
+  - intent 3: dowód paczki. Krok 6 workflowu sprawdza prawdziwy zip.
+  - intent 5: adres z regexu. Test porównuje go z kodem aplikacji.
+  - intent 6: wyjście prawdziwego `gh`. `gh` nie wypisuje tokena, a log maskuje sekrety.
+  - intent 7: punkty „Must not change”. Znalezisko nie nazywa wady.
+
+**Dalszy przegląd: tak** (dwa wpisy medium poprawione). Niesprawdzone ryzyko: żaden test nie biegnie z prawdziwym `gh` ani z API GitHub. Dotyczy to szkiców, `release edit --latest`, `--verify-tag`, listy wydań ze szkicami, API drzew i commitów oraz pola `private`.
+
+**Weryfikacja** (ALDER, `NO_COLOR=1`):
+- `tools/run-gates.ps1 -Ref ticket-5.1` na `b6eeada6`: kod 0, `GATE PASS`, `DOTNET passed=7747 failed=0`, `selftest passed=5588 failed=0`, `check passed=2062 failed=0`, `MAP gap=0`.
+- Trzy wcześniejsze biegi były czerwone na jednym teście czasu z kodu Moonlight (`DW-NEW-5.1-3`). Zapis w `## Implementation Notes`.
+- Komendy z `## Verification` po poprawkach: kod 0 (tabela w `## Implementation Notes`).
+- Przegląd kodu: `RELEASES_TOKEN` nie trafia do logu, pliku, argumentu ani artefaktu.
+- Live items: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają:**
+- Prawdziwe wydania w obu repo sprawdza dopiero odbiór epiki (kroki 5–7 i 10 z AD-33).
+- Między dwoma `release edit` wydanie widać przez chwilę tylko w jednym repo.
+- Także bez ustawień opis bierze się z `docs/release-notes.md`, a nie z `--generate-notes`.
+- Ślady stosu zainstalowanej aplikacji nie mają numerów linii.
+- Test `A_silent_computer_is_no_answer…` nadal mierzy czas na prawdziwym zegarze.
