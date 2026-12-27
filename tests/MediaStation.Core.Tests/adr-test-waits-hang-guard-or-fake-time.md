@@ -25,6 +25,6 @@ Decyzja: pomocnik zostaje bez bariery w środku, a dokumentacja nazywa granicę.
 
 Test hosta, który sam przesuwa zegar o skok, czeka najpierw na dodatni fakt hosta: wpis logu, fakt dla Orchestratora albo zwolniony timer (`HasActiveTimerDueAt`). Samo wysłanie żądania CDP nie jest takim faktem, a `Task.Delay` nie jest barierą (DW-520, DW-541, DW-583).
 
-Testy z limitem 5–10 s poza zakresem ticketu 5.2 są w DW-479. Czekania ujemne bez bariery dodatniej są w DW-572.
+Testy z bramki z limitem 5–10 s, których nie objął ticket 5.2, przeszły na `TestWait.HangGuard` w backlog-64 (`b1f76566`; DW-479 zamknięty 2026-12-27). Krótsze limity, które zostały, i ich powody są w tym wpisie. Czekania ujemne bez bariery dodatniej są w DW-572.
 
 Dowód: `TestWait.cs` i `TestWaitTests.cs` na `master` `0384cdfd`; pięć biegów klas ticketu pod 40 procesami pętli CPU, każdy z 1191 testami i bez czerwonego testu (plan 5.2, Implementation Notes); użycie w ticketach 5.1, 5.4 i 5.6 (`LoopbackCdpServerTests`, `BrowserHostTests.*`, `SupervisorKillTests`); każda bramka końcowa epic-luki-mapy z `GATE PASS` (`-Ref 5.8b`, 1208 s; `-Ref 5.10`, 1200 s). Wyjątek: DW-489 zapisuje jeden czerwony test `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...` w bramce 2 ticketu 5.10, zielony przy powtórzeniu. Od ticketu backlog-60 (2026-12-24) `TestWaitTests` nie ma już granic 2 s zegara ściany: liczy sprawdzenia warunku (DW-494, DW-531).
