@@ -97,8 +97,8 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 
 ## Notes
 
-- Assumption: klient po rozłączeniu przez użytkownika kończy się kodem 0 (AD-30); sprawdza to raport sondy i odbiór.
-- Argument hosta to uuid (założenie AD-29). Bilet 3.11 poprawia go po raporcie.
+- Fakt (2026-12-27, raport sondy, UM760): klient kończy się kodem 0 po rozłączeniu (starty 1, 2 i 4) i po zamknięciu gry (starty 3 i 5). Kod wyjścia nie odróżnia tych dwóch końców, a wynik nazywa stan komputera (AD-30).
+- Argument hosta to uuid. `stream` go przyjmuje (AD-29, „Fakty z sondy”).
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że koniec sesji z `unknown` nigdy nie wysyła `quit`.
 - Decision (2026-12-26 (auto), Sofia, ran on ALDER): po AD-30 `gameEnded` bilet był za duży. Regułę jednego klienta poza sesją (kafelek programu, dawny wpis, adopcję po restarcie i obcego klienta, DW-308) buduje bilet 3.12 po tym bilecie.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
