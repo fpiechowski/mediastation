@@ -276,7 +276,9 @@ dobrze: input.json -> .broken | przerwanie | start: apps.json zepsuty = ekran b�
 
 Etap dev, próba 2, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit merge'a: `cade9864df1530e193d22689983f3a098ca486d5` (rodzice: `fe82ef11` z gałęzi biletu i `d2cc0c74` z `master`).
 
-**Konflikty.** Jeden plik:
+**Drugi merge.** W czasie pierwszego merge'a `master` dostał commit `0cff1566` (status ticketa 3.4). Commit merge'a: `5b6720565371799ca4f0368f216f582109ceb214`, bez konfliktów. Zmienia tylko jeden plik ticketa w `_bmad-output/`, więc testy z tabeli nie biegły drugi raz.
+
+**Konflikty.** Jeden plik (pierwszy merge):
 
 - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-620 do DW-625) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-NEW-4.4-1`. Zamknięcia DW-573 i DW-594 z tej gałęzi scaliły się bez konfliktu.
 
