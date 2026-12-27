@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Update;
+using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
 
@@ -36,7 +37,7 @@ public sealed class HttpUpdateTransportTests : IDisposable
         _listener.Close();
         try
         {
-            _loop.Wait(TimeSpan.FromSeconds(5));
+            _loop.Wait(TestWait.HangGuard);
         }
         catch (AggregateException)
         {

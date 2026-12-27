@@ -174,6 +174,96 @@ public sealed class OwnAppsTests
             read.Preferences!.OwnApps);
     }
 
+    // Ticket 2.7 (E02-REQ-17): a program of the Store has only its package AUMID.
+    private const string PackageAumid = "Contoso.App_0123456789abc!App";
+
+    [Fact]
+    public void A_native_entry_with_a_package_aumid_is_a_program_tile()
+    {
+        var read = Read($$"""[ {{Native(program: $$"""{ "aumid": "{{PackageAumid}}" }""")}} ]""");
+
+        Assert.Empty(read.Ignored);
+        Assert.Equal(ProgramId, Assert.Single(read.Preferences!.OwnApps).Id);
+    }
+
+    [Fact]
+    public void The_program_of_the_Store_is_a_StoreApp_with_its_picture_and_without_a_path()
+    {
+        var read = Read($$"""[ {{Native(program: $$"""{ "aumid": "{{PackageAumid}}" }""", extra: $", \"icon\": \"{Picture}\"")}} ]""");
+
+        var app = Assert.IsType<StoreApp>(Assert.Single(read.Preferences!.OwnApps));
+        Assert.Equal(new StoreApp(ProgramId, AppCategory.Video, "Kodi", Picture, PackageAumid), app);
+        Assert.Equal(string.Empty, app.Exe);
+        Assert.Empty(app.Args);
+        Assert.Equal(AppType.Native, AppEntry.AppTypeOf(app));
+        Assert.Equal(PreferencesReader.Read($$"""{ "ownApps": [ {{Native(program: $$"""{ "aumid": "{{PackageAumid}}" }""", extra: $", \"icon\": \"{Picture}\"")}} ] }""", hasTechnicalFile: true).Preferences, read.Preferences);
+    }
+
+    [Theory]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789abc" }""")]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789abc!App!Two" }""")]
+    [InlineData("""{ "aumid": "Contoso App_0123456789abc!App" }""")]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789abc!App " }""")]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789abc!App\n" }""")]
+    [InlineData("""{ "aumid": "Contoso\\App_0123456789abc!App" }""")]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789abc!App/x" }""")]
+    [InlineData("""{ "aumid": "Contoso.App!App" }""")]
+    [InlineData("""{ "aumid": "Contoso.App_0123456789ab!App" }""")]
+    [InlineData("""{ "aumid": "" }""")]
+    [InlineData("""{ "aumid": 5 }""")]
+    [InlineData("""{ "aumid": null }""")]
+    public void A_bad_aumid_skips_the_entry(string program)
+    {
+        var read = Read($"[ {Native(program: program)}, {Entry()} ]");
+
+        Assert.Equal(["$.ownApps[0].program"], read.Ignored);
+        Assert.Equal(Id, Assert.Single(read.Preferences!.OwnApps).Id);
+    }
+
+    [Theory]
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    public void The_aumid_has_at_most_256_characters(int length, bool accepted)
+    {
+        const string Start = "Contoso.App_0123456789abc!";
+        var aumid = Start + new string('a', length - Start.Length);
+
+        var read = Read($$"""[ {{Native(program: $$"""{ "aumid": "{{aumid}}" }""")}} ]""");
+
+        Assert.Equal(accepted ? 1 : 0, read.Preferences!.OwnApps.Count);
+        Assert.Equal(accepted ? [] : ["$.ownApps[0].program"], read.Ignored);
+    }
+
+    [Fact]
+    public void With_exe_and_aumid_the_exe_wins_and_keeps_its_rule()
+    {
+        var both = $$"""{ "exe": "C:\\Kodi\\kodi.exe", "aumid": "{{PackageAumid}}" }""";
+        var badExe = $$"""{ "exe": "", "aumid": "{{PackageAumid}}" }""";
+        var badArgs = $$"""{ "exe": "a.exe", "args": "-fs", "aumid": "{{PackageAumid}}" }""";
+
+        var read = Read($"[ {Native(program: both)}, {Native(id: "program-00000001", program: badExe)}, {Native(id: "program-00000002", program: badArgs)} ]");
+
+        Assert.Equal(["$.ownApps[1].program", "$.ownApps[2].program"], read.Ignored);
+        Assert.Equal(new NativeApp(ProgramId, AppCategory.Video, "Kodi", string.Empty, @"C:\Kodi\kodi.exe"), Assert.Single(read.Preferences!.OwnApps));
+    }
+
+    [Fact]
+    public void A_program_of_the_Store_is_written_as_its_aumid_and_a_program_file_as_its_exe()
+    {
+        var file = JsonNode.Parse($$"""{ "ownApps": [ {{Native(extra: ", \"extra\": true")}} ], "tiles": { "{{ProgramId}}": { "elevated": true, "extra": 1 } } }""")!.AsObject();
+
+        var store = SettingsReducer.Apply(file, new ProgramPreference(ProgramId, "Contoso", string.Empty, [], null) { Aumid = PackageAumid });
+
+        var expected = $$"""{ "id": "{{ProgramId}}", "type": "native", "category": "video", "title": "Contoso", "program": { "aumid": "{{PackageAumid}}" }, "extra": true }""";
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), store["ownApps"]![0]), store.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "extra": 1 }"""), store["tiles"]![ProgramId]), store.ToJsonString());
+
+        var back = SettingsReducer.Apply(store, new ProgramPreference(ProgramId, "VLC", @"C:\VLC\vlc.exe", ["-f"], null));
+
+        var program = JsonNode.Parse("""{ "exe": "C:\\VLC\\vlc.exe", "args": ["-f"] }""");
+        Assert.True(JsonNode.DeepEquals(program, back["ownApps"]![0]!["program"]), back.ToJsonString());
+    }
+
     [Theory]
     [InlineData("""null""")]
     [InlineData(""" "C:\\Kodi\\kodi.exe" """)]

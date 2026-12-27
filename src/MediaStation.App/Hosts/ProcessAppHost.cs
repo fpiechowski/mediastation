@@ -340,8 +340,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// </summary>
     protected bool TryReportStarted(StartApp command, TSession session, IHostProcess process, WindowInfo window)
     {
-        var elevated = TryReadElevated(command.AppId, window.Pid);
-        if (!TryPostWindow(command.AppId, session, window, process.Id, adopted: false, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
+        var elevated = TryReadElevated(command.AppId, ElevationPid(session, window));
+        if (!TryPostWindow(command.AppId, session, window, process.Id, session.Adopted, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
         {
             return false;
         }
@@ -388,7 +388,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             var adopted = createSession();
             adopted.Process = process;
             adopted.Adopted = true;
-            var elevated = TryReadElevated(appId, window.Pid);
+            var elevated = TryReadElevated(appId, ElevationPid(adopted, window));
             bool registered;
 
             // The registration and the facts are one section, so no Stop falls between them (DW-320).
@@ -457,7 +457,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         return CurrentSession(command.AppId) is { } registered && ReportAdoptedSession(command, registered);
     }
 
-    private TSession? CurrentSession(string appId)
+    /// <summary>The session of the app, also one that is starting, or <c>null</c>.</summary>
+    protected TSession? CurrentSession(string appId)
     {
         lock (_gate)
         {
@@ -494,6 +495,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// only <c>NativeAppHost</c> does.
     /// </summary>
     protected virtual bool? ReadElevated(int pid) => null;
+
+    /// <summary>
+    /// The process whose elevation the fact of <paramref name="window"/> says; by default the process that owns the window. <c>NativeAppHost</c> takes the
+    /// activated process of a program of the Store, because <c>ApplicationFrameHost</c> owns its frame.
+    /// </summary>
+    protected virtual int ElevationPid(TSession session, WindowInfo window) => window.Pid;
 
     /// <summary>
     /// The one place that posts the fact of a window (DW-320, DW-607). The check and the post are one section under the gate, like the exit watcher's:
@@ -639,7 +646,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// </summary>
     protected long? TryReportWindowChange(string appId, TSession session, int rootPid, WindowInfo window)
     {
-        var elevated = TryReadElevated(appId, window.Pid);
+        var elevated = TryReadElevated(appId, ElevationPid(session, window));
         lock (_gate)
         {
             if (session.Hwnd == window.Hwnd)
@@ -697,7 +704,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         if (session.Process is { } own && !own.HasExited && FindWindow(command.AppId, own.Id) is { } ownWindow)
         {
             // The session keeps the window it reported, so the close target and the observer of the window agree with the Orchestrator.
-            var elevated = TryReadElevated(command.AppId, ownWindow.Pid);
+            var elevated = TryReadElevated(command.AppId, ElevationPid(session, ownWindow));
             TryPostWindow(command.AppId, session, ownWindow, own.Id, session.Adopted, elevated, logAttached: false, completed: null);
         }
 
@@ -720,7 +727,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         {
             if (!process.HasExited && FindWindow(command.AppId, process.Id) is { } window)
             {
-                var elevated = TryReadElevated(command.AppId, window.Pid);
+                var elevated = TryReadElevated(command.AppId, ElevationPid(session, window));
                 if (TryPostWindow(
                     command.AppId, session, window, process.Id, adopted: true, elevated, logAttached: true, () => _post(new CommandCompleted(command.CmdId))))
                 {

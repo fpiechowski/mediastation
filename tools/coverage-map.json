@@ -33,7 +33,12 @@
         "selftest:check-release-package#entries: no page/runtime.js",
         "selftest:check-release-package#entries: no page/website.js",
         "selftest:check-release-package#entries: a backslash in a name",
-        "selftest:check-release-package#entries: a name of another case is no match"
+        "selftest:check-release-package#entries: a name of another case is no match",
+        "selftest:check-release-package#entries: a clean list has no forbidden entry",
+        "selftest:check-release-package#entries: a symbol file is forbidden",
+        "selftest:check-release-package#entries: a source map in upper case is forbidden",
+        "selftest:check-release-package#entries: a source file is forbidden",
+        "selftest:check-release-package#entries: a C# source file is forbidden"
       ]
     },
     {

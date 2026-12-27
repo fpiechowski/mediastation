@@ -13,7 +13,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class KeyInjectionPumpTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Timeout = TestWait.HangGuard;
 
     [Fact]
     public void Execute_only_queues_and_injects_on_a_different_thread()
@@ -27,7 +27,7 @@ public class KeyInjectionPumpTests
         var callingThread = Environment.CurrentManagedThreadId;
         pump.Execute(new SendKey(1, 0xAC));
 
-        Assert.True(injector.WaitForAttempts(1, Timeout));
+        injector.WaitForAttempts(1);
         Assert.NotEqual(callingThread, injector.AttemptThread);
         Assert.Equal("input-injection", injector.AttemptThreadName);
     }
@@ -44,7 +44,7 @@ public class KeyInjectionPumpTests
         pump.Execute(new SendKey(11, 0x41));
         pump.Execute(new SendKey(12, 0x42));
 
-        Assert.True(WaitFor(() => log.Entries.Count >= 2));
+        WaitFor(() => log.Entries.Count >= 2, "the log did not get the entries");
         Assert.Equal([0x41, 0x42], injector.Sent);
         Assert.Equal([11L, 12L], log.Entries.Select(entry => (long)entry.Data!["cmdId"]!));
     }
@@ -60,7 +60,7 @@ public class KeyInjectionPumpTests
 
         pump.Execute(new SendKey(21, 0xAC));
 
-        Assert.True(WaitFor(() => log.Entries.Count >= 1));
+        WaitFor(() => log.Entries.Count >= 1, "the log did not get the entries");
         var entry = Assert.Single(log.Entries);
         Assert.Equal(LogLevel.Info, entry.Level);
         Assert.Equal(KeyInjectionPump.Src, entry.Src);
@@ -85,7 +85,7 @@ public class KeyInjectionPumpTests
         pump.Execute(new SendKey(31, virtualKey));
         pump.Execute(new SendKey(32, 0x41));
 
-        Assert.True(WaitFor(() => log.Entries.Count >= 2));
+        WaitFor(() => log.Entries.Count >= 2, "the log did not get the entries");
 
         // Kolejność wpisów = kolejność komend: odrzucony zakres kończy się warnem, a nie zatrzymuje wątku,
         // więc następna poprawna komenda dochodzi i daje info.
@@ -116,8 +116,8 @@ public class KeyInjectionPumpTests
 
         pump.Execute(new SendKey(41, 0xAC));
 
-        Assert.True(injector.WaitForAttempts(1, Timeout));
-        Assert.True(WaitFor(() => log.Entries.Count >= 1));
+        injector.WaitForAttempts(1);
+        WaitFor(() => log.Entries.Count >= 1, "the log did not get the entries");
         var entry = Assert.Single(log.Entries);
         Assert.Equal(LogLevel.Warn, entry.Level);
         Assert.Equal("keyInjectionFailed", entry.Msg);
@@ -134,13 +134,13 @@ public class KeyInjectionPumpTests
         using var pump = new KeyInjectionPump(queue, injector.Send, log);
 
         pump.Execute(new SendKey(51, 0xAC));
-        Assert.True(injector.WaitForAttempts(1, Timeout));
+        injector.WaitForAttempts(1);
 
         pump.Execute(new SendKey(52, 0x41));
 
-        Assert.True(injector.WaitForSent(1, Timeout));
+        injector.WaitForSent(1);
         Assert.Equal([0x41], injector.Sent);
-        Assert.True(WaitFor(() => log.Entries.Count >= 2));
+        WaitFor(() => log.Entries.Count >= 2, "the log did not get the entries");
         Assert.Equal(["keyInjectionFailed", "keyInjection"], log.Messages());
         Assert.Equal(51L, log.Entries[0].Data!["cmdId"]);
         Assert.Equal(52L, log.Entries[1].Data!["cmdId"]);
@@ -232,7 +232,7 @@ public class KeyInjectionPumpTests
         pump.Execute(new SendKey(82, 0));
         pump.Execute(new SendKey(83, 0x42));
 
-        Assert.True(injector.WaitForAttempts(2, Timeout));
+        injector.WaitForAttempts(2);
         var at = injector.AttemptedAt;
         Assert.True(at[1] - at[0] >= gap - TimeSpan.FromMilliseconds(10), $"the send after a failed one came {at[1] - at[0]} later");
         // The rejected code in between restarted nothing: 0x42 follows 0x41 by about one gap, not two.
@@ -253,26 +253,12 @@ public class KeyInjectionPumpTests
         pump.Execute(new SendKey(91, 0x41));
         pump.Execute(new SendKey(92, 0x42));
 
-        Assert.True(injector.WaitForAttempts(2, Timeout));
+        injector.WaitForAttempts(2);
         var at = injector.AttemptedAt;
         Assert.True(at[1] - at[0] >= gap - TimeSpan.FromMilliseconds(10), $"the send after one that threw came {at[1] - at[0]} later");
     }
 
-    private static bool WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Timeout)
-        {
-            if (condition())
-            {
-                return true;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        return condition();
-    }
+    private static void WaitFor(Func<bool> condition, string failure) => TestWait.Until(condition, () => failure, pollMs: 10);
 
     /// <summary>Delegat wstrzyknięcia zapisujący próby; wyjątek i porażkę wybiera VK, żeby sterować jedną komendą.</summary>
     private sealed class RecordingInjector
@@ -349,26 +335,10 @@ public class KeyInjectionPumpTests
             return true;
         }
 
-        public bool WaitForAttempts(int count, TimeSpan timeout) =>
-            WaitFor(() => Volatile.Read(ref _attempts) >= count, timeout);
+        public void WaitForAttempts(int count) =>
+            TestWait.Until(() => Volatile.Read(ref _attempts) >= count, () => $"fewer than {count} sends were tried", pollMs: 10);
 
-        public bool WaitForSent(int count, TimeSpan timeout) =>
-            WaitFor(() => Sent.Count >= count, timeout);
-
-        private static bool WaitFor(Func<bool> condition, TimeSpan timeout)
-        {
-            var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < timeout)
-            {
-                if (condition())
-                {
-                    return true;
-                }
-
-                Thread.Sleep(10);
-            }
-
-            return condition();
-        }
+        public void WaitForSent(int count) =>
+            TestWait.Until(() => Sent.Count >= count, () => $"fewer than {count} keys were sent", pollMs: 10);
     }
 }

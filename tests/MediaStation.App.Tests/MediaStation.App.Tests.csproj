@@ -137,6 +137,9 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessElevation.cs" Link="App\ProcessElevation.cs" />
     <!-- Ticket 2.11: the native host on a real process without a window, with the real process list, command line split and desktop. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAppHost.cs" Link="App\NativeAppHost.cs" />
+    <!-- Ticket 2.7: the activation of a program of the Store and the question whether Windows knows its AUMID. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\StoreActivation.cs" Link="App\StoreActivation.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\StoreApps.cs" Link="App\StoreApps.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAdoption.cs" Link="App\NativeAdoption.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessAppHost.cs" Link="App\ProcessAppHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\SystemHostProcess.cs" Link="App\SystemHostProcess.cs" />

@@ -14,7 +14,7 @@ namespace MediaStation.Core.Tests;
 public sealed class SettingsOnDiskTests : IDisposable
 {
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Patience = TestWait.HangGuard;
 
     private readonly string _config = Directory.CreateTempSubdirectory("ms-settings-").FullName;
     private readonly RecordingLog _log = new();

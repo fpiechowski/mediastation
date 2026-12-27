@@ -24,7 +24,6 @@ public sealed class TextFieldPrivacyTests : IDisposable
 {
     private const string Marker = "Zosia42secret";
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly string ShellUri = ShellOrigin.Uri.ToString();
 
     private readonly string _config = Directory.CreateTempSubdirectory("ms-privacy-").FullName;
@@ -191,15 +190,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         }
     }
 
-    private static void WaitFor(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "the run did not get there in time");
-            Thread.Sleep(5);
-        }
-    }
+    private static void WaitFor(Func<bool> condition) => TestWait.Until(condition, () => "the run did not get there in time", pollMs: 5);
 
     [Fact]
     public void No_entry_of_a_whole_run_holds_a_typed_value()
@@ -347,11 +338,11 @@ public sealed class TextFieldPrivacyTests : IDisposable
             new SetAppRegistry(1) { Entries = [site] },
             // Ticket 2.6: the same for a program and its records.
             program,
-            new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker),
-            new ProgramPreference(program.Id, Marker, Marker, [Marker], Marker),
-            new ApplyPreferenceChange(2, new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker)),
-            new ProgramEntry("k", Marker, Marker, [Marker], Marker),
-            new ProgramsRead(1) { Programs = [new ProgramEntry("k", Marker, Marker, [Marker], Marker)] },
+            new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker) { Aumid = Marker },
+            new ProgramPreference(program.Id, Marker, Marker, [Marker], Marker) { Aumid = Marker },
+            new ApplyPreferenceChange(2, new OwnProgramPreference(program.Id, AppCategory.Video, Marker, Marker, [Marker], Marker) { Aumid = Marker }),
+            new ProgramEntry("k", Marker, Marker, [Marker], Marker) { Aumid = Marker },
+            new ProgramsRead(1) { Programs = [new ProgramEntry("k", Marker, Marker, [Marker], Marker) { Aumid = Marker }] },
             new SettingsTile(program.Id, AppCategory.Video, SettingsTileKind.Program, Marker, false, Marker, true, Marker, true),
             new SetAppRegistry(2) { Entries = [program] },
         ];
@@ -363,5 +354,10 @@ public sealed class TextFieldPrivacyTests : IDisposable
             Assert.All(texts, property => Assert.Equal(Marker, property.GetValue(record)));
             Assert.DoesNotContain(Marker, record.ToString(), StringComparison.OrdinalIgnoreCase);
         }
+
+        // Ticket 2.7: a program of the Store has no path, so it is not in the list above.
+        var store = new StoreApp(program.Id, AppCategory.Video, Marker, Marker, Marker) { Back = Marker };
+        Assert.DoesNotContain(Marker, store.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Marker, new SetAppRegistry(3) { Entries = [store] }.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 }

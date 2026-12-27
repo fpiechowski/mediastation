@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using MediaStation.App.Supervise;
 using MediaStation.Core.Supervise;
+using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
 
@@ -51,7 +52,7 @@ public class SuperviseStartInfoTests
 
             new SuperviseMode.ProcessChild(shell).Kill();
 
-            Assert.True(shell.WaitForExit(10_000));
+            Assert.True(shell.WaitForExit(TestWait.HangGuard));
             grandchild.Refresh();
             Assert.False(grandchild.HasExited);
         }

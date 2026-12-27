@@ -79,12 +79,7 @@ public sealed class ApplyVersionModeTests : IDisposable
     public async Task A_receiver_that_takes_the_file_gives_exit_0_and_a_delivered_entry()
     {
         var run = Runner(Install).RunAsync(@"C:/i/1.0.1\", TestContext.Current.CancellationToken);
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!File.Exists(RequestFile))
-        {
-            Assert.True(DateTime.UtcNow < deadline, "the request file never appeared");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        await TestWait.UntilAsync(() => File.Exists(RequestFile), () => "the request file never appeared", pollMs: 10, ct: TestContext.Current.CancellationToken);
 
         var request = ApplyVersionRequest.Parse(File.ReadAllText(RequestFile));
         Assert.Equal(@"C:\i\1.0.1", Assert.IsType<RequestParse<string>.Parsed>(request).Value);

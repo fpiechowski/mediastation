@@ -109,7 +109,7 @@ public sealed class MoonlightPrivacyTests : IDisposable
     }
 
     private IOrchestratorMessage Next() =>
-        _posted.TryTake(out var message, 20_000, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
+        _posted.TryTake(out var message, (int)TestWait.HangGuard.TotalMilliseconds, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
 
     private sealed class GamesReader : IMoonlightGamesReader
     {

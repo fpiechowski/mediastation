@@ -13,7 +13,7 @@ namespace MediaStation.App.Tests;
 /// </summary>
 public class SystemEventsRegionSourceTests
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     private const int WmSettingChange = 0x001A;
 
@@ -58,11 +58,7 @@ public class SystemEventsRegionSourceTests
         source.Start();
 
         RaiseSettingChange("intl");
-        var deadline = DateTime.UtcNow + Wait;
-        while (log.Entries.Count == 0 && DateTime.UtcNow < deadline)
-        {
-            Thread.Sleep(20);
-        }
+        TestWait.Until(() => log.Entries.Count > 0, () => "the failure of the handler was not logged", pollMs: 20);
 
         var entry = Assert.Single(log.Entries);
         Assert.Equal("regionChangeHandlerFailed", entry.Msg);

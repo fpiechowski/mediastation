@@ -72,7 +72,7 @@ public class OrchestratorLoopTests
             new NullLog());
 
         loop.Start();
-        Assert.True(published.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(published.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
 
         lock (order)
         {
@@ -2311,19 +2311,7 @@ public class OrchestratorLoopTests
         Assert.Equal(published.Last().Update, new UpdateSnapshot(true, "0.0.1", UpdatePhase.Downloading));
     }
 
-    private static void WaitFor(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                throw new TimeoutException("Pętla Orchestratora nie opublikowała snapshotu w czasie testu.");
-            }
-
-            Thread.Sleep(10);
-        }
-    }
+    private static void WaitFor(Func<bool> condition) => TestWait.Until(condition, () => "Pętla Orchestratora nie opublikowała snapshotu w czasie testu.", pollMs: 10);
 
     private sealed class FakeAudioRouter : IAudioRouterPort
     {

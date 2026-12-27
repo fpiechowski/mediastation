@@ -5218,8 +5218,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tick
 severity: low (żaden z tych testów nie był czerwony w bramce; ten sam kształt co przyczyna DW-463, więc zapas czasu zależy od szybkości maszyny)
 reason: Ticket 5.2 zmienia tylko klasy z listy DW-434 i DW-463 w `MediaStation.Core.Tests` (`BrowserHostTests*`, `Moonlight*`, `NativeApp*`, `HostSessionRaceTests`). Wymienione miejsca mają własne pętle z limitem zegara ściany 5-10 s. Testy `MediaStation.App.Tests` czekają na okna systemowe; ślad `Category=Desktop` mają tylko `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (nie biegną w bramce), pozostałe pliki z listy go nie mają. Możliwa poprawka: wspólna stała `TestWait.HangGuard` (30 s) dla czekania na pracę wątków, w pierwszej kolejności dla `OrchestratorLoopTests.cs:2188`, `OrchestratorLoopAdoptionWindowTests.cs:21` i `SupervisorRunTests.cs:522` (bramka je uruchamia).
 owner: backlog
-status: open
+status: done 2026-12-27
 Update 2026-12-24 (auto), Dev backlog-55 #2 (MED-168), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam limit `Patience` (10 s) dał czerwony wynik w pełnym biegu `dotnet test MediaStation.slnx --filter "Category!=Desktop"` na `2fbdf852` (6446 z 6447): `SupervisorRunTests.On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(code: 6)`, `System.TimeoutException` na `tests/MediaStation.Core.Tests/SupervisorRunProbationTests.cs:173` (`run.WaitAsync(Patience)`), log `%TEMP%\mediastation-briefs\backlog-55-dev-test-3.log`. Na `e137b633` metoda testu osobno przeszła (4 z 4). Przyczyny przekroczenia limitu nie badano. Wyścig w pomocniku testu z DW-406 jest już naprawiony.
+Update 2026-12-27 (auto), Dev backlog-64 (MED-228), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket `_bmad-output/backlog/story-testy-net-czekaja-na-watki-procesy-i-okna-ze-straznikiem-30.md` (backlog-64), commit `b1f76566`. Czekania testów z bramki na wątki, procesy i okna kończą się na `TestWait.HangGuard` (30 s), także `Patience` w `SupervisorRunTests` z linii `Update` z 2026-12-24. Krótsze limity zostają tam, gdzie są wartością podaną do kodu (runner w `ApplyVersionModeTests` i `Ask(Long)` w `UnmuteAllHandoffTests`, po 10 s), tematem testu albo asercji, oraz w `RemovedProfileTests` (`Patience` 10 s, DW-610). `dotnet test MediaStation.slnx --filter "Category!=Desktop"`: exit 0, 7864 z 7864 zielonych, 2 min 26 s (log `%TEMP%\mediastation-briefs\backlog-64-dev-test-1.log`). Z miejsc wpisu bez zmian zostają: `OskWindowHarnessTests.cs` i `WindowManagerProbeHarnessTests.cs` (`Category=Desktop`: bramka ich nie uruchamia, agent nie może ich sprawdzić) oraz `MessageOnlyWindow.cs` (okno obserwacji, nie czekanie na warunek).
 
 ### DW-480: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6456,7 +6457,7 @@ location: `tools/install.ps1` (rejestracja zadania `MediaStation` z `Register-Sc
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/tickets/story-uzytkownik-zmienia-jezyk-i-start-z-windows-w-sekcji-ogolne-plan.md`
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
-owner: epic-instalator
+owner: epic-instalator, ticket 6.2
 status: open
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
@@ -6484,7 +6485,8 @@ location: `web/page/runtime/text-focus.ts` (ok. :88); skrypt strony `web/page/we
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-na-stronie-www-dziaa-klawiatura-ekranowa-a-strona-w-tle-milc-plan.md`
 severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
-owner: backlog
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
@@ -6559,7 +6561,8 @@ location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`), `src
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-mediastation-ostrzega-przed-programem-ktory-dziaa-jako-admin-plan.md`
 severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
-owner: backlog
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
 status: open
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
@@ -6586,7 +6589,7 @@ location: `## Notes` biletu 3.1 („Po awarii”); przyszły kod biletu 3.3
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/spike-czy-mediastation-odczyta-dziaajaca-gre-przez-https-z-kluczem-plan.md`
 severity: low
 reason: po awarii kontener `MediaStation.MoonlightClient` zostaje w magazynie użytkownika do następnego startu. Gdy użytkownik odinstaluje program przed tym startem, nic nie usuwa klucza. Notes 3.1 przyjmują to ryzyko, bo ten sam klucz leży w magazynie Moonlight; ten powód znika, gdy użytkownik usunie też Moonlight. Dziś produkt nie tworzy kontenera, więc wpis dotyczy stanu po bilecie 3.3. Naprawa: krok odinstalowania usuwa kontener po stałej nazwie.
-owner: epic-instalator
+owner: epic-instalator, ticket 6.3
 status: open
 
 ### DW-612: nie wiadomo, czy interceptor 9a przechwyci żądanie po nawigacji z `edge://newtab/` na żywym Edge
@@ -6716,6 +6719,89 @@ severity: medium
 reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `socket code 1006` zamiast `1000`, Edge `alive`, 318 ms po starcie. Klient Node 24.22.0 (undici 7.29.1) daje 1006, gdy TCP kończy się bez ramki close od serwera, a 1000, gdy ramka przychodzi (pomiar na serwerze zastępczym). Kod Chromium (`net/server/web_socket.cc`, `net/server/http_server.cc`, gałąź `main`, czytany 2026-12-27): serwer DevTools tylko kolejkuje ramkę close z kodem 1000 i od razu usuwa połączenie, bez opróżnienia bufora zapisu. Ramka może więc nie dojść. Związek z obciążeniem to wniosek, którego nie odtworzono z prawdziwym Edge. `harness.ts` nie leży na tej drodze: test woła `run.cdp.close()`, a harness podaje kod, który dał `WebSocket`. Poprawka w gałęzi 3.3: ten jeden test przyjmuje 1000 albo 1006, bo jego przedmiotem jest `alive`. Inne testy z kodem 1006 są bez zmian. Testu po poprawce jeszcze nie uruchomiono: mutex bramki trzymała bramka `5.1-review`. Wpis przechodzi na `done`, gdy `npm-test-edge` przejdzie na commicie z poprawką.
 owner: backlog
 status: done 2026-12-27
+
+### DW-626: stabilna poprawka starszej linii cofa publiczną dokumentację
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (kopia `docs/user/`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
+owner: backlog
+status: open
+
+### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium (unverified)
+reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: null` dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie sprawdziliśmy. Gdy API odmówi, skrypt staje po szkicach i żadne wydanie nie jest widoczne. Rozstrzyga to jedno żądanie na repo testowym. Naprawa: skrypt buduje całe poddrzewo `docs/user` bez `base_tree` i podmienia je w drzewie głównym.
+owner: backlog
+status: open
+
+### DW-628: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
+origin: etap dev 5.1, bramka, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: medium
+reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL dotnet-test 154.9 s`: `set: "sunshine"`, `Assert.InRange() Failure`, `Actual: 00:00:13.3006831` przy zakresie 1,5–5 s. Pozostałe kroki `PASS`. Bilet 5.1 nie zmienia kodu Moonlight ani aplikacji. Przyczynę opisuje wpis `DW-624` (z biletu 3.3): pod obciążeniem pula wątków procesu testów nie nadąża. To ta sama wada, więc Lead może połączyć te dwa wpisy. Druga bramka na tym samym kodzie (`d127380d`) też była czerwona na tym teście: `Actual: 00:00:06.1090256`. W tym czasie biegły przypadki `PublishReleaseScriptTests` z biletu 5.1, które uruchamiają `pwsh` i `git`. Bilet 5.1 dał tej klasie kolekcję bez równoległości, więc jej obciążenie nie nakłada się już na ten test. Sam test nadal mierzy czas na prawdziwym zegarze. Trzecia bramka (`a53563ca`) też była czerwona na tym teście (`Actual: 00:00:11.6237131`), choć przypadki `PublishReleaseScriptTests` biegły już osobno, po nim. Bilet 5.1 przeniósł z gałęzi 3.3 ustawienie `ThreadPoolMinThreads` 100 (`be39ef5c`, decyzja Initiative Leada, 2026-12-27 (auto)). Czwarta bramka (`b6eeada6`) była zielona.
+owner: backlog
+status: done 2026-12-27
+Update 2026-12-27 (auto), Epic Lead epic-osobne-repo-wydan, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): duplikat DW-624. Poprawka (`ThreadPoolMinThreads` 100) jest w `master`; bramka scalenia 5.1 przeszła.
+
+### DW-629: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml` (krok „Publish the release”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
+owner: backlog
+status: open
+
+### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: low
+reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła teraz tylko zmienione pliki, ale bez przerw i bez ponowień. Wydanie z więcej niż 80 zmienionymi plikami w `docs/user/` może więc stanąć po szkicach. Dziś folderu `docs/user/` nie ma. Naprawa: przerwa jednej sekundy między zapisami.
+owner: backlog
+status: open
+
+### DW-631: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
+origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. To samo dotyczy programu, który Windows zakończy w tle. Sonda kafelków zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a ticket 2.7 go nie dodaje. Z tego samego powodu ramka, którą program utworzy od nowa albo jako drugą, nie jest oknem zarządzanym (`ManagedWindows` porównuje `hwnd` i `rootPid`, a ramka należy do `ApplicationFrameHost`). Minimalizacji i powrotu sonda nie mierzyła. Gdy kafelek przejął program, który działał wcześniej, a jego okna już nie widać, ponowne otwarcie kafelka najpierw kończy ten proces, a potem uruchamia program od nowa (`RegisterForStartAsync`, tak samo jak dla `exe`); przegląd 2.7. Sprawdzić na UM760 w akceptacji epiki. Naprawa, gdy pomiar to potwierdzi: obserwator okna dla sesji ze Sklepu.
+owner: backlog
+status: open
+
+### DW-632: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start
+origin: dev 2.7, przegląd (blind-hunter, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`FindStartedWindow`), `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: NativeAppHost kończy czekanie na okno, gdy proces z aktywacji się skończy, i wtedy nie szuka okna po AUMID. Jeśli aktywacja programu (np. programu z pakietu typu desktop, który już działa) daje krótki proces pośredniczący, każde otwarcie kończy się `exitedBeforeWindow`, choć okno jest. Plan 2.7 przyjął to jak dla wpisu `exe`; sonda zmierzyła jeden program. Sprawdzić na UM760: otworzyć kafelek programu z pakietu, który już działa. Naprawa, gdy pomiar to potwierdzi: dla wpisu ze Sklepu szukać okna po AUMID do końca terminu i wziąć pid okna albo jego `CoreWindow`.
+owner: backlog
+status: open
+
+### DW-633: program ze Sklepu z wieloma kopiami może dostać okno innej kopii
+origin: niezależny przegląd 2.7 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`PickWindow`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: NativeAppHost bierze pierwsze widoczne okno z AUMID wpisu. Gdy program pozwala na kilka kopii, a jedna już działa, aktywacja może dać nowy pid, a wybrane zostanie okno starej kopii. Zamknięcie kafelka wyśle wtedy `WM_CLOSE` do okna starej kopii, a potem zakończy proces nowej. Ramka należy zawsze do `ApplicationFrameHost`, więc pid okna nie rozróżnia kopii. Sonda zmierzyła jeden program z jedną kopią. Sprawdzić na UM760: otworzyć kafelek programu, który pozwala na kilka okien i już działa. Naprawa, gdy pomiar to potwierdzi: zapamiętać okna z tym AUMID przed aktywacją i przy nowym pid wybrać najpierw nowe okno.
+owner: backlog
+status: open
+
+### DW-634: stop strony WWW mówi o końcu, także gdy Edge nie skończył się w limicie
+origin: tickety naprawcze retro epic-wlasne-kafelki, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` (`StopSessionAsync`, `StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac.md`
+severity: low (unverified)
+reason: po przekroczonym czasie zabicia BrowserHost zapisuje `processKillTimedOut`, a potem wysyła `ProcessExited` i `CommandCompleted`. Usunięcie albo ukrycie kafelka `web` lub `website` udaje się wtedy, choć Edge może dalej działać (E02-REQ-13 dla strony). Wniosek jest z kodu; nikt tego nie odtworzył. Ticket 2.12 obejmuje tylko NativeAppHost i MoonlightHost.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
 
 ### DW-NEW-3.4-1: nieudany start okna Moonlight nie daje tekstu na ekranie komputera
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

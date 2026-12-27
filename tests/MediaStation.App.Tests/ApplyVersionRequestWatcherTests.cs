@@ -37,15 +37,7 @@ public sealed class ApplyVersionRequestWatcherTests : IDisposable
         return watcher;
     }
 
-    private static void Wait(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "timed out waiting for the watcher");
-            Thread.Sleep(10);
-        }
-    }
+    private static void Wait(Func<bool> condition) => TestWait.Until(condition, () => "timed out waiting for the watcher", pollMs: 10);
 
     [Fact]
     public void A_request_file_is_taken_deleted_and_posted()

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using MediaStation.App.Platform.Input;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
@@ -18,7 +17,6 @@ namespace MediaStation.Core.Tests;
 public class ActionPumpTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
     public void Delivers_actions_in_order_on_its_own_thread_and_dispose_ends_it()
@@ -32,7 +30,7 @@ public class ActionPumpTests
         pump.Queue.Enqueue(Message(1));
         pump.Queue.Enqueue(Message(2));
 
-        Assert.True(sink.WaitForDelivered(3, Timeout));
+        sink.WaitForDelivered(3);
         var pumpThread = sink.DeliveryThread;
 
         pump.Dispose();
@@ -69,12 +67,12 @@ public class ActionPumpTests
         pump.Start();
 
         pump.Queue.Enqueue(Message(1));
-        Assert.True(sink.WaitForAttempts(1, Timeout));
+        sink.WaitForAttempts(1);
 
         pump.Queue.Enqueue(Message(2));
 
-        Assert.True(sink.WaitForDelivered(1, Timeout));
-        Assert.True(errors.WaitFor(1, Timeout));
+        sink.WaitForDelivered(1);
+        errors.WaitFor(1);
 
         Assert.Equal(2L, Assert.Single(sink.Delivered).TsMono);
         var error = Assert.Single(errors.Errors);
@@ -105,7 +103,7 @@ public class ActionPumpTests
         EnqueueDecision(pump.Queue, policy.OnTimer(time.GetUtcNow()));
         EnqueueDecision(pump.Queue, policy.OnKey(new KeyStroke(0x0D, KeyTransition.Up, Injected: false, TimeMs: 2700)));
 
-        Assert.True(WaitFor(() => log.Entries.Count >= 2));
+        WaitFor(() => log.Entries.Count >= 2, "the log did not get two entries");
         pump.Dispose();
 
         var entries = log.Entries;
@@ -161,28 +159,13 @@ public class ActionPumpTests
         }
     }
 
-    private static bool WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < Timeout)
-        {
-            if (condition())
-            {
-                return true;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        return condition();
-    }
+    private static void WaitFor(Func<bool> condition, string failure) => TestWait.Until(condition, () => failure, pollMs: 10);
 
     /// <summary>Sink zapisujący dostarczone Actions; kolejne próby numeruje, żeby wyjątek trafił tylko w jedną.</summary>
     private sealed class RecordingSink : IActionSink
     {
         private readonly object _gate = new();
         private readonly List<ActionMessage> _delivered = [];
-        private readonly ManualResetEventSlim _changed = new(initialState: false);
         private int _attempts;
 
         /// <summary>Numer próby (od 1), na której <see cref="Deliver"/> rzuca; <c>-1</c> wyłącza wyjątek.</summary>
@@ -209,51 +192,27 @@ public class ActionPumpTests
                 attempt = ++_attempts;
             }
 
-            try
+            if (attempt == ThrowOnAttempt)
             {
-                if (attempt == ThrowOnAttempt)
-                {
-                    throw new InvalidOperationException("Sink padł na tej próbie.");
-                }
-
-                lock (_gate)
-                {
-                    DeliveryThread ??= Thread.CurrentThread;
-                    _delivered.Add(action);
-                }
+                throw new InvalidOperationException("Sink padł na tej próbie.");
             }
-            finally
+
+            lock (_gate)
             {
-                _changed.Set();
+                DeliveryThread ??= Thread.CurrentThread;
+                _delivered.Add(action);
             }
         }
 
-        public bool WaitForDelivered(int count, TimeSpan timeout) => WaitFor(() => Delivered.Count, count, timeout);
+        public void WaitForDelivered(int count) => TestWait.Until(() => Delivered.Count >= count, () => $"fewer than {count} actions were delivered", pollMs: 10);
 
-        public bool WaitForAttempts(int count, TimeSpan timeout) => WaitFor(() => Volatile.Read(ref _attempts), count, timeout);
-
-        private bool WaitFor(Func<int> read, int count, TimeSpan timeout)
-        {
-            var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < timeout)
-            {
-                if (read() >= count)
-                {
-                    return true;
-                }
-
-                _changed.Wait(TimeSpan.FromMilliseconds(10));
-            }
-
-            return read() >= count;
-        }
+        public void WaitForAttempts(int count) => TestWait.Until(() => Volatile.Read(ref _attempts) >= count, () => $"fewer than {count} deliveries were tried", pollMs: 10);
     }
 
     private sealed class RecordingErrorSink : IInputHubErrorSink
     {
         private readonly object _gate = new();
         private readonly List<InputHubError> _errors = [];
-        private readonly ManualResetEventSlim _changed = new(initialState: false);
 
         public IReadOnlyList<InputHubError> Errors
         {
@@ -272,30 +231,8 @@ public class ActionPumpTests
             {
                 _errors.Add(error);
             }
-
-            _changed.Set();
         }
 
-        public bool WaitFor(int count, TimeSpan timeout)
-        {
-            var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < timeout)
-            {
-                lock (_gate)
-                {
-                    if (_errors.Count >= count)
-                    {
-                        return true;
-                    }
-                }
-
-                _changed.Wait(TimeSpan.FromMilliseconds(10));
-            }
-
-            lock (_gate)
-            {
-                return _errors.Count >= count;
-            }
-        }
+        public void WaitFor(int count) => TestWait.Until(() => Errors.Count >= count, () => $"fewer than {count} errors were reported", pollMs: 10);
     }
 }

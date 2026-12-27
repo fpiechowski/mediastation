@@ -470,3 +470,15 @@ hitl = false
 risk = "low"
 references = ["tools/check-checks-module.ps1", "tools/MediaStation.Checks.psm1", "_bmad-output/initiative-mediastation-mvp/deferred-work.md"]
 refine = true
+
+[[entry]]
+id = 64
+type = "story"
+title = "Testy .NET czekają na wątki, procesy i okna ze strażnikiem 30 s, nie z krótkim limitem"
+description = "Priorytet średni (P2), 2026-12-27 (auto). Zamyka DW-479. Test w bramce, który czeka na pracę wątków, procesu lub okna z limitem krótszym niż `TestWait.HangGuard`, bywa czerwony na obciążonej maszynie. Ticket przenosi te czekania na `TestWait`."
+verify = "Na bieżącej maszynie: build bez ostrzeżeń; `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` raz, zielony, z liczbą testów nie mniejszą niż na bazie; wyszukiwanie z planu powtórzone na wyniku pokazuje tylko miejsca z listy zostawionych; `git diff --stat` tylko w `tests/` (poza planem, metrykami i `deferred-work.md`). Pełną bramkę uruchamia Backlog Lead przed scaleniem. Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tests/MediaStation.Core.Tests/TestWait.cs", "tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-479"]
+refine = true

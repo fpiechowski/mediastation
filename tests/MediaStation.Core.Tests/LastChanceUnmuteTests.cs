@@ -41,7 +41,7 @@ public class LastChanceUnmuteTests
             () =>
             {
                 worker = Thread.CurrentThread;
-                release.Wait(TimeSpan.FromSeconds(10));
+                release.Wait(TestWait.HangGuard);
                 return true;
             },
             log);
