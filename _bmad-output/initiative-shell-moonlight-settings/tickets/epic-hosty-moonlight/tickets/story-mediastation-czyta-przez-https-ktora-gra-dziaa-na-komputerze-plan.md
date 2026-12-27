@@ -21,11 +21,11 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta.
+      DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta. Naprawione w 3.3 (status done).
     evidence: |-
-      Dwa pełne biegi na ALDER miały czerwone testy z 3.2 z limitem czasu; te same 36 testów osobno przeszło w 5 s. Szczegóły w deferred-work.md.
+      Pełne biegi i trzy bramki na ALDER miały czerwone testy Core z limitem czasu; te same 36 testów osobno przeszło w 5 s. Po ThreadPoolMinThreads 100 pełny bieg: 7787/7787. Szczegóły w deferred-work.md.
     location: >-
-      tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs
+      tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj
     severity: medium
   - summary: >-
       Komputer, który magazyn zna tylko po nazwie hosta, może nie odpowiedzieć w limicie 2 s po HTTP, gdy pierwszy adres tej nazwy odmawia połączenia.
@@ -171,6 +171,8 @@ note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert
 ## Plan Change Log
 
 - 2026-12-27 (auto), decyzja Epic Leada, arch-13 (`eaa15df5`, AD-29 „Cudza gra na Vibepollo”, AD-30): zero po HTTPS z Vibepollo to osobna wartość `noneOwn`, a z Sunshine dalej `none`. Zmienione: wiersz E03-REQ-12 b w macierzy (w `<intent-contract>`, na polecenie tej decyzji) i ryzyko 1. Kod: `RunningGame.cs`, `ServerInfoReply.cs` (`HidesOtherGames`), `IMoonlightHttps.cs`, `MoonlightHttps.cs`, `MoonlightCatalog.cs`; testy `ServerInfoReplyTests` i `MoonlightHttpsCatalogTests`; jedno zdanie w README fixture'ów; `Verify` i zakres w tekście biletu. Czego unikamy: MediaStation mówiłaby, że na komputerze z Vibepollo nic nie działa, gdy działa gra innego urządzenia. KEEP: droga HTTPS, kontener klucza, zapas, log i droga HTTP bez zmian.
+
+- 2026-12-27 (auto), decyzja Ticket Leada 3.3: bramka była trzy razy czerwona na testach Core z limitem czasu (`DW-NEW-3.3-1`), więc naprawa jest w tej gałęzi, tylko w testach. `MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100. Czego unikamy: czerwonej bramki z powodu głodu puli wątków. KEEP: asercje, limity i kod produkcyjny bez zmian.
 
 ## Review Triage Log
 
