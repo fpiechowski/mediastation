@@ -73,6 +73,11 @@
   --apps-top: 292px;
   --tile-gap: 48px;
   --tile-radius: 22px;
+  --cover-width: 240px;
+  --cover-height: 320px;
+  --cover-radius: 14px;
+  --cover-row-gap: 40px;
+  --cover-window-lead: 24px;
   --update-button-height: 48px;
   --update-button-padding: 0 24px 0 20px;
   --update-button-icon-size: 24px;
@@ -1139,6 +1144,163 @@ body {
 }
 
 .dialog__button--focused {
+  background: var(--focus);
+  color: var(--focus-ink);
+}
+
+/* The screen of a computer (DESIGN.md of shell-moonlight-settings): the name and the clock on bar-top, the line of the state is `.page-status`. */
+.computer__bar {
+  position: absolute;
+  top: var(--bar-top);
+  left: var(--gutter);
+  right: var(--gutter);
+  height: var(--logo-size);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.computer__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--section-title-size);
+  font-weight: var(--section-title-weight);
+}
+
+/* components.cover-grid: six columns from apps-top. The window starts 24px above it, for the ring of the focused cover; above it stays the
+   place of the session bar. --grid-offset (layout.ts → gridOffset) keeps the focused row in title-safe. */
+.cover-grid {
+  position: absolute;
+  top: calc(var(--apps-top) - var(--cover-window-lead));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+.cover-grid__list {
+  display: grid;
+  grid-template-columns: repeat(6, var(--cover-width));
+  column-gap: var(--tile-gap);
+  row-gap: var(--cover-row-gap);
+  padding: var(--cover-window-lead) 0 0 var(--gutter);
+  list-style: none;
+  transform: translateY(var(--grid-offset, 0px));
+  transition: transform var(--focus-duration) ease-out;
+}
+
+/* components.cover-tile: 240×320, the name under it in one line. */
+.cover {
+  width: var(--cover-width);
+}
+
+.cover__art {
+  position: relative;
+  width: var(--cover-width);
+  height: var(--cover-height);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--cover-radius);
+  background: linear-gradient(160deg, var(--tile-gradient-top), var(--surface) 70%);
+  box-shadow: var(--elevation-rest);
+  outline: 5px solid transparent;
+  outline-offset: 0;
+  transition:
+    transform var(--focus-duration) ease-out,
+    outline-color var(--focus-duration) ease-out,
+    box-shadow var(--focus-duration) ease-out;
+}
+
+.cover--focused .cover__art {
+  outline-color: var(--focus);
+  transform: scale(1.08);
+  box-shadow: var(--elevation-lift);
+}
+
+.cover__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The title on the gradient: a long one ends with an ellipsis. */
+.cover__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 20px;
+  font-size: var(--tile-name-size);
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--tile-mark);
+}
+
+.cover__name {
+  margin-top: 14px;
+  height: var(--row-sub-line);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-3);
+  transition: transform var(--focus-duration) ease-out;
+}
+
+.cover--focused .cover__name {
+  transform: translateY(var(--space-2));
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* A message of the screen of a computer, with its buttons in a row; the focus is a pill (mockup key-moonlight-game.html, screens 5 and 6). */
+.computer__message {
+  position: absolute;
+  top: 360px;
+  left: var(--gutter);
+  width: 1100px;
+}
+
+.computer__heading {
+  font-size: var(--section-title-size);
+  font-weight: var(--section-title-weight);
+}
+
+.computer__text {
+  margin-top: var(--space-3);
+  font-size: var(--body-size);
+  font-weight: var(--body-weight);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.computer__buttons {
+  margin-top: var(--space-5);
+  display: flex;
+  gap: var(--space-3);
+  list-style: none;
+}
+
+.computer__button {
+  height: 56px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  border-radius: 9999px;
+  font-size: var(--button-size);
+  font-weight: var(--button-weight);
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.computer__button--focused {
   background: var(--focus);
   color: var(--focus-ink);
 }

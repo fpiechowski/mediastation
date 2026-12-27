@@ -20,6 +20,10 @@ internal sealed record RememberedComputer(
     /// <summary>The computer as the Orchestrator sees it: with no address.</summary>
     public MoonlightComputer ToComputer() => new(MoonlightComputer.HostIdOf(Uuid), Name, Paired, Games, Leading);
 
+    /// <summary><see cref="ToComputer()"/> with only the covers that are files in <paramref name="images"/>; the memory keeps each name.</summary>
+    public MoonlightComputer ToComputer(string? images) =>
+        ToComputer() with { Games = [.. Games.Select(game => game.Cover is null ? game : game with { Cover = MoonlightCovers.Present(images, game.Cover) })] };
+
     // A name is in no log and in no ToString().
     public override string ToString() => $"RememberedComputer {{ Paired = {Paired}, Addresses = {Addresses.Count}, Games = {Games.Count} }}";
 }

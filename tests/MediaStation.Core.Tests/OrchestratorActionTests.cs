@@ -65,7 +65,7 @@ public class OrchestratorActionTests
         var homeResult = orchestrator.Handle(home);
         var right = Act(ActionKind.Right);
 
-        Assert.Equal([home], homeResult.Actions);
+        Assert.Equal([home with { FromAppId = "netflix" }], homeResult.Actions);
         Assert.Equal([right], orchestrator.Handle(right).Actions);
     }
 
@@ -128,7 +128,7 @@ public class OrchestratorActionTests
 
         Assert.Equal(4, result.Commands.Count);
         Assert.NotNull(result.Snapshot);
-        Assert.Equal([home], result.Actions);
+        Assert.Equal([home with { FromAppId = "netflix" }], result.Actions);
     }
 
     // ── Strona aplikacji `web` (AD-7, AD-8) ───────────────────────────────────
@@ -198,7 +198,7 @@ public class OrchestratorActionTests
 
         Assert.DoesNotContain(result.Commands, command => command is SendPageAction);
         Assert.Equal(AppLifecycleState.Background, StateOf(result.Snapshot!, "netflix"));
-        Assert.Equal([home], result.Actions);
+        Assert.Equal([home with { FromAppId = "netflix" }], result.Actions);
     }
 
     [Fact]

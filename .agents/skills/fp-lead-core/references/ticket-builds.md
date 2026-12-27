@@ -43,7 +43,7 @@ The Program Lead decides which ticket of the program starts next (`fp-program-le
 Before each ticket start, and after each merge:
 
 1. Run `next` with no folder, through the wrapper (`{core}/references/tickets.md`): it gives the active initiative's epics and, under `backlog`, the backlog. Write its JSON to `{workflow.briefs_folder}/<your state file's name without -state.md>-next.json`.
-2. Run `uv run {core}/scripts/program_queue.py --queue <path> --next <that file> --project-root {project-root} --output-folder <core.output_folder> --source <backlog, or epic-<slug> as the epic folder is named>`, with `--started <ref>` for each ticket you started earlier in this turn.
+2. Run `uv run {core}/scripts/program_queue.py --queue <path> --next <that file> --project-root {project-root} --output-folder <core.output_folder> --state-folder "{workflow.state_folder}" --source <backlog, or epic-<slug> as the epic folder is named>`, with `--started <ref>` for each ticket you started earlier in this turn.
 3. Act on `for.verdict` for its `for.ticket`. "How many at once" holds against your own builds and each build in `running` whose `owner_running` is true, also those of the other Lead; each entry carries its `five_hour`. A `for.ticket` you cannot build now (a `hitl` ticket in a run with `build` headless, a backlog ticket that waits for an AD): add it to the line `queue skip: <ref>, ...` of your state file, so that no Lead waits for it, and run step 2 again.
 
 | Verdict | What you do |

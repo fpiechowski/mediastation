@@ -53,7 +53,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 
@@ -664,8 +664,9 @@ public class CompositionRootStartupOrderTests
         var config = source.IndexOf("Computers = [.. moonlightMemory.Computers.Select(", StringComparison.Ordinal);
         var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0, ", StringComparison.Ordinal);
         Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
+        Assert.Contains("computer.ToComputer(Paths.Images)", source, StringComparison.Ordinal);
         Assert.Contains(
-            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time)",
+            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
             source,
             StringComparison.Ordinal);
     }

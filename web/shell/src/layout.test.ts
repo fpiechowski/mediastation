@@ -14,7 +14,13 @@ import {
   TILE_GAP,
   TILE_WIDTH,
   TITLE_SAFE_X,
+  APPS_TOP,
+  COVER_ROW_EXTENT,
+  COVER_ROW_STEP,
+  SCREEN_HEIGHT,
+  TITLE_SAFE_Y,
   fieldShift,
+  gridOffset,
   listOffset,
   rowsOffset,
   rowOffset,
@@ -122,5 +128,18 @@ describe('rowsOffset', () => {
     expect(rowsOffset(0)).toBe(0);
     expect(rowsOffset(7)).toBe(0);
     expect(rowsOffset(8)).toBe(PANE_HEIGHT - (8 * (ROW_HEIGHT + ROW_GAP) + ROW_HEIGHT));
+  });
+});
+
+describe('gridOffset (the grid of covers)', () => {
+  it('keeps the first row where it is', () => {
+    expect(gridOffset(0)).toBe(0);
+  });
+
+  it.each([1, 2, 5])('keeps row %i with its name in title-safe, and moves no more than it must', (row) => {
+    const bottom = APPS_TOP + row * COVER_ROW_STEP + COVER_ROW_EXTENT + gridOffset(row);
+
+    expect(gridOffset(row)).toBeLessThan(0);
+    expect(bottom).toBe(SCREEN_HEIGHT - TITLE_SAFE_Y);
   });
 });

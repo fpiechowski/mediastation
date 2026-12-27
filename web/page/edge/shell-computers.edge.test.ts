@@ -3,8 +3,8 @@
 // computer and then the sentence for a list that cannot be read. All names are fakes.
 //
 // The case saves screenshots in `pl` and `en` at three scales to `artifacts/l3-computers/`: a TV of 1080p at 100%, and a TV of 4K at 150% and 300% of
-// Windows. It checks the texts, that no chip, line or name is cut (the title of a long game has an ellipsis), that OK on a computer sends nothing, and that
-// the Shell tells the host which screen it draws.
+// Windows. It checks the texts, that no chip, line or name is cut (the title of a long game has an ellipsis), that OK on a computer sends nothing while
+// the Shell has no `moonlight` message (its screen is shell-computer-screen.edge.test.ts), and that the Shell tells the host which screen it draws.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -188,7 +188,7 @@ describe('L3 Shell: the tiles of the Moonlight computers in the built Shell', ()
         expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([size.width * size.scale, size.height * size.scale]);
       }
 
-      // OK and a long OK on a computer: no Intent leaves the Shell and no menu opens (its screen is ticket 3.4).
+      // OK and a long OK on a computer with no `moonlight` message: no Intent leaves the Shell and no menu opens.
       if (page.name !== 'unreadable') {
         await press(current, 'ok');
         await press(current, 'ok', 'long');

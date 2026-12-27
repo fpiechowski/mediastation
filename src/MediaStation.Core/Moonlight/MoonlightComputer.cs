@@ -4,8 +4,12 @@ using System.Linq;
 
 namespace MediaStation.Core.Moonlight;
 
-/// <summary>A game of a computer, from the store of Moonlight (AD-29). <see cref="Id"/> is the application id that <c>serverinfo</c> reports as <c>currentgame</c>.</summary>
-public sealed record MoonlightGame(int Id, string Title)
+/// <summary>
+/// A game of a computer, from the store of Moonlight or from a read of its list (AD-29). <see cref="Id"/> is the application id that <c>serverinfo</c>
+/// reports as <c>currentgame</c>. <see cref="Title"/> is the raw name of the host, <see cref="Hidden"/> the mark of Moonlight, and <see cref="Cover"/> the
+/// name of the cover file in <c>data\images\</c>, never a path, or <c>null</c>.
+/// </summary>
+public sealed record MoonlightGame(int Id, string Title, bool Hidden = false, string? Cover = null)
 {
     // A title is in no log and in no ToString() (AD-29).
     public override string ToString() => $"MoonlightGame {{ Id = {Id}, TitleLength = {Title.Length} }}";

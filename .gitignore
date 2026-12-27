@@ -22,5 +22,10 @@ __pycache__/
 
 # Local install packages (tools/package.ps1)
 /artifacts/
+# State files of the Leads and the view of the matters that wait for the user (fp-lead-core): local only,
+# the repository is public
+/.leads/
+/USER-ACTIONS.md
+/USER-ACTIONS.md.tmp
 # bmad-eval run reports (large transcripts, local only)
 /_bmad-output/eval-reports/
