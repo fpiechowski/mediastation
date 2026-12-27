@@ -324,6 +324,35 @@ Bramka `tools/run-gates.ps1 -Ref 3.4` na `d782ae0a`: kod 0, `GATE PASS`. Log: `3
 
 Punkty żywe (cztery z listy wyżej): `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-27
+
+Ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+Commit scalenia: `d24709ea` (rodzice: gałąź `bcde4f0e`, `master` `ba01ba17`). Baza `0cff1566` jest przodkiem `HEAD`.
+
+**Konflikty** (jeden plik; lista w `%TEMP%\mediastation-briefs\3.4-dev-2-conflicts.txt`):
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały wpisy na końcu pliku. Zostały obie. Najpierw stoją wpisy `master` (DW-626 do DW-634) bez zmian, potem wpisy gałęzi `DW-NEW-3.4-1` do `DW-NEW-3.4-3`. Ostatnia linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
+
+Pozostałe pliki wspólne scaliły się same: `CompositionRoot.cs`, dwa pliki `.csproj`, `CompositionRootStartupOrderTests.cs`, `MoonlightCatalogTests.cs`, `MoonlightPrivacyTests.cs`, `OrchestratorLoopTests.cs` i architektura. Ich kod różni się od `master` tylko zmianami 3.4. Kod 2.7 zostaje, a linie `TestWait` z `master` zostają. `git diff --stat ba01ba17 d24709ea` dla `Hosts/Moonlight`, `Hosts/Programs`, `Hosts/Native` i `config` daje pusty wynik. `git diff --numstat` dla `CompositionRoot.cs` daje `4 3`.
+
+**Przegląd:** nie biegł `bmad-review`, bo lista konfliktów ma tylko plik z `_bmad-output/`. Nie ma więc tras znalezisk.
+
+**Komendy**, wszystkie na `d24709ea`. Cały output: `%TEMP%\mediastation-briefs\3.4-dev-2-test-1.log`, kroki w `3.4-dev-2-test-1-<krok>.log`.
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów; 19 ostrzeżeń, ten sam zestaw co przed scaleniem (`3.4-review-test-3-build.log`) |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 8072 z 8072, 0 pominiętych |
+| `npm run contracts` | 0 | |
+| `npm run typecheck` | 0 | |
+| `npm run build:shell` | 0 | |
+| `npm test` | 0 | 2847 z 2847 |
+| `npm run test:edge` | 0 | 176 z 176 |
+
+Czerwone testy: żadne. `npm ci` nie biegł, bo scalenie nie zmienia lockfile. Pełnej bramki (`tools/run-gates.ps1`) nie uruchomiono: biegnie ją Epic Lead przed scaleniem.
+
+Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
