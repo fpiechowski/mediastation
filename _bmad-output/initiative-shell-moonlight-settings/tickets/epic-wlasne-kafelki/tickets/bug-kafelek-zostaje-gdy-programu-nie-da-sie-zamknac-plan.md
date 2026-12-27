@@ -3,14 +3,14 @@ title: 'Kafelek zostaje, gdy programu nie da się zamknąć'
 type: bugfix
 ticket: '12'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '7e4692a5d0d6ec9c5078f70f21c2bcc2280ea985'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -23,7 +23,28 @@ context:
   - src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs
   - src/MediaStation.Core/Orchestrator/Orchestrator.Settings.cs
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.12-1: drugi stop w czasie trwającego stopu nie widzi sesji i zgłasza koniec, choć program może działać.
+    evidence: |-
+      StopCoreAsync wyjmuje sesję z mapy przed stopem i oddaje ją dopiero po nim. Orchestrator wysyła drugi stop dopiero po terminie Stopping, więc trzeba stopu dłuższego niż termin (DW-614). Układ jest starszy niż 2.12.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs (StopCoreAsync)
+    severity: medium
+  - summary: >-
+      DW-NEW-2.12-2: po restarcie MediaStation przejęcie może nie zobaczyć programu z prawami administratora.
+    evidence: |-
+      Pamięć o programie po nieudanym stopie ginie z restartem. Rozstrzygnie próba na UM760 z programem uruchomionym jako administrator.
+    location: >-
+      src/MediaStation.App/Hosts/SystemHostProcess.cs (Open)
+    severity: medium (unverified)
+  - summary: >-
+      DW-NEW-2.12-3: nikt nie sprawdził na żywo stopu programu z prawami administratora.
+    evidence: |-
+      Testy udają odmowę zabicia i czekania. Zachowanie programu z podniesionym tokenem tego samego użytkownika jest wnioskiem z pomiaru. Rozstrzygnie akceptacja na UM760.
+    location: >-
+      src/MediaStation.App/Hosts/SystemHostProcess.cs (HasExited, WaitOrReadExitAsync)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -131,9 +152,76 @@ Krok 3, testy, które dziś pilnują błędu, i dokumenty:
 
 ## Implementation Notes
 
+2026-12-27 (auto), Dev 2.12. Maszyna: ALDER (`$env:COMPUTERNAME` = ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Baza kodu: `7e4692a5`.
+
+**Testy na kodzie bez poprawki (BUG-10).** Log: `%TEMP%\mediastation-briefs\2.12-dev-test-1.log`, siedem klas z `## Verification` i `Category!=Desktop`, `7e4692a5` ze zmienionymi tylko testami. Wynik: kod 2, 351 testów, 39 czerwonych, 312 zielonych. Każdy czerwony padł asercją (bez błędu kompilacji i bez limitu czasu):
+
+| Test (z wariantami) | Czerwone | Komunikat |
+| --- | --- | --- |
+| `HostSessionRaceTests.A_stop_that_the_process_survives_fails_and_reports_no_exit` | 9 | `Assert.Equal()`: oczekiwane `CommandFailed { CmdId = 2 }`, jest `CommandCompleted { CmdId = 2 }` |
+| `HostSessionRaceTests.A_second_stop_kills_the_same_process_again_and_fails_again` | 3 | jak wyżej |
+| `HostSessionRaceTests.A_start_after_a_failed_stop_starts_no_second_process` | 6 | jak wyżej |
+| `HostSessionRaceTests.A_start_after_a_failed_stop_goes_on_when_the_process_can_be_closed_now` | 3 | jak wyżej |
+| `HostSessionRaceTests.A_start_whose_previous_process_survives_the_close_starts_nothing` | 3 | `Assert.Contains() Failure: Item not found in collection` |
+| `HostSessionRaceTests.A_process_that_ends_after_a_failed_stop_reports_one_exit` | 3 | `CommandFailed` oczekiwane, jest `CommandCompleted` |
+| `HostSessionRaceTests.A_stop_after_the_late_exit_only_completes` | 3 | jak wyżej |
+| `NativeAppHostTests.A_process_that_windows_does_not_let_read_is_not_reported_as_ended` | 1 | `Assert.False() Failure`: jest `True` |
+| `NativeAppLoopTests.A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` | 1 | `Assert.IsType()`: oczekiwane `CommandFailed`, jest `CommandCompleted` |
+| `NativeAppLoopTests.A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile` | 1 | jak wyżej |
+| `NativeAppLoopTests.A_program_that_ends_before_the_deadline_lets_the_waiting_hide_write` | 1 | jak wyżej |
+| `MoonlightQuitLoopTests.A_hide_of_a_client_that_cannot_be_closed_keeps_the_tile` | 1 | jak wyżej |
+| `OrchestratorSettingsTests.A_program_that_ends_after_a_failed_hide_or_removal_is_not_running_and_the_retry_writes` (`plex`, `moonlight-pc`) | 2 | `Assert.NotNull() Failure: Value is null` |
+| `OrchestratorRemoveTileTests.A_program_that_ends_after_a_failed_hide_or_removal_is_not_running_and_the_retry_writes` | 1 | jak wyżej |
+| `OrchestratorAvailabilityTests.A_missing_program_file_does_not_hide_a_program_that_survived_its_stop` | 1 | oczekiwane `(Failed, null)`, jest `(Unavailable, ProgramMissing)` |
+
+Testy BUG-09 i test zamykania MediaStation były zielone na bazie, jak przewiduje plan.
+
+**Różnice od planu.**
+- Testy hosta mają trzy warianty, nie dwa: `native`, `moonlight` i `moonlight-app` (BUG-08 wymienia tryb aplikacji).
+- Doszedł test `A_start_after_a_failed_stop_goes_on_when_the_process_can_be_closed_now` (BUG-06, ścieżka zielona po błędzie).
+- Test `A_kill_that_throws_still_ends_the_stop_with_the_exit` usunięty; zastępuje go test BUG-09.
+
+**Poprawka.** Zmienione pliki produkcyjne: `Hosts/SystemHostProcess.cs`, `HostProcess.cs`, `ProcessAppHost.cs`, `HostSession.cs` (tylko komentarz), `Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`, `Core/Orchestrator/Orchestrator.cs`, `.Timers.cs`, `.Failures.cs`, `.Availability.cs`. Żaden inny istniejący test nie wymagał zmiany asercji.
+
+**Po review.** Test z „Testów do zmiany” o krótkim terminie nazywa się teraz `A_client_left_without_its_window_gets_an_answer_before_a_short_stopping_deadline`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 30 findings — high 0, medium 10, low 17, false 1, maybe-false 2
+- findings (BH = blind-hunter, EC = edge-case-hunter, VG = verification-gap, IA = intent-alignment):
+  - `[low]` `[reject]` BH1: nieudany start `previousStillRuns` zostawia `Failed` bez `StopFailed` — Orchestrator wysyła `StartApp` tylko z `NotRunning` (`Orchestrator.Launch.cs:60`) i po udanym stopie restartu, więc nie ma zwykłej drogi do startu przy pamiętanej sesji; poprawka to nowy stan w Core.
+  - `[medium]` `[defer]` BH2: drugi stop w czasie stopu nie widzi sesji — prawdziwe, układ starszy niż 2.12, wymaga stopu dłuższego niż termin; DW-NEW-2.12-1.
+  - `[maybe-false]` `[defer]` BH3: po restarcie usunięcie może się udać przy działającym programie — rozstrzygnie próba na UM760; DW-NEW-2.12-2.
+  - `[low]` `[reject]` BH4: przyjęte granice bez wpisów DW — uwaga o planie bez wady kodu; granice są w Design Notes i w AD-10.
+  - `[low]` `[patch]` BH5: AD-10 obiecuje więcej, niż kod daje — do „Granica” dopisane: restart MediaStation i odmowa odczytu.
+  - `[low]` `[reject]` BH6: przejęta zachowana sesja nie dostaje ponownego zamknięcia przy starcie — Design Notes wybrały tę drogę, start niczego nie uruchamia, a Orchestrator nie ma drogi do takiego startu; poprawka zmienia gałąź i test.
+  - `[medium]` `[patch]` BH7: brak testu „Uruchom ponownie” — dodany `NativeAppLoopTests.A_restart_of_a_program_that_cannot_be_closed_starts_no_second_copy`.
+  - `[medium]` `[patch]` BH8: brak testu kasowania `StopFailed` — rozszerzony `A_missing_program_file_does_not_hide_a_program_that_survived_its_stop`.
+  - `[medium]` `[patch]` BH9: brak testu programu ze Sklepu — dodany `A_start_whose_previous_program_of_the_store_survives_the_close_activates_nothing`.
+  - `[low]` `[reject]` BH10: ścieżki wyjątku `Retain` bez testu — obronne gałęzie, test wymaga nowych zaślepek błędu.
+  - `[low]` `[reject]` BH11: czekania na koniec się mnożą — jedno na nieudany stop z woli użytkownika; drugie czekanie nie daje drugiego faktu; poprawka dodaje stan.
+  - `[low]` `[patch]` BH12: komentarz `HostSession.Stopping` nieaktualny — poprawiony.
+  - `[low]` `[reject]` BH13: test INV-8 nie przechodzi przez `TeardownSequence` — hosty nie są `IDisposable`, zamykanie o nich nie wie; poprawka wymaga testu całej aplikacji.
+  - `[low]` `[patch]` BH14: nazwa testu przeczy wariantowi — `…_gets_an_answer_before_a_short_stopping_deadline`.
+  - `[low]` `[reject]` BH15: plan bez dowodu dla poprawki — uwaga o planie; Finalize go wpisuje.
+  - `[low]` `[reject]` EC1: proces bez prawa odczytu kończy czekanie wyjątkiem — sesje hosta mają czytelny proces (własny start ma pełny uchwyt, `Open` odrzuca nieczytelny); przyjęta granica planu.
+  - `[medium]` `[defer]` EC2: drugi `StopApp` w czasie stopu — jak BH2; DW-NEW-2.12-1.
+  - `[low]` `[reject]` EC3: `StopApp` w czasie zamykania poprzedniej sesji przez start — potrzebuje startu przy pamiętanej sesji (brak drogi) i terminu `Starting`.
+  - `[low]` `[reject]` EC4: przejęta sesja po błędzie zawsze `stoppedDuringStart` — jak BH6.
+  - `[low]` `[reject]` EC5: koniec nieczytelnego procesu nie wraca — jak EC1.
+  - `[medium]` `[patch]` VG1: gałąź ze Sklepu bez testu — test jak przy BH9.
+  - `[medium]` `[patch]` VG2: kasowanie `StopFailed` bez testu — test jak przy BH8.
+  - `[medium]` `[defer]` VG3: drugie żądanie w czasie nieudanego stopu — jak BH2; DW-NEW-2.12-1.
+  - `[low]` `[reject]` IA-a: BUG-06 dla przejętej sesji inaczej niż w macierzy — jak BH6; żaden drugi proces nie startuje.
+  - `[medium]` `[patch]` IA-b: „Uruchom ponownie” testowane tylko na hoście — test jak przy BH7.
+  - `[medium]` `[defer]` IA-c: host może zgłosić koniec, którego nie zna, przy drugim stopie — jak BH2; DW-NEW-2.12-1.
+  - `[low]` `[reject]` IA-d: koniec nieczytelnego procesu nie wraca — jak EC1.
+  - `[maybe-false]` `[defer]` IA-e: dowód z zaślepek, nikt nie sprawdził programu z prawami administratora — rozstrzygnie UM760; DW-NEW-2.12-3.
+  - `[low]` `[patch]` IA-f: pokrycie węższe od kryteriów — program ze Sklepu i BUG-07 po terminie w pętli pokryte nowymi testami; krótki termin i tryb aplikacji w pętli idą tym samym kodem co strumień i nie dostają testu.
+  - `[false]` `[reject]` IA-g: `web` i `website` mają zmienione opakowanie procesu — `Open` dalej odrzuca proces nieczytelny, a Edge jest procesem tego samego użytkownika, więc ich zachowanie się nie zmienia.
 
 ## Design Notes
 
