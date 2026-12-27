@@ -290,6 +290,45 @@ Live (not-applicable: live checks off):
 - Otwarcie kafelka, Home, drugie otwarcie tego samego okna i zamknięcie z menu na UM760: `not-applicable`, powód `live checks off`; dowodem w bilecie są testy hosta, pętli i `ProgramRunTests`.
 - Zamknięcie okna znakiem X programu, a potem stan kafelka na UM760: `not-applicable`, powód `live checks off`; to pomiar dla `DW-NEW-2.7-1`.
 
+### Matrix Test Audit
+
+Etap dev, 2026-12-27, ALDER. Audyt powstał po pierwszym handoffie, na plikach TRX bramki na `2569d1cf` (`2.7-gate\trx`). Commit `c2d48320` po bramce zmienia tylko ten plan. Każdy z 25 wierszy macierzy ma co najmniej jeden test, który działał i przeszedł. Audyt nie wymagał nowego testu.
+
+| # | Wiersz macierzy | Testy (wszystkie Passed) |
+|---|---|---|
+| 1 | Lista | `ProgramListTests.A_program_of_the_Store_stays_without_a_link_target_and_with_a_package_aumid` |
+| 2 | Klucz i ikona | `ProgramListTests.The_key_of_a_program_of_the_Store_is_its_aumid_without_letter_case_and_the_first_item_stays`, `ProgramListTests.The_port_gives_the_aumid_of_a_program_of_the_Store_and_its_icon` |
+| 3 | Dwie pozycje z tym samym AUMID | `ProgramListTests.The_key_of_a_program_of_the_Store_is_its_aumid_without_letter_case_and_the_first_item_stays` |
+| 4 | Zapis | `OrchestratorProgramsTests.A_program_of_the_Store_is_written_as_its_aumid_and_starts_as_a_program`, `OrchestratorProgramsTests.A_failed_write_adds_no_tile`, `OwnAppsTests.A_program_of_the_Store_is_written_as_its_aumid_and_a_program_file_as_its_exe`, `OwnAppsTests.A_new_page_goes_to_the_end_of_ownApps_and_keeps_the_rest_of_the_file` |
+| 5 | `setProgram` `exe`↔`aumid` | `OrchestratorProgramsTests.A_tile_goes_from_a_program_file_to_a_program_of_the_Store_and_back`, `OrchestratorProgramsTests.Another_program_of_the_Store_for_a_tile_reaches_the_hosts`, `OrchestratorProgramsTests.A_key_that_is_not_in_the_list_is_refused_without_a_write`, `OwnAppsTests.A_program_of_the_Store_is_written_as_its_aumid_and_a_program_file_as_its_exe` |
+| 6 | `setProgram` z tym samym AUMID | `OrchestratorProgramsTests.The_program_of_the_Store_that_the_tile_has_is_not_written_again_in_any_case_of_letters` |
+| 7 | Ten sam kafelek | `OrchestratorProgramsTests.A_program_of_the_Store_is_of_the_tile_with_its_aumid_and_never_of_a_program_file` |
+| 8 | Odczyt wpisu | `OwnAppsTests.A_native_entry_with_a_package_aumid_is_a_program_tile`, `OwnAppsTests.The_program_of_the_Store_is_a_StoreApp_with_its_picture_and_without_a_path` |
+| 9 | Zły `aumid` | `OwnAppsTests.A_bad_aumid_skips_the_entry`, `OwnAppsTests.The_aumid_has_at_most_256_characters`, `PreferencesStoreTests.A_bad_value_is_a_log_warning_with_the_path_only_and_a_check_config_warning_with_exit_0` |
+| 10 | `exe` i `aumid` razem | `OwnAppsTests.With_exe_and_aumid_the_exe_wins_and_keeps_its_rule` |
+| 11 | Okno w ramce | `NativeAppHostTests.A_program_of_the_store_is_activated_and_its_frame_is_the_window_of_the_activated_process` |
+| 12 | Okno bez ramki | `NativeAppHostTests.A_program_without_a_frame_is_the_window_of_the_activated_process_tree` |
+| 13 | Ukryta ramka | `NativeAppHostTests.A_cloaked_frame_is_no_window_until_it_shows`, `NativeAppHostTests.Another_window_is_not_chosen_and_the_start_fails_with_one_warning_and_ends_the_program` |
+| 14 | Zminimalizowane okno | `NativeAppHostTests.A_minimized_cloaked_window_is_the_window` |
+| 15 | Cudze okno | `NativeAppHostTests.Another_window_is_not_chosen_and_the_start_fails_with_one_warning_and_ends_the_program` |
+| 16 | Program działa przed otwarciem | `NativeAppHostTests.A_program_that_ran_before_the_tile_opens_is_reported_as_adopted`, `NativeAppHostTests.A_failed_start_of_a_program_that_ran_before_leaves_it_running` |
+| 17 | Home i drugie otwarcie | `ProgramRunTests.A_program_of_the_Store_becomes_a_tile_that_activates_it_once_and_then_its_next_program` |
+| 18 | Zamknięcie | `NativeAppHostTests.A_stop_sends_close_to_the_frame_and_the_program_exits`, `NativeAppHostTests.A_program_that_does_not_answer_close_gets_its_activated_tree_killed` |
+| 19 | Aktywacja daje cudzy pid | `NativeAppHostTests.An_activation_that_gives_a_foreign_process_fails_and_ends_nothing` |
+| 20 | Koniec programu | `NativeAppHostTests.A_program_that_exits_after_its_window_gives_its_exit_code`, `OrchestratorAvailabilityTests.Exit_code_0_of_a_native_app_in_the_foreground_goes_to_the_home_screen_and_not_running`, `OrchestratorAvailabilityTests.Other_exit_code_or_unknown_code_of_a_native_app_is_a_failure` |
+| 21 | Brak programu | `AvailabilityPortTests.Only_the_answer_that_no_app_has_the_aumid_counts_as_missing`, `AvailabilityPortTests.Windows_does_not_know_an_aumid_that_no_app_has`, `NativeAppLoopTests.A_start_of_a_missing_program_of_the_store_writes_exactly_one_warning_and_no_error` |
+| 22 | Błąd aktywacji | `NativeAppHostTests.An_activation_error_of_an_installed_program_fails_with_one_warning_and_its_code`, `NativeAppLoopTests.A_start_with_an_activation_error_ends_failed_with_one_warning_of_the_host` |
+| 23 | Brak okna | `NativeAppHostTests.Another_window_is_not_chosen_and_the_start_fails_with_one_warning_and_ends_the_program` |
+| 24 | Aktywacja programu, którego nie ma | `NativeAppHostTests.An_activation_of_a_program_that_windows_does_not_know_is_a_missing_program`, `NativeAppLoopTests.A_start_of_a_missing_program_of_the_store_writes_exactly_one_warning_and_no_error` |
+| 25 | Administrator | `NativeAppHostTests.A_program_of_the_store_is_activated_and_its_frame_is_the_window_of_the_activated_process`, `NativeAppHostTests.A_read_of_the_token_that_throws_gives_no_value_and_the_start_succeeds` |
+
+Miejsca, w których test programu ze Sklepu nie sprawdza całego wiersza:
+- Wiersz 4: brak kafelka po nieudanym zapisie sprawdza test z programem z `exe`. Ta droga nie zależy od rodzaju programu.
+- Wiersz 9: testy z `aumid` sprawdzają pominięcie wpisu i ścieżkę. `warn preferenceIgnored` i pozostanie wpisu w pliku sprawdzają wspólne testy czytnika i zapisu.
+- Wiersz 20: test hosta sprawdza tylko kod 0. `NotRunning` i `Failed` sprawdzają testy Orchestratora dla `native` z `exe`; reguła patrzy na typ `Native`, który ma też `StoreApp`.
+- Wiersz 23: termin „przed `Starting`” wynika ze wspólnego `HostWindow.Timeout`. Test nie porównuje terminów.
+- Wiersz 25: odczyt, który rzuca, sprawdza test z `exe`. Droga odczytu tokenu jest wspólna.
+
 ## Auto Run Result
 
 Status: built
