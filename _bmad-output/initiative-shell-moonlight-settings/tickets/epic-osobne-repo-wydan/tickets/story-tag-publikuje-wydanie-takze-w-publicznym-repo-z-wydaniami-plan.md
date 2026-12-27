@@ -350,6 +350,20 @@ Próba scalenia, ran on ALDER (płyta B760 Pro RS/D4). Commit scalenia: `fcc6b57
 
 Dwa czerwone kroki z bramki przeglądu (`DW-610`, `DW-616`) w tym biegu przeszły. Live items: `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-27 (2)
+
+Drugie scalenie (etap dev #3), ran on ALDER (płyta B760 Pro RS/D4). Commit scalenia: `7cb3146cffec9574f106ef4841b448868beaa5b4` (rodzice: `8d6c9727` z gałęzi i `0cff1566` z `master`).
+
+**Konflikty** (lista: `%TEMP%\mediastation-briefs\5.1-dev-3-conflicts.txt`):
+
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-624` i `DW-625`, bez zmian. Potem stoją wpisy gałęzi `DW-NEW-5.1-1` do `DW-NEW-5.1-5`, bez zmian.
+
+**Kontrole przed commitem:** brak plików nierozwiązanych. `git diff --check` i `git diff --cached --check`: kod 0. `git grep` znaczników konfliktu w pliku z listy: brak trafień (kod 1). Wobec `master` plik ma tylko dodane linie gałęzi.
+
+**`ThreadPoolMinThreads`:** `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` git scalił bez konfliktu. Liczba ustawień: 1.
+
+**Testy, przegląd i bramka:** brak. Konflikt był tylko w `_bmad-output/`. Pełnej bramki ten etap nie puścił, bo Epic Lead puszcza ją przy scalaniu. Liczby bramki wyżej dotyczą `fcc6b57b`, nie tego commita.
+
 ### Liczby wcześniejszych bramek (Ticket Lead, 2026-12-27)
 
 - Bieg etapu dev na `b6eeada6`: kod 0, `GATE PASS`, czas `not recorded` (następny bieg nadpisał folder logów).
