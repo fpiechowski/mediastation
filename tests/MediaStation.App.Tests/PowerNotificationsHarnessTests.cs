@@ -219,7 +219,7 @@ public class PowerNotificationsHarnessTests
 
         RaiseSystemEventsPowerBroadcast(ResumeSuspend);
 
-        Assert.True(SpinWait.SpinUntil(() => f.Sources("powerSignal").Length > 0, TimeSpan.FromSeconds(5)));
+        Assert.True(SpinWait.SpinUntil(() => f.Sources("powerSignal").Length > 0, TestWait.HangGuard));
         Assert.Equal([PowerSignalRouter.PowerModeChangedSource], f.Sources("powerSignal"));
         Assert.Empty(f.Sources("systemResumed"));
         Assert.Empty(f.Posted);
@@ -282,13 +282,13 @@ public class PowerNotificationsHarnessTests
         {
             Assert.Equal(0, settingChanges);
 
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-            while (settingChanges < 1 && DateTime.UtcNow < deadline)
-            {
-                MessageOnlyWindow.Pump(TimeSpan.FromMilliseconds(20));
-            }
-
-            Assert.True(settingChanges >= 1, "system nie doręczył echa rejestracji");
+            TestWait.Until(
+                () =>
+                {
+                    MessageOnlyWindow.Pump(TimeSpan.FromMilliseconds(20));
+                    return settingChanges >= 1;
+                },
+                () => "The system did not deliver the echo of the registration.");
             return power;
         }
         catch

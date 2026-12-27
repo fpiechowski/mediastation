@@ -12,7 +12,7 @@ namespace MediaStation.App.Tests;
 /// <summary>E02-REQ-19 (ticket 2.5): the port of the availability check, with its own queue and thread (AD-4, AD-31).</summary>
 public class AvailabilityPortTests
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     private readonly RecordingLog _log = new();
     private readonly BlockingCollection<IOrchestratorMessage> _posted = [];

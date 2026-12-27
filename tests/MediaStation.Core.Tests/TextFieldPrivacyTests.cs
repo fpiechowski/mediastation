@@ -24,7 +24,6 @@ public sealed class TextFieldPrivacyTests : IDisposable
 {
     private const string Marker = "Zosia42secret";
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly string ShellUri = ShellOrigin.Uri.ToString();
 
     private readonly string _config = Directory.CreateTempSubdirectory("ms-privacy-").FullName;
@@ -191,15 +190,7 @@ public sealed class TextFieldPrivacyTests : IDisposable
         }
     }
 
-    private static void WaitFor(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "the run did not get there in time");
-            Thread.Sleep(5);
-        }
-    }
+    private static void WaitFor(Func<bool> condition) => TestWait.Until(condition, () => "the run did not get there in time", pollMs: 5);
 
     [Fact]
     public void No_entry_of_a_whole_run_holds_a_typed_value()

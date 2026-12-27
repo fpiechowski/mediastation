@@ -3,8 +3,8 @@ title: 'backlog-64: testy .NET czekają na wątki, procesy i okna ze strażnikie
 type: chore
 ticket: 64
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '224f086a7b303b6f152f9b55ad43b5d4980d0efd'
 route: full
 route_source: pinned
 risk: low
@@ -139,6 +139,24 @@ Numery wierszy są z bazy `62a652c9`. Po scaleniu innych gałęzi szukaj po nazw
 - The `git diff --stat <baseline_revision>` shall pokazywać tylko pliki listy A, plan, metryki i `deferred-work.md`.
 
 ## Implementation Notes
+
+Etap dev, 2026-12-27, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
+
+**Zmiana.** 30 plików z listy A, tylko w `tests/`. Zamiany z listy A zrobił jednorazowy skrypt z dokładnymi tekstami i liczbą trafień (70 zamian, poza repozytorium). Skrypt zachował CRLF i BOM. `git diff --stat` dla kodu pokazuje tylko te 30 plików.
+
+**Wyszukiwania po zmianie (drzewo robocze nad `224f086a`).** Wszystkie trafienia są na liście B:
+
+- `W1`, 29 trafień: czekania ujemne (`AutostartPortTests`, `SystemEvents*SourceTests`), limity 30 s i więcej (`FakeScheduler`, `ActionQueueTests`, `LoopbackTransport`, `SupervisorHandoffPlatformTests`, `NativeAppHostTests`, `CheckInventoryTests`, `ReleaseWorkflowTests`), limit jako temat lub wartość dla kodu (`BrowserHostTests.Cdp` i `.Reconnect`), klasy `Category=Desktop` (`ForegroundTextSinkNotepadTests`, `OskWindowHarnessTests`, `WindowManagerProbeHarnessTests`), fałszywe trafienie (`BrowserProfileMatchTests`).
+- `W2`, 21 trafień: stałe `Guard`, `Limit`, `AdvanceLimit`, `StopTimeout`, `SmokeStopTimeout`, `Grace`, `KillWait`, `Ms`, `SampleInterval`, `HangGuard`, `FakeStep`, `Long` (tylko `Ask`), `Patience` w `RemovedProfileTests` (DW-610) i trzy stałe klasy Desktop.
+- `W3`, 21 trafień: asercje na zmierzonym czasie (`ForegroundTextSinkTests`, `InputInjectionQueueTests`, `UnmuteAllHandoffTests`, `RemovedProfileTests` 437 w pliku z DW-610), `MessageOnlyWindow` (okno obserwacji), `NativeAdoptionProcessTests` (`HangGuard`), `SuperviseStartInfoTests` 38 (30 s), klasy Desktop.
+- `W4`, 4 trafienia: pętle na czasie sztucznym (`BrowserHostTests.Cdp`, `.WebsiteWindows`, `SmokeModeTests`) i pętla rund w `MoonlightHostTests`.
+- Dodatkowe wyszukiwanie `rg -n "(WaitAll|WaitAny)\(|WhenAny\([^\n]*Task\.Delay\(" tests -g "*.cs"`: jedno trafienie, `SmokeModeTests` 96, pętla na czasie sztucznym.
+
+**Skutki poza samym limitem.**
+
+- `UpdaterTests` (`PostedAsync`, `LoggedAsync`) i `OrchestratorLoopTests` (`WaitFor`): po limicie test daje teraz asercję, a nie `TimeoutException`. Żaden test nie łapie tego wyjątku.
+- Tekst błędu w `PowerNotificationsHarnessTests` jest teraz po angielsku (Design Notes). Pętle w `SystemEvents*SourceTests` nie miały tekstu; dostały krótki tekst po angielsku.
+- Listy A i B bez odstępstw.
 
 ## Plan Change Log
 
