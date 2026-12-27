@@ -3,21 +3,42 @@ title: 'backlog-64: testy .NET czekają na wątki, procesy i okna ze strażnikie
 type: chore
 ticket: 64
 created: '2026-12-27'
-status: in-progress
+status: in-review
 baseline_revision: '224f086a7b303b6f152f9b55ad43b5d4980d0efd'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md
   - tests/MediaStation.Core.Tests/TestWait.cs
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Test udanego przekazania w ApplyVersionModeTests dalej zależy od limitu 10 s, który runner dostaje od testu.
+    evidence: |-
+      A_receiver_that_takes_the_file_gives_exit_0_and_a_delivered_entry buduje runner z timeout 10 s na TimeProvider.System. Gdy test nie zabierze pliku w 10 s, runner usuwa plik i zwraca kod błędu. Wiersz jest z bazy. To wartość podana do kodu (REQ-02). Przegląd: blind-hunter, edge-case-hunter, intent-alignment.
+    location: >-
+      tests/MediaStation.App.Tests/ApplyVersionModeTests.cs:30
+    severity: low
+  - summary: >-
+      Dwa testy UnmuteAllHandoffTests, które czekają na odpowiedź true, dalej mają w Ask limit 10 s.
+    evidence: |-
+      Ask(Long) w liniach 32 i 113 zwraca false, gdy wątek nie odpowie w 10 s, i wtedy test jest czerwony. Wiersze są z bazy. To wartość podana do kodu (REQ-02, wiersz REQ-02 macierzy). Przegląd: blind-hunter, edge-case-hunter, verification-gap, intent-alignment.
+    location: >-
+      tests/MediaStation.Core.Tests/UnmuteAllHandoffTests.cs:32
+    severity: low
+  - summary: >-
+      Tekst błędu pomocnika WaitFor w OrchestratorLoopTests mówi o snapshocie także wtedy, gdy test czeka na wpis logu albo komendę.
+    evidence: |-
+      Tekst jest z bazy i jest po polsku. Ticket zmienił tylko sposób czekania w tym wierszu. Przegląd: blind-hunter.
+    location: >-
+      tests/MediaStation.Core.Tests/OrchestratorLoopTests.cs:2281
+    severity: low
 ---
 
 <intent-contract>
@@ -161,6 +182,36 @@ Etap dev, 2026-12-27, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+
+Plik przeglądu to diff od `224f086a` bez pliku planu (plan czytał tylko `edge-case-hunter`, według instrukcji).
+
+- verdicts: 23 findings — high 0, medium 0, low 15, false 8, maybe-false 0
+- findings:
+  - `[low]` `[defer]` blind: runner w udanym teście `ApplyVersionModeTests` ma limit 10 s — prawda (wiersz 30, `TimeProvider.System`); wiersz z bazy, wartość podana do kodu (REQ-02).
+  - `[low]` `[defer]` blind: `Ask(Long)` w liniach 32 i 113 `UnmuteAllHandoffTests` ma limit 10 s — prawda; wartość podana do kodu (REQ-02, macierz).
+  - `[low]` `[reject]` blind: test `Closing_releases…` dalej ma granicę 5 s przez `watch.Elapsed` — prawda, ale to asercja na czasie; ticket zabrania ją zmieniać, a czerwień wymaga startu wątku dłuższego niż 5 s.
+  - `[low]` `[patch]` blind: linia `Update` w DW-479 obiecuje więcej niż diff — prawda (`RemovedProfileTests` `Patience` 10 s i dwa limity z REQ-02); linia nazywa teraz te wyjątki.
+  - `[low]` `[reject]` blind: ADR mówi dalej, że testy z limitem 5–10 s są w DW-479 — zdanie to zapis historii, a wpis istnieje ze `status: done`; ticket zabrania zmiany ADR (handoff, `Open`).
+  - `[false]` `[reject]` blind: pętle ponowień w `UpdaterTests` tracą diagnostykę — na bazie kończyły się `Assert.Equal` bez logu, więc nic nie ginie; `staged?.Version` to niezmieniona asercja.
+  - `[low]` `[defer]` blind: tekst błędu `OrchestratorLoopTests.WaitFor` jest mylący i po polsku — tekst z bazy, nie z tej zmiany.
+  - `[false]` `[reject]` blind: `TestWait.Until` dodaje 5 ms snu między `Pump` w `PowerNotificationsHarnessTests` — komunikaty czekają w kolejce wątku, więc nic nie ginie; Design Notes pokazują ten kształt.
+  - `[false]` `[reject]` blind: cztery takie same jednowierszowe `WaitFor` i teksty bez liczby — to istniejące pomocniki prywatne (Design Notes, bez nowych pomocników); na bazie te asercje nie miały tekstu albo miały ten sam.
+  - `[false]` `[reject]` blind: wyszukiwania pomijają pętle w `BrowserHostTests.Restart` 360 i 521 — przeczytane: 360 to pętla na czasie sztucznym z `Eventually`, 521 liczy fakty hosta; żadna nie ma limitu zegara ściany.
+  - `[low]` `[reject]` blind: plan nie ma jeszcze wyniku testów — uwaga o pliku planu, bez wady w kodzie; wynik zapisuje Finalize.
+  - `[low]` `[defer]` edge: limit 10 s runnera `ApplyVersionModeTests` — ten sam defekt co pierwszy wiersz blind.
+  - `[low]` `[defer]` edge: `Ask(Long)` 32 i 113 — ten sam defekt co drugi wiersz blind.
+  - `[low]` `[patch]` edge: DW-479 nie nazywa `RemovedProfileTests` (DW-610) — ta sama poprawka linii `Update`.
+  - `[low]` `[defer]` verification-gap: `Ask(Long)` 32 i 113 to czekanie, które REQ-01 obejmuje — REQ-02 i macierz intencji zostawiają wartość podaną do kodu, więc to nie zmiana tego ticketu.
+  - `[low]` `[defer]` intent: limit 10 s runnera `ApplyVersionModeTests` za nowym czekaniem 30 s — jak w pierwszym wierszu.
+  - `[low]` `[defer]` intent: `Ask(Long)` za czekaniami 30 s — jak w drugim wierszu.
+  - `[low]` `[reject]` intent: `watch.Elapsed < 5 s` po `Join` 30 s — jak w trzecim wierszu.
+  - `[false]` `[reject]` intent: `CancelAfter(5 s)` w `.Reconnect` 543 to limit poniżej 30 s — przeczytane: odmowa i anulowanie dają `null`, test sprawdza `null`, więc limit nie daje czerwieni.
+  - `[false]` `[reject]` intent: zmiany wychodzą poza wiersze czekania — `bool` na `void`, usunięte pola i `try`/`finally` to skutek `TestWait.Until` z REQ-01 i Design Notes; asercje sprawdzają to samo.
+  - `[low]` `[reject]` intent: plan nie ma wyniku testów i builda — jak wiersz blind o pliku planu; zapisuje Finalize.
+  - `[false]` `[reject]` intent: „build bez ostrzeżeń” czytany jako brak nowych — tak stanowi decyzja Ticket Leada z 2026-12-27 w briefie.
+  - `[false]` `[reject]` intent: wzorce `W1`–`W4` nie widzą limitów typu `?? TimeSpan.FromSeconds(10)` — szersze wyszukiwanie znalazło tylko wiersz 30 `ApplyVersionModeTests` (już na liście B) i limity na czasie sztucznym.
 
 ## Design Notes
 
