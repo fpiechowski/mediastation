@@ -154,6 +154,25 @@ public partial class NativeAppHostTests
         Assert.Empty(rig.PostedCloses);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task An_invisible_or_owned_window_with_the_aumid_is_not_the_window(bool visible, bool owned)
+    {
+        var rig = new Rig(Contoso);
+        Activates(rig, windows =>
+        {
+            windows.Add(new WindowInfo(5001, FramePid, "ApplicationFrameWindow", visible, owned), Aumid);
+            windows.Add(new WindowInfo(5002, ActivatedPid, "ContosoWindow", visible, owned), aumid: null);
+            windows.Add(Frame(), Aumid);
+        });
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal(FrameHwnd, Assert.IsType<AppWindowAttached>(rig.Posted[0]).Hwnd);
+    }
+
     [Fact]
     public async Task A_program_that_ran_before_the_tile_opens_is_reported_as_adopted()
     {
@@ -191,6 +210,36 @@ public partial class NativeAppHostTests
         Assert.Equal(0, process.KillCalls);
         Assert.False(process.HasExited);
         Assert.Equal(1, process.DisposeCalls);
+    }
+
+    [Fact]
+    public async Task A_failed_start_after_a_failed_read_of_the_process_list_ends_no_program()
+    {
+        var rig = new Rig(Contoso);
+        rig.Parents.Clear();
+        var process = rig.Openable(ActivatedPid);
+        rig.OnActivate = static _ => new StoreActivation(0, ActivatedPid);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal([new CommandFailed(1, ErrorCode.WindowNotFound)], rig.Posted);
+        Assert.Equal(0, process.KillCalls);
+        Assert.False(process.HasExited);
+    }
+
+    [Fact]
+    public async Task An_activated_process_that_is_gone_fails_the_start_with_one_warning()
+    {
+        var rig = new Rig(Contoso);
+        rig.OnActivate = static _ => new StoreActivation(0, ActivatedPid);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(1);
+
+        Assert.Equal([new CommandFailed(1, ErrorCode.WindowNotFound)], rig.Posted);
+        Assert.Equal("exitedBeforeWindow", OneStartWarning(rig).Data!["reason"]);
     }
 
     [Fact]

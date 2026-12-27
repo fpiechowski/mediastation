@@ -50,7 +50,7 @@ public class DesktopTraitGuardTests
         new("PowerNotificationsHarnessTests.cs", "PowerNotificationsHarnessTests",
             "2026-12-03 (auto), Plan 2.16, DW-411: a message-only window (HWND_MESSAGE, never visible), RegisterPowerSettingNotification on it and SystemEvents; messages come from SendMessage and reflection, no input, no foreground, so no interactive session is needed"),
         new("StoreAppWindowTests.cs", "StoreAppWindowTests",
-            "2026-12-27 (auto), ticket 2.7: a hidden window (HwndSource, never shown, no focus) that gets an AppUserModel.ID and is read back; no input, no foreground, so no interactive session is needed"),
+            "2026-12-27 (auto), ticket 2.7: a hidden window (HwndSource, never shown, no focus) that gets an AppUserModel.ID and a DWM cloak and is read back; no input, no foreground, so no interactive session is needed"),
         new("SessionEndSignalSourceTests.cs", "SessionEndSignalSourceTests",
             "2026-12-03 (auto), Plan 2.16, DW-411: SetProcessShutdownParameters of the test process and SystemEvents driven by reflection; no window of its own, no input, no foreground, so no interactive session is needed"),
         new("SystemEventsDisplayChangeSourceTests.cs", "SystemEventsDisplayChangeSourceTests",

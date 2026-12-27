@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.InteropServices;
 using MediaStation.App.Platform.Input;
 using Windows.Win32;
@@ -62,9 +61,9 @@ internal sealed class Win32WindowApi : IWindowApi
                 Marshal.ReleaseComObject(store);
             }
         }
-        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or UnauthorizedAccessException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // A window that is gone, or that refuses the read, has no id.
+            // A window that is gone, or that refuses the read (with any HRESULT), has no id: one window never ends the search.
             return null;
         }
     }

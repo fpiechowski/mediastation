@@ -22,11 +22,18 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X.
+      DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X, a ponownie utworzona ramka nie jest zarządzana.
     evidence: |-
       Sonda kafelków zmierzyła tylko kierunek od końca procesu do usunięcia okna. Typ `native` nie ma obserwatora okien (AD-15).
     location: >-
       src/MediaStation.App/Hosts/Native/NativeAppHost.cs (StartStoreAppAsync)
+    severity: medium (unverified)
+  - summary: >-
+      DW-NEW-2.7-2: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start.
+    evidence: |-
+      FindStartedWindow kończy czekanie, gdy proces z aktywacji się skończy; sonda zmierzyła jeden program.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs (FindStartedWindow)
     severity: medium (unverified)
 ---
 
@@ -167,11 +174,54 @@ Etap dev, 2026-12-27, ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760
 - Test prywatności w `TextFieldPrivacyTests` wymaga, żeby każde pole tekstowe rekordu miało znacznik. Nowe pola `Aumid` dostały znacznik, a `StoreApp` (pusty `Exe`) ma osobną asercję.
 - `NativeAppHostTests` jest teraz `partial`; testy programu ze Sklepu stoją w `NativeAppHostTests.Store.cs`.
 
+note 8: (bilet `Sekcja Moonlight…` w epic-hosty-moonlight) komunikat `programs` ma od ticketu 2.7 także programy ze Sklepu (bez `exe`); `setMoonlightProgram` nie może przyjąć takiej pozycji, a sekcja Moonlight powinna je pomijać.
+
 **Pliki:** `src/MediaStation.Core` (`Config/PackageAppId.cs` nowy, `AppsConfig.cs`, `Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs`, `Contracts/ProgramMessages.cs`, `Orchestrator/*`); `src/MediaStation.App` (`Hosts/Native/StoreApps.cs` i `StoreActivation.cs` nowe, `NativeAppHost.cs`, `ProcessAppHost.cs`, `HostSession.cs`, `AvailabilityPort.cs`, `Hosts/Programs/*`, `Platform/Window/*`, `NativeMethods.txt`, `CompositionRoot.cs`); testy w `tests/MediaStation.Core.Tests` i `tests/MediaStation.App.Tests` (nowe `StoreAppWindowTests.cs`); architektura i `deferred-work.md`.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 37 findings — high 0, medium 10, low 13, false 8, maybe-false 6
+- findings:
+  - `[maybe-false]` `[defer]` (blind 1) Proces z aktywacji, który odda pracę innemu i skończy się, daje `exitedBeforeWindow` bez szukania okna po AUMID — `FindStartedWindow` kończy czekanie przy `HasExited`; czy któryś program ze Sklepu tak robi, rozstrzygnie pomiar na UM760; grupa z edge 3; `DW-NEW-2.7-2`, medium (unverified)
+  - `[low]` `[reject]` (blind 2) Stop w czasie aktywacji działającego programu go nie kończy i nie zwalnia uchwytu — niekończenie cudzego programu to decyzja planu (krok 6); Stop w `Starting` Orchestrator przyjmuje tylko z `Failed`, a uchwyt zwalnia finalizator; poprawka dodaje stan
+  - `[low]` `[reject]` (blind 3) Stop w czasie czekania na okno zabija działający program bez `WM_CLOSE` — wymaga Stop z `Failed` przy żywym starcie (rzadkie); zamknięcie kafelka ma zakończyć program; poprawka dodaje gałąź
+  - `[low]` `[reject]` (blind 4) `ActivateApplication` bez limitu czasu — Orchestrator ma termin `Starting`; `Process.Start` wpisów `exe` też nie ma limitu; limit dodaje wątek i stan
+  - `[maybe-false]` `[defer]` (blind 5) Ponownie utworzona albo druga ramka programu ze Sklepu nie jest zarządzana — `ManagedWindows` porównuje `hwnd` i `rootPid`, a `native` nie ma obserwatora okien; ta sama przyczyna co intent 1; dopisane do `DW-NEW-2.7-1`, medium (unverified)
+  - `[false]` `[reject]` (blind 6) Ramka bez AUMID nie jest znaleziona, a znacznik ZAŁOŻENIE znika bez dowodu — sonda na UM760 (Notes biletu, 2026-12-26) zmierzyła `AppUserModel.ID` ramki równy żądanemu, a bilet każe zdjąć znacznik; brak ramki kończy się głośno (`windowTimeout`)
+  - `[maybe-false]` `[reject]` (blind 7) Gałąź AUMID przyjmuje `CoreWindow` — widoczne i nieukryte okno najwyższego poziomu z AUMID wpisu jest na ekranie; sonda widziała `CoreWindow` tylko jako okno wewnętrzne; gdyby to była wada, byłaby low
+  - `[medium]` `[patch]` (blind 8) Żaden test nie sprawdza, że zainstalowany AUMID liczy się jako obecny — dopisana asercja w teście odczytu menu Start (`ProgramListTests`)
+  - `[medium]` `[patch]` (blind 9) Odczyt AUMID z `shell:AppsFolder` i `IsCloaked == true` nie mają testu — ta sama asercja i `StoreAppWindowTests` z okryciem okna przez DWM
+  - `[medium]` `[patch]` (blind 10) Brak testu zmiany programu ze Sklepu na inny — dopisany test w `OrchestratorProgramsTests`
+  - `[low]` `[patch]` (blind 11) Zduplikowane `CreateWindowExW` i `DestroyWindow` w `App.Tests/NativeMethods.txt` — usunięte
+  - `[low]` `[reject]` (blind 12) Wpis braku programu ma `reason: exeNotFound` bez HRESULT — plan (start, krok 3) idzie drogą `exe` (DW-386), a `appId` wskazuje kafelek
+  - `[low]` `[reject]` (blind 13) `args` obok `aumid` są pomijane bez wpisu — nikt tego nie zapisuje (`setProgram` pisze cały `program`); poprawka dodaje gałąź
+  - `[low]` `[reject]` (blind 14) Przyszły wybór programu Moonlight dostanie pozycje ze Sklepu — sekcja nie jest zbudowana; wiersz dla biletu w Implementation Notes (`note 8`)
+  - `[low]` `[reject]` (edge 1) Wyjątek po aktywacji zostawia program działający bez sesji — droga `exe` robi to samo; poprawka dodaje straż w `catch`
+  - `[low]` `[patch]` (edge 2) Odczyt AUMID łapie tylko wymienione typy wyjątków — `catch` łapie teraz każdy poza `OutOfMemoryException`
+  - `[maybe-false]` `[defer]` (edge 3) Pid z aktywacji kończy się przed oknem — ta sama przyczyna co blind 1; `DW-NEW-2.7-2`, medium (unverified)
+  - `[maybe-false]` `[reject]` (edge 4) Procesu uruchomionego jako administrator nie da się otworzyć — ten sam `SystemHostProcess.Open` przejmuje programy `exe` z prawami administratora (ticket 2.10); gdyby to była wada, byłaby low
+  - `[false]` `[reject]` (edge 5) Pusta migawka procesów omija straż przodków — aktywacja zwraca proces programu, który nie jest przodkiem MediaStation, a obraz `ApplicationFrameHost` i pulpitu dalej jest sprawdzany
+  - `[low]` `[reject]` (edge 6) Stop przed przypisaniem procesu zostawia uchwyt — zwalnia go finalizator; poprawka dodaje stan (grupa z blind 2)
+  - `[low]` `[reject]` (edge 7) Ten sam Stop kończy albo zostawia program zależnie od chwili — patrz blind 2 i 3
+  - `[medium]` `[patch]` (gap 1) `IsMissing` nie jest sprawdzony dla zainstalowanego programu — asercja w teście odczytu menu Start
+  - `[medium]` `[patch]` (gap 2) Prawdziwy odczyt menu Start nie musi dawać programu ze Sklepu — asercja, że jest pozycja z AUMID; test linków bez argumentów liczy tylko pozycje bez AUMID
+  - `[medium]` `[patch]` (gap 3) `IsCloaked` nie zwraca `true` w żadnym teście — `StoreAppWindowTests` okrywa niepokazane okno (`DWMWA_CLOAK`); sonda API na ALDER dała `cloaked=1`
+  - `[low]` `[patch]` (gap 4) Wybór okna ze Sklepu bez testu okien niewidocznych i z właścicielem — dopisana teoria
+  - `[medium]` `[patch]` (gap 5) Brak testu, że po nieudanym odczycie procesów start nie kończy programu — dopisany test
+  - `[medium]` `[patch]` (gap 6) Brak testu procesu z aktywacji, którego nie da się otworzyć — dopisany test
+  - `[medium]` `[patch]` (gap 7) Zmiana programu ze Sklepu A na B bez testu — patrz blind 10
+  - `[low]` `[reject]` (gap other) Spóźniony start może zakończyć pid, który dostał nowszy start — wymaga aktywacji dłuższej niż termin `Starting`; poprawka dodaje stan
+  - `[maybe-false]` `[defer]` (intent 1) Koniec programu wykrywa tylko koniec procesu, nie zniknięcie okna — `DW-NEW-2.7-1`, medium (unverified)
+  - `[false]` `[reject]` (intent 2) Drugi `StartApp` sesji uruchomionej przez tę instancję aktywuje od nowa — dla kafelka w tle Orchestrator wysyła `ActivateWindow` (`ProgramRunTests`: jedna aktywacja)
+  - `[false]` `[reject]` (intent 3) Host aktywuje przed zgłoszeniem istniejącego okna — tak mówi wiersz macierzy „Program działa przed otwarciem”; aktywacja przywraca to okno
+  - `[false]` `[reject]` (intent 4) Przy błędzie są dwa wpisy `warn` — bilet wymaga jednego wpisu NativeAppHost; `commandFailed` pętli ma każdy nieudany start, także `exe`
+  - `[false]` `[reject]` (intent 5) Wybór okna pomija `CoreWindow` i okna z właścicielem — tak mówi macierz i reguła bazy; `CoreWindow` z sondy jest oknem wewnętrznym ramki
+  - `[false]` `[reject]` (intent 6) Zachowania spoza biletu (straż cudzych procesów, zostawienie działającego programu, filtr odinstalowania, ścisły kształt AUMID) — wynikają z macierzy i Design Notes, żadne nie jest wadą
+  - `[medium]` `[patch]` (intent 7) Odczyt parsowania i odpowiedź shella dla zainstalowanego programu tylko za atrapą — pokrywa to asercja z gap 1 i 2; `ActivateApplication` i restart zostają dla UM760
+  - `[false]` `[reject]` (intent 8) Nie widać czerwonej asercji przed zmianą — uruchomiona na bazie, log `2.7-dev-red.log`
 
 ## Design Notes
 

@@ -516,6 +516,20 @@ public sealed class OrchestratorProgramsTests
     }
 
     [Fact]
+    public void Another_program_of_the_Store_for_a_tile_reaches_the_hosts()
+    {
+        const string Other = "Contoso.Other_0123456789abc!App";
+        var run = new Run(StoreEntry());
+        run.List(StoreProgram("o", "Contoso", Other));
+
+        var stored = run.Stored(run.Change(new SetProgram(Own, "o")));
+
+        Assert.True(Assert.Single(stored.SettingResults).Ok);
+        var entries = Assert.IsType<SetAppRegistry>(stored.Commands[0]).Entries;
+        Assert.Equal(Other, Assert.IsType<StoreApp>(entries[^1]).Aumid);
+    }
+
+    [Fact]
     public void The_program_of_the_Store_that_the_tile_has_is_not_written_again_in_any_case_of_letters()
     {
         var run = new Run(StoreEntry());

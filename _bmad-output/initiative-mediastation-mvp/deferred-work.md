@@ -6703,6 +6703,15 @@ origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro R
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
 severity: medium (unverified)
-reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. To samo dotyczy programu, który Windows zakończy w tle. Sonda kafelków zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a ticket 2.7 go nie dodaje. Minimalizacji i powrotu sonda nie mierzyła. Sprawdzić na UM760 w akceptacji epiki. Naprawa, gdy pomiar to potwierdzi: obserwator okna dla sesji ze Sklepu.
+reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. To samo dotyczy programu, który Windows zakończy w tle. Sonda kafelków zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a ticket 2.7 go nie dodaje. Z tego samego powodu ramka, którą program utworzy od nowa albo jako drugą, nie jest oknem zarządzanym (`ManagedWindows` porównuje `hwnd` i `rootPid`, a ramka należy do `ApplicationFrameHost`). Minimalizacji i powrotu sonda nie mierzyła. Sprawdzić na UM760 w akceptacji epiki. Naprawa, gdy pomiar to potwierdzi: obserwator okna dla sesji ze Sklepu.
+owner: backlog
+status: open
+
+### DW-NEW-2.7-2: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start
+origin: dev 2.7, przegląd (blind-hunter, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`FindStartedWindow`), `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: NativeAppHost kończy czekanie na okno, gdy proces z aktywacji się skończy, i wtedy nie szuka okna po AUMID. Jeśli aktywacja programu (np. programu z pakietu typu desktop, który już działa) daje krótki proces pośredniczący, każde otwarcie kończy się `exitedBeforeWindow`, choć okno jest. Plan 2.7 przyjął to jak dla wpisu `exe`; sonda zmierzyła jeden program. Sprawdzić na UM760: otworzyć kafelek programu z pakietu, który już działa. Naprawa, gdy pomiar to potwierdzi: dla wpisu ze Sklepu szukać okna po AUMID do końca terminu i wziąć pid okna albo jego `CoreWindow`.
 owner: backlog
 status: open

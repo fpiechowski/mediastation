@@ -196,5 +196,4 @@ DWMWINDOWATTRIBUTE
 IApplicationActivationManager
 ApplicationActivationManager
 ACTIVATEOPTIONS
-CreateWindowExW
-DestroyWindow
+DwmSetWindowAttribute

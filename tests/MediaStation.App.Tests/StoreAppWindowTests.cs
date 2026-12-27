@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using MediaStation.App.Platform.Window;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.System.Com.StructuredStorage;
 using Windows.Win32.System.Variant;
 using Windows.Win32.UI.Shell.PropertiesSystem;
@@ -19,7 +20,7 @@ public sealed class StoreAppWindowTests
     private const string Aumid = "MediaStation.Test_0123456789abc!App";
 
     [Fact]
-    public void The_window_id_that_was_set_is_read_back_and_a_hidden_window_is_not_cloaked()
+    public void The_window_id_that_was_set_is_read_back_and_only_a_cloaked_window_is_cloaked()
     {
         OnStaThread(() =>
         {
@@ -33,7 +34,17 @@ public sealed class StoreAppWindowTests
             Assert.Equal(Aumid, api.AppUserModelId(handle));
             Assert.False(api.IsCloaked(handle));
             Assert.False(api.IsVisible(handle));
+
+            // DWM reports the cloak also for a window that nobody showed.
+            Cloak(handle);
+            Assert.True(api.IsCloaked(handle));
         });
+    }
+
+    private static unsafe void Cloak(nint hwnd)
+    {
+        var on = (BOOL)true;
+        Assert.True(PInvoke.DwmSetWindowAttribute((HWND)hwnd, DWMWINDOWATTRIBUTE.DWMWA_CLOAK, &on, (uint)sizeof(BOOL)).Succeeded);
     }
 
     private static unsafe void SetAumid(nint hwnd, string aumid)

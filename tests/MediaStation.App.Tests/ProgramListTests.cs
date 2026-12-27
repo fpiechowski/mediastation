@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
+using MediaStation.App.Hosts.Native;
 using MediaStation.App.Hosts.Programs;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -331,7 +332,11 @@ public sealed class ProgramListTests : IDisposable
 
             Assert.True(listed.Count > 0, $"no program among {items.Count} items");
             // Most links have no arguments: a link without that property is still a program.
-            Assert.Contains(listed, program => program.Args.Count == 0);
+            Assert.Contains(listed, program => program.Aumid is null && program.Args.Count == 0);
+            // Ticket 2.7: the read gives the AUMID of the programs of the Store, and Windows knows an installed one. The messages hold no AUMID.
+            var store = listed.FirstOrDefault(program => program.Aumid is not null);
+            Assert.True(store is not null, $"no program of the Store among {items.Count} items");
+            Assert.False(StoreApps.IsMissing(store.Aumid!), "an installed program of the Store counts as missing");
             var png = listed.Select(program => program.ReadIcon()).FirstOrDefault(bytes => bytes is not null);
             Assert.True(png is [0x89, 0x50, 0x4E, 0x47, ..], "no PNG icon");
             // E02-REQ-22: 256 px, two source px for each px of the scene. The width and the height stand in the header of the PNG.
