@@ -6,7 +6,6 @@ using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
-using Microsoft.Extensions.Time.Testing;
 
 namespace MediaStation.Core.Tests;
 
@@ -75,9 +74,11 @@ public sealed class RemovedProfileTests : IDisposable
         }
     }
 
+    // The store takes the real clock (DW-610): a read of the test can stop the move of the store, and the pause before the next try must end. On a fake
+    // clock that no test moves, the thread of the store stops for ever.
     private PreferencesStore Store(TimeProvider? time = null, TimeProvider? storeTime = null)
     {
-        var store = new PreferencesStore(ConfigDir, hasTechnicalFile: true, [], _posted.Add, _log, storeTime ?? new FakeTimeProvider(), profiles: Cleaner(time));
+        var store = new PreferencesStore(ConfigDir, hasTechnicalFile: true, [], _posted.Add, _log, storeTime ?? TimeProvider.System, profiles: Cleaner(time));
         _stores.Add(store);
         return store;
     }
@@ -89,7 +90,7 @@ public sealed class RemovedProfileTests : IDisposable
 
     private static string Quoted(string value) => System.Text.Json.JsonSerializer.Serialize(value);
 
-    // Read with every share, so the read never stops the move of the store.
+    // Windows refuses a move over an open file, also with every share, so a read can stop one try of the move of the store.
     private JsonObject OnDisk()
     {
         using var stream = new FileStream(PreferencesPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
