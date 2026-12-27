@@ -30,10 +30,10 @@ routing_mode_until = ""
 
 # The live run (AD-21): `tools/live-run.ps1` runs the live checks and the `Category=Desktop` tests,
 # and it refuses (prints `REFUSED live-run-off: <detail>` and `LIVE-RUN could-not-run none`, exit 2) while this is false. Only the user sets it (AGENTS.md,
-# "Still the user's"); false until they decide. No ticket build runs a live check with either value.
+# "Still the user's"); true since 2026-12-27 (the user's decision). No ticket build runs a live check with either value.
 # History: `live_checks` (false since 2026-11-29, the user's decision) switched the live items and the
 # Desktop tests of every session; ticket 6.18 removed it on 2026-12-21 for this key (AD-21).
-live_run = false
+live_run = true
 
 # Doc-only review (A6 of the retro of epic-granica-zywego-checku; 2026-12-03 (auto), Smithy on the
 # Program Lead's decision). Evidence: epic 1 spent about 23 pp of the 5-hour limit on 2 tickets that

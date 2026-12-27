@@ -999,7 +999,7 @@ test('R11-N5: billboardVideo is true for a video element on /browse and false fo
 test('R11-N6: a config that is not valid is error bad-config before Edge starts; the config of the repo is valid', async () => {
   assert.equal(checkMeasureConfig(readMeasureConfig()), null);
   const repoConfig = readMeasureConfig();
-  assert.equal(repoConfig.devicesPath, '/accountaccess');
+  assert.equal(repoConfig.devicesPath, '/manageaccountaccess');
   assert.equal(repoConfig.allowLocked, false);
   const bad = [
     { devicesMarkers: MARKERS },
