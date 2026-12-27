@@ -3,7 +3,7 @@ title: 'Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka'
 type: bugfix
 ticket: '13'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '24e0192d610bc8e1af6f48dacd8a9a5dae4e5ddc'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -98,15 +98,15 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/website.edge.test.ts` -- dodaj stronę z polami, przyciskami i zagnieżdżonym otwartym shadow root oraz przypadki L3: wejście z pustej strony, przejście ze zwykłego pola i z powrotem, zmiana fokusu wewnątrz jednego root (pole, przycisk, pole), pole zagnieżdżone -- BUG-01 do BUG-05, BUG-08. Napisz najpierw testy i uruchom je bez poprawki.
-- [ ] `web/page/website/bundle.test.ts` -- dodaj tabelę przejść z macierzy dla „strony” w jsdom -- BUG-01 do BUG-05.
-- [ ] `web/page/runtime/text-focus.test.ts` -- dodaj przypadki obserwatora: jeden fakt dla pola na pole, zejście, powrót, zagnieżdżenie, styl `input-active` z zachowanym własnym stylem inline, utrata aktywacji i spóźniona utrata pola w shadow root, zamknięty shadow root, `isFieldActive` -- BUG-02 do BUG-06, INV-8.
-- [ ] `web/page/runtime/bundle.dom.test.ts` -- dodaj przypadek usługi bez drivera (`browserhost-sample`): `osk` z wyrażenia hosta nadaje i zdejmuje `input-active` polu w shadow root -- BUG-06 na najbardziej zewnętrznej powierzchni, którą host naprawdę ma.
-- [ ] Zapisz w `## Implementation Notes` nazwy czerwonych testów i komunikaty asercji sprzed poprawki -- BUG-08.
-- [ ] `web/page/runtime/text-focus.ts` -- popraw obserwator według „Design Notes” -- przyczyna wady.
-- [ ] `web/page/website/main.ts` -- usuń własny listener `focusin`, włącz `eachField`, przenieś sens komentarza do parametru -- pole → pole w jednym shadow root ma dać nowy fakt.
-- [ ] `architecture-mediastation.md` -- w AD-7 i AD-31 dopisz po jednym zdaniu o otwartym shadow DOM z dopiskiem `[zbudowane, ticket 2.13, <data> (auto)]`. W wierszu „Deferred” dopisz zamknięty shadow DOM i to, że przejście ze zwykłego pola do takiego pola albo do `iframe` zamyka klawiaturę -- granica zostaje zapisana po zamknięciu DW-600.
-- [ ] `deferred-work.md` -- DW-600: `status: done <data>` i linia `resolution:` z commitem, testami i odesłaniem do wiersza „Deferred” dla `iframe` i zamkniętego shadow DOM.
+- [x] `web/page/edge/website.edge.test.ts` -- dodaj stronę z polami, przyciskami i zagnieżdżonym otwartym shadow root oraz przypadki L3: wejście z pustej strony, przejście ze zwykłego pola i z powrotem, zmiana fokusu wewnątrz jednego root (pole, przycisk, pole), pole zagnieżdżone -- BUG-01 do BUG-05, BUG-08. Napisz najpierw testy i uruchom je bez poprawki.
+- [x] `web/page/website/bundle.test.ts` -- dodaj tabelę przejść z macierzy dla „strony” w jsdom -- BUG-01 do BUG-05.
+- [x] `web/page/runtime/text-focus.test.ts` -- dodaj przypadki obserwatora: jeden fakt dla pola na pole, zejście, powrót, zagnieżdżenie, styl `input-active` z zachowanym własnym stylem inline, utrata aktywacji i spóźniona utrata pola w shadow root, zamknięty shadow root, `isFieldActive` -- BUG-02 do BUG-06, INV-8.
+- [x] `web/page/runtime/bundle.dom.test.ts` -- dodaj przypadek usługi bez drivera (`browserhost-sample`): `osk` z wyrażenia hosta nadaje i zdejmuje `input-active` polu w shadow root -- BUG-06 na najbardziej zewnętrznej powierzchni, którą host naprawdę ma.
+- [x] Zapisz w `## Implementation Notes` nazwy czerwonych testów i komunikaty asercji sprzed poprawki -- BUG-08.
+- [x] `web/page/runtime/text-focus.ts` -- popraw obserwator według „Design Notes” -- przyczyna wady.
+- [x] `web/page/website/main.ts` -- usuń własny listener `focusin`, włącz `eachField`, przenieś sens komentarza do parametru -- pole → pole w jednym shadow root ma dać nowy fakt.
+- [x] `architecture-mediastation.md` -- w AD-7 i AD-31 dopisz po jednym zdaniu o otwartym shadow DOM z dopiskiem `[zbudowane, ticket 2.13, <data> (auto)]`. W wierszu „Deferred” dopisz zamknięty shadow DOM i to, że przejście ze zwykłego pola do takiego pola albo do `iframe` zamyka klawiaturę -- granica zostaje zapisana po zamknięciu DW-600.
+- [x] `deferred-work.md` -- DW-600: `status: done <data>` i linia `resolution:` z commitem, testami i odesłaniem do wiersza „Deferred” dla `iframe` i zamkniętego shadow DOM.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN fokus staje na polu tekstowym w otwartym shadow root głównej ramki, skrypt strony shall wysłać `textFocus{active:true}` (L3 w headless Edge).
@@ -135,7 +135,9 @@ Dev: 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Kod: c
 
 - `web/page/runtime/text-focus.ts`: według „Design Notes”. `web/page/website/main.ts`: własny listener `focusin` zastąpiony parametrem `eachField`.
 - `web/page/runtime/bundle.dom.test.ts`: lokalna funkcja `oskExpression` jednego testu stoi teraz na poziomie pliku, bo używają jej dwa testy. Asercje istniejących testów są bez zmian.
-- Architektura: zdania w AD-7 (punkt o PageRuntime) i AD-31, rozszerzony wiersz „Deferred”. `deferred-work.md`: DW-600 `done`.
+- Architektura: zdania w AD-7 (punkt o PageRuntime) i AD-31, rozszerzony wiersz „Deferred”. `deferred-work.md`: DW-600 `done`, nowy `DW-NEW-2.13-1`.
+- Poprawki po przeglądzie: `11140476` (element z `tabindex` i shadow root, przeniesienie fokusu przez stronę w trakcie `focusin`, `raw-keys.ts`), `368712ed` (poprawiony test pułapki fokusu: pierwsza wersja przechodziła w jednym root, więc listener strony na `document` nie biegł).
+- Test z prawdziwym kliknięciem nie powstał: AD-19 dopuszcza na fixture'ach tylko klawisze `Space`, `ArrowLeft`, `ArrowRight`, a `Input.dispatchMouseEvent` jest odrzucany.
 
 ## Plan Change Log
 
@@ -220,12 +222,70 @@ Maszyna planu: ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Dev identyfikuj
 - `dotnet test --filter "Category!=Desktop"` w katalogu głównym -- expected: wszystkie testy przechodzą.
 - `tools/run-gates.ps1 -Ref 2.13` w tle, z limitem co najmniej 90 min i bez `NO_COLOR` -- expected: `GATE PASS`.
 
+**Zapis biegów dev (ran on ALDER, 2026-12-27).** Testy biegły pod mutexem bramki. Logi leżą w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+Przed poprawką i przed poprawkami z przeglądu (czerwone testy z założenia):
+
+| Commit | Komenda (w `web/`) | Kod | Log |
+|---|---|---|---|
+| `24e0192d` z nowymi testami | `npx vitest run page/runtime/text-focus.test.ts page/runtime/bundle.dom.test.ts page/website/bundle.test.ts` | 1 (40 czerwonych) | `2.13-dev-red.log` |
+| `24e0192d` z nowymi testami | `npm run build:page`; `npx vitest run --config vitest.edge.config.ts page/edge/website.edge.test.ts` | 0; 1 (5 czerwonych) | `2.13-dev-red.log` |
+| `bc087400` z testami z przeglądu | `npx vitest run page/runtime/text-focus.test.ts page/runtime/raw-keys.test.ts` | 1 (5 czerwonych) | `2.13-dev-red2.log` |
+| `bc087400` z testami z przeglądu | `npm run build:page`; `npx vitest run --config vitest.edge.config.ts page/edge/website.edge.test.ts` | 0; 1 (2 czerwone: element z `tabindex`, kliknięcie odrzucone przez AD-19) | `2.13-dev-red2.log` |
+
+Komendy planu po poprawce:
+
+| Komenda | `725f962b` (`2.13-dev-test-1.log`) | `11140476` (`2.13-dev-test-2.log`) |
+|---|---|---|
+| `npm ci` | 0 | 0 |
+| `npm run contracts` | 0 | 0 |
+| `npm run typecheck` | 0 | 0 |
+| `npm test` | 0 (2806 z 2806) | 1 (2811 z 2812) |
+| `npm run build:shell` | 0 | 0 |
+| `npm run test:edge` | 0 (179 z 179) | 0 (180 z 180) |
+| `git diff --stat bc39de1c8f4b622cd9bf3cfb5b19b4adf13af0da -- web/page/drivers src` | 0, brak zmian | 0, brak zmian |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 2 (7986 z 7987) |
+
+Czerwone testy w biegu na `11140476`:
+
+- `npm test`: `text-focus.test.ts`, `a page that moves the focus during a focusin leaves no stale fact` (`expected <div></div> to be <button></button>`). Wada testu, poprawiona w `368712ed`; potem `npm run typecheck` na `368712ed`: 0.
+- `dotnet test`: `InstallScriptTests.An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (Windows PowerShell 5.1). Inny proces pisał w tym czasie do prawdziwego folderu danych: `DW-NEW-2.13-1`.
+
+Bramka (zawiera `npm-test`, `npm-test-edge` i `dotnet-test`, wszystkie PASS):
+
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.13`, bez `NO_COLOR`: kod 0, ostatnia linia `GATE PASS`, 24 kroki, suma 2542,9 s (ok. 42 min od mutexu do końca), `DOTNET-SDK version=10.0.402`. Kod z `368712ed` (HEAD `62f31a3a` różni się od niego tylko dokumentami). Log `2.13-dev-gate.log`, logi kroków w `2.13-gate\`.
+
 Live (not-applicable: live checks off):
 - Strona z polem w shadow DOM (np. `reddit.com`) jako kafelek na UM760, w Edge z oknem: ustaw fokus na polu szukania; klawiatura ma się otworzyć sama, a przejście z innego pola nie może jej zamknąć. `not-applicable`, powód `live checks off`; sprawdza to akceptacja epiki.
 - Pole wyszukiwania Netflixa na UM760 (`tools/check-osk-netflix.ps1`): klawiatura otwiera się i zamyka jak dotąd. `not-applicable`, powód `live checks off`; dowodem są testy `text-focus` Netflixa i L3 na fixture'ach.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu na ALDER (płyta `B760 Pro RS/D4`), 2026-12-27, baza `bc39de1c8f4b622cd9bf3cfb5b19b4adf13af0da`. Plan spełnia standard gotowości. Kod produktu się nie zmienił.
+Ticket 2.13 na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-27.
+
+**Zmiana.** Pole tekstowe w otwartym shadow DOM, także zagnieżdżonym, otwiera klawiaturę, a przejście do niego i z niego nie zamyka jej i nie zostawia otwartej nad innym elementem. Zwykłe pola działają jak dotąd.
+
+**Pliki.**
+
+- `web/page/runtime/text-focus.ts`: cel z `composedPath()`, `activeElement` przez otwarte shadow rooty, listenery w rootach, parametr `eachField`.
+- `web/page/website/main.ts`: korzysta z `eachField` zamiast własnego listenera.
+- `web/page/runtime/raw-keys.ts`: klawisze nad polem w shadow root przechodzą.
+- Testy: `text-focus.test.ts`, `raw-keys.test.ts`, `bundle.dom.test.ts`, `website/bundle.test.ts`, `edge/website.edge.test.ts`.
+- Architektura (AD-7, AD-31, „Deferred”) i `deferred-work.md` (DW-600 `done`, `DW-NEW-2.13-1`).
+
+**Przegląd** (thorough, 4 soczewki, 27 wierszy). Poprawione: medium 3 (przejście z pola na jego element z `tabindex`; wejście z takiego elementu na pole; fałszywe `true` po przeniesieniu fokusu przez stronę), low 4 (`raw-keys.ts`, wiersz „Deferred”, test przywrócenia stylu, angielska nazwa testu). Odłożone z przeglądu: nic. Odrzucone, z powodem w „Review Triage Log”: AD-19 nie pozwala na test z kliknięciem (2 wiersze); wiersze tylko o pliku planu (6); brak `(auto)` w tickecie dla BUG-06; przyjęte ryzyko z przerwanym `blur` (2); host `contenteditable`; testy sprawdzają komunikaty, nie klawiaturę; BUG-06 na bundlu z jednym rootem.
+
+**Zalecenie dodatkowego przeglądu: `true`** (co najmniej dwie poprawki medium). Niesprawdzone ryzyko:
+
+- Trzy strażniki dodane po przeglądzie (listenery w root samego celu, test „pole leży w tym elemencie”, obsługa zdarzenia tylko przez pierwszy listener) nie przeszły przez żadną soczewkę.
+- Żaden test nie przenosi fokusu kliknięciem ani klawiszem Tab użytkownika (AD-19); wszystkie używają `focus()` i `blur()`.
+
+**Weryfikacja.** Bramka `-Ref 2.13`: `GATE PASS`. Szczegóły i czerwone testy po drodze w `## Verification`. Punkty żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają.**
+
+- Pole w `iframe` i w zamkniętym shadow DOM działa jak dotąd, z przyciskiem „Klawiatura”.
+- Gdy skrypt strony w `blur` przerwie przejście ze zwykłego pola do elementu z shadow root, `false` pójdzie dopiero przy następnej zmianie fokusu („Design Notes”, „Przyjęte ryzyko”).
+- Nikt nie sprawdził prawdziwej strony z komponentami (np. `reddit.com`): należy do akceptacji epiki na UM760.
