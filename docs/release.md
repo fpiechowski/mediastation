@@ -252,12 +252,12 @@ target repositories: an app that asks a repository which gets no release would n
 calls for the releases repository get `RELEASES_TOKEN`.
 
 1. Checks the settings, the files, the description and the default `update.repo`.
-2. Reads which repositories get the release. Stops when the releases repository is not public, and when a target repository
-   has a release or a draft of the tag already.
+2. Reads which repositories get the release. Stops when the releases repository is not public or is the code repository under an
+   old name, and when a target repository has a release or a draft of the tag already.
 3. Makes a **draft** with all the files in every target repository. A draft is not visible to users. The title is
    `MediaStation <version>`. The tag of this repository must be on the remote (`--verify-tag`).
 4. For a stable version with user documentation: makes a commit in the releases repository with the copy of `docs/user/`, on no
-   branch yet.
+   branch yet. It uploads only the files that changed.
 5. Makes each release visible. A version without a suffix becomes the latest release (`--latest`). A version with a suffix is a
    prerelease, and never the latest release.
 6. Moves the default branch of the releases repository to the documentation commit.
@@ -443,6 +443,15 @@ When the publish script stops after it made a draft, its message says which repo
 draft (also a draft without all its files), and whether a documentation commit waits. The script deletes nothing by itself. Use
 your own `gh` login with write access to both repositories. The examples use `v1.2.3`.
 
+A run that was cancelled or reached its time limit gives no such message. Then read the lines `publish-release: ...` in the log of
+the step: each names a draft, a documentation commit or a visible release that the script made. The step that was at work has no line,
+so also look at the state of each repository (a draft shows as `Draft`). Do the same when `gh release edit` failed, because GitHub can
+have made the release visible before the error:
+
+```powershell
+gh release list --repo <owner/name>
+```
+
 **No repository shows the release** (the error came before a release became visible):
 
 1. Delete the draft in each repository that the message names. A draft has no tag yet in the releases repository, and the tag in
@@ -470,6 +479,9 @@ your own `gh` login with write access to both repositories. The examples use `v1
   too. In the code repository, do not add it, so that the tag that you pushed stays.
 
   An installed app can have seen the visible release for a short time.
+
+  Do not start again in a repository with immutable releases (a setting of GitHub, off by default) when the release was visible there:
+  GitHub does not accept the same tag name again after the release is deleted. Finish by hand, or make a release with a new version.
 
 **The releases are visible, but the documentation is not** (the last step failed). The releases are complete. Move the default branch
 of the releases repository to the commit that the message names:

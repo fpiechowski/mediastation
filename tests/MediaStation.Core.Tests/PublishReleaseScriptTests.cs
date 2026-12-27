@@ -111,6 +111,18 @@ public class PublishReleaseScriptTests
     }
 
     [Fact]
+    public void A_releases_variable_with_an_old_name_of_the_code_repository_publishes_nothing()
+    {
+        using var scene = new Scene();
+        scene.Answers[$"GET repos/{Releases}"] = """{"id":1,"private":false,"default_branch":"trunk"}""";
+
+        var run = scene.Publish();
+
+        run.Stopped($"the variable RELEASES_REPO ({Releases}) leads to the code repository {Code}");
+        run.ChangedNothing();
+    }
+
+    [Fact]
     public void A_prerelease_is_a_prerelease_in_both_repositories_never_latest_and_copies_no_documentation()
     {
         using var scene = new Scene();
@@ -260,6 +272,7 @@ public class PublishReleaseScriptTests
         var run = scene.Publish();
 
         run.Stopped($"{repo} already has a release or a draft of {Tag}");
+        Assert.Contains("'Clean up after an interrupted publication' in docs/release.md", run.Output, StringComparison.Ordinal);
         run.ChangedNothing();
     }
 
@@ -294,6 +307,7 @@ public class PublishReleaseScriptTests
         var run = scene.Publish();
 
         run.Stopped($"gh release edit failed for {Releases}");
+        Assert.Contains($"the release can be visible there all the same, check it: gh release view {Tag} --repo {Releases}", run.Output, StringComparison.Ordinal);
         Assert.DoesNotContain($"PATCH repos/{Releases}/git/refs/heads/trunk", run.Keys);
         Assert.Contains($"the release {Tag} is visible in: {Code}", run.Output, StringComparison.Ordinal);
         Assert.Contains($"can be in: {Releases}", run.Output, StringComparison.Ordinal);
@@ -381,7 +395,19 @@ public class PublishReleaseScriptTests
         byte[] picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF];
         const string polish = "docs/user/za\u017c\u00f3\u0142\u0107.md";
         var polishText = "pl"u8.ToArray();
-        scene.WriteUserDocs(("docs/user/index.md", index), ("docs/user/obrazy/ekran.png", picture), (polish, polishText));
+        scene.WriteUserDocs(("docs/user/index.md", index), ("docs/user/obrazy/ekran.png", picture), (polish, polishText), ("docs/user/same.md", index));
+
+        // The releases repository has a changed page, a page with the same content, a page that is gone, and a folder (a `tree` entry).
+        var same = ReleaseWorkflowTests.Git(scene.Repo, "rev-parse", "HEAD:docs/user/same.md").Trim();
+        scene.Answers[$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] = Tree(
+            ("README.md", "blob", "readme"),
+            ("docs", "tree", "d"),
+            ("docs/user", "tree", "u"),
+            ("docs/user/index.md", "blob", "old-index"),
+            ("docs/user/obrazy", "tree", "o"),
+            ("docs/user/obrazy/ekran.png", "blob", "old-picture"),
+            ("docs/user/old.md", "blob", "old"),
+            ("docs/user/same.md", "blob", same));
 
         // Neither a change that is not committed (staged or only on disk) nor a stray file leaves the repository.
         scene.WriteRepoFile("docs/user/index.md", "staged");
@@ -401,9 +427,9 @@ public class PublishReleaseScriptTests
                 List(Code),
                 List(Releases),
                 Commits,
+                $"GET repos/{Releases}/git/trees/tree-old?recursive=1",
                 $"release create {Code}",
                 $"release create {Releases}",
-                $"GET repos/{Releases}/git/trees/tree-old?recursive=1",
                 blobs,
                 blobs,
                 blobs,
@@ -453,6 +479,34 @@ public class PublishReleaseScriptTests
     }
 
     [Fact]
+    public void Documentation_with_the_same_files_uploads_nothing()
+    {
+        using var scene = new Scene();
+        scene.WriteUserDocs(("docs/user/index.md", "text"u8.ToArray()));
+        var same = ReleaseWorkflowTests.Git(scene.Repo, "rev-parse", "HEAD:docs/user/index.md").Trim();
+        scene.Answers[$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] = Tree(("docs/user/index.md", "blob", same));
+
+        var run = scene.Publish();
+
+        run.Passed();
+        Assert.DoesNotContain(run.Keys, key => key.StartsWith("POST ", StringComparison.Ordinal) || key.StartsWith("PATCH ", StringComparison.Ordinal));
+        Assert.Equal($"release edit {Releases}", run.Keys[^1]);
+    }
+
+    [Fact]
+    public void A_truncated_file_list_of_the_releases_repository_publishes_nothing()
+    {
+        using var scene = new Scene();
+        scene.WriteUserDocs(("docs/user/index.md", "text"u8.ToArray()));
+        scene.Answers[$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] = """{"truncated":true,"tree":[]}""";
+
+        var run = scene.Publish();
+
+        run.Stopped($"the file list of {Releases} is truncated");
+        run.ChangedNothing();
+    }
+
+    [Fact]
     public void A_docs_user_folder_with_no_file_of_git_copies_nothing()
     {
         using var scene = new Scene();
@@ -467,23 +521,14 @@ public class PublishReleaseScriptTests
     }
 
     [Theory]
-    [InlineData($"POST repos/{Releases}/git/blobs", null)]
-    [InlineData($"POST repos/{Releases}/git/trees", null)]
-    [InlineData($"POST repos/{Releases}/git/commits", null)]
-    [InlineData(null, """{"truncated":true,"tree":[]}""")]
-    public void A_failed_documentation_copy_shows_no_release(string? failing, string? tree)
+    [InlineData($"POST repos/{Releases}/git/blobs")]
+    [InlineData($"POST repos/{Releases}/git/trees")]
+    [InlineData($"POST repos/{Releases}/git/commits")]
+    public void A_failed_documentation_copy_shows_no_release(string failing)
     {
         using var scene = new Scene();
         scene.WriteUserDocs(("docs/user/index.md", "text"u8.ToArray()));
-        if (failing is not null)
-        {
-            scene.Fail.Add(failing);
-        }
-
-        if (tree is not null)
-        {
-            scene.Answers[$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] = tree;
-        }
+        scene.Fail.Add(failing);
 
         var run = scene.Publish();
 
@@ -508,6 +553,13 @@ public class PublishReleaseScriptTests
     }
 
     private static string List(string repo) => $"GET repos/{repo}/releases?per_page=100";
+
+    // A complete recursive file list, as the trees API gives it: also with an entry for each folder.
+    private static string Tree(params (string Path, string Type, string Sha)[] entries) => JsonSerializer.Serialize(new
+    {
+        truncated = false,
+        tree = entries.Select(e => new { path = e.Path, mode = e.Type == "tree" ? "040000" : "100644", type = e.Type, sha = e.Sha }),
+    });
 
     private const string Commits = $"GET repos/{Releases}/commits?per_page=1";
 
@@ -547,6 +599,7 @@ public class PublishReleaseScriptTests
             var source = ReleaseWorkflowTests.FindRepoRoot();
             Repo = Path.Combine(_root, "repo");
             Directory.CreateDirectory(Path.Combine(_root, "bin"));
+            Directory.CreateDirectory(Temp);
             foreach (var file in new[] { "tools/publish-release.ps1", "src/MediaStation.Core/Config/Settings.cs", "docs/release-notes.md" })
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Repo, file))!);
@@ -563,6 +616,9 @@ public class PublishReleaseScriptTests
         }
 
         public string Repo { get; }
+
+        // The temporary folder of the run: the script writes the request bodies there.
+        private string Temp => Path.Combine(_root, "temp");
 
         public Dictionary<string, string> Answers { get; } = new(StringComparer.Ordinal);
 
@@ -623,11 +679,11 @@ public class PublishReleaseScriptTests
         {
             var answers = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                [$"GET repos/{code}"] = """{"private":false}""",
+                [$"GET repos/{code}"] = """{"id":1,"private":false}""",
                 [List(code)] = "[[]]",
                 [List(Releases)] = "[[]]",
                 [Commits] = """[{"sha":"head-sha","commit":{"tree":{"sha":"tree-old"}}}]""",
-                [$"GET repos/{Releases}"] = """{"private":false,"default_branch":"trunk"}""",
+                [$"GET repos/{Releases}"] = """{"id":2,"private":false,"default_branch":"trunk"}""",
                 [$"GET repos/{Releases}/git/trees/tree-old?recursive=1"] =
                     """{"truncated":false,"tree":[{"path":"README.md","mode":"100644","type":"blob","sha":"readme"},{"path":"docs","mode":"040000","type":"tree","sha":"d"},{"path":"docs/user","mode":"040000","type":"tree","sha":"u"},{"path":"docs/user/old.md","mode":"100644","type":"blob","sha":"old"}]}""",
                 [$"POST repos/{Releases}/git/trees"] = """{"sha":"tree-new"}""",
@@ -666,6 +722,8 @@ public class PublishReleaseScriptTests
                     ["RELEASES_REPO"] = releasesRepo,
                     ["RELEASES_TOKEN"] = releasesToken,
                     ["GH_TOKEN"] = CodeToken,
+                    ["TEMP"] = Temp,
+                    ["TMP"] = Temp,
 
                     // If the real gh ran in place of the stub, it must not reach a real repository with a real token.
                     ["GH_HOST"] = "stub.invalid",
@@ -680,7 +738,19 @@ public class PublishReleaseScriptTests
                 ? File.ReadAllLines(calls).Select(line => JsonSerializer.Deserialize<Call>(line, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!).ToArray()
                 : [];
             CheckTokens(recorded, output);
+            CheckFiles(calls);
             return new Result(exitCode, output, recorded);
+        }
+
+        // The run leaves no request body behind, and no file of the checkout or the temporary folder holds a token. Only the record of the stub does.
+        private void CheckFiles(string calls)
+        {
+            Assert.Empty(Directory.EnumerateFiles(Temp, "*.tmp", SearchOption.AllDirectories));
+            foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Where(file => file != calls))
+            {
+                var text = Encoding.Latin1.GetString(File.ReadAllBytes(file));
+                Assert.False(text.Contains(CodeToken, StringComparison.Ordinal) || text.Contains(ReleasesToken, StringComparison.Ordinal), $"the file {file} holds a token");
+            }
         }
 
         private static void CheckTokens(Call[] calls, string output)

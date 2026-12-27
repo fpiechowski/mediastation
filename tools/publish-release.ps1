@@ -134,31 +134,35 @@ function Get-UserDocs {
         $oid = $Matches.oid
         $path = $Matches.path
         if ($mode -notin @('100644', '100755')) { Stop-Publish "$path is not a regular file (mode $mode)" }
-        $files.Add([pscustomobject]@{ Path = $path; Mode = $mode; Bytes = (Read-GitBlob -Oid $oid) })
+        $files.Add([pscustomobject]@{ Path = $path; Mode = $mode; Oid = $oid; Bytes = (Read-GitBlob -Oid $oid) })
     }
     return $files.ToArray()
 }
 
 function New-DocumentationCommit {
     # A commit on the releases repository with the copy of docs/user/, on no branch yet. $null when nothing differs.
-    param([object[]]$Files, [string]$HeadSha, [string]$TreeSha)
-    $tree = Invoke-GhJson -Repo $releasesRepo -Arguments @("repos/$releasesRepo/git/trees/$($TreeSha)?recursive=1") -What "read the files of $releasesRepo"
-    if ($tree.truncated) { Stop-Publish "the file list of $releasesRepo is truncated, so old files under docs/user/ cannot be found" }
+    # $OldEntries is the recursive file list of the tree $TreeSha.
+    param([object[]]$Files, [string]$HeadSha, [string]$TreeSha, [object[]]$OldEntries)
+    $published = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    foreach ($old in $OldEntries) { $published[$old.path] = "$($old.mode) $($old.sha)" }
 
     $entries = [System.Collections.Generic.List[object]]::new()
     foreach ($file in $Files) {
+        # The id of a blob is made from its content, so a page that did not change needs no upload (GitHub limits the uploads per minute).
+        if ($published[$file.Path] -ceq "$($file.Mode) $($file.Oid)") { continue }
         $blob = Send-GhJson -Repo $releasesRepo -Method 'POST' -Path "repos/$releasesRepo/git/blobs" -What "upload $($file.Path)" -Body @{
             content = [System.Convert]::ToBase64String($file.Bytes); encoding = 'base64'
         }
         $entries.Add(@{ path = $file.Path; mode = $file.Mode; type = 'blob'; sha = $blob.sha })
     }
     $kept = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Files | ForEach-Object Path), [System.StringComparer]::Ordinal)
-    foreach ($old in @($tree.tree)) {
+    foreach ($old in $OldEntries) {
         if ($old.type -cne 'tree' -and $old.path.StartsWith('docs/user/', [System.StringComparison]::Ordinal) -and -not $kept.Contains($old.path)) {
             $entries.Add(@{ path = $old.path; mode = $old.mode; type = $old.type; sha = $null })
         }
     }
 
+    if ($entries.Count -eq 0) { return $null }
     $newTree = Send-GhJson -Repo $releasesRepo -Method 'POST' -Path "repos/$releasesRepo/git/trees" -What "make the documentation tree in $releasesRepo" -Body @{
         base_tree = $TreeSha; tree = $entries.ToArray()
     }
@@ -228,6 +232,8 @@ try {
         # The app sends no token, so it sees no release of a repository that is not public.
         $releases = Invoke-GhJson -Repo $releasesRepo -Arguments @("repos/$releasesRepo") -What "read the visibility of $releasesRepo"
         if ($releases.private -isnot [bool] -or $releases.private) { Stop-Publish "$releasesRepo is not a public repository; the app could not see a release there" }
+        # GitHub redirects the old name of a renamed repository, so two names can be one repository.
+        if ($releases.id -eq $code.id) { Stop-Publish "the variable RELEASES_REPO ($releasesRepo) leads to the code repository $CodeRepo" }
     }
     if ($targets -notcontains $defaultRepo) {
         Stop-Publish "the default update.repo '$defaultRepo' is not among the target repositories: $($targets -join ', ')"
@@ -238,7 +244,7 @@ try {
         $pages = Invoke-GhJson -Repo $repo -Arguments @('--paginate', '--slurp', "repos/$repo/releases?per_page=100") -What "list the releases of $repo"
         foreach ($page in $pages) {
             foreach ($release in $page) {
-                if ($release.tag_name -ceq $tag) { Stop-Publish "$repo already has a release or a draft of $tag; nothing is overwritten" }
+                if ($release.tag_name -ceq $tag) { Stop-Publish "$repo already has a release or a draft of $tag; nothing is overwritten. After an interrupted publication, see 'Clean up after an interrupted publication' in docs/release.md" }
             }
         }
     }
@@ -253,6 +259,8 @@ try {
     if ($documents.Count -gt 0) {
         $branch = $releases.default_branch
         if ([string]::IsNullOrWhiteSpace($branch)) { Stop-Publish "the answer for $releasesRepo names no default branch" }
+        $tree = Invoke-GhJson -Repo $releasesRepo -Arguments @("repos/$releasesRepo/git/trees/$($head.commit.tree.sha)?recursive=1") -What "read the files of $releasesRepo"
+        if ($tree.truncated) { Stop-Publish "the file list of $releasesRepo is truncated, so old files under docs/user/ cannot be found" }
     }
 
     # --- 4. Drafts with all the files, in every target ---
@@ -269,14 +277,15 @@ try {
 
     # --- 5. The documentation commit, on no branch yet ---
     if ($documents.Count -gt 0) {
-        $docCommit = [string](New-DocumentationCommit -Files $documents -HeadSha $head.sha -TreeSha $head.commit.tree.sha)
+        $docCommit = [string](New-DocumentationCommit -Files $documents -HeadSha $head.sha -TreeSha $head.commit.tree.sha -OldEntries @($tree.tree))
+        if ($docCommit) { Write-Host "publish-release: documentation commit $docCommit in $releasesRepo, on no branch yet" }
     }
 
     # --- 6. Visible. `latest` is set only here, because the API takes it for no draft. ---
     foreach ($repo in $targets) {
         $edit = @('release', 'edit', $tag, '--repo', $repo, '--draft=false', $(if ($prerelease) { '--prerelease' } else { '--latest' }))
         $result = Invoke-Gh -Repo $repo -Arguments $edit
-        if ($result.ExitCode -ne 0) { Stop-Publish "gh release edit failed for $repo (exit $($result.ExitCode))" }
+        if ($result.ExitCode -ne 0) { Stop-Publish "gh release edit failed for $repo (exit $($result.ExitCode)); the release can be visible there all the same, check it: gh release view $tag --repo $repo" }
         [void]$drafts.Remove($repo)
         $visible.Add($repo)
         Write-Host "publish-release: $tag is visible in $repo"
