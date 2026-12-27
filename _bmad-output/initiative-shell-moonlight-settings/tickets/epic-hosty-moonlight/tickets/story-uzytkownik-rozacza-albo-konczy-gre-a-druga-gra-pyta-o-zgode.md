@@ -54,6 +54,7 @@ tracker_status: backlog
 | E03-REQ-16 | dialogi w `pl` i `en` | fokus na bezpiecznej odpowiedzi | L3 |
 | DW-307 | `quit` z zastępczym oknem | shell na wierzchu | host z zaślepką okien |
 | E03-REQ-16 | żywy klient, `none` i kod `quit` 1 | `ok: true`, klient zamknięty, bez komunikatu | Orchestrator |
+| E03-REQ-16 | `startFailed`, ponowienie z wynikiem `conflict`, potem „Anuluj” | `lastOutcome` zostaje, a `otherGameTitle` ma nazwę działającej gry; pasek dalej pokazuje komunikat | Orchestrator, L3 |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: prawdziwy `quit` i okno Qt (DW-307).
 
@@ -71,3 +72,4 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Jedno sprawdzenie ponad kryteria (ryzyko high): test, że przed potwierdzeniem w dialogu żadna droga nie wysyła `quit`.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
 - Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-13, przy zakończeniu gry `noneOwn` działa jak `unknown`: sukces tylko przy kodzie 0 (AD-29 „Cudza gra na Vibepollo”).
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-14 i UX-47 dodały wiersz o `conflict` po nieudanym starcie (AD-30).
