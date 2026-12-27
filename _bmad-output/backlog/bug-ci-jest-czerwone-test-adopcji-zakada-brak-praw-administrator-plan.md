@@ -3,14 +3,14 @@ title: 'backlog-66: test adopcji mierzy prawa procesu, a harness L3 nie zgłasza
 type: bugfix
 ticket: 66
 created: '2026-12-27'
-status: in-progress
+status: in-review
 baseline_revision: '3d54deec8510dfef605311b2cb70743f3316225a'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -79,10 +79,10 @@ Numery wierszy są z bazy `87577744`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/harness.edge.test.ts` -- rozszerz `withStandIn` o jedno okno i dodaj przypadki z Design Notes. Uruchom je na niezmienionym `harness.ts` i zapisz czerwone nazwy z komunikatami asercji w `## Implementation Notes` -- BUG-04.
-- [ ] `web/page/edge/harness.ts` -- w `attachOpened` śledź oba wywołania kanału okna według reguły z Design Notes. Dopisz regułę do komentarza `attachOpened` w `EdgeRun` -- BUG-02, BUG-03, BUG-05.
-- [ ] `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- zmierz prawa procesu testu na początku testu (wzór z `ProcessElevationTests`) i podaj wynik w obu porównaniach. Nie używaj `ProcessElevation` do oczekiwanej wartości -- BUG-01.
-- [ ] Plan, `## Implementation Notes` -- zapisz maszynę, komendy z `## Verification` z kodem wyjścia i commitem, oraz wynik dwóch mutacji -- BUG-04.
+- [x] `web/page/edge/harness.edge.test.ts` -- rozszerz `withStandIn` o jedno okno i dodaj przypadki z Design Notes. Uruchom je na niezmienionym `harness.ts` i zapisz czerwone nazwy z komunikatami asercji w `## Implementation Notes` -- BUG-04.
+- [x] `web/page/edge/harness.ts` -- w `attachOpened` śledź oba wywołania kanału okna według reguły z Design Notes. Dopisz regułę do komentarza `attachOpened` w `EdgeRun` -- BUG-02, BUG-03, BUG-05.
+- [x] `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- zmierz prawa procesu testu na początku testu (wzór z `ProcessElevationTests`) i podaj wynik w obu porównaniach. Nie używaj `ProcessElevation` do oczekiwanej wartości -- BUG-01.
+- [x] Plan, `## Implementation Notes` -- zapisz maszynę, komendy z `## Verification` z kodem wyjścia i commitem, oraz wynik dwóch mutacji -- BUG-04.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN biegnie test adopcji, the oczekiwane `Elevated` w obu porównaniach shall być prawami procesu testu z `WindowsPrincipal`.
@@ -94,9 +94,46 @@ Numery wierszy są z bazy `87577744`.
 
 ## Implementation Notes
 
+- Maszyna: ALDER (płyta `B760 Pro RS/D4`), 2026-12-28. Etap dev, baza etapu `3d54deec8510dfef605311b2cb70743f3316225a`.
+- Zmienione pliki: `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`. Commit kodu: `bc795abb`.
+- Reguła i przypadki są takie, jak w Design Notes. Prawdziwy Edge (`159.0.4402.78`) w `npm run test:edge` nie dał innego błędu okna.
+- BUG-04, stary `harness.ts` (z `3d54deec`): trzy przypadki czerwone na asercji `run.errors`, każdy z komunikatem `AssertionError: expected [ Array(1) ] to deeply equal []`:
+  - `has no error for a request when the channel closes before Target.targetDestroyed` -- wpis `opened page https://site.l3.invalid/favicon.ico: cdp closed`;
+  - `has no error for a request when Target.targetDestroyed comes before the close of the channel` -- ten sam wpis;
+  - `has no error for the binding after a navigation of a window that goes away` -- wpis `addBinding after navigation of the opened page: cdp closed`.
+  Trzy przypadki BUG-03 były zielone. Na nowym harnessie 6 z 6 jest zielonych.
+- Mutacja „bez czekania" (`if (!destroyed.has(targetId)) throw error;`): czerwone przypadki 1 i 3, cztery zielone.
+- Mutacja „pomiń każde `cdp closed`": czerwony przypadek 4 (`keeps the error of a channel that closes while its window lives`), pięć zielonych.
+- Decyzja (2026-12-28 (auto)): wszystkie komendy biegły w jednym skrypcie pod jednym przejęciem mutexa `Local\MediaStation.Gate`. Stary harness i mutacje były tymczasową zmianą `harness.ts`, którą skrypt cofnął; drzewo po biegu było czyste.
+- Czekanie na mutex: od 2026-12-27 21:59 do 2026-12-28 00:45 (bramki innych ticketów). Pierwszy start skryptu skończył się po 90 min błędem `gate mutex busy`; drugi start przeszedł.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 15, false 5, maybe-false 0
+- findings:
+  - `[low]` `[reject]` BH-1: błąd żywego okna trafia do `run.errors` do 5 s później -- komentarz przy `track` już wymaga `settle()`, a jedyny wołający `attachOpened` (`website.edge.test.ts`) woła `settle()` przed odczytem.
+  - `[low]` `[patch]` BH-2: „pod limitem `settle`" nie jest pewne przy małym `loadTimeoutMs` -- komentarz przy `GONE_AFTER_CLOSE_MS` mówi teraz o domyślnym limicie (15 s). Kod bez zmian: test z mniejszym limitem i tak jest czerwony.
+  - `[low]` `[reject]` BH-3: wpis nie mówi, dlaczego został -- `<intent-contract>` wymaga tekstu wpisu bez zmian, a poprawka dodaje kod.
+  - `[low]` `[reject]` BH-4: żaden test nie trzyma błędu `addBinding` żywego okna -- oba wywołania idą przez jeden `trackOpened`, a przypadek 4 go sprawdza; poprawka to nowy przypadek.
+  - `[low]` `[reject]` BH-5: brak kolejności „okno znika, potem limit albo błąd Edge" -- kod przepuszcza każdy tekst inny niż `cdp closed` przed czekaniem; poprawka to nowy przypadek.
+  - `[low]` `[reject]` BH-6: brak testu zamknięcia głównego kanału w czasie czekania -- każde odrzucenie `waitTargetClosed` idzie tym samym `catch`; poprawka to nowy przypadek.
+  - `[low]` `[reject]` BH-7: przypadek żywego okna trwa 5 s -- poprawka dodaje parametr startu.
+  - `[low]` `[patch]` BH-8: namiastka ma dwie drogi do tego samego (`refuse` i `errorOn`) -- usunięte `refuse`; wiersz `STOPS` używa `errorOn: 'Fetch.fulfillRequest'`.
+  - `[false]` `[reject]` BH-9: `IsInRole` mierzy co innego niż `TokenElevation` -- ticket każe użyć wzoru `ProcessElevationTests`; ten test porównuje obie wartości i był zielony na runnerze z prawami administratora (bieg 52159626217: jeden czerwony test, adopcji).
+  - `[low]` `[reject]` BH-10: pomiar praw jest skopiowany -- dwie linie według wzoru z ticketu; wspólny helper to więcej niż prosta poprawka.
+  - `[false]` `[reject]` BH-11: komentarz przy regule nie mówi o niezmierzonym błędzie Edge -- taki błąd zostaje wpisem (BUG-03), a ryzyko jest zapisane w Design Notes.
+  - `[low]` `[patch]` EC-1: `loadTimeoutMs` do 5000 ms i zamknięty kanał żywego okna: `settle` kończy się przed wpisem -- ta sama poprawka komentarza co BH-2; test i tak jest czerwony.
+  - `[low]` `[reject]` EC-2: okno żyje przy zamknięciu kanału, a znika w ciągu 5 s: błąd kanału jest pominięty -- wymaga zbiegu dwóch zdarzeń; sprawdzenie listy `/json/list` dodaje kod i może widzieć zamykane okno jako żywe (czerwony BUG-02).
+  - `[false]` `[reject]` IA-1: CI jest zielone dopiero po pushu -- ticket zapisuje to jako sprawdzenie po scaleniu.
+  - `[false]` `[reject]` IA-2: `Elevated = True` nie ma dowodu na ALDER -- ticket zapisuje to jako sprawdzenie po scaleniu.
+  - `[false]` `[reject]` IA-3: obie kolejności wymusza tylko namiastka -- prawdziwy Edge biegnie w przypadku okna w `website.edge.test.ts` (zielony), a BUG-04 wymaga wymuszonej kolejności.
+  - `[low]` `[reject]` IA-4: AC2 nie ma limitu czasu, a harness czeka 5 s -- limit jest konieczny (BUG-03); opóźnienie zdarzenia o 5 s wymaga zatrzymanego runnera.
+  - `[low]` `[patch]` IA-5: wpis przychodzi później, a przy `loadTimeoutMs` pod 5 s `settle` rzuca pierwszy -- ta sama poprawka komentarza co BH-2.
+  - `[low]` `[reject]` IA-6: przypadki BUG-03 używają tylko żądania -- jak BH-4.
+  - `[low]` `[reject]` IA-7: limit i błąd Edge tylko w jednej kolejności -- jak BH-5.
 
 ## Design Notes
 
@@ -153,6 +190,24 @@ Zapisz maszynę (`ALDER` albo inna) komendą z `AGENTS.md`. Nie zaczynaj testów
 - w `web/`: `npm run test:edge` -- expected: kod 0, w tym przypadek `a window that the page opened ...`
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: kod 0, w tym `A_new_host_adopts_the_running_program_by_its_path_and_arguments`
 - `tools/run-gates.ps1` -- zapisz: `gate not run: lead queues it`
+
+**Wyniki (ALDER, 2026-12-28, commit `bc795abb`):** logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod | Wynik | Log |
+|---|---|---|---|
+| `npm run contracts` (w `web/`) | 0 | -- | `backlog-66-dev-contracts.log` |
+| `npm run build:page` (w `web/`) | 0 | -- | `backlog-66-dev-build-page.log` |
+| `npm run build:shell` (w `web/`) | 0 | -- | `backlog-66-dev-build-shell.log` |
+| `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts -t backlog-66`, stary `harness.ts` | 1 | 3 czerwone, 3 zielone (oczekiwane) | `backlog-66-dev-red.log` |
+| ta sama komenda, nowy `harness.ts` | 0 | 6 zielonych | `backlog-66-dev-green.log` |
+| ta sama komenda, mutacja „bez czekania" | 1 | 2 czerwone (oczekiwane) | `backlog-66-dev-mutation-1.log` |
+| ta sama komenda, mutacja „pomiń każde `cdp closed`" | 1 | 1 czerwony (oczekiwane) | `backlog-66-dev-mutation-2.log` |
+| `npm run typecheck` (w `web/`) | 0 | -- | `backlog-66-dev-typecheck.log` |
+| `npm test` (w `web/`) | 0 | 2870 z 2870, czerwonych brak | `backlog-66-dev-test-1.log` |
+| `npm run test:edge` (w `web/`) | 0 | 184 z 184, w tym `a window that the page opened ...`, czerwonych brak | `backlog-66-dev-test-2.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | 8163 z 8163, 0 pominiętych, czerwonych brak | `backlog-66-dev-test-3.log` |
+
+`tools/run-gates.ps1`: gate not run: lead queues it.
 
 **Checked after the merge (nie blokuje):**
 - BUG-01 z wartością `True`: potwierdza ją zielony bieg CI po pushu użytkownika, bo ALDER uruchamia testy bez praw administratora. Czerwony test na starym kodzie dowodzi tylko log biegu 52159626217.
