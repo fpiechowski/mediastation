@@ -3,7 +3,7 @@ title: 'Lista programów pokazuje i uruchamia także programy ze Sklepu'
 type: feature
 ticket: '7'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: 'ac575339f1c9834b3298572eb58bf7ce5a2e7348'
 route: full
 route_source: pinned
