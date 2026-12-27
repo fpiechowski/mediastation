@@ -237,7 +237,7 @@ public class NativeAppLoopTests
 
     /// <summary>Ticket 2.12 (INV-8): a stop that cannot end does not hold the close of MediaStation: the loop goes away with no step of the clock.</summary>
     [Fact]
-    public void Closing_MediaStation_does_not_wait_for_a_stop_that_cannot_end()
+    public async Task Closing_MediaStation_does_not_wait_for_a_stop_that_cannot_end()
     {
         var rig = new NativeAppHostTests.Rig(Entry) { IgnoreClose = true };
         var process = rig.Prepare();
@@ -253,7 +253,8 @@ public class NativeAppLoopTests
 
             var closing = Task.Run(fixture.Close, TestContext.Current.CancellationToken);
 
-            Assert.True(closing.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken), "the close waited for the stop");
+            // A close that waited for the stop would end in a TimeoutException here: the clock does not move.
+            await closing.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
             Assert.Single(Answers(rig));
         }
         finally
