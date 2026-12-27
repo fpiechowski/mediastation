@@ -101,15 +101,7 @@ public sealed class RemovedProfileTests : IDisposable
     private bool IsListed(string name) =>
         OnDisk()["removedProfiles"] is JsonArray list && list.Any(node => node is JsonValue value && value.TryGetValue<string>(out var text) && text == name);
 
-    private static void WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (!condition())
-        {
-            Assert.True(watch.Elapsed < Patience, "the store did not get there in time");
-            Thread.Sleep(10);
-        }
-    }
+    private static void WaitFor(Func<bool> condition) => TestWait.Until(condition, () => "the store did not get there in time", pollMs: 10);
 
     private string Profile(string name)
     {
