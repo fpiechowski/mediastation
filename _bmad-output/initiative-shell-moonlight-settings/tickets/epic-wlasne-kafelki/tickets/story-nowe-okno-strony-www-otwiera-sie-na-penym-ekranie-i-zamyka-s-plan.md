@@ -25,28 +25,28 @@ context:
 warnings: []
 deferred:
   - summary: |-
-      DW-NEW-2.8-1: błędna para strona–uchwyt okna nie jest poprawiana (medium, niesprawdzone).
+      DW-620: błędna para strona–uchwyt okna nie jest poprawiana (medium, niesprawdzone).
     evidence: |-
       BrowserHost.Windows.cs, `Pair`: strona, która ma już uchwyt, trzyma go, aż uchwyt zniknie. Uchwyt dostaje strona w kolejności pojawiania się, a po adopcji w kolejności Z. Okno spoza listy celów (np. DevTools albo dialog `edge://` z klasą `Chrome_WidgetWin_1`) może dostać parę ze stroną. Nie zmierzono, czy Edge z `--kiosk` otwiera takie okna.
     location: |-
       src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs (`Pair`)
     severity: medium
   - summary: |-
-      DW-NEW-2.8-2: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle (low).
+      DW-621: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle (low).
     evidence: |-
       Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
     location: |-
       src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs (`SetUpWindowAsync`)
     severity: low
   - summary: |-
-      DW-NEW-2.8-3: adopcja może wziąć nowe okno za stronę główną, gdy jej historia nie zaczyna się od `about:blank` (low).
+      DW-622: adopcja może wziąć nowe okno za stronę główną, gdy jej historia nie zaczyna się od `about:blank` (low).
     evidence: |-
       Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
     location: |-
       src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs (`ConnectAdoptedWebsiteAsync`)
     severity: low
   - summary: |-
-      DW-NEW-2.8-4: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt (low).
+      DW-623: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt (low).
     evidence: |-
       Niezależny przegląd 2.8; szczegóły w deferred-work.md i w `## Independent review` tego planu.
     location: |-
@@ -223,7 +223,7 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
   - `[low]` `[reject]` (blind) Obserwator działa dalej po `CdpLost` — po `CdpLost` użytkownik zamyka kafelek; obserwator kończy się ze stopem; naprawa to nowa reguła życia sesji
   - `[false]` `[reject]` (blind) Wstecz działa na stronie pod spodem, gdy nowe okno nie ma kanału — matrix intent-contract wymaga: Wstecz idzie do ostatniego okna z kanałem
   - `[false]` `[reject]` (blind) Przy kartach najnowsza strona może nie być widoczną kartą — Intent: okno bieżące to najnowsza otwarta strona
-  - `[maybe-false]` `[defer]` (blind) Błędna para strona–uchwyt nie jest nigdy poprawiana (okno `edge://` albo DevTools, kolejność Z po restarcie) — nie zmierzono, czy takie okna powstają; DW-NEW-2.8-1
+  - `[maybe-false]` `[defer]` (blind) Błędna para strona–uchwyt nie jest nigdy poprawiana (okno `edge://` albo DevTools, kolejność Z po restarcie) — nie zmierzono, czy takie okna powstają; DW-620
   - `[false]` `[reject]` (blind) Przy kilku stronach `about:blank` adopcja bierze ostatnią na liście, nie ostatnią pustą — matrix: „dwa znaczniki → ostatni na liście”
   - `[false]` `[reject]` (blind) Historia 50 wpisów gubi `about:blank` strony głównej — wtedy host bierze ostatni na liście, a strona główna jest najstarsza, więc ostatnia
   - `[low]` `[reject]` (blind) Przy jednej stronie połączenie czyta listę drugi raz i okno otwarte pomiędzy może ją przejąć — okno czasowe kilku ms przy adopcji; naprawa wymaga połączenia po adresie celu zamiast `_connect` (plan)
@@ -254,7 +254,7 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home).
   - `[low]` `[patch]` (verification-gap) Nieudane `Page.close` bez testu — test `A_window_that_refuses_to_close_gets_Page_close_again_with_the_next_Back`
   - `[false]` `[reject]` (intent-alignment) Kilka `about:blank` → ostatni na liście — jak blind B8a: matrix tego wymaga
   - `[false]` `[reject]` (intent-alignment) Wstecz omija okno bez kanału — jak blind B5: matrix tego wymaga
-  - `[maybe-false]` `[defer]` (intent-alignment) Para strona–uchwyt jest regułą, nie pomiarem — DW-NEW-2.8-1
+  - `[maybe-false]` `[defer]` (intent-alignment) Para strona–uchwyt jest regułą, nie pomiarem — DW-620
   - `[false]` `[reject]` (intent-alignment) Dodatkowe zachowanie: `ShowShell` w tle i `ActivateWindow` na pierwszym planie — wymagane i opisane w `OnWebsiteWindows`
   - `[medium]` `[patch]` (intent-alignment) Brak dowodu obserwatora po adopcji — test adopcji z dwoma oknami (V1)
   - `[medium]` `[patch]` (intent-alignment) Brak dowodu po stronie WindowManager — test executora dwóch minimalizacji (E7)
@@ -334,11 +334,11 @@ Etap dev, 2026-12-27, na ALDER. Kafelek `website` obsługuje teraz okna, które 
 - `CdpSession.cs`, `CdpTargets.cs`, `CdpMethods.cs`, `BrowserProcess.cs`, `CompositionRoot.cs`: lista stron, trzy metody CDP, lista okien.
 - `src/MediaStation.Core`: `AppWindowAttached.OtherHwnds` i minimalizacja wszystkich okien w Orchestratorze.
 - `tests/`, `web/page/edge/`, `web/contracts/host-literals.test.ts`: testy hosta, Orchestratora, executora, pickera i L3.
-- AD-31 w architekturze i `deferred-work.md` (DW-601 `done`, nowy DW-NEW-2.8-1).
+- AD-31 w architekturze i `deferred-work.md` (DW-601 `done`, nowy DW-620).
 
 **Przegląd** (thorough, 45 pozycji, szczegóły w Review Triage Log)
 - Poprawione (`patch`): 23 pozycje. Trzy zmiany zachowania: kolejność minimalizacji (druga minimalizacja kasowała oczekiwanie `ShowShell`), natychmiastowy odczyt po zamknięciu okna bieżącego, czyszczenie fokusu przy nawigacji. Reszta to testy, drobne poprawki i AD-31.
-- Odłożone (`defer`): 2 pozycje w jednym wpisie DW-NEW-2.8-1 (błędna para strona–uchwyt, medium, niesprawdzone, `backlog`).
+- Odłożone (`defer`): 2 pozycje w jednym wpisie DW-620 (błędna para strona–uchwyt, medium, niesprawdzone, `backlog`).
 - Odrzucone (`reject`):
 - [low] (blind) Okno otwarte przez kafelek w tle dostaje pełny ekran przed minimalizacją — Edge blokuje okna bez gestu użytkownika, a kafelek w tle gestu nie dostaje; naprawa wymaga nowego stanu w hoście
 - [low] (blind) Obserwator działa dalej po `CdpLost` — po `CdpLost` użytkownik zamyka kafelek; obserwator kończy się ze stopem; naprawa to nowa reguła życia sesji
@@ -366,7 +366,7 @@ Etap dev, 2026-12-27, na ALDER. Kafelek `website` obsługuje teraz okna, które 
 **Weryfikacja:** patrz `## Verification`. Ostatnia bramka: `GATE PASS` na `ca9de028`. Punkty żywe są `not-applicable` (`live checks off`).
 
 **Ryzyka, które zostają**
-- Para celu z uchwytem jest regułą, a nie pomiarem (DW-NEW-2.8-1).
+- Para celu z uchwytem jest regułą, a nie pomiarem (DW-620).
 - Okno otwarte w tle może na chwilę wziąć pierwszy plan.
 - Natychmiastowy odczyt po zamknięciu okna zawęża wyścig ze `foregroundSettleMs`, ale go nie dowodzi na żywo.
 - Akceptacja epiki na UM760 musi przejść punkty żywe z `## Verification`.
@@ -391,9 +391,9 @@ Drugi, niezależny przegląd skillem `bmad-review`, 2026-12-27 (auto), na ALDER 
 - V8 `[low]` Test karty i okna w jednym odczycie: `A_new_tab_in_its_set_up_does_not_take_the_handle_of_a_new_window`.
 
 **Defer**
-- A3 `[medium]` Po Home i restarcie MediaStation kolejność Z zminimalizowanych okien może być odwrotna, więc para strona–okno może być błędna. Dopisane do DW-NEW-2.8-1 z krokami dla UM760. Nie zmierzono.
-- E2, E11 `[low]` Host daje pełny ekran nowemu oknu także wtedy, gdy kafelek jest w tle: DW-NEW-2.8-2.
-- E10 `[low]` Gdy historia strony głównej nie zaczyna się od `about:blank`, a historia nowego okna tak, adopcja bierze nowe okno: DW-NEW-2.8-3. Odrzucenie „historia 50 wpisów” w Review Triage Log jest więc prawdziwe tylko wtedy, gdy nowe okno nie ma tego wpisu.
+- A3 `[medium]` Po Home i restarcie MediaStation kolejność Z zminimalizowanych okien może być odwrotna, więc para strona–okno może być błędna. Dopisane do DW-620 z krokami dla UM760. Nie zmierzono.
+- E2, E11 `[low]` Host daje pełny ekran nowemu oknu także wtedy, gdy kafelek jest w tle: DW-621.
+- E10 `[low]` Gdy historia strony głównej nie zaczyna się od `about:blank`, a historia nowego okna tak, adopcja bierze nowe okno: DW-622. Odrzucenie „historia 50 wpisów” w Review Triage Log jest więc prawdziwe tylko wtedy, gdy nowe okno nie ma tego wpisu.
 
 **Reject**
 - A4 Wstecz działa na stronie głównej, gdy nowe okno nie ma jeszcze kanału. Powód: macierz każe wysłać Wstecz do ostatniego okna z kanałem.
@@ -411,7 +411,7 @@ Drugi, niezależny przegląd skillem `bmad-review`, 2026-12-27 (auto), na ALDER 
 - `A_page_that_leaves_the_list_after_its_channel_closed_is_seen_before_the_foreground_settles`
 - `A_page_whose_channel_closes_again_gives_no_early_read_within_the_poll_interval` (dawny kod nie ma odczytów co 100 ms)
 - `A_broken_channel_of_an_open_window_is_connected_again` (ten test zmienił się razem z odczytami co 100 ms)
-- `ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`: niestabilny test spoza ticketa, wyścig logu z faktem, DW-NEW-2.8-4
+- `ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`: niestabilny test spoza ticketa, wyścig logu z faktem, DW-623
 
 Pozostałe nowe testy (V4–V8 i znane okno w tle) przechodzą też na dawnym kodzie. Pilnują reguł, które już działały.
 

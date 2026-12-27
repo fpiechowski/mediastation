@@ -6662,7 +6662,7 @@ reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisa
 owner: 3.9
 status: open
 
-### DW-NEW-2.8-1: błędna para strona–okno nowego okna strony nie jest poprawiana
+### DW-620: błędna para strona–okno nowego okna strony nie jest poprawiana
 origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`Pair`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
@@ -6671,7 +6671,7 @@ reason: Strona, która ma uchwyt okna, trzyma go, aż uchwyt zniknie. Uchwyt dos
 owner: backlog
 status: open
 
-### DW-NEW-2.8-2: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle
+### DW-621: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle
 origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`SetUpWindowAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
@@ -6680,7 +6680,7 @@ reason: BrowserHost nie zna stanu kafelka (`Foreground` albo `Background`). Okno
 owner: backlog
 status: open
 
-### DW-NEW-2.8-3: adopcja może wziąć nowe okno za stronę główną, gdy historia strony głównej nie zaczyna się od `about:blank`
+### DW-622: adopcja może wziąć nowe okno za stronę główną, gdy historia strony głównej nie zaczyna się od `about:blank`
 origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`ConnectAdoptedWebsiteAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
@@ -6689,7 +6689,7 @@ reason: Reguła planu bierze jedyną stronę, której historia zaczyna się od `
 owner: backlog
 status: open
 
-### DW-NEW-2.8-4: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt
+### DW-623: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt
 origin: drugi przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:514` (`ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
