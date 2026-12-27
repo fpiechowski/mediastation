@@ -335,6 +335,27 @@ Etap dev, próba 3, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Bramka 
 
 `bmad-review` nie biegł: żaden konflikt nie był poza `_bmad-output/`. Pełna bramka nie biegła. Żywe checki: `not-applicable`, `live checks off`.
 
+### Merge of master 2026-12-27 (2)
+
+Etap dev, próba 4, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit merge'a: `38f5224bbe5167be52e3d6982cae26deeb06de11` (rodzice: `1e49f47b` z gałęzi biletu i `9c918463` z `master`, z ticketem 2.7).
+
+**Konflikty.** Jeden plik:
+
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-631 do DW-633) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-NEW-4.4-1`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
+
+Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `CompositionRoot.cs`, `CompositionRootStartupOrderTests.cs` i `MediaStation.Core.Tests.csproj`.
+
+**Review.** `bmad-review` nie biegł: lista konfliktów nie ma pliku poza `_bmad-output/`.
+
+**Weryfikacja**, commit `38f5224b`, z `NO_COLOR=1`, pod mutexem bramki. Przed commitem merge'a: brak niescalonych ścieżek, `git diff --check` czysty, brak znaczników konfliktu. Zapis: `%TEMP%\mediastation-briefs\4.4-dev-4-verify.log`.
+
+| Polecenie | Kod wyjścia | Sekundy | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build` | 0 | 17 | 0 błędów, 19 ostrzeżeń |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 227 | 8078 zielonych, 0 czerwonych, 0 pominiętych |
+
+Testy web nie biegły: merge nie zmienia plików w `web/`. `tools/run-gates.ps1` i `tools/live-run.ps1` nie biegły. Żywe checki: `not-applicable`, `live checks off`.
+
 ## Auto Run Result
 
 Status: built
