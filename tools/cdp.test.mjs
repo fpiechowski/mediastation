@@ -1885,7 +1885,8 @@ test('clickFirstProfile (REQ-05, point 4): a tile that moved by 1 px is clicked;
   const far = await gateClient({ quads: shifted(2) });
   await assert.rejects(far.cdp.clickFirstProfile(), refusal('moved', 0, /point 4/));
   assert.deepEqual(inputs(far.ws), []);
-  const another = await gateClient({ document: (read) => documentOf(read === 1 ? undefined : gateScreen([tile(30, 0), ...gateTiles()])), quads: (backendNodeId) => (backendNodeId === 30 ? [boxAt(50, 100.4)] : defaultQuads(backendNodeId)) });
+  // Another first tile at the same place and under the point: only its identity tells the two reads apart.
+  const another = await gateClient({ document: (read) => documentOf(read === 1 ? undefined : gateScreen([tile(30, 0), ...gateTiles()])), quads: (backendNodeId) => defaultQuads(backendNodeId === 30 ? TILE_IDS[0] : backendNodeId), hit: 30 });
   await assert.rejects(another.cdp.clickFirstProfile(), refusal('moved', 0, /point 4/));
   assert.deepEqual(inputs(another.ws), []);
 });
@@ -1936,6 +1937,8 @@ test('clickFirstProfile (REQ-04): a read command with no answer in 15 000 ms is 
     await tick();
     assert.equal(outcome, null, `${method}: before the limit`);
     context.mock.timers.tick(1000);
+    await tick();
+    assert.notEqual(outcome, null, `${method}: refused at the limit`);
     await click;
     assert.ok(refusal('no-target', 0)(outcome), method);
     assert.deepEqual(inputs(ws), [], method);
@@ -1962,6 +1965,8 @@ test('clickFirstProfile (REQ-06): a mouse command with no answer in 15 000 ms is
     await tick();
     assert.equal(outcome, null, 'before the limit');
     context.mock.timers.tick(1000);
+    await tick();
+    assert.notEqual(outcome, null, `${type}: refused at the limit`);
     await click;
     assert.ok(refusal('click-failed', 1)(outcome), type);
     assert.equal(inputs(ws).length, 2);
