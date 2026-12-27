@@ -6812,5 +6812,6 @@ location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/M
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-ekran-bedu-konfiguracji-naprawia-konfiguracje-jednym-przycis-plan.md`
 severity: low
 reason: Gdy `probation.json` jest niepoprawny, a config zepsuty, dziecko odrzuca każdą akcję z powodem `probationUnreadable`, także `retry`. Supervisor działa wtedy bez okresu próbnego i usuwa ten plik dopiero po gotowości, a ekran błędu gotowości nie daje. Stan trwa więc do ręcznej naprawy configu. Przyciski wyglądają na czynne, a powód jest tylko w logu (`intentIgnored`). To podwójna awaria, bo zapis pliku próby jest atomowy. Naprawa wymaga decyzji w AD-24: albo nieczytelny plik nie blokuje akcji ekranu błędu (tak samo rozumie go supervisor), albo snapshot niesie powód blokady i ekran go pokazuje.
-owner: backlog
+owner: epic-pilot-wersja-i-naprawa, ticket 4.5 [2026-12-27 (auto), Sofia]
 status: open
+Update 2026-12-27 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-24, nieczytelny plik próby nie blokuje akcji (decyzja Winstona). Wpis zamknie ticket 4.5. Poprzedni właściciel: backlog.

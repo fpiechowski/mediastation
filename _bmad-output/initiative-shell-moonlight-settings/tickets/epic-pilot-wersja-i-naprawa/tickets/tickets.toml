@@ -57,3 +57,17 @@ after = ["1.1", "1.4", "1.5"]
 hitl = false
 risk = "high"
 refine = true
+
+# Ticket 5 naprawia DW-635: 2026-12-27 (auto), Sofia, ran on ALDER.
+[[entry]]
+id = 5
+type = "story"
+title = "Ekran błędu konfiguracji działa także przy nieczytelnym pliku próby"
+description = "Przy nieczytelnym pliku próby przyciski ekranu błędu konfiguracji działają jak poza okresem próbnym, a blokuje je tylko czytelny plik próby tej wersji (E04-REQ-21; AD-24, „Plik próby a akcje z ekranu błędu”). Zapis preferences.json zachowuje swoją regułę. Zamyka DW-635."
+verify = "Test Orchestratora dla restore, startOver i retry przy nieczytelnym pliku próby (operacja rusza, kod 19) i przy pliku próby tej wersji (nic się nie dzieje); ReadinessGateTests bez zmian."
+covers = ["E04-REQ-21"]
+okrs = ["OKR-1"]
+invariants = ["INV-7", "INV-8"]
+after = [4]
+hitl = false
+risk = "medium"
