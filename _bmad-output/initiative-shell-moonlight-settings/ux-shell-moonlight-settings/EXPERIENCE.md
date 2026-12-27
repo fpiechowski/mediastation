@@ -307,7 +307,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 - Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
 - Wstecz wraca na zakładkę Game, na kafelek tego komputera.
 - Z okna Moonlight albo ze strony, które otworzył ten ekran, Home i zamknięcie okna wracają na ten ekran.
-- **Okno Moonlight się nie otworzyło (UX-49).** Gdy „Otwórz Moonlight” nie otworzy okna, ekran i fokus zostają, a w linii pod nazwą komputera stoi „Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.” OK próbuje znowu. Gdy Moonlight nie jest zainstalowany, linia ma zamiast tego zdanie „Brak Moonlight” z [Voice and Tone](#voice-and-tone). Po następnym OK na przycisku i po wyjściu z ekranu linia wraca do stanu komputera.
+- **Okno Moonlight się nie otworzyło (UX-49).** Gdy „Otwórz Moonlight” nie otworzy okna, ekran i fokus zostają, a w linii pod nazwą komputera stoi „Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.” OK próbuje znowu. Gdy Moonlight nie jest zainstalowany, linia ma zamiast tego zdanie „Brak Moonlight” z [Voice and Tone](#voice-and-tone). Po następnym OK na przycisku i po wyjściu z ekranu linia wraca do stanu komputera. Podstrona [„Dodaj komputer”](#sekcja-moonlight) pokazuje te same teksty w nagłówku, w miejscu „Zapisano”.
 
 ### Uruchomienie, powrót i koniec gry
 
