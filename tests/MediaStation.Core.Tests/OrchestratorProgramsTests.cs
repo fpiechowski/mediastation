@@ -450,6 +450,115 @@ public sealed class OrchestratorProgramsTests
         Assert.Null(run.File["removedProfiles"]);
     }
 
+    // ── programs of the Store (ticket 2.7, E02-REQ-17) ────────────────────────
+
+    private const string Aumid = "Contoso.App_0123456789abc!App";
+
+    private static ProgramEntry StoreProgram(string key, string name, string aumid = Aumid, string? icon = null) =>
+        new(key, name, string.Empty, [], icon) { Aumid = aumid };
+
+    private static JsonArray StoreEntry(string aumid = Aumid, string title = "Contoso") =>
+    [
+        new JsonObject
+        {
+            ["id"] = Own,
+            ["type"] = "native",
+            ["category"] = "video",
+            ["title"] = title,
+            ["program"] = new JsonObject { ["aumid"] = aumid },
+        },
+    ];
+
+    [Fact]
+    public void A_program_of_the_Store_is_written_as_its_aumid_and_starts_as_a_program()
+    {
+        var run = new Run();
+        run.List(StoreProgram("s", "Contoso", icon: Picture));
+
+        var step = run.Change(new AddProgram("s"));
+        var stored = run.Stored(step);
+
+        Assert.Equal(
+            new OwnProgramPreference("program-00000001", AppCategory.Video, "Contoso", string.Empty, [], Picture) { Aumid = Aumid },
+            Write(step).Change);
+        var written = Assert.Single(run.File["ownApps"]!.AsArray())!.AsObject();
+        Assert.Equal("native", (string)written["type"]!);
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["aumid"] = Aumid }, written["program"]), written.ToJsonString());
+        var entry = Assert.IsType<StoreApp>(Assert.IsType<SetAppRegistry>(stored.Commands[0]).Entries[^1]);
+        Assert.Equal(Aumid, entry.Aumid);
+        var tile = stored.Settings!.Tiles.Single(tile => tile.AppId == "program-00000001");
+        Assert.Equal((SettingsTileKind.Program, "Contoso"), (tile.Kind, tile.ProgramName));
+        Assert.Equal("program-00000001", Assert.Single(stored.SettingResults).Args!["appId"]);
+        Assert.Contains(run.Handle(new LaunchApp("program-00000001")).Commands, command => command is StartApp { AppId: "program-00000001" });
+    }
+
+    [Fact]
+    public void A_tile_goes_from_a_program_file_to_a_program_of_the_Store_and_back()
+    {
+        var run = new Run(OwnEntry(icon: Picture));
+        run.List(StoreProgram("s", "Contoso", icon: Other), Program("v", "VLC", exe: @"C:\Apps\VLC\vlc.exe", icon: Picture));
+
+        var store = run.Stored(run.Change(new SetProgram(Own, "s")));
+
+        Assert.True(Assert.Single(store.SettingResults).Ok);
+        var written = run.File["ownApps"]![0]!.AsObject();
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["aumid"] = Aumid }, written["program"]), written.ToJsonString());
+        Assert.Equal(("Contoso", Other), ((string)written["title"]!, (string)written["icon"]!));
+        Assert.IsType<StoreApp>(Assert.IsType<SetAppRegistry>(store.Commands[0]).Entries[^1]);
+
+        var file = run.Stored(run.Change(new SetProgram(Own, "v"), "s2"));
+
+        Assert.True(Assert.Single(file.SettingResults).Ok);
+        var back = run.File["ownApps"]![0]!.AsObject();
+        var expected = new JsonObject { ["exe"] = @"C:\Apps\VLC\vlc.exe", ["args"] = new JsonArray() };
+        Assert.True(JsonNode.DeepEquals(expected, back["program"]), back.ToJsonString());
+        Assert.IsNotType<StoreApp>(Assert.IsType<SetAppRegistry>(file.Commands[0]).Entries[^1]);
+    }
+
+    [Fact]
+    public void Another_program_of_the_Store_for_a_tile_reaches_the_hosts()
+    {
+        const string Other = "Contoso.Other_0123456789abc!App";
+        var run = new Run(StoreEntry());
+        run.List(StoreProgram("o", "Contoso", Other));
+
+        var stored = run.Stored(run.Change(new SetProgram(Own, "o")));
+
+        Assert.True(Assert.Single(stored.SettingResults).Ok);
+        var entries = Assert.IsType<SetAppRegistry>(stored.Commands[0]).Entries;
+        Assert.Equal(Other, Assert.IsType<StoreApp>(entries[^1]).Aumid);
+    }
+
+    [Fact]
+    public void The_program_of_the_Store_that_the_tile_has_is_not_written_again_in_any_case_of_letters()
+    {
+        var run = new Run(StoreEntry());
+        run.List(StoreProgram("s", "Contoso", Aumid.ToUpperInvariant()));
+
+        var result = run.Change(new SetProgram(Own, "s"));
+
+        Assert.Empty(result.Commands);
+        Assert.True(Assert.Single(result.SettingResults).Ok);
+    }
+
+    [Fact]
+    public void A_program_of_the_Store_is_of_the_tile_with_its_aumid_and_never_of_a_program_file()
+    {
+        var run = new Run(StoreEntry(Aumid.ToUpperInvariant()));
+
+        var list = run.List(
+            StoreProgram("s", "Contoso"),
+            StoreProgram("o", "Other", "Contoso.Other_0123456789abc!App"),
+            Program("k", "Kodi"));
+
+        var tiles = list.Programs.ToDictionary(program => program.Name, program => program.TileAppId);
+        Assert.Equal(Own, tiles["Contoso"]);
+        Assert.Null(tiles["Other"]);
+        Assert.Null(tiles["Kodi"]);
+        // A tile with an exe, also one of apps.json, never has a program of the Store.
+        Assert.Null(Assert.Single(new Run(OwnEntry()).List(StoreProgram("s", "Contoso")).Programs).TileAppId);
+    }
+
     // ── pictures (E02-REQ-16) ─────────────────────────────────────────────────
 
     [Fact]
@@ -462,6 +571,20 @@ public sealed class OrchestratorProgramsTests
         Assert.Equal(new ImageRef(ImageHost.Icons, Picture), icons["plex"]);
         Assert.Equal(new ImageRef(ImageHost.Images, Picture), icons[Own]);
         Assert.Equal(new ImageRef(ImageHost.Images, Picture), Assert.Single(run.List(Program("k", "Kodi", icon: Picture)).Programs).Icon);
+    }
+
+    [Fact]
+    public void Another_program_of_the_Store_with_the_same_picture_brings_a_missing_picture_back()
+    {
+        var own = StoreEntry();
+        own[0]!["icon"] = Picture;
+        var run = new Run(own, missingIcons: new HashSet<string> { Own });
+        Assert.Null(run.Started.Snapshot!.Apps.Single(app => app.AppId == Own).Icon);
+        run.List(StoreProgram("o", "Contoso", "Contoso.Other_0123456789abc!App", Picture));
+
+        var stored = run.Stored(run.Change(new SetProgram(Own, "o")));
+
+        Assert.Equal(new ImageRef(ImageHost.Images, Picture), stored.Snapshot!.Apps.Single(app => app.AppId == Own).Icon);
     }
 
     [Fact]

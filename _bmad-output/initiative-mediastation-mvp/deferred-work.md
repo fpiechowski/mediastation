@@ -6766,6 +6766,33 @@ reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skryp
 owner: backlog
 status: open
 
+### DW-631: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
+origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. To samo dotyczy programu, który Windows zakończy w tle. Sonda kafelków zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a ticket 2.7 go nie dodaje. Z tego samego powodu ramka, którą program utworzy od nowa albo jako drugą, nie jest oknem zarządzanym (`ManagedWindows` porównuje `hwnd` i `rootPid`, a ramka należy do `ApplicationFrameHost`). Minimalizacji i powrotu sonda nie mierzyła. Gdy kafelek przejął program, który działał wcześniej, a jego okna już nie widać, ponowne otwarcie kafelka najpierw kończy ten proces, a potem uruchamia program od nowa (`RegisterForStartAsync`, tak samo jak dla `exe`); przegląd 2.7. Sprawdzić na UM760 w akceptacji epiki. Naprawa, gdy pomiar to potwierdzi: obserwator okna dla sesji ze Sklepu.
+owner: backlog
+status: open
+
+### DW-632: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start
+origin: dev 2.7, przegląd (blind-hunter, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`FindStartedWindow`), `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: NativeAppHost kończy czekanie na okno, gdy proces z aktywacji się skończy, i wtedy nie szuka okna po AUMID. Jeśli aktywacja programu (np. programu z pakietu typu desktop, który już działa) daje krótki proces pośredniczący, każde otwarcie kończy się `exitedBeforeWindow`, choć okno jest. Plan 2.7 przyjął to jak dla wpisu `exe`; sonda zmierzyła jeden program. Sprawdzić na UM760: otworzyć kafelek programu z pakietu, który już działa. Naprawa, gdy pomiar to potwierdzi: dla wpisu ze Sklepu szukać okna po AUMID do końca terminu i wziąć pid okna albo jego `CoreWindow`.
+owner: backlog
+status: open
+
+### DW-633: program ze Sklepu z wieloma kopiami może dostać okno innej kopii
+origin: niezależny przegląd 2.7 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`PickWindow`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: NativeAppHost bierze pierwsze widoczne okno z AUMID wpisu. Gdy program pozwala na kilka kopii, a jedna już działa, aktywacja może dać nowy pid, a wybrane zostanie okno starej kopii. Zamknięcie kafelka wyśle wtedy `WM_CLOSE` do okna starej kopii, a potem zakończy proces nowej. Ramka należy zawsze do `ApplicationFrameHost`, więc pid okna nie rozróżnia kopii. Sonda zmierzyła jeden program z jedną kopią. Sprawdzić na UM760: otworzyć kafelek programu, który pozwala na kilka okien i już działa. Naprawa, gdy pomiar to potwierdzi: zapamiętać okna z tym AUMID przed aktywacją i przy nowym pid wybrać najpierw nowe okno.
+owner: backlog
+status: open
+
 ### DW-NEW-4.4-1: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
 origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/MediaStation.App/Config/ProbationReader.cs` i `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (`OnConfigRecovery`)

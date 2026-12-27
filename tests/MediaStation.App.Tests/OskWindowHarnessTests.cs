@@ -303,6 +303,10 @@ public class OskWindowHarnessTests
 
         public bool IsVisible(long hwnd) => Calls.Contains("showOsk");
 
+        public string? AppUserModelId(long hwnd) => null;
+
+        public bool IsCloaked(long hwnd) => false;
+
         public bool IsChromiumKiosk(long hwnd) => false;
 
         public bool ShowAsync(long hwnd, WindowShow show) => Record($"show:{show}");

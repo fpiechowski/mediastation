@@ -241,7 +241,7 @@ public sealed partial class Orchestrator
         }
         while (_appsById.ContainsKey(id) || _settingWrites.Values.Any(write => write.Change is OwnProgramPreference own && own.AppId == id));
 
-        var preference = new OwnProgramPreference(id, AppCategory.Video, program.Name, program.Exe, program.Args, program.Icon);
+        var preference = new OwnProgramPreference(id, AppCategory.Video, program.Name, program.Exe, program.Args, program.Icon) { Aumid = program.Aumid };
         return new OrchestratorResult([Write(changeId, preference)], null);
     }
 
@@ -263,7 +263,7 @@ public sealed partial class Orchestrator
         var current = _entries.OfType<NativeApp>().First(entry => entry.Id == app.AppId);
         return !writing && IsProgramOf(current, program)
             ? Answer(changeId, null)
-            : new OrchestratorResult([Write(changeId, new ProgramPreference(app.AppId, program.Name, program.Exe, program.Args, program.Icon))], null);
+            : new OrchestratorResult([Write(changeId, new ProgramPreference(app.AppId, program.Name, program.Exe, program.Args, program.Icon) { Aumid = program.Aumid })], null);
     }
 
     private IEnumerable<Tile> Ordered(Preferences preferences) =>

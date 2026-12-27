@@ -18,7 +18,7 @@ namespace MediaStation.Core.Tests;
 /// <see cref="NativeAppHost"/> (ticket 10.1) through <see cref="IAppHostPort"/>: fake process, windows, clock and log, no system processes. The
 /// number and order of facts are checked once the background work settles (<see cref="Rig.Settled"/>).
 /// </summary>
-public class NativeAppHostTests
+public partial class NativeAppHostTests
 {
     private const string AppId = "plex";
     private const int FirstPid = 500;
@@ -1560,7 +1560,10 @@ public class NativeAppHostTests
                 line => SplitArguments(line),
                 new ForeignProcesses(ProfilesDir, MoonlightClient, OwnPid, () => DesktopShellPid),
                 exe => FindExe(exe),
-                pid => ReadElevated(pid));
+                pid => ReadElevated(pid),
+                Activate,
+                aumid => IsStoreAppMissing(aumid),
+                pid => ImagePath(pid));
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [_app] });
         }
 
@@ -1611,6 +1614,27 @@ public class NativeAppHostTests
 
         public volatile bool ImagePathsThrow;
 
+        /// <summary>The activations of programs of the Store, by AUMID, in order (ticket 2.7).</summary>
+        public IReadOnlyList<string> Activations
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _activations.ToArray();
+                }
+            }
+        }
+
+        /// <summary>What an activation does and answers; the default fails the test, because a program with an exe is never activated.</summary>
+        public Func<string, StoreActivation> OnActivate { get; set; } = static _ => throw new InvalidOperationException("no activation expected");
+
+        /// <summary>Whether Windows does not know the AUMID.</summary>
+        public Func<string, bool> IsStoreAppMissing { get; set; } = static _ => false;
+
+        /// <summary>The image of a process, or <c>null</c> when it cannot be read.</summary>
+        public Func<int, string?> ImagePath { get; set; } = static _ => null;
+
         public volatile bool IgnoreClose;
 
         public volatile bool PostCloseSucceeds = true;
@@ -1632,6 +1656,30 @@ public class NativeAppHostTests
         public ManualResetEventSlim ReleaseImagePaths { get; } = new(false);
 
         private int _imagePathCalls;
+        private readonly List<string> _activations = [];
+
+        private StoreActivation Activate(string aumid)
+        {
+            lock (_gate)
+            {
+                _activations.Add(aumid);
+            }
+
+            return OnActivate(aumid);
+        }
+
+        /// <summary>A live process that the host can open by its pid; it has no line in the process list, like an activated app of the Store.</summary>
+        public FakeProcess Openable(int pid)
+        {
+            var process = new FakeProcess(pid);
+            lock (_gate)
+            {
+                _openable[pid] = process;
+                _all.Add(process);
+            }
+
+            return process;
+        }
 
         public IReadOnlyList<IOrchestratorMessage> Posted
         {
@@ -1921,8 +1969,62 @@ public class NativeAppHostTests
         private readonly List<WindowInfo> _windows = [];
         private int _raiseCalls;
         private System.Action? _onNextEnumeration;
+        private readonly Dictionary<long, string> _aumids = [];
+        private readonly HashSet<long> _cloaked = [];
+        private readonly HashSet<long> _iconic = [];
+        private int _idReads;
 
         public int RaiseCalls => Volatile.Read(ref _raiseCalls);
+
+        /// <summary>How many times the host read the <c>AppUserModel.ID</c> of a window.</summary>
+        public int IdReads => Volatile.Read(ref _idReads);
+
+        public void Add(WindowInfo window, string? aumid, bool cloaked = false, bool iconic = false)
+        {
+            lock (_gate)
+            {
+                _windows.Add(window);
+                if (aumid is not null)
+                {
+                    _aumids[window.Hwnd] = aumid;
+                }
+
+                if (cloaked)
+                {
+                    _cloaked.Add(window.Hwnd);
+                }
+
+                if (iconic)
+                {
+                    _iconic.Add(window.Hwnd);
+                }
+            }
+        }
+
+        public void Uncloak(long hwnd)
+        {
+            lock (_gate)
+            {
+                _cloaked.Remove(hwnd);
+            }
+        }
+
+        public string? AppUserModelId(long hwnd)
+        {
+            Interlocked.Increment(ref _idReads);
+            lock (_gate)
+            {
+                return _aumids.GetValueOrDefault(hwnd);
+            }
+        }
+
+        public bool IsCloaked(long hwnd)
+        {
+            lock (_gate)
+            {
+                return _cloaked.Contains(hwnd);
+            }
+        }
 
         /// <summary>
         /// Runs <paramref name="action"/> once, inside the next <see cref="EnumerateTopLevel"/> and before it returns the list: an event (the exit or the stop of the
@@ -1970,7 +2072,13 @@ public class NativeAppHostTests
 
         public bool IsWindow(long hwnd) => true;
 
-        public bool IsIconic(long hwnd) => false;
+        public bool IsIconic(long hwnd)
+        {
+            lock (_gate)
+            {
+                return _iconic.Contains(hwnd);
+            }
+        }
 
         public bool IsVisible(long hwnd) => true;
 

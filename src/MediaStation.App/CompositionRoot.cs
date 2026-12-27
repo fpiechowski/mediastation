@@ -547,7 +547,7 @@ public static class CompositionRoot
         var autostart = new AutostartPort(_install?.TaskName, loop.Post, log);
 
         // AD-31: the tiles say at once that a program or Edge is missing; the checks run on a thread of their own.
-        var availability = new AvailabilityPort(() => BrowserPlatform.ResolveBrowser(BrowserKind.Edge), NativeExe.Find, loop.Post, log);
+        var availability = new AvailabilityPort(() => BrowserPlatform.ResolveBrowser(BrowserKind.Edge), NativeExe.Find, loop.Post, log, StoreApps.IsMissing);
 
         // AD-31: the program list and its icons are read on a thread of their own.
         var programList = new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time);
@@ -783,7 +783,10 @@ public static class CompositionRoot
             WindowsCommandLine.Arguments,
             new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,
-            ProcessElevation.Read);
+            ProcessElevation.Read,
+            StoreApps.Activate,
+            StoreApps.IsMissing,
+            pid => new Win32ProcessIdentity().TryGet(pid)?.Exe);
     }
 
     // Set once the AudioRouter exists; a crash before that has nothing muted to undo.

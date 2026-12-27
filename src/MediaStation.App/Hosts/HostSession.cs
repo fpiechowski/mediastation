@@ -10,6 +10,12 @@ internal class HostSession
 {
     public volatile IHostProcess? Process;
 
+    /// <summary>
+    /// The AUMID of the program of the Store that this session runs, or <c>null</c> for a program with an exe (AD-31). The window search and the
+    /// elevation read of <c>NativeAppHost</c> use it: after <c>setProgram</c> the old program still runs, so the entry of the registry does not say it.
+    /// </summary>
+    public string? Aumid { get; init; }
+
     /// <summary>The process was found alive by a probe or a start, not started by this instance: the repeated fact of this session says so (<see cref="MediaStation.Core.Contracts.AppWindowAttached.Adopted"/>).</summary>
     public bool Adopted;
 
