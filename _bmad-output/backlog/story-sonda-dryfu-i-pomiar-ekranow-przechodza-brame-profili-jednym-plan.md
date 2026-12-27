@@ -1,0 +1,238 @@
+---
+title: 'Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknięciem'
+type: feature
+ticket: '65'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: ['{project-root}/AGENTS.md', '{project-root}/_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md']
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09, REQ-10, REQ-11, REQ-12, REQ-13, REQ-14, REQ-15, REQ-16, REQ-17
+
+**Problem:** Sonda dryfu i pomiar ekranów (`tools/drift-probe-capture.mjs`) stają na bramie profili Netflix w kroku `browse` i dają `error unexpected-screen`. Pomiar nie rozpoznaje też prawdziwego znacznika bieżącego urządzenia.
+
+**Approach:** Klient `Cdp` dostaje metodę bez argumentów `clickFirstProfile()`, która sama sprawdza bramę i wysyła jedno kliknięcie według zamkniętej tabeli AD-19. Przechwytywanie woła ją raz, w kroku `browse`, i daje wyniki z tabeli AD-23. `devicesFacts` rozpoznaje postać `device-list+<model>+current-device-badge+ANNOUNCE`.
+
+## Boundaries & Constraints
+
+**Always:**
+- AD-19 („jedno kliknięcie na bramie profili”) i AD-23 („Brama profili”) wiążą. Inne polecenie, inny parametr albo inna liczba ramek to zmiana AD, a nie decyzja buildu: wtedy `Status: blocked`.
+- `ACCOUNT_READ_COMMANDS` zostaje przy 8 poleceniach. `send` odrzuca `Input.*` jak dziś w każdym trybie.
+- Licznik kliknięcia to stan modułu. Zużywa go pierwsze wywołanie metody, przed każdym odczytem i w każdym trybie, także gdy metoda odmówi. Nic go nie zeruje, także dla testu.
+- `tools/cdp.d.mts` zmienia się w tym samym commicie co `tools/cdp.mjs`.
+- Bieg nie otwiera `/watch`, nie odtwarza, nie wpisuje tekstu, nie loguje i nie zmienia konta. Kody wyjścia, słowa `result`, `allowedPaths`, plan sondy bez ścieżki urządzeń i usuwanie kopii profilu zostają.
+- Prywatność: fixture i odpowiedzi CDP są napisane ręcznie, bez danych konta. Teksty błędów metody i `detail` bramy pochodzą z zamkniętej listy w kodzie, nigdy z odpowiedzi strony ani serwera.
+- Maszyna planu: ALDER (`B760 Pro RS/D4`). Dev sprawdza maszynę jeszcze raz i zapisuje ją.
+- Testy trzymają mutex `Local\MediaStation.Gate` i nie startują, gdy biegnie prawdziwa bramka.
+
+**Never:**
+- Żywy check, sonda, pomiar, `tools/live-run.ps1` bez `-SelfTest` albo `-ShowPlan`, start aplikacji, Edge z oknem, konto Netflix, testy Desktop, zmiana `live_run` albo `measure.done`.
+- Otwarcie albo kopia czegokolwiek z `%LOCALAPPDATA%\MediaStation\drift-probe\`.
+- Zmiana `tools/live-run/probe.ps1`, `tools/live-run/measure.ps1`, `tools/drift-probe.config.json`, `src/`, `web/page/edge/harness.ts`, `web/page/edge/website.edge.test.ts` (ticket 2.13), `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` (backlog-66), tekstu architektury i pliku ticketu. Potrzeba zmiany pliku spoza listy z Code Map daje `Status: blocked` z nazwą pliku.
+- Części DW-544 o `settled` i o przedrostkach języka, DW-549, rejestracja zadania nocnego.
+- Pełna bramka `tools/run-gates.ps1`: `gate not run: lead queues it`.
+
+## I/O & Edge-Case Matrix
+
+`P` to profil z fixture testu. „Zero wejścia” znaczy: serwer nie dostał żadnej ramki `Input.*`.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| REQ-01, REQ-02, REQ-09 | Brama przechodzi | `browse` daje bramę, po kliknięciu `/browse` z `nav-home` | `captured`; `profiles.html` to brama, `browse.html` to ekran `browse`; brak nawigacji na `/ProfilesGate`; `counts` 5 z 5; `gate {seen: true, clicks: 1, word: null}` | brak |
+| REQ-01 | Odstęp | zdarzenie load w chwili `t` | pierwszy `DOM.getDocument {depth: -1}` najwcześniej w `t + limits.gate`; domyślnie `LIMITS_MS.gate` = 8000 | brak zdarzenia load do terminu: `no-target`, metoda nie jest wołana |
+| REQ-03, REQ-09 | Bez bramy w `browse` | brama tylko na `/ProfilesGate` | zero wejścia; wynik jak dziś; `gate {seen: false, clicks: 0, word: null}` | `/ProfilesGate` odesłane na `/browse`: `unexpected-screen`, jak dziś |
+| REQ-04, REQ-05 | Punkt 1 | origin albo ścieżka inna niż `/browse` i `/ProfilesGate`, także `about:blank` i brak `documentURL` | odmowa `no-target`, zero wejścia | bieg: `error profile-gate`, `clicks` 0 |
+| REQ-04, REQ-05 | Punkt 2 | brak znacznika bramy; osobno: link `nav-home`, `field-userLoginId`, każda klasa błędu | odmowa `no-target`, zero wejścia | jak wyżej |
+| REQ-04, REQ-05 | Punkt 3 | brak kafelka; tylko `+add` i `+manage`; pierwszy kafelek z `disabled` albo `aria-disabled="true"`; inny kafelek bardziej na lewo | odmowa `no-target`, zero wejścia; metoda nie bierze następnego kafelka | jak wyżej |
+| REQ-05 | Punkt 4 | zero albo dwa czworokąty; zerowy rozmiar; błąd odczytu | odmowa `no-target`, zero wejścia | jak wyżej |
+| REQ-05 | Punkt 4, ruch | przesunięcie o 1 px; o 2 px; inny pierwszy kafelek w drugim odczycie | 1 px: kliknięcie; pozostałe: odmowa `moved` | jak wyżej |
+| REQ-04, REQ-05 | Punkt 5 | w środku kafelka leży `+add`, `+manage` albo inny element; osobno: potomek albo pseudoelement kafelka | obcy element: `moved`, zero wejścia; element w kafelku: kliknięcie | jak wyżej |
+| REQ-14 | Ramki | jedno kliknięcie, 4 kafelki | całe ramki równe tabeli AD-19: 2 × `DOM.getDocument`, 8 × `DOM.getContentQuads`, 1 × `DOM.getNodeForLocation`, 2 × `Input.dispatchMouseEvent`; bez `sessionId`; druga ramka myszy wychodzi przed odpowiedzią na pierwszą | brak |
+| REQ-06, REQ-16 | Mysz pada | błąd albo brak odpowiedzi w 15 000 ms na `mousePressed` albo `mouseReleased` | błąd metody `click-failed`, bez ponowienia | bieg: `error profile-gate`, `clicks` 1 |
+| REQ-16 | Drugie wywołanie | ten sam klient; nowy klient; nowy `openServiceProfile`; po odmowie; po błędzie | odmowa, zero ramek | brak |
+| REQ-14 | Tryby | metoda w `account-manual`; metoda przed otwarciem bramki trybu; `Input.*` przez `send` przed metodą i po niej w `account-read` i `fixture` | odmowa przed wysłaniem | brak |
+| REQ-06 | Brama zostaje | brama do terminu po kliknięciu | `error profile-gate`, `still-gate`, jedno kliknięcie | brak drugiej próby |
+| REQ-07 | Brama wraca | brama w `modal`, `search`, `title` albo `devices`, także gdy `browse` nie miał bramy | `error profile-gate`, `gate-again`, bez nowego kliknięcia | zrzut jako `unexpected-<plik>` |
+| REQ-08 | Inna strona | po kliknięciu syntetyczny ekran PIN bez znaczników bramy; nieznana strona; `/browse`, które nie dało dwóch równych odczytów | `error profile-gate`, `other-page`, jedno kliknięcie, zero tekstu | zrzut jako `unexpected-browse.html` |
+| REQ-08 | Stop serwisu | po kliknięciu `limit`, konto w użyciu, strona logowania | `could-not-run limit` albo `no-session`; `gate {seen: true, clicks: 1, word: null}` | zrzut jak dziś |
+| REQ-17 | Adres pośredni | po kliknięciu główna ramka na `/`, `/account/abc123` albo na innym originie | `error profile-gate`, `left-paths` ze ścieżką; nigdy `left-allowed-paths` | klient zamyka Edge, jak dziś |
+| REQ-17 | Naruszenie poza kliknięciem | adres spoza listy przed kliknięciem albo w dalszym kroku | dzisiejsze `left-allowed-paths` | jak dziś |
+| REQ-10 | Pliki | każdy przypadek `error` wyżej | żaden plik o nazwie z `screens.json` innej niż `profiles.html` nie ma bramy | brak |
+| REQ-11 | Bieżące urządzenie | `data-uia="device-list+Smart TV+current-device-badge+ANNOUNCE"` w wierszu | `currentRows: 1`; dotychczasowe słowo z configu działa dalej | brak |
+| REQ-12 | Brak aktywności | żaden wiersz nie ma znacznika aktywności | `occupiesScreen: unknown` | brak |
+| REQ-13 | Prywatność | nazwa `P`, identyfikator `P` i tekst strony w fixture, w błędach serwera i w ścieżce | brak ich i brak `data-uia` kafelka w JSON, `detail`, stderr i tekście wyjątku; `/es-419/account/abc123` pokazane jako `/es-419/account/<id>` | brak |
+
+</intent-contract>
+
+## Code Map
+
+Zmieniane pliki (lista zamknięta):
+
+- `tools/cdp.mjs` -- klient. `send` (`:302`) ma w sobie wysłanie ramki, limit czasu i `pending`: wydziel tę część do prywatnej metody i wołaj ją z `send` i z `clickFirstProfile`. Wzór wyjścia poza `#check`: `Browser.close` w `#violate` (`:242`). `#check` (`:268`), `accountReadAllows` i `ACCOUNT_READ_COMMANDS` (`:60`) bez zmian. `accountReadAllows` przepuszcza `about:blank`, więc nie nadaje się do punktu 1.
+- `tools/cdp.d.mts` -- typy klienta; `Cdp` od `:55`.
+- `tools/drift-probe-capture.mjs` -- `LIMITS_MS` (`:40`), `shownPath` (`:58`), `devicesFacts` (`:190`), `violationVerdict` (`:272`), `readHtml` (`:301`), `runSteps` (`:316`), `finish` w `capture` (`:393`), `blank` (`:486`).
+- `tools/drift-probe-capture.d.mts` -- `CaptureLimits`, `CaptureResult`.
+- `tools/cdp.test.mjs` -- `fakeSocket` (`:28`), `startServer` (`:265`), `stubRead` (`:907`), zegar testu `context.mock.timers` (`:983`). Moduł jest już importowany jako `cdpModule`.
+- `tools/drift-probe-capture.test.mjs` -- `startServer` (`:89`), `withRun` (`:183`), `FORBIDDEN` (`:714`), stała lista importów z `netflix-probe-common.mjs` (`:744`).
+- `web/page/edge/cdp-profile-click.edge.test.ts` -- NOWY. Nazwa nie zaczyna się od `netflix`, więc nocna ocena świeżego zrzutu (`L3_FILTER` w `tools/drift-probe-assess.mjs`) go nie uruchamia.
+- `web/page/drivers/netflix/fixtures/profiles.html` -- tylko gdy test tego wymaga. Ma cztery kafelki `profile-selector+tile-`, `+add` i `+manage`. Czyta go wiele testów L2 i L3. Domyślnie bez zmian.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- tylko linie `Update` w DW-567 (`:6118`) i DW-544 (`:5858`).
+- Ten plan i metryki.
+
+Tylko do odczytu:
+
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- `:1153-1177` (AD-19, kliknięcie) i `:1505-1526` (AD-23, brama). Przeczytaj oba miejsca w całości.
+- `tools/drift-probe-screens.mjs` -- `classifyPage`, `screenMarkers`; `ERROR_CLASSES` (`:41`) i `GATE_UIA` (`:42`) nie są eksportowane. Importuje `netflix-probe-common.mjs`, a ten importuje `cdp.mjs`, więc `cdp.mjs` nie może go importować (cykl).
+- `tools/netflix-probe-common.mjs:350` -- `GATE_CLICK_MS` = 8000, tylko dla porównania w teście.
+- `tools/live-run/probe.ps1` -- `Get-LiveRunProbeCaptureOutcome` buduje `error: capture <reason>: <detail>`; `$script:LiveRunProbeHomePath` przyjmuje przedrostek `es-419`.
+- `web/page/edge/harness.ts` -- `launchEdge`, `openFixture`, `EdgeRun.port`, `EdgeRun.cdp`; `web/page/edge/fixture-cases.ts` -- `fixtureCase`; wzór pliku: `web/page/edge/netflix.edge.test.ts`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj zamrożoną stałą `PROFILE_GATE` i metodę `clickFirstProfile()` według „Metoda klienta” w Design Notes; opisz ją w komentarzu na początku pliku i popraw tam zdania „No `Input.*`” trybu `account-read` i zdanie o myszy w `fixture` -- klient pilnuje kliknięcia, a nie wywołujący (REQ-04, REQ-05, REQ-14, REQ-16).
+- [ ] `web/page/edge/cdp-profile-click.edge.test.ts` -- dodaj przypadek L3 dla skali 1 i 1,5 według „Przypadek L3” -- zrób go zaraz po metodzie: tylko silnik pokaże, że odczyt i mysz mają tę samą skalę. Gdy skala się nie zgadza, zatrzymaj build z `Status: blocked` (zmiana AD-19).
+- [ ] `tools/cdp.test.mjs` -- dodaj testy L4 wierszy macierzy o metodzie, trybach, ramkach i liczniku oraz test źródeł: jedyne wywołanie `clickFirstProfile(` w `tools/**/*.{mjs,ps1}` poza `*.test.mjs` i definicją jest w `drift-probe-capture.mjs`, a żaden z tych plików nie importuje `cdp.mjs` z zapytaniem `?` -- drugi egzemplarz modułu dałby drugie kliknięcie.
+- [ ] `tools/drift-probe-capture.mjs`, `tools/drift-probe-capture.d.mts` -- dodaj przejście bramy, pole `gate`, limit `gate`, wyniki z tabeli AD-23 i nową regułę `shownPath` według „Bieg” -- REQ-01 do REQ-03, REQ-06 do REQ-10, REQ-13, REQ-17.
+- [ ] `tools/drift-probe-capture.mjs` (`devicesFacts`) -- uznaj wiersz za bieżący także wtedy, gdy cała wartość `data-uia` pasuje do `device-list+<model>+current-device-badge+ANNOUNCE`; `<model>` to co najmniej jeden dowolny znak, także spacja -- `uiaWords` dzieli wartość na spacjach, więc dziś jej nie widzi (REQ-11). Config i `occupiesScreen` bez zmian (REQ-12).
+- [ ] `tools/drift-probe-capture.test.mjs` -- dodaj testy wierszy macierzy o biegu, urządzeniach i prywatności; zmień istniejące testy według „Zmienione testy” -- pełne pokrycie tabeli AD-23.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dopisz po jednej linii `Update 2026-12-<dd> (auto), backlog-65, ran on <maszyna>: …` do DW-567 i DW-544, z dowodem (nazwy testów) i odnośnikiem do backlog-65; `status: open` zostaje -- REQ-15. Treść: Notes ticketu, podział DW.
+- [ ] Ten plan -- zapisz w Implementation Notes czerwień nowych testów na starej logice, próbę mutacji i polecenia z kodami wyjścia -- dowód zastępuje żywy bieg.
+
+**Acceptance Criteria:**
+- REQ-01: WHEN nowe testy biegną na kodzie z bazy, każdy test nowego zachowania shall dać czerwoną asercję, a nie błąd importu ani `TypeError`.
+- REQ-05: WHEN jeden z punktów 1–5 jest wyłączony w kopii kodu, co najmniej jeden test tego punktu shall być czerwony.
+- REQ-13: WHEN bieg daje `error profile-gate`, `detail` shall zaczynać się od `<słowo>; clicks <0|1>`, tak że `evidence` skryptu biegu zaczyna się od `error: capture profile-gate: <słowo>; clicks <0|1>`.
+- REQ-13: Każdy wynik narzędzia, także odmowa na wejściu i zły config, shall mieć pole `gate`.
+- REQ-14: Typy w `tools/cdp.d.mts` shall opisywać metodę i stałą, a `npm run typecheck` shall być zielony na nowym przypadku L3.
+- REQ-15: `git diff` pliku `deferred-work.md` shall pokazywać tylko dwie dodane linie.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+### Metoda klienta
+
+`PROFILE_GATE` (zamrożona, razem z tablicami): origin `https://www.netflix.com`; ścieżki `/browse` i `/ProfilesGate`; znaczniki `profile-gate-screen` i `profile-selector`; przedrostek kafelka `profile-selector+tile-`; `nav-home`; `field-userLoginId`; klasy `error-page`, `nfp-fatal-error-view`, `watch-video--error-view`; odstęp odczytów 500 ms; ruch 1 px; limit polecenia 15 000 ms. To kopia znaczników z `drift-probe-screens.mjs` (import dałby cykl). Test sprawdza przez `screenMarkers`, że każdy znacznik i każda klasa kopii działa też tam.
+
+Kolejność w metodzie:
+
+1. Zajmij licznik modułu. Gdy jest zajęty, odmów.
+2. Odmów w `account-manual`, przy zamkniętej bramce trybu, przy naruszeniu i przy zamkniętym gnieździe.
+3. Odczyt: `DOM.getDocument`, punkty 1–3 na drzewie, `DOM.getContentQuads` dla każdego kafelka w kolejności dokumentu, reszta punktu 3 i punkt 4.
+4. Poczekaj 500 ms od końca pierwszego odczytu. Zrób drugi odczyt. Porównaj `backendNodeId` celu i osiem współrzędnych.
+5. `x` i `y` to zaokrąglony środek z drugiego odczytu. Wyślij `DOM.getNodeForLocation`. Wynik musi być `backendNodeId` celu, jego potomka albo pseudoelementu (`children` i `pseudoElements` węzła). Inny węzeł to `moved`. Błąd tego polecenia to błąd odczytu, czyli `no-target`.
+6. Wyślij obie ramki myszy bez czekania między nimi. Czekaj na obie odpowiedzi razem.
+
+Metoda daje `Promise<void>`. Odrzuca błędem z polami `word` (`no-target`, `moved`, `click-failed`) i `clicks` (0 albo 1) i ze stałym tekstem, który nazywa niespełniony punkt. Błąd nie ma `cause` ani tekstu z serwera. Naruszenie w czasie metody też daje taki błąd, a wywołujący czyta wtedy najpierw `cdp.violation`.
+
+Decyzje (2026-12-27 (auto), Plan):
+
+- Odmowa drugiego wywołania i odmowa z kroku 2 mają słowo `no-target` i `clicks` 0, bo lista słów AD-23 jest zamknięta.
+- Inny pierwszy kafelek w drugim odczycie to `moved`: oba odczyty są poprawne, ale cel się zmienił.
+- Każdy kafelek, a nie tylko cel, musi mieć dokładnie jeden czworokąt o niezerowym rozmiarze. Bez środka innego kafelka nie ma dowodu punktu 3.
+- Narzędzie czyta pola `word` i `clicks`, a nie `instanceof`: test podaje klienta ze świeżego egzemplarza modułu.
+
+### Bieg
+
+Brama to `classifyPage` `ok` oraz `gate` bez `member`. Sprawdź ją przed gałęzią `devices` i przed `stepVerdict`. `stepVerdict` się nie zmienia.
+
+Krok `browse`:
+
+1. Zapisz HTML jako `profiles.html`, dodaj wpis `profiles` do `screens`, ustaw `gate.seen`. Gdy plan testu nie ma kroku `profiles`, zapisz tylko plik.
+2. Czekaj do `loadedAt + limits.gate`. Naruszenie w tym czasie to dzisiejsza reguła.
+3. Zawołaj metodę. Zapisz `gate.clicks`.
+4. Czytaj stronę co `limits.poll` do nowego terminu `limits.screen`. Koniec przed terminem dają tylko dwa kolejne równe odczyty dobrego stanu: ścieżka `/browse`, `classifyPage` `ok`, `member` bez `gate`. Adres czytaj z `documentURL` tej samej odpowiedzi `DOM.getDocument` (zmiana adresu w dokumencie nie daje `Page.frameNavigated`).
+5. Dobry stan idzie dalej zwykłą ścieżką kroku: `browse.html`, wpis w `screens`, `browseHtml`.
+6. Po terminie oceniaj ostatni odczyt w tej kolejności: naruszenie; `limit`, konto w użyciu, brak sesji (dzisiejszy `stepVerdict`); brama to `still-gate`; reszta to `other-page`.
+
+Odczyt po kliknięciu może paść, bo dokument się zmienia między `DOM.getDocument` a `DOM.getOuterHTML`. To nie kończy biegu: pętla czyta dalej. Brak udanego odczytu do terminu to `other-page`.
+
+Naruszenie, gdy `clicks` wynosi 1 i krok `browse` trwa: logowanie daje `no-session`, jak dziś; każdy inny adres daje `left-paths` ze ścieżką z `shownPath`. Dalsze kroki mają dzisiejszą regułę.
+
+Gdy `gate.seen` jest prawdą, pętla pomija krok `profiles`. Przykład `detail`: `still-gate; clicks 1; the page is saved as unexpected-browse.html`.
+
+`shownPath`: część z cyfrą albo dłuższa niż 24 znaki to `<id>`. Wyjątek to pierwsza część w postaci `^[a-z]{2}(-[a-z0-9]{2,3})?$` (bez względu na wielkość liter), bo `es-419` ma cyfry, a skrypt biegu rozpoznaje po niej brak sesji.
+
+Decyzje (2026-12-27 (auto), Plan):
+
+- Brak `Page.loadEventFired` do terminu daje `no-target` bez wołania metody. Warunek „8 s od zdarzenia load” nie jest wtedy spełniony, a kliknięcie na koncie potrzebuje warunku.
+- Brama bez dwóch równych odczytów (`settled: false`) idzie dalej jak ustalona: tak dziś działa każdy krok, a metoda sama sprawdza stabilność celu.
+- `/browse` po kliknięciu bez dwóch równych odczytów to `other-page`. AD-23 mówi: jedyny dobry stan ma dwa równe odczyty. Tekst w `detail` odróżnia ten przypadek (`the screen did not settle`).
+- `gate.seen` dotyczy bramy, która stanęła na drodze. Brama oczekiwana w kroku `profiles` daje `false`.
+
+### Testy
+
+- Świeży licznik w Node: `await import('./cdp.mjs?click=<n>')`. Test biegu podaje `open: fresh.openServiceProfile`. Nowe nazwy czytaj z przestrzeni nazw modułu, nie z importu po nazwie, i zacznij od asercji `typeof cdp.clickFirstProfile === 'function'`. Wtedy stary kod daje czerwoną asercję.
+- Test odstępu mierzy pierwszy `DOM.getDocument {depth: -1}`, a nie mysz: metoda sama czeka 500 ms, więc mysz ukryłaby brak czekania. Testy biegu używają małego `limits.gate`, a osobna asercja sprawdza `LIMITS_MS.gate === GATE_CLICK_MS`.
+- Brak odpowiedzi myszy sprawdzaj zegarem testu, bez czekania 15 s.
+- Fałszywy serwer testu biegu musi dać `documentURL` w `DOM.getDocument` i osobną odpowiedź na `depth: -1`.
+- Test REQ-12 jest strażnikiem i jest zielony także na starym kodzie. Zapisz go tak w dowodzie.
+
+**Zmienione testy:** `R6-K8 (DW-528)` w `drift-probe-capture.test.mjs` (brama na `/search` to teraz `gate-again`, a na `/browse` kliknięcie), `R6-K11` (ścieżka `/watch/1` to teraz `/watch/<id>`), testy, które porównują cały wynik. Nie osłabiaj ich asercji.
+
+### Przypadek L3
+
+Jeden test w dwóch skalach. Każda skala ma własny Edge z `launchEdge` i klienta ze świeżego egzemplarza modułu:
+
+1. `Emulation.setDeviceMetricsOverride` (`deviceScaleFactor` 1 albo 1,5) przez `run.cdp`, potem `openFixture` z `profiles.html`.
+2. Licznik zdarzeń `click` w fazie przechwytywania na `document`.
+3. `vi.resetModules()`, `await import('../../../tools/cdp.mjs')`, `Cdp.open` na adres strony z `/json/list` portu `run.port`, tryb `fixture`, `Fetch.enable` ze wzorcem `*`.
+4. `clickFirstProfile()`. Oczekiwane: dokładnie jedno zaufane zdarzenie `click`, a jego cel to pierwszy kafelek albo element w nim.
+
+Drugi klient jest potrzebny, bo `harness.ts` ma jeden egzemplarz modułu na plik, a licznik pozwala na jedno kliknięcie. Harness się nie zmienia, a `fixtureCase` dalej widzi podany plik.
+
+### Ryzyka
+
+- Układ prawdziwej bramy, skutek kliknięcia, adresy pośrednie i postać znacznika urządzenia są niesprawdzone na koncie. Pokaże je dopiero pomiar albo noc sondy. Każda pomyłka kończy się `error` bez drugiego kliknięcia.
+- Billboard na `/browse` może nie dać dwóch równych odczytów w 30 s. Noc z bramą da wtedy `other-page`, a noc bez bramy da `captured` z `settled: false` (DW-544). To skutek AD-23, do decyzji Winstona po pierwszym biegu.
+- Zgodność skali odczytu i myszy oraz praca drugiego klienta na tej samej stronie są niesprawdzone w etapie planu: mutex trzymała bramka innego ticketu. Sprawdza je drugie zadanie (L3).
+- `DOM.getNodeForLocation` może liczyć punkt od początku dokumentu, a nie okna. Na przewiniętej bramie metoda wtedy odmówi (`moved`). Brama bez przewinięcia jest bezpieczna.
+
+## Verification
+
+Uruchamiaj z korzenia worktree, każde polecenie raz po ostatniej zmianie kodu. Zapisz polecenie, kod wyjścia i commit. Przed testami weź mutex `Local\MediaStation.Gate`; daj długie polecenia w tło. `npm ci` w `web/` jest zrobione.
+
+**Commands:**
+- `node --test tools/cdp.test.mjs` -- expected: kod 0, zero `skip`
+- `node --test tools/drift-probe-assess.test.mjs tools/drift-probe-capture.test.mjs tools/drift-probe-screens.test.mjs tools/drift-probe-summary.test.mjs` -- expected: kod 0, zero `skip`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` -- expected: kod 0, `SELFTEST PASS`
+- `npm run contracts` w `web/` -- expected: kod 0; potrzebny przed następnymi poleceniami
+- `npm run build:shell` w `web/` -- expected: kod 0
+- `npm run typecheck` w `web/` -- expected: kod 0
+- `npm run test:edge` w `web/` -- expected: kod 0, nowy przypadek zielony w obu skalach; pełne wyjście w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-65-dev-test-<k>.log`
+- `git diff --stat 07049828fafff130207806b004e79d20d09a3801` -- expected: tylko pliki z listy w Code Map
+- Pełna bramka: `gate not run: lead queues it`
+
+**Próba czerwieni i mutacji** (w kopii w folderze tymczasowym, nie w commicie):
+- Nowe testy na `tools/cdp.mjs` i `tools/drift-probe-capture.mjs` z bazy -- expected: czerwone asercje; zapisz nazwy testów
+- Kolejno wyłączony punkt 1, 2, 3, 4, 5, licznik i czekanie 8 s -- expected: za każdym razem czerwony test tego punktu
+
+**Live (not-applicable: live checks off):**
+- `tools/live-run.ps1 -Trigger probe` na koncie: brama przechodzi, `run.jsonl` ma `gate` z `clicks` 1. Status: `not-applicable`, powód `live checks off`.
+- `tools/live-run.ps1 -Trigger measure -AllowLocked` na koncie: brama przechodzi, blok `measure` ma `currentRows` 1. Status: `not-applicable`, powód `live checks off`. O powtórce decyduje użytkownik.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu (`bmad-build-auto`, `full. Halt after planning.`), 2026-12-27, ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`, gałąź `ticket/backlog-65-sonda-dryfu-i-pomiar-ekranow-przechodza-brame`, baza `07049828fafff130207806b004e79d20d09a3801`. Kod nie jest zmieniony. Nie było żadnego biegu testów, więc nie ma logu testów ani czerwonych testów. Bramka: `gate not run: lead queues it`.
