@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-211"
 remote: "nimbalyst://MED-211"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera
