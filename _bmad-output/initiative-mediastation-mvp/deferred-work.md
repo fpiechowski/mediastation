@@ -6729,8 +6729,9 @@ location: `tools/publish-release.ps1` (kopia `docs/user/`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
 severity: medium
 reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
-owner: backlog
+owner: epic-osobne-repo-wydan
 status: open
+Update: 2026-12-27 (auto), Winston: reguła jest w AD-33. Bilet 5.4.
 
 ### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
 origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6757,8 +6758,9 @@ location: `.github/workflows/release.yml` (krok „Publish the release”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
 severity: medium
 reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
-owner: backlog
+owner: epic-osobne-repo-wydan
 status: open
+Update: 2026-12-27 (auto), Winston: reguła jest w AD-33. Bilet 5.4. Bez chronionego środowiska: w planie Free nie działa ono w prywatnym repo.
 
 ### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
 origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

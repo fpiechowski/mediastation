@@ -11,7 +11,7 @@ context:
   - src/MediaStation.Core/Config/Settings.cs
   - src/MediaStation.App/Update/UpdaterSetup.cs
   - tools/samples/config/settings.json
-after: [1]
+after: [1, 4]
 refined: true
 hitl: false
 risk: high

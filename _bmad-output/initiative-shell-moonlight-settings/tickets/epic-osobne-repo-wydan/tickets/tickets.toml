@@ -32,6 +32,20 @@ risk = "medium"
 refine = true
 
 [[entry]]
+id = 4
+type = "story"
+title = "Token wydań trafia tylko do joba, który nie uruchamia cudzego kodu"
+description = "`release.yml` ma joby `build` i `publish` (AD-33, „Dwa joby”), co zamyka DW-629. `publish-release.ps1` kopiuje dokumentację tylko dla najwyższego wydania stabilnego, co zamyka DW-626."
+verify = "`ReleaseWorkflowTests` (uprawnienia każdego joba, zamknięta lista kroków `publish`, miejsce sekretu) i testy `publish-release.ps1` z zaślepką `gh`: wersja wyższa, niższa (0.3.1 po 0.4.0), pierwsze wydanie, wersja testowa. Prawdziwe wydanie sprawdza użytkownik w krokach 5 do 7."
+covers = ["E05-REQ-06"]
+okrs = ["OKR-5"]
+invariants = ["INV-6", "INV-8", "INV-9"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
 id = 3
 type = "story"
 title = "Aplikacja pyta nowe repo z wydaniami i rozumie stary adres"
@@ -40,7 +54,7 @@ verify = "Testy konfiguracji na fixture `v0.3.0`, testy Updatera z fałszywym tr
 covers = ["E05-REQ-11", "E05-REQ-12", "E05-REQ-13"]
 okrs = ["OKR-5"]
 invariants = ["INV-5", "INV-6", "INV-7", "INV-8", "INV-9"]
-after = [1]
+after = [1, 4]
 hitl = false
 risk = "high"
 refine = true
