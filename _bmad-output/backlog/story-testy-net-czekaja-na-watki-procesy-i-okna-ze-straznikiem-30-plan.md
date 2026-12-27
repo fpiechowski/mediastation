@@ -3,7 +3,7 @@ title: 'backlog-64: testy .NET czekają na wątki, procesy i okna ze strażnikie
 type: chore
 ticket: 64
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '224f086a7b303b6f152f9b55ad43b5d4980d0efd'
 route: full
 route_source: pinned
@@ -115,40 +115,40 @@ Numery wierszy są z bazy `62a652c9`. Po scaleniu innych gałęzi szukaj po nazw
 „Stała” znaczy: zastąp wartość stałej przez `TestWait.HangGuard`. „Gotowe” znaczy: zastąp limit w wywołaniu przez `TestWait.HangGuard`. „Pętla” znaczy: zastąp własną pętlę przez `TestWait.Until` albo `TestWait.UntilAsync` z tym samym odstępem (`pollMs`) i z tokenem testu w `ct`. Usuń stałą, pole lub `using`, gdy po zmianie nic go nie używa.
 
 **Execution (`tests/MediaStation.App.Tests/`):**
-- [ ] `ApplyVersionModeTests.cs` -- pętla 82–87 (`pollMs: 10`). Wiersz 30 zostaje -- REQ-01, REQ-02.
-- [ ] `ApplyVersionRequestWatcherTests.cs` -- pętla w pomocniku `Wait` 40–48 (`pollMs: 10`) -- REQ-01.
-- [ ] `AutostartPortTests.cs` -- stała `Wait` 12; używa jej tylko `Next` -- REQ-01.
-- [ ] `AvailabilityPortTests.cs` -- stała `Wait` 15; wszystkie użycia (29, 95, 112, 117, 143, 145) to czekania -- REQ-01.
-- [ ] `HttpUpdateTransportTests.cs` -- gotowe 39 (`_loop.Wait`), dodaj `using MediaStation.Core.Tests;`. Pętla serwera kończy się zaraz po `_listener.Close()` -- REQ-01.
-- [ ] `PowerNotificationsHarnessTests.cs` -- gotowe 222 (`SpinUntil`); pętla 285–291 według Design Notes -- REQ-01.
-- [ ] `ReadinessSignalTests.cs` -- gotowe 194, 211 -- REQ-01.
-- [ ] `SingleInstanceTests.cs` -- gotowe 87, 148; z tekstu błędu w 87 usuń „within 10 s” -- REQ-01.
-- [ ] `SuperviseStartInfoTests.cs` -- gotowe 54 (`WaitForExit(TimeSpan)`), dodaj `using MediaStation.Core.Tests;` -- REQ-01.
-- [ ] `SystemEventsDisplayChangeSourceTests.cs`, `SystemEventsRegionSourceTests.cs` -- stała `Wait` 16; pętle 54–58 i 61–65 (`pollMs: 20`). `Assert.Single` po pętli zostaje -- REQ-01.
-- [ ] `UpdaterTests.cs` -- gotowe 548, 564, 584, 586, 605, 712, 728, 1020, 1035; pętle w `PostedAsync` i `LoggedAsync` (`pollMs: 25`, ten sam tekst błędu z logiem); pętle ponowień 615 i 1074 (`pollMs: 250`) według Design Notes -- REQ-01.
+- [x] `ApplyVersionModeTests.cs` -- pętla 82–87 (`pollMs: 10`). Wiersz 30 zostaje -- REQ-01, REQ-02.
+- [x] `ApplyVersionRequestWatcherTests.cs` -- pętla w pomocniku `Wait` 40–48 (`pollMs: 10`) -- REQ-01.
+- [x] `AutostartPortTests.cs` -- stała `Wait` 12; używa jej tylko `Next` -- REQ-01.
+- [x] `AvailabilityPortTests.cs` -- stała `Wait` 15; wszystkie użycia (29, 95, 112, 117, 143, 145) to czekania -- REQ-01.
+- [x] `HttpUpdateTransportTests.cs` -- gotowe 39 (`_loop.Wait`), dodaj `using MediaStation.Core.Tests;`. Pętla serwera kończy się zaraz po `_listener.Close()` -- REQ-01.
+- [x] `PowerNotificationsHarnessTests.cs` -- gotowe 222 (`SpinUntil`); pętla 285–291 według Design Notes -- REQ-01.
+- [x] `ReadinessSignalTests.cs` -- gotowe 194, 211 -- REQ-01.
+- [x] `SingleInstanceTests.cs` -- gotowe 87, 148; z tekstu błędu w 87 usuń „within 10 s” -- REQ-01.
+- [x] `SuperviseStartInfoTests.cs` -- gotowe 54 (`WaitForExit(TimeSpan)`), dodaj `using MediaStation.Core.Tests;` -- REQ-01.
+- [x] `SystemEventsDisplayChangeSourceTests.cs`, `SystemEventsRegionSourceTests.cs` -- stała `Wait` 16; pętle 54–58 i 61–65 (`pollMs: 20`). `Assert.Single` po pętli zostaje -- REQ-01.
+- [x] `UpdaterTests.cs` -- gotowe 548, 564, 584, 586, 605, 712, 728, 1020, 1035; pętle w `PostedAsync` i `LoggedAsync` (`pollMs: 25`, ten sam tekst błędu z logiem); pętle ponowień 615 i 1074 (`pollMs: 250`) według Design Notes -- REQ-01.
 
 **Execution (`tests/MediaStation.Core.Tests/`):**
-- [ ] `ActionPumpTests.cs` -- pętle `WaitFor` 164, `RecordingSink.WaitFor*` 231–249 i `RecordingErrorSink.WaitFor` 279 według Design Notes; usuń stałą `Timeout` i oba pola `_changed` -- REQ-01.
-- [ ] `DebugCrashTests.cs` -- gotowe 147, 169 -- REQ-01.
-- [ ] `ForegroundTextSinkTests.cs` -- stała `Timeout` 17 (użycia 383, 390, 494, 518, 523, 573 to czekania); `WaitForLog` 137 woła `TestWait.Until` (`pollMs: 10`) i zastępuje pomocnik `WaitFor` 121 -- REQ-01.
-- [ ] `InputInjectionQueueTests.cs` -- stała `Timeout` 14 (użycia 152, 177, 180 to czekania); pętla `WaitFor` 16 i jej 6 wywołań według Design Notes -- REQ-01.
-- [ ] `KeyInjectionPumpTests.cs` -- stała `Timeout` 16 (użycia 196, 199, 211 to czekania); pętle `WaitFor` 261 i `RecordingInjector.WaitFor*` 352–372 oraz ich wywołania według Design Notes -- REQ-01.
-- [ ] `LastChanceUnmuteTests.cs` -- gotowe 44 (wątek czeka na `release` testu; limit kodu to `Budget`) -- REQ-01.
-- [ ] `LongHomeWindowsKeyTests.cs` -- stała `Timeout` 18 -- REQ-01.
-- [ ] `MoonlightCatalogTests.cs` -- stała `Patience` 19 (20 s) -- REQ-01.
-- [ ] `MoonlightPrivacyTests.cs` -- gotowe 98 (`20_000` ms). Pliku nie ma na liście ticketu; znalazło go `W1` -- REQ-01.
-- [ ] `OrchestratorActionSinkTests.cs` -- pętla `WaitFor` 141 i wywołanie 62 według Design Notes -- REQ-01.
-- [ ] `OrchestratorLoopAdoptionWindowTests.cs` -- pętla `WaitFor` 19 (`pollMs: 5`); tekst błędu bez „in 10 s” -- REQ-01.
-- [ ] `OrchestratorLoopTests.cs` -- gotowe 75; pętla `WaitFor` 2281 (`pollMs: 10`) -- REQ-01.
-- [ ] `PreferencesStoreTests.cs`, `SettingsOnDiskTests.cs` -- stała `Patience` 22 i 17; wszystkie użycia to czekania -- REQ-01.
-- [ ] `SmokeModeTests.cs` -- gotowe 100, 393, 401. Pętla 94 zostaje -- REQ-01.
-- [ ] `SupervisorRunTests.cs` -- stała `Patience` 14 (używają jej wszystkie pliki `SupervisorRun*Tests`, tylko w `WaitAsync` i `WaitUntil`); pętla `WaitUntil` 520 (`pollMs: 5`). Innych plików `SupervisorRun*` nie zmieniaj -- REQ-01.
-- [ ] `TextFieldPrivacyTests.cs` -- pętla `WaitFor` 194 (`pollMs: 5`); usuń stałą `Patience` -- REQ-01.
-- [ ] `UnmuteAllHandoffTests.cs` -- gotowe 16, 81, 85, 115, 121 na `TestWait.HangGuard`. `Long` (10 s) zostaje tylko w `Ask(...)` -- REQ-02.
+- [x] `ActionPumpTests.cs` -- pętle `WaitFor` 164, `RecordingSink.WaitFor*` 231–249 i `RecordingErrorSink.WaitFor` 279 według Design Notes; usuń stałą `Timeout` i oba pola `_changed` -- REQ-01.
+- [x] `DebugCrashTests.cs` -- gotowe 147, 169 -- REQ-01.
+- [x] `ForegroundTextSinkTests.cs` -- stała `Timeout` 17 (użycia 383, 390, 494, 518, 523, 573 to czekania); `WaitForLog` 137 woła `TestWait.Until` (`pollMs: 10`) i zastępuje pomocnik `WaitFor` 121 -- REQ-01.
+- [x] `InputInjectionQueueTests.cs` -- stała `Timeout` 14 (użycia 152, 177, 180 to czekania); pętla `WaitFor` 16 i jej 6 wywołań według Design Notes -- REQ-01.
+- [x] `KeyInjectionPumpTests.cs` -- stała `Timeout` 16 (użycia 196, 199, 211 to czekania); pętle `WaitFor` 261 i `RecordingInjector.WaitFor*` 352–372 oraz ich wywołania według Design Notes -- REQ-01.
+- [x] `LastChanceUnmuteTests.cs` -- gotowe 44 (wątek czeka na `release` testu; limit kodu to `Budget`) -- REQ-01.
+- [x] `LongHomeWindowsKeyTests.cs` -- stała `Timeout` 18 -- REQ-01.
+- [x] `MoonlightCatalogTests.cs` -- stała `Patience` 19 (20 s) -- REQ-01.
+- [x] `MoonlightPrivacyTests.cs` -- gotowe 98 (`20_000` ms). Pliku nie ma na liście ticketu; znalazło go `W1` -- REQ-01.
+- [x] `OrchestratorActionSinkTests.cs` -- pętla `WaitFor` 141 i wywołanie 62 według Design Notes -- REQ-01.
+- [x] `OrchestratorLoopAdoptionWindowTests.cs` -- pętla `WaitFor` 19 (`pollMs: 5`); tekst błędu bez „in 10 s” -- REQ-01.
+- [x] `OrchestratorLoopTests.cs` -- gotowe 75; pętla `WaitFor` 2281 (`pollMs: 10`) -- REQ-01.
+- [x] `PreferencesStoreTests.cs`, `SettingsOnDiskTests.cs` -- stała `Patience` 22 i 17; wszystkie użycia to czekania -- REQ-01.
+- [x] `SmokeModeTests.cs` -- gotowe 100, 393, 401. Pętla 94 zostaje -- REQ-01.
+- [x] `SupervisorRunTests.cs` -- stała `Patience` 14 (używają jej wszystkie pliki `SupervisorRun*Tests`, tylko w `WaitAsync` i `WaitUntil`); pętla `WaitUntil` 520 (`pollMs: 5`). Innych plików `SupervisorRun*` nie zmieniaj -- REQ-01.
+- [x] `TextFieldPrivacyTests.cs` -- pętla `WaitFor` 194 (`pollMs: 5`); usuń stałą `Patience` -- REQ-01.
+- [x] `UnmuteAllHandoffTests.cs` -- gotowe 16, 81, 85, 115, 121 na `TestWait.HangGuard`. `Long` (10 s) zostaje tylko w `Ask(...)` -- REQ-02.
 
 **Execution (zapis):**
-- [ ] Plan, `## Implementation Notes` -- zapisz wynik `W1`–`W4` po zmianie i każde odstępstwo od list A i B z powodem -- REQ-03.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, tylko DW-479 -- `status: done <data>` i linia `Update <data> (auto), Dev backlog-64 (MED-228), ran on <maszyna>`: ścieżka ticketu, commit, wynik testów, oraz powód dla `OskWindowHarnessTests` i `WindowManagerProbeHarnessTests` (`Category=Desktop`: bramka ich nie uruchamia, agent nie może ich sprawdzić) i dla `MessageOnlyWindow` (okno obserwacji, nie czekanie) -- REQ-04.
+- [x] Plan, `## Implementation Notes` -- zapisz wynik `W1`–`W4` po zmianie i każde odstępstwo od list A i B z powodem -- REQ-03.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, tylko DW-479 -- `status: done <data>` i linia `Update <data> (auto), Dev backlog-64 (MED-228), ran on <maszyna>`: ścieżka ticketu, commit, wynik testów, oraz powód dla `OskWindowHarnessTests` i `WindowManagerProbeHarnessTests` (`Category=Desktop`: bramka ich nie uruchamia, agent nie może ich sprawdzić) i dla `MessageOnlyWindow` (okno obserwacji, nie czekanie) -- REQ-04.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN `W1`–`W4` biegną po zmianie, the wynik shall pokazywać tylko miejsca z listy B.
@@ -284,10 +284,50 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Dev identyfikuje maszy
 **Live (not-applicable: live checks off):**
 - Brak żywych punktów: ticket zmienia tylko testy z bramki. Testy `Category=Desktop` nie biegną: `not-applicable`, powód `live checks off`.
 
+**Wykonane w etapie dev** (2026-12-27, ALDER `B760 Pro RS/D4`, Windows 11 Home). Build i testy biegły w jednym trzymaniu mutexu `Local\MediaStation.Gate` (13:30:18–13:33:06) na drzewie roboczym nad `224f086a`. `git diff --stat b1f76566 -- tests` jest pusty, więc to jest kod commita `b1f76566`. Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Exit | Commit | Wynik |
+|---|---|---|---|
+| `npm run contracts` w `web/` | 0 | `224f086a` + zmiana | log `backlog-64-dev-run-1.log` |
+| `dotnet build MediaStation.slnx --no-incremental` | 0 | `224f086a` + zmiana (= `b1f76566`) | 0 błędów, 19 ostrzeżeń, ten sam zbiór plik i kod co na bazie; log `backlog-64-dev-build-1.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory …\backlog-64-dev-trx-1 --results-directory-layout per-module` | 0 | `224f086a` + zmiana (= `b1f76566`) | 7864 z 7864 zielonych, 0 pominiętych (baza 7864); 2 min 26 s (baza 2 min 25 s), App 27 s, cała komenda 148 s; czerwonych testów brak; log `backlog-64-dev-test-1.log` |
+| lista testów o czasie 25 s lub dłużej z plików TRX | 0 | jw. | tylko osiem testów z listy bazy (sześć `RunGatesSelfTestPart*Tests`, dwa `CoverageMapTestScriptTests`); najdłuższy test w klasach listy A trwa 5,5 s (baza 5,2 s) |
+| `W1`–`W4` | 0 | `224f086a` + zmiana (= `b1f76566`) | tylko lista B (`## Implementation Notes`) |
+| `git diff --stat 224f086a -- src tools web` | 0 | `b1f76566` | pusto |
+| `git diff 224f086a -- …/deferred-work.md` | 0 | po `aa785430` | tylko wpis DW-479; `git diff --name-only 224f086a` poza `tests/` (30 plików) daje plan i `deferred-work.md` |
+| `tools/run-gates.ps1 -Ref …` | — | — | gate not run: lead queues it |
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan (`bmad-build-auto`, route `full`), 2026-12-27, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home), baza `62a652c929ca71d4c2f25b295d1950bdbeafc1e7`. Kod jest bez zmian.
+Etap dev (`bmad-build-auto`, route `full`), 2026-12-27, ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home), baza `224f086a`.
 
-Wykonane komendy: `npm run contracts` w `web/` (exit 0), `dotnet build MediaStation.slnx -p:SkipWebBuild=true --no-incremental` (exit 0, 19 ostrzeżeń), wyszukiwania `W1`–`W4` na bazie. Testy nie biegły w tym etapie: liczby bazy są z bramki scalenia 3.3.
+**Zmiana.** Czekania testów z bramki na wątki, procesy i okna z limitem poniżej 30 s kończą się teraz na `TestWait.HangGuard`: stałe, gotowe czekania i własne pętle (przez `TestWait.Until` / `UntilAsync`). DW-479 ma `status: done 2026-12-27`.
+
+**Pliki.**
+
+- `tests/MediaStation.App.Tests/`, 12 plików: stałe, gotowe czekania i pętle na strażniku (`UpdaterTests` także pętle w `PostedAsync`, `LoggedAsync` i dwie pętle ponowień).
+- `tests/MediaStation.Core.Tests/`, 18 plików: to samo; w pięciu plikach pomocniki `bool` zwracają teraz `void` (Design Notes).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zamknięcie DW-479.
+- Ten plan: zapis przeglądu i wyników.
+
+Commity: `b1f76566` (testy), `f5af729e` (DW-479), `aa785430` (triage) i commit tego zapisu.
+
+**Przegląd (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment).** 23 uwagi: high 0, medium 0, low 15, false 8.
+
+- Patche (1 wpis, low): linia `Update` w DW-479 nazywa krótsze limity, które zostają (dwa wiersze przeglądu).
+- Odroczone (3 wpisy, low, bez wpisu DW): limit 10 s runnera w `ApplyVersionModeTests` 30; `Ask(Long)` 10 s w `UnmuteAllHandoffTests` 32 i 113; mylący tekst błędu w `OrchestratorLoopTests.WaitFor`.
+- Odrzucone low: `watch.Elapsed < 5 s` w teście `Closing_releases…` (asercja na czasie, ticket zabrania zmiany); zdanie ADR o DW-479 (zapis historii, ADR poza zakresem); brak wyników testów w planie w chwili przeglądu (uwaga o pliku planu, dwa wiersze).
+- Odrzucone false, z powodem w `## Review Triage Log`: diagnostyka pętli ponowień; 5 ms snu między `Pump`; powtórzone jednowierszowe `WaitFor`; pętle w `BrowserHostTests.Restart`; `CancelAfter(5 s)` w `.Reconnect`; zmiany poza wierszami czekania; „build bez ostrzeżeń”; limity niewidoczne dla `W1`–`W4`.
+
+**Follow-up review:** `false`. Patche: high 0, medium 0, low 1. Gałąź limitu nowych czekań sprawdzają `TestWaitTests` (13 zielonych).
+
+**Weryfikacja.** Tabela w `## Verification`. Żywe punkty: `not-applicable`, `live checks off`.
+
+**Ryzyka.**
+
+- Pełna bramka nie biegła (gate not run: lead queues it).
+- Zielony bieg nie pokazuje zachowania pod obciążeniem. Dwa limity 10 s z listy odroczonych mogą dalej dać czerwony test na bardzo obciążonej maszynie.
+- Gałęzie 2.7, 3.4, 4.4 i 5.1 zmieniają część tych samych plików: przy scaleniu możliwe są konflikty w wierszach czekania. Po scaleniu powtórz `W1`–`W4`, bo te gałęzie mogą dodać nowe krótkie limity.
+- `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
