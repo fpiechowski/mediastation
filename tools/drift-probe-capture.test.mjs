@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ACCOUNT_READ_COMMANDS, openServiceProfile } from './cdp.mjs';
+import { GATE_CLICK_MS } from './netflix-probe-common.mjs';
 import { LIMITS_MS, RETENTION, STAMP, billboardVideo, buildMeasurePlan, capture, captureOrder, checkMeasureConfig, checkPlan, devicesFacts, entryRefusal, main, occupiesScreen, pruneDumps, readFacts, readMeasureConfig, stepVerdict } from './drift-probe-capture.mjs';
 import { SCREENS_JSON, buildProbePlan, classifyPage, loadProbePlan, screenMarkers } from './drift-probe-screens.mjs';
 
@@ -85,9 +86,12 @@ function healthyHtml(url) {
 }
 
 // `state` is what a test changes: `htmlFor(url, read)` is the outer HTML (`read` counts the reads since the start), `frameUrl(url)` the address of the main frame
-// after a navigation, `sendLoad` whether `Page.loadEventFired` follows, `fail` the methods that get an error.
+// after a navigation, `sendLoad` whether `Page.loadEventFired` follows, `fail` the methods that get an error. For the click on the profile gate: `failIf(command)`
+// gives an error answer, `gateAddress` is the `documentURL` of the tree of `depth: -1`, `hit` the node at the point, `clicks` counts the released mouse and
+// `onInput(command, send)` runs after the answer to a mouse command and `beforeInput(command, send)` before it. `documentAddress` is the `documentURL` of the reads of the page (default: the address of the frame).
 async function startServer() {
   const state = { htmlFor: (url) => healthyHtml(url), frameUrl: (url) => url, sendLoad: true, loadDelayMs: 0, loadSent: false, fail: new Set(), current: null, reads: 0, served: [] };
+  Object.assign(state, { failIf: () => false, gateAddress: null, hit: TILE_IDS[0], quads: tileQuads, clicks: 0, onInput: null, beforeInput: null, documentAddress: null, loadedAt: null, gateReadAt: null });
   const received = [];
   const sockets = new Set();
   let url = '';
@@ -111,8 +115,8 @@ async function startServer() {
         if (opcode !== 1) return;
         const command = JSON.parse(payload.toString('utf8'));
         received.push(command);
-        if (state.fail.has(command.method)) {
-          send({ id: command.id, error: { message: `refused ${command.method}` } });
+        if (state.fail.has(command.method) || state.failIf(command)) {
+          send({ id: command.id, error: { message: `refused ${command.method} ${PRIVATE_NAME} ${PRIVATE_ID}` } });
           return;
         }
         if (command.method === 'Page.navigate') {
@@ -123,13 +127,26 @@ async function startServer() {
           if (state.sendLoad) {
             const load = () => {
               state.loadSent = true;
+              state.loadedAt = Date.now();
               if (!socket.destroyed) send({ method: 'Page.loadEventFired', params: { timestamp: 1 } });
             };
             if (state.loadDelayMs > 0) setTimeout(load, state.loadDelayMs);
             else load();
           }
+        } else if (command.method === 'DOM.getDocument' && command.params.depth === -1) {
+          state.gateReadAt ??= Date.now();
+          send({ id: command.id, result: { root: gateDocument(state.gateAddress ?? state.frameUrl(state.current)) } });
         } else if (command.method === 'DOM.getDocument') {
-          send({ id: command.id, result: { root: { nodeId: 1, nodeName: '#document', children: [{ nodeId: 2, nodeName: 'HTML' }] } } });
+          send({ id: command.id, result: { root: { nodeId: 1, nodeName: '#document', documentURL: state.documentAddress?.() ?? state.frameUrl(state.current), children: [{ nodeId: 2, nodeName: 'HTML' }] } } });
+        } else if (command.method === 'DOM.getContentQuads') {
+          send({ id: command.id, result: { quads: state.quads(command.params.backendNodeId) } });
+        } else if (command.method === 'DOM.getNodeForLocation') {
+          send({ id: command.id, result: { backendNodeId: state.hit } });
+        } else if (command.method === 'Input.dispatchMouseEvent') {
+          if (command.params.type === 'mouseReleased') state.clicks++;
+          state.beforeInput?.(command, send);
+          send({ id: command.id, result: {} });
+          state.onInput?.(command, send);
         } else if (command.method === 'DOM.getOuterHTML') {
           const html = state.htmlFor(state.current, state.reads++);
           state.served.push(html);
@@ -443,18 +460,19 @@ test('R4-K7: readFacts connects each fact to its check, with the profile of the 
 });
 // ── R6-K8, K9: a page that is not the expected screen ───────────────────────
 
-test('R6-K8 (DW-528): the profile gate on a step that is not the profile step is error unexpected-screen with the name of the screen, never captured', async () => {
-  for (const [wrong, name] of [['/search', 'search'], ['/browse', 'browse']]) {
+test('R6-K8 (DW-528): the profile gate on a step that does not expect it is error profile-gate, never captured under the name of that step', async () => {
+  for (const [wrong, name, word] of [['/search', 'search', 'gate-again; clicks 0'], ['/browse', 'browse', 'still-gate; clicks 1']]) {
     await withRun(async ({ server, go }) => {
-      server.state.htmlFor = (url) => (new URL(url).pathname === wrong && !jbv(url) ? fixture('profiles.html') : healthyHtml(url));
-      const { code, result } = await go();
+      server.state.htmlFor = (url) => (new URL(url).pathname === wrong && !jbv(url) ? GATE_HTML : healthyHtml(url));
+      const { code, result } = await goGate(go);
       assert.equal(code, 1, wrong);
       assert.equal(result.result, 'error');
-      assert.equal(result.reason, 'unexpected-screen');
-      assert.match(result.detail, new RegExp(`screen ${name}\\b`));
+      assert.equal(result.reason, 'profile-gate');
+      assert.ok(result.detail.startsWith(word), result.detail);
       assert.ok(rawOf(result).includes(`unexpected-${name}.html`), rawOf(result).join());
       assert.ok(!rawOf(result).includes(`${name}.html`), 'not under the name of the screen');
       assert.equal(result.browseCaptured, name === 'search');
+      assertNoGateUnderScreenName(result);
     });
   }
 });
@@ -569,7 +587,7 @@ test('R6-K11: a main frame that goes to /watch is error left-allowed-paths, code
     assert.equal(server.navigations().length, 1);
     assert.deepEqual(rawOf(result), []);
     // The detail names the path and no origin.
-    assert.match(result.detail, /allowed paths: \/watch\/1$/);
+    assert.match(result.detail, /allowed paths: \/watch\/<id>$/);
     assert.ok(!/netflix|https?:/i.test(result.detail), result.detail);
   });
 });
@@ -1072,5 +1090,396 @@ test('R11-N7: --measure outside the live-run script is code 2 not-under-runner (
     const { code, result: bad } = await go({ config: MEASURE_CONFIG }, ['--measure', '--foo']);
     assert.equal(code, 1);
     assert.equal(bad.reason, 'bad-arguments');
+  });
+});
+
+// ── The profile gate (AD-19, AD-23 "Brama profili"; backlog-65) ─────────────
+// A run with a click takes the client from a fresh instance of `cdp.mjs` (`open`): the right to the click is a state of the module. The name
+// and the id of the profile are written by hand and stand in the gate, in its tree, in the errors of the server and in a path: nothing the
+// tool prints may hold them.
+
+const PRIVATE_NAME = 'Jan Testowy';
+const PRIVATE_ID = 'ZZQ9X8W7';
+const GATE_HTML = fixture('profiles.html').replaceAll('profile-selector+tile-', `profile-selector+tile-${PRIVATE_ID}`).replaceAll('Profil 1', PRIVATE_NAME).replace('</body>', `<p>${PRIVATE_NAME}</p></body>`);
+const TILE_IDS = [10, 11, 12, 13];
+const ADD_ID = 14;
+const element = (id, name, attributes = {}, children = []) => ({ nodeId: id, backendNodeId: id, nodeType: 1, nodeName: name.toUpperCase(), attributes: Object.entries(attributes).flat(), children });
+function gateDocument(documentURL) {
+  const tiles = TILE_IDS.map((id, index) => element(id, 'button', { 'data-uia': `profile-selector+tile-${PRIVATE_ID}${index}`, 'aria-label': PRIVATE_NAME }));
+  const selector = element(5, 'div', { 'data-uia': 'profile-selector' }, [...tiles, element(ADD_ID, 'button', { 'data-uia': 'profile-selector+add' })]);
+  return { nodeId: 1, backendNodeId: 1, nodeType: 9, nodeName: '#document', documentURL, children: [element(2, 'html', {}, [element(3, 'body', {}, [element(4, 'div', { 'data-uia': 'profile-gate-screen' }, [selector])])])] };
+}
+function tileQuads(backendNodeId) {
+  const x = 100 + 50 * TILE_IDS.indexOf(backendNodeId);
+  return [[x, 100, x + 40, 100, x + 40, 140, x, 140]];
+}
+
+let instance = 0;
+const freshOpen = async () => (await import(`./cdp.mjs?click=${++instance}`)).openServiceProfile;
+const GATE_LIMITS = { screen: 1200, poll: 10, call: 5000, gate: 30 };
+const goGate = async (go, overrides = {}, argv = undefined) => go({ open: await freshOpen(), limits: GATE_LIMITS, ...overrides }, argv);
+
+// The gate on `/browse` until the click, then the healthy pages; `after(url, read)` is the page of `/browse` after the click.
+const gateThen = (server, after = () => fixture('browse.html')) => (url, read) => {
+  if (new URL(url).pathname !== '/browse' || jbv(url)) return healthyHtml(url);
+  return server.state.clicks === 0 ? GATE_HTML : after(url, read);
+};
+const inputsOf = (server) => server.received.filter((command) => command.method.startsWith('Input.'));
+const SCREEN_FILES = JSON.parse(readFileSync(SCREENS_JSON, 'utf8')).map((entry) => entry.file).concat('devices.html');
+// REQ-10: no file with the name of another screen holds the gate.
+function assertNoGateUnderScreenName(result) {
+  for (const name of rawOf(result).filter((file) => SCREEN_FILES.includes(file) && file !== 'profiles.html')) {
+    assert.equal(screenMarkers(readFileSync(join(result.dumpDir, name), 'utf8')).gate, false, `${name} holds the gate`);
+  }
+}
+// REQ-13: no name, no id and no `data-uia` of a tile in what the tool prints.
+function assertPrivate(text) {
+  for (const secret of [PRIVATE_NAME, PRIVATE_ID, 'Testowy', 'profile-selector']) assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), text);
+}
+function assertGateError(done, word, clicks) {
+  const { code, result, outputs } = done;
+  assert.equal(code, 1, JSON.stringify(result));
+  assert.equal(result.result, 'error');
+  assert.equal(result.reason, 'profile-gate', JSON.stringify(result));
+  assert.ok(result.detail.startsWith(`${word}; clicks ${clicks}`), result.detail);
+  assert.equal(result.gate.word, word);
+  assert.equal(result.gate.clicks, clicks);
+  assertNoGateUnderScreenName(result);
+  assertPrivate(outputs.at(-1));
+}
+
+test('gate REQ-01, REQ-02, REQ-09: a gate on browse gets one click and the run is captured: profiles.html is the gate, no /ProfilesGate, 5 of 5', async (context) => {
+  const stderr = [];
+  context.mock.method(console, 'error', (...parts) => stderr.push(parts.join(' ')));
+  await withRun(async ({ server, launcher, tempRoot, go }) => {
+    server.state.htmlFor = gateThen(server);
+    const { code, result, outputs } = await goGate(go);
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.equal(result.result, 'captured');
+    assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+    assert.deepEqual(result.counts, { planned: 5, captured: 5 });
+    assert.equal(result.browseCaptured, true);
+    assert.deepEqual(result.screens.map((screen) => screen.screen), ['profiles', 'browse', 'modal', 'search', 'title']);
+    assert.equal(readFileSync(join(result.dumpDir, 'profiles.html'), 'utf8'), GATE_HTML);
+    assert.equal(readFileSync(join(result.dumpDir, 'browse.html'), 'utf8'), fixture('browse.html'));
+    assert.deepEqual(rawOf(result), ['browse.html', 'modal.html', 'profiles.html', 'search.html', 'title.html']);
+    assert.ok(server.navigations().every((address) => address.pathname !== '/ProfilesGate'), 'the gate is not opened again');
+    assert.equal(server.navigations().length, 4, 'the browse step goes on with no new navigation');
+    assert.deepEqual(inputsOf(server).map((command) => command.params.type), ['mousePressed', 'mouseReleased']);
+    const click = ['DOM.getContentQuads', 'DOM.getNodeForLocation', 'Input.dispatchMouseEvent'];
+    assert.ok(server.methods().every((method) => ACCOUNT_READ_COMMANDS.includes(method) || click.includes(method)), server.methods().join());
+    assertPrivate(outputs[0]);
+    assertPrivate(stderr.join('\n'));
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('gate REQ-01: the click waits for the time of the gate since the load event; with no load event there is no click and the error is no-target', async () => {
+  assert.equal(LIMITS_MS.gate, GATE_CLICK_MS);
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.loadDelayMs = 60;
+    const { code, result } = await goGate(go, { plan: probeSteps('browse.html'), limits: { ...GATE_LIMITS, gate: 700 } });
+    assert.equal(code, 0, JSON.stringify(result));
+    // The first read of the method, not the mouse: the method waits 500 ms itself, so the mouse would hide a missing wait.
+    assert.ok(server.state.gateReadAt - server.state.loadedAt >= 695, `${server.state.gateReadAt - server.state.loadedAt} ms`);
+    // A plan with no step `profiles` writes the file only.
+    assert.deepEqual(rawOf(result), ['browse.html', 'profiles.html']);
+    assert.deepEqual(result.screens.map((screen) => screen.screen), ['browse']);
+  });
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.sendLoad = false;
+    const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 200 } });
+    assertGateError(done, 'no-target', 0);
+    assert.equal(done.result.gate.seen, true);
+    assert.equal(server.state.gateReadAt, null, 'the method is not called');
+    assert.deepEqual(inputsOf(server), []);
+    assert.equal(done.result.browseCaptured, false);
+  });
+});
+
+test('gate REQ-03, REQ-09: with no gate on browse there is no input, also with a gate on /ProfilesGate', async () => {
+  await withRun(async ({ server, go }) => {
+    const { code, result } = await goGate(go);
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.deepEqual(result.gate, { seen: false, clicks: 0, word: null });
+    assert.deepEqual(inputsOf(server), []);
+    assert.equal(server.state.gateReadAt, null);
+    assert.equal(server.navigations().at(-1).pathname, '/ProfilesGate');
+  });
+});
+
+test('gate REQ-04, REQ-05: a gate with no target or with something over the tile is no-target or moved with no input; the gate is saved as profiles.html only', async () => {
+  const cases = [
+    ['no-target', /point 1/, (state) => (state.gateAddress = 'https://www.netflix.com/title/1')],
+    ['no-target', /point 4/, (state) => (state.quads = () => [])],
+    ['no-target', /could not be read/, (state) => (state.failIf = (command) => command.method === 'DOM.getContentQuads')],
+    ['moved', /point 5/, (state) => (state.hit = ADD_ID)],
+  ];
+  for (const [word, point, change] of cases) {
+    await withRun(async ({ server, go }) => {
+      server.state.htmlFor = gateThen(server);
+      change(server.state);
+      const done = await goGate(go);
+      assertGateError(done, word, 0);
+      assert.match(done.result.detail, point);
+      assert.deepEqual(inputsOf(server), []);
+      assert.deepEqual(rawOf(done.result), ['profiles.html']);
+      assert.equal(done.result.browseCaptured, false);
+      assert.deepEqual(done.result.counts, { planned: 5, captured: 1 });
+      assert.equal(server.navigations().length, 1);
+    });
+  }
+});
+
+test('gate REQ-06, REQ-16: a mouse command that fails is click-failed with one click and no second try', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.failIf = (command) => command.method === 'Input.dispatchMouseEvent' && command.params.type === 'mouseReleased';
+    const done = await goGate(go);
+    assertGateError(done, 'click-failed', 1);
+    assert.equal(inputsOf(server).length, 2);
+    assert.deepEqual(rawOf(done.result), ['profiles.html']);
+  });
+});
+
+test('gate REQ-06: a gate that stays after the click is still-gate with one click; a gate that stands for a while does not end the wait', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server, () => GATE_HTML);
+    const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 150 } });
+    assertGateError(done, 'still-gate', 1);
+    assert.equal(done.result.detail, 'still-gate; clicks 1; the page is saved as unexpected-browse.html');
+    assert.equal(inputsOf(server).length, 2, 'no second click');
+    assert.deepEqual(rawOf(done.result), ['profiles.html', 'unexpected-browse.html']);
+    assert.equal(server.navigations().length, 1);
+  });
+  await withRun(async ({ server, go }) => {
+    let reads = 0;
+    server.state.htmlFor = gateThen(server, () => (reads++ < 5 ? GATE_HTML : fixture('browse.html')));
+    const { code, result } = await goGate(go, { plan: probeSteps('browse.html') });
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.equal(result.screens[0].settled, true);
+    assert.equal(readFileSync(join(result.dumpDir, 'browse.html'), 'utf8'), fixture('browse.html'));
+  });
+});
+
+test('gate REQ-07: a gate that comes back on a later step is gate-again with no new click, with and without a gate on browse', async () => {
+  const gateOn = { modal: (url) => jbv(url), search: (url) => new URL(url).pathname === '/search', title: (url) => new URL(url).pathname.startsWith('/title/'), devices: (url) => new URL(url).pathname === '/accountaccess' };
+  for (const [screen, matches] of Object.entries(gateOn)) {
+    for (const clicked of [false, true]) {
+      await withRun(async ({ server, go }) => {
+        const browse = clicked ? gateThen(server) : measureHtml();
+        server.state.htmlFor = (url, read) => (matches(url) ? GATE_HTML : browse(url, read));
+        const done = await goGate(go, screen === 'devices' ? { config: MEASURE_CONFIG } : {}, screen === 'devices' ? ['--measure'] : undefined);
+        assertGateError(done, 'gate-again', clicked ? 1 : 0);
+        assert.equal(done.result.gate.seen, clicked);
+        assert.match(done.result.detail, new RegExp(`screen ${screen}\\b.*unexpected-${screen}\\.html`));
+        assert.ok(rawOf(done.result).includes(`unexpected-${screen}.html`));
+        assert.equal(inputsOf(server).length, clicked ? 2 : 0);
+      });
+    }
+  }
+});
+
+test('gate REQ-08: after the click a PIN screen, an unknown page, another address or a browse screen that does not settle is other-page, with one click and no text', async () => {
+  const pin = '<html><body><div data-uia="pin-entry"><input type="tel"></div></body></html>';
+  const cases = [
+    ['pin', (server) => (server.state.htmlFor = gateThen(server, () => pin)), /not the expected screen/],
+    ['unknown', (server) => (server.state.htmlFor = gateThen(server, () => '<html><body><p>Hello</p></body></html>')), /not the expected screen/],
+    ['not /browse', (server) => ((server.state.htmlFor = gateThen(server)), (server.state.documentAddress = () => (server.state.clicks === 0 ? null : 'https://www.netflix.com/ProfilesGate'))), /not the expected screen/],
+    ['not settled', (server) => (server.state.htmlFor = gateThen(server, (_url, read) => `${fixture('browse.html')}<!-- read ${read} -->`)), /did not settle/],
+  ];
+  for (const [name, arrange, said] of cases) {
+    await withRun(async ({ server, go }) => {
+      arrange(server);
+      const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 150 } });
+      assertGateError(done, 'other-page', 1);
+      assert.match(done.result.detail, said, name);
+      assert.ok(rawOf(done.result).includes('unexpected-browse.html'), name);
+      assert.equal(inputsOf(server).length, 2, name);
+      assert.ok(server.methods().every((method) => method !== 'Input.insertText' && method !== 'Input.dispatchKeyEvent'), name);
+      assert.equal(server.navigations().length, 1, name);
+    });
+  }
+  // A read that fails while the document changes does not end the run; no read at all until the deadline is other-page.
+  await withRun(async ({ server, go }) => {
+    let failures = 0;
+    server.state.htmlFor = gateThen(server);
+    server.state.failIf = (command) => command.method === 'DOM.getOuterHTML' && server.state.clicks === 1 && failures++ < 3;
+    const { code, result } = await goGate(go);
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.ok(failures >= 3);
+  });
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.failIf = (command) => command.method === 'DOM.getOuterHTML' && server.state.clicks === 1;
+    const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 150 } });
+    assertGateError(done, 'other-page', 1);
+    assert.deepEqual(rawOf(done.result), ['profiles.html']);
+  });
+});
+
+test('gate REQ-08: a limit, an account in use and a login page after the click keep their own result, with one click and no word', async () => {
+  const cases = [
+    ['limit', () => fixture('limit.html')],
+    ['limit', () => readFileSync(SYNTHETIC, 'utf8')],
+    ['no-session', () => fixture('login.html')],
+  ];
+  for (const [reason, after] of cases) {
+    await withRun(async ({ server, go }) => {
+      server.state.htmlFor = gateThen(server, after);
+      const { code, result, outputs } = await goGate(go, { limits: { ...GATE_LIMITS, screen: 150 } });
+      assert.equal(code, 2, JSON.stringify(result));
+      assert.equal(result.result, 'could-not-run');
+      assert.equal(result.reason, reason);
+      assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+      assert.deepEqual(rawOf(result), ['profiles.html', 'stop-browse.html']);
+      assertPrivate(outputs[0]);
+    });
+  }
+});
+
+test('gate REQ-17: after the click an address outside the list is profile-gate left-paths with the path, never left-allowed-paths; the login is no-session', async () => {
+  const navigate = (url) => (command, send) => {
+    if (command.params.type === 'mouseReleased') send({ method: 'Page.frameNavigated', params: { frame: { id: 'F1', url } } });
+  };
+  const cases = [
+    ['https://www.netflix.com/', '/'],
+    ['https://www.netflix.com/account/abc123', '/account/<id>'],
+    [`https://www.netflix.com/es-419/account/abc123?profile=${PRIVATE_ID}`, '/es-419/account/<id>'],
+    [`https://www.netflix.com/profiles/${PRIVATE_ID}`, '/profiles/<id>'],
+    ['https://www.netflix.com/a/abcdefghijklmnopqrstuvwxy', '/a/<id>'],
+    ['https://www.netflix.com/pl', '/pl'],
+    ['https://evil.test/login', '/login'],
+    ['chrome-error://chromewebdata/', 'chrome-error:'],
+  ];
+  for (const [url, shown] of cases) {
+    await withRun(async ({ server, launcher, tempRoot, go }) => {
+      server.state.htmlFor = gateThen(server);
+      server.state.onInput = navigate(url);
+      const done = await goGate(go);
+      assertGateError(done, 'left-paths', 1);
+      assert.equal(done.result.detail, `left-paths; clicks 1; the page left its allowed paths: ${shown}`);
+      assert.deepEqual(launcher.calls.killTree, [4242]);
+      assert.deepEqual(readdirNames(tempRoot), []);
+    });
+  }
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.onInput = navigate('https://www.netflix.com/pl/login');
+    const { code, result } = await goGate(go);
+    assert.equal(code, 2, JSON.stringify(result));
+    assert.equal(result.reason, 'no-session');
+    assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+  });
+});
+
+test('gate REQ-17: an address outside the list while the mouse is unanswered is the rule of the violation, not click-failed', async () => {
+  const navigate = (url) => (command, send) => {
+    if (command.params.type === 'mousePressed') send({ method: 'Page.frameNavigated', params: { frame: { id: 'F1', url } } });
+  };
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.beforeInput = navigate('https://www.netflix.com/account/abc123');
+    const done = await goGate(go);
+    assertGateError(done, 'left-paths', 1);
+    assert.equal(done.result.detail, 'left-paths; clicks 1; the page left its allowed paths: /account/<id>');
+  });
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.beforeInput = navigate('https://www.netflix.com/pl/login');
+    const { code, result } = await goGate(go);
+    assert.equal(code, 2, JSON.stringify(result));
+    assert.equal(result.reason, 'no-session');
+    assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+  });
+});
+
+test('gate REQ-03: a browse page of a member that also has a marker of the gate is not the gate: no input, unexpected-screen', async () => {
+  await withRun(async ({ server, go }) => {
+    const member = fixture('browse.html').replace('</body>', '<div data-uia="profile-selector"></div></body>');
+    server.state.htmlFor = (url) => (new URL(url).pathname === '/browse' && !jbv(url) ? member : healthyHtml(url));
+    const { code, result } = await goGate(go);
+    assert.equal(code, 1, JSON.stringify(result));
+    assert.equal(result.reason, 'unexpected-screen', JSON.stringify(result));
+    assert.deepEqual(result.gate, { seen: false, clicks: 0, word: null });
+    assert.deepEqual(rawOf(result), ['unexpected-browse.html']);
+    assert.deepEqual(inputsOf(server), []);
+  });
+});
+
+test('gate REQ-17: an address outside the list before the click or on a later step is left-allowed-paths as before', async () => {
+  // Before the click: the page leaves while the run waits for the time of the gate (the client reports it once the dump of the gate is written).
+  await withRun(async ({ server, root, go }) => {
+    server.state.htmlFor = gateThen(server);
+    const open = await freshOpen();
+    const wandering = async (options) => {
+      const session = await open(options);
+      const cdp = new Proxy(session.cdp, {
+        get(target, property) {
+          if (property === 'violation') return existsSync(join(root, STAMP_OF_NOW, 'raw', 'profiles.html')) ? { url: 'https://www.netflix.com/account/abc123', message: 'left' } : target.violation;
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      return { ...session, cdp };
+    };
+    const { result } = await go({ open: wandering, limits: GATE_LIMITS });
+    assert.equal(result.reason, 'left-allowed-paths', JSON.stringify(result));
+    assert.equal(result.detail, 'the page left its allowed paths: /account/<id>');
+    assert.deepEqual(result.gate, { seen: true, clicks: 0, word: null });
+    assert.equal(server.state.gateReadAt, null, 'the method is not called');
+    assert.deepEqual(inputsOf(server), []);
+  });
+  // After the browse screen: the rule of today.
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server);
+    server.state.frameUrl = (url) => (jbv(url) ? 'https://www.netflix.com/account/abc123' : url);
+    const { code, result } = await goGate(go);
+    assert.equal(code, 1);
+    assert.equal(result.reason, 'left-allowed-paths');
+    assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+  });
+});
+
+test('gate REQ-02, REQ-11: --measure through the gate clicks once and finds the row of this session by its badge, with a model that has a space', async () => {
+  const rows = `<li data-uia="device-item"><span data-uia="device-list+Smart TV+current-device-badge+ANNOUNCE">this</span></li><li data-uia="device-item"><span>other</span></li>`;
+  await withRun(async ({ server, go }) => {
+    const gate = gateThen(server);
+    server.state.htmlFor = (url, read) => (new URL(url).pathname === '/accountaccess' ? `<html><body><a data-uia="nav-home" href="/browse">Home</a><ul>${rows}</ul></body></html>` : gate(url, read));
+    const { code, result } = await goGate(go, { config: MEASURE_CONFIG }, ['--measure']);
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.deepEqual(result.gate, { seen: true, clicks: 1, word: null });
+    assert.equal(result.measure.currentRows, 1);
+    assert.equal(result.measure.occupiesScreen, 'unknown');
+    assert.equal(result.measure.domOk, true);
+    assert.deepEqual(result.counts, { planned: 6, captured: 5 });
+  });
+});
+
+test('gate REQ-11: the badge of the whole value marks the row of this session; the word of the config still does; a value that is not the badge does not', () => {
+  const page = (badge) => `<html><body><ul><li data-uia="device-item"><i data-uia="${badge}"></i></li><li data-uia="device-item"></li></ul></body></html>`;
+  for (const badge of ['device-list+Smart TV+current-device-badge+ANNOUNCE', 'device-list+Chrome+current-device-badge+ANNOUNCE', 'device-list+Telewizor w salonie (1)+current-device-badge+ANNOUNCE', 'current-device']) {
+    assert.equal(devicesFacts(page(badge), MARKERS).currentRows, 1, badge);
+  }
+  for (const badge of ['device-list++current-device-badge+ANNOUNCE', 'device-list+TV+current-device-badge', 'device-list+TV+current-device-badge+ANNOUNCE+x', 'x device-list+TV+current-device-badge+ANNOUNCE', 'device-list+TV+other-badge+ANNOUNCE']) {
+    assert.equal(devicesFacts(page(badge), MARKERS).currentRows, 0, badge);
+  }
+});
+
+test('gate REQ-12: no row with the marker of activity is unknown, never no (a guard: green on the old code too)', () => {
+  const html = '<html><body><ul><li data-uia="device-item current-device"></li><li data-uia="device-item"></li></ul></body></html>';
+  assert.equal(occupiesScreen(devicesFacts(html, MARKERS)), 'unknown');
+});
+
+test('gate REQ-13: every result has the field gate, also a refusal, bad arguments, a bad plan and a bad config', async () => {
+  const none = { seen: false, clicks: 0, word: null };
+  await withRun(async ({ go }) => {
+    for (const [overrides, argv] of [[{ facts: { ...GREEN, profileExists: false } }], [{}, ['--kiosk']], [{ plan: { steps: [], allowedPaths: [] } }], [{ config: null }, ['--measure']]]) {
+      const { result } = await go(overrides, argv);
+      assert.deepEqual(result.gate, none, result.reason);
+    }
   });
 });

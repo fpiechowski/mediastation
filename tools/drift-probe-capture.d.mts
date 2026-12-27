@@ -5,11 +5,12 @@ import type { ProbePage, ProbePlan, ProbeStep, ScreenMarkers } from './drift-pro
 /** How many folders `<stamp>` stay in the dump root, the folder of the run included. */
 export const RETENTION: 7;
 
-/** Times in ms: one screen (load and settling), the wait between two reads, one CDP command. */
+/** Times in ms: one screen (load and settling), the wait between two reads, one CDP command, the load event of the profile gate to the click. */
 export interface CaptureLimits {
   screen: number;
   poll: number;
   call: number;
+  gate: number;
 }
 export const LIMITS_MS: Readonly<CaptureLimits>;
 
@@ -112,6 +113,13 @@ export function occupiesScreen(facts: DevicesFacts): 'yes' | 'no' | 'unknown';
 /** Whether the HTML of `/browse` has a `video` element that the page shows. */
 export function billboardVideo(html: string): boolean;
 
+/** The field `gate` of the result. */
+export interface GateLog {
+  seen: boolean;
+  clicks: 0 | 1;
+  word: 'no-target' | 'moved' | 'click-failed' | 'still-gate' | 'other-page' | 'gate-again' | 'left-paths' | null;
+}
+
 export interface CaptureResult {
   result: 'captured' | 'could-not-run' | 'error';
   reason: string | null;
@@ -122,6 +130,8 @@ export interface CaptureResult {
   screens: CapturedScreen[];
   counts: { planned: number; captured: number };
   dropped: ProbePlan['dropped'];
+  /** The profile gate (AD-23): whether the step `browse` met it, the clicks, and the word of a gate that could not be passed. */
+  gate: GateLog;
   /** Only with `--measure`. */
   measure?: MeasureBlock;
 }

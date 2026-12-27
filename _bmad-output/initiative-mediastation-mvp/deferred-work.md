@@ -5866,6 +5866,7 @@ owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga żywego `/ProfilesGate` i billboardu, a `live_run` jest `false`, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, D5), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): trzecie założenie bez sprawdzenia na prawdziwych stronach: przedrostki języka mają trzy reguły. `tools/cdp.mjs` (ok. :86) porównuje dokładną ścieżkę z `allowedPaths`; `tools/drift-probe-screens.mjs` (ok. :38, :50) i `tools/drift-probe-capture.mjs` (ok. :45, :51) zdejmują przedrostek; `tools/live-run/probe.ps1` (ok. :25) przyjmuje `/pl/` i `/pl/login`. Przekierowanie kroku na `/pl/browse` albo `/pl-en/title/…` da `error left-allowed-paths`, czyli `fail error`, a nie `drift` ani `no-session` (unverified: prawdziwe przekierowania pokaże pierwszy żywy bieg). Naprawa razem z tym wpisem: jedna reguła przedrostka dla klienta, planu, przechwycenia i pozycji. Właściciel i status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bieg z bramą profili w kroku `browse` nie otwiera już `/ProfilesGate` po wyborze profilu ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); test `gate REQ-01, REQ-02, REQ-09` w `tools/drift-probe-capture.test.mjs`, fixture i fałszywy serwer CDP, bez konta). Otwarte: bieg bez bramy (test `gate REQ-03, REQ-09`), `settled` i przedrostki języka. Po kliknięciu na bramie `/browse` bez dwóch równych odczytów nie przechodzi z `settled: false`: to `error profile-gate other-page` (AD-23). Status bez zmiany.
 
 ### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6125,6 +6126,7 @@ reason: zły seed daje `error devices-page-unknown` (strona zapisana jako `unexp
 owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga pomiaru (krok użytkownika 4 w Notes epiki), a ticket 7.10 go nie robi. Właściciel: `user` (pierwszy pomiar), potem ticket naprawczy (`backlog`). Status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): pomiar uznaje za bieżące urządzenie także wiersz z `data-uia` `device-list+<model>+current-device-badge+ANNOUNCE`, z dowolnym modelem ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); testy `gate REQ-11` i `gate REQ-02, REQ-11` w `tools/drift-probe-capture.test.mjs`, syntetyczna strona). Otwarte do pomiaru użytkownika: ścieżka, wiersze, oba znaczniki i reguła `occupiesScreen` na prawdziwej stronie. Status bez zmiany.
 
 ### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6843,4 +6845,22 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
+status: open
+
+### DW-NEW-backlog-65-1: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Po kliknięciu narzędzie czyta stronę do terminu 30 s i sprawdza naruszenie przed oceną ostatniego odczytu. Gdy strona limitu albo konta w użyciu w tym czasie przekieruje poza `allowedPaths`, wynik to `error profile-gate left-paths`, a nie `could-not-run limit`. Zwykły krok ma odwrotną regułę: strona limitu, którą Netflix potem wysyła na `/`, zostaje `limit`. Rozstrzyga obserwacja na koncie, czy taka strona przekierowuje.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-65-2: `/browse` po kliknięciu na bramie może się ustalić przed pojawieniem się kart
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Dobry stan z AD-23 to ścieżka `/browse`, `nav-home`, brak bramy i dwa równe odczyty. Szkielet strony przed wczytaniem rzędów może to spełnić. Krok `modal` nie znajduje wtedy karty i bieg kończy się `error no-card`, choć kliknięcie przeszło. Rozstrzyga pierwszy bieg z bramą na koncie.
+owner: backlog
 status: open
