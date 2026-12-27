@@ -3,7 +3,7 @@ title: 'MediaStation czyta przez HTTPS, która gra działa na komputerze'
 type: feature
 ticket: '3'
 created: '2026-12-26'
-status: built
+status: done
 baseline_revision: '7295f631ae8767b635b8f3ab3324700aab880f3a'
 route: full
 route_source: pinned
