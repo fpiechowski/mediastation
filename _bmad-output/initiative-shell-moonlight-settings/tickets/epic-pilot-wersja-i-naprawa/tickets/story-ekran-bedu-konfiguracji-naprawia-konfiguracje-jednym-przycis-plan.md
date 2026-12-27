@@ -356,6 +356,29 @@ Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `Composi
 
 Testy web nie biegły: merge nie zmienia plików w `web/`. `tools/run-gates.ps1` i `tools/live-run.ps1` nie biegły. Żywe checki: `not-applicable`, `live checks off`.
 
+### Merge of master 2026-12-27 (3)
+
+Etap dev, próba 5, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit merge'a: `e76dda9a0ffb4430d77a73e88393514f4a09ca76` (rodzice: `82f1c45f` z gałęzi biletu i `a40bce6c` z `master`, z backlog-64 i mergami dokumentów).
+
+**Konflikty.** Jeden plik (lista: `%TEMP%\mediastation-briefs\4.4-dev-5-conflicts.txt`):
+
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpis na końcu pliku. Wpis z `master` (DW-634) został bez zmian. Po nim stoi wpis tej gałęzi `DW-NEW-4.4-1`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
+
+`PreferencesStoreTests.cs` scalił się automatycznie.
+
+Linia `Update` z `master` w DW-479 mówi, że `RemovedProfileTests` ma `Patience` 10 s (DW-610). Po merge'u to nieaktualne: commit `7722ca9c` z tej gałęzi usunął `Patience`. Linia została bez zmian, bo wpisy z `master` zostają takie, jakie są.
+
+**Review.** `bmad-review` nie biegł: lista konfliktów nie ma pliku poza `_bmad-output/`.
+
+**Weryfikacja**, commit `e76dda9a`, pod mutexem bramki. Przed commitem merge'a: brak niescalonych ścieżek, `git diff --check` czysty, brak znaczników konfliktu. Logi: `%TEMP%\mediastation-briefs\4.4-dev-5-build.log` i `4.4-dev-5-test.log`.
+
+| Polecenie | Kod wyjścia | Sekundy | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build` | 0 | 16 | 0 błędów, 19 ostrzeżeń |
+| `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop"` | 0 | 218 | 7507 zielonych, 0 czerwonych, 0 pominiętych |
+
+Testy web nie biegły (polecenie Ticket Leada). `tools/run-gates.ps1` i `tools/live-run.ps1` nie biegły: pełną bramkę uruchamia Epic Lead w swoim oknie merge'a. Żywe checki: `not-applicable`, `live checks off`.
+
 ## Auto Run Result
 
 Status: built
