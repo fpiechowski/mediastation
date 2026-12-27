@@ -20,7 +20,7 @@ risk: medium
 severity: P2
 tracker_id: "MED-230"
 remote: "nimbalyst://MED-230"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka
