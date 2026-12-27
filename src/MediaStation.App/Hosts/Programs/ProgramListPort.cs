@@ -112,7 +112,7 @@ internal sealed class ProgramListPort : IProgramListPort, IDisposable
     }
 
     private ProgramEntry Entry(ListedProgram program) =>
-        new(program.Key, program.Name, program.Exe, program.Args, Icon(program));
+        new(program.Key, program.Name, program.Exe, program.Args, Icon(program)) { Aumid = program.Aumid };
 
     // An item without a picture stays in the list; the Shell shows a symbol for it.
     private string? Icon(ListedProgram program)

@@ -5204,7 +5204,7 @@ function Invoke-MeasureCases {
             $p = New-Object System.Collections.Generic.List[string]
             $text = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\drift-probe.config.json'))
             $config = $text | ConvertFrom-Json
-            if ([string]$config.devicesPath -cne '/accountaccess') { $p.Add("devicesPath [$($config.devicesPath)]") }
+            if ([string]$config.devicesPath -cne '/manageaccountaccess') { $p.Add("devicesPath [$($config.devicesPath)]") }
             foreach ($name in @('item', 'current', 'active')) {
                 $value = $(if ($null -ne $config.devicesMarkers) { [string]$config.devicesMarkers.$name } else { '' })
                 if ($value -cnotmatch '^[A-Za-z0-9_-]+\z') { $p.Add("devicesMarkers.$name [$value]") }

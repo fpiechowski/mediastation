@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
+using MediaStation.App.Hosts.Native;
 using MediaStation.App.Hosts.Programs;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
@@ -76,6 +77,76 @@ public sealed class ProgramListTests : IDisposable
         Assert.NotEqual(key, ProgramRules.Key(@"C:\Kodi\kodi.exe", ["a", "b"]));
         Assert.NotEqual(ProgramRules.Key(@"C:\Kodi\kodi.exe", []), ProgramRules.Key(@"C:\Kodi\kodi.exe", [""]));
         Assert.Matches("^[0-9a-f]{64}$", key);
+    }
+
+    // Ticket 2.7 (E02-REQ-17). The AUMIDs of these tests are made up.
+    private const string Aumid = "Contoso.App_0123456789abc!App";
+
+    private static RawProgram Store(string? name, string? parsingName, string? exe = null) => Raw(name, exe) with { ParsingName = parsingName };
+
+    [Fact]
+    public void A_program_of_the_Store_stays_without_a_link_target_and_with_a_package_aumid()
+    {
+        RawProgram[] saved =
+        [
+            Store(" Contoso ", Aumid),
+            Store("Kodi", "Contoso.Kodi_0123456789abc!App", @"C:\Kodi\kodi.exe"),
+            Store("Contoso site", "https://contoso.example/"),
+            Store("Uninstall Contoso", "Contoso.Setup_0123456789abc!App"),
+            Store("No mark", "Contoso.App_0123456789abc"),
+            Store("Desktop", "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\tool.msc"),
+            Store("Short", "Contoso.App!App"),
+            Store(null, "Contoso.Nameless_0123456789abc!App"),
+            Store("No parsing name", null),
+            Store("Link to a help file", "Contoso.Help_0123456789abc!App", @"C:\Help\help.chm"),
+        ];
+
+        var listed = ProgramRules.Select(saved, static _ => true);
+
+        Assert.Equal(["Contoso", "Kodi"], listed.Select(program => program.Name));
+        var store = listed[0];
+        Assert.Equal((Aumid, string.Empty, ProgramRules.StoreKey(Aumid)), (store.Aumid, store.Exe, store.Key));
+        Assert.Empty(store.Args);
+        Assert.Matches("^[0-9a-f]{64}$", store.Key);
+        var file = listed[1];
+        Assert.Equal((null, @"C:\Kodi\kodi.exe", ProgramRules.Key(@"C:\Kodi\kodi.exe", [])), (file.Aumid, file.Exe, file.Key));
+    }
+
+    [Fact]
+    public void The_key_of_a_program_of_the_Store_is_its_aumid_without_letter_case_and_the_first_item_stays()
+    {
+        var listed = ProgramRules.Select(
+            [Store("Contoso", Aumid), Store("Contoso again", Aumid.ToUpperInvariant()), Store("Contoso Two", "Contoso.Two_0123456789abc!App")],
+            static _ => true);
+
+        Assert.Equal(["Contoso", "Contoso Two"], listed.Select(program => program.Name));
+        Assert.Equal(ProgramRules.StoreKey(Aumid), ProgramRules.StoreKey(Aumid.ToUpperInvariant()));
+        Assert.NotEqual(listed[0].Key, listed[1].Key);
+    }
+
+    [Fact]
+    public void The_port_gives_the_aumid_of_a_program_of_the_Store_and_its_icon()
+    {
+        var posted = new BlockingCollection<IOrchestratorMessage>();
+        using var port = new ProgramListPort(
+            static () =>
+            [
+                Store("Contoso", Aumid) with { ReadIcon = static () => [1, 2] },
+                Store("Contoso Two", "Contoso.Two_0123456789abc!App"),
+            ],
+            static _ => false,
+            _images,
+            posted.Add,
+            new RecordingLog());
+
+        port.Read(new ReadPrograms(1));
+        var programs = Assert.IsType<ProgramsRead>(Take(posted)).Programs;
+
+        Assert.Equal(
+            new ProgramEntry(ProgramRules.StoreKey(Aumid), "Contoso", string.Empty, [], ProgramRules.IconFile([1, 2])) { Aumid = Aumid },
+            programs[0]);
+        Assert.True(File.Exists(Path.Combine(_images, programs[0].Icon!)));
+        Assert.Null(programs[1].Icon);
     }
 
     [Fact]
@@ -261,7 +332,11 @@ public sealed class ProgramListTests : IDisposable
 
             Assert.True(listed.Count > 0, $"no program among {items.Count} items");
             // Most links have no arguments: a link without that property is still a program.
-            Assert.Contains(listed, program => program.Args.Count == 0);
+            Assert.Contains(listed, program => program.Aumid is null && program.Args.Count == 0);
+            // Ticket 2.7: the read gives the AUMID of the programs of the Store, and Windows knows an installed one. The messages hold no AUMID.
+            var store = listed.FirstOrDefault(program => program.Aumid is not null);
+            Assert.True(store is not null, $"no program of the Store among {items.Count} items");
+            Assert.False(StoreApps.IsMissing(store.Aumid!), "an installed program of the Store counts as missing");
             var png = listed.Select(program => program.ReadIcon()).FirstOrDefault(bytes => bytes is not null);
             Assert.True(png is [0x89, 0x50, 0x4E, 0x47, ..], "no PNG icon");
             // E02-REQ-22: 256 px, two source px for each px of the scene. The width and the height stand in the header of the PNG.

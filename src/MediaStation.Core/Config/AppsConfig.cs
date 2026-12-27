@@ -90,7 +90,7 @@ public sealed record MoonlightApp(
 }
 
 /// <summary>Aplikacja natywna uruchamiana z <see cref="Exe"/> (np. Plex HTPC).</summary>
-public sealed record NativeApp(
+public record NativeApp(
     string Id,
     AppCategory Category,
     string Title,
@@ -106,7 +106,7 @@ public sealed record NativeApp(
     public PointerPolicy Pointer { get; init; } = PointerPolicy.Allowed;
 
     // Equal by value, with the arguments one by one: a second read of the same file gives no new registry (AD-25).
-    public bool Equals(NativeApp? other) =>
+    public virtual bool Equals(NativeApp? other) =>
         other is not null
         && base.Equals(other)
         && Exe == other.Exe
@@ -118,6 +118,27 @@ public sealed record NativeApp(
 
     // A record that goes into a log line shows no path, argument or name (AD-31). The `appLaunch` entry of the host logs the command line on purpose.
     public override string ToString() => $"NativeApp {{ Id = {Id}, Category = {Category} }}";
+}
+
+/// <summary>
+/// An own tile of a program of the Store from <c>preferences.json</c> (<c>program: { aumid }</c>, AD-24, AD-31): a <c>native</c> entry that
+/// <c>IApplicationActivationManager</c> starts by <see cref="Aumid"/>. It has no <c>exe</c> (the value is empty). It is never in <c>apps.json</c>, so it
+/// is no derived type of the file.
+/// </summary>
+public sealed record StoreApp(
+    string Id,
+    AppCategory Category,
+    string Title,
+    string Icon,
+    string Aumid)
+    : NativeApp(Id, Category, Title, Icon, string.Empty)
+{
+    public bool Equals(StoreApp? other) => other is not null && base.Equals(other) && Aumid == other.Aumid;
+
+    public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Aumid);
+
+    // The AUMID is in the log only in the `appLaunch` entry of the host.
+    public override string ToString() => $"StoreApp {{ Id = {Id}, Category = {Category} }}";
 }
 
 /// <summary>

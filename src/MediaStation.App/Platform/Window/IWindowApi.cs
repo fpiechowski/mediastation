@@ -49,6 +49,12 @@ internal interface IWindowApi
 
     bool IsVisible(long hwnd);
 
+    /// <summary>The <c>AppUserModel.ID</c> property of the window (<c>PKEY_AppUserModel_ID</c>), or <c>null</c> without one or when the read fails.</summary>
+    string? AppUserModelId(long hwnd);
+
+    /// <summary>Whether DWM hides the window (<c>DWMWA_CLOAKED</c>): the frame of a suspended app of the Store; <c>false</c> when the read fails.</summary>
+    bool IsCloaked(long hwnd);
+
     /// <summary>Rozpoznaje główne okno Chromium/Edge, które może być utrzymywane nad paskiem zadań.</summary>
     bool IsChromiumKiosk(long hwnd);
 

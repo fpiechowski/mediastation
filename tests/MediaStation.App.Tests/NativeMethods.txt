@@ -186,3 +186,14 @@ CreateCompatibleDC
 DeleteDC
 BITMAPINFO
 BITMAP
+SHGetPropertyStoreForWindow
+IPropertyStore
+PKEY_AppUserModel_ID
+PropVariantToStringAlloc
+PropVariantClear
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+IApplicationActivationManager
+ApplicationActivationManager
+ACTIVATEOPTIONS
+DwmSetWindowAttribute
