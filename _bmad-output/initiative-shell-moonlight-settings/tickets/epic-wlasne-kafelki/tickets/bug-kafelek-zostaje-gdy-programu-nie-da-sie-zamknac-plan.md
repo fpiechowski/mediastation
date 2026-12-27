@@ -3,7 +3,7 @@ title: 'Kafelek zostaje, gdy programu nie da się zamknąć'
 type: bugfix
 ticket: '12'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '7e4692a5d0d6ec9c5078f70f21c2bcc2280ea985'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-mediastation-mvp/deferred-work.md
@@ -324,6 +324,48 @@ Te punkty są best-effort w akceptacji epiki na UM760 (retrospektywa, U6).
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-27, ALDER. Plan jest gotowy do budowy. Kod i testy bez zmian; etap nie uruchomił builda ani testów repo.
+Etap dev, 2026-12-27 (auto), ALDER (płyta i model `B760 Pro RS/D4`).
+
+**Zmiana.** NativeAppHost i MoonlightHost zgłaszają koniec programu tylko po końcu procesu korzenia sesji. Stop, który program przeżył, daje `CommandFailed` i `appStopFailed`. Host pamięta proces: ponowny stop zabija to samo drzewo, start nie uruchamia drugiej kopii, a późniejszy koniec procesu daje `ProcessExited`. Po terminie `Stopping` ten fakt daje `NotRunning`, a brakujący plik programu nie chowa takiego kafelka. `DW-608` zamknięty.
+
+**Pliki.**
+- `Hosts/SystemHostProcess.cs`, `HostProcess.cs`: odmowa odczytu nie jest końcem; czekanie przy odmowie czyta koniec co 250 ms.
+- `Hosts/ProcessAppHost.cs`: wynik stopu z końca procesu, zachowanie sesji, start po nieudanym zamknięciu.
+- `Hosts/Native/NativeAppHost.cs`, `Moonlight/MoonlightHost.cs`: `previousStillRuns`.
+- `Hosts/HostSession.cs`: komentarz.
+- `Core/Orchestrator/Orchestrator.cs`, `.Timers.cs`, `.Failures.cs`, `.Availability.cs`: flaga `StopFailed`.
+- Testy: `HostSessionRaceTests`, `NativeAppHostTests` (i `.Store`), `NativeAppLoopTests`, `MoonlightHostTests`, `MoonlightQuitLoopTests`, `OrchestratorSettingsTests`, `OrchestratorRemoveTileTests`, `OrchestratorAvailabilityTests`.
+- Dokumenty: AD-10 i AD-25 z `.memlog.md`, `deferred-work.md`.
+
+**Review.** Jedno przejście, `thorough`, cztery soczewki, 30 znalezisk (szczegóły w `## Review Triage Log`).
+- Poprawki (patch): 3 pozycje `medium` (test programu ze Sklepu; test kasowania `StopFailed`; test „Uruchom ponownie” w pętli) i 3 `low` (komentarz `HostSession.Stopping`; nazwa testu; zdanie „Granica” w AD-10).
+- Odroczone (defer): DW-NEW-2.12-1 (drugi stop w czasie stopu), DW-NEW-2.12-2 (przejęcie po restarcie, niesprawdzone), DW-NEW-2.12-3 (brak próby z programem z prawami administratora).
+- Odrzucone, z powodem w logu: BH1, BH4, BH6, BH10, BH11, BH13, BH15, EC1, EC3, EC4, EC5, IA-a, IA-d, IA-g.
+
+**Niezależne review: zalecane (`followup_review_recommended: true`).** Poprawiono trzy pozycje `medium`. Żaden test nie uruchamia prawdziwej drogi `SystemHostProcess` przy programie z prawami administratora: czekanie odrzucone przez Windows i odczyt co 250 ms działają w testach tylko na podstawionych funkcjach.
+
+**Weryfikacja.** Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| testy siedmiu klas na kodzie bez poprawki (`2.12-dev-test-1.log`) | 2 | `7e4692a5` + same testy | 39 czerwonych z 351, każdy asercją (lista w `## Implementation Notes`) |
+| testy dziesięciu klas z poprawką, `Category!=Desktop` (`2.12-dev-test-3.log`) | 0 | `0d86b401` + poprawki po review w drzewie | 1641/1641 |
+| `dotnet build MediaStation.slnx` (`2.12-dev-build-1.log`) | 0 | jak wyżej | 0 błędów |
+| `dotnet test --filter "Category!=Desktop"` (`2.12-dev-test-4.log`) | 0 | jak wyżej | 8034/8034 |
+| `git diff --stat bc39de1c -- <ścieżki poza zakresem>` | 0 | przed scaleniem `master` | puste |
+| `dotnet build tests/MediaStation.Core.Tests -p:SkipWebBuild=true --no-incremental` (`2.12-dev-build-3.log`) | 0 | `7de9c606` + poprawka testu | bez ostrzeżeń w zmienionych plikach |
+| `NativeAppLoopTests` (`2.12-dev-test-5.log`) | 0 | jak wyżej | 13/13 |
+| `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 (`2.12-dev-selftest-51.log`, `-7.log`) | 0, 0 | `7de9c606` | `SELFTEST PASS (55 cases)` w obu |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.12` (`2.12-dev-gate-1.log`) | 0 | `3c4db107` | `GATE PASS`; .NET 8125/8125, pominięte 0 |
+
+Czerwony test w którymkolwiek przebiegu po poprawce: żaden. Kroki `Live`: `not-applicable`, `live checks off`; nic nie uruchomiono na żywo.
+
+**`master` po bramce.** Po bramce scalono `master` jeszcze raz (`0ce67b15`, nowy kod innych ticketów, bez konfliktów; wspólny plik kodu: `Orchestrator.cs`). `dotnet build MediaStation.slnx -p:SkipWebBuild=true --no-incremental` (`2.12-dev-build-5.log`): kod 0, 0 błędów, bez ostrzeżeń w zmienionych plikach. Testów na tym commicie etap nie uruchomił; robi to bramka scalenia.
+
+**Ryzyka, które zostają.**
+- Program z prawami administratora nie był sprawdzony na żywo (DW-NEW-2.12-3, UM760).
+- Drugi stop w czasie trwającego stopu (DW-NEW-2.12-1) i pamięć po restarcie (DW-NEW-2.12-2).
+- Przejęta, zachowana sesja kończy każdy start powodem `stoppedDuringStart`, bez próby zamknięcia. Orchestrator nie ma dziś drogi do takiego startu.
+- Koniec procesu, którego Windows nie pozwala odczytać, host widzi dopiero przy następnym stopie.
