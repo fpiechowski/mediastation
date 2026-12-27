@@ -6717,7 +6717,7 @@ reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `so
 owner: backlog
 status: done 2026-12-27
 
-### DW-NEW-5.1-1: stabilna poprawka starszej linii cofa publiczną dokumentację
+### DW-626: stabilna poprawka starszej linii cofa publiczną dokumentację
 origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/publish-release.ps1` (kopia `docs/user/`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
@@ -6726,7 +6726,7 @@ reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. 
 owner: backlog
 status: open
 
-### DW-NEW-5.1-2: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
+### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
 origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
@@ -6735,7 +6735,7 @@ reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: nul
 owner: backlog
 status: open
 
-### DW-NEW-5.1-3: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
+### DW-628: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
 origin: etap dev 5.1, bramka, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
@@ -6744,7 +6744,7 @@ reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL d
 owner: backlog
 status: open
 
-### DW-NEW-5.1-4: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
+### DW-629: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
 origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `.github/workflows/release.yml` (krok „Publish the release”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
@@ -6753,7 +6753,7 @@ reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wc
 owner: backlog
 status: open
 
-### DW-NEW-5.1-5: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
+### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
 origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`

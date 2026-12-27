@@ -28,7 +28,7 @@ deferred:
       tools/publish-release.ps1
     severity: low
   - summary: >-
-      DW-NEW-5.1-1: stabilna poprawka starszej linii po nowszym wydaniu cofa publiczną dokumentację do starszej wersji.
+      DW-626: stabilna poprawka starszej linii po nowszym wydaniu cofa publiczną dokumentację do starszej wersji.
     evidence: |-
       E05-REQ-06 każe kopiować docs/user przy każdym wydaniu stabilnym, a docs/release.md pozwala na poprawki zamkniętej linii. Skrypt tak robi. Czy poprawka starszej linii ma kopiować dokumentację, to pytanie o wymaganie (AD-33). Flaga --latest dla takiej poprawki działa tak samo jak przed tym biletem.
     location: >-
@@ -42,28 +42,28 @@ deferred:
       tools/publish-release.ps1
     severity: low
   - summary: >-
-      DW-NEW-5.1-2: strona docs/user, która staje się folderem (albo odwrotnie), może zepsuć drzewo w repo z wydaniami.
+      DW-627: strona docs/user, która staje się folderem (albo odwrotnie), może zepsuć drzewo w repo z wydaniami.
     evidence: |-
       Skrypt wysyła do jednego żądania nową ścieżkę i sha null dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie da się sprawdzić bez prawdziwego wywołania. Sprawę rozstrzyga jedno żądanie git/trees na repo testowym.
     location: >-
       tools/publish-release.ps1:148
     severity: medium (unverified)
   - summary: >-
-      DW-NEW-5.1-4: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet.
+      DW-629: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet.
     evidence: |-
       Sekret jest w env jednego kroku, ale wcześniejsze kroki tego joba wykonują obcy kod (npm ci, testy, budowa). Taki kod może podstawić własne gh albo zmienić skrypt. Naprawa to osobny job na czystym runnerze, więc zmienia kształt workflowu (AD-20, AD-33).
     location: >-
       .github/workflows/release.yml
     severity: medium
   - summary: >-
-      DW-NEW-5.1-3: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem.
+      DW-628: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem.
     evidence: |-
       Trzy bramki etapu dev były czerwone tylko na tym teście (13,3 s, 6,1 s, 11,6 s przy limicie 5 s). Plan jest źródłem: Implementation Notes. DW-624 na master opisuje ten sam test.
     location: >-
       tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136
     severity: medium
   - summary: >-
-      DW-NEW-5.1-5: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba.
+      DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba.
     evidence: |-
       GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła zmienione pliki bez przerw i bez ponowień.
     location: >-
@@ -207,7 +207,7 @@ Poprawki po przeglądzie (ten sam dzień, ALDER):
 
 Bramka (`tools/run-gates.ps1 -Ref ticket-5.1`, `NO_COLOR=1`, ALDER):
 
-- Bieg 1 na `38dd2995`: `FAIL dotnet-test`, jeden test `MoonlightCatalogTests.A_silent_computer_is_no_answer…` (13,3 s przy limicie 5 s); pozostałe kroki `PASS`. Wpis `DW-NEW-5.1-3`.
+- Bieg 1 na `38dd2995`: `FAIL dotnet-test`, jeden test `MoonlightCatalogTests.A_silent_computer_is_no_answer…` (13,3 s przy limicie 5 s); pozostałe kroki `PASS`. Wpis `DW-628`.
 - Bieg 2 na `d127380d` (ten sam kod): ten sam test czerwony (6,1 s). Zatrzymany po tym kroku, bo czerwień po raz drugi liczy się jako wada tego kodu.
 - Przypadki `PublishReleaseScriptTests` biegły obok tego testu. Klasa ma teraz kolekcję z `DisableParallelization = true`, jak `CompatLayerCollection`.
 - Bieg 3 na `a53563ca`: ten sam test czerwony (11,6 s), a przypadki publikacji biegły już po nim. Zatrzymany po tym kroku.
@@ -226,7 +226,7 @@ Live (not-applicable: live checks off): oba live items z `## Verification` nie b
   - `[low]` `[defer]` blind 1: docs/user nie jest sprawdzane pod kątem linków do kodu — bilet ogranicza tę regułę do opisu, a treść dokumentacji jest poza biletem; wpis w `deferred`.
   - `[low]` `[patch]` blind 2: kopia dokumentacji czyta indeks, nie commit — `git ls-files -s` bierze też zmianę dodaną i niezatwierdzoną; poprawka: `git ls-tree -r HEAD`, a test robi commit.
   - `[low]` `[reject]` blind 3: tag w repo z wydaniami wskazuje starą dokumentację — prawda, ale nikt nie czyta źródeł tego tagu (Updater bierze pliki wydania, dokumentację czyta się z gałęzi domyślnej); poprawka zmienia kolejność z E05-REQ-04.
-  - `[medium]` `[defer]` blind 4: poprawka starszej linii cofa publiczną dokumentację — zachowanie wynika wprost z E05-REQ-06; DW-NEW-5.1-1.
+  - `[medium]` `[defer]` blind 4: poprawka starszej linii cofa publiczną dokumentację — zachowanie wynika wprost z E05-REQ-06; DW-626.
   - `[medium]` `[patch]` blind 5: nic nie sprawdza, czy repo z wydaniami jest publiczne — prywatne repo przechodzi wszystkie kontrole, a aplikacja bez tokena nie widzi wydań (INV-6); poprawka: skrypt czyta `private` tego repo i staje, gdy nie jest `false`.
   - `[low]` `[reject]` blind 6: pozostały tag w repo z wydaniami nie jest wykrywany — nowe wydanie ma nowe pliki, a tylko tag wskazuje stary commit; `docs/release.md` każe usuwać z `--cleanup-tag`; kontrola to nowe wywołanie i gałąź.
   - `[low]` `[reject]` blind 7: kontrola `truncated` biegnie po szkicach — repo z wydaniami ma README i dokumentację, a obcięcie wymaga około 100 000 wpisów; wtedy żadne wydanie nie jest widoczne, a komunikat mówi, co usunąć.
@@ -238,7 +238,7 @@ Live (not-applicable: live checks off): oba live items z `## Verification` nie b
   - `[low]` `[patch]` blind 13: lista zakazanych rozszerzeń ma luki — `.mjs` i `.cts` są, a `.cjs` nie ma; poprawka: dopisane `cjs`, `scss`, `tsbuildinfo`. Map wbudowanych w `.js` build nie robi, więc test nie czyta treści.
   - `[low]` `[reject]` blind 14: część zachowania nie ma testu — usunięcie symboli w `package.ps1` sprawdza krok 6 workflowu na prawdziwym zip, a pozostałe przypadki idą przez te same funkcje zatrzymania, które mają testy.
   - `[medium]` `[defer]` edge 1: stabilna poprawka starszej linii cofa dokumentację i ustawia `--latest` — ta sama przyczyna co blind 4; `--latest` dla każdej wersji stabilnej wymaga E05-REQ-01 i tak działał stary krok.
-  - `[maybe-false]` `[defer]` edge 2: plik w docs/user staje się folderem albo odwrotnie — nie da się sprawdzić API GitHub bez wywołania; DW-NEW-5.1-2.
+  - `[maybe-false]` `[defer]` edge 2: plik w docs/user staje się folderem albo odwrotnie — nie da się sprawdzić API GitHub bez wywołania; DW-627.
   - `[low]` `[patch]` edge 3: niezatwierdzone zmiany z indeksu mogą wyjść — ta sama przyczyna co blind 2.
   - `[medium]` `[patch]` verification 1: brak testu prywatnego repo z kodem z domyślnym adresem na nim — zmiana kontroli na listę skonfigurowanych repo przeszłaby testy, a aplikacje straciłyby aktualizacje; poprawka: nowy test.
   - `[low]` `[patch]` verification 2: nazwa gałęzi domyślnej nie jest sprawdzana — zaślepka zawsze daje `main`; poprawka: zaślepka daje `trunk`.
@@ -319,7 +319,7 @@ Próba scalenia, ran on ALDER (płyta B760 Pro RS/D4). Commit scalenia: `fcc6b57
 
 **Konflikty** (lista: `%TEMP%\mediastation-briefs\5.1-dev-2-conflicts.txt`):
 
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-620` do `DW-623`, bez zmian. Potem stoją wpisy gałęzi `DW-NEW-5.1-1` do `DW-NEW-5.1-5`. Zmiany statusu `DW-601` i `DW-616` z `master` git scalił sam. Przed commitem: brak plików nierozwiązanych, `git diff --check` kod 0, `git grep` znaczników konfliktu bez trafień (kod 1).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-620` do `DW-623`, bez zmian. Potem stoją wpisy gałęzi `DW-626` do `DW-630`. Zmiany statusu `DW-601` i `DW-616` z `master` git scalił sam. Przed commitem: brak plików nierozwiązanych, `git diff --check` kod 0, `git grep` znaczników konfliktu bez trafień (kod 1).
 - `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` git scalił bez konfliktu. Plik ma jedno ustawienie `ThreadPoolMinThreads`.
 
 **Przegląd:** brak. Lista konfliktów ma tylko plik z `_bmad-output/`.
@@ -356,7 +356,7 @@ Drugie scalenie (etap dev #3), ran on ALDER (płyta B760 Pro RS/D4). Commit scal
 
 **Konflikty** (lista: `%TEMP%\mediastation-briefs\5.1-dev-3-conflicts.txt`):
 
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-624` i `DW-625`, bez zmian. Potem stoją wpisy gałęzi `DW-NEW-5.1-1` do `DW-NEW-5.1-5`, bez zmian.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: zostały obie strony. Najpierw stoją wpisy `master` `DW-624` i `DW-625`, bez zmian. Potem stoją wpisy gałęzi `DW-626` do `DW-630`, bez zmian.
 
 **Kontrole przed commitem:** brak plików nierozwiązanych. `git diff --check` i `git diff --cached --check`: kod 0. `git grep` znaczników konfliktu w pliku z listy: brak trafień (kod 1). Wobec `master` plik ma tylko dodane linie gałęzi.
 
@@ -399,7 +399,7 @@ Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Ostatni commit kodu:
 
 **Przegląd** (thorough, cztery soczewki, 28 znalezisk; pełna lista w `## Review Triage Log`):
 - Poprawione (7 wpisów): medium 2 (repo z wydaniami musi być publiczne; test prywatnego repo z domyślnym adresem na nim), low 5 (dokumentacja z `HEAD`; kiedy potrzebny jest nowy tag; trzy rozszerzenia; test gałęzi domyślnej; test `.cs`).
-- Odłożone (4 wpisy w `deferred`): linki w `docs/user` (low); poprawka starszej linii cofa dokumentację (medium, `DW-NEW-5.1-1`); tag przy prywatnym repo z kodem (low, bilet 5.2); strona zamieniona na folder (medium, niesprawdzone, `DW-NEW-5.1-2`).
+- Odłożone (4 wpisy w `deferred`): linki w `docs/user` (low); poprawka starszej linii cofa dokumentację (medium, `DW-626`); tag przy prywatnym repo z kodem (low, bilet 5.2); strona zamieniona na folder (medium, niesprawdzone, `DW-627`).
 - Odrzucone (13 wierszy):
   - blind 3: tag w repo z wydaniami wskazuje starą dokumentację. Nikt nie czyta źródeł tego tagu.
   - blind 6: pozostały tag w repo z wydaniami. Pliki wydania są nowe.
@@ -419,7 +419,7 @@ Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4). Ostatni commit kodu:
 
 **Weryfikacja** (ALDER, `NO_COLOR=1`):
 - `tools/run-gates.ps1 -Ref ticket-5.1` na `b6eeada6`: kod 0, `GATE PASS`, `DOTNET passed=7747 failed=0`, `selftest passed=5588 failed=0`, `check passed=2062 failed=0`, `MAP gap=0`.
-- Trzy wcześniejsze biegi były czerwone na jednym teście czasu z kodu Moonlight (`DW-NEW-5.1-3`). Zapis w `## Implementation Notes`.
+- Trzy wcześniejsze biegi były czerwone na jednym teście czasu z kodu Moonlight (`DW-628`). Zapis w `## Implementation Notes`.
 - Komendy z `## Verification` po poprawkach: kod 0 (tabela w `## Implementation Notes`).
 - Przegląd kodu: `RELEASES_TOKEN` nie trafia do logu, pliku, argumentu ani artefaktu.
 - Live items: `not-applicable`, powód `live checks off`.
@@ -446,10 +446,10 @@ Wynik: 30 znalezisk: 13 patch, 7 defer, 10 reject. Ważność: medium 6, low 23,
 | `--verify-tag` | Tak. Sprawdza `refs/tags/<tag>` w zdalnym repo, zanim powstanie szkic. |
 | `release create --draft` nie sprawdza istniejącego wydania i zostawia szkic po błędzie wysłania | Tak. Własna kontrola skryptu jest potrzebna. |
 | Lista wydań zawiera szkice | Tak, ale tylko dla tokena z prawem zapisu. Token bez zapisu nie widzi szkicu, a potem i tak nie utworzy własnego. |
-| `sha: null` w `git/trees` usuwa plik; `truncated` | Tak. Para plik i folder o tej samej ścieżce nie jest opisana (`DW-NEW-5.1-2`). |
+| `sha: null` w `git/trees` usuwa plik; `truncated` | Tak. Para plik i folder o tej samej ścieżce nie jest opisana (`DW-627`). |
 | Uprawnienie „Workflows” przy tworzeniu i edycji wydania | Nie dotyczy. GitHub porównuje cel z gałęzią domyślną, a skrypt nie podaje celu, więc cel to ta gałąź. |
 
-**`RELEASES_TOKEN`:** nie trafia do logu, pliku, argumentu ani artefaktu. Skrypt daje go tylko przez `GH_TOKEN` wywołaniom dla repo z wydaniami i usuwa go z env procesu. Artefakt z logami bramki powstaje przed krokiem publikacji i ma tylko folder bramki. Testy sprawdzają teraz także pliki po biegu. Zostaje ryzyko wspólnego joba (`DW-NEW-5.1-4`).
+**`RELEASES_TOKEN`:** nie trafia do logu, pliku, argumentu ani artefaktu. Skrypt daje go tylko przez `GH_TOKEN` wywołaniom dla repo z wydaniami i usuwa go z env procesu. Artefakt z logami bramki powstaje przed krokiem publikacji i ma tylko folder bramki. Testy sprawdzają teraz także pliki po biegu. Zostaje ryzyko wspólnego joba (`DW-629`).
 
 **Patch** (commit `784270e0`):
 
@@ -458,16 +458,16 @@ Wynik: 30 znalezisk: 13 patch, 7 defer, 10 reject. Ważność: medium 6, low 23,
 - `[low]` verification 3, edge 9: `gh release edit` może zwrócić błąd po udanej zmianie. Komunikat i `docs/release.md` każą teraz sprawdzić stan repo.
 - `[low]` edge 12: kontrola `truncated` biegła po szkicach, wbrew regule „każda kontrola przed pierwszą zmianą”. Odczyt drzewa jest teraz przed szkicami.
 - `[low]` adversarial 6, edge 5: `RELEASES_REPO` mogło być starą nazwą repo z kodem (GitHub przekierowuje). Skrypt porównuje teraz `id` obu repo.
-- `[low]` adversarial 9, edge 4: skrypt wysyłał każdą stronę przy każdym wydaniu. Teraz wysyła tylko zmienione, a bez zmian nie wysyła nic. Reszta w `DW-NEW-5.1-5`.
+- `[low]` adversarial 9, edge 4: skrypt wysyłał każdą stronę przy każdym wydaniu. Teraz wysyła tylko zmienione, a bez zmian nie wysyła nic. Reszta w `DW-630`.
 - `[low]` adversarial 10, edge 10: przerwany bieg nie zostawia komunikatu. Skrypt wypisuje commit dokumentacji od razu, komunikat o istniejącym szkicu odsyła do sprzątania, a `docs/release.md` opisuje ten przypadek.
 - `[low]` edge 11: przy niezmiennych wydaniach nie można użyć tagu ponownie. Dopisane w `docs/release.md`.
 - `[low]` adversarial 14: testy nie sprawdzały plików. Teraz szukają obu tokenów w kopii repo i w folderze tymczasowym oraz pilnują, że nie zostaje plik `.tmp`.
 
 **Defer:**
 
-- `[medium]` adversarial 3, edge 1, edge 2: poprawka starszej linii cofa dokumentację i „Latest”. `DW-NEW-5.1-1`.
-- `[medium, unverified]` edge 3: strona zamieniona na folder. `DW-NEW-5.1-2`.
-- `[medium]` adversarial 5: sekret w jobie, w którym biegł kod z npm i NuGet. `DW-NEW-5.1-4` (nowy).
+- `[medium]` adversarial 3, edge 1, edge 2: poprawka starszej linii cofa dokumentację i „Latest”. `DW-626`.
+- `[medium, unverified]` edge 3: strona zamieniona na folder. `DW-627`.
+- `[medium]` adversarial 5: sekret w jobie, w którym biegł kod z npm i NuGet. `DW-629` (nowy).
 - `[low]` adversarial 8: linki do kodu w `docs/user/`. Jest już w `deferred`.
 - `[low]` edge 8: tag przy prywatnym repo z kodem. Jest już w `deferred` (bilet 5.2).
 
