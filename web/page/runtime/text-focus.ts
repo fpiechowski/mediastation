@@ -41,6 +41,15 @@ function activeElementOf(document: Document): Element | null {
   return element;
 }
 
+/** `true` when `node` is in the shadow tree of `host`, at any depth. */
+function isInShadowTreeOf(node: unknown, host: unknown): boolean {
+  // 11 is a document fragment: here a shadow root. The check of the type also stops the walk at a document whose `host` a page element shadows.
+  for (let root = (node as Partial<Node> | null)?.getRootNode?.(); root?.nodeType === 11; root = (root as ShadowRoot).host.getRootNode()) {
+    if ((root as ShadowRoot).host === host) return true;
+  }
+  return false;
+}
+
 /** Część `window`, której używa obserwator; `document` czytany dopiero przy `osk` i przy wejściu pola, bo skrypt startowy biegnie przed `documentElement`. */
 export interface TextFocusWindow {
   readonly document: Document;
@@ -120,20 +129,28 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   };
 
   // A focus change inside one shadow root never reaches `window`, so each root that a `focusin` passes through gets the same two listeners.
-  // `addEventListener` adds one function once, so no list of roots is needed. One event can then reach a listener more than once; the next run
-  // changes nothing.
-  const listenInRoots = (event: FocusEvent): void => {
-    for (const node of (event.composedPath?.() ?? []) as Array<Partial<ShadowRoot>>) {
-      // 11 is a document fragment, and in the path of a focus event only a shadow root is one.
-      if (node.nodeType !== 11) continue;
-      node.addEventListener?.('focusin', onFocusIn, true);
-      node.addEventListener?.('focusout', onFocusOut, true);
-    }
+  // `addEventListener` adds one function once, so no list of roots is needed.
+  const listen = (root: Partial<ShadowRoot> | null | undefined): void => {
+    root?.addEventListener?.('focusin', onFocusIn, true);
+    root?.addEventListener?.('focusout', onFocusOut, true);
+  };
+
+  // One event can reach the listeners of `window` and of some roots. Only the first of them handles it: a page can move the focus between them
+  // (a focus trap), and then a later one would act on an old target.
+  const handled = new WeakSet<object>();
+  const isHandled = (event: object): boolean => {
+    if (handled.has(event)) return true;
+    handled.add(event);
+    return false;
   };
 
   const onFocusIn = (event: object): void => {
-    listenInRoots(event as FocusEvent);
+    if (isHandled(event)) return;
     const target = targetOf(event as FocusEvent);
+    // 11 is a document fragment, and in the path of a focus event only a shadow root is one.
+    for (const node of ((event as FocusEvent).composedPath?.() ?? []) as Array<Partial<ShadowRoot>>) if (node.nodeType === 11) listen(node);
+    // An element with a shadow root can get the focus itself. Its root is not in the path, and `window` hears no move from the element into it.
+    listen((target as Partial<Element> | null)?.shadowRoot);
     if (eachField && target !== last && isTextInput(activeElementOf(win.document))) sent = false;
     last = target;
     const decide = undecided;
@@ -148,6 +165,7 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   };
 
   const onFocusOut = (event: object): void => {
+    if (isHandled(event)) return;
     const target = targetOf(event as FocusEvent);
     const { relatedTarget } = event as FocusEvent;
     // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
@@ -158,7 +176,8 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     if (activeElementOf(win.document) === target) return;
     // The focus goes to an element with an open shadow root, so perhaps to a field inside it: `relatedTarget` names only that element. The next
     // `focusin` knows the real target. Do not use a microtask here: on a click of the user it runs before that `focusin` and sends a wrong `false`.
-    if ((relatedTarget as Partial<Element> | null | undefined)?.shadowRoot) {
+    // When the field is inside that root, the focus goes to the element itself, and no `focusin` follows.
+    if ((relatedTarget as Partial<Element> | null | undefined)?.shadowRoot && !isInShadowTreeOf(target, relatedTarget)) {
       undecided = true;
       return;
     }

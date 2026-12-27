@@ -68,6 +68,20 @@ describe('ignoreRawKeys', () => {
     });
   });
 
+  // `window` sees only the element with the shadow root as the target (ticket 2.13).
+  it('a key over a text field in an open shadow root passes', () => {
+    install();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<input type="text">';
+
+    const event = press(root.querySelector('input')!, 'keydown', 'Backspace', { composed: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(seen).toEqual(['keydown']);
+  });
+
   it('listener na elemencie też nic nie widzi', () => {
     install();
     const button = document.createElement('button');

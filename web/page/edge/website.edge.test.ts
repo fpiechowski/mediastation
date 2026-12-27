@@ -22,8 +22,8 @@ const FIELDS = `<input id="field" type="text"><input id="second" type="password"
 
 // Fields and buttons in an open shadow root, and in a second one inside it (ticket 2.13).
 const SHADOW = `<!doctype html><title>S</title><body><input id="plain" type="text"><button id="outside">go</button>
-<div id="host"><template shadowrootmode="open"><input id="a" type="text"><input id="b" type="search"><button id="btn">go</button>
-<div id="nest"><template shadowrootmode="open"><input id="c" type="text"><input id="d" type="email"><button id="deep">go</button></template></div></template></div></body>`;
+<div id="host" tabindex="0"><template shadowrootmode="open"><input id="a" type="text"><input id="b" type="search"><button id="btn">go</button>
+<div id="nest" tabindex="0"><template shadowrootmode="open"><input id="c" type="text"><input id="d" type="email"><button id="deep">go</button></template></div></template></div></body>`;
 
 const PAGES = {
   '/shadow': SHADOW,
@@ -195,6 +195,7 @@ describe('L3: a website tile (AD-31)', () => {
     ['from a plain field to a button of a shadow root', [['plain', FOCUS], ['btn', BLUR], ['a', FOCUS]]],
     ['in a shadow root inside a shadow root', [['c', FOCUS], ['d', FOCUS], ['deep', BLUR], ['c', FOCUS], ['plain', FOCUS], ['c', FOCUS], ['outside', BLUR], ['plain', FOCUS], ['deep', BLUR]]],
     ['between the outer and the inner shadow root', [['a', FOCUS], ['c', FOCUS], ['a', FOCUS], ['deep', BLUR], ['c', FOCUS], ['btn', BLUR]]],
+    ['from a focusable element with a shadow root into it and back', [['host', null], ['a', FOCUS], ['host', BLUR], ['nest', null], ['c', FOCUS], ['nest', BLUR], ['c', FOCUS], ['host', BLUR]]],
   ])('a field in an open shadow root is a field: %s', async (_name, steps) => {
     run = await launchEdge({ website: true });
     await run.openWebsite({ pages: PAGES, path: '/shadow' });

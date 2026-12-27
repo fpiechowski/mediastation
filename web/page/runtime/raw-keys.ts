@@ -20,7 +20,8 @@ export function ignoreRawKeys(win: RawKeysWindow, passes: () => boolean): void {
   const handler = (event: object): void => {
     const key = event as KeyboardEvent;
     if (!SWALLOWED_KEYS.has(key.key) || key.ctrlKey || key.altKey || key.metaKey) return;
-    if (isTextField(key.target) || passes()) return;
+    // For a field in an open shadow root, `target` on `window` is only the element with the root (ticket 2.13).
+    if (isTextField(key.composedPath?.()[0] ?? key.target) || passes()) return;
     key.preventDefault();
     key.stopImmediatePropagation();
   };

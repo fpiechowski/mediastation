@@ -227,7 +227,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
   });
 
   // Ticket 2.13: a website tile gets no `osk` (AD-31), so the style of a field in a shadow root is proven on PageRuntime.
-  it('usługa bez drivera: `osk` z wyrażenia hosta nadaje i zdejmuje `input-active` polu w shadow root', () => {
+  it('a service without a driver: `osk` from the host expression styles a field in a shadow root and removes the style', () => {
     const { win, sent } = loadPage();
     win.eval(initScript(bundle, { service: 'browserhost-sample' }));
     const host = win.document.createElement('div');

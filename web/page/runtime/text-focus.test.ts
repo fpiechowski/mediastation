@@ -568,6 +568,68 @@ describe('watchTextFocus: open shadow DOM', () => {
     });
   });
 
+  // An element with a shadow root can get the focus itself (`tabindex`). `window` hears neither the move from it into its root nor the way back.
+  it.each(['outer', 'nested'] as const)('%s root: from the focusable host to a field of its root and back', (depth) => {
+    const { send, watcher } = watch();
+    const { first } = shadowTree()[depth];
+    const host = (first.getRootNode() as ShadowRoot).host as HTMLElement;
+    host.tabIndex = 0;
+
+    host.focus();
+    first.focus();
+    expect(send.mock.calls).toEqual([[true]]);
+    watcher.osk(true);
+    expectInputActive(first);
+
+    host.focus();
+    expect(send.mock.calls).toEqual([[true], [false]]);
+    expectPlain(first);
+  });
+
+  it('from a field of the inner root to the focusable host of the outer one', () => {
+    const { send } = watch();
+    const { outer, nested } = shadowTree();
+    const host = (outer.first.getRootNode() as ShadowRoot).host as HTMLElement;
+    host.tabIndex = 0;
+
+    host.focus();
+    nested.first.focus();
+    host.focus();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
+  // The `focusout` cannot tell where the focus goes, so the `focusin` after it takes the style off.
+  it('input-active comes off when the next focusin settles the loss: plain to a root, outer to inner root', () => {
+    const { watcher } = watch();
+    const { plain, outer, nested } = shadowTree();
+    plain.focus();
+    watcher.osk(true);
+
+    outer.button.focus();
+    expectPlain(plain);
+
+    outer.first.focus();
+    nested.button.focus();
+    expectPlain(outer.first);
+  });
+
+  // A focus trap of a page moves the focus while one `focusin` is still on its way down to the shadow root.
+  it('a page that moves the focus during a focusin leaves no stale fact', () => {
+    const { send } = watch();
+    const { outer, outside } = shadowTree();
+    const trap = (): void => outside.focus();
+    outer.second.focus();
+    outer.button.focus();
+    send.mockClear();
+    document.addEventListener('focusin', trap, { capture: true, once: true });
+
+    outer.first.focus();
+
+    expect(document.activeElement).toBe(outside);
+    expect(send.mock.calls.at(-1) ?? [false]).toEqual([false]);
+  });
+
   it('between the outer and the inner root: one fact for fields, false for a button', () => {
     const { send } = watch();
     const { outer, nested } = shadowTree();

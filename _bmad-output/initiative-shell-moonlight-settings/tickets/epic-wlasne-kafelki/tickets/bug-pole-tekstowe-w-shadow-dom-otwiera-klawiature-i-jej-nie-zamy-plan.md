@@ -3,14 +3,14 @@ title: 'Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka'
 type: bugfix
 ticket: '13'
 created: '2026-12-27'
-status: in-progress
-baseline_revision: '24e0192db0000000000000000000000000000000'
+status: in-review
+baseline_revision: '24e0192d610bc8e1af6f48dacd8a9a5dae4e5ddc'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -132,7 +132,40 @@ Dev: 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Kod: c
 
 ## Plan Change Log
 
+- 2026-12-27, przegląd kodu (trasa `patch`, bez pętli). „Design Notes” punkt 2 i 3 były niepełne. Element z shadow root, który sam dostaje fokus (`tabindex`), nie ma swojego root w ścieżce zdarzenia, więc `focusin` dodaje listenery także do `target.shadowRoot`, a `focusout` z takiego pola na ten element rozstrzyga od razu. Zamiast idempotentnej obsługi każde zdarzenie obsługuje tylko pierwszy listener, bo strona może przenieść fokus między `window` i rootem. `raw-keys.ts` bierze cel z `composedPath()` (poza „Code Map”, ta sama przyczyna).
+
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 27 findings — high 0, medium 9, low 17, false 1, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` (blind) Przejście z pola w shadow root na jego element z `tabindex` nie daje `false` — potwierdzone czerwonym testem jsdom i L3; `focusout` rozstrzyga od razu, gdy pole leży w shadow tree `relatedTarget`.
+  - `[medium]` `[patch]` (blind) Wejście z takiego elementu na pole w jego root nie daje `true` — potwierdzone czerwonym testem jsdom i L3; `focusin` dodaje listenery także do `shadowRoot` samego celu.
+  - `[low]` `[patch]` (blind) `raw-keys.ts` połyka klawisze nad polem w shadow root usługi z driverem — bezpośrednia poprawka: cel z `composedPath()`, z testem (czerwony przed poprawką).
+  - `[low]` `[reject]` (blind) `baseline_revision` nie jest prawdziwym commitem — dotyczy tylko pliku planu; poprawione na `24e0192d610bc8e1af6f48dacd8a9a5dae4e5ddc`.
+  - `[low]` `[reject]` (blind) Plan nie ma dowodów po poprawce i zadania są bez znaczników — dotyczy tylko pliku planu; zapisuje je Finalize.
+  - `[low]` `[reject]` (blind) Zawężenie BUG-06 do PageRuntime nie ma wpisu `(auto)` w tickecie ani w epice — nie jest wadą kodu; ta sesja nie pisze do tych plików, punkt idzie do Leada w handoffie.
+  - `[low]` `[patch]` (blind) DW-600 `done`, a część o `iframe` zostaje, i wiersz „Deferred” mówi tylko o zwykłym polu — zamknięcie jest zgodne z planem (`iframe` poza zakresem, decyzja Sofii); wiersz mówi teraz „z pola”.
+  - `[low]` `[reject]` (blind) Przyjęte ryzyko (przerwany `blur` strony) jest tylko w planie — rzadki przypadek, „Gotowe” i Wstecz zamykają klawiaturę, zapis w „Design Notes” wystarcza.
+  - `[low]` `[reject]` (blind) Żaden test nie przechodzi prawdziwym kliknięciem — AD-19 dopuszcza na fixture'ach tylko klawisze `Space`, `ArrowLeft`, `ArrowRight`, a klient odrzuca `Input.dispatchMouseEvent` (sprawdzone); zostaje jako ryzyko.
+  - `[low]` `[patch]` (blind) Nazwa nowego testu w `bundle.dom.test.ts` po polsku — zmieniona na angielską.
+  - `[medium]` `[patch]` (edge) Pole → własny element z `tabindex`: brak `false` — jak wyżej, ta sama poprawka.
+  - `[medium]` `[patch]` (edge) Element z `tabindex` → pole w jego root: brak `true` — jak wyżej, ta sama poprawka.
+  - `[medium]` `[patch]` (edge) Strona przenosi fokus w trakcie `focusin` i listener roota działa na starym celu — potwierdzone czerwonym testem jsdom (fałszywe `true` nad przyciskiem); każde zdarzenie obsługuje tylko pierwszy listener (`WeakSet`).
+  - `[low]` `[reject]` (edge) Host `contenteditable` z shadow root i przyciskiem w środku — konstrukcja nierealna w użyciu, a zachowanie jest jak przed zmianą; poprawka zmieniałaby kolejność warunków dla zwykłych pól.
+  - `[low]` `[reject]` (edge) `baseline_revision` — jak wyżej, poprawione.
+  - `[medium]` `[patch]` (edge) Twierdzenie BUG-03 pada dla elementu z `tabindex` — jak wyżej.
+  - `[medium]` `[patch]` (edge) Twierdzenie BUG-01 pada dla elementu z `tabindex` — jak wyżej.
+  - `[low]` `[patch]` (verification-gap) Brak testu przywrócenia stylu, gdy stratę rozstrzyga następny `focusin` — dodany test w `text-focus.test.ts`.
+  - `[medium]` `[patch]` (verification-gap) Element z `tabindex` psuje wykrywanie w obie strony — jak wyżej.
+  - `[low]` `[patch]` (verification-gap) `raw-keys.ts` nie widzi pola w shadow root — jak wyżej.
+  - `[medium]` `[patch]` (intent) BUG-03 dla własnego elementu z `tabindex` — jak wyżej.
+  - `[low]` `[reject]` (intent) Odłożone `false` dotyczy też zwykłego pola przed elementem z shadow root — komunikaty są te same; wyjątkiem jest tylko przyjęte ryzyko z przerwanym `blur`.
+  - `[false]` `[reject]` (intent) Testy sprawdzają komunikaty, a nie klawiaturę — host nie zmienia się i reaguje na te same `textFocus`; żywy punkt jest `not-applicable` z decyzji (`live checks off`).
+  - `[low]` `[reject]` (intent) Testy ruszają fokus tylko programowo — jak wiersz o kliknięciu (AD-19).
+  - `[low]` `[reject]` (intent) BUG-06 na bundlu ma jeden root — zagnieżdżenie i przejście na inne pole pokrywają testy obserwatora na tym samym kodzie, a bundle dowodzi tylko połączenia.
+  - `[low]` `[reject]` (intent) Brak zapisu zielonych testów — dotyczy tylko pliku planu.
+  - `[low]` `[reject]` (intent) `baseline_revision` — jak wyżej, poprawione.
 
 ## Design Notes
 
