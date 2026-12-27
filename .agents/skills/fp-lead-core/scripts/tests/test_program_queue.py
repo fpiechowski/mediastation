@@ -207,6 +207,15 @@ class ProgramQueueTest(unittest.TestCase):
         self.assertEqual((out["for"]["verdict"], out["errors"]), ("start", []))
         self.assertIn("next: backlog: malformed leaf", out["warnings"])
 
+    def test_state_folder_wins_over_the_queue_folder(self):
+        self.write_queue()
+        state = Path(self.tmp.name) / "state"
+        state.mkdir()
+        (state / "backlog-state.md").write_text("session: s\nstatus: done\n", encoding="utf-8")
+        out = pq.build(self.queue, next_json([erow(1)], [brow(7)]), self.root, None, [], "_bmad-output",
+                       state_folder=state)
+        self.assertEqual({o["ticket"]: o["owner_running"] for o in out["order"]}, {"4.1": True, "backlog-7": False})
+
     def test_skip_line_in_a_state_file_and_skip_argument(self):
         (self.briefs / f"epic-{EPIC}-state.md").write_text(
             "session: s\nstatus: running\n\nqueue skip: 4.9\n- queue skip: 4.1, `4.3`\n", encoding="utf-8")

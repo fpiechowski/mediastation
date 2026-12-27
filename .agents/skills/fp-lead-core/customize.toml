@@ -29,6 +29,11 @@ persistent_facts = []
 # %VAR% expands.
 briefs_folder = '%TEMP%\bmad-briefs'
 
+# Folder of the Leads' state files, which must outlive a cleanup of %TEMP%. A relative path starts at the
+# root of the main checkout, also for a Lead in a worktree. %VAR% expands. Keep the folder out of git:
+# add it to .gitignore, with USER-ACTIONS.md, the view that scripts/user_actions.py builds from it.
+state_folder = '.leads'
+
 # Checks the Epic Lead re-runs in a ticket's worktree before merging it: commands, or a condition
 # and its commands in one sentence. Each runs once. No merge check runs a live check or a test that
 # needs the desktop. Overrides append.

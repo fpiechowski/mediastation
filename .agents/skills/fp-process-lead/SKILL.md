@@ -49,7 +49,7 @@ After the merge:
 - A skill folder added or removed (`skills_added`, `skills_removed`): run `uv run {core}/scripts/sync_skill_junctions.py --root <main checkout> --apply`, because no session sees a skill with no junction in `.claude/skills`. Done when `errors` is empty. Name each `foreign` entry under `Open`; it is not yours to change.
 - A script the Leads or their sessions run reaches at once every session that calls it from the main checkout: `{core}/scripts/*` in every session, worktrees included, and a `tools/` script called by its main-checkout path (as the `Base script:` line); a worktree's own `tools/` copy stays old until its branch merges `master`. Keep its old arguments and output working, or merge it only while no Lead that runs it is in flight.
 
-To find which Leads run, run `uv run {core}/scripts/lead_state.py --folder {workflow.briefs_folder}`. Count each entry under `running`. Check each entry under `maybe_running`, and each `running` entry with `"overdue": true`, with `get_session_status` before you count it.
+To find which Leads run, run `uv run {core}/scripts/lead_state.py --state-folder "{workflow.state_folder}" --folder "{workflow.briefs_folder}"`. Count each entry under `running`. Check each entry under `maybe_running`, and each `running` entry with `"overdue": true`, with `get_session_status` before you count it.
 
 ## Instructions changed
 
