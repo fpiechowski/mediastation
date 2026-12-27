@@ -24,6 +24,9 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
     /// <summary>The new values of the settings screens (AD-26) or <c>null</c>; the loop publishes it after the snapshot.</summary>
     public ShellSettings? Settings { get; init; }
 
+    /// <summary>The content of the screen of a computer (AD-29) or <c>null</c>; the loop publishes it after <see cref="Settings"/>.</summary>
+    public ShellMoonlight? Moonlight { get; init; }
+
     /// <summary>The answer to <see cref="RequestPrograms"/> or <c>null</c>; the loop publishes it after <see cref="Settings"/> and before <see cref="SettingResults"/>.</summary>
     public ShellPrograms? Programs { get; init; }
 
@@ -344,6 +347,9 @@ public sealed partial class Orchestrator
             DisplayStateChanged display => OnDisplayStateChanged(display),
             MoonlightStoreRead read => OnMoonlightStoreRead(read),
             MoonlightComputerRead read => OnMoonlightComputerRead(read),
+            MoonlightGamesRead read => OnMoonlightGamesRead(read),
+            RefreshHosts refresh => OnRefreshHosts(refresh),
+            OpenMoonlight => OnOpenMoonlight(),
             _ => OrchestratorResult.None,
         };
 

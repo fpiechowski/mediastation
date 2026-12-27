@@ -7,39 +7,18 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32, deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { EdgeRun } from './harness';
-import { SCALES, SHOTS_DIR, app, click, clickScript, evaluate, host, open, press, sentOf, settings, settle, shoot, snapshot, textsOf, tile, type Language } from './shell-steps';
+import { SCALES, SHOTS_DIR, app, click, clickScript, evaluate, host, open, png, press, sentOf, settings, settle, shoot, snapshot, textsOf, tile, type Language } from './shell-steps';
 
 const TILE_SHOTS_DIR = fileURLToPath(new URL('../../../artifacts/l3-tiles/', import.meta.url));
 const IMAGES = 'https://images.mediastation.example';
 
 /** A PNG of one size: a disc of one colour on a clear ground. */
-function png(size: number, [red, green, blue]: readonly [number, number, number]): Buffer {
-  const rows = Buffer.alloc(size * (size * 4 + 1));
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const at = y * (size * 4 + 1) + 1 + x * 4;
-      if (Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) <= size / 2) rows.set([red, green, blue, 255], at);
-    }
-  }
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const frame = Buffer.alloc(body.length + 8);
-    frame.writeUInt32BE(data.length, 0);
-    body.copy(frame, 4);
-    frame.writeUInt32BE(crc32(body), body.length + 4);
-    return frame;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
-}
+const disc = (size: number, colour: readonly [number, number, number]) =>
+  png(size, size, (x, y) => (Math.hypot(x - size / 2 + 0.5, y - size / 2 + 0.5) <= size / 2 ? colour : null));
 
-const IMAGE_FILES = { [`${IMAGES}/amp.png`]: png(256, [255, 158, 11]), [`${IMAGES}/kino.png`]: png(256, [56, 189, 248]) };
+const IMAGE_FILES = { [`${IMAGES}/amp.png`]: disc(256, [255, 158, 11]), [`${IMAGES}/kino.png`]: disc(256, [56, 189, 248]) };
 const icon = (file: string) => ({ host: 'images', file });
 
 const ownProgram = (appId: string, title: string, hidden = false) => ({ ...tile(appId, 'video', 'program', title, hidden), own: true, programName: title });

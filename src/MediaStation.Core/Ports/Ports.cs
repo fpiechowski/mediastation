@@ -241,6 +241,9 @@ public interface IMoonlightCatalog
 
     /// <summary>Asks the computers for their state. Each computer of the command gets exactly one <see cref="MoonlightComputerRead"/>, also after an error.</summary>
     void Ask(AskMoonlightComputers command);
+
+    /// <summary>Reads the games of one computer and their covers. The only answer is one <see cref="MoonlightGamesRead"/>, also after an error.</summary>
+    void ReadGames(ReadMoonlightGames command);
 }
 
 /// <summary>

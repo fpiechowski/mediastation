@@ -90,4 +90,59 @@ describe('the view that the Shell draws', () => {
 
     expect(sent()).toEqual([['viewChanged', { view: 'home', tab: 'game' }]]);
   });
+
+  it('names the computer of the open screen, and goes back to the Game tab', () => {
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    emit({ v: 1, type: 'moonlight', payload: { rev: 1, moonlightAppId: 'moonlight', computers } });
+    postMessage.mockClear();
+
+    emit({ v: 1, type: 'action', payload: { kind: 'down', phase: 'press', source: 'keyboard', tsMono: 1 } });
+    emit({ v: 1, type: 'action', payload: { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 2 } });
+    expect(container.querySelector('.computer__name')!.textContent).toBe('TEST-PC-1');
+    emit({ v: 1, type: 'action', payload: { kind: 'back', phase: 'press', source: 'keyboard', tsMono: 3 } });
+
+    expect(container.querySelector('.computer')).toBeNull();
+    expect(sent()).toEqual([
+      ['viewChanged', { view: 'computer', hostId: 'host-1' }],
+      ['viewChanged', { view: 'home', tab: 'game' }],
+    ]);
+  });
+
+  it('keeps OK and click of the open screen waiting 500 ms after its message changes (AD-29)', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
+    const message = (rev: number, state: string, games: unknown[]) => ({
+      v: 1,
+      type: 'moonlight',
+      payload: { rev, moonlightAppId: 'moonlight', computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games }] },
+    });
+    const ok = () => emit({ v: 1, type: 'action', payload: { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 2 } });
+    const click = () => act(() => container.querySelector<HTMLElement>('.computer__button')!.click());
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    emit(message(1, 'on', [{ gameId: 1, title: 'TEST-GAME-1', cover: null }]));
+    emit({ v: 1, type: 'action', payload: { kind: 'down', phase: 'press', source: 'keyboard', tsMono: 1 } });
+    ok();
+    emit(message(2, 'off', []));
+    postMessage.mockClear();
+
+    clock.mockReturnValue(1499);
+    ok();
+    click();
+    expect(sent()).toEqual([]);
+
+    clock.mockReturnValue(1500);
+    ok();
+    click();
+    expect(sent()).toEqual([
+      ['refreshHosts', { hostId: 'host-1' }],
+      ['refreshHosts', { hostId: 'host-1' }],
+    ]);
+    clock.mockRestore();
+  });
 });

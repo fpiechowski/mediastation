@@ -224,6 +224,9 @@ public sealed class CommandRouter
                 case AskMoonlightComputers ask when _moonlight is not null:
                     _moonlight.Ask(ask);
                     break;
+                case ReadMoonlightGames games when _moonlight is not null:
+                    _moonlight.ReadGames(games);
+                    break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);
                     break;

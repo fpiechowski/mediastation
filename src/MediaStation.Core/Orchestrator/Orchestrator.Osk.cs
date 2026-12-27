@@ -190,8 +190,9 @@ public sealed partial class Orchestrator
         {
             // Over an app, LeaveForeground routes on its own; over the home screen nothing does, so the keyboard puts the shell routing back first.
             var hidden = CloseOsk(OskReasons.Exit, restoreRouting: osk.AppId is null, OskCloseAction.Home, withSnapshot: false);
+            var forwarded = WithFromApp(action);
             var home = OnHome(action);
-            return home with { Commands = [.. hidden.Commands, .. home.Commands], Actions = [action], Osk = hidden.Osk };
+            return home with { Commands = [.. hidden.Commands, .. home.Commands], Actions = [forwarded], Osk = hidden.Osk };
         }
 
         if (action is { Kind: ActionKind.Keyboard, Phase: ActionPhase.Press })

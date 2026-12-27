@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Tests;
 
@@ -18,7 +19,7 @@ public class CoreMessageContractTests
         var json = ContractJson.SerializeEnvelope(action);
 
         Assert.Equal(
-            """{"v":1,"type":"action","payload":{"kind":"ok","phase":"long","source":"remote","tsMono":123456}}""",
+            """{"v":1,"type":"action","payload":{"kind":"ok","phase":"long","source":"remote","tsMono":123456,"fromAppId":null}}""",
             json);
         Assert.Equal(action, ContractJson.DeserializeEnvelope<Action>(json));
     }
@@ -121,7 +122,7 @@ public class CoreMessageContractTests
 
         Assert.Equal("""{"v":1,"type":"hideOsk","payload":{"cmdId":23,"showId":3}}""", hideJson);
         Assert.Equal(
-            """{"v":1,"type":"sendOskAction","payload":{"cmdId":24,"showId":3,"action":{"kind":"ok","phase":"long","source":"remote","tsMono":77}}}""",
+            """{"v":1,"type":"sendOskAction","payload":{"cmdId":24,"showId":3,"action":{"kind":"ok","phase":"long","source":"remote","tsMono":77,"fromAppId":null}}}""",
             sendJson);
         Assert.Equal(hide, ContractJson.DeserializeEnvelope<Command>(hideJson));
         Assert.Equal(send, ContractJson.DeserializeEnvelope<Command>(sendJson));
@@ -847,7 +848,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "refreshHosts", "openMoonlight", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "readMoonlightGames", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "moonlightGamesRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1433,6 +1434,26 @@ public class CoreMessageContractTests
         Assert.Equal(remove, ContractJson.DeserializeEnvelope<Command>(removeJson));
     }
 
+    // Ticket 3.4: the screen of a computer (AD-26, AD-29).
+    [Fact]
+    public void The_messages_of_the_screen_of_a_computer_have_their_envelopes()
+    {
+        var moonlight = new ShellMoonlight(2, "moonlight",
+            [new ShellComputer("host-a", "TEST-PC-1", ComputerState.On, ComputerListState.ListDenied, [new ShellGame(7, "TEST-GAME-7", new ImageRef(ImageHost.Images, "a.png")), new ShellGame(8, "", null)])]);
+
+        Assert.Equal(
+            """{"v":1,"type":"moonlight","payload":{"rev":2,"moonlightAppId":"moonlight","computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"listDenied","games":[{"gameId":7,"title":"TEST-GAME-7","cover":{"host":"images","file":"a.png"}},{"gameId":8,"title":"","cover":null}]}]}}""",
+            ContractJson.Serialize(Envelope.Moonlight(moonlight)));
+        Assert.Equal("""{"v":1,"type":"refreshHosts","payload":{"hostId":"host-a"}}""", ContractJson.SerializeEnvelope<Intent>(new RefreshHosts("host-a")));
+        Assert.Equal("""{"v":1,"type":"openMoonlight","payload":{}}""", ContractJson.SerializeEnvelope<Intent>(new OpenMoonlight()));
+        Assert.Equal(new ViewChanged(ShellView.Computer, HostId: "host-a"), ContractJson.DeserializeEnvelope<Intent>("""{"v":1,"type":"viewChanged","payload":{"view":"computer","hostId":"host-a"}}"""));
+        Assert.Equal("""{"v":1,"type":"readMoonlightGames","payload":{"cmdId":3,"hostId":"host-a"}}""", ContractJson.SerializeEnvelope<Command>(new ReadMoonlightGames(3, "host-a")));
+        var read = Assert.IsType<MoonlightGamesRead>(ContractJson.DeserializeEnvelope<Event>(
+            ContractJson.SerializeEnvelope<Event>(new MoonlightGamesRead(3, "host-a", MoonlightGamesStatus.NoReader, [new MoonlightGame(7, "TEST-GAME-7", true, "a.png")]))));
+        Assert.Equal((3L, "host-a", MoonlightGamesStatus.NoReader), (read.CmdId, read.HostId, read.Status));
+        Assert.Equal([new MoonlightGame(7, "TEST-GAME-7", true, "a.png")], read.Games);
+    }
+
     // ── Schematy ──────────────────────────────────────────────────────────────
 
     [Fact]
@@ -1476,9 +1497,11 @@ public class CoreMessageContractTests
                 "launch-app.schema.json",
                 "minimize-window.schema.json",
                 "moonlight-computer-read.schema.json",
+                "moonlight-games-read.schema.json",
                 "moonlight-store-read.schema.json",
                 "mute-process-tree.schema.json",
                 "navigate-back.schema.json",
+                "open-moonlight.schema.json",
                 "open-text-field.schema.json",
                 "orchestrator-started.schema.json",
                 "osk-close-requested.schema.json",
@@ -1512,9 +1535,11 @@ public class CoreMessageContractTests
                 "process-exited.schema.json",
                 "programs-read.schema.json",
                 "read-autostart.schema.json",
+                "read-moonlight-games.schema.json",
                 "read-moonlight-store.schema.json",
                 "read-programs.schema.json",
                 "readiness-reported.schema.json",
+                "refresh-hosts.schema.json",
                 "renew-session.schema.json",
                 "report-foreground.schema.json",
                 "request-programs.schema.json",
@@ -1535,6 +1560,7 @@ public class CoreMessageContractTests
                 "set-osk-target.schema.json",
                 "setting-result.schema.json",
                 "settings.schema.json",
+                "shell-moonlight.schema.json",
                 "shell-programs.schema.json",
                 "shell-settings.schema.json",
                 "shell-snapshot.schema.json",

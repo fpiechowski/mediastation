@@ -311,7 +311,7 @@ public static class CompositionRoot
         var moonlightMemory = result.Config is null ? CatalogMemory.Empty : MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log);
         if (result.Config is { } withoutComputers)
         {
-            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer())] } };
+            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))] } };
             Config = result.Config;
         }
 
@@ -408,7 +408,8 @@ public static class CompositionRoot
             bridge.PublishSettings,
             bridge.PublishSettingResult,
             bridge.PublishText,
-            bridge.PublishPrograms);
+            bridge.PublishPrograms,
+            bridge.PublishMoonlight);
         postsTo = loop;
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
@@ -550,7 +551,7 @@ public static class CompositionRoot
         // and before the first connection.
         var moonlightKey = new MoonlightClientKey(MoonlightClientKey.ContainerName, log);
         moonlightKey.SweepAtStart();
-        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time);
+        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images);
 
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
