@@ -139,7 +139,14 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 - `%TEMP%\mediastation-briefs\5.2-dev-test-1.log`: `CiWorkflowTests`, `ReleaseWorkflowTests`, `FindGreenCiRunScriptTests`; 199 testów, 0 czerwonych, kod 0.
 - `%TEMP%\mediastation-briefs\5.2-dev-test-2.log`: filtr z `## Verification`; 286 testów, 0 czerwonych, kod 0. Potem `run-gates.ps1 -SelfTest` w Windows PowerShell 5.1 i w PowerShell 7: `SELFTEST PASS (55 cases)`, kod 0.
 
-**Pomiar:** klon `%TEMP%\ms-5.2` z `e9a8bf7c`; w klonie commit `52e60cef` usuwa 1061 plików, które filtr pomija (w `_bmad-output` zostaje tylko `DESIGN.md`). Skrypt `%TEMP%\mediastation-briefs\5.2-measure.ps1`, log `5.2-measure.log`, w kolejce od 15:21.
+**Po przeglądzie** (commit `5c5743a6`): `%TEMP%\mediastation-briefs\5.2-dev-test-3.log`: filtr z `## Verification`; 291 testów, 0 czerwonych, kod 0.
+
+**Paczka w czystym klonie** (E05-REQ-08): świeży klon z `5c5743a6`, `tools/package.ps1 -Version 0.0.0-test.52` pod mutexem, kod 0, ostatnia linia `…\ms-pkg-5.2\MediaStation-0.0.0-test.52-win-x64.zip`. Klon i folder paczki usunięte.
+
+**Pomiar na 2 rdzeniach: nie wykonany.** Skrypt `%TEMP%\mediastation-briefs\5.2-measure.ps1` czekał od 15:21 w kolejce mutexu i nie ruszył. Ticket Lead zatrzymał go o 16:00 (decyzja Initiative Leada, 2026-12-27 (auto)): pomiar zaczyna się dopiero po zgodzie Epic Leada.
+- Co jest dziś wyliczeniem: wszystkie czasy w tabeli `docs/release.md` to szacunki, a limity kroków i `timeout-minutes: 350` to wyliczenia ze wzorów na tych szacunkach. Nic nie pochodzi z pomiaru.
+- Krótsza droga: nie ma. E05-REQ-09 wymaga czasu całej bramki i każdego kroku z biegu `GATE PASS`. Trzy długie kroki (`selftests`, `dotnet-test`, `npm-test-edge`) dają większość czasu, więc biegi pojedynczych kroków nie są krótsze niż jeden bieg bramki.
+- Po zgodzie: nowy klon z końcowego kodu, usunięcie plików spod filtra i commit w klonie, `5.2-measure.ps1`, potem `%TEMP%\ms52-dev\apply_measure.py <log> <sekundy>` (tabela, limity w skrypcie i w workflowach, zdanie o pomiarze i o liczbie biegów), limity w AD-20 i nowa bramka.
 
 ## Plan Change Log
 
@@ -159,7 +166,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[medium]` `[patch]` Blind: reguła `Filter` nie widzi ścieżek z interpolacją ani z `/` z przodu — `PathPrefix` w `CiWorkflowTests` i nowe wiersze testu.
   - `[low]` `[reject]` Blind: dwa całe pliki poza regułą `Filter` — to dane samej reguły i repo tymczasowe; lista pojedynczych ścieżek dodaje utrzymanie bez dzisiejszej szkody.
   - `[low]` `[reject]` Blind: `release/x.y` na tym samym SHA anuluje bieg `master` — grupę `ci-<sha>` narzuca AD-20 i intencja; wynik dla tego commita i tak powstaje.
-  - `[low]` `[patch]` Blind: brak liczby biegów na miesiąc — dopisana obok zmierzonej tabeli w `docs/release.md`.
+  - `[low]` `[patch]` Blind: brak liczby biegów na miesiąc — do dopisania obok zmierzonej tabeli w `docs/release.md`, razem z pomiarem.
   - `[low]` `[patch]` Blind: kroki lokalnej publikacji bez warunku stopu, a stary `MediaStation-Setup.exe` w `artifacts` poszedłby do wydania — zdanie „Stop when a command fails” i usunięcie `artifacts`.
   - `[low]` `[patch]` Blind: `tools/cut-release.ps1` dalej mówi „about 19 min” — czas usunięty z pomocy.
   - `[medium]` `[patch]` Edge: prefiks `${root}/` albo `/` omija regułę — jak wiersz Blind o interpolacji.
