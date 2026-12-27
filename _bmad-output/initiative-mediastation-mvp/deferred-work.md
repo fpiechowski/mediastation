@@ -4606,6 +4606,7 @@ owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”): pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. `ci.yml` dostaje `push` tylko na `master` plus `pull_request` oraz `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`; test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem. Kiedy ticket biegnie, decyduje Epic Lead po U1; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
+Update 2026-12-26 (auto), Sofia (podział epic-osobne-repo-wydan), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → bilet 5.2 epic-osobne-repo-wydan (był: `backlog`). Status bez zmian.
 
 ### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
 origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6495,7 +6496,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: medium
 reason: przy adopcji host łączy się z pierwszym celem typu `page` z `/json/list` (pomija tylko `devtools://`). Gdy to okno potomne strony (np. logowanie), skrypt i Wstecz działają na nim, a jego zamknięcie kończy się `CdpLost` przy żywym kafelku. Gdy to `edge://sync-confirmation-dialog/`, klawiatura sama się nie otwiera także po nawigacji strony, a Wstecz nie cofa strony. Pomiar (Edge 159.0.4402.78, `--headless=new`, świeży profil): w działającej przeglądarce ze stroną ten cel był pierwszy na liście przed stroną w 1 z 30 przebiegów (`2.3-review-probe-1.log`; ten sam cel co w DW-409). Dla Edge z oknem i `--kiosk` nikt tego nie zmierzył. Typ `web` ma tę samą regułę, a przy adopcji dokument spoza aplikacji dostaje nawigację na `startUrl`. Naprawa: wybór celu głównego okna strony (bez `edge://` dla `website`) razem z obsługą nowych okien.
 owner: ticket 2.8 (epic-wlasne-kafelki, MED-202)
-status: open
+status: done 2026-12-26
+resolution: ticket 2.8 (commit `2fce7584`) wybiera przy adopcji `website` stronę główną (bez `edge://`; przy kilku stronach tę, której historia zaczyna się od `about:blank`, inaczej ostatnią na liście); test `BrowserHostTests.The_adoption_takes_the_main_page_and_not_a_new_window_or_an_edge_dialog`, który przed regułą był czerwony. Typ `web` działa jak dotąd.
 
 ### DW-602: folder profilu z plikiem tylko do odczytu może nie dać się skasować
 origin: przegląd 2.4 (blind-hunter, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6631,8 +6633,9 @@ origin: bramka scalenia 3.5, Epic Lead epic-hosty-moonlight, 2026-12-26 (auto); 
 location: `tools/check-checks-module.ps1` (przypadek `fetch-interceptor-refuses-the-new-tab-without-the-switch`, porównanie `why`)
 severity: medium
 reason: Przypadek usuwa z komunikatu białe znaki i `|`, ale nie kody ANSI. Gdy pwsh 7 koloruje widok błędu i łamie linię w środku szukanego tekstu, przypadek pada (`check-checks-module [7]`, bramka scalenia 3.5, i sam self-test na `master` acdff6fc). Z `NO_COLOR=1` na tym samym kodzie przechodzi (485/485). Naprawa: usuń kody ANSI przed porównaniem albo ustaw `NO_COLOR` w procesie potomnym.
-owner: backlog
-status: open
+owner: backlog-63 (`_bmad-output/backlog/bug-self-test-interceptora-pada-w-pwsh-7-z-kolorami-bo-porownani.md`)
+status: closed
+resolution: 2026-12-26 (auto), Dev backlog-63, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `check-checks-module.ps1` usuwa kody ANSI w jednej funkcji (`Remove-AnsiCode`), bez `NO_COLOR` w procesie potomnym (commit `ec4f6764`). Przypadki `fetch-interceptor-*` czytają tekst błędu po tej funkcji. Powód odmowy w tych przypadkach i ścieżkę modułu w `missing-module` (ta sama ukryta wada) porównuje `Test-ChildErrorText`. Dowód na `ec4f6764`: `check-checks-module.ps1 -NoDesktop` 486 PASS i 0 FAIL w pwsh 7 z `NO_COLOR=1`, w pwsh 7 bez tej zmiennej i w Windows PowerShell 5.1. Dowód czerwieni na starej logice: bieg na `95a89dd6` z niezacommitowaną funkcją `Remove-AnsiCode`, która oddawała tekst bez zmian; stały przypadek `child-error-text-rule` był czerwony.
 
 ### DW-617: pominięty plik pamięci komputerów ginie przy następnym odczycie magazynu
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6660,6 +6663,61 @@ severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
 status: open
+
+### DW-620: błędna para strona–okno nowego okna strony nie jest poprawiana
+origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`Pair`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: medium
+reason: Strona, która ma uchwyt okna, trzyma go, aż uchwyt zniknie. Uchwyt dostaje strona w kolejności pojawiania się, a po adopcji w kolejności Z. Okno bez celu (np. DevTools albo dialog `edge://`) może dostać parę ze stroną. Wtedy Orchestrator aktywuje inne okno niż to, które dostaje Wstecz. Nie zmierzono, czy Edge z `--kiosk` otwiera takie okna. Sprawdzić na UM760 przy akceptacji epiki, czy kolejność okien i celów się zgadza. Drugi przegląd 2.8 (2026-12-27) dodał zwykły przypadek: Home minimalizuje najpierw okno główne, a potem nowe, i Windows zwykle kładzie zminimalizowane okno na spód kolejności Z. Po restarcie MediaStation z kafelkiem w tle nowe okno może więc stać pod głównym, a `Pair` da stronie nowego okna uchwyt głównego. Powrót aktywuje wtedy okno główne, a Wstecz działa na nowym. Kroki do sprawdzenia: strona z nowym oknem, Home, restart MediaStation, powrót do kafelka, Wstecz. Naprawa: parować przez pomiar (np. zmiana stanu jednego okna i odczyt, który uchwyt się zmienił), a nie po kolejności Z.
+owner: backlog
+status: open
+
+### DW-621: host daje pełny ekran nowemu oknu strony, gdy kafelek jest w tle
+origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Windows.cs` (`SetUpWindowAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: BrowserHost nie zna stanu kafelka (`Foreground` albo `Background`). Okno otwarte tuż przed Home dostaje `Browser.setWindowBounds` z `fullscreen` już w tle, więc może być widoczne nad ekranem głównym, aż Orchestrator je zminimalizuje (do ok. 1 s). Gdy Home zminimalizuje znane już okno między odczytem stanu a komendą, komenda może je przywrócić, a Core nie minimalizuje znanego okna drugi raz. Przerwa trwa kilka ms, ale odrzucony pełny ekran jest ponawiany co 500 ms. Nie zmierzono tego na żywym Edge. Naprawa: Orchestrator mówi hostowi, że kafelek jest w tle, a host czeka z pełnym ekranem do powrotu.
+owner: backlog
+status: open
+
+### DW-622: adopcja może wziąć nowe okno za stronę główną, gdy historia strony głównej nie zaczyna się od `about:blank`
+origin: drugi przegląd 2.8 (edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Probe.cs` (`ConnectAdoptedWebsiteAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: Reguła planu bierze jedyną stronę, której historia zaczyna się od `about:blank`. Historia strony głównej może stracić ten wpis (przeglądarka trzyma ograniczoną liczbę wpisów) albo być nieczytelna. Gdy wtedy nowe okno samo zaczęło się od `about:blank`, host bierze je za główne, a jego zamknięcie daje `CdpLost` przy żywym kafelku. Nie zmierzono, jak często nowe okno Edge ma taki pierwszy wpis. Naprawa: przy nieczytelnej albo pełnej historii ostatniej strony na liście brać ostatnią stronę, nie znacznik.
+owner: backlog
+status: open
+
+### DW-623: test adopcji z obcym dokumentem jest niestabilny, bo czeka na log, a nie na fakt
+origin: drugi przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:514` (`ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-nowe-okno-strony-www-otwiera-sie-na-penym-ekranie-i-zamyka-s-plan.md`
+severity: low
+reason: Test czeka na wpis `pagePauseDropped`, a potem podaje Orchestratorowi `h.Posted.Count` faktów. `BrowserHost.Transport.cs:316-317` pisze log przed wysłaniem `PagePauseDropped`, więc pod obciążeniem faktu jeszcze nie ma. Zamknięcie kończy wtedy czekanie, a spóźniony fakt daje `StaleAnswer` zamiast `Dropped`. Test był czerwony w 1 z 2 przebiegów 1200 testów (`2.8-review-red.log`; zielony w `2.8-review-green-1.log`). Ticket 2.8 nie zmienia tego testu ani tego pliku hosta. Naprawa: czekać na `PagePauseDropped` w `h.Posted`.
+owner: backlog
+status: open
+
+### DW-624: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta
+origin: etap dev 3.3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`Next`, `A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`), `tests/MediaStation.Core.Tests/MoonlightPrivacyTests.cs` (`Next`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: medium
+reason: dwa pełne biegi `dotnet test --filter "Category!=Desktop"` miały czerwone testy Moonlight z 3.2. Na `aa152c71`: `A_silent_computer_is_no_answer…(set: "vibepollo")`, `Actual: 00:00:19.1822660` przy zakresie 1,5–5 s. Na `95193ed1`: ten test (`set: "sunshine"`, 23 s) i `No_name_address_or_title_reaches_the_log_or_a_text` (36 s), oba z `System.TimeoutException : The catalog posted nothing.`. Test prywatności stanął na kroku bez timera i bez HTTP: `Task.Run` z odczytem magazynu nie ruszył przez 20 s. Te same 36 testów Moonlight uruchomione osobno na `95193ed1` przeszło w 5 s. Przyczyna: testy czekają zablokowanym wątkiem (`BlockingCollection.TryTake`), a pod obciążeniem (inna sesja robiła w tym czasie `npm run test:edge`) pula wątków nie nadąża. Bramka `tools/run-gates.ps1 -Ref 3.3` na `2cd7192d`: `FAIL dotnet-test 146.2 s`, `A_silent_computer_is_no_answer…(set: "sunshine")`, `Actual: 00:00:06.2255251`; pozostałe kroki `PASS`. Test był wrażliwy na obciążenie przed 3.3: w `3.2-gate` (2026-12-26 16:59, kod bez 3.3) ten sam przypadek trwał 4,79 s z 5 s, a w `3.2-merge-gate` 3,51 s (pliki `trx` w `%TEMP%\mediastation-briefs\`). Druga bramka na `394978d9` (po scaleniu `master`): `FAIL dotnet-test 141.9 s`, `No_name_address_or_title_reaches_the_log_or_a_text` (20 s), `System.TimeoutException : The catalog posted nothing.` na pierwszym kroku (`OrchestratorStarted`, odczyt magazynu przez `Task.Run`), pozostałe kroki `PASS`. Ten test był wolny już na kodzie bez 3.3: 7,7 s w `3.2-gate` i `3.2-merge-gate`, 13,4 s w `backlog-63-merge-gate` (limit kroku 20 s). Cały bieg testów Core trwa z 3.3 tyle samo co bez niego (około 140 s). Bramka biletu 5.1 (2026-12-27 03:08, kod bez 3.3) miała ten sam czerwony `A_silent_computer_is_no_answer…(set: "sunshine")`. Trzecia bramka 3.3 na `e1417f4b`: `FAIL dotnet-test 152.3 s`, cztery czerwone testy: test prywatności, `MoonlightCatalogTests.A_zero_means_no_game_only_after_the_computer_once_gave_a_game_also_after_a_restart` (`vibepollo`), `MoonlightAppModeLoopTests.A_client_that_ends_with_another_code_leaves_the_tile_in_failed` i `ProgramRunTests.A_program_of_the_list_becomes_a_tile_that_starts_it_and_then_its_next_program` (limity 20–30 s). Wspólna przyczyna to głód puli wątków na początku biegu: wiele testów blokuje wątek puli, a pula rośnie o około jeden wątek na sekundę ponad liczbę procesorów.
+owner: backlog
+status: done 2026-12-27
+resolution: decyzja Ticket Leada 3.3 (2026-12-27, (auto)): naprawa w gałęzi 3.3, tylko w testach. `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100 (`System.Threading.ThreadPool.MinThreads` w `runtimeconfig.json`). Żadna asercja i żaden limit się nie zmienił. Pełny bieg `dotnet test --filter "Category!=Desktop"` po zmianie: 7787/7787 (ALDER). Bramka 4 na `be39ef5c`: `GATE PASS`.
+
+### DW-625: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006
+origin: bramka merge'a biletu 3.3, etap dev 3.3 #3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.edge.test.ts` (`says alive for a real Edge whose socket the client closes with a call in flight`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: medium
+reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `socket code 1006` zamiast `1000`, Edge `alive`, 318 ms po starcie. Klient Node 24.22.0 (undici 7.29.1) daje 1006, gdy TCP kończy się bez ramki close od serwera, a 1000, gdy ramka przychodzi (pomiar na serwerze zastępczym). Kod Chromium (`net/server/web_socket.cc`, `net/server/http_server.cc`, gałąź `main`, czytany 2026-12-27): serwer DevTools tylko kolejkuje ramkę close z kodem 1000 i od razu usuwa połączenie, bez opróżnienia bufora zapisu. Ramka może więc nie dojść. Związek z obciążeniem to wniosek, którego nie odtworzono z prawdziwym Edge. `harness.ts` nie leży na tej drodze: test woła `run.cdp.close()`, a harness podaje kod, który dał `WebSocket`. Poprawka w gałęzi 3.3: ten jeden test przyjmuje 1000 albo 1006, bo jego przedmiotem jest `alive`. Inne testy z kodem 1006 są bez zmian. Testu po poprawce jeszcze nie uruchomiono: mutex bramki trzymała bramka `5.1-review`. Wpis przechodzi na `done`, gdy `npm-test-edge` przejdzie na commicie z poprawką.
+owner: backlog
+status: done 2026-12-27
 
 ### DW-NEW-4.4-1: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
 origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

@@ -31,6 +31,22 @@ public class WindowTreePickerTests
     }
 
     [Fact]
+    public void Every_browser_window_of_the_tree_comes_in_the_order_of_the_enumeration()
+    {
+        WindowInfo[] windows =
+        [
+            new(1, 11, "Chrome_WidgetWin_1", Visible: true, HasOwner: false),
+            new(2, 10, "Chrome_WidgetWin_1", Visible: true, HasOwner: true),
+            new(3, 10, "Chrome_WidgetWin_1", Visible: false, HasOwner: false),
+            new(4, 10, "Notepad", Visible: true, HasOwner: false),
+            new(5, 99, "Chrome_WidgetWin_1", Visible: true, HasOwner: false),
+            new(6, 10, "Chrome_WidgetWin_1", Visible: true, HasOwner: false),
+        ];
+
+        Assert.Equal([1L, 6L], WindowTreePicker.AllInTree(windows, [new(11, 10)], 10));
+    }
+
+    [Fact]
     public void Descendants_follow_parent_links_and_survive_cycles()
     {
         KeyValuePair<int, int>[] parents = [new(11, 10), new(12, 11), new(13, 99), new(10, 12)];

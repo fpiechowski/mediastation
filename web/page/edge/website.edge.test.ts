@@ -25,6 +25,7 @@ const PAGES = {
   '/b': `<!doctype html><title>B</title><body><h1>second</h1>${FIELDS}${HOSTILE}</body>`,
   '/frame': `<!doctype html><title>F</title><body>${FIELDS}<iframe id="frame" src="/inner"></iframe></body>`,
   '/inner': `<!doctype html><title>inner</title><body><input id="inner" type="text"></body>`,
+  '/c': `<!doctype html><title>C</title><body><h1>third</h1>${FIELDS}</body>`,
 };
 
 interface History {
@@ -188,6 +189,50 @@ describe('L3: a website tile (AD-31)', () => {
     await expectSaid(run, [HELLO, HELLO, FOCUS]);
     expect(await read(run, 'typeof window.__msBridge')).toBe('undefined');
     expect(run.errors).toEqual([]);
+  });
+
+  // Ticket 2.8: a window that the page opens, such as a sign-in window. The host connects to it as it is.
+  it('a window that the page opened gets the script and the binding on its own channel, Back steps in it and Page.close ends it', async () => {
+    run = await launchEdge({ website: true, keepOpenedPages: true });
+    await run.openWebsite({ pages: PAGES, path: '/a' });
+    await expectSaid(run, [HELLO]);
+
+    // An empty window first, then the page of the window: the gate and the script are there before its first document.
+    await run.cdp.send('Runtime.evaluate', { expression: 'window.__popup = window.open("about:blank"); true', userGesture: true, returnByValue: true });
+    const opened = await run.attachOpened();
+    await opened.send('Runtime.addBinding', { name: '__msBridge', executionContextName: website.worldName });
+    await opened.send('Page.enable');
+    await opened.send('Page.addScriptToEvaluateOnNewDocument', { source: buildWebsiteScript(readWebsiteSource()), worldName: website.worldName });
+    await opened.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const inWindow = async (expression: string): Promise<unknown> => (await opened.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    const loaded = (title: string): Promise<unknown> =>
+      vi.waitFor(async () => expect(await inWindow('document.title + " " + document.readyState')).toBe(`${title} complete`), { timeout: 15_000 });
+
+    await read(run, `window.__popup.location.href = ${JSON.stringify(`${SITE_ORIGIN}/b`)}`);
+    await loaded('B');
+    await vi.waitFor(() => expect(said(opened.messages)).toEqual([HELLO]), { timeout: 15_000 });
+    await inWindow('document.getElementById("field").focus()');
+    await vi.waitFor(() => expect(said(opened.messages)).toEqual([HELLO, FOCUS]), { timeout: 15_000 });
+
+    // No binding in the world of the page: its `trustedKey` and the other messages go nowhere.
+    expect(await inWindow('typeof window.__msBridge')).toBe('undefined');
+    expect(await inWindow('window.__attempts.join()')).toBe('failed trustedKey,failed playback,failed action,failed hello');
+
+    await inWindow(`location.href = ${JSON.stringify(`${SITE_ORIGIN}/c`)}`);
+    await loaded('C');
+    const before = (await opened.send('Page.getNavigationHistory')) as History;
+    await opened.send('Page.navigateToHistoryEntry', { entryId: before.entries[before.currentIndex - 1]!.id });
+    await loaded('B');
+
+    // The window goes while it answers: the channel may close before the answer.
+    await opened.send('Page.close').catch(() => {});
+    await run.waitTargetClosed(opened.targetId);
+    await run.settle();
+    expect(run.errors).toEqual([]);
+    expect(run.closedTargets).toEqual([]);
+    expectOnlyWebsiteMethods(run, website.methods);
+    expect(run.sentMethods).not.toContain('Runtime.enable');
+    expect(said(run.messages)).toEqual([HELLO]);
   });
 
   it('a field in an embedded part of the page sends nothing', async () => {

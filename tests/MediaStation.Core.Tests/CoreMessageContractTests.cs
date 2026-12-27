@@ -452,11 +452,22 @@ public class CoreMessageContractTests
         var json = ContractJson.SerializeEnvelope(attached);
 
         Assert.Equal(
-            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true,"elevated":null}}""",
+            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true,"elevated":null,"otherHwnds":null}}""",
             json);
         var back = ContractJson.DeserializeEnvelope<Event>(json);
         Assert.IsType<AppWindowAttached>(back);
         Assert.Equal(attached, back);
+    }
+
+    // Ticket 2.8: a website tile with more windows gives their handles.
+    [Fact]
+    public void The_other_windows_of_a_window_fact_round_trip()
+    {
+        Event attached = new AppWindowAttached("site-0a1b2c3d", 5, 6, Adopted: false, OtherHwnds: [7, 8]);
+
+        var back = Assert.IsType<AppWindowAttached>(ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope(attached)));
+
+        Assert.Equal([7, 8], back.OtherHwnds!);
     }
 
     [Theory]

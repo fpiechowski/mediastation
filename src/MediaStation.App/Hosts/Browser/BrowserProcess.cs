@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
 
@@ -39,6 +40,16 @@ internal static class BrowserPlatform
         ArgumentNullException.ThrowIfNull(windows);
         return rootPid => WindowTreePicker.FindInTree(
             windows.EnumerateTopLevel(), Win32ProcessSnapshot.ParentMap(), rootPid, WindowTreePicker.BrowserWindowClass);
+    }
+
+    /// <summary>
+    /// Every browser window of the process tree of <paramref name="rootPid"/> (the rule of <see cref="WindowFinder"/>), in Z-order with
+    /// the topmost first: a website tile can have several (AD-31).
+    /// </summary>
+    public static Func<int, IReadOnlyList<long>> WindowLister(IWindowApi windows)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        return rootPid => WindowTreePicker.AllInTree(windows.EnumerateTopLevel(), Win32ProcessSnapshot.ParentMap(), rootPid);
     }
 }
 

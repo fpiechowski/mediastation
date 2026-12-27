@@ -659,7 +659,27 @@ public class CompositionRootStartupOrderTests
         var config = source.IndexOf("Computers = [.. moonlightMemory.Computers.Select(", StringComparison.Ordinal);
         var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0, ", StringComparison.Ordinal);
         Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
-        Assert.Contains("new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log)", source, StringComparison.Ordinal);
+        Assert.Contains(
+            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time)",
+            source,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// E03-REQ-05 (ticket 3.3): the start deletes the container of the Moonlight key that a crash left, after the instance mutex (<c>StartRun</c> runs
+    /// only with it) and before the catalog that can open a connection. The name is the fixed one of the product.
+    /// </summary>
+    [Fact]
+    public void The_container_of_the_moonlight_key_is_swept_before_the_catalog()
+    {
+        var source = ReadCompositionRoot();
+
+        var run = source.IndexOf("private static void StartRun(", StringComparison.Ordinal);
+        var owner = source.IndexOf("new MoonlightClientKey(MoonlightClientKey.ContainerName, log)", StringComparison.Ordinal);
+        var sweep = source.IndexOf("moonlightKey.SweepAtStart();", StringComparison.Ordinal);
+        var catalog = source.IndexOf("new MoonlightCatalog(", StringComparison.Ordinal);
+        Assert.True(run >= 0 && owner > run && sweep > owner && catalog > sweep, "owner, sweep, then catalog, inside StartRun");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"new MoonlightClientKey\("));
     }
 
     private static string ReadCompositionRoot() =>

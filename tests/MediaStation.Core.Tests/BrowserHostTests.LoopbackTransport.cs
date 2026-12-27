@@ -42,6 +42,33 @@ public partial class BrowserHostTests
         return (h.Log.Entries.Last(e => e.Msg == "cdpClosed"), h.Time.GetUtcNow());
     }
 
+    // E02-REQ-09, E02-REQ-11: the real connector of a website tile skips the dialog of Edge, and its list has only the page of the tile.
+    [Fact]
+    public async Task The_real_connector_of_a_website_skips_an_edge_dialog_and_lists_the_page()
+    {
+        await using var server = NewLoopbackServer(out _);
+        server.FirstPageUrl = "edge://sync-confirmation-dialog/";
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+
+        using var transport = await CdpConnector.ConnectAsync(server.Port, website: true, cts.Token);
+
+        Assert.Equal(server.PageEndpoint, transport!.Endpoint);
+        Assert.Empty(server.RejectedUpgradePaths);
+        Assert.Equal([server.PageEndpoint], await CdpConnector.ListPagesAsync(server.Port, cts.Token) ?? []);
+    }
+
+    [Fact]
+    public async Task The_page_list_of_an_unused_loopback_port_is_a_failed_read()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        Assert.Null(await CdpConnector.ListPagesAsync(port, Ct));
+    }
+
     [Fact]
     public async Task A_tcp_reset_of_the_real_cdp_socket_is_reported_as_cdp_closed_and_the_host_reconnects_to_the_same_target()
     {

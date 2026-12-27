@@ -44,6 +44,9 @@ Ulubiona gra jest o jedno OK od ekranu głównego.
 - **E03-REQ-18 — Moonlight zniknął:** IF Moonlight był i zniknął, THEN kafelek shall mieć „Niedostępne” z powodem `moonlightMissing`.
 - **E03-REQ-18 — Okładka kafelka:** Snapshot shall nieść okładkę przypiętej gry w `icon` jako `ImageRef` z hostem `images`, a bez pliku `null` i Shell shall pokazać tytuł na gradiencie.
 - **E03-REQ-18 — Bez gry na komputerze:** WHILE przypięta gra jest w tle i ma `gameEnded`, menu shall mieć „Rozłącz” i „Odepnij” bez „Zakończ grę”, a OK shall uruchomić grę od nowa (AD-30).
+- **E03-REQ-18 — Inna gra w snapshocie (UX-47):** Snapshot shall nieść na kafelku `game-…` gry z `lastOutcome` pole `otherGameTitle` z tą samą wartością co `lastOutcome.otherGameTitle`, a na każdym innym kafelku `null`.
+- **E03-REQ-18 — Inna gra po nieudanym starcie (UX-47):** WHILE przypięta gra ma `Failed`, a `otherGameTitle` jej kafelka nie jest `null`, linia pod nazwą shall mówić „Na tym komputerze działa <gra>.” zamiast „Coś się zacięło. Wciśnij OK”; przy `null` shall zostać tekst z MVP. Chip, OK i menu shall się nie zmieniać.
+- **E03-REQ-18 — Stan przy ukrytych komputerach (AD-29):** WHILE na zakładce Game widać przypiętą grę, a wszystkie komputery są ukryte, żadna aplikacja nie ma stanu `Foreground` i ekran nie jest wygaszony, Orchestrator shall co 20 s pytać o stan tylko komputery widocznych przypiętych gier; IF nie widać żadnej przypiętej gry ani żadnego komputera, THEN shall nie pytać żadnego.
 
 ## Invariants & Boundaries
 
@@ -59,6 +62,9 @@ Ulubiona gra jest o jedno OK od ekranu głównego.
 | E03-REQ-18 | każdy stan z tabeli | właściwe OK i menu | Orchestrator, reducer |
 | E03-REQ-18 | menu przytrzymanym OK i myszą | menu i zamknięcie | L3 |
 | E03-REQ-18 | przypięta gra z okładką i bez pliku | host `images`; tytuł na gradiencie | `ShellSnapshotContractTests`, L3 |
+| E03-REQ-18 | `startFailed` przypiętej gry przy innej grze, tej samej grze i bez gry; `lost` przy innej grze; druga przypięta gra | nazwa tylko po `startFailed` przy innej grze i tylko na kafelku tej gry | Orchestrator, `ShellSnapshotContractTests` |
+| E03-REQ-18 | `Failed` z nazwą i z `null` w `otherGameTitle`; `pl` i `en` | linia z nazwą gry; tekst z MVP | L3 |
+| E03-REQ-18 | dwa ukryte komputery, przypięta gra z pierwszego, 40 s sztucznego czasu na zakładce Game; potem ukryta także przypięta gra | rundy w 0, 20 i 40 s pytają tylko pierwszy komputer; potem zero zapytań | Orchestrator |
 
 Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: Done when 3 epiki.
 
@@ -75,3 +81,4 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Log ma tylko `appId` kafelka `game-…`, bez tytułu gry i nazwy komputera.
 - Kształt obrazka ma AD-26 „Host obrazka”. Odpięcie nie usuwa pliku okładki (AD-26, „Bez sprzątania data\images”).
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-14 i UX-47 dodały trzy kryteria `E03-REQ-18` (inna gra w snapshocie i na kafelku, stan przy ukrytych komputerach) i wiersze w `Verification` (AD-26, AD-29, AD-30).

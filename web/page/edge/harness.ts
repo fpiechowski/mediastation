@@ -55,6 +55,8 @@ export interface EdgeLaunchOptions {
   processesTimeoutMs?: number;
   /** The browser of a website tile (AD-31): the binding of the run is the one of the isolated world. Only such a run has `openWebsite`. */
   website?: boolean;
+  /** Leaves the pages that the page opens (the harness closes them otherwise), so that `attachOpened` can connect to one. */
+  keepOpenedPages?: boolean;
 }
 
 export interface OpenWebsiteOptions {
@@ -125,6 +127,15 @@ interface ExitInfo {
   error?: unknown;
 }
 
+/** The channel to a page that the page of a website run opened: a connection of its own, as the host has one for each window. */
+export interface OpenedPage {
+  targetId: string;
+  /** Sends one command; its method goes to `sentMethods` of the run. */
+  send(method: string, params?: object): Promise<any>;
+  /** Every message of this page (the binding), parsed, in order of arrival. */
+  messages: PageMessage[];
+}
+
 export interface EdgeRun {
   cdp: Cdp;
   args: string[];
@@ -175,6 +186,12 @@ export interface EdgeRun {
   settle(): Promise<void>;
   /** Waits for `Target.targetDestroyed` of this target. */
   waitTargetClosed(targetId: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Connects to the first page that the page opened (a run with `keepOpenedPages`). The channel has its own `Fetch` gate, which serves the
+   * pages of `openWebsite` and fails every other request. As the host does, it adds the binding again after every navigation of the main
+   * frame.
+   */
+  attachOpened(timeoutMs?: number): Promise<OpenedPage>;
   /** The error with the facts of the run after its old text; an error that has them already comes back as it is. */
   explain(error: unknown): Promise<Error>;
   /** Idempotent. Closes Edge and removes the folder of the run; throws when a process or the folder stays. */
@@ -402,6 +419,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const requests: RequestRecord[] = [];
   const servedFixtures: string[] = [];
   const closedTargets: string[] = [];
+  const openedTargets: string[] = [];
+  const openedChannels: Cdp[] = [];
   const children: ChildRecord[] = [];
   const errors: string[] = [];
   const messages: PageMessage[] = [];
@@ -515,6 +534,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       if (exitInfo === null && child.pid !== undefined) killTree(child.pid);
       if (!(await waitExit(limits.exitTimeoutMs))) problems.push(`the Edge process ${child.pid} did not exit`);
     }
+    for (const channel of openedChannels) channel.close();
     if (cdp !== null) cdp.close();
     // The child processes of Edge may outlive the main one for a moment: wait for the list of the processes of this profile.
     // From half of the limit on, every process still on the list is killed on each pass; at the deadline once more.
@@ -627,6 +647,13 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // The binding of a website tile: only in the isolated world of its script (AD-31).
     const websiteBindingParams = { name: BINDING_NAME, executionContextName: websiteLiterals.worldName };
 
+    /** The text of the page of `openWebsite` that the paused request asks for, or `null`. */
+    const siteDocument = (params: any): string | null => {
+      if (site === null || params.resourceType !== 'Document') return null;
+      const address = new URL(params.request.url);
+      return address.origin === SITE_ORIGIN && Object.hasOwn(site, address.pathname) ? site[address.pathname]! : null;
+    };
+
     // Listeners first, before the command that the events answer.
     client.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
       // Two requests of the page get an answer: the document of the fixture and, when the folder has one, its sheet.
@@ -651,10 +678,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         }
       }
       // A page of a website run: only the documents that the test gave, for the main session only.
-      if (sessionId === undefined && site !== null && params.resourceType === 'Document') {
-        const address = new URL(params.request.url);
-        if (address.origin === SITE_ORIGIN && Object.hasOwn(site, address.pathname)) served = { type: 'text/html; charset=utf-8', text: site[address.pathname]! };
-      }
+      const page = sessionId === undefined ? siteDocument(params) : null;
+      if (page !== null) served = { type: 'text/html; charset=utf-8', text: page };
       requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
       // Only the document of a fixture counts as its file, not the sheet (a Shell has no fixture: `fixture` is null then).
       if (served !== null && fixture !== null && params.resourceType === 'Document') {
@@ -730,6 +755,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       const info = params.targetInfo;
       // A page that was not in the list when the page target was chosen, and is not that target, is closed (AD-19).
       if (info.type !== 'page' || knownPages.includes(info.targetId) || info.targetId === selected.id) return;
+      if (options.keepOpenedPages === true) {
+        openedTargets.push(info.targetId);
+        return;
+      }
       // Recorded before the answer: `Target.targetDestroyed` may come first, and a test that waited for it reads this list.
       closedTargets.push(info.targetId);
       track(client.send('Target.closeTarget', { targetId: info.targetId }, callLimit), `closeTarget ${info.targetId}`);
@@ -923,6 +952,50 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         });
       });
 
+    const attachOpened = async (timeoutMs = limits.targetTimeoutMs): Promise<OpenedPage> => {
+      // The event of the target and its entry in `/json/list` come on their own: wait for both, with one limit.
+      const deadline = Date.now() + timeoutMs;
+      let targetId = '';
+      let address: string | undefined;
+      for (;;) {
+        targetId = openedTargets[0] ?? '';
+        if (targetId !== '') {
+          const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+          const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json()) as Array<{ id: string; webSocketDebuggerUrl?: string }>;
+          address = list.find((target) => target.id === targetId)?.webSocketDebuggerUrl;
+          if (address !== undefined) break;
+        }
+        if (Date.now() >= deadline) throw await explain(new Error(`no opened page in ${timeoutMs} ms (a run with keepOpenedPages)`));
+        await pause(50);
+      }
+      const channel = await Cdp.open(address, 'fixture', {}, { timeoutMs });
+      openedChannels.push(channel);
+      const pageMessages: PageMessage[] = [];
+      let binding: object | null = null;
+      const sendOpened = (method: string, params: object = {}): Promise<any> => {
+        sentMethods.push(method);
+        if (method === 'Runtime.addBinding') binding = params;
+        return channel.send(method, params, callLimit);
+      };
+      channel.on('Fetch.requestPaused', (params: any) => {
+        const page = siteDocument(params);
+        requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId: undefined, decision: page !== null ? 'fulfill' : 'fail' });
+        const call =
+          page !== null
+            ? channel.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(page, 'utf8').toString('base64') }, callLimit)
+            : channel.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, callLimit);
+        track(call, `opened page ${params.request.url}`);
+      });
+      channel.on('Page.frameNavigated', (params: any) => {
+        if (params.frame?.parentId === undefined && binding !== null) track(sendOpened('Runtime.addBinding', binding), 'addBinding after navigation of the opened page');
+      });
+      channel.on('Runtime.bindingCalled', (params: any) => {
+        if (params.name === BINDING_NAME) pageMessages.push(JSON.parse(params.payload) as PageMessage);
+      });
+      await sendOpened('Fetch.enable', { patterns: FIXTURE_PATTERNS });
+      return { targetId, send: sendOpened, messages: pageMessages };
+    };
+
     // Wakes on a message, not on a clock; the limit only ends a wait that no message answers (DW-463).
     const waitMessage = (predicate: (message: PageMessage) => boolean, timeoutMs = limits.loadTimeoutMs): Promise<PageMessage> =>
       new Promise((done, fail) => {
@@ -968,7 +1041,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, openWebsite, sentMethods, waitMessage, deliver, sendAction, settle, waitTargetClosed, explain, close };
+    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, openWebsite, sentMethods, waitMessage, deliver, sendAction, settle, waitTargetClosed, attachOpened, explain, close };
   } catch (error) {
     // Explained before the cleanup, which ends the process: the facts are those of the failure.
     const failure = await explain(error);

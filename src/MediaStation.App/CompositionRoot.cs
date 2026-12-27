@@ -553,7 +553,11 @@ public static class CompositionRoot
         var programList = new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time);
 
         // AD-29: the computers of Moonlight. This build has no reader of the store yet (ticket 3.10), so the home screen of the user stays as it is.
-        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log);
+        // The key of Moonlight stands in one named container while a connection runs. A crash can leave it, so it goes here: after the instance mutex
+        // and before the first connection.
+        var moonlightKey = new MoonlightClientKey(MoonlightClientKey.ContainerName, log);
+        moonlightKey.SweepAtStart();
+        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time);
 
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
@@ -713,6 +717,9 @@ public static class CompositionRoot
             CdpConnector.ConnectAsync,
             // Port celu jest już sprawdzony przez BrowserHost (port aplikacji); konektor ponownie pilnuje loopbacku.
             (endpoint, token) => CdpConnector.ReconnectAsync(endpoint, endpoint.Port, token),
+            CdpConnector.ListPagesAsync,
+            BrowserPlatform.WindowLister(new Win32WindowApi()),
+            WindowClose.Post,
             BrowserPlatform.ReadFile,
             BrowserPreflight.ReadFileVersion,
             BrowserPreflight.IsProfileInUse,

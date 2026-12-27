@@ -133,6 +133,7 @@
         `fetch-interceptor-new-tab-takes-one-service-page` pass the choice, and so does `fetch-interceptor-new-tab-waits-for-the-list-to-settle` (two pages, then the new tab);
         `fetch-interceptor-refuses-the-new-tab-without-the-switch`, `fetch-interceptor-new-tab-refuses-two-pages` and `fetch-interceptor-new-tab-refuses-another-edge-page` throw
         `no single page target` with the count of pages.
+        `child-error-text-rule` (ticket backlog-63): Test-ChildErrorText, which compares the error text of a child without colour codes, white space and `|`, on texts written in this script, with colour codes and without.
       - One rule of the page target in the checks (ticket backlog-59, DW-468; no Edge starts): `select-page-targets-<name>` (Select-PageTargets on a table of lists, without and with -IncludeNewTab) and
         `select-page-targets-agrees-with-single` (on each row of the table of Select-SinglePageTarget one page of the list is its choice, and another count is its error). `check-browser-ready-<name>`: the
         -Condition block of the one Wait-For of Start-CheckBrowser, from the AST, with a stand-in Get-CdpJson (a sync dialog and `about:blank` is ready; `waits-for-the-page`: an empty list first, then the
@@ -466,6 +467,18 @@ function Get-HostText {
     # What a call wrote with Write-Host (stream 6), as lines; always an array, also for one line.
     param([object[]]$Output)
     return , [string[]]@($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { [string]$_.MessageData })
+}
+
+function Remove-AnsiCode {
+    # The text without the ANSI colour codes. pwsh 7 colours the error of a child, also in a redirected stderr, and can put the codes at the wrap of a line, inside the wanted reason.
+    param([string]$Text)
+    return ($Text -replace '\x1b\[[0-9;]*m', '')
+}
+
+function Test-ChildErrorText {
+    # $true when the error text of a child holds $Reason. The error view of a child wraps long lines, so colour codes, white space and `|` do not count, in the text and in the reason.
+    param([string]$Text, [string]$Reason)
+    return ((Remove-AnsiCode -Text $Text) -replace '[\s|]', '').Contains(($Reason -replace '[\s|]', ''))
 }
 
 function Get-NoDesktopCondition {
@@ -3848,8 +3861,24 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     # -BodyFile with no file throws in the caller's process, before a script or a process of the interceptor exists (ticket 11.9, review).
     $missingBodyDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-bodyfile-' + [Guid]::NewGuid().ToString('N'))
     $missingBodyMessage = ''
-    try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = $_.Exception.Message }
+    try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = Remove-AnsiCode -Text $_.Exception.Message }
     Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
+
+    # Ticket backlog-63 (MED-224): the rows of Test-ChildErrorText are texts written here, so the case does not depend on the shell or on NO_COLOR. The last two rows: a text with
+    # another count of pages does not hold the reason.
+    $ansiEsc = [string][char]27
+    # The wrap of a line in the stderr of a child in pwsh 7: colour codes and the margin `|`.
+    $ansiCut = "$ansiEsc[0m`r`n$ansiEsc[36;1m$ansiEsc[31;1m$ansiEsc[31;1m$ansiEsc[36;1m$ansiEsc[31;1m$ansiEsc[36;1m     | $ansiEsc[31;1m"
+    $ansiHead = "$ansiEsc[31;1mException: $ansiEsc[0mC:\x\fetch-interceptor.ps1:23`r`n$ansiEsc[36;1mLine |$ansiEsc[0m`r`n$ansiEsc[36;1m     | $ansiEsc[31;1m"
+    $ansiRows = [ordered]@{
+        'colour codes in the reason' = @{ text = "${ansiHead}no single page target among 1 targets (0 pages${ansiCut}outside edge:// and devtools://)$ansiEsc[0m"; reason = '(0pagesoutsideedge://'; want = $true }
+        'colour codes in a path' = @{ text = "${ansiHead}The specified module 'C:\Users\Jan${ansiCut}Nowak\MediaStation.Checks.psm1' was not loaded$ansiEsc[0m"; reason = 'C:\Users\Jan Nowak\MediaStation.Checks.psm1'; want = $true }
+        'no colour codes' = @{ text = "     | no single page target among 1 targets (0 pages`r`n     | outside edge:// and devtools://)"; reason = '(0pagesoutsideedge://'; want = $true }
+        'colour codes, another count' = @{ text = "${ansiHead}no single page target among 3 targets (2 pages${ansiCut}outside edge:// and devtools://)$ansiEsc[0m"; reason = '(0pagesoutsideedge://'; want = $false }
+        'no colour codes, another count' = @{ text = "     | no single page target among 3 targets (2 pages`r`n     | outside edge:// and devtools://)"; reason = '(0pagesoutsideedge://'; want = $false }
+    }
+    $ansiWrong = @($ansiRows.Keys | Where-Object { (Test-ChildErrorText -Text $ansiRows[$_].text -Reason $ansiRows[$_].reason) -ne $ansiRows[$_].want })
+    Report -Name 'child-error-text-rule' -Ok ($ansiWrong.Count -eq 0) -Detail "misjudged: $($ansiWrong -join ' | ')"
 
     # Ticket 6.9 (DW-467): Start-FetchInterceptor takes the one page of /json/list or throws with `no single page target`. A server of this script on the loopback (a TcpListener in a runspace)
     # answers the k-th request with the k-th text of a list of texts (the last text for every later request). -TargetWaitSeconds 1 keeps the case short: the child reads the list again for 1 s
@@ -3903,7 +3932,7 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         $seconds = 0.0
         try {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
-            try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds $TargetWaitSeconds -IncludeNewTab:$IncludeNewTab) } catch { $thrown = $_.Exception.Message }
+            try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds $TargetWaitSeconds -IncludeNewTab:$IncludeNewTab) } catch { $thrown = Remove-AnsiCode -Text $_.Exception.Message }
             $seconds = $clock.Elapsed.TotalSeconds
             $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($caseDir) })
         }
@@ -3942,9 +3971,9 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     foreach ($name in $newTabRows.Keys) {
         $row = $newTabRows[$name]
         $run = Invoke-ListInterceptor -ListTexts @($row.list) -IncludeNewTab:$row.switch -TargetWaitSeconds $(if ($row.wait) { $row.wait } else { 1 })
-        # The error view of the child wraps the message, so the reason is compared without white space and `|`.
+        # The error view of the child wraps the message and pwsh 7 colours it, so Test-ChildErrorText compares the reason.
         $ok = if ($row.takes) { $run.Thrown -like '*not ready*' -and $run.Thrown -like '*ConnectAsync*' -and $run.Thrown -notlike '*no single page target*' }
-        else { $run.Thrown -like '*no single page target*' -and ($run.Thrown -replace '[\s|]', '').Contains($row.why) -and $run.Seconds -lt 9 }
+        else { $run.Thrown -like '*no single page target*' -and (Test-ChildErrorText -Text $run.Thrown -Reason $row.why) -and $run.Seconds -lt 9 }
         Report -Name "fetch-interceptor-$name" -Ok ($ok -and $run.Left -eq 0) -Detail "thrown '$($run.Thrown)', processes left $($run.Left), $([int]$run.Seconds) s"
     }
 
@@ -4354,10 +4383,9 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
                     })
                 $missingCode = $LASTEXITCODE
                 # The error must name the full path of the missing module next to the copy. Both editions wrap long lines (5.1 inside the path, 7 with a
-                # "| " margin), so whitespace and "|" are removed from the output and from the path before the comparison.
-                $missingFlat = ($missingOut -join '') -replace '[\s|]', ''
-                $missingExpected = (Join-Path $missingDir 'MediaStation.Checks.psm1') -replace '[\s|]', ''
-                if ($missingCode -eq 0 -or -not $missingFlat.Contains($missingExpected)) { $missingWrong.Add("${missingName}: exit $missingCode, output [$($missingOut -join ' | ')]") }
+                # "| " margin) and pwsh 7 colours them, so Test-ChildErrorText compares the output with the path.
+                $missingExpected = Join-Path $missingDir 'MediaStation.Checks.psm1'
+                if ($missingCode -eq 0 -or -not (Test-ChildErrorText -Text ($missingOut -join '') -Reason $missingExpected)) { $missingWrong.Add("${missingName}: exit $missingCode, output [$($missingOut -join ' | ')]") }
             }
             catch { $missingWrong.Add("${missingName}: could not run: $($_.Exception.Message)") }
         }
