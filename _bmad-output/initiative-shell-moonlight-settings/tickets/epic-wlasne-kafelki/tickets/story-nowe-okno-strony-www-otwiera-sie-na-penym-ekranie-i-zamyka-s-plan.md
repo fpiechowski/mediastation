@@ -349,3 +349,61 @@ Etap dev, 2026-12-27, na ALDER. Kafelek `website` obsługuje teraz okna, które 
 - Okno otwarte w tle może na chwilę wziąć pierwszy plan.
 - Natychmiastowy odczyt po zamknięciu okna zawęża wyścig ze `foregroundSettleMs`, ale go nie dowodzi na żywo.
 - Akceptacja epiki na UM760 musi przejść punkty żywe z `## Verification`.
+
+## Independent review
+
+Drugi, niezależny przegląd skillem `bmad-review`, 2026-12-27 (auto), na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Zakres: diff `8c45eb0c..a5a73f7a` bez tego planu. Soczewki: `adversarial` (A), `edge-case-hunter` (E, z planem jako `claims`) i `verification-gap` (V). Soczewki `structure` i `prose` dotyczą tylko dokumentów, więc nie biegły. Wynik: 30 pozycji, 19 `patch`, 4 `defer`, 7 `reject`. Poprawki są w commicie `01bc2552`.
+
+**Patch**
+- A1, E3, V2 `[medium]` Po zamknięciu kanału strony bieżącej był tylko jeden odczyt od razu. Gdy strona była jeszcze na liście, następny odczyt szedł po 500 ms, a pierwszy plan ustala się po 300 ms. Teraz idą do czterech dalszych odczytów co 100 ms, a do ich końca host nie łączy tej strony od nowa. Test `A_page_that_leaves_the_list_after_its_channel_closed_is_seen_before_the_foreground_settles`.
+- E4 `[low]` Drugie zamknięcie okna w ciągu 500 ms nie budziło obserwatora. Limit jest teraz osobny dla każdej strony (bez osobnego testu dwóch zamknięć).
+- V3 `[low]` Brak testu limitu wczesnych odczytów: `A_page_whose_channel_closes_again_gives_no_early_read_within_the_poll_interval`.
+- A2, E1, V1 `[medium]` Nowe okno kafelka w tle mogło wziąć pierwszy plan. Ocena foreground (300 ms) wypadała przed faktem hosta (dwa odczyty co 500 ms), więc kafelek wracał do `Foreground` z dźwiękiem i chował inną aplikację. Teraz nieznane okno kafelka `website` w `Background` nie jest przełączeniem z zewnątrz. Znane okno działa jak dotąd. Testy `A_window_that_takes_the_foreground_in_the_background_does_not_bring_the_tile_back` i `A_known_window_of_a_background_tile_on_top_brings_the_tile_back`.
+- E5 `[medium]` Okno, które zamknęło się samo w trakcie Wstecz, dawało `navigateBackDropped`, a po 500 ms Home. Teraz odpowiedź to `handled: true`. Test `Back_on_a_window_that_closes_itself_stays_on_the_tile`.
+- A6, E7 `[medium]` Adopcja z kilkoma stronami miała jedną próbę połączenia, a jej błąd dawał od razu `CdpLost`. Teraz host czyta listę i wybiera od nowa, aż do `cdpConnectTimeout`. Test `A_failed_connection_to_the_chosen_page_is_tried_again`.
+- A7, E6 `[low]` Okno otwarte między odczytem jednej strony a połączeniem mogło zostać stroną główną. Host porównuje teraz adres połączenia z wybraną stroną. Test `A_window_that_opens_while_the_adoption_connects_is_not_the_main_page`.
+- E12 `[low]` AD-15 mówiło, że pozostałe okna są minimalizowane po `Hwnd`. Kod i AD-31 robią odwrotnie. AD-15 poprawione.
+- V4 `[low]` Test okna otwartego po adopcji: `A_window_that_opens_after_the_adoption_gets_the_binding_at_once`.
+- V5 `[low]` Testy pustej i nieudanej listy przy adopcji: `The_adoption_reads_the_list_again_until_it_has_a_page` i `The_adoption_without_a_page_is_cdp_lost_at_the_connect_deadline`.
+- V6 `[low]` Test strony, która odmawia albo nie odpowiada: `A_page_that_does_not_answer_does_not_stop_the_choice_of_the_main_page`.
+- V7 `[low]` Test dwóch zgodnych odczytów: `A_window_counts_only_after_two_equal_reads`.
+- V8 `[low]` Test karty i okna w jednym odczycie: `A_new_tab_in_its_set_up_does_not_take_the_handle_of_a_new_window`.
+
+**Defer**
+- A3 `[medium]` Po Home i restarcie MediaStation kolejność Z zminimalizowanych okien może być odwrotna, więc para strona–okno może być błędna. Dopisane do DW-NEW-2.8-1 z krokami dla UM760. Nie zmierzono.
+- E2, E11 `[low]` Host daje pełny ekran nowemu oknu także wtedy, gdy kafelek jest w tle: DW-NEW-2.8-2.
+- E10 `[low]` Gdy historia strony głównej nie zaczyna się od `about:blank`, a historia nowego okna tak, adopcja bierze nowe okno: DW-NEW-2.8-3. Odrzucenie „historia 50 wpisów” w Review Triage Log jest więc prawdziwe tylko wtedy, gdy nowe okno nie ma tego wpisu.
+
+**Reject**
+- A4 Wstecz działa na stronie głównej, gdy nowe okno nie ma jeszcze kanału. Powód: macierz każe wysłać Wstecz do ostatniego okna z kanałem.
+- A5 Okno bieżące to najnowsza strona, a nie okno z przodu (np. `window.open` z nazwą starszego okna). Powód: tak definiuje je Intent. Zmiana wymaga decyzji o kontrakcie.
+- A8, E9 Zamknięcie strony głównej przy otwartym nowym oknie daje `CdpLost`. Powód: plan świadomie zostawia tę regułę. Strona nie zamknie sama okna, którego nie otworzył skrypt.
+- A9 Nieudane połączenie i pełny ekran są ponawiane co 500 ms bez przerwy rosnącej. Powód: macierz wymaga dalszych prób. Stan `normal` idzie tylko raz, bo okno nie jest już potem `maximized`.
+- A10 Obserwator czyta listę, okna i procesy dwa razy na sekundę dla każdego kafelka. Powód: to okres z planu, a obserwator Moonlight działa tak samo. Nikt nie zmierzył problemu.
+- E8 Fokus pola strony głównej ginie, gdy przyjdzie przed odczytem po zamknięciu okna. Powód: przerwa po poprawce A1 trwa zwykle do 100 ms, a klawiaturę otwiera też przycisk.
+
+**Dowody poprawek.** Na dawnym `src` testy nowych zachowań są czerwone (`2.8-review-red.log`), a na nowym cały zestaw 1200 testów jest zielony (`2.8-review-green-1.log`). Czerwone na dawnym kodzie:
+- `A_window_that_takes_the_foreground_in_the_background_does_not_bring_the_tile_back` (oba przypadki)
+- `Back_on_a_window_that_closes_itself_stays_on_the_tile`
+- `A_failed_connection_to_the_chosen_page_is_tried_again`
+- `A_window_that_opens_while_the_adoption_connects_is_not_the_main_page`
+- `A_page_that_leaves_the_list_after_its_channel_closed_is_seen_before_the_foreground_settles`
+- `A_page_whose_channel_closes_again_gives_no_early_read_within_the_poll_interval` (dawny kod nie ma odczytów co 100 ms)
+- `A_broken_channel_of_an_open_window_is_connected_again` (ten test zmienił się razem z odczytami co 100 ms)
+- `ForeignDocument_ok_before_the_probe_fact_gets_the_window_and_key_back_home_and_close_in_it_are_info`: niestabilny test spoza ticketa, wyścig logu z faktem, DW-NEW-2.8-4
+
+Pozostałe nowe testy (V4–V8 i znane okno w tle) przechodzą też na dawnym kodzie. Pilnują reguł, które już działały.
+
+**Weryfikacja** na commicie `01bc2552`, ALDER, 2026-12-27. Logi są w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| Polecenie | Kod | Wynik i log |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 19 ostrzeżeń (tyle samo co przed poprawkami); `2.8-review-build.log` |
+| `powershell` 5.1: `tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)`; `2.8-review-selftest-ps5.log` |
+| `pwsh` 7: `tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)`; `2.8-review-selftest-pwsh.log` |
+| `NO_COLOR=1 pwsh -File tools/run-gates.ps1 -Ref 2.8`, jeden przebieg | 0 | `GATE PASS` po 2683 s razem z czekaniem na mutex; `DOTNET passed=7775 failed=0 skipped=0`; 24 kroki `PASS`; `2.8-review-gate-1.log` |
+| `git diff --stat 8c45eb0c HEAD -- web/page/drivers web/page/runtime web/page/website tests/MediaStation.Core.Tests/WebsiteRegressionTests.cs` | 0 | puste |
+
+- `verify` ticketa (testy hosta z fałszywym CDP) oraz kroki `web/` z sekcji Verification biegły w bramce (`dotnet-test`, `npm-*`). Nie powtórzono ich osobno.
+- Każdy punkt żywy z sekcji Verification: `not-applicable`, powód `live checks off`.
+- Commit po `01bc2552` zmienia tylko ten plan.
