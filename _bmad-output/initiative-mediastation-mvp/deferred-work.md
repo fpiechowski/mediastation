@@ -6763,7 +6763,7 @@ reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skryp
 owner: backlog
 status: open
 
-### DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
+### DW-631: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
 origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
@@ -6772,7 +6772,7 @@ reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może
 owner: backlog
 status: open
 
-### DW-NEW-2.7-2: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start
+### DW-632: program ze Sklepu, który po aktywacji oddaje pracę innemu procesowi, daje nieudany start
 origin: dev 2.7, przegląd (blind-hunter, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`FindStartedWindow`), `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
@@ -6781,7 +6781,7 @@ reason: NativeAppHost kończy czekanie na okno, gdy proces z aktywacji się sko�
 owner: backlog
 status: open
 
-### DW-NEW-2.7-3: program ze Sklepu z wieloma kopiami może dostać okno innej kopii
+### DW-633: program ze Sklepu z wieloma kopiami może dostać okno innej kopii
 origin: niezależny przegląd 2.7 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`PickWindow`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
