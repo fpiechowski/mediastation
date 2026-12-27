@@ -4,13 +4,14 @@
 
 .DESCRIPTION
     The pin file holds version, url and sha256 of the Inno Setup installer. Steps, in order:
-      1. Checks the three fields of the pin file. The url must stay below https://github.com/jrsoftware/issrc/releases/download/.
+      1. Checks the three fields of the pin file. The url must stay below https://github.com/jrsoftware/issrc/releases/download/ and name an .exe file.
       2. Refuses a -Destination that is a file or a folder that is not empty.
       3. Downloads the file into a new folder %TEMP%\mediastation-inno-<guid>. With -PackageFile it copies that local file there instead.
       4. Checks the SHA-256 of the file. A file with another sum never runs.
       5. Runs the file in portable mode into -Destination: silent, for the current user, without administrator rights, no system entry.
       6. Checks that -Destination holds ISCC.exe.
-    The download folder is removed in every case. A -Destination that the script made is removed when the script fails.
+    The download folder is removed in every case. When the script fails, it removes a -Destination that it made and empties one that was there before.
+    A folder that cannot be removed gives a warning with its path on stderr.
     Exit code 0 = done, 1 = error with the reason on stderr. Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Destination
@@ -55,6 +56,15 @@ function Get-Sha256 {
     return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
 }
 
+# A process that just ended, or a virus scanner, can hold a file for a moment.
+function Remove-Leftover {
+    param([string]$Path)
+    for ($try = 0; $try -lt 40 -and (Test-Path -LiteralPath $Path); $try++) {
+        try { Remove-Item -LiteralPath $Path -Recurse -Force } catch { Start-Sleep -Milliseconds 250 }
+    }
+    if (Test-Path -LiteralPath $Path) { [Console]::Error.WriteLine("get-inno: warning: cannot remove $Path") }
+}
+
 function Invoke-GetInno {
     if ($PinFile -eq '') { $PinFile = Join-Path $PSScriptRoot 'inno.json' }
     if (-not (Test-Path -LiteralPath $PinFile -PathType Leaf)) { Stop-GetInno "the pin file does not exist: $PinFile" }
@@ -73,6 +83,8 @@ function Invoke-GetInno {
         -not $uri.AbsoluteUri.StartsWith($UrlPrefix, [System.StringComparison]::Ordinal)) {
         Stop-GetInno "the url of the pin file is not below ${UrlPrefix}: $url"
     }
+    $fileName = [System.IO.Path]::GetFileName($uri.AbsolutePath)
+    if ($fileName -notlike '?*.exe') { Stop-GetInno "the url of the pin file does not name an .exe file: $url" }
 
     $destinationPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
     $destinationExisted = Test-Path -LiteralPath $destinationPath
@@ -83,9 +95,10 @@ function Invoke-GetInno {
 
     $downloadDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-inno-' + [guid]::NewGuid().ToString('N'))
     $done = $false
+    $unpackStarted = $false
     try {
         New-Item -ItemType Directory -Path $downloadDir | Out-Null
-        $setup = Join-Path $downloadDir ([System.IO.Path]::GetFileName($uri.AbsolutePath))
+        $setup = Join-Path $downloadDir $fileName
         if ($PackageFile -ne '') {
             $source = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackageFile)
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { Stop-GetInno "the package file does not exist: $source" }
@@ -94,7 +107,10 @@ function Invoke-GetInno {
         }
         else {
             [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -Uri $uri.AbsoluteUri -OutFile $setup -UseBasicParsing -TimeoutSec 100
+            $request = @{ Uri = $uri.AbsoluteUri; OutFile = $setup; UseBasicParsing = $true; TimeoutSec = 100 }
+            # From PowerShell 7.4 on, -TimeoutSec limits only the connection. This one stops a download that stalls.
+            if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) { $request.OperationTimeoutSeconds = 100 }
+            Invoke-WebRequest @request
         }
 
         $actual = Get-Sha256 $setup
@@ -105,17 +121,20 @@ function Invoke-GetInno {
         $start.Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /PORTABLE=1 /DIR=`"$destinationPath`""
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $true
+        $unpackStarted = $true
         $process = [System.Diagnostics.Process]::Start($start)
         try {
-            if (-not $process.WaitForExit($UnpackLimitMs)) {
-                # The tree, not only the process: the Inno Setup file does its work in a child process.
-                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $process.Id | Out-Null
-                [void]$process.WaitForExit(10000)
-                Stop-GetInno "the unpack did not end in $($UnpackLimitMs / 1000) s"
-            }
+            if (-not $process.WaitForExit($UnpackLimitMs)) { Stop-GetInno "the unpack did not end in $($UnpackLimitMs / 1000) s" }
             if ($process.ExitCode -ne 0) { Stop-GetInno "the unpack ended with exit code $($process.ExitCode)" }
         }
-        finally { $process.Dispose() }
+        finally {
+            # After the time limit, and after Ctrl+C. The tree, not only the process: the Inno Setup file does its work in a child process.
+            if (-not $process.HasExited) {
+                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $process.Id | Out-Null
+                [void]$process.WaitForExit(10000)
+            }
+            $process.Dispose()
+        }
 
         $iscc = Join-Path $destinationPath 'ISCC.exe'
         if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { Stop-GetInno "ISCC.exe is not in the destination after the unpack: $destinationPath" }
@@ -123,9 +142,10 @@ function Invoke-GetInno {
         return $iscc
     }
     finally {
-        if (Test-Path -LiteralPath $downloadDir) { Remove-Item -LiteralPath $downloadDir -Recurse -Force -ErrorAction SilentlyContinue }
-        if (-not $done -and -not $destinationExisted -and (Test-Path -LiteralPath $destinationPath)) {
-            Remove-Item -LiteralPath $destinationPath -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Leftover $downloadDir
+        if (-not $done -and $unpackStarted) {
+            if (-not $destinationExisted) { Remove-Leftover $destinationPath }
+            else { foreach ($entry in @(Get-ChildItem -LiteralPath $destinationPath -Force -ErrorAction SilentlyContinue)) { Remove-Leftover $entry.FullName } }
         }
     }
 }

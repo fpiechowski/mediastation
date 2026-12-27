@@ -12,7 +12,8 @@ namespace MediaStation.Core.Tests;
 /// its own, so no run needs the network or the Inno Setup compiler. The package is a small program that csc.exe of the .NET Framework compiles: when the
 /// script runs it, it writes a marker file with its arguments and makes <c>ISCC.exe</c> in its <c>/DIR</c> folder. So a run of a refused package shows in the
 /// marker, and the good case shows that the marker does appear. The child gets <c>TEMP</c> and <c>TMP</c> in the folder of the test. The pin file of the
-/// repository is checked as data. These tests start no check, no app, no browser and no window.
+/// repository is checked as data. The cleanup of <c>trial-inno.ps1</c> runs on its own, with a registry key of the test in place of the "Apps" key.
+/// These tests start no check, no app, no browser and no window.
 /// </summary>
 public class InnoPinScriptTests(InnoPinScriptTests.PackageFixture package) : IClassFixture<InnoPinScriptTests.PackageFixture>
 {
@@ -94,7 +95,114 @@ public class InnoPinScriptTests(InnoPinScriptTests.PackageFixture package) : ICl
         scene.AssertFailedUnpack(run, reason);
     }
 
-    // The unpack limit of a copy of the script is 3 s. The package starts a child process and both hang: the script must stop the whole tree.
+    // A folder of the caller stays, but the files of the failed package do not: the next run must not refuse it as "not empty".
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void An_empty_destination_is_kept_and_emptied_after_a_failed_unpack_and_used_by_the_next_run(string host, string edition)
+    {
+        using var scene = new Scene(host, edition, package);
+        scene.WritePin(GoodUrl, package.Sha256);
+        Directory.CreateDirectory(scene.Destination);
+
+        var failed = scene.GetInno("exit-7");
+
+        Assert.True(failed.ExitCode == 1, failed.Describe("the script must exit 1"));
+        Assert.True(failed.ErrorText.Contains("get-inno: the unpack ended with exit code 7", StringComparison.Ordinal), failed.Describe("stderr must give the reason"));
+        Assert.True(Directory.Exists(scene.Destination), failed.Describe("the folder of the caller must stay"));
+        Assert.True(Directory.GetFileSystemEntries(scene.Destination).Length == 0, failed.Describe("the files of the package must be removed"));
+
+        var run = scene.GetInno();
+
+        Assert.True(run.ExitCode == 0, run.Describe("the script must take an empty folder"));
+        Assert.True(File.Exists(Path.Combine(scene.Destination, "ISCC.exe")), run.Describe("the compiler must be in the folder"));
+    }
+
+    // trial-inno.ps1 gives no -PinFile: the script takes the inno.json beside it.
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void Without_PinFile_the_inno_json_beside_the_script_is_the_pin(string host, string edition)
+    {
+        using var scene = new Scene(host, edition, package);
+        var script = scene.WriteScriptCopyWithOwnPin(GoodUrl, new string('0', 64));
+        var refused = scene.GetInno(script: script, pin: "");
+        Assert.True(refused.ExitCode == 1, refused.Describe("the script must exit 1"));
+        Assert.True(refused.ErrorText.Contains("get-inno: the SHA-256 does not match", StringComparison.Ordinal), refused.Describe("the sum of inno.json must count"));
+        scene.AssertNothingRanOrStayed(refused);
+
+        scene.WriteScriptCopyWithOwnPin(GoodUrl, package.Sha256);
+        var run = scene.GetInno(script: script, pin: "");
+        Assert.True(run.ExitCode == 0, run.Describe("the script must exit 0"));
+        Assert.True(File.Exists(scene.Marker), run.Describe("the package must run"));
+    }
+
+    public static TheoryData<string, string, string, string> Refusals()
+    {
+        var data = new TheoryData<string, string, string, string>();
+        foreach (var (host, edition) in new[] { ("pwsh", "PowerShell 7"), ("powershell", "Windows PowerShell 5.1") })
+        {
+            data.Add(host, edition, "no-pin", "the pin file does not exist: ");
+            data.Add(host, edition, "no-version", "the pin file has no version: ");
+            data.Add(host, edition, "no-url", "the pin file has no url: ");
+            data.Add(host, edition, "no-sha256", "the pin file has no sha256: ");
+            data.Add(host, edition, "bad-sha256", "the sha256 of the pin file is not 64 hex digits: abc");
+            data.Add(host, edition, "url-without-file", "the url of the pin file does not name an .exe file: " + UrlPrefix + "is-0_0_0/");
+            data.Add(host, edition, "no-package", "the package file does not exist: ");
+            data.Add(host, edition, "destination-file", "the destination is a file: ");
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public void A_wrong_input_is_refused_with_its_reason_and_nothing_runs(string host, string edition, string input, string reason)
+    {
+        using var scene = new Scene(host, edition, package);
+        // Everything but the named input is good, so only its own check can stop the script.
+        scene.WritePin(
+            input switch { "no-url" => "", "url-without-file" => UrlPrefix + "is-0_0_0/", _ => GoodUrl },
+            input switch { "no-sha256" => "", "bad-sha256" => "abc", _ => package.Sha256 },
+            input == "no-version" ? "" : "0.0.0");
+        if (input == "destination-file")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(scene.Destination)!);
+            File.WriteAllText(scene.Destination, "own");
+        }
+
+        var run = scene.GetInno(
+            pin: input == "no-pin" ? scene.Missing : null,
+            packageFile: input == "no-package" ? scene.Missing : null);
+
+        Assert.True(run.ExitCode == 1, run.Describe("the script must exit 1"));
+        Assert.True(run.ErrorText.Contains("get-inno: " + reason, StringComparison.Ordinal), run.Describe($"stderr must give the reason '{reason}'"));
+        scene.AssertNothingRanOrStayed(run);
+        if (input == "destination-file")
+        {
+            Assert.True(File.ReadAllText(scene.Destination) == "own", run.Describe("the file of the caller must stay as it was"));
+        }
+    }
+
+    // The state after a trial that stopped half way: a process that still runs, the entry in "Apps" and the folder. An entry with another id stays.
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7", false)]
+    [InlineData("pwsh", "PowerShell 7", true)]
+    [InlineData("powershell", "Windows PowerShell 5.1", false)]
+    [InlineData("powershell", "Windows PowerShell 5.1", true)]
+    public void The_cleanup_of_the_trial_removes_its_process_its_entry_and_its_folder_also_when_WMI_fails(string host, string edition, bool wmiFails)
+    {
+        using var scene = new Scene(host, edition, package);
+
+        var run = scene.CleanTrial(wmiFails);
+
+        Assert.True(run.ExitCode == 0, run.Describe("the cleanup must not throw"));
+        Assert.True(
+            run.OutputLines[^1] == "before entry=True folder=True process=" + !wmiFails + " after entry=False folder=False process=False other=True",
+            run.Describe("the cleanup must remove what the trial made and nothing else"));
+    }
+
+    // The unpack limit of a copy of the script is 8 s. The package starts a child process and both hang: the script must stop the whole tree.
     [Theory]
     [InlineData("pwsh", "PowerShell 7")]
     [InlineData("powershell", "Windows PowerShell 5.1")]
@@ -103,11 +211,14 @@ public class InnoPinScriptTests(InnoPinScriptTests.PackageFixture package) : ICl
         using var scene = new Scene(host, edition, package);
         scene.WritePin(GoodUrl, package.Sha256);
 
-        var run = scene.GetInno("hang", scene.WriteScriptCopyWithUnpackLimit(3000));
+        var run = scene.GetInno("hang", scene.WriteScriptCopyWithUnpackLimit(8000));
 
-        scene.AssertFailedUnpack(run, "the unpack did not end in 3 s");
+        scene.AssertFailedUnpack(run, "the unpack did not end in 8 s");
+        Assert.True(File.Exists(scene.Marker + ".child"), run.Describe("the package must start its child before the limit"));
         var child = int.Parse(File.ReadAllText(scene.Marker + ".child"), CultureInfo.InvariantCulture);
-        Assert.True(Process.GetProcesses().All(process => process.Id != child), run.Describe($"the child process {child} of the package must be stopped"));
+        // Windows can take a moment to end a stopped process, and it can give the id to a new process with another name.
+        var gone = SpinWait.SpinUntil(() => Process.GetProcessesByName("innosetup-test").All(process => process.Id != child), TimeSpan.FromSeconds(10));
+        Assert.True(gone, run.Describe($"the child process {child} of the package must be stopped"));
     }
 
     [Theory]
@@ -289,20 +400,30 @@ public class InnoPinScriptTests(InnoPinScriptTests.PackageFixture package) : ICl
         // Spaces, and longer than a console line: the path must reach the package as one argument and stdout as one line.
         public string Destination => Path.Combine(_root, "a destination folder with spaces and a name long enough to pass a console line", "inno");
 
-        public void WritePin(string url, string sha256) =>
-            File.WriteAllText(Pin, JsonSerializer.Serialize(new { version = "0.0.0", url, sha256 }), new UTF8Encoding(false));
+        public string Missing => Path.Combine(_root, "missing.file");
 
-        // Runs tools/installer/get-inno.ps1 (or the copy that the caller names); mode is the behaviour of the package.
-        public Run GetInno(string mode = "", string? script = null)
+        public void WritePin(string url, string sha256, string version = "0.0.0") => WritePinTo(Pin, url, sha256, version);
+
+        private static void WritePinTo(string path, string url, string sha256, string version) =>
+            File.WriteAllText(path, JsonSerializer.Serialize(new { version, url, sha256 }), new UTF8Encoding(false));
+
+        // Runs tools/installer/get-inno.ps1 (or the copy that the caller names); mode is the behaviour of the package. An empty pin leaves -PinFile out.
+        public Run GetInno(string mode = "", string? script = null, string? pin = null, string? packageFile = null)
         {
             var info = new ProcessStartInfo(_host) { WorkingDirectory = _root };
             foreach (var argument in new[]
             {
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script ?? ScriptPath,
-                "-Destination", Destination, "-PinFile", Pin, "-PackageFile", _package.Exe,
+                "-Destination", Destination, "-PackageFile", packageFile ?? _package.Exe,
             })
             {
                 info.ArgumentList.Add(argument);
+            }
+
+            if (pin != "")
+            {
+                info.ArgumentList.Add("-PinFile");
+                info.ArgumentList.Add(pin ?? Pin);
             }
 
             info.Environment["TEMP"] = Temp;
@@ -324,6 +445,72 @@ public class InnoPinScriptTests(InnoPinScriptTests.PackageFixture package) : ICl
             File.WriteAllText(copy, text.Replace(anchor, "$UnpackLimitMs = " + milliseconds.ToString(CultureInfo.InvariantCulture)), new UTF8Encoding(false));
             return copy;
         }
+
+        // A copy of get-inno.ps1 with an inno.json of the test beside it.
+        public string WriteScriptCopyWithOwnPin(string url, string sha256)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(_root, "script")).FullName;
+            WritePinTo(Path.Combine(folder, "inno.json"), url, sha256, "0.0.0");
+            var copy = Path.Combine(folder, "get-inno.ps1");
+            File.Copy(ScriptPath, copy, overwrite: true);
+            return copy;
+        }
+
+        // Runs only the cleanup functions of trial-inno.ps1, on a folder, a process and a registry key of this test.
+        public Run CleanTrial(bool wmiFails)
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var folder = Path.Combine(Temp, "mediastation-inno-trial-" + id);
+            Directory.CreateDirectory(Path.Combine(folder, "app"));
+            var program = Path.Combine(folder, "app", "stub.exe");
+            File.Copy(_package.Exe, program);
+            var driver = Path.Combine(_root, "clean.ps1");
+            File.WriteAllText(driver, CleanDriver, new UTF8Encoding(false));
+
+            var info = new ProcessStartInfo(_host) { WorkingDirectory = _root };
+            foreach (var argument in new[]
+            {
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", driver,
+                "-Script", Path.Combine(FindRepoRoot(), "tools", "installer", "trial-inno.ps1"), "-Folder", folder, "-Program", program,
+                "-Keys", @"HKCU:\Software\MediaStationInnoPinTest-" + id, "-WmiFails", wmiFails ? "1" : "0",
+            })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            return Start(_edition, info);
+        }
+
+        private const string CleanDriver = """
+            param([string]$Script, [string]$Folder, [string]$Program, [string]$Keys, [string]$WmiFails)
+            $ErrorActionPreference = 'Stop'
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
+            foreach ($name in 'Get-TrialProcess', 'Remove-TrialLeftover') {
+                $found = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true))
+                if ($found.Count -ne 1) { throw "trial-inno.ps1 must hold exactly one function $name" }
+                . ([scriptblock]::Create($found[0].Extent.Text))
+            }
+            $UninstallKeys = $Keys
+            $child = $null
+            function Test-Child { $null -ne $child -and -not $child.HasExited }
+            try {
+                New-Item -Path "$Keys\Trial_is1" -Force | Out-Null
+                New-Item -Path "$Keys\Other_is1" -Force | Out-Null
+                if ($WmiFails -eq '1') { function Get-CimInstance { throw 'no WMI' } }
+                else {
+                    $start = New-Object System.Diagnostics.ProcessStartInfo $Program, 'child'
+                    $start.UseShellExecute = $false
+                    $child = [System.Diagnostics.Process]::Start($start)
+                }
+                $before = "before entry=$(Test-Path "$Keys\Trial_is1") folder=$(Test-Path -LiteralPath $Folder) process=$(Test-Child)"
+                Remove-TrialLeftover 'Trial' $Folder
+                Write-Output "$before after entry=$(Test-Path "$Keys\Trial_is1") folder=$(Test-Path -LiteralPath $Folder) process=$(Test-Child) other=$(Test-Path "$Keys\Other_is1")"
+            }
+            finally {
+                if (Test-Child) { $child.Kill() }
+                if (Test-Path -LiteralPath $Keys) { Remove-Item -LiteralPath $Keys -Recurse -Force }
+            }
+            """;
 
         public void AssertFailedUnpack(Run run, string reason)
         {

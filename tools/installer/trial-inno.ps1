@@ -13,7 +13,8 @@
     The script removes only what it made: its HKCU key, its folders and the processes that run from them, also after an error.
     One line per check: PASS <case> or FAIL <case>: <detail>. INFO lines show what changed on the machine during the run; only a leftover with the name or
     the folder of this trial fails it (other sessions change the machine at the same time).
-    The last line is TRIAL PASS (<n> checks) with exit code 0, or TRIAL FAIL with exit code 1. Every child process has a time limit of 120 s.
+    The last line is TRIAL PASS (<n> checks) with exit code 0, or TRIAL FAIL with exit code 1. Every child process has a time limit of 120 s;
+    get-inno.ps1 has 300 s, more than its own limits for the download and the unpack.
     Windows PowerShell 5.1 and PowerShell 7, Windows 11 x64. Needs the network (get-inno.ps1). Not a step of the gate.
 
 .EXAMPLE
@@ -26,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $Codes = 0, 20, 21, 22, 23
 $TickedCode = 23
 $LimitSeconds = 120
+$GetInnoLimitSeconds = 300
 $UninstallKeys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 
 $script:passed = 0
@@ -46,7 +48,7 @@ function Get-TrialProcess {
 
 # Runs one child with TEMP and TMP in $TempDir and a time limit. With -Capture it gives back the output too.
 function Invoke-Child {
-    param([string]$Phase, [string]$Program, [string[]]$Arguments, [string]$TempDir, [switch]$Capture)
+    param([string]$Phase, [string]$Program, [string[]]$Arguments, [string]$TempDir, [switch]$Capture, [int]$Limit = $LimitSeconds)
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $Program
     $start.Arguments = ($Arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
@@ -64,9 +66,10 @@ function Invoke-Child {
             $output = $process.StandardOutput.ReadToEndAsync()
             $errors = $process.StandardError.ReadToEndAsync()
         }
-        if (-not $process.WaitForExit($LimitSeconds * 1000)) {
-            $process.Kill()
-            throw "$Phase did not end in $LimitSeconds s"
+        if (-not $process.WaitForExit($Limit * 1000)) {
+            # The tree: setup, the uninstaller and get-inno.ps1 do their work in child processes.
+            & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $process.Id | Out-Null
+            throw "$Phase did not end in $Limit s"
         }
         $text = ''
         $out = ''
@@ -107,15 +110,23 @@ function Get-MachineState {
         foreach ($entry in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) { [void]$state.Add("folder $($entry.FullName)") }
     }
     $tasks = Invoke-Child 'schtasks' (Join-Path $env:SystemRoot 'System32\schtasks.exe') @('/query', '/fo', 'csv', '/nh') ([System.IO.Path]::GetTempPath()) -Capture
+    if ($tasks.Code -ne 0) { throw "schtasks ended with exit code $($tasks.Code): $($tasks.Text)" }
     foreach ($row in $tasks.Out -split '\r?\n') { [void]$state.Add("task $(($row -split '","')[0].Trim('"'))") }
     return , $state
 }
 
+# Each step runs also when the one before it fails; the check 'clean' reports what stays.
 function Remove-TrialLeftover {
     param([string]$AppId, [string]$Folder)
-    foreach ($process in Get-TrialProcess (Split-Path -Leaf $Folder)) {
-        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-        Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+    # Again until there is none: a process of the trial can start another one before it is stopped.
+    for ($try = 0; $try -lt 20; $try++) {
+        try { $running = @(Get-TrialProcess (Split-Path -Leaf $Folder)) }
+        catch { Write-Host "INFO cannot list the processes of ${Folder}: $($_.Exception.Message)"; break }
+        if ($running.Count -eq 0) { break }
+        foreach ($process in $running) {
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+        }
     }
     if ($AppId) {
         $key = "$UninstallKeys\${AppId}_is1"
@@ -191,8 +202,9 @@ function Invoke-AbortCycle {
     $arguments = @(Get-SilentArgument $folder 0) + '/abortonfail=1'
     $second = Invoke-Uninstall $Trial $arguments -Removes
     $done = Get-ResultLine $folder 'uninstall-done'
+    $line = Get-ResultLine $folder 'uninstall'
     $keyLeft = Test-Path -LiteralPath $key
-    Write-Check 'abort-second-uninstall' ($second.Code -eq 0 -and $done -eq 'uninstall-done' -and -not $keyLeft) "expected exit code 0 and nothing left, got exit code $($second.Code), '$done', key present: $keyLeft"
+    Write-Check 'abort-second-uninstall' ($second.Code -eq 0 -and $line -eq 'uninstall ok=1 code=0' -and $done -eq 'uninstall-done' -and -not $keyLeft) "expected exit code 0 and nothing left, got exit code $($second.Code), '$line', '$done', key present: $keyLeft"
 }
 
 # One install and one uninstall with the stub code $Code.
@@ -221,6 +233,12 @@ function Invoke-TrialCycle {
     $line = Get-ResultLine $folder 'uninstall'
     Write-Check "uninstall-exit-$Code" ($line -eq "uninstall ok=1 code=$Code") "uninstall: expected code $Code, got '$line'"
 
+    # The stub writes its arguments: they must arrive through Exec as the script gave them, once per phase.
+    $log = Join-Path $folder 'stub.log'
+    $lines = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 })
+    $expected = "--exit=$Code --log=$log"
+    Write-Check "arguments-$Code" ($lines.Count -eq 2 -and $lines[0] -eq $expected -and $lines[1] -eq $expected) "expected '$expected' twice, got '$($lines -join "', '")'"
+
     $case = if ($tick) { "form-ticked-$Code" } else { "form-empty-$Code" }
     $line = Get-ResultLine $folder 'uninstall-form'
     $expected = "uninstall-form default=0 read=$tick visible=0 silent=1"
@@ -232,16 +250,18 @@ function Invoke-TrialCycle {
 
 Write-Host "INFO host: PowerShell $($PSVersionTable.PSVersion), machine $env:COMPUTERNAME"
 $trials = New-Object System.Collections.Generic.List[object]
-$before = Get-MachineState
+$before = $null
 try {
+    $before = Get-MachineState
     $work = New-TrialFolder
     $work.AppId = ''
     $trials.Add($work)
     $temp = Join-Path $work.Folder 'tmp'
 
     $hostProgram = (Get-Process -Id $PID).Path
-    $getInno = Invoke-Child 'get-inno' $hostProgram @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'get-inno.ps1'), '-Destination', (Join-Path $work.Folder 'inno')) $temp -Capture
-    $iscc = $getInno.Out
+    $getInno = Invoke-Child 'get-inno' $hostProgram @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'get-inno.ps1'), '-Destination', (Join-Path $work.Folder 'inno')) $temp -Capture -Limit $GetInnoLimitSeconds
+    # The known path, not the one from stdout: the console encoding can change a letter of the TEMP path.
+    $iscc = Join-Path $work.Folder 'inno\ISCC.exe'
     Write-Check 'compiler' ($getInno.Code -eq 0 -and (Test-Path -LiteralPath $iscc -PathType Leaf)) "get-inno.ps1 exit code $($getInno.Code): $($getInno.Text)"
 
     if ($script:failed -eq 0) {
@@ -271,25 +291,37 @@ catch {
     Write-Check 'trial' $false "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 }
 finally {
-    foreach ($trial in $trials) { Remove-TrialLeftover $trial.AppId $trial.Folder }
+    foreach ($trial in $trials) {
+        try { Remove-TrialLeftover $trial.AppId $trial.Folder }
+        catch { Write-Check 'cleanup' $false "$($trial.Folder): $($_.Exception.Message)" }
+    }
 }
 
-$left = @()
-foreach ($trial in $trials) {
-    if (Test-Path -LiteralPath $trial.Folder) { $left += $trial.Folder }
-    if ($trial.AppId -and (Test-Path -LiteralPath "$UninstallKeys\$($trial.AppId)_is1")) { $left += "$UninstallKeys\$($trial.AppId)_is1" }
-    $left += @(Get-TrialProcess (Split-Path -Leaf $trial.Folder) | ForEach-Object { "process $($_.ProcessId) $($_.ExecutablePath)" })
+# An error of a check is a FAIL too, so the last line always gives the verdict.
+try {
+    $left = @()
+    foreach ($trial in $trials) {
+        if (Test-Path -LiteralPath $trial.Folder) { $left += $trial.Folder }
+        if ($trial.AppId -and (Test-Path -LiteralPath "$UninstallKeys\$($trial.AppId)_is1")) { $left += "$UninstallKeys\$($trial.AppId)_is1" }
+        $left += @(Get-TrialProcess (Split-Path -Leaf $trial.Folder) | ForEach-Object { "process $($_.ProcessId) $($_.ExecutablePath)" })
+    }
+    Write-Check 'clean' ($left.Count -eq 0) "left: $($left -join ', ')"
 }
-Write-Check 'clean' ($left.Count -eq 0) "left: $($left -join ', ')"
+catch { Write-Check 'clean' $false "cannot look for leftovers: $($_.Exception.Message)" }
 
-$after = Get-MachineState
-$added = @($after | Where-Object { -not $before.Contains($_) } | Sort-Object)
-$removed = @($before | Where-Object { -not $after.Contains($_) } | Sort-Object)
-Write-Host "INFO machine: $($before.Count) entries before, $($added.Count) added, $($removed.Count) removed"
-foreach ($entry in $added) { Write-Host "INFO machine added: $entry" }
-foreach ($entry in $removed) { Write-Host "INFO machine removed: $entry" }
-$ours = @($added | Where-Object { $entry = $_; @($trials | Where-Object { $entry.Contains($_.Id) }).Count -gt 0 })
-Write-Check 'machine' ($ours.Count -eq 0) "left: $($ours -join ', ')"
+if ($null -ne $before) {
+    try {
+        $after = Get-MachineState
+        $added = @($after | Where-Object { -not $before.Contains($_) } | Sort-Object)
+        $removed = @($before | Where-Object { -not $after.Contains($_) } | Sort-Object)
+        Write-Host "INFO machine: $($before.Count) entries before, $($added.Count) added, $($removed.Count) removed"
+        foreach ($entry in $added) { Write-Host "INFO machine added: $entry" }
+        foreach ($entry in $removed) { Write-Host "INFO machine removed: $entry" }
+        $ours = @($added | Where-Object { $entry = $_; @($trials | Where-Object { $entry.Contains($_.Id) }).Count -gt 0 })
+        Write-Check 'machine' ($ours.Count -eq 0) "left: $($ours -join ', ')"
+    }
+    catch { Write-Check 'machine' $false "cannot read the state of the machine: $($_.Exception.Message)" }
+}
 
 if ($script:failed -eq 0) {
     Write-Host "TRIAL PASS ($($script:passed) checks)"

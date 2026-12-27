@@ -4,7 +4,7 @@
 ; The trial runs it only with /VERYSILENT. It writes its facts to {param:trialroot}\result.txt.
 ;
 ; ISCC /DTrialAppId=<app id> /DTrialStub=<stub.exe> /O<folder> trial-inno.iss
-; Parameters of the setup and of the uninstaller: /trialroot=<folder> /stubcode=<n>. Uninstaller only: /tick=1 /abortonfail=1.
+; Parameters of the setup and of the uninstaller: /trialroot=<folder> (the setup stops without it) /stubcode=<n>. Uninstaller only: /tick=1 /abortonfail=1.
 
 #ifndef TrialAppId
   #error TrialAppId is not defined
@@ -37,6 +37,13 @@ begin
   SaveStringToFile(Root + '\result.txt', Line + #13#10, True);
 end;
 
+// Without the folder of the trial, {app} would be a folder in the root of a drive.
+function InitializeSetup: Boolean;
+begin
+  Result := Root <> '';
+end;
+
+// The exit code of the stub, or -1 when it did not start: then Exec puts a Windows error in Code, and the errors 20 to 23 look like codes of a mode.
 function RunStub(const Phase: String): Integer;
 var
   Code: Integer;
@@ -47,7 +54,7 @@ begin
     '--exit=' + ExpandConstant('{param:stubcode|98}') + ' "--log=' + Root + '\stub.log"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
   Note(Format('%s ok=%d code=%d', [Phase, Ord(Ok), Code]));
-  Result := Code;
+  if Ok then Result := Code else Result := -1;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -59,7 +66,8 @@ begin
     Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#TrialAppId}_is1';
     Note(Format('key-at-postinstall=%d', [Ord(RegKeyExists(HKCU, Key))]));
     // One question at uninstall (E06-REQ-12): with /SILENT, Inno does not add its own question.
-    RegWriteStringValue(HKCU, Key, 'UninstallString', '"' + ExpandConstant('{uninstallexe}') + '" /SILENT');
+    // /trialroot is there for a person who removes a leftover entry of a killed trial from Apps.
+    RegWriteStringValue(HKCU, Key, 'UninstallString', '"' + ExpandConstant('{uninstallexe}') + '" "/trialroot=' + Root + '" /SILENT');
   end;
 end;
 
