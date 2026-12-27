@@ -37,12 +37,15 @@ public sealed record ProgramsRead(long CmdId) : Event
 /// </summary>
 public sealed record ProgramEntry(string ProgramKey, string Name, string Exe, IReadOnlyList<string> Args, string? Icon)
 {
+    /// <summary>The package AUMID of a program of the Store, or <c>null</c>. With it <see cref="Exe"/> is empty and there are no arguments.</summary>
+    public string? Aumid { get; init; }
+
     public bool Equals(ProgramEntry? other) =>
-        other is not null && ProgramKey == other.ProgramKey && Name == other.Name && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon;
+        other is not null && ProgramKey == other.ProgramKey && Name == other.Name && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon && Aumid == other.Aumid;
 
-    public override int GetHashCode() => HashCode.Combine(ProgramKey, Name, Exe, Args.Count, Icon);
+    public override int GetHashCode() => HashCode.Combine(ProgramKey, Name, Exe, Args.Count, Icon, Aumid);
 
-    // A name, a path and arguments are in no log.
+    // A name, a path, arguments and an AUMID are in no log.
     public override string ToString() => $"ProgramEntry {{ Args = {Args.Count} }}";
 }
 

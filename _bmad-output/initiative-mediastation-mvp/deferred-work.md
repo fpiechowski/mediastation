@@ -6697,3 +6697,12 @@ severity: low
 reason: Test czeka na wpis `pagePauseDropped`, a potem podaje Orchestratorowi `h.Posted.Count` faktów. `BrowserHost.Transport.cs:316-317` pisze log przed wysłaniem `PagePauseDropped`, więc pod obciążeniem faktu jeszcze nie ma. Zamknięcie kończy wtedy czekanie, a spóźniony fakt daje `StaleAnswer` zamiast `Dropped`. Test był czerwony w 1 z 2 przebiegów 1200 testów (`2.8-review-red.log`; zielony w `2.8-review-green-1.log`). Ticket 2.8 nie zmienia tego testu ani tego pliku hosta. Naprawa: czekać na `PagePauseDropped` w `h.Posted`.
 owner: backlog
 status: open
+
+### DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
+origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/story-lista-programow-pokazuje-i-uruchamia-takze-programy-ze-sklep-plan.md`
+severity: medium (unverified)
+reason: Gdy użytkownik zamknie okno programu ze Sklepu znakiem X, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. To samo dotyczy programu, który Windows zakończy w tle. Sonda kafelków zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a ticket 2.7 go nie dodaje. Minimalizacji i powrotu sonda nie mierzyła. Sprawdzić na UM760 w akceptacji epiki. Naprawa, gdy pomiar to potwierdzi: obserwator okna dla sesji ze Sklepu.
+owner: backlog
+status: open

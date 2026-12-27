@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using MediaStation.App.Hosts;
+using MediaStation.App.Hosts.Native;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.Window;
@@ -105,6 +106,47 @@ public class NativeAppLoopTests
         Assert.Equal((LogLevel.Info, "programMissing"), (transition.Level, transition.Data!["reason"]));
     }
 
+    // Ticket 2.7: a program of the Store.
+    private static readonly StoreApp Store = new(AppId, AppCategory.Video, "Contoso", string.Empty, "Contoso.App_0123456789abc!App");
+
+    /// <summary>E02-REQ-19, DW-386: an activation of a program that Windows does not know gives one warning and the state <c>programMissing</c>.</summary>
+    [Fact]
+    public void A_start_of_a_missing_program_of_the_store_writes_exactly_one_warning_and_no_error()
+    {
+        var rig = new NativeAppHostTests.Rig(Store)
+        {
+            OnActivate = static _ => new StoreActivation(unchecked((int)0x80270254), 0),
+            IsStoreAppMissing = static _ => true,
+        };
+        using var fixture = new Fixture(rig, startingTimeout: 30, entry: Store);
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitFor(() => fixture.StateTrail().Count >= 2, "the end of the start");
+        Thread.Sleep(200);
+
+        var warning = Assert.Single(fixture.WarningsAndErrors());
+        Assert.Equal((LogLevel.Warn, "commandFailed"), (warning.Level, warning.Msg));
+        Assert.Equal(["starting", "unavailable"], fixture.StateTrail());
+        var transition = Assert.Single(rig.Log.Entries, e => e.Msg == "appStateChanged" && Equals(e.Data!["to"], AppLifecycleState.Unavailable));
+        Assert.Equal("programMissing", transition.Data!["reason"]);
+    }
+
+    /// <summary>E02-REQ-21: an activation error gives the tile <c>Failed</c> and one warning of the host about the start.</summary>
+    [Fact]
+    public void A_start_with_an_activation_error_ends_failed_with_one_warning_of_the_host()
+    {
+        var rig = new NativeAppHostTests.Rig(Store) { OnActivate = static _ => new StoreActivation(unchecked((int)0x80270254), 0) };
+        using var fixture = new Fixture(rig, startingTimeout: 30, entry: Store);
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Failed);
+        Thread.Sleep(200);
+
+        Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
+        Assert.DoesNotContain(fixture.WarningsAndErrors(), e => e.Level > LogLevel.Warn);
+        Assert.Equal(["starting", "failed"], fixture.StateTrail());
+    }
+
     /// <summary>Ticket 3.5 (DW-385): the close of a program that ignores <c>WM_CLOSE</c> ends before a short <c>Stopping</c> deadline.</summary>
     [Theory]
     [InlineData(1)]
@@ -143,11 +185,11 @@ public class NativeAppLoopTests
         private readonly NativeAppHostTests.Rig _rig;
         private OrchestratorLoop? _loop;
 
-        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout, int stoppingTimeout = 45)
+        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout, int stoppingTimeout = 45, NativeApp? entry = null)
         {
             _rig = rig;
             var config = new LoadedConfig(
-                new AppsConfig([Entry]),
+                new AppsConfig([entry ?? Entry]),
                 new InputConfig([], []),
                 new Settings { StartingTimeout = startingTimeout, StoppingTimeout = stoppingTimeout });
             _timers = new TimerScheduler(rig.Time, message => _loop?.Post(message));

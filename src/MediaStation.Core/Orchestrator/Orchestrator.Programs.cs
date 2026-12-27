@@ -68,10 +68,14 @@ public sealed partial class Orchestrator
         ]);
     }
 
-    // The same program: the same exe (the full path, without case, with either slash) and the same arguments. A bare file name matches nothing.
+    // The same program: for a program of the Store the same AUMID without case; else the same exe (the full path, without case, with either slash) and the
+    // same arguments. A bare file name matches nothing, and an entry with an exe never matches a program of the Store (E02-REQ-17).
     private static bool IsProgramOf(NativeApp entry, ProgramEntry program) =>
-        string.Equals(PathOf(entry.Exe), PathOf(program.Exe), StringComparison.OrdinalIgnoreCase)
-        && (entry.Args ?? []).SequenceEqual(program.Args, StringComparer.Ordinal);
+        entry is StoreApp store
+            ? string.Equals(store.Aumid, program.Aumid, StringComparison.OrdinalIgnoreCase)
+            : program.Aumid is null
+                && string.Equals(PathOf(entry.Exe), PathOf(program.Exe), StringComparison.OrdinalIgnoreCase)
+                && (entry.Args ?? []).SequenceEqual(program.Args, StringComparer.Ordinal);
 
     // A hand-written apps.json can have spaces or quotes around the path; the start of the program takes such a value too.
     private static string PathOf(string exe)

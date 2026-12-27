@@ -199,5 +199,6 @@ public sealed partial class Orchestrator
     }
 
     private static bool SamePicture(NativeApp old, NativeApp changed) =>
-        old.Icon == changed.Icon && old.Exe == changed.Exe && old.Args.SequenceEqual(changed.Args, StringComparer.Ordinal);
+        old.Icon == changed.Icon && old.Exe == changed.Exe && old.Args.SequenceEqual(changed.Args, StringComparer.Ordinal)
+        && (old as StoreApp)?.Aumid == (changed as StoreApp)?.Aumid;
 }

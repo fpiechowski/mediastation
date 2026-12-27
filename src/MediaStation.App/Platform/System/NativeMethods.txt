@@ -167,6 +167,16 @@ SYSTEM_METRICS_INDEX
 GetLocaleInfoEx
 LOCALE_SSHORTTIME
 SHCreateItemFromParsingName
+SHGetPropertyStoreForWindow
+IPropertyStore
+PKEY_AppUserModel_ID
+PropVariantToStringAlloc
+PropVariantClear
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+IApplicationActivationManager
+ApplicationActivationManager
+ACTIVATEOPTIONS
 IShellItem
 IShellItem2
 IEnumShellItems

@@ -186,6 +186,7 @@ public static partial class PreferencesReader
             var url = string.Empty;
             var exe = string.Empty;
             string[] args = [];
+            string? aumid = null;
             if (id is null || (!isProgram && !OwnAppId().IsMatch(id)))
             {
                 bad = "id";
@@ -206,7 +207,7 @@ public static partial class PreferencesReader
             {
                 bad = "url";
             }
-            else if (isProgram && !TryReadProgram(entry["program"], out exe, out args))
+            else if (isProgram && !TryReadProgram(entry["program"], out exe, out args, out aumid))
             {
                 bad = "program";
             }
@@ -241,18 +242,38 @@ public static partial class PreferencesReader
                 }
             }
 
-            result.Add(new NativeApp(id!, category!.Value, title!, icon, exe) { Args = args });
+            result.Add(aumid is null
+                ? new NativeApp(id!, category!.Value, title!, icon, exe) { Args = args }
+                : new StoreApp(id!, category!.Value, title!, icon, aumid));
         }
 
         return result;
     }
 
-    // `program: { exe, args? }` (AD-31): an exe that is not empty and, when there, a list of texts. A program of the Store (`aumid`) comes later.
-    private static bool TryReadProgram(JsonNode? node, out string exe, out string[] args)
+    // `program: { exe, args? }` or `program: { aumid }` (AD-31). An `exe` field wins over `aumid`, so a bad `exe` or bad `args` skip the entry. An exe is
+    // not empty, and `args`, when there, is a list of texts. An `aumid` has the shape of a package (PackageAppId); then `aumid` is not null.
+    private static bool TryReadProgram(JsonNode? node, out string exe, out string[] args, out string? aumid)
     {
         exe = string.Empty;
         args = [];
-        if (node is not JsonObject program || Text(program["exe"]) is not { } path || string.IsNullOrWhiteSpace(path))
+        aumid = null;
+        if (node is not JsonObject program)
+        {
+            return false;
+        }
+
+        if (!program.ContainsKey("exe"))
+        {
+            if (Text(program["aumid"]) is not { } id || !PackageAppId.IsValid(id))
+            {
+                return false;
+            }
+
+            aumid = id;
+            return true;
+        }
+
+        if (Text(program["exe"]) is not { } path || string.IsNullOrWhiteSpace(path))
         {
             return false;
         }

@@ -373,6 +373,8 @@ public class ConfigValidationTests
         { Input, """{ "devices": [], "gamepadHome": ["back", "start"], "gamepad": { "foo": "ok" } }""", "$.gamepad.foo", "foo" },
         { SettingsJson, """{ "foo": 1 }""", "$.foo", "foo" },
         { SettingsJson, """{ "update": { "repo": "a/b", "foo": 1 } }""", "$.update.foo", "foo" },
+        // Ticket 2.7: a program of the Store is a tile of the preferences, not of apps.json.
+        { Apps, AppsJson("""{ "type": "native", "id": "p", "category": "video", "title": "P", "icon": "i", "exe": "p.exe", "aumid": "Contoso.App_0123456789abc!App" }"""), "$.apps[0].aumid", "aumid" },
     };
 
     [Theory]

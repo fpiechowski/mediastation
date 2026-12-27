@@ -3,14 +3,14 @@ title: 'Lista programów pokazuje i uruchamia także programy ze Sklepu'
 type: feature
 ticket: '7'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: 'ac575339f1c9834b3298572eb58bf7ce5a2e7348'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -20,7 +20,14 @@ context:
   - src/MediaStation.App/Hosts/Programs/ProgramRules.cs
   - src/MediaStation.App/Hosts/Native/NativeAppHost.cs
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X.
+    evidence: |-
+      Sonda kafelków zmierzyła tylko kierunek od końca procesu do usunięcia okna. Typ `native` nie ma obserwatora okien (AD-15).
+    location: >-
+      src/MediaStation.App/Hosts/Native/NativeAppHost.cs (StartStoreAppAsync)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -145,6 +152,22 @@ deferred: []
 - INV-5: WHERE wpis ma `program: { exe, args }`, MediaStation shall zapisać, porównać, uruchomić i adoptować go tak jak przed zmianą; dotychczasowe testy tych reguł przechodzą bez zmiany oczekiwań.
 
 ## Implementation Notes
+
+Etap dev, 2026-12-27, ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`, Windows 11 Home).
+
+**Czerwony test na bazie:** `OwnAppsTests.A_native_entry_with_a_package_aumid_is_a_program_tile` na kopii `ac575339` z samym nowym testem (`dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~OwnAppsTests&Category!=Desktop"`, kod wyjścia 2): `Assert.Empty() Failure: Collection was not empty` (czytnik pomijał `$.ownApps[0].program`). Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.7-dev-red.log`.
+
+**Decyzje (auto):**
+- `StoreActivation` ma własny plik `Hosts/Native/StoreActivation.cs`, bo `Core.Tests` dołącza pliki App pojedynczo.
+- Pusta lista procesów przed aktywacją to nieudany odczyt (lista z udanego odczytu ma co najmniej MediaStation). Sesja dostaje wtedy `adopted`, a nieudany start nie kończy programu.
+- `StoreApps.Activate` łapie każdy wyjątek i zwraca HRESULT (`E_FAIL`, gdy wyjątek ma `HResult` nieujemny). Poniżej Windows 10 zwraca `E_NOTIMPL` (straż platformy dla CA1416).
+- `IWindowApi` nie czyta tytułów okien, więc tytuł okna nie może trafić do logu ani do komunikatu; test prywatności nie ma dla niego osobnego przypadku.
+
+**Co zaskoczyło:**
+- Test prywatności w `TextFieldPrivacyTests` wymaga, żeby każde pole tekstowe rekordu miało znacznik. Nowe pola `Aumid` dostały znacznik, a `StoreApp` (pusty `Exe`) ma osobną asercję.
+- `NativeAppHostTests` jest teraz `partial`; testy programu ze Sklepu stoją w `NativeAppHostTests.Store.cs`.
+
+**Pliki:** `src/MediaStation.Core` (`Config/PackageAppId.cs` nowy, `AppsConfig.cs`, `Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs`, `Contracts/ProgramMessages.cs`, `Orchestrator/*`); `src/MediaStation.App` (`Hosts/Native/StoreApps.cs` i `StoreActivation.cs` nowe, `NativeAppHost.cs`, `ProcessAppHost.cs`, `HostSession.cs`, `AvailabilityPort.cs`, `Hosts/Programs/*`, `Platform/Window/*`, `NativeMethods.txt`, `CompositionRoot.cs`); testy w `tests/MediaStation.Core.Tests` i `tests/MediaStation.App.Tests` (nowe `StoreAppWindowTests.cs`); architektura i `deferred-work.md`.
 
 ## Plan Change Log
 

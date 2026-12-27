@@ -30,6 +30,12 @@ namespace MediaStation.App.Hosts.Native;
 /// (a start by this instance is <c>false</c>, a found process <c>true</c>). Each fact of a window says whether the process that owns the window runs as
 /// administrator (<see cref="AppWindowAttached.Elevated"/>, AD-26): Home does not work over such a program.
 /// <para>
+/// A <see cref="StoreApp"/> (AD-31, ticket 2.7) starts by its AUMID through <c>ActivateApplication</c>. Its window is usually a frame of
+/// <c>ApplicationFrameHost</c>, so the host takes the window with the AUMID of the program, then a window of the tree of the activated process; that
+/// process is the <c>rootPid</c>, gives <c>elevated</c> and is the only tree a stop may kill. The host never ends <c>ApplicationFrameHost</c>, the Windows
+/// desktop or MediaStation, and a failed start ends the program only when this start ran it. A probe does not adopt a program of the Store.
+/// </para>
+/// <para>
 /// A <see cref="StartApp"/> first looks for a live process of the entry by the same rule (F1): the session an earlier probe adopted, or a process
 /// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
 /// its root would exit before a window). The wait for the window counts from the arrival of the command and ends in time for
@@ -45,6 +51,12 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     private const int ErrorFileNotFound = 2;
     private const int ErrorPathNotFound = 3;
 
+    private const string FrameHostExe = "ApplicationFrameHost.exe";
+    private const string DesktopExe = "explorer.exe";
+
+    // The window of an app of the Store inside its frame; on top level it is not yet, or no more, on the screen.
+    private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
+
     // What the host takes from the registry (AD-25); SetRegistry replaces both values in one reference.
     private sealed record Registry(IReadOnlyDictionary<string, NativeApp> Apps, bool Moonlight);
 
@@ -55,6 +67,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
     private readonly Func<string, string?> _findExe;
     private readonly Func<int, bool?> _readElevated;
+    private readonly Func<string, StoreActivation> _activate;
+    private readonly Func<string, bool> _isStoreAppMissing;
+    private readonly Func<int, string?> _imagePath;
 
     internal NativeAppHost(
         ILog log,
@@ -71,7 +86,10 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         Func<string, IReadOnlyList<string>?> splitArguments,
         ForeignProcesses foreign,
         Func<string, string?> findExe,
-        Func<int, bool?> readElevated)
+        Func<int, bool?> readElevated,
+        Func<string, StoreActivation> activate,
+        Func<string, bool> isStoreAppMissing,
+        Func<int, string?> imagePath)
         : base(
             log,
             post,
@@ -90,6 +108,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         ArgumentNullException.ThrowIfNull(foreign);
         ArgumentNullException.ThrowIfNull(findExe);
         ArgumentNullException.ThrowIfNull(readElevated);
+        ArgumentNullException.ThrowIfNull(activate);
+        ArgumentNullException.ThrowIfNull(isStoreAppMissing);
+        ArgumentNullException.ThrowIfNull(imagePath);
 
         _processes = processes;
         _startProcess = startProcess;
@@ -97,6 +118,9 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         _foreign = foreign;
         _findExe = findExe;
         _readElevated = readElevated;
+        _activate = activate;
+        _isStoreAppMissing = isStoreAppMissing;
+        _imagePath = imagePath;
     }
 
     public override void SetRegistry(SetAppRegistry command)
@@ -108,6 +132,29 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
     }
 
     protected override bool? ReadElevated(int pid) => _readElevated(pid);
+
+    /// <summary>The frame of a program of the Store belongs to <c>ApplicationFrameHost</c>, so its activated process says whether it is administrator.</summary>
+    protected override int ElevationPid(HostSession session, WindowInfo window) =>
+        session is { Aumid: not null, Process: { } process } ? process.Id : window.Pid;
+
+    /// <summary>
+    /// For a session of a program of the Store: the shown window with the AUMID of the program, else a shown window of the activated process tree that is
+    /// no <c>CoreWindow</c> (an app without a frame). A cloaked window that is not minimized is not on the screen: a suspended app keeps one. The AUMID
+    /// comes from the session, not from the registry, because after <c>setProgram</c> the old program still runs. Any other session: the rule of the base.
+    /// </summary>
+    protected override WindowInfo? PickWindow(string appId, IEnumerable<WindowInfo> windows, ISet<int> tree)
+    {
+        if (CurrentSession(appId)?.Aumid is not { } aumid)
+        {
+            return base.PickWindow(appId, windows, tree);
+        }
+
+        var shown = windows
+            .Where(window => window is { Visible: true, HasOwner: false } && (!_windows.IsCloaked(window.Hwnd) || _windows.IsIconic(window.Hwnd)))
+            .ToList();
+        return shown.FirstOrDefault(window => string.Equals(_windows.AppUserModelId(window.Hwnd), aumid, StringComparison.OrdinalIgnoreCase))
+            ?? shown.FirstOrDefault(window => tree.Contains(window.Pid) && window.ClassName != CoreWindowClass);
+    }
 
     /// <summary>A native app's main window has any class.</summary>
     protected override string? WindowClass => null;
@@ -129,7 +176,8 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             return;
         }
 
-        if (!_registry.Apps.TryGetValue(command.AppId, out var entry) || !TryExePath(entry, out var exePath))
+        // A program of the Store is not adopted: nothing says which process of it is this tile's.
+        if (!_registry.Apps.TryGetValue(command.AppId, out var entry) || entry is StoreApp || !TryExePath(entry, out var exePath))
         {
             return;
         }
@@ -175,6 +223,12 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
                 return;
             }
 
+            if (app is StoreApp store)
+            {
+                await StartStoreAppAsync(command, store, received).ConfigureAwait(false);
+                return;
+            }
+
             // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
             // A process of the same file that is not of this app does not count: the program starts beside it. A single-instance program can then hand
             // over to that process and exit before a window, and the start fails (accepted in ticket 2.11: better than to close a foreign process).
@@ -208,14 +262,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode is ErrorFileNotFound or ErrorPathNotFound)
             {
-                // A missing program is a state of the tile, not a failure of the host: one info entry here, and the one warning comes from the loop (DW-386).
-                _log.Info(Src, "nativeStartFailed", new Dictionary<string, object?>
-                {
-                    ["cmdId"] = command.CmdId,
-                    ["appId"] = command.AppId,
-                    ["reason"] = "exeNotFound",
-                });
-                _post(new CommandFailed(command.CmdId, ErrorCode.ClientNotFound));
+                FailMissing(command);
                 return;
             }
             finally
@@ -265,16 +312,143 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
         }
     }
 
+    // The start of a program of the Store (AD-31, E02-REQ-17): a live adopted session is reported; else the activation, then the wait for the window as for
+    // an exe. The process list from before the activation says whether this start ran the program, so a failed start ends only a program that it ran.
+    private async Task StartStoreAppAsync(StartApp command, StoreApp app, long received)
+    {
+        if (TryReportExisting(command, static _ => false))
+        {
+            return;
+        }
+
+        var session = new HostSession { Aumid = app.Aumid };
+        await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
+        try
+        {
+            var before = _processParents().Select(pair => pair.Key).ToHashSet();
+            var activation = _activate(app.Aumid);
+            if (activation.HResult < 0)
+            {
+                Unregister(app.Id, session);
+                if (_isStoreAppMissing(app.Aumid))
+                {
+                    FailMissing(command);
+                }
+                else
+                {
+                    FailWith(command, "activationFailed", hresult: activation.HResult);
+                }
+
+                return;
+            }
+
+            var pid = activation.ProcessId;
+            _log.Info(Src, "appLaunch", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["aumid"] = app.Aumid,
+                ["pid"] = pid,
+            });
+
+            if (IsForeignProcess(pid))
+            {
+                Unregister(app.Id, session);
+                FailWith(command, "foreignProcess");
+                return;
+            }
+
+            // An empty list is a failed read: then nothing says that this start ran the program, so it never ends it.
+            session.Adopted = before.Count == 0 || before.Contains(pid);
+            if (OpenCandidate(pid) is not { } process)
+            {
+                Unregister(app.Id, session);
+                FailWith(command, "exitedBeforeWindow");
+                return;
+            }
+
+            session.Process = process;
+            var window = FindStartedWindow(app.Id, session, process, received);
+            if (window is not null && TryReportStarted(command, session, process, window))
+            {
+                return;
+            }
+
+            // After this no Stop takes the session, so StopRequested says whether one took it before.
+            Unregister(app.Id, session);
+            var stoppedFromOutside = session.StopRequested;
+            var exitedEarly = process.HasExited;
+            session.Stopping = true;
+            if (!session.Adopted)
+            {
+                process.KillTree();
+            }
+            else if (!stoppedFromOutside)
+            {
+                process.Dispose();
+            }
+
+            FailWith(command, stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout");
+        }
+        catch
+        {
+            Unregister(app.Id, session);
+            throw;
+        }
+    }
+
+    // The activation gives the process of the program. ApplicationFrameHost, the Windows desktop and MediaStation are none, and a stop would end them.
+    private bool IsForeignProcess(int pid)
+    {
+        if (pid <= 0)
+        {
+            return true;
+        }
+
+        var file = Path.GetFileName(_imagePath(pid));
+        if (string.Equals(file, FrameHostExe, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // When Windows names no desktop, no explorer.exe is safe (as for the adoption, AD-10).
+        var desktop = _foreign.DesktopShellPid();
+        if (desktop is null && string.Equals(file, DesktopExe, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var tree = WindowTreePicker.Descendants(pid, _processParents());
+        return tree.Contains(_foreign.OwnPid) || (desktop is { } shell && tree.Contains(shell));
+    }
+
     protected override void FailStoppedStart(StartApp command) => FailWith(command, "stoppedDuringStart");
 
-    private void FailWith(StartApp command, string reason, ErrorCode? errorCode = null)
+    // A missing program is a state of the tile, not a failure of the host: one info entry here, and the one warning comes from the loop (DW-386).
+    private void FailMissing(StartApp command)
     {
-        _log.Warn(Src, "nativeStartFailed", new Dictionary<string, object?>
+        _log.Info(Src, "nativeStartFailed", new Dictionary<string, object?>
+        {
+            ["cmdId"] = command.CmdId,
+            ["appId"] = command.AppId,
+            ["reason"] = "exeNotFound",
+        });
+        _post(new CommandFailed(command.CmdId, ErrorCode.ClientNotFound));
+    }
+
+    private void FailWith(StartApp command, string reason, ErrorCode? errorCode = null, int? hresult = null)
+    {
+        var entry = new Dictionary<string, object?>
         {
             ["cmdId"] = command.CmdId,
             ["appId"] = command.AppId,
             ["reason"] = reason,
-        });
+        };
+        if (hresult is { } result)
+        {
+            entry["hresult"] = $"0x{result:X8}";
+        }
+
+        _log.Warn(Src, "nativeStartFailed", entry);
         _post(new CommandFailed(command.CmdId, errorCode ?? (reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected)));
     }
 }

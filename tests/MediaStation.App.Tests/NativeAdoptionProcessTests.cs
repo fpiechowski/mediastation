@@ -169,7 +169,10 @@ public class NativeAdoptionProcessTests
                 WindowsCommandLine.Arguments,
                 new ForeignProcesses(Path.Combine(profiles, "profiles"), Path.Combine(profiles, "Moonlight.exe"), Environment.ProcessId, DesktopShell.ProcessId),
                 NativeExe.Find,
-                ProcessElevation.Read);
+                ProcessElevation.Read,
+                static _ => throw new NotSupportedException(),
+                static _ => throw new NotSupportedException(),
+                static _ => throw new NotSupportedException());
             Port.SetRegistry(new SetAppRegistry(0) { Entries = [entry] });
         }
 
@@ -232,6 +235,10 @@ public class NativeAdoptionProcessTests
         public bool IsIconic(long hwnd) => throw new NotSupportedException();
 
         public bool IsVisible(long hwnd) => throw new NotSupportedException();
+
+        public string? AppUserModelId(long hwnd) => throw new NotSupportedException();
+
+        public bool IsCloaked(long hwnd) => throw new NotSupportedException();
 
         public bool IsChromiumKiosk(long hwnd) => throw new NotSupportedException();
 
