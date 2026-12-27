@@ -617,17 +617,17 @@ describe('watchTextFocus: open shadow DOM', () => {
   // A focus trap of a page moves the focus while one `focusin` is still on its way down to the shadow root.
   it('a page that moves the focus during a focusin leaves no stale fact', () => {
     const { send } = watch();
-    const { outer, outside } = shadowTree();
-    const trap = (): void => outside.focus();
+    const { outer, plain, outside } = shadowTree();
+    // The root gets its listeners, and the focus leaves it: the next `focusin` reaches `window`, the page and then the root.
     outer.second.focus();
-    outer.button.focus();
+    plain.focus();
     send.mockClear();
-    document.addEventListener('focusin', trap, { capture: true, once: true });
+    document.addEventListener('focusin', () => outside.focus(), { capture: true, once: true });
 
     outer.first.focus();
 
     expect(document.activeElement).toBe(outside);
-    expect(send.mock.calls.at(-1) ?? [false]).toEqual([false]);
+    expect(send.mock.calls).toEqual([[false]]);
   });
 
   it('between the outer and the inner root: one fact for fields, false for a button', () => {

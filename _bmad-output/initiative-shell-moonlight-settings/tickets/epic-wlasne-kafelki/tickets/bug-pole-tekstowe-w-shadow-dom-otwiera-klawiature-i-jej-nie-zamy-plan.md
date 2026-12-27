@@ -151,7 +151,7 @@ Dev: 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Kod: c
   - `[low]` `[patch]` (blind) Nazwa nowego testu w `bundle.dom.test.ts` po polsku — zmieniona na angielską.
   - `[medium]` `[patch]` (edge) Pole → własny element z `tabindex`: brak `false` — jak wyżej, ta sama poprawka.
   - `[medium]` `[patch]` (edge) Element z `tabindex` → pole w jego root: brak `true` — jak wyżej, ta sama poprawka.
-  - `[medium]` `[patch]` (edge) Strona przenosi fokus w trakcie `focusin` i listener roota działa na starym celu — potwierdzone czerwonym testem jsdom (fałszywe `true` nad przyciskiem); każde zdarzenie obsługuje tylko pierwszy listener (`WeakSet`).
+  - `[medium]` `[patch]` (edge) Strona przenosi fokus w trakcie `focusin` i listener roota działa na starym celu — potwierdzone próbą jsdom poza repo: bez strażnika `[false, true]` (fałszywe `true` nad przyciskiem), ze strażnikiem `[false]`; pierwsza wersja testu padała z innego powodu (przejście w jednym root nie dochodzi do `document`) i została poprawiona. Każde zdarzenie obsługuje tylko pierwszy listener (`WeakSet`).
   - `[low]` `[reject]` (edge) Host `contenteditable` z shadow root i przyciskiem w środku — konstrukcja nierealna w użyciu, a zachowanie jest jak przed zmianą; poprawka zmieniałaby kolejność warunków dla zwykłych pól.
   - `[low]` `[reject]` (edge) `baseline_revision` — jak wyżej, poprawione.
   - `[medium]` `[patch]` (edge) Twierdzenie BUG-03 pada dla elementu z `tabindex` — jak wyżej.
