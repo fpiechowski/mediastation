@@ -274,3 +274,54 @@ Logi leżą w `%TEMP%\mediastation-briefs`. Linie `PASS` próby (identyczne w ob
 Live: `not-applicable`, powód `live checks off`.
 
 Workflow `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`). Skill `bmad-review`, soczewki `adversarial` (18 znalezisk), `edge-case-hunter` (19) i `verification-gap` (4). Zakres: `ba01ba17..2cac70e0` bez tego planu; plan dostała tylko soczewka `edge-case-hunter`. Soczewki redakcyjne pominięte, bo treść to kod.
+
+**Wynik:** 41 znalezisk: 38 patch, 0 defer, 3 reject. Poprawki: `cca87cb3`. `deferred-work.md` bez zmian, bo nic nie jest odłożone. W nawiasie stoi soczewka: A, E albo V.
+
+**Patch:**
+
+- Sprzątanie próby przerywał błąd WMI, więc klucz `HKCU` i foldery zostawały (A, 2×E, V). Każdy krok biegnie teraz osobno, a błąd jednej próby nie zatrzymuje sprzątania następnych. Dowód: test `The_cleanup_of_the_trial_…`, który na starym skrypcie jest czerwony.
+- Sprzątanie próby nie miało testu (V). Ten sam test uruchamia prawdziwe funkcje z żywym procesem, kluczem i folderem. Klucz z innym id zostaje.
+- Sprzątanie szukało procesów tylko raz (A). Teraz powtarza to, aż nie ma żadnego.
+- Błąd `schtasks` albo WMI poza `try` kończył próbę bez linii `TRIAL FAIL` (A, 2×E). Te kroki dają teraz `FAIL` i werdykt.
+- Kod wyjścia `schtasks` nie był sprawdzany (E). Kod inny niż 0 daje teraz `FAIL`.
+- Limit 120 s dla `get-inno.ps1` był krótszy niż jego własne limity, a po limicie ginął tylko jeden proces (A, E). Limit ma teraz 300 s, a po każdym limicie ginie całe drzewo. To zmienia limit 120 s z planu tylko dla `get-inno.ps1`.
+- Próba brała ścieżkę `ISCC.exe` ze stdout, zależnie od kodowania konsoli (E). Teraz używa znanej ścieżki.
+- Instalator próbny bez `/trialroot` celował w `\app` w korzeniu dysku (A, E). `InitializeSetup` teraz odmawia, a `UninstallString` ma `/trialroot`.
+- `RunStub` brał błąd Windows z `Exec` za kod trybu; błąd 23 przepuściłby odinstalowanie (A, E). Wynik to teraz -1, a przepis dla biletu 6.4 (punkt 6) nazywa tę pułapkę.
+- `Exec` z wynikiem `False` nie jest sprawdzony w próbie (A). Notes biletu mówią to i dają te dwa przypadki biletowi 6.4. Cyklu nie dodano, bo Windows może pokazać okno przy zepsutym exe.
+- Drugie odinstalowanie nie sprawdzało, czy zaślepka biegła (A). Teraz wymaga `uninstall ok=1 code=0`.
+- `stub.log` nie był czytany (A). Nowe sprawdzenie `arguments-<k>` porównuje argumenty z obu faz.
+- Pobieranie w PowerShell 7.4+ mogło stać bez limitu (A, E). Dochodzi `OperationTimeoutSeconds`.
+- Nieudane rozpakowanie zostawiało pliki w istniejącym pustym folderze, a ten przypadek nie miał testu (A, E, V). Skrypt opróżnia folder i go zostawia; test w obu powłokach.
+- Folder pobrania był usuwany jeden raz i bez komunikatu (A, 2×E). Skrypt ponawia przez 10 s, a potem pisze ostrzeżenie na stderr.
+- Ctrl+C zostawiał proces rozpakowania (E). `finally` kończy teraz drzewo.
+- `url` bez nazwy pliku dawał mylący błąd (A, E). Skrypt odmawia z powodem.
+- Odmowy `get-inno.ps1` nie miały testu (A, E). Nowa teoria: 8 odmów w obu powłokach.
+- Domyślny plik `inno.json` nie miał testu (V). Test uruchamia kopię skryptu bez `-PinFile`.
+- Test limitu czasu mógł być niestabilny pod obciążeniem (A, 2×E). Limit ma 8 s, a test czeka do 10 s na koniec procesu.
+- Notes nie mówiły, skąd jest suma (A). Suma jest równa polu `digest` z API GitHub dla wydania `is-7_1_1` (sprawdzone w tym przeglądzie).
+
+**Reject:**
+
+- Próba nie usuwa pozostałości po zabitym wcześniejszym biegu (A). Mogłaby usunąć pliki próby, która biegnie obok. Wpis ma czytelną nazwę, a po poprawce ma też `/trialroot`, więc da się go odinstalować z „Aplikacji”.
+- Sprawdzenie `machine` nie porównuje wartości wpisu prawdziwej MediaStation (A). Kod próby zapisuje tylko klucz ze swoim AppId i folder z `/trialroot`; nie ma żadnej ścieżki do wpisu, zadania ani danych MediaStation. Plan każe pokazać obce zmiany jako `INFO`.
+- Folder `inno-pin-package-*` zostaje, gdy `csc.exe` nie zbuduje paczki testu (E). Wtedy cała klasa jest czerwona, a zostaje jeden mały plik w `%TEMP%`.
+- Część znaleziska o `url` (A): skrypt nie porównuje `version` z `url`. Test pliku przypięcia sprawdza już obie wartości, więc częściowa zmiana wersji jest czerwona w bramce.
+
+**Weryfikacja** (kod z `cca87cb3`; logi w `%TEMP%\mediastation-briefs`):
+
+| Polecenie | Wynik |
+| --- | --- |
+| `dotnet test --filter "FullyQualifiedName~InnoPinScriptTests&Category!=Desktop"` | 41 passed, 0 failed; kod 8, bo `App.Tests` nie ma pasującego testu (`6.1-review-test-filtered-1.log`) |
+| Te same testy na skryptach z `2cac70e0` | 6 failed, 35 passed: nowe testy widzą stare błędy (`6.1-review-test-oldscripts.log`) |
+| `trial-inno.ps1` w PowerShell 7.7.1 i 5.1 | kod 0, `TRIAL PASS (37 checks)` w obu; maszyna: 0 dodanych, 0 usuniętych (`6.1-review-trial-1.log`, `-2.log`) |
+| Próba z wstawionymi błędami: zaślepka wisi, instalator bez `/trialroot` | `TRIAL FAIL`, kod 1, `PASS clean`, `PASS machine`; nic w korzeniu dysku (`6.1-review-trial-mutation.log`) |
+| Pozostałości po wszystkich biegach | 0 kluczy `InnoTrial` i `InnoPinTest`, 0 folderów próby |
+| `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 | kod 0, `SELFTEST PASS (55 cases)` w obu (`6.1-review-selftest-51.log`, `-7.log`) |
+| `tools/run-gates.ps1 -Ref 6.1-review` | jeszcze nie uruchomiona; czeka na zgodę Leada (kolejka bramek) |
+
+Live: `not-applicable`, powód `live checks off`.
