@@ -173,6 +173,157 @@ public partial class BrowserHostTests
         Assert.Equal([SecondHandle], first.OtherHwnds!);
     }
 
+    /// <summary>Starts a probe and moves the clock in steps of the list interval until the probe ends.</summary>
+    private static async Task AdoptInSteps(Harness h, TimeSpan step, int steps)
+    {
+        h.AddOrphan(commandLine: Harness.BrowserLine(9231, SiteProfile));
+        h.Host.Probe(new ProbeExisting(1, SiteId));
+        for (var i = 0; i < steps; i++)
+        {
+            await Eventually(() => h.Time.HasActiveTimerDueAt(h.Time.GetUtcNow() + step));
+            h.Time.Advance(step);
+        }
+
+        await h.WaitLog("probeExisting");
+    }
+
+    // E02-REQ-09: a failed read of the list, or a list without a page of the site, is read again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_adoption_reads_the_list_again_until_it_has_a_page(bool failedRead)
+    {
+        var (harness, opened) = SiteWithPages([PageTarget("https://kino.example/start", "MAIN")]);
+        using var h = harness;
+        var pages = h.Pages;
+        h.Pages = port => h.PageReads == 1 ? (failedRead ? null : []) : pages(port);
+
+        await AdoptInSteps(h, TimeSpan.FromMilliseconds(250), 1);
+
+        Assert.Equal("MAIN", AdoptedPage(opened));
+        Assert.DoesNotContain(h.Posted, message => message is CdpLost);
+    }
+
+    // E02-REQ-09: without any page the adoption ends at the connect deadline.
+    [Fact]
+    public async Task The_adoption_without_a_page_is_cdp_lost_at_the_connect_deadline()
+    {
+        var (harness, opened) = SiteWithPages([PageTarget("edge://sync-confirmation-dialog/", "EDGE")]);
+        using var h = harness;
+
+        await AdoptInSteps(h, TimeSpan.FromMilliseconds(250), 60);
+
+        Assert.Empty(opened);
+        Assert.Equal([SiteOrphanAttached, new CdpLost(SiteId)], h.Posted);
+        Assert.Equal("notConnected", Assert.Single(h.Log.Entries, e => e.Msg == "cdpUnavailable").Data!["reason"]);
+    }
+
+    /// <summary>A website tile with the pages NEW and MAIN (the main one, which started blank), whose connections the test makes.</summary>
+    private static Harness SiteWithTwoPages(Func<string, FakeTransport, FakeTransport?> open, ConcurrentQueue<FakeTransport> opened) =>
+        new(
+            reconnect: (uri, _) =>
+            {
+                var id = uri.Segments[^1];
+                var transport = open(id, new FakeTransport { Endpoint = uri, HistoryResult = id == "MAIN" ? StartsBlank : OnePage });
+                if (transport is not null)
+                {
+                    opened.Enqueue(transport);
+                }
+
+                return Task.FromResult<ICdpTransport?>(transport);
+            },
+            apps: [Site])
+        {
+            Pages = port => [PageUri("NEW", port), PageUri("MAIN", port)],
+        };
+
+    // E02-REQ-09: a page that refuses the connection or does not answer has no blank start, and the choice goes on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_page_that_does_not_answer_does_not_stop_the_choice_of_the_main_page(bool hangs)
+    {
+        var opened = new ConcurrentQueue<FakeTransport>();
+        using var h = SiteWithTwoPages(
+            (id, transport) =>
+            {
+                transport.HoldMethod = id == "NEW" ? "Page.getNavigationHistory" : null;
+                return id == "NEW" && !hangs ? null : transport;
+            },
+            opened);
+
+        await AdoptInSteps(h, TimeSpan.FromSeconds(2), hangs ? 1 : 0);
+
+        Assert.Equal("MAIN", AdoptedPage(opened));
+        Assert.DoesNotContain(h.Posted, message => message is CdpLost);
+    }
+
+    // E02-REQ-09: the connection to the chosen page fails once: the adoption reads the list and chooses again.
+    [Fact]
+    public async Task A_failed_connection_to_the_chosen_page_is_tried_again()
+    {
+        var opened = new ConcurrentQueue<FakeTransport>();
+        var mainConnects = 0;
+        using var h = SiteWithTwoPages(
+            (id, transport) => id == "MAIN" && Interlocked.Increment(ref mainConnects) == 2 ? null : transport,
+            opened);
+
+        await AdoptInSteps(h, TimeSpan.FromMilliseconds(250), 1);
+
+        Assert.Equal("MAIN", AdoptedPage(opened));
+        Assert.DoesNotContain(h.Posted, message => message is CdpLost);
+    }
+
+    // E02-REQ-09, DW-601: a window that opens between the read of one page and the connection does not become the main page.
+    [Fact]
+    public async Task A_window_that_opens_while_the_adoption_connects_is_not_the_main_page()
+    {
+        var opened = new ConcurrentQueue<FakeTransport>();
+        FakeTransport Open(Uri uri)
+        {
+            var transport = new FakeTransport { Endpoint = uri, HistoryResult = uri.Segments[^1] == "MAIN" ? StartsBlank : OnePage };
+            opened.Enqueue(transport);
+            return transport;
+        }
+
+        using var h = new Harness(
+            connect: (port, _) => Task.FromResult<ICdpTransport?>(Open(PageUri("NEW", port))),
+            reconnect: (uri, _) => Task.FromResult<ICdpTransport?>(Open(uri)),
+            apps: [Site]);
+        h.Pages = port => h.PageReads == 1 ? [PageUri("MAIN", port)] : [PageUri("NEW", port), PageUri("MAIN", port)];
+
+        await AdoptInSteps(h, TimeSpan.FromMilliseconds(250), 1);
+
+        Assert.Equal("MAIN", AdoptedPage(opened));
+        Assert.True(opened.First().Disposed);
+    }
+
+    // E02-REQ-07: only the pages of the first read after an adoption wait for a new document; a window that opens later has the binding.
+    [Fact]
+    public async Task A_window_that_opens_after_the_adoption_gets_the_binding_at_once()
+    {
+        var popup = new Popup("NEW");
+        using var h = new Harness(
+            connect: (port, _) => Task.FromResult<ICdpTransport?>(new FakeTransport { Endpoint = PageUri("MAIN", port) }),
+            reconnect: (_, _) => Task.FromResult<ICdpTransport?>(popup.Connect()),
+            apps: [Site]);
+        h.Pages = port => [PageUri("MAIN", port)];
+        h.Windows = _ => [Harness.OrphanHwnd];
+        await AdoptSite(h);
+        await ReadOnce(h);
+
+        h.Pages = port => [PageUri("NEW", port), PageUri("MAIN", port)];
+        h.Windows = _ => [PopupHandle, Harness.OrphanHwnd];
+        await ReadOnce(h);
+        await Eventually(() => popup.Opened.Count == 1 && popup.Transport.Methods().Contains("Browser.setWindowBounds"));
+        await ReadOnce(h);
+        await Eventually(() => h.Posted.OfType<AppWindowAttached>().Count() == 2);
+
+        Assert.Equal("Runtime.addBinding", popup.Transport.Methods()[0]);
+        popup.Transport.PushBinding("__msBridge", SiteTextFocus);
+        await Eventually(() => h.Posted.Contains(new PageTextFocusReported(SiteId, true)));
+    }
+
     // E02-REQ-09: with one page the adoption reads no history.
     [Fact]
     public async Task The_adoption_of_one_page_reads_no_history()

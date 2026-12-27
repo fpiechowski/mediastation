@@ -367,34 +367,47 @@ internal sealed partial class BrowserHost
     }
 
     /// <summary>
-    /// The transport of the main page of an adopted website tile (AD-31): the list is read until it has a page or the connect deadline ends.
+    /// The transport of the main page of an adopted website tile (AD-31): the list is read until its main page is connected or the connect deadline ends.
     /// With one page it is that page. With several, the main one is the only page whose history starts with the blank page of the start
     /// (<see cref="BrowserLaunch.InitialUrl"/>); without such a page or with more than one, it is the last on the list, because the list has
     /// the newest first.
     /// </summary>
     private async Task<ICdpTransport?> ConnectAdoptedWebsiteAsync(int port, CancellationToken token)
     {
-        IReadOnlyList<Uri>? pages;
-        while ((pages = await _listPages(port, token).ConfigureAwait(false)) is not { Count: > 0 })
+        while (true)
         {
+            var pages = await _listPages(port, token).ConfigureAwait(false) ?? [];
+            if (pages.Count == 1)
+            {
+                var transport = await _connect(port, true, token).ConfigureAwait(false);
+                if (transport is null || transport.Endpoint == pages[0])
+                {
+                    return transport;
+                }
+
+                // The connector reads the list again: a window that opened in between came first there, so the choice starts again.
+                transport.Dispose();
+            }
+            else if (pages.Count > 1)
+            {
+                var blank = new List<Uri>();
+                foreach (var page in pages)
+                {
+                    if (await HistoryStartsBlankAsync(page, token).ConfigureAwait(false))
+                    {
+                        blank.Add(page);
+                    }
+                }
+
+                // One attempt: a page that closed or refused gives a new list and a new choice.
+                if (await _reconnect(blank.Count == 1 ? blank[0] : pages[^1], token).ConfigureAwait(false) is { } chosen)
+                {
+                    return chosen;
+                }
+            }
+
             await Task.Delay(AdoptListInterval, _time, token).ConfigureAwait(false);
         }
-
-        if (pages.Count == 1)
-        {
-            return await _connect(port, true, token).ConfigureAwait(false);
-        }
-
-        var blank = new List<Uri>();
-        foreach (var page in pages)
-        {
-            if (await HistoryStartsBlankAsync(page, token).ConfigureAwait(false))
-            {
-                blank.Add(page);
-            }
-        }
-
-        return await _reconnect(blank.Count == 1 ? blank[0] : pages[^1], token).ConfigureAwait(false);
     }
 
     /// <summary>Whether the first history entry of the page is the blank page, read through a short channel; <c>false</c> when unreadable.</summary>

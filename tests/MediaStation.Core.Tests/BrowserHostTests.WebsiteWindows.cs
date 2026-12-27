@@ -388,6 +388,122 @@ public partial class BrowserHostTests
         AssertWindows(scene.Last, MainHandle);
     }
 
+    /// <summary>Closes the channel of the current page and moves the clock past the reads that follow the early one (4 of them, 100 ms apart).</summary>
+    private static async Task CloseAndFollow(Scene scene, Popup popup)
+    {
+        var step = TimeSpan.FromMilliseconds(100);
+        popup.Transport.Close();
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Single(popup.Opened);
+            await Eventually(() => scene.H.Time.HasActiveTimerDueAt(scene.H.Time.GetUtcNow() + step));
+            scene.H.Time.Advance(step);
+        }
+    }
+
+    // E02-REQ-11: the page is still on the list at the early read; the next read comes before the foreground settles (300 ms).
+    [Fact]
+    public async Task A_page_that_leaves_the_list_after_its_channel_closed_is_seen_before_the_foreground_settles()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1");
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+        var step = TimeSpan.FromMilliseconds(100);
+
+        popup.Transport.Close();
+        await Eventually(() => scene.H.Time.HasActiveTimerDueAt(scene.H.Time.GetUtcNow() + step));
+        Assert.Equal(2, scene.Attached.Count);
+        scene.Remove(popup, PopupHandle);
+        scene.H.Time.Advance(step);
+        await Eventually(() => scene.Attached.Count == 3);
+
+        AssertWindows(scene.Last, MainHandle);
+        Assert.Single(popup.Opened);
+        Assert.DoesNotContain(scene.H.Log.Entries, e => e.Msg == "pageWindowFailed");
+    }
+
+    // AD-31: a current page whose channel closes again and again gives no loop of reads and connections without a wait.
+    [Fact]
+    public async Task A_page_whose_channel_closes_again_gives_no_early_read_within_the_poll_interval()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { State = "fullscreen" };
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+        popup.Prepare = t => t.CloseMethod = "Page.enable";
+        var before = scene.H.PageReads;
+
+        await CloseAndFollow(scene, popup);
+        await scene.H.WaitLog("pageWindowFailed");
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(before + 5, scene.H.PageReads);
+        Assert.Equal(2, popup.Opened.Count);
+    }
+
+    // E02-REQ-11: the page closes its window while Back asks for its history: the tile stays.
+    [Fact]
+    public async Task Back_on_a_window_that_closes_itself_stays_on_the_tile()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { Prepare = t => t.CloseMethod = "Page.getNavigationHistory" };
+        await scene.Open(popup, PopupHandle);
+        await Eventually(() => scene.Attached.Count == 2);
+
+        var answer = await Back(scene, 9);
+
+        Assert.True(answer.Handled);
+        Assert.DoesNotContain(scene.H.Log.Entries, e => e.Msg == "navigateBackDropped");
+    }
+
+    // E02-REQ-08: a window without a page target counts after two equal reads, and one that only one read saw never does.
+    [Fact]
+    public async Task A_window_counts_only_after_two_equal_reads()
+    {
+        using var scene = await Scene.Started();
+        scene.Handles = [SecondHandle, MainHandle];
+        await scene.Tick();
+        scene.Handles = [MainHandle];
+        await scene.Tick();
+        await scene.Tick();
+        Assert.Single(scene.Attached);
+
+        scene.Handles = [SecondHandle, MainHandle];
+        await scene.Tick();
+        Assert.Single(scene.Attached);
+        await scene.Tick();
+        await Eventually(() => scene.Attached.Count == 2);
+
+        AssertWindows(scene.Last, MainHandle, SecondHandle);
+    }
+
+    // AD-31: a tab whose set-up runs takes no handle, so the new window that came with it is not paired yet; then the window gets it.
+    [Fact]
+    public async Task A_new_tab_in_its_set_up_does_not_take_the_handle_of_a_new_window()
+    {
+        using var scene = await Scene.Started();
+        var popup = new Popup("P1") { State = "fullscreen" };
+        var tab = new Popup("T1", MainWindow, "fullscreen") { Prepare = t => t.HoldMethod = "Browser.getWindowForTarget" };
+        scene.Add(popup);
+        scene.Add(tab);
+        scene.Targets = [tab.Uri, popup.Uri, MainPage];
+        scene.Handles = [PopupHandle, MainHandle];
+        await scene.Tick();
+        await Eventually(() => tab.Opened.Count == 1 && tab.Transport.HeldCount == 1);
+        await scene.Tick();
+        Assert.DoesNotContain(scene.H.Log.Entries, e => e.Msg == "pageWindowOpened");
+
+        tab.Transport.ReleaseHeld();
+        await Eventually(() => scene.H.Log.Entries.Count(e => e.Msg == "pageWindowOpened") == 2);
+        scene.Remove(tab);
+        await scene.Tick();
+        await Eventually(() => scene.Last.Hwnd == PopupHandle);
+
+        await Back(scene, 9);
+        Assert.Single(Sent(popup.Transport, "Page.close"));
+    }
+
     // E02-REQ-11: a tab of a new window keeps its handle, takes Back, and takes the window over when the first page of it goes.
     [Fact]
     public async Task A_tab_of_a_new_window_shares_its_handle_and_takes_Back()
@@ -588,8 +704,7 @@ public partial class BrowserHostTests
         await scene.Open(popup, PopupHandle);
         await Eventually(() => scene.Attached.Count == 2);
 
-        popup.Transport.Close();
-        await scene.Tick();
+        await CloseAndFollow(scene, popup);
         await Eventually(() => popup.Opened.Count == 2 && popup.Transport.Methods().Contains("Browser.getWindowForTarget"));
 
         Assert.Equal(

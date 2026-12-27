@@ -21,6 +21,15 @@ internal sealed partial class BrowserHost
     private static readonly TimeSpan WindowPoll = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan WindowCommandTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// The interval of the reads that follow the early one after the channel of the current page closed: the browser can still have the page
+    /// on its list then. It is shorter than the default of <c>foregroundSettleMs</c> (300 ms).
+    /// </summary>
+    private static readonly TimeSpan FollowUpPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How many reads follow the early one; the last of them also connects a page that is still open again.</summary>
+    private const int FollowUpReads = 4;
+
     /// <summary>How long a window that Back closed is not current; after it a window that stayed open (<c>beforeunload</c>) is current again.</summary>
     private static readonly TimeSpan CloseWindowGrace = TimeSpan.FromSeconds(2);
 
@@ -65,6 +74,9 @@ internal sealed partial class BrowserHost
         public bool? TextFocus { get; set; }
 
         public bool WasCurrent { get; set; }
+
+        /// <summary>The time of the last early read for this page; at most one comes in each poll interval.</summary>
+        public DateTimeOffset WokenAt { get; set; }
     }
 
     /// <summary>The window state of one website session; every member is used under the host's <c>_gate</c>.</summary>
@@ -101,8 +113,8 @@ internal sealed partial class BrowserHost
         /// <summary>Completes when the channel of the current page closes, so the next read comes at once.</summary>
         public TaskCompletionSource Wake { get; set; } = NewWake();
 
-        /// <summary>The time of the last early read; at most one comes in each poll interval.</summary>
-        public DateTimeOffset WokenAt { get; set; }
+        /// <summary>The reads that still follow the early one, <see cref="FollowUpPoll"/> apart.</summary>
+        public int FollowUps { get; set; }
 
         public static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -302,11 +314,22 @@ internal sealed partial class BrowserHost
                     }
 
                     windows.Read(handles);
+                    if (!windows.Pages.Exists(page => page.Channel is { } channel && channel.Closed.IsCompleted))
+                    {
+                        windows.FollowUps = 0;
+                    }
+
                     var now = _time.GetUtcNow();
                     foreach (var page in windows.Pages.Where(page => !page.Busy && page.ClosingUntil <= now))
                     {
                         if (page.Channel is { } channel && channel.Closed.IsCompleted)
                         {
+                            // The page probably closes: no new connection until the follow-up reads end.
+                            if (windows.FollowUps > 0)
+                            {
+                                continue;
+                            }
+
                             closed.Add(channel);
                             page.Channel = null;
                         }
@@ -339,17 +362,26 @@ internal sealed partial class BrowserHost
         }
     }
 
-    /// <summary>The wait before the next read: <see cref="WindowPoll"/>, or less when <see cref="WakeObserver"/> ends it.</summary>
+    /// <summary>
+    /// The wait before the next read: <see cref="WindowPoll"/>, or less when <see cref="WakeObserver"/> ends it, and then
+    /// <see cref="FollowUpPoll"/> for the reads that follow.
+    /// </summary>
     private async Task WaitForReadAsync(Session session, CancellationToken token)
     {
         Task woken;
+        var interval = WindowPoll;
         lock (_gate)
         {
             woken = session.Windows.Wake.Task;
+            if (session.Windows.FollowUps > 0)
+            {
+                session.Windows.FollowUps--;
+                interval = FollowUpPoll;
+            }
         }
 
         using var nap = CancellationTokenSource.CreateLinkedTokenSource(token);
-        await Task.WhenAny(Task.Delay(WindowPoll, _time, nap.Token), woken).ConfigureAwait(false);
+        await Task.WhenAny(Task.Delay(interval, _time, nap.Token), woken).ConfigureAwait(false);
         await nap.CancelAsync().ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (woken.IsCompleted)
@@ -357,6 +389,7 @@ internal sealed partial class BrowserHost
             lock (_gate)
             {
                 session.Windows.Wake = SiteWindows.NewWake();
+                session.Windows.FollowUps = FollowUpReads;
             }
         }
     }
@@ -364,17 +397,20 @@ internal sealed partial class BrowserHost
     /// <summary>
     /// The channel of a page closed. For the current page the read comes at once: after Home and a return the main window is minimized, so
     /// the shell takes the foreground when the page closes its window, and the Orchestrator must get the current window before the
-    /// foreground settles (AD-15, AD-31).
+    /// foreground settles (AD-15, AD-31). A channel that the host released, or that Back closes, needs no early read.
     /// </summary>
-    private void WakeObserver(Session session, SiteWindow page)
+    private void WakeObserver(Session session, SiteWindow page, CdpSession cdp)
     {
         lock (_gate)
         {
             var windows = session.Windows;
             var now = _time.GetUtcNow();
-            if (ReferenceEquals(windows.ReportedPage, page) && now - windows.WokenAt >= WindowPoll)
+            if (ReferenceEquals(windows.ReportedPage, page)
+                && ReferenceEquals(page.Channel, cdp)
+                && page.ClosingUntil <= now
+                && now - page.WokenAt >= WindowPoll)
             {
-                windows.WokenAt = now;
+                page.WokenAt = now;
                 windows.Wake.TrySetResult();
             }
         }
@@ -601,7 +637,7 @@ internal sealed partial class BrowserHost
         }
 
         cdp.Start();
-        _ = cdp.Closed.ContinueWith(_ => WakeObserver(session, page), TaskScheduler.Default);
+        _ = cdp.Closed.ContinueWith(_ => WakeObserver(session, page, cdp), TaskScheduler.Default);
         return cdp;
     }
 

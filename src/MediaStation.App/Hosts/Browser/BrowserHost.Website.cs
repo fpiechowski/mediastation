@@ -230,6 +230,11 @@ internal sealed partial class BrowserHost
 
                 _post(new PageBackAnswered(command.AppId, command.CmdId, step.EntryId is not null || page is not null));
             }
+            catch (CdpException) when (page is not null && cdp.Closed.IsCompleted && !session.Stopping)
+            {
+                // The page closed its window while Back asked it: the user is on the window below, so the tile stays.
+                _post(new PageBackAnswered(command.AppId, command.CmdId, true));
+            }
             catch (CdpException)
             {
                 DropNavigateBack(command, "sendFailed");

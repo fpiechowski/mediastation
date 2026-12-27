@@ -363,6 +363,58 @@ public sealed class OrchestratorWebsiteTests
         Assert.Empty(WindowCommands(orchestrator.Handle(Windows(Hwnd))));
     }
 
+    private static void CompleteWindows(CoreOrchestrator orchestrator, OrchestratorResult step)
+    {
+        foreach (var window in step.Commands.OfType<WindowCommand>())
+        {
+            orchestrator.Handle(new CommandCompleted(window.CmdId));
+        }
+    }
+
+    /// <summary>A window of the tile comes on top and the observation settles.</summary>
+    private static OrchestratorResult Settle(CoreOrchestrator orchestrator, long hwnd)
+    {
+        var observed = orchestrator.Handle(new ForegroundChanged(hwnd, 4321));
+        return orchestrator.Handle(new TimerElapsed(Assert.Single(observed.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == "foreground").TimerId));
+    }
+
+    // E02-REQ-08: the new window takes the foreground, and that settles before the host reports the window. The tile stays in the background.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_window_that_takes_the_foreground_in_the_background_does_not_bring_the_tile_back(bool anotherApp)
+    {
+        var orchestrator = InForeground();
+        CompleteWindows(orchestrator, Press(orchestrator, ActionKind.Home));
+        if (anotherApp)
+        {
+            orchestrator.Handle(new LaunchApp("netflix"));
+            CompleteWindows(orchestrator, orchestrator.Handle(new AppWindowAttached("netflix", 0x9999, 5555, Adopted: false)));
+        }
+
+        var settled = Settle(orchestrator, Popup);
+        var opened = orchestrator.Handle(Windows(Popup, Hwnd));
+
+        Assert.Null(settled.ForegroundSwitch);
+        Assert.Empty(settled.Commands);
+        Assert.Equal([Popup], Minimized(opened));
+        Assert.Equal(anotherApp ? 0 : 1, opened.Commands.OfType<ShowShell>().Count());
+        Assert.Empty(opened.Commands.OfType<ActivateWindow>());
+    }
+
+    // AD-15: a window that the tile already has is still a switch from outside (Alt+Tab).
+    [Theory]
+    [InlineData(Hwnd)]
+    [InlineData(Popup)]
+    public void A_known_window_of_a_background_tile_on_top_brings_the_tile_back(long hwnd)
+    {
+        var orchestrator = InForeground();
+        orchestrator.Handle(Windows(Popup, Hwnd));
+        CompleteWindows(orchestrator, Press(orchestrator, ActionKind.Home));
+
+        Assert.Equal(SiteId, Settle(orchestrator, hwnd).ForegroundSwitch!.AppId);
+    }
+
     // E02-REQ-08: the adoption of a tile with two windows.
     [Fact]
     public void An_adopted_website_with_two_windows_mutes_once_and_minimizes_each()
