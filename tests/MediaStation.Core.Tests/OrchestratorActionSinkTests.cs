@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using MediaStation.App.Platform.Input;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
@@ -59,7 +58,7 @@ public class OrchestratorActionSinkTests
         var action = new Action(ActionKind.Ok, ActionPhase.Press, ActionSource.Keyboard, 7);
         pump.Queue.Enqueue(action);
 
-        Assert.True(WaitFor(() => log.Entries.Count >= 1));
+        WaitFor(() => log.Entries.Count >= 1, "the action entry did not appear");
         pump.Dispose();
 
         // Pompa domyka resztę kolejki w Dispose, więc po nim oba kanały są kompletne.
@@ -138,19 +137,5 @@ public class OrchestratorActionSinkTests
         Assert.Throws<ArgumentNullException>(() => new OrchestratorActionSink(new RecordingLog(), _ => { }, null!));
     }
 
-    private static bool WaitFor(Func<bool> condition)
-    {
-        var watch = Stopwatch.StartNew();
-        while (watch.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            if (condition())
-            {
-                return true;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        return condition();
-    }
+    private static void WaitFor(Func<bool> condition, string failure) => TestWait.Until(condition, () => failure, pollMs: 10);
 }

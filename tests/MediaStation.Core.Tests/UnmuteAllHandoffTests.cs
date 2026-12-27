@@ -13,7 +13,7 @@ public class UnmuteAllHandoffTests
         // The audio thread: sleeps until it is woken, then answers once.
         var thread = new Thread(() =>
         {
-            woken.Wait(Long);
+            woken.Wait(TestWait.HangGuard);
             handoff.Serve(unmuteAll);
         })
         { IsBackground = true };
@@ -78,11 +78,11 @@ public class UnmuteAllHandoffTests
         var answer = (bool?)null;
         var caller = new Thread(() => answer = handoff.Ask(Long, (System.Action)asking.Set));
         caller.Start();
-        Assert.True(asking.Wait(Long, TestContext.Current.CancellationToken));
+        Assert.True(asking.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
 
         handoff.Close();
 
-        Assert.True(caller.Join(TimeSpan.FromSeconds(5)));
+        Assert.True(caller.Join(TestWait.HangGuard));
         Assert.Equal(false, answer);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5));
     }
@@ -112,13 +112,13 @@ public class UnmuteAllHandoffTests
         var first = (bool?)null;
         var caller = new Thread(() => first = handoff.Ask(Long, (System.Action)firstWaits.Set));
         caller.Start();
-        Assert.True(firstWaits.Wait(Long, TestContext.Current.CancellationToken));
+        Assert.True(firstWaits.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
 
         var second = handoff.Ask(TimeSpan.FromMilliseconds(50), (System.Action)(() => { }));
         Assert.True(handoff.Serve(() => true));
 
         Assert.False(second);
-        Assert.True(caller.Join(TimeSpan.FromSeconds(5)));
+        Assert.True(caller.Join(TestWait.HangGuard));
         Assert.Equal(true, first);
     }
 

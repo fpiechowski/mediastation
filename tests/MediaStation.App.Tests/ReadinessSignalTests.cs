@@ -191,7 +191,7 @@ public class ReadinessSignalTests
 
         new ReadinessSignal(pid, ReadinessSignal.OpenNamedEvent, new RecordingLog()).Signal();
 
-        Assert.True(wait.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(wait.Wait(TestWait.HangGuard));
         Assert.True(readiness.IsSet);
         readiness.Reset();
         Assert.False(readiness.IsSet);
@@ -208,7 +208,7 @@ public class ReadinessSignalTests
 
         new ReadinessSignal(pid, ReadinessSignal.OpenNamedEvent, new RecordingLog()).SignalConfigBlocked();
 
-        await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await wait.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
         Assert.True(blocked.IsSet);
         Assert.Throws<ArgumentException>(() => new NamedReadinessEvent(string.Empty));
     }

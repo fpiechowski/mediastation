@@ -144,7 +144,7 @@ public class DebugCrashTests
         Assert.Equal(LogLevel.Warn, entry.Level);
         Assert.Equal("dispatcher", entry.Data!["mode"]);
         Assert.Equal(20L, entry.Data["delayMs"]);
-        Assert.True(posted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(posted.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
         Assert.Throws<DebugCrashException>(() => work!());
     }
 
@@ -166,7 +166,7 @@ public class DebugCrashTests
                 thrown.Set();
             });
 
-        Assert.True(thrown.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(thrown.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
         Assert.False(dispatcherUsed);
         Assert.Equal("thread", Assert.Single(log.Entries, candidate => candidate.Msg == "debugCrashScheduled").Data!["mode"]);
         Assert.Throws<DebugCrashException>(() => body!());
