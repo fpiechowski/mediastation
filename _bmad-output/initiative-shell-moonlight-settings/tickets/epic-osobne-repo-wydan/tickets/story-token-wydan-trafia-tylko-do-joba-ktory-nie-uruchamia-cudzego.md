@@ -15,6 +15,9 @@ after: [2]
 refined: true
 hitl: false
 risk: high
+tracker_id: "MED-236"
+remote: "nimbalyst://MED-236"
+tracker_status: backlog
 ---
 
 # Token wydań trafia tylko do joba, który nie uruchamia cudzego kodu
