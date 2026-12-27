@@ -1,1 +1,1 @@
-{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false, "devicesPath": "/accountaccess", "devicesMarkers": { "item": "device-item", "current": "current-device", "active": "device-streaming" } }
+{ "windowStart": "", "windowEnd": "", "nights": 7, "allowLocked": false, "devicesPath": "/manageaccountaccess", "devicesMarkers": { "item": "device-icon", "current": "current-device", "active": "device-streaming" } }
