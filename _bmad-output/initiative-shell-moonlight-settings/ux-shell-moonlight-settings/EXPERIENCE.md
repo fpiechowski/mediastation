@@ -2,7 +2,7 @@
 name: MediaStation — hosty Moonlight i ustawienia
 status: final
 created: 2026-12-23
-updated: 2026-12-26
+updated: 2026-12-27
 extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -279,7 +279,7 @@ W UI jest słowo „komputer”. Słowa „host” i „stream” nie pojawiają
 - Przy pierwszym uruchomieniu kolejność to komputery, a potem kafelek całej aplikacji Moonlight. Przypięte gry i nowe komputery stają na końcu.
 - Komputer dodany w oknie Moonlight pojawia się sam. Komputer usunięty w Moonlight znika sam.
 - Stan komputera jest nie starszy niż 30 s, gdy zakładka Game jest widoczna. Kafelek pojawia się od razu z zapamiętaną nazwą i linią „Sprawdzam…”.
-- **OK na kafelku komputera zawsze otwiera ekran komputera**, także gdy gra działa (UX-9). Fokus stoi wtedy na „Wróć do gry”, więc drugie OK wraca do gry.
+- **OK na kafelku komputera zawsze otwiera ekran komputera**, także gdy gra działa (UX-9). Fokus stoi wtedy na „Wróć do gry”, więc drugie OK wraca do gry. Wyjątkiem jest komunikat nieudanego startu (UX-47).
 - OK na przypiętej grze uruchamia ją od razu.
 - Przytrzymanie OK na kafelku komputera nic nie robi. Na przypiętej grze otwiera menu z tabeli niżej.
 - Kafelek całej aplikacji Moonlight działa jak dziś. U autora zostaje jego obecny kafelek, z tą samą nazwą i na tym samym miejscu (INV-5).
@@ -303,7 +303,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 - Nagłówek ma nazwę komputera, a pod nią stan i liczbę gier.
 - Pasek pod nagłówkiem pokazuje działającą grę z [Wróć do gry] i [Zakończ grę]. Gdy gra jest w tle MediaStation, między nimi stoi też [Rozłącz]. Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] z fokusem startowym i [Rozłącz] (UX-46). Gdy „Zakończ grę” znika z fokusem, fokus staje na „Rozłącz”. Bez działającej gry i bez obrazu w tle stoi tam podpowiedź o przypinaniu.
 - Siatka pokazuje okładki w kolejności z Moonlight. Pozycje ukryte w Moonlight są ukryte także tutaj.
-- Fokus startowy: „Wróć do gry”, gdy gra działa; inaczej ostatnio wybrana gra; inaczej pierwsza okładka.
+- Fokus startowy: „Spróbuj ponownie”, gdy w pasku stoi komunikat nieudanego startu (UX-47); inaczej „Wróć do gry”, gdy gra działa; inaczej ostatnio wybrana gra; inaczej pierwsza okładka.
 - Przytrzymanie OK na okładce otwiera menu: „Uruchom”, „Przypnij do zakładki Game” albo „Odepnij”.
 - Wstecz wraca na zakładkę Game, na kafelek tego komputera.
 - Z okna Moonlight albo ze strony, które otworzył ten ekran, Home i zamknięcie okna wracają na ten ekran.
@@ -313,7 +313,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 | Sytuacja | Zachowanie |
 |---|---|
 | OK na grze, nic nie działa | Chip „Uruchamiam…” na okładce, potem gra na pełnym ekranie |
-| OK na grze, na tym komputerze działa inna | Dialog: „Wróć do działającej gry” (fokus), „Zakończ i uruchom nową”, „Anuluj” |
+| OK na grze, na tym komputerze działa inna | Dialog: „Wróć do działającej gry” (fokus), „Zakończ i uruchom nową”, „Anuluj”. Gdy MediaStation nie wie o tamtej grze, dialogu nie ma ([Nieznany stan gry](#nieznany-stan-gry)) |
 | OK na grze, która już działa | Powrót do gry, bez dialogu |
 | OK na grze, a komputer nie odpowiada albo nie jest sparowany | Gra się nie uruchamia. Ekran komputera pokazuje komunikat tego stanu |
 | Home w trakcie gry | Ekran główny z fokusem na kafelku, z którego gra ruszyła. Gra działa dalej i jest wyciszona, jak w MVP |
@@ -322,12 +322,20 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 | Użytkownik rozłączył się w Moonlight | Powrót na ten sam ekran. Pasek mówi „Działa: <gra>”, fokus stoi na „Wróć do gry” |
 | Połączenie zerwane w trakcie gry | Powrót na ekran, z którego gra ruszyła. W pasku stoi „Połączenie z grą zostało przerwane” i [Wróć do gry] z fokusem. Przypięta gra używa stanu Failed |
 | Koniec albo zerwanie, gdy gra jest w tle | Zmienia się tylko kafelek i pasek. Fokus zostaje |
-| Gra się nie uruchomiła | Powrót na ten sam ekran. W pasku stoi „Nie udało się połączyć z grą”, [Spróbuj ponownie] z fokusem i [Otwórz Moonlight]. Przypięta gra używa stanu Failed z MVP |
+| Gra się nie uruchomiła | Powrót na ten sam ekran. W pasku stoi „Nie udało się połączyć z grą”, [Spróbuj ponownie] z fokusem i [Otwórz Moonlight]. Przypięta gra używa stanu Failed z MVP. Gdy działa inna gra, dochodzi drugie zdanie (UX-47, pod tabelą) |
 | Zakończ grę | Dialog z fokusem na „Anuluj” mówi o niezapisanym postępie. Potem „Zamykam…” w pasku |
 | Zakończenie się nie udało | „Nie udało się zakończyć gry. Zakończ ją na komputerze <nazwa>.” |
 | Gra na innym komputerze | MediaStation rozłącza poprzednią grę bez pytania. Tamta gra działa dalej na swoim komputerze i można do niej wrócić |
 | Otwarcie okna Moonlight, gdy gra z MediaStation jest w tle | MediaStation rozłącza tę grę bez pytania. Gra działa dalej na swoim komputerze |
 | Gra z MediaStation, gdy okno Moonlight jest w tle | MediaStation zamyka okno Moonlight i łączy się z grą |
+
+**Komunikat nieudanego startu (UX-47).** Komunikat „Nie udało się połączyć z grą” stoi w pasku do następnego startu gry. Ma pierwszeństwo przed „Działa: <gra>”.
+
+- **Drugie zdanie.** Gdy komputer podaje inną grę niż ta, której start się nie udał, pod komunikatem stoi „Na tym komputerze działa <gra>.” To ta sama gra, z której powstaje chip „W grze”. Długa nazwa gry kończy się wielokropkiem, a reszta zdania jest cała. Gdy MediaStation nie zna nazwy tej gry, drugiego zdania nie ma.
+- **Przyciski.** Pasek ma tylko [Spróbuj ponownie] z fokusem i [Otwórz Moonlight]. Do działającej gry użytkownik wraca przez OK na jej okładce.
+- **Pytanie o inną grę to nie start.** Po „Anuluj” komunikat dalej stoi w pasku.
+- **Drugie zdanie znika**, gdy komputer przestaje podawać inną grę, np. 60 s po odmowie Vibepollo. Komunikat, przyciski i fokus zostają, a siatka się nie przesuwa. Drugie zdanie wraca, gdy komputer znowu poda inną grę, np. po następnej odmowie.
+- **Przypięta gra** w stanie Failed po nieudanym starcie ma pod nazwą „Na tym komputerze działa <gra>.” zamiast „Coś się zacięło. Wciśnij OK”. Warunek jest ten sam. Chip „Nie odpowiada”, OK i menu się nie zmieniają. Gdy zdanie znika, wraca tekst z MVP.
 
 ## Strona WWW
 
@@ -464,6 +472,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Lista gier | Czytam listę gier z komputera. To może potrwać do pół minuty. · Odświeżam listę… · Nie udało się wczytać gier · Ten komputer nie udostępnia żadnej gry. | Reading the list of games. This can take half a minute. · Refreshing the list… · Could not load the games · This computer shares no games. |
 | Brak zgody na listę gier | Ten komputer nie pozwala wczytać listy gier. Zmień uprawnienia w Vibepollo na tamtym komputerze. | This computer does not let me read its list of games. Change the permissions in Vibepollo on that computer. |
 | Błędy gry | Nie udało się połączyć z grą · Nie udało się zakończyć gry. Zakończ ją na komputerze <nazwa>. | Could not connect to the game · Could not end the game. End it on <name>. |
+| Nieudany start, gdy działa inna gra | Nie udało się połączyć z grą · Na tym komputerze działa <gra>. | Could not connect to the game · <Game> is running on this computer. |
 | Menu gry | Uruchom · Przypnij do zakładki Game · Odepnij · Rozłącz | Start · Pin to the Game tab · Unpin · Disconnect |
 | Czegoś brakuje | Nie ma tego programu · Nie ma tego komputera w Moonlight · Zainstaluj Moonlight · Zainstaluj Microsoft Edge | This app is not installed · This computer is not in Moonlight · Install Moonlight · Install Microsoft Edge |
 | Komputer nie odpowiada | Ten komputer nie odpowiada. Włącz go i sprawdź ponownie. | This computer is not answering. Turn it on and check again. |
@@ -515,8 +524,8 @@ Gdy pasuje więcej niż jeden stan, obowiązuje pierwszy z listy.
 | W tle, bez gry | Obraz z komputera jest w tle, a gry na nim już nie ma | Pasek sesji, fokus na „Wróć do obrazu” |
 | Niesparowany | Moonlight zna komputer, ale nie ma pary | Instrukcja i „Otwórz Moonlight” |
 | Wyłączony | Komputer nie odpowiada | Komunikat, „Sprawdź ponownie”, „Otwórz Moonlight” |
-| W grze | Na tym komputerze działa gra. Nie ma znaczenia, z jakiego urządzenia ktoś ją uruchomił | Pasek sesji, fokus na „Wróć do gry” |
-| Włączony | Komputer odpowiada. Nie działa na nim gra albo [stan gry jest nieznany](#nieznany-stan-gry) | Siatka gier |
+| W grze | Na tym komputerze działa gra, o której MediaStation wie. Sunshine podaje grę z każdego urządzenia, a Vibepollo tylko grę uruchomioną z tego urządzenia ([wyjątek](#nieznany-stan-gry)) | Pasek sesji, fokus na „Wróć do gry”. Po nieudanym starcie: komunikat, fokus na „Spróbuj ponownie” (UX-47) |
+| Włączony | Komputer odpowiada. Nie działa na nim gra, [stan gry jest nieznany](#nieznany-stan-gry) albo na Vibepollo działa gra z innego urządzenia | Siatka gier |
 | Sprawdzam | Jeszcze nie ma odpowiedzi | Zapamiętana siatka gier |
 
 Na zakładce Game zmiana stanu nigdy nie przesuwa fokusu i nie zmienia kolejności kafelków.
@@ -525,7 +534,7 @@ Otwarty ekran komputera nie zamienia siatki na komunikat. Gdy komputer przestaje
 
 ### Nieznany stan gry
 
-Chip „W grze” dalej nie zależy od urządzenia, z którego ktoś uruchomił grę. Na Vibepollo MediaStation potrzebuje do tego odczytu przez HTTPS (AD-29). Spike 3.1 potwierdził samo połączenie w teście na loopbacku. Użytkownik zgodził się 2026-12-26, żeby MediaStation czytała certyfikat i klucz klienta Moonlight i używała ich tylko do pytania o działającą grę. Odczyt buduje bilet 3.3, a bilet sesji gry (3.6) na niego nie czeka. Odpowiedź prawdziwego Vibepollo sprawdzi dopiero odbiór epiki.
+Na Sunshine chip „W grze” nie zależy od urządzenia, z którego ktoś uruchomił grę. Vibepollo podaje tylko gry uruchomione z tego urządzenia, czyli z komputera, na którym działa MediaStation. MediaStation potrzebuje do tego odczytu przez HTTPS (AD-29, „Cudza gra na Vibepollo”). Spike 3.1 potwierdził samo połączenie w teście na loopbacku. Użytkownik zgodził się 2026-12-26, żeby MediaStation czytała certyfikat i klucz klienta Moonlight i używała ich tylko do pytania o działającą grę. Odczyt buduje bilet 3.3, a bilet sesji gry (3.6) na niego nie czeka. Odpowiedź prawdziwego Vibepollo sprawdzi dopiero odbiór epiki.
 
 Stan gry jest nieznany, gdy komputer odpowiada, ale MediaStation nie wie, czy działa na nim gra. Użytkownik widzi wtedy (UX-19):
 
@@ -539,7 +548,15 @@ Stan gry jest nieznany, gdy komputer odpowiada, ale MediaStation nie wie, czy dz
 | OK na grze, gdy działa inna | Nie ma dialogu, bo MediaStation nie wie o tamtej grze. Moonlight może pokazać własne pytanie, którego pilot nie obsługuje. MediaStation je zamyka i pokazuje „Nie udało się połączyć z grą” |
 | Koniec gry, rozłączenie w Moonlight albo zerwanie | Powrót na ekran, z którego gra ruszyła, bez komunikatu. MediaStation nie odróżnia tych trzech przypadków |
 
-MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest prawdą, a użytkownik nie ma tu nic do zrobienia. Tamtą grę kończy się w oknie Moonlight, dlatego obok [Spróbuj ponownie] stoi [Otwórz Moonlight]. Dla Vibepollo ta tabela obowiązuje do zbudowania biletu 3.3, a potem wtedy, gdy odczyt przez HTTPS się nie uda.
+MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest prawdą, a użytkownik nie ma tu nic do zrobienia. Grę uruchomioną z tego urządzenia kończy się w oknie Moonlight, dlatego obok [Spróbuj ponownie] stoi [Otwórz Moonlight]. Dla Vibepollo ta tabela obowiązuje do zbudowania biletu 3.3, a potem wtedy, gdy odczyt przez HTTPS się nie uda.
+
+**Cudza gra na Vibepollo** (AD-29, AD-30; 2026-12-27 (auto)). Gdy odczyt przez HTTPS działa, a ktoś gra na Vibepollo z innego urządzenia, komputer jest „Włączony”, bez chipa i bez komunikatu.
+
+- **OK na tej samej grze** dołącza do niej. Po końcu gry albo po rozłączeniu użytkownik wraca na ekran, z którego gra ruszyła, bez komunikatu. Gdy obraz jest w tle, pasek mówi o obrazie i nie ma [Zakończ grę] (UX-46).
+- **OK na innej grze** daje za pierwszym razem „Nie udało się połączyć z grą”, bo Vibepollo chroni tamtą grę. Przez 60 s od tej odmowy komputer podaje tamtą grę. Pasek może ją wtedy nazwać w drugim zdaniu (UX-47), kafelek może mieć „W grze”, a [Spróbuj ponownie] pokazuje dialog o innej działającej grze. Czas liczy się od odmowy, a nie od komunikatu. Po 60 s komputer jest znowu „Włączony”, a następna próba daje znowu odmowę.
+- **Bez ochrony w Vibepollo.** Gdy ktoś wyłączył ją w ustawieniach Vibepollo, OK na innej grze zamyka tamtą grę bez pytania. MediaStation o tym nie wie.
+
+Gra, którą uruchomiła i rozłączyła ta MediaStation, traci chip, gdy komputer przestaje ją podawać.
 
 ### Stany komputera z grami
 
@@ -795,7 +812,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26, przed biletem 3.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26 i UX-47 z 2026-12-27, przed biletem 3.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -817,7 +834,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-16 | (user, D16) | Instalacja jest tylko dla bieżącego konta Windows, bez praw administratora. Start z Windows jest domyślnie włączony i można go odznaczyć w instalatorze | Mniej pytań i ostrzeżeń w instalatorze. Komputer pod telewizorem ma od razu pokazać MediaStation |
 | UX-17 | (user, D18) | Kanał testowy widzi każdy. Ostrzeżenie mówi, że wersja testowa może mieć błędy, a powrót na stabilny kanał nie cofa wersji | Jeden ekran dla wszystkich. Ostrzeżenie stoi przed wyborem |
 | UX-18 | (user, D13) | Najstarsza obsługiwana wersja Moonlight to 6.2.0 | Dopiero ona pyta komputer o gry na żywo (research, rozdział 2) |
-| UX-19 | (auto), 2026-12-24 | „W grze” dalej nie zależy od urządzenia. Na Vibepollo wymaga to odczytu przez HTTPS z biletu 3.3 (zgoda użytkownika 2026-12-26, AD-29). Przed tym biletem i po nieudanym odczycie stan gry jest tam nieznany. Prawdziwe Vibepollo sprawdzi dopiero odbiór epiki. Przy nieznanym stanie gry komputer jest „Włączony”, bez komunikatu. Nieudany start gry ma też [Otwórz Moonlight] | „Włączony” jest prawdą. Tamtą grę można skończyć tylko w oknie Moonlight |
+| UX-19 | (auto), 2026-12-24, zmiana 2026-12-27 | „W grze” nie zależy od urządzenia tylko na Sunshine. Na Vibepollo dotyczy gier uruchomionych z tego urządzenia, po odczycie przez HTTPS z biletu 3.3 (zgoda użytkownika 2026-12-26, AD-29). Przed tym biletem i po nieudanym odczycie stan gry jest tam nieznany. Prawdziwe Vibepollo sprawdzi dopiero odbiór epiki. Przy nieznanym stanie gry i przy [cudzej grze na Vibepollo](#nieznany-stan-gry) komputer jest „Włączony”, bez komunikatu. Nieudany start gry ma też [Otwórz Moonlight] | „Włączony” jest prawdą. MediaStation nie może skończyć gry, o której nie wie. Grę uruchomioną z tego urządzenia można skończyć w oknie Moonlight |
 | UX-20 | (auto), 2026-12-24 | Z ekranów ustawień, kreatora i błędu konfiguracji tylko ten ostatni może pokazać pulpit, przez około 3 s po OK na przycisku. Zdanie na ekranie uprzedza o nim przez 3 s | Restart jest tu konieczny (AD-24). Bez zdania pulpit wygląda jak awaria, a naciśnięcia trafiają do Windows |
 | UX-21 | (auto), 2026-12-24 | Instalator zawsze pokazuje wiersz „WebView2 Runtime” i dodaje go sam. Porażka zatrzymuje instalację, zanim MediaStation się zmieni | Bez tego składnika nie ma żadnego ekranu MediaStation (AD-32). Jeden stały wiersz wystarcza na oba stany |
 | UX-22 | (auto), 2026-12-24 | Ostrzeżenie o programie administratora stoi nad listą programów zawsze, a na stronie kafelka po wykryciu | Przed pierwszym uruchomieniem MediaStation nie wie, który program ma te prawa (AD-31) |
@@ -845,6 +862,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-44 | (auto), 2026-12-26 | Gdy ta instalacja nie obsługuje aktualizacji, wiersz wersji pokazuje tylko numer. OK na nim nic nie robi i nie pyta sieci | MediaStation nie może zainstalować znalezionej wersji, więc wynik sprawdzenia nic nie daje. Powód stoi w wierszu „Aktualizacje” (UX-42) |
 | UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
 | UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
+| UX-47 | (auto), 2026-12-27; tekst i pierwszeństwo: Initiative Lead | Komunikat nieudanego startu ma pierwszeństwo przed paskiem „Działa: <gra>” do następnego startu gry, z fokusem na [Spróbuj ponownie]. Gdy komputer podaje inną grę niż ta, której start się nie udał, pasek ma drugie zdanie „Na tym komputerze działa <gra>.”. Przypięta gra w stanie Failed ma je pod nazwą. Gdy komputer przestaje podawać inną grę, znika tylko drugie zdanie ([zasady](#uruchomienie-powrót-i-koniec-gry)) | Sam komunikat nie mówi, dlaczego gra nie ruszyła. Bez pierwszeństwa użytkownik widzi działającą grę i nie wie, że jego gra nie ruszyła. Zdanie jest prawdą tylko wtedy, gdy komputer podaje tamtą grę, więc potem znika. Komunikat zostaje, bo start dalej się nie udał |
 
 ## Deferred
 
