@@ -158,6 +158,10 @@ Skrypty i testy:
 
 ## Implementation Notes
 
+- note 6.4: AppId Inno musi być `MediaStation`, bo `--register` pisze klucz `Uninstall\MediaStation_is1`. Inny AppId da dwa wpisy.
+- note 6.4: `--register` nie pisze `UninstallString`. Windows może więc nie pokazać wpisu po samym `install.ps1`; wartość daje Inno.
+- note 6.4: przy naprawie instalacji z własnym katalogiem danych podaj `--data-root` z obecnego `install.json`.
+
 ## Plan Change Log
 
 ## Review Triage Log
