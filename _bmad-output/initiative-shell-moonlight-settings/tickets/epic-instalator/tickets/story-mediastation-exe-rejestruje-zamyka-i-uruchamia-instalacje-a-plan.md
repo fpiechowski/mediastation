@@ -1,0 +1,219 @@
+---
+title: 'MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna instalacja nie włącza startu z Windows'
+type: feature
+ticket: '2'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-16; OKR-3; INV-5, INV-7, INV-8
+
+**Problem:** Reguły instalacji zna dziś tylko `tools/install.ps1`. Skrypt rejestruje zadanie od nowa z włączonym wyzwalaczem, więc ponowna instalacja po cichu włącza start z Windows (DW-597), a instalator z biletu 6.4 nie ma czego wywołać.
+
+**Approach:** `MediaStation.exe` dostaje tryby bez okna `--register`, `--shutdown` i `--launch` (AD-32). `tools/install.ps1` rozpakowuje paczkę i woła `--register`. Supervisor i aplikacja czekają na event `Local\MediaStation.Shutdown`. Po pierwszej gotowości aplikacja poprawia wpis „Aplikacje” i skrót.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-5: IF aplikacja się aktualizuje, THEN zachować kafelki i logowanie do Netflixa bez zmian. Tryby tworzą tylko brakujące katalogi danych i niczego w nich nie zmieniają (poza wpisem w `logs\`).
+- INV-7: nadal czytać wartości techniczne, które użytkownik edytuje ręcznie w plikach.
+- INV-8: spełniać linie Constraints specu MVP, których inicjatywa nie zmienia.
+- Handoff aktualizacji przepina tylko akcję zadania. `--supervise`, `--check-config` i kody wyjścia 0–19 zostają bez zmian.
+- Zadanie jest ostatnim krokiem rejestracji. Jedyną wartością „startu z Windows” jest `Enabled` wyzwalacza „at logon”.
+- `--shutdown` zabija tylko procesy, których pełna ścieżka to `<katalog instalacji>\<poprawna nazwa wersji>\MediaStation.exe`. Tożsamość (czas startu i ścieżkę) sprawdza jeszcze raz tuż przed zabiciem. Edge, Moonlight i programy Windows zostają.
+- Wpis i skrót powstają tylko dla folderu `%LOCALAPPDATA%\Programs\MediaStation` i zadania `MediaStation`.
+- Tryby nie biorą mutexu instancji, nie otwierają okna i nie startują Orchestratora, hooka ani WebView2 (AD-2, AD-32).
+- Core nie robi I/O. Czas idzie tylko przez `TimeProvider`.
+- Testy używają folderów tymczasowych, atrapy Harmonogramu, prywatnego pliku rejestru i własnej nazwy eventu. Żaden test nie dotyka prawdziwego zadania, rejestru, skrótu, danych ani eventu `Local\MediaStation.Shutdown`.
+- Bilet 4.1 ma pierwszeństwo w `CompositionRoot.cs`. Zmiana w tym pliku ma być mała, a przy kolizji ten bilet się dopasowuje.
+
+**Never:**
+- `--unregister` i kod 23 (6.3); okno instalatora, `--autostart-state` i kod 24 (6.4).
+- Instalacja, odinstalowanie, start aplikacji, Edge z oknem, `tools/live-run.ps1` albo live check na ALDER.
+- Zatrzymanie zadania w Harmonogramie, zabijanie po samej nazwie procesu albo zabijanie drzewa procesów.
+- Drugi czytelnik `install.json` albo druga lista reguł zadania w PowerShell.
+- Zmiana AD-32, UX albo specu.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E06-REQ-01 | Świeży katalog, instalacja domyślna | `--register`, brak zadania | `config`, `data`, `profiles`, `logs`; `install.json`; wpis; skrót z `--launch`; zadanie zapisane ostatnie; kod 0 | brak |
+| E06-REQ-01 | Inny katalog albo inne zadanie | `--register --data-root D --task-name T` | katalogi w `D`, `install.json` z `dataRoot` i `taskName`, zadanie `T`; bez wpisu i skrótu; kod 0 | brak |
+| E06-REQ-01 | Naprawa | błędny `install.json` | plik zapisany od nowa; kod 0 | błąd starego pliku nie zatrzymuje trybu |
+| E06-REQ-01 | Błąd przed zadaniem | katalog, `install.json`, wpis albo skrót odmawia zapisu | zadanie bez zmian | kod 22 i `error registerFailed` z nazwą kroku |
+| E06-REQ-01 | Błąd zadania | Harmonogram odmawia odczytu albo zapisu | istniejące zadanie bez zmian | kod 22 |
+| E06-REQ-01 | Exe poza katalogiem wersji | folder exe nie jest poprawną nazwą wersji | zero zapisów | kod 22, powód na stderr |
+| E06-REQ-02 | Nowsza wersja | `--register --check`, zadanie wskazuje istniejące exe nowszej wersji | kod 20, zero zapisów | brak |
+| E06-REQ-02 | Równa, starsza, brak zadania, brak pliku exe z zadania albo obca akcja | `--register --check` | kod 0, zero zapisów | brak |
+| E06-REQ-02 | Harmonogram nie odpowiada | `--register --check` | zero zapisów | kod 22 |
+| E06-REQ-03 | Zwykłe zamknięcie | event istnieje, procesy kończą się przed 15 s | kod 0, zero zabić | brak |
+| E06-REQ-03 | Brak procesów | żaden proces z katalogu instalacji | kod 0, event bez zmian | brak |
+| E06-REQ-03 | Proces nie reaguje | event istnieje, procesy żyją po 15 s | koniec supervisorów, potem reszty; kod 0 | brak |
+| E06-REQ-03 | Wersja sprzed zmiany | procesy żyją, eventu nie ma | zabicie od razu w tej samej kolejności; kod 0 | brak |
+| E06-REQ-03 | Proces nadal żyje | zabicie nie działa | procesy wymienione w logu | kod 21 |
+| E06-REQ-03 | Obcy proces | `MediaStation.exe` z innego katalogu, z podkatalogu, z folderu bez nazwy wersji; PID użyty ponownie; ścieżka nieczytelna | proces żyje | `warn shutdownProcessSkipped` dla nieczytelnej ścieżki |
+| E06-REQ-04 | Zachowany wybór | brak `--autostart`, wyzwalacz „at logon” wyłączony albo włączony | wartość zostaje | brak |
+| E06-REQ-04 | Pierwsza instalacja | brak zadania albo brak wyzwalacza „at logon” | wyzwalacz włączony | brak |
+| E06-REQ-04 | Życzenie | `--autostart on` albo `off` | podana wartość | inna wartość: kod 2 |
+| E06-REQ-05 | Nowa wersja gotowa | instalacja domyślna, wpis i skrót ze starą wersją | nowe `DisplayVersion`, ścieżka exe i cel skrótu; `info arpUpdated` | brak |
+| E06-REQ-05 | Bez zmian | inna instalacja, brak wpisu i skrótu albo wartości już dobre | zero zapisów | brak |
+| E06-REQ-05 | Błąd rejestru albo skrótu | zapis rzuca wyjątek | druga część poprawiona, aplikacja startuje dalej | `warn arpUpdateFailed` z nazwą części |
+| E06-REQ-16 | Skrypt | `install.ps1` z paczką testową | jedno wywołanie rozpakowanego exe z `--register` | kod exe różny od 0: skrypt kończy się 1 i podaje kod |
+| INV-8 | Złe argumenty | powtórzona opcja, nieznana opcja, brak wartości, względny `--data-root`, `--shutdown x` | zero zapisów | kod 2 |
+
+</intent-contract>
+
+## Code Map
+
+Core:
+- `src/MediaStation.Core/Cli/CliArgs.cs` -- `CliMode` i `CliArgs.Parse`. Łańcuch `is SmokeFlag or … or CheckConfigFlag` stoi w czterech miejscach (ok. 187, 210, 240, 269).
+- `src/MediaStation.Core/Cli/StartDecision.cs` -- `Decide` ma jawne ramię dla każdego trybu. Wzór wczesnego rozpoznania: `TryGetCheckConfig`.
+- `src/MediaStation.Core/Cli/ExitCode.cs` -- ostatnia wartość 19. Lista przypięta w `tests/MediaStation.Core.Tests/ExitCodeTests.cs`.
+- `src/MediaStation.Core/Supervise/SupervisorRun.cs` -- `SupervisorPorts` (169–178); pętla od 233; `SessionEnd` czytany przed startem (236), po wyjątku startu (252) i po wyjściu dziecka (296); handoff 301; próba 306; backoff `Task.Delay` 276 i 348; `EndOnSessionEnd` jako wzór wpisu. `SwitchAsync`, `ObserveAsync` i `RestoreTask`: nie zmieniać.
+- `src/MediaStation.Core/Install/DataRootResolution.cs` -- `SchemaVersion`, `DefaultFolderName`, jedyny czytelnik formatu `install.json`; format zapisu musi przez niego przejść.
+- Do użycia: `Supervise/VersionFolder.cs` (`ExeName`, `NormalizeRoot`, `IsValidName`), `VersionOrder.Compare`, `InstallContext`, `Config/WindowsPaths.cs` (`IsFullyQualified`).
+
+App:
+- `src/MediaStation.App/CompositionRoot.cs` -- `Start` (82–196): `--check-config` kończy się przed `ResolveDataRoot()`; `StartRun(app, log, time);` i `AttachStopLogging(app, log);` stoją obok siebie (180–181); `ReadinessGate` 335; `readinessGate.Attach(preferences.OpenWrites, loop.Post);` 601; warunek zainstalowanego dziecka pod supervisorem 604; `AppVersion()` na końcu. W pliku wolno mieć tylko jedno `SpecialFolder.LocalApplicationData`, `InstallFileReader.Read(` i `new JsonLinesLog(` (`CompositionRootStartupOrderTests`).
+- `src/MediaStation.App/Config/ReadinessGate.cs` -- `Run()` idzie raz, po decyzji o gotowości; nie idzie, gdy zapisy są wstrzymane.
+- `src/MediaStation.App/Supervise/SuperviseMode.cs` -- buduje porty. `SuperviseModeSourceTests` przypina: `sessionEnd` ostatni, `new ProbationFileStore(probationFile),` przed `configBlocked,`, bez `SingleInstance`, `LoadConfig`, `ConfigDir`, `WebView2` i `ShellWindow`.
+- `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` -- `NamedReadinessEvent(string name)`: event manual-reset z czekaniem; do użycia dla eventu zamknięcia.
+- `src/MediaStation.App/Supervise/ApplyVersionMode.cs` -- wzór trybu bez okna z pracą poza dispatcherem i `app.Shutdown(kod)`.
+- `src/MediaStation.App/Supervise/AtomicFile.cs` -- zapis atomowy dla `install.json`.
+- `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs` (`CreateService`, `WithRootFolder`), `ScheduledTaskTrigger.cs` (typ 9), `AutostartPort.cs` (brak zadania: `FileNotFoundException` albo HResult `0x80070002`).
+- `src/MediaStation.App/Platform/System/Win32ProcessIdentity.cs` (`TryGet(pid)`: czas startu i ścieżka), `ProcessCommandLines.cs`, `WindowsCommandLine.cs` (`Arguments`).
+- `src/MediaStation.App/Platform/System/NativeMethods.txt` -- lista CsWin32; brakuje `IShellLinkW`, `ShellLink` i `IPersistFile`.
+
+Skrypty i testy:
+- `tools/install.ps1` -- kroki 1–2 zostają; kroki 3 (katalogi), 4 (`install.json`) i 5 (zadanie) przechodzą do exe. Kody 0/1 i tekst „already installed” zostają.
+- `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- sterownik z zaślepkami, porównanie prawdziwych katalogów przed biegiem i po nim, kotwica `Register-ScheduledTask -TaskName $TaskName`.
+- `tests/MediaStation.App.Tests/` -- `FakeScheduler.cs`; `SupervisorStandIn.cs` i `StartupHook.cs` (exe testów w roli, przez `DOTNET_STARTUP_HOOKS`); wzór procesu z kopii `PING.EXE` o nazwie `MediaStation.exe`: `VersionFolderStoreTests.cs:331`. Źródła App są linkowane w `.csproj`.
+- `new SupervisorPorts(` poza App: `tests/MediaStation.App.Tests/SupervisorStandIn.cs:64`, `tests/MediaStation.Core.Tests/SupervisorRunTests.cs:430`.
+- `tests/MediaStation.Core.Tests/PreferencesSourceTests.cs:36` -- wzorzec z `readinessGate.Attach(preferences.OpenWrites, loop.Post);`.
+- `tools/MediaStation.Checks.psm1` -- `Get-TaskProblems` (1283) i `Get-InstallJsonProblems` (1330) są kontraktem kształtu zadania i pliku. Nie zmieniać.
+- `tools/check-install.ps1:550-566` -- krok 3 instaluje bez `-DataRoot` i przekierowuje `$env:LOCALAPPDATA`. Exe czyta folder z Windows, nie ze zmiennej, więc po zmianie ten bieg trafiłby w dane użytkownika.
+- `tools/coverage-map.json` -- wpisy `InstallScriptTests` w ok. 555, 563–564, 610, 666, 776 i 802.
+- Inne checki wołają `install.ps1` tylko z paczką z bieżącego kodu i zawsze z `-DataRoot`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Cli/ExitCode.cs`, `tests/MediaStation.Core.Tests/ExitCodeTests.cs` -- dodaj `NewerInstalled = 20`, `ShutdownFailed = 21`, `RegisterFailed = 22` i przypnij je -- kody są kontraktem instalatora.
+- [ ] `src/MediaStation.Core/Cli/CliArgs.cs`, `src/MediaStation.Core/Cli/StartDecision.cs`, `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `tests/MediaStation.Core.Tests/StartDecisionTests.cs` -- dodaj `CliMode.Register(Check, DataRoot, TaskName, Autostart)`, `CliMode.Shutdown` i `CliMode.Launch`, jawne ramiona w `Decide` bez mutexu i jedną metodę `IsModeFlag` zamiast czterech łańcuchów -- parser jest jedynym miejscem składni.
+- [ ] `src/MediaStation.Core/Install/InstallDefaults.cs`, `InstallFileText.cs`, `NewerInstalled.cs`, `OwnProcesses.cs` i ich testy w `tests/MediaStation.Core.Tests/` -- dodaj reguły: czy instalacja jest domyślna; tekst `install.json`; czy zadanie wskazuje nowszą wersję; które procesy są własne i w jakiej kolejności je kończyć -- czyste reguły dają się sprawdzić bez Windows.
+- [ ] `src/MediaStation.Core/Supervise/SupervisorRun.cs`, `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` -- dodaj port `Shutdown` (`IReadinessEvent`) przed `SessionEnd`; czytaj go przed startem dziecka, po wyjątku startu, po wyjściu dziecka i po nieudanym handoffie; event budzi też oba czekania backoffu; bieg pisze `info superviseShutdown` i kończy się kodem 0, a pliki próby i odrzuconych wersji zostają bez zmian -- koniec na życzenie nie jest nieudanym startem.
+- [ ] `src/MediaStation.App/Setup/SetupMode.cs` -- dodaj jeden punkt wejścia trzech trybów: katalog instalacji z położenia exe, log w `logs\` katalogu danych i mapowanie na kod wyjścia -- `CompositionRoot` dostaje jedno wywołanie.
+- [ ] `src/MediaStation.App/Setup/RegisterMode.cs`, `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs`, `tests/MediaStation.App.Tests/RegisterModeTests.cs`, `tests/MediaStation.App.Tests/FakeScheduler.cs` -- dodaj kroki rejestracji w stałej kolejności, `--check` i zapis zadania przez COM z regułą `Enabled`; rozszerz atrapę o `NewTask`, `Create` i `Run` -- E06-REQ-01, E06-REQ-02, E06-REQ-04.
+- [ ] `src/MediaStation.App/Setup/InstallEntry.cs`, `src/MediaStation.App/Setup/StartMenuShortcut.cs`, `src/MediaStation.App/Platform/System/NativeMethods.txt`, `tests/MediaStation.App.Tests/InstallEntryTests.cs` -- dodaj zapis i odczyt wpisu „Aplikacje” oraz skrótu; klucz główny rejestru i folder skrótów przychodzą z zewnątrz -- to są szwy testów.
+- [ ] `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/Setup/InstallProcesses.cs`, `tests/MediaStation.App.Tests/ShutdownModeTests.cs` -- dodaj event, czekanie 15 s, dwa kroki zabicia i strażnika tożsamości; testy z zaślepką procesów i sztucznym czasem oraz jeden test na kopiach `PING.EXE` w folderze tymczasowym: własny proces ginie, obcy żyje -- E06-REQ-03 i ryzyko `high`.
+- [ ] `src/MediaStation.App/Setup/LaunchMode.cs`, `tests/MediaStation.App.Tests/LaunchModeTests.cs` -- uruchom zadanie z `install.json` na żądanie; działające zadanie (`0x8004131F`) to sukces -- skrót działa przy wyłączonym wyzwalaczu.
+- [ ] `src/MediaStation.App/Supervise/SuperviseMode.cs`, `src/MediaStation.App/Setup/ShutdownListener.cs`, `tests/MediaStation.App.Tests/SupervisorStandIn.cs`, `tests/MediaStation.Core.Tests/SuperviseModeSourceTests.cs` -- podłącz event do portów supervisora i dodaj słuchacza, który w dziecku woła zwykłe `app.Shutdown(0)`; atrapa supervisora dostaje event o własnej nazwie -- obie strony kończą się same.
+- [ ] `src/MediaStation.App/Setup/InstallEntryRefresh.cs`, `src/MediaStation.App/Config/ReadinessGate.cs`, `tests/MediaStation.App.Tests/InstallEntryRefreshTests.cs`, `tests/MediaStation.Core.Tests/ReadinessGateTests.cs` -- popraw wpis i skrót po gotowości, na osobnym wątku STA w tle; `Attach` dostaje trzeci, opcjonalny krok -- E06-REQ-05.
+- [ ] `src/MediaStation.App/CompositionRoot.cs`, `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs`, `tests/MediaStation.Core.Tests/PreferencesSourceTests.cs` -- wywołaj `SetupMode` zaraz po `--check-config`, a przed `ResolveDataRoot()`; włącz słuchacza po `AttachStopLogging(app, log);`; podaj krok po gotowości tylko zainstalowanemu dziecku pod supervisorem; zmień tylko te wzorce testów, które to obejmuje -- błędny `install.json` nie może zatrzymać naprawy.
+- [ ] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj`, `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` -- zlinkuj nowe pliki App, których używają testy -- projekty testów nie mają referencji do App.
+- [ ] `tools/install.ps1` -- zastąp kroki 3–5 jednym `Start-Process -FilePath $exePath -Wait -PassThru` z `--register --task-name <nazwa>` i, gdy podano `-DataRoot`, z `--data-root <katalog>`; cytuj argumenty według reguł wiersza poleceń Windows, także przy `\` na końcu ścieżki; popraw opis w nagłówku -- E06-REQ-16.
+- [ ] `tests/MediaStation.App.Tests/InstallScriptTests.cs`, `tests/MediaStation.App.Tests/RegisterStandIn.cs`, `tests/MediaStation.App.Tests/StartupHook.cs` -- przenieś klasę z `MediaStation.Core.Tests` bez zmiany nazw czterech testów instalacji; zaślepka `Start-Process` zapisuje exe i argumenty, a potem uruchamia exe testów w roli z prawdziwym `RegisterMode`, stanem zadania w pliku i folderami tymczasowymi; wszystkie komendy zadań kończą bieg kodem 99, więc test strażnika dostaje nową nazwę i kotwicę przy `Start-Process` -- jeden test przechodzi od skryptu do reguł rejestracji.
+- [ ] `tests/MediaStation.App.Tests/InstallScriptTests.cs` -- dodaj test „wyłączony wyzwalacz zostaje wyłączony po `install.ps1`” oraz testy kodu exe różnego od 0 i kodu 2; pokaż raz, że test DW-597 jest czerwony na `install.ps1` z commita `29029158` z zaślepką, która zapisuje włączony wyzwalacz, i zapisz ten bieg w planie -- DW-597.
+- [ ] `tools/check-install.ps1` -- usuń z kroku 3 bieg bez `-DataRoot`, zmienną `$defaultTaskName` i jej sprzątanie (439, 550–565, 687); popraw opis w nagłówku; ten przypadek sprawdza dalej `InstallScriptTests` na folderze tymczasowym -- live check nie może pisać do danych użytkownika.
+- [ ] `tools/coverage-map.json` -- zmień przedrostek przeniesionych testów na `MediaStation.App.Tests` i popraw `reason` tam, gdzie opis zaślepki zadania jest już nieprawdziwy -- mapa ma mówić prawdę.
+- [ ] `docs/release.md` -- dodaj po angielsku sekcję o trzech trybach i kodach 20–22 -- zespół i bilet 6.4 czytają ten kontrakt.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- ustaw DW-597 na `status: closed` z `resolution:` i commitem -- bilet zamyka ten wpis.
+- [ ] Ten plan, `## Implementation Notes` -- zapisz przegląd ścieżek zabicia: każde miejsce z `Kill(` w `src/MediaStation.App/Setup/`, warunek, który je chroni, i test, który to sprawdza -- kontrola ponad kryteria z biletu.
+
+**Acceptance Criteria:**
+- E06-REQ-01: WHEN `--register` kończy się kodem 0, `DataRootResolution` shall przeczytać zapisany `install.json` jako poprawny, z tym samym katalogiem danych i nazwą zadania.
+- E06-REQ-01: WHEN `--register` zapisuje zadanie, zadanie shall mieć jeden wyzwalacz „at logon” użytkownika, akcję `<exe> --supervise` z folderem wersji jako katalogiem roboczym, sesję interaktywną bez podniesienia praw, brak limitu czasu, priorytet 4, brak warunków baterii i `IgnoreNew`.
+- E06-REQ-01: IF krok przed zadaniem się nie uda, THEN liczba rejestracji w atrapie Harmonogramu shall wynosić 0, a kod wyjścia 22.
+- E06-REQ-02: WHEN `--register --check` kończy się dowolnym kodem, drzewo folderów testu, plik rejestru i stan zadania shall być takie same jak przed biegiem.
+- E06-REQ-03: WHEN event zamknięcia jest ustawiony, supervisor shall skończyć się kodem 0 i nie uruchomić następnego dziecka, także w czasie backoffu i po nieudanym handoffie.
+- E06-REQ-03: WHEN event zamknięcia jest ustawiony w czasie próby nowej wersji, supervisor shall zostawić plik próby i listę odrzuconych wersji bez zmian.
+- E06-REQ-03: WHILE nie minęło 15 s od ustawienia eventu, `--shutdown` shall nie zabić żadnego procesu.
+- E06-REQ-03: WHEN dowolny przypadek `--shutdown` się kończy, każdy proces spoza `<katalog instalacji>\<wersja>\MediaStation.exe` shall nadal działać.
+- E06-REQ-04: WHEN `tools/install.ps1` biegnie drugi raz na folderze tymczasowym z wyłączonym wyzwalaczem, wyzwalacz shall zostać wyłączony (Verify biletu, DW-597).
+- E06-REQ-05: IF poprawka wpisu się nie uda, THEN `ReadinessReported` shall mimo to dojść do pętli.
+- E06-REQ-16: WHEN `tools/install.ps1` kończy się kodem 0, sterownik testu shall zapisać dokładnie jedno wywołanie rozpakowanego exe z `--register` i zero komend modułu `ScheduledTasks`.
+- INV-5: WHEN `--register` biegnie na istniejącym katalogu danych, pliki w `config`, `data` i `profiles` shall zostać bajt w bajt takie same.
+- INV-7: WHEN tryby i zmiany supervisora są gotowe, testy odczytu `apps.json`, `input.json` i `settings.json` shall przejść bez zmian w tych testach.
+- INV-8: WHEN proces dostaje argumenty sprzed tego biletu, istniejące testy parsera i kodów wyjścia shall przejść bez zmiany oczekiwanych wartości.
+- OKR-3: WHEN `--register` biegnie z rozpakowanej wersji, MediaStation shall skończyć rejestrację bez pytania użytkownika i bez okna.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje planu, 2026-12-27 (auto):
+
+- **Parser:** opcje `--register` idą w dowolnej kolejności, każda najwyżej raz. `--data-root` musi być pełną ścieżką. `--task-name` nie może być pusty, zaczynać się od `-` ani mieć `\` lub `/`. Nowe teksty powodów są po angielsku. Powtórzony łańcuch flag konsoliduję, bo trzy nowe tryby zmieniłyby go w czterech miejscach.
+- **Rejestracja:** kolejność to katalogi, `install.json` (UTF-8 bez BOM), wpis, skrót, zadanie. Bez `--data-root` plik nie ma pola `dataRoot`, tak jak dziś przy naprawie (AD-17).
+- **Zadanie:** nowa definicja przez `NewTask(0)` i rejestracja z flagą 6. Domyślne wartości COM są inne niż w skrypcie (limit 72 h, priorytet 7, warunki baterii), więc kod ustawia je jawnie. Przy kilku wyzwalaczach „at logon” jeden włączony znaczy „włączony”. Nieczytelne istniejące zadanie to kod 22, bo inaczej wybór użytkownika by przepadł. Całe wyłączone zadanie rejestracja naprawia, a wartość wyzwalacza zachowuje.
+- **`--check`:** wersję zadania daje nazwa folderu jego exe. Plik exe musi istnieć, żeby zadanie po skasowanej wersji nie zablokowało instalacji. Własną wersję daje exe (`AppVersion()` bez `+…`), bo przy `--check` folder nazywa się `.partial`. Tryb nie pisze nawet logu; powód idzie na stdout albo stderr.
+- **Wpis:** klucz `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\MediaStation_is1`, czyli ten, którego użyje Inno z AppId `MediaStation`. Dzięki temu będzie jeden wpis. Wartości: `DisplayName`, `DisplayVersion`, `DisplayIcon` (ścieżka exe), `InstallLocation`. `UninstallString` należy do Inno i MediaStation go nie rusza.
+- **Test rejestru:** `RegLoadAppKey` ładuje prywatny plik rejestru z folderu tymczasowego. Próba na ALDER 2026-12-27: zapis i odczyt działa, prawdziwy klucz nie powstał, plik dał się usunąć.
+- **Zamykanie:** kolejność to lista własnych procesów bez siebie, event, czekanie, zabicie supervisorów, nowa lista, zabicie reszty, nowa lista. Nowa lista łapie dziecko, które powstało w trakcie. Na koniec po zabiciu jest najwyżej 5 s. Tryb kasuje event przed wyjściem, żeby następny start nie skończył się od razu. Tryb działa też przy błędnym `install.json`; wtedy pisze powód na stderr zamiast do logu.
+
+```csharp
+// The guard before each kill: the handle is open first, so the pid cannot change its owner in between.
+using var process = Process.GetProcessById(own.Pid);
+_ = process.SafeHandle;
+if (identities.TryGet(own.Pid) is not { } now || now.StartTime != own.StartTime || !OwnProcesses.IsOwn(installRoot, now.Exe)) return;
+process.Kill(entireProcessTree: false);
+```
+
+- **Supervisor:** handoff zostaje bez zmian. Gdy event przyjdzie w czasie obserwacji nowego supervisora, nowy supervisor kończy się sam, stary przywraca zadanie jak przy każdym nieudanym handoffie i kończy się na nowym sprawdzeniu.
+- **Poprawka po gotowości:** biegnie przy każdej gotowości i pisze tylko przy różnicy, więc naprawia też wpis po cofnięciu wersji. Nie tworzy wpisu ani skrótu, których nie ma. Wpis i skrót to dwie osobne próby.
+- **`--launch`:** błędny `install.json` daje kod 10 jak dziś. Brak `install.json` albo błąd Harmonogramu daje `error launchFailed` i ogólny kod 1, bo AD-32 nie podaje kodu.
+- **`install.ps1`:** woła tylko `--register`. Nie zamyka aplikacji i nie blokuje starszej wersji, tak jak dziś. Kod 2 z exe znaczy, że paczka jest starsza niż ten tryb; skrypt mówi to wprost.
+- **Test skryptu:** paczka testowa ma pusty `MediaStation.exe`, a kontrola aplikacji Windows na ALDER blokuje świeże niepodpisane exe. Dlatego zaślepka uruchamia exe testów w roli.
+
+Ryzyka, których testy tego biletu nie obejmują: jak prawdziwy Harmonogram zapisuje zadanie, czy Windows pokazuje wpis i skrót oraz jak kończy się prawdziwa aplikacja z Edge i Moonlight. Obejmują je kroki live niżej i akceptacja epika na UM760.
+
+## Verification
+
+Bieg na ALDER. Etap planu nie uruchamiał testów, więc nie ma logów testów ani czerwonych testów.
+
+**Commands:**
+- `dotnet build` -- expected: kod 0, zero ostrzeżeń.
+- `dotnet test --filter "Category!=Desktop"` -- expected: kod 0; raz, cały log do `%TEMP%\mediastation-briefs\6.2-dev-test-<k>.log`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1 -SelfTest` i to samo w `pwsh` -- expected: `SELFTEST PASS`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` i to samo w `pwsh` -- expected: kod 0 i ostatnia linia `All module cases passed.`
+- `Remove-Item Env:NO_COLOR -ErrorAction SilentlyContinue; pwsh -NoProfile -File tools/run-gates.ps1` w tle, limit co najmniej 90 min -- expected: ostatnia linia `GATE PASS`. Przedtem w `web/`: `npm ci` i `npm run contracts`.
+- `git grep -n "ScheduledTask" -- tools/install.ps1` -- expected: brak komend modułu `ScheduledTasks`.
+- `git grep -n "Kill(" -- src/MediaStation.App/Setup` -- expected: tylko miejsca opisane w przeglądzie ścieżek zabicia.
+
+Live (not-applicable: live checks off):
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1 -Manual` -- expected: kroki 2 i 3 potwierdzają kształt zadania z prawdziwego Harmonogramu i ponowną instalację. `not-applicable`, powód `live checks off`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1 -Manual` -- expected: naprawa błędnego `install.json` przez `install.ps1` i handoff jak przed biletem. `not-applicable`, powód `live checks off`.
+- Na działającej instalacji uruchom `<katalog instalacji>\<wersja>\MediaStation.exe --shutdown` -- expected: kod 0 przed upływem 15 s, `info superviseShutdown` w logu, zero procesów `MediaStation.exe` z tego katalogu, Edge i Moonlight działają. `not-applicable`, powód `live checks off`.
+- Wyłącz start z Windows w ustawieniach, uruchom `tools/install.ps1` z tą samą paczką, potem kliknij skrót MediaStation w menu Start -- expected: ustawienia dalej pokazują „Wyłączone”, a skrót uruchamia aplikację. `not-applicable`, powód `live checks off`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Etap: tylko plan (`Halt after planning.`). Maszyna: ALDER. Baza: `290291584784c7f42aa43ed697e862e3f1431bf9`. Kod aplikacji bez zmian.
+- Plan spełnia standard READY FOR DEVELOPMENT: zadania mają pliki i kolejność, każde wymaganie ma wiersz macierzy albo kryterium.
+- Testów, checków i aplikacji ten etap nie uruchamiał. Próby na ALDER: prywatny plik rejestru w `%TEMP%` (usunięty) i definicja zadania tylko w pamięci, bez rejestracji.
+- `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
